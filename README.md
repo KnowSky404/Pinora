@@ -67,4 +67,4 @@ Pinora/
 └── COPYRIGHT
 ```
 
-更多见 [架构与选型](docs/architecture.md)、[开发指南](docs/development.md)、[路线图](docs/roadmap.md)、[风险与验收](docs/risks-and-acceptance.md)。没有用户账号、云同步、遥测、在线服务或 OCR 上传实现。不要把密钥、截图、日志中的个人内容或证书提交到仓库。
+更多见 [架构与选型](docs/architecture.md)、[开发指南](docs/development.md)、[路线图](docs/roadmap.md)、[下一阶段 MVP SPEC](docs/specs/phase-1-mvp.md)、[风险与验收](docs/risks-and-acceptance.md)。没有用户账号、云同步、遥测、在线服务或 OCR 上传实现。不要把密钥、截图、日志中的个人内容或证书提交到仓库。
