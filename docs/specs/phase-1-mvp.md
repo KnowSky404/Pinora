@@ -1,6 +1,6 @@
 # SPEC：Phase 1 桌面截图 MVP
 
-状态：**待实现**。本文是下一轮开发的执行规格；具体实现和真机验收结果以对应提交、CI 与设备记录为准。
+状态：**实施中**。采集窗口恢复与单屏布局检查已接入；A 尚未完成，B/C 及真机验收仍待实施。具体结果以对应提交、CI 与设备记录为准。
 
 给新对话的执行入口：阅读本文件和 [开发指南](../development.md)，先核对当前工作区、远端、已有实现与验证状态，再按里程碑 A → B → C 实现。完成已授权的代码、测试、文档与内部 CI；无法访问 Windows/macOS 设备时继续完成不依赖设备的工作，将真机项明确记录为待验收，不用模拟结果冒充通过。
 
@@ -82,7 +82,7 @@ Pinora 是面向 Windows 10/11 和 macOS 的私有、本地优先截图工具。
 ## 6. 技术决策与受影响位置
 
 - 保留 Tauri 2 + Rust + React/TypeScript + Vite；Windows 继续优先使用现有 WGC 适配。原生 API 通过 Adapter 隔离，不在 Linux 公共 crate 中链接 GUI/平台 SDK。WGC `CreateForMonitor` 的最低 Windows 客户端版本为 10 1903；按 OS 能力和真实错误处理不可用环境。
-- **评估并记录 macOS 后端选择**：ScreenCaptureKit 自 macOS 12.3 提供 `SCStream`，`SCScreenshotManager` 自 macOS 14 才提供。可在 14+ 使用单帧 API，在 12.3–13 使用兼容的采集路径；保留或替换现有 CoreGraphics 后端必须以版本能力、权限和真机证据说明。候选 `screencapturekit` Rust crate 当前文档声明其 Swift 桥最低 macOS 13，不能仅靠运行时版本判断就假设使用它的二进制可在 12.3 加载。检查依赖自身部署目标、动态链接/符号可用性及许可证；不能未经授权抬高最低版本。无设备时完成可编译方案并把运行结果标为待验证，不编造 PoC 结论。
+- **评估并记录 macOS 后端选择**：ScreenCaptureKit 自 macOS 12.3 提供 `SCStream`，`SCScreenshotManager` 自 macOS 14 才提供。可在 14+ 使用单帧 API，在 12.3–13 使用兼容的采集路径；保留或替换现有 CoreGraphics 后端必须以版本能力、权限和真机证据说明。候选 `screencapturekit` 11.1.2 的构建脚本将 Swift 桥的部署目标设为 12.3，同时要求构建机有 macOS 13 SDK；不能把构建 SDK 要求等同于运行时最低版本，仍需验证动态链接/符号和设备兼容性。不能未经授权抬高最低版本。无设备时完成可编译方案并把运行结果标为待验证，不编造 PoC 结论。
 - 优先评估 Tauri 的全局快捷键插件、托盘能力、剪贴板图片写入和原生对话框；Tauri 窗口若无法满足跨屏鼠标捕获、焦点或 macOS Spaces 要求，可用 Win32/AppKit 原生覆盖层。只添加完成目标所需、许可证清晰的依赖，固定锁文件并记录取舍。
 - `crates/pinora-core/src/capture.rs`、`geometry.rs` 和 `config.rs` 承担公共会话、几何、配置及输出规则；`src-tauri/src/platform/` 承担系统采集、覆盖层和 OS 行为；`src/App.tsx`、`src/contracts.ts` 承担交互及 IPC 类型。可以按现有结构调整文件，不为未来功能增加无用抽象。当前 `CapturedImage` 绑定单个 `display_id`，跨屏结果需要明确新模型并同步所有调用者和测试。
 - 修改命令时同步 `src-tauri/build.rs` 与 `src-tauri/capabilities/`：仅让本地、预期的主窗口和必要的选择窗口调用其需要的命令。选择层不能因为使用通配标签而获得设置、任意文件写入或额外截图权限；校验 IPC 的坐标、尺寸、会话身份和用户选择的保存目标。

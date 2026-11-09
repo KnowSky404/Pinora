@@ -7,6 +7,7 @@ export interface Display {
   width: number;
   height: number;
   scaleFactor: number;
+  rotation: number;
   primary: boolean;
   coordinateSpace: "physicalPixels" | "logicalPoints";
 }

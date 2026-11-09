@@ -17,6 +17,7 @@ fn display(monitor: &Monitor) -> Result<Display, String> {
             width: monitor.width()?,
             height: monitor.height()?,
             scale_factor: monitor.scale_factor()?,
+            rotation: monitor.rotation()?,
             primary: monitor.is_primary()?,
             coordinate_space: if cfg!(target_os = "macos") {
                 CoordinateSpace::LogicalPoints

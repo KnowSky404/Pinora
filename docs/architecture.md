@@ -13,7 +13,7 @@ AnnotationEngine / PinWindowManager / OcrEngine：仅接口，尚无实现
 
 - **UI Layer**：`src/App.tsx` 处理显示器选择、忙碌/错误状态、内存图片预览。`contracts.ts` 定义 serde camelCase 的 IPC 对应类型。没有浏览器截图回退。
 - **Core Layer**：`crates/pinora-core` 不依赖 Tauri 或 OS；提供数据模型、坐标校验、OCR 设置安全默认值。Settings 尚未持久化；不能把默认配置当作已完成的设置功能。
-- **Capture Engine**：`CaptureEngine` 返回显示器元数据和 PNG 字节，桌面层负责 IPC base64 编码。原生截图在阻塞工作线程执行，Mutex 防止并发截图同时占用大量内存。仅允许本地主窗口调用。
+- **Capture Engine**：`CaptureEngine` 返回显示器元数据和 PNG 字节，桌面层负责 IPC base64 编码。原生截图在阻塞工作线程执行，Mutex 防止并发截图同时占用大量内存；单屏采集前后按 ID、位置、尺寸、缩放、旋转和主屏标识核对显示器布局，变化时丢弃新结果。仅允许本地主窗口调用。
 - **Annotation Engine**：定义渲染及 undo/redo 边界，无工具或编辑算法实现。
 - **Window**：`PreviewWindow` 已接 Tauri `set_always_on_top`；`PinWindowManager` 只定义独立贴图生命周期，尚未创建贴图窗口。
 - **OCR**：可选 Native / Local / Remote，结果包含全文、片段、图片局部像素边框、可选置信度及语言。暂无引擎实现。Remote 默认为关闭；未来调用必须校验 Settings、逐次上传同意及凭据来源，不能仅凭引擎选择上传。密钥应使用系统安全存储，绝不能写入源文件、前端环境变量或仓库。
@@ -30,6 +30,12 @@ AnnotationEngine / PinWindowManager / OcrEngine：仅接口，尚无实现
 | macOS CoreGraphics（首轮）     | xcap 当前静态截图使用 CGWindowListCreateImage，先验证权限/像素/打包链；不是 ScreenCaptureKit 实现                           | [xcap capture](https://docs.rs/crate/xcap/0.9.8/source/src/macos/capture.rs)                                                                                         |
 | ScreenCaptureKit（下一步评估） | 现代 API、过滤自身窗口、低延迟及系统隐私行为更合适；需 Rust objc2 或 Swift 桥接并在 macOS 验证，再替换 CaptureEngine 的实现 | [Apple](https://developer.apple.com/documentation/screencapturekit)                                                                                                  |
 | image / base64 / serde         | PNG 编码和数据传输，不引入 OpenCV 或 OCR 模型；base64 有额外内存开销，当前最多 3200 万像素                                  | [image](https://docs.rs/image/)、[serde](https://serde.rs/)                                                                                                          |
+
+### Phase 1 的 macOS 采集选择
+
+暂时沿用已锁定的 xcap 0.9.8 CoreGraphics 路径，以保留现有 macOS 12.3 部署目标，不将尚未实测的新后端当作兼容方案。`SCStream` 可用于 12.3 起的采集，`SCScreenshotManager` 的单帧接口从 macOS 14 开始；候选 `screencapturekit` 11.1.2 为 MIT/Apache-2.0，[构建脚本](https://docs.rs/crate/screencapturekit/11.1.2/source/build.rs)中的 Swift 部署目标为 12.3，构建则需要 13 SDK 或更新版本。这修正了 SPEC 先前把 SDK 版本当作运行时最低版本的判断；并非已完成链接或真机验证。替换前仍需验证 Swift 桥、动态符号、权限及 12.3–13 / 14+ 设备行为。
+
+单屏截图时尝试隐藏主窗口，确认窗口状态后 Windows 等待 `DwmFlush`，macOS 查询屏幕上的本进程窗口；采集结束或失败后恢复先前可见性和焦点。`DwmFlush` 不刷新整个桌面会话，窗口动画和合成时序仍须在真实设备验收，不能仅凭这些调用宣称截图一定不含自身窗口。
 
 Tauri 通常窗口已足以做首轮预览与置顶。真正的区域选择覆盖层、跨桌面/全屏空间、点击穿透、焦点不抢占、窗口吸附和贴图透明度仍需验证。必要时分别使用 Win32 和 AppKit 原生窗口适配，而不是继续向 WebView 加临时补丁。
 

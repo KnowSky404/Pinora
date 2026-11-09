@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
-    capture::{CaptureEngine, Display},
-    window::PreviewWindow,
+    capture::{capture_display_checked, CaptureEngine, Display},
+    window::{with_window_hidden, PreviewWindow},
 };
 use serde::Serialize;
 use tauri::State;
@@ -33,6 +33,7 @@ async fn list_displays() -> Result<Vec<Display>, String> {
 #[tauri::command]
 async fn capture_display(
     display_id: u32,
+    window: tauri::WebviewWindow,
     state: State<'_, CaptureState>,
 ) -> Result<CaptureResponse, String> {
     let lock = state.inner().0.clone();
@@ -41,7 +42,9 @@ async fn capture_display(
         let _guard = lock
             .try_lock()
             .map_err(|_| "A capture is already running")?;
-        let image = platform::NativeCapture.capture_display(display_id)?;
+        let image = with_window_hidden(&window::TauriPreview(window), || {
+            capture_display_checked(&platform::NativeCapture, display_id)
+        })?;
         Ok(CaptureResponse {
             display_id: image.display_id,
             width: image.width,

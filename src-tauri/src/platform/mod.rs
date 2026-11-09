@@ -1,5 +1,8 @@
 pub struct NativeCapture;
 
+mod visibility;
+pub use visibility::wait_for_hidden_window;
+
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod desktop;
 

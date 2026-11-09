@@ -10,6 +10,7 @@ describe("preferredDisplay", () => {
     width: 1440,
     height: 900,
     scaleFactor: 2,
+    rotation: 0,
     primary: false,
     coordinateSpace: "logicalPoints",
   };
