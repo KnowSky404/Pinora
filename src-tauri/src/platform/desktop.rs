@@ -95,6 +95,9 @@ fn capture_visible_display(
 }
 
 impl CaptureEngine for NativeCapture {
+    fn session_token(&self) -> Result<u64, String> {
+        super::session::token()
+    }
     fn displays(&self) -> Result<Vec<Display>, String> {
         Monitor::all()
             .map_err(|error| error.to_string())?

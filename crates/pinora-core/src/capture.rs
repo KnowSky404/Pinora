@@ -49,6 +49,8 @@ pub struct Snapshot {
 }
 
 pub trait CaptureEngine {
+    /// A changed token invalidates snapshots from the earlier desktop session.
+    fn session_token(&self) -> Result<u64, String>;
     fn displays(&self) -> Result<Vec<Display>, String>;
     fn capture_display(&self, display_id: u32, retained_bytes: u64) -> Result<Snapshot, String>;
 }
@@ -134,7 +136,8 @@ pub fn capture_display_checked(
     display_id: u32,
     retained_bytes: u64,
 ) -> Result<Snapshot, String> {
-    let (_, mut snapshots) = capture_snapshots_checked(engine, Some(display_id), retained_bytes)?;
+    let (_, mut snapshots, _) =
+        capture_snapshots_checked(engine, Some(display_id), retained_bytes)?;
     Ok(snapshots.remove(0))
 }
 
@@ -161,7 +164,8 @@ pub fn capture_snapshots_checked(
     engine: &impl CaptureEngine,
     selected: Option<u32>,
     retained_bytes: u64,
-) -> Result<(Vec<Display>, Vec<Snapshot>), String> {
+) -> Result<(Vec<Display>, Vec<Snapshot>, u64), String> {
+    let token = engine.session_token()?;
     let before = layout(engine)?;
     if selected.is_some_and(|id| !before.iter().any(|display| display.id == id)) {
         return Err("Display disconnected or no longer available; refresh displays".into());
@@ -172,6 +176,7 @@ pub fn capture_snapshots_checked(
         .iter()
         .filter(|display| selected.is_none_or(|id| display.id == id))
     {
+        verify_session(engine, token)?;
         let image = engine
             .capture_display(display.id, retained)
             .map_err(|error| format!("Display {}: {error}", display.name))?;
@@ -189,16 +194,26 @@ pub fn capture_snapshots_checked(
             .ok_or("Capture memory budget exceeded")?;
         snapshots.push(image);
     }
-    verify_display_layout(engine, &before)?;
-    Ok((before, snapshots))
+    verify_display_layout(engine, &before, token)?;
+    Ok((before, snapshots, token))
+}
+
+fn verify_session(engine: &impl CaptureEngine, token: u64) -> Result<(), String> {
+    if engine.session_token()? != token {
+        return Err("The desktop session changed during capture; retry".into());
+    }
+    Ok(())
 }
 
 /// Reject a session whose checked display layout changed since its snapshots.
 pub fn verify_display_layout(
     engine: &impl CaptureEngine,
     before: &[Display],
+    token: u64,
 ) -> Result<(), String> {
+    verify_session(engine, token)?;
     let after = layout(engine)?;
+    verify_session(engine, token)?;
     let unchanged = before.len() == after.len()
         && before.iter().zip(&after).all(|(a, b)| {
             a.id == b.id
@@ -350,6 +365,9 @@ mod tests {
     }
 
     impl CaptureEngine for TestCapture {
+        fn session_token(&self) -> Result<u64, String> {
+            Ok(0)
+        }
         fn displays(&self) -> Result<Vec<Display>, String> {
             let calls = self.calls.get();
             self.calls.set(calls + 1);
@@ -472,6 +490,9 @@ mod tests {
             fail: bool,
         }
         impl CaptureEngine for Screens {
+            fn session_token(&self) -> Result<u64, String> {
+                Ok(0)
+            }
             fn displays(&self) -> Result<Vec<Display>, String> {
                 Ok(vec![display(2), display(1)])
             }
@@ -492,7 +513,7 @@ mod tests {
             calls: RefCell::new(Vec::new()),
             fail: false,
         };
-        let (layout, snapshots) = capture_snapshots_checked(&screens, None, 10).unwrap();
+        let (layout, snapshots, _) = capture_snapshots_checked(&screens, None, 10).unwrap();
         assert_eq!(layout.iter().map(|d| d.id).collect::<Vec<_>>(), [1, 2]);
         assert_eq!(snapshots.len(), 2);
         assert_eq!(*screens.calls.borrow(), [(1, 10), (2, 26)]);
@@ -509,6 +530,9 @@ mod tests {
     fn selection_rechecks_layout_after_the_frozen_snapshot() {
         struct Changing(Cell<usize>);
         impl CaptureEngine for Changing {
+            fn session_token(&self) -> Result<u64, String> {
+                Ok(0)
+            }
             fn displays(&self) -> Result<Vec<Display>, String> {
                 let calls = self.0.get();
                 self.0.set(calls + 1);
@@ -528,8 +552,47 @@ mod tests {
             }
         }
         let engine = Changing(Cell::new(0));
-        let (layout, _) = capture_snapshots_checked(&engine, None, 0).unwrap();
-        assert!(verify_display_layout(&engine, &layout).is_err());
+        let (layout, _, token) = capture_snapshots_checked(&engine, None, 0).unwrap();
+        assert!(verify_display_layout(&engine, &layout, token).is_err());
+    }
+
+    #[test]
+    fn session_change_invalidates_capture_and_later_confirmation() {
+        struct Session {
+            generation: Cell<u64>,
+            change_during_capture: bool,
+        }
+        impl CaptureEngine for Session {
+            fn session_token(&self) -> Result<u64, String> {
+                Ok(self.generation.get())
+            }
+            fn displays(&self) -> Result<Vec<Display>, String> {
+                Ok(vec![display(1)])
+            }
+            fn capture_display(&self, id: u32, _: u64) -> Result<Snapshot, String> {
+                if self.change_during_capture {
+                    self.generation.set(1);
+                }
+                Ok(Snapshot {
+                    display_id: id,
+                    width: 2,
+                    height: 2,
+                    rgba: vec![0; 16],
+                })
+            }
+        }
+        let engine = Session {
+            generation: Cell::new(0),
+            change_during_capture: true,
+        };
+        assert!(capture_snapshots_checked(&engine, None, 0).is_err());
+        let engine = Session {
+            generation: Cell::new(0),
+            change_during_capture: false,
+        };
+        let (layout, _, token) = capture_snapshots_checked(&engine, None, 0).unwrap();
+        engine.generation.set(1);
+        assert!(verify_display_layout(&engine, &layout, token).is_err());
     }
 
     #[test]

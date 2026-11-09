@@ -166,10 +166,12 @@ pub fn choose(
                 let _ = window.destroy();
                 return Err(error.to_string());
             }
-            window.on_window_event(move |event| {
-                if matches!(event, WindowEvent::Destroyed) {
+            window.on_window_event(move |event| match event {
+                WindowEvent::Destroyed => {
                     let _ = event_broker.finish(id, None, None);
                 }
+                WindowEvent::Focused(false) => event_broker.cancel_if_ready(id),
+                _ => {}
             });
             Ok(window)
         };
@@ -265,6 +267,9 @@ pub async fn selection_ready(
                 std::thread::sleep(Duration::from_millis(16));
             }
             broker.ready(session_id)?;
+            if !window.is_focused().map_err(|error| error.to_string())? {
+                broker.cancel_if_ready(session_id);
+            }
             Ok(())
         })();
         if let Err(error) = &result {

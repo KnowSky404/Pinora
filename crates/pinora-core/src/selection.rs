@@ -194,6 +194,25 @@ impl SelectionBroker {
             }
         }
     }
+
+    pub fn cancel_if_ready(&self, id: u32) {
+        if let Ok(mut pending) = self.pending.lock() {
+            if let Some(pending) = pending
+                .as_mut()
+                .filter(|pending| pending.id == id && pending.ready && !pending.finished)
+            {
+                if pending
+                    .sender
+                    .try_send(SelectionEvent::Failed(
+                        "Selection lost focus; retry capture".into(),
+                    ))
+                    .is_ok()
+                {
+                    pending.finished = true;
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -259,6 +278,22 @@ mod tests {
         assert!(matches!(
             receiver.recv().unwrap(),
             SelectionEvent::Finished(None)
+        ));
+    }
+
+    #[test]
+    fn losing_focus_cancels_only_after_the_selection_is_ready() {
+        let broker = SelectionBroker::default();
+        let (id, receiver) = broker.start(info()).unwrap();
+        broker.cancel_if_ready(id);
+        assert!(receiver.try_recv().is_err());
+        broker.take_info().unwrap();
+        broker.ready(id).unwrap();
+        broker.cancel_if_ready(id);
+        assert!(matches!(receiver.recv().unwrap(), SelectionEvent::Ready));
+        assert!(matches!(
+            receiver.recv().unwrap(),
+            SelectionEvent::Failed(reason) if reason == "Selection lost focus; retry capture"
         ));
     }
 

@@ -119,28 +119,28 @@ async fn capture(
                 CaptureMode::Display(id) => Some(id),
                 _ => None,
             };
-            let (displays, mut snapshots) =
+            let (displays, mut snapshots, session_token) =
                 capture_snapshots_checked(&platform::NativeCapture, selected, retained)?;
-            match mode {
+            let captured = match mode {
                 CaptureMode::Display(id) => {
                     let snapshot = snapshots.pop().ok_or("No display snapshot")?;
-                    Ok(Some((
+                    (
                         CaptureSource::Display(id),
                         snapshot.width,
                         snapshot.height,
                         snapshot.rgba,
                         retained,
-                    )))
+                    )
                 }
                 CaptureMode::Desktop => {
                     let (plan, rgba) = compose_desktop(&displays, snapshots, retained)?;
-                    Ok(Some((
+                    (
                         CaptureSource::Desktop,
                         plan.width,
                         plan.height,
                         rgba,
                         retained,
-                    )))
+                    )
                 }
                 CaptureMode::Region => {
                     let (info, background_bytes) =
@@ -150,7 +150,7 @@ async fn capture(
                     let Some(area) = area else {
                         return Ok(None);
                     };
-                    verify_display_layout(&platform::NativeCapture, &displays)?;
+                    verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
                     let reserved = retained
                         .checked_add(background_bytes)
                         .ok_or("Capture memory budget exceeded")?;
@@ -161,17 +161,20 @@ async fn capture(
                         [area.end.x, area.end.y],
                         reserved,
                     )?;
-                    Ok(Some((
+                    (
                         CaptureSource::Region,
                         plan.width,
                         plan.height,
                         rgba,
                         reserved,
-                    )))
+                    )
                 }
-            }
+            };
+            verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
+            Ok(Some((captured, displays, session_token)))
         })?;
-        let Some((source, width, height, rgba, reserved)) = captured else {
+        let Some(((source, width, height, rgba, reserved), displays, session_token)) = captured
+        else {
             return Ok(None);
         };
         let image = encode_preview(source, width, height, rgba, reserved)?;
@@ -184,6 +187,7 @@ async fn capture(
             height: image.height,
             png_base64: STANDARD.encode(&image.png),
         };
+        verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
         *preview.lock().map_err(|_| "Preview state unavailable")? = Some(image);
         saved.store(false, Ordering::Release);
         Ok(Some(response))
