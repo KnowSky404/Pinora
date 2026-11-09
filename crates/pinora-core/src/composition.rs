@@ -2,7 +2,7 @@
 use crate::capture::{CoordinateSpace, Display};
 
 const MAX_PIXELS: u64 = 64_000_000;
-const MAX_SESSION_BYTES: u64 = 512 * 1024 * 1024;
+pub(crate) const MAX_SESSION_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct SnapshotSize {
@@ -22,7 +22,7 @@ pub struct CompositionPlan {
     pub scale: f64,
 }
 
-fn pixels(width: u32, height: u32) -> Result<u64, &'static str> {
+pub(crate) fn pixels(width: u32, height: u32) -> Result<u64, &'static str> {
     let count = u64::from(width) * u64::from(height);
     if count == 0 || count > MAX_PIXELS {
         return Err("Image is empty or exceeds 64 megapixels");

@@ -1,0 +1,398 @@
+//! Image encoding rules; dialogs and destination writes belong to the desktop layer.
+use std::{
+    fs::{self, File},
+    io::{ErrorKind, Write},
+    path::{Path, PathBuf},
+};
+
+use image::{codecs::jpeg::JpegEncoder, GenericImageView, Rgb};
+
+use crate::composition::{pixels, MAX_SESSION_BYTES};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputFormat {
+    Png,
+    Jpeg,
+}
+
+pub fn output_path(path: &Path, format: OutputFormat) -> Result<PathBuf, &'static str> {
+    if path.file_name().is_none() {
+        return Err("Choose an output file");
+    }
+    let extension = match path.extension() {
+        Some(value) => value.to_str().ok_or("Invalid file extension")?,
+        None => "",
+    };
+    if extension.is_empty() {
+        let mut result = path.to_path_buf();
+        result.set_extension(if format == OutputFormat::Png {
+            "png"
+        } else {
+            "jpg"
+        });
+        return Ok(result);
+    }
+    if (format == OutputFormat::Png && extension.eq_ignore_ascii_case("png"))
+        || (format == OutputFormat::Jpeg
+            && (extension.eq_ignore_ascii_case("jpg") || extension.eq_ignore_ascii_case("jpeg")))
+    {
+        Ok(path.to_path_buf())
+    } else {
+        Err("File extension does not match the selected image format")
+    }
+}
+
+struct OnWhite<'a> {
+    rgba: &'a [u8],
+    width: u32,
+    height: u32,
+}
+
+impl GenericImageView for OnWhite<'_> {
+    type Pixel = Rgb<u8>;
+
+    fn dimensions(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    fn get_pixel(&self, x: u32, y: u32) -> Self::Pixel {
+        let offset = (y as usize * self.width as usize + x as usize) * 4;
+        let pixel = &self.rgba[offset..offset + 4];
+        let alpha = u32::from(pixel[3]);
+        let composite =
+            |channel: u8| ((u32::from(channel) * alpha + 255 * (255 - alpha) + 127) / 255) as u8;
+        Rgb([
+            composite(pixel[0]),
+            composite(pixel[1]),
+            composite(pixel[2]),
+        ])
+    }
+}
+
+/// The caller reserves memory retained by previews, snapshots, and the output writer.
+pub fn encode(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    format: OutputFormat,
+    reserved_bytes: u64,
+    writer: impl Write,
+) -> Result<(), String> {
+    let expected = pixels(width, height).map_err(str::to_owned)? * 4;
+    if rgba.len() as u64 != expected {
+        return Err("Image data does not match its dimensions".into());
+    }
+    // shortcut: reserve compressor workspace for the locked codecs; remeasure on upgrades.
+    let scratch = if format == OutputFormat::Png {
+        u64::from(width) * 4 * 3 + 8 * 1024 * 1024
+    } else {
+        1024 * 1024
+    };
+    let total = expected
+        .checked_add(scratch)
+        .and_then(|bytes| bytes.checked_add(reserved_bytes))
+        .ok_or("Capture memory budget exceeded")?;
+    if total > MAX_SESSION_BYTES {
+        return Err("Capture memory budget exceeded".into());
+    }
+    match format {
+        OutputFormat::Png => {
+            let mut encoder = png::Encoder::new(writer, width, height);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut output = encoder.write_header().map_err(|error| error.to_string())?;
+            {
+                let mut stream = output.stream_writer().map_err(|error| error.to_string())?;
+                stream.write_all(rgba).map_err(|error| error.to_string())?;
+                stream.finish().map_err(|error| error.to_string())?;
+            }
+            output.finish().map_err(|error| error.to_string())
+        }
+        OutputFormat::Jpeg => JpegEncoder::new_with_quality(writer, 90)
+            .encode_image(&OnWhite {
+                rgba,
+                width,
+                height,
+            })
+            .map_err(|error| error.to_string()),
+    }
+}
+
+fn save_using(
+    path: &Path,
+    overwrite_confirmed: bool,
+    write: impl FnOnce(&mut File) -> Result<(), String>,
+) -> Result<(), String> {
+    let existing = match fs::symlink_metadata(path) {
+        Ok(metadata) => Some(metadata),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => return Err(error.to_string()),
+    };
+    if let Some(metadata) = &existing {
+        if !overwrite_confirmed {
+            return Err("Confirm before replacing an existing file".into());
+        }
+        if !metadata.is_file() || metadata.permissions().readonly() {
+            return Err("The selected target is not a writable regular file".into());
+        }
+    }
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut temporary = tempfile::Builder::new()
+        .prefix(".pinora-")
+        .tempfile_in(parent)
+        .map_err(|error| error.to_string())?;
+    write(temporary.as_file_mut())?;
+    temporary
+        .as_file()
+        .sync_all()
+        .map_err(|error| error.to_string())?;
+    if let Some(before) = &existing {
+        let after = fs::symlink_metadata(path).map_err(|error| error.to_string())?;
+        #[cfg(unix)]
+        let same_identity = {
+            use std::os::unix::fs::MetadataExt;
+            before.dev() == after.dev() && before.ino() == after.ino()
+        };
+        #[cfg(not(unix))]
+        let same_identity = before
+            .created()
+            .ok()
+            .zip(after.created().ok())
+            .is_none_or(|(a, b)| a == b);
+        let unchanged = after.is_file()
+            && !after.permissions().readonly()
+            && before.len() == after.len()
+            && before
+                .modified()
+                .ok()
+                .zip(after.modified().ok())
+                .is_some_and(|(a, b)| a == b)
+            && same_identity;
+        if !unchanged {
+            return Err("The target changed while saving; choose it again".into());
+        }
+    }
+    // shortcut: a non-cooperating writer can still race the final replace; revisit if shared-file editing is supported.
+    let temporary_path = temporary.path().to_owned();
+    if existing.is_some() {
+        temporary
+            .persist(path)
+            .map_err(|error| error.error.to_string())?;
+    } else {
+        temporary
+            .persist_noclobber(path)
+            .map_err(|error| error.error.to_string())?;
+    }
+    // On Unix, no-clobber may use a hard link and leave its temporary name behind.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match fs::symlink_metadata(&temporary_path) {
+            Ok(temp) => {
+                let saved = fs::symlink_metadata(path).map_err(|error| {
+                    format!("Image saved, but temporary cleanup failed: {error}")
+                })?;
+                if !temp.is_file() || temp.dev() != saved.dev() || temp.ino() != saved.ino() {
+                    return Err(
+                        "Image saved, but the temporary path changed and was not removed".into(),
+                    );
+                }
+                fs::remove_file(temporary_path).map_err(|error| {
+                    format!("Image saved, but temporary cleanup failed: {error}")
+                })?;
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(format!(
+                    "Image saved, but temporary cleanup failed: {error}"
+                ))
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = temporary_path;
+    Ok(())
+}
+
+/// Overwrite confirmation must refer to the final path returned by `output_path`.
+pub fn save(
+    path: &Path,
+    format: OutputFormat,
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    reserved_bytes: u64,
+    overwrite_confirmed: bool,
+) -> Result<PathBuf, String> {
+    let resolved = output_path(path, format).map_err(str::to_owned)?;
+    let confirmed_for_resolved_path = overwrite_confirmed && resolved == path;
+    save_using(&resolved, confirmed_for_resolved_path, |file| {
+        encode(rgba, width, height, format, reserved_bytes, file)
+    })?;
+    Ok(resolved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::ImageFormat;
+
+    #[test]
+    fn png_keeps_alpha_and_jpeg_flattens_on_white() {
+        let rgba = [255, 0, 0, 255, 15, 20, 30, 0];
+        let mut png = Vec::new();
+        encode(&rgba, 2, 1, OutputFormat::Png, 0, &mut png).unwrap();
+        let decoded = image::load_from_memory_with_format(&png, ImageFormat::Png)
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(decoded.as_raw(), &rgba);
+
+        for (alpha, expected) in [(0, 255), (128, 127)] {
+            let mut jpeg = Vec::new();
+            encode(
+                &[0, 0, 0, alpha].repeat(64),
+                8,
+                8,
+                OutputFormat::Jpeg,
+                0,
+                &mut jpeg,
+            )
+            .unwrap();
+            let decoded = image::load_from_memory_with_format(&jpeg, ImageFormat::Jpeg)
+                .unwrap()
+                .to_rgb8();
+            assert_eq!(decoded.dimensions(), (8, 8));
+            assert!(decoded
+                .as_raw()
+                .iter()
+                .all(|value| (i16::from(*value) - expected).abs() <= 3));
+        }
+    }
+
+    #[test]
+    fn checks_extensions_and_rejects_bad_input_before_writing() {
+        assert_eq!(
+            output_path(Path::new("picture"), OutputFormat::Png).unwrap(),
+            Path::new("picture.png")
+        );
+        assert_eq!(
+            output_path(Path::new("picture.JPEG"), OutputFormat::Jpeg).unwrap(),
+            Path::new("picture.JPEG")
+        );
+        assert!(output_path(Path::new("picture.jpg"), OutputFormat::Png).is_err());
+        let mut bytes = vec![7];
+        assert!(encode(&[0, 1, 2], 1, 1, OutputFormat::Png, 0, &mut bytes).is_err());
+        assert_eq!(bytes, [7]);
+        assert!(encode(
+            &[0, 0, 0, 0],
+            1,
+            1,
+            OutputFormat::Png,
+            MAX_SESSION_BYTES,
+            &mut bytes
+        )
+        .is_err());
+        assert_eq!(bytes, [7]);
+        assert!(encode(
+            &vec![0; 70_000 * 4],
+            70_000,
+            1,
+            OutputFormat::Jpeg,
+            0,
+            &mut bytes
+        )
+        .is_err());
+        assert_eq!(bytes, [7]);
+    }
+
+    #[test]
+    fn propagates_writer_errors() {
+        struct Broken;
+        impl Write for Broken {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("disk full"))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        for format in [OutputFormat::Png, OutputFormat::Jpeg] {
+            assert!(encode(&[0, 0, 0, 255], 1, 1, format, 0, Broken)
+                .unwrap_err()
+                .contains("disk full"));
+        }
+    }
+
+    #[test]
+    fn failed_or_unconfirmed_saves_preserve_existing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("capture.png");
+        fs::write(&path, b"old file").unwrap();
+        assert!(save(&path, OutputFormat::Png, &[0, 0, 0, 255], 1, 1, 0, false).is_err());
+        assert!(save(
+            &dir.path().join("capture"),
+            OutputFormat::Png,
+            &[0, 0, 0, 255],
+            1,
+            1,
+            0,
+            true
+        )
+        .is_err());
+        assert!(save_using(&path, true, |file| {
+            file.write_all(b"partial").unwrap();
+            Err("disk full".into())
+        })
+        .is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"old file");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        assert!(save_using(&path, true, |file| {
+            file.write_all(b"new image").unwrap();
+            fs::write(&path, b"changed elsewhere").unwrap();
+            Ok(())
+        })
+        .is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"changed elsewhere");
+        fs::write(&path, b"old file").unwrap();
+
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link.png");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert!(save(&link, OutputFormat::Png, &[0, 0, 0, 255], 1, 1, 0, true).is_err());
+            assert_eq!(fs::read(&path).unwrap(), b"old file");
+            fs::remove_file(link).unwrap();
+        }
+
+        let original_permissions = fs::metadata(&path).unwrap().permissions();
+        let mut permissions = original_permissions.clone();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+        assert!(save(&path, OutputFormat::Png, &[0, 0, 0, 255], 1, 1, 0, true).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"old file");
+        fs::set_permissions(&path, original_permissions).unwrap();
+
+        save(&path, OutputFormat::Png, &[255, 0, 0, 255], 1, 1, 0, true).unwrap();
+        assert_eq!(
+            image::open(&path).unwrap().to_rgba8().as_raw(),
+            &[255, 0, 0, 255]
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        let created = save(
+            &dir.path().join("new"),
+            OutputFormat::Jpeg,
+            &[0, 0, 0, 0],
+            1,
+            1,
+            0,
+            false,
+        )
+        .unwrap();
+        assert_eq!(created, dir.path().join("new.jpg"));
+        assert_eq!(image::open(created).unwrap().dimensions(), (1, 1));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+}

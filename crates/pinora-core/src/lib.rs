@@ -5,4 +5,5 @@ pub mod composition;
 pub mod config;
 pub mod geometry;
 pub mod ocr;
+pub mod output;
 pub mod window;
