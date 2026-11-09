@@ -8,7 +8,10 @@ use std::{
 use image::{codecs::jpeg::JpegEncoder, GenericImageView, ImageFormat, ImageReader, Rgb};
 use serde::Deserialize;
 
-use crate::composition::{pixels, MAX_SESSION_BYTES};
+use crate::{
+    capture::preview_memory,
+    composition::{pixels, MAX_SESSION_BYTES},
+};
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -123,25 +126,13 @@ pub fn encode(
 /// Decode a retained PNG preview after budgeting the WebView, decoder, and optional clipboard copy.
 pub fn decode_preview(
     png: &[u8],
+    png_capacity: usize,
     width: u32,
     height: u32,
     clipboard_copy: bool,
 ) -> Result<(Vec<u8>, u64), String> {
     let raster_bytes = pixels(width, height).map_err(str::to_owned)? * 4;
-    let png_bytes = png.len() as u64;
-    let base64_bytes = png_bytes
-        .checked_add(2)
-        .and_then(|n| n.checked_div(3))
-        .and_then(|n| n.checked_mul(4))
-        .ok_or("Capture memory budget exceeded")?;
-    let retained = raster_bytes
-        .checked_add(
-            base64_bytes
-                .checked_mul(2)
-                .ok_or("Capture memory budget exceeded")?,
-        )
-        .and_then(|n| n.checked_add(png_bytes))
-        .ok_or("Capture memory budget exceeded")?;
+    let retained = preview_memory(width, height, png.len(), png_capacity).map_err(str::to_owned)?;
     let required = retained
         .checked_add(raster_bytes * if clipboard_copy { 3 } else { 2 })
         .and_then(|n| n.checked_add(8 * 1024 * 1024))
@@ -296,8 +287,11 @@ mod tests {
             .unwrap()
             .to_rgba8();
         assert_eq!(decoded.as_raw(), &rgba);
-        assert_eq!(decode_preview(&png, 2, 1, false).unwrap().0, rgba);
-        assert!(decode_preview(&png, 1, 1, false).is_err());
+        assert_eq!(
+            decode_preview(&png, png.capacity(), 2, 1, false).unwrap().0,
+            rgba
+        );
+        assert!(decode_preview(&png, png.capacity(), 1, 1, false).is_err());
 
         for (alpha, expected) in [(0, 255), (128, 127)] {
             let mut jpeg = Vec::new();

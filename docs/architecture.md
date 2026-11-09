@@ -25,11 +25,11 @@ AnnotationEngine / PinWindowManager / OcrEngine：仅接口，尚无实现
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Tauri 2 + Rust                 | 使用系统 WebView，普通应用窗口及置顶先用 Tauri；不强制截图覆盖层、非激活贴图都用 WebView                                       | [Tauri](https://v2.tauri.app/start/)、[WebviewWindow](https://docs.rs/tauri/latest/tauri/webview/struct.WebviewWindow.html)                                          |
 | React + TypeScript + Vite      | 小型单窗口 UI，不引入路由、状态库或组件框架；pnpm 固定依赖                                                                     | [Vite](https://vite.dev/guide/)                                                                                                                                      |
-| xcap 0.9.8                     | 跨平台静态截图能力成熟，Apache-2.0；仅在 Windows/macOS 依赖，避免 Linux GUI 依赖污染公共逻辑                                   | [固定版本源码](https://docs.rs/crate/xcap/0.9.8/source/)                                                                                                             |
-| Windows.Graphics.Capture       | 通过 xcap `wgc` feature 调用；使用 WinRT/Direct3D 截图，需 Win10 1903+ 支持及实际图形会话                                      | [xcap WGC](https://docs.rs/crate/xcap/0.9.8/source/src/windows/wgc.rs)、[Microsoft](https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/screen-capture) |
+| xcap 0.9.8                     | 用于 Windows/macOS 显示器枚举，Apache-2.0；平台依赖不进入 Linux 公共逻辑                                                       | [固定版本源码](https://docs.rs/crate/xcap/0.9.8/source/)                                                                                                             |
+| Windows.Graphics.Capture       | 直接使用 WinRT/Direct3D 单帧采集并限制帧队列，需 Win10 1903+ 支持及实际图形会话                                                | [xcap WGC](https://docs.rs/crate/xcap/0.9.8/source/src/windows/wgc.rs)、[Microsoft](https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/screen-capture) |
 | macOS CoreGraphics（首轮）     | 显示器枚举沿用 xcap；截图直接使用 CGWindowListCreateImage 的 onscreen-only 选项，避免把离屏窗口加入候选；不是 ScreenCaptureKit | [Apple 窗口列表](https://developer.apple.com/documentation/coregraphics/cgwindowlistoption/optiononscreenonly)                                                       |
 | ScreenCaptureKit（下一步评估） | 现代 API、过滤自身窗口、低延迟及系统隐私行为更合适；需 Rust objc2 或 Swift 桥接并在 macOS 验证，再替换 CaptureEngine 的实现    | [Apple](https://developer.apple.com/documentation/screencapturekit)                                                                                                  |
-| image / base64 / serde         | PNG 编码和数据传输，不引入 OpenCV 或 OCR 模型；base64 有额外内存开销，当前最多 3200 万像素                                     | [image](https://docs.rs/image/)、[serde](https://serde.rs/)                                                                                                          |
+| image / base64 / serde         | PNG 编码和数据传输，不引入 OpenCV 或 OCR 模型；单张截图最多 6400 万像素且受会话预算约束                                        | [image](https://docs.rs/image/)、[serde](https://serde.rs/)                                                                                                          |
 | Tauri dialog / clipboard 插件  | 原生保存对话框与系统图片剪贴板；命令只接收格式，不向 WebView 开放任意文件路径写权限                                            | [dialog](https://v2.tauri.app/plugin/dialog/)、[clipboard](https://v2.tauri.app/plugin/clipboard/)                                                                   |
 
 ### Phase 1 的 macOS 采集选择
@@ -37,6 +37,8 @@ AnnotationEngine / PinWindowManager / OcrEngine：仅接口，尚无实现
 暂时沿用 CoreGraphics 兼容路径，以保留 macOS 12.3 部署目标。xcap 0.9.8 的静态截图使用包含离屏窗口的 `OptionAll`；当前适配改为直接请求 `OptionOnScreenOnly` 并验证像素布局，不将其当作已经完成的真机验证。`SCStream` 可用于 12.3 起的采集，`SCScreenshotManager` 的单帧接口从 macOS 14 开始；候选 `screencapturekit` 11.1.2 为 MIT/Apache-2.0，[构建脚本](https://docs.rs/crate/screencapturekit/11.1.2/source/build.rs)中的 Swift 部署目标为 12.3，构建则需要 13 SDK 或更新版本。这修正了 SPEC 先前把 SDK 版本当作运行时最低版本的判断；并非已完成链接或真机验证。替换前仍需验证 Swift 桥、动态符号、权限及 12.3–13 / 14+ 设备行为。
 
 单屏截图时尝试隐藏主窗口，确认窗口状态后 Windows 等待 `DwmFlush`，macOS 查询屏幕上的本进程窗口；采集结束或失败后恢复先前可见性和焦点。`DwmFlush` 不刷新整个桌面会话，窗口动画和合成时序仍须在真实设备验收，不能仅凭这些调用宣称截图一定不含自身窗口。
+
+Windows 单帧适配参考 xcap 0.9.8，以一个帧槽和有界通道限制等待期间的帧，避免原实现无界队列累积高分辨率数据。适配代码保留 [Apache-2.0 许可](../licenses/xcap-APACHE-2.0.txt)；实际采集行为仍须设备验收。
 
 Tauri 通常窗口已足以做首轮预览与置顶。真正的区域选择覆盖层、跨桌面/全屏空间、点击穿透、焦点不抢占、窗口吸附和贴图透明度仍需验证。必要时分别使用 Win32 和 AppKit 原生窗口适配，而不是继续向 WebView 加临时补丁。
 
@@ -47,6 +49,8 @@ Tauri 通常窗口已足以做首轮预览与置顶。真正的区域选择覆�
 `CapturedImage.width/height` 永远取实际返回的图片像素。图片框选、标注与 OCR 使用 **图片局部物理像素**，禁止直接使用 CSS 像素或全局坐标。`selection_to_pixels` 按实际栅格/显示大小换算，边缘向外取整并拒绝越界、NaN、空区域和整数溢出。它不负责跨屏拼接或 AppKit 原点转换；桌面流程尚未接入跨屏处理。
 
 公共 `composition` 模块提供跨屏相交、统一比例、透明空隙和重叠优先级计算，以及 RGBA 合成。其计划阶段核对每屏及结果的 6400 万像素上限，并计入原始快照、结果、排序和调用者声明的预留内存；编码、IPC、旧预览等预留量仍须由未来桌面调用方准确计入。该模块尚未接入采集或框选界面，不能据此认为多屏截图和整个会话的 512 MiB 预算已经完成。
+
+单屏采集在分配前按 512 MiB 估算旧预览、采集帧、编码及 IPC 缓冲，并对 PNG 输出设定上限；预算不足时返回错误。GPU 和 CoreGraphics 内部资源由系统管理，尤其 CoreGraphics 实际图像尺寸只能在返回后再核对，因此该估算不是进程 RSS 或系统资源的精确上限，需要真机测量。
 
 公共 `output` 模块可流式编码 PNG、以白色合成透明像素后编码质量为 90 的 JPEG，并校验扩展名。PNG 按三个扫描行及固定压缩器工作空间估算内存；调用方须额外预留快照、预览和输出写入器所占内存。文件保存使用同目录临时文件；未确认覆盖、只读文件、编码失败或写入期间目标发生可检测的变化时保留原目标。补齐扩展名后的已存在文件需要对最终路径重新确认。单屏预览已接原生对话框和图片剪贴板，实际写入及粘贴行为仍待 Windows/macOS 真机验收。
 

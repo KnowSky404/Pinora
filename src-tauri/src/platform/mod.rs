@@ -6,13 +6,20 @@ pub use visibility::wait_for_hidden_window;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod desktop;
 
+#[cfg(target_os = "windows")]
+mod windows_capture;
+
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 impl pinora_core::capture::CaptureEngine for NativeCapture {
     fn displays(&self) -> Result<Vec<pinora_core::capture::Display>, String> {
         Err("Native capture is only supported on Windows and macOS in this iteration".into())
     }
 
-    fn capture_display(&self, _: u32) -> Result<pinora_core::capture::CapturedImage, String> {
+    fn capture_display(
+        &self,
+        _: u32,
+        _: u64,
+    ) -> Result<pinora_core::capture::CapturedImage, String> {
         Err("Native capture is only supported on Windows and macOS in this iteration".into())
     }
 }

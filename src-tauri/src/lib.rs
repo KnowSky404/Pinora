@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
-    capture::{capture_display_checked, CaptureEngine, CapturedImage, Display},
+    capture::{capture_display_checked, preview_memory, CaptureEngine, CapturedImage, Display},
     window::{with_window_hidden, PreviewWindow},
 };
 use serde::Serialize;
@@ -47,8 +47,20 @@ async fn capture_display(
         let _guard = lock
             .try_lock()
             .map_err(|_| "A capture is already running")?;
+        let retained = {
+            let current = preview.lock().map_err(|_| "Preview state unavailable")?;
+            match current.as_ref() {
+                Some(image) => preview_memory(
+                    image.width,
+                    image.height,
+                    image.png.len(),
+                    image.png.capacity(),
+                )?,
+                None => 0,
+            }
+        };
         let image = with_window_hidden(&window::TauriPreview(window), || {
-            capture_display_checked(&platform::NativeCapture, display_id)
+            capture_display_checked(&platform::NativeCapture, display_id, retained)
         })?;
         let response = CaptureResponse {
             display_id: image.display_id,

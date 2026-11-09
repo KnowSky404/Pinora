@@ -17,7 +17,13 @@ pub async fn copy_preview(app: AppHandle, state: State<'_, CaptureState>) -> Res
             .map_err(|_| "A capture is already running")?;
         let preview = preview.lock().map_err(|_| "Preview state unavailable")?;
         let image = preview.as_ref().ok_or("There is no preview to copy")?;
-        let (rgba, _) = decode_preview(&image.png, image.width, image.height, true)?;
+        let (rgba, _) = decode_preview(
+            &image.png,
+            image.png.capacity(),
+            image.width,
+            image.height,
+            true,
+        )?;
         let clipboard_image = tauri::image::Image::new_owned(rgba, image.width, image.height);
         app.clipboard()
             .write_image(&clipboard_image)
@@ -75,7 +81,13 @@ pub async fn save_preview(
         {
             return Ok(false);
         }
-        let (rgba, retained) = decode_preview(&image.png, image.width, image.height, false)?;
+        let (rgba, retained) = decode_preview(
+            &image.png,
+            image.png.capacity(),
+            image.width,
+            image.height,
+            false,
+        )?;
         save(
             &path,
             format,

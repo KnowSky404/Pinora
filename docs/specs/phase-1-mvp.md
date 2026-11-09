@@ -12,9 +12,9 @@ Pinora 是面向 Windows 10/11 和 macOS 的私有、本地优先截图工具。
 
 现有工程是技术预览，不是完整 MVP：
 
-- `src-tauri/src/platform/desktop.rs` 使用 xcap 枚举显示器，Windows 启用 WGC，macOS 直接使用 CoreGraphics 的 onscreen-only 窗口列表。现有实现可截取**单屏**并返回 PNG；截图、权限和 DPI 尚未在真实设备验收。
+- `src-tauri/src/platform/desktop.rs` 使用 xcap 枚举显示器，Windows 使用有界单帧 WGC，macOS 直接使用 CoreGraphics 的 onscreen-only 窗口列表。现有实现可截取**单屏**并返回 PNG；截图、权限和 DPI 尚未在真实设备验收。
 - `src/App.tsx` 需要手动刷新并选择显示器，能展示截图和切换主窗口置顶；单屏预览已接入复制和保存，原生效果待验收。区域选择、托盘、快捷键和持久化设置尚未接入；自身窗口排除效果也仍需真机验证。
-- `crates/pinora-core` 包含 Capture/OCR/Window 接口、单屏坐标换算及 OCR 安全默认值；没有跨屏合成，也没有 OCR 引擎、标注或独立贴图实现。
+- `crates/pinora-core` 包含 Capture/OCR/Window 接口、坐标换算、跨屏合成基础和 OCR 安全默认值；跨屏合成尚未接入桌面流程，也没有 OCR 引擎、标注或独立贴图实现。
 - 初始代码提交 `89cbfd06dc882d9db15aead00805b35189f89506` 的 [CI 运行 42583321223](https://github.com/KnowSky404/Pinora/actions/runs/42583321223) 通过 Linux 公共检查与 Windows x64、macOS ARM/Intel 构建；Windows runner 确实创建了主窗口。该证据不证明真实屏幕截图可用。后续提交以实际 diff 和新 CI 记录为准。
 
 目标平台及底线：Windows 10 1903+ / 11 x64，macOS 12.3+ Apple Silicon 和 Intel。保留 Debian/Ubuntu VPS 对公共 Rust、前端和非 GUI 检查的支持；Linux 桌面截图不属于本阶段。不能因为新增 API 或依赖而悄悄提高最低系统版本。

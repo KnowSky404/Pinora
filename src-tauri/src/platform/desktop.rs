@@ -1,8 +1,8 @@
-use std::io::Cursor;
-
 use pinora_core::capture::{
-    validate_image_size, CaptureEngine, CapturedImage, CoordinateSpace, Display,
+    capture_budget, validate_image_size, BoundedBuffer, CaptureEngine, CapturedImage,
+    CoordinateSpace, Display,
 };
+use pinora_core::output::{encode, OutputFormat};
 use xcap::Monitor;
 
 use super::NativeCapture;
@@ -31,7 +31,10 @@ fn display(monitor: &Monitor) -> Result<Display, String> {
 
 #[cfg(target_os = "macos")]
 #[allow(deprecated)] // CoreGraphics remains the compatibility path for macOS 12.3.
-fn capture_visible_display(display_id: u32) -> Result<image::RgbaImage, String> {
+fn capture_visible_display(
+    display_id: u32,
+    retained_bytes: u64,
+) -> Result<image::RgbaImage, String> {
     use objc2_core_graphics::{
         CGBitmapInfo, CGDataProvider, CGDisplayBounds, CGImage, CGImageAlphaInfo,
         CGImageByteOrderInfo, CGWindowImageOption, CGWindowListCreateImage, CGWindowListOption,
@@ -48,6 +51,7 @@ fn capture_visible_display(display_id: u32) -> Result<image::RgbaImage, String> 
     let height =
         u32::try_from(CGImage::height(Some(&image))).map_err(|_| "Invalid capture height")?;
     validate_image_size(width, height)?;
+    capture_budget(width, height, retained_bytes)?;
     if CGImage::bits_per_pixel(Some(&image)) != 32 || CGImage::bits_per_component(Some(&image)) != 8
     {
         return Err("Unsupported CoreGraphics pixel format".into());
@@ -75,7 +79,10 @@ fn capture_visible_display(display_id: u32) -> Result<image::RgbaImage, String> 
         .checked_mul(2)
         .and_then(|n| n.checked_add(rgba_bytes))
         .ok_or("Capture memory budget exceeded")?;
-    if known_bytes > 512 * 1024 * 1024 {
+    if (known_bytes as u64)
+        .checked_add(retained_bytes)
+        .is_none_or(|n| n > 512 * 1024 * 1024)
+    {
         return Err("Capture memory budget exceeded".into());
     }
     let provider = CGImage::data_provider(Some(&image));
@@ -98,7 +105,11 @@ impl CaptureEngine for NativeCapture {
             .collect()
     }
 
-    fn capture_display(&self, display_id: u32) -> Result<CapturedImage, String> {
+    fn capture_display(
+        &self,
+        display_id: u32,
+        retained_bytes: u64,
+    ) -> Result<CapturedImage, String> {
         #[cfg(target_os = "macos")]
         if !objc2_core_graphics::CGPreflightScreenCaptureAccess()
             && !objc2_core_graphics::CGRequestScreenCaptureAccess()
@@ -111,33 +122,44 @@ impl CaptureEngine for NativeCapture {
             .find(|monitor| monitor.id().ok() == Some(display_id))
             .ok_or("Display disconnected or no longer available; refresh displays")?;
         let metadata = display(&monitor)?;
-        let estimated_pixels = f64::from(metadata.width)
-            * f64::from(metadata.height)
-            * if cfg!(target_os = "macos") {
-                f64::from(metadata.scale_factor).powi(2)
-            } else {
-                1.0
-            };
-        if !estimated_pixels.is_finite() || estimated_pixels > 32_000_000.0 {
-            return Err("Display exceeds this prototype's 32 megapixel capture limit".into());
+        if metadata.width == 0 || metadata.height == 0 {
+            return Err("Invalid display dimensions; refresh displays".into());
         }
         #[cfg(target_os = "windows")]
-        let image = monitor
-            .capture_image()
-            .map_err(|error| format!("Native capture failed: {error}"))?;
+        let estimated = (metadata.width, metadata.height);
         #[cfg(target_os = "macos")]
-        let image = capture_visible_display(display_id)?;
+        let estimated = (
+            u32::try_from(objc2_core_graphics::CGDisplayPixelsWide(display_id))
+                .map_err(|_| "Invalid capture width")?,
+            u32::try_from(objc2_core_graphics::CGDisplayPixelsHigh(display_id))
+                .map_err(|_| "Invalid capture height")?,
+        );
+        capture_budget(estimated.0, estimated.1, retained_bytes)?;
+        #[cfg(target_os = "windows")]
+        let image = super::windows_capture::capture(display_id, metadata.width, metadata.height)?;
+        #[cfg(target_os = "macos")]
+        let image = capture_visible_display(display_id, retained_bytes)?;
         let (width, height) = image.dimensions();
         validate_image_size(width, height)?;
-        let mut png = Cursor::new(Vec::new());
-        image
-            .write_to(&mut png, image::ImageFormat::Png)
-            .map_err(|error| error.to_string())?;
+        let limit = capture_budget(width, height, retained_bytes)?;
+        let mut png = BoundedBuffer::new(limit)?;
+        let reserved = retained_bytes
+            .checked_add((limit as u64) * 2)
+            .ok_or("Capture memory budget exceeded")?;
+        encode(
+            image.as_raw(),
+            width,
+            height,
+            OutputFormat::Png,
+            reserved,
+            &mut png,
+        )?;
+        drop(image);
         Ok(CapturedImage {
             display_id,
             width,
             height,
-            png: png.into_inner(),
+            png: png.finish(),
         })
     }
 }

@@ -1,4 +1,7 @@
 use serde::{Deserialize, Serialize};
+use std::io::{self, Write};
+
+use crate::composition::MAX_SESSION_BYTES;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -32,7 +35,11 @@ pub struct CapturedImage {
 
 pub trait CaptureEngine {
     fn displays(&self) -> Result<Vec<Display>, String>;
-    fn capture_display(&self, display_id: u32) -> Result<CapturedImage, String>;
+    fn capture_display(
+        &self,
+        display_id: u32,
+        retained_bytes: u64,
+    ) -> Result<CapturedImage, String>;
 }
 
 #[derive(Clone, Copy)]
@@ -96,6 +103,7 @@ pub fn bgra_to_rgba(
 pub fn capture_display_checked(
     engine: &impl CaptureEngine,
     display_id: u32,
+    retained_bytes: u64,
 ) -> Result<CapturedImage, String> {
     fn layout(engine: &impl CaptureEngine) -> Result<Vec<Display>, String> {
         let mut displays = engine.displays()?;
@@ -119,7 +127,7 @@ pub fn capture_display_checked(
     if !before.iter().any(|display| display.id == display_id) {
         return Err("Display disconnected or no longer available; refresh displays".into());
     }
-    let image = engine.capture_display(display_id)?;
+    let image = engine.capture_display(display_id, retained_bytes)?;
     let after = layout(engine)?;
     let unchanged = before.len() == after.len()
         && before.iter().zip(&after).all(|(a, b)| {
@@ -143,12 +151,118 @@ pub fn capture_display_checked(
     Ok(image)
 }
 
-/// shortcut: bound the base64 prototype to 32 MP; revisit with binary IPC and profiling.
 pub fn validate_image_size(width: u32, height: u32) -> Result<(), &'static str> {
-    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 32_000_000 {
-        return Err("Image is empty or exceeds the prototype's 32 megapixel limit");
+    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 64_000_000 {
+        return Err("Image is empty or exceeds 64 megapixels");
     }
     Ok(())
+}
+
+fn base64_bytes(bytes: u64) -> Option<u64> {
+    bytes.checked_add(2)?.checked_div(3)?.checked_mul(4)
+}
+
+/// Estimate memory retained by one backend PNG and its current WebView preview.
+pub fn preview_memory(
+    width: u32,
+    height: u32,
+    png_len: usize,
+    png_capacity: usize,
+) -> Result<u64, &'static str> {
+    validate_image_size(width, height)?;
+    if png_capacity < png_len {
+        return Err("Invalid preview buffer");
+    }
+    let base64 = base64_bytes(png_len as u64).ok_or("Capture memory budget exceeded")?;
+    (u64::from(width) * u64::from(height) * 4)
+        .checked_add(
+            (png_capacity as u64)
+                .checked_add(
+                    base64
+                        .checked_mul(4)
+                        .ok_or("Capture memory budget exceeded")?,
+                )
+                .ok_or("Capture memory budget exceeded")?,
+        )
+        .ok_or("Capture memory budget exceeded")
+}
+
+/// Return a safe upper bound for the encoded PNG before allocating capture buffers.
+pub fn capture_budget(width: u32, height: u32, retained_bytes: u64) -> Result<usize, &'static str> {
+    validate_image_size(width, height)?;
+    let rgba = u64::from(width) * u64::from(height) * 4;
+    if retained_bytes
+        .checked_add(rgba * 4)
+        .is_none_or(|n| n > MAX_SESSION_BYTES)
+    {
+        return Err("Capture memory budget exceeded");
+    }
+    let scratch = u64::from(width) * 12 + 8 * 1024 * 1024;
+    let encoding_available = MAX_SESSION_BYTES
+        .checked_sub(retained_bytes)
+        .and_then(|n| n.checked_sub(rgba))
+        .and_then(|n| n.checked_sub(scratch))
+        .ok_or("Capture memory budget exceeded")?
+        / 2;
+    let response_available = MAX_SESSION_BYTES
+        .checked_sub(retained_bytes)
+        .and_then(|n| n.checked_sub(rgba))
+        .and_then(|n| n.checked_sub(16 * 1024 * 1024))
+        .ok_or("Capture memory budget exceeded")?;
+    let mut low = 0_u64;
+    let mut high = encoding_available.min(rgba * 2 + 1024 * 1024);
+    while low < high {
+        let candidate = low + (high - low).div_ceil(2);
+        let needed = base64_bytes(candidate)
+            .and_then(|n| n.checked_mul(6))
+            .and_then(|n| n.checked_add(candidate));
+        if needed.is_some_and(|n| n <= response_available) {
+            low = candidate;
+        } else {
+            high = candidate - 1;
+        }
+    }
+    if low < 1024 {
+        return Err("Capture memory budget exceeded");
+    }
+    usize::try_from(low).map_err(|_| "Capture memory budget exceeded")
+}
+
+pub struct BoundedBuffer {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+
+impl BoundedBuffer {
+    pub fn new(limit: usize) -> Result<Self, &'static str> {
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(limit)
+            .map_err(|_| "Could not allocate capture buffer")?;
+        if bytes.capacity() > limit {
+            return Err("Capture memory budget exceeded");
+        }
+        Ok(Self { bytes, limit })
+    }
+
+    pub fn finish(mut self) -> Vec<u8> {
+        self.bytes.shrink_to_fit();
+        self.bytes
+    }
+}
+
+impl Write for BoundedBuffer {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        if buffer.len() > self.limit - self.bytes.len() {
+            return Err(io::Error::other("Capture memory budget exceeded"));
+        }
+        self.bytes.extend_from_slice(buffer);
+        Ok(buffer.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -174,7 +288,7 @@ mod tests {
             .clone())
         }
 
-        fn capture_display(&self, display_id: u32) -> Result<CapturedImage, String> {
+        fn capture_display(&self, display_id: u32, _: u64) -> Result<CapturedImage, String> {
             Ok(CapturedImage {
                 display_id,
                 width: 2,
@@ -208,7 +322,7 @@ mod tests {
             after: vec![b.clone(), a.clone()],
             calls: Cell::new(0),
         };
-        assert!(capture_display_checked(&engine, 1).is_ok());
+        assert!(capture_display_checked(&engine, 1, 0).is_ok());
         for changed in [
             Display { x: 0, ..a.clone() },
             Display {
@@ -225,14 +339,14 @@ mod tests {
                 after: vec![changed, b.clone()],
                 calls: Cell::new(0),
             };
-            assert!(capture_display_checked(&engine, 1).is_err());
+            assert!(capture_display_checked(&engine, 1, 0).is_err());
         }
         let engine = TestCapture {
             before: vec![a.clone(), b],
             after: vec![a],
             calls: Cell::new(0),
         };
-        assert!(capture_display_checked(&engine, 1).is_err());
+        assert!(capture_display_checked(&engine, 1, 0).is_err());
     }
 
     #[test]
@@ -250,22 +364,29 @@ mod tests {
                 after: displays,
                 calls: Cell::new(0),
             };
-            assert!(capture_display_checked(&engine, 1).is_err());
+            assert!(capture_display_checked(&engine, 1, 0).is_err());
         }
         let engine = TestCapture {
             before: vec![display(1)],
             after: vec![display(1)],
             calls: Cell::new(0),
         };
-        assert!(capture_display_checked(&engine, 2).is_err());
+        assert!(capture_display_checked(&engine, 2, 0).is_err());
     }
 
     #[test]
     fn bounds_image_memory_without_integer_overflow() {
-        assert!(validate_image_size(8000, 4000).is_ok());
-        assert!(validate_image_size(8000, 4001).is_err());
+        assert!(validate_image_size(8000, 8000).is_ok());
+        assert!(validate_image_size(8001, 8000).is_err());
         assert!(validate_image_size(0, 1).is_err());
         assert!(validate_image_size(u32::MAX, u32::MAX).is_err());
+        assert!(capture_budget(7680, 4320, 0).is_ok());
+        assert!(capture_budget(7680, 4320, 8 * 1024 * 1024).is_err());
+        assert!(capture_budget(1, 1, u64::MAX).is_err());
+        let mut buffer = BoundedBuffer::new(3).unwrap();
+        buffer.write_all(&[1, 2, 3]).unwrap();
+        assert!(buffer.write_all(&[4]).is_err());
+        assert_eq!(buffer.finish(), [1, 2, 3]);
     }
 
     #[test]
