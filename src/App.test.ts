@@ -246,6 +246,189 @@ describe("capture preview", () => {
     expect(desktop.invoke).toHaveBeenCalledWith("exit_app");
   });
 
+  it("shows shortcut conflicts without claiming settings were saved", async () => {
+    const settings = {
+      shortcutEnabled: true,
+      shortcut: "CommandOrControl+Shift+Digit9",
+      defaultFormat: "png",
+      alwaysOnTop: false,
+    };
+    const status = {
+      settings,
+      configError: null,
+      shortcutError: null,
+      warning: null,
+      shortcutActive: true,
+      initializing: false,
+      onTopActive: false,
+    };
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "get_settings") return Promise.resolve(status);
+      if (command === "save_settings")
+        return Promise.resolve({
+          ...status,
+          shortcutError: "shortcut occupied",
+        });
+      return Promise.resolve();
+    });
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("设置").click());
+    await act(async () => button("保存设置").click());
+    expect(container.textContent).toContain("shortcut occupied");
+    expect(container.textContent).not.toContain("设置已保存。");
+    expect(
+      container.querySelector<HTMLInputElement>('input[maxlength="100"]')
+        ?.value,
+    ).toBe(settings.shortcut);
+  });
+
+  it("reports a startup shortcut conflict while keeping capture available", async () => {
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "get_settings")
+        return Promise.resolve({
+          settings: {
+            shortcutEnabled: true,
+            shortcut: "CommandOrControl+Shift+Digit9",
+            defaultFormat: "png",
+            alwaysOnTop: false,
+          },
+          configError: null,
+          shortcutError: "快捷键被占用",
+          warning: null,
+          shortcutActive: false,
+          initializing: false,
+          onTopActive: false,
+        });
+      if (command === "list_displays") return Promise.resolve([display]);
+      if (command === "capture_display") return Promise.resolve(capture);
+      return Promise.resolve();
+    });
+    await act(async () => root.render(createElement(App)));
+    expect(container.textContent).toContain("快捷键被占用");
+    await act(async () => button("刷新显示器").click());
+    await act(async () => button("截取此屏幕").click());
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(
+      "first",
+    );
+  });
+
+  it("does not claim an old shortcut works when rollback is uncertain", async () => {
+    const settings = {
+      shortcutEnabled: true,
+      shortcut: "CommandOrControl+Shift+Digit9",
+      defaultFormat: "png",
+      alwaysOnTop: false,
+    };
+    const status = {
+      settings,
+      configError: null,
+      shortcutError: null,
+      warning: null,
+      shortcutActive: true,
+      initializing: false,
+      onTopActive: false,
+    };
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "get_settings") return Promise.resolve(status);
+      if (command === "save_settings")
+        return Promise.resolve({
+          ...status,
+          shortcutActive: false,
+          shortcutError: "系统注册状态无法确认",
+        });
+      return Promise.resolve();
+    });
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("设置").click());
+    await act(async () => button("保存设置").click());
+    expect(container.textContent).toContain("系统注册状态无法确认");
+    expect(container.textContent).toContain("快捷键未生效");
+    expect(container.textContent).not.toContain("快捷键已生效");
+  });
+
+  it("disables settings writes when the existing configuration cannot be read", async () => {
+    desktop.invoke.mockImplementation((command: string) =>
+      command === "get_settings"
+        ? Promise.resolve({
+            settings: {
+              shortcutEnabled: true,
+              shortcut: "CommandOrControl+Shift+Digit9",
+              defaultFormat: "png",
+              alwaysOnTop: false,
+            },
+            configError: "unsupported version",
+            shortcutError: null,
+            warning: null,
+            shortcutActive: false,
+            initializing: false,
+            onTopActive: false,
+          })
+        : Promise.resolve(),
+    );
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("设置").click());
+    expect(container.textContent).toContain("unsupported version");
+    expect(button("保存设置").disabled).toBe(true);
+    expect(
+      desktop.invoke.mock.calls.some(
+        ([command]) => command === "save_settings",
+      ),
+    ).toBe(false);
+  });
+
+  it("applies a saved default format and disabled shortcut", async () => {
+    const initial = {
+      shortcutEnabled: true,
+      shortcut: "CommandOrControl+Shift+Digit9",
+      defaultFormat: "png",
+      alwaysOnTop: false,
+    };
+    const status = {
+      settings: initial,
+      configError: null,
+      shortcutError: null,
+      warning: null,
+      shortcutActive: true,
+      initializing: false,
+      onTopActive: false,
+    };
+    desktop.invoke.mockImplementation(
+      (command: string, args?: { requested: typeof initial }) => {
+        if (command === "get_settings") return Promise.resolve(status);
+        if (command === "save_settings")
+          return Promise.resolve({
+            ...status,
+            settings: args?.requested,
+            shortcutActive: false,
+          });
+        if (command === "list_displays") return Promise.resolve([display]);
+        if (command === "capture_display") return Promise.resolve(capture);
+        return Promise.resolve();
+      },
+    );
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("设置").click());
+    const toggle = container.querySelector<HTMLInputElement>(
+      'input[type="checkbox"]',
+    )!;
+    await act(async () => toggle.click());
+    const format = [...container.querySelectorAll("select")].find(
+      (element) => element.value === "png",
+    )!;
+    await act(async () => {
+      format.value = "jpeg";
+      format.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => button("保存设置").click());
+    expect(desktop.invoke).toHaveBeenCalledWith("save_settings", {
+      requested: { ...initial, shortcutEnabled: false, defaultFormat: "jpeg" },
+    });
+    expect(container.textContent).toContain("设置已保存。");
+    await act(async () => button("刷新显示器").click());
+    await act(async () => button("截取此屏幕").click());
+    expect(button("保存 JPG").classList.contains("primary")).toBe(true);
+  });
+
   it("allows a display-list error to be retried and keeps capture disabled for an empty list", async () => {
     let listCalls = 0;
     desktop.invoke.mockImplementation((command: string) => {

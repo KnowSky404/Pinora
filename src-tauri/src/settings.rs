@@ -1,0 +1,364 @@
+use std::sync::Mutex;
+
+use pinora_core::{
+    config::{Settings, SettingsStore},
+    output::OutputFormat,
+    shortcut::{change_shortcut, ShortcutLatch, ShortcutRegistration},
+};
+use serde::{Deserialize, Serialize};
+use tauri::{App, AppHandle, Emitter, Manager, WebviewWindow};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+use crate::lifecycle;
+
+struct Runtime {
+    settings: Settings,
+    store: Option<SettingsStore>,
+    registered: Vec<Shortcut>,
+    active: Option<Shortcut>,
+    config_error: Option<String>,
+    shortcut_error: Option<String>,
+    warning: Option<String>,
+    plugin_ready: bool,
+    initializing: bool,
+}
+
+impl Default for Runtime {
+    fn default() -> Self {
+        Self {
+            settings: Settings::default(),
+            store: None,
+            registered: Vec::new(),
+            active: None,
+            config_error: None,
+            shortcut_error: None,
+            warning: None,
+            plugin_ready: false,
+            initializing: true,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct SettingsState {
+    runtime: Mutex<Runtime>,
+    latch: ShortcutLatch,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EditableSettings {
+    shortcut_enabled: bool,
+    shortcut: String,
+    default_format: OutputFormat,
+    always_on_top: bool,
+}
+
+impl From<&Settings> for EditableSettings {
+    fn from(settings: &Settings) -> Self {
+        Self {
+            shortcut_enabled: settings.shortcut_enabled,
+            shortcut: settings.shortcut.clone(),
+            default_format: settings.default_format,
+            always_on_top: settings.always_on_top,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsStatus {
+    settings: EditableSettings,
+    config_error: Option<String>,
+    shortcut_error: Option<String>,
+    warning: Option<String>,
+    shortcut_active: bool,
+    initializing: bool,
+    on_top_active: Option<bool>,
+}
+
+fn status(runtime: &Runtime, window: &WebviewWindow) -> SettingsStatus {
+    SettingsStatus {
+        settings: (&runtime.settings).into(),
+        config_error: runtime.config_error.clone(),
+        shortcut_error: runtime.shortcut_error.clone(),
+        warning: runtime.warning.clone(),
+        shortcut_active: runtime.active.is_some(),
+        initializing: runtime.initializing,
+        on_top_active: window.is_always_on_top().ok(),
+    }
+}
+
+fn changed(app: &AppHandle) {
+    let _ = app.emit_to("main", "pinora://settings-changed", ());
+}
+
+fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri_plugin_global_shortcut::Builder::new()
+        .with_handler(|app, shortcut, event| {
+            let state = app.state::<SettingsState>();
+            if state
+                .latch
+                .event(shortcut.id(), event.state == ShortcutState::Pressed)
+            {
+                lifecycle::request_capture(app, false);
+            }
+        })
+        .build()
+}
+
+pub fn setup(app: &App) {
+    let state = app.state::<SettingsState>();
+    let mut runtime = match state.runtime.lock() {
+        Ok(runtime) => runtime,
+        Err(_) => return,
+    };
+    match app.path().app_config_dir() {
+        Ok(dir) => {
+            let path = dir.join("settings.json");
+            match SettingsStore::load(path.clone()) {
+                Ok((store, settings)) => {
+                    runtime.settings = settings;
+                    runtime.store = Some(store);
+                }
+                Err(error) => {
+                    runtime.config_error = Some(format!(
+                        "无法读取设置文件 {}：{error}；原文件未被覆盖。",
+                        path.display()
+                    ))
+                }
+            }
+        }
+        Err(error) => runtime.config_error = Some(format!("无法定位应用配置目录：{error}")),
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        if let Err(error) = window.set_always_on_top(runtime.settings.always_on_top) {
+            runtime.warning = Some(format!("无法应用窗口置顶设置：{error}"));
+        }
+    }
+    drop(runtime);
+    let handle = app.handle().clone();
+    let callback = handle.clone();
+    if let Err(error) = handle.run_on_main_thread(move || initialize_plugin(callback)) {
+        let state = app.state::<SettingsState>();
+        if let Ok(mut runtime) = state.runtime.lock() {
+            runtime.initializing = false;
+            runtime.shortcut_error = Some(format!("无法初始化全局快捷键：{error}"));
+        };
+    }
+}
+
+fn initialize_plugin(app: AppHandle) {
+    let result = app.plugin(plugin()).map_err(|error| error.to_string());
+    std::thread::spawn(move || finish_initialization(app, result));
+}
+
+fn finish_initialization(app: AppHandle, result: Result<(), String>) {
+    let state = app.state::<SettingsState>();
+    let mut runtime = match state.runtime.lock() {
+        Ok(runtime) => runtime,
+        Err(_) => return,
+    };
+    match result {
+        Err(error) => {
+            runtime.initializing = false;
+            runtime.shortcut_error = Some(format!("无法初始化全局快捷键：{error}"));
+            drop(runtime);
+            changed(&app);
+        }
+        Ok(()) => {
+            runtime.plugin_ready = true;
+            if runtime.config_error.is_some() || !runtime.settings.shortcut_enabled {
+                runtime.initializing = false;
+                drop(runtime);
+                changed(&app);
+                return;
+            }
+            let parsed = runtime.settings.shortcut.parse::<Shortcut>();
+            match parsed {
+                Err(error) => {
+                    runtime.initializing = false;
+                    runtime.shortcut_error = Some(format!("快捷键无效：{error}"));
+                    drop(runtime);
+                    changed(&app);
+                }
+                Ok(shortcut) => {
+                    if lifecycle::is_quitting(&app) {
+                        runtime.shortcut_error =
+                            Some("退出确认期间未注册快捷键；可在设置中重试。".into());
+                    } else {
+                        match app.global_shortcut().register(shortcut) {
+                            Ok(()) => {
+                                runtime.registered.push(shortcut);
+                                runtime.active = Some(shortcut);
+                                state.latch.set_active(Some(shortcut.id()));
+                            }
+                            Err(error) => {
+                                runtime.shortcut_error = Some(format!("快捷键未生效：{error}"))
+                            }
+                        }
+                    }
+                    runtime.initializing = false;
+                    drop(runtime);
+                    changed(&app);
+                }
+            }
+        }
+    }
+}
+
+struct Registry<'a> {
+    app: &'a AppHandle,
+    registered: &'a mut Vec<Shortcut>,
+}
+
+impl ShortcutRegistration<Shortcut> for Registry<'_> {
+    fn register(&mut self, shortcut: &Shortcut) -> Result<(), String> {
+        self.app
+            .global_shortcut()
+            .register(*shortcut)
+            .map_err(|error| error.to_string())?;
+        self.registered.push(*shortcut);
+        Ok(())
+    }
+    fn unregister(&mut self, shortcut: &Shortcut) -> Result<(), String> {
+        self.app
+            .global_shortcut()
+            .unregister(*shortcut)
+            .map_err(|error| error.to_string())?;
+        self.registered.retain(|value| value != shortcut);
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub async fn get_settings(app: AppHandle, window: WebviewWindow) -> Result<SettingsStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<SettingsState>();
+        let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+        Ok(status(&runtime, &window))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn save_settings(
+    app: AppHandle,
+    window: WebviewWindow,
+    requested: EditableSettings,
+) -> Result<SettingsStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if lifecycle::is_quitting(&app) {
+            return Err("The application is exiting".into());
+        }
+        let state = app.state::<SettingsState>();
+        let mut runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+        if runtime.initializing {
+            return Err("快捷键仍在初始化，请稍后重试。".into());
+        }
+        if let Some(error) = &runtime.config_error {
+            return Err(error.clone());
+        }
+        let mut candidate = runtime.settings.clone();
+        candidate.shortcut_enabled = requested.shortcut_enabled;
+        candidate.shortcut = requested.shortcut;
+        candidate.default_format = requested.default_format;
+        candidate.always_on_top = requested.always_on_top;
+        candidate.validate().map_err(str::to_owned)?;
+        let next = if candidate.shortcut_enabled {
+            if !runtime.plugin_ready {
+                return Err("全局快捷键不可用；可先关闭快捷键并保存其他设置。".into());
+            }
+            Some(
+                candidate
+                    .shortcut
+                    .parse::<Shortcut>()
+                    .map_err(|error| format!("快捷键无效：{error}"))?,
+            )
+        } else {
+            None
+        };
+        let old = runtime.active;
+        if runtime.plugin_ready {
+            let extras: Vec<Shortcut> = runtime
+                .registered
+                .iter()
+                .copied()
+                .filter(|value| Some(*value) != old)
+                .collect();
+            for extra in extras {
+                app.global_shortcut()
+                    .unregister(extra)
+                    .map_err(|error| format!("无法清理多余的快捷键：{error}"))?;
+                runtime.registered.retain(|value| *value != extra);
+            }
+        }
+        let previous = runtime.settings.clone();
+        let change = {
+            let Runtime {
+                store, registered, ..
+            } = &mut *runtime;
+            let store = store.as_mut().ok_or("Settings storage unavailable")?;
+            let mut registry = Registry {
+                app: &app,
+                registered,
+            };
+            change_shortcut(old.as_ref(), next.as_ref(), &mut registry, |new| {
+                store.save(if new { &candidate } else { &previous })
+            })
+        };
+        if change.use_new {
+            runtime.settings = candidate;
+            runtime.active = next;
+            state.latch.set_active(next.map(|shortcut| shortcut.id()));
+        } else if change.old_uncertain {
+            runtime.active = None;
+            state.latch.set_active(None);
+        }
+        runtime.shortcut_error = change.error.map(|error| {
+            if change.old_uncertain && !change.use_new {
+                format!("{error}；系统注册状态无法确认，应用当前不响应旧快捷键。")
+            } else {
+                error
+            }
+        });
+        runtime.warning = change.warning;
+        if change.rollback_failed {
+            let path = runtime
+                .store
+                .as_ref()
+                .map(|store| store.path().display().to_string())
+                .unwrap_or_default();
+            runtime.config_error = Some(format!(
+                "设置回滚失败，磁盘文件状态可能已变化；请检查 {path} 后重启应用。"
+            ));
+        }
+        if change.use_new {
+            if let Err(error) = window.set_always_on_top(runtime.settings.always_on_top) {
+                let warning = format!("设置已保存，但无法应用窗口置顶：{error}");
+                runtime.warning = Some(match runtime.warning.take() {
+                    Some(previous) => format!("{previous}；{warning}"),
+                    None => warning,
+                });
+            }
+        }
+        Ok(status(&runtime, &window))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+pub fn shutdown(app: &AppHandle) {
+    let state = app.state::<SettingsState>();
+    if let Ok(mut runtime) = state.runtime.lock() {
+        state.latch.set_active(None);
+        if runtime.plugin_ready {
+            for shortcut in &runtime.registered {
+                let _ = app.global_shortcut().unregister(*shortcut);
+            }
+        }
+        runtime.active = None;
+        runtime.registered.clear();
+    };
+}

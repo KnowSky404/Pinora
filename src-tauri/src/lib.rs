@@ -2,6 +2,7 @@ mod lifecycle;
 mod output;
 mod platform;
 mod selection;
+mod settings;
 mod window;
 
 use std::sync::{
@@ -97,6 +98,10 @@ async fn capture(
         let _guard = lock
             .try_lock()
             .map_err(|_| "A capture is already running")?;
+        let app = window.app_handle().clone();
+        if lifecycle::is_quitting(&app) {
+            return Err("The application is exiting".into());
+        }
         let retained = {
             let current = preview.lock().map_err(|_| "Preview state unavailable")?;
             match current.as_ref() {
@@ -109,7 +114,6 @@ async fn capture(
                 None => 0,
             }
         };
-        let app = window.app_handle().clone();
         let captured = with_window_hidden(&window::TauriPreview(window.clone()), || {
             let selected = match mode {
                 CaptureMode::Display(id) => Some(id),
@@ -213,8 +217,10 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(CaptureState::default())
         .manage(lifecycle::Lifecycle::default())
+        .manage(settings::SettingsState::default())
         .setup(|app| {
             lifecycle::setup(app);
+            settings::setup(app);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -240,7 +246,9 @@ pub fn run() {
             lifecycle::runtime_status,
             lifecycle::hide_main,
             lifecycle::external_capture_failed,
-            lifecycle::exit_app
+            lifecycle::exit_app,
+            settings::get_settings,
+            settings::save_settings
         ])
         .build(tauri::generate_context!())
         .expect("Pinora desktop runtime failed")

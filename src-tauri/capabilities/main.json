@@ -11,6 +11,8 @@
     "allow-hide-main",
     "allow-external-capture-failed",
     "allow-exit-app",
+    "allow-get-settings",
+    "allow-save-settings",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-set-preview-on-top",

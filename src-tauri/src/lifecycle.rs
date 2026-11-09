@@ -15,7 +15,7 @@ use tauri::{
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
-use crate::{platform, CaptureState};
+use crate::{platform, settings, CaptureState};
 
 #[derive(Default)]
 pub struct Lifecycle {
@@ -100,6 +100,9 @@ fn show_main(app: &AppHandle, settings: bool) {
 pub fn request_capture(app: &AppHandle, current_screen: bool) {
     let app = app.clone();
     std::thread::spawn(move || {
+        if is_quitting(&app) {
+            return;
+        }
         let capture = app.state::<CaptureState>();
         if capture.gate.try_lock().is_err() {
             return;
@@ -171,6 +174,10 @@ pub fn exit_requested(app: &AppHandle, api: &tauri::ExitRequestApi) {
     }
 }
 
+pub fn is_quitting(app: &AppHandle) -> bool {
+    app.state::<Lifecycle>().quitting.load(Ordering::Acquire)
+}
+
 pub fn request_exit(app: &AppHandle) {
     if app
         .state::<Lifecycle>()
@@ -227,8 +234,9 @@ pub fn request_exit(app: &AppHandle) {
                 return;
             }
         }
-        lifecycle.allow_exit.store(true, Ordering::Release);
         drop(guard);
+        settings::shutdown(&app);
+        lifecycle.allow_exit.store(true, Ordering::Release);
         app.exit(0);
     });
 }

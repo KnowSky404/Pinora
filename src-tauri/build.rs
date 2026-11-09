@@ -16,6 +16,8 @@ fn main() {
             "hide_main",
             "external_capture_failed",
             "exit_app",
+            "get_settings",
+            "save_settings",
         ]),
     ))
     .expect("Failed to build Pinora application manifest");

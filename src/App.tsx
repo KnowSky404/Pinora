@@ -1,7 +1,13 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { preferredDisplay, type Capture, type Display } from "./contracts";
+import {
+  preferredDisplay,
+  type Capture,
+  type Display,
+  type EditableSettings,
+  type SettingsStatus,
+} from "./contracts";
 
 type CaptureRequest = {
   kind: "display" | "desktop" | "region";
@@ -24,6 +30,20 @@ export function App() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [trayError, setTrayError] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsStatus, setSettingsStatus] = useState<SettingsStatus>();
+  const [settingsDraft, setSettingsDraft] = useState<EditableSettings>();
+  const [settingsError, setSettingsError] = useState("");
+  const [settingsMessage, setSettingsMessage] = useState("");
+  const settingsSequence = useRef(0);
+  const settingsHeading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (settingsOpen) {
+      settingsHeading.current?.scrollIntoView?.({ block: "start" });
+      settingsHeading.current?.focus();
+    }
+  }, [settingsOpen]);
 
   async function run(action: () => Promise<void>) {
     if (busyRef.current) return;
@@ -98,12 +118,40 @@ export function App() {
     }
   }
 
+  async function refreshSettings(resetDraft: boolean) {
+    const sequence = ++settingsSequence.current;
+    try {
+      const result = await invoke<SettingsStatus>("get_settings");
+      if (!result || sequence !== settingsSequence.current) return;
+      setSettingsStatus(result);
+      setSettingsDraft((previous) =>
+        resetDraft || !previous ? result.settings : previous,
+      );
+      if (result.onTopActive !== null) setOnTop(result.onTopActive);
+      setSettingsError("");
+    } catch (cause) {
+      if (sequence === settingsSequence.current)
+        setSettingsError(String(cause));
+    }
+  }
+
+  function openSettings() {
+    if (settingsOpen) {
+      settingsHeading.current?.scrollIntoView?.({ block: "start" });
+      settingsHeading.current?.focus();
+      return;
+    }
+    setSettingsOpen(true);
+    setSettingsMessage("");
+    void refreshSettings(true);
+  }
+
   const onExternalCapture = useEffectEvent((request: CaptureRequest) =>
     requestCapture(request),
   );
-  const onOpenSettings = useEffectEvent(() =>
-    setMessage("设置功能正在准备中。"),
-  );
+  const onOpenSettings = useEffectEvent(openSettings);
+  const onSettingsChanged = useEffectEvent(() => void refreshSettings(false));
+  const onInitialSettings = useEffectEvent(() => void refreshSettings(true));
   useEffect(() => {
     if (!desktop) return;
     let active = true;
@@ -113,6 +161,7 @@ export function App() {
         onExternalCapture(event.payload),
       ),
       listen("pinora://open-settings", () => onOpenSettings()),
+      listen("pinora://settings-changed", () => onSettingsChanged()),
     ]) {
       void pending
         .then((unlisten) => {
@@ -132,6 +181,9 @@ export function App() {
       .catch((cause: unknown) => {
         if (active) setTrayError(String(cause));
       });
+    void Promise.resolve().then(() => {
+      if (active) onInitialSettings();
+    });
     return () => {
       active = false;
       unlisteners.forEach((unlisten) => unlisten());
@@ -154,6 +206,9 @@ export function App() {
         >
           退出
         </button>
+        <button disabled={!desktop} onClick={openSettings}>
+          设置
+        </button>
       </header>
       <section aria-labelledby="capture-heading">
         <h2 id="capture-heading">屏幕截图</h2>
@@ -166,6 +221,21 @@ export function App() {
         {trayError && (
           <p className="error" role="alert">
             常驻入口异常，请使用主窗口退出：{trayError}
+          </p>
+        )}
+        {!settingsOpen && settingsStatus?.configError && (
+          <p className="error" role="alert">
+            {settingsStatus.configError}
+          </p>
+        )}
+        {!settingsOpen && settingsStatus?.shortcutError && (
+          <p className="error" role="alert">
+            {settingsStatus.shortcutError}；可打开设置查看。
+          </p>
+        )}
+        {!settingsOpen && settingsStatus?.warning && (
+          <p className="notice" role="status">
+            {settingsStatus.warning}
           </p>
         )}
         <div className="toolbar" aria-busy={busy}>
@@ -298,7 +368,11 @@ export function App() {
               {(["png", "jpeg"] as const).map((format) => (
                 <button
                   key={format}
-                  className={format === "png" ? "primary" : undefined}
+                  className={
+                    format === (settingsStatus?.settings.defaultFormat ?? "png")
+                      ? "primary"
+                      : undefined
+                  }
                   disabled={busy}
                   onClick={() =>
                     void run(async () => {
@@ -310,6 +384,9 @@ export function App() {
                   }
                 >
                   {format === "png" ? "保存 PNG" : "保存 JPG"}
+                  {format === (settingsStatus?.settings.defaultFormat ?? "png")
+                    ? "（默认）"
+                    : ""}
                 </button>
               ))}
               <button
@@ -330,9 +407,151 @@ export function App() {
           <div className="empty">你的下一张截图，从这里开始。</div>
         )}
       </section>
+      {settingsOpen && (
+        <section aria-labelledby="settings-heading">
+          <h2 id="settings-heading" ref={settingsHeading} tabIndex={-1}>
+            设置
+          </h2>
+          {settingsStatus?.configError && (
+            <p className="error" role="alert">
+              {settingsStatus.configError}
+            </p>
+          )}
+          {settingsStatus?.shortcutError && (
+            <p className="error" role="alert">
+              {settingsStatus.shortcutError}
+            </p>
+          )}
+          {settingsStatus?.warning && (
+            <p className="notice" role="status">
+              {settingsStatus.warning}
+            </p>
+          )}
+          {settingsError && (
+            <p className="error" role="alert">
+              {settingsError}
+            </p>
+          )}
+          {settingsMessage && <p role="status">{settingsMessage}</p>}
+          {settingsDraft && settingsStatus ? (
+            <>
+              <p>
+                {settingsStatus.initializing
+                  ? "正在初始化快捷键…"
+                  : settingsStatus.shortcutActive
+                    ? "快捷键已生效。"
+                    : settingsDraft.shortcutEnabled
+                      ? "快捷键未生效；主窗口和托盘仍可使用。"
+                      : "快捷键已关闭。"}
+              </p>
+              <div className="settings-fields">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={settingsDraft.shortcutEnabled}
+                    onChange={(event) =>
+                      setSettingsDraft({
+                        ...settingsDraft,
+                        shortcutEnabled: event.target.checked,
+                      })
+                    }
+                  />
+                  启用区域截图快捷键
+                </label>
+                <label>
+                  快捷键
+                  <input
+                    value={settingsDraft.shortcut}
+                    maxLength={100}
+                    onChange={(event) =>
+                      setSettingsDraft({
+                        ...settingsDraft,
+                        shortcut: event.target.value,
+                      })
+                    }
+                  />
+                </label>
+                <p className="hint">
+                  默认 Windows 为 Ctrl+Shift+9，macOS 为
+                  Command+Shift+9；可输入例如 CommandOrControl+Shift+Digit9。
+                </p>
+                <label>
+                  默认保存格式
+                  <select
+                    value={settingsDraft.defaultFormat}
+                    onChange={(event) =>
+                      setSettingsDraft({
+                        ...settingsDraft,
+                        defaultFormat: event.target
+                          .value as EditableSettings["defaultFormat"],
+                      })
+                    }
+                  >
+                    <option value="png">PNG</option>
+                    <option value="jpeg">JPG</option>
+                  </select>
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={settingsDraft.alwaysOnTop}
+                    onChange={(event) =>
+                      setSettingsDraft({
+                        ...settingsDraft,
+                        alwaysOnTop: event.target.checked,
+                      })
+                    }
+                  />
+                  默认窗口置顶
+                </label>
+              </div>
+              <div className="toolbar">
+                <button
+                  className="primary"
+                  disabled={
+                    busy ||
+                    !!settingsStatus.configError ||
+                    settingsStatus.initializing
+                  }
+                  onClick={() =>
+                    void run(async () => {
+                      const sequence = ++settingsSequence.current;
+                      setSettingsError("");
+                      setSettingsMessage("");
+                      try {
+                        const result = await invoke<SettingsStatus>(
+                          "save_settings",
+                          { requested: settingsDraft },
+                        );
+                        if (sequence !== settingsSequence.current) return;
+                        setSettingsStatus(result);
+                        setSettingsDraft(result.settings);
+                        if (result.onTopActive !== null)
+                          setOnTop(result.onTopActive);
+                        if (!result.shortcutError)
+                          setSettingsMessage("设置已保存。");
+                      } catch (cause) {
+                        if (sequence === settingsSequence.current)
+                          setSettingsError(String(cause));
+                      }
+                    })
+                  }
+                >
+                  保存设置
+                </button>
+                <button disabled={busy} onClick={() => setSettingsOpen(false)}>
+                  关闭设置
+                </button>
+              </div>
+            </>
+          ) : (
+            <p>正在读取设置…</p>
+          )}
+        </section>
+      )}
       <footer>
-        快捷键、设置、独立贴图与 OCR
-        尚未实现。截图、复制和保存仍需真机验收；远程 OCR 未接入，不会上传截图。
+        独立贴图与 OCR 尚未实现。截图、快捷键、托盘和输出仍需真机验收；远程 OCR
+        未接入，不会上传截图。
       </footer>
     </main>
   );

@@ -19,6 +19,23 @@ export interface Capture {
   pngBase64: string;
 }
 
+export interface EditableSettings {
+  shortcutEnabled: boolean;
+  shortcut: string;
+  defaultFormat: "png" | "jpeg";
+  alwaysOnTop: boolean;
+}
+
+export interface SettingsStatus {
+  settings: EditableSettings;
+  configError: string | null;
+  shortcutError: string | null;
+  warning: string | null;
+  shortcutActive: boolean;
+  initializing: boolean;
+  onTopActive: boolean | null;
+}
+
 export function preferredDisplay(displays: Display[]): number | undefined {
   return (displays.find((display) => display.primary) ?? displays[0])?.id;
 }

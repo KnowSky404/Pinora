@@ -87,6 +87,10 @@ pub struct SettingsStore {
 }
 
 impl SettingsStore {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub fn load(path: PathBuf) -> Result<(Self, Settings), String> {
         let original = read_file(&path)?;
         let settings = match &original {
