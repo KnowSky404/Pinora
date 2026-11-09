@@ -1,0 +1,200 @@
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import "./selection.css";
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface DesktopRect extends Point {
+  width: number;
+  height: number;
+}
+
+interface Props {
+  desktop: DesktopRect;
+  displays: DesktopRect[];
+  initialCursor: Point;
+  onConfirm: (start: Point, end: Point) => void;
+  onCancel: () => void;
+}
+
+function clamp(point: Point, desktop: DesktopRect): Point {
+  return {
+    x: Math.max(
+      desktop.x,
+      Math.min(desktop.x + desktop.width, Math.round(point.x)),
+    ),
+    y: Math.max(
+      desktop.y,
+      Math.min(desktop.y + desktop.height, Math.round(point.y)),
+    ),
+  };
+}
+
+function rect(start: Point, end: Point): DesktopRect {
+  return {
+    x: Math.min(start.x, end.x),
+    y: Math.min(start.y, end.y),
+    width: Math.abs(end.x - start.x),
+    height: Math.abs(end.y - start.y),
+  };
+}
+
+function containsPixels(
+  selection: DesktopRect,
+  displays: DesktopRect[],
+): boolean {
+  return (
+    selection.width > 0 &&
+    selection.height > 0 &&
+    displays.some(
+      (display) =>
+        Math.max(selection.x, display.x) <
+          Math.min(selection.x + selection.width, display.x + display.width) &&
+        Math.max(selection.y, display.y) <
+          Math.min(selection.y + selection.height, display.y + display.height),
+    )
+  );
+}
+
+export function SelectionOverlay({
+  desktop,
+  displays,
+  initialCursor,
+  onConfirm,
+  onCancel,
+}: Props) {
+  const surface = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState(() => ({
+    cursor: clamp(initialCursor, desktop),
+    anchor: null as Point | null,
+    dragging: false,
+  }));
+  const current = useRef(state);
+  const selection = state.anchor && rect(state.anchor, state.cursor);
+  const valid = selection !== null && containsPixels(selection, displays);
+
+  useEffect(() => {
+    surface.current?.focus();
+  }, []);
+
+  function update(next: typeof state) {
+    current.current = next;
+    setState(next);
+  }
+
+  function fromPointer(event: PointerEvent<HTMLDivElement>): Point {
+    const box = event.currentTarget.getBoundingClientRect();
+    if (box.width <= 0 || box.height <= 0) return current.current.cursor;
+    return clamp(
+      {
+        x: desktop.x + ((event.clientX - box.left) / box.width) * desktop.width,
+        y:
+          desktop.y + ((event.clientY - box.top) / box.height) * desktop.height,
+      },
+      desktop,
+    );
+  }
+
+  return (
+    <div
+      ref={surface}
+      className={`selection-overlay${selection ? " has-selection" : ""}`}
+      tabIndex={0}
+      role="dialog"
+      aria-modal="true"
+      aria-label="截图区域选择"
+      aria-describedby="selection-help"
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        const point = fromPointer(event);
+        event.currentTarget.setPointerCapture(event.pointerId);
+        update({ cursor: point, anchor: point, dragging: true });
+      }}
+      onPointerMove={(event) => {
+        if (current.current.dragging)
+          update({ ...current.current, cursor: fromPointer(event) });
+      }}
+      onPointerUp={(event) => {
+        if (current.current.dragging)
+          update({
+            ...current.current,
+            cursor: fromPointer(event),
+            dragging: false,
+          });
+      }}
+      onPointerCancel={onCancel}
+      onKeyDown={(event) => {
+        const step = event.shiftKey ? 10 : 1;
+        const delta: Record<string, Point> = {
+          ArrowLeft: { x: -step, y: 0 },
+          ArrowRight: { x: step, y: 0 },
+          ArrowUp: { x: 0, y: -step },
+          ArrowDown: { x: 0, y: step },
+        };
+        const move = delta[event.key];
+        if (move) {
+          event.preventDefault();
+          update({
+            ...current.current,
+            cursor: clamp(
+              {
+                x: current.current.cursor.x + move.x,
+                y: current.current.cursor.y + move.y,
+              },
+              desktop,
+            ),
+          });
+        } else if (event.key === " " && !current.current.anchor) {
+          event.preventDefault();
+          update({ ...current.current, anchor: current.current.cursor });
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          onCancel();
+        } else if (event.key === "Enter" && current.current.anchor) {
+          event.preventDefault();
+          if (
+            containsPixels(
+              rect(current.current.anchor, current.current.cursor),
+              displays,
+            )
+          ) {
+            onConfirm(current.current.anchor, current.current.cursor);
+          }
+        }
+      }}
+    >
+      <div id="selection-help" className="selection-help">
+        拖动鼠标框选；或用方向键移动、Shift 加速、空格设置起点。Enter 确认，Esc
+        取消。
+      </div>
+      {selection && (
+        <div
+          className="selection-box"
+          style={{
+            left: `${((selection.x - desktop.x) / desktop.width) * 100}%`,
+            top: `${((selection.y - desktop.y) / desktop.height) * 100}%`,
+            width: `${(selection.width / desktop.width) * 100}%`,
+            height: `${(selection.height / desktop.height) * 100}%`,
+          }}
+        />
+      )}
+      <div
+        className="selection-cursor"
+        style={{
+          left: `${((state.cursor.x - desktop.x) / desktop.width) * 100}%`,
+          top: `${((state.cursor.y - desktop.y) / desktop.height) * 100}%`,
+        }}
+        aria-hidden="true"
+      >
+        +
+      </div>
+      <div className="selection-status" role="status" aria-live="polite">
+        {selection
+          ? `选区 ${selection.x}, ${selection.y}；${selection.width} × ${selection.height}${valid ? "" : "，无法确认"}`
+          : `光标 ${state.cursor.x}, ${state.cursor.y}`}
+      </div>
+    </div>
+  );
+}
