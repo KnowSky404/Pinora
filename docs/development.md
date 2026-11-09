@@ -29,6 +29,8 @@ pnpm build --outDir /path/to/mounted/pinora-dist
 
 修改 IPC 时同步检查 Rust serde 字段、`src/contracts.ts`、UI 调用和对应 capability / build manifest。新增平台功能先更新公共接口与状态记录，再实现 Adapter；不能返回空结果表示成功。
 
+配置文件为对应系统应用配置目录中的 `settings.json`，仅在用户保存设置时写入。测试未知版本、损坏或冲突时使用独立测试目录，不要修改或删除真实配置。全局快捷键插件在主线程初始化，注册和注销从工作线程执行；不要在事件循环中阻塞等待这些操作。
+
 图标来自仓库内的自有 SVG，修改后运行：
 
 ```sh

@@ -1,6 +1,17 @@
-# 初始化验证记录
+# 验证记录
 
 本文件记录执行证据，不能以工作流配置替代工作流运行或真实设备验收。
+
+## Phase 1 实施记录（2026-11-09）
+
+- [整桌面提交 `6c52f73` 的 CI 42601848878](https://github.com/KnowSky404/Pinora/actions/runs/42601848878) 和 [区域选择提交 `3e13aff` 的 CI 42605258349](https://github.com/KnowSky404/Pinora/actions/runs/42605258349) 均通过 Linux 公共检查、Windows x64 和 macOS ARM/Intel 构建；Windows runner 执行了主窗口启动检查。后续代码必须以其自身提交的 CI 为准。
+- [托盘与退出提交 `d5c142a` 的 CI 42607593809](https://github.com/KnowSky404/Pinora/actions/runs/42607593809) 也通过同一组检查；这不证明真实托盘、截图或退出确认行为。
+- 当前 Linux ARM64 VPS 上的公共 Rust 测试、格式与 clippy 以及前端类型、lint、构建和交互测试用于验证状态机、几何、设置和错误分支。Windows Tauri 接口另做过交叉类型检查；它不能代替 Windows 原生 CI。macOS 完整 Tauri 交叉检查缺少 Apple SDK，使用原生 CI 验证编译。
+- Browser 插件不可用，使用 Playwright/Chromium 验证浏览器模式和 IPC 替身：覆盖未保存替换、取消、错误恢复、跨屏键盘选择、托盘事件及设置界面。截图位于远程私有证据目录 `/path/to/local-workspace`；替身不能证明原生截图、剪贴板、快捷键或托盘可用。
+- Windows 会话状态查询和变化通知、选区失焦取消已接入，尚未在真实锁屏场景验证。macOS 失焦取消仅作部分缓解；[Apple DTS 的说明](https://developer.apple.com/forums/thread/850327)不提供可靠的公开通用锁屏查询，不能声称锁屏会话失效要求已完成。
+- Windows/macOS 的真实截图、权限、混合缩放、Spaces、剪贴板、快捷键、托盘、退出确认及内存/耗时测量均**待设备验收**。最终提交与 CI 状态见 [私有 PR](https://github.com/KnowSky404/Pinora/pull/1)，设备结果按 [验收清单](risks-and-acceptance.md) 逐项记录。
+
+## 初始化记录
 
 - 仓库：`KnowSky404/Pinora`，初始化前为空；通过 GitHub 元数据确认 Private。
 - 环境：Linux ARM64 无图形 VPS；没有 Windows SDK 或 Xcode。

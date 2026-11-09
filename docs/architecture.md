@@ -12,13 +12,13 @@ AnnotationEngine / PinWindowManager / OcrEngine：仅接口，尚无实现
 ```
 
 - **UI Layer**：`src/App.tsx` 处理显示器选择、忙碌/错误状态、未保存替换确认、复制和保存。`contracts.ts` 定义 serde camelCase 的 IPC 对应类型。没有浏览器截图回退。
-- **Core Layer**：`crates/pinora-core` 不依赖 Tauri 或 OS；提供数据模型、坐标校验、OCR 设置安全默认值，以及带版本校验、并发修改检测和原子替换的设置文件基础。桌面设置界面和操作系统配置目录尚未接入，不能把文件基础当作已完成的设置功能。
+- **Core Layer**：`crates/pinora-core` 不依赖 Tauri 或 OS；提供数据模型、坐标校验、OCR 设置安全默认值，以及带版本校验、并发修改检测和原子替换的设置文件与快捷键切换逻辑。桌面层将配置保存在系统应用配置目录。
 - **Capture Engine**：`CaptureEngine` 返回显示器元数据和原始快照，公共层合成桌面并编码 PNG；桌面层保留当前 PNG 并负责 IPC base64、剪贴板和原生保存对话框。原生操作在阻塞工作线程执行，Mutex 防止并发；单屏和整桌面采集前后按 ID、位置、尺寸、缩放、旋转和主屏标识核对显示器布局，变化时丢弃新结果。仅允许本地主窗口调用。
 - **Annotation Engine**：定义渲染及 undo/redo 边界，无工具或编辑算法实现。
 - **Window**：`PreviewWindow` 已接 Tauri `set_always_on_top`；`PinWindowManager` 只定义独立贴图生命周期，尚未创建贴图窗口。
 - **OCR**：可选 Native / Local / Remote，结果包含全文、片段、图片局部像素边框、可选置信度及语言。暂无引擎实现。Remote 默认为关闭；未来调用必须校验 Settings、逐次上传同意及凭据来源，不能仅凭引擎选择上传。密钥应使用系统安全存储，绝不能写入源文件、前端环境变量或仓库。
 - **Platform Adapters**：Windows/macOS 条件编译；Linux 返回明确不支持，不提供空图片。新增系统 API 不影响公共测试。
-- **常驻与退出**：托盘成功初始化时关闭主窗口会隐藏；初始化失败时保留主窗口退出路径并提示。托盘发起截图会在替换未保存预览前确认，取消或失败后恢复此前隐藏状态。托盘退出、主窗口退出及 macOS 退出请求共享未保存确认；快捷键和设置界面尚未接入。
+- **常驻与退出**：托盘成功初始化时关闭主窗口会隐藏；初始化失败时保留主窗口退出路径并提示。托盘或快捷键发起截图会在替换未保存预览前确认，取消或失败后恢复此前隐藏状态。托盘退出、主窗口退出及 macOS 退出请求共享未保存确认。
 
 ## 依赖评估
 
@@ -32,6 +32,7 @@ AnnotationEngine / PinWindowManager / OcrEngine：仅接口，尚无实现
 | ScreenCaptureKit（下一步评估） | 现代 API、过滤自身窗口、低延迟及系统隐私行为更合适；需 Rust objc2 或 Swift 桥接并在 macOS 验证，再替换 CaptureEngine 的实现    | [Apple](https://developer.apple.com/documentation/screencapturekit)                                                                                                  |
 | image / base64 / serde         | PNG 编码和数据传输，不引入 OpenCV 或 OCR 模型；单张截图最多 6400 万像素且受会话预算约束                                        | [image](https://docs.rs/image/)、[serde](https://serde.rs/)                                                                                                          |
 | Tauri dialog / clipboard 插件  | 原生保存对话框与系统图片剪贴板；命令只接收格式，不向 WebView 开放任意文件路径写权限                                            | [dialog](https://v2.tauri.app/plugin/dialog/)、[clipboard](https://v2.tauri.app/plugin/clipboard/)                                                                   |
+| Tauri global-shortcut 2.4.1    | 系统快捷键插件按需初始化；注册失败不阻断主窗口与托盘；仅处理首次按下，保留释放与切换状态                                       | [global-shortcut](https://v2.tauri.app/plugin/global-shortcut/)                                                                                                      |
 
 ### Phase 1 的 macOS 采集选择
 
@@ -42,6 +43,8 @@ AnnotationEngine / PinWindowManager / OcrEngine：仅接口，尚无实现
 Windows 单帧适配参考 xcap 0.9.8，以一个帧槽和有界通道限制等待期间的帧，避免原实现无界队列累积高分辨率数据。适配代码保留 [Apache-2.0 许可](../licenses/xcap-APACHE-2.0.txt)；实际采集行为仍须设备验收。
 
 区域选择使用单独的 Tauri 覆盖窗口显示冻结的每屏快照，按平台坐标设置窗口范围；确认窗口尺寸及焦点后才接受选择。选择窗口仅能初始化或结束当前选择，后台校验会话身份、选区及采集后布局，取消或失败则恢复原窗口和预览。跨显示器鼠标捕获、混合缩放和 macOS 全屏 Spaces 仍需设备验证；必要时改用原生窗口适配。窗口吸附和独立贴图不在本阶段。
+
+Windows 通过 WTS 检查桌面会话状态并监听会话变化，在截图与选择前后丢弃已变化的会话；覆盖窗口失焦也会取消选择。通知时序和锁屏行为仍需真机验证。macOS 的覆盖窗口失焦仅能部分缓解，不能可靠判断锁屏或短暂锁定后解锁；[Apple DTS 关于锁屏状态的说明](https://developer.apple.com/forums/thread/850327) 未提供通用、受支持的查询方式，因此该 SPEC 要求尚未完整实现。
 
 ## 坐标约定
 
@@ -54,6 +57,8 @@ Windows 单帧适配参考 xcap 0.9.8，以一个帧槽和有界通道限制等�
 单屏采集在分配前按 512 MiB 估算旧预览、采集帧、编码及 IPC 缓冲，并对 PNG 输出设定上限；预算不足时返回错误。GPU 和 CoreGraphics 内部资源由系统管理，尤其 CoreGraphics 实际图像尺寸只能在返回后再核对，因此该估算不是进程 RSS 或系统资源的精确上限，需要真机测量。
 
 公共 `output` 模块可流式编码 PNG、以白色合成透明像素后编码质量为 90 的 JPEG，并校验扩展名。PNG 按三个扫描行及固定压缩器工作空间估算内存；调用方须额外预留快照、预览和输出写入器所占内存。文件保存使用同目录临时文件；未确认覆盖、只读文件、编码失败或写入期间目标发生可检测的变化时保留原目标。补齐扩展名后的已存在文件需要对最终路径重新确认。单屏预览已接原生对话框和图片剪贴板，实际写入及粘贴行为仍待 Windows/macOS 真机验收。
+
+设置保存版本号、快捷键及启用状态、默认格式、默认置顶和既有 OCR 安全字段，不保存截图。未知版本、损坏、并发修改或写入失败不会静默覆盖旧文件；快捷键修改先尝试注册新组合、保存设置，再注销旧组合，失败时按实际回滚结果提示。系统拒绝注销或回滚时会报告状态可能不一致，不能仅凭插件的本地登记状态宣称系统已恢复。
 
 ## 安全与许可
 
