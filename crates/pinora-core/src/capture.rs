@@ -25,21 +25,31 @@ pub struct Display {
     pub coordinate_space: CoordinateSpace,
 }
 
-/// PNG bytes and actual raster dimensions, independent of monitor coordinate units.
+/// The origin of an encoded preview, independent of monitor coordinate units.
+#[derive(Clone, Copy)]
+pub enum CaptureSource {
+    Display(u32),
+    Desktop,
+}
+
 pub struct CapturedImage {
-    pub display_id: u32,
+    pub source: CaptureSource,
     pub width: u32,
     pub height: u32,
     pub png: Vec<u8>,
 }
 
+#[derive(Debug)]
+pub struct Snapshot {
+    pub display_id: u32,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
 pub trait CaptureEngine {
     fn displays(&self) -> Result<Vec<Display>, String>;
-    fn capture_display(
-        &self,
-        display_id: u32,
-        retained_bytes: u64,
-    ) -> Result<CapturedImage, String>;
+    fn capture_display(&self, display_id: u32, retained_bytes: u64) -> Result<Snapshot, String>;
 }
 
 #[derive(Clone, Copy)]
@@ -104,30 +114,62 @@ pub fn capture_display_checked(
     engine: &impl CaptureEngine,
     display_id: u32,
     retained_bytes: u64,
-) -> Result<CapturedImage, String> {
-    fn layout(engine: &impl CaptureEngine) -> Result<Vec<Display>, String> {
-        let mut displays = engine.displays()?;
-        displays.sort_unstable_by_key(|display| display.id);
-        if displays.is_empty()
-            || displays.iter().any(|display| {
-                display.width == 0
-                    || display.height == 0
-                    || !display.scale_factor.is_finite()
-                    || display.scale_factor <= 0.0
-                    || !display.rotation.is_finite()
-            })
-            || displays.windows(2).any(|pair| pair[0].id == pair[1].id)
-        {
-            return Err("Invalid or empty display layout; refresh displays and retry".into());
-        }
-        Ok(displays)
-    }
+) -> Result<Snapshot, String> {
+    let (_, mut snapshots) = capture_snapshots_checked(engine, Some(display_id), retained_bytes)?;
+    Ok(snapshots.remove(0))
+}
 
+fn layout(engine: &impl CaptureEngine) -> Result<Vec<Display>, String> {
+    let mut displays = engine.displays()?;
+    displays.sort_unstable_by_key(|display| display.id);
+    if displays.is_empty()
+        || displays.iter().any(|display| {
+            display.width == 0
+                || display.height == 0
+                || !display.scale_factor.is_finite()
+                || display.scale_factor <= 0.0
+                || !display.rotation.is_finite()
+        })
+        || displays.windows(2).any(|pair| pair[0].id == pair[1].id)
+    {
+        return Err("Invalid or empty display layout; refresh displays and retry".into());
+    }
+    Ok(displays)
+}
+
+/// Capture all selected displays as one checked layout, retaining earlier snapshots.
+pub fn capture_snapshots_checked(
+    engine: &impl CaptureEngine,
+    selected: Option<u32>,
+    retained_bytes: u64,
+) -> Result<(Vec<Display>, Vec<Snapshot>), String> {
     let before = layout(engine)?;
-    if !before.iter().any(|display| display.id == display_id) {
+    if selected.is_some_and(|id| !before.iter().any(|display| display.id == id)) {
         return Err("Display disconnected or no longer available; refresh displays".into());
     }
-    let image = engine.capture_display(display_id, retained_bytes)?;
+    let mut snapshots = Vec::new();
+    let mut retained = retained_bytes;
+    for display in before
+        .iter()
+        .filter(|display| selected.is_none_or(|id| display.id == id))
+    {
+        let image = engine
+            .capture_display(display.id, retained)
+            .map_err(|error| format!("Display {}: {error}", display.name))?;
+        if image.display_id != display.id {
+            return Err("Capture returned an unexpected display; retry".into());
+        }
+        validate_image_size(image.width, image.height).map_err(str::to_owned)?;
+        let expected = u64::from(image.width) * u64::from(image.height) * 4;
+        if image.rgba.len() as u64 != expected {
+            return Err("Capture returned invalid pixel data; retry".into());
+        }
+        retained = retained
+            .checked_add(image.rgba.capacity() as u64)
+            .filter(|bytes| *bytes <= MAX_SESSION_BYTES)
+            .ok_or("Capture memory budget exceeded")?;
+        snapshots.push(image);
+    }
     let after = layout(engine)?;
     let unchanged = before.len() == after.len()
         && before.iter().zip(&after).all(|(a, b)| {
@@ -144,11 +186,7 @@ pub fn capture_display_checked(
     if !unchanged {
         return Err("Display layout changed during capture; refresh displays and retry".into());
     }
-    if image.display_id != display_id {
-        return Err("Capture returned an unexpected display; retry".into());
-    }
-    validate_image_size(image.width, image.height).map_err(str::to_owned)?;
-    Ok(image)
+    Ok((before, snapshots))
 }
 
 pub fn validate_image_size(width: u32, height: u32) -> Result<(), &'static str> {
@@ -197,6 +235,13 @@ pub fn capture_budget(width: u32, height: u32, retained_bytes: u64) -> Result<us
     {
         return Err("Capture memory budget exceeded");
     }
+    preview_budget(width, height, retained_bytes)
+}
+
+/// Bound encoding and IPC allocations after the raw image is available.
+pub fn preview_budget(width: u32, height: u32, retained_bytes: u64) -> Result<usize, &'static str> {
+    validate_image_size(width, height)?;
+    let rgba = u64::from(width) * u64::from(height) * 4;
     let scratch = u64::from(width) * 12 + 8 * 1024 * 1024;
     let encoding_available = MAX_SESSION_BYTES
         .checked_sub(retained_bytes)
@@ -268,7 +313,7 @@ impl Write for BoundedBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
 
     struct TestCapture {
         before: Vec<Display>,
@@ -288,12 +333,12 @@ mod tests {
             .clone())
         }
 
-        fn capture_display(&self, display_id: u32, _: u64) -> Result<CapturedImage, String> {
-            Ok(CapturedImage {
+        fn capture_display(&self, display_id: u32, _: u64) -> Result<Snapshot, String> {
+            Ok(Snapshot {
                 display_id,
                 width: 2,
                 height: 2,
-                png: vec![],
+                rgba: vec![0; 16],
             })
         }
     }
@@ -372,6 +417,46 @@ mod tests {
             calls: Cell::new(0),
         };
         assert!(capture_display_checked(&engine, 2, 0).is_err());
+    }
+
+    #[test]
+    fn desktop_capture_retains_prior_frames_and_fails_as_a_unit() {
+        struct Screens {
+            calls: RefCell<Vec<(u32, u64)>>,
+            fail: bool,
+        }
+        impl CaptureEngine for Screens {
+            fn displays(&self) -> Result<Vec<Display>, String> {
+                Ok(vec![display(2), display(1)])
+            }
+            fn capture_display(&self, id: u32, retained: u64) -> Result<Snapshot, String> {
+                self.calls.borrow_mut().push((id, retained));
+                if self.fail && id == 2 {
+                    return Err("unavailable".into());
+                }
+                Ok(Snapshot {
+                    display_id: id,
+                    width: 2,
+                    height: 2,
+                    rgba: vec![0; 16],
+                })
+            }
+        }
+        let screens = Screens {
+            calls: RefCell::new(Vec::new()),
+            fail: false,
+        };
+        let (layout, snapshots) = capture_snapshots_checked(&screens, None, 10).unwrap();
+        assert_eq!(layout.iter().map(|d| d.id).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(snapshots.len(), 2);
+        assert_eq!(*screens.calls.borrow(), [(1, 10), (2, 26)]);
+        let screens = Screens {
+            calls: RefCell::new(Vec::new()),
+            fail: true,
+        };
+        assert!(capture_snapshots_checked(&screens, None, 0)
+            .unwrap_err()
+            .contains("Display 2: unavailable"));
     }
 
     #[test]

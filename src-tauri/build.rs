@@ -3,6 +3,7 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "list_displays",
             "capture_display",
+            "capture_desktop",
             "set_preview_on_top",
             "clear_preview",
             "copy_preview",

@@ -1,8 +1,6 @@
-use pinora_core::capture::{
-    capture_budget, validate_image_size, BoundedBuffer, CaptureEngine, CapturedImage,
-    CoordinateSpace, Display,
-};
-use pinora_core::output::{encode, OutputFormat};
+#[cfg(target_os = "macos")]
+use pinora_core::capture::validate_image_size;
+use pinora_core::capture::{capture_budget, CaptureEngine, CoordinateSpace, Display, Snapshot};
 use xcap::Monitor;
 
 use super::NativeCapture;
@@ -105,11 +103,7 @@ impl CaptureEngine for NativeCapture {
             .collect()
     }
 
-    fn capture_display(
-        &self,
-        display_id: u32,
-        retained_bytes: u64,
-    ) -> Result<CapturedImage, String> {
+    fn capture_display(&self, display_id: u32, retained_bytes: u64) -> Result<Snapshot, String> {
         #[cfg(target_os = "macos")]
         if !objc2_core_graphics::CGPreflightScreenCaptureAccess()
             && !objc2_core_graphics::CGRequestScreenCaptureAccess()
@@ -140,26 +134,11 @@ impl CaptureEngine for NativeCapture {
         #[cfg(target_os = "macos")]
         let image = capture_visible_display(display_id, retained_bytes)?;
         let (width, height) = image.dimensions();
-        validate_image_size(width, height)?;
-        let limit = capture_budget(width, height, retained_bytes)?;
-        let mut png = BoundedBuffer::new(limit)?;
-        let reserved = retained_bytes
-            .checked_add((limit as u64) * 2)
-            .ok_or("Capture memory budget exceeded")?;
-        encode(
-            image.as_raw(),
-            width,
-            height,
-            OutputFormat::Png,
-            reserved,
-            &mut png,
-        )?;
-        drop(image);
-        Ok(CapturedImage {
+        Ok(Snapshot {
             display_id,
             width,
             height,
-            png: png.finish(),
+            rgba: image.into_raw(),
         })
     }
 }

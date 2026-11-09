@@ -13,7 +13,7 @@ export interface Display {
 }
 
 export interface Capture {
-  displayId: number;
+  displayId: number | null;
   width: number;
   height: number;
   pngBase64: string;

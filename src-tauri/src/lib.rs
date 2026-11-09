@@ -6,7 +6,12 @@ use std::sync::{Arc, Mutex};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
-    capture::{capture_display_checked, preview_memory, CaptureEngine, CapturedImage, Display},
+    capture::{
+        capture_snapshots_checked, preview_memory, CaptureEngine, CaptureSource, CapturedImage,
+        Display,
+    },
+    composition::compose_desktop,
+    output::encode_preview,
     window::{with_window_hidden, PreviewWindow},
 };
 use serde::Serialize;
@@ -15,7 +20,7 @@ use tauri::State;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CaptureResponse {
-    display_id: u32,
+    display_id: Option<u32>,
     width: u32,
     height: u32,
     png_base64: String,
@@ -40,6 +45,22 @@ async fn capture_display(
     window: tauri::WebviewWindow,
     state: State<'_, CaptureState>,
 ) -> Result<CaptureResponse, String> {
+    capture(Some(display_id), window, state).await
+}
+
+#[tauri::command]
+async fn capture_desktop(
+    window: tauri::WebviewWindow,
+    state: State<'_, CaptureState>,
+) -> Result<CaptureResponse, String> {
+    capture(None, window, state).await
+}
+
+async fn capture(
+    selected: Option<u32>,
+    window: tauri::WebviewWindow,
+    state: State<'_, CaptureState>,
+) -> Result<CaptureResponse, String> {
     let lock = state.gate.clone();
     let preview = state.preview.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -59,11 +80,27 @@ async fn capture_display(
                 None => 0,
             }
         };
-        let image = with_window_hidden(&window::TauriPreview(window), || {
-            capture_display_checked(&platform::NativeCapture, display_id, retained)
+        let (displays, mut snapshots) = with_window_hidden(&window::TauriPreview(window), || {
+            capture_snapshots_checked(&platform::NativeCapture, selected, retained)
         })?;
+        let (source, width, height, rgba) = if let Some(display_id) = selected {
+            let snapshot = snapshots.pop().ok_or("No display snapshot")?;
+            (
+                CaptureSource::Display(display_id),
+                snapshot.width,
+                snapshot.height,
+                snapshot.rgba,
+            )
+        } else {
+            let (plan, rgba) = compose_desktop(&displays, snapshots, retained)?;
+            (CaptureSource::Desktop, plan.width, plan.height, rgba)
+        };
+        let image = encode_preview(source, width, height, rgba, retained)?;
         let response = CaptureResponse {
-            display_id: image.display_id,
+            display_id: match image.source {
+                CaptureSource::Display(id) => Some(id),
+                _ => None,
+            },
             width: image.width,
             height: image.height,
             png_base64: STANDARD.encode(&image.png),
@@ -101,6 +138,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             list_displays,
             capture_display,
+            capture_desktop,
             set_preview_on_top,
             clear_preview,
             output::copy_preview,

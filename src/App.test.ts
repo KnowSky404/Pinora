@@ -124,7 +124,42 @@ describe("capture preview", () => {
     await act(async () => root.render(createElement(App)));
     expect(button("刷新显示器").disabled).toBe(true);
     expect(button("截取此屏幕").disabled).toBe(true);
+    expect(button("截取整个桌面").disabled).toBe(true);
     expect(desktop.invoke).not.toHaveBeenCalled();
+  });
+
+  it("keeps the old preview until a desktop capture succeeds", async () => {
+    let fail = true;
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "list_displays") return Promise.resolve([display]);
+      if (command === "capture_display") return Promise.resolve(capture);
+      if (command === "capture_desktop")
+        return fail
+          ? Promise.reject(new Error("display disconnected"))
+          : Promise.resolve({
+              ...capture,
+              displayId: null,
+              pngBase64: "desktop",
+            });
+      return Promise.resolve();
+    });
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("刷新显示器").click());
+    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("截取整个桌面").click());
+    await act(async () => button("继续截图").click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "display disconnected",
+    );
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(
+      "first",
+    );
+    fail = false;
+    await act(async () => button("截取整个桌面").click());
+    await act(async () => button("继续截图").click());
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(
+      "desktop",
+    );
   });
 
   it("allows a display-list error to be retried and keeps capture disabled for an empty list", async () => {

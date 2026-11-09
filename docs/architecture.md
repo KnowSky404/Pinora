@@ -13,7 +13,7 @@ AnnotationEngine / PinWindowManager / OcrEngine：仅接口，尚无实现
 
 - **UI Layer**：`src/App.tsx` 处理显示器选择、忙碌/错误状态、未保存替换确认、复制和保存。`contracts.ts` 定义 serde camelCase 的 IPC 对应类型。没有浏览器截图回退。
 - **Core Layer**：`crates/pinora-core` 不依赖 Tauri 或 OS；提供数据模型、坐标校验、OCR 设置安全默认值。Settings 尚未持久化；不能把默认配置当作已完成的设置功能。
-- **Capture Engine**：`CaptureEngine` 返回显示器元数据和 PNG 字节，桌面层保留当前 PNG 并负责 IPC base64 编码、剪贴板和原生保存对话框。原生操作在阻塞工作线程执行，Mutex 防止并发；单屏采集前后按 ID、位置、尺寸、缩放、旋转和主屏标识核对显示器布局，变化时丢弃新结果。仅允许本地主窗口调用。
+- **Capture Engine**：`CaptureEngine` 返回显示器元数据和原始快照，公共层合成桌面并编码 PNG；桌面层保留当前 PNG 并负责 IPC base64、剪贴板和原生保存对话框。原生操作在阻塞工作线程执行，Mutex 防止并发；单屏和整桌面采集前后按 ID、位置、尺寸、缩放、旋转和主屏标识核对显示器布局，变化时丢弃新结果。仅允许本地主窗口调用。
 - **Annotation Engine**：定义渲染及 undo/redo 边界，无工具或编辑算法实现。
 - **Window**：`PreviewWindow` 已接 Tauri `set_always_on_top`；`PinWindowManager` 只定义独立贴图生命周期，尚未创建贴图窗口。
 - **OCR**：可选 Native / Local / Remote，结果包含全文、片段、图片局部像素边框、可选置信度及语言。暂无引擎实现。Remote 默认为关闭；未来调用必须校验 Settings、逐次上传同意及凭据来源，不能仅凭引擎选择上传。密钥应使用系统安全存储，绝不能写入源文件、前端环境变量或仓库。
@@ -46,9 +46,9 @@ Tauri 通常窗口已足以做首轮预览与置顶。真正的区域选择覆�
 
 全局显示器原点是有符号坐标，允许左侧/上方显示器负坐标。Windows xcap 元数据是物理像素；macOS 是 CoreGraphics 逻辑点，不能混成一张统一物理桌面。`coordinateSpace` 明确标识，`scaleFactor` 仅作元数据。
 
-`CapturedImage.width/height` 永远取实际返回的图片像素。图片框选、标注与 OCR 使用 **图片局部物理像素**，禁止直接使用 CSS 像素或全局坐标。`selection_to_pixels` 按实际栅格/显示大小换算，边缘向外取整并拒绝越界、NaN、空区域和整数溢出。它不负责跨屏拼接或 AppKit 原点转换；桌面流程尚未接入跨屏处理。
+`CapturedImage.width/height` 永远取实际返回的图片像素。图片框选、标注与 OCR 使用 **图片局部物理像素**，禁止直接使用 CSS 像素或全局坐标。`selection_to_pixels` 按实际栅格/显示大小换算，边缘向外取整并拒绝越界、NaN、空区域和整数溢出。它不负责跨屏拼接或 AppKit 原点转换。
 
-公共 `composition` 模块提供跨屏相交、统一比例、透明空隙和重叠优先级计算，以及 RGBA 合成。其计划阶段核对每屏及结果的 6400 万像素上限，并计入原始快照、结果、排序和调用者声明的预留内存；编码、IPC、旧预览等预留量仍须由未来桌面调用方准确计入。该模块尚未接入采集或框选界面，不能据此认为多屏截图和整个会话的 512 MiB 预算已经完成。
+公共 `composition` 模块提供跨屏相交、统一比例、透明空隙和重叠优先级计算，以及 RGBA 合成。整桌面先冻结所有显示器，再以这些快照合成；任何显示器失败或布局变化都会放弃新结果并保留旧预览。各屏采集、合成、编码和 IPC 分阶段检查 512 MiB 已知缓冲预算；区域选择流程尚未接入，系统内部资源和实际峰值仍需真机测量。
 
 单屏采集在分配前按 512 MiB 估算旧预览、采集帧、编码及 IPC 缓冲，并对 PNG 输出设定上限；预算不足时返回错误。GPU 和 CoreGraphics 内部资源由系统管理，尤其 CoreGraphics 实际图像尺寸只能在返回后再核对，因此该估算不是进程 RSS 或系统资源的精确上限，需要真机测量。
 

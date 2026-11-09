@@ -1,5 +1,5 @@
 //! Cross-display geometry and RGBA composition in a single desktop coordinate space.
-use crate::capture::{CoordinateSpace, Display};
+use crate::capture::{CoordinateSpace, Display, Snapshot};
 
 const MAX_PIXELS: u64 = 64_000_000;
 pub(crate) const MAX_SESSION_BYTES: u64 = 512 * 1024 * 1024;
@@ -172,7 +172,16 @@ pub fn compose(
     if screens.len() != rgba.len() {
         return Err("Snapshot count does not match its layout");
     }
-    let plan = plan(screens, start, end, reserved_bytes)?;
+    let extra = rgba
+        .iter()
+        .try_fold(0_u64, |total, frame| {
+            total.checked_add(frame.capacity().saturating_sub(frame.len()) as u64)
+        })
+        .ok_or("Capture memory budget exceeded")?;
+    let reserved = reserved_bytes
+        .checked_add(extra)
+        .ok_or("Capture memory budget exceeded")?;
+    let plan = plan(screens, start, end, reserved)?;
     for (screen, data) in screens.iter().zip(rgba) {
         let expected = usize::try_from(pixels(screen.width, screen.height)? * 4)
             .map_err(|_| "Invalid snapshot size")?;
@@ -229,6 +238,60 @@ pub fn compose(
         }
     }
     Ok((plan, output))
+}
+
+/// Compose one checked snapshot per display, including gaps in the desktop bounds.
+pub fn compose_desktop(
+    displays: &[Display],
+    snapshots: Vec<Snapshot>,
+    reserved_bytes: u64,
+) -> Result<(CompositionPlan, Vec<u8>), &'static str> {
+    if displays.is_empty() || displays.len() != snapshots.len() {
+        return Err("Snapshot count does not match its layout");
+    }
+    let mut screens = Vec::new();
+    let mut frames = Vec::new();
+    screens
+        .try_reserve_exact(displays.len())
+        .map_err(|_| "Could not allocate display metadata")?;
+    frames
+        .try_reserve_exact(displays.len())
+        .map_err(|_| "Could not allocate snapshot list")?;
+    let metadata = (displays.len() as u64)
+        .checked_mul((std::mem::size_of::<SnapshotSize>() + std::mem::size_of::<Vec<u8>>()) as u64)
+        .and_then(|bytes| {
+            displays.iter().try_fold(bytes, |total, display| {
+                total.checked_add(display.name.len() as u64)
+            })
+        })
+        .and_then(|bytes| reserved_bytes.checked_add(bytes))
+        .ok_or("Capture memory budget exceeded")?;
+    let mut desktop = bounds(&displays[0]);
+    for (display, snapshot) in displays.iter().zip(snapshots) {
+        if display.id != snapshot.display_id {
+            return Err("Snapshot does not match its display");
+        }
+        let rect = bounds(display);
+        desktop = [
+            desktop[0].min(rect[0]),
+            desktop[1].min(rect[1]),
+            desktop[2].max(rect[2]),
+            desktop[3].max(rect[3]),
+        ];
+        screens.push(SnapshotSize {
+            display: display.clone(),
+            width: snapshot.width,
+            height: snapshot.height,
+        });
+        frames.push(snapshot.rgba);
+    }
+    compose(
+        &screens,
+        &frames,
+        [desktop[0], desktop[1]],
+        [desktop[2], desktop[3]],
+        metadata,
+    )
 }
 
 #[cfg(test)]
@@ -379,5 +442,33 @@ mod tests {
         assert!(plan(&[left.clone(), right], [-2, 0], [1, 1], 0).is_err());
         assert!(plan(&[left.clone(), left.clone()], [-3, 0], [-2, 1], 0).is_err());
         assert!(compose(&[left], &[vec![0, 0, 0]], [-3, 0], [-2, 1], 0).is_err());
+    }
+
+    #[test]
+    fn desktop_composition_includes_negative_origin_and_transparent_gap() {
+        let left = size(1, -2, 2, 1, [2, 1], CoordinateSpace::PhysicalPixels);
+        let right = size(2, 1, 1, 1, [1, 1], CoordinateSpace::PhysicalPixels);
+        let displays = [left.display, right.display];
+        let snapshots = vec![
+            Snapshot {
+                display_id: 1,
+                width: 2,
+                height: 1,
+                rgba: [255, 0, 0, 255].repeat(2),
+            },
+            Snapshot {
+                display_id: 2,
+                width: 1,
+                height: 1,
+                rgba: vec![0, 255, 0, 255],
+            },
+        ];
+        let (plan, image) = compose_desktop(&displays, snapshots, 0).unwrap();
+        assert_eq!((plan.left, plan.width, plan.height), (-2, 4, 1));
+        assert_eq!(
+            image,
+            [255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 0, 0, 0, 255, 0, 255]
+        );
+        assert!(compose_desktop(&displays, vec![], 0).is_err());
     }
 }

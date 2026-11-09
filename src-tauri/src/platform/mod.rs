@@ -15,11 +15,7 @@ impl pinora_core::capture::CaptureEngine for NativeCapture {
         Err("Native capture is only supported on Windows and macOS in this iteration".into())
     }
 
-    fn capture_display(
-        &self,
-        _: u32,
-        _: u64,
-    ) -> Result<pinora_core::capture::CapturedImage, String> {
+    fn capture_display(&self, _: u32, _: u64) -> Result<pinora_core::capture::Snapshot, String> {
         Err("Native capture is only supported on Windows and macOS in this iteration".into())
     }
 }

@@ -12,6 +12,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const replaceDialog = useRef<HTMLDialogElement>(null);
+  const pendingCapture = useRef<"display" | "desktop">("display");
   const [onTop, setOnTop] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -32,15 +33,25 @@ export function App() {
     }
   }
 
-  function captureSelected() {
-    if (selected === undefined) return;
+  function captureScreen(kind: "display" | "desktop") {
+    if (kind === "display" && selected === undefined) return;
     void run(async () => {
-      const result = await invoke<Capture>("capture_display", {
-        displayId: selected,
-      });
+      const result =
+        kind === "display"
+          ? await invoke<Capture>("capture_display", { displayId: selected })
+          : await invoke<Capture>("capture_desktop");
       setCapture(result);
       setSaved(false);
     });
+  }
+
+  function requestCapture(kind: "display" | "desktop") {
+    if (capture && !saved) {
+      pendingCapture.current = kind;
+      if (!replaceDialog.current?.open) replaceDialog.current?.showModal();
+    } else {
+      captureScreen(kind);
+    }
   }
 
   return (
@@ -52,7 +63,7 @@ export function App() {
       </header>
       <section aria-labelledby="capture-heading">
         <h2 id="capture-heading">屏幕截图</h2>
-        <p>选择一块显示器，验证原生全屏截图。截图只保留在当前窗口内存中。</p>
+        <p>截取选中的显示器或整个桌面。截图只保留在当前窗口内存中。</p>
         {!desktop && (
           <p className="notice" role="status">
             当前为浏览器界面预览。请在 Windows 或 macOS 桌面应用中使用截图功能。
@@ -96,16 +107,15 @@ export function App() {
           <button
             className="primary"
             disabled={!desktop || busy || selected === undefined}
-            onClick={() => {
-              if (capture && !saved) {
-                if (!replaceDialog.current?.open)
-                  replaceDialog.current?.showModal();
-              } else {
-                captureSelected();
-              }
-            }}
+            onClick={() => requestCapture("display")}
           >
             {busy ? "处理中…" : "截取此屏幕"}
+          </button>
+          <button
+            disabled={!desktop || busy || displays.length === 0}
+            onClick={() => requestCapture("desktop")}
+          >
+            截取整个桌面
           </button>
         </div>
         <p className="hint">
@@ -128,7 +138,7 @@ export function App() {
             className="primary"
             onClick={() => {
               replaceDialog.current?.close();
-              captureSelected();
+              captureScreen(pendingCapture.current);
             }}
           >
             继续截图

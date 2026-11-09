@@ -1,6 +1,6 @@
 # SPEC：Phase 1 桌面截图 MVP
 
-状态：**实施中**。采集窗口恢复与单屏布局检查已接入；A 尚未完成，B/C 及真机验收仍待实施。具体结果以对应提交、CI 与设备记录为准。
+状态：**实施中**。采集窗口恢复、单屏和整个桌面截图及预览输出已接入；区域选择、C 和真机验收仍待实施。具体结果以对应提交、CI 与设备记录为准。
 
 给新对话的执行入口：阅读本文件和 [开发指南](../development.md)，先核对当前工作区、远端、已有实现与验证状态，再按里程碑 A → B → C 实现。完成已授权的代码、测试、文档与内部 CI；无法访问 Windows/macOS 设备时继续完成不依赖设备的工作，将真机项明确记录为待验收，不用模拟结果冒充通过。
 
@@ -12,9 +12,9 @@ Pinora 是面向 Windows 10/11 和 macOS 的私有、本地优先截图工具。
 
 现有工程是技术预览，不是完整 MVP：
 
-- `src-tauri/src/platform/desktop.rs` 使用 xcap 枚举显示器，Windows 使用有界单帧 WGC，macOS 直接使用 CoreGraphics 的 onscreen-only 窗口列表。现有实现可截取**单屏**并返回 PNG；截图、权限和 DPI 尚未在真实设备验收。
-- `src/App.tsx` 需要手动刷新并选择显示器，能展示截图和切换主窗口置顶；单屏预览已接入复制和保存，原生效果待验收。区域选择、托盘、快捷键和持久化设置尚未接入；自身窗口排除效果也仍需真机验证。
-- `crates/pinora-core` 包含 Capture/OCR/Window 接口、坐标换算、跨屏合成基础和 OCR 安全默认值；跨屏合成尚未接入桌面流程，也没有 OCR 引擎、标注或独立贴图实现。
+- `src-tauri/src/platform/desktop.rs` 使用 xcap 枚举显示器，Windows 使用有界单帧 WGC，macOS 直接使用 CoreGraphics 的 onscreen-only 窗口列表。单屏及整桌面采集已接入；截图、权限和 DPI 尚未在真实设备验收。
+- `src/App.tsx` 需要手动刷新并选择显示器，能展示截图和切换主窗口置顶；预览已接入复制和保存，原生效果待验收。区域选择、托盘、快捷键和持久化设置尚未接入；自身窗口排除效果也仍需真机验证。
+- `crates/pinora-core` 包含 Capture/OCR/Window 接口、坐标换算、跨屏合成和 OCR 安全默认值；整桌面使用跨屏合成，区域选择尚未接入，也没有 OCR 引擎、标注或独立贴图实现。
 - 初始代码提交 `89cbfd06dc882d9db15aead00805b35189f89506` 的 [CI 运行 42583321223](https://github.com/KnowSky404/Pinora/actions/runs/42583321223) 通过 Linux 公共检查与 Windows x64、macOS ARM/Intel 构建；Windows runner 确实创建了主窗口。该证据不证明真实屏幕截图可用。后续提交以实际 diff 和新 CI 记录为准。
 
 目标平台及底线：Windows 10 1903+ / 11 x64，macOS 12.3+ Apple Silicon 和 Intel。保留 Debian/Ubuntu VPS 对公共 Rust、前端和非 GUI 检查的支持；Linux 桌面截图不属于本阶段。不能因为新增 API 或依赖而悄悄提高最低系统版本。

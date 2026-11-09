@@ -9,7 +9,7 @@ use image::{codecs::jpeg::JpegEncoder, GenericImageView, ImageFormat, ImageReade
 use serde::Deserialize;
 
 use crate::{
-    capture::preview_memory,
+    capture::{preview_budget, preview_memory, BoundedBuffer, CaptureSource, CapturedImage},
     composition::{pixels, MAX_SESSION_BYTES},
 };
 
@@ -18,6 +18,32 @@ use crate::{
 pub enum OutputFormat {
     Png,
     Jpeg,
+}
+
+/// Encode the new preview while retaining the previous preview until success.
+pub fn encode_preview(
+    source: CaptureSource,
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+    retained_bytes: u64,
+) -> Result<CapturedImage, String> {
+    let retained_bytes = retained_bytes
+        .checked_add(rgba.capacity().saturating_sub(rgba.len()) as u64)
+        .ok_or("Capture memory budget exceeded")?;
+    let limit = preview_budget(width, height, retained_bytes)?;
+    let mut png = BoundedBuffer::new(limit)?;
+    let reserved = retained_bytes
+        .checked_add((limit as u64) * 2)
+        .ok_or("Capture memory budget exceeded")?;
+    encode(&rgba, width, height, OutputFormat::Png, reserved, &mut png)?;
+    drop(rgba);
+    Ok(CapturedImage {
+        source,
+        width,
+        height,
+        png: png.finish(),
+    })
 }
 
 pub fn output_path(path: &Path, format: OutputFormat) -> Result<PathBuf, &'static str> {
@@ -292,6 +318,21 @@ mod tests {
             rgba
         );
         assert!(decode_preview(&png, png.capacity(), 1, 1, false).is_err());
+        let preview = encode_preview(CaptureSource::Desktop, 2, 1, rgba.to_vec(), 0).unwrap();
+        assert_eq!(
+            decode_preview(&preview.png, preview.png.capacity(), 2, 1, false)
+                .unwrap()
+                .0,
+            rgba
+        );
+        assert!(encode_preview(
+            CaptureSource::Desktop,
+            2,
+            1,
+            rgba.to_vec(),
+            MAX_SESSION_BYTES
+        )
+        .is_err());
 
         for (alpha, expected) in [(0, 255), (128, 127)] {
             let mut jpeg = Vec::new();
