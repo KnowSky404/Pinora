@@ -50,11 +50,26 @@ section {
   margin-bottom: 20px;
 }
 .toolbar,
-.preview-title {
+.preview-title,
+.dialog-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 16px;
+}
+dialog {
+  width: min(420px, calc(100% - 32px));
+  color: inherit;
+  background: #fff;
+  border: 1px solid #dce6df;
+  border-radius: 16px;
+  padding: 24px;
+}
+dialog::backdrop {
+  background: rgb(20 40 30 / 50%);
+}
+.dialog-actions {
+  justify-content: flex-end;
 }
 .preview-title {
   justify-content: space-between;

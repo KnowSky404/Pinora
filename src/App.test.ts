@@ -1,0 +1,144 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "./App";
+
+const desktop = vi.hoisted(() => ({ invoke: vi.fn(), isTauri: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => desktop);
+
+const display = {
+  id: 0,
+  name: "Test screen",
+  x: -20,
+  y: 0,
+  width: 20,
+  height: 10,
+  scaleFactor: 2,
+  rotation: 0,
+  primary: true,
+  coordinateSpace: "logicalPoints",
+};
+const capture = { displayId: 0, width: 1, height: 1, pngBase64: "first" };
+let container: HTMLDivElement;
+let root: Root;
+
+function button(text: string): HTMLButtonElement {
+  const found = [...container.querySelectorAll("button")].find((item) =>
+    item.textContent?.includes(text),
+  );
+  if (!found) throw new Error(`Button not found: ${text}`);
+  return found;
+}
+
+beforeEach(() => {
+  Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
+    value: true,
+    configurable: true,
+  });
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  desktop.isTauri.mockReturnValue(true);
+  desktop.invoke.mockReset();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+});
+
+describe("capture preview", () => {
+  it("preserves an unsaved preview on cancel and failure, and prevents duplicate captures", async () => {
+    let fail = false;
+    let finish: ((value: typeof capture) => void) | undefined;
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "list_displays") return Promise.resolve([display]);
+      if (command === "capture_display") {
+        if (fail) return Promise.reject(new Error("capture failed"));
+        if (finish)
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        return Promise.resolve(capture);
+      }
+      return Promise.resolve();
+    });
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("刷新显示器").click());
+    await act(async () => button("截取此屏幕").click());
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(
+      "first",
+    );
+
+    await act(async () => button("截取此屏幕").click());
+    expect(container.querySelector("dialog")?.open).toBe(true);
+    await act(async () => button("取消").click());
+    expect(
+      desktop.invoke.mock.calls.filter(
+        ([command]) => command === "capture_display",
+      ),
+    ).toHaveLength(1);
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(
+      "first",
+    );
+
+    fail = true;
+    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("继续截图").click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "capture failed",
+    );
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(
+      "first",
+    );
+
+    fail = false;
+    finish = () => {};
+    await act(async () => button("截取此屏幕").click());
+    await act(async () => {
+      button("继续截图").click();
+      button("继续截图").click();
+    });
+    expect(
+      desktop.invoke.mock.calls.filter(
+        ([command]) => command === "capture_display",
+      ),
+    ).toHaveLength(3);
+    expect(button("清除预览").disabled).toBe(true);
+    await act(async () => finish?.({ ...capture, pngBase64: "second" }));
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(
+      "second",
+    );
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("keeps native actions disabled in a browser", async () => {
+    desktop.isTauri.mockReturnValue(false);
+    await act(async () => root.render(createElement(App)));
+    expect(button("刷新显示器").disabled).toBe(true);
+    expect(button("截取此屏幕").disabled).toBe(true);
+    expect(desktop.invoke).not.toHaveBeenCalled();
+  });
+
+  it("allows a display-list error to be retried and keeps capture disabled for an empty list", async () => {
+    desktop.invoke
+      .mockRejectedValueOnce(new Error("permission denied"))
+      .mockResolvedValueOnce([]);
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("刷新显示器").click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "permission denied",
+    );
+    await act(async () => button("刷新显示器").click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.textContent).toContain("未发现显示器，请刷新重试");
+    expect(button("截取此屏幕").disabled).toBe(true);
+  });
+});

@@ -1,17 +1,22 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { preferredDisplay, type Capture, type Display } from "./contracts";
 
 export function App() {
   const desktop = isTauri();
   const [displays, setDisplays] = useState<Display[]>([]);
+  const [displaysLoaded, setDisplaysLoaded] = useState(false);
   const [selected, setSelected] = useState<number>();
   const [capture, setCapture] = useState<Capture>();
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const replaceDialog = useRef<HTMLDialogElement>(null);
   const [onTop, setOnTop] = useState(false);
   const [error, setError] = useState("");
 
   async function run(action: () => Promise<void>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError("");
     try {
@@ -19,8 +24,18 @@ export function App() {
     } catch (cause) {
       setError(String(cause));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
+  }
+
+  function captureSelected() {
+    if (selected === undefined) return;
+    void run(async () => {
+      setCapture(
+        await invoke<Capture>("capture_display", { displayId: selected }),
+      );
+    });
   }
 
   return (
@@ -45,6 +60,7 @@ export function App() {
               void run(async () => {
                 const result = await invoke<Display[]>("list_displays");
                 setDisplays(result);
+                setDisplaysLoaded(true);
                 setSelected(preferredDisplay(result));
               })
             }
@@ -58,11 +74,16 @@ export function App() {
               value={selected ?? ""}
               onChange={(event) => setSelected(Number(event.target.value))}
             >
-              {displays.length === 0 && <option value="">尚未读取</option>}
+              {displays.length === 0 && (
+                <option value="">
+                  {displaysLoaded ? "未发现显示器，请刷新重试" : "尚未读取"}
+                </option>
+              )}
               {displays.map((display) => (
                 <option key={display.id} value={display.id}>
-                  {display.name} · {display.width} × {display.height} ·{" "}
-                  {display.scaleFactor}x
+                  {display.name}
+                  {display.primary ? " · 主屏" : ""} · {display.width} ×{" "}
+                  {display.height} · {display.scaleFactor}x
                 </option>
               ))}
             </select>
@@ -70,21 +91,21 @@ export function App() {
           <button
             className="primary"
             disabled={!desktop || busy || selected === undefined}
-            onClick={() =>
-              void run(async () => {
-                setCapture(
-                  await invoke<Capture>("capture_display", {
-                    displayId: selected,
-                  }),
-                );
-              })
-            }
+            onClick={() => {
+              if (capture) {
+                if (!replaceDialog.current?.open)
+                  replaceDialog.current?.showModal();
+              } else {
+                captureSelected();
+              }
+            }}
           >
             {busy ? "处理中…" : "截取此屏幕"}
           </button>
         </div>
         <p className="hint">
-          macOS 需要屏幕录制权限。此验证版本可能拍到 Pinora 自身窗口。
+          截图时会尝试隐藏主窗口；macOS
+          需要屏幕录制权限。窗口排除效果仍需真机验证。
         </p>
         {error && (
           <p className="error" role="alert">
@@ -92,6 +113,22 @@ export function App() {
           </p>
         )}
       </section>
+      <dialog ref={replaceDialog} aria-labelledby="replace-heading">
+        <h2 id="replace-heading">替换当前截图？</h2>
+        <p>当前截图尚未保存。只有新截图成功后才会替换它。</p>
+        <div className="dialog-actions">
+          <button onClick={() => replaceDialog.current?.close()}>取消</button>
+          <button
+            className="primary"
+            onClick={() => {
+              replaceDialog.current?.close();
+              captureSelected();
+            }}
+          >
+            继续截图
+          </button>
+        </div>
+      </dialog>
       <section aria-labelledby="preview-heading">
         <div className="preview-title">
           <h2 id="preview-heading">截图预览</h2>
@@ -118,7 +155,9 @@ export function App() {
               src={`data:image/png;base64,${capture.pngBase64}`}
               alt="刚刚截取的屏幕内容"
             />
-            <button onClick={() => setCapture(undefined)}>清除预览</button>
+            <button disabled={busy} onClick={() => setCapture(undefined)}>
+              清除预览
+            </button>
           </>
         ) : (
           <div className="empty">你的下一张截图，从这里开始。</div>
