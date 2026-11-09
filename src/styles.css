@@ -1,0 +1,146 @@
+:root {
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  color: #20382f;
+  background: #f1f5f1;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-width: 320px;
+}
+main {
+  max-width: 1040px;
+  margin: auto;
+  padding: 40px 32px;
+}
+header {
+  margin-bottom: 32px;
+}
+h1 {
+  font-size: 44px;
+  margin: 12px 0 4px;
+  letter-spacing: -2px;
+}
+h2 {
+  font-size: 18px;
+  margin: 0 0 14px;
+}
+p {
+  line-height: 1.7;
+}
+.badge {
+  font-size: 12px;
+  color: #346a55;
+  letter-spacing: 2px;
+}
+section {
+  background: #fff;
+  border: 1px solid #dce6df;
+  border-radius: 16px;
+  padding: 24px;
+  margin-bottom: 20px;
+}
+.toolbar,
+.preview-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.preview-title {
+  justify-content: space-between;
+}
+.preview-title h2 {
+  margin: 0;
+}
+button,
+select {
+  font: inherit;
+  border: 1px solid #bacdc1;
+  background: #fff;
+  border-radius: 8px;
+  padding: 10px 14px;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:hover:enabled {
+  background: #e6efe9;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.primary {
+  background: #286447;
+  color: #fff;
+}
+button.primary:hover:enabled {
+  background: #194c33;
+}
+button:focus-visible,
+select:focus-visible {
+  outline: 3px solid #47966b;
+  outline-offset: 3px;
+}
+label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+select {
+  max-width: 100%;
+}
+.notice {
+  background: #f3f6e9;
+  padding: 12px 16px;
+  border-radius: 8px;
+}
+.hint,
+footer {
+  font-size: 13px;
+  color: #536b60;
+}
+.error {
+  color: #9a2828;
+  overflow-wrap: anywhere;
+}
+.empty {
+  min-height: 210px;
+  display: grid;
+  place-items: center;
+  border: 1px dashed #bed0c4;
+  border-radius: 8px;
+  margin-top: 20px;
+  padding: 24px;
+  color: #667c70;
+}
+.capture {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  margin: 16px auto;
+  object-fit: contain;
+}
+footer {
+  line-height: 1.8;
+}
+@media (max-width: 600px) {
+  main {
+    padding: 24px 16px;
+  }
+  section {
+    padding: 18px;
+  }
+}

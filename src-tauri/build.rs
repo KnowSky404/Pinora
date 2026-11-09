@@ -1,0 +1,10 @@
+fn main() {
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new().commands(&[
+            "list_displays",
+            "capture_display",
+            "set_preview_on_top",
+        ]),
+    ))
+    .expect("Failed to build Pinora application manifest");
+}

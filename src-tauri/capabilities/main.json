@@ -1,0 +1,10 @@
+{
+  "identifier": "main",
+  "description": "Only the local main window can capture screens and change preview placement.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-list-displays",
+    "allow-capture-display",
+    "allow-set-preview-on-top"
+  ]
+}

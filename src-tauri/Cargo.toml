@@ -1,0 +1,31 @@
+[package]
+name = "pinora"
+version = "0.1.0"
+description = "Local-first screenshot utility"
+edition = "2021"
+rust-version = "1.93"
+publish = false
+license = "LicenseRef-Proprietary"
+
+[lib]
+name = "pinora_app"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+pinora-core = { path = "../crates/pinora-core" }
+serde = { version = "=1.0.228", features = ["derive"] }
+base64 = "=0.22.1"
+
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+xcap = { version = "=0.9.8", features = ["wgc"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+xcap = "=0.9.8"
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "CGWindow"] }

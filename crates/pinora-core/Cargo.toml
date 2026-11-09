@@ -1,0 +1,10 @@
+[package]
+name = "pinora-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.93"
+publish = false
+license = "LicenseRef-Proprietary"
+
+[dependencies]
+serde = { version = "=1.0.228", features = ["derive"] }

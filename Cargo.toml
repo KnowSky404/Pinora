@@ -1,0 +1,4 @@
+[workspace]
+members = ["crates/pinora-core", "src-tauri"]
+default-members = ["crates/pinora-core"]
+resolver = "2"
