@@ -6,14 +6,14 @@ use std::{
 };
 
 use image::{codecs::jpeg::JpegEncoder, GenericImageView, ImageFormat, ImageReader, Rgb};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     capture::{preview_budget, preview_memory, BoundedBuffer, CaptureSource, CapturedImage},
     composition::{pixels, MAX_SESSION_BYTES},
 };
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum OutputFormat {
     Png,
@@ -192,7 +192,7 @@ pub fn decode_preview(
     Ok((image.into_raw(), retained))
 }
 
-fn save_using(
+pub(crate) fn save_using(
     path: &Path,
     overwrite_confirmed: bool,
     write: impl FnOnce(&mut File) -> Result<(), String>,

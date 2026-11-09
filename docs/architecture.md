@@ -12,7 +12,7 @@ AnnotationEngine / PinWindowManager / OcrEngine：仅接口，尚无实现
 ```
 
 - **UI Layer**：`src/App.tsx` 处理显示器选择、忙碌/错误状态、未保存替换确认、复制和保存。`contracts.ts` 定义 serde camelCase 的 IPC 对应类型。没有浏览器截图回退。
-- **Core Layer**：`crates/pinora-core` 不依赖 Tauri 或 OS；提供数据模型、坐标校验、OCR 设置安全默认值。Settings 尚未持久化；不能把默认配置当作已完成的设置功能。
+- **Core Layer**：`crates/pinora-core` 不依赖 Tauri 或 OS；提供数据模型、坐标校验、OCR 设置安全默认值，以及带版本校验、并发修改检测和原子替换的设置文件基础。桌面设置界面和操作系统配置目录尚未接入，不能把文件基础当作已完成的设置功能。
 - **Capture Engine**：`CaptureEngine` 返回显示器元数据和原始快照，公共层合成桌面并编码 PNG；桌面层保留当前 PNG 并负责 IPC base64、剪贴板和原生保存对话框。原生操作在阻塞工作线程执行，Mutex 防止并发；单屏和整桌面采集前后按 ID、位置、尺寸、缩放、旋转和主屏标识核对显示器布局，变化时丢弃新结果。仅允许本地主窗口调用。
 - **Annotation Engine**：定义渲染及 undo/redo 边界，无工具或编辑算法实现。
 - **Window**：`PreviewWindow` 已接 Tauri `set_always_on_top`；`PinWindowManager` 只定义独立贴图生命周期，尚未创建贴图窗口。
