@@ -61,6 +61,7 @@ Pinora/
 │   ├── Info.plist              macOS 权限用途说明
 │   └── tauri.conf.json         桌面窗口、CSP、安装包配置
 ├── .github/workflows/ci.yml    公共检查及三个原生构建目标
+├── scripts/                    Windows CI 窗口启动自检
 ├── docs/                       架构、开发、风险、路线图与验收
 ├── Cargo.lock / pnpm-lock.yaml
 └── COPYRIGHT
