@@ -180,6 +180,20 @@ impl SelectionBroker {
             }
         }
     }
+
+    pub fn cancel_active(&self) {
+        if let Ok(mut pending) = self.pending.lock() {
+            if let Some(pending) = pending.as_mut().filter(|pending| !pending.finished) {
+                if pending
+                    .sender
+                    .try_send(SelectionEvent::Finished(None))
+                    .is_ok()
+                {
+                    pending.finished = true;
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -238,6 +252,13 @@ mod tests {
         assert!(matches!(
             next_receiver.recv().unwrap(),
             SelectionEvent::Failed(reason) if reason == "failed"
+        ));
+        broker.clear(next);
+        let (_, receiver) = broker.start(info()).unwrap();
+        broker.cancel_active();
+        assert!(matches!(
+            receiver.recv().unwrap(),
+            SelectionEvent::Finished(None)
         ));
     }
 

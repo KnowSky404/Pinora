@@ -5,7 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 
 const desktop = vi.hoisted(() => ({ invoke: vi.fn(), isTauri: vi.fn() }));
+const events = vi.hoisted(() => ({
+  listeners: new Map<string, (event: { payload: unknown }) => void>(),
+}));
 vi.mock("@tauri-apps/api/core", () => desktop);
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (
+    name: string,
+    handler: (event: { payload: unknown }) => void,
+  ) => {
+    events.listeners.set(name, handler);
+    return () => events.listeners.delete(name);
+  },
+}));
 
 const display = {
   id: 0,
@@ -44,6 +56,7 @@ beforeEach(() => {
   };
   desktop.isTauri.mockReturnValue(true);
   desktop.invoke.mockReset();
+  events.listeners.clear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -181,10 +194,67 @@ describe("capture preview", () => {
     expect(container.querySelector("dialog")?.open).toBe(true);
   });
 
+  it("restores a hidden window when a tray capture is cancelled or fails", async () => {
+    let fail = false;
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "list_displays") return Promise.resolve([display]);
+      if (command === "capture_display") return Promise.resolve(capture);
+      if (command === "capture_region")
+        return fail
+          ? Promise.reject(new Error("capture failed"))
+          : Promise.resolve(null);
+      return Promise.resolve();
+    });
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("刷新显示器").click());
+    await act(async () => button("截取此屏幕").click());
+    const request = () =>
+      events.listeners.get("pinora://capture")?.({
+        payload: { kind: "region", restoreHidden: true },
+      });
+    await act(async () => request());
+    await act(async () => button("取消").click());
+    expect(desktop.invoke).toHaveBeenCalledWith("hide_main");
+    await act(async () => request());
+    await act(async () => button("继续截图").click());
+    expect(
+      desktop.invoke.mock.calls.filter(([command]) => command === "hide_main"),
+    ).toHaveLength(2);
+    fail = true;
+    await act(async () => request());
+    await act(async () => button("继续截图").click());
+    expect(desktop.invoke).toHaveBeenCalledWith("external_capture_failed", {
+      message: "Error: capture failed",
+      restoreHidden: true,
+    });
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(
+      "first",
+    );
+  });
+
+  it("reports tray startup failure and keeps a main-window exit action", async () => {
+    desktop.invoke.mockImplementation((command: string) =>
+      command === "runtime_status"
+        ? Promise.resolve({ trayAvailable: false, trayError: "tray failed" })
+        : Promise.resolve(),
+    );
+    await act(async () => root.render(createElement(App)));
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "tray failed",
+    );
+    await act(async () => button("退出").click());
+    expect(desktop.invoke).toHaveBeenCalledWith("exit_app");
+  });
+
   it("allows a display-list error to be retried and keeps capture disabled for an empty list", async () => {
-    desktop.invoke
-      .mockRejectedValueOnce(new Error("permission denied"))
-      .mockResolvedValueOnce([]);
+    let listCalls = 0;
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command !== "list_displays") return Promise.resolve();
+      listCalls += 1;
+      return listCalls === 1
+        ? Promise.reject(new Error("permission denied"))
+        : Promise.resolve([]);
+    });
     await act(async () => root.render(createElement(App)));
     await act(async () => button("刷新显示器").click());
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(

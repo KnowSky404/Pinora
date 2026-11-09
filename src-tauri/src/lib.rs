@@ -1,9 +1,13 @@
+mod lifecycle;
 mod output;
 mod platform;
 mod selection;
 mod window;
 
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
@@ -33,6 +37,7 @@ struct CaptureState {
     gate: Arc<Mutex<()>>,
     preview: Arc<Mutex<Option<CapturedImage>>>,
     selection: Arc<SelectionBroker>,
+    saved: Arc<AtomicBool>,
 }
 
 #[derive(Clone, Copy)]
@@ -86,6 +91,7 @@ async fn capture(
     let lock = state.gate.clone();
     let preview = state.preview.clone();
     let selection = state.selection.clone();
+    let saved = state.saved.clone();
     tauri::async_runtime::spawn_blocking(move || {
         // Keep the guard inside the worker: capture and encoding can be expensive.
         let _guard = lock
@@ -175,6 +181,7 @@ async fn capture(
             png_base64: STANDARD.encode(&image.png),
         };
         *preview.lock().map_err(|_| "Preview state unavailable")? = Some(image);
+        saved.store(false, Ordering::Release);
         Ok(Some(response))
     })
     .await
@@ -191,6 +198,7 @@ fn clear_preview(state: State<'_, CaptureState>) -> Result<(), String> {
         .preview
         .lock()
         .map_err(|_| "Preview state unavailable")? = None;
+    state.saved.store(false, Ordering::Release);
     Ok(())
 }
 
@@ -204,6 +212,19 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(CaptureState::default())
+        .manage(lifecycle::Lifecycle::default())
+        .setup(|app| {
+            lifecycle::setup(app);
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    lifecycle::close_requested(window);
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             list_displays,
             capture_display,
@@ -215,8 +236,17 @@ pub fn run() {
             output::save_preview,
             selection::selection_init,
             selection::selection_ready,
-            selection::selection_finish
+            selection::selection_finish,
+            lifecycle::runtime_status,
+            lifecycle::hide_main,
+            lifecycle::external_capture_failed,
+            lifecycle::exit_app
         ])
-        .run(tauri::generate_context!())
-        .expect("Pinora desktop runtime failed");
+        .build(tauri::generate_context!())
+        .expect("Pinora desktop runtime failed")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                lifecycle::exit_requested(app, &api);
+            }
+        });
 }

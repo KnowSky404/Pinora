@@ -1,4 +1,4 @@
-use std::io::ErrorKind;
+use std::{io::ErrorKind, sync::atomic::Ordering};
 
 use pinora_core::output::{decode_preview, output_path, save, OutputFormat};
 use tauri::{AppHandle, State, WebviewWindow};
@@ -42,6 +42,7 @@ pub async fn save_preview(
 ) -> Result<bool, String> {
     let gate = state.gate.clone();
     let preview = state.preview.clone();
+    let saved = state.saved.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = gate
             .try_lock()
@@ -97,6 +98,7 @@ pub async fn save_preview(
             retained,
             exists,
         )?;
+        saved.store(true, Ordering::Release);
         Ok(true)
     })
     .await

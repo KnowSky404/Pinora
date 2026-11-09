@@ -12,6 +12,10 @@ fn main() {
             "selection_init",
             "selection_ready",
             "selection_finish",
+            "runtime_status",
+            "hide_main",
+            "external_capture_failed",
+            "exit_app",
         ]),
     ))
     .expect("Failed to build Pinora application manifest");

@@ -15,7 +15,7 @@ crate-type = ["lib", "cdylib", "staticlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 pinora-core = { path = "../crates/pinora-core" }
 serde = { version = "=1.0.228", features = ["derive"] }
 base64 = "=0.22.1"

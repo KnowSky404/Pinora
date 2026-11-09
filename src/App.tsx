@@ -1,6 +1,13 @@
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { preferredDisplay, type Capture, type Display } from "./contracts";
+
+type CaptureRequest = {
+  kind: "display" | "desktop" | "region";
+  displayId?: number | null;
+  restoreHidden?: boolean;
+};
 
 export function App() {
   const desktop = isTauri();
@@ -12,10 +19,11 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const replaceDialog = useRef<HTMLDialogElement>(null);
-  const pendingCapture = useRef<"display" | "desktop" | "region">("display");
+  const pendingCapture = useRef<CaptureRequest>({ kind: "display" });
   const [onTop, setOnTop] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [trayError, setTrayError] = useState("");
 
   async function run(action: () => Promise<void>) {
     if (busyRef.current) return;
@@ -33,30 +41,102 @@ export function App() {
     }
   }
 
-  function captureScreen(kind: "display" | "desktop" | "region") {
-    if (kind === "display" && selected === undefined) return;
+  function captureScreen(request: CaptureRequest) {
+    const displayId = request.displayId ?? selected;
+    if (request.kind === "display" && displayId === undefined) return;
     void run(async () => {
-      const result =
-        kind === "display"
-          ? await invoke<Capture>("capture_display", { displayId: selected })
-          : await invoke<Capture | null>(
-              kind === "desktop" ? "capture_desktop" : "capture_region",
-            );
-      if (result) {
-        setCapture(result);
-        setSaved(false);
+      try {
+        const result =
+          request.kind === "display"
+            ? await invoke<Capture>("capture_display", { displayId })
+            : await invoke<Capture | null>(
+                request.kind === "desktop"
+                  ? "capture_desktop"
+                  : "capture_region",
+              );
+        if (result) {
+          setCapture(result);
+          setSaved(false);
+        } else if (request.restoreHidden) {
+          await invoke("hide_main");
+        }
+      } catch (cause) {
+        if (request.restoreHidden) {
+          await invoke("external_capture_failed", {
+            message: String(cause).slice(0, 1000),
+            restoreHidden: true,
+          });
+        } else {
+          throw cause;
+        }
       }
     });
   }
 
-  function requestCapture(kind: "display" | "desktop" | "region") {
+  function requestCapture(request: CaptureRequest) {
+    if (busyRef.current || replaceDialog.current?.open) {
+      if (request.restoreHidden)
+        void invoke("hide_main").catch((cause: unknown) =>
+          setError(String(cause)),
+        );
+      return;
+    }
     if (capture && !saved) {
-      pendingCapture.current = kind;
-      if (!replaceDialog.current?.open) replaceDialog.current?.showModal();
+      pendingCapture.current = request;
+      replaceDialog.current?.showModal();
     } else {
-      captureScreen(kind);
+      captureScreen(request);
     }
   }
+
+  function cancelReplacement() {
+    replaceDialog.current?.close();
+    if (pendingCapture.current.restoreHidden) {
+      void invoke("hide_main").catch((cause: unknown) =>
+        setError(String(cause)),
+      );
+    }
+  }
+
+  const onExternalCapture = useEffectEvent((request: CaptureRequest) =>
+    requestCapture(request),
+  );
+  const onOpenSettings = useEffectEvent(() =>
+    setMessage("设置功能正在准备中。"),
+  );
+  useEffect(() => {
+    if (!desktop) return;
+    let active = true;
+    const unlisteners: (() => void)[] = [];
+    for (const pending of [
+      listen<CaptureRequest>("pinora://capture", (event) =>
+        onExternalCapture(event.payload),
+      ),
+      listen("pinora://open-settings", () => onOpenSettings()),
+    ]) {
+      void pending
+        .then((unlisten) => {
+          if (active) unlisteners.push(unlisten);
+          else unlisten();
+        })
+        .catch((cause: unknown) => {
+          if (active) setTrayError(String(cause));
+        });
+    }
+    void invoke<{ trayAvailable: boolean; trayError: string | null }>(
+      "runtime_status",
+    )
+      .then((status) => {
+        if (active && status?.trayError) setTrayError(status.trayError);
+      })
+      .catch((cause: unknown) => {
+        if (active) setTrayError(String(cause));
+      });
+    return () => {
+      active = false;
+      unlisteners.forEach((unlisten) => unlisten());
+    };
+  }, [desktop]);
 
   return (
     <main>
@@ -64,6 +144,16 @@ export function App() {
         <span className="badge">本地优先 · 技术预览 0.1</span>
         <h1>Pinora</h1>
         <p>捕捉此刻，留在眼前。</p>
+        <button
+          disabled={!desktop}
+          onClick={() =>
+            void invoke("exit_app").catch((cause: unknown) =>
+              setError(String(cause)),
+            )
+          }
+        >
+          退出
+        </button>
       </header>
       <section aria-labelledby="capture-heading">
         <h2 id="capture-heading">屏幕截图</h2>
@@ -71,6 +161,11 @@ export function App() {
         {!desktop && (
           <p className="notice" role="status">
             当前为浏览器界面预览。请在 Windows 或 macOS 桌面应用中使用截图功能。
+          </p>
+        )}
+        {trayError && (
+          <p className="error" role="alert">
+            常驻入口异常，请使用主窗口退出：{trayError}
           </p>
         )}
         <div className="toolbar" aria-busy={busy}>
@@ -111,19 +206,19 @@ export function App() {
           <button
             className="primary"
             disabled={!desktop || busy || selected === undefined}
-            onClick={() => requestCapture("display")}
+            onClick={() => requestCapture({ kind: "display" })}
           >
             {busy ? "处理中…" : "截取此屏幕"}
           </button>
           <button
             disabled={!desktop || busy || displays.length === 0}
-            onClick={() => requestCapture("desktop")}
+            onClick={() => requestCapture({ kind: "desktop" })}
           >
             截取整个桌面
           </button>
           <button
             disabled={!desktop || busy || displays.length === 0}
-            onClick={() => requestCapture("region")}
+            onClick={() => requestCapture({ kind: "region" })}
           >
             区域截图
           </button>
@@ -139,11 +234,18 @@ export function App() {
         )}
         {message && <p role="status">{message}</p>}
       </section>
-      <dialog ref={replaceDialog} aria-labelledby="replace-heading">
+      <dialog
+        ref={replaceDialog}
+        aria-labelledby="replace-heading"
+        onCancel={(event) => {
+          event.preventDefault();
+          cancelReplacement();
+        }}
+      >
         <h2 id="replace-heading">替换当前截图？</h2>
         <p>当前截图尚未保存。只有新截图成功后才会替换它。</p>
         <div className="dialog-actions">
-          <button onClick={() => replaceDialog.current?.close()}>取消</button>
+          <button onClick={cancelReplacement}>取消</button>
           <button
             className="primary"
             onClick={() => {
@@ -229,7 +331,7 @@ export function App() {
         )}
       </section>
       <footer>
-        快捷键、托盘、独立贴图与 OCR
+        快捷键、设置、独立贴图与 OCR
         尚未实现。截图、复制和保存仍需真机验收；远程 OCR 未接入，不会上传截图。
       </footer>
     </main>

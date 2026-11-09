@@ -2,7 +2,7 @@
 
 面向 Windows 10/11 与 macOS 的本地优先截图工具。Private First：当前仓库及内部构建不公开，不授予开源许可，版权见 [COPYRIGHT](COPYRIGHT)。
 
-Phase 1 正在实施，当前仍是技术预览。主窗口已接入跨屏区域、单屏和整个桌面截图、预览和置顶，以及图片剪贴板和 PNG/JPG 保存；这些原生交互仍待 Windows/macOS 真机验收。托盘、快捷键和设置尚未接入。Windows 使用 WGC 单帧采集；macOS 使用 CoreGraphics 采集屏幕上的窗口。浏览器模式仅供 UI 开发，不提供假截图。
+Phase 1 正在实施，当前仍是技术预览。主窗口已接入跨屏区域、单屏和整个桌面截图、预览和置顶，以及图片剪贴板和 PNG/JPG 保存；托盘入口和退出确认已接入，托盘的设置入口仍待完成。这些原生交互仍待 Windows/macOS 真机验收；快捷键和设置尚未接入。Windows 使用 WGC 单帧采集；macOS 使用 CoreGraphics 采集屏幕上的窗口。浏览器模式仅供 UI 开发，不提供假截图。
 
 ## 开发与验证
 

@@ -18,6 +18,7 @@ AnnotationEngine / PinWindowManager / OcrEngine：仅接口，尚无实现
 - **Window**：`PreviewWindow` 已接 Tauri `set_always_on_top`；`PinWindowManager` 只定义独立贴图生命周期，尚未创建贴图窗口。
 - **OCR**：可选 Native / Local / Remote，结果包含全文、片段、图片局部像素边框、可选置信度及语言。暂无引擎实现。Remote 默认为关闭；未来调用必须校验 Settings、逐次上传同意及凭据来源，不能仅凭引擎选择上传。密钥应使用系统安全存储，绝不能写入源文件、前端环境变量或仓库。
 - **Platform Adapters**：Windows/macOS 条件编译；Linux 返回明确不支持，不提供空图片。新增系统 API 不影响公共测试。
+- **常驻与退出**：托盘成功初始化时关闭主窗口会隐藏；初始化失败时保留主窗口退出路径并提示。托盘发起截图会在替换未保存预览前确认，取消或失败后恢复此前隐藏状态。托盘退出、主窗口退出及 macOS 退出请求共享未保存确认；快捷键和设置界面尚未接入。
 
 ## 依赖评估
 

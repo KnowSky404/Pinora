@@ -53,6 +53,24 @@ pub trait CaptureEngine {
     fn capture_display(&self, display_id: u32, retained_bytes: u64) -> Result<Snapshot, String>;
 }
 
+pub fn display_at_point(displays: &[Display], point: Option<[i64; 2]>) -> Option<u32> {
+    let contains = |display: &&Display| {
+        point.is_some_and(|[x, y]| {
+            x >= i64::from(display.x)
+                && y >= i64::from(display.y)
+                && x < i64::from(display.x) + i64::from(display.width)
+                && y < i64::from(display.y) + i64::from(display.height)
+        })
+    };
+    displays
+        .iter()
+        .filter(contains)
+        .min_by_key(|display| (!display.primary, display.id))
+        .or_else(|| displays.iter().find(|display| display.primary))
+        .or_else(|| displays.first())
+        .map(|display| display.id)
+}
+
 #[derive(Clone, Copy)]
 pub enum BgraAlpha {
     Straight,
@@ -427,6 +445,24 @@ mod tests {
             calls: Cell::new(0),
         };
         assert!(capture_display_checked(&engine, 2, 0).is_err());
+    }
+
+    #[test]
+    fn finds_pointer_screen_and_falls_back_to_primary() {
+        let primary = display(1);
+        let mut left = display(2);
+        left.x = -200;
+        assert_eq!(
+            display_at_point(&[primary.clone(), left.clone()], Some([-150, 10])),
+            Some(2)
+        );
+        assert_eq!(
+            display_at_point(&[left.clone(), primary.clone()], Some([200, 10])),
+            Some(1)
+        );
+        left.x = primary.x;
+        assert_eq!(display_at_point(&[left, primary], Some([-50, 10])), Some(1));
+        assert_eq!(display_at_point(&[], None), None);
     }
 
     #[test]
