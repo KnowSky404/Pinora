@@ -13,6 +13,13 @@
 | 依赖漂移、hosted runner 变化、Intel runner 可用性             | 提交双锁文件、固定工具链/action SHA、三个目标分别构建；Intel 在 macOS runner cross-target 构建并记录硬件验收边界 |
 | 第三方许可及未来开源                                          | 当前保留版权、不授开源许可；主要依赖许可清晰，正式分发/开源前审查锁文件完整依赖与通知                            |
 
+## 已知依赖告警（2026-11-09）
+
+- [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249)：`minimatch 10.2.6` 的 glob 预处理可能造成拒绝服务，修复版本为 11.0.1+。由当前最新版 ESLint 10.14.0 和 TypeScript-ESLint 8.72.1 的开发依赖引入；不进入截图应用运行时代码。项目没有接收用户提供的 lint glob，但不能宣称开发依赖无漏洞。暂不强制跨主版本 override；跟进上游兼容升级，在处理不可信 glob 的开发工具场景前解决。
+- [GHSA-wrw7-89jp-8q8g](https://github.com/advisories/GHSA-wrw7-89jp-8q8g)：`glib 0.18.5` 的 VariantStrIter 存在未定义行为，修复版本为 0.20.0+。来自 Tauri 的 Linux/Unix GTK 依赖，保留于跨平台 Cargo.lock；本轮三个 Windows/macOS CI 的实际编译日志均未编译 glib，Linux 仅编译公共 crate。**不得将当前锁文件视为 Linux GUI 安全基线**；若以后增加 Linux 桌面支持，必须先升级对应上游依赖或采用已审核的兼容修复。
+
+两个 GitHub 告警保持开放，未隐藏或自动 dismiss。`pnpm audit --prod` 的零漏洞结论只覆盖 npm 生产依赖，不能覆盖 npm 开发依赖或 Rust 全平台锁文件。
+
 ## 设备验收清单（尚待执行，不能用 Linux 测试代替）
 
 记录提交 SHA、安装包 artifact、OS 版本、CPU 架构、显示器排列/缩放和每项结果。不在 CI hosted runner 强行请求屏幕权限或将无屏幕失败标记为成功。

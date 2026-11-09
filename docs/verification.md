@@ -6,6 +6,7 @@
 - 环境：Linux ARM64 无图形 VPS；没有 Windows SDK 或 Xcode。
 - 2026-11-09 本地公共验证：`pnpm typecheck`、`pnpm lint`、`pnpm test`（1 个测试）、`pnpm build --outDir <远程任务目录>/dist`、`pnpm format:check` 通过。
 - 远程独立安装目录执行 `pnpm install --frozen-lockfile --store-dir <远程缓存目录>` 成功，安装目录锁文件与仓库锁文件逐字节一致。`pnpm audit --prod --audit-level high` 未发现已知漏洞；这不是全量安全审计。
+- 最终推送后 GitHub 报告两个中危依赖告警；完整 `pnpm audit --audit-level moderate --json` 同时确认一个 npm 开发依赖告警。已核实 minimatch 的开发依赖路径、glib 的 Linux GUI target 条件，以及三个原生 CI 均未编译 glib；详见 [已知依赖告警](risks-and-acceptance.md#已知依赖告警2026-11-09)。未擅自 dismiss 告警或强制跨主版本替换传递依赖。
 - `cargo fmt --all -- --check`、`cargo clippy -p pinora-core --locked --all-targets -- -D warnings`、`cargo test -p pinora-core --locked` 通过，共 4 个单测，覆盖 OCR opt-in、尺寸限制、Retina/分数缩放和非法/溢出坐标。
 - Browser plugin not available，因此使用现有 Playwright/Chromium。1280×960 与 390×844 下页面标题、非空内容、无框架错误覆盖层、无横向溢出、无页面/控制台错误均通过；截图保存在远程任务证据目录，未提交仓库。
 - 浏览器模式的原生按钮禁用；模拟 IPC 验证显示器 ID 0、负原点元数据、权限错误、重试恢复、图片预览、置顶状态和清除预览。模拟结果 **不证明原生截图有效**。
