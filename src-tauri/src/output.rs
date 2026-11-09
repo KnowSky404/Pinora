@@ -1,0 +1,92 @@
+use std::io::ErrorKind;
+
+use pinora_core::output::{decode_preview, output_path, save, OutputFormat};
+use tauri::{AppHandle, State, WebviewWindow};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+use crate::CaptureState;
+
+#[tauri::command]
+pub async fn copy_preview(app: AppHandle, state: State<'_, CaptureState>) -> Result<(), String> {
+    let gate = state.gate.clone();
+    let preview = state.preview.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = gate
+            .try_lock()
+            .map_err(|_| "A capture is already running")?;
+        let preview = preview.lock().map_err(|_| "Preview state unavailable")?;
+        let image = preview.as_ref().ok_or("There is no preview to copy")?;
+        let (rgba, _) = decode_preview(&image.png, image.width, image.height, true)?;
+        let clipboard_image = tauri::image::Image::new_owned(rgba, image.width, image.height);
+        app.clipboard()
+            .write_image(&clipboard_image)
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn save_preview(
+    app: AppHandle,
+    window: WebviewWindow,
+    format: OutputFormat,
+    state: State<'_, CaptureState>,
+) -> Result<bool, String> {
+    let gate = state.gate.clone();
+    let preview = state.preview.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = gate
+            .try_lock()
+            .map_err(|_| "A capture is already running")?;
+        let preview = preview.lock().map_err(|_| "Preview state unavailable")?;
+        let image = preview.as_ref().ok_or("There is no preview to save")?;
+        let (name, extensions) = match format {
+            OutputFormat::Png => ("Pinora.png", &["png"][..]),
+            OutputFormat::Jpeg => ("Pinora.jpg", &["jpg", "jpeg"][..]),
+        };
+        let Some(chosen) = app
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_file_name(name)
+            .add_filter("Image", extensions)
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+        let path = chosen.into_path().map_err(|error| error.to_string())?;
+        let path = output_path(&path, format).map_err(str::to_owned)?;
+        let exists = match std::fs::symlink_metadata(&path) {
+            Ok(_) => true,
+            Err(error) if error.kind() == ErrorKind::NotFound => false,
+            Err(error) => return Err(error.to_string()),
+        };
+        if exists
+            && !app
+                .dialog()
+                .message(format!("文件已存在，是否替换？\n{}", path.display()))
+                .title("确认替换")
+                .parent(&window)
+                .kind(MessageDialogKind::Warning)
+                .buttons(MessageDialogButtons::OkCancel)
+                .blocking_show()
+        {
+            return Ok(false);
+        }
+        let (rgba, retained) = decode_preview(&image.png, image.width, image.height, false)?;
+        save(
+            &path,
+            format,
+            &rgba,
+            image.width,
+            image.height,
+            retained,
+            exists,
+        )?;
+        Ok(true)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}

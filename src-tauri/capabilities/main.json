@@ -5,6 +5,9 @@
   "permissions": [
     "allow-list-displays",
     "allow-capture-display",
-    "allow-set-preview-on-top"
+    "allow-set-preview-on-top",
+    "allow-clear-preview",
+    "allow-copy-preview",
+    "allow-save-preview"
   ]
 }

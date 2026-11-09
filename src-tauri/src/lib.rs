@@ -1,3 +1,4 @@
+mod output;
 mod platform;
 mod window;
 
@@ -5,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
-    capture::{capture_display_checked, CaptureEngine, Display},
+    capture::{capture_display_checked, CaptureEngine, CapturedImage, Display},
     window::{with_window_hidden, PreviewWindow},
 };
 use serde::Serialize;
@@ -21,7 +22,10 @@ struct CaptureResponse {
 }
 
 #[derive(Default)]
-struct CaptureState(Arc<Mutex<()>>);
+struct CaptureState {
+    gate: Arc<Mutex<()>>,
+    preview: Arc<Mutex<Option<CapturedImage>>>,
+}
 
 #[tauri::command]
 async fn list_displays() -> Result<Vec<Display>, String> {
@@ -36,7 +40,8 @@ async fn capture_display(
     window: tauri::WebviewWindow,
     state: State<'_, CaptureState>,
 ) -> Result<CaptureResponse, String> {
-    let lock = state.inner().0.clone();
+    let lock = state.gate.clone();
+    let preview = state.preview.clone();
     tauri::async_runtime::spawn_blocking(move || {
         // Keep the guard inside the worker: capture and encoding can be expensive.
         let _guard = lock
@@ -45,15 +50,30 @@ async fn capture_display(
         let image = with_window_hidden(&window::TauriPreview(window), || {
             capture_display_checked(&platform::NativeCapture, display_id)
         })?;
-        Ok(CaptureResponse {
+        let response = CaptureResponse {
             display_id: image.display_id,
             width: image.width,
             height: image.height,
-            png_base64: STANDARD.encode(image.png),
-        })
+            png_base64: STANDARD.encode(&image.png),
+        };
+        *preview.lock().map_err(|_| "Preview state unavailable")? = Some(image);
+        Ok(response)
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn clear_preview(state: State<'_, CaptureState>) -> Result<(), String> {
+    let _guard = state
+        .gate
+        .try_lock()
+        .map_err(|_| "A capture is already running")?;
+    *state
+        .preview
+        .lock()
+        .map_err(|_| "Preview state unavailable")? = None;
+    Ok(())
 }
 
 #[tauri::command]
@@ -63,11 +83,16 @@ fn set_preview_on_top(window: tauri::WebviewWindow, on_top: bool) -> Result<(), 
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(CaptureState::default())
         .invoke_handler(tauri::generate_handler![
             list_displays,
             capture_display,
-            set_preview_on_top
+            set_preview_on_top,
+            clear_preview,
+            output::copy_preview,
+            output::save_preview
         ])
         .run(tauri::generate_context!())
         .expect("Pinora desktop runtime failed");

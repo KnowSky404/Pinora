@@ -8,17 +8,20 @@ export function App() {
   const [displaysLoaded, setDisplaysLoaded] = useState(false);
   const [selected, setSelected] = useState<number>();
   const [capture, setCapture] = useState<Capture>();
+  const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const replaceDialog = useRef<HTMLDialogElement>(null);
   const [onTop, setOnTop] = useState(false);
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
 
   async function run(action: () => Promise<void>) {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setError("");
+    setMessage("");
     try {
       await action();
     } catch (cause) {
@@ -32,9 +35,11 @@ export function App() {
   function captureSelected() {
     if (selected === undefined) return;
     void run(async () => {
-      setCapture(
-        await invoke<Capture>("capture_display", { displayId: selected }),
-      );
+      const result = await invoke<Capture>("capture_display", {
+        displayId: selected,
+      });
+      setCapture(result);
+      setSaved(false);
     });
   }
 
@@ -92,7 +97,7 @@ export function App() {
             className="primary"
             disabled={!desktop || busy || selected === undefined}
             onClick={() => {
-              if (capture) {
+              if (capture && !saved) {
                 if (!replaceDialog.current?.open)
                   replaceDialog.current?.showModal();
               } else {
@@ -112,6 +117,7 @@ export function App() {
             {error}
           </p>
         )}
+        {message && <p role="status">{message}</p>}
       </section>
       <dialog ref={replaceDialog} aria-labelledby="replace-heading">
         <h2 id="replace-heading">替换当前截图？</h2>
@@ -155,17 +161,56 @@ export function App() {
               src={`data:image/png;base64,${capture.pngBase64}`}
               alt="刚刚截取的屏幕内容"
             />
-            <button disabled={busy} onClick={() => setCapture(undefined)}>
-              清除预览
-            </button>
+            <div className="toolbar">
+              <button
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await invoke("copy_preview");
+                    setMessage("已复制图片到系统剪贴板。");
+                  })
+                }
+              >
+                复制图片
+              </button>
+              {(["png", "jpeg"] as const).map((format) => (
+                <button
+                  key={format}
+                  className={format === "png" ? "primary" : undefined}
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      if (await invoke<boolean>("save_preview", { format })) {
+                        setSaved(true);
+                        setMessage("图片已保存。");
+                      }
+                    })
+                  }
+                >
+                  {format === "png" ? "保存 PNG" : "保存 JPG"}
+                </button>
+              ))}
+              <button
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await invoke("clear_preview");
+                    setCapture(undefined);
+                    setSaved(false);
+                  })
+                }
+              >
+                清除预览
+              </button>
+            </div>
           </>
         ) : (
           <div className="empty">你的下一张截图，从这里开始。</div>
         )}
       </section>
       <footer>
-        区域框选、快捷键、保存、剪贴板、独立贴图与 OCR 尚未实现。远程 OCR
-        未接入，不会上传截图。
+        区域框选、快捷键、独立贴图与 OCR 尚未实现。复制和保存仍需真机验收；远程
+        OCR 未接入，不会上传截图。
       </footer>
     </main>
   );

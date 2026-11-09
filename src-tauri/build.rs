@@ -4,6 +4,9 @@ fn main() {
             "list_displays",
             "capture_display",
             "set_preview_on_top",
+            "clear_preview",
+            "copy_preview",
+            "save_preview",
         ]),
     ))
     .expect("Failed to build Pinora application manifest");

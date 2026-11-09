@@ -1,15 +1,17 @@
 //! Image encoding rules; dialogs and destination writes belong to the desktop layer.
 use std::{
     fs::{self, File},
-    io::{ErrorKind, Write},
+    io::{Cursor, ErrorKind, Write},
     path::{Path, PathBuf},
 };
 
-use image::{codecs::jpeg::JpegEncoder, GenericImageView, Rgb};
+use image::{codecs::jpeg::JpegEncoder, GenericImageView, ImageFormat, ImageReader, Rgb};
+use serde::Deserialize;
 
 use crate::composition::{pixels, MAX_SESSION_BYTES};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub enum OutputFormat {
     Png,
     Jpeg,
@@ -116,6 +118,51 @@ pub fn encode(
             })
             .map_err(|error| error.to_string()),
     }
+}
+
+/// Decode a retained PNG preview after budgeting the WebView, decoder, and optional clipboard copy.
+pub fn decode_preview(
+    png: &[u8],
+    width: u32,
+    height: u32,
+    clipboard_copy: bool,
+) -> Result<(Vec<u8>, u64), String> {
+    let raster_bytes = pixels(width, height).map_err(str::to_owned)? * 4;
+    let png_bytes = png.len() as u64;
+    let base64_bytes = png_bytes
+        .checked_add(2)
+        .and_then(|n| n.checked_div(3))
+        .and_then(|n| n.checked_mul(4))
+        .ok_or("Capture memory budget exceeded")?;
+    let retained = raster_bytes
+        .checked_add(
+            base64_bytes
+                .checked_mul(2)
+                .ok_or("Capture memory budget exceeded")?,
+        )
+        .and_then(|n| n.checked_add(png_bytes))
+        .ok_or("Capture memory budget exceeded")?;
+    let required = retained
+        .checked_add(raster_bytes * if clipboard_copy { 3 } else { 2 })
+        .and_then(|n| n.checked_add(8 * 1024 * 1024))
+        .ok_or("Capture memory budget exceeded")?;
+    if required > MAX_SESSION_BYTES {
+        return Err("Capture memory budget exceeded".into());
+    }
+    let mut reader = ImageReader::with_format(Cursor::new(png), ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(width);
+    limits.max_image_height = Some(height);
+    limits.max_alloc = Some(raster_bytes * 2 + 8 * 1024 * 1024);
+    reader.limits(limits);
+    let image = reader
+        .decode()
+        .map_err(|error| error.to_string())?
+        .into_rgba8();
+    if image.dimensions() != (width, height) {
+        return Err("Preview dimensions do not match the stored image".into());
+    }
+    Ok((image.into_raw(), retained))
 }
 
 fn save_using(
@@ -249,6 +296,8 @@ mod tests {
             .unwrap()
             .to_rgba8();
         assert_eq!(decoded.as_raw(), &rgba);
+        assert_eq!(decode_preview(&png, 2, 1, false).unwrap().0, rgba);
+        assert!(decode_preview(&png, 1, 1, false).is_err());
 
         for (alpha, expected) in [(0, 255), (128, 127)] {
             let mut jpeg = Vec::new();

@@ -2,7 +2,7 @@
 
 面向 Windows 10/11 与 macOS 的本地优先截图工具。Private First：当前仓库及内部构建不公开，不授予开源许可，版权见 [COPYRIGHT](COPYRIGHT)。
 
-首轮是 **工程初始化与截图技术验证**，不是完整 Snipaste 替代品。React 窗口支持刷新显示器、选择一块显示器、调用原生截图并预览，以及切换当前预览窗口置顶。Windows 使用 xcap 的 WGC；macOS 使用 xcap 的 CoreGraphics。平台代码必须经过对应 CI 编译和真机验收后才能认定可用。浏览器模式仅供 UI 开发，不提供假截图。
+Phase 1 正在实施，当前仍是技术预览。主窗口支持选择单屏截图、预览和置顶，并已接入图片剪贴板及 PNG/JPG 保存；这些原生交互仍待 Windows/macOS 真机验收。区域截图、整个桌面、托盘、快捷键和设置尚未接入。Windows 使用 xcap 的 WGC；macOS 使用 xcap 的 CoreGraphics。浏览器模式仅供 UI 开发，不提供假截图。
 
 ## 开发与验证
 

@@ -11,9 +11,9 @@ React UI → Tauri IPC → desktop commands → CaptureEngine / PreviewWindow
 AnnotationEngine / PinWindowManager / OcrEngine：仅接口，尚无实现
 ```
 
-- **UI Layer**：`src/App.tsx` 处理显示器选择、忙碌/错误状态、内存图片预览。`contracts.ts` 定义 serde camelCase 的 IPC 对应类型。没有浏览器截图回退。
+- **UI Layer**：`src/App.tsx` 处理显示器选择、忙碌/错误状态、未保存替换确认、复制和保存。`contracts.ts` 定义 serde camelCase 的 IPC 对应类型。没有浏览器截图回退。
 - **Core Layer**：`crates/pinora-core` 不依赖 Tauri 或 OS；提供数据模型、坐标校验、OCR 设置安全默认值。Settings 尚未持久化；不能把默认配置当作已完成的设置功能。
-- **Capture Engine**：`CaptureEngine` 返回显示器元数据和 PNG 字节，桌面层负责 IPC base64 编码。原生截图在阻塞工作线程执行，Mutex 防止并发截图同时占用大量内存；单屏采集前后按 ID、位置、尺寸、缩放、旋转和主屏标识核对显示器布局，变化时丢弃新结果。仅允许本地主窗口调用。
+- **Capture Engine**：`CaptureEngine` 返回显示器元数据和 PNG 字节，桌面层保留当前 PNG 并负责 IPC base64 编码、剪贴板和原生保存对话框。原生操作在阻塞工作线程执行，Mutex 防止并发；单屏采集前后按 ID、位置、尺寸、缩放、旋转和主屏标识核对显示器布局，变化时丢弃新结果。仅允许本地主窗口调用。
 - **Annotation Engine**：定义渲染及 undo/redo 边界，无工具或编辑算法实现。
 - **Window**：`PreviewWindow` 已接 Tauri `set_always_on_top`；`PinWindowManager` 只定义独立贴图生命周期，尚未创建贴图窗口。
 - **OCR**：可选 Native / Local / Remote，结果包含全文、片段、图片局部像素边框、可选置信度及语言。暂无引擎实现。Remote 默认为关闭；未来调用必须校验 Settings、逐次上传同意及凭据来源，不能仅凭引擎选择上传。密钥应使用系统安全存储，绝不能写入源文件、前端环境变量或仓库。
@@ -30,6 +30,7 @@ AnnotationEngine / PinWindowManager / OcrEngine：仅接口，尚无实现
 | macOS CoreGraphics（首轮）     | xcap 当前静态截图使用 CGWindowListCreateImage，先验证权限/像素/打包链；不是 ScreenCaptureKit 实现                           | [xcap capture](https://docs.rs/crate/xcap/0.9.8/source/src/macos/capture.rs)                                                                                         |
 | ScreenCaptureKit（下一步评估） | 现代 API、过滤自身窗口、低延迟及系统隐私行为更合适；需 Rust objc2 或 Swift 桥接并在 macOS 验证，再替换 CaptureEngine 的实现 | [Apple](https://developer.apple.com/documentation/screencapturekit)                                                                                                  |
 | image / base64 / serde         | PNG 编码和数据传输，不引入 OpenCV 或 OCR 模型；base64 有额外内存开销，当前最多 3200 万像素                                  | [image](https://docs.rs/image/)、[serde](https://serde.rs/)                                                                                                          |
+| Tauri dialog / clipboard 插件  | 原生保存对话框与系统图片剪贴板；命令只接收格式，不向 WebView 开放任意文件路径写权限                                         | [dialog](https://v2.tauri.app/plugin/dialog/)、[clipboard](https://v2.tauri.app/plugin/clipboard/)                                                                   |
 
 ### Phase 1 的 macOS 采集选择
 
@@ -47,10 +48,10 @@ Tauri 通常窗口已足以做首轮预览与置顶。真正的区域选择覆�
 
 公共 `composition` 模块提供跨屏相交、统一比例、透明空隙和重叠优先级计算，以及 RGBA 合成。其计划阶段核对每屏及结果的 6400 万像素上限，并计入原始快照、结果、排序和调用者声明的预留内存；编码、IPC、旧预览等预留量仍须由未来桌面调用方准确计入。该模块尚未接入采集或框选界面，不能据此认为多屏截图和整个会话的 512 MiB 预算已经完成。
 
-公共 `output` 模块可流式编码 PNG、以白色合成透明像素后编码质量为 90 的 JPEG，并校验扩展名。PNG 按三个扫描行及固定压缩器工作空间估算内存；调用方须额外预留快照、预览和输出写入器所占内存。文件保存使用同目录临时文件；未确认覆盖、只读文件、编码失败或写入期间目标发生可检测的变化时保留原目标。补齐扩展名后的已存在文件需要对最终路径重新确认。保存逻辑尚未接入原生对话框，系统图片剪贴板也尚未实现。
+公共 `output` 模块可流式编码 PNG、以白色合成透明像素后编码质量为 90 的 JPEG，并校验扩展名。PNG 按三个扫描行及固定压缩器工作空间估算内存；调用方须额外预留快照、预览和输出写入器所占内存。文件保存使用同目录临时文件；未确认覆盖、只读文件、编码失败或写入期间目标发生可检测的变化时保留原目标。补齐扩展名后的已存在文件需要对最终路径重新确认。单屏预览已接原生对话框和图片剪贴板，实际写入及粘贴行为仍待 Windows/macOS 真机验收。
 
 ## 安全与许可
 
-应用 CSP 禁用外部资源与普通网络连接；截图命令仅授予 main 本地窗口，不开放远程域名。没有 HTTP、shell 或文件系统插件。截图留在内存，用户可清除，关闭窗口后不保存；这不承诺 OS swap 安全擦除。截图不会写入日志。
+应用 CSP 禁用外部资源与普通网络连接；截图和输出命令仅授予 main 本地窗口，不开放远程域名。没有对 WebView 授权的 HTTP、shell 或任意文件系统命令。截图留在内存，只有用户主动复制或选择保存时才交给系统；这不承诺 OS swap 安全擦除。截图不会写入日志。
 
 仓库为私有专有源码，不添加开源许可证。Tauri、React、Vite、serde、image、xcap 等主要依赖具有 MIT/Apache/BSD 等清晰许可；实际分发仍需按锁文件审计全部传递依赖与保留通知。此处不是已完成的全量法律审查。Actions 仅 `contents: read`，使用提交 SHA 固定第三方 action，不创建 Release 或接入外部服务。

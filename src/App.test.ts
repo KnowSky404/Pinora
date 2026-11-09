@@ -141,4 +141,34 @@ describe("capture preview", () => {
     expect(container.textContent).toContain("未发现显示器，请刷新重试");
     expect(button("截取此屏幕").disabled).toBe(true);
   });
+
+  it("marks a preview saved only after a successful save", async () => {
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "list_displays") return Promise.resolve([display]);
+      if (command === "capture_display") return Promise.resolve(capture);
+      if (command === "save_preview") return Promise.resolve(false);
+      return Promise.resolve();
+    });
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("刷新显示器").click());
+    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("复制图片").click());
+    await act(async () => button("保存 PNG").click());
+    await act(async () => button("截取此屏幕").click());
+    expect(container.querySelector("dialog")?.open).toBe(true);
+    await act(async () => button("取消").click());
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "save_preview") return Promise.resolve(true);
+      if (command === "capture_display") return Promise.resolve(capture);
+      return Promise.resolve();
+    });
+    await act(async () => button("保存 JPG").click());
+    await act(async () => button("截取此屏幕").click());
+    expect(container.querySelector("dialog")?.open).toBe(false);
+    expect(
+      desktop.invoke.mock.calls.filter(
+        ([command]) => command === "capture_display",
+      ),
+    ).toHaveLength(2);
+  });
 });
