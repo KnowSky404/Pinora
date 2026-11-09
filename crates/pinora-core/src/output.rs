@@ -31,19 +31,29 @@ pub fn encode_preview(
     let retained_bytes = retained_bytes
         .checked_add(rgba.capacity().saturating_sub(rgba.len()) as u64)
         .ok_or("Capture memory budget exceeded")?;
+    let png = encode_preview_png(&rgba, width, height, retained_bytes)?;
+    Ok(CapturedImage {
+        source,
+        width,
+        height,
+        png,
+    })
+}
+
+/// Encode a preview from borrowed pixels; retained bytes exclude the borrowed slice.
+pub fn encode_preview_png(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    retained_bytes: u64,
+) -> Result<Vec<u8>, String> {
     let limit = preview_budget(width, height, retained_bytes)?;
     let mut png = BoundedBuffer::new(limit)?;
     let reserved = retained_bytes
         .checked_add((limit as u64) * 2)
         .ok_or("Capture memory budget exceeded")?;
-    encode(&rgba, width, height, OutputFormat::Png, reserved, &mut png)?;
-    drop(rgba);
-    Ok(CapturedImage {
-        source,
-        width,
-        height,
-        png: png.finish(),
-    })
+    encode(rgba, width, height, OutputFormat::Png, reserved, &mut png)?;
+    Ok(png.finish())
 }
 
 pub fn output_path(path: &Path, format: OutputFormat) -> Result<PathBuf, &'static str> {

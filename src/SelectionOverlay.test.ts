@@ -60,6 +60,9 @@ it("selects across screens by keyboard, rejects gaps, and supports reverse mouse
     '[aria-label="截图区域选择"]',
   );
   if (!gapSurface) throw new Error("Selection surface missing");
+  expect(
+    container.querySelector<HTMLElement>("#selection-help")?.style.left,
+  ).toBe("calc(60% + 16px)");
   for (const name of [" ", "ArrowRight", "ArrowDown", "Enter"]) {
     await act(async () =>
       gapSurface.dispatchEvent(

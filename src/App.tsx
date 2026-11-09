@@ -12,7 +12,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const replaceDialog = useRef<HTMLDialogElement>(null);
-  const pendingCapture = useRef<"display" | "desktop">("display");
+  const pendingCapture = useRef<"display" | "desktop" | "region">("display");
   const [onTop, setOnTop] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -33,19 +33,23 @@ export function App() {
     }
   }
 
-  function captureScreen(kind: "display" | "desktop") {
+  function captureScreen(kind: "display" | "desktop" | "region") {
     if (kind === "display" && selected === undefined) return;
     void run(async () => {
       const result =
         kind === "display"
           ? await invoke<Capture>("capture_display", { displayId: selected })
-          : await invoke<Capture>("capture_desktop");
-      setCapture(result);
-      setSaved(false);
+          : await invoke<Capture | null>(
+              kind === "desktop" ? "capture_desktop" : "capture_region",
+            );
+      if (result) {
+        setCapture(result);
+        setSaved(false);
+      }
     });
   }
 
-  function requestCapture(kind: "display" | "desktop") {
+  function requestCapture(kind: "display" | "desktop" | "region") {
     if (capture && !saved) {
       pendingCapture.current = kind;
       if (!replaceDialog.current?.open) replaceDialog.current?.showModal();
@@ -63,7 +67,7 @@ export function App() {
       </header>
       <section aria-labelledby="capture-heading">
         <h2 id="capture-heading">屏幕截图</h2>
-        <p>截取选中的显示器或整个桌面。截图只保留在当前窗口内存中。</p>
+        <p>截取区域、选中的显示器或整个桌面。截图只保留在当前窗口内存中。</p>
         {!desktop && (
           <p className="notice" role="status">
             当前为浏览器界面预览。请在 Windows 或 macOS 桌面应用中使用截图功能。
@@ -116,6 +120,12 @@ export function App() {
             onClick={() => requestCapture("desktop")}
           >
             截取整个桌面
+          </button>
+          <button
+            disabled={!desktop || busy || displays.length === 0}
+            onClick={() => requestCapture("region")}
+          >
+            区域截图
           </button>
         </div>
         <p className="hint">
@@ -219,8 +229,8 @@ export function App() {
         )}
       </section>
       <footer>
-        区域框选、快捷键、独立贴图与 OCR 尚未实现。复制和保存仍需真机验收；远程
-        OCR 未接入，不会上传截图。
+        快捷键、托盘、独立贴图与 OCR
+        尚未实现。截图、复制和保存仍需真机验收；远程 OCR 未接入，不会上传截图。
       </footer>
     </main>
   );

@@ -1,0 +1,262 @@
+//! One bounded exchange between the capture worker and its selection window.
+use std::sync::{
+    atomic::{AtomicU32, Ordering},
+    mpsc::{sync_channel, Receiver, SyncSender},
+    Mutex,
+};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+pub struct Point {
+    pub x: i64,
+    pub y: i64,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Rect {
+    pub x: i64,
+    pub y: i64,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Tauri reports physical window geometry even when the target bounds use points.
+pub fn matches_window_bounds(rect: Rect, position: [i32; 2], size: [u32; 2], scale: f64) -> bool {
+    scale.is_finite()
+        && scale > 0.0
+        && [
+            (f64::from(position[0]), rect.x as f64 * scale),
+            (f64::from(position[1]), rect.y as f64 * scale),
+            (f64::from(size[0]), f64::from(rect.width) * scale),
+            (f64::from(size[1]), f64::from(rect.height) * scale),
+        ]
+        .iter()
+        .all(|(actual, expected)| (actual - expected).abs() < 0.51)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Background {
+    #[serde(flatten)]
+    pub bounds: Rect,
+    pub png_base64: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectionInfo {
+    pub session_id: u32,
+    pub desktop: Rect,
+    pub displays: Vec<Background>,
+    pub initial_cursor: Point,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Selection {
+    pub start: Point,
+    pub end: Point,
+}
+
+pub enum SelectionEvent {
+    Ready,
+    Finished(Option<Selection>),
+    Failed(String),
+}
+
+struct Pending {
+    id: u32,
+    data: Option<SelectionInfo>,
+    desktop: Rect,
+    sender: SyncSender<SelectionEvent>,
+    ready: bool,
+    finished: bool,
+}
+
+#[derive(Default)]
+pub struct SelectionBroker {
+    next_id: AtomicU32,
+    pending: Mutex<Option<Pending>>,
+}
+
+impl SelectionBroker {
+    pub fn start(
+        &self,
+        mut data: SelectionInfo,
+    ) -> Result<(u32, Receiver<SelectionEvent>), &'static str> {
+        let mut pending = self
+            .pending
+            .lock()
+            .map_err(|_| "Selection state unavailable")?;
+        if pending.is_some() {
+            return Err("A selection is already running");
+        }
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+        let (sender, receiver) = sync_channel(2);
+        data.session_id = id;
+        let desktop = data.desktop;
+        *pending = Some(Pending {
+            id,
+            data: Some(data),
+            desktop,
+            sender,
+            ready: false,
+            finished: false,
+        });
+        Ok((id, receiver))
+    }
+
+    pub fn take_info(&self) -> Result<SelectionInfo, &'static str> {
+        self.pending
+            .lock()
+            .map_err(|_| "Selection state unavailable")?
+            .as_mut()
+            .and_then(|pending| pending.data.take())
+            .ok_or("Selection session unavailable")
+    }
+
+    pub fn bounds(&self, id: u32) -> Result<Rect, &'static str> {
+        self.pending
+            .lock()
+            .map_err(|_| "Selection state unavailable")?
+            .as_ref()
+            .filter(|pending| pending.id == id && !pending.finished)
+            .map(|pending| pending.desktop)
+            .ok_or("Selection session unavailable")
+    }
+
+    pub fn ready(&self, id: u32) -> Result<(), &'static str> {
+        let mut pending = self
+            .pending
+            .lock()
+            .map_err(|_| "Selection state unavailable")?;
+        let pending = pending
+            .as_mut()
+            .filter(|pending| {
+                pending.id == id && pending.data.is_none() && !pending.ready && !pending.finished
+            })
+            .ok_or("Selection session unavailable")?;
+        pending
+            .sender
+            .try_send(SelectionEvent::Ready)
+            .map_err(|_| "Selection session unavailable")?;
+        pending.ready = true;
+        Ok(())
+    }
+
+    pub fn finish(
+        &self,
+        id: u32,
+        selection: Option<Selection>,
+        failure: Option<String>,
+    ) -> Result<(), &'static str> {
+        let mut pending = self
+            .pending
+            .lock()
+            .map_err(|_| "Selection state unavailable")?;
+        let pending = pending
+            .as_mut()
+            .filter(|pending| {
+                pending.id == id && !pending.finished && (pending.ready || selection.is_none())
+            })
+            .ok_or("Selection session unavailable")?;
+        let event = if let Some(reason) = failure {
+            SelectionEvent::Failed(reason)
+        } else {
+            SelectionEvent::Finished(selection)
+        };
+        pending
+            .sender
+            .try_send(event)
+            .map_err(|_| "Selection session unavailable")?;
+        pending.finished = true;
+        Ok(())
+    }
+
+    pub fn clear(&self, id: u32) {
+        if let Ok(mut pending) = self.pending.lock() {
+            if pending.as_ref().is_some_and(|pending| pending.id == id) {
+                *pending = None;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info() -> SelectionInfo {
+        SelectionInfo {
+            session_id: 0,
+            desktop: Rect {
+                x: -2,
+                y: 0,
+                width: 3,
+                height: 1,
+            },
+            displays: vec![],
+            initial_cursor: Point { x: 0, y: 0 },
+        }
+    }
+
+    #[test]
+    fn rejects_duplicate_or_stale_selection_events_and_cleans_up() {
+        let broker = SelectionBroker::default();
+        let (id, receiver) = broker.start(info()).unwrap();
+        assert!(broker.start(info()).is_err());
+        assert!(broker.ready(id).is_err());
+        assert_eq!(broker.take_info().unwrap().session_id, id);
+        assert!(broker.take_info().is_err());
+        assert!(broker
+            .finish(
+                id,
+                Some(Selection {
+                    start: Point { x: 0, y: 0 },
+                    end: Point { x: 1, y: 1 }
+                }),
+                None
+            )
+            .is_err());
+        broker.ready(id).unwrap();
+        assert!(broker.ready(id).is_err());
+        assert!(broker.finish(id.wrapping_add(1), None, None).is_err());
+        broker.finish(id, None, None).unwrap();
+        assert!(broker.finish(id, None, None).is_err());
+        assert!(matches!(receiver.recv().unwrap(), SelectionEvent::Ready));
+        assert!(matches!(
+            receiver.recv().unwrap(),
+            SelectionEvent::Finished(None)
+        ));
+        broker.clear(id);
+        let (next, next_receiver) = broker.start(info()).unwrap();
+        assert_ne!(id, next);
+        broker.clear(id);
+        assert_eq!(broker.take_info().unwrap().session_id, next);
+        broker.finish(next, None, Some("failed".into())).unwrap();
+        assert!(broker.finish(next, None, None).is_err());
+        assert!(matches!(
+            next_receiver.recv().unwrap(),
+            SelectionEvent::Failed(reason) if reason == "failed"
+        ));
+    }
+
+    #[test]
+    fn checks_overlay_geometry_in_physical_pixels_and_logical_points() {
+        let rect = Rect {
+            x: -100,
+            y: 50,
+            width: 200,
+            height: 100,
+        };
+        assert!(matches_window_bounds(rect, [-100, 50], [200, 100], 1.0));
+        assert!(matches_window_bounds(rect, [-200, 100], [400, 200], 2.0));
+        assert!(!matches_window_bounds(rect, [-199, 100], [400, 200], 2.0));
+        assert!(!matches_window_bounds(
+            rect,
+            [-200, 100],
+            [400, 200],
+            f64::NAN
+        ));
+    }
+}

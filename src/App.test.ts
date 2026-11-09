@@ -162,6 +162,25 @@ describe("capture preview", () => {
     );
   });
 
+  it("preserves the previous preview when region selection is cancelled", async () => {
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "list_displays") return Promise.resolve([display]);
+      if (command === "capture_display") return Promise.resolve(capture);
+      if (command === "capture_region") return Promise.resolve(null);
+      return Promise.resolve();
+    });
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("刷新显示器").click());
+    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("区域截图").click());
+    await act(async () => button("继续截图").click());
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(
+      "first",
+    );
+    await act(async () => button("区域截图").click());
+    expect(container.querySelector("dialog")?.open).toBe(true);
+  });
+
   it("allows a display-list error to be retried and keeps capture disabled for an empty list", async () => {
     desktop.invoke
       .mockRejectedValueOnce(new Error("permission denied"))

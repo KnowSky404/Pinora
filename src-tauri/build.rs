@@ -4,10 +4,14 @@ fn main() {
             "list_displays",
             "capture_display",
             "capture_desktop",
+            "capture_region",
             "set_preview_on_top",
             "clear_preview",
             "copy_preview",
             "save_preview",
+            "selection_init",
+            "selection_ready",
+            "selection_finish",
         ]),
     ))
     .expect("Failed to build Pinora application manifest");

@@ -30,6 +30,7 @@ pub struct Display {
 pub enum CaptureSource {
     Display(u32),
     Desktop,
+    Region,
 }
 
 pub struct CapturedImage {
@@ -170,6 +171,15 @@ pub fn capture_snapshots_checked(
             .ok_or("Capture memory budget exceeded")?;
         snapshots.push(image);
     }
+    verify_display_layout(engine, &before)?;
+    Ok((before, snapshots))
+}
+
+/// Reject a session whose checked display layout changed since its snapshots.
+pub fn verify_display_layout(
+    engine: &impl CaptureEngine,
+    before: &[Display],
+) -> Result<(), String> {
     let after = layout(engine)?;
     let unchanged = before.len() == after.len()
         && before.iter().zip(&after).all(|(a, b)| {
@@ -186,7 +196,7 @@ pub fn capture_snapshots_checked(
     if !unchanged {
         return Err("Display layout changed during capture; refresh displays and retry".into());
     }
-    Ok((before, snapshots))
+    Ok(())
 }
 
 pub fn validate_image_size(width: u32, height: u32) -> Result<(), &'static str> {
@@ -457,6 +467,33 @@ mod tests {
         assert!(capture_snapshots_checked(&screens, None, 0)
             .unwrap_err()
             .contains("Display 2: unavailable"));
+    }
+
+    #[test]
+    fn selection_rechecks_layout_after_the_frozen_snapshot() {
+        struct Changing(Cell<usize>);
+        impl CaptureEngine for Changing {
+            fn displays(&self) -> Result<Vec<Display>, String> {
+                let calls = self.0.get();
+                self.0.set(calls + 1);
+                let mut screen = display(1);
+                if calls >= 2 {
+                    screen.rotation = 90.0;
+                }
+                Ok(vec![screen])
+            }
+            fn capture_display(&self, id: u32, _: u64) -> Result<Snapshot, String> {
+                Ok(Snapshot {
+                    display_id: id,
+                    width: 2,
+                    height: 2,
+                    rgba: vec![0; 16],
+                })
+            }
+        }
+        let engine = Changing(Cell::new(0));
+        let (layout, _) = capture_snapshots_checked(&engine, None, 0).unwrap();
+        assert!(verify_display_layout(&engine, &layout).is_err());
     }
 
     #[test]

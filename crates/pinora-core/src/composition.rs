@@ -2,7 +2,7 @@
 use crate::capture::{CoordinateSpace, Display, Snapshot};
 
 const MAX_PIXELS: u64 = 64_000_000;
-pub(crate) const MAX_SESSION_BYTES: u64 = 512 * 1024 * 1024;
+pub const MAX_SESSION_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct SnapshotSize {
@@ -39,6 +39,20 @@ fn bounds(display: &Display) -> [i64; 4] {
         left + i64::from(display.width),
         top + i64::from(display.height),
     ]
+}
+
+pub fn desktop_bounds(displays: &[Display]) -> Result<[i64; 4], &'static str> {
+    let mut desktop = bounds(displays.first().ok_or("No displays")?);
+    for display in &displays[1..] {
+        let rect = bounds(display);
+        desktop = [
+            desktop[0].min(rect[0]),
+            desktop[1].min(rect[1]),
+            desktop[2].max(rect[2]),
+            desktop[3].max(rect[3]),
+        ];
+    }
+    Ok(desktop)
 }
 
 fn intersection(a: [i64; 4], b: [i64; 4]) -> Option<[i64; 4]> {
@@ -246,6 +260,24 @@ pub fn compose_desktop(
     snapshots: Vec<Snapshot>,
     reserved_bytes: u64,
 ) -> Result<(CompositionPlan, Vec<u8>), &'static str> {
+    let desktop = desktop_bounds(displays)?;
+    compose_snapshots(
+        displays,
+        snapshots,
+        [desktop[0], desktop[1]],
+        [desktop[2], desktop[3]],
+        reserved_bytes,
+    )
+}
+
+/// Compose an area from the same frozen snapshots used by the selection UI.
+pub fn compose_snapshots(
+    displays: &[Display],
+    snapshots: Vec<Snapshot>,
+    start: [i64; 2],
+    end: [i64; 2],
+    reserved_bytes: u64,
+) -> Result<(CompositionPlan, Vec<u8>), &'static str> {
     if displays.is_empty() || displays.len() != snapshots.len() {
         return Err("Snapshot count does not match its layout");
     }
@@ -266,18 +298,10 @@ pub fn compose_desktop(
         })
         .and_then(|bytes| reserved_bytes.checked_add(bytes))
         .ok_or("Capture memory budget exceeded")?;
-    let mut desktop = bounds(&displays[0]);
     for (display, snapshot) in displays.iter().zip(snapshots) {
         if display.id != snapshot.display_id {
             return Err("Snapshot does not match its display");
         }
-        let rect = bounds(display);
-        desktop = [
-            desktop[0].min(rect[0]),
-            desktop[1].min(rect[1]),
-            desktop[2].max(rect[2]),
-            desktop[3].max(rect[3]),
-        ];
         screens.push(SnapshotSize {
             display: display.clone(),
             width: snapshot.width,
@@ -285,13 +309,7 @@ pub fn compose_desktop(
         });
         frames.push(snapshot.rgba);
     }
-    compose(
-        &screens,
-        &frames,
-        [desktop[0], desktop[1]],
-        [desktop[2], desktop[3]],
-        metadata,
-    )
+    compose(&screens, &frames, start, end, metadata)
 }
 
 #[cfg(test)]
@@ -470,5 +488,23 @@ mod tests {
             [255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 0, 0, 0, 255, 0, 255]
         );
         assert!(compose_desktop(&displays, vec![], 0).is_err());
+
+        let snapshots = vec![
+            Snapshot {
+                display_id: 1,
+                width: 2,
+                height: 1,
+                rgba: [255, 0, 0, 255].repeat(2),
+            },
+            Snapshot {
+                display_id: 2,
+                width: 1,
+                height: 1,
+                rgba: vec![0, 255, 0, 255],
+            },
+        ];
+        let (plan, image) = compose_snapshots(&displays, snapshots, [2, 1], [-1, 0], 0).unwrap();
+        assert_eq!((plan.left, plan.width, plan.height), (-1, 3, 1));
+        assert_eq!(image, [255, 0, 0, 255, 0, 0, 0, 0, 0, 255, 0, 255]);
     }
 }

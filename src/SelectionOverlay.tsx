@@ -74,6 +74,19 @@ export function SelectionOverlay({
   const current = useRef(state);
   const selection = state.anchor && rect(state.anchor, state.cursor);
   const valid = selection !== null && containsPixels(selection, displays);
+  const helpDisplay =
+    displays.find(
+      (display) =>
+        initialCursor.x >= display.x &&
+        initialCursor.x < display.x + display.width &&
+        initialCursor.y >= display.y &&
+        initialCursor.y < display.y + display.height,
+    ) ??
+    displays[displays.length - 1] ??
+    desktop;
+  const helpLeft = `${((helpDisplay.x - desktop.x) / desktop.width) * 100}%`;
+  const helpTop = `${((helpDisplay.y - desktop.y) / desktop.height) * 100}%`;
+  const helpBottom = `${((desktop.y + desktop.height - helpDisplay.y - helpDisplay.height) / desktop.height) * 100}%`;
 
   useEffect(() => {
     surface.current?.focus();
@@ -165,7 +178,15 @@ export function SelectionOverlay({
         }
       }}
     >
-      <div id="selection-help" className="selection-help">
+      <div
+        id="selection-help"
+        className="selection-help"
+        style={{
+          left: `calc(${helpLeft} + 16px)`,
+          top: `calc(${helpTop} + 16px)`,
+          maxWidth: `calc(${(helpDisplay.width / desktop.width) * 100}% - 32px)`,
+        }}
+      >
         拖动鼠标框选；或用方向键移动、Shift 加速、空格设置起点。Enter 确认，Esc
         取消。
       </div>
@@ -190,7 +211,15 @@ export function SelectionOverlay({
       >
         +
       </div>
-      <div className="selection-status" role="status" aria-live="polite">
+      <div
+        className="selection-status"
+        role="status"
+        aria-live="polite"
+        style={{
+          left: `calc(${helpLeft} + 16px)`,
+          bottom: `calc(${helpBottom} + 16px)`,
+        }}
+      >
         {selection
           ? `选区 ${selection.x}, ${selection.y}；${selection.width} × ${selection.height}${valid ? "" : "，无法确认"}`
           : `光标 ${state.cursor.x}, ${state.cursor.y}`}

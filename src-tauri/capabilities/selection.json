@@ -1,0 +1,10 @@
+{
+  "identifier": "selection",
+  "description": "The local selection window can only initialize and complete its active selection.",
+  "windows": ["selection"],
+  "permissions": [
+    "allow-selection-init",
+    "allow-selection-ready",
+    "allow-selection-finish"
+  ]
+}
