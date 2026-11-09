@@ -35,6 +35,63 @@ pub trait CaptureEngine {
     fn capture_display(&self, display_id: u32) -> Result<CapturedImage, String>;
 }
 
+#[derive(Clone, Copy)]
+pub enum BgraAlpha {
+    Straight,
+    Premultiplied,
+    Opaque,
+}
+
+/// Convert padded, top-down BGRA rows from CoreGraphics to straight RGBA.
+pub fn bgra_to_rgba(
+    source: &[u8],
+    row_bytes: usize,
+    width: u32,
+    height: u32,
+    alpha: BgraAlpha,
+) -> Result<Vec<u8>, &'static str> {
+    let row = (width as usize)
+        .checked_mul(4)
+        .ok_or("Invalid image dimensions")?;
+    let total = row
+        .checked_mul(height as usize)
+        .ok_or("Invalid image dimensions")?;
+    let required = row_bytes
+        .checked_mul(height as usize)
+        .ok_or("Invalid image dimensions")?;
+    if row == 0 || height == 0 || row_bytes < row || source.len() < required {
+        return Err("Invalid BGRA image data");
+    }
+    let mut rgba = Vec::new();
+    rgba.try_reserve_exact(total)
+        .map_err(|_| "Could not allocate image data")?;
+    for row_index in 0..height as usize {
+        let offset = row_index * row_bytes;
+        rgba.extend_from_slice(&source[offset..offset + row]);
+    }
+    for pixel in rgba.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+        match alpha {
+            BgraAlpha::Opaque => pixel[3] = 255,
+            BgraAlpha::Premultiplied => {
+                let value = u32::from(pixel[3]);
+                if value == 255 {
+                    continue;
+                }
+                for channel in &mut pixel[..3] {
+                    *channel = if value == 0 {
+                        0
+                    } else {
+                        ((u32::from(*channel) * 255 + value / 2) / value).min(255) as u8
+                    };
+                }
+            }
+            BgraAlpha::Straight => {}
+        }
+    }
+    Ok(rgba)
+}
+
 /// Reject a screenshot if the desktop changed while it was being captured.
 pub fn capture_display_checked(
     engine: &impl CaptureEngine,
@@ -209,5 +266,25 @@ mod tests {
         assert!(validate_image_size(8000, 4001).is_err());
         assert!(validate_image_size(0, 1).is_err());
         assert!(validate_image_size(u32::MAX, u32::MAX).is_err());
+    }
+
+    #[test]
+    fn converts_padded_bgra_and_rejects_incomplete_rows() {
+        let source = [3, 2, 1, 255, 0, 0, 0, 0, 6, 5, 4, 128, 0, 0, 0, 0];
+        assert_eq!(
+            bgra_to_rgba(&source, 8, 1, 2, BgraAlpha::Straight).unwrap(),
+            [1, 2, 3, 255, 4, 5, 6, 128]
+        );
+        assert_eq!(
+            bgra_to_rgba(&source, 8, 1, 2, BgraAlpha::Premultiplied).unwrap(),
+            [1, 2, 3, 255, 8, 10, 12, 128]
+        );
+        assert_eq!(
+            bgra_to_rgba(&[3, 2, 1, 0], 4, 1, 1, BgraAlpha::Opaque).unwrap(),
+            [1, 2, 3, 255]
+        );
+        assert!(bgra_to_rgba(&source[..15], 8, 1, 2, BgraAlpha::Straight).is_err());
+        assert!(bgra_to_rgba(&source, 3, 1, 1, BgraAlpha::Straight).is_err());
+        assert!(bgra_to_rgba(&source, usize::MAX, 1, 2, BgraAlpha::Straight).is_err());
     }
 }

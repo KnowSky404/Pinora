@@ -28,4 +28,4 @@ xcap = { version = "=0.9.8", features = ["wgc"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 xcap = "=0.9.8"
-objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "CGWindow"] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "CGWindow", "CGDirectDisplay", "CGImage", "CGDataProvider"] }

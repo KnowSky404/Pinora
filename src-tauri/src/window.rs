@@ -36,6 +36,17 @@ impl CaptureWindow for TauriPreview {
         crate::platform::wait_for_hidden_window(deadline)
     }
 
+    fn verify_hidden(&self) -> Result<(), String> {
+        if self.is_visible()? {
+            return Err("Pinora's window became visible during capture; retry".into());
+        }
+        crate::platform::wait_for_hidden_window(Instant::now())?;
+        if self.is_visible()? {
+            return Err("Pinora's window became visible during capture; retry".into());
+        }
+        Ok(())
+    }
+
     fn show(&self) -> Result<(), String> {
         self.0.show().map_err(|error| error.to_string())
     }

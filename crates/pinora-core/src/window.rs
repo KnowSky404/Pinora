@@ -9,6 +9,7 @@ pub trait CaptureWindow {
     fn is_focused(&self) -> Result<bool, String>;
     fn hide(&self) -> Result<(), String>;
     fn wait_until_hidden(&self) -> Result<(), String>;
+    fn verify_hidden(&self) -> Result<(), String>;
     fn show(&self) -> Result<(), String>;
     fn focus(&self) -> Result<(), String>;
 }
@@ -41,7 +42,10 @@ pub fn with_window_hidden<T>(
     if visible {
         window.hide()?;
     }
-    let result = window.wait_until_hidden().and_then(|()| capture());
+    let result = window
+        .wait_until_hidden()
+        .and_then(|()| capture())
+        .and_then(|image| window.verify_hidden().map(|()| image));
     if visible {
         let restored = window
             .show()
@@ -71,7 +75,7 @@ mod tests {
     struct Window {
         visible: Cell<bool>,
         focused: Cell<bool>,
-        fail_wait: bool,
+        fail_wait: Cell<bool>,
     }
     impl CaptureWindow for Window {
         fn is_visible(&self) -> Result<bool, String> {
@@ -86,11 +90,14 @@ mod tests {
             Ok(())
         }
         fn wait_until_hidden(&self) -> Result<(), String> {
-            if self.fail_wait {
+            if self.fail_wait.get() {
                 Err("window remained visible".into())
             } else {
                 Ok(())
             }
+        }
+        fn verify_hidden(&self) -> Result<(), String> {
+            self.wait_until_hidden()
         }
         fn show(&self) -> Result<(), String> {
             self.visible.set(true);
@@ -108,7 +115,7 @@ mod tests {
             let window = Window {
                 visible: Cell::new(true),
                 focused: Cell::new(true),
-                fail_wait,
+                fail_wait: Cell::new(fail_wait),
             };
             let result = with_window_hidden(&window, || {
                 assert!(!window.visible.get());
@@ -121,7 +128,7 @@ mod tests {
         let window = Window {
             visible: Cell::new(false),
             focused: Cell::new(false),
-            fail_wait: false,
+            fail_wait: Cell::new(false),
         };
         assert_eq!(with_window_hidden(&window, || Ok(42)), Ok(42));
         assert!(!window.visible.get());
@@ -132,13 +139,28 @@ mod tests {
         let window = Window {
             visible: Cell::new(true),
             focused: Cell::new(true),
-            fail_wait: false,
+            fail_wait: Cell::new(false),
         };
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _ = with_window_hidden(&window, || -> Result<(), String> {
                 panic!("capture panic")
             });
         }));
+        assert!(window.visible.get());
+    }
+
+    #[test]
+    fn rejects_capture_if_the_window_reappears_before_completion() {
+        let window = Window {
+            visible: Cell::new(true),
+            focused: Cell::new(true),
+            fail_wait: Cell::new(false),
+        };
+        let result = with_window_hidden(&window, || {
+            window.fail_wait.set(true);
+            Ok(42)
+        });
+        assert!(result.is_err());
         assert!(window.visible.get());
     }
 }
