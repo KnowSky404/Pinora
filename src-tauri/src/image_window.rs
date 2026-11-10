@@ -12,6 +12,7 @@ use pinora_core::{
     output::encode_preview_png,
     window::{image_size, settings_size},
 };
+use serde::Serialize;
 use tauri::{
     App, AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
@@ -24,7 +25,16 @@ use crate::{CaptureResponse, CaptureState};
 pub struct ImageWindows {
     pins: Mutex<HashMap<String, Arc<CapturedImage>>>,
     next: AtomicU64,
+    editor_generation: AtomicU64,
     fitting: AtomicBool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageResponse {
+    #[serde(flatten)]
+    image: CaptureResponse,
+    image_id: Option<String>,
 }
 
 pub fn configure_main(app: &App) -> Result<(), Box<dyn std::error::Error>> {
@@ -171,6 +181,12 @@ fn create(
     let handle = app.clone();
     let label = label.to_owned();
     window.on_window_event(move |event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            if label == "editor" {
+                api.prevent_close();
+                let _ = handle.emit_to("editor", "pinora://close-requested", ());
+            }
+        }
         if matches!(event, tauri::WindowEvent::Destroyed) {
             if let Ok(mut pins) = handle.state::<ImageWindows>().pins.lock() {
                 pins.remove(&label);
@@ -224,21 +240,39 @@ pub fn prepare_editor(app: &AppHandle, image: &CapturedImage) -> Result<(), Stri
     } else {
         create(app, "editor", image, true)?;
     }
+    app.state::<ImageWindows>()
+        .editor_generation
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |id| id.checked_add(1))
+        .map_err(|_| "截图窗口状态已耗尽，请重新启动 Pinora。")?;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn image_init(window: WebviewWindow) -> Result<CaptureResponse, String> {
+pub async fn image_init(window: WebviewWindow) -> Result<ImageResponse, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let capture = window.state::<CaptureState>();
+        let _guard = capture
+            .gate
+            .lock()
+            .map_err(|_| "Capture state unavailable")?;
         let image = image_for(&window)?;
-        Ok(CaptureResponse {
-            display_id: match image.source {
-                CaptureSource::Display(id) => Some(id),
-                _ => None,
+        Ok(ImageResponse {
+            image_id: (window.label() == "editor").then(|| {
+                window
+                    .state::<ImageWindows>()
+                    .editor_generation
+                    .load(Ordering::Acquire)
+                    .to_string()
+            }),
+            image: CaptureResponse {
+                display_id: match image.source {
+                    CaptureSource::Display(id) => Some(id),
+                    _ => None,
+                },
+                width: image.width,
+                height: image.height,
+                png_base64: STANDARD.encode(&image.png),
             },
-            width: image.width,
-            height: image.height,
-            png_base64: STANDARD.encode(&image.png),
         })
     })
     .await
@@ -246,12 +280,17 @@ pub async fn image_init(window: WebviewWindow) -> Result<CaptureResponse, String
 }
 
 #[tauri::command]
-pub async fn image_ready(window: WebviewWindow) -> Result<(), String> {
+pub async fn image_ready(window: WebviewWindow, image_id: Option<String>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = window.state::<CaptureState>();
         let _guard = state.gate.lock().map_err(|_| "Capture state unavailable")?;
         if window.label() != "editor" && !window.label().starts_with("pin-") {
             return Err("Invalid image window".into());
+        }
+        if window.label() == "editor" {
+            if let Some(image_id) = image_id {
+                check_editor_generation(&window, &image_id)?;
+            }
         }
         window
             .show()
@@ -262,17 +301,69 @@ pub async fn image_ready(window: WebviewWindow) -> Result<(), String> {
     .map_err(|error| error.to_string())?
 }
 
-#[tauri::command]
-pub fn close_image(window: WebviewWindow) -> Result<(), String> {
-    if window.label() == "editor" {
-        crate::lifecycle::restore_without_tray(window.app_handle())?;
-        window.hide()
-    } else if window.label().starts_with("pin-") {
-        window.destroy()
+fn check_editor_generation(window: &WebviewWindow, image_id: &str) -> Result<(), String> {
+    let generation = window
+        .state::<ImageWindows>()
+        .editor_generation
+        .load(Ordering::Acquire);
+    validate_editor_generation(generation, image_id)
+}
+
+fn validate_editor_generation(generation: u64, image_id: &str) -> Result<(), String> {
+    if image_id.parse::<u64>() == Ok(generation) {
+        Ok(())
     } else {
-        return Err("Invalid image window".into());
+        Err("截图已更新，请等待图片加载后重试。".into())
     }
-    .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_editor_generation;
+
+    #[test]
+    fn stale_editor_generation_cannot_close_or_show_new_image() {
+        assert!(validate_editor_generation(2, "2").is_ok());
+        assert!(validate_editor_generation(2, "1").is_err());
+        assert!(validate_editor_generation(2, "invalid").is_err());
+    }
+}
+
+#[tauri::command]
+pub async fn close_image(
+    window: WebviewWindow,
+    image_id: Option<String>,
+    skip_copy: Option<bool>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if window.label().starts_with("pin-") {
+            return window.destroy().map_err(|error| error.to_string());
+        }
+        if window.label() != "editor" {
+            return Err("Invalid image window".into());
+        }
+        let state = window.state::<CaptureState>();
+        let _guard = state
+            .gate
+            .try_lock()
+            .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+        if !window.is_visible().map_err(|error| error.to_string())? {
+            return Err("截图窗口已关闭。".into());
+        }
+        if let Some(image_id) = image_id {
+            check_editor_generation(&window, &image_id)?;
+        } else if !skip_copy.unwrap_or(false) {
+            return Err("截图尚未加载，请稍后重试。".into());
+        }
+        if !skip_copy.unwrap_or(false) {
+            let image = image_for(&window)?;
+            crate::output::copy_image(window.app_handle(), &image)?;
+        }
+        crate::lifecycle::restore_without_tray(window.app_handle())?;
+        window.hide().map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

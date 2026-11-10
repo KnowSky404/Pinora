@@ -1,17 +1,64 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Capture } from "./contracts";
 import "./image-window.css";
 
+type ImageCapture = Capture & { imageId: string | null };
+
 export function ImageWindow({ pinned }: { pinned: boolean }) {
-  const [image, setImage] = useState<Capture>();
+  const [image, setImage] = useState<ImageCapture>();
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [canSkipCopy, setCanSkipCopy] = useState(false);
   const working = useRef(false);
+  const currentImage = useRef<ImageCapture | undefined>(undefined);
   const surface = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
+
+  const run = useCallback(async (action: () => Promise<void>) => {
+    if (working.current) return;
+    working.current = true;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await action();
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  }, []);
+
+  const close = useCallback(
+    (skipCopy = false) =>
+      void run(async () => {
+        try {
+          if (pinned) await invoke("close_image");
+          else
+            await invoke("close_image", {
+              imageId: currentImage.current?.imageId ?? null,
+              skipCopy,
+            });
+        } catch (cause) {
+          if (!pinned) setCanSkipCopy(true);
+          throw cause;
+        }
+      }),
+    [pinned, run],
+  );
+
+  const ready = useCallback((imageId: string | null) => {
+    void invoke("image_ready", { imageId }).catch((cause: unknown) => {
+      if ((currentImage.current?.imageId ?? null) === imageId) {
+        setError(String(cause));
+        setCanSkipCopy(true);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     if (
@@ -19,11 +66,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       picture.current?.complete &&
       picture.current.naturalWidth > 0
     ) {
-      void invoke("image_ready").catch((cause: unknown) =>
-        setError(String(cause)),
-      );
+      ready(image.imageId);
     }
-  }, [image]);
+  }, [image, ready]);
 
   useEffect(() => {
     let active = true;
@@ -31,21 +76,32 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     async function load() {
       const current = ++sequence;
       try {
-        const result = await invoke<Capture>("image_init");
+        const result = await invoke<ImageCapture>("image_init");
         if (active && current === sequence) {
+          currentImage.current = result;
           setImage(result);
           setError("");
           setMessage("");
+          setCanSkipCopy(false);
         }
       } catch (cause) {
         if (active && current === sequence) {
+          currentImage.current = undefined;
+          setImage(undefined);
           setError(String(cause));
+          setCanSkipCopy(true);
           // Show initialization errors so a hidden window cannot trap its image.
-          void invoke("image_ready").catch(() => {});
+          ready(null);
         }
       }
     }
     const unlisten = listen("pinora://preview-changed", () => void load());
+    const unlistenClose = pinned
+      ? undefined
+      : listen("pinora://close-requested", () => close());
+    void unlistenClose?.catch((cause: unknown) => {
+      if (active) setError(String(cause));
+    });
     // Subscribe before loading; a reused result window can receive another image.
     void unlisten
       .then(() => {
@@ -61,28 +117,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     return () => {
       active = false;
       void unlisten.then((stop) => stop()).catch(() => {});
+      void unlistenClose?.then((stop) => stop()).catch(() => {});
     };
-  }, []);
-
-  async function run(action: () => Promise<void>) {
-    if (working.current) return;
-    working.current = true;
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      await action();
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      working.current = false;
-      setBusy(false);
-    }
-  }
-  const close = () =>
-    void run(async () => {
-      await invoke("close_image");
-    });
+  }, [close, pinned, ready]);
 
   return (
     <div
@@ -127,14 +164,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             draggable={false}
             src={`data:image/png;base64,${image.pngBase64}`}
             alt={pinned ? "置顶图片" : "截图结果"}
-            onLoad={() =>
-              void invoke("image_ready").catch((cause: unknown) =>
-                setError(String(cause)),
-              )
-            }
+            onLoad={() => ready(image.imageId)}
             onError={() => {
               setError("图片无法显示，请关闭后重试。");
-              void invoke("image_ready").catch(() => {});
+              setCanSkipCopy(true);
+              ready(image.imageId);
             }}
           />
         )}
@@ -183,9 +217,14 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             >
               贴图
             </button>
-            <button disabled={busy} onClick={close}>
+            <button disabled={busy} onClick={() => close()}>
               关闭
             </button>
+            {canSkipCopy && error && (
+              <button disabled={busy} onClick={() => close(true)}>
+                不复制直接关闭
+              </button>
+            )}
           </div>
           <div className="image-feedback" aria-live="polite">
             {error ? (
@@ -196,7 +235,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               <span role="status">
                 {message ||
                   (image
-                    ? `${image.width} × ${image.height} · 拖动图片移动窗口，Esc 关闭`
+                    ? `${image.width} × ${image.height} · 拖动图片移动窗口；关闭或 Esc 会复制图片并替换剪贴板`
                     : "正在读取截图…")}
               </span>
             )}
@@ -206,7 +245,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       {pinned && error && (
         <div className="pin-error" role="alert">
           {error}
-          <button onClick={close}>关闭</button>
+          <button onClick={() => close()}>关闭</button>
         </div>
       )}
     </div>

@@ -129,7 +129,7 @@ export function SelectionOverlay({
   return (
     <div
       ref={surface}
-      className={`selection-overlay${selection ? " has-selection" : ""}`}
+      className="selection-overlay"
       tabIndex={0}
       role="dialog"
       aria-modal="true"
@@ -209,7 +209,7 @@ export function SelectionOverlay({
           maxWidth: `calc(${(helpDisplay.width / desktop.width) * 100}% - 32px)`,
         }}
       >
-        拖动框选，松开鼠标进入操作栏；键盘用方向键移动、Shift
+        当前为无蒙版的冻结画面。拖动框选，松开鼠标进入操作栏；键盘用方向键移动、Shift
         加速、空格设置起点，Enter 确认。Esc 取消。
         {error && (
           <p className="selection-error" role="alert">

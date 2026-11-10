@@ -1,11 +1,29 @@
 use std::{io::ErrorKind, sync::atomic::Ordering};
 
-use pinora_core::output::{decode_preview_reserved, output_path, save, OutputFormat};
+use pinora_core::{
+    capture::CapturedImage,
+    output::{decode_preview_reserved, output_path, save, OutputFormat},
+};
 use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::CaptureState;
+
+pub(crate) fn copy_image(app: &AppHandle, image: &CapturedImage) -> Result<(), String> {
+    let (rgba, _) = decode_preview_reserved(
+        &image.png,
+        image.png.capacity(),
+        image.width,
+        image.height,
+        true,
+        crate::image_window::retained_bytes(app)?,
+    )?;
+    let clipboard_image = tauri::image::Image::new_owned(rgba, image.width, image.height);
+    app.clipboard()
+        .write_image(&clipboard_image)
+        .map_err(|error| error.to_string())
+}
 
 #[tauri::command]
 pub async fn copy_preview(
@@ -19,18 +37,7 @@ pub async fn copy_preview(
             .try_lock()
             .map_err(|_| "A capture is already running")?;
         let image = crate::image_window::image_for(&window)?;
-        let (rgba, _) = decode_preview_reserved(
-            &image.png,
-            image.png.capacity(),
-            image.width,
-            image.height,
-            true,
-            crate::image_window::retained_bytes(&app)?,
-        )?;
-        let clipboard_image = tauri::image::Image::new_owned(rgba, image.width, image.height);
-        app.clipboard()
-            .write_image(&clipboard_image)
-            .map_err(|error| error.to_string())
+        copy_image(&app, &image)
     })
     .await
     .map_err(|error| error.to_string())?
