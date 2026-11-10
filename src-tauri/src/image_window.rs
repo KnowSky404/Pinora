@@ -134,7 +134,7 @@ pub fn retained_bytes(app: &AppHandle) -> Result<u64, String> {
                 image.png.len(),
                 image.png.capacity(),
             )?)
-            .ok_or_else(|| "Capture memory budget exceeded".into())
+            .ok_or_else(|| "Capture memory budget exceeded".to_string())
         })?;
     drop(pins);
     drop(preview);
