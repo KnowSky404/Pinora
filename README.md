@@ -10,15 +10,15 @@ Phase 1 的截图、输出、托盘、快捷键和基础设置代码已接入，
 
 ## 开发与验证
 
-工具链：Node **24.22.1**、pnpm **10.28.2**、Rust **1.93.0**（`rust-toolchain.toml` 自动选择）。依赖解析固定在 `pnpm-lock.yaml` 和 `Cargo.lock`。不要升级锁文件来绕过构建问题。
+工具链：Bun **1.4.3**（`.bun-version`）、Rust **1.93.0**（`rust-toolchain.toml` 自动选择）。开发统一使用 Bun，不需要安装 Node.js 或 pnpm；`bunfig.toml` 的 `run.bun = true` 强制现有 CLI 使用 Bun runtime。依赖解析固定在 `bun.lock` 和 `Cargo.lock`，新增依赖默认保存精确版本。不要升级锁文件来绕过构建问题。
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm typecheck
-pnpm lint
-pnpm format:check
-pnpm test
-pnpm build
+bun install --frozen-lockfile
+bun run typecheck
+bun run lint
+bun run format:check
+bun run test
+bun run build
 cargo fmt --all -- --check
 cargo clippy -p pinora-core --locked --all-targets -- -D warnings
 cargo test -p pinora-core --locked
@@ -27,20 +27,20 @@ cargo test -p pinora-core --locked
 Linux VPS 不需要安装 GTK/WebKit、Windows SDK 或 Xcode 就能运行上述公共代码检查。默认 Cargo workspace member 是 `pinora-core`，**这不等于桌面运行时通过编译**。UI 预览：
 
 ```sh
-pnpm dev
+bun run dev
 ```
 
 监听 `::` 的 1420 端口；VPS 浏览器地址为 `http://example.invalid:1420`。检查 `ss -lntp` 确认 IPv4/IPv6 的实际可达性。开发服务器只在开发期间开启。
 
-Windows/macOS 安装 [Tauri 系统依赖](https://v2.tauri.app/start/prerequisites/) 后：
+Windows/macOS 安装 Bun、Rust 和 [Tauri 系统依赖](https://v2.tauri.app/start/prerequisites/) 后（无需安装该页面 JavaScript 工具链部分的 Node.js）：
 
 ```sh
-pnpm tauri dev
+bun run tauri dev
 # Windows x64（MSVC C++ Build Tools + WebView2）
-pnpm tauri build --ci --target x86_64-pc-windows-msvc --bundles nsis -- --locked
+bun run tauri build --ci --target x86_64-pc-windows-msvc --bundles nsis -- --locked
 # macOS（Xcode Command Line Tools；首次先 rustup target add 对应 target）
-pnpm tauri build --ci --target aarch64-apple-darwin --bundles dmg -- --locked
-pnpm tauri build --ci --target x86_64-apple-darwin --bundles dmg -- --locked
+bun run tauri build --ci --target aarch64-apple-darwin --bundles dmg -- --locked
+bun run tauri build --ci --target x86_64-apple-darwin --bundles dmg -- --locked
 ```
 
 macOS 最低目标版本 12.3；Windows 截图验证目标为 Windows 10 1903+ / 11，需确认 WGC 可用。首次截图可能请求屏幕录制权限，授权后可能需要重启。不要使用 Linux 交叉编译替代原生编译或真机测试。
@@ -67,7 +67,7 @@ Pinora/
 ├── .github/workflows/ci.yml    公共检查及三个原生构建目标
 ├── scripts/                    Windows CI 窗口启动自检
 ├── docs/                       架构、开发、风险、路线图与验收
-├── Cargo.lock / pnpm-lock.yaml
+├── Cargo.lock / bun.lock
 └── COPYRIGHT
 ```
 

@@ -4,10 +4,14 @@
 
 使用 README 中的固定工具链与完整公共检查命令。`cargo test --locked` 默认只检查公共 crate；明确用 `-p pinora` 才会编译 GUI runtime，并需要当前 OS 的 Tauri 系统依赖。无图形 Linux 不执行截图/原生窗口测试：替代证据是公共几何/配置单测、浏览器 UI 验证、原生 CI 构建以及手工设备验收，四者分别记录。
 
+包管理、脚本执行和 JavaScript CLI 统一使用 Bun。`bunfig.toml` 的 `run.bun = true` 覆盖 CLI 的 Node shebang，子进程中的 `node` 兼容入口也指向 Bun，不依赖系统 Node。保留 Vite、Vitest、TypeScript、ESLint 和 Prettier；测试使用 `bun run test`，不要用 `bun test` 替代现有 Vitest 配置。临时执行未安装的 CLI 使用 `bunx --bun <cli>`。`@types/node` 仅为构建工具提供兼容 API 类型，不安装或启动 Node runtime。
+
+依赖版本锁定在 `bun.lock`，CI 使用 `bun install --frozen-lockfile`。新增依赖使用 `bun add` / `bun add --dev`，默认保存精确版本。安装后如有脚本被阻止，先用 `bun pm untrusted` 确认具体依赖与必要性，再仅信任所需包；不要统一放开安装脚本。历史验证记录中的 pnpm 命令保留为当时证据，当前开发以本指南为准。
+
 ```sh
-pnpm format
+bun run format
 cargo fmt --all
-pnpm dev
+bun run dev
 ss -lntp 'sport = :1420'
 ```
 
@@ -17,15 +21,16 @@ ss -lntp 'sport = :1420'
 export TMPDIR=/path/to/mounted/task-tmp
 export TMP="$TMPDIR" TEMP="$TMPDIR"
 export CARGO_TARGET_DIR=/path/to/mounted/pinora-target
-pnpm install --frozen-lockfile --store-dir /path/to/mounted/pnpm-store
-pnpm build --outDir /path/to/mounted/pinora-dist
+export BUN_INSTALL_CACHE_DIR=/path/to/mounted/bun-cache
+bun install --frozen-lockfile
+bun run build --outDir /path/to/mounted/pinora-dist
 ```
 
-原生打包时 Tauri 的 `frontendDist` 必须指向实际 Vite 输出。普通工作站/CI 使用默认 `dist/`，不要提交生成目录。如当前 pnpm 无法直接安装到远程 `node_modules`，可在挂载目录的独立安装目录复制 `package.json` 与锁文件、完成安装，再将项目的 `node_modules` 链接到该目录。不要把依赖复制回本地；不搬迁全局凭据、已有工具或应用数据。
+原生打包时 Tauri 的 `frontendDist` 必须指向实际 Vite 输出。普通工作站/CI 使用默认 `dist/`，不要提交生成目录。如当前环境需要将依赖安装到远程目录，可在挂载目录的独立安装目录复制 `package.json`、`bun.lock` 和 `bunfig.toml`，执行 `bun install --frozen-lockfile --backend=copyfile`，再将项目的 `node_modules` 链接到该目录。`copyfile` 避免 NFS 的硬链接限制。不要把依赖复制回本地；不搬迁全局凭据、已有工具或应用数据。
 
 ## Windows / macOS
 
-先按 Tauri 官方 prerequisites 安装本机依赖，使用 `pnpm tauri dev` 启动。macOS 授权对象可能是开发终端或打包后的 Pinora，请分别验证。窗口只有 UI 加载后才有功能；浏览器的 `isTauri()` 分支禁用全部原生操作。
+先安装固定版本 Bun、Rust 和 Tauri 官方 prerequisites 中的系统依赖，使用 `bun run tauri dev` 启动。Bun 用于开发和构建，不随应用分发；开发主机的工具链要求与 Pinora 安装包的最低系统版本分别核对。macOS 授权对象可能是开发终端或打包后的 Pinora，请分别验证。窗口只有 UI 加载后才有功能；浏览器的 `isTauri()` 分支禁用全部原生操作。
 
 修改 IPC 时同步检查 Rust serde 字段、`src/contracts.ts`、UI 调用和对应 capability / build manifest。新增平台功能先更新公共接口与状态记录，再实现 Adapter；不能返回空结果表示成功。
 
@@ -34,7 +39,7 @@ pnpm build --outDir /path/to/mounted/pinora-dist
 图标来自仓库内的自有 SVG，修改后运行：
 
 ```sh
-pnpm tauri icon src-tauri/icons/icon.svg --output src-tauri/icons
+bun run tauri icon src-tauri/icons/icon.svg --output src-tauri/icons
 ```
 
 ## CI 与凭据
@@ -43,7 +48,7 @@ pnpm tauri icon src-tauri/icons/icon.svg --output src-tauri/icons
 
 仓库目前没有独立的发布系统；版本构建复用同一 workflow，仅以推送 `v*` tag（如 `v0.1.0`）为自动入口，不监听 `release`，避免双重构建。准备版本时，先完成本地检查并核对 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 及锁文件中的版本，再将 tag 指向已验证的提交并推送。workflow 仍先执行 Linux 检查，成功后才运行三个原生构建、Windows 主窗口 smoke test 和安装包上传；不会创建 Release 或自动分发，Artifacts 保留 14 天。
 
-`.github/workflows/ci.yml` 固定 Node、Rust、pnpm、runner 系列及 action SHA。Linux 不构建桌面依赖；Windows/macOS 执行 native clippy 和 Tauri bundle，使用 `--locked`。Intel 通过 macOS runner 编译 x86_64 target，不因此宣称在 Intel 硬件运行过。Hosted runner 镜像与 OS SDK 会随供应商更新，不承诺二进制逐字节一致。
+`.github/workflows/ci.yml` 固定 Bun、Rust、runner 系列及 action SHA。Linux 不构建桌面依赖；Windows/macOS 执行 native clippy 和 Tauri bundle，使用 `--locked`。Intel 通过 macOS runner 编译 x86_64 target，不因此宣称在 Intel 硬件运行过。Hosted runner 镜像与 OS SDK 会随供应商更新，不承诺二进制逐字节一致。
 
 PR 合并规则不能要求这些仅在 tag/手动运行的检查：`Linux public logic`、`x86_64-pc-windows-msvc`、`aarch64-apple-darwin`、`x86_64-apple-darwin`，也不能强制要求 `Check and build` workflow。若以后启用分支保护或 rulesets，只移除相应 CI 必需依赖，保留其他保护规则。2026-11-10 查询：唯一分支 `main` 的 `protected` 为 `false`；GraphQL 返回 branch protection rules 和包含父级的 rulesets 均为 0。REST 保护接口因当前私有仓库套餐返回需升级 GitHub Pro，无需更改远端规则。
 

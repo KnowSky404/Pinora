@@ -2,6 +2,15 @@
 
 本文件记录执行证据，不能以工作流配置替代工作流运行或真实设备验收。
 
+## Bun 工具链迁移（2026-11-10）
+
+- 开发工具链固定为 Bun 1.4.3，移除项目 Node/pnpm 版本要求、`.node-version`、`.npmrc` 与 `pnpm-lock.yaml`；Tauri 构建前命令、CI 和当前开发文档统一使用 Bun。`bunfig.toml` 强制脚本及子进程使用 Bun runtime，保留现有 Vite/Vitest 和仅供类型检查的 `@types/node`。
+- 从旧锁文件转换为 `bun.lock`，自检逐项核对全部 283 个依赖的版本与完整性哈希，直接依赖版本不变。Windows x64、macOS ARM/Intel 的 Tauri CLI、esbuild 和 Rollup 原生可选依赖均保留。
+- 在远程 NFS 独立依赖目录完成首次冻结安装，当前平台安装 224 个包。随后仅向 PATH 提供 Bun、sh 和 env，不提供系统 Node/pnpm：再次冻结安装无变更，类型检查、ESLint、Prettier、6 个前端测试文件 / 30 项、Vite 生产构建及 Tauri CLI 2.12.4 启动检查均通过。安装目录与仓库的 Bun 锁文件逐字节一致，`bun pm untrusted` 为 0，未添加安装脚本信任例外。
+- 同一环境下 Vite 开发服务器在 `::` 的 1420 端口启动，通过 IPv4、IPv6、TypeScript 模块转换和已配置域名 Host 检查；验证后关闭服务器。Rust 格式检查、core Clippy 与 40 项 core 测试通过；未修改 Rust 源码或 `Cargo.lock`。
+- 依赖和包缓存保留在 `/path/to/local-workspace`，项目 `node_modules` 链接到本轮 Bun 安装目录；既有依赖目录、共享工具及未跟踪的 `.vfox/` 保留。自检脚本、工具日志及源码哈希位于 `/path/to/local-workspace`。
+- CI 已配置固定 Bun 版本，仍仅在版本 tag 或手动运行时触发；本轮未推送、触发 hosted CI 或验证 Windows/macOS 原生打包及真机截图。历史章节中的 pnpm 命令仅记录当时执行的验证。
+
 ## Phase 1 实施记录（2026-11-09）
 
 - [整桌面提交 `6c52f73` 的 CI 42601848878](https://github.com/KnowSky404/Pinora/actions/runs/42601848878) 和 [区域选择提交 `3e13aff` 的 CI 42605258349](https://github.com/KnowSky404/Pinora/actions/runs/42605258349) 均通过 Linux 公共检查、Windows x64 和 macOS ARM/Intel 构建；Windows runner 执行了主窗口启动检查。后续代码必须以其自身提交的 CI 为准。
