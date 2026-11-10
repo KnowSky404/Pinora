@@ -4,9 +4,11 @@
 
 Phase 1 的截图、输出、托盘、快捷键和基础设置代码已接入，当前仍是技术预览；Windows/macOS 原生交互及设备矩阵尚待验收。macOS 锁屏期间的会话失效尚无法可靠检测，选区失焦取消仅是部分缓解，不能视为完整 MVP。Windows 使用 WGC 单帧采集；macOS 使用 CoreGraphics 采集屏幕上的窗口。浏览器模式仅供 UI 开发，不提供假截图。
 
-主窗口使用左侧菜单切换截图、快捷键、输出设置和关于页面；窗口按当前显示器工作区与 DPI 计算尺寸，禁止手动调整、最大化和页面缩放。
+主窗口使用左侧菜单切换截图、近期图片、快捷键、输出设置和关于页面；窗口按当前显示器工作区与 DPI 计算尺寸，禁止手动调整、最大化和页面缩放。
 
-打开应用后可刷新显示器，截取选中屏幕、整个桌面或区域。鼠标拖拽出有效区域后松开，即进入图片操作栏；零面积或桌面空隙不会提交。纯键盘可用方向键移动、Shift 加速、空格设置起点、Enter 确认、Esc 取消。默认区域截图快捷键在 Windows 为 `Ctrl+Shift+9`，在 macOS 为 `Command+Shift+9`；贴图默认 `Ctrl+Shift+0` / `Command+Shift+0`，读取系统剪贴板图片；两组键均可在设置中独立修改或关闭。截图后直接在独立图片窗口下方复制、保存 PNG/JPG 或贴图；贴图仅显示图片，可拖动，Esc 或右键关闭，最多同时 8 张。关闭截图操作窗口仍可在主窗口重新打开最近截图。关闭主窗口会在托盘可用时隐藏应用，退出时会确认是否放弃未保存的截图。
+打开应用后可刷新显示器，截取选中屏幕、整个桌面或区域。区域选择显示无蒙版的冻结桌面；鼠标拖拽出有效区域后松开，即进入图片操作栏；零面积或桌面空隙不会提交。纯键盘可用方向键移动、Shift 加速、空格设置起点、Enter 确认、Esc 取消。默认区域截图快捷键在 Windows 为 `Ctrl+Shift+9`，在 macOS 为 `Command+Shift+9`；贴图默认 `Ctrl+Shift+0` / `Command+Shift+0`，读取系统剪贴板图片；两组键均可独立修改或关闭，也可使用 `F1`、`F2` 等单功能键（Windows 的 `F12` 为系统保留键）。截图后可复制、保存 PNG/JPG 或贴图；关闭截图操作窗口或按 Esc 默认复制当前图片，会替换剪贴板内容。贴图可拖动，Esc 或右键关闭，最多同时 8 张。
+
+截图自动暂存在本机，默认为最近 10 张，可在“近期图片”页调整为 1–100 张、选择目录并重新打开。暂存不是正式保存，超出容量时会淘汰最旧图片；选择云同步目录时，文件可能由同步服务上传。关闭主窗口会在托盘可用时隐藏应用；替换或退出时，尚未正式保存且无法确认从近期图片恢复的截图会要求确认。
 
 ## 开发与验证
 
@@ -71,4 +73,4 @@ Pinora/
 └── COPYRIGHT
 ```
 
-更多见 [架构与选型](docs/architecture.md)、[开发指南](docs/development.md)、[路线图](docs/roadmap.md)、[Phase 1 MVP SPEC](docs/specs/phase-1-mvp.md)、[桌面体验迭代 SPEC](docs/specs/desktop-experience.md)、[风险与验收](docs/risks-and-acceptance.md)。没有用户账号、云同步、遥测、在线服务或 OCR 上传实现。不要把密钥、截图、日志中的个人内容或证书提交到仓库。
+更多见 [架构与选型](docs/architecture.md)、[开发指南](docs/development.md)、[路线图](docs/roadmap.md)、[Phase 1 MVP SPEC](docs/specs/phase-1-mvp.md)、[桌面体验迭代 SPEC](docs/specs/desktop-experience.md)、[截图交互与近期图片 SPEC](docs/specs/capture-workflow-recent-images.md)、[风险与验收](docs/risks-and-acceptance.md)。没有用户账号、内置云同步、遥测、在线服务或 OCR 上传实现。不要把密钥、截图、日志中的个人内容或证书提交到仓库。

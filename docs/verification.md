@@ -2,6 +2,16 @@
 
 本文件记录执行证据，不能以工作流配置替代工作流运行或真实设备验收。
 
+## 截图交互与近期图片迭代（2026-11-10）
+
+代码检查对象为 `3e1abbae8126591394b70dafbeb8e93fb98bdbb8`；范围见 [SPEC](specs/capture-workflow-recent-images.md)。Windows 打包流程另收录为[项目技能](../.agents/skills/pinora-windows-package/SKILL.md)，并通过技能结构校验。
+
+- 前端类型检查、ESLint、Prettier、44 项测试及生产构建通过。Linux ARM64 的 Playwright / Chromium 使用 IPC 替身，在 880 × 620 和 640 × 480 覆盖近期图片列表、缩略图、数量和目录、打开与清除前确认；无页面错误或横向溢出。截图和报告保存在远程私有目录 `/path/to/local-workspace`。这些结果不能证明原生截图或剪贴板操作。
+- 公共 core 的 66 项测试、Rust 格式检查及严格 Clippy 通过，覆盖容量淘汰、重启恢复、目录迁移、配置并发、损坏文件与符号链接保护。另在本地 ext4 临时目录执行跨进程迁移测试，确认旧图实际清理后旧配置仍不能覆盖新目录；该临时目录已清理。远程 NFS 不支持所需的无覆盖原子隔离时，旧文件保留并提示。
+- 独立 Linux 测试使用锁定的真实 `global-hotkey 0.8.0` 解析器和逐字核对的桌面快捷键逻辑，3 项通过：`F1`/`F2`、等价按键冲突、Windows 新旧 `F12` 配置及非 Windows 分支。该测试不等于运行桌面 crate 测试或完成系统注册。
+- Linux ARM64 使用已固定的 xwin/Windows SDK 交叉检查 Windows x64：core 和桌面 crate 的 `--all-targets -D warnings` 均通过。桌面检查在独立检出执行，最终 63 个受版本控制的应用文件与上述提交逐字节一致。已有桌面逻辑提取测试覆盖窗口代次、归档和缩略图并发，但它们不是原生 Tauri 测试。
+- **待验收**：Windows/macOS 真机的功能键注册及触发、窗口过渡、真实剪贴板、截图像素、多屏混合 DPI、目录选择/迁移和重启恢复；当前环境没有 macOS SDK，未编译本轮 macOS 目标。未推送或触发新的原生 CI，也未重新生成或上传安装包。此前的安装包不含本轮功能。
+
 ## Bun 工具链迁移（2026-11-10）
 
 - 开发工具链固定为 Bun 1.4.3，移除项目 Node/pnpm 版本要求、`.node-version`、`.npmrc` 与 `pnpm-lock.yaml`；Tauri 构建前命令、CI 和当前开发文档统一使用 Bun。`bunfig.toml` 强制脚本及子进程使用 Bun runtime，保留现有 Vite/Vitest 和仅供类型检查的 `@types/node`。
