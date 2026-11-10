@@ -13,6 +13,7 @@ use crate::{
 
 const VERSION: u32 = 1;
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
+pub const DEFAULT_RECENT_LIMIT: u16 = 10;
 
 fn enabled() -> bool {
     true
@@ -20,6 +21,10 @@ fn enabled() -> bool {
 
 fn pin_shortcut() -> String {
     "CommandOrControl+Shift+Digit0".into()
+}
+
+fn recent_limit() -> u16 {
+    DEFAULT_RECENT_LIMIT
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -34,6 +39,10 @@ pub struct Settings {
     pub pin_shortcut: String,
     pub default_format: OutputFormat,
     pub always_on_top: bool,
+    #[serde(default = "recent_limit")]
+    pub recent_limit: u16,
+    #[serde(default)]
+    pub recent_directory: Option<PathBuf>,
     pub ocr_engine: OcrEngineKind,
     pub remote_ocr_enabled: bool,
 }
@@ -48,6 +57,8 @@ impl Default for Settings {
             pin_shortcut: pin_shortcut(),
             default_format: OutputFormat::Png,
             always_on_top: false,
+            recent_limit: DEFAULT_RECENT_LIMIT,
+            recent_directory: None,
             ocr_engine: OcrEngineKind::Native,
             remote_ocr_enabled: false,
         }
@@ -67,6 +78,14 @@ impl Settings {
             {
                 return Err("Invalid shortcut");
             }
+        }
+        if !(1..=100).contains(&self.recent_limit) {
+            return Err("Recent image limit must be between 1 and 100");
+        }
+        if self.recent_directory.as_ref().is_some_and(|path| {
+            !path.is_absolute() || path.to_str().is_none_or(|value| value.contains('\0'))
+        }) {
+            return Err("Invalid recent image directory");
         }
         if self.ocr_engine == OcrEngineKind::Remote && !self.remote_ocr_enabled {
             return Err("Remote OCR requires explicit user opt-in");
@@ -169,14 +188,32 @@ mod tests {
         let mut value = serde_json::to_value(Settings::default()).unwrap();
         value.as_object_mut().unwrap().remove("pinShortcut");
         value.as_object_mut().unwrap().remove("pinShortcutEnabled");
+        value.as_object_mut().unwrap().remove("recentLimit");
+        value.as_object_mut().unwrap().remove("recentDirectory");
         value["shortcut"] = "F1".into();
         let settings: Settings = serde_json::from_value(value).unwrap();
         assert_eq!(settings.shortcut, "F1");
         assert_eq!(settings.pin_shortcut, pin_shortcut());
         assert!(settings.pin_shortcut_enabled);
+        assert_eq!(settings.recent_limit, 10);
+        assert_eq!(settings.recent_directory, None);
         let mut invalid = settings;
         invalid.pin_shortcut = "bad\nkey".into();
         assert!(invalid.validate().is_err());
+    }
+
+    #[test]
+    fn recent_settings_validate_capacity_and_directory() {
+        let mut settings = Settings::default();
+        for limit in [0, 101] {
+            settings.recent_limit = limit;
+            assert!(settings.validate().is_err());
+        }
+        settings.recent_limit = 100;
+        settings.recent_directory = Some(PathBuf::from("relative"));
+        assert!(settings.validate().is_err());
+        settings.recent_directory = Some(tempfile::tempdir().unwrap().path().to_path_buf());
+        assert!(settings.validate().is_ok());
     }
 
     #[test]
