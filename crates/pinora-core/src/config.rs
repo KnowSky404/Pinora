@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     ocr::OcrEngineKind,
     output::{save_using, OutputFormat},
+    recent::{open_lock, verify_lock},
 };
 
 const VERSION: u32 = 1;
@@ -128,6 +129,16 @@ impl SettingsStore {
 
     pub fn load(path: PathBuf) -> Result<(Self, Settings), String> {
         let original = read_file(&path)?;
+        Self::from_original(path, original)
+    }
+
+    /// Recovery requires an existing repaired file, never implicit defaults.
+    pub fn load_existing(path: PathBuf) -> Result<(Self, Settings), String> {
+        let original = read_file(&path)?.ok_or("Settings file does not exist")?;
+        Self::from_original(path, Some(original))
+    }
+
+    fn from_original(path: PathBuf, original: Option<Vec<u8>>) -> Result<(Self, Settings), String> {
         let settings = match &original {
             None => Settings::default(),
             Some(bytes) => {
@@ -157,11 +168,16 @@ impl SettingsStore {
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        let lock_path = parent.join(".pinora-settings.lock");
+        let settings_lock =
+            open_lock(&lock_path).map_err(|error| format!("Settings are locked: {error}"))?;
         let result = save_using(&self.path, true, |file| {
+            verify_lock(&lock_path, &settings_lock)?;
             if read_file(&self.path)? != self.original {
                 return Err("Settings changed on disk; reload them before saving".into());
             }
-            file.write_all(&bytes).map_err(|error| error.to_string())
+            file.write_all(&bytes).map_err(|error| error.to_string())?;
+            verify_lock(&lock_path, &settings_lock)
         });
         match result {
             Ok(()) => {
@@ -182,6 +198,155 @@ impl SettingsStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::{Child, Command, Stdio};
+
+    fn wait_for_signal(path: &Path) {
+        for _ in 0..500 {
+            if path.exists() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("timed out waiting for {}", path.display());
+    }
+
+    struct ChildGuard(Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            if matches!(self.0.try_wait(), Ok(None)) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+    }
+
+    #[test]
+    fn settings_writer_child() {
+        let Some(base) = std::env::var_os("PINORA_SETTINGS_LOCK_TEST") else {
+            return;
+        };
+        let base = PathBuf::from(base);
+        let (mut store, mut settings) = SettingsStore::load(base.join("settings.json")).unwrap();
+        settings.always_on_top = true;
+        fs::write(base.join("child-ready"), b"ready").unwrap();
+        wait_for_signal(&base.join("try-locked"));
+        assert!(store
+            .save(&settings)
+            .unwrap_err()
+            .contains("Settings are locked"));
+        fs::write(base.join("lock-rejected"), b"ok").unwrap();
+        wait_for_signal(&base.join("try-stale"));
+        assert!(store
+            .save(&settings)
+            .unwrap_err()
+            .contains("Settings changed on disk"));
+    }
+
+    #[test]
+    fn settings_lock_prevents_another_process_overwriting_a_migration() {
+        use crate::{capture::CaptureSource, output::encode_preview, recent::RecentStore};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let source = dir.path().join("recent");
+        let target = dir.path().join("recent-new");
+        let (mut config, mut settings) = SettingsStore::load(path.clone()).unwrap();
+        settings.recent_directory = Some(source.clone());
+        config.save(&settings).unwrap();
+        let mut recent = RecentStore::open(source.clone(), dir.path().join("recent.lock")).unwrap();
+        let image = encode_preview(CaptureSource::Region, 1, 1, vec![1, 2, 3, 255], 0).unwrap();
+        let ticket = recent.reserve().unwrap();
+        recent.insert(&ticket, 42, &image, 10).unwrap();
+
+        let mut child = ChildGuard(
+            Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "config::tests::settings_writer_child"])
+                .env("PINORA_SETTINGS_LOCK_TEST", dir.path())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        wait_for_signal(&dir.path().join("child-ready"));
+        let lock = open_lock(&dir.path().join(".pinora-settings.lock")).unwrap();
+        fs::write(dir.path().join("try-locked"), b"go").unwrap();
+        wait_for_signal(&dir.path().join("lock-rejected"));
+        drop(lock);
+
+        let warning = recent
+            .migrate(target.clone(), |selected| {
+                settings.recent_directory = Some(selected.to_path_buf());
+                config.save(&settings)?;
+                Ok(())
+            })
+            .unwrap();
+        let old_image = source.join(format!("{}.png", ticket.id));
+        if std::env::var_os("PINORA_EXPECT_SOURCE_CLEANED").is_some() {
+            assert!(warning.is_none(), "{warning:?}");
+            assert!(!old_image.exists());
+        }
+        if warning.is_none() {
+            assert!(!old_image.exists());
+        }
+        fs::write(dir.path().join("try-stale"), b"go").unwrap();
+        assert!(child.0.wait().unwrap().success());
+        let (_, actual) = SettingsStore::load(path).unwrap();
+        assert_eq!(actual.recent_directory, Some(target));
+        assert!(!actual.always_on_top);
+        assert_eq!(recent.load(&ticket.id).unwrap().png, image.png);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settings_lock_symlink_cannot_modify_an_unrelated_file() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let (mut store, mut settings) = SettingsStore::load(path.clone()).unwrap();
+        store.save(&settings).unwrap();
+        let original = fs::read(&path).unwrap();
+        let lock = dir.path().join(".pinora-settings.lock");
+        let foreign = dir.path().join("foreign.txt");
+        fs::write(&foreign, b"keep").unwrap();
+        fs::remove_file(&lock).unwrap();
+        symlink(&foreign, &lock).unwrap();
+        settings.always_on_top = true;
+        assert!(store.save(&settings).is_err());
+        assert_eq!(fs::read(foreign).unwrap(), b"keep");
+        assert_eq!(fs::read(path).unwrap(), original);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replaced_settings_lock_is_detected_without_removing_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".pinora-settings.lock");
+        let held = open_lock(&path).unwrap();
+        let original = dir.path().join("moved-lock");
+        fs::rename(&path, &original).unwrap();
+        fs::write(&path, b"replacement").unwrap();
+        assert!(verify_lock(&path, &held).is_err());
+        assert!(original.exists());
+        assert_eq!(fs::read(path).unwrap(), b"replacement");
+    }
+
+    #[test]
+    fn recovery_load_requires_an_existing_valid_file_without_writing() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        assert!(SettingsStore::load_existing(path.clone()).is_err());
+        fs::write(&path, b"not json").unwrap();
+        assert!(SettingsStore::load_existing(path.clone()).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"not json");
+        let settings = Settings {
+            shortcut: "F1".into(),
+            ..Settings::default()
+        };
+        let bytes = serde_json::to_vec(&settings).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let (_, recovered) = SettingsStore::load_existing(path.clone()).unwrap();
+        assert_eq!(recovered, settings);
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
 
     #[test]
     fn old_v1_settings_gain_pin_defaults_without_changing_capture_key() {
@@ -263,6 +428,7 @@ mod tests {
         assert!(store.save(&changed).is_err());
         assert_eq!(fs::read(&path).unwrap(), original);
         #[cfg(windows)]
+        #[allow(clippy::permissions_set_readonly_false)] // Windows has no Unix mode bits.
         {
             let mut permissions = fs::metadata(&path).unwrap().permissions();
             permissions.set_readonly(false);

@@ -251,7 +251,7 @@ fn unchanged(a: &Metadata, b: &Metadata) -> bool {
 fn regular(path: &Path) -> Result<Option<Metadata>, String> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_file() && !is_reparse(&meta) => Ok(Some(meta)),
-        Ok(_) => Err("近期图片路径不是普通文件。".into()),
+        Ok(_) => Err("路径不是普通文件。".into()),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.to_string()),
     }
@@ -408,7 +408,7 @@ fn parse_index(bytes: &[u8]) -> Result<Index, String> {
     Ok(index)
 }
 
-fn open_lock(path: &Path) -> Result<File, String> {
+pub(crate) fn open_lock(path: &Path) -> Result<File, String> {
     let existing = regular(path)?;
     let mut options = OpenOptions::new();
     options.read(true).write(true);
@@ -428,26 +428,26 @@ fn open_lock(path: &Path) -> Result<File, String> {
     }
     let file = options
         .open(path)
-        .map_err(|error| format!("无法打开近期图片锁：{error}"))?;
+        .map_err(|error| format!("无法打开文件锁：{error}"))?;
     let opened = file.metadata().map_err(|error| error.to_string())?;
     if !opened.is_file()
         || existing
             .as_ref()
             .is_some_and(|before| !unchanged(before, &opened))
     {
-        return Err("近期图片锁已被替换。".into());
+        return Err("文件锁已被替换。".into());
     }
     file.try_lock()
-        .map_err(|error| format!("近期图片正由其他进程使用或无法加锁：{error}"))?;
+        .map_err(|error| format!("文件正由其他进程使用或无法加锁：{error}"))?;
     verify_lock(path, &file)?;
     Ok(file)
 }
 
-fn verify_lock(path: &Path, lock: &File) -> Result<(), String> {
+pub(crate) fn verify_lock(path: &Path, lock: &File) -> Result<(), String> {
     let held = lock.metadata().map_err(|error| error.to_string())?;
-    let current = regular(path)?.ok_or("近期图片锁已被移除。")?;
+    let current = regular(path)?.ok_or("文件锁已被移除。")?;
     if !unchanged(&held, &current) {
-        return Err("近期图片锁已被替换。".into());
+        return Err("文件锁已被替换。".into());
     }
     Ok(())
 }
@@ -774,12 +774,14 @@ impl Root {
 
     #[cfg(unix)]
     fn delete_isolated(&mut self, position: usize) -> Result<Option<String>, String> {
+        use std::os::unix::fs::PermissionsExt;
         let mut warning = None;
         let mut entry = self.index.garbage[position].clone();
         if entry.quarantine.is_none() && self.deletion_path(&entry)?.is_some() {
             let directory = tempfile::Builder::new()
                 .prefix(RETIRE_PREFIX)
                 .rand_bytes(16)
+                .permissions(fs::Permissions::from_mode(0o700))
                 .tempdir_in(&self.path)
                 .map_err(|error| error.to_string())?
                 .keep();
@@ -1572,6 +1574,30 @@ mod tests {
         assert!(warning.is_some());
         assert_eq!(fs::read(&other).unwrap(), image(1).png);
         assert!(original.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn retirement_quarantine_is_private_even_with_a_permissive_umask() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mut history = store(dir.path());
+        let first = add(&mut history, 1, 2);
+        add(&mut history, 2, 2);
+        let old_path = history.root.image_path(&first.id).unwrap();
+        let warning = history.resize_with(1, || Ok(())).unwrap();
+        if warning.is_some() {
+            let entry = &history.root.index.garbage[0];
+            let name = entry.quarantine.as_ref().expect("quarantine was journaled");
+            let mode = fs::symlink_metadata(history.root.path.join(name))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o077, 0);
+            assert!(old_path.exists());
+        } else {
+            assert!(!old_path.exists());
+        }
     }
 
     #[test]
