@@ -13,6 +13,7 @@ type CaptureRequest = {
   kind: "display" | "desktop" | "region";
   displayId?: number | null;
   restoreHidden?: boolean;
+  requiresConfirmation?: boolean;
 };
 
 export function App() {
@@ -95,14 +96,15 @@ export function App() {
   }
 
   function requestCapture(request: CaptureRequest) {
-    if (busyRef.current || replaceDialog.current?.open) {
-      if (request.restoreHidden)
+    if (replaceDialog.current?.open) return;
+    if (busyRef.current) {
+      if (request.restoreHidden && request.requiresConfirmation !== false)
         void invoke("hide_main").catch((cause: unknown) =>
           setError(String(cause)),
         );
       return;
     }
-    if (capture && !saved) {
+    if (request.requiresConfirmation ?? (capture && !saved)) {
       pendingCapture.current = request;
       replaceDialog.current?.showModal();
     } else {
@@ -335,7 +337,7 @@ export function App() {
             </button>
           </div>
           <p className="hint">
-            区域截图：拖动框选，Enter 确认，Esc 取消。macOS
+            区域截图：拖动框选，松开进入操作栏；键盘 Enter 确认，Esc 取消。macOS
             首次使用需要屏幕录制权限。
           </p>
           {error && (

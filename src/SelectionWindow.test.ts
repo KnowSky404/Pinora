@@ -7,7 +7,7 @@ import { SelectionWindow } from "./SelectionWindow";
 const native = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => native);
 
-it("shows the frozen screens and completes one keyboard selection", async () => {
+it("shows the frozen screens and finishes on mouse release without duplicate Enter submission", async () => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     value: true,
     configurable: true,
@@ -33,9 +33,41 @@ it("shows the frozen screens and completes one keyboard selection", async () => 
   expect(native.invoke).toHaveBeenCalledWith("selection_ready", {
     sessionId: 7,
   });
-  const surface = container.querySelector('[role="dialog"]')!;
+  const surface = container.querySelector<HTMLDivElement>('[role="dialog"]')!;
+  surface.setPointerCapture = () => {};
+  surface.getBoundingClientRect = () => ({
+    left: 0,
+    top: 0,
+    width: 400,
+    height: 100,
+    right: 400,
+    bottom: 100,
+    x: 0,
+    y: 0,
+    toJSON() {},
+  });
   await act(async () => {
-    for (const key of [" ", "ArrowRight", "ArrowDown", "Enter", "Enter"]) {
+    for (const [type, x, y] of [
+      ["pointerdown", 0, 0],
+      ["pointerup", 100, 100],
+    ] as const) {
+      surface.dispatchEvent(
+        new MouseEvent(type, {
+          button: 0,
+          clientX: x,
+          clientY: y,
+          bubbles: true,
+        }),
+      );
+    }
+  });
+  expect(native.invoke).toHaveBeenCalledWith("selection_finish", {
+    sessionId: 7,
+    selection: { start: { x: -2, y: 0 }, end: { x: -1, y: 1 } },
+    failed: false,
+  });
+  await act(async () => {
+    for (const key of ["Enter", "Enter"]) {
       surface.dispatchEvent(
         new KeyboardEvent("keydown", { key, bubbles: true }),
       );

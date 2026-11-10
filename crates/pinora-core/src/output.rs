@@ -141,6 +141,8 @@ pub fn encode(
             let mut encoder = png::Encoder::new(writer, width, height);
             encoder.set_color(png::ColorType::Rgba);
             encoder.set_depth(png::BitDepth::Eight);
+            // Prefer capture responsiveness over PNG size; pixels stay lossless.
+            encoder.set_compression(png::Compression::Fast);
             let mut output = encoder.write_header().map_err(|error| error.to_string())?;
             {
                 let mut stream = output.stream_writer().map_err(|error| error.to_string())?;

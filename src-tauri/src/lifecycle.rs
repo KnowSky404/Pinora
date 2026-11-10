@@ -31,6 +31,7 @@ struct ExternalCapture {
     kind: &'static str,
     display_id: Option<u32>,
     restore_hidden: bool,
+    requires_confirmation: bool,
 }
 
 #[derive(Serialize)]
@@ -111,13 +112,18 @@ pub fn request_capture(app: &AppHandle, current_screen: bool) {
             return;
         };
         let was_hidden = !window.is_visible().unwrap_or(true);
-        if window.show().and_then(|()| window.set_focus()).is_err() {
+        let requires_confirmation = match capture.preview.lock() {
+            Ok(preview) => preview.is_some() && !capture.saved.load(Ordering::Acquire),
+            Err(_) => return,
+        };
+        if requires_confirmation && window.show().and_then(|()| window.set_focus()).is_err() {
             return;
         }
         let target = if current_screen {
             match platform::NativeCapture.displays() {
                 Ok(displays) => display_at_point(&displays, platform::cursor_position().ok()),
                 Err(error) => {
+                    let _ = window.show().and_then(|()| window.set_focus());
                     let _ = app
                         .dialog()
                         .message(error)
@@ -135,6 +141,7 @@ pub fn request_capture(app: &AppHandle, current_screen: bool) {
             None
         };
         if current_screen && target.is_none() {
+            let _ = window.show().and_then(|()| window.set_focus());
             let _ = app
                 .dialog()
                 .message("没有可用的显示器，请刷新后重试。")
@@ -151,6 +158,7 @@ pub fn request_capture(app: &AppHandle, current_screen: bool) {
             kind: if current_screen { "display" } else { "region" },
             display_id: target,
             restore_hidden: was_hidden,
+            requires_confirmation,
         };
         if app.emit_to("main", "pinora://capture", event).is_err() && was_hidden {
             let _ = window.hide();
@@ -291,6 +299,7 @@ pub async fn external_capture_failed(
     }
     let can_hide = state.tray_available.load(Ordering::Acquire);
     tauri::async_runtime::spawn_blocking(move || {
+        let _ = window.show().and_then(|()| window.set_focus());
         let _ = app
             .dialog()
             .message(message)

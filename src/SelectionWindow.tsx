@@ -105,8 +105,8 @@ export function SelectionWindow() {
         initialCursor={info.initialCursor}
         onCancel={() => finish(null)}
         onConfirm={(start, end) => finish({ start, end })}
+        error={error}
       />
-      {error && <p role="alert">{error}</p>}
     </>
   );
 }

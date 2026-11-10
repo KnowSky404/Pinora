@@ -37,6 +37,10 @@
   left: 16px;
   top: 16px;
 }
+.selection-error {
+  margin: 6px 0 0;
+  color: #ffd5d5;
+}
 .selection-status {
   left: 16px;
   bottom: 16px;

@@ -1,88 +1,68 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SelectionOverlay, type Point } from "./SelectionOverlay";
 
-it("selects across screens by keyboard, rejects gaps, and supports reverse mouse drags", async () => {
+let container: HTMLDivElement;
+let root: Root | undefined;
+let surface: HTMLDivElement;
+let nextFrame: number;
+let frames: Map<number, FrameRequestCallback>;
+const confirm = vi.fn<(start: Point, end: Point) => void>();
+const cancel = vi.fn();
+const props = {
+  desktop: { x: -10, y: 0, width: 20, height: 10 },
+  displays: [
+    { x: -10, y: 0, width: 8, height: 10 },
+    { x: 2, y: 0, width: 8, height: 10 },
+  ],
+  initialCursor: { x: -5, y: 1 },
+  onConfirm: confirm,
+  onCancel: cancel,
+};
+
+beforeEach(() => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     value: true,
     configurable: true,
   });
-  const container = document.createElement("div");
+  confirm.mockClear();
+  cancel.mockClear();
+  nextFrame = 0;
+  frames = new Map();
+  vi.stubGlobal(
+    "requestAnimationFrame",
+    vi.fn((callback: FrameRequestCallback) => {
+      frames.set(++nextFrame, callback);
+      return nextFrame;
+    }),
+  );
+  vi.stubGlobal(
+    "cancelAnimationFrame",
+    vi.fn((id: number) => frames.delete(id)),
+  );
+  container = document.createElement("div");
   document.body.append(container);
-  const root = createRoot(container);
-  const confirm = vi.fn<(start: Point, end: Point) => void>();
-  const cancel = vi.fn();
-  const props = {
-    desktop: { x: -10, y: 0, width: 20, height: 10 },
-    displays: [
-      { x: -10, y: 0, width: 8, height: 10 },
-      { x: 2, y: 0, width: 8, height: 10 },
-    ],
-    initialCursor: { x: -5, y: 1 },
-    onConfirm: confirm,
-    onCancel: cancel,
-  };
-  await act(async () => root.render(createElement(SelectionOverlay, props)));
-  const surface = container.querySelector<HTMLDivElement>(
-    '[aria-label="截图区域选择"]',
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  if (root) await act(async () => root?.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+async function mount(initialCursor = props.initialCursor) {
+  await act(async () =>
+    root?.render(createElement(SelectionOverlay, { ...props, initialCursor })),
   );
-  if (!surface) throw new Error("Selection surface missing");
+  surface = container.querySelector<HTMLDivElement>(
+    '[aria-label="截图区域选择"]',
+  )!;
   expect(document.activeElement).toBe(surface);
-  const key = async (name: string, shiftKey = false) => {
-    await act(async () =>
-      surface.dispatchEvent(
-        new KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true }),
-      ),
-    );
-  };
-  await key(" ");
-  await key("ArrowRight", true);
-  await key("ArrowDown");
-  expect(container.querySelector('[role="status"]')?.textContent).toContain(
-    "-5, 1；10 × 1",
-  );
-  await key("Enter");
-  expect(confirm).toHaveBeenCalledWith({ x: -5, y: 1 }, { x: 5, y: 2 });
-
-  await act(async () => root.unmount());
-  const gapRoot = createRoot(container);
-  await act(async () =>
-    gapRoot.render(
-      createElement(SelectionOverlay, {
-        ...props,
-        initialCursor: { x: 0, y: 2 },
-      }),
-    ),
-  );
-  const gapSurface = container.querySelector<HTMLDivElement>(
-    '[aria-label="截图区域选择"]',
-  );
-  if (!gapSurface) throw new Error("Selection surface missing");
-  expect(
-    container.querySelector<HTMLElement>("#selection-help")?.style.left,
-  ).toBe("calc(60% + 16px)");
-  for (const name of [" ", "ArrowRight", "ArrowDown", "Enter"]) {
-    await act(async () =>
-      gapSurface.dispatchEvent(
-        new KeyboardEvent("keydown", { key: name, bubbles: true }),
-      ),
-    );
-  }
-  expect(confirm).toHaveBeenCalledTimes(1);
-  expect(container.querySelector('[role="status"]')?.textContent).toContain(
-    "无法确认",
-  );
-  await act(async () =>
-    gapSurface.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    ),
-  );
-  expect(cancel).toHaveBeenCalledTimes(1);
-
-  gapSurface.setPointerCapture = () => {};
-  gapSurface.getBoundingClientRect = () => ({
+  surface.setPointerCapture = () => {};
+  surface.getBoundingClientRect = () => ({
     left: 0,
     top: 0,
     width: 200,
@@ -93,33 +73,121 @@ it("selects across screens by keyboard, rejects gaps, and supports reverse mouse
     y: 0,
     toJSON() {},
   });
-  for (const [event, x, y] of [
-    ["pointerdown", 150, 20],
-    ["pointermove", 50, 70],
-    ["pointerup", 50, 70],
-  ] as const) {
-    await act(async () =>
-      gapSurface.dispatchEvent(
-        new MouseEvent(event, {
-          button: 0,
-          clientX: x,
-          clientY: y,
-          bubbles: true,
-        }),
-      ),
-    );
+}
+
+async function key(name: string, shiftKey = false) {
+  await act(async () =>
+    surface.dispatchEvent(
+      new KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true }),
+    ),
+  );
+}
+
+async function pointer(type: string, x: number, y: number, button = 0) {
+  await act(async () =>
+    surface.dispatchEvent(
+      new MouseEvent(type, {
+        button,
+        clientX: x,
+        clientY: y,
+        bubbles: true,
+      }),
+    ),
+  );
+}
+
+it("keeps keyboard selection across screens and negative coordinates", async () => {
+  await mount();
+  await key(" ");
+  await key("ArrowRight", true);
+  await key("ArrowDown");
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "-5, 1；10 × 1",
+  );
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -5, y: 1 },
+    { x: 5, y: 2 },
+  );
+});
+
+it("rejects keyboard selections in desktop gaps and supports Escape", async () => {
+  await mount({ x: 0, y: 2 });
+  expect(
+    container.querySelector<HTMLElement>("#selection-help")?.style.left,
+  ).toBe("calc(60% + 16px)");
+  for (const name of [" ", "ArrowRight", "ArrowDown", "Enter"]) await key(name);
+  expect(confirm).not.toHaveBeenCalled();
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "无法确认",
+  );
+  await key("Escape");
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+it("finishes reverse cross-screen drags on left release, rejecting clicks, gaps and other buttons", async () => {
+  await mount();
+  await pointer("pointerdown", 50, 20);
+  await pointer("pointerup", 50, 20);
+  await pointer("pointerdown", 90, 20);
+  await pointer("pointerup", 110, 70);
+  expect(confirm).not.toHaveBeenCalled();
+  await pointer("pointerdown", 150, 20);
+  await pointer("pointermove", 50, 70);
+  await pointer("pointerup", 50, 70, 2);
+  expect(confirm).not.toHaveBeenCalled();
+  await pointer("pointerup", 50, 70);
+  await pointer("pointerup", 60, 80);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: 5, y: 2 },
+    { x: -5, y: 7 },
+  );
+});
+
+it("coalesces pointer moves per frame and uses release coordinates instead of a pending frame", async () => {
+  await mount();
+  await pointer("pointerdown", 50, 20);
+  for (const x of [60, 70, 80]) await pointer("pointermove", x, 30);
+  expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
+  expect(frames.size).toBe(1);
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "-5, 2；0 × 0",
+  );
+  await act(async () => {
+    const [id, frame] = [...frames][0];
+    frames.delete(id);
+    frame(16);
+  });
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "-5, 2；3 × 1",
+  );
+  await pointer("pointermove", 140, 50);
+  expect(frames.size).toBe(1);
+  await pointer("pointerup", 160, 80);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -5, y: 2 },
+    { x: 6, y: 8 },
+  );
+  expect(frames.size).toBe(0);
+  expect(cancelAnimationFrame).toHaveBeenLastCalledWith(2);
+});
+
+it("cancels pending frames on pointer cancellation, Escape and unmount", async () => {
+  await mount();
+  for (const action of ["pointercancel", "Escape"]) {
+    await pointer("pointerdown", 50, 20);
+    await pointer("pointermove", 150, 70);
+    if (action === "Escape") await key(action);
+    else await pointer(action, 150, 70);
+    expect(frames.size).toBe(0);
+    await pointer("pointerup", 150, 70);
+    expect(confirm).not.toHaveBeenCalled();
   }
-  await act(async () =>
-    gapSurface.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
-    ),
-  );
-  await act(async () =>
-    gapSurface.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-    ),
-  );
-  expect(confirm).toHaveBeenLastCalledWith({ x: 5, y: 2 }, { x: -4, y: 7 });
-  await act(async () => gapRoot.unmount());
-  container.remove();
+  expect(cancel).toHaveBeenCalledTimes(2);
+  await pointer("pointerdown", 50, 20);
+  await pointer("pointermove", 150, 70);
+  expect(frames.size).toBe(1);
+  await act(async () => root?.unmount());
+  root = undefined;
+  expect(frames.size).toBe(0);
 });

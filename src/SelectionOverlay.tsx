@@ -17,6 +17,7 @@ interface Props {
   initialCursor: Point;
   onConfirm: (start: Point, end: Point) => void;
   onCancel: () => void;
+  error?: string;
 }
 
 function clamp(point: Point, desktop: DesktopRect): Point {
@@ -64,6 +65,7 @@ export function SelectionOverlay({
   initialCursor,
   onConfirm,
   onCancel,
+  error,
 }: Props) {
   const surface = useRef<HTMLDivElement>(null);
   const [state, setState] = useState(() => ({
@@ -72,6 +74,7 @@ export function SelectionOverlay({
     dragging: false,
   }));
   const current = useRef(state);
+  const pointerFrame = useRef<number | undefined>(undefined);
   const selection = state.anchor && rect(state.anchor, state.cursor);
   const valid = selection !== null && containsPixels(selection, displays);
   const helpDisplay =
@@ -90,11 +93,24 @@ export function SelectionOverlay({
 
   useEffect(() => {
     surface.current?.focus();
+    return () => {
+      if (pointerFrame.current !== undefined)
+        cancelAnimationFrame(pointerFrame.current);
+    };
   }, []);
 
   function update(next: typeof state) {
+    if (pointerFrame.current !== undefined) {
+      cancelAnimationFrame(pointerFrame.current);
+      pointerFrame.current = undefined;
+    }
     current.current = next;
     setState(next);
+  }
+
+  function cancel() {
+    update({ ...current.current, dragging: false });
+    onCancel();
   }
 
   function fromPointer(event: PointerEvent<HTMLDivElement>): Point {
@@ -126,18 +142,24 @@ export function SelectionOverlay({
         update({ cursor: point, anchor: point, dragging: true });
       }}
       onPointerMove={(event) => {
-        if (current.current.dragging)
-          update({ ...current.current, cursor: fromPointer(event) });
+        if (!current.current.dragging) return;
+        current.current = { ...current.current, cursor: fromPointer(event) };
+        if (pointerFrame.current === undefined) {
+          pointerFrame.current = requestAnimationFrame(() => {
+            pointerFrame.current = undefined;
+            setState(current.current);
+          });
+        }
       }}
       onPointerUp={(event) => {
-        if (current.current.dragging)
-          update({
-            ...current.current,
-            cursor: fromPointer(event),
-            dragging: false,
-          });
+        if (event.button !== 0 || !current.current.dragging) return;
+        const end = fromPointer(event);
+        const start = current.current.anchor;
+        update({ ...current.current, cursor: end, dragging: false });
+        if (start && containsPixels(rect(start, end), displays))
+          onConfirm(start, end);
       }}
-      onPointerCancel={onCancel}
+      onPointerCancel={cancel}
       onKeyDown={(event) => {
         const step = event.shiftKey ? 10 : 1;
         const delta: Record<string, Point> = {
@@ -164,7 +186,7 @@ export function SelectionOverlay({
           update({ ...current.current, anchor: current.current.cursor });
         } else if (event.key === "Escape") {
           event.preventDefault();
-          onCancel();
+          cancel();
         } else if (event.key === "Enter" && current.current.anchor) {
           event.preventDefault();
           if (
@@ -187,8 +209,13 @@ export function SelectionOverlay({
           maxWidth: `calc(${(helpDisplay.width / desktop.width) * 100}% - 32px)`,
         }}
       >
-        拖动鼠标框选；或用方向键移动、Shift 加速、空格设置起点。Enter 确认，Esc
-        取消。
+        拖动框选，松开鼠标进入操作栏；键盘用方向键移动、Shift
+        加速、空格设置起点，Enter 确认。Esc 取消。
+        {error && (
+          <p className="selection-error" role="alert">
+            {error}
+          </p>
+        )}
       </div>
       {selection && (
         <div

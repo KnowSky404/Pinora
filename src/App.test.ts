@@ -283,6 +283,136 @@ describe("capture preview", () => {
     );
   });
 
+  it("uses native saved state when a hidden shortcut outruns the cached save event", async () => {
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "list_displays") return Promise.resolve([display]);
+      if (command === "capture_display") return Promise.resolve(capture);
+      if (command === "capture_region") return Promise.resolve(null);
+      return Promise.resolve();
+    });
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("刷新显示器").click());
+    await act(async () => button("截取此屏幕").click());
+    await act(async () =>
+      events.listeners.get("pinora://capture")?.({
+        payload: {
+          kind: "region",
+          restoreHidden: true,
+          requiresConfirmation: false,
+        },
+      }),
+    );
+    expect(container.querySelector("dialog")?.open).toBe(false);
+    expect(desktop.invoke).toHaveBeenCalledWith("capture_region");
+    expect(desktop.invoke).toHaveBeenCalledWith("hide_main");
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(
+      "first",
+    );
+  });
+
+  it("uses native unsaved state even when the UI cached preview is already marked saved", async () => {
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "list_displays") return Promise.resolve([display]);
+      if (command === "capture_display") return Promise.resolve(capture);
+      if (command === "capture_region")
+        return Promise.reject(new Error("capture failed"));
+      return Promise.resolve();
+    });
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("刷新显示器").click());
+    await act(async () => button("截取此屏幕").click());
+    await act(async () =>
+      events.listeners.get("pinora://preview-saved")?.({ payload: null }),
+    );
+    await act(async () =>
+      events.listeners.get("pinora://capture")?.({
+        payload: {
+          kind: "region",
+          restoreHidden: true,
+          requiresConfirmation: true,
+        },
+      }),
+    );
+    expect(container.querySelector("dialog")?.open).toBe(true);
+    expect(
+      desktop.invoke.mock.calls.filter(
+        ([command]) => command === "capture_region",
+      ),
+    ).toHaveLength(0);
+    await act(async () => button("继续截图").click());
+    expect(desktop.invoke).toHaveBeenCalledWith("external_capture_failed", {
+      message: "Error: capture failed",
+      restoreHidden: true,
+    });
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(
+      "first",
+    );
+  });
+
+  it("keeps a replacement dialog visible when duplicate hidden requests arrive", async () => {
+    desktop.invoke.mockResolvedValue(undefined);
+    await act(async () => root.render(createElement(App)));
+    const request = () =>
+      events.listeners.get("pinora://capture")?.({
+        payload: {
+          kind: "region",
+          restoreHidden: true,
+          requiresConfirmation: true,
+        },
+      });
+    await act(async () => {
+      request();
+      request();
+    });
+    expect(container.querySelector("dialog")?.open).toBe(true);
+    expect(
+      desktop.invoke.mock.calls.filter(([command]) => command === "hide_main"),
+    ).toHaveLength(0);
+    expect(
+      desktop.invoke.mock.calls.filter(
+        ([command]) => command === "capture_region",
+      ),
+    ).toHaveLength(0);
+    await act(async () => button("取消").click());
+    expect(
+      desktop.invoke.mock.calls.filter(([command]) => command === "hide_main"),
+    ).toHaveLength(1);
+  });
+
+  it("rejects duplicate busy requests and only undoes a main window actually raised by native confirmation", async () => {
+    let finish: ((value: typeof capture) => void) | undefined;
+    desktop.invoke.mockImplementation((command: string) =>
+      command === "capture_region"
+        ? new Promise((resolve) => {
+            finish = resolve;
+          })
+        : Promise.resolve(),
+    );
+    await act(async () => root.render(createElement(App)));
+    const request = (requiresConfirmation: boolean) =>
+      events.listeners.get("pinora://capture")?.({
+        payload: { kind: "region", restoreHidden: true, requiresConfirmation },
+      });
+    await act(async () => {
+      request(false);
+      request(true);
+      request(false);
+    });
+    expect(
+      desktop.invoke.mock.calls.filter(
+        ([command]) => command === "capture_region",
+      ),
+    ).toHaveLength(1);
+    expect(
+      desktop.invoke.mock.calls.filter(([command]) => command === "hide_main"),
+    ).toHaveLength(1);
+    expect(container.querySelector("dialog")?.open).toBe(false);
+    await act(async () => finish?.(capture));
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(
+      "first",
+    );
+  });
+
   it("reports tray startup failure and keeps a main-window exit action", async () => {
     desktop.invoke.mockImplementation((command: string) =>
       command === "runtime_status"
