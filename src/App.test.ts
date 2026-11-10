@@ -68,6 +68,61 @@ afterEach(async () => {
 });
 
 describe("capture preview", () => {
+  it("checks whether the current preview is recoverable before opening history", async () => {
+    let requiresConfirmation = false;
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "preview_requires_confirmation")
+        return Promise.resolve({
+          required: requiresConfirmation,
+          revision: "7",
+        });
+      if (command === "list_displays") return Promise.resolve([display]);
+      if (command === "capture_display" || command === "recent_open")
+        return Promise.resolve(capture);
+      if (command === "recent_status")
+        return Promise.resolve({
+          entries: [{ id: "older", capturedAtMs: 1, width: 1, height: 1 }],
+          limit: 10,
+          directory: "/recent",
+          pending: false,
+          retryable: false,
+          warning: null,
+        });
+      if (command === "recent_thumbnail") return Promise.resolve("thumbnail");
+      return Promise.resolve();
+    });
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("刷新显示器").click());
+    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("近期图片").click());
+    const recentOpen = [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "打开截图",
+    )!;
+    requiresConfirmation = true;
+    await act(async () => recentOpen.click());
+    expect(container.querySelector("dialog")?.open).toBe(true);
+    await act(async () => button("取消").click());
+    expect(desktop.invoke).not.toHaveBeenCalledWith(
+      "recent_open",
+      expect.anything(),
+    );
+
+    await act(async () => recentOpen.click());
+    await act(async () => button("继续截图").click());
+    expect(desktop.invoke).toHaveBeenCalledWith("recent_open", {
+      id: "older",
+      previewRevision: "7",
+      confirmed: true,
+    });
+    requiresConfirmation = false;
+    await act(async () => recentOpen.click());
+    expect(desktop.invoke).toHaveBeenCalledWith("recent_open", {
+      id: "older",
+      previewRevision: "7",
+    });
+    expect(container.querySelector("dialog")?.open).toBe(false);
+  });
+
   it("preserves shortcut drafts across sidebar pages and accepts saves from the result window", async () => {
     const settings = {
       shortcutEnabled: true,
@@ -391,7 +446,12 @@ describe("capture preview", () => {
     await act(async () => root.render(createElement(App)));
     const request = (requiresConfirmation: boolean) =>
       events.listeners.get("pinora://capture")?.({
-        payload: { kind: "region", restoreHidden: true, requiresConfirmation },
+        payload: {
+          kind: "region",
+          restoreHidden: true,
+          requiresConfirmation,
+          previewRevision: "1",
+        },
       });
     await act(async () => {
       request(false);

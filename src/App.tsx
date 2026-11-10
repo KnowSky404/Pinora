@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { RecentImages } from "./RecentImages";
 import {
   preferredDisplay,
   type Capture,
@@ -14,7 +15,11 @@ type CaptureRequest = {
   displayId?: number | null;
   restoreHidden?: boolean;
   requiresConfirmation?: boolean;
+  previewRevision?: string;
 };
+type RecentRequest = { kind: "recent"; id: string; previewRevision?: string };
+type PreviewRequest = CaptureRequest | RecentRequest;
+type PreviewCheck = { required: boolean; revision: string };
 
 export function App() {
   const desktop = isTauri();
@@ -26,12 +31,13 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const replaceDialog = useRef<HTMLDialogElement>(null);
-  const pendingCapture = useRef<CaptureRequest>({ kind: "display" });
+  const pendingCapture = useRef<PreviewRequest>({ kind: "display" });
+  const checkingCapture = useRef(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [trayError, setTrayError] = useState("");
   const [page, setPage] = useState<
-    "capture" | "shortcuts" | "output" | "about"
+    "capture" | "recent" | "shortcuts" | "output" | "about"
   >("capture");
   const settingsOpen = page === "shortcuts" || page === "output";
   const [settingsStatus, setSettingsStatus] = useState<SettingsStatus>();
@@ -63,27 +69,49 @@ export function App() {
     }
   }
 
-  function captureScreen(request: CaptureRequest) {
-    const displayId = request.displayId ?? selected;
+  function captureScreen(request: PreviewRequest, confirmed = false) {
+    const displayId =
+      request.kind === "display" ? (request.displayId ?? selected) : undefined;
     if (request.kind === "display" && displayId === undefined) return;
+    const authorization = {
+      ...(request.previewRevision && {
+        previewRevision: request.previewRevision,
+      }),
+      ...(confirmed && { confirmed: true }),
+    };
     void run(async () => {
       try {
         const result =
-          request.kind === "display"
-            ? await invoke<Capture>("capture_display", { displayId })
-            : await invoke<Capture | null>(
-                request.kind === "desktop"
-                  ? "capture_desktop"
-                  : "capture_region",
-              );
+          request.kind === "recent"
+            ? await invoke<Capture>("recent_open", {
+                id: request.id,
+                ...authorization,
+              })
+            : request.kind === "display"
+              ? await invoke<Capture>("capture_display", {
+                  displayId,
+                  ...authorization,
+                })
+              : Object.keys(authorization).length
+                ? await invoke<Capture | null>(
+                    request.kind === "desktop"
+                      ? "capture_desktop"
+                      : "capture_region",
+                    authorization,
+                  )
+                : await invoke<Capture | null>(
+                    request.kind === "desktop"
+                      ? "capture_desktop"
+                      : "capture_region",
+                  );
         if (result) {
           setCapture(result);
           setSaved(false);
-        } else if (request.restoreHidden) {
+        } else if (request.kind !== "recent" && request.restoreHidden) {
           await invoke("hide_main");
         }
       } catch (cause) {
-        if (request.restoreHidden) {
+        if (request.kind !== "recent" && request.restoreHidden) {
           await invoke("external_capture_failed", {
             message: String(cause).slice(0, 1000),
             restoreHidden: true,
@@ -95,26 +123,57 @@ export function App() {
     });
   }
 
-  function requestCapture(request: CaptureRequest) {
+  async function requestCapture(request: PreviewRequest) {
     if (replaceDialog.current?.open) return;
+    if (checkingCapture.current) return;
     if (busyRef.current) {
-      if (request.restoreHidden && request.requiresConfirmation !== false)
+      if (
+        request.kind !== "recent" &&
+        request.restoreHidden &&
+        request.requiresConfirmation !== false
+      )
         void invoke("hide_main").catch((cause: unknown) =>
           setError(String(cause)),
         );
       return;
     }
-    if (request.requiresConfirmation ?? (capture && !saved)) {
-      pendingCapture.current = request;
+    let requiresConfirmation =
+      request.kind === "recent" ? undefined : request.requiresConfirmation;
+    let revision = request.previewRevision;
+    if ((requiresConfirmation === undefined || !revision) && desktop) {
+      checkingCapture.current = true;
+      try {
+        const result = await invoke<PreviewCheck>(
+          "preview_requires_confirmation",
+        );
+        if (result && typeof result.required === "boolean") {
+          requiresConfirmation = result.required;
+          revision = result.revision;
+        } else {
+          requiresConfirmation ??= !!(capture && !saved);
+        }
+      } catch (cause) {
+        setError(String(cause));
+        return;
+      } finally {
+        checkingCapture.current = false;
+      }
+    }
+    const checkedRequest = { ...request, previewRevision: revision };
+    if (requiresConfirmation ?? (capture && !saved)) {
+      pendingCapture.current = checkedRequest;
       replaceDialog.current?.showModal();
     } else {
-      captureScreen(request);
+      captureScreen(checkedRequest);
     }
   }
 
   function cancelReplacement() {
     replaceDialog.current?.close();
-    if (pendingCapture.current.restoreHidden) {
+    if (
+      pendingCapture.current.kind !== "recent" &&
+      pendingCapture.current.restoreHidden
+    ) {
       void invoke("hide_main").catch((cause: unknown) =>
         setError(String(cause)),
       );
@@ -143,9 +202,9 @@ export function App() {
     if (desktop && !settingsDraft) void refreshSettings(true);
   }
 
-  const onExternalCapture = useEffectEvent((request: CaptureRequest) =>
-    requestCapture(request),
-  );
+  const onExternalCapture = useEffectEvent((request: CaptureRequest) => {
+    void requestCapture(request);
+  });
   const onOpenSettings = useEffectEvent(() => openSettings());
   const onSettingsChanged = useEffectEvent(() => void refreshSettings(false));
   const onInitialSettings = useEffectEvent(() => void refreshSettings(true));
@@ -205,6 +264,7 @@ export function App() {
           {(
             [
               ["capture", "截图"],
+              ["recent", "近期图片"],
               ["shortcuts", "快捷键设置"],
               ["output", "输出设置"],
               ["about", "关于"],
@@ -242,14 +302,21 @@ export function App() {
           <h1>
             {page === "capture"
               ? "截图"
-              : page === "shortcuts"
-                ? "快捷键设置"
-                : page === "output"
-                  ? "输出设置"
-                  : "关于 Pinora"}
+              : page === "recent"
+                ? "近期图片"
+                : page === "shortcuts"
+                  ? "快捷键设置"
+                  : page === "output"
+                    ? "输出设置"
+                    : "关于 Pinora"}
           </h1>
           <span className="badge">所有图片仅在本机处理</span>
         </header>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
         <section aria-labelledby="capture-heading" hidden={page !== "capture"}>
           <h2 id="capture-heading">屏幕截图</h2>
           <p>
@@ -319,32 +386,28 @@ export function App() {
             <button
               className="primary"
               disabled={!desktop || busy || selected === undefined}
-              onClick={() => requestCapture({ kind: "display" })}
+              onClick={() => void requestCapture({ kind: "display" })}
             >
               {busy ? "处理中…" : "截取此屏幕"}
             </button>
             <button
               disabled={!desktop || busy || displays.length === 0}
-              onClick={() => requestCapture({ kind: "desktop" })}
+              onClick={() => void requestCapture({ kind: "desktop" })}
             >
               截取整个桌面
             </button>
             <button
               disabled={!desktop || busy || displays.length === 0}
-              onClick={() => requestCapture({ kind: "region" })}
+              onClick={() => void requestCapture({ kind: "region" })}
             >
               区域截图
             </button>
           </div>
           <p className="hint">
-            区域截图：拖动框选，松开进入操作栏；键盘 Enter 确认，Esc 取消。macOS
+            区域截图显示无蒙版的冻结画面；拖动并松开完成。键盘方向键移动、Shift
+            加速、空格设起点、Enter 确认、Esc 取消。macOS
             首次使用需要屏幕录制权限。
           </p>
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
           {message && <p role="status">{message}</p>}
         </section>
         <dialog
@@ -356,14 +419,14 @@ export function App() {
           }}
         >
           <h2 id="replace-heading">替换当前截图？</h2>
-          <p>当前截图尚未保存。只有新截图成功后才会替换它。</p>
+          <p>当前截图尚未正式保存，且不能确认可从近期图片恢复。</p>
           <div className="dialog-actions">
             <button onClick={cancelReplacement}>取消</button>
             <button
               className="primary"
               onClick={() => {
                 replaceDialog.current?.close();
-                captureScreen(pendingCapture.current);
+                captureScreen(pendingCapture.current, true);
               }}
             >
               继续截图
@@ -470,6 +533,12 @@ export function App() {
             <div className="empty">你的下一张截图，从这里开始。</div>
           )}
         </section>
+        {page === "recent" && (
+          <RecentImages
+            desktop={desktop}
+            onOpen={(id) => void requestCapture({ kind: "recent", id })}
+          />
+        )}
         {settingsOpen && (
           <section aria-labelledby="settings-heading">
             <h2 id="settings-heading" ref={settingsHeading} tabIndex={-1}>
@@ -538,7 +607,8 @@ export function App() {
                     <p className="hint">
                       默认 Windows 为 Ctrl+Shift+9，macOS 为
                       Command+Shift+9；可输入例如
-                      CommandOrControl+Shift+Digit9。
+                      CommandOrControl+Shift+Digit9，也可直接输入 F1 或
+                      F2。Windows 的 F12 为系统保留键。
                     </p>
                     <label>
                       <input
@@ -661,7 +731,7 @@ export function App() {
               或右键关闭。
             </p>
             <p>
-              关闭设置窗口后可从系统托盘继续使用；退出时会确认未保存的截图。
+              关闭设置窗口后可从系统托盘继续使用；截图会自动暂存，不能恢复的未保存截图在退出前会确认。
             </p>
             <p className="hint">
               标注与 OCR 尚未接入。截图、全局快捷键及原生窗口仍需 Windows/macOS
