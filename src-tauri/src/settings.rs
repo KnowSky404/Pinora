@@ -7,7 +7,7 @@ use pinora_core::{
 };
 use serde::{Deserialize, Serialize};
 use tauri::{App, AppHandle, Emitter, Manager, WebviewWindow};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::lifecycle;
 
@@ -89,23 +89,51 @@ fn status(runtime: &Runtime, window: &WebviewWindow) -> SettingsStatus {
         config_error: runtime.config_error.clone(),
         shortcut_error: runtime.shortcut_error.clone(),
         warning: runtime.warning.clone(),
-        shortcut_active: runtime.settings.shortcut_enabled && !runtime.active.is_empty(),
-        pin_shortcut_active: runtime.settings.pin_shortcut_enabled && !runtime.active.is_empty(),
+        shortcut_active: active_key(
+            runtime.settings.shortcut_enabled,
+            &runtime.settings.shortcut,
+            &runtime.active,
+        )
+        .is_some(),
+        pin_shortcut_active: active_key(
+            runtime.settings.pin_shortcut_enabled,
+            &runtime.settings.pin_shortcut,
+            &runtime.active,
+        )
+        .is_some(),
         initializing: runtime.initializing,
         on_top_active: window.is_always_on_top().ok(),
     }
 }
 
-fn keys(settings: &Settings) -> Result<Vec<Shortcut>, String> {
+fn active_key(enabled: bool, value: &str, active: &[Shortcut]) -> Option<Shortcut> {
+    if !enabled {
+        return None;
+    }
+    value
+        .parse::<Shortcut>()
+        .ok()
+        .filter(|key| active.contains(key))
+}
+
+fn parse_key(value: &str, windows: bool) -> Result<Shortcut, String> {
+    let key = value
+        .parse::<Shortcut>()
+        .map_err(|error| format!("快捷键无效：{error}"))?;
+    if windows && key.key == Code::F12 {
+        return Err("Windows 的 F12 是系统保留键，不能用作全局快捷键。".into());
+    }
+    Ok(key)
+}
+
+fn keys_for(settings: &Settings, windows: bool) -> Result<Vec<Shortcut>, String> {
     let mut result = Vec::new();
     for (enabled, value) in [
         (settings.shortcut_enabled, &settings.shortcut),
         (settings.pin_shortcut_enabled, &settings.pin_shortcut),
     ] {
         if enabled {
-            let key = value
-                .parse::<Shortcut>()
-                .map_err(|error| format!("快捷键无效：{error}"))?;
+            let key = parse_key(value, windows)?;
             if result.contains(&key) {
                 return Err("截图和贴图快捷键不能相同。".into());
             }
@@ -115,13 +143,44 @@ fn keys(settings: &Settings) -> Result<Vec<Shortcut>, String> {
     Ok(result)
 }
 
+fn keys(settings: &Settings) -> Result<Vec<Shortcut>, String> {
+    keys_for(settings, cfg!(target_os = "windows"))
+}
+
+fn startup_keys(
+    settings: &Settings,
+    windows: bool,
+) -> Result<(Vec<Shortcut>, Option<String>), String> {
+    let mut effective = settings.clone();
+    let mut errors = Vec::new();
+    for (enabled, value, action) in [
+        (&mut effective.shortcut_enabled, &effective.shortcut, "截图"),
+        (
+            &mut effective.pin_shortcut_enabled,
+            &effective.pin_shortcut,
+            "贴图",
+        ),
+    ] {
+        if *enabled
+            && windows
+            && value
+                .parse::<Shortcut>()
+                .is_ok_and(|key| key.key == Code::F12)
+        {
+            *enabled = false;
+            errors.push(format!("{action}快捷键使用 Windows 保留的 F12，未注册。"));
+        }
+    }
+    let keys = keys_for(&effective, windows).map_err(|error| {
+        errors.push(error);
+        errors.join("；")
+    })?;
+    Ok((keys, (!errors.is_empty()).then(|| errors.join("；"))))
+}
+
 fn update_latches(state: &SettingsState, runtime: &Runtime) {
     let active = |enabled: bool, value: &str| {
-        enabled
-            .then(|| value.parse::<Shortcut>().ok())
-            .flatten()
-            .filter(|key| runtime.active.contains(key))
-            .map(|key| key.id())
+        active_key(enabled, value, &runtime.active).map(|key| key.id())
     };
     state.latch.set_active(active(
         runtime.settings.shortcut_enabled,
@@ -219,9 +278,9 @@ fn finish_initialization(app: AppHandle, result: Result<(), String>) {
         Ok(()) => {
             runtime.plugin_ready = true;
             if runtime.config_error.is_none() && !lifecycle::is_quitting(&app) {
-                match keys(&runtime.settings) {
+                match startup_keys(&runtime.settings, cfg!(target_os = "windows")) {
                     Err(error) => runtime.shortcut_error = Some(error),
-                    Ok(next) => {
+                    Ok((next, reserved_error)) => {
                         let result = change_shortcuts(
                             &[],
                             &next,
@@ -234,7 +293,11 @@ fn finish_initialization(app: AppHandle, result: Result<(), String>) {
                         if result.use_new {
                             runtime.active = next;
                         }
-                        runtime.shortcut_error = result.error;
+                        runtime.shortcut_error = match (reserved_error, result.error) {
+                            (Some(reserved), Some(error)) => Some(format!("{reserved}；{error}")),
+                            (Some(error), None) | (None, Some(error)) => Some(error),
+                            (None, None) => None,
+                        };
                         update_latches(&state, &runtime);
                     }
                 }
@@ -399,6 +462,58 @@ pub fn shutdown(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn function_keys_can_be_registered_without_modifiers() {
+        let settings = Settings {
+            shortcut: "F1".into(),
+            pin_shortcut: "F2".into(),
+            ..Settings::default()
+        };
+        for windows in [false, true] {
+            let keys = keys_for(&settings, windows).unwrap();
+            assert_eq!(keys[0].key, Code::F1);
+            assert_eq!(keys[1].key, Code::F2);
+            assert!(keys.iter().all(|key| key.mods.is_empty()));
+        }
+    }
+
+    #[test]
+    fn windows_rejects_f12_and_keeps_the_other_existing_key_active() {
+        let settings = Settings {
+            shortcut: "Ctrl+F12".into(),
+            pin_shortcut: "F2".into(),
+            ..Settings::default()
+        };
+        assert!(keys_for(&settings, true).unwrap_err().contains("F12"));
+        assert!(keys_for(&settings, false).is_ok());
+        let previous = settings.clone();
+        let (active, error) = startup_keys(&settings, true).unwrap();
+        assert_eq!(settings, previous);
+        assert!(error.unwrap().contains("截图"));
+        assert_eq!(active.len(), 1);
+        assert!(active_key(true, &settings.shortcut, &active).is_none());
+        assert!(active_key(true, &settings.pin_shortcut, &active).is_some());
+
+        let settings = Settings {
+            shortcut: "F1".into(),
+            pin_shortcut: "F12".into(),
+            ..Settings::default()
+        };
+        let (active, error) = startup_keys(&settings, true).unwrap();
+        assert!(error.unwrap().contains("贴图"));
+        assert!(active_key(true, &settings.shortcut, &active).is_some());
+        assert!(active_key(true, &settings.pin_shortcut, &active).is_none());
+        assert!(active_key(false, &settings.shortcut, &active).is_none());
+
+        let mut disabled = settings;
+        disabled.pin_shortcut_enabled = false;
+        assert!(keys_for(&disabled, true).is_ok());
+        disabled.pin_shortcut_enabled = true;
+        disabled.shortcut = "not-a-key".into();
+        let error = startup_keys(&disabled, true).unwrap_err();
+        assert!(error.contains("F12") && error.contains("快捷键无效"));
+    }
 
     #[test]
     fn two_enabled_actions_cannot_use_the_same_parsed_key() {
