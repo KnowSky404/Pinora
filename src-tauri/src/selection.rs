@@ -148,6 +148,10 @@ pub fn choose(
             .visible(false)
             .build()
             .map_err(|error| error.to_string())?;
+            if let Err(error) = platform::disable_window_animations(&window) {
+                let _ = window.destroy();
+                return Err(error);
+            }
             let configure = || -> tauri::Result<()> {
                 #[cfg(target_os = "windows")]
                 {

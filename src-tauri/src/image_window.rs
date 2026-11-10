@@ -39,8 +39,17 @@ pub struct ImageResponse {
 
 pub fn configure_main(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(window) = app.get_webview_window("main") {
+        let animation_error = crate::platform::disable_window_animations(&window).err();
         fit_main(&window)?;
         window.show()?;
+        if let Some(error) = animation_error {
+            app.dialog()
+                .message(format!("无法关闭主窗口动画：{error}"))
+                .title("窗口设置")
+                .parent(&window)
+                .kind(MessageDialogKind::Warning)
+                .show(|_| {});
+        }
     }
     Ok(())
 }
@@ -174,6 +183,10 @@ fn create(
         .transparent(true)
         .background_color(tauri::webview::Color(0, 0, 0, 0));
     let window = builder.build().map_err(|error| error.to_string())?;
+    if let Err(error) = crate::platform::disable_window_animations(&window) {
+        let _ = window.destroy();
+        return Err(error);
+    }
     if let Err(error) = place(app, &window, image, editor) {
         let _ = window.destroy();
         return Err(error);

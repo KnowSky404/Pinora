@@ -2,6 +2,8 @@ pub struct NativeCapture;
 
 mod visibility;
 pub use visibility::wait_for_hidden_window;
+mod window_motion;
+pub use window_motion::disable_window_animations;
 mod cursor;
 mod session;
 pub use cursor::cursor_position;
