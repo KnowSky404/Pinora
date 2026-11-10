@@ -15,7 +15,7 @@ use tauri::{
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
-use crate::{platform, settings, CaptureState};
+use crate::{platform, recent, settings, CaptureState};
 
 #[derive(Default)]
 pub struct Lifecycle {
@@ -32,6 +32,7 @@ struct ExternalCapture {
     display_id: Option<u32>,
     restore_hidden: bool,
     requires_confirmation: bool,
+    preview_revision: String,
 }
 
 #[derive(Serialize)]
@@ -105,17 +106,31 @@ pub fn request_capture(app: &AppHandle, current_screen: bool) {
             return;
         }
         let capture = app.state::<CaptureState>();
-        if capture.gate.try_lock().is_err() {
+        let recent = app.state::<recent::RecentState>();
+        let guard = match recent.capture_gate(&capture.gate) {
+            Ok(Some(guard)) => guard,
+            Ok(None) => return,
+            Err(error) => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show().and_then(|()| window.set_focus());
+                    let _ = app.emit_to("main", "pinora://window-error", error);
+                }
+                return;
+            }
+        };
+        if is_quitting(&app) {
             return;
         }
         let Some(window) = app.get_webview_window("main") else {
             return;
         };
         let was_hidden = !window.is_visible().unwrap_or(true);
-        let requires_confirmation = match capture.preview.lock() {
-            Ok(preview) => preview.is_some() && !capture.saved.load(Ordering::Acquire),
+        let check = match recent::check_locked(&app, &capture) {
+            Ok(check) => check,
             Err(_) => return,
         };
+        drop(guard);
+        let requires_confirmation = check.required;
         if requires_confirmation && window.show().and_then(|()| window.set_focus()).is_err() {
             return;
         }
@@ -159,6 +174,7 @@ pub fn request_capture(app: &AppHandle, current_screen: bool) {
             display_id: target,
             restore_hidden: was_hidden,
             requires_confirmation,
+            preview_revision: check.revision,
         };
         if app.emit_to("main", "pinora://capture", event).is_err() && was_hidden {
             let _ = window.hide();
@@ -226,8 +242,10 @@ pub fn request_exit(app: &AppHandle) {
                 }
             }
         };
-        let unsaved = match capture.preview.lock() {
-            Ok(preview) => preview.is_some() && !capture.saved.load(Ordering::Acquire),
+        let recent = app.state::<recent::RecentState>();
+        let _transition = recent.lock_transition();
+        let unsaved = match recent::required_locked(&app, &capture) {
+            Ok(unsaved) => unsaved,
             Err(_) => {
                 lifecycle.quitting.store(false, Ordering::Release);
                 return;

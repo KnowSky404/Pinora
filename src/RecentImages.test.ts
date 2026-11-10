@@ -27,6 +27,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
 });
 
 it("loads recent images, opens a selected item, and validates the capacity", async () => {
@@ -92,4 +93,108 @@ it("loads recent images, opens a selected item, and validates the capacity", asy
   );
   expect(desktop.invoke).toHaveBeenCalledWith("recent_set_limit", { limit: 5 });
   expect(container.textContent).toContain("近期图片设置已更新");
+});
+
+it("offers config recovery before retrying a retained failed screenshot", async () => {
+  let repaired = false;
+  const reload = vi.fn(async () => {
+    repaired = true;
+  });
+  const status = {
+    entries: [],
+    limit: 10,
+    directory: "/recent",
+    pending: false,
+    retryable: true,
+    warning: "当前截图未暂存",
+  };
+  desktop.invoke.mockImplementation((command: string) => {
+    if (command === "recent_status" && !repaired)
+      return Promise.reject("无法读取设置");
+    if (command === "recent_status" || command === "recent_retry")
+      return Promise.resolve(status);
+    return Promise.resolve(null);
+  });
+  await act(async () =>
+    root.render(
+      createElement(RecentImages, {
+        desktop: true,
+        onOpen: vi.fn(),
+        configError: "设置损坏",
+        canReloadConfig: true,
+        onReloadSettings: reload,
+      }),
+    ),
+  );
+  expect(container.textContent).toContain("当前截图仍可复制或另存");
+  await act(async () =>
+    [...container.querySelectorAll("button")]
+      .find((button) => button.textContent?.includes("重新读取设置"))
+      ?.click(),
+  );
+  expect(reload).toHaveBeenCalledOnce();
+  await act(async () =>
+    [...container.querySelectorAll("button")]
+      .find((button) => button.textContent?.includes("重试暂存当前截图"))
+      ?.click(),
+  );
+  expect(desktop.invoke).toHaveBeenCalledWith("recent_retry");
+});
+
+it("limits thumbnail requests and releases images when they leave the viewport", async () => {
+  const observers: { show: (visible: boolean) => void }[] = [];
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: IntersectionObserverCallback) {
+        observers.push({
+          show: (visible) =>
+            callback(
+              [{ isIntersecting: visible } as IntersectionObserverEntry],
+              this as unknown as IntersectionObserver,
+            ),
+        });
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const pending = new Map<string, (value: string) => void>();
+  desktop.invoke.mockImplementation(
+    (command: string, args?: { id: string }) => {
+      if (command === "recent_status")
+        return Promise.resolve({
+          entries: Array.from({ length: 10 }, (_, index) => ({
+            id: String(index),
+            capturedAtMs: 1,
+            width: 1,
+            height: 1,
+          })),
+          limit: 10,
+          directory: "/recent",
+          pending: false,
+          retryable: false,
+          warning: null,
+        });
+      if (command === "recent_thumbnail")
+        return new Promise<string>((resolve) => pending.set(args!.id, resolve));
+      return Promise.resolve();
+    },
+  );
+  await act(async () =>
+    root.render(
+      createElement(RecentImages, { desktop: true, onOpen: vi.fn() }),
+    ),
+  );
+  await act(async () => observers.forEach((observer) => observer.show(true)));
+  expect(pending.size).toBe(8);
+  await act(async () => observers[0].show(false));
+  expect(pending.size).toBe(8);
+  await act(async () => pending.get("0")?.("first"));
+  expect(pending.has("8")).toBe(true);
+  await act(async () => {
+    for (const [id, resolve] of pending) resolve(`image-${id}`);
+  });
+  expect(container.querySelectorAll(".recent-thumbnail img")).toHaveLength(8);
+  expect(container.querySelector('[src*="first"]')).toBeNull();
 });

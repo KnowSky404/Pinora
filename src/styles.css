@@ -269,6 +269,11 @@ select {
   gap: 14px;
   min-width: 0;
 }
+.recent-directory,
+.recent-item > div:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .recent-thumbnail {
   display: grid;
   flex: 0 0 120px;

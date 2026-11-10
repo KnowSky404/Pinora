@@ -113,6 +113,7 @@ it("loads the next screenshot in a reused result window", async () => {
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: false })),
   );
+  const oldImage = container.querySelector("img")!;
   native.invoke.mockResolvedValue({
     ...image,
     pngBase64: "second",
@@ -122,11 +123,91 @@ it("loads the next screenshot in a reused result window", async () => {
   expect(container.querySelector("img")?.getAttribute("src")).toContain(
     "second",
   );
+  await act(async () => oldImage.dispatchEvent(new Event("error")));
+  expect(container.querySelector('[role="alert"]')).toBeNull();
   await act(async () => button("关闭").click());
   expect(native.invoke).toHaveBeenCalledWith("close_image", {
     imageId: "2",
     skipCopy: false,
   });
+});
+
+it("shows archive progress and failure for the current result", async () => {
+  let pending = true;
+  native.invoke.mockImplementation((command: string) => {
+    if (command === "image_init") return Promise.resolve(image);
+    if (command === "recent_feedback")
+      return Promise.resolve({ pending, retryable: !pending, warning: null });
+    return Promise.resolve();
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  expect(container.textContent).toContain("正在暂存截图");
+  expect(native.invoke).toHaveBeenCalledWith("recent_feedback", {
+    imageId: "1",
+  });
+  pending = false;
+  await act(async () => events.handlers.get("pinora://recent-changed")?.());
+  expect(container.textContent).toContain("暂存失败，请在近期图片中重试");
+});
+
+it("ignores an older archive response after a newer update", async () => {
+  let first:
+    | ((value: { pending: boolean; retryable: boolean; warning: null }) => void)
+    | undefined;
+  let requests = 0;
+  native.invoke.mockImplementation((command: string) => {
+    if (command === "image_init") return Promise.resolve(image);
+    if (command === "recent_feedback") {
+      requests++;
+      if (requests === 1)
+        return new Promise((resolve) => {
+          first = resolve;
+        });
+      return Promise.resolve({
+        pending: false,
+        retryable: false,
+        warning: null,
+      });
+    }
+    return Promise.resolve();
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await act(async () => events.handlers.get("pinora://recent-changed")?.());
+  await act(async () =>
+    first?.({ pending: true, retryable: false, warning: null }),
+  );
+  expect(container.textContent).not.toContain("正在暂存截图");
+});
+
+it("ignores a failed close for an older result after a new result arrives", async () => {
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  let rejectClose: ((reason: string) => void) | undefined;
+  native.invoke.mockImplementation((command: string) => {
+    if (command === "close_image")
+      return new Promise((_, reject) => {
+        rejectClose = reject;
+      });
+    if (command === "image_init")
+      return Promise.resolve({ ...image, imageId: "2", pngBase64: "second" });
+    return Promise.resolve();
+  });
+  await act(async () => button("关闭").click());
+  await act(async () => events.handlers.get("pinora://preview-changed")?.());
+  await act(async () => rejectClose?.("旧截图关闭失败"));
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.textContent).not.toContain("不复制直接关闭");
+  await act(async () => button("关闭").click());
+  expect(native.invoke).toHaveBeenLastCalledWith("close_image", {
+    imageId: "2",
+    skipCopy: false,
+  });
+  await act(async () => rejectClose?.("退出测试"));
 });
 
 it("copies on button, Escape and native close without duplicating pending requests", async () => {
@@ -203,7 +284,7 @@ it("keeps the result open after a clipboard failure and offers retry or explicit
 it("offers a direct close when the result cannot initialize", async () => {
   native.invoke.mockImplementation((command: string) =>
     command === "image_init"
-      ? Promise.reject("图片无法读取")
+      ? Promise.resolve({ imageId: "1", error: "图片无法读取" })
       : Promise.resolve(),
   );
   await act(async () =>
@@ -214,8 +295,61 @@ it("offers a direct close when the result cannot initialize", async () => {
   );
   await act(async () => button("不复制直接关闭").click());
   expect(native.invoke).toHaveBeenLastCalledWith("close_image", {
-    imageId: null,
+    imageId: "1",
     skipCopy: true,
+  });
+});
+
+it("never closes an unidentified result after an IPC failure and can retry", async () => {
+  native.invoke.mockImplementation((command: string) =>
+    command === "image_init" ? Promise.reject("IPC 断开") : Promise.resolve(),
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("image_ready", { imageId: null });
+  expect(container.textContent).not.toContain("不复制直接关闭");
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(command === "image_init" ? image : undefined),
+  );
+  await act(async () => button("重新读取").click());
+  expect(container.querySelector("img")?.getAttribute("src")).toContain(
+    "first",
+  );
+  await act(async () => button("关闭").click());
+  expect(native.invoke).toHaveBeenLastCalledWith("close_image", {
+    imageId: "1",
+    skipCopy: false,
+  });
+});
+
+it("ignores an older initialization failure after a new result arrives", async () => {
+  let rejectOld: ((reason: string) => void) | undefined;
+  let loads = 0;
+  native.invoke.mockImplementation((command: string) => {
+    if (command !== "image_init") return Promise.resolve();
+    if (++loads === 1)
+      return new Promise((_, reject) => {
+        rejectOld = reject;
+      });
+    return Promise.resolve({ ...image, imageId: "2", pngBase64: "second" });
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await act(async () => events.handlers.get("pinora://preview-changed")?.());
+  await act(async () => rejectOld?.("旧的初始化失败"));
+  expect(container.querySelector("img")?.getAttribute("src")).toContain(
+    "second",
+  );
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(native.invoke).not.toHaveBeenCalledWith("image_ready", {
+    imageId: null,
+  });
+  await act(async () => button("关闭").click());
+  expect(native.invoke).toHaveBeenLastCalledWith("close_image", {
+    imageId: "2",
+    skipCopy: false,
   });
 });
 

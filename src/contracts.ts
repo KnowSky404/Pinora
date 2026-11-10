@@ -31,6 +31,7 @@ export interface EditableSettings {
 export interface SettingsStatus {
   settings: EditableSettings;
   configError: string | null;
+  canReloadConfig?: boolean;
   shortcutError: string | null;
   warning: string | null;
   shortcutActive: boolean;

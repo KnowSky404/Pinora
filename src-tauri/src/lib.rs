@@ -2,12 +2,13 @@ mod image_window;
 mod lifecycle;
 mod output;
 mod platform;
+mod recent;
 mod selection;
 mod settings;
 mod window;
 
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex,
 };
 
@@ -40,6 +41,7 @@ struct CaptureState {
     preview: Arc<Mutex<Option<Arc<CapturedImage>>>>,
     selection: Arc<SelectionBroker>,
     saved: Arc<AtomicBool>,
+    revision: Arc<AtomicU64>,
 }
 
 #[derive(Clone, Copy)]
@@ -59,36 +61,63 @@ async fn list_displays() -> Result<Vec<Display>, String> {
 #[tauri::command]
 async fn capture_display(
     display_id: u32,
+    preview_revision: String,
+    confirmed: Option<bool>,
     window: tauri::WebviewWindow,
     state: State<'_, CaptureState>,
 ) -> Result<CaptureResponse, String> {
-    capture(CaptureMode::Display(display_id), window, state)
-        .await?
-        .ok_or_else(|| "Capture was cancelled".into())
+    capture(
+        CaptureMode::Display(display_id),
+        window,
+        state,
+        preview_revision,
+        confirmed.unwrap_or(false),
+    )
+    .await?
+    .ok_or_else(|| "Capture was cancelled".into())
 }
 
 #[tauri::command]
 async fn capture_desktop(
+    preview_revision: String,
+    confirmed: Option<bool>,
     window: tauri::WebviewWindow,
     state: State<'_, CaptureState>,
 ) -> Result<CaptureResponse, String> {
-    capture(CaptureMode::Desktop, window, state)
-        .await?
-        .ok_or_else(|| "Capture was cancelled".into())
+    capture(
+        CaptureMode::Desktop,
+        window,
+        state,
+        preview_revision,
+        confirmed.unwrap_or(false),
+    )
+    .await?
+    .ok_or_else(|| "Capture was cancelled".into())
 }
 
 #[tauri::command]
 async fn capture_region(
+    preview_revision: String,
+    confirmed: Option<bool>,
     window: tauri::WebviewWindow,
     state: State<'_, CaptureState>,
 ) -> Result<Option<CaptureResponse>, String> {
-    capture(CaptureMode::Region, window, state).await
+    capture(
+        CaptureMode::Region,
+        window,
+        state,
+        preview_revision,
+        confirmed.unwrap_or(false),
+    )
+    .await
 }
 
 async fn capture(
     mode: CaptureMode,
     window: tauri::WebviewWindow,
     state: State<'_, CaptureState>,
+    preview_revision: String,
+    confirmed: bool,
 ) -> Result<Option<CaptureResponse>, String> {
     let lock = state.gate.clone();
     let preview = state.preview.clone();
@@ -96,13 +125,20 @@ async fn capture(
     let saved = state.saved.clone();
     tauri::async_runtime::spawn_blocking(move || {
         // Keep the guard inside the worker: capture and encoding can be expensive.
-        let _guard = lock
-            .try_lock()
-            .map_err(|_| "A capture is already running")?;
         let app = window.app_handle().clone();
+        let recent_state = app.state::<recent::RecentState>();
+        let _guard = recent_state
+            .capture_gate(&lock)?
+            .ok_or("A capture is already running")?;
         if lifecycle::is_quitting(&app) {
             return Err("The application is exiting".into());
         }
+        let capture_state = app.state::<CaptureState>();
+        let _transition = recent_state.lock_transition();
+        if lifecycle::is_quitting(&app) {
+            return Err("The application is exiting".into());
+        }
+        recent::authorize_locked(&app, &capture_state, &preview_revision, confirmed)?;
         let retained = image_window::retained_bytes(&app)?;
         // macOS checks all app windows: hide the group before synchronizing the compositor.
         let mut image_windows = image_window::HiddenImages::hide(&app)?;
@@ -199,6 +235,11 @@ async fn capture(
             return Ok(None);
         };
         let image = Arc::new(image);
+        let revision = capture_state
+            .revision
+            .load(Ordering::Acquire)
+            .checked_add(1)
+            .ok_or("截图序号已耗尽。")?;
         let previous = preview
             .lock()
             .map_err(|_| "Preview state unavailable")?
@@ -214,8 +255,10 @@ async fn capture(
             return Err(error);
         }
         image_windows.keep_editor_hidden();
+        capture_state.revision.store(revision, Ordering::Release);
         saved.store(false, Ordering::Release);
         let _ = app.emit_to("editor", "pinora://preview-changed", ());
+        recent::captured(&app, image);
         Ok(Some(response))
     })
     .await
@@ -223,20 +266,45 @@ async fn capture(
 }
 
 #[tauri::command]
-fn clear_preview(app: tauri::AppHandle, state: State<'_, CaptureState>) -> Result<(), String> {
-    let _guard = state
-        .gate
-        .try_lock()
-        .map_err(|_| "A capture is already running")?;
-    *state
-        .preview
-        .lock()
-        .map_err(|_| "Preview state unavailable")? = None;
-    state.saved.store(false, Ordering::Release);
-    if let Some(window) = app.get_webview_window("editor") {
-        let _ = window.destroy();
+async fn clear_preview(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    preview_revision: String,
+    confirmed: Option<bool>,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Main window required".into());
     }
-    Ok(())
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<CaptureState>();
+        let recent = app.state::<recent::RecentState>();
+        let _guard = recent
+            .capture_gate(&state.gate)?
+            .ok_or("A capture is already running")?;
+        let _transition = recent.lock_transition();
+        if lifecycle::is_quitting(&app) {
+            return Err("The application is exiting".into());
+        }
+        recent::authorize_locked(&app, &state, &preview_revision, confirmed.unwrap_or(false))?;
+        let revision = state
+            .revision
+            .load(Ordering::Acquire)
+            .checked_add(1)
+            .ok_or("截图序号已耗尽。")?;
+        *state
+            .preview
+            .lock()
+            .map_err(|_| "Preview state unavailable")? = None;
+        state.saved.store(false, Ordering::Release);
+        state.revision.store(revision, Ordering::Release);
+        recent::cleared(&app);
+        if let Some(window) = app.get_webview_window("editor") {
+            let _ = window.destroy();
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -252,10 +320,12 @@ pub fn run() {
         .manage(image_window::ImageWindows::default())
         .manage(lifecycle::Lifecycle::default())
         .manage(settings::SettingsState::default())
+        .manage(recent::RecentState::default())
         .setup(|app| {
             image_window::configure_main(app)?;
             lifecycle::setup(app);
             settings::setup(app);
+            recent::setup(app);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -296,7 +366,16 @@ pub fn run() {
             lifecycle::external_capture_failed,
             lifecycle::exit_app,
             settings::get_settings,
-            settings::save_settings
+            settings::reload_settings,
+            settings::save_settings,
+            recent::preview_requires_confirmation,
+            recent::recent_status,
+            recent::recent_feedback,
+            recent::recent_retry,
+            recent::recent_thumbnail,
+            recent::recent_open,
+            recent::recent_set_limit,
+            recent::recent_choose_directory
         ])
         .build(tauri::generate_context!())
         .expect("Pinora desktop runtime failed")

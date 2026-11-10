@@ -1,4 +1,10 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -18,67 +24,102 @@ interface RecentStatus {
   warning: string | null;
 }
 
-function RecentItem({
-  entry,
-  onOpen,
-}: {
-  entry: RecentEntry;
-  onOpen: (id: string) => void;
-}) {
-  const element = useRef<HTMLLIElement>(null);
+const maxThumbnails = 8;
+let activeThumbnailRequests = 0;
+const thumbnailQueue: (() => void)[] = [];
+
+function queueThumbnail(task: () => Promise<void>) {
+  let cancelled = false;
+  let started = false;
+  function start() {
+    if (cancelled) return;
+    started = true;
+    activeThumbnailRequests++;
+    void task().finally(() => {
+      activeThumbnailRequests--;
+      thumbnailQueue.shift()?.();
+    });
+  }
+  if (activeThumbnailRequests < maxThumbnails) start();
+  else thumbnailQueue.push(start);
+  return () => {
+    cancelled = true;
+    if (!started) {
+      const position = thumbnailQueue.indexOf(start);
+      if (position >= 0) thumbnailQueue.splice(position, 1);
+    }
+  };
+}
+
+function Thumbnail({ id }: { id: string }) {
   const [thumbnail, setThumbnail] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
     let active = true;
-    let requested = false;
-    function load() {
-      if (requested) return;
-      requested = true;
-      void invoke<string>("recent_thumbnail", { id: entry.id })
+    const cancel = queueThumbnail(() =>
+      invoke<string>("recent_thumbnail", { id })
         .then((result) => {
           if (active) setThumbnail(result);
         })
         .catch((cause: unknown) => {
           if (active) setError(String(cause));
-        });
-    }
+        }),
+    );
+    return () => {
+      active = false;
+      cancel();
+    };
+  }, [id]);
+
+  return thumbnail ? (
+    <img src={`data:image/png;base64,${thumbnail}`} alt="截图缩略图" />
+  ) : (
+    <span>{error ? `缩略图不可用：${error}` : "正在读取…"}</span>
+  );
+}
+
+function RecentItem({
+  entry,
+  onOpen,
+  onVisibility,
+  active,
+}: {
+  entry: RecentEntry;
+  onOpen: (id: string) => void;
+  onVisibility: (id: string, visible: boolean) => void;
+  active: boolean;
+}) {
+  const element = useRef<HTMLLIElement>(null);
+
+  useEffect(() => {
     const observer =
       typeof IntersectionObserver === "undefined"
         ? undefined
         : new IntersectionObserver((items) => {
-            if (items.some((item) => item.isIntersecting)) {
-              load();
-              observer?.disconnect();
-            }
+            onVisibility(
+              entry.id,
+              items.some((item) => item.isIntersecting),
+            );
           });
     if (observer && element.current) observer.observe(element.current);
-    else load();
+    else onVisibility(entry.id, true);
     return () => {
-      active = false;
       observer?.disconnect();
+      onVisibility(entry.id, false);
     };
-  }, [entry.id]);
+  }, [entry.id, onVisibility]);
 
   return (
     <li ref={element} className="recent-item">
       <div className="recent-thumbnail">
-        {thumbnail ? (
-          <img src={`data:image/png;base64,${thumbnail}`} alt="截图缩略图" />
-        ) : (
-          <span>{error ? "缩略图不可用" : "正在读取…"}</span>
-        )}
+        {active && <Thumbnail id={entry.id} />}
       </div>
       <div>
         <strong>{new Date(entry.capturedAtMs).toLocaleString()}</strong>
         <p className="hint">
           {entry.width} × {entry.height} 像素
         </p>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
         <button onClick={() => onOpen(entry.id)}>打开截图</button>
       </div>
     </li>
@@ -88,9 +129,15 @@ function RecentItem({
 export function RecentImages({
   desktop,
   onOpen,
+  configError,
+  canReloadConfig,
+  onReloadSettings,
 }: {
   desktop: boolean;
   onOpen: (id: string) => void;
+  configError?: string | null;
+  canReloadConfig?: boolean;
+  onReloadSettings?: () => Promise<void>;
 }) {
   const [status, setStatus] = useState<RecentStatus>();
   const [limit, setLimit] = useState("10");
@@ -99,6 +146,15 @@ export function RecentImages({
   const [busy, setBusy] = useState(false);
   const sequence = useRef(0);
   const working = useRef(false);
+  const [visible, setVisible] = useState<string[]>([]);
+  const onVisibility = useCallback((id: string, inView: boolean) => {
+    setVisible((current) => {
+      if (inView) return current.includes(id) ? current : [...current, id];
+      return current.includes(id)
+        ? current.filter((value) => value !== id)
+        : current;
+    });
+  }, []);
 
   async function refresh(resetLimit = false) {
     const current = ++sequence.current;
@@ -176,6 +232,28 @@ export function RecentImages({
         截图会自动暂存在本机，达到数量上限后替换最旧的图片。暂存不是正式保存；选择云同步目录时，文件可能由同步服务上传。
       </p>
       {!desktop && <p className="notice">请在桌面应用中查看近期图片。</p>}
+      {configError && (
+        <p className="error" role="alert">
+          {configError}{" "}
+          {canReloadConfig
+            ? "请修复原设置文件后重新读取。"
+            : "请检查原设置文件后重启应用。"}{" "}
+          当前截图仍可复制或另存。
+        </p>
+      )}
+      {configError && canReloadConfig && onReloadSettings && (
+        <button
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              await onReloadSettings();
+              return invoke<RecentStatus>("recent_status");
+            }, "设置已重新读取；如有未暂存的截图，请重试暂存。")
+          }
+        >
+          修复文件后重新读取设置
+        </button>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}
@@ -217,7 +295,9 @@ export function RecentImages({
                 选择目录
               </button>
             </div>
-            <p className="hint">暂存目录：{status.directory}</p>
+            <p className="hint recent-directory">
+              暂存目录：{status.directory}
+            </p>
           </div>
           {status.pending && <p role="status">正在暂存截图…</p>}
           {status.retryable && (
@@ -236,7 +316,13 @@ export function RecentImages({
           {status.entries.length ? (
             <ul className="recent-list">
               {status.entries.map((entry) => (
-                <RecentItem key={entry.id} entry={entry} onOpen={onOpen} />
+                <RecentItem
+                  key={entry.id}
+                  entry={entry}
+                  onOpen={onOpen}
+                  onVisibility={onVisibility}
+                  active={visible.slice(0, maxThumbnails).includes(entry.id)}
+                />
               ))}
             </ul>
           ) : (

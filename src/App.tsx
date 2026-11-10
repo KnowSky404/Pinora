@@ -18,7 +18,8 @@ type CaptureRequest = {
   previewRevision?: string;
 };
 type RecentRequest = { kind: "recent"; id: string; previewRevision?: string };
-type PreviewRequest = CaptureRequest | RecentRequest;
+type ClearRequest = { kind: "clear"; previewRevision?: string };
+type PreviewRequest = CaptureRequest | RecentRequest | ClearRequest;
 type PreviewCheck = { required: boolean; revision: string };
 
 export function App() {
@@ -32,6 +33,7 @@ export function App() {
   const busyRef = useRef(false);
   const replaceDialog = useRef<HTMLDialogElement>(null);
   const pendingCapture = useRef<PreviewRequest>({ kind: "display" });
+  const [clearing, setClearing] = useState(false);
   const checkingCapture = useRef(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -81,6 +83,12 @@ export function App() {
     };
     void run(async () => {
       try {
+        if (request.kind === "clear") {
+          await invoke("clear_preview", authorization);
+          setCapture(undefined);
+          setSaved(false);
+          return;
+        }
         const result =
           request.kind === "recent"
             ? await invoke<Capture>("recent_open", {
@@ -111,7 +119,11 @@ export function App() {
           await invoke("hide_main");
         }
       } catch (cause) {
-        if (request.kind !== "recent" && request.restoreHidden) {
+        if (
+          request.kind !== "recent" &&
+          request.kind !== "clear" &&
+          request.restoreHidden
+        ) {
           await invoke("external_capture_failed", {
             message: String(cause).slice(0, 1000),
             restoreHidden: true,
@@ -129,6 +141,7 @@ export function App() {
     if (busyRef.current) {
       if (
         request.kind !== "recent" &&
+        request.kind !== "clear" &&
         request.restoreHidden &&
         request.requiresConfirmation !== false
       )
@@ -138,7 +151,9 @@ export function App() {
       return;
     }
     let requiresConfirmation =
-      request.kind === "recent" ? undefined : request.requiresConfirmation;
+      request.kind === "recent" || request.kind === "clear"
+        ? undefined
+        : request.requiresConfirmation;
     let revision = request.previewRevision;
     if ((requiresConfirmation === undefined || !revision) && desktop) {
       checkingCapture.current = true;
@@ -162,6 +177,7 @@ export function App() {
     const checkedRequest = { ...request, previewRevision: revision };
     if (requiresConfirmation ?? (capture && !saved)) {
       pendingCapture.current = checkedRequest;
+      setClearing(request.kind === "clear");
       replaceDialog.current?.showModal();
     } else {
       captureScreen(checkedRequest);
@@ -172,6 +188,7 @@ export function App() {
     replaceDialog.current?.close();
     if (
       pendingCapture.current.kind !== "recent" &&
+      pendingCapture.current.kind !== "clear" &&
       pendingCapture.current.restoreHidden
     ) {
       void invoke("hide_main").catch((cause: unknown) =>
@@ -194,6 +211,14 @@ export function App() {
       if (sequence === settingsSequence.current)
         setSettingsError(String(cause));
     }
+  }
+
+  async function reloadSettings() {
+    const result = await invoke<SettingsStatus>("reload_settings");
+    settingsSequence.current++;
+    setSettingsStatus(result);
+    setSettingsDraft(result.settings);
+    setSettingsError("");
   }
 
   function openSettings(next: "shortcuts" | "output" = "shortcuts") {
@@ -418,7 +443,9 @@ export function App() {
             cancelReplacement();
           }}
         >
-          <h2 id="replace-heading">替换当前截图？</h2>
+          <h2 id="replace-heading">
+            {clearing ? "清除当前截图？" : "替换当前截图？"}
+          </h2>
           <p>当前截图尚未正式保存，且不能确认可从近期图片恢复。</p>
           <div className="dialog-actions">
             <button onClick={cancelReplacement}>取消</button>
@@ -429,7 +456,7 @@ export function App() {
                 captureScreen(pendingCapture.current, true);
               }}
             >
-              继续截图
+              {clearing ? "继续清除" : "继续截图"}
             </button>
           </div>
         </dialog>
@@ -517,13 +544,7 @@ export function App() {
                 ))}
                 <button
                   disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      await invoke("clear_preview");
-                      setCapture(undefined);
-                      setSaved(false);
-                    })
-                  }
+                  onClick={() => void requestCapture({ kind: "clear" })}
                 >
                   清除预览
                 </button>
@@ -537,6 +558,9 @@ export function App() {
           <RecentImages
             desktop={desktop}
             onOpen={(id) => void requestCapture({ kind: "recent", id })}
+            configError={settingsStatus?.configError}
+            canReloadConfig={settingsStatus?.canReloadConfig}
+            onReloadSettings={reloadSettings}
           />
         )}
         {settingsOpen && (
@@ -548,6 +572,25 @@ export function App() {
               <p className="error" role="alert">
                 {settingsStatus.configError}
               </p>
+            )}
+            {settingsStatus?.canReloadConfig && (
+              <button
+                disabled={busy || settingsStatus.initializing}
+                onClick={() =>
+                  void run(async () => {
+                    setSettingsError("");
+                    setSettingsMessage("");
+                    try {
+                      await reloadSettings();
+                      setSettingsMessage("设置已重新读取。");
+                    } catch (cause) {
+                      setSettingsError(String(cause));
+                    }
+                  })
+                }
+              >
+                修复文件后重新读取设置
+              </button>
             )}
             {settingsStatus?.shortcutError && (
               <p className="error" role="alert">

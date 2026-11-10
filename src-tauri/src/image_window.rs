@@ -26,6 +26,8 @@ pub struct ImageWindows {
     pins: Mutex<HashMap<String, Arc<CapturedImage>>>,
     next: AtomicU64,
     editor_generation: AtomicU64,
+    editor_pending: AtomicU64,
+    editor_watchdog: AtomicBool,
     fitting: AtomicBool,
 }
 
@@ -33,8 +35,9 @@ pub struct ImageWindows {
 #[serde(rename_all = "camelCase")]
 pub struct ImageResponse {
     #[serde(flatten)]
-    image: CaptureResponse,
+    image: Option<CaptureResponse>,
     image_id: Option<String>,
+    error: Option<String>,
 }
 
 pub fn configure_main(app: &App) -> Result<(), Box<dyn std::error::Error>> {
@@ -120,7 +123,7 @@ pub fn retained_bytes(app: &AppHandle) -> Result<u64, String> {
     let state = app.state::<ImageWindows>();
     let pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
     // Both main and result WebViews retain a rendered copy of the preview.
-    preview
+    let retained = preview
         .iter()
         .chain(preview.iter())
         .chain(pins.values())
@@ -132,7 +135,12 @@ pub fn retained_bytes(app: &AppHandle) -> Result<u64, String> {
                 image.png.capacity(),
             )?)
             .ok_or_else(|| "Capture memory budget exceeded".into())
-        })
+        })?;
+    drop(pins);
+    drop(preview);
+    retained
+        .checked_add(crate::recent::pending_bytes(app)?)
+        .ok_or_else(|| "Capture memory budget exceeded".into())
 }
 
 pub fn image_for(window: &WebviewWindow) -> Result<Arc<CapturedImage>, String> {
@@ -253,11 +261,102 @@ pub fn prepare_editor(app: &AppHandle, image: &CapturedImage) -> Result<(), Stri
     } else {
         create(app, "editor", image, true)?;
     }
-    app.state::<ImageWindows>()
+    let state = app.state::<ImageWindows>();
+    let previous = state
         .editor_generation
         .fetch_update(Ordering::AcqRel, Ordering::Acquire, |id| id.checked_add(1))
         .map_err(|_| "截图窗口状态已耗尽，请重新启动 Pinora。")?;
+    state.editor_pending.store(previous + 1, Ordering::Release);
+    start_editor_watchdog(app)?;
     Ok(())
+}
+
+fn start_editor_watchdog(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<ImageWindows>();
+    if state.editor_watchdog.swap(true, Ordering::AcqRel) {
+        return Ok(());
+    }
+    let handle = app.clone();
+    if let Err(error) = std::thread::Builder::new()
+        .name("pinora-editor-watchdog".into())
+        .spawn(move || editor_watchdog(&handle))
+    {
+        state.editor_watchdog.store(false, Ordering::Release);
+        return Err(format!("无法监控截图窗口：{error}"));
+    }
+    Ok(())
+}
+
+fn editor_watchdog(app: &AppHandle) {
+    loop {
+        let windows = app.state::<ImageWindows>();
+        let pending = windows.editor_pending.load(Ordering::Acquire);
+        if pending == 0 {
+            windows.editor_watchdog.store(false, Ordering::Release);
+            if windows.editor_pending.load(Ordering::Acquire) == 0
+                || windows.editor_watchdog.swap(true, Ordering::AcqRel)
+            {
+                return;
+            }
+            continue;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(15));
+        let capture = app.state::<CaptureState>();
+        let Ok(_guard) = capture.gate.lock() else {
+            windows.editor_watchdog.store(false, Ordering::Release);
+            return;
+        };
+        let visible = match app.get_webview_window("editor") {
+            Some(window) => match window.is_visible() {
+                Ok(visible) => visible,
+                Err(_) => continue,
+            },
+            None => false,
+        };
+        let current = windows.editor_generation.load(Ordering::Acquire);
+        let active = windows.editor_pending.load(Ordering::Acquire);
+        let quitting = crate::lifecycle::is_quitting(app);
+        let discarded = capture
+            .preview
+            .lock()
+            .map(|preview| preview.is_none())
+            .unwrap_or(false);
+        if watchdog_should_restore(pending, active, current, visible, quitting, discarded) {
+            if let Some(main) = app.get_webview_window("main") {
+                if main.show().and_then(|()| main.set_focus()).is_ok() {
+                    let _ = app.emit_to(
+                        "main",
+                        "pinora://window-error",
+                        "截图操作栏未能打开，请重新打开截图。",
+                    );
+                    let _ = windows.editor_pending.compare_exchange(
+                        pending,
+                        0,
+                        Ordering::AcqRel,
+                        Ordering::Acquire,
+                    );
+                }
+            }
+        } else if pending == active && (visible || quitting || discarded) {
+            let _ = windows.editor_pending.compare_exchange(
+                pending,
+                0,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+        }
+    }
+}
+
+fn watchdog_should_restore(
+    pending: u64,
+    active: u64,
+    current: u64,
+    visible: bool,
+    quitting: bool,
+    discarded: bool,
+) -> bool {
+    pending != 0 && pending == active && pending == current && !visible && !quitting && !discarded
 }
 
 #[tauri::command]
@@ -268,24 +367,32 @@ pub async fn image_init(window: WebviewWindow) -> Result<ImageResponse, String> 
             .gate
             .lock()
             .map_err(|_| "Capture state unavailable")?;
-        let image = image_for(&window)?;
+        let image_id = (window.label() == "editor").then(|| {
+            window
+                .state::<ImageWindows>()
+                .editor_generation
+                .load(Ordering::Acquire)
+                .to_string()
+        });
+        let (image, error) = match image_for(&window) {
+            Ok(image) => (
+                Some(CaptureResponse {
+                    display_id: match image.source {
+                        CaptureSource::Display(id) => Some(id),
+                        _ => None,
+                    },
+                    width: image.width,
+                    height: image.height,
+                    png_base64: STANDARD.encode(&image.png),
+                }),
+                None,
+            ),
+            Err(error) => (None, Some(error)),
+        };
         Ok(ImageResponse {
-            image_id: (window.label() == "editor").then(|| {
-                window
-                    .state::<ImageWindows>()
-                    .editor_generation
-                    .load(Ordering::Acquire)
-                    .to_string()
-            }),
-            image: CaptureResponse {
-                display_id: match image.source {
-                    CaptureSource::Display(id) => Some(id),
-                    _ => None,
-                },
-                width: image.width,
-                height: image.height,
-                png_base64: STANDARD.encode(&image.png),
-            },
+            image_id,
+            image,
+            error,
         })
     })
     .await
@@ -301,20 +408,49 @@ pub async fn image_ready(window: WebviewWindow, image_id: Option<String>) -> Res
             return Err("Invalid image window".into());
         }
         if window.label() == "editor" {
-            if let Some(image_id) = image_id {
-                check_editor_generation(&window, &image_id)?;
-            }
+            let Some(image_id) = image_id else {
+                if !window.is_visible().map_err(|error| error.to_string())? {
+                    let app = window.app_handle();
+                    let main = app
+                        .get_webview_window("main")
+                        .ok_or("Main window unavailable")?;
+                    main.show()
+                        .and_then(|()| main.set_focus())
+                        .map_err(|error| error.to_string())?;
+                    let _ = app.emit_to(
+                        "main",
+                        "pinora://window-error",
+                        "无法读取截图操作栏，请从主窗口重新打开截图。",
+                    );
+                }
+                return Err("截图状态未知，请从主窗口重新打开截图。".into());
+            };
+            check_editor_generation(&window, Some(&image_id))?;
         }
         window
             .show()
             .and_then(|()| window.set_focus())
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        if window.label() == "editor" {
+            let windows = window.state::<ImageWindows>();
+            let generation = windows.editor_generation.load(Ordering::Acquire);
+            let _ = windows.editor_pending.compare_exchange(
+                generation,
+                0,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+        }
+        Ok(())
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
-fn check_editor_generation(window: &WebviewWindow, image_id: &str) -> Result<(), String> {
+pub(crate) fn check_editor_generation(
+    window: &WebviewWindow,
+    image_id: Option<&str>,
+) -> Result<(), String> {
     let generation = window
         .state::<ImageWindows>()
         .editor_generation
@@ -322,8 +458,8 @@ fn check_editor_generation(window: &WebviewWindow, image_id: &str) -> Result<(),
     validate_editor_generation(generation, image_id)
 }
 
-fn validate_editor_generation(generation: u64, image_id: &str) -> Result<(), String> {
-    if image_id.parse::<u64>() == Ok(generation) {
+fn validate_editor_generation(generation: u64, image_id: Option<&str>) -> Result<(), String> {
+    if image_id.and_then(|id| id.parse::<u64>().ok()) == Some(generation) {
         Ok(())
     } else {
         Err("截图已更新，请等待图片加载后重试。".into())
@@ -332,13 +468,24 @@ fn validate_editor_generation(generation: u64, image_id: &str) -> Result<(), Str
 
 #[cfg(test)]
 mod tests {
-    use super::validate_editor_generation;
+    use super::{validate_editor_generation, watchdog_should_restore};
 
     #[test]
     fn stale_editor_generation_cannot_close_or_show_new_image() {
-        assert!(validate_editor_generation(2, "2").is_ok());
-        assert!(validate_editor_generation(2, "1").is_err());
-        assert!(validate_editor_generation(2, "invalid").is_err());
+        assert!(validate_editor_generation(2, Some("2")).is_ok());
+        assert!(validate_editor_generation(2, Some("1")).is_err());
+        assert!(validate_editor_generation(2, Some("invalid")).is_err());
+        assert!(validate_editor_generation(2, None).is_err());
+    }
+
+    #[test]
+    fn watchdog_restores_only_its_unready_generation() {
+        assert!(watchdog_should_restore(3, 3, 3, false, false, false));
+        assert!(!watchdog_should_restore(3, 4, 4, false, false, false));
+        assert!(!watchdog_should_restore(3, 0, 3, false, false, false));
+        assert!(!watchdog_should_restore(3, 3, 3, true, false, false));
+        assert!(!watchdog_should_restore(3, 3, 3, false, true, false));
+        assert!(!watchdog_should_restore(3, 3, 3, false, false, true));
     }
 }
 
@@ -363,17 +510,22 @@ pub async fn close_image(
         if !window.is_visible().map_err(|error| error.to_string())? {
             return Err("截图窗口已关闭。".into());
         }
-        if let Some(image_id) = image_id {
-            check_editor_generation(&window, &image_id)?;
-        } else if !skip_copy.unwrap_or(false) {
-            return Err("截图尚未加载，请稍后重试。".into());
-        }
+        check_editor_generation(&window, image_id.as_deref())?;
         if !skip_copy.unwrap_or(false) {
             let image = image_for(&window)?;
             crate::output::copy_image(window.app_handle(), &image)?;
         }
         crate::lifecycle::restore_without_tray(window.app_handle())?;
-        window.hide().map_err(|error| error.to_string())
+        window.hide().map_err(|error| error.to_string())?;
+        let windows = window.state::<ImageWindows>();
+        let generation = windows.editor_generation.load(Ordering::Acquire);
+        let _ = windows.editor_pending.compare_exchange(
+            generation,
+            0,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+        Ok(())
     })
     .await
     .map_err(|error| error.to_string())?

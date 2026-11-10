@@ -1,4 +1,4 @@
-use std::sync::Mutex;
+use std::{path::PathBuf, sync::Mutex};
 
 use pinora_core::{
     config::{Settings, SettingsStore},
@@ -17,6 +17,7 @@ struct Runtime {
     registered: Vec<Shortcut>,
     active: Vec<Shortcut>,
     config_error: Option<String>,
+    startup_load_failed: bool,
     shortcut_error: Option<String>,
     warning: Option<String>,
     plugin_ready: bool,
@@ -31,6 +32,7 @@ impl Default for Runtime {
             registered: Vec::new(),
             active: Vec::new(),
             config_error: None,
+            startup_load_failed: false,
             shortcut_error: None,
             warning: None,
             plugin_ready: false,
@@ -75,6 +77,7 @@ impl From<&Settings> for EditableSettings {
 pub struct SettingsStatus {
     settings: EditableSettings,
     config_error: Option<String>,
+    can_reload_config: bool,
     shortcut_error: Option<String>,
     warning: Option<String>,
     shortcut_active: bool,
@@ -87,6 +90,7 @@ fn status(runtime: &Runtime, window: &WebviewWindow) -> SettingsStatus {
     SettingsStatus {
         settings: (&runtime.settings).into(),
         config_error: runtime.config_error.clone(),
+        can_reload_config: can_reload_config(runtime),
         shortcut_error: runtime.shortcut_error.clone(),
         warning: runtime.warning.clone(),
         shortcut_active: active_key(
@@ -114,6 +118,10 @@ fn active_key(enabled: bool, value: &str, active: &[Shortcut]) -> Option<Shortcu
         .parse::<Shortcut>()
         .ok()
         .filter(|key| active.contains(key))
+}
+
+fn can_reload_config(runtime: &Runtime) -> bool {
+    runtime.startup_load_failed && runtime.registered.is_empty() && runtime.active.is_empty()
 }
 
 fn parse_key(value: &str, windows: bool) -> Result<Shortcut, String> {
@@ -231,6 +239,7 @@ pub fn setup(app: &App) {
                     runtime.store = Some(store);
                 }
                 Err(error) => {
+                    runtime.startup_load_failed = true;
                     runtime.config_error = Some(format!(
                         "无法读取设置文件 {}：{error}；原文件未被覆盖。",
                         path.display()
@@ -238,7 +247,10 @@ pub fn setup(app: &App) {
                 }
             }
         }
-        Err(error) => runtime.config_error = Some(format!("无法定位应用配置目录：{error}")),
+        Err(error) => {
+            runtime.startup_load_failed = true;
+            runtime.config_error = Some(format!("无法定位应用配置目录：{error}"));
+        }
     }
     if let Some(window) = app.get_webview_window("main") {
         if let Err(error) = window.set_always_on_top(runtime.settings.always_on_top) {
@@ -339,6 +351,81 @@ pub async fn get_settings(app: AppHandle, window: WebviewWindow) -> Result<Setti
         let state = app.state::<SettingsState>();
         let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
         Ok(status(&runtime, &window))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn reload_settings(
+    app: AppHandle,
+    window: WebviewWindow,
+) -> Result<SettingsStatus, String> {
+    if window.label() != "main" {
+        return Err("Main window required".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        if lifecycle::is_quitting(&app) {
+            return Err("The application is exiting".into());
+        }
+        let capture = app.state::<crate::CaptureState>();
+        let _guard = capture
+            .gate
+            .try_lock()
+            .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+        let state = app.state::<SettingsState>();
+        let mut runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+        if !can_reload_config(&runtime) {
+            return Err("当前设置状态不能直接重读，请检查文件并重启应用。".into());
+        }
+        if runtime.initializing {
+            return Err("快捷键仍在初始化，请稍后重试。".into());
+        }
+        let path = app
+            .path()
+            .app_config_dir()
+            .map_err(|error| error.to_string())?
+            .join("settings.json");
+        let (store, settings) = SettingsStore::load_existing(path)
+            .map_err(|error| format!("设置仍无法读取：{error}；请修复原文件后重试。"))?;
+
+        if runtime.plugin_ready {
+            runtime.shortcut_error = match startup_keys(&settings, cfg!(target_os = "windows")) {
+                Err(error) => Some(error),
+                Ok((next, reserved_error)) => {
+                    let result = change_shortcuts(
+                        &[],
+                        &next,
+                        &mut Registry {
+                            app: &app,
+                            registered: &mut runtime.registered,
+                        },
+                        |_| Ok(None),
+                    );
+                    if result.use_new {
+                        runtime.active = next;
+                    }
+                    match (reserved_error, result.error) {
+                        (Some(a), Some(b)) => Some(format!("{a}；{b}")),
+                        (Some(error), None) | (None, Some(error)) => Some(error),
+                        (None, None) => None,
+                    }
+                }
+            };
+        }
+        runtime.settings = settings;
+        runtime.store = Some(store);
+        runtime.config_error = None;
+        runtime.startup_load_failed = false;
+        update_latches(&state, &runtime);
+        if let Err(error) = window.set_always_on_top(runtime.settings.always_on_top) {
+            runtime.warning = Some(format!("设置已读取，但无法应用窗口置顶：{error}"));
+        }
+        let result = status(&runtime, &window);
+        drop(runtime);
+        changed(&app);
+        crate::recent::settings_recovered(&app);
+        Ok(result)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -459,9 +546,61 @@ pub fn shutdown(app: &AppHandle) {
     };
 }
 
+pub fn recent_settings(app: &AppHandle) -> Result<(u16, Option<PathBuf>), String> {
+    let state = app.state::<SettingsState>();
+    let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+    if let Some(error) = &runtime.config_error {
+        return Err(error.clone());
+    }
+    Ok((
+        runtime.settings.recent_limit,
+        runtime.settings.recent_directory.clone(),
+    ))
+}
+
+pub fn save_recent_settings(
+    app: &AppHandle,
+    limit: u16,
+    directory: Option<PathBuf>,
+) -> Result<Option<String>, String> {
+    let state = app.state::<SettingsState>();
+    let mut runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+    if let Some(error) = &runtime.config_error {
+        return Err(error.clone());
+    }
+    let mut candidate = runtime.settings.clone();
+    candidate.recent_limit = limit;
+    candidate.recent_directory = directory;
+    candidate.validate().map_err(str::to_owned)?;
+    let warning = runtime
+        .store
+        .as_mut()
+        .ok_or("Settings storage unavailable")?
+        .save(&candidate)?;
+    runtime.settings = candidate;
+    drop(runtime);
+    changed(app);
+    Ok(warning)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_is_limited_to_failed_startup_without_registered_keys() {
+        let mut runtime = Runtime::default();
+        assert!(!can_reload_config(&runtime));
+        runtime.config_error = Some("rollback failed".into());
+        assert!(!can_reload_config(&runtime));
+        runtime.startup_load_failed = true;
+        assert!(can_reload_config(&runtime));
+        runtime.registered.push("F1".parse().unwrap());
+        assert!(!can_reload_config(&runtime));
+        runtime.registered.clear();
+        runtime.active.push("F2".parse().unwrap());
+        assert!(!can_reload_config(&runtime));
+    }
 
     #[test]
     fn function_keys_can_be_registered_without_modifiers() {

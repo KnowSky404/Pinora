@@ -68,6 +68,44 @@ afterEach(async () => {
 });
 
 describe("capture preview", () => {
+  it("confirms before clearing an unrecoverable preview and passes its revision", async () => {
+    let required = false;
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "preview_requires_confirmation")
+        return Promise.resolve({ required, revision: "7" });
+      if (command === "list_displays") return Promise.resolve([display]);
+      if (command === "capture_display") return Promise.resolve(capture);
+      return Promise.resolve();
+    });
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("刷新显示器").click());
+    await act(async () => button("截取此屏幕").click());
+    required = true;
+    await act(async () => button("清除预览").click());
+    expect(container.querySelector("dialog")?.open).toBe(true);
+    expect(container.textContent).toContain("清除当前截图？");
+    await act(async () => button("取消").click());
+    expect(desktop.invoke).not.toHaveBeenCalledWith(
+      "clear_preview",
+      expect.anything(),
+    );
+    expect(container.querySelector("img")).not.toBeNull();
+    await act(async () => button("清除预览").click());
+    await act(async () => button("继续清除").click());
+    expect(desktop.invoke).toHaveBeenCalledWith("clear_preview", {
+      previewRevision: "7",
+      confirmed: true,
+    });
+    expect(container.querySelector("img")).toBeNull();
+    required = false;
+    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("清除预览").click());
+    expect(desktop.invoke).toHaveBeenLastCalledWith("clear_preview", {
+      previewRevision: "7",
+    });
+    expect(container.querySelector("dialog")?.open).toBe(false);
+  });
+
   it("checks whether the current preview is recoverable before opening history", async () => {
     let requiresConfirmation = false;
     desktop.invoke.mockImplementation((command: string) => {
@@ -623,6 +661,55 @@ describe("capture preview", () => {
         ([command]) => command === "save_settings",
       ),
     ).toBe(false);
+  });
+
+  it("reloads a repaired startup configuration and replaces the placeholder draft", async () => {
+    const settings = {
+      shortcutEnabled: true,
+      shortcut: "F1",
+      defaultFormat: "png",
+      alwaysOnTop: true,
+      pinShortcutEnabled: true,
+      pinShortcut: "F2",
+    };
+    const broken = {
+      settings: { ...settings, shortcut: "CommandOrControl+Shift+Digit9" },
+      configError: "配置损坏",
+      canReloadConfig: true,
+      shortcutError: null,
+      warning: null,
+      shortcutActive: false,
+      pinShortcutActive: false,
+      initializing: false,
+      onTopActive: false,
+    };
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "get_settings") return Promise.resolve(broken);
+      if (command === "reload_settings")
+        return Promise.resolve({
+          ...broken,
+          settings,
+          configError: null,
+          canReloadConfig: false,
+          shortcutActive: true,
+        });
+      return Promise.resolve();
+    });
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("设置").click());
+    expect(button("保存设置").disabled).toBe(true);
+    await act(async () => button("修复文件后重新读取设置").click());
+    expect(container.textContent).toContain("设置已重新读取");
+    expect(
+      [...container.querySelectorAll("input")].some(
+        (item) => item.value === "F1",
+      ),
+    ).toBe(true);
+    expect(desktop.invoke).toHaveBeenCalledWith("reload_settings");
+    expect(desktop.invoke).not.toHaveBeenCalledWith(
+      "save_settings",
+      expect.anything(),
+    );
   });
 
   it("applies a saved default format and disabled shortcut", async () => {
