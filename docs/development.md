@@ -39,7 +39,13 @@ pnpm tauri icon src-tauri/icons/icon.svg --output src-tauri/icons
 
 ## CI 与凭据
 
+为减少私有仓库 Actions 分钟消耗，普通 PR 和分支 push（含 main）不自动运行 CI，提交前须在本地执行 [README 公共检查](../README.md#开发与验证)；原生改动还需在对应 Windows/macOS 环境验证。需要内部安装包时，手动运行现有 `Check and build`，并选择要验证的分支或 tag。
+
+仓库目前没有独立的发布系统；版本构建复用同一 workflow，仅以推送 `v*` tag（如 `v0.1.0`）为自动入口，不监听 `release`，避免双重构建。准备版本时，先完成本地检查并核对 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 及锁文件中的版本，再将 tag 指向已验证的提交并推送。workflow 仍先执行 Linux 检查，成功后才运行三个原生构建、Windows 主窗口 smoke test 和安装包上传；不会创建 Release 或自动分发，Artifacts 保留 14 天。
+
 `.github/workflows/ci.yml` 固定 Node、Rust、pnpm、runner 系列及 action SHA。Linux 不构建桌面依赖；Windows/macOS 执行 native clippy 和 Tauri bundle，使用 `--locked`。Intel 通过 macOS runner 编译 x86_64 target，不因此宣称在 Intel 硬件运行过。Hosted runner 镜像与 OS SDK 会随供应商更新，不承诺二进制逐字节一致。
+
+PR 合并规则不能要求这些仅在 tag/手动运行的检查：`Linux public logic`、`x86_64-pc-windows-msvc`、`aarch64-apple-darwin`、`x86_64-apple-darwin`，也不能强制要求 `Check and build` workflow。若以后启用分支保护或 rulesets，只移除相应 CI 必需依赖，保留其他保护规则。2026-11-10 查询：唯一分支 `main` 的 `protected` 为 `false`；GraphQL 返回 branch protection rules 和包含父级的 rulesets 均为 0。REST 保护接口因当前私有仓库套餐返回需升级 GitHub Pro，无需更改远端规则。
 
 推送前检查 `git diff --check`、公共检查与敏感文件；保持原子 Conventional Commit。不提交 `.env`、证书、密钥、个人截图；已有登录用于 GitHub 操作，不复制到项目。未来签名凭据只放 GitHub Secrets。默认没有签名、公证、发布或更新步骤。
 

@@ -45,7 +45,7 @@ macOS 最低目标版本 12.3；Windows 截图验证目标为 Windows 10 1903+ /
 
 ## 内部安装包
 
-推送 main、提交 PR 或手动运行 [Check and build](https://github.com/KnowSky404/Pinora/actions/workflows/ci.yml)。Linux 检查通过后，Windows x64、macOS Apple Silicon 和 Intel 分别构建，安装包在对应运行的 Artifacts 中保存 14 天，需要仓库权限下载。无公开 Release、无自动发布、无更新服务。
+仅推送 `v*` 版本 tag（如 `v0.1.0`）或手动运行 [Check and build](https://github.com/KnowSky404/Pinora/actions/workflows/ci.yml) 时构建。普通 PR 和分支 push（含 main）不自动运行 CI，开发者须在提交前完成上述本地公共检查；原生改动还需在对应 Windows/macOS 环境验证。Linux 检查通过后，Windows x64、macOS Apple Silicon 和 Intel 分别构建，保留 Windows 主窗口 smoke test；安装包在对应运行的 Artifacts 中保存 14 天，需要仓库权限下载。无公开 Release、无自动发布、无更新服务。
 
 构建默认未配置发行签名和 Apple 公证。内部包可能触发 Windows SmartScreen / macOS Gatekeeper；正式分发前必须另行配置证书和 GitHub Secrets。CI 编译成功仅证明构建，不证明截屏权限、真实显示器、置顶或 GUI 已验收。
 
