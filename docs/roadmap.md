@@ -37,3 +37,5 @@ OCR 第一阶段只保持接口，不提前加入模型、网络或密钥管理�
 ## 2026-11-10 桌面体验迭代
 
 [桌面体验 SPEC](specs/desktop-experience.md) 的首轮代码已实现：左侧四页导航、工作区/DPI 适配的固定设置窗口、独立截图/剪贴板贴图快捷键、图片下方输出栏及无边框多贴图。Windows 交叉编译与 clippy 仅是编译证据，当前 Windows/macOS 真机验收仍待执行。
+
+后续 [截图交互与近期图片 SPEC](specs/capture-workflow-recent-images.md) 规划功能键、无蒙版与无动画切换、关闭时复制、近期图片暂存和提示更新；目前仅有方案，尚未实施。
