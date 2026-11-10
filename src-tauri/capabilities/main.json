@@ -18,6 +18,9 @@
     "allow-set-preview-on-top",
     "allow-clear-preview",
     "allow-copy-preview",
-    "allow-save-preview"
+    "allow-save-preview",
+    "allow-pin-preview",
+    "allow-pin-clipboard",
+    "allow-open-preview"
   ]
 }

@@ -4,7 +4,9 @@
 
 Phase 1 的截图、输出、托盘、快捷键和基础设置代码已接入，当前仍是技术预览；Windows/macOS 原生交互及设备矩阵尚待验收。macOS 锁屏期间的会话失效尚无法可靠检测，选区失焦取消仅是部分缓解，不能视为完整 MVP。Windows 使用 WGC 单帧采集；macOS 使用 CoreGraphics 采集屏幕上的窗口。浏览器模式仅供 UI 开发，不提供假截图。
 
-打开应用后可刷新显示器，截取选中屏幕、整个桌面或区域。区域选择支持鼠标拖拽，或用方向键移动、Shift 加速、空格设置起点、Enter 确认、Esc 取消。默认区域截图快捷键在 Windows 为 `Ctrl+Shift+9`，在 macOS 为 `Command+Shift+9`；可在设置中修改或关闭。关闭主窗口会在托盘可用时隐藏应用，退出时会确认是否放弃未保存的截图。
+主窗口使用左侧菜单切换截图、快捷键、输出设置和关于页面；窗口按当前显示器工作区与 DPI 计算尺寸，禁止手动调整、最大化和页面缩放。
+
+打开应用后可刷新显示器，截取选中屏幕、整个桌面或区域。区域选择支持鼠标拖拽，或用方向键移动、Shift 加速、空格设置起点、Enter 确认、Esc 取消。默认区域截图快捷键在 Windows 为 `Ctrl+Shift+9`，在 macOS 为 `Command+Shift+9`；贴图默认 `Ctrl+Shift+0` / `Command+Shift+0`，读取系统剪贴板图片；两组键均可在设置中独立修改或关闭。截图后直接在独立图片窗口下方复制、保存 PNG/JPG 或贴图；贴图仅显示图片，可拖动，Esc 或右键关闭，最多同时 8 张。关闭截图操作窗口仍可在主窗口重新打开最近截图。关闭主窗口会在托盘可用时隐藏应用，退出时会确认是否放弃未保存的截图。
 
 ## 开发与验证
 
@@ -58,7 +60,7 @@ Pinora/
 ├── src-tauri/
 │   ├── src/platform/           Windows/macOS 截图适配；其他 OS 显式不支持
 │   ├── src/window.rs           Tauri 置顶窗口适配
-│   ├── capabilities/          仅本地主窗口的最小 IPC 权限
+│   ├── capabilities/          按主窗口、框选与图片窗口划分的最小 IPC 权限
 │   ├── icons/                  自有 SVG 源图及平台图标
 │   ├── Info.plist              macOS 权限用途说明
 │   └── tauri.conf.json         桌面窗口、CSP、安装包配置
@@ -69,4 +71,4 @@ Pinora/
 └── COPYRIGHT
 ```
 
-更多见 [架构与选型](docs/architecture.md)、[开发指南](docs/development.md)、[路线图](docs/roadmap.md)、[下一阶段 MVP SPEC](docs/specs/phase-1-mvp.md)、[风险与验收](docs/risks-and-acceptance.md)。没有用户账号、云同步、遥测、在线服务或 OCR 上传实现。不要把密钥、截图、日志中的个人内容或证书提交到仓库。
+更多见 [架构与选型](docs/architecture.md)、[开发指南](docs/development.md)、[路线图](docs/roadmap.md)、[Phase 1 MVP SPEC](docs/specs/phase-1-mvp.md)、[桌面体验迭代 SPEC](docs/specs/desktop-experience.md)、[风险与验收](docs/risks-and-acceptance.md)。没有用户账号、云同步、遥测、在线服务或 OCR 上传实现。不要把密钥、截图、日志中的个人内容或证书提交到仓库。

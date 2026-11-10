@@ -1,5 +1,27 @@
 use crate::capture::CapturedImage;
 
+/// Logical client size; leave room for native title bars, taskbars and screen edges.
+pub fn settings_size(work_width: f64, work_height: f64) -> [f64; 2] {
+    [
+        (work_width - 48.0).clamp(1.0, 880.0),
+        (work_height - 80.0).clamp(1.0, 620.0),
+    ]
+}
+
+pub fn image_size(image: [u32; 2], work: [f64; 2], scale: f64, toolbar: bool) -> [f64; 2] {
+    let bar = if toolbar { 104.0 } else { 0.0 };
+    let available = [(work[0] - 32.0).max(1.0), (work[1] - 32.0 - bar).max(1.0)];
+    let factor = (available[0] / (f64::from(image[0]) / scale))
+        .min(available[1] / (f64::from(image[1]) / scale))
+        .min(1.0);
+    let width = (f64::from(image[0]) / scale * factor).max(if toolbar {
+        360.0_f64.min(available[0])
+    } else {
+        1.0
+    });
+    [width, f64::from(image[1]) / scale * factor + bar]
+}
+
 pub trait PreviewWindow {
     fn set_on_top(&self, on_top: bool) -> Result<(), String>;
 }
@@ -18,6 +40,15 @@ pub trait CaptureWindow {
 pub fn with_window_hidden<T>(
     window: &impl CaptureWindow,
     capture: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    with_window_hidden_unless(window, capture, |_| false)
+}
+
+/// Successful capture may hand focus to an image window instead of restoring settings.
+pub fn with_window_hidden_unless<T>(
+    window: &impl CaptureWindow,
+    capture: impl FnOnce() -> Result<T, String>,
+    keep_hidden: impl FnOnce(&T) -> bool,
 ) -> Result<T, String> {
     struct Restore<'a, W: CaptureWindow> {
         window: &'a W,
@@ -46,6 +77,10 @@ pub fn with_window_hidden<T>(
         .wait_until_hidden()
         .and_then(|()| capture())
         .and_then(|image| window.verify_hidden().map(|()| image));
+    if result.as_ref().is_ok_and(keep_hidden) {
+        restore.visible = false;
+        return result;
+    }
     if visible {
         let restored = window
             .show()
@@ -60,7 +95,7 @@ pub fn with_window_hidden<T>(
     result
 }
 
-/// Separate image windows, drag/zoom/opacity are not implemented yet.
+/// Desktop adapters own image window lifetime; zoom/opacity remain future work.
 pub trait PinWindowManager {
     type WindowId;
     fn pin(&self, image: &CapturedImage) -> Result<Self::WindowId, String>;
@@ -71,6 +106,37 @@ pub trait PinWindowManager {
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn sizes_fit_small_and_high_dpi_work_areas() {
+        assert_eq!(settings_size(1920.0, 1040.0), [880.0, 620.0]);
+        assert_eq!(settings_size(960.0, 520.0), [880.0, 440.0]);
+        assert_eq!(settings_size(640.0, 400.0), [592.0, 320.0]);
+        for toolbar in [false, true] {
+            let [width, height] = image_size([7680, 4320], [960.0, 520.0], 2.0, toolbar);
+            assert!(width <= 928.0 && height <= 488.0);
+        }
+        assert_eq!(
+            image_size([200, 100], [1920.0, 1040.0], 2.0, false),
+            [100.0, 50.0]
+        );
+    }
+
+    #[test]
+    fn successful_capture_can_keep_settings_hidden_but_cancel_restores_it() {
+        for completed in [true, false] {
+            let window = Window {
+                visible: Cell::new(true),
+                focused: Cell::new(true),
+                fail_wait: Cell::new(false),
+            };
+            assert_eq!(
+                with_window_hidden_unless(&window, || Ok(completed), |done| *done),
+                Ok(completed)
+            );
+            assert_eq!(window.visible.get(), !completed);
+        }
+    }
 
     struct Window {
         visible: Cell<bool>,

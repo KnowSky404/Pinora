@@ -2,14 +2,20 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { ImageWindow } from "./ImageWindow";
+import { preventZoom } from "./zoom";
 import { App } from "./App";
 import { SelectionWindow } from "./SelectionWindow";
 import "./styles.css";
 
+if (isTauri()) preventZoom();
+const label = isTauri() ? getCurrentWindow().label : "main";
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {isTauri() && getCurrentWindow().label === "selection" ? (
+    {label === "selection" ? (
       <SelectionWindow />
+    ) : label === "editor" || label.startsWith("pin-") ? (
+      <ImageWindow pinned={label.startsWith("pin-")} />
     ) : (
       <App />
     )}

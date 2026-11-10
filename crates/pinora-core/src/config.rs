@@ -14,12 +14,24 @@ use crate::{
 const VERSION: u32 = 1;
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 
+fn enabled() -> bool {
+    true
+}
+
+fn pin_shortcut() -> String {
+    "CommandOrControl+Shift+Digit0".into()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
     pub version: u32,
     pub shortcut_enabled: bool,
     pub shortcut: String,
+    #[serde(default = "enabled")]
+    pub pin_shortcut_enabled: bool,
+    #[serde(default = "pin_shortcut")]
+    pub pin_shortcut: String,
     pub default_format: OutputFormat,
     pub always_on_top: bool,
     pub ocr_engine: OcrEngineKind,
@@ -32,6 +44,8 @@ impl Default for Settings {
             version: VERSION,
             shortcut_enabled: true,
             shortcut: "CommandOrControl+Shift+Digit9".into(),
+            pin_shortcut_enabled: true,
+            pin_shortcut: pin_shortcut(),
             default_format: OutputFormat::Png,
             always_on_top: false,
             ocr_engine: OcrEngineKind::Native,
@@ -45,12 +59,14 @@ impl Settings {
         if self.version != VERSION {
             return Err("Unsupported settings version");
         }
-        if self.shortcut.is_empty()
-            || self.shortcut.len() > 100
-            || !self.shortcut.is_ascii()
-            || self.shortcut.bytes().any(|c| c.is_ascii_control())
-        {
-            return Err("Invalid shortcut");
+        for shortcut in [&self.shortcut, &self.pin_shortcut] {
+            if shortcut.is_empty()
+                || shortcut.len() > 100
+                || !shortcut.is_ascii()
+                || shortcut.bytes().any(|c| c.is_ascii_control())
+            {
+                return Err("Invalid shortcut");
+            }
         }
         if self.ocr_engine == OcrEngineKind::Remote && !self.remote_ocr_enabled {
             return Err("Remote OCR requires explicit user opt-in");
@@ -147,6 +163,21 @@ impl SettingsStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_v1_settings_gain_pin_defaults_without_changing_capture_key() {
+        let mut value = serde_json::to_value(Settings::default()).unwrap();
+        value.as_object_mut().unwrap().remove("pinShortcut");
+        value.as_object_mut().unwrap().remove("pinShortcutEnabled");
+        value["shortcut"] = "F1".into();
+        let settings: Settings = serde_json::from_value(value).unwrap();
+        assert_eq!(settings.shortcut, "F1");
+        assert_eq!(settings.pin_shortcut, pin_shortcut());
+        assert!(settings.pin_shortcut_enabled);
+        let mut invalid = settings;
+        invalid.pin_shortcut = "bad\nkey".into();
+        assert!(invalid.validate().is_err());
+    }
 
     #[test]
     fn defaults_keep_remote_ocr_off_and_require_opt_in() {

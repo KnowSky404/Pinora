@@ -8,14 +8,14 @@ React UI → Tauri IPC → desktop commands → CaptureEngine / PreviewWindow
                     pinora-core contracts      platform adapters
                     geometry / Settings       WGC / CoreGraphics / Tauri
 
-AnnotationEngine / PinWindowManager / OcrEngine：仅接口，尚无实现
+AnnotationEngine / OcrEngine：仅接口；独立图片窗口由桌面层 ImageWindows 管理
 ```
 
-- **UI Layer**：`src/App.tsx` 处理显示器选择、忙碌/错误状态、未保存替换确认、复制和保存。`contracts.ts` 定义 serde camelCase 的 IPC 对应类型。没有浏览器截图回退。
+- **UI Layer**：`src/App.tsx` 处理左侧分页设置、显示器选择、忙碌/错误状态和未保存替换确认；`src/ImageWindow.tsx` 按窗口标签显示截图结果操作栏或纯图片贴图。`contracts.ts` 定义 serde camelCase 的 IPC 对应类型。没有浏览器截图回退。
 - **Core Layer**：`crates/pinora-core` 不依赖 Tauri 或 OS；提供数据模型、坐标校验、OCR 设置安全默认值，以及带版本校验、并发修改检测和原子替换的设置文件与快捷键切换逻辑。桌面层将配置保存在系统应用配置目录。
-- **Capture Engine**：`CaptureEngine` 返回显示器元数据和原始快照，公共层合成桌面并编码 PNG；桌面层保留当前 PNG 并负责 IPC base64、剪贴板和原生保存对话框。原生操作在阻塞工作线程执行，Mutex 防止并发；单屏和整桌面采集前后按 ID、位置、尺寸、缩放、旋转和主屏标识核对显示器布局，变化时丢弃新结果。仅允许本地主窗口调用。
+- **Capture Engine**：`CaptureEngine` 返回显示器元数据和原始快照，公共层合成桌面并编码 PNG；桌面层保留当前 PNG 并负责 IPC base64、剪贴板和原生保存对话框。原生操作在阻塞工作线程执行，Mutex 防止并发；单屏和整桌面采集前后按 ID、位置、尺寸、缩放、旋转和主屏标识核对显示器布局，变化时丢弃新结果。采集仅允许本地主窗口调用，结果/贴图窗口只能读取自己的图片和使用必要输出权限。
 - **Annotation Engine**：定义渲染及 undo/redo 边界，无工具或编辑算法实现。
-- **Window**：`PreviewWindow` 已接 Tauri `set_always_on_top`；`PinWindowManager` 只定义独立贴图生命周期，尚未创建贴图窗口。
+- **Window**：`PreviewWindow` 已接 Tauri `set_always_on_top`；`PinWindowManager` 保留抽象契约，桌面层直接用 `ImageWindows` 管理无边框 `editor` 和 `pin-*` 窗口及不可变图片引用。旧预览与既有贴图计入内存预算；每张贴图独立，截图前隐藏并核对所有可见图片窗口，成功后恢复贴图而将焦点交给新截图结果。
 - **OCR**：可选 Native / Local / Remote，结果包含全文、片段、图片局部像素边框、可选置信度及语言。暂无引擎实现。Remote 默认为关闭；未来调用必须校验 Settings、逐次上传同意及凭据来源，不能仅凭引擎选择上传。密钥应使用系统安全存储，绝不能写入源文件、前端环境变量或仓库。
 - **Platform Adapters**：Windows/macOS 条件编译；Linux 返回明确不支持，不提供空图片。新增系统 API 不影响公共测试。
 - **常驻与退出**：托盘成功初始化时关闭主窗口会隐藏；初始化失败时保留主窗口退出路径并提示。托盘或快捷键发起截图会在替换未保存预览前确认，取消或失败后恢复此前隐藏状态。托盘退出、主窗口退出及 macOS 退出请求共享未保存确认。
@@ -25,7 +25,7 @@ AnnotationEngine / PinWindowManager / OcrEngine：仅接口，尚无实现
 | 选择                           | 理由与已知边界                                                                                                                 | 上游依据                                                                                                                                                             |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Tauri 2 + Rust                 | 使用系统 WebView，普通应用窗口及置顶先用 Tauri；不强制截图覆盖层、非激活贴图都用 WebView                                       | [Tauri](https://v2.tauri.app/start/)、[WebviewWindow](https://docs.rs/tauri/latest/tauri/webview/struct.WebviewWindow.html)                                          |
-| React + TypeScript + Vite      | 小型单窗口 UI，不引入路由、状态库或组件框架；pnpm 固定依赖                                                                     | [Vite](https://vite.dev/guide/)                                                                                                                                      |
+| React + TypeScript + Vite      | 小型多窗口 UI，不引入路由、状态库或组件框架；pnpm 固定依赖                                                                     | [Vite](https://vite.dev/guide/)                                                                                                                                      |
 | xcap 0.9.8                     | 用于 Windows/macOS 显示器枚举，Apache-2.0；平台依赖不进入 Linux 公共逻辑                                                       | [固定版本源码](https://docs.rs/crate/xcap/0.9.8/source/)                                                                                                             |
 | Windows.Graphics.Capture       | 直接使用 WinRT/Direct3D 单帧采集并限制帧队列，需 Win10 1903+ 支持及实际图形会话                                                | [xcap WGC](https://docs.rs/crate/xcap/0.9.8/source/src/windows/wgc.rs)、[Microsoft](https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/screen-capture) |
 | macOS CoreGraphics（首轮）     | 显示器枚举沿用 xcap；截图直接使用 CGWindowListCreateImage 的 onscreen-only 选项，避免把离屏窗口加入候选；不是 ScreenCaptureKit | [Apple 窗口列表](https://developer.apple.com/documentation/coregraphics/cgwindowlistoption/optiononscreenonly)                                                       |
@@ -38,11 +38,11 @@ AnnotationEngine / PinWindowManager / OcrEngine：仅接口，尚无实现
 
 暂时沿用 CoreGraphics 兼容路径，以保留 macOS 12.3 部署目标。xcap 0.9.8 的静态截图使用包含离屏窗口的 `OptionAll`；当前适配改为直接请求 `OptionOnScreenOnly` 并验证像素布局，不将其当作已经完成的真机验证。`SCStream` 可用于 12.3 起的采集，`SCScreenshotManager` 的单帧接口从 macOS 14 开始；候选 `screencapturekit` 11.1.2 为 MIT/Apache-2.0，[构建脚本](https://docs.rs/crate/screencapturekit/11.1.2/source/build.rs)中的 Swift 部署目标为 12.3，构建则需要 13 SDK 或更新版本。这修正了 SPEC 先前把 SDK 版本当作运行时最低版本的判断；并非已完成链接或真机验证。替换前仍需验证 Swift 桥、动态符号、权限及 12.3–13 / 14+ 设备行为。
 
-单屏截图时尝试隐藏主窗口，确认窗口状态后 Windows 等待 `DwmFlush`，macOS 查询屏幕上的本进程窗口；采集结束或失败后恢复先前可见性和焦点。`DwmFlush` 不刷新整个桌面会话，窗口动画和合成时序仍须在真实设备验收，不能仅凭这些调用宣称截图一定不含自身窗口。
+单屏截图时尝试隐藏主窗口，确认窗口状态后 Windows 等待 `DwmFlush`，macOS 查询屏幕上的本进程窗口；取消或失败后恢复先前可见性和焦点；成功后主窗口保持隐藏，直接打开图片与操作栏。`DwmFlush` 不刷新整个桌面会话，窗口动画和合成时序仍须在真实设备验收，不能仅凭这些调用宣称截图一定不含自身窗口。
 
 Windows 单帧适配参考 xcap 0.9.8，以一个帧槽和有界通道限制等待期间的帧，避免原实现无界队列累积高分辨率数据。适配代码保留 [Apache-2.0 许可](../licenses/xcap-APACHE-2.0.txt)；实际采集行为仍须设备验收。
 
-区域选择使用单独的 Tauri 覆盖窗口显示冻结的每屏快照，按平台坐标设置窗口范围；确认窗口尺寸及焦点后才接受选择。选择窗口仅能初始化或结束当前选择，后台校验会话身份、选区及采集后布局，取消或失败则恢复原窗口和预览。跨显示器鼠标捕获、混合缩放和 macOS 全屏 Spaces 仍需设备验证；必要时改用原生窗口适配。窗口吸附和独立贴图不在本阶段。
+区域选择使用单独的 Tauri 覆盖窗口显示冻结的每屏快照，按平台坐标设置窗口范围；确认窗口尺寸及焦点后才接受选择。选择窗口仅能初始化或结束当前选择，后台校验会话身份、选区及采集后布局，取消或失败则恢复原窗口和预览。跨显示器鼠标捕获、混合缩放和 macOS 全屏 Spaces 仍需设备验证；必要时改用原生窗口适配。窗口吸附不在本轮；独立贴图见 [桌面体验 SPEC](specs/desktop-experience.md)。
 
 Windows 通过 WTS 检查桌面会话状态并监听会话变化，在截图与选择前后丢弃已变化的会话；覆盖窗口失焦也会取消选择。通知时序和锁屏行为仍需真机验证。macOS 的覆盖窗口失焦仅能部分缓解，不能可靠判断锁屏或短暂锁定后解锁；[Apple DTS 关于锁屏状态的说明](https://developer.apple.com/forums/thread/850327) 未提供通用、受支持的查询方式，因此该 SPEC 要求尚未完整实现。
 

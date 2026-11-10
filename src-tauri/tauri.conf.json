@@ -14,10 +14,13 @@
       {
         "label": "main",
         "title": "Pinora",
-        "width": 1000,
-        "height": 800,
-        "minWidth": 480,
-        "minHeight": 600
+        "width": 880,
+        "height": 620,
+        "resizable": false,
+        "maximizable": false,
+        "zoomHotkeysEnabled": false,
+        "visible": false,
+        "center": true
       }
     ],
     "security": {
@@ -27,7 +30,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "copyright": "Copyright © 2026 Pinora. All rights reserved.",
+    "copyright": "Copyright \u00a9 2026 Pinora. All rights reserved.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -35,6 +38,8 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "macOS": { "minimumSystemVersion": "12.3" }
+    "macOS": {
+      "minimumSystemVersion": "12.3"
+    }
   }
 }

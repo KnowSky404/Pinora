@@ -22,6 +22,8 @@ export interface Capture {
 export interface EditableSettings {
   shortcutEnabled: boolean;
   shortcut: string;
+  pinShortcutEnabled: boolean;
+  pinShortcut: string;
   defaultFormat: "png" | "jpeg";
   alwaysOnTop: boolean;
 }
@@ -32,6 +34,7 @@ export interface SettingsStatus {
   shortcutError: string | null;
   warning: string | null;
   shortcutActive: boolean;
+  pinShortcutActive: boolean;
   initializing: boolean;
   onTopActive: boolean | null;
 }

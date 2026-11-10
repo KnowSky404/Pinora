@@ -54,95 +54,157 @@ pub struct ShortcutChange {
     pub old_uncertain: bool,
 }
 
+/// A group transaction also supports swapping two shortcuts without re-registering either.
+pub fn change_shortcuts<S: Eq>(
+    old: &[S],
+    new: &[S],
+    registry: &mut impl ShortcutRegistration<S>,
+    mut persist: impl FnMut(bool) -> Result<Option<String>, String>,
+) -> ShortcutChange {
+    let mut added = Vec::new();
+    let mut removed = Vec::new();
+    let mut result = ShortcutChange {
+        use_new: false,
+        error: None,
+        warning: None,
+        rollback_failed: false,
+        old_uncertain: false,
+    };
+    let register_and_save = (|| {
+        for key in new.iter().filter(|key| !old.contains(key)) {
+            registry.register(key)?;
+            added.push(key);
+        }
+        result.warning = persist(true)?;
+        Ok::<_, String>(())
+    })();
+    if let Err(error) = register_and_save {
+        let mut errors = vec![error];
+        for key in added.into_iter().rev() {
+            if let Err(error) = registry.unregister(key) {
+                errors.push(format!(
+                    "the new shortcut could not be unregistered: {error}"
+                ));
+            }
+        }
+        result.error = Some(errors.join("; "));
+        return result;
+    }
+    for key in old.iter().filter(|key| !new.contains(key)) {
+        if let Err(error) = registry.unregister(key) {
+            result.old_uncertain = true;
+            let mut errors = vec![error];
+            match persist(false) {
+                Err(error) => {
+                    result.use_new = true;
+                    result.rollback_failed = true;
+                    errors.push(error);
+                }
+                Ok(warning) => {
+                    result.warning = warning.or(result.warning);
+                    for key in removed {
+                        if let Err(error) = registry.register(key) {
+                            errors.push(error);
+                        }
+                    }
+                    for key in added.into_iter().rev() {
+                        if let Err(error) = registry.unregister(key) {
+                            errors.push(error);
+                        }
+                    }
+                }
+            }
+            result.error = Some(errors.join("; "));
+            return result;
+        }
+        removed.push(key);
+    }
+    result.use_new = true;
+    result
+}
+
 /// `persist(true)` saves the new settings; `persist(false)` restores the old settings.
 pub fn change_shortcut<S: Eq>(
     old: Option<&S>,
     new: Option<&S>,
     registry: &mut impl ShortcutRegistration<S>,
-    mut persist: impl FnMut(bool) -> Result<Option<String>, String>,
+    persist: impl FnMut(bool) -> Result<Option<String>, String>,
 ) -> ShortcutChange {
-    if old == new {
-        return match persist(true) {
-            Ok(warning) => ShortcutChange {
-                use_new: true,
-                error: None,
-                warning,
-                rollback_failed: false,
-                old_uncertain: false,
-            },
-            Err(error) => ShortcutChange {
-                use_new: false,
-                error: Some(error),
-                warning: None,
-                rollback_failed: false,
-                old_uncertain: false,
-            },
-        };
-    }
-    if let Some(shortcut) = new {
-        if let Err(error) = registry.register(shortcut) {
-            return ShortcutChange {
-                use_new: false,
-                error: Some(format!("Could not register the new shortcut: {error}")),
-                warning: None,
-                rollback_failed: false,
-                old_uncertain: false,
-            };
-        }
-    }
-    let warning = match persist(true) {
-        Ok(warning) => warning,
-        Err(error) => {
-            let cleanup = new.and_then(|shortcut| registry.unregister(shortcut).err());
-            let detail = cleanup
-                .map(|failure| format!("; the new shortcut could not be unregistered: {failure}"))
-                .unwrap_or_default();
-            return ShortcutChange {
-                use_new: false,
-                error: Some(format!("Could not save settings: {error}{detail}")),
-                warning: None,
-                rollback_failed: false,
-                old_uncertain: false,
-            };
-        }
-    };
-    if let Some(shortcut) = old {
-        if let Err(error) = registry.unregister(shortcut) {
-            return match persist(false) {
-                Ok(rollback_warning) => {
-                    let cleanup = new.and_then(|shortcut| registry.unregister(shortcut).err());
-                    let detail = cleanup.map(|failure| format!("; the new shortcut could not be unregistered: {failure}")).unwrap_or_default();
-                    ShortcutChange {
-                        use_new: false,
-                        error: Some(format!("Could not unregister the previous shortcut: {error}; check its system registration{detail}")),
-                        warning: rollback_warning.or(warning),
-                        rollback_failed: false,
-                        old_uncertain: true,
-                    }
-                }
-                Err(rollback) => ShortcutChange {
-                    use_new: true,
-                    error: Some(format!("Could not unregister the previous shortcut: {error}; could not restore the previous settings: {rollback}; both shortcuts may remain registered")),
-                    warning,
-                    rollback_failed: true,
-                    old_uncertain: true,
-                },
-            };
-        }
-    }
-    ShortcutChange {
-        use_new: true,
-        error: None,
-        warning,
-        rollback_failed: false,
-        old_uncertain: false,
-    }
+    change_shortcuts(
+        old.map(std::slice::from_ref).unwrap_or(&[]),
+        new.map(std::slice::from_ref).unwrap_or(&[]),
+        registry,
+        persist,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn group_swap_reuses_keys_and_partial_conflict_rolls_back() {
+        let mut registry = Registry {
+            entries: vec!["old", "new"],
+            fail_register: true,
+            fail_remove_old: false,
+            fail_remove_new: false,
+        };
+        let swapped = change_shortcuts(&["old", "new"], &["new", "old"], &mut registry, |_| {
+            Ok(None)
+        });
+        assert!(swapped.use_new);
+        registry.fail_register = false;
+        let failed = change_shortcuts(&["old", "new"], &["extra", "old"], &mut registry, |_| {
+            Err("disk full".into())
+        });
+        assert!(!failed.use_new);
+        assert_eq!(registry.entries, ["old", "new"]);
+    }
+
+    #[test]
+    fn group_remove_failure_restores_disk_and_disables_uncertain_keys() {
+        let mut registry = Registry {
+            entries: vec!["new", "old"],
+            fail_register: false,
+            fail_remove_old: true,
+            fail_remove_new: false,
+        };
+        let saved = Cell::new(false);
+        let result = change_shortcuts(&["new", "old"], &["extra"], &mut registry, |new| {
+            saved.set(new);
+            Ok(None)
+        });
+        assert!(!result.use_new && result.old_uncertain);
+        assert!(!saved.get());
+        assert!(registry.entries.contains(&"new") && registry.entries.contains(&"old"));
+        assert!(!registry.entries.contains(&"extra"));
+    }
+
+    #[test]
+    fn second_key_conflict_cleans_up_the_first_new_registration() {
+        struct Partial(Vec<&'static str>);
+        impl ShortcutRegistration<&'static str> for Partial {
+            fn register(&mut self, key: &&'static str) -> Result<(), String> {
+                if *key == "occupied" {
+                    return Err("occupied".into());
+                }
+                self.0.push(key);
+                Ok(())
+            }
+            fn unregister(&mut self, key: &&'static str) -> Result<(), String> {
+                self.0.retain(|value| value != key);
+                Ok(())
+            }
+        }
+        let mut registry = Partial(vec!["old"]);
+        let result = change_shortcuts(&["old"], &["first", "occupied"], &mut registry, |_| {
+            panic!("must not save after a registration failure")
+        });
+        assert!(!result.use_new);
+        assert_eq!(registry.0, ["old"]);
+    }
 
     struct Registry {
         entries: Vec<&'static str>,

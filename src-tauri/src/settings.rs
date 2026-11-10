@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use pinora_core::{
     config::{Settings, SettingsStore},
     output::OutputFormat,
-    shortcut::{change_shortcut, ShortcutLatch, ShortcutRegistration},
+    shortcut::{change_shortcuts, ShortcutLatch, ShortcutRegistration},
 };
 use serde::{Deserialize, Serialize};
 use tauri::{App, AppHandle, Emitter, Manager, WebviewWindow};
@@ -15,7 +15,7 @@ struct Runtime {
     settings: Settings,
     store: Option<SettingsStore>,
     registered: Vec<Shortcut>,
-    active: Option<Shortcut>,
+    active: Vec<Shortcut>,
     config_error: Option<String>,
     shortcut_error: Option<String>,
     warning: Option<String>,
@@ -29,7 +29,7 @@ impl Default for Runtime {
             settings: Settings::default(),
             store: None,
             registered: Vec::new(),
-            active: None,
+            active: Vec::new(),
             config_error: None,
             shortcut_error: None,
             warning: None,
@@ -43,6 +43,7 @@ impl Default for Runtime {
 pub struct SettingsState {
     runtime: Mutex<Runtime>,
     latch: ShortcutLatch,
+    pin_latch: ShortcutLatch,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -50,6 +51,8 @@ pub struct SettingsState {
 pub struct EditableSettings {
     shortcut_enabled: bool,
     shortcut: String,
+    pin_shortcut_enabled: bool,
+    pin_shortcut: String,
     default_format: OutputFormat,
     always_on_top: bool,
 }
@@ -59,6 +62,8 @@ impl From<&Settings> for EditableSettings {
         Self {
             shortcut_enabled: settings.shortcut_enabled,
             shortcut: settings.shortcut.clone(),
+            pin_shortcut_enabled: settings.pin_shortcut_enabled,
+            pin_shortcut: settings.pin_shortcut.clone(),
             default_format: settings.default_format,
             always_on_top: settings.always_on_top,
         }
@@ -73,6 +78,7 @@ pub struct SettingsStatus {
     shortcut_error: Option<String>,
     warning: Option<String>,
     shortcut_active: bool,
+    pin_shortcut_active: bool,
     initializing: bool,
     on_top_active: Option<bool>,
 }
@@ -83,10 +89,48 @@ fn status(runtime: &Runtime, window: &WebviewWindow) -> SettingsStatus {
         config_error: runtime.config_error.clone(),
         shortcut_error: runtime.shortcut_error.clone(),
         warning: runtime.warning.clone(),
-        shortcut_active: runtime.active.is_some(),
+        shortcut_active: runtime.settings.shortcut_enabled && !runtime.active.is_empty(),
+        pin_shortcut_active: runtime.settings.pin_shortcut_enabled && !runtime.active.is_empty(),
         initializing: runtime.initializing,
         on_top_active: window.is_always_on_top().ok(),
     }
+}
+
+fn keys(settings: &Settings) -> Result<Vec<Shortcut>, String> {
+    let mut result = Vec::new();
+    for (enabled, value) in [
+        (settings.shortcut_enabled, &settings.shortcut),
+        (settings.pin_shortcut_enabled, &settings.pin_shortcut),
+    ] {
+        if enabled {
+            let key = value
+                .parse::<Shortcut>()
+                .map_err(|error| format!("快捷键无效：{error}"))?;
+            if result.contains(&key) {
+                return Err("截图和贴图快捷键不能相同。".into());
+            }
+            result.push(key);
+        }
+    }
+    Ok(result)
+}
+
+fn update_latches(state: &SettingsState, runtime: &Runtime) {
+    let active = |enabled: bool, value: &str| {
+        enabled
+            .then(|| value.parse::<Shortcut>().ok())
+            .flatten()
+            .filter(|key| runtime.active.contains(key))
+            .map(|key| key.id())
+    };
+    state.latch.set_active(active(
+        runtime.settings.shortcut_enabled,
+        &runtime.settings.shortcut,
+    ));
+    state.pin_latch.set_active(active(
+        runtime.settings.pin_shortcut_enabled,
+        &runtime.settings.pin_shortcut,
+    ));
 }
 
 fn changed(app: &AppHandle) {
@@ -102,6 +146,12 @@ fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                 .event(shortcut.id(), event.state == ShortcutState::Pressed)
             {
                 lifecycle::request_capture(app, false);
+            }
+            if state
+                .pin_latch
+                .event(shortcut.id(), event.state == ShortcutState::Pressed)
+            {
+                crate::image_window::request_clipboard_pin(app);
             }
         })
         .build()
@@ -168,41 +218,30 @@ fn finish_initialization(app: AppHandle, result: Result<(), String>) {
         }
         Ok(()) => {
             runtime.plugin_ready = true;
-            if runtime.config_error.is_some() || !runtime.settings.shortcut_enabled {
-                runtime.initializing = false;
-                drop(runtime);
-                changed(&app);
-                return;
-            }
-            let parsed = runtime.settings.shortcut.parse::<Shortcut>();
-            match parsed {
-                Err(error) => {
-                    runtime.initializing = false;
-                    runtime.shortcut_error = Some(format!("快捷键无效：{error}"));
-                    drop(runtime);
-                    changed(&app);
-                }
-                Ok(shortcut) => {
-                    if lifecycle::is_quitting(&app) {
-                        runtime.shortcut_error =
-                            Some("退出确认期间未注册快捷键；可在设置中重试。".into());
-                    } else {
-                        match app.global_shortcut().register(shortcut) {
-                            Ok(()) => {
-                                runtime.registered.push(shortcut);
-                                runtime.active = Some(shortcut);
-                                state.latch.set_active(Some(shortcut.id()));
-                            }
-                            Err(error) => {
-                                runtime.shortcut_error = Some(format!("快捷键未生效：{error}"))
-                            }
+            if runtime.config_error.is_none() && !lifecycle::is_quitting(&app) {
+                match keys(&runtime.settings) {
+                    Err(error) => runtime.shortcut_error = Some(error),
+                    Ok(next) => {
+                        let result = change_shortcuts(
+                            &[],
+                            &next,
+                            &mut Registry {
+                                app: &app,
+                                registered: &mut runtime.registered,
+                            },
+                            |_| Ok(None),
+                        );
+                        if result.use_new {
+                            runtime.active = next;
                         }
+                        runtime.shortcut_error = result.error;
+                        update_latches(&state, &runtime);
                     }
-                    runtime.initializing = false;
-                    drop(runtime);
-                    changed(&app);
                 }
             }
+            runtime.initializing = false;
+            drop(runtime);
+            changed(&app);
         }
     }
 }
@@ -265,27 +304,20 @@ pub async fn save_settings(
         candidate.shortcut = requested.shortcut;
         candidate.default_format = requested.default_format;
         candidate.always_on_top = requested.always_on_top;
+        candidate.pin_shortcut_enabled = requested.pin_shortcut_enabled;
+        candidate.pin_shortcut = requested.pin_shortcut;
         candidate.validate().map_err(str::to_owned)?;
-        let next = if candidate.shortcut_enabled {
-            if !runtime.plugin_ready {
-                return Err("全局快捷键不可用；可先关闭快捷键并保存其他设置。".into());
-            }
-            Some(
-                candidate
-                    .shortcut
-                    .parse::<Shortcut>()
-                    .map_err(|error| format!("快捷键无效：{error}"))?,
-            )
-        } else {
-            None
-        };
-        let old = runtime.active;
+        let next = keys(&candidate)?;
+        if !next.is_empty() && !runtime.plugin_ready {
+            return Err("全局快捷键不可用；可先关闭两个快捷键并保存其他设置。".into());
+        }
+        let old = runtime.active.clone();
         if runtime.plugin_ready {
             let extras: Vec<Shortcut> = runtime
                 .registered
                 .iter()
                 .copied()
-                .filter(|value| Some(*value) != old)
+                .filter(|value| !old.contains(value))
                 .collect();
             for extra in extras {
                 app.global_shortcut()
@@ -304,17 +336,17 @@ pub async fn save_settings(
                 app: &app,
                 registered,
             };
-            change_shortcut(old.as_ref(), next.as_ref(), &mut registry, |new| {
+            change_shortcuts(&old, &next, &mut registry, |new| {
                 store.save(if new { &candidate } else { &previous })
             })
         };
         if change.use_new {
             runtime.settings = candidate;
             runtime.active = next;
-            state.latch.set_active(next.map(|shortcut| shortcut.id()));
+            update_latches(&state, &runtime);
         } else if change.old_uncertain {
-            runtime.active = None;
-            state.latch.set_active(None);
+            runtime.active.clear();
+            update_latches(&state, &runtime);
         }
         runtime.shortcut_error = change.error.map(|error| {
             if change.old_uncertain && !change.use_new {
@@ -353,12 +385,30 @@ pub fn shutdown(app: &AppHandle) {
     let state = app.state::<SettingsState>();
     if let Ok(mut runtime) = state.runtime.lock() {
         state.latch.set_active(None);
+        state.pin_latch.set_active(None);
         if runtime.plugin_ready {
             for shortcut in &runtime.registered {
                 let _ = app.global_shortcut().unregister(*shortcut);
             }
         }
-        runtime.active = None;
+        runtime.active.clear();
         runtime.registered.clear();
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_enabled_actions_cannot_use_the_same_parsed_key() {
+        let mut settings = Settings {
+            shortcut: "Ctrl+Shift+F1".into(),
+            pin_shortcut: "Control+Shift+F1".into(),
+            ..Settings::default()
+        };
+        assert!(keys(&settings).is_err());
+        settings.pin_shortcut_enabled = false;
+        assert_eq!(keys(&settings).unwrap().len(), 1);
+    }
 }

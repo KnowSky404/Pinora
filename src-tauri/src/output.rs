@@ -1,28 +1,31 @@
 use std::{io::ErrorKind, sync::atomic::Ordering};
 
-use pinora_core::output::{decode_preview, output_path, save, OutputFormat};
-use tauri::{AppHandle, State, WebviewWindow};
+use pinora_core::output::{decode_preview_reserved, output_path, save, OutputFormat};
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::CaptureState;
 
 #[tauri::command]
-pub async fn copy_preview(app: AppHandle, state: State<'_, CaptureState>) -> Result<(), String> {
+pub async fn copy_preview(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, CaptureState>,
+) -> Result<(), String> {
     let gate = state.gate.clone();
-    let preview = state.preview.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = gate
             .try_lock()
             .map_err(|_| "A capture is already running")?;
-        let preview = preview.lock().map_err(|_| "Preview state unavailable")?;
-        let image = preview.as_ref().ok_or("There is no preview to copy")?;
-        let (rgba, _) = decode_preview(
+        let image = crate::image_window::image_for(&window)?;
+        let (rgba, _) = decode_preview_reserved(
             &image.png,
             image.png.capacity(),
             image.width,
             image.height,
             true,
+            crate::image_window::retained_bytes(&app)?,
         )?;
         let clipboard_image = tauri::image::Image::new_owned(rgba, image.width, image.height);
         app.clipboard()
@@ -41,14 +44,12 @@ pub async fn save_preview(
     state: State<'_, CaptureState>,
 ) -> Result<bool, String> {
     let gate = state.gate.clone();
-    let preview = state.preview.clone();
     let saved = state.saved.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = gate
             .try_lock()
             .map_err(|_| "A capture is already running")?;
-        let preview = preview.lock().map_err(|_| "Preview state unavailable")?;
-        let image = preview.as_ref().ok_or("There is no preview to save")?;
+        let image = crate::image_window::image_for(&window)?;
         let (name, extensions) = match format {
             OutputFormat::Png => ("Pinora.png", &["png"][..]),
             OutputFormat::Jpeg => ("Pinora.jpg", &["jpg", "jpeg"][..]),
@@ -82,12 +83,13 @@ pub async fn save_preview(
         {
             return Ok(false);
         }
-        let (rgba, retained) = decode_preview(
+        let (rgba, retained) = decode_preview_reserved(
             &image.png,
             image.png.capacity(),
             image.width,
             image.height,
             false,
+            crate::image_window::retained_bytes(&app)?,
         )?;
         save(
             &path,
@@ -98,7 +100,10 @@ pub async fn save_preview(
             retained,
             exists,
         )?;
-        saved.store(true, Ordering::Release);
+        if window.label() == "main" || window.label() == "editor" {
+            saved.store(true, Ordering::Release);
+            let _ = app.emit_to("main", "pinora://preview-saved", ());
+        }
         Ok(true)
     })
     .await

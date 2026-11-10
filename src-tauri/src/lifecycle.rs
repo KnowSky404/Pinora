@@ -178,6 +178,23 @@ pub fn is_quitting(app: &AppHandle) -> bool {
     app.state::<Lifecycle>().quitting.load(Ordering::Acquire)
 }
 
+pub fn restore_without_tray(app: &AppHandle) -> Result<(), String> {
+    if !is_quitting(app)
+        && !app
+            .state::<Lifecycle>()
+            .tray_available
+            .load(Ordering::Acquire)
+    {
+        let main = app
+            .get_webview_window("main")
+            .ok_or("Main window unavailable")?;
+        main.show()
+            .and_then(|()| main.set_focus())
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 pub fn request_exit(app: &AppHandle) {
     if app
         .state::<Lifecycle>()

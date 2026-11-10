@@ -1,6 +1,13 @@
 fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
+            "image_init",
+            "image_ready",
+            "close_image",
+            "drag_image",
+            "pin_preview",
+            "pin_clipboard",
+            "open_preview",
             "list_displays",
             "capture_display",
             "capture_desktop",

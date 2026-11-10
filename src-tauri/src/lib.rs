@@ -1,3 +1,4 @@
+mod image_window;
 mod lifecycle;
 mod output;
 mod platform;
@@ -13,16 +14,16 @@ use std::sync::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
     capture::{
-        capture_snapshots_checked, preview_memory, verify_display_layout, CaptureEngine,
-        CaptureSource, CapturedImage, Display,
+        capture_snapshots_checked, verify_display_layout, CaptureEngine, CaptureSource,
+        CapturedImage, Display,
     },
     composition::{compose_desktop, compose_snapshots},
     output::encode_preview,
     selection::SelectionBroker,
-    window::{with_window_hidden, CaptureWindow, PreviewWindow},
+    window::{with_window_hidden_unless, CaptureWindow, PreviewWindow},
 };
 use serde::Serialize;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,7 +37,7 @@ struct CaptureResponse {
 #[derive(Default)]
 struct CaptureState {
     gate: Arc<Mutex<()>>,
-    preview: Arc<Mutex<Option<CapturedImage>>>,
+    preview: Arc<Mutex<Option<Arc<CapturedImage>>>>,
     selection: Arc<SelectionBroker>,
     saved: Arc<AtomicBool>,
 }
@@ -102,94 +103,119 @@ async fn capture(
         if lifecycle::is_quitting(&app) {
             return Err("The application is exiting".into());
         }
-        let retained = {
-            let current = preview.lock().map_err(|_| "Preview state unavailable")?;
-            match current.as_ref() {
-                Some(image) => preview_memory(
+        let retained = image_window::retained_bytes(&app)?;
+        // macOS checks all app windows: hide the group before synchronizing the compositor.
+        let mut image_windows = image_window::HiddenImages::hide(&app)?;
+        let was_visible = window.is_visible().map_err(|error| error.to_string())?;
+        let was_focused = window.is_focused().map_err(|error| error.to_string())?;
+        let captured = with_window_hidden_unless(
+            &window::TauriPreview(window.clone()),
+            || {
+                image_windows.verify()?;
+                let selected = match mode {
+                    CaptureMode::Display(id) => Some(id),
+                    _ => None,
+                };
+                let (displays, mut snapshots, session_token) =
+                    capture_snapshots_checked(&platform::NativeCapture, selected, retained)?;
+                let (source, width, height, rgba, reserved) = match mode {
+                    CaptureMode::Display(id) => {
+                        let snapshot = snapshots.pop().ok_or("No display snapshot")?;
+                        (
+                            CaptureSource::Display(id),
+                            snapshot.width,
+                            snapshot.height,
+                            snapshot.rgba,
+                            retained,
+                        )
+                    }
+                    CaptureMode::Desktop => {
+                        let (plan, rgba) = compose_desktop(&displays, snapshots, retained)?;
+                        (
+                            CaptureSource::Desktop,
+                            plan.width,
+                            plan.height,
+                            rgba,
+                            retained,
+                        )
+                    }
+                    CaptureMode::Region => {
+                        let (info, background_bytes) =
+                            selection::prepare(&displays, &snapshots, retained)?;
+                        let area = selection::choose(&app, &selection, info)?;
+                        window::TauriPreview(window.clone()).wait_until_hidden()?;
+                        let Some(area) = area else {
+                            return Ok(None);
+                        };
+                        verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
+                        let reserved = retained
+                            .checked_add(background_bytes)
+                            .ok_or("Capture memory budget exceeded")?;
+                        let (plan, rgba) = compose_snapshots(
+                            &displays,
+                            snapshots,
+                            [area.start.x, area.start.y],
+                            [area.end.x, area.end.y],
+                            reserved,
+                        )?;
+                        (
+                            CaptureSource::Region,
+                            plan.width,
+                            plan.height,
+                            rgba,
+                            reserved,
+                        )
+                    }
+                };
+                verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
+                let image = encode_preview(source, width, height, rgba, reserved)?;
+                let image_bytes = pinora_core::capture::preview_memory(
                     image.width,
                     image.height,
                     image.png.len(),
                     image.png.capacity(),
-                )?,
-                None => 0,
-            }
-        };
-        let captured = with_window_hidden(&window::TauriPreview(window.clone()), || {
-            let selected = match mode {
-                CaptureMode::Display(id) => Some(id),
-                _ => None,
-            };
-            let (displays, mut snapshots, session_token) =
-                capture_snapshots_checked(&platform::NativeCapture, selected, retained)?;
-            let captured = match mode {
-                CaptureMode::Display(id) => {
-                    let snapshot = snapshots.pop().ok_or("No display snapshot")?;
-                    (
-                        CaptureSource::Display(id),
-                        snapshot.width,
-                        snapshot.height,
-                        snapshot.rgba,
-                        retained,
-                    )
+                )?;
+                if retained.saturating_add(image_bytes.saturating_mul(2))
+                    > pinora_core::composition::MAX_SESSION_BYTES
+                {
+                    return Err("Capture memory budget exceeded".into());
                 }
-                CaptureMode::Desktop => {
-                    let (plan, rgba) = compose_desktop(&displays, snapshots, retained)?;
-                    (
-                        CaptureSource::Desktop,
-                        plan.width,
-                        plan.height,
-                        rgba,
-                        retained,
-                    )
-                }
-                CaptureMode::Region => {
-                    let (info, background_bytes) =
-                        selection::prepare(&displays, &snapshots, retained)?;
-                    let area = selection::choose(&app, &selection, info)?;
-                    window::TauriPreview(window.clone()).wait_until_hidden()?;
-                    let Some(area) = area else {
-                        return Ok(None);
-                    };
-                    verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
-                    let reserved = retained
-                        .checked_add(background_bytes)
-                        .ok_or("Capture memory budget exceeded")?;
-                    let (plan, rgba) = compose_snapshots(
-                        &displays,
-                        snapshots,
-                        [area.start.x, area.start.y],
-                        [area.end.x, area.end.y],
-                        reserved,
-                    )?;
-                    (
-                        CaptureSource::Region,
-                        plan.width,
-                        plan.height,
-                        rgba,
-                        reserved,
-                    )
-                }
-            };
-            verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
-            Ok(Some((captured, displays, session_token)))
-        })?;
-        let Some(((source, width, height, rgba, reserved), displays, session_token)) = captured
-        else {
+                let response = CaptureResponse {
+                    display_id: match image.source {
+                        CaptureSource::Display(id) => Some(id),
+                        _ => None,
+                    },
+                    width: image.width,
+                    height: image.height,
+                    png_base64: STANDARD.encode(&image.png),
+                };
+                verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
+                image_windows.verify()?;
+                Ok(Some((image, response)))
+            },
+            |result| result.is_some(),
+        )?;
+        let Some((image, response)) = captured else {
             return Ok(None);
         };
-        let image = encode_preview(source, width, height, rgba, reserved)?;
-        let response = CaptureResponse {
-            display_id: match image.source {
-                CaptureSource::Display(id) => Some(id),
-                _ => None,
-            },
-            width: image.width,
-            height: image.height,
-            png_base64: STANDARD.encode(&image.png),
-        };
-        verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
-        *preview.lock().map_err(|_| "Preview state unavailable")? = Some(image);
+        let image = Arc::new(image);
+        let previous = preview
+            .lock()
+            .map_err(|_| "Preview state unavailable")?
+            .replace(image.clone());
+        if let Err(error) = image_window::prepare_editor(&app, &image) {
+            *preview.lock().map_err(|_| "Preview state unavailable")? = previous;
+            if was_visible {
+                let _ = window.show();
+                if was_focused {
+                    let _ = window.set_focus();
+                }
+            }
+            return Err(error);
+        }
+        image_windows.keep_editor_hidden();
         saved.store(false, Ordering::Release);
+        let _ = app.emit_to("editor", "pinora://preview-changed", ());
         Ok(Some(response))
     })
     .await
@@ -197,7 +223,7 @@ async fn capture(
 }
 
 #[tauri::command]
-fn clear_preview(state: State<'_, CaptureState>) -> Result<(), String> {
+fn clear_preview(app: tauri::AppHandle, state: State<'_, CaptureState>) -> Result<(), String> {
     let _guard = state
         .gate
         .try_lock()
@@ -207,6 +233,9 @@ fn clear_preview(state: State<'_, CaptureState>) -> Result<(), String> {
         .lock()
         .map_err(|_| "Preview state unavailable")? = None;
     state.saved.store(false, Ordering::Release);
+    if let Some(window) = app.get_webview_window("editor") {
+        let _ = window.destroy();
+    }
     Ok(())
 }
 
@@ -220,15 +249,23 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(CaptureState::default())
+        .manage(image_window::ImageWindows::default())
         .manage(lifecycle::Lifecycle::default())
         .manage(settings::SettingsState::default())
         .setup(|app| {
+            image_window::configure_main(app)?;
             lifecycle::setup(app);
             settings::setup(app);
             Ok(())
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
+                if matches!(
+                    event,
+                    tauri::WindowEvent::ScaleFactorChanged { .. } | tauri::WindowEvent::Moved(_)
+                ) {
+                    image_window::refit_main(window.app_handle());
+                }
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     lifecycle::close_requested(window);
@@ -236,6 +273,13 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            image_window::image_init,
+            image_window::image_ready,
+            image_window::close_image,
+            image_window::drag_image,
+            image_window::pin_preview,
+            image_window::pin_clipboard,
+            image_window::open_preview,
             list_displays,
             capture_display,
             capture_desktop,

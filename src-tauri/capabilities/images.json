@@ -1,0 +1,15 @@
+{
+  "identifier": "images",
+  "description": "Image windows can access their own image and local output, without capture or settings permissions.",
+  "windows": ["editor", "pin-*"],
+  "permissions": [
+    "allow-image-init",
+    "allow-image-ready",
+    "allow-close-image",
+    "allow-drag-image",
+    "allow-copy-preview",
+    "allow-save-preview",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

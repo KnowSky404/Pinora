@@ -167,8 +167,23 @@ pub fn decode_preview(
     height: u32,
     clipboard_copy: bool,
 ) -> Result<(Vec<u8>, u64), String> {
+    decode_preview_reserved(png, png_capacity, width, height, clipboard_copy, 0)
+}
+
+/// Account for other live windows before allocating decoder or clipboard buffers.
+pub fn decode_preview_reserved(
+    png: &[u8],
+    png_capacity: usize,
+    width: u32,
+    height: u32,
+    clipboard_copy: bool,
+    extra_retained: u64,
+) -> Result<(Vec<u8>, u64), String> {
     let raster_bytes = pixels(width, height).map_err(str::to_owned)? * 4;
-    let retained = preview_memory(width, height, png.len(), png_capacity).map_err(str::to_owned)?;
+    let retained = preview_memory(width, height, png.len(), png_capacity)
+        .map_err(str::to_owned)?
+        .checked_add(extra_retained)
+        .ok_or("Capture memory budget exceeded")?;
     let required = retained
         .checked_add(raster_bytes * if clipboard_copy { 3 } else { 2 })
         .and_then(|n| n.checked_add(8 * 1024 * 1024))
@@ -312,6 +327,12 @@ pub fn save(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn other_image_windows_can_exhaust_the_output_budget_before_decoding() {
+        let error = decode_preview_reserved(&[], 0, 1, 1, true, MAX_SESSION_BYTES).unwrap_err();
+        assert_eq!(error, "Capture memory budget exceeded");
+    }
     use image::ImageFormat;
 
     #[test]

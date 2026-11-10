@@ -68,6 +68,55 @@ afterEach(async () => {
 });
 
 describe("capture preview", () => {
+  it("preserves shortcut drafts across sidebar pages and accepts saves from the result window", async () => {
+    const settings = {
+      shortcutEnabled: true,
+      shortcut: "F1",
+      pinShortcutEnabled: true,
+      pinShortcut: "F3",
+      defaultFormat: "png",
+      alwaysOnTop: false,
+    };
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "get_settings")
+        return Promise.resolve({
+          settings,
+          configError: null,
+          shortcutError: null,
+          warning: null,
+          shortcutActive: true,
+          pinShortcutActive: true,
+          initializing: false,
+          onTopActive: false,
+        });
+      if (command === "list_displays") return Promise.resolve([display]);
+      if (command === "capture_display") return Promise.resolve(capture);
+      return Promise.resolve();
+    });
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("快捷键设置").click());
+    const pinToggle = container.querySelectorAll<HTMLInputElement>(
+      'input[type="checkbox"]',
+    )[1];
+    await act(async () => pinToggle.click());
+    await act(async () => button("输出设置").click());
+    await act(async () => button("快捷键设置").click());
+    expect(
+      container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]
+        .checked,
+    ).toBe(false);
+    await act(async () => button("关闭设置").click());
+    await act(async () => button("刷新显示器").click());
+    await act(async () => button("截取此屏幕").click());
+    await act(async () =>
+      events.listeners.get("pinora://preview-saved")?.({ payload: null }),
+    );
+    await act(async () => button("截取此屏幕").click());
+    expect(container.querySelector("dialog")?.open).toBe(false);
+    await act(async () => button("贴图").click());
+    expect(desktop.invoke).toHaveBeenCalledWith("pin_clipboard");
+  });
+
   it("preserves an unsaved preview on cancel and failure, and prevents duplicate captures", async () => {
     let fail = false;
     let finish: ((value: typeof capture) => void) | undefined;
@@ -138,6 +187,8 @@ describe("capture preview", () => {
     expect(button("刷新显示器").disabled).toBe(true);
     expect(button("截取此屏幕").disabled).toBe(true);
     expect(button("截取整个桌面").disabled).toBe(true);
+    await act(async () => button("快捷键设置").click());
+    expect(container.textContent).toContain("请在桌面应用中修改设置");
     expect(desktop.invoke).not.toHaveBeenCalled();
   });
 
@@ -252,6 +303,8 @@ describe("capture preview", () => {
       shortcut: "CommandOrControl+Shift+Digit9",
       defaultFormat: "png",
       alwaysOnTop: false,
+      pinShortcutEnabled: true,
+      pinShortcut: "CommandOrControl+Shift+Digit0",
     };
     const status = {
       settings,
@@ -291,6 +344,8 @@ describe("capture preview", () => {
             shortcut: "CommandOrControl+Shift+Digit9",
             defaultFormat: "png",
             alwaysOnTop: false,
+            pinShortcutEnabled: true,
+            pinShortcut: "CommandOrControl+Shift+Digit0",
           },
           configError: null,
           shortcutError: "快捷键被占用",
@@ -318,6 +373,8 @@ describe("capture preview", () => {
       shortcut: "CommandOrControl+Shift+Digit9",
       defaultFormat: "png",
       alwaysOnTop: false,
+      pinShortcutEnabled: true,
+      pinShortcut: "CommandOrControl+Shift+Digit0",
     };
     const status = {
       settings,
@@ -355,6 +412,8 @@ describe("capture preview", () => {
               shortcut: "CommandOrControl+Shift+Digit9",
               defaultFormat: "png",
               alwaysOnTop: false,
+              pinShortcutEnabled: true,
+              pinShortcut: "CommandOrControl+Shift+Digit0",
             },
             configError: "unsupported version",
             shortcutError: null,
@@ -382,6 +441,8 @@ describe("capture preview", () => {
       shortcut: "CommandOrControl+Shift+Digit9",
       defaultFormat: "png",
       alwaysOnTop: false,
+      pinShortcutEnabled: true,
+      pinShortcut: "CommandOrControl+Shift+Digit0",
     };
     const status = {
       settings: initial,

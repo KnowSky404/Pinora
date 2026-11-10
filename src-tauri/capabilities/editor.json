@@ -1,0 +1,6 @@
+{
+  "identifier": "editor",
+  "description": "Only the screenshot result window may pin the current preview.",
+  "windows": ["editor"],
+  "permissions": ["allow-pin-preview"]
+}

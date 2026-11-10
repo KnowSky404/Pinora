@@ -1,0 +1,63 @@
+html:has(.image-window),
+body:has(.image-window) {
+  background: transparent;
+}
+.image-window {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+  overflow: hidden;
+}
+.image-surface {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
+.image-surface img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.editor .image-surface {
+  background: #172b24;
+}
+.image-controls {
+  flex: 0 0 104px;
+  background: #fff;
+  padding: 10px;
+  border: 1px solid #dce6df;
+}
+.image-toolbar {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+.image-toolbar button {
+  padding: 8px 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.image-feedback {
+  max-height: 42px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  padding-top: 7px;
+  text-align: center;
+}
+.pin-error {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  background: #fff;
+  color: #9a2828;
+  padding: 8px;
+  font-size: 12px;
+}
