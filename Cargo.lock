@@ -3106,10 +3106,14 @@ name = "pinora-core"
 version = "0.1.0"
 dependencies = [
  "image",
+ "libc",
  "png",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
+ "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

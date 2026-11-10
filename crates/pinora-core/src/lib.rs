@@ -6,6 +6,7 @@ pub mod config;
 pub mod geometry;
 pub mod ocr;
 pub mod output;
+pub mod recent;
 pub mod selection;
 pub mod shortcut;
 pub mod window;
