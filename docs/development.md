@@ -42,6 +42,10 @@ bun run build --outDir /path/to/mounted/pinora-dist
 bun run tauri icon src-tauri/icons/icon.svg --output src-tauri/icons
 ```
 
+## 开发与交付流程
+
+所有仓库变更遵循根目录 [AGENTS.md](../AGENTS.md)：独立 worktree 与功能分支开发，必要验证和原子提交，每次推送或创建 PR 前完成本地 `/review` 并解决问题。PR 仅等待自动触发的 Codex 机器人审查；确认未自动触发时记录 `not_triggered`，满足其余条件后直接 rebase 合并。禁止手动召唤机器人；合并后核验结果并清理本任务分支和 worktree。具体门禁和异常处理以 `AGENTS.md` 为准。
+
 ## CI 与凭据
 
 为减少私有仓库 Actions 分钟消耗，普通 PR 和分支 push（含 main）不自动运行 CI，提交前须在本地执行 [README 公共检查](../README.md#开发与验证)；原生改动还需在对应 Windows/macOS 环境验证。需要内部安装包时，手动运行现有 `Check and build`，并选择要验证的分支或 tag。
