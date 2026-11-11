@@ -36,6 +36,18 @@ Windows 日志位于 `%LOCALAPPDATA%\uk.knowsky.pinora\logs\startup.log`，达�
 
 首次创建 WGC/D3D 设备或选区 WebView 与后续截图可能不同。先用新安装包日志确认最大间隔再优化；Linux 几何单测、模拟 IPC 浏览器验收与 Windows 交叉编译都不测量设备上的截图启动耗时。
 
+### v0.2.1 与 v0.2.0 对比
+
+完全退出旧进程再安装新包，确认日志包含 `build.version=0.2.1`。保持双屏分辨率、DPI 和桌面内容尽量一致，等待主窗口加载后，主界面截一次，再用快捷键连续截五次；发回当前 `startup.log` 及存在的 `startup.previous.log`。取消一次再截图可作为额外恢复检查，锁屏/解锁和显示器变化另行测试，不混入六轮基线平均值。
+
+健康设备首次出现 `capture.wgc.device.create.begin/end`，后续应看到 `capture.wgc.device.reused`。只缓存 D3D 设备，WinRT 包装仍在当前采集线程创建；捕获项、帧池和 session 每次新建，图像保持新鲜。`item.ready` 前是显示器句柄和捕获项创建；`device.create.*` 是 D3D 创建；`device.winrt.begin` → `device.ready` 是 WinRT 包装；`pool.ready`、`session.started`、`frame.ready`、`staging.ready`、`map.ready` 将池创建、首帧等待及回读分别标出。`device.lost/invalidated` 后缓存被丢弃，下一请求重新创建；不要把恢复轮次当作普通缓存命中统计。
+
+`capture.overlay.decoded` 的 `decode_ms` 是前端图片解码耗时，`viewport_ms` 是解码后尺寸/DPI 等待和必要重渲染的时间，两个值独立于该日志行的 `step_ms`。`show.begin/end`、`focus.requested/ready` 区分原生显示与焦点等待，原有 bounds/焦点校验保留。
+
+`editor.warmup.ready` 表示隐藏结果窗口创建完成，`webview.editor.finished` 表示页面加载阶段完成；真实图片需 `image_ready` 后才显示。`capture.editor.prepared image_id=N` 可与后续 `editor.shown image_id=N` 对齐，用绝对时间衡量后端结果准备后到显示/焦点返回的延迟；后者仍不是系统合成呈现的精确时间。
+
+设备复用和预热的收益必须以新 Windows 日志验证，不承诺 100 ms 内启动，也不将 Linux 浏览器或交叉编译当作实测提速。
+
 ## Windows / macOS
 
 先安装固定版本 Bun、Rust 和 Tauri 官方 prerequisites 中的系统依赖，使用 `bun run tauri dev` 启动。Bun 用于开发和构建，不随应用分发；开发主机的工具链要求与 Pinora 安装包的最低系统版本分别核对。macOS 授权对象可能是开发终端或打包后的 Pinora，请分别验证。窗口只有 UI 加载后才有功能；浏览器的 `isTauri()` 分支禁用全部原生操作。

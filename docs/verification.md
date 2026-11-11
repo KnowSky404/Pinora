@@ -1,5 +1,16 @@
 # 验证记录
 
+## v0.2.1 截图设备复用与结果窗口预热（2026-11-11）
+
+范围见 [SPEC](specs/capture-device-reuse.md)，设备复测见[开发指南](development.md#v021-与-v020-对比)。用户 v0.2.0 六轮日志确认后五轮选区就绪平均约 423 ms，原生捕获约 291 ms；这不是本轮优化后的性能。
+
+- Windows 仅缓存串行使用的 `ID3D11Device`，每轮检测设备健康，失效或捕获失败清除缓存；WinRT 包装保留在当前线程，新 session/帧池维持请求时获取新帧。没有手工添加 Send/Sync 或改变捕获预算、布局/session 校验。
+- 独立 Rust 缓存策略 4 项、日志 2 项、core `capture::` 定点 8 项通过；窗口与选区前端定点 27 项、TypeScript、ESLint、生产构建通过。Windows x64 `cargo xwin clippy -p pinora --locked --release --target x86_64-pc-windows-msvc --all-targets -- -D warnings` 通过，含 Windows 测试代码编译，不含原生执行。
+- Browser plugin not available，复用既有 Playwright/ARM64 Chromium 与模拟 IPC。880×620、640×480 验证隐藏编辑页空闲不报告 ready，收到真实截图后解码/ready/复制正常；640×360 验证选区初始化、整数 decodeMs/viewportMs 和拖动松开提交。页面身份、非空内容、框架错误层、控制台及无横向溢出检查通过。
+- 隐藏结果窗口预热不持 capture gate、不变更图片代次或 pending/watchdog；与真实建窗使用同一创建锁，仅 generation=0 且没有预览时返回空闲。真实截图错误仍沿原有失败恢复。
+- 日志补充构建版本、WGC 各阶段、选区解码/尺寸等待/显示/焦点、结果准备与显示编号。基线日志、测试/构建/审查证据及合并后安装包交付报告保存于 `/path/to/local-workspace`。
+- 本轮不运行 GitHub Actions。Windows 实际提速、预热焦点行为、锁屏/显卡失效恢复、显示器变化和 macOS 真机仍未验收；macOS 未编译。合并后使用合并提交构建 Windows x64 未签名 NSIS，PE/归档/内嵌程序和下载哈希的实际结果另记交付证据。
+
 ## v0.2.0 贴图、菜单与截图计时（2026-11-11）
 
 范围见 [SPEC](specs/desktop-polish-v0.2.0.md)。贴图按动画帧合并滚轮输入，Windows 使用单次原生位置/尺寸更新，缩放后显示实际图片像素比例；菜单设置与恢复按钮同行。截图日志加入关联编号和阶段耗时，删除一次重复的完整显示器属性读取，保留布局/session 校验。Actions 仅 `workflow_dispatch`，且须用户明确授权才执行；本轮不运行 CI。

@@ -278,7 +278,7 @@ export function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <span className="badge">本地优先 · 0.2.0</span>
+          <span className="badge">本地优先 · 0.2.1</span>
           <button
             disabled={!desktop}
             onClick={() =>
@@ -724,7 +724,7 @@ export function App() {
         )}
         {page === "about" && (
           <section>
-            <h2>Pinora · 技术预览 0.2.0</h2>
+            <h2>Pinora · 技术预览 0.2.1</h2>
             <p>本地优先的截图与贴图工具。</p>
             <p>
               截图后直接使用图片下方的操作栏。贴图可拖动移动、滚轮缩放，双击或
