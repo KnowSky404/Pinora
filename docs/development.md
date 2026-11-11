@@ -15,10 +15,10 @@ bun run dev
 ss -lntp 'sport = :1420'
 ```
 
-远程开发临时目录、包管理器缓存、浏览器截图、Cargo target、Vite build 输出应配置到远程挂载存储。示例（先确认 mount 和空间，目录由调用者创建）：
+按工作负载选择存储：子进程临时目录、浏览器 profile/socket 优先使用本地私有目录；截图、导出日志、安装包和保留证据使用远程挂载存储。本 VPS 的任务 worktree 与构建输出按根目录约束放在任务专属远程目录，复用既有工具/依赖路径，不搬迁现有配置或凭据。示例（先确认 mount 和空间，目录由调用者创建）：
 
 ```sh
-export TMPDIR=/path/to/mounted/task-tmp
+export TMPDIR="$(mktemp -d /tmp/pinora-dev.XXXXXXXX)"
 export TMP="$TMPDIR" TEMP="$TMPDIR"
 export CARGO_TARGET_DIR=/path/to/mounted/pinora-target
 export BUN_INSTALL_CACHE_DIR=/path/to/mounted/bun-cache
@@ -27,6 +27,14 @@ bun run build --outDir /path/to/mounted/pinora-dist
 ```
 
 原生打包时 Tauri 的 `frontendDist` 必须指向实际 Vite 输出。普通工作站/CI 使用默认 `dist/`，不要提交生成目录。如当前环境需要将依赖安装到远程目录，可在挂载目录的独立安装目录复制 `package.json`、`bun.lock` 和 `bunfig.toml`，执行 `bun install --frozen-lockfile --backend=copyfile`，再将项目的 `node_modules` 链接到该目录。`copyfile` 避免 NFS 的硬链接限制。不要把依赖复制回本地；不搬迁全局凭据、已有工具或应用数据。
+
+## 截图启动耗时定位
+
+Windows 日志位于 `%LOCALAPPDATA%\uk.knowsky.pinora\logs\startup.log`，达到 256 KiB 后轮转为同目录 `startup.previous.log`。启动后分别从主界面和全局快捷键连续截图三次，保留两个文件并注明首次/后续、屏幕数与分辨率、系统缩放及应用版本。日志只记录阶段、时间、进程号与截图编号，不保存画面或用户路径。
+
+`capture.*` 同一轮带 `capture_id`，`elapsed_ms` 从后端收到命令起累计，`step_ms` 为相邻阶段间隔。关注 `snapshot`/`layout`/`display.metadata`、`wgc.device`/`wgc.frame`、`background`、`overlay.window.ready`/`configured`/`init`/`loaded`/`shown`：分别区分显示器查询、原生捕获、PNG/传输与 WebView 加载。多屏会重复部分阶段。`overlay.shown` 后到 `selection.finished` 含用户选区时间，不能计作截图启动卡顿；`capture.completed` 表示后端结果准备完成，不能代替画面已显示的设备验收。快捷键/托盘入口先看 `external_capture.requested` → `checked` → `dispatched` 的绝对毫秒，再与最近的 `capture.request` 对齐；需要确认替换旧图时，等待确认时间也属于这段间隔。
+
+首次创建 WGC/D3D 设备或选区 WebView 与后续截图可能不同。先用新安装包日志确认最大间隔再优化；Linux 几何单测、模拟 IPC 浏览器验收与 Windows 交叉编译都不测量设备上的截图启动耗时。
 
 ## Windows / macOS
 
@@ -48,13 +56,13 @@ bun run tauri icon src-tauri/icons/icon.svg --output src-tauri/icons
 
 ## CI 与凭据
 
-为减少私有仓库 Actions 分钟消耗，普通 PR 和分支 push（含 main）不自动运行 CI，提交前须在本地执行 [README 公共检查](../README.md#开发与验证)；原生改动还需在对应 Windows/macOS 环境验证。需要内部安装包时，手动运行现有 `Check and build`，并选择要验证的分支或 tag。
+为减少私有仓库 Actions 分钟消耗，push、PR、tag、Release 和定时任务均不自动运行 CI，提交前须在本地执行 [README 公共检查](../README.md#开发与验证)；原生改动还需在对应 Windows/macOS 环境验证。仅在用户明确授权运行 CI 后，手动运行现有 `Check and build`，并选择要验证的分支或 tag。
 
-仓库目前没有独立的发布系统；版本构建复用同一 workflow，仅以推送 `v*` tag（如 `v0.1.0`）为自动入口，不监听 `release`，避免双重构建。准备版本时，先完成本地检查并核对 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 及锁文件中的版本，再将 tag 指向已验证的提交并推送。workflow 仍先执行 Linux 检查，成功后才运行三个原生构建、Windows 主窗口 smoke test 和安装包上传；不会创建 Release 或自动分发，Artifacts 保留 14 天。
+workflow 仅保留 `workflow_dispatch`，没有自动入口；创建 tag 或 Release 不会启动 CI。版本可以在本地构建验证后按授权单独发布。准备版本时，先完成本地检查并核对 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 及锁文件中的版本，再将 tag 指向已验证的提交并推送。workflow 仍先执行 Linux 检查，成功后才运行三个原生构建、Windows 主窗口 smoke test 和安装包上传；不会创建 Release 或自动分发，Artifacts 保留 14 天。
 
 `.github/workflows/ci.yml` 固定 Bun、Rust、runner 系列及 action SHA。Linux 不构建桌面依赖；Windows/macOS 执行 native clippy 和 Tauri bundle，使用 `--locked`。Intel 通过 macOS runner 编译 x86_64 target，不因此宣称在 Intel 硬件运行过。Hosted runner 镜像与 OS SDK 会随供应商更新，不承诺二进制逐字节一致。
 
-PR 合并规则不能要求这些仅在 tag/手动运行的检查：`Linux public logic`、`x86_64-pc-windows-msvc`、`aarch64-apple-darwin`、`x86_64-apple-darwin`，也不能强制要求 `Check and build` workflow。若以后启用分支保护或 rulesets，只移除相应 CI 必需依赖，保留其他保护规则。2026-11-10 查询：唯一分支 `main` 的 `protected` 为 `false`；GraphQL 返回 branch protection rules 和包含父级的 rulesets 均为 0。REST 保护接口因当前私有仓库套餐返回需升级 GitHub Pro，无需更改远端规则。
+PR 合并规则不能要求这些仅在获明确授权后手动运行的检查：`Linux public logic`、`x86_64-pc-windows-msvc`、`aarch64-apple-darwin`、`x86_64-apple-darwin`，也不能强制要求 `Check and build` workflow。若以后启用分支保护或 rulesets，只移除相应 CI 必需依赖，保留其他保护规则。2026-11-10 查询：唯一分支 `main` 的 `protected` 为 `false`；GraphQL 返回 branch protection rules 和包含父级的 rulesets 均为 0。REST 保护接口因当前私有仓库套餐返回需升级 GitHub Pro，无需更改远端规则。
 
 推送前检查 `git diff --check`、公共检查与敏感文件；保持原子 Conventional Commit。不提交 `.env`、证书、密钥、个人截图；已有登录用于 GitHub 操作，不复制到项目。未来签名凭据只放 GitHub Secrets。默认没有签名、公证、发布或更新步骤。
 
