@@ -16,6 +16,7 @@ export interface RecentEntry {
 }
 
 interface RecentStatus {
+  defaultLimit: number;
   entries: RecentEntry[];
   limit: number;
   directory: string;
@@ -83,12 +84,16 @@ function RecentItem({
   entry,
   onOpen,
   onVisibility,
+  onRemove,
+  busy,
   active,
 }: {
   entry: RecentEntry;
   onOpen: (id: string) => void;
   onVisibility: (id: string, visible: boolean) => void;
   active: boolean;
+  busy: boolean;
+  onRemove: (id: string) => void;
 }) {
   const element = useRef<HTMLLIElement>(null);
 
@@ -120,7 +125,18 @@ function RecentItem({
         <p className="hint">
           {entry.width} × {entry.height} 像素
         </p>
-        <button onClick={() => onOpen(entry.id)}>打开截图</button>
+        <div className="toolbar">
+          <button disabled={busy} onClick={() => onOpen(entry.id)}>
+            打开截图
+          </button>
+          <button
+            disabled={busy}
+            onClick={() => onRemove(entry.id)}
+            aria-label={`清理图片 ${new Date(entry.capturedAtMs).toLocaleString()}`}
+          >
+            清理图片
+          </button>
+        </div>
       </div>
     </li>
   );
@@ -288,16 +304,54 @@ export function RecentImages({
                 disabled={busy}
                 onClick={() =>
                   void run(() =>
+                    invoke<RecentStatus | null>("recent_set_limit", {
+                      limit: status.defaultLimit,
+                    }),
+                  )
+                }
+              >
+                恢复默认数量
+              </button>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  void run(() =>
                     invoke<RecentStatus | null>("recent_choose_directory"),
                   )
                 }
               >
                 选择目录
               </button>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  void run(() =>
+                    invoke<RecentStatus | null>("recent_choose_directory", {
+                      reset: true,
+                    }),
+                  )
+                }
+              >
+                恢复默认目录
+              </button>
             </div>
             <p className="hint recent-directory">
               暂存目录：{status.directory}
+              。恢复默认目录会迁移暂存图片，保留当前数量设置。
             </p>
+          </div>
+          <div className="toolbar">
+            <button
+              disabled={busy || status.pending || !status.entries.length}
+              onClick={() =>
+                void run(
+                  () => invoke<RecentStatus | null>("recent_remove"),
+                  "已清空近期图片。",
+                )
+              }
+            >
+              一键清空
+            </button>
           </div>
           {status.pending && <p role="status">正在暂存截图…</p>}
           {status.retryable && (
@@ -321,6 +375,14 @@ export function RecentImages({
                   entry={entry}
                   onOpen={onOpen}
                   onVisibility={onVisibility}
+                  busy={busy || status.pending}
+                  onRemove={(id) =>
+                    void run(
+                      () =>
+                        invoke<RecentStatus | null>("recent_remove", { id }),
+                      "已清理暂存图片。",
+                    )
+                  }
                   active={visible.slice(0, maxThumbnails).includes(entry.id)}
                 />
               ))}

@@ -17,6 +17,7 @@ it("shows the frozen screens and finishes on mouse release without duplicate Ent
     if (command === "selection_init")
       return Promise.resolve({
         sessionId: 7,
+        border: { width: 5, color: "#ff0000" },
         desktop: { x: -2, y: 0, width: 4, height: 1 },
         displays: [{ x: -2, y: 0, width: 2, height: 1, pngBase64: "first" }],
         initialCursor: { x: -2, y: 0 },
@@ -87,6 +88,14 @@ it("shows the frozen screens and finishes on mouse release without duplicate Ent
       },
     ],
   ]);
+  expect(container.querySelector(".selection-mask")).not.toBeNull();
+  expect(
+    container.querySelector("#selection-cutout rect[fill=black]"),
+  ).toBeNull();
+  expect(container.querySelector<HTMLElement>(".selection-help")?.hidden).toBe(
+    true,
+  );
+  expect(container.querySelector(".selection-box")).toBeNull();
   await act(async () => root.unmount());
   container.remove();
 });

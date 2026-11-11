@@ -42,6 +42,7 @@ pub struct ImageResponse {
     image_id: Option<String>,
     layout: Option<EditorLayout>,
     error: Option<String>,
+    border: crate::settings::SelectionBorder,
 }
 
 pub fn configure_main(app: &App) -> Result<(), Box<dyn std::error::Error>> {
@@ -131,15 +132,18 @@ pub fn retained_bytes(app: &AppHandle) -> Result<u64, String> {
         .iter()
         .chain(preview.iter())
         .chain(pins.values())
-        .try_fold(0_u64, |sum, image| {
-            sum.checked_add(preview_memory(
-                image.width,
-                image.height,
-                image.png.len(),
-                image.png.capacity(),
-            )?)
-            .ok_or_else(|| "Capture memory budget exceeded".to_string())
-        })?;
+        .try_fold(
+            capture.selection_bytes.load(Ordering::Acquire),
+            |sum, image| {
+                sum.checked_add(preview_memory(
+                    image.width,
+                    image.height,
+                    image.png.len(),
+                    image.png.capacity(),
+                )?)
+                .ok_or_else(|| "Capture memory budget exceeded".to_string())
+            },
+        )?;
     drop(pins);
     drop(preview);
     retained
@@ -217,6 +221,7 @@ fn create(
                 pins.remove(&label);
             }
             if label == "editor" {
+                let _ = crate::selection::dismiss(&handle);
                 let _ = crate::lifecycle::restore_without_tray(&handle);
             }
         }
@@ -415,6 +420,7 @@ fn editor_watchdog(app: &AppHandle) {
             .map(|preview| preview.is_none())
             .unwrap_or(false);
         if watchdog_should_restore(pending, active, current, visible, quitting, discarded) {
+            let _ = crate::selection::dismiss(app);
             if let Some(main) = app.get_webview_window("main") {
                 if main.show().and_then(|()| main.set_focus()).is_ok() {
                     let _ = app.emit_to(
@@ -483,6 +489,7 @@ pub async fn image_init(window: WebviewWindow) -> Result<ImageResponse, String> 
             Err(error) => (None, Some(error)),
         };
         Ok(ImageResponse {
+            border: crate::settings::selection_border(window.app_handle())?,
             layout: if window.label() == "editor" {
                 *window
                     .state::<ImageWindows>()
@@ -513,6 +520,7 @@ pub async fn image_ready(window: WebviewWindow, image_id: Option<String>) -> Res
             let Some(image_id) = image_id else {
                 if !window.is_visible().map_err(|error| error.to_string())? {
                     let app = window.app_handle();
+                    crate::selection::dismiss(app)?;
                     let main = app
                         .get_webview_window("main")
                         .ok_or("Main window unavailable")?;
@@ -617,6 +625,7 @@ pub async fn close_image(
             let image = image_for(&window)?;
             crate::output::copy_image(window.app_handle(), &image)?;
         }
+        crate::selection::dismiss(window.app_handle())?;
         crate::lifecycle::restore_without_tray(window.app_handle())?;
         window.hide().map_err(|error| error.to_string())?;
         let windows = window.state::<ImageWindows>();
@@ -683,7 +692,8 @@ pub async fn pin_preview(
         if retained.saturating_add(cost) > pinora_core::composition::MAX_SESSION_BYTES {
             return Err("Capture memory budget exceeded".into());
         }
-        pin(&app, image)
+        pin(&app, image)?;
+        crate::selection::dismiss(&app)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -758,39 +768,4 @@ pub async fn open_preview(app: AppHandle) -> Result<(), String> {
     })
     .await
     .map_err(|error| error.to_string())?
-}
-
-/// Restore previously visible image windows even when capture fails or unwinds.
-pub struct HiddenImages(Vec<WebviewWindow>);
-impl HiddenImages {
-    pub fn hide(app: &AppHandle) -> Result<Self, String> {
-        let mut hidden = Self(Vec::new());
-        for (label, window) in app.webview_windows() {
-            if (label == "editor" || label.starts_with("pin-"))
-                && window.is_visible().map_err(|error| error.to_string())?
-            {
-                hidden.0.push(window.clone());
-                window.hide().map_err(|error| error.to_string())?;
-            }
-        }
-        Ok(hidden)
-    }
-    pub fn keep_editor_hidden(&mut self) {
-        self.0.retain(|window| window.label() != "editor");
-    }
-    pub fn verify(&self) -> Result<(), String> {
-        for window in &self.0 {
-            if window.is_visible().map_err(|error| error.to_string())? {
-                return Err("An image window became visible during capture; retry".into());
-            }
-        }
-        Ok(())
-    }
-}
-impl Drop for HiddenImages {
-    fn drop(&mut self) {
-        for window in &self.0 {
-            let _ = window.show();
-        }
-    }
 }

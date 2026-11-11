@@ -158,6 +158,9 @@ section {
   gap: 14px;
   margin: 18px 0;
 }
+.settings-group > button {
+  justify-self: start;
+}
 .settings-group {
   display: grid;
   gap: 13px;
@@ -170,6 +173,11 @@ section {
   border-radius: 7px;
   font: inherit;
   color: inherit;
+}
+.settings-fields input[type="color"] {
+  width: 56px;
+  height: 36px;
+  padding: 3px;
 }
 dialog {
   width: min(420px, calc(100% - 32px));

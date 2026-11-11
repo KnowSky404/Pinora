@@ -214,3 +214,26 @@ it("dims the desktop with a cutout that follows reverse drags and keyboard selec
   await key("ArrowLeft");
   expect(cutout().getAttribute("x")).toBe("20%");
 });
+
+it("uses the configured border without changing selection geometry", async () => {
+  await mount();
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        border: { width: 6, color: "#ff0000" },
+      }),
+    ),
+  );
+  await pointer("pointerdown", 0, 0);
+  await pointer("pointermove", 50, 30);
+  await act(async () => {
+    for (const callback of frames.values()) callback(0);
+    frames.clear();
+  });
+  const box = container.querySelector<HTMLElement>(".selection-box")!;
+  expect(box.style.borderWidth).toBe("6px");
+  expect(box.style.borderColor).toBe("rgb(255, 0, 0)");
+  await pointer("pointerup", 50, 30);
+  expect(confirm).toHaveBeenCalledWith({ x: -10, y: 0 }, { x: -5, y: 3 });
+});

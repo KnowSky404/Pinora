@@ -197,6 +197,16 @@ export function App() {
     setSettingsError("");
   }
 
+  function resetSettings(fields: (keyof EditableSettings)[]) {
+    if (!settingsStatus || !settingsDraft) return;
+    const defaults = settingsStatus.defaults;
+    let next = { ...settingsDraft };
+    for (const field of fields) next = { ...next, [field]: defaults[field] };
+    setSettingsDraft(next);
+    setSettingsError("");
+    setSettingsMessage("已恢复默认值，保存设置后生效。");
+  }
+
   function openSettings(next: "shortcuts" | "output" = "shortcuts") {
     setPage(next);
     setSettingsMessage("");
@@ -571,6 +581,14 @@ export function App() {
                         setSettingsDraft({ ...settingsDraft, shortcut })
                       }
                     />
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        resetSettings(["shortcutEnabled", "shortcut"])
+                      }
+                    >
+                      恢复截图快捷键默认设置
+                    </button>
                     <p className="hint">
                       默认 Windows 为 Ctrl+Shift+9，macOS 为
                       Command+Shift+9；点击录制后按下组合键，也可勾选修饰键并选择按键。
@@ -596,6 +614,14 @@ export function App() {
                         setSettingsDraft({ ...settingsDraft, pinShortcut })
                       }
                     />
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        resetSettings(["pinShortcutEnabled", "pinShortcut"])
+                      }
+                    >
+                      恢复贴图快捷键默认设置
+                    </button>
                     <p className="hint">
                       贴图默认
                       Ctrl/Command+Shift+0，读取剪贴板图片；快捷键格式同上。
@@ -621,6 +647,12 @@ export function App() {
                         <option value="jpeg">JPG</option>
                       </select>
                     </label>
+                    <button
+                      disabled={busy}
+                      onClick={() => resetSettings(["defaultFormat"])}
+                    >
+                      恢复默认保存格式
+                    </button>
                     <label>
                       <input
                         type="checkbox"
@@ -634,6 +666,57 @@ export function App() {
                       />
                       设置窗口默认置顶
                     </label>
+                    <button
+                      disabled={busy}
+                      onClick={() => resetSettings(["alwaysOnTop"])}
+                    >
+                      恢复窗口置顶默认设置
+                    </button>
+                    <label>
+                      截图边框粗细
+                      <input
+                        type="number"
+                        min="1"
+                        max="12"
+                        step="1"
+                        value={settingsDraft.selectionBorderWidth}
+                        onChange={(event) =>
+                          setSettingsDraft({
+                            ...settingsDraft,
+                            selectionBorderWidth: Number(event.target.value),
+                          })
+                        }
+                      />
+                      像素
+                    </label>
+                    <button
+                      disabled={busy}
+                      onClick={() => resetSettings(["selectionBorderWidth"])}
+                    >
+                      恢复边框粗细默认设置
+                    </button>
+                    <label>
+                      截图边框颜色
+                      <input
+                        type="color"
+                        value={settingsDraft.selectionBorderColor}
+                        onChange={(event) =>
+                          setSettingsDraft({
+                            ...settingsDraft,
+                            selectionBorderColor: event.target.value,
+                          })
+                        }
+                      />
+                    </label>
+                    <button
+                      disabled={busy}
+                      onClick={() => resetSettings(["selectionBorderColor"])}
+                    >
+                      恢复边框颜色默认设置
+                    </button>
+                    <p className="hint">
+                      边框保存后用于下一次截图的框选与操作栏，不会出现在复制、保存或贴图的图片中。
+                    </p>
                   </div>
                 </div>
                 <div className="toolbar">
@@ -667,6 +750,28 @@ export function App() {
                     }
                   >
                     保存设置
+                  </button>
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      resetSettings(
+                        page === "shortcuts"
+                          ? [
+                              "shortcutEnabled",
+                              "shortcut",
+                              "pinShortcutEnabled",
+                              "pinShortcut",
+                            ]
+                          : [
+                              "defaultFormat",
+                              "alwaysOnTop",
+                              "selectionBorderWidth",
+                              "selectionBorderColor",
+                            ],
+                      )
+                    }
+                  >
+                    恢复本页默认设置
                   </button>
                   <button disabled={busy} onClick={() => setPage("capture")}>
                     关闭设置

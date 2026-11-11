@@ -201,6 +201,7 @@ pub fn request_exit(app: &AppHandle) {
                 }
             }
         };
+        let _ = crate::selection::dismiss(&app);
         let recent = app.state::<recent::RecentState>();
         let _transition = recent.lock_transition();
         let unsaved = match recent::required_locked(&app, &capture) {

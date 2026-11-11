@@ -412,3 +412,25 @@ it("uses the native image and floating toolbar bounds and labels every icon", as
     expect(button(name).title).toBe(name);
   }
 });
+
+it("draws the configured border only in the screenshot editor", async () => {
+  native.invoke.mockResolvedValue({
+    ...image,
+    border: { width: 6, color: "#ff0000" },
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  expect(
+    container.querySelector<HTMLElement>(".image-surface")?.style.outline,
+  ).toBe("6px solid #ff0000");
+  expect(
+    container.querySelector<HTMLElement>(".image-surface")?.style.outlineOffset,
+  ).toBe("-6px");
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  expect(
+    container.querySelector<HTMLElement>(".image-surface")?.style.outline,
+  ).toBe("");
+});

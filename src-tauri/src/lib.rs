@@ -19,7 +19,7 @@ use pinora_core::{
     composition::compose_snapshots,
     output::encode_preview,
     selection::{Rect, SelectionBroker},
-    window::{with_window_hidden_unless, CaptureWindow, PreviewWindow},
+    window::PreviewWindow,
 };
 use serde::Serialize;
 use tauri::{Emitter, Manager, State};
@@ -40,6 +40,7 @@ struct CaptureState {
     selection: Arc<SelectionBroker>,
     saved: Arc<AtomicBool>,
     revision: Arc<AtomicU64>,
+    selection_bytes: AtomicU64,
 }
 
 #[tauri::command]
@@ -71,73 +72,57 @@ async fn capture_region(
         }
         recent::authorize_locked(&app, &capture_state, &preview_revision, confirmed)?;
         let retained = image_window::retained_bytes(&app)?;
-        // macOS checks all app windows: hide the group before synchronizing the compositor.
-        let mut image_windows = image_window::HiddenImages::hide(&app)?;
-        let was_visible = window.is_visible().map_err(|error| error.to_string())?;
-        let was_focused = window.is_focused().map_err(|error| error.to_string())?;
-        let captured = with_window_hidden_unless(
-            &window::TauriPreview(window.clone()),
-            || {
-                image_windows.verify()?;
-                let (displays, snapshots, session_token) =
-                    capture_snapshots_checked(&platform::NativeCapture, None, retained)?;
-                let (info, background_bytes) = selection::prepare(&displays, &snapshots, retained)?;
-                let area = selection::choose(&app, &selection, info)?;
-                window::TauriPreview(window.clone()).wait_until_hidden()?;
-                let Some(area) = area else {
-                    return Ok(None);
-                };
-                verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
-                let reserved = retained
-                    .checked_add(background_bytes)
-                    .ok_or("Capture memory budget exceeded")?;
-                let (plan, rgba) = compose_snapshots(
-                    &displays,
-                    snapshots,
-                    [area.start.x, area.start.y],
-                    [area.end.x, area.end.y],
-                    reserved,
-                )?;
-                let bounds = Rect {
-                    x: plan.left,
-                    y: plan.top,
-                    width: u32::try_from(plan.right - plan.left)
-                        .map_err(|_| "Invalid capture width")?,
-                    height: u32::try_from(plan.bottom - plan.top)
-                        .map_err(|_| "Invalid capture height")?,
-                };
-                let (source, width, height) = (CaptureSource::Region, plan.width, plan.height);
-                verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
-                let image = encode_preview(source, width, height, rgba, reserved)?;
-                let image_bytes = pinora_core::capture::preview_memory(
-                    image.width,
-                    image.height,
-                    image.png.len(),
-                    image.png.capacity(),
-                )?;
-                if retained.saturating_add(image_bytes.saturating_mul(2))
-                    > pinora_core::composition::MAX_SESSION_BYTES
-                {
-                    return Err("Capture memory budget exceeded".into());
-                }
-                let response = CaptureResponse {
-                    display_id: match image.source {
-                        CaptureSource::Display(id) => Some(id),
-                        _ => None,
-                    },
-                    width: image.width,
-                    height: image.height,
-                    png_base64: STANDARD.encode(&image.png),
-                };
-                verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
-                image_windows.verify()?;
-                Ok(Some((image, response, bounds)))
-            },
-            |result| result.is_some(),
-        )?;
-        let Some((image, response, bounds)) = captured else {
+        // Snapshot the visible desktop before creating or changing any Pinora window.
+        let (displays, snapshots, session_token) =
+            capture_snapshots_checked(&platform::NativeCapture, None, retained)?;
+        let (info, background_bytes) = selection::prepare(&displays, &snapshots, retained)?;
+        let Some(chosen) = selection::choose(&app, &selection, info, background_bytes)? else {
             return Ok(None);
         };
+        let area = &chosen.selection;
+        verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
+        let reserved = retained
+            .checked_add(background_bytes)
+            .ok_or("Capture memory budget exceeded")?;
+        let (plan, rgba) = compose_snapshots(
+            &displays,
+            snapshots,
+            [area.start.x, area.start.y],
+            [area.end.x, area.end.y],
+            reserved,
+        )?;
+        let bounds = Rect {
+            x: plan.left,
+            y: plan.top,
+            width: u32::try_from(plan.right - plan.left).map_err(|_| "Invalid capture width")?,
+            height: u32::try_from(plan.bottom - plan.top).map_err(|_| "Invalid capture height")?,
+        };
+        verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
+        let image = encode_preview(
+            CaptureSource::Region,
+            plan.width,
+            plan.height,
+            rgba,
+            reserved,
+        )?;
+        let image_bytes = pinora_core::capture::preview_memory(
+            image.width,
+            image.height,
+            image.png.len(),
+            image.png.capacity(),
+        )?;
+        if reserved.saturating_add(image_bytes.saturating_mul(2))
+            > pinora_core::composition::MAX_SESSION_BYTES
+        {
+            return Err("Capture memory budget exceeded".into());
+        }
+        let response = CaptureResponse {
+            display_id: None,
+            width: image.width,
+            height: image.height,
+            png_base64: STANDARD.encode(&image.png),
+        };
+        verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
         let image = Arc::new(image);
         let revision = capture_state
             .revision
@@ -150,15 +135,9 @@ async fn capture_region(
             .replace(image.clone());
         if let Err(error) = image_window::prepare_editor(&app, &image, Some(bounds)) {
             *preview.lock().map_err(|_| "Preview state unavailable")? = previous;
-            if was_visible {
-                let _ = window.show();
-                if was_focused {
-                    let _ = window.set_focus();
-                }
-            }
             return Err(error);
         }
-        image_windows.keep_editor_hidden();
+        chosen.keep();
         capture_state.revision.store(revision, Ordering::Release);
         saved.store(false, Ordering::Release);
         let _ = app.emit_to("editor", "pinora://preview-changed", ());
@@ -202,6 +181,7 @@ async fn clear_preview(
         state.saved.store(false, Ordering::Release);
         state.revision.store(revision, Ordering::Release);
         recent::cleared(&app);
+        selection::dismiss(&app)?;
         if let Some(window) = app.get_webview_window("editor") {
             let _ = window.destroy();
         }
@@ -296,6 +276,7 @@ pub fn run() {
             recent::recent_thumbnail,
             recent::recent_open,
             recent::recent_set_limit,
+            recent::recent_remove,
             recent::recent_choose_directory
         ])
         .build(tauri::generate_context!())

@@ -37,7 +37,8 @@ pub async fn copy_preview(
             .try_lock()
             .map_err(|_| "A capture is already running")?;
         let image = crate::image_window::image_for(&window)?;
-        copy_image(&app, &image)
+        copy_image(&app, &image)?;
+        crate::selection::dismiss(&app)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -111,6 +112,7 @@ pub async fn save_preview(
             saved.store(true, Ordering::Release);
             let _ = app.emit_to("main", "pinora://preview-saved", ());
         }
+        crate::selection::dismiss(&app)?;
         Ok(true)
     })
     .await

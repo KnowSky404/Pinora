@@ -1,4 +1,5 @@
 use std::{
+    sync::atomic::Ordering,
     sync::{
         mpsc::{sync_channel, RecvTimeoutError},
         Arc,
@@ -16,6 +17,7 @@ use pinora_core::{
         SelectionInfo,
     },
 };
+use serde::Serialize;
 use tauri::{
     AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
@@ -106,15 +108,46 @@ struct Cleanup<'a> {
     app: &'a AppHandle,
     broker: &'a SelectionBroker,
     id: u32,
+    keep_window: bool,
 }
 
 impl Drop for Cleanup<'_> {
     fn drop(&mut self) {
-        if let Some(window) = self.app.get_webview_window("selection") {
-            let _ = window.hide();
-            let _ = window.destroy();
+        if !self.keep_window {
+            let _ = dismiss(self.app);
         }
         self.broker.clear(self.id);
+    }
+}
+
+pub fn dismiss(app: &AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("selection") {
+        window.hide().map_err(|error| error.to_string())?;
+        window.destroy().map_err(|error| error.to_string())?;
+    }
+    app.state::<CaptureState>()
+        .selection_bytes
+        .store(0, Ordering::Release);
+    Ok(())
+}
+
+pub struct ChosenRegion {
+    pub selection: Selection,
+    app: AppHandle,
+    keep_window: bool,
+}
+
+impl ChosenRegion {
+    pub fn keep(mut self) {
+        self.keep_window = true;
+    }
+}
+
+impl Drop for ChosenRegion {
+    fn drop(&mut self) {
+        if !self.keep_window {
+            let _ = dismiss(&self.app);
+        }
     }
 }
 
@@ -122,13 +155,23 @@ pub fn choose(
     app: &AppHandle,
     broker: &Arc<SelectionBroker>,
     info: SelectionInfo,
-) -> Result<Option<Selection>, String> {
+    background_bytes: u64,
+) -> Result<Option<ChosenRegion>, String> {
+    dismiss(app)?;
     let x = i32::try_from(info.desktop.x).map_err(|_| "Invalid desktop origin")?;
     let y = i32::try_from(info.desktop.y).map_err(|_| "Invalid desktop origin")?;
     let width = info.desktop.width;
     let height = info.desktop.height;
     let (id, receiver) = broker.start(info)?;
-    let _cleanup = Cleanup { app, broker, id };
+    let mut cleanup = Cleanup {
+        app,
+        broker,
+        id,
+        keep_window: false,
+    };
+    app.state::<CaptureState>()
+        .selection_bytes
+        .store(background_bytes, Ordering::Release);
     let (window_sender, window_receiver) = sync_channel(1);
     let app_handle = app.clone();
     let event_broker = broker.clone();
@@ -196,9 +239,20 @@ pub fn choose(
             return Err("Selection window closed unexpectedly".into())
         }
     };
-    window.hide().map_err(|error| error.to_string())?;
     match event {
-        SelectionEvent::Finished(selection) => Ok(selection),
+        SelectionEvent::Finished(Some(selection)) => {
+            // The frozen desktop stays behind the focused result window until output succeeds.
+            window
+                .set_focusable(false)
+                .map_err(|error| error.to_string())?;
+            cleanup.keep_window = true;
+            Ok(Some(ChosenRegion {
+                selection,
+                app: app.clone(),
+                keep_window: false,
+            }))
+        }
+        SelectionEvent::Finished(None) => Ok(None),
         SelectionEvent::Failed(reason) => Err(reason),
         SelectionEvent::Ready => Err("Invalid selection state; retry".into()),
     }
@@ -212,13 +266,30 @@ fn selection_window(window: &WebviewWindow) -> Result<(), String> {
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectionResponse {
+    #[serde(flatten)]
+    info: SelectionInfo,
+    border: crate::settings::SelectionBorder,
+}
+
 #[tauri::command]
-pub fn selection_init(
+pub async fn selection_init(
     window: WebviewWindow,
     state: State<'_, CaptureState>,
-) -> Result<SelectionInfo, String> {
+) -> Result<SelectionResponse, String> {
     selection_window(&window)?;
-    state.selection.take_info().map_err(str::to_owned)
+    let broker = state.selection.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let border = crate::settings::selection_border(window.app_handle())?;
+        Ok(SelectionResponse {
+            info: broker.take_info().map_err(str::to_owned)?,
+            border,
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 fn verify_window_bounds(window: &WebviewWindow, expected: Rect) -> Result<(), String> {

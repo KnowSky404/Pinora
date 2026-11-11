@@ -13,6 +13,7 @@ use image::ImageFormat;
 use pinora_core::{
     capture::{preview_memory, CaptureSource, CapturedImage},
     composition::MAX_SESSION_BYTES,
+    config::DEFAULT_RECENT_LIMIT,
     output::decode_preview_reserved,
     recent::{RecentEntry, RecentStore, RecentTicket},
 };
@@ -197,6 +198,7 @@ pub struct Entry {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecentStatus {
+    default_limit: u16,
     entries: Vec<Entry>,
     limit: u16,
     directory: String,
@@ -241,6 +243,10 @@ fn directory(app: &AppHandle) -> Result<PathBuf, String> {
     if let Some(directory) = configured {
         return Ok(directory);
     }
+    default_directory(app)
+}
+
+fn default_directory(app: &AppHandle) -> Result<PathBuf, String> {
     let parent = app
         .path()
         .app_data_dir()
@@ -363,6 +369,7 @@ fn snapshot(app: &AppHandle) -> Result<RecentStatus, String> {
         view.directory.clone()
     };
     Ok(RecentStatus {
+        default_limit: DEFAULT_RECENT_LIMIT,
         entries: view
             .entries
             .iter()
@@ -1013,6 +1020,7 @@ pub async fn recent_open(
                 .map_err(|_| "Preview state unavailable")? = previous;
             return Err(error);
         }
+        crate::selection::dismiss(&app)?;
         capture.revision.store(revision, Ordering::Release);
         capture.saved.store(false, Ordering::Release);
         let old_ticket = view
@@ -1033,6 +1041,76 @@ pub async fn recent_open(
         let _ = app.emit_to("editor", "pinora://preview-changed", ());
         changed(&app);
         Ok(response)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn recent_remove(
+    app: AppHandle,
+    window: WebviewWindow,
+    id: Option<String>,
+) -> Result<Option<RecentStatus>, String> {
+    main_only(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let capture = app.state::<CaptureState>();
+        let state = app.state::<RecentState>();
+        let _guard = state
+            .capture_gate(&capture.gate)?
+            .ok_or("截图或输出正在进行。")?;
+        let _transition = state.lock_transition();
+        if lifecycle::is_quitting(&app) {
+            return Err("Pinora 正在退出。".into());
+        }
+        if state
+            .view
+            .lock()
+            .map_err(|_| "近期图片状态不可用。")?
+            .pending
+            .is_some()
+        {
+            return Err("近期图片正在暂存，请稍后清理。".into());
+        }
+        let mut guard = state.store.lock().map_err(|_| "近期图片存储不可用。")?;
+        let store = guard.as_mut().ok_or("近期图片存储不可用。")?;
+        let entries = store.list()?;
+        if id
+            .as_ref()
+            .is_some_and(|id| !entries.iter().any(|entry| &entry.id == id))
+        {
+            return Err("近期图片不存在或已被淘汰。".into());
+        }
+        if entries.is_empty() {
+            return snapshot(&app).map(Some);
+        }
+        let message = if id.is_some() {
+            "确定清理这张暂存图片？此操作无法撤销；已另存的文件和打开的图片不受影响。".to_owned()
+        } else {
+            format!(
+                "确定清空全部 {} 张暂存图片？此操作无法撤销；已另存的文件和打开的图片不受影响。",
+                entries.len()
+            )
+        };
+        if !app
+            .dialog()
+            .message(message)
+            .title("清理近期图片")
+            .parent(&window)
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show()
+        {
+            return Ok(None);
+        }
+        let warning = store.remove(id.as_deref())?;
+        let mut view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
+        view.entries = store.list()?;
+        view.warning = combine(view.warning.take(), warning);
+        drop(view);
+        drop(guard);
+        changed(&app);
+        snapshot(&app).map(Some)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -1095,21 +1173,27 @@ pub async fn recent_set_limit(
 pub async fn recent_choose_directory(
     app: AppHandle,
     window: WebviewWindow,
+    reset: Option<bool>,
 ) -> Result<Option<RecentStatus>, String> {
     main_only(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(selected) = app
-            .dialog()
-            .file()
-            .set_parent(&window)
-            .blocking_pick_folder()
-        else {
-            return Ok(None);
+        let reset = reset.unwrap_or(false);
+        let target = if reset {
+            default_directory(&app)?
+        } else {
+            let Some(selected) = app
+                .dialog()
+                .file()
+                .set_parent(&window)
+                .blocking_pick_folder()
+            else {
+                return Ok(None);
+            };
+            selected
+                .into_path()
+                .map_err(|error| error.to_string())?
+                .join("Pinora-Recent")
         };
-        let target = selected
-            .into_path()
-            .map_err(|error| error.to_string())?
-            .join("Pinora-Recent");
         let capture = app.state::<CaptureState>();
         let state = app.state::<RecentState>();
         let _capture_guard = state
@@ -1125,7 +1209,7 @@ pub async fn recent_choose_directory(
         let mut setting_warning = None;
         let warning = store.migrate(target, |path| {
             setting_warning =
-                settings::save_recent_settings(&app, limit, Some(path.to_path_buf()))?;
+                settings::save_recent_settings(&app, limit, (!reset).then(|| path.to_path_buf()))?;
             Ok(())
         })?;
         let mut view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;

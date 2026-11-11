@@ -24,6 +24,14 @@ fn pin_shortcut() -> String {
     "CommandOrControl+Shift+Digit0".into()
 }
 
+fn border_width() -> u8 {
+    2
+}
+
+fn border_color() -> String {
+    "#ffffff".into()
+}
+
 fn recent_limit() -> u16 {
     DEFAULT_RECENT_LIMIT
 }
@@ -40,6 +48,10 @@ pub struct Settings {
     pub pin_shortcut: String,
     pub default_format: OutputFormat,
     pub always_on_top: bool,
+    #[serde(default = "border_width")]
+    pub selection_border_width: u8,
+    #[serde(default = "border_color")]
+    pub selection_border_color: String,
     #[serde(default = "recent_limit")]
     pub recent_limit: u16,
     #[serde(default)]
@@ -58,6 +70,8 @@ impl Default for Settings {
             pin_shortcut: pin_shortcut(),
             default_format: OutputFormat::Png,
             always_on_top: false,
+            selection_border_width: border_width(),
+            selection_border_color: border_color(),
             recent_limit: DEFAULT_RECENT_LIMIT,
             recent_directory: None,
             ocr_engine: OcrEngineKind::Native,
@@ -79,6 +93,15 @@ impl Settings {
             {
                 return Err("Invalid shortcut");
             }
+        }
+        if !(1..=12).contains(&self.selection_border_width)
+            || self.selection_border_color.len() != 7
+            || !self.selection_border_color.starts_with('#')
+            || !self.selection_border_color.as_bytes()[1..]
+                .iter()
+                .all(u8::is_ascii_hexdigit)
+        {
+            return Err("Selection border requires a width of 1 to 12 and a hex color");
         }
         if !(1..=100).contains(&self.recent_limit) {
             return Err("Recent image limit must be between 1 and 100");
@@ -378,6 +401,34 @@ mod tests {
         settings.recent_directory = Some(PathBuf::from("relative"));
         assert!(settings.validate().is_err());
         settings.recent_directory = Some(tempfile::tempdir().unwrap().path().to_path_buf());
+        assert!(settings.validate().is_ok());
+    }
+
+    #[test]
+    fn legacy_settings_gain_valid_border_defaults_and_reject_invalid_styles() {
+        let mut value = serde_json::to_value(Settings::default()).unwrap();
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("selectionBorderWidth");
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("selectionBorderColor");
+        let mut settings: Settings = serde_json::from_value(value).unwrap();
+        assert_eq!(settings.selection_border_width, 2);
+        assert_eq!(settings.selection_border_color, "#ffffff");
+        assert!(settings.validate().is_ok());
+        for width in [0, 13] {
+            settings.selection_border_width = width;
+            assert!(settings.validate().is_err());
+        }
+        settings.selection_border_width = 12;
+        for color in ["red", "#fffffg", "#ffffff;", "#éabcd"] {
+            settings.selection_border_color = color.into();
+            assert!(settings.validate().is_err());
+        }
+        settings.selection_border_color = "#12AbEF".into();
         assert!(settings.validate().is_ok());
     }
 

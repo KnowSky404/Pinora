@@ -31,6 +31,7 @@ fn main() {
             "recent_thumbnail",
             "recent_open",
             "recent_set_limit",
+            "recent_remove",
             "recent_choose_directory",
         ]),
     ))

@@ -153,6 +153,8 @@ describe("capture preview", () => {
       pinShortcut: "F3",
       defaultFormat: "png",
       alwaysOnTop: false,
+      selectionBorderWidth: 2,
+      selectionBorderColor: "#ffffff",
     };
     desktop.invoke.mockImplementation((command: string) => {
       if (command === "get_settings")
@@ -483,6 +485,8 @@ describe("capture preview", () => {
       shortcut: "CommandOrControl+Shift+Digit9",
       defaultFormat: "png",
       alwaysOnTop: false,
+      selectionBorderWidth: 2,
+      selectionBorderColor: "#ffffff",
       pinShortcutEnabled: true,
       pinShortcut: "CommandOrControl+Shift+Digit0",
     };
@@ -524,6 +528,8 @@ describe("capture preview", () => {
             shortcut: "CommandOrControl+Shift+Digit9",
             defaultFormat: "png",
             alwaysOnTop: false,
+            selectionBorderWidth: 2,
+            selectionBorderColor: "#ffffff",
             pinShortcutEnabled: true,
             pinShortcut: "CommandOrControl+Shift+Digit0",
           },
@@ -551,6 +557,8 @@ describe("capture preview", () => {
       shortcut: "CommandOrControl+Shift+Digit9",
       defaultFormat: "png",
       alwaysOnTop: false,
+      selectionBorderWidth: 2,
+      selectionBorderColor: "#ffffff",
       pinShortcutEnabled: true,
       pinShortcut: "CommandOrControl+Shift+Digit0",
     };
@@ -590,6 +598,8 @@ describe("capture preview", () => {
               shortcut: "CommandOrControl+Shift+Digit9",
               defaultFormat: "png",
               alwaysOnTop: false,
+              selectionBorderWidth: 2,
+              selectionBorderColor: "#ffffff",
               pinShortcutEnabled: true,
               pinShortcut: "CommandOrControl+Shift+Digit0",
             },
@@ -668,6 +678,8 @@ describe("capture preview", () => {
       shortcut: "CommandOrControl+Shift+Digit9",
       defaultFormat: "png",
       alwaysOnTop: false,
+      selectionBorderWidth: 2,
+      selectionBorderColor: "#ffffff",
       pinShortcutEnabled: true,
       pinShortcut: "CommandOrControl+Shift+Digit0",
     };
@@ -762,5 +774,62 @@ describe("capture preview", () => {
         ([command]) => command === "capture_region",
       ),
     ).toHaveLength(2);
+  });
+});
+
+it("restores backend defaults per field or page without saving unrelated drafts", async () => {
+  const defaults = {
+    shortcutEnabled: true,
+    shortcut: "CommandOrControl+Shift+Digit9",
+    pinShortcutEnabled: true,
+    pinShortcut: "CommandOrControl+Shift+Digit0",
+    defaultFormat: "png",
+    alwaysOnTop: false,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#ffffff",
+  };
+  const settings = {
+    ...defaults,
+    shortcut: "F1",
+    defaultFormat: "jpeg",
+    alwaysOnTop: true,
+    selectionBorderWidth: 8,
+    selectionBorderColor: "#ff0000",
+  };
+  desktop.invoke.mockImplementation(
+    (command: string, args?: { requested: typeof settings }) => {
+      if (command === "get_settings" || command === "save_settings")
+        return Promise.resolve({
+          settings: args?.requested ?? settings,
+          defaults,
+          configError: null,
+          initializing: false,
+        });
+      return Promise.resolve();
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("输出设置").click());
+  await act(async () => button("恢复边框颜色默认设置").click());
+  expect(
+    container.querySelector<HTMLInputElement>('input[type="color"]')?.value,
+  ).toBe("#ffffff");
+  expect(
+    container.querySelector<HTMLInputElement>('input[type="number"]')?.value,
+  ).toBe("8");
+  expect(desktop.invoke).not.toHaveBeenCalledWith(
+    "save_settings",
+    expect.anything(),
+  );
+  await act(async () => button("恢复本页默认设置").click());
+  await act(async () => button("保存设置").click());
+  expect(desktop.invoke).toHaveBeenCalledWith("save_settings", {
+    requested: { ...defaults, shortcut: "F1" },
+  });
+  await act(async () => button("快捷键设置").click());
+  await act(async () => button("恢复截图快捷键默认设置").click());
+  await act(async () => button("保存设置").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: defaults,
   });
 });

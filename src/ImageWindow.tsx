@@ -9,7 +9,7 @@ import {
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Capture } from "./contracts";
+import type { Capture, SelectionBorder } from "./contracts";
 import "./image-window.css";
 
 type ImageLayout = { window: number[]; image: number[]; toolbar: number[] };
@@ -17,6 +17,7 @@ type ImageCapture = Capture & {
   imageId: string | null;
   error?: null;
   layout?: ImageLayout | null;
+  border?: SelectionBorder;
 };
 
 function IconButton({
@@ -276,7 +277,14 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     >
       <div
         className="image-surface"
-        style={layoutStyle(image?.layout, image?.layout?.image)}
+        style={{
+          ...layoutStyle(image?.layout, image?.layout?.image),
+          ...(!pinned &&
+            image?.border && {
+              outline: `${image.border.width}px solid ${image.border.color}`,
+              outlineOffset: -image.border.width,
+            }),
+        }}
         onPointerDown={(event) => {
           if (event.button === 0 && !working.current)
             void run(async () => {

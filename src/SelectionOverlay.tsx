@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import "./selection.css";
+import type { SelectionBorder } from "./contracts";
 
 export interface Point {
   x: number;
@@ -18,6 +19,8 @@ interface Props {
   onConfirm: (start: Point, end: Point) => void;
   onCancel: () => void;
   error?: string;
+  border?: SelectionBorder;
+  locked?: boolean;
 }
 
 function clamp(point: Point, desktop: DesktopRect): Point {
@@ -66,6 +69,8 @@ export function SelectionOverlay({
   onConfirm,
   onCancel,
   error,
+  border,
+  locked = false,
 }: Props) {
   const surface = useRef<HTMLDivElement>(null);
   const [state, setState] = useState(() => ({
@@ -136,13 +141,13 @@ export function SelectionOverlay({
       aria-label="截图区域选择"
       aria-describedby="selection-help"
       onPointerDown={(event) => {
-        if (event.button !== 0) return;
+        if (locked || event.button !== 0) return;
         const point = fromPointer(event);
         event.currentTarget.setPointerCapture(event.pointerId);
         update({ cursor: point, anchor: point, dragging: true });
       }}
       onPointerMove={(event) => {
-        if (!current.current.dragging) return;
+        if (locked || !current.current.dragging) return;
         current.current = { ...current.current, cursor: fromPointer(event) };
         if (pointerFrame.current === undefined) {
           pointerFrame.current = requestAnimationFrame(() => {
@@ -152,15 +157,18 @@ export function SelectionOverlay({
         }
       }}
       onPointerUp={(event) => {
-        if (event.button !== 0 || !current.current.dragging) return;
+        if (locked || event.button !== 0 || !current.current.dragging) return;
         const end = fromPointer(event);
         const start = current.current.anchor;
         update({ ...current.current, cursor: end, dragging: false });
         if (start && containsPixels(rect(start, end), displays))
           onConfirm(start, end);
       }}
-      onPointerCancel={cancel}
+      onPointerCancel={() => {
+        if (!locked) cancel();
+      }}
       onKeyDown={(event) => {
+        if (locked) return;
         const step = event.shiftKey ? 10 : 1;
         const delta: Record<string, Point> = {
           ArrowLeft: { x: -step, y: 0 },
@@ -209,7 +217,7 @@ export function SelectionOverlay({
         <defs>
           <mask id="selection-cutout">
             <rect width="100%" height="100%" fill="white" />
-            {selection && (
+            {selection && !locked && (
               <rect
                 x={`${((selection.x - desktop.x) / desktop.width) * 100}%`}
                 y={`${((selection.y - desktop.y) / desktop.height) * 100}%`}
@@ -230,6 +238,7 @@ export function SelectionOverlay({
       </svg>
       <div
         id="selection-help"
+        hidden={locked}
         className="selection-help"
         style={{
           left: `calc(${helpLeft} + 16px)`,
@@ -245,10 +254,12 @@ export function SelectionOverlay({
           </p>
         )}
       </div>
-      {selection && (
+      {selection && !locked && (
         <div
           className="selection-box"
           style={{
+            borderWidth: border?.width,
+            borderColor: border?.color,
             left: `${((selection.x - desktop.x) / desktop.width) * 100}%`,
             top: `${((selection.y - desktop.y) / desktop.height) * 100}%`,
             width: `${(selection.width / desktop.width) * 100}%`,
@@ -258,6 +269,7 @@ export function SelectionOverlay({
       )}
       <div
         className="selection-cursor"
+        hidden={locked}
         style={{
           left: `${((state.cursor.x - desktop.x) / desktop.width) * 100}%`,
           top: `${((state.cursor.y - desktop.y) / desktop.height) * 100}%`,
@@ -268,6 +280,7 @@ export function SelectionOverlay({
       </div>
       <div
         className="selection-status"
+        hidden={locked}
         role="status"
         aria-live="polite"
         style={{

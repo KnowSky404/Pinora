@@ -13,10 +13,18 @@ export interface EditableSettings {
   pinShortcut: string;
   defaultFormat: "png" | "jpeg";
   alwaysOnTop: boolean;
+  selectionBorderWidth: number;
+  selectionBorderColor: string;
+}
+
+export interface SelectionBorder {
+  width: number;
+  color: string;
 }
 
 export interface SettingsStatus {
   settings: EditableSettings;
+  defaults: EditableSettings;
   configError: string | null;
   canReloadConfig?: boolean;
   shortcutError: string | null;

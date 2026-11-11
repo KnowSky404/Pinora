@@ -198,3 +198,52 @@ it("limits thumbnail requests and releases images when they leave the viewport",
   expect(container.querySelectorAll(".recent-thumbnail img")).toHaveLength(8);
   expect(container.querySelector('[src*="first"]')).toBeNull();
 });
+
+it("cleans individual or all images and routes each default reset through the native guards", async () => {
+  const status = {
+    entries: [{ id: "one", capturedAtMs: 1, width: 1, height: 1 }],
+    limit: 5,
+    defaultLimit: 10,
+    directory: "/recent",
+    pending: false,
+    retryable: false,
+    warning: null,
+  };
+  desktop.invoke.mockImplementation((command: string) => {
+    if (command === "recent_status") return Promise.resolve(status);
+    if (command === "recent_thumbnail") return Promise.resolve("thumbnail");
+    return Promise.resolve(null);
+  });
+  await act(async () =>
+    root.render(
+      createElement(RecentImages, { desktop: true, onOpen: vi.fn() }),
+    ),
+  );
+  const click = async (label: string) =>
+    act(async () => {
+      const target = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === label,
+      );
+      if (!target) throw new Error(`Missing ${label}`);
+      target.click();
+    });
+  await click("恢复默认数量");
+  expect(desktop.invoke).toHaveBeenCalledWith("recent_set_limit", {
+    limit: 10,
+  });
+  await click("恢复默认目录");
+  expect(desktop.invoke).toHaveBeenCalledWith("recent_choose_directory", {
+    reset: true,
+  });
+  await click("清理图片");
+  expect(desktop.invoke).toHaveBeenCalledWith("recent_remove", { id: "one" });
+  expect(container.querySelectorAll(".recent-item")).toHaveLength(1);
+  desktop.invoke.mockImplementation((command: string) =>
+    command === "recent_remove"
+      ? Promise.resolve({ ...status, entries: [] })
+      : Promise.resolve(null),
+  );
+  await click("一键清空");
+  expect(desktop.invoke).toHaveBeenCalledWith("recent_remove");
+  expect(container.textContent).toContain("暂无近期图片");
+});

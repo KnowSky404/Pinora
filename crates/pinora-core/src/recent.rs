@@ -1275,6 +1275,28 @@ impl RecentStore {
         Ok(combine(warning, self.root.cleanup_garbage()))
     }
 
+    /// Remove indexed images only; reuse the verified garbage journal for physical cleanup.
+    pub fn remove(&mut self, id: Option<&str>) -> Result<Option<String>, String> {
+        self.verify()?;
+        if !self.root.index.pending.is_empty() {
+            return Err("近期图片正在暂存，请稍后清理。".into());
+        }
+        if id.is_some_and(|id| !self.root.index.entries.iter().any(|entry| entry.id == id)) {
+            return Err("近期图片不存在或已被淘汰。".into());
+        }
+        let mut next = self.root.index.clone();
+        for entry in &self.root.index.entries {
+            if id.is_none_or(|id| entry.id == id) {
+                self.root.copy_checked(entry, &mut std::io::sink())?;
+                next.garbage.push(entry.clone());
+            }
+        }
+        next.entries
+            .retain(|entry| id.is_some_and(|id| entry.id != id));
+        let warning = self.root.commit(next)?;
+        Ok(combine(warning, self.root.cleanup_garbage()))
+    }
+
     /// Persist the setting before publishing the reduced index; errors leave old images intact.
     pub fn resize_with(
         &mut self,
@@ -1472,6 +1494,53 @@ mod tests {
         let next = reopened.reserve().unwrap();
         assert!(next.sequence > entries[10].sequence);
         reopened.abandon(&next).unwrap();
+    }
+
+    #[test]
+    fn removing_one_or_all_images_preserves_foreign_files_and_survives_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut history = store(dir.path());
+        let first = add(&mut history, 1, 10);
+        let second = add(&mut history, 2, 10);
+        let foreign = history.directory().join("personal.png");
+        fs::write(&foreign, b"keep").unwrap();
+        assert!(history.remove(Some("../personal")).is_err());
+        let warning = history.remove(Some(&first.id)).unwrap();
+        assert_eq!(history.list().unwrap(), vec![second.clone()]);
+        if std::env::var_os("PINORA_EXPECT_CLEANUP_COMPLETE").is_some() {
+            assert!(warning.is_none(), "{warning:?}");
+        }
+        if warning.is_none() {
+            assert!(!history.root.image_path(&first.id).unwrap().exists());
+        }
+        assert_eq!(history.load(&second.id).unwrap().png, image(2).png);
+        let warning = history.remove(None).unwrap();
+        assert!(history.list().unwrap().is_empty());
+        if std::env::var_os("PINORA_EXPECT_CLEANUP_COMPLETE").is_some() {
+            assert!(warning.is_none(), "{warning:?}");
+        }
+        if warning.is_none() {
+            assert!(!history.root.image_path(&second.id).unwrap().exists());
+        }
+        assert_eq!(fs::read(&foreign).unwrap(), b"keep");
+        drop(history);
+        assert!(store(dir.path()).list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn cleanup_rejects_changed_images_and_pending_archives_without_changing_the_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut history = store(dir.path());
+        let entry = add(&mut history, 1, 10);
+        let pending = history.reserve().unwrap();
+        assert!(history.remove(None).is_err());
+        assert_eq!(history.list().unwrap(), vec![entry.clone()]);
+        history.abandon(&pending).unwrap();
+        let path = history.root.image_path(&entry.id).unwrap();
+        fs::write(&path, b"foreign replacement").unwrap();
+        assert!(history.remove(Some(&entry.id)).is_err());
+        assert_eq!(history.list().unwrap(), vec![entry]);
+        assert_eq!(fs::read(path).unwrap(), b"foreign replacement");
     }
 
     #[test]

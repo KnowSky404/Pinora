@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import type { SelectionBorder } from "./contracts";
 import {
   SelectionOverlay,
   type DesktopRect,
@@ -11,6 +12,7 @@ interface SelectionInfo {
   desktop: DesktopRect;
   displays: (DesktopRect & { pngBase64: string })[];
   initialCursor: Point;
+  border: SelectionBorder;
 }
 
 let initialInfo: Promise<SelectionInfo> | undefined;
@@ -18,6 +20,7 @@ let initialInfo: Promise<SelectionInfo> | undefined;
 export function SelectionWindow() {
   const [info, setInfo] = useState<SelectionInfo>();
   const [error, setError] = useState("");
+  const [submitted, setSubmitted] = useState(false);
   const background = useRef<HTMLDivElement>(null);
   const ready = useRef(false);
   const finished = useRef(false);
@@ -43,12 +46,14 @@ export function SelectionWindow() {
   ) {
     if (!info || finished.current) return;
     finished.current = true;
+    setSubmitted(true);
     void invoke("selection_finish", {
       sessionId: info.sessionId,
       selection,
       failed,
     }).catch((cause: unknown) => {
       finished.current = false;
+      setSubmitted(false);
       setError(String(cause));
     });
   }
@@ -106,6 +111,8 @@ export function SelectionWindow() {
         onCancel={() => finish(null)}
         onConfirm={(start, end) => finish({ start, end })}
         error={error}
+        border={info.border}
+        locked={submitted}
       />
     </>
   );
