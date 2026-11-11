@@ -8,6 +8,7 @@
 - 独立 Rust 缓存策略 4 项、日志 2 项、core `capture::` 定点 8 项通过；窗口与选区前端定点 27 项、TypeScript、ESLint、生产构建通过。Windows x64 `cargo xwin clippy -p pinora --locked --release --target x86_64-pc-windows-msvc --all-targets -- -D warnings` 通过，含 Windows 测试代码编译，不含原生执行。
 - Browser plugin not available，复用既有 Playwright/ARM64 Chromium 与模拟 IPC。880×620、640×480 验证隐藏编辑页空闲不报告 ready，收到真实截图后解码/ready/复制正常；640×360 验证选区初始化、整数 decodeMs/viewportMs 和拖动松开提交。页面身份、非空内容、框架错误层、控制台及无横向溢出检查通过。
 - 隐藏结果窗口预热不持 capture gate、不变更图片代次或 pending/watchdog；与真实建窗使用同一创建锁，仅 generation=0 且没有预览时返回空闲。真实截图错误仍沿原有失败恢复。
+- 首轮本地审查发现结果准备日志误用截图 revision，清除/重开预览后会与 editor generation 分叉；已将日志移至共享 prepare_editor，统一使用其实际窗口代次，并重新检查所有调用。
 - 日志补充构建版本、WGC 各阶段、选区解码/尺寸等待/显示/焦点、结果准备与显示编号。基线日志、测试/构建/审查证据及合并后安装包交付报告保存于 `/path/to/local-workspace`。
 - 本轮不运行 GitHub Actions。Windows 实际提速、预热焦点行为、锁屏/显卡失效恢复、显示器变化和 macOS 真机仍未验收；macOS 未编译。合并后使用合并提交构建 Windows x64 未签名 NSIS，PE/归档/内嵌程序和下载哈希的实际结果另记交付证据。
 

@@ -140,7 +140,6 @@ async fn capture_region(
             *preview.lock().map_err(|_| "Preview state unavailable")? = previous;
             return Err(error);
         }
-        diagnostics::record(&format!("capture.editor.prepared image_id={revision}"));
         chosen.keep();
         capture_state.revision.store(revision, Ordering::Release);
         saved.store(false, Ordering::Release);

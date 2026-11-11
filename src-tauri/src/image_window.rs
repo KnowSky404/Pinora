@@ -447,6 +447,10 @@ pub fn prepare_editor(
         .editor_bounds
         .lock()
         .map_err(|_| "Image bounds unavailable")? = bounds;
+    crate::diagnostics::record(&format!(
+        "capture.editor.prepared image_id={}",
+        previous + 1
+    ));
     Ok(())
 }
 
