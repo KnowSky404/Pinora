@@ -294,6 +294,10 @@ it("offers a direct close when the result cannot initialize", async () => {
   expect(container.querySelector('[role="alert"]')?.textContent).toBe(
     "图片无法读取",
   );
+  expect(native.invoke).toHaveBeenCalledWith("image_ready", {
+    imageId: "1",
+    failed: true,
+  });
   await act(async () => button("不复制直接关闭").click());
   expect(native.invoke).toHaveBeenLastCalledWith("close_image", {
     imageId: "1",
@@ -308,7 +312,10 @@ it("never closes an unidentified result after an IPC failure and can retry", asy
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: false })),
   );
-  expect(native.invoke).toHaveBeenCalledWith("image_ready", { imageId: null });
+  expect(native.invoke).toHaveBeenCalledWith("image_ready", {
+    imageId: null,
+    failed: true,
+  });
   expect(container.textContent).not.toContain("不复制直接关闭");
   native.invoke.mockImplementation((command: string) =>
     Promise.resolve(command === "image_init" ? image : undefined),
@@ -433,4 +440,20 @@ it("draws the configured border only in the screenshot editor", async () => {
   expect(
     container.querySelector<HTMLElement>(".image-surface")?.style.outline,
   ).toBe("");
+});
+
+it("reports decode failure with its current identity so native code can release the mask", async () => {
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await act(async () =>
+    container.querySelector("img")?.dispatchEvent(new Event("error")),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("image_ready", {
+    imageId: "1",
+    failed: true,
+  });
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "图片无法显示",
+  );
 });

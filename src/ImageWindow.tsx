@@ -123,8 +123,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     [pinned, run],
   );
 
-  const ready = useCallback((imageId: string | null) => {
-    void invoke("image_ready", { imageId }).catch((cause: unknown) => {
+  const ready = useCallback((imageId: string | null, failed = false) => {
+    void invoke("image_ready", {
+      imageId,
+      ...(failed && { failed: true }),
+    }).catch((cause: unknown) => {
       if (currentId.current === imageId) {
         setError(String(cause));
         setCanSkipCopy(imageId !== null);
@@ -160,7 +163,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   );
 
   useEffect(() => {
-    if (failedReady) ready(failedReady.imageId);
+    if (failedReady) ready(failedReady.imageId, true);
   }, [failedReady, ready]);
 
   useEffect(() => {
@@ -304,7 +307,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               if (currentId.current !== image.imageId) return;
               setError("图片无法显示，请关闭后重试。");
               setCanSkipCopy(true);
-              ready(image.imageId);
+              ready(image.imageId, true);
             }}
           />
         )}

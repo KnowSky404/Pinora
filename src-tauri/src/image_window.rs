@@ -509,7 +509,11 @@ pub async fn image_init(window: WebviewWindow) -> Result<ImageResponse, String> 
 }
 
 #[tauri::command]
-pub async fn image_ready(window: WebviewWindow, image_id: Option<String>) -> Result<(), String> {
+pub async fn image_ready(
+    window: WebviewWindow,
+    image_id: Option<String>,
+    failed: Option<bool>,
+) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = window.state::<CaptureState>();
         let _guard = state.gate.lock().map_err(|_| "Capture state unavailable")?;
@@ -536,6 +540,9 @@ pub async fn image_ready(window: WebviewWindow, image_id: Option<String>) -> Res
                 return Err("截图状态未知，请从主窗口重新打开截图。".into());
             };
             check_editor_generation(&window, Some(&image_id))?;
+            if failed.unwrap_or(false) {
+                crate::selection::dismiss(window.app_handle())?;
+            }
         }
         window
             .show()
