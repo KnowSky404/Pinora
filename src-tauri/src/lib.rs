@@ -1,3 +1,4 @@
+mod diagnostics;
 mod image_window;
 mod lifecycle;
 mod output;
@@ -313,6 +314,7 @@ fn set_preview_on_top(window: tauri::WebviewWindow, on_top: bool) -> Result<(), 
 }
 
 pub fn run() {
+    diagnostics::init();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -322,11 +324,26 @@ pub fn run() {
         .manage(settings::SettingsState::default())
         .manage(recent::RecentState::default())
         .setup(|app| {
+            diagnostics::record("setup.window.begin");
             image_window::configure_main(app)?;
+            diagnostics::record("setup.window.end");
+            diagnostics::record("setup.tray.begin");
             lifecycle::setup(app);
+            diagnostics::record("setup.tray.end");
+            diagnostics::record("setup.settings.begin");
             settings::setup(app);
+            diagnostics::record("setup.settings.end");
+            diagnostics::record("setup.recent.begin");
             recent::setup(app);
+            diagnostics::record("setup.recent.end");
             Ok(())
+        })
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main"
+                && payload.event() == tauri::webview::PageLoadEvent::Finished
+            {
+                diagnostics::record("webview.main.finished");
+            }
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
@@ -380,6 +397,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("Pinora desktop runtime failed")
         .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Ready) {
+                diagnostics::record("event_loop.ready");
+            }
             if let tauri::RunEvent::ExitRequested { api, .. } = event {
                 lifecycle::exit_requested(app, &api);
             }

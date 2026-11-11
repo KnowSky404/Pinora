@@ -270,8 +270,11 @@ pub fn setup(app: &App) {
 }
 
 fn initialize_plugin(app: AppHandle) {
+    crate::diagnostics::record("shortcuts.begin");
     let result = app.plugin(plugin()).map_err(|error| error.to_string());
-    std::thread::spawn(move || finish_initialization(app, result));
+    // Registration waits for the main thread; finish here before setup reads settings again.
+    finish_initialization(app, result);
+    crate::diagnostics::record("shortcuts.end");
 }
 
 fn finish_initialization(app: AppHandle, result: Result<(), String>) {

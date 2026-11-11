@@ -2,6 +2,12 @@
 
 本文件记录执行证据，不能以工作流配置替代工作流运行或真实设备验收。
 
+## Windows 空白窗口挂起修复（2026-11-11）
+
+用户设备事件记录出现 `Application Hang 1002` 和 `AppHangB1`。源码确认启动锁顺序存在死锁：快捷键初始化工作线程持有设置锁并等待主线程注册，主线程继续初始化近期图片时等待设置锁。现在在主线程完成快捷键初始化后再继续设置与近期图片初始化，避免这条循环等待。
+
+新增 Windows 启动日志 `%LOCALAPPDATA%\uk.knowsky.pinora\logs\startup.log`，只记录阶段、时间和进程号，并保留一份轮转日志。CI 启动检查从仅判断窗口句柄改为同时要求窗口响应、事件循环就绪和 WebView 加载完成，按本轮进程号和启动时间过滤日志。日志追加与轮转的独立 Rust 测试通过；Windows 交叉检查和实际设备复测以本轮构建报告为准，不能把用户设备故障已恢复写为已验证。
+
 ## 截图交互与近期图片迭代（2026-11-10）
 
 代码检查对象为 `3e1abbae8126591394b70dafbeb8e93fb98bdbb8`；范围见 [SPEC](specs/capture-workflow-recent-images.md)。Windows 打包流程另收录为[项目技能](../.agents/skills/pinora-windows-package/SKILL.md)，并通过技能结构校验。
