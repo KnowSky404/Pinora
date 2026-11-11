@@ -25,7 +25,7 @@ let root: Root;
 
 function button(text: string): HTMLButtonElement {
   const found = [...container.querySelectorAll("button")].find((item) =>
-    item.textContent?.includes(text),
+    (item.getAttribute("aria-label") ?? item.textContent)?.includes(text),
   );
   if (!found) throw new Error(`Button not found: ${text}`);
   return found;

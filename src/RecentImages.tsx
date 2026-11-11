@@ -283,57 +283,59 @@ export function RecentImages({
       )}
       {status && (
         <>
-          <div className="settings-fields">
-            <label>
-              最多暂存
-              <input
-                type="number"
-                min="1"
-                max="100"
-                step="1"
-                value={limit}
-                onChange={(event) => setLimit(event.target.value)}
-              />
-              张
-            </label>
-            <div className="toolbar">
-              <button disabled={busy} onClick={saveLimit}>
-                保存数量
-              </button>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  void run(() =>
-                    invoke<RecentStatus | null>("recent_set_limit", {
-                      limit: status.defaultLimit,
-                    }),
-                  )
-                }
-              >
-                恢复默认数量
-              </button>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  void run(() =>
-                    invoke<RecentStatus | null>("recent_choose_directory"),
-                  )
-                }
-              >
-                选择目录
-              </button>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  void run(() =>
-                    invoke<RecentStatus | null>("recent_choose_directory", {
-                      reset: true,
-                    }),
-                  )
-                }
-              >
-                恢复默认目录
-              </button>
+          <div className="settings-fields recent-settings">
+            <div className="setting-row">
+              <label>
+                最多暂存
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  step="1"
+                  value={limit}
+                  onChange={(event) => setLimit(event.target.value)}
+                />
+                张
+              </label>
+              <div className="toolbar">
+                <button disabled={busy} onClick={saveLimit}>
+                  保存数量
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    void run(() =>
+                      invoke<RecentStatus | null>("recent_set_limit", {
+                        limit: status.defaultLimit,
+                      }),
+                    )
+                  }
+                >
+                  恢复默认数量
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    void run(() =>
+                      invoke<RecentStatus | null>("recent_choose_directory"),
+                    )
+                  }
+                >
+                  选择目录
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    void run(() =>
+                      invoke<RecentStatus | null>("recent_choose_directory", {
+                        reset: true,
+                      }),
+                    )
+                  }
+                >
+                  恢复默认目录
+                </button>
+              </div>
             </div>
             <p className="hint recent-directory">
               暂存目录：{status.directory}

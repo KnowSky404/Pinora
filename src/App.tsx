@@ -278,7 +278,7 @@ export function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <span className="badge">本地优先 · 0.1</span>
+          <span className="badge">本地优先 · 0.2.0</span>
           <button
             disabled={!desktop}
             onClick={() =>
@@ -462,165 +462,199 @@ export function App() {
                 </p>
                 <div className="settings-fields">
                   <div className="settings-group" hidden={page !== "shortcuts"}>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={settingsDraft.shortcutEnabled}
-                        onChange={(event) =>
-                          setSettingsDraft({
-                            ...settingsDraft,
-                            shortcutEnabled: event.target.checked,
-                          })
+                    <div className="shortcut-setting">
+                      <div className="setting-row">
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={settingsDraft.shortcutEnabled}
+                            onChange={(event) =>
+                              setSettingsDraft({
+                                ...settingsDraft,
+                                shortcutEnabled: event.target.checked,
+                              })
+                            }
+                          />
+                          启用区域截图快捷键
+                        </label>
+                        <button
+                          className="reset-setting"
+                          aria-label="恢复截图快捷键默认设置"
+                          title="恢复截图快捷键默认设置"
+                          disabled={busy}
+                          onClick={() =>
+                            resetSettings(["shortcutEnabled", "shortcut"])
+                          }
+                        >
+                          恢复默认
+                        </button>
+                      </div>
+                      <ShortcutInput
+                        label="截图快捷键"
+                        value={settingsDraft.shortcut}
+                        onChange={(shortcut) =>
+                          setSettingsDraft({ ...settingsDraft, shortcut })
                         }
                       />
-                      启用区域截图快捷键
-                    </label>
-                    <ShortcutInput
-                      label="截图快捷键"
-                      value={settingsDraft.shortcut}
-                      onChange={(shortcut) =>
-                        setSettingsDraft({ ...settingsDraft, shortcut })
-                      }
-                    />
-                    <button
-                      disabled={busy}
-                      onClick={() =>
-                        resetSettings(["shortcutEnabled", "shortcut"])
-                      }
-                    >
-                      恢复截图快捷键默认设置
-                    </button>
-                    <p className="hint">
-                      默认 Windows 为 Ctrl+Shift+9，macOS 为
-                      Command+Shift+9；点击录制后按下组合键，也可勾选修饰键并选择按键。
-                      Windows 的 F12 为系统保留键，系统占用的快捷键无法绑定。
-                    </p>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={settingsDraft.pinShortcutEnabled}
-                        onChange={(event) =>
-                          setSettingsDraft({
-                            ...settingsDraft,
-                            pinShortcutEnabled: event.target.checked,
-                          })
+                      <p className="hint">
+                        默认 Windows 为 Ctrl+Shift+9，macOS 为
+                        Command+Shift+9；点击录制后按下组合键，也可勾选修饰键并选择按键。
+                        Windows 的 F12 为系统保留键，系统占用的快捷键无法绑定。
+                      </p>
+                    </div>
+                    <div className="shortcut-setting">
+                      <div className="setting-row">
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={settingsDraft.pinShortcutEnabled}
+                            onChange={(event) =>
+                              setSettingsDraft({
+                                ...settingsDraft,
+                                pinShortcutEnabled: event.target.checked,
+                              })
+                            }
+                          />
+                          启用贴图快捷键
+                        </label>
+                        <button
+                          className="reset-setting"
+                          aria-label="恢复贴图快捷键默认设置"
+                          title="恢复贴图快捷键默认设置"
+                          disabled={busy}
+                          onClick={() =>
+                            resetSettings(["pinShortcutEnabled", "pinShortcut"])
+                          }
+                        >
+                          恢复默认
+                        </button>
+                      </div>
+                      <ShortcutInput
+                        label="贴图快捷键"
+                        value={settingsDraft.pinShortcut}
+                        onChange={(pinShortcut) =>
+                          setSettingsDraft({ ...settingsDraft, pinShortcut })
                         }
                       />
-                      启用贴图快捷键
-                    </label>
-                    <ShortcutInput
-                      label="贴图快捷键"
-                      value={settingsDraft.pinShortcut}
-                      onChange={(pinShortcut) =>
-                        setSettingsDraft({ ...settingsDraft, pinShortcut })
-                      }
-                    />
-                    <button
-                      disabled={busy}
-                      onClick={() =>
-                        resetSettings(["pinShortcutEnabled", "pinShortcut"])
-                      }
-                    >
-                      恢复贴图快捷键默认设置
-                    </button>
-                    <p className="hint">
-                      贴图默认
-                      Ctrl/Command+Shift+0；截图操作栏打开时在原位贴图，否则读取剪贴板图片。快捷键格式同上。
-                      {settingsStatus.pinShortcutActive
-                        ? "贴图快捷键已生效。"
-                        : "贴图快捷键未启用或未生效。"}
-                    </p>
+                      <p className="hint">
+                        贴图默认
+                        Ctrl/Command+Shift+0；截图操作栏打开时在原位贴图，否则读取剪贴板图片。快捷键格式同上。
+                        {settingsStatus.pinShortcutActive
+                          ? "贴图快捷键已生效。"
+                          : "贴图快捷键未启用或未生效。"}
+                      </p>
+                    </div>
                   </div>
                   <div className="settings-group" hidden={page !== "output"}>
-                    <label>
-                      默认保存格式
-                      <select
-                        value={settingsDraft.defaultFormat}
-                        onChange={(event) =>
-                          setSettingsDraft({
-                            ...settingsDraft,
-                            defaultFormat: event.target
-                              .value as EditableSettings["defaultFormat"],
-                          })
-                        }
+                    <div className="setting-row">
+                      <label>
+                        默认保存格式
+                        <select
+                          value={settingsDraft.defaultFormat}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              defaultFormat: event.target
+                                .value as EditableSettings["defaultFormat"],
+                            })
+                          }
+                        >
+                          <option value="png">PNG</option>
+                          <option value="jpeg">JPG</option>
+                        </select>
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复默认保存格式"
+                        title="恢复默认保存格式"
+                        disabled={busy}
+                        onClick={() => resetSettings(["defaultFormat"])}
                       >
-                        <option value="png">PNG</option>
-                        <option value="jpeg">JPG</option>
-                      </select>
-                    </label>
-                    <button
-                      disabled={busy}
-                      onClick={() => resetSettings(["defaultFormat"])}
-                    >
-                      恢复默认保存格式
-                    </button>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={settingsDraft.alwaysOnTop}
-                        onChange={(event) =>
-                          setSettingsDraft({
-                            ...settingsDraft,
-                            alwaysOnTop: event.target.checked,
-                          })
-                        }
-                      />
-                      设置窗口默认置顶
-                    </label>
-                    <button
-                      disabled={busy}
-                      onClick={() => resetSettings(["alwaysOnTop"])}
-                    >
-                      恢复窗口置顶默认设置
-                    </button>
-                    <label>
-                      截图边框粗细
-                      <input
-                        type="number"
-                        min="1"
-                        max="12"
-                        step="1"
-                        value={settingsDraft.selectionBorderWidth}
-                        onChange={(event) =>
-                          setSettingsDraft({
-                            ...settingsDraft,
-                            selectionBorderWidth: Number(event.target.value),
-                          })
-                        }
-                      />
-                      像素
-                    </label>
-                    <button
-                      disabled={busy}
-                      onClick={() => resetSettings(["selectionBorderWidth"])}
-                    >
-                      恢复边框粗细默认设置
-                    </button>
-                    <label>
-                      截图边框颜色
-                      <input
-                        type="color"
-                        value={settingsDraft.selectionBorderColor}
-                        onChange={(event) =>
-                          setSettingsDraft({
-                            ...settingsDraft,
-                            selectionBorderColor: event.target.value,
-                          })
-                        }
-                      />
-                    </label>
-                    <button
-                      disabled={busy}
-                      onClick={() => resetSettings(["selectionBorderColor"])}
-                    >
-                      恢复边框颜色默认设置
-                    </button>
+                        恢复默认
+                      </button>
+                    </div>
+                    <div className="setting-row">
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.alwaysOnTop}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              alwaysOnTop: event.target.checked,
+                            })
+                          }
+                        />
+                        设置窗口默认置顶
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复窗口置顶默认设置"
+                        title="恢复窗口置顶默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["alwaysOnTop"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <div className="setting-row">
+                      <label>
+                        截图边框粗细
+                        <input
+                          type="number"
+                          min="1"
+                          max="12"
+                          step="1"
+                          value={settingsDraft.selectionBorderWidth}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              selectionBorderWidth: Number(event.target.value),
+                            })
+                          }
+                        />
+                        像素
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复边框粗细默认设置"
+                        title="恢复边框粗细默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["selectionBorderWidth"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <div className="setting-row">
+                      <label>
+                        截图边框颜色
+                        <input
+                          type="color"
+                          value={settingsDraft.selectionBorderColor}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              selectionBorderColor: event.target.value,
+                            })
+                          }
+                        />
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复边框颜色默认设置"
+                        title="恢复边框颜色默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["selectionBorderColor"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
                     <p className="hint">
                       边框保存后用于下一次截图的框选与操作栏，不会出现在复制、保存或贴图的图片中。
                     </p>
                   </div>
                 </div>
-                <div className="toolbar">
+                <div className="toolbar settings-actions">
                   <button
                     className="primary"
                     disabled={
@@ -690,7 +724,7 @@ export function App() {
         )}
         {page === "about" && (
           <section>
-            <h2>Pinora · 技术预览 0.1</h2>
+            <h2>Pinora · 技术预览 0.2.0</h2>
             <p>本地优先的截图与贴图工具。</p>
             <p>
               截图后直接使用图片下方的操作栏。贴图可拖动移动、滚轮缩放，双击或
