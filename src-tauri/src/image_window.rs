@@ -819,8 +819,56 @@ pub async fn pin_preview(
     .map_err(|error| error.to_string())?
 }
 
+#[cfg(target_os = "windows")]
+fn resize_pin(window: &WebviewWindow, position: [i32; 2], size: [u32; 2]) -> Result<(), String> {
+    let target = window.clone();
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    window
+        .run_on_main_thread(move || {
+            use windows::Win32::{
+                Foundation::{HWND, RECT},
+                UI::WindowsAndMessaging::{
+                    GetClientRect, GetWindowRect, SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER,
+                },
+            };
+            let result = (|| -> Result<(), String> {
+                let hwnd = HWND(target.hwnd().map_err(|error| error.to_string())?.0);
+                let mut outer = RECT::default();
+                let mut client = RECT::default();
+                // One native update keeps the image centre fixed while its client area resizes.
+                unsafe {
+                    GetWindowRect(hwnd, &mut outer).map_err(|error| error.to_string())?;
+                    GetClientRect(hwnd, &mut client).map_err(|error| error.to_string())?;
+                    SetWindowPos(
+                        hwnd,
+                        None,
+                        position[0],
+                        position[1],
+                        size[0] as i32 + (outer.right - outer.left) - client.right,
+                        size[1] as i32 + (outer.bottom - outer.top) - client.bottom,
+                        SWP_NOACTIVATE | SWP_NOZORDER,
+                    )
+                    .map_err(|error| error.to_string())
+                }
+            })();
+            let _ = sender.send(result);
+        })
+        .map_err(|error| error.to_string())?;
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .map_err(|_| "贴图缩放超时。".to_string())?
+}
+
+#[cfg(not(target_os = "windows"))]
+fn resize_pin(window: &WebviewWindow, position: [i32; 2], size: [u32; 2]) -> Result<(), String> {
+    window
+        .set_size(tauri::PhysicalSize::new(size[0], size[1]))
+        .and_then(|()| window.set_position(tauri::PhysicalPosition::new(position[0], position[1])))
+        .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
-pub async fn image_zoom(window: WebviewWindow, factor: f64) -> Result<(), String> {
+pub async fn image_zoom(window: WebviewWindow, factor: f64) -> Result<f64, String> {
     tauri::async_runtime::spawn_blocking(move || {
         if !window.label().starts_with("pin-") {
             return Err("Pin window required".into());
@@ -847,15 +895,7 @@ pub async fn image_zoom(window: WebviewWindow, factor: f64) -> Result<(), String
                 [image.width, image.height],
                 factor,
             )?;
-        let position = zoom.position;
-        let size = zoom.size;
-        window
-            .set_position(tauri::PhysicalPosition::new(position[0], position[1]))
-            .and_then(|()| window.set_size(tauri::PhysicalSize::new(size[0], size[1])))
-            .and_then(|()| {
-                window.set_position(tauri::PhysicalPosition::new(position[0], position[1]))
-            })
-            .map_err(|error| error.to_string())?;
+        resize_pin(&window, zoom.position, zoom.size)?;
         if let Some(pin) = windows
             .pins
             .lock()
@@ -864,7 +904,10 @@ pub async fn image_zoom(window: WebviewWindow, factor: f64) -> Result<(), String
         {
             pin.zoom = zoom;
         }
-        Ok(())
+        let actual = window.inner_size().map_err(|error| error.to_string())?;
+        Ok((f64::from(actual.width) / f64::from(image.width))
+            .min(f64::from(actual.height) / f64::from(image.height))
+            * 100.0)
     })
     .await
     .map_err(|error| error.to_string())?

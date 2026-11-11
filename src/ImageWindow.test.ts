@@ -19,6 +19,15 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 let container: HTMLDivElement;
 let root: Root;
+let nextFrame = 0;
+const frames = new Map<number, FrameRequestCallback>();
+async function flushFrame() {
+  await act(async () => {
+    const pending = [...frames.values()];
+    frames.clear();
+    for (const callback of pending) callback(0);
+  });
+}
 const image = {
   displayId: null,
   width: 200,
@@ -36,6 +45,12 @@ function button(name: string) {
 }
 beforeEach(() => {
   events.handlers.clear();
+  frames.clear();
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    frames.set(++nextFrame, callback);
+    return nextFrame;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     value: true,
     configurable: true,
@@ -52,6 +67,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
 });
 
 it("offers output beside the image and reports save cancellation and failure accurately", async () => {
@@ -427,10 +443,10 @@ it("zooms only pins and coalesces wheel movement while native resizing is pendin
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: true })),
   );
-  let finish: (() => void) | undefined;
+  let finish: ((percent: number) => void) | undefined;
   native.invoke.mockImplementation((command: string) =>
     command === "image_zoom"
-      ? new Promise<void>((resolve) => {
+      ? new Promise<number>((resolve) => {
           finish = resolve;
         })
       : Promise.resolve(),
@@ -446,6 +462,12 @@ it("zooms only pins and coalesces wheel movement while native resizing is pendin
   };
   await act(async () => {
     expect(wheel(-100).defaultPrevented).toBe(true);
+  });
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "image_zoom"),
+  ).toHaveLength(0);
+  await flushFrame();
+  await act(async () => {
     wheel(100);
     wheel(100);
   });
@@ -454,13 +476,16 @@ it("zooms only pins and coalesces wheel movement while native resizing is pendin
   );
   expect(calls).toHaveLength(1);
   expect(calls[0][1].factor).toBeGreaterThan(1);
-  await act(async () => finish?.());
+  await act(async () => finish?.(110));
+  expect(container.querySelector(".pin-zoom")?.textContent).toBe("110%");
+  await flushFrame();
   calls = native.invoke.mock.calls.filter(
     ([command]) => command === "image_zoom",
   );
   expect(calls).toHaveLength(2);
   expect(calls[1][1].factor).toBeLessThan(1);
-  await act(async () => finish?.());
+  await act(async () => finish?.(30));
+  expect(container.querySelector(".pin-zoom")?.textContent).toBe("30%");
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: false })),
   );
@@ -499,6 +524,7 @@ it("clears a recovered pin zoom error without hiding an image initialization err
   await act(async () => {
     zoom();
   });
+  await flushFrame();
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "缩放失败",
   );
@@ -506,6 +532,7 @@ it("clears a recovered pin zoom error without hiding an image initialization err
   await act(async () => {
     zoom();
   });
+  await flushFrame();
   expect(container.querySelector('[role="alert"]')).toBeNull();
   expect(container.querySelector("img")).not.toBeNull();
 
@@ -517,6 +544,7 @@ it("clears a recovered pin zoom error without hiding an image initialization err
   await act(async () => {
     zoom();
   });
+  await flushFrame();
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "图片无法读取",
   );
@@ -586,5 +614,48 @@ it("reports decode failure with its current identity so native code can release 
   });
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "图片无法显示",
+  );
+});
+
+it("combines a wheel burst in one frame and cancels pending zoom when the pin is replaced", async () => {
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(command === "image_init" ? image : 100),
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const wheel = (deltaY: number) =>
+    container.firstElementChild?.dispatchEvent(
+      new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }),
+    );
+  await act(async () => {
+    wheel(-100);
+    wheel(100);
+  });
+  await flushFrame();
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "image_zoom",
+    expect.anything(),
+  );
+  await act(async () => {
+    wheel(-1);
+    wheel(-1);
+    wheel(-1);
+  });
+  await flushFrame();
+  expect(native.invoke).toHaveBeenCalledWith("image_zoom", {
+    factor: Math.exp(0.003),
+  });
+  native.invoke.mockClear();
+  await act(async () => {
+    wheel(-100);
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await flushFrame();
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "image_zoom",
+    expect.anything(),
   );
 });

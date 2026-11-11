@@ -71,6 +71,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [image, setImage] = useState<ImageCapture>();
   const [error, setError] = useState("");
   const [zoomError, setZoomError] = useState("");
+  const [zoomPercent, setZoomPercent] = useState<number>();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [canSkipCopy, setCanSkipCopy] = useState(false);
@@ -129,34 +130,55 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     if (!pinned) return;
     const element = surface.current;
     let active = true;
-    let factor = 1;
+    let delta = 0;
     let zooming = false;
+    let frame = 0;
+    function schedule() {
+      if (active && !zooming && !frame && delta !== 0)
+        frame = requestAnimationFrame(() => void zoom());
+    }
     async function zoom() {
-      if (zooming) return;
+      frame = 0;
+      if (!active || delta === 0) return;
       zooming = true;
+      const factor = Math.exp(-delta / 1000);
+      delta = 0;
       try {
-        while (active && factor !== 1) {
-          const next = factor;
-          factor = 1;
-          await invoke("image_zoom", { factor: next });
-          if (active) setZoomError("");
+        const percent = await invoke<number>("image_zoom", { factor });
+        if (active) {
+          setZoomError("");
+          setZoomPercent(percent);
         }
       } catch (cause) {
-        factor = 1;
+        delta = 0;
         if (active) setZoomError(String(cause));
       } finally {
         zooming = false;
+        schedule();
       }
     }
     function wheel(event: WheelEvent) {
       event.preventDefault();
-      if (event.deltaY === 0) return;
-      factor *= Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) / 1000);
-      void zoom();
+      if (!Number.isFinite(event.deltaY) || event.deltaY === 0) return;
+      const unit =
+        event.deltaMode === 1
+          ? 16
+          : event.deltaMode === 2
+            ? element!.clientHeight
+            : 1;
+      delta = Math.max(
+        -10000,
+        Math.min(
+          10000,
+          delta + Math.max(-100, Math.min(100, event.deltaY * unit)),
+        ),
+      );
+      schedule();
     }
     element?.addEventListener("wheel", wheel, { passive: false });
     return () => {
       active = false;
+      cancelAnimationFrame(frame);
       element?.removeEventListener("wheel", wheel);
     };
   }, [pinned]);
@@ -474,6 +496,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             )}
           </div>
         </div>
+      )}
+      {pinned && zoomPercent !== undefined && (
+        <output className="pin-zoom" aria-label="贴图缩放比例">
+          {Math.round(zoomPercent)}%
+        </output>
       )}
       {pinned && (error || zoomError) && (
         <div className="pin-error" role="alert">

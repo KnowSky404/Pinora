@@ -372,6 +372,32 @@ mod tests {
     }
 
     #[test]
+    fn pin_zoom_round_trip_keeps_the_dragged_negative_coordinate_anchor() {
+        let image = [601, 403];
+        let mut zoom = PinZoom::new([-1919, -201], image, image).unwrap();
+        let factor = (-0.003_f64).exp();
+        for _ in 0..100 {
+            zoom = zoom
+                .zoomed(zoom.position, zoom.size, image, factor)
+                .unwrap();
+        }
+        for _ in 0..100 {
+            zoom = zoom
+                .zoomed(zoom.position, zoom.size, image, 1.0 / factor)
+                .unwrap();
+        }
+        assert_eq!(zoom.size, image);
+        assert_eq!(zoom.position, [-1919, -201]);
+        let dragged = zoom.zoomed([-1019, 99], zoom.size, image, 1.1).unwrap();
+        assert_eq!(dragged.center, [-718.5, 300.5]);
+        assert!(
+            (f64::from(dragged.position[0]) + f64::from(dragged.size[0]) / 2.0 - dragged.center[0])
+                .abs()
+                <= 0.5
+        );
+    }
+
+    #[test]
     fn pin_zoom_reconciles_native_dpi_resizing_and_dragging() {
         let image = [600, 400];
         let zoom = PinZoom::new([0, 0], image, image).unwrap();
