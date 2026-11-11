@@ -474,6 +474,54 @@ it("zooms only pins and coalesces wheel movement while native resizing is pendin
   );
 });
 
+it("clears a recovered pin zoom error without hiding an image initialization error", async () => {
+  let failZoom = true;
+  let failImage = false;
+  native.invoke.mockImplementation((command: string) => {
+    if (command === "image_init")
+      return Promise.resolve(
+        failImage ? { imageId: null, error: "图片无法读取" } : image,
+      );
+    if (command === "image_zoom" && failZoom) return Promise.reject("缩放失败");
+    return Promise.resolve();
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const zoom = () =>
+    container.firstElementChild?.dispatchEvent(
+      new WheelEvent("wheel", {
+        deltaY: -100,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  await act(async () => {
+    zoom();
+  });
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "缩放失败",
+  );
+  failZoom = false;
+  await act(async () => {
+    zoom();
+  });
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.querySelector("img")).not.toBeNull();
+
+  failImage = true;
+  await act(async () => events.handlers.get("pinora://preview-changed")?.());
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "图片无法读取",
+  );
+  await act(async () => {
+    zoom();
+  });
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "图片无法读取",
+  );
+});
+
 it("uses the native image and floating toolbar bounds and labels every icon", async () => {
   native.invoke.mockImplementation((command: string) =>
     Promise.resolve(

@@ -70,6 +70,7 @@ type RecentFeedback = {
 export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [image, setImage] = useState<ImageCapture>();
   const [error, setError] = useState("");
+  const [zoomError, setZoomError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [canSkipCopy, setCanSkipCopy] = useState(false);
@@ -138,10 +139,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           const next = factor;
           factor = 1;
           await invoke("image_zoom", { factor: next });
+          if (active) setZoomError("");
         }
       } catch (cause) {
         factor = 1;
-        if (active) setError(String(cause));
+        if (active) setZoomError(String(cause));
       } finally {
         zooming = false;
       }
@@ -473,9 +475,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           </div>
         </div>
       )}
-      {pinned && error && (
+      {pinned && (error || zoomError) && (
         <div className="pin-error" role="alert">
-          {error}
+          {error || zoomError}
           <button onClick={() => close()}>关闭</button>
         </div>
       )}

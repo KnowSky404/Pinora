@@ -893,7 +893,7 @@ pub fn image_context_menu(window: WebviewWindow) -> Result<(), String> {
     window.popup_menu(&menu).map_err(|error| error.to_string())
 }
 
-fn clipboard_pin(app: &AppHandle) -> Result<(), String> {
+fn clipboard_pin(app: &AppHandle, from_shortcut: bool) -> Result<(), String> {
     let state = app.state::<CaptureState>();
     let _guard = state
         .gate
@@ -902,9 +902,11 @@ fn clipboard_pin(app: &AppHandle) -> Result<(), String> {
     if crate::lifecycle::is_quitting(app) {
         return Err("The application is exiting".into());
     }
-    if let Some(editor) = app.get_webview_window("editor") {
-        if editor.is_visible().map_err(|error| error.to_string())? {
-            return pin_current_editor(app, &editor);
+    if from_shortcut {
+        if let Some(editor) = app.get_webview_window("editor") {
+            if editor.is_visible().map_err(|error| error.to_string())? {
+                return pin_current_editor(app, &editor);
+            }
         }
     }
     let retained = retained_bytes(app)?;
@@ -927,7 +929,7 @@ fn clipboard_pin(app: &AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn pin_clipboard(app: AppHandle) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || clipboard_pin(&app))
+    tauri::async_runtime::spawn_blocking(move || clipboard_pin(&app, false))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -935,7 +937,7 @@ pub async fn pin_clipboard(app: AppHandle) -> Result<(), String> {
 pub fn request_clipboard_pin(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Err(error) = clipboard_pin(&app) {
+        if let Err(error) = clipboard_pin(&app, true) {
             app.dialog()
                 .message(error)
                 .title("无法贴图")

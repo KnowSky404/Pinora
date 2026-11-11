@@ -77,14 +77,14 @@ impl PinZoom {
         if size.contains(&0) || image.contains(&0) {
             return Err("Invalid image zoom".into());
         }
-        let axis = usize::from(image[1] > image[0]);
         Ok(Self {
             position,
             size,
             center: std::array::from_fn(|axis| {
                 f64::from(position[axis]) + f64::from(size[axis]) / 2.0
             }),
-            scale: f64::from(size[axis]) / f64::from(image[axis]),
+            scale: (f64::from(size[0]) / f64::from(image[0]))
+                .min(f64::from(size[1]) / f64::from(image[1])),
         })
     }
 
@@ -129,7 +129,8 @@ fn zoom_bounds(
         return Err("Invalid image zoom".into());
     }
     let maximum = 8.0_f64.min(32768.0 / f64::from(image[0].max(image[1])));
-    let scale = (current_scale * factor).clamp(0.1_f64.min(maximum), maximum);
+    let minimum = 1.0 / f64::from(image[0].max(image[1]));
+    let scale = (current_scale * factor).clamp(minimum, maximum);
     let target = image.map(|dimension| (f64::from(dimension) * scale).round().max(1.0) as u32);
     let origin = std::array::from_fn(|axis| {
         (center[axis] - f64::from(target[axis]) / 2.0)
@@ -319,7 +320,7 @@ mod tests {
         );
         assert_eq!(
             zoom_bounds([0.0, 0.0], [600, 400], 1.0, 0.001).unwrap().1,
-            [60, 40]
+            [1, 1]
         );
         assert_eq!(
             zoom_bounds([0.0, 0.0], [600, 400], 1.0, 100.0).unwrap().1,
@@ -366,6 +367,23 @@ mod tests {
         let dragged = zoom.zoomed([100, 200], image, image, 2.0).unwrap();
         assert_eq!(dragged.size, [1200, 800]);
         assert_eq!(dragged.position, [-200, 0]);
+    }
+
+    #[test]
+    fn pin_zoom_uses_contained_pixels_and_can_shrink_an_initially_tiny_fit() {
+        for size in [[360, 100], [100, 360]] {
+            let image = [100, 100];
+            let zoom = PinZoom::new([0, 0], size, image).unwrap();
+            assert_eq!(zoom.scale, 1.0);
+            let smaller = zoom.zoomed(zoom.position, zoom.size, image, 0.9).unwrap();
+            assert_eq!(smaller.size, [90, 90]);
+            assert_eq!(smaller.center, zoom.center);
+        }
+        let zoom = PinZoom::new([0, 0], [20, 1], [10000, 100]).unwrap();
+        let smaller = zoom
+            .zoomed(zoom.position, zoom.size, [10000, 100], 0.9)
+            .unwrap();
+        assert_eq!(smaller.size, [18, 1]);
     }
 
     #[test]
