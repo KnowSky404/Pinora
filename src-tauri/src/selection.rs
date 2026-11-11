@@ -472,6 +472,8 @@ fn verify_window_bounds(window: &WebviewWindow, expected: Rect) -> Result<(), St
 pub async fn selection_ready(
     window: WebviewWindow,
     session_id: u32,
+    decode_ms: Option<u32>,
+    viewport_ms: Option<u32>,
     state: State<'_, CaptureState>,
 ) -> Result<(), String> {
     selection_window(&window)?;
@@ -480,12 +482,20 @@ pub async fn selection_ready(
         let result = (|| -> Result<(), String> {
             let bounds = broker.bounds(session_id)?;
             crate::diagnostics::record("capture.overlay.loaded");
+            if let (Some(decode_ms), Some(viewport_ms)) = (decode_ms, viewport_ms) {
+                crate::diagnostics::record(&format!(
+                    "capture.overlay.decoded decode_ms={decode_ms} viewport_ms={viewport_ms}"
+                ));
+            }
             verify_window_bounds(&window, bounds)?;
-            window
-                .show()
-                .and_then(|()| window.set_focus())
-                .map_err(|error| error.to_string())?;
+            crate::diagnostics::record("capture.overlay.bounds.ready");
+            crate::diagnostics::record("capture.overlay.show.begin");
+            window.show().map_err(|error| error.to_string())?;
+            crate::diagnostics::record("capture.overlay.show.end");
+            window.set_focus().map_err(|error| error.to_string())?;
+            crate::diagnostics::record("capture.overlay.focus.requested");
             verify_window_bounds(&window, broker.bounds(session_id)?)?;
+            crate::diagnostics::record("capture.overlay.bounds.confirmed");
             let deadline = std::time::Instant::now() + Duration::from_secs(2);
             while !window.is_focused().map_err(|error| error.to_string())? {
                 if std::time::Instant::now() >= deadline {
@@ -493,6 +503,7 @@ pub async fn selection_ready(
                 }
                 std::thread::sleep(Duration::from_millis(16));
             }
+            crate::diagnostics::record("capture.overlay.focus.ready");
             broker.ready(session_id)?;
             crate::diagnostics::record("capture.overlay.shown");
             if !window.is_focused().map_err(|error| error.to_string())? {

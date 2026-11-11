@@ -95,6 +95,9 @@ function SelectionSession({ info }: { info: SelectionInfo }) {
   const [pixelRatio, setPixelRatio] = useState(window.devicePixelRatio);
   const background = useRef<HTMLDivElement>(null);
   const ready = useRef(false);
+  const timings = useRef<{ decodeMs: number; viewportStarted: number } | null>(
+    null,
+  );
   const finished = useRef(false);
   function finish(
     selection: { start: Point; end: Point } | null,
@@ -117,8 +120,15 @@ function SelectionSession({ info }: { info: SelectionInfo }) {
   useEffect(() => {
     let active = true;
     const images = [...(background.current?.querySelectorAll("img") ?? [])];
+    const decodeStarted = performance.now();
     void Promise.all(images.map((image) => image.decode()))
       .then(async () => {
+        if (!active) return;
+        const decodedAt = performance.now();
+        const timing = (timings.current ??= {
+          decodeMs: Math.round(decodedAt - decodeStarted),
+          viewportStarted: decodedAt,
+        });
         // WebView2 can resize after the HWND; innerWidth/Height round to whole CSS pixels.
         const deadline = performance.now() + 2000;
         while (
@@ -146,7 +156,11 @@ function SelectionSession({ info }: { info: SelectionInfo }) {
         }
         if (active && !ready.current) {
           ready.current = true;
-          await invoke("selection_ready", { sessionId: info.sessionId });
+          await invoke("selection_ready", {
+            sessionId: info.sessionId,
+            decodeMs: timing.decodeMs,
+            viewportMs: Math.round(performance.now() - timing.viewportStarted),
+          });
         }
       })
       .catch((cause: unknown) => {

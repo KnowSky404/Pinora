@@ -79,6 +79,7 @@ pub fn init() {
         }
     }
     record("process.start");
+    record(concat!("build.version=", env!("CARGO_PKG_VERSION")));
 }
 
 /// Start only while holding the capture gate so rejected requests cannot replace this trace.

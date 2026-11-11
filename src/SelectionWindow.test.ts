@@ -33,9 +33,14 @@ it("shows the frozen screens and finishes on mouse release without duplicate Ent
   expect(container.querySelector("img")?.getAttribute("src")).toContain(
     "first",
   );
-  expect(native.invoke).toHaveBeenCalledWith("selection_ready", {
-    sessionId: 7,
-  });
+  expect(native.invoke).toHaveBeenCalledWith(
+    "selection_ready",
+    expect.objectContaining({
+      sessionId: 7,
+      decodeMs: expect.any(Number),
+      viewportMs: expect.any(Number),
+    }),
+  );
   const surface = container.querySelector<HTMLDivElement>('[role="dialog"]')!;
   surface.setPointerCapture = () => {};
   surface.getBoundingClientRect = () => ({
@@ -248,9 +253,14 @@ it("maps dual 1080p screens directly at Windows 125% DPI", async () => {
   expect(rightScreen.style.left).toBe("1536px");
   expect(rightScreen.style.width).toBe("1536px");
   expect(rightScreen.style.height).toBe("864px");
-  expect(native.invoke).toHaveBeenCalledWith("selection_ready", {
-    sessionId: 12,
-  });
+  expect(native.invoke).toHaveBeenCalledWith(
+    "selection_ready",
+    expect.objectContaining({
+      sessionId: 12,
+      decodeMs: expect.any(Number),
+      viewportMs: expect.any(Number),
+    }),
+  );
   await act(async () => root.unmount());
   container.remove();
   Object.defineProperties(window, {
@@ -291,9 +301,10 @@ it("rejects a mismatched physical viewport instead of stretching a frozen screen
   vi.useFakeTimers();
   await act(async () => root.render(createElement(SelectionWindow)));
   await act(async () => vi.advanceTimersByTimeAsync(2100));
-  expect(native.invoke).not.toHaveBeenCalledWith("selection_ready", {
-    sessionId: 20,
-  });
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "selection_ready",
+    expect.objectContaining({ sessionId: 20 }),
+  );
   expect(native.invoke).toHaveBeenCalledWith("selection_finish", {
     sessionId: 20,
     selection: null,
@@ -344,9 +355,10 @@ it("ignores an initialization response arriving after its clear acknowledgement"
     }),
   );
   expect(container.querySelector("img")).toBeNull();
-  expect(native.invoke).not.toHaveBeenCalledWith("selection_ready", {
-    sessionId: 30,
-  });
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "selection_ready",
+    expect.objectContaining({ sessionId: 30 }),
+  );
   await act(async () => root.unmount());
   container.remove();
 });
@@ -392,9 +404,14 @@ it("accepts whole CSS-pixel viewport rounding at Windows 350% DPI", async () => 
   expect(parseFloat(container.querySelector("img")!.style.width)).toBeCloseTo(
     6400 / 3.5,
   );
-  expect(native.invoke).toHaveBeenCalledWith("selection_ready", {
-    sessionId: 35,
-  });
+  expect(native.invoke).toHaveBeenCalledWith(
+    "selection_ready",
+    expect.objectContaining({
+      sessionId: 35,
+      decodeMs: expect.any(Number),
+      viewportMs: expect.any(Number),
+    }),
+  );
   expect(native.invoke).not.toHaveBeenCalledWith("selection_finish", {
     sessionId: 35,
     selection: null,
@@ -407,4 +424,77 @@ it("accepts whole CSS-pixel viewport rounding at Windows 350% DPI", async () => 
     innerWidth: { value: width, configurable: true },
     innerHeight: { value: height, configurable: true },
   });
+});
+
+it("reports image decode and physical viewport wait separately in whole milliseconds", async () => {
+  native.invoke.mockReset();
+  native.listen.mockResolvedValue(() => {});
+  const ratio = window.devicePixelRatio;
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const decode = HTMLImageElement.prototype.decode;
+  let decoded: () => void = () => {};
+  HTMLImageElement.prototype.decode = () =>
+    new Promise<void>((resolve) => {
+      decoded = resolve;
+    });
+  let now = 0;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+  Object.defineProperties(window, {
+    devicePixelRatio: { value: 1, configurable: true },
+    innerWidth: { value: 320, configurable: true },
+    innerHeight: { value: 200, configurable: true },
+  });
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(
+      command === "selection_init"
+        ? {
+            sessionId: 37,
+            border: { width: 1, color: "#ffffff" },
+            physicalPixels: true,
+            desktop: { x: 0, y: 0, width: 400, height: 200 },
+            displays: [
+              { x: 0, y: 0, width: 400, height: 200, pngBase64: "timed" },
+            ],
+            initialCursor: { x: 0, y: 0 },
+          }
+        : undefined,
+    ),
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(SelectionWindow)));
+    now = 12.4;
+    await act(async () => decoded());
+    expect(
+      native.invoke.mock.calls.filter(
+        ([command]) => command === "selection_ready",
+      ),
+    ).toHaveLength(0);
+    now = 28.7;
+    Object.defineProperty(window, "innerWidth", {
+      value: 400,
+      configurable: true,
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(16));
+    expect(native.invoke).toHaveBeenCalledWith("selection_ready", {
+      sessionId: 37,
+      decodeMs: 12,
+      viewportMs: 16,
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    clock.mockRestore();
+    vi.useRealTimers();
+    HTMLImageElement.prototype.decode = decode;
+    Object.defineProperties(window, {
+      devicePixelRatio: { value: ratio, configurable: true },
+      innerWidth: { value: width, configurable: true },
+      innerHeight: { value: height, configurable: true },
+    });
+  }
 });
