@@ -135,6 +135,6 @@
 
 新增阶段日志使用现有 `%LOCALAPPDATA%\uk.knowsky.pinora\logs\startup.log`，仅记录时间戳/进程和阶段名，不记录截图内容：`capture.shortcut.received` → `capture.snapshot.begin` → `capture.wgc.start/device.ready/frame.ready/readback.end` → `capture.snapshot.end` → `capture.background.end` → `capture.overlay.requested/loaded/shown`。`capture.result.encoded` 包含用户完成框选后的输出编码阶段，不应计入快捷键至选区可交互的耗时。WGC 仍每次创建 device/session，本轮没有改采样、降分辨率、改有损格式或复用旧截图；不能以本地/交叉编译证明达到 Snipaste 延迟或已消除 Windows 实机偏移、混合 DPI 问题。
 
-本地审查发现并修复了取消后预算滞留、跨 DPI 贴图二次缩放、精细滚轮取整丢步三项问题。贴图先移动到目标屏幕再设置物理尺寸，缩放单独保存浮点倍率；公共测试覆盖连续微小滚轮输入与窄图，选择会话测试覆盖清理确认及旧确认隔离。
+本地审查发现并修复了取消后预算滞留、跨 DPI 贴图二次缩放及缩放倍率过时、精细滚轮取整丢步及中心漂移。贴图先移动到目标屏幕再设置物理尺寸，缩放单独保存浮点倍率与中心；原生尺寸变化时重新校准倍率，拖动时平移缩放中心。公共测试覆盖连续微小滚轮输入、窄图、中心稳定与 DPI 重校准，选择会话测试覆盖清理确认及旧确认隔离。
 
 本轮检查、截图和打包报告保存在 `/path/to/local-workspace`。Windows 包的最终源提交、NSIS/PE 检查和下载回读哈希由其中 `build-report.json`、上传回执分别记录；无签名、Windows 安装启动及真实截图验收以实际证据为准，交叉编译不等于真机通过。未触发 tag/手动 Actions，不宣称 CI 或 macOS 构建通过。

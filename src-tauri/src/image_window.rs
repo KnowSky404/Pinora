@@ -11,7 +11,7 @@ use pinora_core::{
     capture::{preview_memory, CaptureSource, CapturedImage},
     output::encode_preview_png,
     selection::Rect,
-    window::{editor_layout, image_size, settings_size, EditorLayout},
+    window::{editor_layout, image_size, settings_size, EditorLayout, PinZoom},
 };
 use serde::Serialize;
 use tauri::{
@@ -24,7 +24,7 @@ use crate::{CaptureResponse, CaptureState};
 
 struct Pin {
     image: Arc<CapturedImage>,
-    scale: f64,
+    zoom: PinZoom,
 }
 
 #[derive(Default)]
@@ -713,25 +713,29 @@ fn pin(app: &AppHandle, image: Arc<CapturedImage>, bounds: Option<Rect>) -> Resu
             label.clone(),
             Pin {
                 image: image.clone(),
-                scale: 1.0,
+                zoom: PinZoom::new(
+                    [0, 0],
+                    [image.width, image.height],
+                    [image.width, image.height],
+                )?,
             },
         );
     }
     let configure = || -> Result<(), String> {
         let window = create(app, &label, &image, false, bounds)?;
         let size = window.inner_size().map_err(|error| error.to_string())?;
-        let scale = if image.width >= image.height {
-            f64::from(size.width) / f64::from(image.width)
-        } else {
-            f64::from(size.height) / f64::from(image.height)
-        };
+        let position = window.outer_position().map_err(|error| error.to_string())?;
         if let Some(pin) = state
             .pins
             .lock()
             .map_err(|_| "Pin state unavailable")?
             .get_mut(&label)
         {
-            pin.scale = scale;
+            pin.zoom = PinZoom::new(
+                [position.x, position.y],
+                [size.width, size.height],
+                [image.width, image.height],
+            )?;
         }
         Ok(())
     };
@@ -821,20 +825,21 @@ pub async fn image_zoom(window: WebviewWindow, factor: f64) -> Result<(), String
         let position = window.outer_position().map_err(|error| error.to_string())?;
         let size = window.inner_size().map_err(|error| error.to_string())?;
         let windows = window.state::<ImageWindows>();
-        let current_scale = windows
+        let zoom = windows
             .pins
             .lock()
             .map_err(|_| "Pin state unavailable")?
             .get(window.label())
-            .map(|pin| pin.scale)
-            .ok_or("贴图已经关闭。")?;
-        let (position, size, scale) = pinora_core::window::zoom_bounds(
-            [position.x, position.y],
-            [size.width, size.height],
-            [image.width, image.height],
-            current_scale,
-            factor,
-        )?;
+            .map(|pin| pin.zoom)
+            .ok_or("贴图已经关闭。")?
+            .zoomed(
+                [position.x, position.y],
+                [size.width, size.height],
+                [image.width, image.height],
+                factor,
+            )?;
+        let position = zoom.position;
+        let size = zoom.size;
         window
             .set_position(tauri::PhysicalPosition::new(position[0], position[1]))
             .and_then(|()| window.set_size(tauri::PhysicalSize::new(size[0], size[1])))
@@ -848,7 +853,7 @@ pub async fn image_zoom(window: WebviewWindow, factor: f64) -> Result<(), String
             .map_err(|_| "Pin state unavailable")?
             .get_mut(window.label())
         {
-            pin.scale = scale;
+            pin.zoom = zoom;
         }
         Ok(())
     })

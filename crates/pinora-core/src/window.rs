@@ -64,10 +64,57 @@ pub fn image_size(image: [u32; 2], work: [f64; 2], scale: f64, toolbar: bool) ->
     [width, f64::from(image[1]) / scale * factor + bar]
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct PinZoom {
+    pub position: [i32; 2],
+    pub size: [u32; 2],
+    center: [f64; 2],
+    scale: f64,
+}
+
+impl PinZoom {
+    pub fn new(position: [i32; 2], size: [u32; 2], image: [u32; 2]) -> Result<Self, String> {
+        if size.contains(&0) || image.contains(&0) {
+            return Err("Invalid image zoom".into());
+        }
+        let axis = usize::from(image[1] > image[0]);
+        Ok(Self {
+            position,
+            size,
+            center: std::array::from_fn(|axis| {
+                f64::from(position[axis]) + f64::from(size[axis]) / 2.0
+            }),
+            scale: f64::from(size[axis]) / f64::from(image[axis]),
+        })
+    }
+
+    pub fn zoomed(
+        self,
+        position: [i32; 2],
+        size: [u32; 2],
+        image: [u32; 2],
+        factor: f64,
+    ) -> Result<Self, String> {
+        let mut next = if size != self.size {
+            // Native DPI resizing changes the displayed scale independently of wheel input.
+            Self::new(position, size, image)?
+        } else {
+            Self {
+                center: std::array::from_fn(|axis| {
+                    self.center[axis] + f64::from(position[axis]) - f64::from(self.position[axis])
+                }),
+                ..self
+            }
+        };
+        (next.position, next.size, next.scale) =
+            zoom_bounds(next.center, image, next.scale, factor)?;
+        Ok(next)
+    }
+}
+
 /// Resize the view around its centre; the encoded source pixels remain untouched.
-pub fn zoom_bounds(
-    position: [i32; 2],
-    size: [u32; 2],
+fn zoom_bounds(
+    center: [f64; 2],
     image: [u32; 2],
     current_scale: f64,
     factor: f64,
@@ -76,7 +123,7 @@ pub fn zoom_bounds(
         || factor <= 0.0
         || !current_scale.is_finite()
         || current_scale <= 0.0
-        || size.contains(&0)
+        || center.iter().any(|value| !value.is_finite())
         || image.contains(&0)
     {
         return Err("Invalid image zoom".into());
@@ -85,8 +132,9 @@ pub fn zoom_bounds(
     let scale = (current_scale * factor).clamp(0.1_f64.min(maximum), maximum);
     let target = image.map(|dimension| (f64::from(dimension) * scale).round().max(1.0) as u32);
     let origin = std::array::from_fn(|axis| {
-        (i64::from(position[axis]) + (i64::from(size[axis]) - i64::from(target[axis])) / 2)
-            .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+        (center[axis] - f64::from(target[axis]) / 2.0)
+            .round()
+            .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
     });
     Ok((origin, target, scale))
 }
@@ -266,40 +314,58 @@ mod tests {
     #[test]
     fn pin_zoom_preserves_centre_and_aspect_and_rejects_invalid_input() {
         assert_eq!(
-            zoom_bounds([-100, 20], [600, 400], [600, 400], 1.0, 1.5).unwrap(),
+            zoom_bounds([200.0, 220.0], [600, 400], 1.0, 1.5).unwrap(),
             ([-250, -80], [900, 600], 1.5)
         );
         assert_eq!(
-            zoom_bounds([0, 0], [600, 400], [600, 400], 1.0, 0.001)
-                .unwrap()
-                .1,
+            zoom_bounds([0.0, 0.0], [600, 400], 1.0, 0.001).unwrap().1,
             [60, 40]
         );
         assert_eq!(
-            zoom_bounds([0, 0], [600, 400], [600, 400], 1.0, 100.0)
-                .unwrap()
-                .1,
+            zoom_bounds([0.0, 0.0], [600, 400], 1.0, 100.0).unwrap().1,
             [4800, 3200]
         );
         for factor in [f64::NAN, f64::INFINITY, 0.0, -1.0] {
-            assert!(zoom_bounds([0, 0], [600, 400], [600, 400], 1.0, factor).is_err());
+            assert!(zoom_bounds([0.0, 0.0], [600, 400], 1.0, factor).is_err());
         }
-        assert!(zoom_bounds([0, 0], [0, 400], [600, 400], 1.0, 1.0).is_err());
+        assert!(zoom_bounds([f64::NAN, 0.0], [600, 400], 1.0, 1.0).is_err());
+        assert!(zoom_bounds([0.0, 0.0], [0, 400], 1.0, 1.0).is_err());
     }
 
     #[test]
-    fn precision_wheel_accumulates_and_narrow_images_keep_zooming() {
+    fn precision_wheel_accumulates_and_narrow_images_keep_their_centre() {
         for image in [[200, 100], [1, 1000]] {
-            let mut position = [0, 0];
-            let mut size = image;
-            let mut scale = 1.0;
+            let center = image.map(|dimension| f64::from(dimension) / 2.0);
+            let mut zoom = PinZoom::new([0, 0], image, image).unwrap();
             for _ in 0..200 {
-                (position, size, scale) =
-                    zoom_bounds(position, size, image, scale, (-0.001_f64).exp()).unwrap();
+                zoom = zoom
+                    .zoomed(zoom.position, zoom.size, image, (-0.001_f64).exp())
+                    .unwrap();
+                for (axis, expected) in center.iter().enumerate() {
+                    assert!(
+                        (f64::from(zoom.position[axis]) + f64::from(zoom.size[axis]) / 2.0
+                            - expected)
+                            .abs()
+                            <= 0.5
+                    );
+                }
             }
-            assert!(size[1] < (f64::from(image[1]) * 0.83) as u32);
-            assert!((scale - (-0.2_f64).exp()).abs() < 1e-12);
+            assert!(zoom.size[1] < (f64::from(image[1]) * 0.83) as u32);
+            assert!((zoom.scale - (-0.2_f64).exp()).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn pin_zoom_reconciles_native_dpi_resizing_and_dragging() {
+        let image = [600, 400];
+        let zoom = PinZoom::new([0, 0], image, image).unwrap();
+        let resized = zoom.zoomed([2000, 100], [1200, 800], image, 1.1).unwrap();
+        assert_eq!(resized.size, [1320, 880]);
+        assert_eq!(resized.position, [1940, 60]);
+        assert_eq!(resized.center, [2600.0, 500.0]);
+        let dragged = zoom.zoomed([100, 200], image, image, 2.0).unwrap();
+        assert_eq!(dragged.size, [1200, 800]);
+        assert_eq!(dragged.position, [-200, 0]);
     }
 
     #[test]
