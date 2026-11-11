@@ -99,11 +99,14 @@ impl CaptureEngine for NativeCapture {
         super::session::token()
     }
     fn displays(&self) -> Result<Vec<Display>, String> {
-        Monitor::all()
+        crate::diagnostics::record("capture.layout.begin");
+        let displays = Monitor::all()
             .map_err(|error| error.to_string())?
             .iter()
             .map(display)
-            .collect()
+            .collect();
+        crate::diagnostics::record("capture.layout.end");
+        displays
     }
 
     fn capture_display(&self, display_id: u32, retained_bytes: u64) -> Result<Snapshot, String> {
@@ -113,17 +116,20 @@ impl CaptureEngine for NativeCapture {
         {
             return Err("Screen recording permission required. Enable Pinora in System Settings > Privacy & Security > Screen Recording, then restart Pinora.".into());
         }
+        crate::diagnostics::record("capture.display.metadata.begin");
         let monitor = Monitor::all()
             .map_err(|error| error.to_string())?
             .into_iter()
             .find(|monitor| monitor.id().ok() == Some(display_id))
             .ok_or("Display disconnected or no longer available; refresh displays")?;
-        let metadata = display(&monitor)?;
-        if metadata.width == 0 || metadata.height == 0 {
+        // The checked layout already reads names, DPI and position; capture only needs dimensions.
+        let width = monitor.width().map_err(|error| error.to_string())?;
+        let height = monitor.height().map_err(|error| error.to_string())?;
+        if width == 0 || height == 0 {
             return Err("Invalid display dimensions; refresh displays".into());
         }
         #[cfg(target_os = "windows")]
-        let estimated = (metadata.width, metadata.height);
+        let estimated = (width, height);
         #[cfg(target_os = "macos")]
         let estimated = (
             u32::try_from(objc2_core_graphics::CGDisplayPixelsWide(display_id))
@@ -132,8 +138,9 @@ impl CaptureEngine for NativeCapture {
                 .map_err(|_| "Invalid capture height")?,
         );
         capture_budget(estimated.0, estimated.1, retained_bytes)?;
+        crate::diagnostics::record("capture.display.metadata.end");
         #[cfg(target_os = "windows")]
-        let image = super::windows_capture::capture(display_id, metadata.width, metadata.height)?;
+        let image = super::windows_capture::capture(display_id, width, height)?;
         #[cfg(target_os = "macos")]
         let image = capture_visible_display(display_id, retained_bytes)?;
         let (width, height) = image.dimensions();

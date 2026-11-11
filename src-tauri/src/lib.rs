@@ -49,6 +49,7 @@ async fn capture_region(
     window: tauri::WebviewWindow,
     state: State<'_, CaptureState>,
 ) -> Result<Option<bool>, String> {
+    let requested = std::time::Instant::now();
     let confirmed = confirmed.unwrap_or(false);
     let lock = state.gate.clone();
     let preview = state.preview.clone();
@@ -61,6 +62,7 @@ async fn capture_region(
         let _guard = recent_state
             .capture_gate(&lock)?
             .ok_or("A capture is already running")?;
+        let mut trace = diagnostics::CaptureTrace::begin(requested);
         if lifecycle::is_quitting(&app) {
             return Err("The application is exiting".into());
         }
@@ -70,7 +72,9 @@ async fn capture_region(
             return Err("The application is exiting".into());
         }
         recent::authorize_locked(&app, &capture_state, &preview_revision, confirmed)?;
+        diagnostics::record("capture.authorized");
         selection::wait_for_clear(&app)?;
+        diagnostics::record("capture.previous_overlay.cleared");
         let retained = image_window::retained_bytes(&app)?;
         diagnostics::record("capture.snapshot.begin");
         // Snapshot the visible desktop before creating or changing any Pinora window.
@@ -80,8 +84,10 @@ async fn capture_region(
         let (info, background_bytes) = selection::prepare(&displays, &snapshots, retained)?;
         diagnostics::record("capture.background.end");
         let Some(chosen) = selection::choose(&app, &selection, info, background_bytes)? else {
+            trace.finish("capture.cancelled");
             return Ok(None);
         };
+        diagnostics::record("capture.selection.finished");
         let area = &chosen.selection;
         verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
         let reserved = retained
@@ -94,6 +100,7 @@ async fn capture_region(
             [area.end.x, area.end.y],
             reserved,
         )?;
+        diagnostics::record("capture.result.composed");
         let bounds = Rect {
             x: plan.left,
             y: plan.top,
@@ -133,11 +140,13 @@ async fn capture_region(
             *preview.lock().map_err(|_| "Preview state unavailable")? = previous;
             return Err(error);
         }
+        diagnostics::record("capture.editor.prepared");
         chosen.keep();
         capture_state.revision.store(revision, Ordering::Release);
         saved.store(false, Ordering::Release);
         let _ = app.emit_to("editor", "pinora://preview-changed", ());
         recent::captured(&app, image);
+        trace.finish("capture.completed");
         Ok(Some(true))
     })
     .await

@@ -95,7 +95,7 @@ fn show_main(app: &AppHandle, settings: bool) {
 }
 
 pub fn request_capture(app: &AppHandle) {
-    crate::diagnostics::record("capture.shortcut.received");
+    crate::diagnostics::record("external_capture.requested");
     let app = app.clone();
     std::thread::spawn(move || {
         if is_quitting(&app) {
@@ -126,6 +126,7 @@ pub fn request_capture(app: &AppHandle) {
             Err(_) => return,
         };
         drop(guard);
+        crate::diagnostics::record("external_capture.checked");
         let requires_confirmation = check.required;
         if requires_confirmation && window.show().and_then(|()| window.set_focus()).is_err() {
             return;
@@ -136,6 +137,7 @@ pub fn request_capture(app: &AppHandle) {
             requires_confirmation,
             preview_revision: check.revision,
         };
+        crate::diagnostics::record("external_capture.dispatched");
         if app.emit_to("main", "pinora://capture", event).is_err() && was_hidden {
             let _ = window.hide();
         }

@@ -327,6 +327,7 @@ pub fn choose(
     let (window, instance) = receiver
         .recv_timeout(Duration::from_secs(15))
         .map_err(|_| "Selection window did not start; retry")??;
+    crate::diagnostics::record("capture.overlay.window.ready");
     window
         .set_focusable(true)
         .map_err(|error| error.to_string())?;
@@ -347,6 +348,7 @@ pub fn choose(
             })
             .map_err(|error| error.to_string())?;
     }
+    crate::diagnostics::record("capture.overlay.configured");
     let (id, receiver) = broker.start(info)?;
     let mut cleanup = Cleanup {
         app,
@@ -420,6 +422,7 @@ pub async fn selection_init(
     state: State<'_, CaptureState>,
 ) -> Result<Option<SelectionResponse>, String> {
     selection_window(&window)?;
+    crate::diagnostics::record("capture.overlay.init");
     let broker = state.selection.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let border = crate::settings::selection_border(window.app_handle())?;
@@ -472,11 +475,12 @@ pub async fn selection_ready(
     state: State<'_, CaptureState>,
 ) -> Result<(), String> {
     selection_window(&window)?;
-    crate::diagnostics::record("capture.overlay.loaded");
     let broker = state.selection.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = (|| -> Result<(), String> {
-            verify_window_bounds(&window, broker.bounds(session_id)?)?;
+            let bounds = broker.bounds(session_id)?;
+            crate::diagnostics::record("capture.overlay.loaded");
+            verify_window_bounds(&window, bounds)?;
             window
                 .show()
                 .and_then(|()| window.set_focus())
