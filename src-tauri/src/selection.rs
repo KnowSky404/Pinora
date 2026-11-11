@@ -1,8 +1,8 @@
 use std::{
-    sync::atomic::Ordering,
+    sync::atomic::{AtomicU64, Ordering},
     sync::{
         mpsc::{sync_channel, RecvTimeoutError},
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
     },
     time::Duration,
 };
@@ -14,7 +14,7 @@ use pinora_core::{
     output::encode_preview_png,
     selection::{
         matches_window_bounds, Background, Point, Rect, Selection, SelectionBroker, SelectionEvent,
-        SelectionInfo,
+        SelectionInfo, SelectionReservation,
     },
 };
 use serde::Serialize;
@@ -121,14 +121,100 @@ impl Drop for Cleanup<'_> {
     }
 }
 
+static RESERVATION: (Mutex<SelectionReservation>, Condvar) =
+    (Mutex::new(SelectionReservation::new()), Condvar::new());
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ClearSelection {
+    clear_token: String,
+}
+
 pub fn dismiss(app: &AppHandle) -> Result<(), String> {
+    let token = RESERVATION
+        .0
+        .lock()
+        .map_err(|_| "Selection state unavailable")?
+        .begin_clear();
     if let Some(window) = app.get_webview_window("selection") {
         window.hide().map_err(|error| error.to_string())?;
-        window
-            .emit("pinora://selection-session", Option::<u32>::None)
-            .map_err(|error| error.to_string())?;
+        if let Some(token) = token {
+            window
+                .emit(
+                    "pinora://selection-session",
+                    ClearSelection {
+                        clear_token: token.to_string(),
+                    },
+                )
+                .map_err(|error| error.to_string())?;
+        }
     }
-    // Keep the previous reservation until replacement: WebView image release is asynchronous.
+    Ok(())
+}
+
+/// Runs on the capture worker, never on the native event-loop thread.
+pub fn wait_for_clear(app: &AppHandle) -> Result<(), String> {
+    let reservation = RESERVATION
+        .0
+        .lock()
+        .map_err(|_| "Selection state unavailable")?;
+    let (mut reservation, _) = RESERVATION
+        .1
+        .wait_timeout_while(reservation, Duration::from_millis(250), |state| {
+            state.is_clearing()
+        })
+        .map_err(|_| "Selection state unavailable")?;
+    if !reservation.is_clearing() {
+        return Ok(());
+    }
+    // A suspended/broken WebView cannot acknowledge DOM release; require native destruction.
+    let token = reservation.begin_clear();
+    reservation.begin_destroy();
+    drop(reservation);
+    if let Some(window) = app.get_webview_window("selection") {
+        if let Some(token) = token {
+            let _ = window.emit(
+                "pinora://selection-session",
+                ClearSelection {
+                    clear_token: token.to_string(),
+                },
+            );
+        }
+        window.destroy().map_err(|error| error.to_string())?;
+    }
+    let reservation = RESERVATION
+        .0
+        .lock()
+        .map_err(|_| "Selection state unavailable")?;
+    let (reservation, _) = RESERVATION
+        .1
+        .wait_timeout_while(reservation, Duration::from_secs(2), |state| {
+            state.is_clearing()
+        })
+        .map_err(|_| "Selection state unavailable")?;
+    if reservation.is_clearing() {
+        return Err("Selection window is still closing; retry capture".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn selection_cleared(window: WebviewWindow, clear_token: String) -> Result<(), String> {
+    selection_window(&window)?;
+    let token = clear_token
+        .parse::<u64>()
+        .map_err(|_| "Invalid selection clear token")?;
+    let mut reservation = RESERVATION
+        .0
+        .lock()
+        .map_err(|_| "Selection state unavailable")?;
+    if reservation.acknowledge(token) {
+        window
+            .state::<CaptureState>()
+            .selection_bytes
+            .store(0, Ordering::Release);
+        RESERVATION.1.notify_all();
+    }
     Ok(())
 }
 
@@ -153,14 +239,19 @@ impl Drop for ChosenRegion {
 }
 
 static WINDOW_CREATION: Mutex<()> = Mutex::new(());
+static WINDOW_INSTANCE: AtomicU64 = AtomicU64::new(0);
 
-fn selection_surface(app: &AppHandle) -> Result<WebviewWindow, String> {
+fn selection_surface(app: &AppHandle) -> Result<(WebviewWindow, u64), String> {
     let _guard = WINDOW_CREATION
         .lock()
         .map_err(|_| "Selection window unavailable")?;
     if let Some(window) = app.get_webview_window("selection") {
-        return Ok(window);
+        return Ok((window, WINDOW_INSTANCE.load(Ordering::Acquire)));
     }
+    let instance = WINDOW_INSTANCE
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |id| id.checked_add(1))
+        .map_err(|_| "Selection window state exhausted; restart Pinora")?
+        + 1;
     let window = WebviewWindowBuilder::new(app, "selection", WebviewUrl::App("index.html".into()))
         .decorations(false)
         .resizable(false)
@@ -178,17 +269,30 @@ fn selection_surface(app: &AppHandle) -> Result<WebviewWindow, String> {
     let handle = app.clone();
     window.on_window_event(move |event| {
         let capture = handle.state::<CaptureState>();
+        let current = WINDOW_INSTANCE.load(Ordering::Acquire) == instance;
         match event {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
-                capture.selection.cancel_active();
+                if current {
+                    capture.selection.cancel_active();
+                }
             }
-            WindowEvent::Destroyed => capture.selection.cancel_active(),
-            WindowEvent::Focused(false) => capture.selection.cancel_if_ready(None),
+            WindowEvent::Destroyed => {
+                if current {
+                    capture.selection.cancel_active();
+                }
+                if let Ok(mut reservation) = RESERVATION.0.lock() {
+                    if reservation.destroyed(instance) {
+                        capture.selection_bytes.store(0, Ordering::Release);
+                        RESERVATION.1.notify_all();
+                    }
+                }
+            }
+            WindowEvent::Focused(false) if current => capture.selection.cancel_if_ready(None),
             _ => {}
         }
     });
-    Ok(window)
+    Ok((window, instance))
 }
 
 pub fn warm_up(app: &AppHandle) {
@@ -219,7 +323,7 @@ pub fn choose(
     std::thread::spawn(move || {
         let _ = sender.send(selection_surface(&handle));
     });
-    let window = receiver
+    let (window, instance) = receiver
         .recv_timeout(Duration::from_secs(15))
         .map_err(|_| "Selection window did not start; retry")??;
     window
@@ -249,9 +353,16 @@ pub fn choose(
         id,
         keep_window: false,
     };
-    app.state::<CaptureState>()
-        .selection_bytes
-        .store(background_bytes, Ordering::Release);
+    {
+        let mut reservation = RESERVATION
+            .0
+            .lock()
+            .map_err(|_| "Selection state unavailable")?;
+        reservation.reserve(instance)?;
+        app.state::<CaptureState>()
+            .selection_bytes
+            .store(background_bytes, Ordering::Release);
+    }
     window
         .emit("pinora://selection-session", Some(id))
         .map_err(|error| error.to_string())?;

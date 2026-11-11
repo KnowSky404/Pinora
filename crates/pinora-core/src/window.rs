@@ -69,20 +69,26 @@ pub fn zoom_bounds(
     position: [i32; 2],
     size: [u32; 2],
     image: [u32; 2],
+    current_scale: f64,
     factor: f64,
-) -> Result<([i32; 2], [u32; 2]), String> {
-    if !factor.is_finite() || factor <= 0.0 || size.contains(&0) || image.contains(&0) {
+) -> Result<([i32; 2], [u32; 2], f64), String> {
+    if !factor.is_finite()
+        || factor <= 0.0
+        || !current_scale.is_finite()
+        || current_scale <= 0.0
+        || size.contains(&0)
+        || image.contains(&0)
+    {
         return Err("Invalid image zoom".into());
     }
     let maximum = 8.0_f64.min(32768.0 / f64::from(image[0].max(image[1])));
-    let scale =
-        (f64::from(size[0]) / f64::from(image[0]) * factor).clamp(0.1_f64.min(maximum), maximum);
+    let scale = (current_scale * factor).clamp(0.1_f64.min(maximum), maximum);
     let target = image.map(|dimension| (f64::from(dimension) * scale).round().max(1.0) as u32);
     let origin = std::array::from_fn(|axis| {
         (i64::from(position[axis]) + (i64::from(size[axis]) - i64::from(target[axis])) / 2)
             .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
     });
-    Ok((origin, target))
+    Ok((origin, target, scale))
 }
 
 pub trait PreviewWindow {
@@ -260,25 +266,40 @@ mod tests {
     #[test]
     fn pin_zoom_preserves_centre_and_aspect_and_rejects_invalid_input() {
         assert_eq!(
-            zoom_bounds([-100, 20], [600, 400], [600, 400], 1.5).unwrap(),
-            ([-250, -80], [900, 600])
+            zoom_bounds([-100, 20], [600, 400], [600, 400], 1.0, 1.5).unwrap(),
+            ([-250, -80], [900, 600], 1.5)
         );
         assert_eq!(
-            zoom_bounds([0, 0], [600, 400], [600, 400], 0.001)
+            zoom_bounds([0, 0], [600, 400], [600, 400], 1.0, 0.001)
                 .unwrap()
                 .1,
             [60, 40]
         );
         assert_eq!(
-            zoom_bounds([0, 0], [600, 400], [600, 400], 100.0)
+            zoom_bounds([0, 0], [600, 400], [600, 400], 1.0, 100.0)
                 .unwrap()
                 .1,
             [4800, 3200]
         );
         for factor in [f64::NAN, f64::INFINITY, 0.0, -1.0] {
-            assert!(zoom_bounds([0, 0], [600, 400], [600, 400], factor).is_err());
+            assert!(zoom_bounds([0, 0], [600, 400], [600, 400], 1.0, factor).is_err());
         }
-        assert!(zoom_bounds([0, 0], [0, 400], [600, 400], 1.0).is_err());
+        assert!(zoom_bounds([0, 0], [0, 400], [600, 400], 1.0, 1.0).is_err());
+    }
+
+    #[test]
+    fn precision_wheel_accumulates_and_narrow_images_keep_zooming() {
+        for image in [[200, 100], [1, 1000]] {
+            let mut position = [0, 0];
+            let mut size = image;
+            let mut scale = 1.0;
+            for _ in 0..200 {
+                (position, size, scale) =
+                    zoom_bounds(position, size, image, scale, (-0.001_f64).exp()).unwrap();
+            }
+            assert!(size[1] < (f64::from(image[1]) * 0.83) as u32);
+            assert!((scale - (-0.2_f64).exp()).abs() < 1e-12);
+        }
     }
 
     #[test]

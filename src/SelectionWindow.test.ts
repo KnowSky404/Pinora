@@ -104,7 +104,9 @@ it("shows the frozen screens and finishes on mouse release without duplicate Ent
 
 it("reuses the hidden selection page, clears screenshots and resets submission for the next session", async () => {
   native.invoke.mockReset();
-  let publish: (event: { payload: number | null }) => void = () => {};
+  let publish: (event: {
+    payload: number | { clearToken: string };
+  }) => void = () => {};
   native.listen.mockImplementation(
     (_event: string, listener: typeof publish) => {
       publish = listener;
@@ -114,6 +116,9 @@ it("reuses the hidden selection page, clears screenshots and resets submission f
   HTMLImageElement.prototype.decode = () => Promise.resolve();
   let session: number | null = null;
   native.invoke.mockImplementation((command: string) => {
+    if (command === "selection_cleared") {
+      expect(document.querySelector(".selection-background img")).toBeNull();
+    }
     if (command === "selection_init")
       return Promise.resolve(
         session === null
@@ -142,14 +147,14 @@ it("reuses the hidden selection page, clears screenshots and resets submission f
   await act(async () => root.render(createElement(SelectionWindow)));
   expect(container.querySelector("img")).toBeNull();
   session = 10;
-  await act(async () => publish({ payload: session }));
+  await act(async () => publish({ payload: 10 }));
   expect(container.querySelector("img")?.getAttribute("src")).toContain(
     "screen-10",
   );
   const initialized = native.invoke.mock.calls.filter(
     ([command]) => command === "selection_init",
   ).length;
-  await act(async () => publish({ payload: session }));
+  await act(async () => publish({ payload: 10 }));
   expect(container.querySelector("img")?.getAttribute("src")).toContain(
     "screen-10",
   );
@@ -165,10 +170,13 @@ it("reuses the hidden selection page, clears screenshots and resets submission f
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
       ),
   );
-  await act(async () => publish({ payload: null }));
+  await act(async () => publish({ payload: { clearToken: "10" } }));
   expect(container.querySelector("img")).toBeNull();
+  expect(native.invoke).toHaveBeenCalledWith("selection_cleared", {
+    clearToken: "10",
+  });
   session = 11;
-  await act(async () => publish({ payload: session }));
+  await act(async () => publish({ payload: 11 }));
   expect(container.querySelector("img")?.getAttribute("src")).toContain(
     "screen-11",
   );
@@ -287,4 +295,47 @@ it("rejects a mismatched physical viewport instead of stretching a frozen screen
     value: ratio,
     configurable: true,
   });
+});
+
+it("ignores an initialization response arriving after its clear acknowledgement", async () => {
+  native.invoke.mockReset();
+  let publish: (event: {
+    payload: number | { clearToken: string };
+  }) => void = () => {};
+  native.listen.mockImplementation(
+    (_event: string, listener: typeof publish) => {
+      publish = listener;
+      return Promise.resolve(() => {});
+    },
+  );
+  let resolveOld: (value: unknown) => void = () => {};
+  const old = new Promise((resolve) => {
+    resolveOld = resolve;
+  });
+  native.invoke.mockImplementation((command: string) =>
+    command === "selection_init" ? old : Promise.resolve(),
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(createElement(SelectionWindow)));
+  await act(async () => publish({ payload: { clearToken: "30" } }));
+  expect(native.invoke).toHaveBeenCalledWith("selection_cleared", {
+    clearToken: "30",
+  });
+  await act(async () =>
+    resolveOld({
+      sessionId: 30,
+      desktop: { x: 0, y: 0, width: 4, height: 2 },
+      displays: [{ x: 0, y: 0, width: 4, height: 2, pngBase64: "stale" }],
+      initialCursor: { x: 0, y: 0 },
+      border: { width: 1, color: "#ffffff" },
+    }),
+  );
+  expect(container.querySelector("img")).toBeNull();
+  expect(native.invoke).not.toHaveBeenCalledWith("selection_ready", {
+    sessionId: 30,
+  });
+  await act(async () => root.unmount());
+  container.remove();
 });

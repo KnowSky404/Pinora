@@ -64,6 +64,81 @@ pub enum SelectionEvent {
     Failed(String),
 }
 
+/// Tracks the bytes held by a reusable WebView until DOM release or native destruction.
+pub struct SelectionReservation {
+    next: u64,
+    active: Option<(u64, u64)>,
+    clearing: bool,
+    destroying: bool,
+}
+
+impl SelectionReservation {
+    pub const fn new() -> Self {
+        Self {
+            next: 0,
+            active: None,
+            clearing: false,
+            destroying: false,
+        }
+    }
+
+    pub fn reserve(&mut self, window: u64) -> Result<(), &'static str> {
+        if self.destroying {
+            return Err("Selection window is still closing; retry");
+        }
+        self.next = self
+            .next
+            .checked_add(1)
+            .ok_or("Selection state exhausted; restart Pinora")?;
+        self.active = Some((self.next, window));
+        self.clearing = false;
+        Ok(())
+    }
+
+    pub fn begin_clear(&mut self) -> Option<u64> {
+        self.active.map(|(token, _)| {
+            self.clearing = true;
+            token
+        })
+    }
+
+    pub fn acknowledge(&mut self, token: u64) -> bool {
+        if !self.destroying
+            && self.clearing
+            && self.active.is_some_and(|(active, _)| active == token)
+        {
+            self.active = None;
+            self.clearing = false;
+            return true;
+        }
+        false
+    }
+
+    pub fn is_clearing(&self) -> bool {
+        self.clearing
+    }
+
+    pub fn begin_destroy(&mut self) {
+        self.destroying = true;
+    }
+
+    pub fn destroyed(&mut self, window: u64) -> bool {
+        if self.active.is_some_and(|(_, active)| active == window) {
+            self.active = None;
+            self.clearing = false;
+            self.destroying = false;
+            return true;
+        }
+        false
+    }
+}
+
+impl Default for SelectionReservation {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 struct Pending {
     id: u32,
     data: Option<SelectionInfo>,
@@ -296,6 +371,43 @@ mod tests {
             receiver.recv().unwrap(),
             SelectionEvent::Failed(reason) if reason == "Selection lost focus; retry capture"
         ));
+    }
+
+    #[test]
+    fn cancelled_background_releases_its_reservation_without_clearing_a_new_session() {
+        let mut reservation = SelectionReservation::new();
+        reservation.reserve(1).unwrap();
+        let cancelled = reservation.begin_clear().unwrap();
+        assert!(reservation.is_clearing());
+        assert!(reservation.acknowledge(cancelled));
+        assert!(!reservation.is_clearing());
+        reservation.reserve(1).unwrap();
+        assert!(!reservation.acknowledge(cancelled));
+        let next = reservation.begin_clear().unwrap();
+        assert_ne!(next, cancelled);
+        assert!(!reservation.acknowledge(cancelled));
+        assert!(reservation.is_clearing());
+        reservation.reserve(1).unwrap();
+        assert!(!reservation.acknowledge(next));
+        let replacement = reservation.begin_clear().unwrap();
+        assert!(reservation.acknowledge(replacement));
+    }
+
+    #[test]
+    fn destruction_waits_for_the_matching_native_window_and_ignores_late_dom_ack() {
+        let mut reservation = SelectionReservation::new();
+        reservation.reserve(1).unwrap();
+        let token = reservation.begin_clear().unwrap();
+        reservation.begin_destroy();
+        assert!(!reservation.acknowledge(token));
+        assert!(reservation.reserve(2).is_err());
+        assert!(!reservation.destroyed(2));
+        assert!(reservation.is_clearing());
+        assert!(reservation.destroyed(1));
+        assert!(!reservation.is_clearing());
+        reservation.reserve(2).unwrap();
+        assert!(!reservation.destroyed(1));
+        assert!(!reservation.acknowledge(token));
     }
 
     #[test]

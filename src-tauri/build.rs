@@ -18,6 +18,7 @@ fn main() {
             "selection_init",
             "selection_ready",
             "selection_finish",
+            "selection_cleared",
             "runtime_status",
             "hide_main",
             "external_capture_failed",

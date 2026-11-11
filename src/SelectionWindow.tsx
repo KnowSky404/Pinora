@@ -20,6 +20,15 @@ interface SelectionInfo {
 export function SelectionWindow() {
   const [info, setInfo] = useState<SelectionInfo>();
   const [error, setError] = useState("");
+  const [clearToken, setClearToken] = useState<string>();
+  useEffect(() => {
+    if (!info && clearToken) {
+      // Effects run after React has removed the previous session's image elements.
+      void invoke("selection_cleared", { clearToken }).catch((cause: unknown) =>
+        setError(String(cause)),
+      );
+    }
+  }, [info, clearToken]);
   useEffect(() => {
     let active = true;
     let expected: number | null | undefined;
@@ -40,16 +49,25 @@ export function SelectionWindow() {
         if (active) setError(String(cause));
       }
     }
-    const subscription = listen<number | null>(
+    const subscription = listen<number | { clearToken: string }>(
       "pinora://selection-session",
       ({ payload }) => {
         if (!active) return;
+        if (typeof payload !== "number") {
+          expected = null;
+          currentSession = undefined;
+          setInfo(undefined);
+          setClearToken(payload.clearToken);
+          setError("");
+          return;
+        }
         expected = payload;
         if (payload === currentSession) return;
         currentSession = undefined;
         setInfo(undefined);
+        setClearToken(undefined);
         setError("");
-        if (payload !== null) void load();
+        void load();
       },
     );
     void subscription

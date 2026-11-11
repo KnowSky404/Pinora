@@ -70,6 +70,7 @@ async fn capture_region(
             return Err("The application is exiting".into());
         }
         recent::authorize_locked(&app, &capture_state, &preview_revision, confirmed)?;
+        selection::wait_for_clear(&app)?;
         let retained = image_window::retained_bytes(&app)?;
         diagnostics::record("capture.snapshot.begin");
         // Snapshot the visible desktop before creating or changing any Pinora window.
@@ -217,6 +218,7 @@ pub fn run() {
             selection::warm_up(app.handle());
             Ok(())
         })
+        .on_menu_event(image_window::menu_event)
         .on_page_load(|webview, payload| {
             if webview.label() == "main"
                 && payload.event() == tauri::webview::PageLoadEvent::Finished
@@ -259,6 +261,7 @@ pub fn run() {
             selection::selection_init,
             selection::selection_ready,
             selection::selection_finish,
+            selection::selection_cleared,
             lifecycle::runtime_status,
             lifecycle::hide_main,
             lifecycle::external_capture_failed,
