@@ -695,3 +695,31 @@ it("refreshes the percentage when native size or monitor DPI changes", async () 
   await act(async () => root.unmount());
   expect(windowEvents.size).toBe(0);
 });
+
+it("keeps the prewarmed editor idle until a real screenshot arrives", async () => {
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(command === "image_init" ? null : undefined),
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  expect(container.querySelector("img")).toBeNull();
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "image_ready",
+    expect.anything(),
+  );
+  expect(button("复制").disabled).toBe(true);
+
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(command === "image_init" ? image : undefined),
+  );
+  await act(async () => events.handlers.get("pinora://preview-changed")?.());
+  expect(container.querySelector("img")?.getAttribute("src")).toContain(
+    "first",
+  );
+  await act(async () =>
+    container.querySelector("img")?.dispatchEvent(new Event("load")),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("image_ready", { imageId: "1" });
+});

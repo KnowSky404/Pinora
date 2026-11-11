@@ -140,7 +140,7 @@ async fn capture_region(
             *preview.lock().map_err(|_| "Preview state unavailable")? = previous;
             return Err(error);
         }
-        diagnostics::record("capture.editor.prepared");
+        diagnostics::record(&format!("capture.editor.prepared image_id={revision}"));
         chosen.keep();
         capture_state.revision.store(revision, Ordering::Release);
         saved.store(false, Ordering::Release);
@@ -225,14 +225,17 @@ pub fn run() {
             recent::setup(app);
             diagnostics::record("setup.recent.end");
             selection::warm_up(app.handle());
+            image_window::warm_up(app.handle());
             Ok(())
         })
         .on_menu_event(image_window::menu_event)
         .on_page_load(|webview, payload| {
-            if webview.label() == "main"
-                && payload.event() == tauri::webview::PageLoadEvent::Finished
-            {
-                diagnostics::record("webview.main.finished");
+            if payload.event() == tauri::webview::PageLoadEvent::Finished {
+                match webview.label() {
+                    "main" => diagnostics::record("webview.main.finished"),
+                    "editor" => diagnostics::record("webview.editor.finished"),
+                    _ => {}
+                }
             }
         })
         .on_window_event(|window, event| {

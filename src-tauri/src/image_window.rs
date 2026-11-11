@@ -178,13 +178,7 @@ pub fn image_for(window: &WebviewWindow) -> Result<Arc<CapturedImage>, String> {
         .ok_or_else(|| "当前没有截图。".into())
 }
 
-fn create(
-    app: &AppHandle,
-    label: &str,
-    image: &CapturedImage,
-    editor: bool,
-    bounds: Option<Rect>,
-) -> Result<WebviewWindow, String> {
+fn create_surface(app: &AppHandle, label: &str, editor: bool) -> Result<WebviewWindow, String> {
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title(if editor {
             "Pinora · 截图"
@@ -198,6 +192,7 @@ fn create(
         .zoom_hotkeys_enabled(false)
         .always_on_top(true)
         .skip_taskbar(true)
+        .focused(false)
         .visible(false);
     let builder = builder
         .transparent(true)
@@ -207,10 +202,10 @@ fn create(
         let _ = window.destroy();
         return Err(error);
     }
-    if let Err(error) = place(app, &window, image, editor, bounds) {
-        let _ = window.destroy();
-        return Err(error);
-    }
+    Ok(window)
+}
+
+fn configure_image_events(app: &AppHandle, window: &WebviewWindow, label: &str) {
     let handle = app.clone();
     let label = label.to_owned();
     window.on_window_event(move |event| {
@@ -230,6 +225,21 @@ fn create(
             }
         }
     });
+}
+
+fn create(
+    app: &AppHandle,
+    label: &str,
+    image: &CapturedImage,
+    editor: bool,
+    bounds: Option<Rect>,
+) -> Result<WebviewWindow, String> {
+    let window = create_surface(app, label, editor)?;
+    if let Err(error) = place(app, &window, image, editor, bounds) {
+        let _ = window.destroy();
+        return Err(error);
+    }
+    configure_image_events(app, &window, label);
     Ok(window)
 }
 
@@ -381,11 +391,45 @@ fn place(
         .map_err(|error| error.to_string())
 }
 
+static EDITOR_CREATION: Mutex<()> = Mutex::new(());
+
+pub fn warm_up(app: &AppHandle) {
+    let app = app.clone();
+    // WebView2 creation stays off the event loop and does not reserve the capture gate.
+    if std::thread::Builder::new()
+        .name("pinora-editor-warmup".into())
+        .spawn(move || {
+            let Ok(_guard) = EDITOR_CREATION.lock() else {
+                crate::diagnostics::record("editor.warmup.failed");
+                return;
+            };
+            if crate::lifecycle::is_quitting(&app) {
+                crate::diagnostics::record("editor.warmup.skipped");
+                return;
+            }
+            if app.get_webview_window("editor").is_none() {
+                let Ok(window) = create_surface(&app, "editor", true) else {
+                    crate::diagnostics::record("editor.warmup.failed");
+                    return;
+                };
+                configure_image_events(&app, &window, "editor");
+            }
+            crate::diagnostics::record("editor.warmup.ready");
+        })
+        .is_err()
+    {
+        crate::diagnostics::record("editor.warmup.failed");
+    }
+}
+
 pub fn prepare_editor(
     app: &AppHandle,
     image: &CapturedImage,
     bounds: Option<Rect>,
 ) -> Result<(), String> {
+    let _creation = EDITOR_CREATION
+        .lock()
+        .map_err(|_| "Editor window unavailable")?;
     if let Some(window) = app.get_webview_window("editor") {
         window.hide().map_err(|error| error.to_string())?;
         place(app, &window, image, true, bounds)?;
@@ -496,20 +540,29 @@ fn watchdog_should_restore(
 }
 
 #[tauri::command]
-pub async fn image_init(window: WebviewWindow) -> Result<ImageResponse, String> {
+pub async fn image_init(window: WebviewWindow) -> Result<Option<ImageResponse>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let capture = window.state::<CaptureState>();
         let _guard = capture
             .gate
             .lock()
             .map_err(|_| "Capture state unavailable")?;
-        let image_id = (window.label() == "editor").then(|| {
+        let generation = (window.label() == "editor").then(|| {
             window
                 .state::<ImageWindows>()
                 .editor_generation
                 .load(Ordering::Acquire)
-                .to_string()
         });
+        if generation == Some(0)
+            && capture
+                .preview
+                .lock()
+                .map_err(|_| "Preview state unavailable")?
+                .is_none()
+        {
+            return Ok(None);
+        }
+        let image_id = generation.map(|id| id.to_string());
         let (image, error) = match image_for(&window) {
             Ok(image) => (
                 Some(CaptureResponse {
@@ -525,7 +578,7 @@ pub async fn image_init(window: WebviewWindow) -> Result<ImageResponse, String> 
             ),
             Err(error) => (None, Some(error)),
         };
-        Ok(ImageResponse {
+        Ok(Some(ImageResponse {
             border: crate::settings::selection_border(window.app_handle())?,
             layout: if window.label() == "editor" {
                 *window
@@ -539,7 +592,7 @@ pub async fn image_init(window: WebviewWindow) -> Result<ImageResponse, String> 
             image_id,
             image,
             error,
-        })
+        }))
     })
     .await
     .map_err(|error| error.to_string())?
@@ -597,6 +650,7 @@ pub async fn image_ready(
         if window.label() == "editor" {
             let windows = window.state::<ImageWindows>();
             let generation = windows.editor_generation.load(Ordering::Acquire);
+            crate::diagnostics::record(&format!("editor.shown image_id={generation}"));
             let _ = windows.editor_pending.compare_exchange(
                 generation,
                 0,

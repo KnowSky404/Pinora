@@ -61,7 +61,8 @@ function layoutStyle(
     height: `${(rect[3] / layout.window[3]) * 100}%`,
   };
 }
-type ImageInit = ImageCapture | { imageId: string | null; error: string };
+type ImageInit =
+  ImageCapture | { imageId: string | null; error: string } | null;
 type RecentFeedback = {
   pending: boolean;
   retryable: boolean;
@@ -276,6 +277,16 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       try {
         const result = await invoke<ImageInit>("image_init");
         if (active && current === sequence) {
+          if (result === null) {
+            setImageId(null);
+            setImage(undefined);
+            setRecent(undefined);
+            setFailedReady(undefined);
+            setError("");
+            setMessage("");
+            setCanSkipCopy(false);
+            return;
+          }
           setImageId(result.imageId ?? null);
           if (typeof result.error === "string") {
             setImage(undefined);
