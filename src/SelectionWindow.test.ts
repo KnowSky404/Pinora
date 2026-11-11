@@ -196,7 +196,7 @@ it("reuses the hidden selection page, clears screenshots and resets submission f
   container.remove();
 });
 
-it("maps frozen screen pixels directly through fractional Windows DPI", async () => {
+it("maps dual 1080p screens directly at Windows 125% DPI", async () => {
   native.invoke.mockReset();
   native.listen.mockResolvedValue(() => {});
   const ratio = window.devicePixelRatio;
@@ -204,7 +204,7 @@ it("maps frozen screen pixels directly through fractional Windows DPI", async ()
   const height = window.innerHeight;
   Object.defineProperties(window, {
     devicePixelRatio: { value: 1.25, configurable: true },
-    innerWidth: { value: 1536, configurable: true },
+    innerWidth: { value: 3072, configurable: true },
     innerHeight: { value: 864, configurable: true },
   });
   native.invoke.mockImplementation((command: string) =>
@@ -214,7 +214,7 @@ it("maps frozen screen pixels directly through fractional Windows DPI", async ()
             sessionId: 12,
             border: { width: 1, color: "#ffffff" },
             physicalPixels: true,
-            desktop: { x: -1920, y: 0, width: 1920, height: 1080 },
+            desktop: { x: -1920, y: 0, width: 3840, height: 1080 },
             displays: [
               {
                 x: -1920,
@@ -222,6 +222,13 @@ it("maps frozen screen pixels directly through fractional Windows DPI", async ()
                 width: 1920,
                 height: 1080,
                 pngBase64: "full-resolution",
+              },
+              {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+                pngBase64: "right-screen",
               },
             ],
             initialCursor: { x: -1920, y: 0 },
@@ -237,6 +244,10 @@ it("maps frozen screen pixels directly through fractional Windows DPI", async ()
   expect(image.style.width).toBe("1536px");
   expect(image.style.height).toBe("864px");
   expect(image.style.left).toBe("0px");
+  const rightScreen = container.querySelectorAll("img")[1]!;
+  expect(rightScreen.style.left).toBe("1536px");
+  expect(rightScreen.style.width).toBe("1536px");
+  expect(rightScreen.style.height).toBe("864px");
   expect(native.invoke).toHaveBeenCalledWith("selection_ready", {
     sessionId: 12,
   });
@@ -338,4 +349,62 @@ it("ignores an initialization response arriving after its clear acknowledgement"
   });
   await act(async () => root.unmount());
   container.remove();
+});
+
+it("accepts whole CSS-pixel viewport rounding at Windows 350% DPI", async () => {
+  native.invoke.mockReset();
+  native.listen.mockResolvedValue(() => {});
+  HTMLImageElement.prototype.decode = () => Promise.resolve();
+  const ratio = window.devicePixelRatio;
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  Object.defineProperties(window, {
+    devicePixelRatio: { value: 3.5, configurable: true },
+    innerWidth: { value: 1829, configurable: true },
+    innerHeight: { value: 1000, configurable: true },
+  });
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(
+      command === "selection_init"
+        ? {
+            sessionId: 35,
+            border: { width: 1, color: "#ffffff" },
+            physicalPixels: true,
+            desktop: { x: 0, y: 0, width: 6400, height: 3500 },
+            displays: [
+              {
+                x: 0,
+                y: 0,
+                width: 6400,
+                height: 3500,
+                pngBase64: "original-pixels",
+              },
+            ],
+            initialCursor: { x: 0, y: 0 },
+          }
+        : undefined,
+    ),
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(createElement(SelectionWindow)));
+  expect(parseFloat(container.querySelector("img")!.style.width)).toBeCloseTo(
+    6400 / 3.5,
+  );
+  expect(native.invoke).toHaveBeenCalledWith("selection_ready", {
+    sessionId: 35,
+  });
+  expect(native.invoke).not.toHaveBeenCalledWith("selection_finish", {
+    sessionId: 35,
+    selection: null,
+    failed: true,
+  });
+  await act(async () => root.unmount());
+  container.remove();
+  Object.defineProperties(window, {
+    devicePixelRatio: { value: ratio, configurable: true },
+    innerWidth: { value: width, configurable: true },
+    innerHeight: { value: height, configurable: true },
+  });
 });

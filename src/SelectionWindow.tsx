@@ -119,18 +119,18 @@ function SelectionSession({ info }: { info: SelectionInfo }) {
     const images = [...(background.current?.querySelectorAll("img") ?? [])];
     void Promise.all(images.map((image) => image.decode()))
       .then(async () => {
-        // WebView2 can resize after the native HWND, especially during a DPI change.
+        // WebView2 can resize after the HWND; innerWidth/Height round to whole CSS pixels.
         const deadline = performance.now() + 2000;
         while (
           active &&
           info.physicalPixels &&
           (Math.abs(
             window.innerWidth * window.devicePixelRatio - info.desktop.width,
-          ) > 1 ||
+          ) > Math.max(1, window.devicePixelRatio / 2) ||
             Math.abs(
               window.innerHeight * window.devicePixelRatio -
                 info.desktop.height,
-            ) > 1)
+            ) > Math.max(1, window.devicePixelRatio / 2))
         ) {
           if (performance.now() >= deadline)
             throw new Error("截图显示尺寸与屏幕不匹配，请重试。");

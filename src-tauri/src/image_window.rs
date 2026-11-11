@@ -11,7 +11,7 @@ use pinora_core::{
     capture::{preview_memory, CaptureSource, CapturedImage},
     output::encode_preview_png,
     selection::Rect,
-    window::{editor_layout, image_size, settings_size, EditorLayout, PinZoom},
+    window::{editor_can_show, editor_layout, image_size, settings_size, EditorLayout, PinZoom},
 };
 use serde::Serialize;
 use tauri::{
@@ -558,6 +558,15 @@ pub async fn image_ready(
             return Err("Invalid image window".into());
         }
         if window.label() == "editor" {
+            let windows = window.state::<ImageWindows>();
+            let visible = window.is_visible().map_err(|error| error.to_string())?;
+            if !editor_can_show(
+                windows.editor_generation.load(Ordering::Acquire),
+                windows.editor_pending.load(Ordering::Acquire),
+                visible,
+            ) {
+                return Ok(());
+            }
             let Some(image_id) = image_id else {
                 if !window.is_visible().map_err(|error| error.to_string())? {
                     let app = window.app_handle();

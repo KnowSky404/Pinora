@@ -9,6 +9,11 @@ pub struct EditorLayout {
     pub toolbar: [f64; 4],
 }
 
+/// A dismissed result must ignore queued readiness notifications from its old WebView image.
+pub fn editor_can_show(generation: u64, pending: u64, visible: bool) -> bool {
+    visible || (pending != 0 && pending == generation)
+}
+
 /// All coordinates use the capture desktop's units (pixels on Windows, points on macOS).
 pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> EditorLayout {
     let [x, y, width, height] = [
@@ -224,6 +229,16 @@ pub trait PinWindowManager {
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn late_ready_cannot_reopen_a_closed_or_pinned_result() {
+        assert!(editor_can_show(3, 3, false));
+        assert!(editor_can_show(3, 0, true));
+        assert!(!editor_can_show(3, 0, false));
+        assert!(!editor_can_show(4, 3, false));
+        assert!(!editor_can_show(0, 0, false));
+        assert!(editor_can_show(4, 4, false));
+    }
 
     #[test]
     fn editor_keeps_capture_bounds_for_tiny_edge_and_cross_screen_regions() {

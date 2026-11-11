@@ -254,6 +254,7 @@ fn selection_surface(app: &AppHandle) -> Result<(WebviewWindow, u64), String> {
         + 1;
     let window = WebviewWindowBuilder::new(app, "selection", WebviewUrl::App("index.html".into()))
         .decorations(false)
+        .shadow(false)
         .resizable(false)
         .skip_taskbar(true)
         .always_on_top(true)
@@ -438,6 +439,9 @@ pub async fn selection_init(
 fn verify_window_bounds(window: &WebviewWindow, expected: Rect) -> Result<(), String> {
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
     loop {
+        #[cfg(target_os = "windows")]
+        let position = window.inner_position().map_err(|error| error.to_string())?;
+        #[cfg(not(target_os = "windows"))]
         let position = window.outer_position().map_err(|error| error.to_string())?;
         let size = window.inner_size().map_err(|error| error.to_string())?;
         #[cfg(target_os = "macos")]
