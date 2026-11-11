@@ -4,9 +4,10 @@
 
 范围见 [SPEC](specs/desktop-polish-v0.2.0.md)。贴图按动画帧合并滚轮输入，Windows 使用单次原生位置/尺寸更新，缩放后显示实际图片像素比例；菜单设置与恢复按钮同行。截图日志加入关联编号和阶段耗时，删除一次重复的完整显示器属性读取，保留布局/session 校验。Actions 仅 `workflow_dispatch`，且须用户明确授权才执行；本轮不运行 CI。
 
-- Bun 1.4.3：7 文件 / 64 项前端测试、类型检查、ESLint、Prettier、生产构建通过。Rust 1.93.0：core 78 项、严格 Clippy、fmt 通过；日志独立测试 2 项通过，覆盖同轮计时关联及运行中轮转。
+- Bun 1.4.3：7 文件 / 65 项前端测试、类型检查、ESLint、Prettier、生产构建通过。Rust 1.93.0：core 78 项、严格 Clippy、fmt 通过；日志独立测试 2 项通过，覆盖同轮计时关联及运行中轮转。
 - Windows x64 `cargo xwin clippy -p pinora --locked --release --target x86_64-pc-windows-msvc --all-targets -- -D warnings` 通过，包含测试代码编译；没有执行 Windows 测试。新增缩放覆盖负坐标、拖动后往返中心稳定、帧内/等待原生返回时合并及实际百分比显示。
 - Browser plugin not available，使用既有 Playwright / Linux ARM64 Chromium 与模拟 IPC，在 880×620、640×480 和贴图 640×360 验证所有导航页、输出恢复/保存、快捷键录制/恢复/保存、111%→100% 缩放与高频合并、右键和 Esc。页面身份、非空内容、错误层、控制台、同排恢复按钮及无横向溢出检查通过；截图是合成画面。
+- 首轮本地 Codex 审查发现跨 DPI 移动后百分比可能过期，已订阅原生尺寸与缩放变化事件刷新比例，并补充事件和清理回归；修复后重新审查当前 HEAD。
 - 证据目录：`/path/to/local-workspace`，包含测试/交叉检查/浏览器日志和截图。安装包在合并后基于合并提交另行构建；其源身份、PE/NSIS/内嵌负载、校验和、发布与 MicroBin 回读结果分别写入该目录的交付证据。
 - Windows/macOS 真机缩放平滑度、混合 DPI、实际截图启动耗时及安装运行仍待验收；macOS 未编译。WGC/D3D 每轮初始化是否为瓶颈需按[日志指南](development.md#截图启动耗时定位)复测，不能据代码精简或交叉编译宣称端到端提速。
 

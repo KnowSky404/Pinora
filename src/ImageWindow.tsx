@@ -9,6 +9,7 @@ import {
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Capture, SelectionBorder } from "./contracts";
 import "./image-window.css";
 
@@ -182,6 +183,32 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       element?.removeEventListener("wheel", wheel);
     };
   }, [pinned]);
+
+  useEffect(() => {
+    if (!pinned || !image) return;
+    const { width, height } = image;
+    let active = true;
+    function update(size: { width: number; height: number }) {
+      if (active)
+        setZoomPercent(
+          Math.min(size.width / width, size.height / height) * 100,
+        );
+    }
+    const window = getCurrentWindow();
+    const listeners = [
+      window.onResized(({ payload }) => update(payload)),
+      window.onScaleChanged(({ payload }) => update(payload.size)),
+    ];
+    for (const listener of listeners)
+      void listener.catch((cause: unknown) => {
+        if (active) setZoomError(String(cause));
+      });
+    return () => {
+      active = false;
+      for (const listener of listeners)
+        void listener.then((stop) => stop()).catch(() => {});
+    };
+  }, [pinned, image]);
 
   const ready = useCallback((imageId: string | null, failed = false) => {
     void invoke("image_ready", {

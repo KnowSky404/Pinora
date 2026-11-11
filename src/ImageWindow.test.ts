@@ -8,6 +8,27 @@ const native = vi.hoisted(() => ({ invoke: vi.fn() }));
 const events = vi.hoisted(() => ({
   handlers: new Map<string, () => void>(),
 }));
+const windowEvents = vi.hoisted(
+  () => new Map<string, (size: { width: number; height: number }) => void>(),
+);
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    onResized: async (
+      handler: (event: { payload: { width: number; height: number } }) => void,
+    ) => {
+      windowEvents.set("resize", (size) => handler({ payload: size }));
+      return () => windowEvents.delete("resize");
+    },
+    onScaleChanged: async (
+      handler: (event: {
+        payload: { size: { width: number; height: number } };
+      }) => void,
+    ) => {
+      windowEvents.set("scale", (size) => handler({ payload: { size } }));
+      return () => windowEvents.delete("scale");
+    },
+  }),
+}));
 vi.mock("@tauri-apps/api/core", () => native);
 vi.mock("@tauri-apps/api/event", () => ({
   listen: async (name: string, changed: () => void) => {
@@ -45,6 +66,7 @@ function button(name: string) {
 }
 beforeEach(() => {
   events.handlers.clear();
+  windowEvents.clear();
   frames.clear();
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
     frames.set(++nextFrame, callback);
@@ -658,4 +680,18 @@ it("combines a wheel burst in one frame and cancels pending zoom when the pin is
     "image_zoom",
     expect.anything(),
   );
+});
+
+it("refreshes the percentage when native size or monitor DPI changes", async () => {
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await act(async () =>
+    windowEvents.get("resize")?.({ width: 220, height: 110 }),
+  );
+  expect(container.querySelector(".pin-zoom")?.textContent).toBe("110%");
+  await act(async () => windowEvents.get("scale")?.({ width: 60, height: 30 }));
+  expect(container.querySelector(".pin-zoom")?.textContent).toBe("30%");
+  await act(async () => root.unmount());
+  expect(windowEvents.size).toBe(0);
 });
