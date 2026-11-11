@@ -1,4 +1,46 @@
 use crate::capture::CapturedImage;
+use crate::selection::Rect;
+use serde::Serialize;
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct EditorLayout {
+    pub window: [f64; 4],
+    pub image: [f64; 4],
+    pub toolbar: [f64; 4],
+}
+
+/// All coordinates use the capture desktop's units (pixels on Windows, points on macOS).
+pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> EditorLayout {
+    let [x, y, width, height] = [
+        area.x as f64,
+        area.y as f64,
+        f64::from(area.width),
+        f64::from(area.height),
+    ];
+    let gap = 8.0 * units_per_point;
+    let bar_width = (360.0 * units_per_point).min(work[2]);
+    let bar_height = (112.0 * units_per_point).min(work[3]);
+    let bar_x = (x + width - bar_width).clamp(work[0], work[0] + work[2] - bar_width);
+    let bar_y = if y + height + gap + bar_height <= work[1] + work[3] {
+        y + height + gap
+    } else if y - gap - bar_height >= work[1] {
+        y - gap - bar_height
+    } else {
+        (y + height - bar_height).clamp(work[1], work[1] + work[3] - bar_height)
+    };
+    let left = x.min(bar_x);
+    let top = y.min(bar_y);
+    EditorLayout {
+        window: [
+            left,
+            top,
+            (x + width).max(bar_x + bar_width) - left,
+            (y + height).max(bar_y + bar_height) - top,
+        ],
+        image: [x - left, y - top, width, height],
+        toolbar: [bar_x - left, bar_y - top, bar_width, bar_height],
+    }
+}
 
 /// Logical client size; leave room for native title bars, taskbars and screen edges.
 pub fn settings_size(work_width: f64, work_height: f64) -> [f64; 2] {
@@ -106,6 +148,93 @@ pub trait PinWindowManager {
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn editor_keeps_capture_bounds_for_tiny_edge_and_cross_screen_regions() {
+        for (area, work, scale) in [
+            (
+                Rect {
+                    x: 300,
+                    y: 200,
+                    width: 600,
+                    height: 400,
+                },
+                [0.0, 0.0, 1920.0, 1040.0],
+                1.0,
+            ),
+            (
+                Rect {
+                    x: -1919,
+                    y: 1010,
+                    width: 2,
+                    height: 2,
+                },
+                [-1920.0, 0.0, 1920.0, 1040.0],
+                2.0,
+            ),
+            (
+                Rect {
+                    x: -100,
+                    y: 0,
+                    width: 1500,
+                    height: 1080,
+                },
+                [0.0, 0.0, 1920.0, 1040.0],
+                1.5,
+            ),
+            (
+                Rect {
+                    x: -900,
+                    y: 40,
+                    width: 800,
+                    height: 500,
+                },
+                [-960.0, 24.0, 960.0, 516.0],
+                1.0,
+            ),
+        ] {
+            let layout = editor_layout(area, work, scale);
+            assert_eq!(layout.window[0] + layout.image[0], area.x as f64);
+            assert_eq!(layout.window[1] + layout.image[1], area.y as f64);
+            assert_eq!(
+                layout.image[2..],
+                [f64::from(area.width), f64::from(area.height)]
+            );
+            for rect in [layout.image, layout.toolbar] {
+                assert!(rect[0] >= 0.0 && rect[1] >= 0.0);
+                assert!(rect[0] + rect[2] <= layout.window[2]);
+                assert!(rect[1] + rect[3] <= layout.window[3]);
+            }
+            let [bar_x, bar_y, bar_w, bar_h] = layout.toolbar;
+            assert!(layout.window[0] + bar_x >= work[0]);
+            assert!(layout.window[1] + bar_y >= work[1]);
+            assert!(layout.window[0] + bar_x + bar_w <= work[0] + work[2]);
+            assert!(layout.window[1] + bar_y + bar_h <= work[1] + work[3]);
+        }
+        let layout = editor_layout(
+            Rect {
+                x: 300,
+                y: 200,
+                width: 600,
+                height: 400,
+            },
+            [0.0, 0.0, 1920.0, 1040.0],
+            1.0,
+        );
+        assert_eq!(layout.toolbar[1], 408.0);
+        let bottom = editor_layout(
+            Rect {
+                x: 300,
+                y: 900,
+                width: 600,
+                height: 100,
+            },
+            [0.0, 0.0, 1920.0, 1040.0],
+            1.0,
+        );
+        assert_eq!(bottom.toolbar[1], 0.0);
+        assert_eq!(bottom.image[1], 120.0);
+    }
 
     #[test]
     fn sizes_fit_small_and_high_dpi_work_areas() {

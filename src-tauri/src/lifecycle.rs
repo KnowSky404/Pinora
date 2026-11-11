@@ -6,7 +6,6 @@ use std::{
     time::Duration,
 };
 
-use pinora_core::capture::{display_at_point, CaptureEngine};
 use serde::Serialize;
 use tauri::{
     menu::{Menu, MenuItem},
@@ -15,7 +14,7 @@ use tauri::{
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
-use crate::{platform, recent, settings, CaptureState};
+use crate::{recent, settings, CaptureState};
 
 #[derive(Default)]
 pub struct Lifecycle {
@@ -29,7 +28,6 @@ pub struct Lifecycle {
 #[serde(rename_all = "camelCase")]
 struct ExternalCapture {
     kind: &'static str,
-    display_id: Option<u32>,
     restore_hidden: bool,
     requires_confirmation: bool,
     preview_revision: String,
@@ -52,9 +50,7 @@ pub fn setup(app: &mut App) {
 }
 
 fn create_tray(app: &App) -> Result<(), String> {
-    let region = MenuItem::with_id(app, "pinora-region", "区域截图", true, None::<&str>)
-        .map_err(|error| error.to_string())?;
-    let current = MenuItem::with_id(app, "pinora-current", "截取当前屏幕", true, None::<&str>)
+    let region = MenuItem::with_id(app, "pinora-region", "截图", true, None::<&str>)
         .map_err(|error| error.to_string())?;
     let open = MenuItem::with_id(app, "pinora-open", "打开主窗口", true, None::<&str>)
         .map_err(|error| error.to_string())?;
@@ -62,7 +58,7 @@ fn create_tray(app: &App) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     let quit = MenuItem::with_id(app, "pinora-quit", "退出", true, None::<&str>)
         .map_err(|error| error.to_string())?;
-    let menu = Menu::with_items(app, &[&region, &current, &open, &settings, &quit])
+    let menu = Menu::with_items(app, &[&region, &open, &settings, &quit])
         .map_err(|error| error.to_string())?;
     let icon = app
         .default_window_icon()
@@ -73,8 +69,7 @@ fn create_tray(app: &App) -> Result<(), String> {
         .tooltip("Pinora")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "pinora-region" => request_capture(app, false),
-            "pinora-current" => request_capture(app, true),
+            "pinora-region" => request_capture(app),
             "pinora-open" => show_main(app, false),
             "pinora-settings" => show_main(app, true),
             "pinora-quit" => request_exit(app),
@@ -99,7 +94,7 @@ fn show_main(app: &AppHandle, settings: bool) {
     });
 }
 
-pub fn request_capture(app: &AppHandle, current_screen: bool) {
+pub fn request_capture(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         if is_quitting(&app) {
@@ -134,44 +129,8 @@ pub fn request_capture(app: &AppHandle, current_screen: bool) {
         if requires_confirmation && window.show().and_then(|()| window.set_focus()).is_err() {
             return;
         }
-        let target = if current_screen {
-            match platform::NativeCapture.displays() {
-                Ok(displays) => display_at_point(&displays, platform::cursor_position().ok()),
-                Err(error) => {
-                    let _ = window.show().and_then(|()| window.set_focus());
-                    let _ = app
-                        .dialog()
-                        .message(error)
-                        .title("无法读取显示器")
-                        .parent(&window)
-                        .kind(MessageDialogKind::Error)
-                        .blocking_show();
-                    if was_hidden {
-                        let _ = window.hide();
-                    }
-                    return;
-                }
-            }
-        } else {
-            None
-        };
-        if current_screen && target.is_none() {
-            let _ = window.show().and_then(|()| window.set_focus());
-            let _ = app
-                .dialog()
-                .message("没有可用的显示器，请刷新后重试。")
-                .title("无法截图")
-                .parent(&window)
-                .kind(MessageDialogKind::Error)
-                .blocking_show();
-            if was_hidden {
-                let _ = window.hide();
-            }
-            return;
-        }
         let event = ExternalCapture {
-            kind: if current_screen { "display" } else { "region" },
-            display_id: target,
+            kind: "region",
             restore_hidden: was_hidden,
             requires_confirmation,
             preview_revision: check.revision,

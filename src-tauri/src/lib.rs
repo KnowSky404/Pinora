@@ -15,13 +15,10 @@ use std::sync::{
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
-    capture::{
-        capture_snapshots_checked, verify_display_layout, CaptureEngine, CaptureSource,
-        CapturedImage, Display,
-    },
-    composition::{compose_desktop, compose_snapshots},
+    capture::{capture_snapshots_checked, verify_display_layout, CaptureSource, CapturedImage},
+    composition::compose_snapshots,
     output::encode_preview,
-    selection::SelectionBroker,
+    selection::{Rect, SelectionBroker},
     window::{with_window_hidden_unless, CaptureWindow, PreviewWindow},
 };
 use serde::Serialize;
@@ -45,57 +42,6 @@ struct CaptureState {
     revision: Arc<AtomicU64>,
 }
 
-#[derive(Clone, Copy)]
-enum CaptureMode {
-    Display(u32),
-    Desktop,
-    Region,
-}
-
-#[tauri::command]
-async fn list_displays() -> Result<Vec<Display>, String> {
-    tauri::async_runtime::spawn_blocking(|| platform::NativeCapture.displays())
-        .await
-        .map_err(|error| error.to_string())?
-}
-
-#[tauri::command]
-async fn capture_display(
-    display_id: u32,
-    preview_revision: String,
-    confirmed: Option<bool>,
-    window: tauri::WebviewWindow,
-    state: State<'_, CaptureState>,
-) -> Result<CaptureResponse, String> {
-    capture(
-        CaptureMode::Display(display_id),
-        window,
-        state,
-        preview_revision,
-        confirmed.unwrap_or(false),
-    )
-    .await?
-    .ok_or_else(|| "Capture was cancelled".into())
-}
-
-#[tauri::command]
-async fn capture_desktop(
-    preview_revision: String,
-    confirmed: Option<bool>,
-    window: tauri::WebviewWindow,
-    state: State<'_, CaptureState>,
-) -> Result<CaptureResponse, String> {
-    capture(
-        CaptureMode::Desktop,
-        window,
-        state,
-        preview_revision,
-        confirmed.unwrap_or(false),
-    )
-    .await?
-    .ok_or_else(|| "Capture was cancelled".into())
-}
-
 #[tauri::command]
 async fn capture_region(
     preview_revision: String,
@@ -103,23 +49,7 @@ async fn capture_region(
     window: tauri::WebviewWindow,
     state: State<'_, CaptureState>,
 ) -> Result<Option<CaptureResponse>, String> {
-    capture(
-        CaptureMode::Region,
-        window,
-        state,
-        preview_revision,
-        confirmed.unwrap_or(false),
-    )
-    .await
-}
-
-async fn capture(
-    mode: CaptureMode,
-    window: tauri::WebviewWindow,
-    state: State<'_, CaptureState>,
-    preview_revision: String,
-    confirmed: bool,
-) -> Result<Option<CaptureResponse>, String> {
+    let confirmed = confirmed.unwrap_or(false);
     let lock = state.gate.clone();
     let preview = state.preview.clone();
     let selection = state.selection.clone();
@@ -149,61 +79,34 @@ async fn capture(
             &window::TauriPreview(window.clone()),
             || {
                 image_windows.verify()?;
-                let selected = match mode {
-                    CaptureMode::Display(id) => Some(id),
-                    _ => None,
+                let (displays, snapshots, session_token) =
+                    capture_snapshots_checked(&platform::NativeCapture, None, retained)?;
+                let (info, background_bytes) = selection::prepare(&displays, &snapshots, retained)?;
+                let area = selection::choose(&app, &selection, info)?;
+                window::TauriPreview(window.clone()).wait_until_hidden()?;
+                let Some(area) = area else {
+                    return Ok(None);
                 };
-                let (displays, mut snapshots, session_token) =
-                    capture_snapshots_checked(&platform::NativeCapture, selected, retained)?;
-                let (source, width, height, rgba, reserved) = match mode {
-                    CaptureMode::Display(id) => {
-                        let snapshot = snapshots.pop().ok_or("No display snapshot")?;
-                        (
-                            CaptureSource::Display(id),
-                            snapshot.width,
-                            snapshot.height,
-                            snapshot.rgba,
-                            retained,
-                        )
-                    }
-                    CaptureMode::Desktop => {
-                        let (plan, rgba) = compose_desktop(&displays, snapshots, retained)?;
-                        (
-                            CaptureSource::Desktop,
-                            plan.width,
-                            plan.height,
-                            rgba,
-                            retained,
-                        )
-                    }
-                    CaptureMode::Region => {
-                        let (info, background_bytes) =
-                            selection::prepare(&displays, &snapshots, retained)?;
-                        let area = selection::choose(&app, &selection, info)?;
-                        window::TauriPreview(window.clone()).wait_until_hidden()?;
-                        let Some(area) = area else {
-                            return Ok(None);
-                        };
-                        verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
-                        let reserved = retained
-                            .checked_add(background_bytes)
-                            .ok_or("Capture memory budget exceeded")?;
-                        let (plan, rgba) = compose_snapshots(
-                            &displays,
-                            snapshots,
-                            [area.start.x, area.start.y],
-                            [area.end.x, area.end.y],
-                            reserved,
-                        )?;
-                        (
-                            CaptureSource::Region,
-                            plan.width,
-                            plan.height,
-                            rgba,
-                            reserved,
-                        )
-                    }
+                verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
+                let reserved = retained
+                    .checked_add(background_bytes)
+                    .ok_or("Capture memory budget exceeded")?;
+                let (plan, rgba) = compose_snapshots(
+                    &displays,
+                    snapshots,
+                    [area.start.x, area.start.y],
+                    [area.end.x, area.end.y],
+                    reserved,
+                )?;
+                let bounds = Rect {
+                    x: plan.left,
+                    y: plan.top,
+                    width: u32::try_from(plan.right - plan.left)
+                        .map_err(|_| "Invalid capture width")?,
+                    height: u32::try_from(plan.bottom - plan.top)
+                        .map_err(|_| "Invalid capture height")?,
                 };
+                let (source, width, height) = (CaptureSource::Region, plan.width, plan.height);
                 verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
                 let image = encode_preview(source, width, height, rgba, reserved)?;
                 let image_bytes = pinora_core::capture::preview_memory(
@@ -228,11 +131,11 @@ async fn capture(
                 };
                 verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
                 image_windows.verify()?;
-                Ok(Some((image, response)))
+                Ok(Some((image, response, bounds)))
             },
             |result| result.is_some(),
         )?;
-        let Some((image, response)) = captured else {
+        let Some((image, response, bounds)) = captured else {
             return Ok(None);
         };
         let image = Arc::new(image);
@@ -245,7 +148,7 @@ async fn capture(
             .lock()
             .map_err(|_| "Preview state unavailable")?
             .replace(image.clone());
-        if let Err(error) = image_window::prepare_editor(&app, &image) {
+        if let Err(error) = image_window::prepare_editor(&app, &image, Some(bounds)) {
             *preview.lock().map_err(|_| "Preview state unavailable")? = previous;
             if was_visible {
                 let _ = window.show();
@@ -347,6 +250,9 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
+                if matches!(event, tauri::WindowEvent::Focused(false)) {
+                    settings::stop_recording(window.app_handle());
+                }
                 if matches!(
                     event,
                     tauri::WindowEvent::ScaleFactorChanged { .. } | tauri::WindowEvent::Moved(_)
@@ -367,9 +273,6 @@ pub fn run() {
             image_window::pin_preview,
             image_window::pin_clipboard,
             image_window::open_preview,
-            list_displays,
-            capture_display,
-            capture_desktop,
             capture_region,
             set_preview_on_top,
             clear_preview,
@@ -382,6 +285,7 @@ pub fn run() {
             lifecycle::hide_main,
             lifecycle::external_capture_failed,
             lifecycle::exit_app,
+            settings::set_shortcut_recording,
             settings::get_settings,
             settings::reload_settings,
             settings::save_settings,

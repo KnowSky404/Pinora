@@ -310,3 +310,23 @@ select {
     padding: 14px;
   }
 }
+
+.shortcut-input {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.shortcut-input fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+  margin: 0 0 10px;
+  border: 1px solid #dce6df;
+  border-radius: 7px;
+}
+.shortcut-input legend {
+  color: #63776b;
+  font-size: 12px;
+}

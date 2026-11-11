@@ -4,13 +4,61 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ButtonHTMLAttributes,
+  type CSSProperties,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Capture } from "./contracts";
 import "./image-window.css";
 
-type ImageCapture = Capture & { imageId: string | null; error?: null };
+type ImageLayout = { window: number[]; image: number[]; toolbar: number[] };
+type ImageCapture = Capture & {
+  imageId: string | null;
+  error?: null;
+  layout?: ImageLayout | null;
+};
+
+function IconButton({
+  label,
+  path,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; path: string }) {
+  return (
+    <button {...props} aria-label={label} title={label}>
+      <svg
+        viewBox="0 0 24 24"
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d={path} />
+      </svg>
+      <span className="icon-tooltip" aria-hidden="true">
+        {label}
+      </span>
+    </button>
+  );
+}
+
+function layoutStyle(
+  layout: ImageLayout | null | undefined,
+  rect: number[] | undefined,
+): CSSProperties | undefined {
+  if (!layout || !rect) return;
+  return {
+    position: "absolute",
+    left: `${(rect[0] / layout.window[2]) * 100}%`,
+    top: `${(rect[1] / layout.window[3]) * 100}%`,
+    width: `${(rect[2] / layout.window[2]) * 100}%`,
+    height: `${(rect[3] / layout.window[3]) * 100}%`,
+  };
+}
 type ImageInit = ImageCapture | { imageId: string | null; error: string };
 type RecentFeedback = {
   pending: boolean;
@@ -228,6 +276,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     >
       <div
         className="image-surface"
+        style={layoutStyle(image?.layout, image?.layout?.image)}
         onPointerDown={(event) => {
           if (event.button === 0 && !working.current)
             void run(async () => {
@@ -253,14 +302,19 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         )}
       </div>
       {!pinned && (
-        <div className="image-controls">
+        <div
+          className="image-controls"
+          style={layoutStyle(image?.layout, image?.layout?.toolbar)}
+        >
           <div
             className="image-toolbar"
             role="toolbar"
             aria-label="截图操作栏"
             aria-busy={busy}
           >
-            <button
+            <IconButton
+              label="复制"
+              path="M9 9h11v11H9z M5 15H3V3h12v2"
               disabled={!image || busy}
               onClick={() =>
                 void run(async () => {
@@ -268,12 +322,16 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                   setMessage("已复制图片。");
                 })
               }
-            >
-              复制
-            </button>
+            />
             {(["png", "jpeg"] as const).map((format) => (
-              <button
+              <IconButton
                 key={format}
+                label={format === "png" ? "保存 PNG" : "保存 JPG"}
+                path={
+                  format === "png"
+                    ? "M4 3h13l3 3v15H4z M8 3v6h8V3 M8 21v-7h8v7"
+                    : "M12 3v12 m-5-5 5 5 5-5 M4 17v4h16v-4"
+                }
                 disabled={!image || busy}
                 onClick={() =>
                   void run(async () => {
@@ -281,11 +339,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                       setMessage("图片已保存。");
                   })
                 }
-              >
-                {format === "png" ? "保存 PNG" : "保存 JPG"}
-              </button>
+              />
             ))}
-            <button
+            <IconButton
+              label="贴图"
+              path="m9 3 6 0 -1 6 4 4v2H6v-2l4-4z M12 15v7"
               disabled={!image || busy}
               onClick={() =>
                 void run(async () => {
@@ -293,27 +351,34 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                   setMessage("已贴图，Esc 或右键关闭贴图。");
                 })
               }
-            >
-              贴图
-            </button>
-            <button disabled={busy} onClick={() => close()}>
-              关闭
-            </button>
+            />
+            <IconButton
+              label="关闭"
+              path="m6 6 12 12 M18 6 6 18"
+              disabled={busy}
+              onClick={() => close()}
+            />
             {canSkipCopy && error && (
-              <button disabled={busy} onClick={() => close(true)}>
-                不复制直接关闭
-              </button>
+              <IconButton
+                label="不复制直接关闭"
+                path="M9 5H4v14h5 M12 8l4 4-4 4 M8 12h13"
+                disabled={busy}
+                onClick={() => close(true)}
+              />
             )}
             {!image && error && (
-              <button
+              <IconButton
+                label="重新读取"
+                path="M20 7v5h-5 M20 12a8 8 0 1 0-2 6"
                 disabled={busy}
                 onClick={() => setRetry((value) => value + 1)}
-              >
-                重新读取
-              </button>
+              />
             )}
           </div>
-          <div className="image-feedback" aria-live="polite">
+          <div
+            className={`image-feedback ${error || message || recent?.pending || recent?.retryable || recent?.warning ? "has-feedback" : ""}`}
+            aria-live="polite"
+          >
             {error ? (
               <span className="error" role="alert">
                 {error}

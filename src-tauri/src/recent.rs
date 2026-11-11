@@ -1006,7 +1006,7 @@ pub async fn recent_open(
             .lock()
             .map_err(|_| "Preview state unavailable")?
             .replace(image.clone());
-        if let Err(error) = image_window::prepare_editor(&app, &image) {
+        if let Err(error) = image_window::prepare_editor(&app, &image, None) {
             *capture
                 .preview
                 .lock()

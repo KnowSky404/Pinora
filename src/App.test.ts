@@ -19,18 +19,6 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 
-const display = {
-  id: 0,
-  name: "Test screen",
-  x: -20,
-  y: 0,
-  width: 20,
-  height: 10,
-  scaleFactor: 2,
-  rotation: 0,
-  primary: true,
-  coordinateSpace: "logicalPoints",
-};
 const capture = { displayId: 0, width: 1, height: 1, pngBase64: "first" };
 let container: HTMLDivElement;
 let root: Root;
@@ -73,13 +61,11 @@ describe("capture preview", () => {
     desktop.invoke.mockImplementation((command: string) => {
       if (command === "preview_requires_confirmation")
         return Promise.resolve({ required, revision: "7" });
-      if (command === "list_displays") return Promise.resolve([display]);
-      if (command === "capture_display") return Promise.resolve(capture);
+      if (command === "capture_region") return Promise.resolve(capture);
       return Promise.resolve();
     });
     await act(async () => root.render(createElement(App)));
-    await act(async () => button("刷新显示器").click());
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     required = true;
     await act(async () => button("清除预览").click());
     expect(container.querySelector("dialog")?.open).toBe(true);
@@ -98,7 +84,7 @@ describe("capture preview", () => {
     });
     expect(container.querySelector("img")).toBeNull();
     required = false;
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     await act(async () => button("清除预览").click());
     expect(desktop.invoke).toHaveBeenLastCalledWith("clear_preview", {
       previewRevision: "7",
@@ -114,8 +100,7 @@ describe("capture preview", () => {
           required: requiresConfirmation,
           revision: "7",
         });
-      if (command === "list_displays") return Promise.resolve([display]);
-      if (command === "capture_display" || command === "recent_open")
+      if (command === "capture_region" || command === "recent_open")
         return Promise.resolve(capture);
       if (command === "recent_status")
         return Promise.resolve({
@@ -130,8 +115,7 @@ describe("capture preview", () => {
       return Promise.resolve();
     });
     await act(async () => root.render(createElement(App)));
-    await act(async () => button("刷新显示器").click());
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     await act(async () => button("近期图片").click());
     const recentOpen = [...container.querySelectorAll("button")].find(
       (item) => item.textContent === "打开截图",
@@ -182,29 +166,27 @@ describe("capture preview", () => {
           initializing: false,
           onTopActive: false,
         });
-      if (command === "list_displays") return Promise.resolve([display]);
-      if (command === "capture_display") return Promise.resolve(capture);
+      if (command === "capture_region") return Promise.resolve(capture);
       return Promise.resolve();
     });
     await act(async () => root.render(createElement(App)));
     await act(async () => button("快捷键设置").click());
     const pinToggle = container.querySelectorAll<HTMLInputElement>(
       'input[type="checkbox"]',
-    )[1];
+    )[5];
     await act(async () => pinToggle.click());
     await act(async () => button("输出设置").click());
     await act(async () => button("快捷键设置").click());
     expect(
-      container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]
+      container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[5]
         .checked,
     ).toBe(false);
     await act(async () => button("关闭设置").click());
-    await act(async () => button("刷新显示器").click());
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     await act(async () =>
       events.listeners.get("pinora://preview-saved")?.({ payload: null }),
     );
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     expect(container.querySelector("dialog")?.open).toBe(false);
     await act(async () => button("贴图").click());
     expect(desktop.invoke).toHaveBeenCalledWith("pin_clipboard");
@@ -214,8 +196,7 @@ describe("capture preview", () => {
     let fail = false;
     let finish: ((value: typeof capture) => void) | undefined;
     desktop.invoke.mockImplementation((command: string) => {
-      if (command === "list_displays") return Promise.resolve([display]);
-      if (command === "capture_display") {
+      if (command === "capture_region") {
         if (fail) return Promise.reject(new Error("capture failed"));
         if (finish)
           return new Promise((resolve) => {
@@ -226,18 +207,17 @@ describe("capture preview", () => {
       return Promise.resolve();
     });
     await act(async () => root.render(createElement(App)));
-    await act(async () => button("刷新显示器").click());
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     expect(container.querySelector("img")?.getAttribute("src")).toContain(
       "first",
     );
 
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     expect(container.querySelector("dialog")?.open).toBe(true);
     await act(async () => button("取消").click());
     expect(
       desktop.invoke.mock.calls.filter(
-        ([command]) => command === "capture_display",
+        ([command]) => command === "capture_region",
       ),
     ).toHaveLength(1);
     expect(container.querySelector("img")?.getAttribute("src")).toContain(
@@ -245,7 +225,7 @@ describe("capture preview", () => {
     );
 
     fail = true;
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     await act(async () => button("继续截图").click());
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "capture failed",
@@ -256,14 +236,14 @@ describe("capture preview", () => {
 
     fail = false;
     finish = () => {};
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     await act(async () => {
       button("继续截图").click();
       button("继续截图").click();
     });
     expect(
       desktop.invoke.mock.calls.filter(
-        ([command]) => command === "capture_display",
+        ([command]) => command === "capture_region",
       ),
     ).toHaveLength(3);
     expect(button("清除预览").disabled).toBe(true);
@@ -277,72 +257,41 @@ describe("capture preview", () => {
   it("keeps native actions disabled in a browser", async () => {
     desktop.isTauri.mockReturnValue(false);
     await act(async () => root.render(createElement(App)));
-    expect(button("刷新显示器").disabled).toBe(true);
-    expect(button("截取此屏幕").disabled).toBe(true);
-    expect(button("截取整个桌面").disabled).toBe(true);
+    expect(button("开始截图").disabled).toBe(true);
     await act(async () => button("快捷键设置").click());
     expect(container.textContent).toContain("请在桌面应用中修改设置");
     expect(desktop.invoke).not.toHaveBeenCalled();
   });
 
-  it("keeps the old preview until a desktop capture succeeds", async () => {
-    let fail = true;
-    desktop.invoke.mockImplementation((command: string) => {
-      if (command === "list_displays") return Promise.resolve([display]);
-      if (command === "capture_display") return Promise.resolve(capture);
-      if (command === "capture_desktop")
-        return fail
-          ? Promise.reject(new Error("display disconnected"))
-          : Promise.resolve({
-              ...capture,
-              displayId: null,
-              pngBase64: "desktop",
-            });
-      return Promise.resolve();
-    });
-    await act(async () => root.render(createElement(App)));
-    await act(async () => button("刷新显示器").click());
-    await act(async () => button("截取此屏幕").click());
-    await act(async () => button("截取整个桌面").click());
-    await act(async () => button("继续截图").click());
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      "display disconnected",
-    );
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "first",
-    );
-    fail = false;
-    await act(async () => button("截取整个桌面").click());
-    await act(async () => button("继续截图").click());
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "desktop",
-    );
-  });
-
   it("preserves the previous preview when region selection is cancelled", async () => {
+    let first = true;
     desktop.invoke.mockImplementation((command: string) => {
-      if (command === "list_displays") return Promise.resolve([display]);
-      if (command === "capture_display") return Promise.resolve(capture);
-      if (command === "capture_region") return Promise.resolve(null);
+      if (command === "capture_region") {
+        const result = first ? capture : null;
+        first = false;
+        return Promise.resolve(result);
+      }
       return Promise.resolve();
     });
     await act(async () => root.render(createElement(App)));
-    await act(async () => button("刷新显示器").click());
-    await act(async () => button("截取此屏幕").click());
-    await act(async () => button("区域截图").click());
+    await act(async () => button("开始截图").click());
+    await act(async () => button("开始截图").click());
     await act(async () => button("继续截图").click());
     expect(container.querySelector("img")?.getAttribute("src")).toContain(
       "first",
     );
-    await act(async () => button("区域截图").click());
+    await act(async () => button("开始截图").click());
     expect(container.querySelector("dialog")?.open).toBe(true);
   });
 
   it("restores a hidden window when a tray capture is cancelled or fails", async () => {
     let fail = false;
+    let first = true;
     desktop.invoke.mockImplementation((command: string) => {
-      if (command === "list_displays") return Promise.resolve([display]);
-      if (command === "capture_display") return Promise.resolve(capture);
+      if (command === "capture_region" && first) {
+        first = false;
+        return Promise.resolve(capture);
+      }
       if (command === "capture_region")
         return fail
           ? Promise.reject(new Error("capture failed"))
@@ -350,8 +299,7 @@ describe("capture preview", () => {
       return Promise.resolve();
     });
     await act(async () => root.render(createElement(App)));
-    await act(async () => button("刷新显示器").click());
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     const request = () =>
       events.listeners.get("pinora://capture")?.({
         payload: { kind: "region", restoreHidden: true },
@@ -377,15 +325,17 @@ describe("capture preview", () => {
   });
 
   it("uses native saved state when a hidden shortcut outruns the cached save event", async () => {
+    let first = true;
     desktop.invoke.mockImplementation((command: string) => {
-      if (command === "list_displays") return Promise.resolve([display]);
-      if (command === "capture_display") return Promise.resolve(capture);
-      if (command === "capture_region") return Promise.resolve(null);
+      if (command === "capture_region") {
+        const result = first ? capture : null;
+        first = false;
+        return Promise.resolve(result);
+      }
       return Promise.resolve();
     });
     await act(async () => root.render(createElement(App)));
-    await act(async () => button("刷新显示器").click());
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     await act(async () =>
       events.listeners.get("pinora://capture")?.({
         payload: {
@@ -396,7 +346,7 @@ describe("capture preview", () => {
       }),
     );
     expect(container.querySelector("dialog")?.open).toBe(false);
-    expect(desktop.invoke).toHaveBeenCalledWith("capture_region");
+    expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {});
     expect(desktop.invoke).toHaveBeenCalledWith("hide_main");
     expect(container.querySelector("img")?.getAttribute("src")).toContain(
       "first",
@@ -404,16 +354,18 @@ describe("capture preview", () => {
   });
 
   it("uses native unsaved state even when the UI cached preview is already marked saved", async () => {
+    let first = true;
     desktop.invoke.mockImplementation((command: string) => {
-      if (command === "list_displays") return Promise.resolve([display]);
-      if (command === "capture_display") return Promise.resolve(capture);
+      if (command === "capture_region" && first) {
+        first = false;
+        return Promise.resolve(capture);
+      }
       if (command === "capture_region")
         return Promise.reject(new Error("capture failed"));
       return Promise.resolve();
     });
     await act(async () => root.render(createElement(App)));
-    await act(async () => button("刷新显示器").click());
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     await act(async () =>
       events.listeners.get("pinora://preview-saved")?.({ payload: null }),
     );
@@ -431,7 +383,7 @@ describe("capture preview", () => {
       desktop.invoke.mock.calls.filter(
         ([command]) => command === "capture_region",
       ),
-    ).toHaveLength(0);
+    ).toHaveLength(1);
     await act(async () => button("继续截图").click());
     expect(desktop.invoke).toHaveBeenCalledWith("external_capture_failed", {
       message: "Error: capture failed",
@@ -582,14 +534,12 @@ describe("capture preview", () => {
           initializing: false,
           onTopActive: false,
         });
-      if (command === "list_displays") return Promise.resolve([display]);
-      if (command === "capture_display") return Promise.resolve(capture);
+      if (command === "capture_region") return Promise.resolve(capture);
       return Promise.resolve();
     });
     await act(async () => root.render(createElement(App)));
     expect(container.textContent).toContain("快捷键被占用");
-    await act(async () => button("刷新显示器").click());
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     expect(container.querySelector("img")?.getAttribute("src")).toContain(
       "first",
     );
@@ -739,8 +689,7 @@ describe("capture preview", () => {
             settings: args?.requested,
             shortcutActive: false,
           });
-        if (command === "list_displays") return Promise.resolve([display]);
-        if (command === "capture_display") return Promise.resolve(capture);
+        if (command === "capture_region") return Promise.resolve(capture);
         return Promise.resolve();
       },
     );
@@ -762,57 +711,55 @@ describe("capture preview", () => {
       requested: { ...initial, shortcutEnabled: false, defaultFormat: "jpeg" },
     });
     expect(container.textContent).toContain("设置已保存。");
-    await act(async () => button("刷新显示器").click());
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     expect(button("保存 JPG").classList.contains("primary")).toBe(true);
   });
 
-  it("allows a display-list error to be retried and keeps capture disabled for an empty list", async () => {
-    let listCalls = 0;
-    desktop.invoke.mockImplementation((command: string) => {
-      if (command !== "list_displays") return Promise.resolve();
-      listCalls += 1;
-      return listCalls === 1
+  it("offers only region capture without requiring display discovery", async () => {
+    desktop.invoke.mockImplementation((command: string) =>
+      command === "capture_region"
         ? Promise.reject(new Error("permission denied"))
-        : Promise.resolve([]);
-    });
+        : Promise.resolve(),
+    );
     await act(async () => root.render(createElement(App)));
-    await act(async () => button("刷新显示器").click());
+    expect(button("开始截图").disabled).toBe(false);
+    expect(container.textContent).not.toContain("截取整个桌面");
+    await act(async () => button("开始截图").click());
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "permission denied",
     );
-    await act(async () => button("刷新显示器").click());
-    expect(container.querySelector('[role="alert"]')).toBeNull();
-    expect(container.textContent).toContain("未发现显示器，请刷新重试");
-    expect(button("截取此屏幕").disabled).toBe(true);
+    expect(button("开始截图").disabled).toBe(false);
+    expect(
+      desktop.invoke.mock.calls.some(
+        ([command]) => command === "list_displays",
+      ),
+    ).toBe(false);
   });
 
   it("marks a preview saved only after a successful save", async () => {
     desktop.invoke.mockImplementation((command: string) => {
-      if (command === "list_displays") return Promise.resolve([display]);
-      if (command === "capture_display") return Promise.resolve(capture);
+      if (command === "capture_region") return Promise.resolve(capture);
       if (command === "save_preview") return Promise.resolve(false);
       return Promise.resolve();
     });
     await act(async () => root.render(createElement(App)));
-    await act(async () => button("刷新显示器").click());
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     await act(async () => button("复制图片").click());
     await act(async () => button("保存 PNG").click());
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     expect(container.querySelector("dialog")?.open).toBe(true);
     await act(async () => button("取消").click());
     desktop.invoke.mockImplementation((command: string) => {
       if (command === "save_preview") return Promise.resolve(true);
-      if (command === "capture_display") return Promise.resolve(capture);
+      if (command === "capture_region") return Promise.resolve(capture);
       return Promise.resolve();
     });
     await act(async () => button("保存 JPG").click());
-    await act(async () => button("截取此屏幕").click());
+    await act(async () => button("开始截图").click());
     expect(container.querySelector("dialog")?.open).toBe(false);
     expect(
       desktop.invoke.mock.calls.filter(
-        ([command]) => command === "capture_display",
+        ([command]) => command === "capture_region",
       ),
     ).toHaveLength(2);
   });

@@ -1,4 +1,7 @@
-use std::{path::PathBuf, sync::Mutex};
+use std::{
+    path::PathBuf,
+    sync::{atomic::Ordering, Mutex},
+};
 
 use pinora_core::{
     config::{Settings, SettingsStore},
@@ -43,6 +46,7 @@ impl Default for Runtime {
 
 #[derive(Default)]
 pub struct SettingsState {
+    recording: std::sync::atomic::AtomicBool,
     runtime: Mutex<Runtime>,
     latch: ShortcutLatch,
     pin_latch: ShortcutLatch,
@@ -208,16 +212,24 @@ fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
         .with_handler(|app, shortcut, event| {
             let state = app.state::<SettingsState>();
-            if state
+            let recording = state.recording.load(Ordering::Acquire);
+            let capture = state
                 .latch
-                .event(shortcut.id(), event.state == ShortcutState::Pressed)
-            {
-                lifecycle::request_capture(app, false);
-            }
-            if state
+                .event(shortcut.id(), event.state == ShortcutState::Pressed);
+            let pin = state
                 .pin_latch
-                .event(shortcut.id(), event.state == ShortcutState::Pressed)
-            {
+                .event(shortcut.id(), event.state == ShortcutState::Pressed);
+            if recording {
+                // Registered system hotkeys may never reach the WebView's keydown handler.
+                if capture || pin {
+                    let _ = app.emit_to("main", "pinora://shortcut-recorded", shortcut.to_string());
+                }
+                return;
+            }
+            if capture {
+                lifecycle::request_capture(app);
+            }
+            if pin {
                 crate::image_window::request_clipboard_pin(app);
             }
         })
@@ -668,4 +680,25 @@ mod tests {
         settings.pin_shortcut_enabled = false;
         assert_eq!(keys(&settings).unwrap().len(), 1);
     }
+}
+
+#[tauri::command]
+pub fn set_shortcut_recording(window: tauri::WebviewWindow, recording: bool) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Main window required".into());
+    }
+    if recording && !window.is_focused().map_err(|error| error.to_string())? {
+        return Err("请在快捷键设置中开始录制。".into());
+    }
+    window
+        .state::<SettingsState>()
+        .recording
+        .store(recording, Ordering::Release);
+    Ok(())
+}
+
+pub fn stop_recording(app: &AppHandle) {
+    app.state::<SettingsState>()
+        .recording
+        .store(false, Ordering::Release);
 }

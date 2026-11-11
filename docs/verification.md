@@ -1,5 +1,17 @@
 # 验证记录
 
+## 区域截图交互迭代（2026-11-11）
+
+对应 [本轮 SPEC](specs/region-capture-interaction.md)。本地 Linux ARM64 VPS，使用仓库固定 Bun/Rust 工具链；未运行 Actions 或安装包构建。
+
+- 前端 7 个测试文件共 50 项通过（`bun run test --maxWorkers=2`）；快捷键按键列表最终补入 PrintScreen 后，又定点运行 6 项快捷键测试通过。覆盖录制/取消/失焦、已绑定系统键回传和去重、手动选择、统一区域入口、预览保护、蒙版与反向/键盘选择、浮动结果布局及输出失败恢复。
+- `bun run typecheck`、`bun run lint`、`bun run format:check`、`bun run build --outDir <远程任务目录>/dist-final`、`cargo fmt --all -- --check`、`git diff --check` 通过。构建、截图、浏览器脚本和日志均保存在远程挂载存储。
+- `cargo test -p pinora-core --locked` 67 项通过；`cargo clippy -p pinora-core --locked --all-targets -- -D warnings` 通过。新窗口几何测试涵盖原位图片、小选区、负坐标、跨屏、缩放和工具栏上下/覆盖回退。
+- 复用既有 SDK 和工具链执行 `cargo xwin clippy -p pinora --locked --release --target x86_64-pc-windows-msvc --all-targets -- -D warnings` 通过。此项编译全部 Windows target（含测试代码），不等于在 Windows 执行测试或启动应用；未编译 macOS target。
+- Browser plugin not available，复用现有 Playwright/Chromium。1280×800、880×620、640×520 和 660×532 下检查页面身份、非空内容、框架错误层、控制台、截图和交互均通过。模拟 IPC 验证录制 Control+Shift+F1、系统截获键回传、选择 F3、保存、拖动确认坐标、图标悬停/键盘提示与复制反馈；截图像素确认选区内保持原色、选区外约 60% 原亮度，以及结果窗口透明留白。没有应用控制台错误。模拟结果不证明原生窗口或全局按键已在设备生效。
+- 证据目录：`/path/to/local-workspace`，包含 UI 截图、浏览器回放脚本与测试/编译/构建日志。界面截图使用合成测试画面，不含用户屏幕内容。
+- Windows/macOS 真机原位显示、混合 DPI、系统快捷键注册/拦截、边缘工具栏、透明合成及剪贴板仍待验收；自动窗口边界识别未实现，保留为后续迭代。
+
 本文件记录执行证据，不能以工作流配置替代工作流运行或真实设备验收。
 
 ## Windows 空白窗口挂起修复（2026-11-11）

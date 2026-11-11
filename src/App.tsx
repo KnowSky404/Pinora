@@ -1,18 +1,16 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { ShortcutInput } from "./ShortcutInput";
 import { RecentImages } from "./RecentImages";
 import {
-  preferredDisplay,
   type Capture,
-  type Display,
   type EditableSettings,
   type SettingsStatus,
 } from "./contracts";
 
 type CaptureRequest = {
-  kind: "display" | "desktop" | "region";
-  displayId?: number | null;
+  kind: "region";
   restoreHidden?: boolean;
   requiresConfirmation?: boolean;
   previewRevision?: string;
@@ -24,15 +22,12 @@ type PreviewCheck = { required: boolean; revision: string };
 
 export function App() {
   const desktop = isTauri();
-  const [displays, setDisplays] = useState<Display[]>([]);
-  const [displaysLoaded, setDisplaysLoaded] = useState(false);
-  const [selected, setSelected] = useState<number>();
   const [capture, setCapture] = useState<Capture>();
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const replaceDialog = useRef<HTMLDialogElement>(null);
-  const pendingCapture = useRef<PreviewRequest>({ kind: "display" });
+  const pendingCapture = useRef<PreviewRequest>({ kind: "region" });
   const [clearing, setClearing] = useState(false);
   const checkingCapture = useRef(false);
   const [error, setError] = useState("");
@@ -72,9 +67,6 @@ export function App() {
   }
 
   function captureScreen(request: PreviewRequest, confirmed = false) {
-    const displayId =
-      request.kind === "display" ? (request.displayId ?? selected) : undefined;
-    if (request.kind === "display" && displayId === undefined) return;
     const authorization = {
       ...(request.previewRevision && {
         previewRevision: request.previewRevision,
@@ -95,23 +87,7 @@ export function App() {
                 id: request.id,
                 ...authorization,
               })
-            : request.kind === "display"
-              ? await invoke<Capture>("capture_display", {
-                  displayId,
-                  ...authorization,
-                })
-              : Object.keys(authorization).length
-                ? await invoke<Capture | null>(
-                    request.kind === "desktop"
-                      ? "capture_desktop"
-                      : "capture_region",
-                    authorization,
-                  )
-                : await invoke<Capture | null>(
-                    request.kind === "desktop"
-                      ? "capture_desktop"
-                      : "capture_region",
-                  );
+            : await invoke<Capture | null>("capture_region", authorization);
         if (result) {
           setCapture(result);
           setSaved(false);
@@ -345,7 +321,7 @@ export function App() {
         <section aria-labelledby="capture-heading" hidden={page !== "capture"}>
           <h2 id="capture-heading">屏幕截图</h2>
           <p>
-            截取区域、选中的显示器或整个桌面。完成后在图片下方直接复制、保存或贴图。
+            拖动选择截图区域，完成后图片留在原位，在浮动操作栏复制、保存或贴图。
           </p>
           {!desktop && (
             <p className="notice" role="status">
@@ -375,61 +351,15 @@ export function App() {
           )}
           <div className="toolbar" aria-busy={busy}>
             <button
-              disabled={!desktop || busy}
-              onClick={() =>
-                void run(async () => {
-                  const result = await invoke<Display[]>("list_displays");
-                  setDisplays(result);
-                  setDisplaysLoaded(true);
-                  setSelected(preferredDisplay(result));
-                })
-              }
-            >
-              刷新显示器
-            </button>
-            <label>
-              显示器
-              <select
-                disabled={busy || displays.length === 0}
-                value={selected ?? ""}
-                onChange={(event) => setSelected(Number(event.target.value))}
-              >
-                {displays.length === 0 && (
-                  <option value="">
-                    {displaysLoaded ? "未发现显示器，请刷新重试" : "尚未读取"}
-                  </option>
-                )}
-                {displays.map((display) => (
-                  <option key={display.id} value={display.id}>
-                    {display.name}
-                    {display.primary ? " · 主屏" : ""} · {display.width} ×{" "}
-                    {display.height} · {display.scaleFactor}x
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
               className="primary"
-              disabled={!desktop || busy || selected === undefined}
-              onClick={() => void requestCapture({ kind: "display" })}
-            >
-              {busy ? "处理中…" : "截取此屏幕"}
-            </button>
-            <button
-              disabled={!desktop || busy || displays.length === 0}
-              onClick={() => void requestCapture({ kind: "desktop" })}
-            >
-              截取整个桌面
-            </button>
-            <button
-              disabled={!desktop || busy || displays.length === 0}
+              disabled={!desktop || busy}
               onClick={() => void requestCapture({ kind: "region" })}
             >
-              区域截图
+              {busy ? "处理中…" : "开始截图"}
             </button>
           </div>
           <p className="hint">
-            区域截图显示无蒙版的冻结画面；拖动并松开完成。键盘方向键移动、Shift
+            截图显示冻结画面，选区外变暗、选区内保持原亮度；拖动并松开完成。键盘方向键移动、Shift
             加速、空格设起点、Enter 确认、Esc 取消。macOS
             首次使用需要屏幕录制权限。
           </p>
@@ -634,24 +564,17 @@ export function App() {
                       />
                       启用区域截图快捷键
                     </label>
-                    <label>
-                      截图快捷键
-                      <input
-                        value={settingsDraft.shortcut}
-                        maxLength={100}
-                        onChange={(event) =>
-                          setSettingsDraft({
-                            ...settingsDraft,
-                            shortcut: event.target.value,
-                          })
-                        }
-                      />
-                    </label>
+                    <ShortcutInput
+                      label="截图快捷键"
+                      value={settingsDraft.shortcut}
+                      onChange={(shortcut) =>
+                        setSettingsDraft({ ...settingsDraft, shortcut })
+                      }
+                    />
                     <p className="hint">
                       默认 Windows 为 Ctrl+Shift+9，macOS 为
-                      Command+Shift+9；可输入例如
-                      CommandOrControl+Shift+Digit9，也可直接输入 F1 或
-                      F2。Windows 的 F12 为系统保留键。
+                      Command+Shift+9；点击录制后按下组合键，也可勾选修饰键并选择按键。
+                      Windows 的 F12 为系统保留键，系统占用的快捷键无法绑定。
                     </p>
                     <label>
                       <input
@@ -666,19 +589,13 @@ export function App() {
                       />
                       启用贴图快捷键
                     </label>
-                    <label>
-                      贴图快捷键
-                      <input
-                        value={settingsDraft.pinShortcut}
-                        maxLength={100}
-                        onChange={(event) =>
-                          setSettingsDraft({
-                            ...settingsDraft,
-                            pinShortcut: event.target.value,
-                          })
-                        }
-                      />
-                    </label>
+                    <ShortcutInput
+                      label="贴图快捷键"
+                      value={settingsDraft.pinShortcut}
+                      onChange={(pinShortcut) =>
+                        setSettingsDraft({ ...settingsDraft, pinShortcut })
+                      }
+                    />
                     <p className="hint">
                       贴图默认
                       Ctrl/Command+Shift+0，读取剪贴板图片；快捷键格式同上。

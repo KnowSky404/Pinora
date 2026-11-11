@@ -28,7 +28,8 @@ const image = {
 };
 function button(name: string) {
   const result = [...container.querySelectorAll("button")].find(
-    (item) => item.textContent === name,
+    (item) =>
+      item.getAttribute("aria-label") === name || item.textContent === name,
   );
   if (!result) throw new Error(`Missing button ${name}`);
   return result;
@@ -381,4 +382,33 @@ it("renders a pin as only an image and closes it with Escape or a context click"
     ),
   );
   expect(native.invoke).toHaveBeenCalledWith("close_image");
+});
+
+it("uses the native image and floating toolbar bounds and labels every icon", async () => {
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(
+      command === "image_init"
+        ? {
+            ...image,
+            layout: {
+              window: [50, 100, 400, 300],
+              image: [20, 0, 200, 100],
+              toolbar: [0, 108, 360, 112],
+            },
+          }
+        : undefined,
+    ),
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  const surface = container.querySelector<HTMLElement>(".image-surface")!;
+  expect(surface.style.left).toBe("5%");
+  expect(surface.style.top).toBe("0%");
+  const controls = container.querySelector<HTMLElement>(".image-controls")!;
+  expect(controls.style.top).toBe("36%");
+  for (const name of ["复制", "保存 PNG", "保存 JPG", "贴图", "关闭"]) {
+    expect(button(name).querySelector("svg")).not.toBeNull();
+    expect(button(name).title).toBe(name);
+  }
 });
