@@ -56,40 +56,21 @@ afterEach(async () => {
 });
 
 describe("capture preview", () => {
-  it("confirms before clearing an unrecoverable preview and passes its revision", async () => {
-    let required = false;
-    desktop.invoke.mockImplementation((command: string) => {
-      if (command === "preview_requires_confirmation")
-        return Promise.resolve({ required, revision: "7" });
-      if (command === "capture_region") return Promise.resolve(capture);
-      return Promise.resolve();
-    });
-    await act(async () => root.render(createElement(App)));
-    await act(async () => button("开始截图").click());
-    required = true;
-    await act(async () => button("清除预览").click());
-    expect(container.querySelector("dialog")?.open).toBe(true);
-    expect(container.textContent).toContain("清除当前截图？");
-    await act(async () => button("取消").click());
-    expect(desktop.invoke).not.toHaveBeenCalledWith(
-      "clear_preview",
-      expect.anything(),
+  it("keeps screenshot content and output controls out of the main menu", async () => {
+    desktop.invoke.mockImplementation((command: string) =>
+      Promise.resolve(command === "capture_region" ? true : undefined),
     );
-    expect(container.querySelector("img")).not.toBeNull();
-    await act(async () => button("清除预览").click());
-    await act(async () => button("继续清除").click());
-    expect(desktop.invoke).toHaveBeenCalledWith("clear_preview", {
-      previewRevision: "7",
-      confirmed: true,
-    });
-    expect(container.querySelector("img")).toBeNull();
-    required = false;
+    await act(async () => root.render(createElement(App)));
+    expect(container.textContent).not.toContain("打开截图操作栏");
     await act(async () => button("开始截图").click());
-    await act(async () => button("清除预览").click());
-    expect(desktop.invoke).toHaveBeenLastCalledWith("clear_preview", {
-      previewRevision: "7",
-    });
-    expect(container.querySelector("dialog")?.open).toBe(false);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).not.toContain("截图预览");
+    expect(container.textContent).not.toContain("保存 PNG");
+    expect(container.textContent).not.toContain("清除预览");
+    await act(async () => button("打开截图操作栏").click());
+    expect(desktop.invoke).toHaveBeenCalledWith("open_preview");
+    await act(async () => button("从剪贴板贴图").click());
+    expect(desktop.invoke).toHaveBeenCalledWith("pin_clipboard");
   });
 
   it("checks whether the current preview is recoverable before opening history", async () => {
@@ -210,9 +191,7 @@ describe("capture preview", () => {
     });
     await act(async () => root.render(createElement(App)));
     await act(async () => button("开始截图").click());
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "first",
-    );
+    expect(container.querySelector("img")).toBeNull();
 
     await act(async () => button("开始截图").click());
     expect(container.querySelector("dialog")?.open).toBe(true);
@@ -222,9 +201,7 @@ describe("capture preview", () => {
         ([command]) => command === "capture_region",
       ),
     ).toHaveLength(1);
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "first",
-    );
+    expect(container.querySelector("img")).toBeNull();
 
     fail = true;
     await act(async () => button("开始截图").click());
@@ -232,9 +209,7 @@ describe("capture preview", () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "capture failed",
     );
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "first",
-    );
+    expect(container.querySelector("img")).toBeNull();
 
     fail = false;
     finish = () => {};
@@ -248,11 +223,9 @@ describe("capture preview", () => {
         ([command]) => command === "capture_region",
       ),
     ).toHaveLength(3);
-    expect(button("清除预览").disabled).toBe(true);
+    expect(button("处理中…").disabled).toBe(true);
     await act(async () => finish?.({ ...capture, pngBase64: "second" }));
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "second",
-    );
+    expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
@@ -279,9 +252,7 @@ describe("capture preview", () => {
     await act(async () => button("开始截图").click());
     await act(async () => button("开始截图").click());
     await act(async () => button("继续截图").click());
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "first",
-    );
+    expect(container.querySelector("img")).toBeNull();
     await act(async () => button("开始截图").click());
     expect(container.querySelector("dialog")?.open).toBe(true);
   });
@@ -321,9 +292,7 @@ describe("capture preview", () => {
       message: "Error: capture failed",
       restoreHidden: true,
     });
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "first",
-    );
+    expect(container.querySelector("img")).toBeNull();
   });
 
   it("uses native saved state when a hidden shortcut outruns the cached save event", async () => {
@@ -350,9 +319,7 @@ describe("capture preview", () => {
     expect(container.querySelector("dialog")?.open).toBe(false);
     expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {});
     expect(desktop.invoke).toHaveBeenCalledWith("hide_main");
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "first",
-    );
+    expect(container.querySelector("img")).toBeNull();
   });
 
   it("uses native unsaved state even when the UI cached preview is already marked saved", async () => {
@@ -391,9 +358,7 @@ describe("capture preview", () => {
       message: "Error: capture failed",
       restoreHidden: true,
     });
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "first",
-    );
+    expect(container.querySelector("img")).toBeNull();
   });
 
   it("keeps a replacement dialog visible when duplicate hidden requests arrive", async () => {
@@ -460,9 +425,7 @@ describe("capture preview", () => {
     ).toHaveLength(1);
     expect(container.querySelector("dialog")?.open).toBe(false);
     await act(async () => finish?.(capture));
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "first",
-    );
+    expect(container.querySelector("img")).toBeNull();
   });
 
   it("reports tray startup failure and keeps a main-window exit action", async () => {
@@ -546,9 +509,7 @@ describe("capture preview", () => {
     await act(async () => root.render(createElement(App)));
     expect(container.textContent).toContain("快捷键被占用");
     await act(async () => button("开始截图").click());
-    expect(container.querySelector("img")?.getAttribute("src")).toContain(
-      "first",
-    );
+    expect(container.querySelector("img")).toBeNull();
   });
 
   it("does not claim an old shortcut works when rollback is uncertain", async () => {
@@ -724,7 +685,12 @@ describe("capture preview", () => {
     });
     expect(container.textContent).toContain("设置已保存。");
     await act(async () => button("开始截图").click());
-    expect(button("保存 JPG").classList.contains("primary")).toBe(true);
+    await act(async () => button("输出设置").click());
+    expect(
+      [...container.querySelectorAll("select")].find(
+        (element) => element.value === "jpeg",
+      ),
+    ).toBeDefined();
   });
 
   it("offers only region capture without requiring display discovery", async () => {
@@ -748,25 +714,18 @@ describe("capture preview", () => {
     ).toBe(false);
   });
 
-  it("marks a preview saved only after a successful save", async () => {
-    desktop.invoke.mockImplementation((command: string) => {
-      if (command === "capture_region") return Promise.resolve(capture);
-      if (command === "save_preview") return Promise.resolve(false);
-      return Promise.resolve();
-    });
+  it("uses saves from the result window to avoid an unnecessary replacement prompt", async () => {
+    desktop.invoke.mockImplementation((command: string) =>
+      Promise.resolve(command === "capture_region" ? true : undefined),
+    );
     await act(async () => root.render(createElement(App)));
     await act(async () => button("开始截图").click());
-    await act(async () => button("复制图片").click());
-    await act(async () => button("保存 PNG").click());
     await act(async () => button("开始截图").click());
     expect(container.querySelector("dialog")?.open).toBe(true);
     await act(async () => button("取消").click());
-    desktop.invoke.mockImplementation((command: string) => {
-      if (command === "save_preview") return Promise.resolve(true);
-      if (command === "capture_region") return Promise.resolve(capture);
-      return Promise.resolve();
-    });
-    await act(async () => button("保存 JPG").click());
+    await act(async () =>
+      events.listeners.get("pinora://preview-saved")?.({ payload: null }),
+    );
     await act(async () => button("开始截图").click());
     expect(container.querySelector("dialog")?.open).toBe(false);
     expect(

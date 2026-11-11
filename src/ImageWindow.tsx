@@ -82,6 +82,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const currentId = useRef<string | null>(null);
   const surface = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
+  const dragOrigin = useRef<{ x: number; y: number } | null>(null);
 
   useLayoutEffect(() => {
     currentId.current = imageId;
@@ -122,6 +123,41 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }),
     [pinned, run],
   );
+
+  useEffect(() => {
+    if (!pinned) return;
+    const element = surface.current;
+    let active = true;
+    let factor = 1;
+    let zooming = false;
+    async function zoom() {
+      if (zooming) return;
+      zooming = true;
+      try {
+        while (active && factor !== 1) {
+          const next = factor;
+          factor = 1;
+          await invoke("image_zoom", { factor: next });
+        }
+      } catch (cause) {
+        factor = 1;
+        if (active) setError(String(cause));
+      } finally {
+        zooming = false;
+      }
+    }
+    function wheel(event: WheelEvent) {
+      event.preventDefault();
+      if (event.deltaY === 0) return;
+      factor *= Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) / 1000);
+      void zoom();
+    }
+    element?.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      active = false;
+      element?.removeEventListener("wheel", wheel);
+    };
+  }, [pinned]);
 
   const ready = useCallback((imageId: string | null, failed = false) => {
     void invoke("image_ready", {
@@ -255,7 +291,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       ref={surface}
       tabIndex={0}
       className={`image-window ${pinned ? "pinned" : "editor"}`}
-      aria-label={pinned ? "贴图，拖动移动，Esc 或右键关闭" : "截图操作"}
+      aria-label={
+        pinned
+          ? "贴图，拖动移动，滚轮缩放，双击或 Esc 关闭，右键打开菜单"
+          : "截图操作"
+      }
       onKeyDown={(event) => {
         if (event.key === "Escape" && !working.current) {
           event.preventDefault();
@@ -275,7 +315,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }}
       onContextMenu={(event) => {
         event.preventDefault();
-        if (pinned && !working.current) close();
+        if (pinned) void run(() => invoke("image_context_menu"));
+      }}
+      onDoubleClick={() => {
+        if (pinned) close();
       }}
     >
       <div
@@ -289,10 +332,28 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             }),
         }}
         onPointerDown={(event) => {
-          if (event.button === 0 && !working.current)
-            void run(async () => {
-              await invoke("drag_image");
-            });
+          if (event.button === 0 && !working.current) {
+            dragOrigin.current = { x: event.clientX, y: event.clientY };
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          }
+        }}
+        onPointerMove={(event) => {
+          const origin = dragOrigin.current;
+          if (
+            !origin ||
+            Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < 3
+          )
+            return;
+          dragOrigin.current = null;
+          if (event.currentTarget.hasPointerCapture?.(event.pointerId))
+            event.currentTarget.releasePointerCapture(event.pointerId);
+          void run(() => invoke("drag_image"));
+        }}
+        onPointerUp={() => {
+          dragOrigin.current = null;
+        }}
+        onPointerCancel={() => {
+          dragOrigin.current = null;
         }}
       >
         {image && (
@@ -358,8 +419,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               disabled={!image || busy}
               onClick={() =>
                 void run(async () => {
-                  await invoke("pin_preview");
-                  setMessage("已贴图，Esc 或右键关闭贴图。");
+                  await invoke("pin_preview", { imageId: currentId.current });
+                  setMessage("已贴图，双击或 Esc 关闭，右键打开菜单。");
                 })
               }
             />

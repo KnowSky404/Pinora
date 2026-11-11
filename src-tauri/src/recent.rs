@@ -1225,6 +1225,29 @@ pub async fn recent_choose_directory(
     .map_err(|error| error.to_string())?
 }
 
+#[tauri::command]
+pub async fn open_recent_directory(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    main_only(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<RecentState>();
+        let guard = state.store.lock().map_err(|_| "近期图片存储不可用。")?;
+        let store = guard.as_ref().ok_or("近期图片存储不可用。")?;
+        // Validate the store identity before passing its existing directory to the OS.
+        store.list()?;
+        #[cfg(target_os = "windows")]
+        let mut command = std::process::Command::new("explorer.exe");
+        #[cfg(not(target_os = "windows"))]
+        let mut command = std::process::Command::new("open");
+        command
+            .arg(store.directory())
+            .spawn()
+            .map_err(|error| format!("无法打开所在目录：{error}"))?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

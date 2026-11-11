@@ -20,6 +20,7 @@
     "allow-recent-set-limit",
     "allow-recent-remove",
     "allow-recent-choose-directory",
+    "allow-open-recent-directory",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-set-preview-on-top",

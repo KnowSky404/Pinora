@@ -247,3 +247,34 @@ it("cleans individual or all images and routes each default reset through the na
   expect(desktop.invoke).toHaveBeenCalledWith("recent_remove");
   expect(container.textContent).toContain("暂无近期图片");
 });
+
+it("puts opening the directory immediately before the right-aligned clear action and reports failures", async () => {
+  desktop.invoke.mockImplementation((command: string) => {
+    if (command === "recent_status")
+      return Promise.resolve({
+        entries: [],
+        limit: 10,
+        directory: "/recent",
+        pending: false,
+      });
+    if (command === "open_recent_directory")
+      return Promise.reject("目录不可用");
+    return Promise.resolve();
+  });
+  await act(async () =>
+    root.render(
+      createElement(RecentImages, { desktop: true, onOpen: vi.fn() }),
+    ),
+  );
+  const actions = container.querySelector(".recent-actions")!;
+  expect(
+    [...actions.querySelectorAll("button")].map((button) => button.textContent),
+  ).toEqual(["打开所在目录", "一键清空"]);
+  const open = actions.querySelector("button")!;
+  expect(open.disabled).toBe(false);
+  await act(async () => open.click());
+  expect(desktop.invoke).toHaveBeenCalledWith("open_recent_directory");
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+    "目录不可用",
+  );
+});

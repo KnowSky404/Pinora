@@ -16,19 +16,17 @@ type CaptureRequest = {
   previewRevision?: string;
 };
 type RecentRequest = { kind: "recent"; id: string; previewRevision?: string };
-type ClearRequest = { kind: "clear"; previewRevision?: string };
-type PreviewRequest = CaptureRequest | RecentRequest | ClearRequest;
+type PreviewRequest = CaptureRequest | RecentRequest;
 type PreviewCheck = { required: boolean; revision: string };
 
 export function App() {
   const desktop = isTauri();
-  const [capture, setCapture] = useState<Capture>();
+  const [hasCapture, setHasCapture] = useState(false);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const replaceDialog = useRef<HTMLDialogElement>(null);
   const pendingCapture = useRef<PreviewRequest>({ kind: "region" });
-  const [clearing, setClearing] = useState(false);
   const checkingCapture = useRef(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -75,31 +73,21 @@ export function App() {
     };
     void run(async () => {
       try {
-        if (request.kind === "clear") {
-          await invoke("clear_preview", authorization);
-          setCapture(undefined);
-          setSaved(false);
-          return;
-        }
         const result =
           request.kind === "recent"
             ? await invoke<Capture>("recent_open", {
                 id: request.id,
                 ...authorization,
               })
-            : await invoke<Capture | null>("capture_region", authorization);
+            : await invoke<boolean | null>("capture_region", authorization);
         if (result) {
-          setCapture(result);
+          setHasCapture(true);
           setSaved(false);
         } else if (request.kind !== "recent" && request.restoreHidden) {
           await invoke("hide_main");
         }
       } catch (cause) {
-        if (
-          request.kind !== "recent" &&
-          request.kind !== "clear" &&
-          request.restoreHidden
-        ) {
+        if (request.kind !== "recent" && request.restoreHidden) {
           await invoke("external_capture_failed", {
             message: String(cause).slice(0, 1000),
             restoreHidden: true,
@@ -117,7 +105,6 @@ export function App() {
     if (busyRef.current) {
       if (
         request.kind !== "recent" &&
-        request.kind !== "clear" &&
         request.restoreHidden &&
         request.requiresConfirmation !== false
       )
@@ -127,9 +114,7 @@ export function App() {
       return;
     }
     let requiresConfirmation =
-      request.kind === "recent" || request.kind === "clear"
-        ? undefined
-        : request.requiresConfirmation;
+      request.kind === "recent" ? undefined : request.requiresConfirmation;
     let revision = request.previewRevision;
     if ((requiresConfirmation === undefined || !revision) && desktop) {
       checkingCapture.current = true;
@@ -141,7 +126,7 @@ export function App() {
           requiresConfirmation = result.required;
           revision = result.revision;
         } else {
-          requiresConfirmation ??= !!(capture && !saved);
+          requiresConfirmation ??= !!(hasCapture && !saved);
         }
       } catch (cause) {
         setError(String(cause));
@@ -151,9 +136,8 @@ export function App() {
       }
     }
     const checkedRequest = { ...request, previewRevision: revision };
-    if (requiresConfirmation ?? (capture && !saved)) {
+    if (requiresConfirmation ?? (hasCapture && !saved)) {
       pendingCapture.current = checkedRequest;
-      setClearing(request.kind === "clear");
       replaceDialog.current?.showModal();
     } else {
       captureScreen(checkedRequest);
@@ -164,7 +148,6 @@ export function App() {
     replaceDialog.current?.close();
     if (
       pendingCapture.current.kind !== "recent" &&
-      pendingCapture.current.kind !== "clear" &&
       pendingCapture.current.restoreHidden
     ) {
       void invoke("hide_main").catch((cause: unknown) =>
@@ -367,6 +350,20 @@ export function App() {
             >
               {busy ? "处理中…" : "开始截图"}
             </button>
+            <button
+              disabled={!desktop || busy}
+              onClick={() => void run(() => invoke("pin_clipboard"))}
+            >
+              从剪贴板贴图
+            </button>
+            {hasCapture && (
+              <button
+                disabled={!desktop || busy}
+                onClick={() => void run(() => invoke("open_preview"))}
+              >
+                打开截图操作栏
+              </button>
+            )}
           </div>
           <p className="hint">
             截图显示冻结画面，选区外变暗、选区内保持原亮度；拖动并松开完成。键盘方向键移动、Shift
@@ -383,9 +380,7 @@ export function App() {
             cancelReplacement();
           }}
         >
-          <h2 id="replace-heading">
-            {clearing ? "清除当前截图？" : "替换当前截图？"}
-          </h2>
+          <h2 id="replace-heading">替换当前截图？</h2>
           <p>当前截图尚未正式保存，且不能确认可从近期图片恢复。</p>
           <div className="dialog-actions">
             <button onClick={cancelReplacement}>取消</button>
@@ -396,104 +391,10 @@ export function App() {
                 captureScreen(pendingCapture.current, true);
               }}
             >
-              {clearing ? "继续清除" : "继续截图"}
+              继续截图
             </button>
           </div>
         </dialog>
-        <section aria-labelledby="preview-heading" hidden={page !== "capture"}>
-          <div className="preview-title">
-            <h2 id="preview-heading">截图预览</h2>
-            <button
-              disabled={!desktop || busy}
-              onClick={() =>
-                void run(async () => {
-                  await invoke("pin_clipboard");
-                })
-              }
-            >
-              从剪贴板贴图
-            </button>
-          </div>
-          {capture ? (
-            <>
-              <p className="hint">
-                {capture.width} × {capture.height} 实际图片像素
-              </p>
-              <img
-                className="capture"
-                src={`data:image/png;base64,${capture.pngBase64}`}
-                alt="刚刚截取的屏幕内容"
-              />
-              <div className="toolbar">
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      await invoke("open_preview");
-                    })
-                  }
-                >
-                  打开截图操作栏
-                </button>
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      await invoke("pin_preview");
-                    })
-                  }
-                >
-                  贴图
-                </button>
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      await invoke("copy_preview");
-                      setMessage("已复制图片到系统剪贴板。");
-                    })
-                  }
-                >
-                  复制图片
-                </button>
-                {(["png", "jpeg"] as const).map((format) => (
-                  <button
-                    key={format}
-                    className={
-                      format ===
-                      (settingsStatus?.settings.defaultFormat ?? "png")
-                        ? "primary"
-                        : undefined
-                    }
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        if (await invoke<boolean>("save_preview", { format })) {
-                          setSaved(true);
-                          setMessage("图片已保存。");
-                        }
-                      })
-                    }
-                  >
-                    {format === "png" ? "保存 PNG" : "保存 JPG"}
-                    {format ===
-                    (settingsStatus?.settings.defaultFormat ?? "png")
-                      ? "（默认）"
-                      : ""}
-                  </button>
-                ))}
-                <button
-                  disabled={busy}
-                  onClick={() => void requestCapture({ kind: "clear" })}
-                >
-                  清除预览
-                </button>
-              </div>
-            </>
-          ) : (
-            <div className="empty">你的下一张截图，从这里开始。</div>
-          )}
-        </section>
         {page === "recent" && (
           <RecentImages
             desktop={desktop}
@@ -624,7 +525,7 @@ export function App() {
                     </button>
                     <p className="hint">
                       贴图默认
-                      Ctrl/Command+Shift+0，读取剪贴板图片；快捷键格式同上。
+                      Ctrl/Command+Shift+0；截图操作栏打开时在原位贴图，否则读取剪贴板图片。快捷键格式同上。
                       {settingsStatus.pinShortcutActive
                         ? "贴图快捷键已生效。"
                         : "贴图快捷键未启用或未生效。"}
@@ -792,8 +693,8 @@ export function App() {
             <h2>Pinora · 技术预览 0.1</h2>
             <p>本地优先的截图与贴图工具。</p>
             <p>
-              截图后直接使用图片下方的操作栏。贴图只显示图片，拖动移动，Esc
-              或右键关闭。
+              截图后直接使用图片下方的操作栏。贴图可拖动移动、滚轮缩放，双击或
+              Esc 关闭，右键打开菜单。
             </p>
             <p>
               关闭设置窗口后可从系统托盘继续使用；截图会自动暂存，不能恢复的未保存截图在退出前会确认。

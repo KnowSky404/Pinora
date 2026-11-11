@@ -140,18 +140,11 @@ section {
   margin-bottom: 14px;
 }
 .toolbar,
-.preview-title,
 .dialog-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-}
-.preview-title {
-  justify-content: space-between;
-}
-.preview-title h2 {
-  margin: 0;
 }
 .settings-fields {
   display: grid;
@@ -257,12 +250,8 @@ select {
   padding: 18px;
   color: #667c70;
 }
-.capture {
-  display: block;
-  max-width: 100%;
-  max-height: 100px;
-  margin: 10px auto;
-  object-fit: contain;
+.recent-actions {
+  justify-content: flex-end;
 }
 .recent-list {
   display: grid;

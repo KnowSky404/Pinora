@@ -64,6 +64,27 @@ pub fn image_size(image: [u32; 2], work: [f64; 2], scale: f64, toolbar: bool) ->
     [width, f64::from(image[1]) / scale * factor + bar]
 }
 
+/// Resize the view around its centre; the encoded source pixels remain untouched.
+pub fn zoom_bounds(
+    position: [i32; 2],
+    size: [u32; 2],
+    image: [u32; 2],
+    factor: f64,
+) -> Result<([i32; 2], [u32; 2]), String> {
+    if !factor.is_finite() || factor <= 0.0 || size.contains(&0) || image.contains(&0) {
+        return Err("Invalid image zoom".into());
+    }
+    let maximum = 8.0_f64.min(32768.0 / f64::from(image[0].max(image[1])));
+    let scale =
+        (f64::from(size[0]) / f64::from(image[0]) * factor).clamp(0.1_f64.min(maximum), maximum);
+    let target = image.map(|dimension| (f64::from(dimension) * scale).round().max(1.0) as u32);
+    let origin = std::array::from_fn(|axis| {
+        (i64::from(position[axis]) + (i64::from(size[axis]) - i64::from(target[axis])) / 2)
+            .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+    });
+    Ok((origin, target))
+}
+
 pub trait PreviewWindow {
     fn set_on_top(&self, on_top: bool) -> Result<(), String>;
 }
@@ -137,7 +158,7 @@ pub fn with_window_hidden_unless<T>(
     result
 }
 
-/// Desktop adapters own image window lifetime; zoom/opacity remain future work.
+/// Desktop adapters own image window lifetime.
 pub trait PinWindowManager {
     type WindowId;
     fn pin(&self, image: &CapturedImage) -> Result<Self::WindowId, String>;
@@ -234,6 +255,30 @@ mod tests {
         );
         assert_eq!(bottom.toolbar[1], 0.0);
         assert_eq!(bottom.image[1], 120.0);
+    }
+
+    #[test]
+    fn pin_zoom_preserves_centre_and_aspect_and_rejects_invalid_input() {
+        assert_eq!(
+            zoom_bounds([-100, 20], [600, 400], [600, 400], 1.5).unwrap(),
+            ([-250, -80], [900, 600])
+        );
+        assert_eq!(
+            zoom_bounds([0, 0], [600, 400], [600, 400], 0.001)
+                .unwrap()
+                .1,
+            [60, 40]
+        );
+        assert_eq!(
+            zoom_bounds([0, 0], [600, 400], [600, 400], 100.0)
+                .unwrap()
+                .1,
+            [4800, 3200]
+        );
+        for factor in [f64::NAN, f64::INFINITY, 0.0, -1.0] {
+            assert!(zoom_bounds([0, 0], [600, 400], [600, 400], factor).is_err());
+        }
+        assert!(zoom_bounds([0, 0], [0, 400], [600, 400], 1.0).is_err());
     }
 
     #[test]

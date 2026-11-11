@@ -2,7 +2,7 @@ use std::{
     sync::atomic::Ordering,
     sync::{
         mpsc::{sync_channel, RecvTimeoutError},
-        Arc,
+        Arc, Mutex,
     },
     time::Duration,
 };
@@ -19,7 +19,8 @@ use pinora_core::{
 };
 use serde::Serialize;
 use tauri::{
-    AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent,
 };
 
 use crate::{platform, CaptureState};
@@ -123,11 +124,11 @@ impl Drop for Cleanup<'_> {
 pub fn dismiss(app: &AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("selection") {
         window.hide().map_err(|error| error.to_string())?;
-        window.destroy().map_err(|error| error.to_string())?;
+        window
+            .emit("pinora://selection-session", Option::<u32>::None)
+            .map_err(|error| error.to_string())?;
     }
-    app.state::<CaptureState>()
-        .selection_bytes
-        .store(0, Ordering::Release);
+    // Keep the previous reservation until replacement: WebView image release is asynchronous.
     Ok(())
 }
 
@@ -151,6 +152,57 @@ impl Drop for ChosenRegion {
     }
 }
 
+static WINDOW_CREATION: Mutex<()> = Mutex::new(());
+
+fn selection_surface(app: &AppHandle) -> Result<WebviewWindow, String> {
+    let _guard = WINDOW_CREATION
+        .lock()
+        .map_err(|_| "Selection window unavailable")?;
+    if let Some(window) = app.get_webview_window("selection") {
+        return Ok(window);
+    }
+    let window = WebviewWindowBuilder::new(app, "selection", WebviewUrl::App("index.html".into()))
+        .decorations(false)
+        .resizable(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
+        .zoom_hotkeys_enabled(false)
+        .visible(false)
+        .build()
+        .map_err(|error| error.to_string())?;
+    if let Err(error) = platform::disable_window_animations(&window) {
+        let _ = window.destroy();
+        return Err(error);
+    }
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        let capture = handle.state::<CaptureState>();
+        match event {
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                capture.selection.cancel_active();
+            }
+            WindowEvent::Destroyed => capture.selection.cancel_active(),
+            WindowEvent::Focused(false) => capture.selection.cancel_if_ready(None),
+            _ => {}
+        }
+    });
+    Ok(window)
+}
+
+pub fn warm_up(app: &AppHandle) {
+    let app = app.clone();
+    // WebView2 creation must stay off the Windows event-loop thread.
+    std::thread::spawn(move || {
+        if selection_surface(&app).is_err() {
+            crate::diagnostics::record("selection.warmup.failed");
+        } else {
+            crate::diagnostics::record("selection.warmup.ready");
+        }
+    });
+}
+
 pub fn choose(
     app: &AppHandle,
     broker: &Arc<SelectionBroker>,
@@ -162,6 +214,34 @@ pub fn choose(
     let y = i32::try_from(info.desktop.y).map_err(|_| "Invalid desktop origin")?;
     let width = info.desktop.width;
     let height = info.desktop.height;
+    let (sender, receiver) = sync_channel(1);
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let _ = sender.send(selection_surface(&handle));
+    });
+    let window = receiver
+        .recv_timeout(Duration::from_secs(15))
+        .map_err(|_| "Selection window did not start; retry")??;
+    window
+        .set_focusable(true)
+        .map_err(|error| error.to_string())?;
+    window.set_zoom(1.0).map_err(|error| error.to_string())?;
+    #[cfg(target_os = "windows")]
+    {
+        window
+            .set_position(tauri::PhysicalPosition::new(x, y))
+            .and_then(|()| window.set_size(tauri::PhysicalSize::new(width, height)))
+            .map_err(|error| error.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        window
+            .set_position(tauri::LogicalPosition::new(f64::from(x), f64::from(y)))
+            .and_then(|()| {
+                window.set_size(tauri::LogicalSize::new(f64::from(width), f64::from(height)))
+            })
+            .map_err(|error| error.to_string())?;
+    }
     let (id, receiver) = broker.start(info)?;
     let mut cleanup = Cleanup {
         app,
@@ -172,63 +252,10 @@ pub fn choose(
     app.state::<CaptureState>()
         .selection_bytes
         .store(background_bytes, Ordering::Release);
-    let (window_sender, window_receiver) = sync_channel(1);
-    let app_handle = app.clone();
-    let event_broker = broker.clone();
-    // WebView2 window creation must not block the Windows event-loop thread.
-    std::thread::spawn(move || {
-        let create = || -> Result<WebviewWindow, String> {
-            let window = WebviewWindowBuilder::new(
-                &app_handle,
-                "selection",
-                WebviewUrl::App("index.html".into()),
-            )
-            .decorations(false)
-            .resizable(false)
-            .skip_taskbar(true)
-            .always_on_top(true)
-            .visible_on_all_workspaces(true)
-            .visible(false)
-            .build()
-            .map_err(|error| error.to_string())?;
-            if let Err(error) = platform::disable_window_animations(&window) {
-                let _ = window.destroy();
-                return Err(error);
-            }
-            let configure = || -> tauri::Result<()> {
-                #[cfg(target_os = "windows")]
-                {
-                    window.set_position(tauri::PhysicalPosition::new(x, y))?;
-                    window.set_size(tauri::PhysicalSize::new(width, height))?;
-                }
-                #[cfg(target_os = "macos")]
-                {
-                    window.set_position(tauri::LogicalPosition::new(f64::from(x), f64::from(y)))?;
-                    window
-                        .set_size(tauri::LogicalSize::new(f64::from(width), f64::from(height)))?;
-                }
-                Ok(())
-            };
-            if let Err(error) = configure() {
-                let _ = window.destroy();
-                return Err(error.to_string());
-            }
-            window.on_window_event(move |event| match event {
-                WindowEvent::Destroyed => {
-                    let _ = event_broker.finish(id, None, None);
-                }
-                WindowEvent::Focused(false) => event_broker.cancel_if_ready(id),
-                _ => {}
-            });
-            Ok(window)
-        };
-        if let Err(std::sync::mpsc::SendError(Ok(window))) = window_sender.send(create()) {
-            let _ = window.destroy();
-        }
-    });
-    let window = window_receiver
-        .recv_timeout(Duration::from_secs(15))
-        .map_err(|_| "Selection window did not start; retry")??;
+    window
+        .emit("pinora://selection-session", Some(id))
+        .map_err(|error| error.to_string())?;
+    crate::diagnostics::record("capture.overlay.requested");
     let event = match receiver.recv_timeout(Duration::from_secs(15)) {
         Ok(SelectionEvent::Ready) => receiver
             .recv()
@@ -272,21 +299,26 @@ pub struct SelectionResponse {
     #[serde(flatten)]
     info: SelectionInfo,
     border: crate::settings::SelectionBorder,
+    physical_pixels: bool,
 }
 
 #[tauri::command]
 pub async fn selection_init(
     window: WebviewWindow,
     state: State<'_, CaptureState>,
-) -> Result<SelectionResponse, String> {
+) -> Result<Option<SelectionResponse>, String> {
     selection_window(&window)?;
     let broker = state.selection.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let border = crate::settings::selection_border(window.app_handle())?;
-        Ok(SelectionResponse {
-            info: broker.take_info().map_err(str::to_owned)?,
-            border,
-        })
+        Ok(broker
+            .take_info()
+            .map_err(str::to_owned)?
+            .map(|info| SelectionResponse {
+                info,
+                border,
+                physical_pixels: cfg!(target_os = "windows"),
+            }))
     })
     .await
     .map_err(|error| error.to_string())?
@@ -325,6 +357,7 @@ pub async fn selection_ready(
     state: State<'_, CaptureState>,
 ) -> Result<(), String> {
     selection_window(&window)?;
+    crate::diagnostics::record("capture.overlay.loaded");
     let broker = state.selection.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = (|| -> Result<(), String> {
@@ -342,8 +375,9 @@ pub async fn selection_ready(
                 std::thread::sleep(Duration::from_millis(16));
             }
             broker.ready(session_id)?;
+            crate::diagnostics::record("capture.overlay.shown");
             if !window.is_focused().map_err(|error| error.to_string())? {
-                broker.cancel_if_ready(session_id);
+                broker.cancel_if_ready(Some(session_id));
             }
             Ok(())
         })();

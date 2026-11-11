@@ -5,6 +5,8 @@ fn main() {
             "image_ready",
             "close_image",
             "drag_image",
+            "image_zoom",
+            "image_context_menu",
             "pin_preview",
             "pin_clipboard",
             "open_preview",
@@ -33,6 +35,7 @@ fn main() {
             "recent_set_limit",
             "recent_remove",
             "recent_choose_directory",
+            "open_recent_directory",
         ]),
     ))
     .expect("Failed to build Pinora application manifest");

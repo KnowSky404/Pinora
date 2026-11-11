@@ -13,7 +13,6 @@ use std::sync::{
     Arc, Mutex,
 };
 
-use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
     capture::{capture_snapshots_checked, verify_display_layout, CaptureSource, CapturedImage},
     composition::compose_snapshots,
@@ -49,7 +48,7 @@ async fn capture_region(
     confirmed: Option<bool>,
     window: tauri::WebviewWindow,
     state: State<'_, CaptureState>,
-) -> Result<Option<CaptureResponse>, String> {
+) -> Result<Option<bool>, String> {
     let confirmed = confirmed.unwrap_or(false);
     let lock = state.gate.clone();
     let preview = state.preview.clone();
@@ -72,10 +71,13 @@ async fn capture_region(
         }
         recent::authorize_locked(&app, &capture_state, &preview_revision, confirmed)?;
         let retained = image_window::retained_bytes(&app)?;
+        diagnostics::record("capture.snapshot.begin");
         // Snapshot the visible desktop before creating or changing any Pinora window.
         let (displays, snapshots, session_token) =
             capture_snapshots_checked(&platform::NativeCapture, None, retained)?;
+        diagnostics::record("capture.snapshot.end");
         let (info, background_bytes) = selection::prepare(&displays, &snapshots, retained)?;
+        diagnostics::record("capture.background.end");
         let Some(chosen) = selection::choose(&app, &selection, info, background_bytes)? else {
             return Ok(None);
         };
@@ -111,17 +113,10 @@ async fn capture_region(
             image.png.len(),
             image.png.capacity(),
         )?;
-        if reserved.saturating_add(image_bytes.saturating_mul(2))
-            > pinora_core::composition::MAX_SESSION_BYTES
-        {
+        if reserved.saturating_add(image_bytes) > pinora_core::composition::MAX_SESSION_BYTES {
             return Err("Capture memory budget exceeded".into());
         }
-        let response = CaptureResponse {
-            display_id: None,
-            width: image.width,
-            height: image.height,
-            png_base64: STANDARD.encode(&image.png),
-        };
+        diagnostics::record("capture.result.encoded");
         verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
         let image = Arc::new(image);
         let revision = capture_state
@@ -142,7 +137,7 @@ async fn capture_region(
         saved.store(false, Ordering::Release);
         let _ = app.emit_to("editor", "pinora://preview-changed", ());
         recent::captured(&app, image);
-        Ok(Some(response))
+        Ok(Some(true))
     })
     .await
     .map_err(|error| error.to_string())?
@@ -219,6 +214,7 @@ pub fn run() {
             diagnostics::record("setup.recent.begin");
             recent::setup(app);
             diagnostics::record("setup.recent.end");
+            selection::warm_up(app.handle());
             Ok(())
         })
         .on_page_load(|webview, payload| {
@@ -250,6 +246,8 @@ pub fn run() {
             image_window::image_ready,
             image_window::close_image,
             image_window::drag_image,
+            image_window::image_zoom,
+            image_window::image_context_menu,
             image_window::pin_preview,
             image_window::pin_clipboard,
             image_window::open_preview,
@@ -277,7 +275,8 @@ pub fn run() {
             recent::recent_open,
             recent::recent_set_limit,
             recent::recent_remove,
-            recent::recent_choose_directory
+            recent::recent_choose_directory,
+            recent::open_recent_directory
         ])
         .build(tauri::generate_context!())
         .expect("Pinora desktop runtime failed")

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type { SelectionBorder } from "./contracts";
 import {
   SelectionOverlay,
@@ -13,38 +14,75 @@ interface SelectionInfo {
   displays: (DesktopRect & { pngBase64: string })[];
   initialCursor: Point;
   border: SelectionBorder;
+  physicalPixels?: boolean;
 }
-
-let initialInfo: Promise<SelectionInfo> | undefined;
 
 export function SelectionWindow() {
   const [info, setInfo] = useState<SelectionInfo>();
   const [error, setError] = useState("");
-  const [submitted, setSubmitted] = useState(false);
-  const background = useRef<HTMLDivElement>(null);
-  const ready = useRef(false);
-  const finished = useRef(false);
-
   useEffect(() => {
     let active = true;
-    initialInfo ??= invoke<SelectionInfo>("selection_init");
-    void initialInfo
-      .then((value) => {
-        if (active) setInfo(value);
+    let expected: number | null | undefined;
+    let currentSession: number | undefined;
+    async function load() {
+      try {
+        const value = await invoke<SelectionInfo | null>("selection_init");
+        if (
+          active &&
+          value &&
+          (expected === undefined || value.sessionId === expected)
+        ) {
+          currentSession = value.sessionId;
+          setError("");
+          setInfo(value);
+        }
+      } catch (cause) {
+        if (active) setError(String(cause));
+      }
+    }
+    const subscription = listen<number | null>(
+      "pinora://selection-session",
+      ({ payload }) => {
+        if (!active) return;
+        expected = payload;
+        if (payload === currentSession) return;
+        currentSession = undefined;
+        setInfo(undefined);
+        setError("");
+        if (payload !== null) void load();
+      },
+    );
+    void subscription
+      .then(() => {
+        if (active) void load();
       })
       .catch((cause: unknown) => {
         if (active) setError(String(cause));
       });
     return () => {
       active = false;
+      void subscription.then((unlisten) => unlisten()).catch(() => {});
     };
   }, []);
+  return info ? (
+    <SelectionSession key={info.sessionId} info={info} />
+  ) : (
+    <p role="status">{error || "正在准备截图…"}</p>
+  );
+}
 
+function SelectionSession({ info }: { info: SelectionInfo }) {
+  const [error, setError] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+  const [pixelRatio, setPixelRatio] = useState(window.devicePixelRatio);
+  const background = useRef<HTMLDivElement>(null);
+  const ready = useRef(false);
+  const finished = useRef(false);
   function finish(
     selection: { start: Point; end: Point } | null,
     failed = false,
   ) {
-    if (!info || finished.current) return;
+    if (finished.current) return;
     finished.current = true;
     setSubmitted(true);
     void invoke("selection_finish", {
@@ -59,11 +97,35 @@ export function SelectionWindow() {
   }
 
   useEffect(() => {
-    if (!info) return;
     let active = true;
     const images = [...(background.current?.querySelectorAll("img") ?? [])];
     void Promise.all(images.map((image) => image.decode()))
       .then(async () => {
+        // WebView2 can resize after the native HWND, especially during a DPI change.
+        const deadline = performance.now() + 2000;
+        while (
+          active &&
+          info.physicalPixels &&
+          (Math.abs(
+            window.innerWidth * window.devicePixelRatio - info.desktop.width,
+          ) > 1 ||
+            Math.abs(
+              window.innerHeight * window.devicePixelRatio -
+                info.desktop.height,
+            ) > 1)
+        ) {
+          if (performance.now() >= deadline)
+            throw new Error("截图显示尺寸与屏幕不匹配，请重试。");
+          await new Promise((resolve) => setTimeout(resolve, 16));
+        }
+        if (
+          active &&
+          info.physicalPixels &&
+          pixelRatio !== window.devicePixelRatio
+        ) {
+          setPixelRatio(window.devicePixelRatio);
+          return;
+        }
         if (active && !ready.current) {
           ready.current = true;
           await invoke("selection_ready", { sessionId: info.sessionId });
@@ -83,9 +145,8 @@ export function SelectionWindow() {
     return () => {
       active = false;
     };
-  }, [info]);
+  }, [info, pixelRatio]);
 
-  if (!info) return <p role="status">{error || "正在准备截图…"}</p>;
   const desktop = info.desktop;
   return (
     <>
@@ -96,10 +157,18 @@ export function SelectionWindow() {
             alt=""
             src={`data:image/png;base64,${display.pngBase64}`}
             style={{
-              left: `${((display.x - desktop.x) / desktop.width) * 100}%`,
-              top: `${((display.y - desktop.y) / desktop.height) * 100}%`,
-              width: `${(display.width / desktop.width) * 100}%`,
-              height: `${(display.height / desktop.height) * 100}%`,
+              left: info.physicalPixels
+                ? (display.x - desktop.x) / pixelRatio
+                : `${((display.x - desktop.x) / desktop.width) * 100}%`,
+              top: info.physicalPixels
+                ? (display.y - desktop.y) / pixelRatio
+                : `${((display.y - desktop.y) / desktop.height) * 100}%`,
+              width: info.physicalPixels
+                ? display.width / pixelRatio
+                : `${(display.width / desktop.width) * 100}%`,
+              height: info.physicalPixels
+                ? display.height / pixelRatio
+                : `${(display.height / desktop.height) * 100}%`,
             }}
           />
         ))}

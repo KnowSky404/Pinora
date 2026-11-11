@@ -124,3 +124,15 @@
 浏览器使用 Linux ARM64 Chromium / Playwright，Browser plugin not available，IPC 为 mock。1000 × 600、592 × 320、640 × 444 下的松开确认、反向/跨屏坐标、无效选区、键盘、取消、失败重试和结果栏复制均通过；页面身份、非空内容、无框架遮罩、控制台及截图检查通过。原有 IPC 失败提示会被固定遮罩遮住，本轮将提示移入可见帮助层；最终截图与遮挡检测确认可见。
 
 本轮证据（含源文件哈希、编码基准、浏览器脚本/截图和构建日志）存放在 `/path/to/local-workspace`。安装包另以构建报告记录实际提交与下载回读校验；没有推送 GitHub、触发 hosted CI 或公开 Release。Windows 实机响应速度、WGC 冷启动、多屏混合 DPI 及原生焦点仍待设备验收。
+
+## 2026-11-11 截图与贴图交互
+
+实现见 [本轮 SPEC](specs/capture-polish.md)。主窗口移除截图预览并停止接收 capture_region 的完整 PNG，保留重新打开操作栏入口。近期图片右侧依次为打开所在目录、清空全部。贴图支持双击关闭、3 CSS px 拖动阈值、滚轮等比缩放及只有关闭项的原生右键菜单；缩放不修改 PNG。操作栏贴图与全局贴图键共用当前截图和实际窗口坐标，操作栏可见时优先处理当前截图，否则使用剪贴板。关闭操作栏原有默认复制及复制失败保留行为继续有效。
+
+确定的性能改动是隐藏预热并复用选择 WebView2，避免每次截图销毁/新建；主窗口不再保存和渲染重复的图片数据。Windows 冻结背景按物理像素 / DPR 精确布局，展示前校验 WebView 视口与桌面尺寸，错配时失败重试，不拉伸截图。重用时清空前端图片和选区状态，过滤过期/重复会话事件，重置 WebView 缩放。背景内存预留保守保留到下一会话替换，可能使大屏截图较早触发预算保护。
+
+本地公共 Rust 测试 71 项、core clippy、前端测试、类型检查、ESLint、Prettier、生产构建及 Rust 格式检查通过。Windows MSVC target 的 all-targets clippy 通过。Linux ARM64 Chromium / Playwright 使用 mock IPC 验证主菜单、近期按钮顺序与窄窗口布局、贴图滚轮/双击/拖动/右键调用、操作栏贴图参数和复制失败保留；Browser plugin not available。原生右键菜单、目录浏览器、全局快捷键与剪贴板未在此浏览器验证。
+
+新增阶段日志使用现有 `%LOCALAPPDATA%\uk.knowsky.pinora\logs\startup.log`，仅记录时间戳/进程和阶段名，不记录截图内容：`capture.shortcut.received` → `capture.snapshot.begin` → `capture.wgc.start/device.ready/frame.ready/readback.end` → `capture.snapshot.end` → `capture.background.end` → `capture.overlay.requested/loaded/shown`。`capture.result.encoded` 包含用户完成框选后的输出编码阶段，不应计入快捷键至选区可交互的耗时。WGC 仍每次创建 device/session，本轮没有改采样、降分辨率、改有损格式或复用旧截图；不能以本地/交叉编译证明达到 Snipaste 延迟或已消除 Windows 实机偏移、混合 DPI 问题。
+
+本轮检查、截图和打包报告保存在 `/path/to/local-workspace`。Windows 包的最终源提交、NSIS/PE 检查和下载回读哈希由其中 `build-report.json`、上传回执分别记录；无签名、Windows 安装启动及真实截图验收以实际证据为准，交叉编译不等于真机通过。未触发 tag/手动 Actions，不宣称 CI 或 macOS 构建通过。

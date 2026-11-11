@@ -102,7 +102,7 @@ it("keeps the toolbar busy until output ends and can pin and close without the m
   ).toHaveLength(1);
   await act(async () => done?.());
   await act(async () => button("贴图").click());
-  expect(native.invoke).toHaveBeenCalledWith("pin_preview");
+  expect(native.invoke).toHaveBeenCalledWith("pin_preview", { imageId: "1" });
   await act(async () => button("关闭").click());
   expect(native.invoke).toHaveBeenCalledWith("close_image", {
     imageId: "1",
@@ -361,19 +361,43 @@ it("ignores an older initialization failure after a new result arrives", async (
   });
 });
 
-it("renders a pin as only an image and closes it with Escape or a context click", async () => {
+it("keeps a pin image-only, waits for movement before dragging, and offers close gestures", async () => {
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: true })),
   );
   expect(container.querySelector("img")?.alt).toBe("置顶图片");
   expect(container.querySelector("button")).toBeNull();
   expect(container.querySelector('[role="toolbar"]')).toBeNull();
+  const surface = container.querySelector(".image-surface")!;
   await act(async () =>
-    container
-      .querySelector(".image-surface")
-      ?.dispatchEvent(
-        new MouseEvent("pointerdown", { button: 0, bubbles: true }),
-      ),
+    surface.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        button: 0,
+        clientX: 10,
+        clientY: 10,
+        bubbles: true,
+      }),
+    ),
+  );
+  expect(native.invoke).not.toHaveBeenCalledWith("drag_image");
+  await act(async () =>
+    surface.dispatchEvent(
+      new MouseEvent("pointermove", {
+        clientX: 11,
+        clientY: 11,
+        bubbles: true,
+      }),
+    ),
+  );
+  expect(native.invoke).not.toHaveBeenCalledWith("drag_image");
+  await act(async () =>
+    surface.dispatchEvent(
+      new MouseEvent("pointermove", {
+        clientX: 14,
+        clientY: 10,
+        bubbles: true,
+      }),
+    ),
   );
   expect(native.invoke).toHaveBeenCalledWith("drag_image");
   await act(async () =>
@@ -384,11 +408,70 @@ it("renders a pin as only an image and closes it with Escape or a context click"
   expect(native.invoke).toHaveBeenCalledWith("close_image");
   native.invoke.mockClear();
   await act(async () =>
+    surface.dispatchEvent(
+      new MouseEvent("dblclick", { button: 0, bubbles: true }),
+    ),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("close_image");
+  native.invoke.mockClear();
+  await act(async () =>
     container.firstElementChild?.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     ),
   );
-  expect(native.invoke).toHaveBeenCalledWith("close_image");
+  expect(native.invoke).toHaveBeenCalledWith("image_context_menu");
+  expect(native.invoke).not.toHaveBeenCalledWith("close_image");
+});
+
+it("zooms only pins and coalesces wheel movement while native resizing is pending", async () => {
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  let finish: (() => void) | undefined;
+  native.invoke.mockImplementation((command: string) =>
+    command === "image_zoom"
+      ? new Promise<void>((resolve) => {
+          finish = resolve;
+        })
+      : Promise.resolve(),
+  );
+  const wheel = (deltaY: number) => {
+    const event = new WheelEvent("wheel", {
+      deltaY,
+      bubbles: true,
+      cancelable: true,
+    });
+    container.firstElementChild?.dispatchEvent(event);
+    return event;
+  };
+  await act(async () => {
+    expect(wheel(-100).defaultPrevented).toBe(true);
+    wheel(100);
+    wheel(100);
+  });
+  let calls = native.invoke.mock.calls.filter(
+    ([command]) => command === "image_zoom",
+  );
+  expect(calls).toHaveLength(1);
+  expect(calls[0][1].factor).toBeGreaterThan(1);
+  await act(async () => finish?.());
+  calls = native.invoke.mock.calls.filter(
+    ([command]) => command === "image_zoom",
+  );
+  expect(calls).toHaveLength(2);
+  expect(calls[1][1].factor).toBeLessThan(1);
+  await act(async () => finish?.());
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  native.invoke.mockClear();
+  await act(async () => {
+    wheel(-100);
+  });
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "image_zoom",
+    expect.anything(),
+  );
 });
 
 it("uses the native image and floating toolbar bounds and labels every icon", async () => {

@@ -80,6 +80,7 @@ fn monitor_handle(id: u32) -> Result<HMONITOR, String> {
 }
 
 pub fn capture(id: u32, width: u32, height: u32) -> Result<RgbaImage, String> {
+    crate::diagnostics::record("capture.wgc.start");
     let monitor = monitor_handle(id)?;
     let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
         .map_err(|error| error.to_string())?;
@@ -115,6 +116,7 @@ pub fn capture(id: u32, width: u32, height: u32) -> Result<RgbaImage, String> {
         .map_err(|error| error.to_string())?
         .cast()
         .map_err(|error| error.to_string())?;
+    crate::diagnostics::record("capture.wgc.device.ready");
     let pool = guard(
         Direct3D11CaptureFramePool::CreateFreeThreaded(
             &graphics_device,
@@ -157,6 +159,7 @@ pub fn capture(id: u32, width: u32, height: u32) -> Result<RgbaImage, String> {
     let frame = receiver
         .recv_timeout(Duration::from_secs(3))
         .map_err(|_| "Timed out waiting for a screen capture frame")??;
+    crate::diagnostics::record("capture.wgc.frame.ready");
     let surface = frame.Surface().map_err(|error| error.to_string())?;
     let access: IDirect3DDxgiInterfaceAccess = surface.cast().map_err(|error| error.to_string())?;
     // SAFETY: the capture surface exposes an ID3D11Texture2D through this interface.
@@ -242,5 +245,6 @@ pub fn capture(id: u32, width: u32, height: u32) -> Result<RgbaImage, String> {
     for pixel in rgba.chunks_exact_mut(4) {
         pixel.swap(0, 2);
     }
+    crate::diagnostics::record("capture.wgc.readback.end");
     RgbaImage::from_raw(width, height, rgba).ok_or_else(|| "Invalid captured image".into())
 }

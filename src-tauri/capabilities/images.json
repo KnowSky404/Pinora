@@ -7,6 +7,8 @@
     "allow-image-ready",
     "allow-close-image",
     "allow-drag-image",
+    "allow-image-zoom",
+    "allow-image-context-menu",
     "allow-copy-preview",
     "allow-save-preview",
     "core:event:allow-listen",

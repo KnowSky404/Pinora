@@ -4,8 +4,9 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { SelectionWindow } from "./SelectionWindow";
 
-const native = vi.hoisted(() => ({ invoke: vi.fn() }));
+const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => native);
+vi.mock("@tauri-apps/api/event", () => native);
 
 it("shows the frozen screens and finishes on mouse release without duplicate Enter submission", async () => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
@@ -13,6 +14,7 @@ it("shows the frozen screens and finishes on mouse release without duplicate Ent
     configurable: true,
   });
   HTMLImageElement.prototype.decode = () => Promise.resolve();
+  native.listen.mockResolvedValue(() => {});
   native.invoke.mockImplementation((command: string) => {
     if (command === "selection_init")
       return Promise.resolve({
@@ -98,4 +100,191 @@ it("shows the frozen screens and finishes on mouse release without duplicate Ent
   expect(container.querySelector(".selection-box")).toBeNull();
   await act(async () => root.unmount());
   container.remove();
+});
+
+it("reuses the hidden selection page, clears screenshots and resets submission for the next session", async () => {
+  native.invoke.mockReset();
+  let publish: (event: { payload: number | null }) => void = () => {};
+  native.listen.mockImplementation(
+    (_event: string, listener: typeof publish) => {
+      publish = listener;
+      return Promise.resolve(() => {});
+    },
+  );
+  HTMLImageElement.prototype.decode = () => Promise.resolve();
+  let session: number | null = null;
+  native.invoke.mockImplementation((command: string) => {
+    if (command === "selection_init")
+      return Promise.resolve(
+        session === null
+          ? null
+          : {
+              sessionId: session,
+              border: { width: 1, color: "#ffffff" },
+              desktop: { x: 0, y: 0, width: 4, height: 2 },
+              displays: [
+                {
+                  x: 0,
+                  y: 0,
+                  width: 4,
+                  height: 2,
+                  pngBase64: `screen-${session}`,
+                },
+              ],
+              initialCursor: { x: 0, y: 0 },
+            },
+      );
+    return Promise.resolve();
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(createElement(SelectionWindow)));
+  expect(container.querySelector("img")).toBeNull();
+  session = 10;
+  await act(async () => publish({ payload: session }));
+  expect(container.querySelector("img")?.getAttribute("src")).toContain(
+    "screen-10",
+  );
+  const initialized = native.invoke.mock.calls.filter(
+    ([command]) => command === "selection_init",
+  ).length;
+  await act(async () => publish({ payload: session }));
+  expect(container.querySelector("img")?.getAttribute("src")).toContain(
+    "screen-10",
+  );
+  expect(
+    native.invoke.mock.calls.filter(
+      ([command]) => command === "selection_init",
+    ),
+  ).toHaveLength(initialized);
+  await act(async () =>
+    container
+      .querySelector('[role="dialog"]')!
+      .dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      ),
+  );
+  await act(async () => publish({ payload: null }));
+  expect(container.querySelector("img")).toBeNull();
+  session = 11;
+  await act(async () => publish({ payload: session }));
+  expect(container.querySelector("img")?.getAttribute("src")).toContain(
+    "screen-11",
+  );
+  await act(async () =>
+    container
+      .querySelector('[role="dialog"]')!
+      .dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      ),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("selection_finish", {
+    sessionId: 11,
+    selection: null,
+    failed: false,
+  });
+  await act(async () => root.unmount());
+  container.remove();
+});
+
+it("maps frozen screen pixels directly through fractional Windows DPI", async () => {
+  native.invoke.mockReset();
+  native.listen.mockResolvedValue(() => {});
+  const ratio = window.devicePixelRatio;
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  Object.defineProperties(window, {
+    devicePixelRatio: { value: 1.25, configurable: true },
+    innerWidth: { value: 1536, configurable: true },
+    innerHeight: { value: 864, configurable: true },
+  });
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(
+      command === "selection_init"
+        ? {
+            sessionId: 12,
+            border: { width: 1, color: "#ffffff" },
+            physicalPixels: true,
+            desktop: { x: -1920, y: 0, width: 1920, height: 1080 },
+            displays: [
+              {
+                x: -1920,
+                y: 0,
+                width: 1920,
+                height: 1080,
+                pngBase64: "full-resolution",
+              },
+            ],
+            initialCursor: { x: -1920, y: 0 },
+          }
+        : undefined,
+    ),
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(createElement(SelectionWindow)));
+  const image = container.querySelector("img")!;
+  expect(image.style.width).toBe("1536px");
+  expect(image.style.height).toBe("864px");
+  expect(image.style.left).toBe("0px");
+  expect(native.invoke).toHaveBeenCalledWith("selection_ready", {
+    sessionId: 12,
+  });
+  await act(async () => root.unmount());
+  container.remove();
+  Object.defineProperties(window, {
+    devicePixelRatio: { value: ratio, configurable: true },
+    innerWidth: { value: width, configurable: true },
+    innerHeight: { value: height, configurable: true },
+  });
+});
+
+it("rejects a mismatched physical viewport instead of stretching a frozen screen", async () => {
+  native.invoke.mockReset();
+  native.listen.mockResolvedValue(() => {});
+  HTMLImageElement.prototype.decode = () => Promise.resolve();
+  const ratio = window.devicePixelRatio;
+  Object.defineProperty(window, "devicePixelRatio", {
+    value: 1.25,
+    configurable: true,
+  });
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(
+      command === "selection_init"
+        ? {
+            sessionId: 20,
+            border: { width: 1, color: "#ffffff" },
+            physicalPixels: true,
+            desktop: { x: 0, y: 0, width: 400, height: 200 },
+            displays: [
+              { x: 0, y: 0, width: 400, height: 200, pngBase64: "original" },
+            ],
+            initialCursor: { x: 0, y: 0 },
+          }
+        : undefined,
+    ),
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  vi.useFakeTimers();
+  await act(async () => root.render(createElement(SelectionWindow)));
+  await act(async () => vi.advanceTimersByTimeAsync(2100));
+  expect(native.invoke).not.toHaveBeenCalledWith("selection_ready", {
+    sessionId: 20,
+  });
+  expect(native.invoke).toHaveBeenCalledWith("selection_finish", {
+    sessionId: 20,
+    selection: null,
+    failed: true,
+  });
+  await act(async () => root.unmount());
+  vi.useRealTimers();
+  container.remove();
+  Object.defineProperty(window, "devicePixelRatio", {
+    value: ratio,
+    configurable: true,
+  });
 });

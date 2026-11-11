@@ -106,13 +106,14 @@ impl SelectionBroker {
         Ok((id, receiver))
     }
 
-    pub fn take_info(&self) -> Result<SelectionInfo, &'static str> {
-        self.pending
+    pub fn take_info(&self) -> Result<Option<SelectionInfo>, &'static str> {
+        Ok(self
+            .pending
             .lock()
             .map_err(|_| "Selection state unavailable")?
             .as_mut()
-            .and_then(|pending| pending.data.take())
-            .ok_or("Selection session unavailable")
+            .filter(|pending| !pending.finished)
+            .and_then(|pending| pending.data.take()))
     }
 
     pub fn bounds(&self, id: u32) -> Result<Rect, &'static str> {
@@ -195,12 +196,11 @@ impl SelectionBroker {
         }
     }
 
-    pub fn cancel_if_ready(&self, id: u32) {
+    pub fn cancel_if_ready(&self, id: Option<u32>) {
         if let Ok(mut pending) = self.pending.lock() {
-            if let Some(pending) = pending
-                .as_mut()
-                .filter(|pending| pending.id == id && pending.ready && !pending.finished)
-            {
+            if let Some(pending) = pending.as_mut().filter(|pending| {
+                id.is_none_or(|id| pending.id == id) && pending.ready && !pending.finished
+            }) {
                 if pending
                     .sender
                     .try_send(SelectionEvent::Failed(
@@ -236,11 +236,12 @@ mod tests {
     #[test]
     fn rejects_duplicate_or_stale_selection_events_and_cleans_up() {
         let broker = SelectionBroker::default();
+        assert!(broker.take_info().unwrap().is_none());
         let (id, receiver) = broker.start(info()).unwrap();
         assert!(broker.start(info()).is_err());
         assert!(broker.ready(id).is_err());
-        assert_eq!(broker.take_info().unwrap().session_id, id);
-        assert!(broker.take_info().is_err());
+        assert_eq!(broker.take_info().unwrap().unwrap().session_id, id);
+        assert!(broker.take_info().unwrap().is_none());
         assert!(broker
             .finish(
                 id,
@@ -265,7 +266,7 @@ mod tests {
         let (next, next_receiver) = broker.start(info()).unwrap();
         assert_ne!(id, next);
         broker.clear(id);
-        assert_eq!(broker.take_info().unwrap().session_id, next);
+        assert_eq!(broker.take_info().unwrap().unwrap().session_id, next);
         broker.finish(next, None, Some("failed".into())).unwrap();
         assert!(broker.finish(next, None, None).is_err());
         assert!(matches!(
@@ -285,11 +286,11 @@ mod tests {
     fn losing_focus_cancels_only_after_the_selection_is_ready() {
         let broker = SelectionBroker::default();
         let (id, receiver) = broker.start(info()).unwrap();
-        broker.cancel_if_ready(id);
+        broker.cancel_if_ready(Some(id));
         assert!(receiver.try_recv().is_err());
         broker.take_info().unwrap();
         broker.ready(id).unwrap();
-        broker.cancel_if_ready(id);
+        broker.cancel_if_ready(None);
         assert!(matches!(receiver.recv().unwrap(), SelectionEvent::Ready));
         assert!(matches!(
             receiver.recv().unwrap(),

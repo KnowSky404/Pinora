@@ -340,7 +340,18 @@ export function RecentImages({
               。恢复默认目录会迁移暂存图片，保留当前数量设置。
             </p>
           </div>
-          <div className="toolbar">
+          <div className="toolbar recent-actions">
+            <button
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await invoke("open_recent_directory");
+                  return null;
+                })
+              }
+            >
+              打开所在目录
+            </button>
             <button
               disabled={busy || status.pending || !status.entries.length}
               onClick={() =>

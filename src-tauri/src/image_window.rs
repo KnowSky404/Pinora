@@ -127,23 +127,19 @@ pub fn retained_bytes(app: &AppHandle) -> Result<u64, String> {
         .map_err(|_| "Preview state unavailable")?;
     let state = app.state::<ImageWindows>();
     let pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
-    // Both main and result WebViews retain a rendered copy of the preview.
-    let retained = preview
-        .iter()
-        .chain(preview.iter())
-        .chain(pins.values())
-        .try_fold(
-            capture.selection_bytes.load(Ordering::Acquire),
-            |sum, image| {
-                sum.checked_add(preview_memory(
-                    image.width,
-                    image.height,
-                    image.png.len(),
-                    image.png.capacity(),
-                )?)
-                .ok_or_else(|| "Capture memory budget exceeded".to_string())
-            },
-        )?;
+    // Only the result WebView renders the preview.
+    let retained = preview.iter().chain(pins.values()).try_fold(
+        capture.selection_bytes.load(Ordering::Acquire),
+        |sum, image| {
+            sum.checked_add(preview_memory(
+                image.width,
+                image.height,
+                image.png.len(),
+                image.png.capacity(),
+            )?)
+            .ok_or_else(|| "Capture memory budget exceeded".to_string())
+        },
+    )?;
     drop(pins);
     drop(preview);
     retained
@@ -209,6 +205,15 @@ fn create(
     }
     let handle = app.clone();
     let label = label.to_owned();
+    if !editor {
+        let pin_window = window.clone();
+        let close_id = format!("close-{}", window.label());
+        window.on_menu_event(move |_, event| {
+            if event.id().as_ref() == close_id {
+                let _ = pin_window.destroy();
+            }
+        });
+    }
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             if label == "editor" {
@@ -324,6 +329,26 @@ fn place(
             .editor_layout
             .lock()
             .map_err(|_| "Image layout unavailable")? = Some(layout);
+        return Ok(());
+    }
+    if let Some(area) = bounds {
+        if cfg!(target_os = "windows") {
+            window
+                .set_size(tauri::PhysicalSize::new(area.width, area.height))
+                .and_then(|()| {
+                    window.set_position(tauri::PhysicalPosition::new(area.x as i32, area.y as i32))
+                })
+        } else {
+            window
+                .set_size(tauri::LogicalSize::new(
+                    f64::from(area.width),
+                    f64::from(area.height),
+                ))
+                .and_then(|()| {
+                    window.set_position(tauri::LogicalPosition::new(area.x as f64, area.y as f64))
+                })
+        }
+        .map_err(|error| error.to_string())?;
         return Ok(());
     }
     let scale = monitor.scale_factor();
@@ -655,7 +680,16 @@ pub fn drag_image(window: WebviewWindow) -> Result<(), String> {
     window.start_dragging().map_err(|error| error.to_string())
 }
 
-fn pin(app: &AppHandle, image: Arc<CapturedImage>) -> Result<(), String> {
+fn pin(app: &AppHandle, image: Arc<CapturedImage>, bounds: Option<Rect>) -> Result<(), String> {
+    let cost = preview_memory(
+        image.width,
+        image.height,
+        image.png.len(),
+        image.png.capacity(),
+    )?;
+    if retained_bytes(app)?.saturating_add(cost) > pinora_core::composition::MAX_SESSION_BYTES {
+        return Err("Capture memory budget exceeded".into());
+    }
     let state = app.state::<ImageWindows>();
     let label = format!("pin-{}", state.next.fetch_add(1, Ordering::Relaxed));
     {
@@ -665,7 +699,7 @@ fn pin(app: &AppHandle, image: Arc<CapturedImage>) -> Result<(), String> {
         }
         pins.insert(label.clone(), image.clone());
     }
-    if let Err(error) = create(app, &label, &image, false, None) {
+    if let Err(error) = create(app, &label, &image, false, bounds) {
         if let Ok(mut pins) = state.pins.lock() {
             pins.remove(&label);
         }
@@ -674,10 +708,42 @@ fn pin(app: &AppHandle, image: Arc<CapturedImage>) -> Result<(), String> {
     Ok(())
 }
 
+fn pin_current_editor(app: &AppHandle, editor: &WebviewWindow) -> Result<(), String> {
+    let layout = app
+        .state::<ImageWindows>()
+        .editor_layout
+        .lock()
+        .map_err(|_| "Image layout unavailable")?
+        .ok_or("Image layout unavailable")?;
+    let position = editor.outer_position().map_err(|error| error.to_string())?;
+    let size = editor.inner_size().map_err(|error| error.to_string())?;
+    let divisor = if cfg!(target_os = "windows") {
+        1.0
+    } else {
+        editor.scale_factor().map_err(|error| error.to_string())?
+    };
+    let sx = f64::from(size.width) / divisor / layout.window[2];
+    let sy = f64::from(size.height) / divisor / layout.window[3];
+    let area = Rect {
+        x: (f64::from(position.x) / divisor + layout.image[0] * sx).round() as i64,
+        y: (f64::from(position.y) / divisor + layout.image[1] * sy).round() as i64,
+        width: (layout.image[2] * sx).round().max(1.0) as u32,
+        height: (layout.image[3] * sy).round().max(1.0) as u32,
+    };
+    pin(app, image_for(editor)?, Some(area))?;
+    crate::selection::dismiss(app)?;
+    editor.hide().map_err(|error| error.to_string())?;
+    app.state::<ImageWindows>()
+        .editor_pending
+        .store(0, Ordering::Release);
+    crate::lifecycle::restore_without_tray(app)
+}
+
 #[tauri::command]
 pub async fn pin_preview(
     app: AppHandle,
     window: WebviewWindow,
+    image_id: Option<String>,
     state: State<'_, CaptureState>,
 ) -> Result<(), String> {
     let gate = state.gate.clone();
@@ -688,22 +754,67 @@ pub async fn pin_preview(
         if crate::lifecycle::is_quitting(&app) {
             return Err("The application is exiting".into());
         }
-        let image = image_for(&window)?;
-        let retained = retained_bytes(&app)?;
-        let cost = preview_memory(
-            image.width,
-            image.height,
-            image.png.len(),
-            image.png.capacity(),
-        )?;
-        if retained.saturating_add(cost) > pinora_core::composition::MAX_SESSION_BYTES {
-            return Err("Capture memory budget exceeded".into());
+        if window.label() == "editor" {
+            check_editor_generation(&window, image_id.as_deref())?;
+            if !window.is_visible().map_err(|error| error.to_string())? {
+                return Err("截图窗口已关闭。".into());
+            }
+            return pin_current_editor(&app, &window);
         }
-        pin(&app, image)?;
-        crate::selection::dismiss(&app)
+        pin(&app, image_for(&window)?, None)
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn image_zoom(window: WebviewWindow, factor: f64) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if !window.label().starts_with("pin-") {
+            return Err("Pin window required".into());
+        }
+        let state = window.state::<CaptureState>();
+        let _guard = state
+            .gate
+            .try_lock()
+            .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+        let image = image_for(&window)?;
+        let position = window.outer_position().map_err(|error| error.to_string())?;
+        let size = window.inner_size().map_err(|error| error.to_string())?;
+        let (position, size) = pinora_core::window::zoom_bounds(
+            [position.x, position.y],
+            [size.width, size.height],
+            [image.width, image.height],
+            factor,
+        )?;
+        window
+            .set_size(tauri::PhysicalSize::new(size[0], size[1]))
+            .and_then(|()| {
+                window.set_position(tauri::PhysicalPosition::new(position[0], position[1]))
+            })
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub fn image_context_menu(window: WebviewWindow) -> Result<(), String> {
+    if !window.label().starts_with("pin-") {
+        return Err("Pin window required".into());
+    }
+    image_for(&window)?;
+    let close = tauri::menu::MenuItem::with_id(
+        window.app_handle(),
+        format!("close-{}", window.label()),
+        "关闭",
+        true,
+        None::<&str>,
+    )
+    .map_err(|error| error.to_string())?;
+    let menu = tauri::menu::Menu::with_items(window.app_handle(), &[&close])
+        .map_err(|error| error.to_string())?;
+    window.popup_menu(&menu).map_err(|error| error.to_string())
 }
 
 fn clipboard_pin(app: &AppHandle) -> Result<(), String> {
@@ -714,6 +825,11 @@ fn clipboard_pin(app: &AppHandle) -> Result<(), String> {
         .map_err(|_| "A capture or output is already running")?;
     if crate::lifecycle::is_quitting(app) {
         return Err("The application is exiting".into());
+    }
+    if let Some(editor) = app.get_webview_window("editor") {
+        if editor.is_visible().map_err(|error| error.to_string())? {
+            return pin_current_editor(app, &editor);
+        }
     }
     let retained = retained_bytes(app)?;
     let image = app
@@ -729,6 +845,7 @@ fn clipboard_pin(app: &AppHandle) -> Result<(), String> {
             height: image.height(),
             png,
         }),
+        None,
     )
 }
 

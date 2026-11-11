@@ -5,6 +5,8 @@
   "permissions": [
     "allow-selection-init",
     "allow-selection-ready",
-    "allow-selection-finish"
+    "allow-selection-finish",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
   ]
 }

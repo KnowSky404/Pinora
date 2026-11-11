@@ -95,6 +95,7 @@ fn show_main(app: &AppHandle, settings: bool) {
 }
 
 pub fn request_capture(app: &AppHandle) {
+    crate::diagnostics::record("capture.shortcut.received");
     let app = app.clone();
     std::thread::spawn(move || {
         if is_quitting(&app) {
