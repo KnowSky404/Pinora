@@ -12,6 +12,8 @@ pub use cursor::cursor_position;
 mod desktop;
 
 #[cfg(target_os = "windows")]
+mod device_cache;
+#[cfg(target_os = "windows")]
 mod windows_capture;
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]

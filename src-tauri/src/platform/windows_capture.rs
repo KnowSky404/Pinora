@@ -3,7 +3,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::sync_channel,
-        Arc,
+        Arc, Mutex,
     },
     time::Duration,
 };
@@ -16,13 +16,14 @@ use windows::{
     Graphics::{
         Capture::{Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem},
         DirectX::{Direct3D11::IDirect3DDevice, DirectXPixelFormat},
+        SizeInt32,
     },
     Win32::{
         Foundation::{HMODULE, LPARAM, RECT},
         Graphics::{
             Direct3D::D3D_DRIVER_TYPE_HARDWARE,
             Direct3D11::{
-                D3D11CreateDevice, ID3D11Resource, ID3D11Texture2D, D3D11_BOX,
+                D3D11CreateDevice, ID3D11Device, ID3D11Resource, ID3D11Texture2D, D3D11_BOX,
                 D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAPPED_SUBRESOURCE,
                 D3D11_MAP_READ, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
             },
@@ -35,6 +36,32 @@ use windows::{
         },
     },
 };
+
+// Serialize capture as well as device reuse: the immediate context is not thread-safe.
+static GRAPHICS_DEVICE: Mutex<Option<ID3D11Device>> = Mutex::new(None);
+
+fn create_device() -> Result<ID3D11Device, String> {
+    crate::diagnostics::record("capture.wgc.device.create.begin");
+    let mut device = None;
+    // SAFETY: output pointers are valid and the selected driver is the system hardware driver.
+    unsafe {
+        D3D11CreateDevice(
+            None,
+            D3D_DRIVER_TYPE_HARDWARE,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            None,
+            D3D11_SDK_VERSION,
+            Some(&mut device),
+            None,
+            None,
+        )
+    }
+    .map_err(|error| error.to_string())?;
+    let device = device.ok_or("Could not create graphics device")?;
+    crate::diagnostics::record("capture.wgc.device.create.end");
+    Ok(device)
+}
 
 fn close_frame(frame: Direct3D11CaptureFrame) {
     let _ = frame.Close();
@@ -91,27 +118,43 @@ pub fn capture(id: u32, width: u32, height: u32) -> Result<RgbaImage, String> {
     if size.Width != width as i32 || size.Height != height as i32 {
         return Err("Display size changed before capture; refresh displays".into());
     }
-    let mut device = None;
-    // SAFETY: output pointers are valid and the selected driver is the system hardware driver.
-    unsafe {
-        D3D11CreateDevice(
-            None,
-            D3D_DRIVER_TYPE_HARDWARE,
-            HMODULE::default(),
-            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-            None,
-            D3D11_SDK_VERSION,
-            Some(&mut device),
-            None,
-            None,
-        )
+    crate::diagnostics::record("capture.wgc.item.ready");
+    let mut cache = GRAPHICS_DEVICE
+        .lock()
+        .map_err(|_| "Graphics device unavailable")?;
+    let result = super::device_cache::with_cached_device(
+        &mut cache,
+        |cached| {
+            // SAFETY: the mutex serializes use of the live cached device.
+            let healthy = unsafe { cached.GetDeviceRemovedReason() }.is_ok();
+            crate::diagnostics::record(if healthy {
+                "capture.wgc.device.reused"
+            } else {
+                "capture.wgc.device.lost"
+            });
+            healthy
+        },
+        create_device,
+        |cached| capture_frame(&item, size, width, height, cached),
+    );
+    if result.is_err() {
+        crate::diagnostics::record("capture.wgc.device.invalidated");
     }
-    .map_err(|error| error.to_string())?;
-    let device = device.ok_or("Could not create graphics device")?;
-    // SAFETY: device is the successfully created D3D11 device.
+    result
+}
+
+fn capture_frame(
+    item: &GraphicsCaptureItem,
+    size: SizeInt32,
+    width: u32,
+    height: u32,
+    device: &ID3D11Device,
+) -> Result<RgbaImage, String> {
+    // SAFETY: the caller holds GRAPHICS_DEVICE for the entire capture.
     let context = unsafe { device.GetImmediateContext() }.map_err(|error| error.to_string())?;
+    crate::diagnostics::record("capture.wgc.device.winrt.begin");
     let dxgi: IDXGIDevice = device.cast().map_err(|error| error.to_string())?;
-    // SAFETY: dxgi is the interface of the live D3D11 device.
+    // SAFETY: dxgi belongs to the locked device; keep its WinRT wrapper on this capture thread.
     let graphics_device: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }
         .map_err(|error| error.to_string())?
         .cast()
@@ -129,6 +172,7 @@ pub fn capture(id: u32, width: u32, height: u32) -> Result<RgbaImage, String> {
             let _ = pool.Close();
         },
     );
+    crate::diagnostics::record("capture.wgc.pool.ready");
     let (sender, receiver) = sync_channel(1);
     let claimed = Arc::new(AtomicBool::new(false));
     pool.FrameArrived(
@@ -147,7 +191,7 @@ pub fn capture(id: u32, width: u32, height: u32) -> Result<RgbaImage, String> {
     )
     .map_err(|error| error.to_string())?;
     let session = guard(
-        pool.CreateCaptureSession(&item)
+        pool.CreateCaptureSession(item)
             .map_err(|error| error.to_string())?,
         |session| {
             let _ = session.Close();
@@ -156,10 +200,12 @@ pub fn capture(id: u32, width: u32, height: u32) -> Result<RgbaImage, String> {
     let _ = session.SetIsBorderRequired(false);
     let _ = session.SetIsCursorCaptureEnabled(false);
     session.StartCapture().map_err(|error| error.to_string())?;
+    crate::diagnostics::record("capture.wgc.session.started");
     let frame = receiver
         .recv_timeout(Duration::from_secs(3))
         .map_err(|_| "Timed out waiting for a screen capture frame")??;
     crate::diagnostics::record("capture.wgc.frame.ready");
+    crate::diagnostics::record("capture.wgc.readback.begin");
     let surface = frame.Surface().map_err(|error| error.to_string())?;
     let access: IDirect3DDxgiInterfaceAccess = surface.cast().map_err(|error| error.to_string())?;
     // SAFETY: the capture surface exposes an ID3D11Texture2D through this interface.
@@ -180,6 +226,7 @@ pub fn capture(id: u32, width: u32, height: u32) -> Result<RgbaImage, String> {
     unsafe { device.CreateTexture2D(&description, None, Some(&mut staging)) }
         .map_err(|error| error.to_string())?;
     let staging = staging.ok_or("Could not create staging texture")?;
+    crate::diagnostics::record("capture.wgc.staging.ready");
     let source_resource: ID3D11Resource = source.cast().map_err(|error| error.to_string())?;
     let staging_resource: ID3D11Resource = staging.cast().map_err(|error| error.to_string())?;
     let region = D3D11_BOX {
@@ -225,6 +272,7 @@ pub fn capture(id: u32, width: u32, height: u32) -> Result<RgbaImage, String> {
         )
     }
     .map_err(|error| error.to_string())?;
+    crate::diagnostics::record("capture.wgc.map.ready");
     if mapped.pData.is_null() || (mapped.RowPitch as usize) < row_bytes {
         // SAFETY: Map succeeded, so this resource must be unmapped before return.
         unsafe { context.Unmap(Some(&staging_resource), 0) };
