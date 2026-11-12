@@ -13,6 +13,7 @@ export interface EditableSettings {
   pinShortcut: string;
   defaultFormat: "png" | "jpeg";
   alwaysOnTop: boolean;
+  copyOnComplete: boolean;
   selectionBorderWidth: number;
   selectionBorderColor: string;
 }

@@ -342,7 +342,7 @@ export function App() {
         <section aria-labelledby="capture-heading" hidden={page !== "capture"}>
           <h2 id="capture-heading">屏幕截图</h2>
           <p>
-            拖动选择截图区域，完成后图片留在原位，在浮动操作栏复制、保存或贴图。
+            拖动选择截图区域，图片留在原位，可在浮动操作栏标注、保存、贴图或完成。
           </p>
           {!desktop && (
             <p className="notice" role="status">
@@ -396,7 +396,7 @@ export function App() {
             )}
           </div>
           <p className="hint">
-            截图显示原始亮度的冻结画面，以边框标示选区；拖动并松开完成。键盘方向键移动、Shift
+            截图时选区外变暗，选区内保持原始亮度；拖动并松开完成。键盘方向键移动、Shift
             加速、空格设起点、Enter 确认、Esc 取消。macOS
             首次使用需要屏幕录制权限。
           </p>
@@ -609,6 +609,30 @@ export function App() {
                       <label>
                         <input
                           type="checkbox"
+                          checked={settingsDraft.copyOnComplete}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              copyOnComplete: event.target.checked,
+                            })
+                          }
+                        />
+                        完成截图时复制到剪贴板
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复完成截图复制默认设置"
+                        title="恢复完成截图复制默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["copyOnComplete"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <div className="setting-row">
+                      <label>
+                        <input
+                          type="checkbox"
                           checked={settingsDraft.alwaysOnTop}
                           onChange={(event) =>
                             setSettingsDraft({
@@ -732,6 +756,7 @@ export function App() {
                           : [
                               "defaultFormat",
                               "alwaysOnTop",
+                              "copyOnComplete",
                               "selectionBorderWidth",
                               "selectionBorderColor",
                             ],
@@ -759,8 +784,8 @@ export function App() {
             <h2>Pinora · 技术预览 {APP_VERSION}</h2>
             <p>本地优先的截图与贴图工具。</p>
             <p>
-              截图后直接使用图片下方的操作栏。贴图可拖动移动、滚轮缩放，双击或
-              Esc 关闭，右键打开菜单。
+              截图后直接使用图片下方的操作栏。贴图可拖动移动、滚轮缩放，Esc
+              关闭，右键打开操作栏，双击标注继续编辑。
             </p>
             <p>
               关闭设置窗口后可从系统托盘继续使用；截图会自动暂存，不能恢复的未保存截图在退出前会确认。

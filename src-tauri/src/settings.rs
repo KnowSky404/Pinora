@@ -61,6 +61,7 @@ pub struct EditableSettings {
     pin_shortcut: String,
     default_format: OutputFormat,
     always_on_top: bool,
+    copy_on_complete: bool,
     selection_border_width: u8,
     selection_border_color: String,
 }
@@ -74,6 +75,7 @@ impl From<&Settings> for EditableSettings {
             pin_shortcut: settings.pin_shortcut.clone(),
             default_format: settings.default_format,
             always_on_top: settings.always_on_top,
+            copy_on_complete: settings.copy_on_complete,
             selection_border_width: settings.selection_border_width,
             selection_border_color: settings.selection_border_color.clone(),
         }
@@ -475,6 +477,7 @@ pub async fn save_settings(
         candidate.shortcut = requested.shortcut;
         candidate.default_format = requested.default_format;
         candidate.always_on_top = requested.always_on_top;
+        candidate.copy_on_complete = requested.copy_on_complete;
         candidate.selection_border_width = requested.selection_border_width;
         candidate.selection_border_color = requested.selection_border_color;
         candidate.pin_shortcut_enabled = requested.pin_shortcut_enabled;
@@ -573,6 +576,12 @@ pub fn shutdown(app: &AppHandle) {
 pub struct SelectionBorder {
     width: u8,
     color: String,
+}
+
+pub fn copy_on_complete(app: &AppHandle) -> Result<bool, String> {
+    let state = app.state::<SettingsState>();
+    let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+    Ok(runtime.settings.copy_on_complete)
 }
 
 pub fn selection_border(app: &AppHandle) -> Result<SelectionBorder, String> {

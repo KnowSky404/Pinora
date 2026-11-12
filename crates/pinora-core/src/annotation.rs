@@ -72,3 +72,107 @@ mod tests {
         assert_eq!(original.png, bytes);
     }
 }
+
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnnotationDocument {
+    pub operations: Vec<Annotation>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Annotation {
+    tool: String,
+    start: AnnotationPoint,
+    end: AnnotationPoint,
+    color: String,
+    line_width: f64,
+    font_family: String,
+    font_size: f64,
+    text: String,
+    block_size: f64,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct AnnotationPoint {
+    x: f64,
+    y: f64,
+}
+
+impl AnnotationDocument {
+    pub fn memory_bytes(&self) -> u64 {
+        (self.operations.capacity() * std::mem::size_of::<Annotation>()) as u64
+            + self
+                .operations
+                .iter()
+                .map(|op| {
+                    (op.tool.capacity()
+                        + op.color.capacity()
+                        + op.font_family.capacity()
+                        + op.text.capacity()) as u64
+                })
+                .sum::<u64>()
+    }
+
+    pub fn validate(&self, width: u32, height: u32) -> Result<(), String> {
+        let bounded =
+            |number: f64, min: f64, max: f64| number.is_finite() && number >= min && number <= max;
+        if self.operations.len() > 100 || self.memory_bytes() > 512 * 1024 {
+            return Err("标注文档超出限制。".into());
+        }
+        for operation in &self.operations {
+            if !matches!(
+                operation.tool.as_str(),
+                "text" | "arrow" | "rectangle" | "ellipse" | "mosaic"
+            ) || [&operation.start, &operation.end].iter().any(|point| {
+                !bounded(point.x, 0.0, f64::from(width))
+                    || !bounded(point.y, 0.0, f64::from(height))
+            }) || !bounded(operation.line_width, 1.0, 64.0)
+                || !bounded(operation.font_size, 8.0, 256.0)
+                || !bounded(operation.block_size, 2.0, 128.0)
+                || operation.font_family.chars().count() > 80
+                || operation.text.chars().count() > 2000
+                || operation.color.len() != 7
+                || !operation.color.starts_with('#')
+                || !operation.color[1..]
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err("标注文档参数无效。".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod document_tests {
+    use super::*;
+    fn document() -> AnnotationDocument {
+        serde_json::from_str(r##"{"operations":[{"tool":"text","start":{"x":2,"y":3},"end":{"x":2,"y":3},"color":"#ed3434","lineWidth":3,"fontFamily":"Arial","fontSize":24,"text":"原位文字","blockSize":12}]}"##).unwrap()
+    }
+    #[test]
+    fn document_roundtrip_keeps_objects_and_rejects_untrusted_parameters() {
+        let valid = document();
+        valid.validate(200, 100).unwrap();
+        let roundtrip: AnnotationDocument =
+            serde_json::from_slice(&serde_json::to_vec(&valid).unwrap()).unwrap();
+        assert_eq!(roundtrip.operations[0].text, "原位文字");
+        let mut invalid = document();
+        invalid.operations[0].start.x = f64::NAN;
+        assert!(invalid.validate(200, 100).is_err());
+        invalid = document();
+        invalid.operations[0].end.y = 101.0;
+        assert!(invalid.validate(200, 100).is_err());
+        invalid = document();
+        invalid.operations[0].tool = "unknown".into();
+        assert!(invalid.validate(200, 100).is_err());
+        invalid = document();
+        invalid.operations = vec![invalid.operations[0].clone(); 101];
+        assert!(invalid.validate(200, 100).is_err());
+        invalid = document();
+        invalid.operations[0].text = "x".repeat(2001);
+        assert!(invalid.validate(200, 100).is_err());
+    }
+}

@@ -192,9 +192,12 @@ it("cancels pending frames on pointer cancellation, Escape and unmount", async (
   expect(frames.size).toBe(0);
 });
 
-it("keeps the frozen desktop undimmed before and after submission", async () => {
+it("dims only outside the selected pixels and removes the mask on submission", async () => {
   await mount();
-  expect(container.querySelector(".selection-mask")).toBeNull();
+  const mask = () => container.querySelector(".selection-mask path")!;
+  expect(mask().getAttribute("fill-opacity")).toBe("0.4");
+  expect(mask().getAttribute("fill-rule")).toBe("evenodd");
+  expect(mask().getAttribute("d")).toBe("M0 0H20V10H0Z");
   await pointer("pointerdown", 150, 70);
   await pointer("pointermove", 50, 20);
   await act(async () => {
@@ -207,8 +210,10 @@ it("keeps the frozen desktop undimmed before and after submission", async () => 
   expect(selection().style.top).toBe("20%");
   expect(selection().style.width).toBe("50%");
   expect(selection().style.height).toBe("50%");
+  expect(mask().getAttribute("d")).toBe("M0 0H20V10H0ZM5 2h10v5h-10Z");
   await key("ArrowLeft");
   expect(selection().style.left).toBe("20%");
+  expect(mask().getAttribute("d")).toBe("M0 0H20V10H0ZM4 2h11v5h-11Z");
   await act(async () =>
     root?.render(createElement(SelectionOverlay, { ...props, locked: true })),
   );

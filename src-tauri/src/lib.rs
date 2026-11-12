@@ -280,7 +280,6 @@ pub fn run() {
             image_window::warm_up(app.handle());
             Ok(())
         })
-        .on_menu_event(image_window::menu_event)
         .on_page_load(|webview, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Finished {
                 match webview.label() {
@@ -313,7 +312,8 @@ pub fn run() {
             image_window::close_image,
             image_window::drag_image,
             image_window::image_zoom,
-            image_window::image_context_menu,
+            image_window::image_prepare,
+            image_window::set_image_toolbar,
             image_window::pin_preview,
             image_window::pin_clipboard,
             image_window::open_preview,

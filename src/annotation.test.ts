@@ -2,6 +2,10 @@ import { expect, it, vi } from "vitest";
 import {
   addAnnotation,
   drawAnnotation,
+  currentAnnotations,
+  changeAnnotations,
+  hitAnnotation,
+  moveAnnotation,
   EMPTY_HISTORY,
   imagePoint,
   MAX_ANNOTATIONS,
@@ -48,26 +52,61 @@ it("maps a scaled or letterboxed preview to original pixels and clips to image b
   ).toThrow("尚未就绪");
 });
 
-it("keeps bounded vector history and discards redo only when a new operation is added", () => {
+it("bounds object count and keeps undo/redo for moves and edits without raster copies", () => {
   const first = addAnnotation(EMPTY_HISTORY, rectangle);
   const second = addAnnotation(first, { ...rectangle, tool: "ellipse" });
-  const undone = { ...second, position: 1 };
-  expect(undone.operations[1].tool).toBe("ellipse");
-  const replaced = addAnnotation(undone, { ...rectangle, tool: "arrow" });
-  expect(replaced.operations.map((operation) => operation.tool)).toEqual([
-    "rectangle",
-    "arrow",
+  const edited = changeAnnotations(second, [
+    { ...rectangle, text: "edited" },
+    currentAnnotations(second)[1],
   ]);
-  expect(first.operations).toHaveLength(1);
+  expect(
+    currentAnnotations({ ...edited, position: edited.position - 1 })[0].text,
+  ).toBe("test");
+  expect(currentAnnotations(edited)[0].text).toBe("edited");
+  const replaced = addAnnotation(
+    { ...edited, position: 1 },
+    { ...rectangle, tool: "arrow" },
+  );
+  expect(
+    currentAnnotations(replaced).map((operation) => operation.tool),
+  ).toEqual(["rectangle", "arrow"]);
+  expect(currentAnnotations(first)).toHaveLength(1);
   expect(() =>
     addAnnotation(
-      {
-        position: MAX_ANNOTATIONS,
-        operations: Array(MAX_ANNOTATIONS).fill(rectangle),
-      },
+      { snapshots: [Array(MAX_ANNOTATIONS).fill(rectangle)], position: 0 },
       rectangle,
     ),
   ).toThrow("100");
+  let history = first;
+  for (let index = 0; index < 120; index++)
+    history = changeAnnotations(history, [
+      { ...rectangle, text: String(index) },
+    ]);
+  expect(history.snapshots).toHaveLength(101);
+});
+
+it("hits the frontmost object, matches arrow segments, and clamps movement to source bounds", () => {
+  const text = {
+    ...rectangle,
+    tool: "text" as const,
+    start: { x: 10, y: 10 },
+    end: { x: 10, y: 10 },
+    text: "111",
+    fontSize: 10,
+  };
+  expect(hitAnnotation([rectangle, text], { x: 12, y: 12 })).toBe(1);
+  const arrow = {
+    ...rectangle,
+    tool: "arrow" as const,
+    start: { x: 0, y: 0 },
+    end: { x: 50, y: 50 },
+  };
+  expect(hitAnnotation([arrow], { x: 20, y: 21 })).toBe(0);
+  expect(hitAnnotation([arrow], { x: 0, y: 50 })).toBeNull();
+  expect(moveAnnotation(rectangle, { x: -100, y: 100 }, 20, 10)).toMatchObject({
+    start: { x: 0, y: 6 },
+    end: { x: 6, y: 10 },
+  });
 });
 
 it("pixelates complete and edge blocks without mixing or resizing neighboring pixels", () => {

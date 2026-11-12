@@ -137,9 +137,8 @@ it("offers output beside the image and reports save cancellation and failure acc
     container.querySelector("img")?.dispatchEvent(new Event("load")),
   );
   expect(native.invoke).toHaveBeenCalledWith("image_ready", { imageId: "1" });
-  await act(async () => button("复制").click());
-  expect(native.invoke).toHaveBeenCalledWith("copy_preview", { imageId: "1" });
-  expect(container.textContent).toContain("已复制图片");
+  expect(container.querySelector('[aria-label="复制"]')).toBeNull();
+  expect(container.querySelector('[aria-label="标注工具"]')).toBeNull();
   await act(async () => button("保存 PNG").click());
   expect(container.textContent).not.toContain("图片已保存");
   native.invoke.mockImplementation((command: string) =>
@@ -160,24 +159,24 @@ it("keeps the toolbar busy until output ends and can pin and close without the m
   );
   let done: (() => void) | undefined;
   native.invoke.mockImplementation((command: string) =>
-    command === "copy_preview"
+    command === "save_preview"
       ? new Promise<void>((resolve) => {
           done = resolve;
         })
       : Promise.resolve(),
   );
   await act(async () => {
-    button("复制").click();
-    button("复制").click();
+    button("保存 PNG").click();
+    button("保存 PNG").click();
   });
-  expect(button("关闭").disabled).toBe(true);
+  expect(button("完成").disabled).toBe(true);
   expect(
-    native.invoke.mock.calls.filter(([command]) => command === "copy_preview"),
+    native.invoke.mock.calls.filter(([command]) => command === "save_preview"),
   ).toHaveLength(1);
   await act(async () => done?.());
   await act(async () => button("贴图").click());
   expect(native.invoke).toHaveBeenCalledWith("pin_preview", { imageId: "1" });
-  await act(async () => button("关闭").click());
+  await act(async () => button("完成").click());
   expect(native.invoke).toHaveBeenCalledWith("close_image", {
     imageId: "1",
     skipCopy: false,
@@ -200,7 +199,7 @@ it("loads the next screenshot in a reused result window", async () => {
   );
   await act(async () => oldImage.dispatchEvent(new Event("error")));
   expect(container.querySelector('[role="alert"]')).toBeNull();
-  await act(async () => button("关闭").click());
+  await act(async () => button("完成").click());
   expect(native.invoke).toHaveBeenCalledWith("close_image", {
     imageId: "2",
     skipCopy: false,
@@ -272,12 +271,12 @@ it("ignores a failed close for an older result after a new result arrives", asyn
       return Promise.resolve({ ...image, imageId: "2", pngBase64: "second" });
     return Promise.resolve();
   });
-  await act(async () => button("关闭").click());
+  await act(async () => button("完成").click());
   await act(async () => events.handlers.get("pinora://preview-changed")?.());
   await act(async () => rejectClose?.("旧截图关闭失败"));
   expect(container.querySelector('[role="alert"]')).toBeNull();
-  expect(container.textContent).not.toContain("不复制直接关闭");
-  await act(async () => button("关闭").click());
+  expect(container.textContent).not.toContain("不复制直接完成");
+  await act(async () => button("完成").click());
   expect(native.invoke).toHaveBeenLastCalledWith("close_image", {
     imageId: "2",
     skipCopy: false,
@@ -298,7 +297,7 @@ it("copies on button, Escape and native close without duplicating pending reques
       : Promise.resolve(),
   );
   await act(async () => {
-    button("关闭").click();
+    button("完成").click();
     events.handlers.get("pinora://close-requested")?.();
   });
   expect(
@@ -336,20 +335,20 @@ it("keeps the result open after a clipboard failure and offers retry or explicit
         ? Promise.reject("剪贴板不可用")
         : Promise.resolve(),
   );
-  await act(async () => button("关闭").click());
+  await act(async () => button("完成").click());
   expect(container.querySelector('[role="alert"]')?.textContent).toBe(
     "剪贴板不可用",
   );
-  expect(button("关闭").disabled).toBe(false);
+  expect(button("完成").disabled).toBe(false);
   fail = false;
-  await act(async () => button("关闭").click());
+  await act(async () => button("完成").click());
   expect(native.invoke).toHaveBeenLastCalledWith("close_image", {
     imageId: "1",
     skipCopy: false,
   });
   fail = true;
-  await act(async () => button("关闭").click());
-  await act(async () => button("不复制直接关闭").click());
+  await act(async () => button("完成").click());
+  await act(async () => button("不复制直接完成").click());
   expect(native.invoke).toHaveBeenLastCalledWith("close_image", {
     imageId: "1",
     skipCopy: true,
@@ -372,7 +371,7 @@ it("offers a direct close when the result cannot initialize", async () => {
     imageId: "1",
     failed: true,
   });
-  await act(async () => button("不复制直接关闭").click());
+  await act(async () => button("不复制直接完成").click());
   expect(native.invoke).toHaveBeenLastCalledWith("close_image", {
     imageId: "1",
     skipCopy: true,
@@ -390,7 +389,7 @@ it("never closes an unidentified result after an IPC failure and can retry", asy
     imageId: null,
     failed: true,
   });
-  expect(container.textContent).not.toContain("不复制直接关闭");
+  expect(container.textContent).not.toContain("不复制直接完成");
   native.invoke.mockImplementation((command: string) =>
     Promise.resolve(command === "image_init" ? image : undefined),
   );
@@ -398,7 +397,7 @@ it("never closes an unidentified result after an IPC failure and can retry", asy
   expect(container.querySelector("img")?.getAttribute("src")).toContain(
     "first",
   );
-  await act(async () => button("关闭").click());
+  await act(async () => button("完成").click());
   expect(native.invoke).toHaveBeenLastCalledWith("close_image", {
     imageId: "1",
     skipCopy: false,
@@ -428,14 +427,14 @@ it("ignores an older initialization failure after a new result arrives", async (
   expect(native.invoke).not.toHaveBeenCalledWith("image_ready", {
     imageId: null,
   });
-  await act(async () => button("关闭").click());
+  await act(async () => button("完成").click());
   expect(native.invoke).toHaveBeenLastCalledWith("close_image", {
     imageId: "2",
     skipCopy: false,
   });
 });
 
-it("keeps a pin image-only, waits for movement before dragging, and offers close gestures", async () => {
+it("keeps a pin image-only, drags after movement, and uses the shared toolbar on right click", async () => {
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: true })),
   );
@@ -486,14 +485,18 @@ it("keeps a pin image-only, waits for movement before dragging, and offers close
       new MouseEvent("dblclick", { button: 0, bubbles: true }),
     ),
   );
-  expect(native.invoke).toHaveBeenCalledWith("close_image");
+  expect(native.invoke).not.toHaveBeenCalledWith("close_image");
   native.invoke.mockClear();
   await act(async () =>
     container.firstElementChild?.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     ),
   );
-  expect(native.invoke).toHaveBeenCalledWith("image_context_menu");
+  expect(native.invoke).toHaveBeenCalledWith("set_image_toolbar", {
+    open: true,
+  });
+  expect(container.querySelector('[role="toolbar"]')).not.toBeNull();
+  expect(native.invoke).not.toHaveBeenCalledWith("image_context_menu");
   expect(native.invoke).not.toHaveBeenCalledWith("close_image");
 });
 
@@ -631,7 +634,16 @@ it("uses the native image and floating toolbar bounds and labels every icon", as
   expect(surface.style.top).toBe("0%");
   const controls = container.querySelector<HTMLElement>(".image-controls")!;
   expect(controls.style.top).toBe("36%");
-  for (const name of ["复制", "保存 PNG", "保存 JPG", "贴图", "关闭"]) {
+  for (const name of [
+    "移动与选择",
+    "文字",
+    "形状",
+    "马赛克",
+    "保存 PNG",
+    "保存 JPG",
+    "贴图",
+    "完成",
+  ]) {
     expect(button(name).querySelector("svg")).not.toBeNull();
     expect(button(name).title).toBe(name);
   }
@@ -745,7 +757,7 @@ it("keeps the prewarmed editor idle until a real screenshot arrives", async () =
     "image_ready",
     expect.anything(),
   );
-  expect(button("复制").disabled).toBe(true);
+  expect(button("保存 PNG").disabled).toBe(true);
 
   native.invoke.mockImplementation((command: string) =>
     Promise.resolve(command === "image_init" ? image : undefined),
@@ -783,7 +795,7 @@ async function drawRectangle() {
     naturalWidth: { configurable: true, value: 200 },
     naturalHeight: { configurable: true, value: 100 },
   });
-  await act(async () => button("标注工具").click());
+  await act(async () => button("形状").click());
   await act(async () => button("方框").click());
   const canvas = container.querySelector("canvas")!;
   vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
@@ -833,14 +845,23 @@ it("commits original-resolution annotation before output, keeps history, and flu
   const canvas = await drawRectangle();
   expect([canvas.width, canvas.height]).toEqual([200, 100]);
   expect(button("撤销标注").disabled).toBe(false);
-  await finishAnnotationOutput(() => button("复制").click());
+  await finishAnnotationOutput(() => button("保存 PNG").click());
   const commands = native.invoke.mock.calls.map(([command]) => command);
   expect(commands.indexOf("commit_annotations")).toBeLessThan(
-    commands.indexOf("copy_preview"),
+    commands.indexOf("save_preview"),
   );
   expect(native.invoke).toHaveBeenCalledWith("commit_annotations", {
     imageId: "1",
     pngBase64: "cG5n",
+    document: {
+      operations: [
+        expect.objectContaining({
+          tool: "rectangle",
+          start: { x: 20, y: 10 },
+          end: { x: 60, y: 40 },
+        }),
+      ],
+    },
   });
   expect(button("撤销标注").disabled).toBe(false);
   native.invoke.mockClear();
@@ -859,6 +880,7 @@ it("commits original-resolution annotation before output, keeps history, and flu
   expect(native.invoke).toHaveBeenCalledWith("commit_annotations", {
     imageId: "1",
     pngBase64: "cG5n",
+    document: { operations: [] },
   });
   expect(native.invoke).toHaveBeenCalledWith("save_preview", {
     format: "png",
@@ -878,9 +900,9 @@ it("keeps edits after commit failure and never outputs an old image", async () =
       : Promise.resolve(),
   );
   native.invoke.mockClear();
-  await finishAnnotationOutput(() => button("复制").click());
+  await finishAnnotationOutput(() => button("保存 PNG").click());
   expect(native.invoke).not.toHaveBeenCalledWith(
-    "copy_preview",
+    "save_preview",
     expect.anything(),
   );
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
@@ -888,7 +910,7 @@ it("keeps edits after commit failure and never outputs an old image", async () =
   );
   expect(button("撤销标注").disabled).toBe(false);
   native.invoke.mockResolvedValue(undefined);
-  await finishAnnotationOutput(() => button("关闭").click());
+  await finishAnnotationOutput(() => button("完成").click());
   expect(native.invoke).toHaveBeenCalledWith(
     "commit_annotations",
     expect.anything(),
@@ -904,8 +926,24 @@ it("does not hijack text-copy or Escape inside annotation inputs", async () => {
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: false })),
   );
-  await act(async () => button("标注工具").click());
   await act(async () => button("文字").click());
+  const canvas = container.querySelector("canvas")!;
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 200,
+    height: 100,
+  } as DOMRect);
+  await act(async () =>
+    canvas.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        button: 0,
+        clientX: 10,
+        clientY: 10,
+        bubbles: true,
+      }),
+    ),
+  );
   const input = container.querySelector('textarea[aria-label="标注文字"]')!;
   native.invoke.mockClear();
   await act(async () => {
@@ -1033,13 +1071,12 @@ it("does not enable annotation tools when native draft protection cannot be rese
       ? Promise.reject("标注保护失败")
       : Promise.resolve(),
   );
-  await act(async () => button("标注工具").click());
+  await act(async () => button("文字").click());
   expect(native.invoke).toHaveBeenCalledWith("begin_annotations", {
     imageId: "1",
   });
-  expect(
-    container.querySelector('[role="group"][aria-label="标注工具"]'),
-  ).toBeNull();
+  expect(button("文字").getAttribute("aria-pressed")).toBe("false");
+  expect(container.querySelector('[aria-label="标注字号"]')).toBeNull();
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "标注保护失败",
   );
@@ -1135,4 +1172,238 @@ it("keeps displayed editor pixels unscaled after monitor DPR changes and removes
     window.dispatchEvent(new Event("resize"));
   });
   expect(media).toHaveLength(3);
+});
+
+it("prepares the transparent native shell before checking a hidden viewport", async () => {
+  vi.stubGlobal("devicePixelRatio", 1.25);
+  vi.stubGlobal("innerWidth", 10);
+  vi.stubGlobal("innerHeight", 10);
+  const layout = {
+    window: [0, 0, 900, 400],
+    image: [25, 0, 200, 100],
+    toolbar: [0, 108, 450, 220],
+  };
+  native.invoke.mockImplementation((command: string) => {
+    if (command === "image_init")
+      return Promise.resolve({ ...image, physicalPixels: true, layout });
+    if (command === "image_prepare") {
+      expect(
+        (container.firstElementChild as HTMLElement).style.visibility,
+      ).toBe("hidden");
+      vi.stubGlobal("innerWidth", 720);
+      vi.stubGlobal("innerHeight", 320);
+    }
+    return Promise.resolve();
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  const original = container.querySelector("img")!;
+  vi.spyOn(original, "getBoundingClientRect").mockReturnValue({
+    width: 160,
+    height: 80,
+  } as DOMRect);
+  await act(async () => original.dispatchEvent(new Event("load")));
+  const commands = native.invoke.mock.calls.map(([command]) => command);
+  expect(commands.indexOf("image_prepare")).toBeLessThan(
+    commands.indexOf("image_ready"),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("image_prepare", { imageId: "1" });
+  expect(native.invoke).toHaveBeenCalledWith("image_ready", { imageId: "1" });
+  expect((container.firstElementChild as HTMLElement).style.visibility).toBe(
+    "",
+  );
+});
+
+it("keeps real viewport mismatches rejected after preparing the native shell", async () => {
+  vi.stubGlobal("devicePixelRatio", 1.25);
+  vi.stubGlobal("innerWidth", 10);
+  vi.stubGlobal("innerHeight", 10);
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(
+      command === "image_init"
+        ? {
+            ...image,
+            physicalPixels: true,
+            layout: {
+              window: [0, 0, 900, 400],
+              image: [0, 0, 200, 100],
+              toolbar: [0, 108, 450, 220],
+            },
+          }
+        : undefined,
+    ),
+  );
+  vi.useFakeTimers();
+  try {
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: false })),
+    );
+    const original = container.querySelector("img")!;
+    vi.spyOn(original, "getBoundingClientRect").mockReturnValue({
+      width: 160,
+      height: 80,
+    } as DOMRect);
+    await act(async () => original.dispatchEvent(new Event("load")));
+    await act(async () => vi.advanceTimersByTimeAsync(2100));
+    expect(native.invoke).toHaveBeenCalledWith("image_prepare", {
+      imageId: "1",
+    });
+    expect(native.invoke).not.toHaveBeenCalledWith("image_ready", {
+      imageId: "1",
+    });
+    expect(native.invoke).toHaveBeenCalledWith("image_ready", {
+      imageId: "1",
+      failed: true,
+    });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "显示比例尚未稳定",
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("expands a small pin for the shared toolbar and restores its image-only bounds", async () => {
+  const layout = {
+    window: [50, 100, 400, 300],
+    image: [20, 0, 200, 100],
+    toolbar: [0, 108, 360, 176],
+  };
+  native.invoke.mockImplementation(
+    (command: string, args?: { open?: boolean }) =>
+      Promise.resolve(
+        command === "image_init"
+          ? { ...image, imageId: "pin-1" }
+          : command === "set_image_toolbar"
+            ? args?.open
+              ? layout
+              : null
+            : undefined,
+      ),
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const original = container.querySelector("img")!;
+  Object.defineProperty(original, "complete", {
+    configurable: true,
+    value: true,
+  });
+  await act(async () => original.dispatchEvent(new Event("load")));
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "image_ready"),
+  ).toHaveLength(1);
+  const toggle = () =>
+    container.firstElementChild?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+  await act(async () => toggle());
+  expect(native.invoke).toHaveBeenCalledWith("set_image_toolbar", {
+    open: true,
+  });
+  expect(container.querySelector('[role="toolbar"]')).not.toBeNull();
+  expect(button("贴图")).not.toBeNull();
+  for (const label of ["移动与选择", "文字", "形状", "马赛克", "完成"])
+    expect(button(label).querySelector("svg")).not.toBeNull();
+  expect(
+    container.querySelector<HTMLElement>(".image-surface")?.style.width,
+  ).toBe("50%");
+  await act(async () => toggle());
+  expect(native.invoke).toHaveBeenCalledWith("set_image_toolbar", {
+    open: false,
+  });
+  expect(container.querySelector('[role="toolbar"]')).toBeNull();
+  expect(
+    container.querySelector<HTMLElement>(".image-surface")?.style.width,
+  ).toBe("");
+  expect(container.querySelector("img")?.src).toContain("first");
+  await act(async () => toggle());
+  await act(async () => button("贴图").click());
+  expect(container.querySelector('[role="toolbar"]')).toBeNull();
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "pin_preview",
+    expect.anything(),
+  );
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "image_ready"),
+  ).toHaveLength(1);
+});
+
+it("restores editable pin objects over the source image and commits moved objects before saving", async () => {
+  mockAnnotationCanvas();
+  const annotation = {
+    tool: "rectangle",
+    start: { x: 20, y: 10 },
+    end: { x: 60, y: 40 },
+    color: "#ed3434",
+    lineWidth: 3,
+    fontFamily: "Arial",
+    fontSize: 24,
+    text: "",
+    blockSize: 12,
+  };
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(
+      command === "image_init"
+        ? {
+            ...image,
+            imageId: "pin-1",
+            pngBase64: "source-pixels",
+            annotations: { operations: [annotation] },
+          }
+        : undefined,
+    ),
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await act(async () =>
+    container.firstElementChild?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    ),
+  );
+  const canvas = container.querySelector("canvas")!;
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 200,
+    height: 100,
+  } as DOMRect);
+  await act(async () =>
+    canvas.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        button: 0,
+        clientX: 30,
+        clientY: 20,
+        bubbles: true,
+      }),
+    ),
+  );
+  await act(async () =>
+    canvas.dispatchEvent(
+      new MouseEvent("pointerup", {
+        button: 0,
+        clientX: 40,
+        clientY: 30,
+        bubbles: true,
+      }),
+    ),
+  );
+  expect(native.invoke).not.toHaveBeenCalledWith("drag_image");
+  await finishAnnotationOutput(() => button("保存 PNG").click());
+  expect(native.invoke).toHaveBeenCalledWith("commit_annotations", {
+    imageId: "pin-1",
+    pngBase64: "cG5n",
+    document: {
+      operations: [
+        { ...annotation, start: { x: 30, y: 20 }, end: { x: 70, y: 50 } },
+      ],
+    },
+  });
+  expect(native.invoke).toHaveBeenCalledWith("save_preview", {
+    format: "png",
+    imageId: "pin-1",
+  });
+  expect(container.querySelector("img")?.src).toContain("source-pixels");
 });

@@ -12,21 +12,144 @@ export type Annotation = {
   text: string;
   blockSize: number;
 };
-export type AnnotationHistory = { operations: Annotation[]; position: number };
-export const EMPTY_HISTORY: AnnotationHistory = { operations: [], position: 0 };
+export type AnnotationDocument = { operations: Annotation[] };
+export type AnnotationHistory = { snapshots: Annotation[][]; position: number };
+export const EMPTY_HISTORY: AnnotationHistory = {
+  snapshots: [[]],
+  position: 0,
+};
 export const MAX_ANNOTATIONS = 100;
+const MAX_HISTORY = 100;
+
+export function currentAnnotations(history: AnnotationHistory): Annotation[] {
+  return history.snapshots[history.position];
+}
+
+export function changeAnnotations(
+  history: AnnotationHistory,
+  operations: Annotation[],
+): AnnotationHistory {
+  if (operations.length > MAX_ANNOTATIONS)
+    throw new Error("最多添加 100 项标注，请先撤销部分操作。");
+  const snapshots = [
+    ...history.snapshots.slice(0, history.position + 1),
+    operations,
+  ].slice(-(MAX_HISTORY + 1));
+  return { snapshots, position: snapshots.length - 1 };
+}
 
 export function addAnnotation(
   history: AnnotationHistory,
   annotation: Annotation,
 ): AnnotationHistory {
-  if (history.position >= MAX_ANNOTATIONS)
-    throw new Error("最多添加 100 项标注，请先撤销部分操作。");
-  const operations = [
-    ...history.operations.slice(0, history.position),
+  return changeAnnotations(history, [
+    ...currentAnnotations(history),
     annotation,
-  ];
-  return { operations, position: operations.length };
+  ]);
+}
+
+export function annotationBounds(
+  annotation: Annotation,
+  context?: CanvasRenderingContext2D,
+) {
+  if (annotation.tool === "text") {
+    if (context) context.font = annotationFont(annotation);
+    const lines = annotation.text.split("\n");
+    return {
+      x: annotation.start.x,
+      y: annotation.start.y,
+      width: Math.max(
+        1,
+        ...lines.map(
+          (line) =>
+            context?.measureText(line).width ??
+            line.length * annotation.fontSize,
+        ),
+      ),
+      height: Math.max(1, lines.length) * annotation.fontSize * 1.2,
+    };
+  }
+  return {
+    x: Math.min(annotation.start.x, annotation.end.x),
+    y: Math.min(annotation.start.y, annotation.end.y),
+    width: Math.abs(annotation.end.x - annotation.start.x),
+    height: Math.abs(annotation.end.y - annotation.start.y),
+  };
+}
+
+export function hitAnnotation(
+  operations: Annotation[],
+  point: ImagePoint,
+  context?: CanvasRenderingContext2D,
+  tolerance = 4,
+): number | null {
+  for (let index = operations.length - 1; index >= 0; index--) {
+    const annotation = operations[index];
+    if (annotation.tool === "arrow") {
+      const dx = annotation.end.x - annotation.start.x;
+      const dy = annotation.end.y - annotation.start.y;
+      const length = dx * dx + dy * dy;
+      const t =
+        length === 0
+          ? 0
+          : Math.max(
+              0,
+              Math.min(
+                1,
+                ((point.x - annotation.start.x) * dx +
+                  (point.y - annotation.start.y) * dy) /
+                  length,
+              ),
+            );
+      if (
+        Math.hypot(
+          point.x - annotation.start.x - t * dx,
+          point.y - annotation.start.y - t * dy,
+        ) <= Math.max(tolerance, annotation.lineWidth / 2)
+      )
+        return index;
+      continue;
+    }
+    const bounds = annotationBounds(annotation, context);
+    if (
+      point.x >= bounds.x - tolerance &&
+      point.x <= bounds.x + bounds.width + tolerance &&
+      point.y >= bounds.y - tolerance &&
+      point.y <= bounds.y + bounds.height + tolerance
+    )
+      return index;
+  }
+  return null;
+}
+
+export function moveAnnotation(
+  annotation: Annotation,
+  delta: ImagePoint,
+  width: number,
+  height: number,
+): Annotation {
+  const bounds = annotationBounds(annotation);
+  const dx = Math.max(
+    -bounds.x,
+    Math.min(width - bounds.x - Math.min(width, bounds.width), delta.x),
+  );
+  const dy = Math.max(
+    -bounds.y,
+    Math.min(height - bounds.y - Math.min(height, bounds.height), delta.y),
+  );
+  return {
+    ...annotation,
+    start: { x: annotation.start.x + dx, y: annotation.start.y + dy },
+    end: { x: annotation.end.x + dx, y: annotation.end.y + dy },
+  };
+}
+
+export function annotationFont(annotation: Annotation) {
+  const family = annotation.fontFamily.trim() || "sans-serif";
+  const cssFamily = ["sans-serif", "serif", "monospace"].includes(family)
+    ? family
+    : JSON.stringify(family);
+  return `${annotation.fontSize}px ${cssFamily}`;
 }
 
 export function imagePoint(
@@ -116,11 +239,7 @@ export function drawAnnotation(
   context.lineCap = "round";
   context.lineJoin = "round";
   if (tool === "text") {
-    const family = annotation.fontFamily.trim() || "sans-serif";
-    const cssFamily = ["sans-serif", "serif", "monospace"].includes(family)
-      ? family
-      : JSON.stringify(family);
-    context.font = `${annotation.fontSize}px ${cssFamily}`;
+    context.font = annotationFont(annotation);
     context.textBaseline = "top";
     annotation.text.split("\n").forEach((line, index) => {
       context.fillText(

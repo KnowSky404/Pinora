@@ -113,6 +113,16 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_analy
 
 阶段差统一使用 elapsed_ms，因此原日志按绝对时间戳算出的 item 准备约 138/118 ms，在工具中为约 139/119 ms；约 1 ms 的记录取整差异不是性能变化。preflight 加 request→shown 仍只是目前可测入口区段，不包含所有 IPC/事件调度，也不代表系统合成实际呈现时间。
 
+## v0.3.1 截图与贴图统一编辑复测
+
+方案见 [SPEC](specs/capture-editor-unification.md)。按钮、快捷键与托盘共用 `capture_region`，差别仅为入口预检/恢复；结果窗先以透明内容显现使 viewport/DPR 更新，再检查源尺寸与物理布局、显示内容、聚焦并释放选区背景。`editor.viewport.prepare` 记录 native 客户区尺寸和缩放；不能把这条记录视为屏幕呈现证明。未就绪 generation 即使已显现也受 watchdog 恢复保护。
+
+框选外部40%暗层不写入输出。候选与贴图共用一级图标，文字/形状/马赛克参数按需展开；文字在图片内输入，Enter确认、Shift+Enter换行、Esc取消、失焦确认。已有标注可拖移/双击编辑，向量快照最多100步、100对象，每段最多2000字符。底图与文档保留在当前会话，不堆叠像素快照；贴图继承对象，近期图片与磁盘导出只保留扁平PNG/JPG。JPG是显式有损格式。
+
+贴图右键扩展工具区而不缩放图片，小图也能显示工具；点击贴图图标或再次右键收起。工具展开时暂停滚轮缩放，收起后恢复；完成/ Esc关闭贴图。候选完成按 `copyOnComplete` 决定是否复制，旧配置缺字段默认true；复制失败仍可不复制直接完成。
+
+Windows真机应固定桌面内容与DPI，按钮/快捷键交替至少五组；核对没有比例报错、未选区变暗、提交无暗层残留；小字/细线与PNG/剪贴板原像素对比。分别在125%、150%、350%和跨屏移动后验证工具栏、右键、原位文字、拖移、双击、撤销重做；开关关闭后完成不改变剪贴板，再开启恢复默认行为。覆盖安装确认主界面、关于及 `build.version=0.3.1` 一致。浏览器模拟与交叉编译不代替该验收。
+
 ## v0.3.0 画质、标注与升级复测
 
 实现与回滚见 [SPEC](specs/capture-quality-annotations.md)。版本徽标和关于由 package.json 构建值统一生成，原生版本同步到 Cargo/tauri 配置。Windows 使用与原包相同的 currentUser scope 和安装身份，优先复用注册目录；既有 NSIS Restart Manager 只处理目标 exe，postinstall 仅修复已有本用户快捷方式并尊重 /NS。运行中升级、快捷方式真实目标和新单实例保护必须在 Windows 验证。v0.2.3 及更早版本不参与新 mutex；另一目录的旧副本需先退出或卸载，不扫描清理未知目录或用户数据。

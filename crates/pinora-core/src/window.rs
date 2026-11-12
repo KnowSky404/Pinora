@@ -56,16 +56,16 @@ pub fn settings_size(work_width: f64, work_height: f64) -> [f64; 2] {
 }
 
 pub fn image_size(image: [u32; 2], work: [f64; 2], scale: f64, toolbar: bool) -> [f64; 2] {
-    let bar = if toolbar { 104.0 } else { 0.0 };
+    // A new pin starts at source pixels; only explicit wheel input changes its scale.
+    if !toolbar {
+        return image.map(|dimension| f64::from(dimension) / scale);
+    }
+    let bar = 104.0;
     let available = [(work[0] - 32.0).max(1.0), (work[1] - 32.0 - bar).max(1.0)];
     let factor = (available[0] / (f64::from(image[0]) / scale))
         .min(available[1] / (f64::from(image[1]) / scale))
         .min(1.0);
-    let width = (f64::from(image[0]) / scale * factor).max(if toolbar {
-        360.0_f64.min(available[0])
-    } else {
-        1.0
-    });
+    let width = (f64::from(image[0]) / scale * factor).max(360.0_f64.min(available[0]));
     [width, f64::from(image[1]) / scale * factor + bar]
 }
 
@@ -454,14 +454,24 @@ mod tests {
         assert_eq!(settings_size(1920.0, 1040.0), [880.0, 620.0]);
         assert_eq!(settings_size(960.0, 520.0), [880.0, 440.0]);
         assert_eq!(settings_size(640.0, 400.0), [592.0, 320.0]);
-        for toolbar in [false, true] {
-            let [width, height] = image_size([7680, 4320], [960.0, 520.0], 2.0, toolbar);
-            assert!(width <= 928.0 && height <= 488.0);
-        }
+        let [width, height] = image_size([7680, 4320], [960.0, 520.0], 2.0, true);
+        assert!(width <= 928.0 && height <= 488.0);
         assert_eq!(
             image_size([200, 100], [1920.0, 1040.0], 2.0, false),
             [100.0, 50.0]
         );
+    }
+
+    #[test]
+    fn new_pins_keep_source_pixels_even_when_larger_than_the_work_area() {
+        for scale in [1.0, 1.25, 1.5, 2.0, 3.5] {
+            for image in [[41, 23], [600, 400], [7680, 4320]] {
+                let size = image_size(image, [960.0, 520.0], scale, false);
+                for axis in 0..2 {
+                    assert!((size[axis] * scale - f64::from(image[axis])).abs() < 1e-9);
+                }
+            }
+        }
     }
 
     #[test]

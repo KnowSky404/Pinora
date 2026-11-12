@@ -25,11 +25,20 @@ use crate::{CaptureResponse, CaptureState};
 struct Pin {
     image: Arc<CapturedImage>,
     zoom: PinZoom,
+    layout: Option<EditorLayout>,
+}
+
+#[derive(Clone)]
+struct EditingImage {
+    source: Arc<CapturedImage>,
+    rendered: std::sync::Weak<CapturedImage>,
+    document: pinora_core::annotation::AnnotationDocument,
 }
 
 #[derive(Default)]
 pub struct ImageWindows {
     pins: Mutex<HashMap<String, Pin>>,
+    documents: Mutex<HashMap<String, EditingImage>>,
     next: AtomicU64,
     editor_generation: AtomicU64,
     editor_pending: AtomicU64,
@@ -49,6 +58,7 @@ pub struct ImageResponse {
     error: Option<String>,
     border: crate::settings::SelectionBorder,
     physical_pixels: bool,
+    annotations: Option<pinora_core::annotation::AnnotationDocument>,
 }
 
 pub fn configure_main(app: &App) -> Result<(), Box<dyn std::error::Error>> {
@@ -151,6 +161,22 @@ pub fn retained_bytes(app: &AppHandle) -> Result<u64, String> {
         )?;
     drop(pins);
     drop(preview);
+    let retained = app
+        .state::<ImageWindows>()
+        .documents
+        .lock()
+        .map_err(|_| "Annotation state unavailable")?
+        .values()
+        .try_fold(retained, |sum, editing| {
+            sum.checked_add(preview_memory(
+                editing.source.width,
+                editing.source.height,
+                editing.source.png.len(),
+                editing.source.png.capacity(),
+            )?)
+            .and_then(|bytes| bytes.checked_add(editing.document.memory_bytes()))
+            .ok_or_else(|| "Capture memory budget exceeded".to_string())
+        })?;
     retained
         .checked_add(crate::recent::pending_bytes(app)?)
         .ok_or_else(|| "Capture memory budget exceeded".into())
@@ -219,6 +245,9 @@ fn configure_image_events(app: &AppHandle, window: &WebviewWindow, label: &str) 
         if matches!(event, tauri::WindowEvent::Destroyed) {
             if let Ok(mut pins) = handle.state::<ImageWindows>().pins.lock() {
                 pins.remove(&label);
+            }
+            if let Ok(mut documents) = handle.state::<ImageWindows>().documents.lock() {
+                documents.remove(&label);
             }
             if label == "editor" {
                 let _ = crate::selection::dismiss(&handle);
@@ -337,12 +366,11 @@ fn place(
     }
     if let Some(area) = bounds {
         if cfg!(target_os = "windows") {
-            window
-                .set_position(tauri::PhysicalPosition::new(area.x as i32, area.y as i32))
-                .and_then(|()| window.set_size(tauri::PhysicalSize::new(area.width, area.height)))
-                .and_then(|()| {
-                    window.set_position(tauri::PhysicalPosition::new(area.x as i32, area.y as i32))
-                })
+            place_physical_window(
+                window,
+                [area.x as i32, area.y as i32],
+                [area.width, area.height],
+            )?;
         } else {
             window
                 .set_position(tauri::LogicalPosition::new(area.x as f64, area.y as f64))
@@ -352,19 +380,7 @@ fn place(
                         f64::from(area.height),
                     ))
                 })
-        }
-        .map_err(|error| error.to_string())?;
-        if cfg!(target_os = "windows") {
-            let position = window.outer_position().map_err(|error| error.to_string())?;
-            let size = window.inner_size().map_err(|error| error.to_string())?;
-            if !pinora_core::selection::matches_window_bounds(
-                area,
-                [position.x, position.y],
-                [size.width, size.height],
-                1.0,
-            ) {
-                return Err("贴图位置或尺寸发生变化，请重试。".into());
-            }
+                .map_err(|error| error.to_string())?;
         }
         return Ok(());
     }
@@ -378,6 +394,9 @@ fn place(
     let x = work.position.x + ((f64::from(work.size.width) - size[0] * scale) / 2.0).round() as i32;
     let y =
         work.position.y + ((f64::from(work.size.height) - size[1] * scale) / 2.0).round() as i32;
+    if cfg!(target_os = "windows") {
+        return place_physical_window(window, [x, y], [image.width, image.height]);
+    }
     window
         .set_position(tauri::PhysicalPosition::new(x, y))
         .map_err(|error| error.to_string())?;
@@ -432,6 +451,20 @@ pub fn prepare_editor(
         create(app, "editor", image, true, bounds)?;
     }
     let state = app.state::<ImageWindows>();
+    {
+        let mut documents = state
+            .documents
+            .lock()
+            .map_err(|_| "Annotation state unavailable")?;
+        if documents.get("editor").is_some_and(|editing| {
+            editing
+                .rendered
+                .upgrade()
+                .is_none_or(|rendered| !std::ptr::eq(rendered.as_ref(), image))
+        }) {
+            documents.remove("editor");
+        }
+    }
     let previous = state
         .editor_generation
         .fetch_update(Ordering::AcqRel, Ordering::Acquire, |id| id.checked_add(1))
@@ -484,13 +517,6 @@ fn editor_watchdog(app: &AppHandle) {
             windows.editor_watchdog.store(false, Ordering::Release);
             return;
         };
-        let visible = match app.get_webview_window("editor") {
-            Some(window) => match window.is_visible() {
-                Ok(visible) => visible,
-                Err(_) => continue,
-            },
-            None => false,
-        };
         let current = windows.editor_generation.load(Ordering::Acquire);
         let active = windows.editor_pending.load(Ordering::Acquire);
         let quitting = crate::lifecycle::is_quitting(app);
@@ -499,7 +525,10 @@ fn editor_watchdog(app: &AppHandle) {
             .lock()
             .map(|preview| preview.is_none())
             .unwrap_or(false);
-        if watchdog_should_restore(pending, active, current, visible, quitting, discarded) {
+        if watchdog_should_restore(pending, active, current, quitting, discarded) {
+            if let Some(editor) = app.get_webview_window("editor") {
+                let _ = editor.hide();
+            }
             let _ = crate::selection::dismiss(app);
             if let Some(main) = app.get_webview_window("main") {
                 if main.show().and_then(|()| main.set_focus()).is_ok() {
@@ -516,7 +545,7 @@ fn editor_watchdog(app: &AppHandle) {
                     );
                 }
             }
-        } else if pending == active && (visible || quitting || discarded) {
+        } else if pending == active && (quitting || discarded) {
             let _ = windows.editor_pending.compare_exchange(
                 pending,
                 0,
@@ -531,11 +560,10 @@ fn watchdog_should_restore(
     pending: u64,
     active: u64,
     current: u64,
-    visible: bool,
     quitting: bool,
     discarded: bool,
 ) -> bool {
-    pending != 0 && pending == active && pending == current && !visible && !quitting && !discarded
+    pending != 0 && pending == active && pending == current && !quitting && !discarded
 }
 
 #[tauri::command]
@@ -561,8 +589,25 @@ pub async fn image_init(window: WebviewWindow) -> Result<Option<ImageResponse>, 
         {
             return Ok(None);
         }
-        let image_id = generation.map(|id| id.to_string());
-        let (image, error) = match image_for(&window) {
+        let image_id = generation.map(|id| id.to_string()).or_else(|| {
+            window
+                .label()
+                .starts_with("pin-")
+                .then(|| window.label().to_owned())
+        });
+        let editing = window
+            .state::<ImageWindows>()
+            .documents
+            .lock()
+            .map_err(|_| "Annotation state unavailable")?
+            .get(window.label())
+            .cloned();
+        let annotations = editing.as_ref().map(|editing| editing.document.clone());
+        let (image, error) = match editing
+            .map(|editing| editing.source)
+            .map(Ok)
+            .unwrap_or_else(|| image_for(&window))
+        {
             Ok(image) => (
                 Some(CaptureResponse {
                     display_id: match image.source {
@@ -587,11 +632,18 @@ pub async fn image_init(window: WebviewWindow) -> Result<Option<ImageResponse>, 
                     .lock()
                     .map_err(|_| "Image layout unavailable")?
             } else {
-                None
+                window
+                    .state::<ImageWindows>()
+                    .pins
+                    .lock()
+                    .map_err(|_| "Pin state unavailable")?
+                    .get(window.label())
+                    .and_then(|pin| pin.layout)
             },
             image_id,
             image,
             error,
+            annotations,
         }))
     })
     .await
@@ -652,6 +704,20 @@ pub async fn image_ready(
                 .show()
                 .and_then(|()| window.set_focus())
                 .map_err(|error| error.to_string())?;
+            #[cfg(target_os = "windows")]
+            if window.label().starts_with("pin-") && !failed.unwrap_or(false) {
+                let zoom = window
+                    .state::<ImageWindows>()
+                    .pins
+                    .lock()
+                    .map_err(|_| "Pin state unavailable")?
+                    .get(window.label())
+                    .map(|pin| (pin.zoom, pin.layout))
+                    .ok_or("贴图已经关闭。")?;
+                if zoom.1.is_none() {
+                    place_physical_window(&window, zoom.0.position, zoom.0.size)?;
+                }
+            }
             if window.label() == "editor" && !failed.unwrap_or(false) {
                 #[cfg(target_os = "windows")]
                 verify_editor_bounds(&window)?;
@@ -751,12 +817,11 @@ mod tests {
 
     #[test]
     fn watchdog_restores_only_its_unready_generation() {
-        assert!(watchdog_should_restore(3, 3, 3, false, false, false));
-        assert!(!watchdog_should_restore(3, 4, 4, false, false, false));
-        assert!(!watchdog_should_restore(3, 0, 3, false, false, false));
-        assert!(!watchdog_should_restore(3, 3, 3, true, false, false));
-        assert!(!watchdog_should_restore(3, 3, 3, false, true, false));
-        assert!(!watchdog_should_restore(3, 3, 3, false, false, true));
+        assert!(watchdog_should_restore(3, 3, 3, false, false));
+        assert!(!watchdog_should_restore(3, 4, 4, false, false));
+        assert!(!watchdog_should_restore(3, 0, 3, false, false));
+        assert!(!watchdog_should_restore(3, 3, 3, true, false));
+        assert!(!watchdog_should_restore(3, 3, 3, false, true));
     }
 }
 
@@ -782,7 +847,7 @@ pub async fn close_image(
             return Err("截图窗口已关闭。".into());
         }
         check_editor_generation(&window, image_id.as_deref())?;
-        if !skip_copy.unwrap_or(false) {
+        if !skip_copy.unwrap_or(false) && crate::settings::copy_on_complete(window.app_handle())? {
             let image = image_for(&window)?;
             crate::output::copy_image(window.app_handle(), &image)?;
         }
@@ -810,13 +875,33 @@ pub fn drag_image(window: WebviewWindow) -> Result<(), String> {
     window.start_dragging().map_err(|error| error.to_string())
 }
 
-fn pin(app: &AppHandle, image: Arc<CapturedImage>, bounds: Option<Rect>) -> Result<(), String> {
+fn pin(
+    app: &AppHandle,
+    image: Arc<CapturedImage>,
+    bounds: Option<Rect>,
+    editing: Option<EditingImage>,
+) -> Result<(), String> {
     let cost = preview_memory(
         image.width,
         image.height,
         image.png.len(),
         image.png.capacity(),
     )?;
+    let cost = cost.saturating_add(
+        editing
+            .as_ref()
+            .map(|editing| {
+                preview_memory(
+                    editing.source.width,
+                    editing.source.height,
+                    editing.source.png.len(),
+                    editing.source.png.capacity(),
+                )
+                .unwrap_or(u64::MAX)
+                .saturating_add(editing.document.memory_bytes())
+            })
+            .unwrap_or(0),
+    );
     if retained_bytes(app)?.saturating_add(cost) > pinora_core::composition::MAX_SESSION_BYTES {
         return Err("Capture memory budget exceeded".into());
     }
@@ -831,6 +916,7 @@ fn pin(app: &AppHandle, image: Arc<CapturedImage>, bounds: Option<Rect>) -> Resu
             label.clone(),
             Pin {
                 image: image.clone(),
+                layout: None,
                 zoom: PinZoom::new(
                     [0, 0],
                     [image.width, image.height],
@@ -838,6 +924,13 @@ fn pin(app: &AppHandle, image: Arc<CapturedImage>, bounds: Option<Rect>) -> Resu
                 )?,
             },
         );
+    }
+    if let Some(editing) = editing {
+        state
+            .documents
+            .lock()
+            .map_err(|_| "Annotation state unavailable")?
+            .insert(label.clone(), editing);
     }
     let configure = || -> Result<(), String> {
         let window = create(app, &label, &image, false, bounds)?;
@@ -863,6 +956,9 @@ fn pin(app: &AppHandle, image: Arc<CapturedImage>, bounds: Option<Rect>) -> Resu
         }
         if let Ok(mut pins) = state.pins.lock() {
             pins.remove(&label);
+        }
+        if let Ok(mut documents) = state.documents.lock() {
+            documents.remove(&label);
         }
         return Err(error);
     }
@@ -901,7 +997,14 @@ fn pin_current_editor(app: &AppHandle, editor: &WebviewWindow) -> Result<(), Str
         width: (layout.image[2] * sx).round().max(1.0) as u32,
         height: (layout.image[3] * sy).round().max(1.0) as u32,
     };
-    pin(app, image_for(editor)?, Some(area))?;
+    let editing = app
+        .state::<ImageWindows>()
+        .documents
+        .lock()
+        .map_err(|_| "Annotation state unavailable")?
+        .get("editor")
+        .cloned();
+    pin(app, image_for(editor)?, Some(area), editing)?;
     crate::selection::dismiss(app)?;
     editor.hide().map_err(|error| error.to_string())?;
     app.state::<CaptureState>()
@@ -935,7 +1038,7 @@ pub async fn pin_preview(
             }
             return pin_current_editor(&app, &window);
         }
-        pin(&app, image_for(&window)?, None)
+        pin(&app, image_for(&window)?, None, None)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -1032,6 +1135,16 @@ pub async fn image_zoom(window: WebviewWindow, factor: f64) -> Result<f64, Strin
             .gate
             .try_lock()
             .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+        if window
+            .state::<ImageWindows>()
+            .pins
+            .lock()
+            .map_err(|_| "Pin state unavailable")?
+            .get(window.label())
+            .is_some_and(|pin| pin.layout.is_some())
+        {
+            return Err("请先收起操作栏，再缩放贴图。".into());
+        }
         let image = image_for(&window)?;
         let position = window.outer_position().map_err(|error| error.to_string())?;
         let size = window.inner_size().map_err(|error| error.to_string())?;
@@ -1067,38 +1180,6 @@ pub async fn image_zoom(window: WebviewWindow, factor: f64) -> Result<f64, Strin
     .map_err(|error| error.to_string())?
 }
 
-pub fn menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
-    if let Some(label) = event
-        .id()
-        .as_ref()
-        .strip_prefix("close-")
-        .filter(|label| label.starts_with("pin-"))
-    {
-        if let Some(window) = app.get_webview_window(label) {
-            let _ = window.destroy();
-        }
-    }
-}
-
-#[tauri::command]
-pub fn image_context_menu(window: WebviewWindow) -> Result<(), String> {
-    if !window.label().starts_with("pin-") {
-        return Err("Pin window required".into());
-    }
-    image_for(&window)?;
-    let close = tauri::menu::MenuItem::with_id(
-        window.app_handle(),
-        format!("close-{}", window.label()),
-        "关闭",
-        true,
-        None::<&str>,
-    )
-    .map_err(|error| error.to_string())?;
-    let menu = tauri::menu::Menu::with_items(window.app_handle(), &[&close])
-        .map_err(|error| error.to_string())?;
-    window.popup_menu(&menu).map_err(|error| error.to_string())
-}
-
 fn clipboard_pin(app: &AppHandle, from_shortcut: bool) -> Result<(), String> {
     let state = app.state::<CaptureState>();
     let _guard = state
@@ -1131,6 +1212,7 @@ fn clipboard_pin(app: &AppHandle, from_shortcut: bool) -> Result<(), String> {
             height: image.height(),
             png,
         }),
+        None,
         None,
     )
 }
@@ -1188,4 +1270,234 @@ pub async fn open_preview(app: AppHandle) -> Result<(), String> {
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/// Reveal only the transparent shell so WebView2 can apply its monitor's viewport and DPI.
+#[tauri::command]
+pub async fn image_prepare(window: WebviewWindow, image_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if window.label() != "editor" {
+            return Err("Screenshot window required".into());
+        }
+        let capture = window.state::<CaptureState>();
+        let _gate = capture
+            .gate
+            .lock()
+            .map_err(|_| "Capture state unavailable")?;
+        check_editor_generation(&window, Some(&image_id))?;
+        let windows = window.state::<ImageWindows>();
+        let pending = windows.editor_pending.load(Ordering::Acquire);
+        if pending == 0 || pending != windows.editor_generation.load(Ordering::Acquire) {
+            return Err("截图已关闭，请重新打开截图。".into());
+        }
+        window.set_zoom(1.0).map_err(|error| error.to_string())?;
+        window.show().map_err(|error| error.to_string())?;
+        let size = window.inner_size().map_err(|error| error.to_string())?;
+        let scale = window.scale_factor().map_err(|error| error.to_string())?;
+        crate::diagnostics::record(&format!(
+            "editor.viewport.prepare image_id={image_id} native={}x{} scale={scale}",
+            size.width, size.height
+        ));
+        #[cfg(target_os = "windows")]
+        {
+            let layout = windows
+                .editor_layout
+                .lock()
+                .map_err(|_| "Image layout unavailable")?
+                .ok_or("Image layout unavailable")?;
+            place_physical_window(
+                &window,
+                [
+                    layout.window[0].round() as i32,
+                    layout.window[1].round() as i32,
+                ],
+                [
+                    layout.window[2].round() as u32,
+                    layout.window[3].round() as u32,
+                ],
+            )?;
+            verify_editor_bounds(&window)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_image_toolbar(
+    window: WebviewWindow,
+    open: bool,
+) -> Result<Option<EditorLayout>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if !window.label().starts_with("pin-") {
+            return Err("Pin window required".into());
+        }
+        let capture = window.state::<CaptureState>();
+        let _gate = capture
+            .gate
+            .try_lock()
+            .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+        image_for(&window)?;
+        let windows = window.state::<ImageWindows>();
+        let old = windows
+            .pins
+            .lock()
+            .map_err(|_| "Pin state unavailable")?
+            .get(window.label())
+            .and_then(|pin| pin.layout);
+        if old.is_some() == open {
+            return Ok(old);
+        }
+        let scale = window.scale_factor().map_err(|error| error.to_string())?;
+        let divisor = if cfg!(target_os = "windows") {
+            1.0
+        } else {
+            scale
+        };
+        let position = window.inner_position().map_err(|error| error.to_string())?;
+        let size = window.inner_size().map_err(|error| error.to_string())?;
+        let area = Rect {
+            x: (f64::from(position.x) / divisor + old.map_or(0.0, |layout| layout.image[0])).round()
+                as i64,
+            y: (f64::from(position.y) / divisor + old.map_or(0.0, |layout| layout.image[1])).round()
+                as i64,
+            width: old
+                .map_or(f64::from(size.width) / divisor, |layout| layout.image[2])
+                .round()
+                .max(1.0) as u32,
+            height: old
+                .map_or(f64::from(size.height) / divisor, |layout| layout.image[3])
+                .round()
+                .max(1.0) as u32,
+        };
+        let layout = if open {
+            let monitor = window
+                .current_monitor()
+                .map_err(|error| error.to_string())?
+                .ok_or("Monitor unavailable")?;
+            let work = monitor.work_area();
+            Some(editor_layout(
+                area,
+                [
+                    f64::from(work.position.x) / divisor,
+                    f64::from(work.position.y) / divisor,
+                    f64::from(work.size.width) / divisor,
+                    f64::from(work.size.height) / divisor,
+                ],
+                scale / divisor,
+            ))
+        } else {
+            None
+        };
+        let bounds = layout.map_or(
+            [
+                area.x as f64,
+                area.y as f64,
+                f64::from(area.width),
+                f64::from(area.height),
+            ],
+            |layout| layout.window,
+        );
+        place_physical_window(
+            &window,
+            [
+                (bounds[0] * divisor).round() as i32,
+                (bounds[1] * divisor).round() as i32,
+            ],
+            [
+                (bounds[2] * divisor).round() as u32,
+                (bounds[3] * divisor).round() as u32,
+            ],
+        )?;
+        windows
+            .pins
+            .lock()
+            .map_err(|_| "Pin state unavailable")?
+            .get_mut(window.label())
+            .ok_or("贴图已经关闭。")?
+            .layout = layout;
+        Ok(layout)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+pub(crate) fn validate_annotation_window(
+    window: &WebviewWindow,
+    image_id: &str,
+) -> Result<(), String> {
+    if window.label() == "editor" {
+        check_editor_generation(window, Some(image_id))?;
+    } else if !window.label().starts_with("pin-") || image_id != window.label() {
+        return Err("标注窗口身份无效。".into());
+    }
+    image_for(window)?;
+    if !window.is_visible().map_err(|error| error.to_string())? {
+        return Err("图片窗口已关闭。".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn replace_annotated_image(
+    window: &WebviewWindow,
+    edited: Arc<CapturedImage>,
+    document: pinora_core::annotation::AnnotationDocument,
+) -> Result<(), String> {
+    let windows = window.state::<ImageWindows>();
+    let mut documents = windows
+        .documents
+        .lock()
+        .map_err(|_| "Annotation state unavailable")?;
+    if window.label() == "editor" {
+        let state = window.state::<CaptureState>();
+        let revision = state
+            .revision
+            .load(Ordering::Acquire)
+            .checked_add(1)
+            .ok_or("截图序号已耗尽。")?;
+        let mut preview = state
+            .preview
+            .lock()
+            .map_err(|_| "Preview state unavailable")?;
+        let source = documents
+            .get("editor")
+            .map(|editing| editing.source.clone())
+            .or_else(|| preview.clone())
+            .ok_or("当前没有截图。")?;
+        documents.insert(
+            "editor".into(),
+            EditingImage {
+                source,
+                rendered: Arc::downgrade(&edited),
+                document,
+            },
+        );
+        *preview = Some(edited.clone());
+        state.revision.store(revision, Ordering::Release);
+        state.saved.store(false, Ordering::Release);
+        drop(preview);
+        drop(documents);
+        crate::recent::captured(window.app_handle(), edited);
+        let _ = window
+            .app_handle()
+            .emit_to("main", "pinora://preview-edited", ());
+    } else {
+        let mut pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
+        let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
+        let source = documents
+            .get(window.label())
+            .map(|editing| editing.source.clone())
+            .unwrap_or_else(|| pin.image.clone());
+        documents.insert(
+            window.label().into(),
+            EditingImage {
+                source,
+                rendered: Arc::downgrade(&edited),
+                document,
+            },
+        );
+        pin.image = edited;
+    }
+    Ok(())
 }

@@ -1,45 +1,142 @@
 // @vitest-environment jsdom
 import { act, createElement, createRef } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { createPortal } from "react-dom";
+import { IconButton } from "./IconButton";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
+import { type Annotation, MAX_ANNOTATIONS } from "./annotation";
 
 const native = vi.hoisted(() => ({
   invoke: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@tauri-apps/api/core", () => native);
 
-it("rejects a shape after 100 text annotations without blocking full-resolution output", async () => {
+const rectangle: Annotation = {
+  tool: "rectangle",
+  start: { x: 10, y: 10 },
+  end: { x: 60, y: 40 },
+  color: "#ff0000",
+  lineWidth: 3,
+  fontFamily: "Arial",
+  fontSize: 20,
+  text: "",
+  blockSize: 12,
+};
+let host: HTMLDivElement;
+let controls: HTMLDivElement;
+let settings: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+let editor: ReturnType<typeof createRef<AnnotationHandle>>;
+let context: Record<string, unknown>;
+let frames: Map<number, FrameRequestCallback>;
+let original: HTMLImageElement;
+let frame: number;
+const button = (label: string) =>
+  document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+const flushFrame = () =>
+  act(async () => {
+    const pending = [...frames.values()];
+    frames.clear();
+    for (const callback of pending) callback(0);
+  });
+const pointer = (type: string, x: number, y: number) =>
+  act(async () => {
+    host.querySelector("canvas")!.dispatchEvent(
+      new MouseEvent(type, {
+        button: 0,
+        bubbles: true,
+        clientX: x,
+        clientY: y,
+      }),
+    );
+  });
+const text = (value: string) =>
+  act(async () => {
+    const input = host.querySelector("textarea")!;
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+const confirmText = () =>
+  act(async () =>
+    host
+      .querySelector("textarea")!
+      .dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      ),
+  );
+const render = async (
+  operations: Annotation[] = [],
+  options: { open?: boolean; onRequestOpen?: () => Promise<void> } = {},
+) => {
+  await act(async () =>
+    root.render(
+      createElement(AnnotationEditor, {
+        ref: editor,
+        image: { imageId: "1", width: 200, height: 100, pngBase64: "original" },
+        source: { current: original },
+        controls,
+        settingsControls: settings,
+        initialDocument: { operations },
+        open: options.open ?? true,
+        onRequestOpen: options.onRequestOpen,
+        busy: false,
+      }),
+    ),
+  );
+  vi.spyOn(
+    host.querySelector("canvas")!,
+    "getBoundingClientRect",
+  ).mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: 200,
+    bottom: 100,
+    width: 200,
+    height: 100,
+    toJSON: () => ({}),
+  });
+  await flushFrame();
+};
+beforeEach(() => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     configurable: true,
     value: true,
   });
-  const frames = new Map<number, FrameRequestCallback>();
-  let frame = 0;
+  native.invoke.mockClear();
+  frame = 0;
+  frames = new Map();
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
     frames.set(++frame, callback);
     return frame;
   });
   vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
-  const host = document.createElement("div");
-  const controls = document.createElement("div");
-  document.body.append(host, controls);
-  const root = createRoot(host);
-  const editor = createRef<AnnotationHandle>();
-  const original = document.createElement("img");
+  host = document.createElement("div");
+  controls = document.createElement("div");
+  settings = document.createElement("div");
+  document.body.append(host, controls, settings);
+  root = createRoot(host);
+  editor = createRef<AnnotationHandle>();
+  original = document.createElement("img");
   Object.defineProperties(original, {
     naturalWidth: { value: 200 },
     naturalHeight: { value: 100 },
     decode: { value: vi.fn().mockResolvedValue(undefined) },
   });
-  const context = {
-    canvas: undefined as unknown as HTMLCanvasElement,
+  context = {
+    canvas: undefined,
     clearRect: vi.fn(),
     drawImage: vi.fn(),
     save: vi.fn(),
     restore: vi.fn(),
     fillText: vi.fn(),
     strokeRect: vi.fn(),
+    measureText: vi.fn((value: string) => ({ width: value.length * 10 })),
   };
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
     function (this: HTMLCanvasElement) {
@@ -50,126 +147,254 @@ it("rejects a shape after 100 text annotations without blocking full-resolution 
   vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(
     (callback) => callback(new Blob(["png"], { type: "image/png" })),
   );
-  const flushFrame = async () =>
-    act(async () => {
-      const pending = [...frames.values()];
-      frames.clear();
-      for (const callback of pending) callback(0);
-    });
-  const button = (label: string) =>
-    [...controls.querySelectorAll("button")].find(
-      (item) => item.textContent === label,
-    )!;
-  try {
-    await act(async () =>
-      root.render(
-        createElement(AnnotationEditor, {
-          ref: editor,
-          image: {
-            imageId: "1",
-            width: 200,
-            height: 100,
-            pngBase64: "original",
-          },
-          source: { current: original },
-          controls,
-          open: true,
-          busy: false,
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  controls.remove();
+  settings.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it("flattens icon tools and types on the image while exporting source pixels with editable vectors", async () => {
+  await render();
+  expect(controls.querySelector("textarea")).toBeNull();
+  expect(button("文字").querySelector("svg")).not.toBeNull();
+  expect(button("方框")).toBeNull();
+  await act(async () => button("文字").click());
+  expect(settings.querySelector('[aria-label="标注字号"]')).not.toBeNull();
+  await pointer("pointerdown", 20, 15);
+  expect(host.querySelector("foreignObject")).not.toBeNull();
+  await text("111");
+  await confirmText();
+  await flushFrame();
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenCalledWith("commit_annotations", {
+    imageId: "1",
+    pngBase64: "cG5n",
+    document: {
+      operations: [
+        expect.objectContaining({
+          tool: "text",
+          text: "111",
+          start: { x: 20, y: 15 },
         }),
-      ),
-    );
-    await act(async () => button("文字").click());
-    const text = controls.querySelector("textarea")!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(
-        HTMLTextAreaElement.prototype,
-        "value",
-      )!.set!.call(text, "A");
-      text.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    const canvas = host.querySelector("canvas")!;
-    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
-      x: 0,
-      y: 0,
-      left: 0,
-      top: 0,
-      right: 200,
-      bottom: 100,
-      width: 200,
-      height: 100,
-      toJSON: () => ({}),
-    });
-    await act(async () => {
-      for (let index = 0; index < 100; index++)
-        canvas.dispatchEvent(
-          new MouseEvent("pointerdown", {
-            button: 0,
-            bubbles: true,
-            clientX: 10 + index,
-            clientY: 10,
+      ],
+    },
+  });
+  expect(context.drawImage).toHaveBeenLastCalledWith(original, 0, 0);
+  expect([
+    host.querySelector("canvas")!.width,
+    host.querySelector("canvas")!.height,
+  ]).toEqual([200, 100]);
+});
+
+it("moves existing shapes, changes their parameters on double click, and undoes object edits", async () => {
+  await render([rectangle]);
+  await pointer("pointerdown", 20, 20);
+  await pointer("pointermove", 40, 30);
+  await pointer("pointerup", 40, 30);
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "commit_annotations",
+    expect.objectContaining({
+      document: {
+        operations: [
+          expect.objectContaining({
+            start: { x: 30, y: 20 },
+            end: { x: 80, y: 50 },
           }),
-        );
-    });
-    await flushFrame();
-    context.fillText.mockClear();
-    await act(async () => button("方框").click());
-    await flushFrame();
-    expect(context.fillText).toHaveBeenCalledTimes(100);
-    await act(async () => {
-      canvas.dispatchEvent(
-        new MouseEvent("pointerdown", {
-          button: 0,
-          bubbles: true,
-          clientX: 10,
-          clientY: 10,
-        }),
-      );
-      canvas.dispatchEvent(
-        new MouseEvent("pointermove", {
-          button: 0,
-          bubbles: true,
-          clientX: 50,
-          clientY: 30,
-        }),
-      );
-    });
-    await flushFrame();
-    expect(context.strokeRect).toHaveBeenCalled();
-    await act(async () =>
-      canvas.dispatchEvent(
-        new MouseEvent("pointerup", {
-          button: 0,
-          bubbles: true,
-          clientX: 50,
-          clientY: 30,
-        }),
+        ],
+      },
+    }),
+  );
+  await pointer("dblclick", 40, 30);
+  expect(button("方框").getAttribute("aria-pressed")).toBe("true");
+  await act(async () => button("撤销标注").click());
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "commit_annotations",
+    expect.objectContaining({ document: { operations: [rectangle] } }),
+  );
+});
+
+it("reopens text at its original position and cancels a draft without closing the image", async () => {
+  const annotation = {
+    ...rectangle,
+    tool: "text" as const,
+    text: "old",
+    end: rectangle.start,
+  };
+  await render([annotation]);
+  await pointer("dblclick", 15, 15);
+  expect(host.querySelector("textarea")!.value).toBe("old");
+  await text("edited");
+  await confirmText();
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "commit_annotations",
+    expect.objectContaining({
+      document: { operations: [expect.objectContaining({ text: "edited" })] },
+    }),
+  );
+  await pointer("pointerdown", 150, 50);
+  await text("draft");
+  await act(async () =>
+    host
+      .querySelector("textarea")!
+      .dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
       ),
+  );
+  expect(host.querySelector("textarea")).toBeNull();
+  const calls = native.invoke.mock.calls.length;
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenCalledTimes(calls);
+});
+
+it("rejects a new shape at the object limit without leaving an unflushable draft", async () => {
+  const objects = Array.from({ length: MAX_ANNOTATIONS }, () => ({
+    ...rectangle,
+    start: { x: 0, y: 0 },
+    end: { x: 2, y: 2 },
+  }));
+  await render(objects);
+  await act(async () => button("形状").click());
+  await act(async () => button("方框").click());
+  await pointer("pointerdown", 100, 50);
+  await pointer("pointermove", 150, 80);
+  await pointer("pointerup", 150, 80);
+  expect(settings.querySelector('[role="alert"]')!.textContent).toContain(
+    "100",
+  );
+  await act(async () => editor.current!.flush());
+  expect(
+    native.invoke.mock.calls.some(
+      ([command]) => command === "commit_annotations",
+    ),
+  ).toBe(false);
+});
+
+it("commits the active inline text before an immediate toolbar output and prepares restored vectors synchronously", async () => {
+  await render([{ ...rectangle, tool: "text", text: "restored" }]);
+  (context.fillText as ReturnType<typeof vi.fn>).mockClear();
+  editor.current!.prepare();
+  expect(context.fillText).toHaveBeenCalledWith("restored", 10, 10);
+  await act(async () => button("文字").click());
+  await pointer("pointerdown", 130, 50);
+  await text("just typed");
+  await act(async () => editor.current!.flush());
+  expect(host.querySelector("textarea")).toBeNull();
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "commit_annotations",
+    expect.objectContaining({
+      document: {
+        operations: [
+          expect.objectContaining({ text: "restored" }),
+          expect.objectContaining({ text: "just typed" }),
+        ],
+      },
+    }),
+  );
+  const calls = native.invoke.mock.calls.length;
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenCalledTimes(calls);
+});
+
+it("preserves restored objects when native editing protection fails", async () => {
+  await render([rectangle]);
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "begin_annotations") throw new Error("editing unavailable");
+  });
+  await pointer("pointerdown", 20, 20);
+  await pointer("pointermove", 40, 30);
+  await pointer("pointerup", 40, 30);
+  expect(settings.querySelector('[role="alert"]')!.textContent).toContain(
+    "editing unavailable",
+  );
+  expect(button("撤销标注").disabled).toBe(true);
+  await act(async () => editor.current!.flush());
+  expect(
+    native.invoke.mock.calls.some(
+      ([command]) => command === "commit_annotations",
+    ),
+  ).toBe(false);
+  await pointer("dblclick", 20, 20);
+  expect(button("方框")).toBeNull();
+  native.invoke.mockResolvedValue(undefined);
+});
+
+it("keeps portaled toolbar pointer events out of image dragging and preserves caller handlers", async () => {
+  const imagePointerDown = vi.fn();
+  const toolbarPointerDown = vi.fn();
+  const clicked = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(
+        "div",
+        { onPointerDown: imagePointerDown },
+        createPortal(
+          createElement(IconButton, {
+            label: "portal tool",
+            path: "M1 1h2",
+            onPointerDown: toolbarPointerDown,
+            onClick: clicked,
+          }),
+          controls,
+        ),
+      ),
+    ),
+  );
+  const tool = button("portal tool");
+  await act(async () => {
+    tool.dispatchEvent(
+      new MouseEvent("pointerdown", { button: 0, bubbles: true }),
     );
-    expect(controls.querySelector('[role="alert"]')?.textContent).toContain(
-      "100",
+    tool.dispatchEvent(
+      new MouseEvent("pointerup", { button: 0, bubbles: true }),
     );
-    context.fillText.mockClear();
-    context.strokeRect.mockClear();
-    await flushFrame();
-    expect(controls.querySelector('[role="alert"]')?.textContent).toContain(
-      "100",
-    );
-    await act(async () => editor.current!.flush());
-    expect(context.strokeRect).not.toHaveBeenCalled();
-    expect(
-      context.fillText.mock.calls.filter(([value]) => value === "A").length,
-    ).toBeGreaterThanOrEqual(100);
-    expect(context.drawImage).toHaveBeenLastCalledWith(original, 0, 0);
-    expect([canvas.width, canvas.height]).toEqual([200, 100]);
-    expect(native.invoke).toHaveBeenCalledWith("commit_annotations", {
-      imageId: "1",
-      pngBase64: "cG5n",
-    });
-  } finally {
-    await act(async () => root.unmount());
-    host.remove();
-    controls.remove();
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-  }
+    tool.click();
+  });
+  expect(imagePointerDown).not.toHaveBeenCalled();
+  expect(toolbarPointerDown).toHaveBeenCalledOnce();
+  expect(clicked).toHaveBeenCalledOnce();
+});
+
+it("moves restored objects with the toolbar closed and opens it before double click editing", async () => {
+  const open = vi.fn().mockResolvedValue(undefined);
+  await render([{ ...rectangle, tool: "text", text: "111" }], {
+    open: false,
+    onRequestOpen: open,
+  });
+  const canvas = host.querySelector("canvas")!;
+  expect(canvas.style.pointerEvents).toBe("auto");
+  expect(controls.querySelector("button")).toBeNull();
+  await pointer("pointerdown", 20, 20);
+  await pointer("pointermove", 40, 30);
+  await pointer("pointerup", 40, 30);
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "commit_annotations",
+    expect.objectContaining({
+      document: {
+        operations: [expect.objectContaining({ start: { x: 30, y: 20 } })],
+      },
+    }),
+  );
+  expect(open).not.toHaveBeenCalled();
+  await pointer("dblclick", 40, 30);
+  expect(open).toHaveBeenCalledOnce();
+  expect(host.querySelector("textarea")!.value).toBe("111");
+});
+
+it("leaves closed pin blank areas available for native dragging", async () => {
+  await render([rectangle], { open: false });
+  const pointerDown = vi.fn();
+  host.addEventListener("pointerdown", pointerDown);
+  await pointer("pointerdown", 150, 80);
+  expect(pointerDown).toHaveBeenCalledOnce();
+  expect(pointerDown.mock.calls[0][0].defaultPrevented).toBe(false);
+  expect(native.invoke).not.toHaveBeenCalled();
+  host.removeEventListener("pointerdown", pointerDown);
 });

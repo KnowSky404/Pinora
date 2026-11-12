@@ -187,6 +187,7 @@ describe("capture preview", () => {
       pinShortcut: "F3",
       defaultFormat: "png",
       alwaysOnTop: false,
+      copyOnComplete: true,
       selectionBorderWidth: 2,
       selectionBorderColor: "#ffffff",
     };
@@ -504,6 +505,7 @@ describe("capture preview", () => {
       shortcut: "CommandOrControl+Shift+Digit9",
       defaultFormat: "png",
       alwaysOnTop: false,
+      copyOnComplete: true,
       selectionBorderWidth: 2,
       selectionBorderColor: "#ffffff",
       pinShortcutEnabled: true,
@@ -547,6 +549,7 @@ describe("capture preview", () => {
             shortcut: "CommandOrControl+Shift+Digit9",
             defaultFormat: "png",
             alwaysOnTop: false,
+            copyOnComplete: true,
             selectionBorderWidth: 2,
             selectionBorderColor: "#ffffff",
             pinShortcutEnabled: true,
@@ -574,6 +577,7 @@ describe("capture preview", () => {
       shortcut: "CommandOrControl+Shift+Digit9",
       defaultFormat: "png",
       alwaysOnTop: false,
+      copyOnComplete: true,
       selectionBorderWidth: 2,
       selectionBorderColor: "#ffffff",
       pinShortcutEnabled: true,
@@ -615,6 +619,7 @@ describe("capture preview", () => {
               shortcut: "CommandOrControl+Shift+Digit9",
               defaultFormat: "png",
               alwaysOnTop: false,
+              copyOnComplete: true,
               selectionBorderWidth: 2,
               selectionBorderColor: "#ffffff",
               pinShortcutEnabled: true,
@@ -646,6 +651,7 @@ describe("capture preview", () => {
       shortcut: "F1",
       defaultFormat: "png",
       alwaysOnTop: true,
+      copyOnComplete: true,
       pinShortcutEnabled: true,
       pinShortcut: "F2",
     };
@@ -695,6 +701,7 @@ describe("capture preview", () => {
       shortcut: "CommandOrControl+Shift+Digit9",
       defaultFormat: "png",
       alwaysOnTop: false,
+      copyOnComplete: true,
       selectionBorderWidth: 2,
       selectionBorderColor: "#ffffff",
       pinShortcutEnabled: true,
@@ -792,6 +799,51 @@ describe("capture preview", () => {
   });
 });
 
+it("saves the complete-copy opt-out and restores its default without discarding other settings", async () => {
+  const defaults = {
+    shortcutEnabled: true,
+    shortcut: "F1",
+    pinShortcutEnabled: true,
+    pinShortcut: "F2",
+    defaultFormat: "png",
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#ffffff",
+  };
+  desktop.invoke.mockImplementation(
+    (command: string, args?: { requested: typeof defaults }) => {
+      if (command === "get_settings" || command === "save_settings")
+        return Promise.resolve({
+          settings: args?.requested ?? defaults,
+          defaults,
+          configError: null,
+          initializing: false,
+        });
+      return Promise.resolve();
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("输出设置").click());
+  const checkbox = [
+    ...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+  ].find((input) =>
+    input.parentElement?.textContent?.includes("完成截图时复制到剪贴板"),
+  )!;
+  expect(checkbox.checked).toBe(true);
+  await act(async () => checkbox.click());
+  await act(async () => button("保存设置").click());
+  expect(desktop.invoke).toHaveBeenCalledWith("save_settings", {
+    requested: { ...defaults, copyOnComplete: false },
+  });
+  await act(async () => button("恢复完成截图复制默认设置").click());
+  expect(checkbox.checked).toBe(true);
+  await act(async () => button("保存设置").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: defaults,
+  });
+});
+
 it("restores backend defaults per field or page without saving unrelated drafts", async () => {
   const defaults = {
     shortcutEnabled: true,
@@ -800,6 +852,7 @@ it("restores backend defaults per field or page without saving unrelated drafts"
     pinShortcut: "CommandOrControl+Shift+Digit0",
     defaultFormat: "png",
     alwaysOnTop: false,
+    copyOnComplete: true,
     selectionBorderWidth: 2,
     selectionBorderColor: "#ffffff",
   };
@@ -808,6 +861,7 @@ it("restores backend defaults per field or page without saving unrelated drafts"
     shortcut: "F1",
     defaultFormat: "jpeg",
     alwaysOnTop: true,
+    copyOnComplete: false,
     selectionBorderWidth: 8,
     selectionBorderColor: "#ff0000",
   };

@@ -48,6 +48,8 @@ pub struct Settings {
     pub pin_shortcut: String,
     pub default_format: OutputFormat,
     pub always_on_top: bool,
+    #[serde(default = "enabled")]
+    pub copy_on_complete: bool,
     #[serde(default = "border_width")]
     pub selection_border_width: u8,
     #[serde(default = "border_color")]
@@ -70,6 +72,7 @@ impl Default for Settings {
             pin_shortcut: pin_shortcut(),
             default_format: OutputFormat::Png,
             always_on_top: false,
+            copy_on_complete: true,
             selection_border_width: border_width(),
             selection_border_color: border_color(),
             recent_limit: DEFAULT_RECENT_LIMIT,
@@ -369,6 +372,20 @@ mod tests {
         let (_, recovered) = SettingsStore::load_existing(path.clone()).unwrap();
         assert_eq!(recovered, settings);
         assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn copy_on_complete_defaults_on_for_legacy_settings_and_persists_opt_out() {
+        let mut legacy = serde_json::to_value(Settings::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("copyOnComplete");
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let (mut store, mut settings) = SettingsStore::load(path.clone()).unwrap();
+        assert!(settings.copy_on_complete);
+        settings.copy_on_complete = false;
+        store.save(&settings).unwrap();
+        assert!(!SettingsStore::load(path).unwrap().1.copy_on_complete);
     }
 
     #[test]
