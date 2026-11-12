@@ -557,6 +557,7 @@ export const AnnotationEditor = forwardRef<
                 autoFocus
                 className="annotation-inline-text"
                 aria-label="标注文字"
+                wrap="off"
                 maxLength={2000}
                 value={textEdit.annotation.text}
                 style={{

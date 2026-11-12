@@ -11,7 +11,10 @@ use pinora_core::{
     capture::{preview_memory, CaptureSource, CapturedImage},
     output::encode_preview_png,
     selection::Rect,
-    window::{editor_can_show, editor_layout, image_size, settings_size, EditorLayout, PinZoom},
+    window::{
+        editor_can_show, editor_layout, image_size, pin_toolbar_layout, settings_size,
+        EditorLayout, PinZoom,
+    },
 };
 use serde::Serialize;
 use tauri::{
@@ -1358,16 +1361,16 @@ pub async fn set_image_toolbar(
         let position = window.inner_position().map_err(|error| error.to_string())?;
         let size = window.inner_size().map_err(|error| error.to_string())?;
         let area = Rect {
-            x: (f64::from(position.x) / divisor + old.map_or(0.0, |layout| layout.image[0])).round()
+            x: (f64::from(position.x) + old.map_or(0.0, |layout| layout.image[0] * divisor)).round()
                 as i64,
-            y: (f64::from(position.y) / divisor + old.map_or(0.0, |layout| layout.image[1])).round()
+            y: (f64::from(position.y) + old.map_or(0.0, |layout| layout.image[1] * divisor)).round()
                 as i64,
             width: old
-                .map_or(f64::from(size.width) / divisor, |layout| layout.image[2])
+                .map_or(f64::from(size.width), |layout| layout.image[2] * divisor)
                 .round()
                 .max(1.0) as u32,
             height: old
-                .map_or(f64::from(size.height) / divisor, |layout| layout.image[3])
+                .map_or(f64::from(size.height), |layout| layout.image[3] * divisor)
                 .round()
                 .max(1.0) as u32,
         };
@@ -1377,15 +1380,16 @@ pub async fn set_image_toolbar(
                 .map_err(|error| error.to_string())?
                 .ok_or("Monitor unavailable")?;
             let work = monitor.work_area();
-            Some(editor_layout(
+            Some(pin_toolbar_layout(
                 area,
                 [
-                    f64::from(work.position.x) / divisor,
-                    f64::from(work.position.y) / divisor,
-                    f64::from(work.size.width) / divisor,
-                    f64::from(work.size.height) / divisor,
+                    f64::from(work.position.x),
+                    f64::from(work.position.y),
+                    f64::from(work.size.width),
+                    f64::from(work.size.height),
                 ],
-                scale / divisor,
+                scale,
+                cfg!(target_os = "windows"),
             ))
         } else {
             None
@@ -1397,18 +1401,12 @@ pub async fn set_image_toolbar(
                 f64::from(area.width),
                 f64::from(area.height),
             ],
-            |layout| layout.window,
+            |layout| layout.window.map(|value| value * divisor),
         );
         place_physical_window(
             &window,
-            [
-                (bounds[0] * divisor).round() as i32,
-                (bounds[1] * divisor).round() as i32,
-            ],
-            [
-                (bounds[2] * divisor).round() as u32,
-                (bounds[3] * divisor).round() as u32,
-            ],
+            [bounds[0].round() as i32, bounds[1].round() as i32],
+            [bounds[2].round() as u32, bounds[3].round() as u32],
         )?;
         windows
             .pins

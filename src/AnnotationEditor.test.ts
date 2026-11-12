@@ -479,3 +479,36 @@ it("uses rendered text width when dragging a closed pin vertically", async () =>
     }),
   );
 });
+
+it("disables implicit text wrapping and exports explicit newlines as separate source-pixel lines", async () => {
+  await render();
+  await act(async () => button("文字").click());
+  await pointer("pointerdown", 170, 10);
+  const input = host.querySelector("textarea")!;
+  expect(input.getAttribute("wrap")).toBe("off");
+  await text("long first line\nsecond line");
+  await act(async () =>
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        shiftKey: true,
+        bubbles: true,
+      }),
+    ),
+  );
+  expect(host.querySelector("textarea")).toBe(input);
+  await confirmText();
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "commit_annotations",
+    expect.objectContaining({
+      document: {
+        operations: [
+          expect.objectContaining({ text: "long first line\nsecond line" }),
+        ],
+      },
+    }),
+  );
+  expect(context.fillText).toHaveBeenCalledWith("long first line", 170, 10);
+  expect(context.fillText).toHaveBeenCalledWith("second line", 170, 38.8);
+});

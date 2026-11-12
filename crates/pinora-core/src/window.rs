@@ -47,6 +47,24 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
     }
 }
 
+/// Calculate in device pixels before converting macOS layout coordinates to points.
+pub fn pin_toolbar_layout(
+    area: Rect,
+    work: [f64; 4],
+    scale: f64,
+    physical_pixels: bool,
+) -> EditorLayout {
+    let mut layout = editor_layout(area, work, scale);
+    if !physical_pixels {
+        for rect in [&mut layout.window, &mut layout.image, &mut layout.toolbar] {
+            for value in rect {
+                *value /= scale;
+            }
+        }
+    }
+    layout
+}
+
 /// Logical client size; leave room for native title bars, taskbars and screen edges.
 pub fn settings_size(work_width: f64, work_height: f64) -> [f64; 2] {
     [
@@ -347,6 +365,51 @@ mod tests {
         assert_eq!(layout.window[0] + layout.image[0], area.x as f64);
         assert_eq!(layout.window[1] + layout.image[1], area.y as f64);
         assert_eq!(layout.image[2..], [41.0, 23.0]);
+    }
+
+    #[test]
+    fn pin_toolbar_roundtrips_odd_pixels_at_negative_origins_without_resampling() {
+        let work = [-1920.0, -250.0, 1920.0, 1040.0];
+        for scale in [1.25, 1.5, 2.0, 3.5] {
+            for physical_pixels in [true, false] {
+                let divisor = if physical_pixels { 1.0 } else { scale };
+                for [width, height] in [[41, 23], [1, 3]] {
+                    let mut area = Rect {
+                        x: -1919,
+                        y: -201,
+                        width,
+                        height,
+                    };
+                    for _ in 0..4 {
+                        let layout = pin_toolbar_layout(area, work, scale, physical_pixels);
+                        assert!((layout.image[2] * divisor - f64::from(width)).abs() < 1e-9);
+                        assert!((layout.image[3] * divisor - f64::from(height)).abs() < 1e-9);
+                        assert_eq!((layout.image[2] * divisor).round() as u32, width);
+                        assert_eq!((layout.image[3] * divisor).round() as u32, height);
+                        if physical_pixels {
+                            let expected = editor_layout(area, work, scale);
+                            assert_eq!(layout.window, expected.window);
+                            assert_eq!(layout.image, expected.image);
+                            assert_eq!(layout.toolbar, expected.toolbar);
+                        }
+                        let position = [
+                            (layout.window[0] * divisor).round() + 35.0,
+                            (layout.window[1] * divisor).round() - 17.0,
+                        ];
+                        let restored = Rect {
+                            x: (position[0] + layout.image[0] * divisor).round() as i64,
+                            y: (position[1] + layout.image[1] * divisor).round() as i64,
+                            width: (layout.image[2] * divisor).round() as u32,
+                            height: (layout.image[3] * divisor).round() as u32,
+                        };
+                        assert_eq!(restored.x, area.x + 35);
+                        assert_eq!(restored.y, area.y - 17);
+                        assert_eq!([restored.width, restored.height], [width, height]);
+                        area = restored;
+                    }
+                }
+            }
+        }
     }
 
     #[test]
