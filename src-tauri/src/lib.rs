@@ -20,7 +20,7 @@ use pinora_core::{
     selection::{Rect, SelectionBroker},
     window::PreviewWindow,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
 
 #[derive(Serialize)]
@@ -42,10 +42,27 @@ struct CaptureState {
     selection_bytes: AtomicU64,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum CaptureEntry {
+    Button,
+    External,
+}
+
+fn capture_entry_label(entry: Option<CaptureEntry>) -> &'static str {
+    match entry {
+        Some(CaptureEntry::Button) => "button",
+        Some(CaptureEntry::External) => "external",
+        None => "unknown",
+    }
+}
+
 #[tauri::command]
 async fn capture_region(
     preview_revision: String,
     confirmed: Option<bool>,
+    entry: Option<CaptureEntry>,
+    preflight_ms: Option<u32>,
     window: tauri::WebviewWindow,
     state: State<'_, CaptureState>,
 ) -> Result<Option<bool>, String> {
@@ -63,6 +80,13 @@ async fn capture_region(
             .capture_gate(&lock)?
             .ok_or("A capture is already running")?;
         let mut trace = diagnostics::CaptureTrace::begin(requested);
+        let timing = preflight_ms
+            .map(|ms| format!(" preflight_ms={ms}"))
+            .unwrap_or_default();
+        diagnostics::record(&format!(
+            "capture.entry source={}{timing}",
+            capture_entry_label(entry)
+        ));
         if lifecycle::is_quitting(&app) {
             return Err("The application is exiting".into());
         }
@@ -302,4 +326,19 @@ pub fn run() {
                 lifecycle::exit_requested(app, &api);
             }
         });
+}
+
+#[cfg(test)]
+mod entry_tests {
+    use super::{capture_entry_label, CaptureEntry};
+
+    #[test]
+    fn capture_entry_labels_are_fixed_and_legacy_calls_are_unknown() {
+        assert_eq!(capture_entry_label(Some(CaptureEntry::Button)), "button");
+        assert_eq!(
+            capture_entry_label(Some(CaptureEntry::External)),
+            "external"
+        );
+        assert_eq!(capture_entry_label(None), "unknown");
+    }
 }

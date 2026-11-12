@@ -775,15 +775,31 @@ fn authorize_revision(
 pub async fn preview_requires_confirmation(
     app: AppHandle,
     window: WebviewWindow,
+    entry: Option<crate::CaptureEntry>,
 ) -> Result<PreviewCheck, String> {
     main_only(&window)?;
+    let requested = Instant::now();
+    let source = crate::capture_entry_label(entry);
+    crate::diagnostics::record(&format!("preview_check.requested source={source}"));
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<CaptureState>();
-        let recent = app.state::<RecentState>();
-        let _guard = recent
-            .capture_gate(&state.gate)?
-            .ok_or("截图或输出正在进行。")?;
-        check_locked(&app, &state)
+        let result = (|| {
+            let state = app.state::<CaptureState>();
+            let recent = app.state::<RecentState>();
+            let _guard = recent
+                .capture_gate(&state.gate)?
+                .ok_or("截图或输出正在进行。")?;
+            crate::diagnostics::record(&format!(
+                "preview_check.gate.ready source={source} elapsed_ms={}",
+                requested.elapsed().as_millis()
+            ));
+            check_locked(&app, &state)
+        })();
+        crate::diagnostics::record(&format!(
+            "preview_check.finished source={source} ok={} elapsed_ms={}",
+            result.is_ok(),
+            requested.elapsed().as_millis()
+        ));
+        result
     })
     .await
     .map_err(|error| error.to_string())?

@@ -11,6 +11,8 @@ import {
 
 type CaptureRequest = {
   kind: "region";
+  entry?: "button" | "external";
+  preflightMs?: number;
   restoreHidden?: boolean;
   requiresConfirmation?: boolean;
   previewRevision?: string;
@@ -23,7 +25,9 @@ export function App() {
   const desktop = isTauri();
   const [hasCapture, setHasCapture] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const busy = working || checking;
   const busyRef = useRef(false);
   const replaceDialog = useRef<HTMLDialogElement>(null);
   const pendingCapture = useRef<PreviewRequest>({ kind: "region" });
@@ -49,9 +53,9 @@ export function App() {
   }, [settingsOpen]);
 
   async function run(action: () => Promise<void>) {
-    if (busyRef.current) return;
+    if (busyRef.current || checkingCapture.current) return;
     busyRef.current = true;
-    setBusy(true);
+    setWorking(true);
     setError("");
     setMessage("");
     try {
@@ -60,7 +64,7 @@ export function App() {
       setError(String(cause));
     } finally {
       busyRef.current = false;
-      setBusy(false);
+      setWorking(false);
     }
   }
 
@@ -70,6 +74,11 @@ export function App() {
         previewRevision: request.previewRevision,
       }),
       ...(confirmed && { confirmed: true }),
+      ...(request.kind === "region" &&
+        request.entry && {
+          entry: request.entry,
+          preflightMs: request.preflightMs ?? 0,
+        }),
     };
     void run(async () => {
       try {
@@ -113,14 +122,21 @@ export function App() {
         );
       return;
     }
+    const started = performance.now();
     let requiresConfirmation =
       request.kind === "recent" ? undefined : request.requiresConfirmation;
     let revision = request.previewRevision;
     if ((requiresConfirmation === undefined || !revision) && desktop) {
       checkingCapture.current = true;
+      setChecking(true);
+      setError("");
+      setMessage("");
       try {
         const result = await invoke<PreviewCheck>(
           "preview_requires_confirmation",
+          request.kind === "region" && request.entry
+            ? { entry: request.entry }
+            : {},
         );
         if (result && typeof result.required === "boolean") {
           requiresConfirmation = result.required;
@@ -133,9 +149,16 @@ export function App() {
         return;
       } finally {
         checkingCapture.current = false;
+        setChecking(false);
       }
     }
-    const checkedRequest = { ...request, previewRevision: revision };
+    const checkedRequest = {
+      ...request,
+      previewRevision: revision,
+      ...(request.kind === "region" && {
+        preflightMs: Math.round(performance.now() - started),
+      }),
+    };
     if (requiresConfirmation ?? (hasCapture && !saved)) {
       pendingCapture.current = checkedRequest;
       replaceDialog.current?.showModal();
@@ -197,7 +220,7 @@ export function App() {
   }
 
   const onExternalCapture = useEffectEvent((request: CaptureRequest) => {
-    void requestCapture(request);
+    void requestCapture({ ...request, entry: "external" });
   });
   const onOpenSettings = useEffectEvent(() => openSettings());
   const onSettingsChanged = useEffectEvent(() => void refreshSettings(false));
@@ -278,7 +301,7 @@ export function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <span className="badge">本地优先 · 0.2.1</span>
+          <span className="badge">本地优先 · 0.2.2</span>
           <button
             disabled={!desktop}
             onClick={() =>
@@ -346,7 +369,9 @@ export function App() {
             <button
               className="primary"
               disabled={!desktop || busy}
-              onClick={() => void requestCapture({ kind: "region" })}
+              onClick={() =>
+                void requestCapture({ kind: "region", entry: "button" })
+              }
             >
               {busy ? "处理中…" : "开始截图"}
             </button>
@@ -724,7 +749,7 @@ export function App() {
         )}
         {page === "about" && (
           <section>
-            <h2>Pinora · 技术预览 0.2.1</h2>
+            <h2>Pinora · 技术预览 0.2.2</h2>
             <p>本地优先的截图与贴图工具。</p>
             <p>
               截图后直接使用图片下方的操作栏。贴图可拖动移动、滚轮缩放，双击或

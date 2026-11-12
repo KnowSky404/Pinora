@@ -1,5 +1,15 @@
 # 验证记录
 
+## v0.2.2 按钮入口反馈与预检查计时（2026-11-12）
+
+范围见 [SPEC](specs/button-capture-entry.md)，复测见[开发指南](development.md#v022-按钮与快捷键交替复测)。用户 v0.2.1 日志确认设备缓存与结果预热生效；后六轮选区就绪平均约 320 ms，仍不能直接测量按钮点击前半段。
+
+- App 24 项定点测试、TypeScript、ESLint、生产构建通过。新增用未完成的预检查 Promise 验证即时 busy、防重复与冲突动作，覆盖检查失败/重试、确认等待不计入 preflightMs；原有旧图保护、外部入口与设置回归保留。
+- Windows x64 `cargo xwin clippy -p pinora --locked --release --target x86_64-pc-windows-msvc --all-targets -- -D warnings` 通过，包含新增入口标签测试代码编译，不代表在 Windows 执行测试。来源枚举和耗时参数可选，不新增 IPC 或权限，不改 revision/近期图片完整性授权。
+- Browser plugin not available，使用既有 Playwright / ARM64 Chromium 与模拟 IPC，880×620、640×480 验证慢预检查下立即忙碌和禁用、检查完成到截图阶段持续 busy、错误恢复、取消旧图替换、外部来源与跳过冗余前端检查。页面身份、非空内容、错误层、控制台及溢出检查通过，截图仅显示合成状态。
+- 证据目录：`/path/to/local-workspace`。原始用户日志、测试/浏览器/交叉检查与审查记录保留；合并后安装包绑定源码、PE/NSIS/负载和下载哈希结果另记交付报告。
+- 本轮不触发 Actions；Windows 实际按钮端到端延迟、焦点/锁屏恢复及 macOS 真机仍待验收，macOS 未编译。本轮未进一步优化共有 WGC 捕获项创建，也未将忙碌提示修复宣称为已测得的截图提速。
+
 ## v0.2.1 截图设备复用与结果窗口预热（2026-11-11）
 
 范围见 [SPEC](specs/capture-device-reuse.md)，设备复测见[开发指南](development.md#v021-与-v020-对比)。用户 v0.2.0 六轮日志确认后五轮选区就绪平均约 423 ms，原生捕获约 291 ms；这不是本轮优化后的性能。

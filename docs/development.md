@@ -48,6 +48,18 @@ Windows 日志位于 `%LOCALAPPDATA%\uk.knowsky.pinora\logs\startup.log`，达�
 
 设备复用和预热的收益必须以新 Windows 日志验证，不承诺 100 ms 内启动，也不将 Linux 浏览器或交叉编译当作实测提速。
 
+### v0.2.2 按钮与快捷键交替复测
+
+v0.2.1 新日志确认设备只创建 1 次、复用 13 次，后六轮选区就绪约 320 ms；其中无 external_capture 标记的暖态第 4 轮也是 320 ms。按钮点击到旧图预检查完成的区段未包含在旧 capture.request 计时中，不能据此认定两种入口端到端耗时相同，也不能把首次 496 ms 的设备冷态全部归因到按钮。
+
+完全退出旧进程并安装 v0.2.2，日志确认 `build.version=0.2.2`。保持双屏/DPI不变，先热键截图一次，再“按钮→快捷键”交替三组，保留 `startup.log` 和存在的 `startup.previous.log`。按钮检查旧图时应立即显示“处理中…”；检查失败或需要确认时应恢复可操作状态，确认取消保留旧图。
+
+新 `capture.entry source=button/external preflight_ms=N` 与后续阶段共用 capture_id。`preflight_ms` 是前端 requestCapture 进入到预检查结束的时间，包含 JS/IPC 和后端预检查，排除用户等待确认框的时间，不包含最终 capture_region IPC 传输。外部入口已有合法 revision 时这段接近零；其更早的原生入口仍看 external_capture 日志。
+
+`preview_check.requested`、`preview_check.gate.ready`、`preview_check.finished` 带受限来源和后端 elapsed_ms，分别帮助定位等待 capture gate 与旧图可恢复性验证。finished 的 ok=false 表示失败，前端应恢复按钮并显示错误。旧调用未传入口参数时记录 unknown，旧图完整性/revision 校验保持。
+
+本轮修复确定的即时反馈与冲突操作问题，补齐入口计时；是否还有按钮专属的额外等待需新日志确认，共有的捕获项创建约 130 ms 尚未修改。
+
 ## Windows / macOS
 
 先安装固定版本 Bun、Rust 和 Tauri 官方 prerequisites 中的系统依赖，使用 `bun run tauri dev` 启动。Bun 用于开发和构建，不随应用分发；开发主机的工具链要求与 Pinora 安装包的最低系统版本分别核对。macOS 授权对象可能是开发终端或打包后的 Pinora，请分别验证。窗口只有 UI 加载后才有功能；浏览器的 `isTauri()` 分支禁用全部原生操作。

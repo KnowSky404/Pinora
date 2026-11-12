@@ -317,7 +317,10 @@ describe("capture preview", () => {
       }),
     );
     expect(container.querySelector("dialog")?.open).toBe(false);
-    expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {});
+    expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {
+      entry: "external",
+      preflightMs: expect.any(Number),
+    });
     expect(desktop.invoke).toHaveBeenCalledWith("hide_main");
     expect(container.querySelector("img")).toBeNull();
   });
@@ -791,4 +794,128 @@ it("restores backend defaults per field or page without saving unrelated drafts"
   expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
     requested: defaults,
   });
+});
+
+it("shows busy feedback during preview checking and blocks duplicate or conflicting actions", async () => {
+  let now = 100;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+  let checked:
+    ((value: { required: boolean; revision: string }) => void) | undefined;
+  let captured: ((value: boolean) => void) | undefined;
+  desktop.invoke.mockImplementation((command: string) => {
+    if (command === "preview_requires_confirmation")
+      return new Promise((resolve) => {
+        checked = resolve;
+      });
+    if (command === "capture_region")
+      return new Promise((resolve) => {
+        captured = resolve;
+      });
+    return Promise.resolve();
+  });
+  try {
+    await act(async () => root.render(createElement(App)));
+    const start = button("开始截图");
+    const clipboard = button("从剪贴板贴图");
+    await act(async () => {
+      start.click();
+      start.click();
+      clipboard.click();
+    });
+    expect(button("处理中…").disabled).toBe(true);
+    expect(clipboard.disabled).toBe(true);
+    expect(container.querySelector(".toolbar")?.getAttribute("aria-busy")).toBe(
+      "true",
+    );
+    expect(
+      desktop.invoke.mock.calls.filter(
+        ([command]) => command === "preview_requires_confirmation",
+      ),
+    ).toHaveLength(1);
+    expect(desktop.invoke).toHaveBeenCalledWith(
+      "preview_requires_confirmation",
+      { entry: "button" },
+    );
+    expect(desktop.invoke).not.toHaveBeenCalledWith("pin_clipboard");
+    now = 175.3;
+    await act(async () => checked?.({ required: false, revision: "7" }));
+    expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {
+      previewRevision: "7",
+      entry: "button",
+      preflightMs: 75,
+    });
+    expect(button("处理中…").disabled).toBe(true);
+    await act(async () => captured?.(true));
+    expect(button("开始截图").disabled).toBe(false);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("restores controls after a failed preview check and permits a retry", async () => {
+  let rejectCheck: ((reason: Error) => void) | undefined;
+  desktop.invoke.mockImplementation((command: string) => {
+    if (command === "preview_requires_confirmation")
+      return new Promise((_, reject) => {
+        rejectCheck = reject;
+      });
+    return Promise.resolve();
+  });
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("开始截图").click());
+  expect(button("处理中…").disabled).toBe(true);
+  await act(async () => rejectCheck?.(new Error("preview check failed")));
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "preview check failed",
+  );
+  expect(button("开始截图").disabled).toBe(false);
+  expect(
+    desktop.invoke.mock.calls.some(([command]) => command === "capture_region"),
+  ).toBe(false);
+  desktop.invoke.mockImplementation((command: string) =>
+    Promise.resolve(
+      command === "preview_requires_confirmation"
+        ? { required: false, revision: "8" }
+        : null,
+    ),
+  );
+  await act(async () => button("开始截图").click());
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(desktop.invoke).toHaveBeenCalledWith(
+    "capture_region",
+    expect.objectContaining({ previewRevision: "8", entry: "button" }),
+  );
+});
+
+it("keeps preview check timing separate from time spent confirming replacement", async () => {
+  let now = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+  desktop.invoke.mockImplementation((command: string) => {
+    if (command === "preview_requires_confirmation") {
+      now = 20;
+      return Promise.resolve({ required: true, revision: "9" });
+    }
+    return Promise.resolve(command === "capture_region" ? true : undefined);
+  });
+  try {
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("开始截图").click());
+    expect(container.querySelector("dialog")?.open).toBe(true);
+    expect(button("继续截图").disabled).toBe(false);
+    expect(
+      desktop.invoke.mock.calls.some(
+        ([command]) => command === "capture_region",
+      ),
+    ).toBe(false);
+    now = 5000;
+    await act(async () => button("继续截图").click());
+    expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {
+      previewRevision: "9",
+      confirmed: true,
+      entry: "button",
+      preflightMs: 20,
+    });
+  } finally {
+    clock.mockRestore();
+  }
 });
