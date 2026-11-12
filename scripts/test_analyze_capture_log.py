@@ -76,10 +76,15 @@ class CaptureLogTest(unittest.TestCase):
 6 pid=1 capture.overlay.shown capture_id=5 elapsed_ms=2
 7 pid=1 capture.request capture_id=6 elapsed_ms=0
 8 pid=1 capture.failed capture_id=6 elapsed_ms=1
+9 pid=1 capture.request capture_id=7 elapsed_ms=0
+10 pid=1 capture.wgc.device.create.begin capture_id=7 elapsed_ms=1
+11 pid=1 capture.wgc.device.create.end capture_id=7 elapsed_ms=2
+12 pid=1 capture.overlay.shown capture_id=7 elapsed_ms=3
 """.splitlines()
         )
         self.assertIsNone(report["captures"][0]["item_prepare_ms"])
         self.assertIsNone(report["captures"][0]["process_start_ms"])
+        self.assertTrue(report["captures"][3]["recovery"])
         self.assertEqual(report["warm_summaries"], [])
 
 

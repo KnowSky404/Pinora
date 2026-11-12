@@ -109,6 +109,6 @@ python3 scripts/analyze-capture-log.py /path/to/startup.log > capture-timings.js
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_analyze_capture_log.py'
 ```
 
-工具按进程启动、版本和 capture_id 分组，来源仅采纳 capture.entry，缺少来源时为 unknown；暖态排除首个观测轮和记录到的设备失效轮次。日志从中途开始时，首个观测轮不一定是真正冷启动。JSON 包含每轮入口、snapshot、item 准备累计、overlay 和局部 API 耗时，缺失区段保留 null。外部入口还可能来自托盘；本次用户实验的 external 是快捷键，工具不会自行猜测。
+工具按进程启动、版本和 capture_id 分组，来源仅采纳 capture.entry，缺少来源时为 unknown；暖态排除首个观测轮、设备失效和设备创建/重建轮次（JSON recovery 包含设备初始化）。日志从中途开始时，首个观测轮不一定是真正冷启动。JSON 包含每轮入口、snapshot、item 准备累计、overlay 和局部 API 耗时，缺失区段保留 null。外部入口还可能来自托盘；本次用户实验的 external 是快捷键，工具不会自行猜测。
 
 阶段差统一使用 elapsed_ms，因此原日志按绝对时间戳算出的 item 准备约 138/118 ms，在工具中为约 139/119 ms；约 1 ms 的记录取整差异不是性能变化。preflight 加 request→shown 仍只是目前可测入口区段，不包含所有 IPC/事件调度，也不代表系统合成实际呈现时间。

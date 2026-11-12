@@ -7,7 +7,7 @@
 - App 与 SelectionWindow 的 31 项定点 Vitest、TypeScript（生产构建包含）、ESLint、生产构建通过；没有前端行为改动，未扩大到无关组件回归。
 - 直接用 Rust 1.93 编译生产 selection_poll.rs 的 4 项测试通过，覆盖无等待成功、边界重试、查询失败和超时；已有 device_cache 的 4 项复用/失效恢复测试通过；公共 selection 的 5 项 session、焦点、几何和清理保护测试通过。
 - Windows x64 release target Clippy（all-targets、locked、warnings denied）通过，包含 Tauri 回调路径和测试代码编译；不表示 Windows 执行。
-- Python 日志分析器按启动进程/版本/capture_id 分组，3 项自检覆盖双屏配对、unknown 来源、缺失片段、恢复排除及 PID 复用；用户原始 14 轮日志解析通过。v0.2.2 暖态 button 354.333 ms、external 309 ms；这仍是旧版数据，不能当作本轮提速证据。
+- Python 日志分析器按启动进程/版本/capture_id 分组，3 项自检覆盖双屏配对、unknown 来源、缺失片段、失败后成功重建排除及 PID 复用；用户原始 14 轮日志解析通过。v0.2.2 暖态 button 354.333 ms、external 309 ms；这仍是旧版数据，不能当作本轮提速证据。
 
 本轮不运行 GitHub CI，不进行 Windows/macOS 真机验收；真实按钮差异根因和优化收益待用户交替复测。原像素、无损输出与混合 DPI 等原生行为仍须真机确认。安装包交叉构建、NSIS/PE/字节校验、本地与自动审查、合并及上传回读记录独立保留在任务交付证据中，不借旧版构建证明当前源码。
 

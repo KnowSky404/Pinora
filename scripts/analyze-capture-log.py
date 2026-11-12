@@ -57,7 +57,10 @@ def analyze(lines):
         seen.add(process)
         capture["recovery"] = any(
             stage in events
-            for stage in ("capture.wgc.device.lost", "capture.wgc.device.invalidated")
+            for stage in (
+                "capture.wgc.device.lost", "capture.wgc.device.invalidated",
+                "capture.wgc.device.create.begin", "capture.wgc.device.create.end",
+            )
         )
         shown = events.get("capture.overlay.shown", [])
         capture["backend_start_to_shown_ms"] = (
@@ -131,7 +134,7 @@ def main():
         report = analyze(log)
     report["notes"] = [
         "Sources come only from capture.entry; missing source remains unknown.",
-        "Warm summaries exclude each process/version's first observed capture and device recovery.",
+        "Warm summaries exclude each process/version's first observed capture and device initialization/recovery.",
         "A missing process_start_ms means the first observed capture may not be the cold start.",
         "All stage spans use elapsed_ms, so legacy wall timestamps may differ by rounding.",
         "Preflight excludes confirmation, but does not include capture IPC transit or actual presentation.",
