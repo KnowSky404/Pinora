@@ -167,3 +167,31 @@ it("draws all tools in source pixels and only reads the chosen mosaic region", (
     );
   }
 });
+
+it("measures narrow text and preserves existing overflow on an untouched movement axis", () => {
+  const annotation = {
+    ...rectangle,
+    tool: "text" as const,
+    text: "iiiiiiiiii",
+    fontSize: 24,
+    start: { x: 30, y: 10 },
+    end: { x: 30, y: 10 },
+  };
+  const context = {
+    measureText: vi.fn(() => ({ width: 80 })),
+  } as unknown as CanvasRenderingContext2D;
+  expect(
+    moveAnnotation(annotation, { x: 0, y: 5 }, 200, 100, context),
+  ).toMatchObject({ start: { x: 30, y: 15 } });
+  expect(context.font).toBe('24px "Arial"');
+  vi.mocked(context.measureText).mockReturnValue({ width: 350 } as TextMetrics);
+  expect(
+    moveAnnotation(annotation, { x: 0, y: 5 }, 200, 100, context),
+  ).toMatchObject({ start: { x: 30, y: 15 } });
+  expect(
+    moveAnnotation(annotation, { x: -20, y: 0 }, 200, 100, context),
+  ).toMatchObject({ start: { x: 10, y: 10 } });
+  expect(
+    moveAnnotation(annotation, { x: 20, y: 0 }, 200, 100, context),
+  ).toMatchObject({ start: { x: 30, y: 10 } });
+});

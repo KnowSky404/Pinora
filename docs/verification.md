@@ -4,9 +4,11 @@
 
 范围见 [SPEC](specs/capture-editor-unification.md)，设备验收见[开发指南](development.md#v031-截图与贴图统一编辑复测)。三个并行子任务分别完成选区/几何、标注与设置；主流程集成透明窗口握手、贴图编辑文档、统一操作栏和原生输出。
 
-- 前端9个测试文件共 **101项**通过，覆盖原位文字、移动/双击编辑、有界撤销重做、授权失败不修改对象、Portal按钮指针不冒泡、贴图收起工具栏后的直接对象交互、旧代/并发/输出失败保护、右键展开不重复ready及完成设置迁移。TypeScript、ESLint、Prettier、生产构建通过。
+- 前端9个测试文件共 **105项**通过，覆盖原位文字、移动/双击编辑、有界撤销重做、授权失败不修改对象、Portal按钮指针不冒泡、贴图收起工具栏后的直接对象交互、旧代/并发/输出失败保护、右键展开不重复ready及完成设置迁移。TypeScript、ESLint、Prettier、生产构建通过。
 - 公共Rust **84项**测试及Clippy通过，新增文档参数/坐标/数量/内存限制、旧设置默认与持久化，以及各DPI/超屏大图默认原物理像素回归。Windows x64 release `cargo xwin clippy -p pinora --locked --target x86_64-pc-windows-msvc --all-targets --release -- -D warnings` 通过；包含native命令、权限与测试代码编译，不执行Windows测试。
 - Browser plugin not available；复用Playwright/ARM64 Chromium及模拟IPC，在800×600、125%DPR和设置880×620验证一级图标、二级参数、原位文字、拖移/双击、撤销重做、原尺寸1000×500 PNG、未标注像素RGBA一致、贴图文档恢复/右键同栏/收起不复制新窗、选区外暗层、完成复制开关保存。页面身份、非空、无框架错误层、控制台错误检查通过；截图与JSON保留在任务证据目录。
+
+本地review复现并修复三项边界：绘制工具被已有对象命中抢占、文字确认/取消后键盘焦点丢失、按估算宽度夹取窄字位置导致纵向拖移横跳；增加重叠绘制、焦点和实测文本边界回归。
 
 代码确认按钮/快捷键最终共用capture_region，区别是预检和主窗口恢复；未制造第二套捕获。结果显示问题定位为native窗口与WebView viewport/DPR握手时序风险，先显现透明DOM、重置zoom、回读物理边界，再校验CSS布局与解码源像素；未通过删除检查或延长超时掩盖错误。没有Windows用户日志证明唯一触发根因，仍须新包真机复测。
 

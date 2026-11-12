@@ -127,15 +127,16 @@ export function moveAnnotation(
   delta: ImagePoint,
   width: number,
   height: number,
+  context?: CanvasRenderingContext2D,
 ): Annotation {
-  const bounds = annotationBounds(annotation);
+  const bounds = annotationBounds(annotation, context);
   const dx = Math.max(
-    -bounds.x,
-    Math.min(width - bounds.x - Math.min(width, bounds.width), delta.x),
+    Math.min(0, -bounds.x),
+    Math.min(Math.max(0, width - bounds.x - bounds.width), delta.x),
   );
   const dy = Math.max(
-    -bounds.y,
-    Math.min(height - bounds.y - Math.min(height, bounds.height), delta.y),
+    Math.min(0, -bounds.y),
+    Math.min(Math.max(0, height - bounds.y - bounds.height), delta.y),
   );
   return {
     ...annotation,

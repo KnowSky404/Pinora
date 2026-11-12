@@ -1213,6 +1213,7 @@ it("prepares the transparent native shell before checking a hidden viewport", as
   expect((container.firstElementChild as HTMLElement).style.visibility).toBe(
     "",
   );
+  expect(document.activeElement).toBe(container.firstElementChild);
 });
 
 it("keeps real viewport mismatches rejected after preparing the native shell", async () => {
@@ -1321,6 +1322,13 @@ it("expands a small pin for the shared toolbar and restores its image-only bound
   await act(async () => toggle());
   await act(async () => button("贴图").click());
   expect(container.querySelector('[role="toolbar"]')).toBeNull();
+  expect(document.activeElement).toBe(container.firstElementChild);
+  await act(async () =>
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    ),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("close_image");
   expect(native.invoke).not.toHaveBeenCalledWith(
     "pin_preview",
     expect.anything(),

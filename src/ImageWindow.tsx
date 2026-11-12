@@ -132,6 +132,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     } finally {
       working.current = false;
       setBusy(false);
+      if (mounted.current && document.activeElement === document.body)
+        surface.current?.focus({ preventScroll: true });
     }
   }, []);
 
@@ -174,7 +176,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     setPixelRatio(window.devicePixelRatio);
     setImage((current) => current && { ...current, layout });
     setAnnotationOpen(open);
-    if (!open) annotations.current?.deselect();
+    if (!open) {
+      annotations.current?.deselect();
+      surface.current?.focus({ preventScroll: true });
+    }
   }, []);
 
   useEffect(() => {
@@ -359,6 +364,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           ...(failed && { failed: true }),
         });
         shownImage.current = expected;
+        if (mounted.current && currentImage.current === expected)
+          surface.current?.focus({ preventScroll: true });
       })()
         .catch((cause: unknown) => {
           if (mounted.current && currentId.current === imageId) {

@@ -345,6 +345,7 @@ export const AnnotationEditor = forwardRef<
     <>
       <canvas
         ref={canvas}
+        tabIndex={-1}
         className="annotation-canvas"
         width={image.width}
         height={image.height}
@@ -358,7 +359,7 @@ export const AnnotationEditor = forwardRef<
           if (busy || event.button !== 0) return;
           try {
             const origin = point(event);
-            const index = hit(origin);
+            const index = activeTool === "move" ? hit(origin) : null;
             if (index === null && (!open || activeTool === "move")) {
               setSelected(null);
               return;
@@ -422,6 +423,7 @@ export const AnnotationEditor = forwardRef<
                     { x: end.x - current.start.x, y: end.y - current.start.y },
                     image.width,
                     image.height,
+                    canvas.current?.getContext("2d") ?? undefined,
                   );
             schedulePaint();
           } catch (cause) {
@@ -442,6 +444,7 @@ export const AnnotationEditor = forwardRef<
                     { x: end.x - current.start.x, y: end.y - current.start.y },
                     image.width,
                     image.height,
+                    canvas.current?.getContext("2d") ?? undefined,
                   );
             if (event.currentTarget.hasPointerCapture?.(event.pointerId))
               event.currentTarget.releasePointerCapture(event.pointerId);
@@ -589,6 +592,7 @@ export const AnnotationEditor = forwardRef<
                   if (event.key === "Escape") {
                     event.preventDefault();
                     cancelText();
+                    canvas.current?.focus({ preventScroll: true });
                   } else if (
                     event.key === "Enter" &&
                     !event.shiftKey &&
@@ -596,6 +600,7 @@ export const AnnotationEditor = forwardRef<
                   ) {
                     event.preventDefault();
                     finishText();
+                    canvas.current?.focus({ preventScroll: true });
                   }
                 }}
               />

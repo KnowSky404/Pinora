@@ -398,3 +398,84 @@ it("leaves closed pin blank areas available for native dragging", async () => {
   expect(native.invoke).not.toHaveBeenCalled();
   host.removeEventListener("pointerdown", pointerDown);
 });
+
+it("draws text and overlapping shapes inside an existing object when a drawing tool is active", async () => {
+  await render([rectangle]);
+  await act(async () => button("文字").click());
+  await pointer("pointerdown", 20, 20);
+  expect(host.querySelector("textarea")).not.toBeNull();
+  await text("inside");
+  await confirmText();
+  await act(async () => button("形状").click());
+  await act(async () => button("方框").click());
+  await pointer("pointerdown", 20, 20);
+  await pointer("pointermove", 50, 35);
+  await pointer("pointerup", 50, 35);
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "commit_annotations",
+    expect.objectContaining({
+      document: {
+        operations: [
+          rectangle,
+          expect.objectContaining({ tool: "text", text: "inside" }),
+          expect.objectContaining({
+            tool: "rectangle",
+            start: { x: 20, y: 20 },
+            end: { x: 50, y: 35 },
+          }),
+        ],
+      },
+    }),
+  );
+});
+
+it("restores image keyboard focus after text confirmation or cancellation and leaves toolbar focus alone on blur", async () => {
+  await render();
+  await act(async () => button("文字").click());
+  await pointer("pointerdown", 20, 20);
+  await text("confirmed");
+  await confirmText();
+  expect(document.activeElement).toBe(host.querySelector("canvas"));
+  await pointer("pointerdown", 150, 50);
+  await act(async () =>
+    host
+      .querySelector("textarea")!
+      .dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      ),
+  );
+  expect(document.activeElement).toBe(host.querySelector("canvas"));
+  await pointer("pointerdown", 150, 50);
+  await text("blurred");
+  const font = settings.querySelector<HTMLInputElement>(
+    '[aria-label="标注字号"]',
+  )!;
+  await act(async () => font.focus());
+  expect(document.activeElement).toBe(font);
+  expect(host.querySelector("textarea")).toBeNull();
+});
+
+it("uses rendered text width when dragging a closed pin vertically", async () => {
+  const annotation = {
+    ...rectangle,
+    tool: "text" as const,
+    text: "iiiiiiiiii",
+    fontSize: 24,
+    start: { x: 30, y: 10 },
+    end: { x: 30, y: 10 },
+  };
+  await render([annotation], { open: false });
+  await pointer("pointerdown", 35, 15);
+  await pointer("pointermove", 35, 20);
+  await pointer("pointerup", 35, 20);
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "commit_annotations",
+    expect.objectContaining({
+      document: {
+        operations: [expect.objectContaining({ start: { x: 30, y: 15 } })],
+      },
+    }),
+  );
+});
