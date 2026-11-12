@@ -280,6 +280,7 @@ it("commits the active inline text before an immediate toolbar output and prepar
   await render([{ ...rectangle, tool: "text", text: "restored" }]);
   (context.fillText as ReturnType<typeof vi.fn>).mockClear();
   editor.current!.prepare();
+  expect(host.querySelector("canvas")!.dataset.painted).toBe("true");
   expect(context.fillText).toHaveBeenCalledWith("restored", 10, 10);
   await act(async () => button("文字").click());
   await pointer("pointerdown", 130, 50);
@@ -511,4 +512,32 @@ it("disables implicit text wrapping and exports explicit newlines as separate so
   );
   expect(context.fillText).toHaveBeenCalledWith("long first line", 170, 10);
   expect(context.fillText).toHaveBeenCalledWith("second line", 170, 38.8);
+});
+
+it("does not replace the source fallback when full-resolution painting fails its memory budget", async () => {
+  await act(async () =>
+    root.render(
+      createElement(AnnotationEditor, {
+        ref: editor,
+        image: {
+          imageId: "1",
+          width: 8000,
+          height: 8000,
+          pngBase64: "original",
+        },
+        source: { current: original },
+        controls,
+        settingsControls: settings,
+        initialDocument: { operations: [rectangle] },
+        open: true,
+        busy: false,
+      }),
+    ),
+  );
+  expect(() => editor.current!.prepare()).toThrow("内存预算");
+  expect(host.querySelector("canvas")!.dataset.painted).toBeUndefined();
+  expect(context.drawImage).not.toHaveBeenCalled();
+  await original.decode();
+  expect(original.naturalWidth).toBe(200);
+  expect(original.decode).toHaveBeenCalledOnce();
 });

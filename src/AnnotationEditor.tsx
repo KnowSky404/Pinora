@@ -159,6 +159,7 @@ export const AnnotationEditor = forwardRef<
         drawAnnotation(context, operation);
     });
     if (draft.current) drawAnnotation(context, draft.current);
+    target.dataset.painted = "true";
   }, [image.width, image.height, image.pngBase64.length, source]);
 
   const schedulePaint = () => {

@@ -246,3 +246,8 @@ body:has(.image-window) {
 .annotation-inline-text {
   user-select: text;
 }
+
+.image-surface:has(.annotation-canvas[data-painted="true"]:not([hidden]))
+  > img {
+  visibility: hidden;
+}
