@@ -4,7 +4,7 @@
 
 范围见 [SPEC](specs/capture-quality-annotations.md)，真机步骤见[开发指南](development.md#v030-画质标注与升级复测)。三项并行任务完成截图质量/交接、标注前端、安装/支持；主流程集成原生 PNG 提交、编辑保护和输出代次校验。
 
-- 前端 App、ImageWindow、annotation、SelectionOverlay/Window 共 **74项定点测试**通过，包含旧图与失败恢复、五类工具/历史、先提交后输出、begin失败禁用、隐藏解码握手及DPR连续变化；未运行无关组件回归。
+- 前端 App、ImageWindow、AnnotationEditor、annotation、SelectionOverlay/Window 共 **75项定点测试**通过，包含旧图与失败恢复、五类工具/历史、先提交后输出、begin失败禁用、隐藏解码握手、DPR连续变化及达到标注上限后拒绝新草稿仍可输出；未运行无关组件回归。
 - 公共 Rust annotation **2项**、window **13项**通过：PNG完整解码、尺寸/预算拒绝与失败原图不变，以及整数像素布局、原位/跨屏/焦点/恢复。diagnostics 原文件独立编译 **3项**通过。Windows单实例kernel用例只在交叉Clippy中编译，没有执行。
 - Windows x64 release Clippy（all-targets、locked、warnings denied）、TypeScript、ESLint和前端生产构建通过。系统SDK features仅为已有windows crate启用Threading/Security，无新增依赖。
 - Browser plugin not available；复用 Playwright/ARM64 Chromium 与模拟IPC，880×620/640×480验证版本0.3.0、日志成功/失败、五类标注及自定义参数、撤销重做、输出前提交、失败保留、快捷键贴图；100%及模拟125%布局尺寸匹配。两组导出分别750×375与540×270，未标注角落1800像素/组逐RGBA一致；修改区域有实际像素变化。页面身份、非空、无错误覆盖层与控制台、主页面无横向溢出检查通过，截图及完整JSON保存在任务证据目录。

@@ -109,7 +109,6 @@ export const AnnotationEditor = forwardRef<
         frame.current = 0;
         try {
           paint();
-          setError("");
         } catch (cause) {
           setError(String(cause));
         }
@@ -120,12 +119,16 @@ export const AnnotationEditor = forwardRef<
     setHistory(next);
     draft.current = null;
     start.current = null;
+    setError("");
     schedulePaint();
   };
   const add = (annotation: Annotation) => {
     try {
       changeHistory(addAnnotation(historyRef.current, annotation));
     } catch (cause) {
+      draft.current = null;
+      start.current = null;
+      schedulePaint();
       setError(String(cause));
     }
   };

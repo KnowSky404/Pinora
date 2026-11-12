@@ -1101,12 +1101,17 @@ it("keeps displayed editor pixels unscaled after monitor DPR changes and removes
   native.invoke.mockClear();
   const surface = container.querySelector<HTMLElement>(".image-surface")!;
   expect(surface.style.width).toBe("160px");
+  const controls = container.querySelector<HTMLElement>(".image-controls")!;
+  expect(controls.style.width).toBe("360px");
+  expect(controls.style.height).toBe("176px");
   await act(async () => {
     vi.stubGlobal("devicePixelRatio", 2);
     media[0].change?.();
   });
   expect(surface.style.width).toBe("100px");
   expect(surface.style.left).toBe("12.5px");
+  expect(controls.style.width).toBe("360px");
+  expect(controls.style.maxWidth).toBe("100vw");
   expect(media[0].removed).toBe(true);
   expect(media[1].query).toBe("(resolution: 2dppx)");
   await act(async () => {

@@ -39,6 +39,7 @@ body:has(.image-window) {
 }
 .image-toolbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   justify-content: center;
   width: fit-content;

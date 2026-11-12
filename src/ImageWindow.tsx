@@ -74,6 +74,24 @@ function layoutStyle(
     height: `${(rect[3] / layout.window[3]) * 100}%`,
   };
 }
+function toolbarStyle(
+  layout: ImageLayout | null | undefined,
+  physicalPixels: boolean | undefined,
+  pixelRatio: number,
+): CSSProperties | undefined {
+  if (!layout) return;
+  if (!physicalPixels) return layoutStyle(layout, layout.toolbar);
+  // Tool controls keep logical sizes while the screenshot keeps its source pixels.
+  return {
+    position: "absolute",
+    left: `clamp(0px, ${layout.toolbar[0] / pixelRatio}px, max(0px, calc(100vw - 360px)))`,
+    top: `clamp(0px, ${layout.toolbar[1] / pixelRatio}px, max(0px, calc(100vh - 176px)))`,
+    width: 360,
+    maxWidth: "100vw",
+    height: 176,
+    maxHeight: "100vh",
+  };
+}
 type ImageInit =
   ImageCapture | { imageId: string | null; error: string } | null;
 type RecentFeedback = {
@@ -609,12 +627,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         <div
           className="image-controls"
           ref={setAnnotationControls}
-          style={layoutStyle(
-            image?.layout,
-            image?.layout?.toolbar,
-            image?.physicalPixels,
-            pixelRatio,
-          )}
+          style={toolbarStyle(image?.layout, image?.physicalPixels, pixelRatio)}
         >
           <div
             className="image-toolbar"
