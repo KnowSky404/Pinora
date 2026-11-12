@@ -91,3 +91,24 @@ PR 合并规则不能要求这些仅在获明确授权后手动运行的检查�
 推送前检查 `git diff --check`、公共检查与敏感文件；保持原子 Conventional Commit。不提交 `.env`、证书、密钥、个人截图；已有登录用于 GitHub 操作，不复制到项目。未来签名凭据只放 GitHub Secrets。默认没有签名、公证、发布或更新步骤。
 
 通过 `gh run list --workflow ci.yml` 查看运行，再使用 `gh run view RUN_ID` 和 `gh run download RUN_ID -n ARTIFACT_NAME -D DEST` 获取内部包。不要用未经验证的旧运行给新提交背书。真机验收按 [验收清单](risks-and-acceptance.md) 记录 OS、版本、提交、屏幕组合及结果，避免提交包含私人内容的截图。
+
+## v0.2.3 共同路径与入口复测
+
+范围和回滚见 [SPEC](specs/capture-startup-v023.md)。本轮将 Windows 每次边界验证中的 client position/size 查询合并到一次主线程回调，仍保留显示前后两轮边界校验及焦点检查。每屏 item/pool/session 仍逐次创建，无常驻录屏或旧帧复用。减少主线程往返的实际收益待 Windows 验证，不能从 Linux 交叉编译推断。
+
+新增 `capture.scheduler queue_us/gate_us` 分别记录后端收到命令到 blocking worker 开始，以及 worker 内获取 capture gate 的时间。queue 不包含前端发起前或 IPC 传输时间。每屏 `wgc.monitor.checked`、`factory.checked`、`item.create.finished`、`item.size.checked` 带 `display_id/call_us/ok`，分别测量显示器查找、interop factory、CreateForMonitor 和 Size；call_us 在写日志前截取，不将整个 item.ready 区段归因单个 API。
+
+`overlay.bounds.query` 的 dispatch_us 为发送主线程回调到回调开始的时间，query_us 为同回调内两次原生几何查询；`bounds.checked` 与 `focus.checked` 的 attempts、roundtrip_us、retry_wait_us 区分查询次数、查询往返累计和实际重试等待，elapsed_us 是局部整段耗时。这些字段不等于旧日志 step_ms，两个 bounds.checked 分别对应显示前后检查。正常路径没有新增固定等待。
+
+完全退出旧进程并安装，日志确认 `build.version=0.2.3`；首轮单独记录，预热后按“按钮→快捷键”交替至少五组。保持主窗口位置、双屏布局、分辨率、DPI及桌面内容一致，记录主窗口是否前台；暂不把前台状态当成根因。每轮完成相同大小选区或取消，不把框选、确认框等待和恢复轮次混入暖态性能统计。额外检查旧图确认取消、取消后再截图、跨屏/混合 DPI/负坐标、锁屏恢复和布局变化。
+
+保留 `startup.log` 与存在的 `startup.previous.log`；分别分析，若要合并需按旧日志→当前日志的时间顺序且避免重复内容。无需额外依赖：
+
+```sh
+python3 scripts/analyze-capture-log.py /path/to/startup.log > capture-timings.json
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_analyze_capture_log.py'
+```
+
+工具按进程启动、版本和 capture_id 分组，来源仅采纳 capture.entry，缺少来源时为 unknown；暖态排除首个观测轮和记录到的设备失效轮次。日志从中途开始时，首个观测轮不一定是真正冷启动。JSON 包含每轮入口、snapshot、item 准备累计、overlay 和局部 API 耗时，缺失区段保留 null。外部入口还可能来自托盘；本次用户实验的 external 是快捷键，工具不会自行猜测。
+
+阶段差统一使用 elapsed_ms，因此原日志按绝对时间戳算出的 item 准备约 138/118 ms，在工具中为约 139/119 ms；约 1 ms 的记录取整差异不是性能变化。preflight 加 request→shown 仍只是目前可测入口区段，不包含所有 IPC/事件调度，也不代表系统合成实际呈现时间。

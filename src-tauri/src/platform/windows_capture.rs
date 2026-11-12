@@ -5,7 +5,7 @@ use std::{
         mpsc::sync_channel,
         Arc, Mutex,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use image::RgbaImage;
@@ -107,18 +107,44 @@ fn monitor_handle(id: u32) -> Result<HMONITOR, String> {
 }
 
 pub fn capture(id: u32, width: u32, height: u32) -> Result<RgbaImage, String> {
-    crate::diagnostics::record("capture.wgc.start");
-    let monitor = monitor_handle(id)?;
-    let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
-        .map_err(|error| error.to_string())?;
+    crate::diagnostics::record(&format!("capture.wgc.start display_id={id}"));
+    let started = Instant::now();
+    let monitor = monitor_handle(id);
+    let call_us = started.elapsed().as_micros();
+    crate::diagnostics::record(&format!(
+        "capture.wgc.monitor.checked display_id={id} call_us={call_us} ok={}",
+        monitor.is_ok()
+    ));
+    let monitor = monitor?;
+    let started = Instant::now();
+    let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
+    let call_us = started.elapsed().as_micros();
+    crate::diagnostics::record(&format!(
+        "capture.wgc.factory.checked display_id={id} call_us={call_us} ok={}",
+        interop.is_ok()
+    ));
+    let interop = interop.map_err(|error| error.to_string())?;
+    let started = Instant::now();
     // SAFETY: monitor is a live handle returned by EnumDisplayMonitors.
-    let item: GraphicsCaptureItem =
-        unsafe { interop.CreateForMonitor(monitor) }.map_err(|error| error.to_string())?;
-    let size = item.Size().map_err(|error| error.to_string())?;
+    let item = unsafe { interop.CreateForMonitor::<GraphicsCaptureItem>(monitor) };
+    let call_us = started.elapsed().as_micros();
+    crate::diagnostics::record(&format!(
+        "capture.wgc.item.create.finished display_id={id} call_us={call_us} ok={}",
+        item.is_ok()
+    ));
+    let item = item.map_err(|error| error.to_string())?;
+    let started = Instant::now();
+    let size = item.Size();
+    let call_us = started.elapsed().as_micros();
+    crate::diagnostics::record(&format!(
+        "capture.wgc.item.size.checked display_id={id} call_us={call_us} ok={}",
+        size.is_ok()
+    ));
+    let size = size.map_err(|error| error.to_string())?;
     if size.Width != width as i32 || size.Height != height as i32 {
         return Err("Display size changed before capture; refresh displays".into());
     }
-    crate::diagnostics::record("capture.wgc.item.ready");
+    crate::diagnostics::record(&format!("capture.wgc.item.ready display_id={id}"));
     let mut cache = GRAPHICS_DEVICE
         .lock()
         .map_err(|_| "Graphics device unavailable")?;

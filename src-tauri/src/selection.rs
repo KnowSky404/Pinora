@@ -4,7 +4,7 @@ use std::{
         mpsc::{sync_channel, RecvTimeoutError},
         Arc, Condvar, Mutex,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -24,6 +24,9 @@ use tauri::{
 };
 
 use crate::{platform, CaptureState};
+
+#[path = "selection_poll.rs"]
+mod selection_poll;
 
 pub fn prepare(
     displays: &[Display],
@@ -439,33 +442,63 @@ pub async fn selection_init(
     .map_err(|error| error.to_string())?
 }
 
+#[cfg(target_os = "windows")]
+fn window_client_bounds(
+    window: &WebviewWindow,
+) -> Result<(tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>), String> {
+    let (sender, receiver) = sync_channel(1);
+    let target = window.clone();
+    let dispatched = Instant::now();
+    window
+        .run_on_main_thread(move || {
+            let started = Instant::now();
+            // One event-loop turn preserves client geometry without two worker round trips.
+            let result = target
+                .inner_position()
+                .and_then(|position| target.inner_size().map(|size| (position, size)))
+                .map_err(|error| error.to_string());
+            let _ = sender.send((result, started - dispatched, started.elapsed()));
+        })
+        .map_err(|error| error.to_string())?;
+    let (result, dispatch, query) = receiver
+        .recv_timeout(Duration::from_secs(2))
+        .map_err(|_| "Selection window bounds query timed out; retry".to_string())?;
+    crate::diagnostics::record(&format!(
+        "capture.overlay.bounds.query dispatch_us={} query_us={}",
+        dispatch.as_micros(),
+        query.as_micros()
+    ));
+    result
+}
+
 fn verify_window_bounds(window: &WebviewWindow, expected: Rect) -> Result<(), String> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    loop {
+    let timing = selection_poll::wait_for_window_bounds(Duration::from_secs(2), || {
         #[cfg(target_os = "windows")]
-        let position = window.inner_position().map_err(|error| error.to_string())?;
+        let (position, size) = window_client_bounds(window)?;
         #[cfg(not(target_os = "windows"))]
-        let position = window.outer_position().map_err(|error| error.to_string())?;
-        let size = window.inner_size().map_err(|error| error.to_string())?;
+        let (position, size) = (
+            window.outer_position().map_err(|error| error.to_string())?,
+            window.inner_size().map_err(|error| error.to_string())?,
+        );
         #[cfg(target_os = "macos")]
         let scale = window.scale_factor().map_err(|error| error.to_string())?;
         #[cfg(not(target_os = "macos"))]
         let scale = 1.0_f64;
-        if matches_window_bounds(
+        Ok(matches_window_bounds(
             expected,
             [position.x, position.y],
             [size.width, size.height],
             scale,
-        ) {
-            return Ok(());
-        }
-        if std::time::Instant::now() >= deadline {
-            return Err(
-                "Selection window could not cover the desktop; refresh displays and retry".into(),
-            );
-        }
-        std::thread::sleep(Duration::from_millis(16));
-    }
+        ))
+    })?;
+    crate::diagnostics::record(&format!(
+        "capture.overlay.bounds.checked attempts={} elapsed_us={} roundtrip_us={} retry_wait_us={}",
+        timing.attempts,
+        timing.elapsed.as_micros(),
+        timing.query.as_micros(),
+        timing.retry_wait.as_micros()
+    ));
+    Ok(())
 }
 
 #[tauri::command]
@@ -496,13 +529,32 @@ pub async fn selection_ready(
             crate::diagnostics::record("capture.overlay.focus.requested");
             verify_window_bounds(&window, broker.bounds(session_id)?)?;
             crate::diagnostics::record("capture.overlay.bounds.confirmed");
-            let deadline = std::time::Instant::now() + Duration::from_secs(2);
-            while !window.is_focused().map_err(|error| error.to_string())? {
-                if std::time::Instant::now() >= deadline {
+            let focus_started = Instant::now();
+            let deadline = focus_started + Duration::from_secs(2);
+            let mut attempts = 0;
+            let mut query_time = Duration::ZERO;
+            let mut retry_wait = Duration::ZERO;
+            loop {
+                attempts += 1;
+                let query_started = Instant::now();
+                let focused = window.is_focused().map_err(|error| error.to_string())?;
+                query_time += query_started.elapsed();
+                if focused {
+                    break;
+                }
+                if Instant::now() >= deadline {
                     return Err("Could not focus the selection window; retry".into());
                 }
+                let waiting = Instant::now();
                 std::thread::sleep(Duration::from_millis(16));
+                retry_wait += waiting.elapsed();
             }
+            crate::diagnostics::record(&format!(
+                "capture.overlay.focus.checked attempts={attempts} elapsed_us={} roundtrip_us={} retry_wait_us={}",
+                focus_started.elapsed().as_micros(),
+                query_time.as_micros(),
+                retry_wait.as_micros()
+            ));
             crate::diagnostics::record("capture.overlay.focus.ready");
             broker.ready(session_id)?;
             crate::diagnostics::record("capture.overlay.shown");

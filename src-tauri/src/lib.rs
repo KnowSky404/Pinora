@@ -74,12 +74,19 @@ async fn capture_region(
     let saved = state.saved.clone();
     tauri::async_runtime::spawn_blocking(move || {
         // Keep the guard inside the worker: capture and encoding can be expensive.
+        let worker_started = std::time::Instant::now();
+        let queue_us = worker_started.duration_since(requested).as_micros();
         let app = window.app_handle().clone();
         let recent_state = app.state::<recent::RecentState>();
+        let gate_started = std::time::Instant::now();
         let _guard = recent_state
             .capture_gate(&lock)?
             .ok_or("A capture is already running")?;
+        let gate_us = gate_started.elapsed().as_micros();
         let mut trace = diagnostics::CaptureTrace::begin(requested);
+        diagnostics::record(&format!(
+            "capture.scheduler queue_us={queue_us} gate_us={gate_us}"
+        ));
         let timing = preflight_ms
             .map(|ms| format!(" preflight_ms={ms}"))
             .unwrap_or_default();

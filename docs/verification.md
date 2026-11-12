@@ -1,5 +1,16 @@
 # 验证记录
 
+## v0.2.3 Windows 选区查询与截图分段复测（2026-11-12）
+
+范围见 [SPEC](specs/capture-startup-v023.md)，操作见[复测指南](development.md#v023-共同路径与入口复测)。Windows 每轮边界验证将位置、尺寸查询合并到同一主线程回调；显示前后完整边界、焦点、session、旧图及错误恢复保护均保留。新日志细分 WGC 准备和原生窗口查询/排队/重试，未缓存 item 或改变入口行为。
+
+- App 与 SelectionWindow 的 31 项定点 Vitest、TypeScript（生产构建包含）、ESLint、生产构建通过；没有前端行为改动，未扩大到无关组件回归。
+- 直接用 Rust 1.93 编译生产 selection_poll.rs 的 4 项测试通过，覆盖无等待成功、边界重试、查询失败和超时；已有 device_cache 的 4 项复用/失效恢复测试通过；公共 selection 的 5 项 session、焦点、几何和清理保护测试通过。
+- Windows x64 release target Clippy（all-targets、locked、warnings denied）通过，包含 Tauri 回调路径和测试代码编译；不表示 Windows 执行。
+- Python 日志分析器按启动进程/版本/capture_id 分组，3 项自检覆盖双屏配对、unknown 来源、缺失片段、恢复排除及 PID 复用；用户原始 14 轮日志解析通过。v0.2.2 暖态 button 354.333 ms、external 309 ms；这仍是旧版数据，不能当作本轮提速证据。
+
+本轮不运行 GitHub CI，不进行 Windows/macOS 真机验收；真实按钮差异根因和优化收益待用户交替复测。原像素、无损输出与混合 DPI 等原生行为仍须真机确认。安装包交叉构建、NSIS/PE/字节校验、本地与自动审查、合并及上传回读记录独立保留在任务交付证据中，不借旧版构建证明当前源码。
+
 ## v0.2.2 按钮入口反馈与预检查计时（2026-11-12）
 
 范围见 [SPEC](specs/button-capture-entry.md)，复测见[开发指南](development.md#v022-按钮与快捷键交替复测)。用户 v0.2.1 日志确认设备缓存与结果预热生效；后六轮选区就绪平均约 320 ms，仍不能直接测量按钮点击前半段。
