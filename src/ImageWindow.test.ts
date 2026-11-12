@@ -42,6 +42,18 @@ let container: HTMLDivElement;
 let root: Root;
 let nextFrame = 0;
 const frames = new Map<number, FrameRequestCallback>();
+const originalDecode = Object.getOwnPropertyDescriptor(
+  HTMLImageElement.prototype,
+  "decode",
+);
+const originalWidth = Object.getOwnPropertyDescriptor(
+  HTMLImageElement.prototype,
+  "naturalWidth",
+);
+const originalHeight = Object.getOwnPropertyDescriptor(
+  HTMLImageElement.prototype,
+  "naturalHeight",
+);
 async function flushFrame() {
   await act(async () => {
     const pending = [...frames.values()];
@@ -65,6 +77,14 @@ function button(name: string) {
   return result;
 }
 beforeEach(() => {
+  Object.defineProperty(HTMLImageElement.prototype, "decode", {
+    configurable: true,
+    value: vi.fn().mockResolvedValue(undefined),
+  });
+  Object.defineProperties(HTMLImageElement.prototype, {
+    naturalWidth: { configurable: true, get: () => image.width },
+    naturalHeight: { configurable: true, get: () => image.height },
+  });
   events.handlers.clear();
   windowEvents.clear();
   frames.clear();
@@ -90,6 +110,22 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  if (originalDecode)
+    Object.defineProperty(HTMLImageElement.prototype, "decode", originalDecode);
+  else Reflect.deleteProperty(HTMLImageElement.prototype, "decode");
+  if (originalWidth)
+    Object.defineProperty(
+      HTMLImageElement.prototype,
+      "naturalWidth",
+      originalWidth,
+    );
+  if (originalHeight)
+    Object.defineProperty(
+      HTMLImageElement.prototype,
+      "naturalHeight",
+      originalHeight,
+    );
 });
 
 it("offers output beside the image and reports save cancellation and failure accurately", async () => {
@@ -102,7 +138,7 @@ it("offers output beside the image and reports save cancellation and failure acc
   );
   expect(native.invoke).toHaveBeenCalledWith("image_ready", { imageId: "1" });
   await act(async () => button("复制").click());
-  expect(native.invoke).toHaveBeenCalledWith("copy_preview");
+  expect(native.invoke).toHaveBeenCalledWith("copy_preview", { imageId: "1" });
   expect(container.textContent).toContain("已复制图片");
   await act(async () => button("保存 PNG").click());
   expect(container.textContent).not.toContain("图片已保存");
@@ -722,4 +758,376 @@ it("keeps the prewarmed editor idle until a real screenshot arrives", async () =
     container.querySelector("img")?.dispatchEvent(new Event("load")),
   );
   expect(native.invoke).toHaveBeenCalledWith("image_ready", { imageId: "1" });
+});
+
+function mockAnnotationCanvas() {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+    function (this: HTMLCanvasElement) {
+      return {
+        canvas: this,
+        clearRect: vi.fn(),
+        drawImage: vi.fn(),
+        save: vi.fn(),
+        restore: vi.fn(),
+        strokeRect: vi.fn(),
+      } as unknown as CanvasRenderingContext2D;
+    },
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(
+    (callback) => callback(new Blob(["png"], { type: "image/png" })),
+  );
+}
+async function drawRectangle() {
+  const original = container.querySelector("img")!;
+  Object.defineProperties(original, {
+    naturalWidth: { configurable: true, value: 200 },
+    naturalHeight: { configurable: true, value: 100 },
+  });
+  await act(async () => button("标注工具").click());
+  await act(async () => button("方框").click());
+  const canvas = container.querySelector("canvas")!;
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: 100,
+    bottom: 50,
+    width: 100,
+    height: 50,
+    toJSON: () => ({}),
+  });
+  await act(async () => {
+    canvas.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        clientX: 10,
+        clientY: 5,
+      }),
+    );
+    canvas.dispatchEvent(
+      new MouseEvent("pointerup", {
+        bubbles: true,
+        button: 0,
+        clientX: 30,
+        clientY: 20,
+      }),
+    );
+  });
+  await flushFrame();
+  return canvas;
+}
+async function finishAnnotationOutput(action: () => void) {
+  await act(async () => {
+    action();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
+}
+
+it("commits original-resolution annotation before output, keeps history, and flushes shortcut pin", async () => {
+  mockAnnotationCanvas();
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  const canvas = await drawRectangle();
+  expect([canvas.width, canvas.height]).toEqual([200, 100]);
+  expect(button("撤销标注").disabled).toBe(false);
+  await finishAnnotationOutput(() => button("复制").click());
+  const commands = native.invoke.mock.calls.map(([command]) => command);
+  expect(commands.indexOf("commit_annotations")).toBeLessThan(
+    commands.indexOf("copy_preview"),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("commit_annotations", {
+    imageId: "1",
+    pngBase64: "cG5n",
+  });
+  expect(button("撤销标注").disabled).toBe(false);
+  native.invoke.mockClear();
+  await finishAnnotationOutput(() =>
+    events.handlers.get("pinora://pin-requested")?.(),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("pin_preview", { imageId: "1" });
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "commit_annotations",
+    expect.anything(),
+  );
+  await act(async () => button("撤销标注").click());
+  expect(button("重做标注").disabled).toBe(false);
+  native.invoke.mockClear();
+  await finishAnnotationOutput(() => button("保存 PNG").click());
+  expect(native.invoke).toHaveBeenCalledWith("commit_annotations", {
+    imageId: "1",
+    pngBase64: "cG5n",
+  });
+  expect(native.invoke).toHaveBeenCalledWith("save_preview", {
+    format: "png",
+    imageId: "1",
+  });
+});
+
+it("keeps edits after commit failure and never outputs an old image", async () => {
+  mockAnnotationCanvas();
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await drawRectangle();
+  native.invoke.mockImplementation((command: string) =>
+    command === "commit_annotations"
+      ? Promise.reject("标注暂存失败")
+      : Promise.resolve(),
+  );
+  native.invoke.mockClear();
+  await finishAnnotationOutput(() => button("复制").click());
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "copy_preview",
+    expect.anything(),
+  );
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "标注暂存失败",
+  );
+  expect(button("撤销标注").disabled).toBe(false);
+  native.invoke.mockResolvedValue(undefined);
+  await finishAnnotationOutput(() => button("关闭").click());
+  expect(native.invoke).toHaveBeenCalledWith(
+    "commit_annotations",
+    expect.anything(),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("close_image", {
+    imageId: "1",
+    skipCopy: false,
+  });
+});
+
+it("does not hijack text-copy or Escape inside annotation inputs", async () => {
+  mockAnnotationCanvas();
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await act(async () => button("标注工具").click());
+  await act(async () => button("文字").click());
+  const input = container.querySelector('textarea[aria-label="标注文字"]')!;
+  native.invoke.mockClear();
+  await act(async () => {
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, key: "c", ctrlKey: true }),
+    );
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }),
+    );
+  });
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "copy_preview",
+    expect.anything(),
+  );
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "close_image",
+    expect.anything(),
+  );
+});
+
+it("waits for decoding and matches Windows physical layout without waiting for hidden rAF", async () => {
+  vi.stubGlobal("devicePixelRatio", 1.25);
+  vi.stubGlobal("innerWidth", 720);
+  vi.stubGlobal("innerHeight", 320);
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(
+      command === "image_init"
+        ? {
+            ...image,
+            physicalPixels: true,
+            layout: {
+              window: [0, 0, 900, 400],
+              image: [25, 0, 200, 100],
+              toolbar: [0, 108, 450, 220],
+            },
+          }
+        : undefined,
+    ),
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  const original = container.querySelector("img")!;
+  vi.spyOn(original, "getBoundingClientRect").mockReturnValue({
+    x: 20,
+    y: 0,
+    left: 20,
+    top: 0,
+    right: 180,
+    bottom: 80,
+    width: 160,
+    height: 80,
+    toJSON: () => ({}),
+  });
+  let decoded: (() => void) | undefined;
+  Object.defineProperty(original, "decode", {
+    configurable: true,
+    value: () =>
+      new Promise<void>((resolve) => {
+        decoded = resolve;
+      }),
+  });
+  await act(async () => original.dispatchEvent(new Event("load")));
+  expect(native.invoke).not.toHaveBeenCalledWith("image_ready", {
+    imageId: "1",
+  });
+  expect(
+    container.querySelector<HTMLElement>(".image-surface")?.style.width,
+  ).toBe("160px");
+  await act(async () => decoded?.());
+  expect(frames.size).toBe(0);
+  expect(native.invoke).toHaveBeenCalledWith("image_ready", { imageId: "1" });
+});
+
+it("rejects decoded source dimensions that differ from the screenshot contract", async () => {
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  const original = container.querySelector("img")!;
+  Object.defineProperty(original, "naturalWidth", {
+    configurable: true,
+    value: 100,
+  });
+  await act(async () => original.dispatchEvent(new Event("load")));
+  expect(native.invoke).not.toHaveBeenCalledWith("image_ready", {
+    imageId: "1",
+  });
+  expect(native.invoke).toHaveBeenCalledWith("image_ready", {
+    imageId: "1",
+    failed: true,
+  });
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "原始尺寸",
+  );
+});
+
+it("does not show an editor after its pending image decode was unmounted", async () => {
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  const original = container.querySelector("img")!;
+  let decoded: (() => void) | undefined;
+  Object.defineProperty(original, "decode", {
+    configurable: true,
+    value: () =>
+      new Promise<void>((resolve) => {
+        decoded = resolve;
+      }),
+  });
+  await act(async () => original.dispatchEvent(new Event("load")));
+  await act(async () => root.unmount());
+  await act(async () => decoded?.());
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "image_ready",
+    expect.anything(),
+  );
+});
+
+it("does not enable annotation tools when native draft protection cannot be reserved", async () => {
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  native.invoke.mockImplementation((command: string) =>
+    command === "begin_annotations"
+      ? Promise.reject("标注保护失败")
+      : Promise.resolve(),
+  );
+  await act(async () => button("标注工具").click());
+  expect(native.invoke).toHaveBeenCalledWith("begin_annotations", {
+    imageId: "1",
+  });
+  expect(
+    container.querySelector('[role="group"][aria-label="标注工具"]'),
+  ).toBeNull();
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "标注保护失败",
+  );
+});
+
+it("keeps displayed editor pixels unscaled after monitor DPR changes and removes listeners", async () => {
+  const media: { query: string; change?: () => void; removed: boolean }[] = [];
+  vi.stubGlobal("matchMedia", (query: string) => {
+    const current = {
+      query,
+      change: undefined as (() => void) | undefined,
+      removed: false,
+    };
+    media.push(current);
+    return {
+      addEventListener: (_event: string, changed: () => void) => {
+        current.change = changed;
+      },
+      removeEventListener: (_event: string, changed: () => void) => {
+        if (current.change === changed) current.removed = true;
+      },
+    };
+  });
+  vi.stubGlobal("devicePixelRatio", 1.25);
+  vi.stubGlobal("innerWidth", 720);
+  vi.stubGlobal("innerHeight", 320);
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(
+      command === "image_init"
+        ? {
+            ...image,
+            physicalPixels: true,
+            layout: {
+              window: [0, 0, 900, 400],
+              image: [25, 0, 200, 100],
+              toolbar: [0, 108, 450, 220],
+            },
+          }
+        : undefined,
+    ),
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  const original = container.querySelector("img")!;
+  vi.spyOn(original, "getBoundingClientRect").mockReturnValue({
+    x: 20,
+    y: 0,
+    left: 20,
+    top: 0,
+    right: 180,
+    bottom: 80,
+    width: 160,
+    height: 80,
+    toJSON: () => ({}),
+  });
+  await act(async () => original.dispatchEvent(new Event("load")));
+  expect(native.invoke).toHaveBeenCalledWith("image_ready", { imageId: "1" });
+  native.invoke.mockClear();
+  const surface = container.querySelector<HTMLElement>(".image-surface")!;
+  expect(surface.style.width).toBe("160px");
+  await act(async () => {
+    vi.stubGlobal("devicePixelRatio", 2);
+    media[0].change?.();
+  });
+  expect(surface.style.width).toBe("100px");
+  expect(surface.style.left).toBe("12.5px");
+  expect(media[0].removed).toBe(true);
+  expect(media[1].query).toBe("(resolution: 2dppx)");
+  await act(async () => {
+    vi.stubGlobal("devicePixelRatio", 1.5);
+    window.dispatchEvent(new Event("resize"));
+  });
+  expect(parseFloat(surface.style.width) * 1.5).toBeCloseTo(200);
+  expect(media[1].removed).toBe(true);
+  expect(media[2].query).toBe("(resolution: 1.5dppx)");
+  const canvas = container.querySelector("canvas")!;
+  expect([canvas.width, canvas.height]).toEqual([200, 100]);
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "image_ready",
+    expect.anything(),
+  );
+  await act(async () => root.unmount());
+  expect(media[2].removed).toBe(true);
+  await act(async () => {
+    vi.stubGlobal("devicePixelRatio", 3);
+    media[2].change?.();
+    window.dispatchEvent(new Event("resize"));
+  });
+  expect(media).toHaveLength(3);
 });

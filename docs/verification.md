@@ -1,5 +1,20 @@
 # 验证记录
 
+## v0.3.0 画质、窗口交接、升级与标注（2026-11-12）
+
+范围见 [SPEC](specs/capture-quality-annotations.md)，真机步骤见[开发指南](development.md#v030-画质标注与升级复测)。三项并行任务完成截图质量/交接、标注前端、安装/支持；主流程集成原生 PNG 提交、编辑保护和输出代次校验。
+
+- 前端 App、ImageWindow、annotation、SelectionOverlay/Window 共 **74项定点测试**通过，包含旧图与失败恢复、五类工具/历史、先提交后输出、begin失败禁用、隐藏解码握手及DPR连续变化；未运行无关组件回归。
+- 公共 Rust annotation **2项**、window **13项**通过：PNG完整解码、尺寸/预算拒绝与失败原图不变，以及整数像素布局、原位/跨屏/焦点/恢复。diagnostics 原文件独立编译 **3项**通过。Windows单实例kernel用例只在交叉Clippy中编译，没有执行。
+- Windows x64 release Clippy（all-targets、locked、warnings denied）、TypeScript、ESLint和前端生产构建通过。系统SDK features仅为已有windows crate启用Threading/Security，无新增依赖。
+- Browser plugin not available；复用 Playwright/ARM64 Chromium 与模拟IPC，880×620/640×480验证版本0.3.0、日志成功/失败、五类标注及自定义参数、撤销重做、输出前提交、失败保留、快捷键贴图；100%及模拟125%布局尺寸匹配。两组导出分别750×375与540×270，未标注角落1800像素/组逐RGBA一致；修改区域有实际像素变化。页面身份、非空、无错误覆盖层与控制台、主页面无横向溢出检查通过，截图及完整JSON保存在任务证据目录。
+
+新用户日志仍为v0.2.3：14轮，暖态external6轮299.333ms、button7轮345.429ms；CreateForMonitor双屏累计约116.5/133.4ms，native bounds查询不足0.1ms、排队约36.4/39.1ms，没有重试sleep。这些是改动前数据，不是v0.3.0提速验收。本轮最后一次延迟改动只批量处理Windows显示/聚焦/前后边界，不加WGC item缓存或常驻session。
+
+确定修复两处版本硬编码，以及提交后蒙布镂空消失造成的亮度突变；DPI尺寸变化导致结果比例不一致具有Tao源码机制依据，Windows用户具体触发仍待真机复测。既有NSIS已经恢复旧目录并处理目标进程，未证实旧包二进制未覆盖；本轮新增单实例、显式同scope与精确快捷方式修复，旧版另一目录副本不受新mutex控制。
+
+本轮没有运行GitHub CI、Windows/macOS原生安装/捕获/显示/字体/升级验收。完整交叉构建、NSIS/PE与提取exe、管理员及匿名下载字节、审查/合并/清理证据单独绑定最终合并源码，不以浏览器或交叉编译替代真机结论。
+
 ## v0.2.3 Windows 选区查询与截图分段复测（2026-11-12）
 
 范围见 [SPEC](specs/capture-startup-v023.md)，操作见[复测指南](development.md#v023-共同路径与入口复测)。Windows 每轮边界验证将位置、尺寸查询合并到同一主线程回调；显示前后完整边界、焦点、session、旧图及错误恢复保护均保留。新日志细分 WGC 准备和原生窗口查询/排队/重试，未缓存 item 或改变入口行为。

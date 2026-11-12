@@ -691,6 +691,16 @@ pub fn cleared(app: &AppHandle) {
 }
 
 fn needs_confirmation(app: &AppHandle, state: &CaptureState) -> Result<bool, String> {
+    if state.annotations_editing.load(Ordering::Acquire) {
+        return Ok(true);
+    }
+    original_needs_confirmation(app, state)
+}
+
+pub(crate) fn original_needs_confirmation(
+    app: &AppHandle,
+    state: &CaptureState,
+) -> Result<bool, String> {
     if state.saved.load(Ordering::Acquire) {
         return Ok(false);
     }
@@ -1037,6 +1047,7 @@ pub async fn recent_open(
             return Err(error);
         }
         crate::selection::dismiss(&app)?;
+        capture.annotations_editing.store(false, Ordering::Release);
         capture.revision.store(revision, Ordering::Release);
         capture.saved.store(false, Ordering::Release);
         let old_ticket = view

@@ -337,10 +337,7 @@ pub fn choose(
     window.set_zoom(1.0).map_err(|error| error.to_string())?;
     #[cfg(target_os = "windows")]
     {
-        window
-            .set_position(tauri::PhysicalPosition::new(x, y))
-            .and_then(|()| window.set_size(tauri::PhysicalSize::new(width, height)))
-            .map_err(|error| error.to_string())?;
+        crate::image_window::place_physical_window(&window, [x, y], [width, height])?;
     }
     #[cfg(target_os = "macos")]
     {
@@ -385,7 +382,7 @@ pub fn choose(
     };
     match event {
         SelectionEvent::Finished(Some(selection)) => {
-            // The frozen desktop stays behind the focused result window until output succeeds.
+            // Keep the frozen desktop until the decoded result has matching bounds and focus.
             window
                 .set_focusable(false)
                 .map_err(|error| error.to_string())?;
@@ -471,7 +468,7 @@ fn window_client_bounds(
     result
 }
 
-fn verify_window_bounds(window: &WebviewWindow, expected: Rect) -> Result<(), String> {
+pub(crate) fn verify_window_bounds(window: &WebviewWindow, expected: Rect) -> Result<(), String> {
     let timing = selection_poll::wait_for_window_bounds(Duration::from_secs(2), || {
         #[cfg(target_os = "windows")]
         let (position, size) = window_client_bounds(window)?;
@@ -501,6 +498,65 @@ fn verify_window_bounds(window: &WebviewWindow, expected: Rect) -> Result<(), St
     Ok(())
 }
 
+#[cfg(target_os = "windows")]
+fn show_selection_window(
+    window: &WebviewWindow,
+    broker: &Arc<SelectionBroker>,
+    session_id: u32,
+) -> Result<(), String> {
+    let timing = selection_poll::wait_for_window_bounds(Duration::from_secs(2), || {
+        let (sender, receiver) = sync_channel(1);
+        let target = window.clone();
+        let selection = broker.clone();
+        let dispatched = Instant::now();
+        window
+            .run_on_main_thread(move || {
+                crate::diagnostics::record(&format!(
+                    "capture.overlay.prepare.dispatch dispatch_us={}",
+                    dispatched.elapsed().as_micros()
+                ));
+                let result = (|| -> Result<bool, String> {
+                    let matches = |expected: Rect| -> Result<bool, String> {
+                        let (position, size) = window_client_bounds(&target)?;
+                        Ok(matches_window_bounds(
+                            expected,
+                            [position.x, position.y],
+                            [size.width, size.height],
+                            1.0,
+                        ))
+                    };
+                    if !matches(selection.bounds(session_id)?)? {
+                        return Ok(false);
+                    }
+                    crate::diagnostics::record("capture.overlay.bounds.ready");
+                    crate::diagnostics::record("capture.overlay.show.begin");
+                    target.show().map_err(|error| error.to_string())?;
+                    crate::diagnostics::record("capture.overlay.show.end");
+                    target.set_focus().map_err(|error| error.to_string())?;
+                    crate::diagnostics::record("capture.overlay.focus.requested");
+                    let confirmed = matches(selection.bounds(session_id)?)?;
+                    if confirmed {
+                        crate::diagnostics::record("capture.overlay.bounds.confirmed");
+                    }
+                    Ok(confirmed)
+                })();
+                let _ = sender.send(result);
+            })
+            .map_err(|error| error.to_string())?;
+        receiver
+            .recv_timeout(Duration::from_secs(2))
+            .map_err(|_| "Selection window show timed out; retry".to_string())?
+    })?;
+    crate::diagnostics::record(&format!(
+        "capture.overlay.prepare.checked attempts={} elapsed_us={} roundtrip_us={} retry_wait_us={}",
+        timing.attempts,
+        timing.elapsed.as_micros(),
+        timing.query.as_micros(),
+        timing.retry_wait.as_micros()
+    ));
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn selection_ready(
     window: WebviewWindow,
@@ -513,6 +569,7 @@ pub async fn selection_ready(
     let broker = state.selection.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = (|| -> Result<(), String> {
+            #[cfg(not(target_os = "windows"))]
             let bounds = broker.bounds(session_id)?;
             crate::diagnostics::record("capture.overlay.loaded");
             if let (Some(decode_ms), Some(viewport_ms)) = (decode_ms, viewport_ms) {
@@ -520,15 +577,20 @@ pub async fn selection_ready(
                     "capture.overlay.decoded decode_ms={decode_ms} viewport_ms={viewport_ms}"
                 ));
             }
-            verify_window_bounds(&window, bounds)?;
-            crate::diagnostics::record("capture.overlay.bounds.ready");
-            crate::diagnostics::record("capture.overlay.show.begin");
-            window.show().map_err(|error| error.to_string())?;
-            crate::diagnostics::record("capture.overlay.show.end");
-            window.set_focus().map_err(|error| error.to_string())?;
-            crate::diagnostics::record("capture.overlay.focus.requested");
-            verify_window_bounds(&window, broker.bounds(session_id)?)?;
-            crate::diagnostics::record("capture.overlay.bounds.confirmed");
+            #[cfg(target_os = "windows")]
+            show_selection_window(&window, &broker, session_id)?;
+            #[cfg(not(target_os = "windows"))]
+            {
+                verify_window_bounds(&window, bounds)?;
+                crate::diagnostics::record("capture.overlay.bounds.ready");
+                crate::diagnostics::record("capture.overlay.show.begin");
+                window.show().map_err(|error| error.to_string())?;
+                crate::diagnostics::record("capture.overlay.show.end");
+                window.set_focus().map_err(|error| error.to_string())?;
+                crate::diagnostics::record("capture.overlay.focus.requested");
+                verify_window_bounds(&window, broker.bounds(session_id)?)?;
+                crate::diagnostics::record("capture.overlay.bounds.confirmed");
+            }
             let focus_started = Instant::now();
             let deadline = focus_started + Duration::from_secs(2);
             let mut attempts = 0;

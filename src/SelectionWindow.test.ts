@@ -95,7 +95,7 @@ it("shows the frozen screens and finishes on mouse release without duplicate Ent
       },
     ],
   ]);
-  expect(container.querySelector(".selection-mask")).not.toBeNull();
+  expect(container.querySelector(".selection-mask")).toBeNull();
   expect(
     container.querySelector("#selection-cutout rect[fill=black]"),
   ).toBeNull();

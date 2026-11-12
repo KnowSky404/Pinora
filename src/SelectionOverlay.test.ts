@@ -192,27 +192,28 @@ it("cancels pending frames on pointer cancellation, Escape and unmount", async (
   expect(frames.size).toBe(0);
 });
 
-it("dims the desktop with a cutout that follows reverse drags and keyboard selection", async () => {
+it("keeps the frozen desktop undimmed before and after submission", async () => {
   await mount();
-  expect(
-    container
-      .querySelector(".selection-mask > rect")
-      ?.getAttribute("fill-opacity"),
-  ).toBe("0.4");
-  expect(container.querySelector("mask rect[fill=black]")).toBeNull();
+  expect(container.querySelector(".selection-mask")).toBeNull();
   await pointer("pointerdown", 150, 70);
   await pointer("pointermove", 50, 20);
   await act(async () => {
     for (const frame of frames.values()) frame(16);
     frames.clear();
   });
-  const cutout = () => container.querySelector("mask rect[fill=black]")!;
-  expect(cutout().getAttribute("x")).toBe("25%");
-  expect(cutout().getAttribute("y")).toBe("20%");
-  expect(cutout().getAttribute("width")).toBe("50%");
-  expect(cutout().getAttribute("height")).toBe("50%");
+  const selection = () =>
+    container.querySelector<HTMLElement>(".selection-box")!;
+  expect(selection().style.left).toBe("25%");
+  expect(selection().style.top).toBe("20%");
+  expect(selection().style.width).toBe("50%");
+  expect(selection().style.height).toBe("50%");
   await key("ArrowLeft");
-  expect(cutout().getAttribute("x")).toBe("20%");
+  expect(selection().style.left).toBe("20%");
+  await act(async () =>
+    root?.render(createElement(SelectionOverlay, { ...props, locked: true })),
+  );
+  expect(container.querySelector(".selection-mask")).toBeNull();
+  expect(container.querySelector(".selection-box")).toBeNull();
 });
 
 it("uses the configured border without changing selection geometry", async () => {

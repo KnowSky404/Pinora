@@ -6,11 +6,13 @@ Phase 1 的截图、输出、托盘、快捷键和基础设置代码已接入，
 
 主窗口使用左侧菜单切换截图、近期图片、快捷键、输出设置和关于页面；窗口按当前显示器工作区与 DPI 计算尺寸，禁止手动调整、最大化和页面缩放。
 
-截图入口统一为区域选择，显示冻结桌面，选区外降低亮度、选区内保持原亮度；鼠标拖拽出有效区域后松开，即进入图片操作栏；零面积或桌面空隙不会提交。纯键盘可用方向键移动、Shift 加速、空格设置起点、Enter 确认、Esc 取消。默认区域截图快捷键在 Windows 为 `Ctrl+Shift+9`，在 macOS 为 `Command+Shift+9`；贴图默认 `Ctrl+Shift+0` / `Command+Shift+0`，操作栏打开时在原位贴当前截图并关闭操作栏，否则读取系统剪贴板图片；两组键均可录制、手动勾选修饰键并下拉选择按键，也保留直接编辑；可独立关闭，支持 `F1`、`F2` 等单功能键（Windows 的 `F12` 为系统保留键）。截图完成后图片保持选区位置与桌面尺寸，下方浮动图标栏可复制、保存 PNG/JPG 或贴图，鼠标悬停或键盘聚焦显示功能提示；工具栏在下方空间不足时改放上方，再不足时覆盖图片边缘，不移动图片。关闭截图操作窗口或按 Esc 默认复制当前图片，会替换剪贴板内容。主窗口不显示截图预览。贴图可拖动、滚轮缩放，双击或 Esc 关闭；右键菜单目前仅提供关闭，最多同时 8 张。
+截图入口统一为区域选择，显示原亮度冻结桌面与选区边框，不再整屏变暗；鼠标拖拽出有效区域后松开，即进入图片操作栏；零面积或桌面空隙不会提交。纯键盘可用方向键移动、Shift 加速、空格设置起点、Enter 确认、Esc 取消。默认区域截图快捷键在 Windows 为 `Ctrl+Shift+9`，在 macOS 为 `Command+Shift+9`；贴图默认 `Ctrl+Shift+0` / `Command+Shift+0`，操作栏打开时在原位贴当前截图并关闭操作栏，否则读取系统剪贴板图片；两组键均可录制、手动勾选修饰键并下拉选择按键，也保留直接编辑；可独立关闭，支持 `F1`、`F2` 等单功能键（Windows 的 `F12` 为系统保留键）。截图完成后图片保持选区位置与桌面尺寸，下方浮动图标栏可复制、保存 PNG/JPG 或贴图，鼠标悬停或键盘聚焦显示功能提示；工具栏在下方空间不足时改放上方，再不足时覆盖图片边缘，不移动图片。关闭截图操作窗口或按 Esc 默认复制当前图片，会替换剪贴板内容；标注面板打开时 Esc 先收起面板，输入框内不会误关结果。主窗口不显示截图预览。贴图可拖动、滚轮缩放，双击或 Esc 关闭；右键菜单目前仅提供关闭，最多同时 8 张。
+
+操作栏“标注工具”提供文字、箭头、方框、椭圆和马赛克，可设置颜色、线宽、字体字号和像素块大小，支持撤销/重做。标注按原始分辨率合成无损 PNG，复制、保存、贴图或关闭前先提交编辑；编辑会话期间替换截图需要确认，近期项仍按容量淘汰。
 
 截图自动暂存在本机，默认为最近 10 张，可在“近期图片”页调整为 1–100 张、选择目录并重新打开。支持单张清理和一键清空，数量与目录可恢复默认。暂存不是正式保存，超出容量时会淘汰最旧图片；选择云同步目录时，文件可能由同步服务上传。关闭主窗口会在托盘可用时隐藏应用；替换或退出时，尚未正式保存且无法确认从近期图片恢复的截图会要求确认。
 
-截图保留启动时可见的 Pinora 窗口和贴图，框选后蒙版保持到成功输出或关闭。设置支持恢复默认，框选和操作栏的边框粗细、颜色可调，边框不写入输出图片。
+截图保留启动时可见的 Pinora 窗口和贴图，结果图按原位置和像素就绪后立即释放全屏背景。设置支持恢复默认，框选和操作栏的边框粗细、颜色可调，边框不写入输出图片。
 
 ## 开发与验证
 
@@ -51,7 +53,7 @@ macOS 最低目标版本 12.3；Windows 截图验证目标为 Windows 10 1903+ /
 
 ## 内部安装包
 
-Windows 启动诊断日志位于 `%LOCALAPPDATA%\uk.knowsky.pinora\logs\startup.log`，记录窗口、托盘、设置、快捷键、近期图片和 WebView 的启动阶段，不记录截图或配置内容；文件达到 256 KiB 后，下次启动保留为 `startup.previous.log`。如遇空白或未响应，保留这两个日志及 Windows 应用程序事件记录。
+Windows 启动诊断日志位于 `%LOCALAPPDATA%\uk.knowsky.pinora\logs\startup.log`，记录窗口、托盘、设置、快捷键、近期图片和 WebView 的启动阶段，不记录截图或配置内容；文件达到 256 KiB 后，下次启动保留为 `startup.previous.log`。可在“关于”一键打开日志目录。如遇空白或未响应，保留这两个日志及 Windows 应用程序事件记录。Windows 安装包使用当前用户安装，覆盖升级复用已注册目录并修复已有快捷方式；重复启动会激活已有实例。旧版本另一目录的副本请先退出或卸载，不会自动扫描删除。
 
 仅在用户明确授权运行 CI 后，手动运行 [Check and build](https://github.com/KnowSky404/Pinora/actions/workflows/ci.yml) 时构建。push、PR、tag 和 Release 均不自动运行 CI，开发者须在提交前完成上述本地公共检查；原生改动还需在对应 Windows/macOS 环境验证。Linux 检查通过后，Windows x64、macOS Apple Silicon 和 Intel 分别构建，保留 Windows 主窗口 smoke test；安装包在对应运行的 Artifacts 中保存 14 天，需要仓库权限下载。版本发布与安装包交付按用户授权单独执行；无自动发布或更新服务。
 
@@ -77,4 +79,4 @@ Pinora/
 └── COPYRIGHT
 ```
 
-更多见 [架构与选型](docs/architecture.md)、[开发指南](docs/development.md)、[路线图](docs/roadmap.md)、[Phase 1 MVP SPEC](docs/specs/phase-1-mvp.md)、[桌面体验迭代 SPEC](docs/specs/desktop-experience.md)、[截图交互与近期图片 SPEC](docs/specs/capture-workflow-recent-images.md)、[风险与验收](docs/risks-and-acceptance.md)。没有用户账号、内置云同步、遥测、在线服务或 OCR 上传实现。不要把密钥、截图、日志中的个人内容或证书提交到仓库。
+更多见 [架构与选型](docs/architecture.md)、[开发指南](docs/development.md)、[路线图](docs/roadmap.md)、[Phase 1 MVP SPEC](docs/specs/phase-1-mvp.md)、[桌面体验迭代 SPEC](docs/specs/desktop-experience.md)、[截图交互与近期图片 SPEC](docs/specs/capture-workflow-recent-images.md)、[风险与验收](docs/risks-and-acceptance.md)、[画质与标注 SPEC](docs/specs/capture-quality-annotations.md)。没有用户账号、内置云同步、遥测、在线服务或 OCR 上传实现。不要把密钥、截图、日志中的个人内容或证书提交到仓库。

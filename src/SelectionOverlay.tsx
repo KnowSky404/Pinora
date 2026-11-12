@@ -208,34 +208,6 @@ export function SelectionOverlay({
         }
       }}
     >
-      <svg
-        className="selection-mask"
-        width="100%"
-        height="100%"
-        aria-hidden="true"
-      >
-        <defs>
-          <mask id="selection-cutout">
-            <rect width="100%" height="100%" fill="white" />
-            {selection && !locked && (
-              <rect
-                x={`${((selection.x - desktop.x) / desktop.width) * 100}%`}
-                y={`${((selection.y - desktop.y) / desktop.height) * 100}%`}
-                width={`${(selection.width / desktop.width) * 100}%`}
-                height={`${(selection.height / desktop.height) * 100}%`}
-                fill="black"
-              />
-            )}
-          </mask>
-        </defs>
-        <rect
-          width="100%"
-          height="100%"
-          fill="black"
-          fillOpacity="0.4"
-          mask="url(#selection-cutout)"
-        />
-      </svg>
       <div
         id="selection-help"
         hidden={locked}
@@ -246,7 +218,7 @@ export function SelectionOverlay({
           maxWidth: `calc(${(helpDisplay.width / desktop.width) * 100}% - 32px)`,
         }}
       >
-        当前为冻结画面，选区外变暗，选区内保持原亮度。拖动框选，松开鼠标进入操作栏；键盘用方向键移动、Shift
+        当前为原亮度冻结画面。拖动框选，松开鼠标进入操作栏；键盘用方向键移动、Shift
         加速、空格设置起点，Enter 确认。Esc 取消。
         {error && (
           <p className="selection-error" role="alert">

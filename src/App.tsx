@@ -3,6 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ShortcutInput } from "./ShortcutInput";
 import { RecentImages } from "./RecentImages";
+import { APP_VERSION } from "./version";
 import {
   type Capture,
   type EditableSettings,
@@ -236,6 +237,10 @@ export function App() {
       listen("pinora://open-settings", () => onOpenSettings()),
       listen("pinora://settings-changed", () => onSettingsChanged()),
       listen("pinora://preview-saved", () => setSaved(true)),
+      listen("pinora://preview-edited", () => {
+        setHasCapture(true);
+        setSaved(false);
+      }),
       listen<string>("pinora://window-error", (event) =>
         setError(event.payload),
       ),
@@ -301,7 +306,7 @@ export function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <span className="badge">本地优先 · 0.2.2</span>
+          <span className="badge">本地优先 · {APP_VERSION}</span>
           <button
             disabled={!desktop}
             onClick={() =>
@@ -391,7 +396,7 @@ export function App() {
             )}
           </div>
           <p className="hint">
-            截图显示冻结画面，选区外变暗、选区内保持原亮度；拖动并松开完成。键盘方向键移动、Shift
+            截图显示原始亮度的冻结画面，以边框标示选区；拖动并松开完成。键盘方向键移动、Shift
             加速、空格设起点、Enter 确认、Esc 取消。macOS
             首次使用需要屏幕录制权限。
           </p>
@@ -406,7 +411,9 @@ export function App() {
           }}
         >
           <h2 id="replace-heading">替换当前截图？</h2>
-          <p>当前截图尚未正式保存，且不能确认可从近期图片恢复。</p>
+          <p>
+            当前截图或尚未输出的标注可能无法恢复。继续将替换当前内容；需要保留请先复制或保存。
+          </p>
           <div className="dialog-actions">
             <button onClick={cancelReplacement}>取消</button>
             <button
@@ -749,7 +756,7 @@ export function App() {
         )}
         {page === "about" && (
           <section>
-            <h2>Pinora · 技术预览 0.2.2</h2>
+            <h2>Pinora · 技术预览 {APP_VERSION}</h2>
             <p>本地优先的截图与贴图工具。</p>
             <p>
               截图后直接使用图片下方的操作栏。贴图可拖动移动、滚轮缩放，双击或
@@ -758,8 +765,17 @@ export function App() {
             <p>
               关闭设置窗口后可从系统托盘继续使用；截图会自动暂存，不能恢复的未保存截图在退出前会确认。
             </p>
+            <button
+              disabled={!desktop || busy}
+              onClick={() => void run(() => invoke("open_logs_directory"))}
+            >
+              打开日志目录
+            </button>
             <p className="hint">
-              标注与 OCR 尚未接入。截图、全局快捷键及原生窗口仍需 Windows/macOS
+              升级前请从托盘完全退出旧版，再运行安装包。覆盖安装会保留配置和近期图片；若曾安装多份，请核对快捷方式目标。
+            </p>
+            <p className="hint">
+              OCR 尚未接入。截图、全局快捷键及原生窗口仍需 Windows/macOS
               真机验收。
             </p>
           </section>

@@ -1,3 +1,4 @@
+mod annotations;
 mod diagnostics;
 mod image_window;
 mod lifecycle;
@@ -6,6 +7,8 @@ mod platform;
 mod recent;
 mod selection;
 mod settings;
+mod single_instance;
+mod support;
 mod window;
 
 use std::sync::{
@@ -38,6 +41,7 @@ struct CaptureState {
     preview: Arc<Mutex<Option<Arc<CapturedImage>>>>,
     selection: Arc<SelectionBroker>,
     saved: Arc<AtomicBool>,
+    annotations_editing: AtomicBool,
     revision: Arc<AtomicU64>,
     selection_bytes: AtomicU64,
 }
@@ -172,6 +176,9 @@ async fn capture_region(
             return Err(error);
         }
         chosen.keep();
+        capture_state
+            .annotations_editing
+            .store(false, Ordering::Release);
         capture_state.revision.store(revision, Ordering::Release);
         saved.store(false, Ordering::Release);
         let _ = app.emit_to("editor", "pinora://preview-changed", ());
@@ -213,6 +220,7 @@ async fn clear_preview(
             .preview
             .lock()
             .map_err(|_| "Preview state unavailable")? = None;
+        state.annotations_editing.store(false, Ordering::Release);
         state.saved.store(false, Ordering::Release);
         state.revision.store(revision, Ordering::Release);
         recent::cleared(&app);
@@ -233,6 +241,18 @@ fn set_preview_on_top(window: tauri::WebviewWindow, on_top: bool) -> Result<(), 
 
 pub fn run() {
     diagnostics::init();
+    let instance = match single_instance::acquire() {
+        Ok(Some(instance)) => instance,
+        Ok(None) => {
+            diagnostics::record("instance.activation.requested");
+            return;
+        }
+        Err(error) => {
+            diagnostics::record(&format!("instance.acquire.failed error={error}"));
+            eprintln!("Cannot start Pinora: {error}");
+            return;
+        }
+    };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -241,7 +261,9 @@ pub fn run() {
         .manage(lifecycle::Lifecycle::default())
         .manage(settings::SettingsState::default())
         .manage(recent::RecentState::default())
-        .setup(|app| {
+        .setup(move |app| {
+            instance.listen(app.handle())?;
+            app.manage(instance);
             diagnostics::record("setup.window.begin");
             image_window::configure_main(app)?;
             diagnostics::record("setup.window.end");
@@ -298,6 +320,9 @@ pub fn run() {
             capture_region,
             set_preview_on_top,
             clear_preview,
+            support::open_logs_directory,
+            annotations::begin_annotations,
+            annotations::commit_annotations,
             output::copy_preview,
             output::save_preview,
             selection::selection_init,

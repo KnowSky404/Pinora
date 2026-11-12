@@ -48,6 +48,7 @@ pub struct ImageResponse {
     layout: Option<EditorLayout>,
     error: Option<String>,
     border: crate::settings::SelectionBorder,
+    physical_pixels: bool,
 }
 
 pub fn configure_main(app: &App) -> Result<(), Box<dyn std::error::Error>> {
@@ -317,23 +318,17 @@ fn place(
         let layout = editor_layout(area, work, units);
         let [x, y, width, height] = layout.window;
         if cfg!(target_os = "windows") {
-            window
-                .set_position(tauri::PhysicalPosition::new(
-                    x.round() as i32,
-                    y.round() as i32,
-                ))
-                .and_then(|()| {
-                    window.set_size(tauri::PhysicalSize::new(
-                        width.round() as u32,
-                        height.round() as u32,
-                    ))
-                })
+            place_physical_window(
+                window,
+                [x.round() as i32, y.round() as i32],
+                [width.round() as u32, height.round() as u32],
+            )
         } else {
             window
                 .set_position(tauri::LogicalPosition::new(x, y))
                 .and_then(|()| window.set_size(tauri::LogicalSize::new(width, height)))
-        }
-        .map_err(|error| error.to_string())?;
+                .map_err(|error| error.to_string())
+        }?;
         *app.state::<ImageWindows>()
             .editor_layout
             .lock()
@@ -584,6 +579,7 @@ pub async fn image_init(window: WebviewWindow) -> Result<Option<ImageResponse>, 
         };
         Ok(Some(ImageResponse {
             border: crate::settings::selection_border(window.app_handle())?,
+            physical_pixels: cfg!(target_os = "windows"),
             layout: if window.label() == "editor" {
                 *window
                     .state::<ImageWindows>()
@@ -647,11 +643,46 @@ pub async fn image_ready(
                 crate::selection::dismiss(window.app_handle())?;
             }
         }
-        window
-            .show()
-            .and_then(|()| window.set_focus())
-            .map_err(|error| error.to_string())?;
+        let shown = (|| -> Result<(), String> {
+            #[cfg(target_os = "windows")]
+            if window.label() == "editor" && !failed.unwrap_or(false) {
+                verify_editor_bounds(&window)?;
+            }
+            window
+                .show()
+                .and_then(|()| window.set_focus())
+                .map_err(|error| error.to_string())?;
+            if window.label() == "editor" && !failed.unwrap_or(false) {
+                #[cfg(target_os = "windows")]
+                verify_editor_bounds(&window)?;
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                while !window.is_focused().map_err(|error| error.to_string())? {
+                    if std::time::Instant::now() >= deadline {
+                        return Err("Could not focus the image window; retry".into());
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(16));
+                }
+            }
+            Ok(())
+        })();
+        if let Err(error) = shown {
+            if window.label() == "editor" {
+                let app = window.app_handle();
+                let _ = window.hide();
+                let _ = crate::selection::dismiss(app);
+                app.state::<ImageWindows>()
+                    .editor_pending
+                    .store(0, Ordering::Release);
+                if let Some(main) = app.get_webview_window("main") {
+                    let _ = main.show().and_then(|()| main.set_focus());
+                    let _ = app.emit_to("main", "pinora://window-error", error.clone());
+                }
+            }
+            return Err(error);
+        }
         if window.label() == "editor" {
+            // The decoded image now covers the selection at its original pixels and position.
+            crate::selection::dismiss(window.app_handle())?;
             let windows = window.state::<ImageWindows>();
             let generation = windows.editor_generation.load(Ordering::Acquire);
             crate::diagnostics::record(&format!("editor.shown image_id={generation}"));
@@ -666,6 +697,25 @@ pub async fn image_ready(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[cfg(target_os = "windows")]
+fn verify_editor_bounds(window: &WebviewWindow) -> Result<(), String> {
+    let layout = window
+        .state::<ImageWindows>()
+        .editor_layout
+        .lock()
+        .map_err(|_| "Image layout unavailable")?
+        .ok_or("Image layout unavailable")?;
+    crate::selection::verify_window_bounds(
+        window,
+        Rect {
+            x: layout.window[0].round() as i64,
+            y: layout.window[1].round() as i64,
+            width: layout.window[2].round() as u32,
+            height: layout.window[3].round() as u32,
+        },
+    )
 }
 
 pub(crate) fn check_editor_generation(
@@ -739,6 +789,7 @@ pub async fn close_image(
         crate::selection::dismiss(window.app_handle())?;
         crate::lifecycle::restore_without_tray(window.app_handle())?;
         window.hide().map_err(|error| error.to_string())?;
+        state.annotations_editing.store(false, Ordering::Release);
         let windows = window.state::<ImageWindows>();
         let generation = windows.editor_generation.load(Ordering::Acquire);
         let _ = windows.editor_pending.compare_exchange(
@@ -825,15 +876,25 @@ fn pin_current_editor(app: &AppHandle, editor: &WebviewWindow) -> Result<(), Str
         .lock()
         .map_err(|_| "Image layout unavailable")?
         .ok_or("Image layout unavailable")?;
+    #[cfg(target_os = "windows")]
+    let position = editor.inner_position().map_err(|error| error.to_string())?;
+    #[cfg(not(target_os = "windows"))]
     let position = editor.outer_position().map_err(|error| error.to_string())?;
-    let size = editor.inner_size().map_err(|error| error.to_string())?;
     let divisor = if cfg!(target_os = "windows") {
         1.0
     } else {
         editor.scale_factor().map_err(|error| error.to_string())?
     };
-    let sx = f64::from(size.width) / divisor / layout.window[2];
-    let sy = f64::from(size.height) / divisor / layout.window[3];
+    let (sx, sy) = if cfg!(target_os = "windows") {
+        // The editor renders absolute physical pixels even after a native DPI resize.
+        (1.0, 1.0)
+    } else {
+        let size = editor.inner_size().map_err(|error| error.to_string())?;
+        (
+            f64::from(size.width) / divisor / layout.window[2],
+            f64::from(size.height) / divisor / layout.window[3],
+        )
+    };
     let area = Rect {
         x: (f64::from(position.x) / divisor + layout.image[0] * sx).round() as i64,
         y: (f64::from(position.y) / divisor + layout.image[1] * sy).round() as i64,
@@ -843,6 +904,9 @@ fn pin_current_editor(app: &AppHandle, editor: &WebviewWindow) -> Result<(), Str
     pin(app, image_for(editor)?, Some(area))?;
     crate::selection::dismiss(app)?;
     editor.hide().map_err(|error| error.to_string())?;
+    app.state::<CaptureState>()
+        .annotations_editing
+        .store(false, Ordering::Release);
     app.state::<ImageWindows>()
         .editor_pending
         .store(0, Ordering::Release);
@@ -878,47 +942,79 @@ pub async fn pin_preview(
 }
 
 #[cfg(target_os = "windows")]
-fn resize_pin(window: &WebviewWindow, position: [i32; 2], size: [u32; 2]) -> Result<(), String> {
+pub(crate) fn place_physical_window(
+    window: &WebviewWindow,
+    position: [i32; 2],
+    size: [u32; 2],
+) -> Result<(), String> {
     let target = window.clone();
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     window
         .run_on_main_thread(move || {
             use windows::Win32::{
-                Foundation::{HWND, RECT},
+                Foundation::{HWND, POINT, RECT},
+                Graphics::Gdi::ClientToScreen,
                 UI::WindowsAndMessaging::{
                     GetClientRect, GetWindowRect, SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER,
                 },
             };
             let result = (|| -> Result<(), String> {
                 let hwnd = HWND(target.hwnd().map_err(|error| error.to_string())?.0);
-                let mut outer = RECT::default();
-                let mut client = RECT::default();
-                // One native update keeps the image centre fixed while its client area resizes.
-                unsafe {
-                    GetWindowRect(hwnd, &mut outer).map_err(|error| error.to_string())?;
-                    GetClientRect(hwnd, &mut client).map_err(|error| error.to_string())?;
-                    SetWindowPos(
-                        hwnd,
-                        None,
-                        position[0],
-                        position[1],
-                        size[0] as i32 + (outer.right - outer.left) - client.right,
-                        size[1] as i32 + (outer.bottom - outer.top) - client.bottom,
-                        SWP_NOACTIVATE | SWP_NOZORDER,
-                    )
-                    .map_err(|error| error.to_string())
+                let width = i32::try_from(size[0]).map_err(|_| "Image window is too wide")?;
+                let height = i32::try_from(size[1]).map_err(|_| "Image window is too tall")?;
+                // Moving across DPI boundaries can synchronously resize the client; correct once.
+                for attempt in 0..2 {
+                    let mut outer = RECT::default();
+                    let mut client = RECT::default();
+                    let mut origin = POINT::default();
+                    // SAFETY: Tauri keeps this HWND alive on its event-loop thread.
+                    unsafe {
+                        GetWindowRect(hwnd, &mut outer).map_err(|error| error.to_string())?;
+                        GetClientRect(hwnd, &mut client).map_err(|error| error.to_string())?;
+                        ClientToScreen(hwnd, &mut origin)
+                            .ok()
+                            .map_err(|error| error.to_string())?;
+                        SetWindowPos(
+                            hwnd,
+                            None,
+                            position[0] - (origin.x - outer.left),
+                            position[1] - (origin.y - outer.top),
+                            width + (outer.right - outer.left) - client.right,
+                            height + (outer.bottom - outer.top) - client.bottom,
+                            SWP_NOACTIVATE | SWP_NOZORDER,
+                        )
+                        .map_err(|error| error.to_string())?;
+                        GetClientRect(hwnd, &mut client).map_err(|error| error.to_string())?;
+                        origin = POINT::default();
+                        ClientToScreen(hwnd, &mut origin)
+                            .ok()
+                            .map_err(|error| error.to_string())?;
+                    }
+                    if [origin.x, origin.y] == position
+                        && [client.right, client.bottom] == [width, height]
+                    {
+                        return Ok(());
+                    }
+                    if attempt == 1 {
+                        return Err("Image window geometry changed; retry capture".into());
+                    }
                 }
+                unreachable!()
             })();
             let _ = sender.send(result);
         })
         .map_err(|error| error.to_string())?;
     receiver
         .recv_timeout(std::time::Duration::from_secs(5))
-        .map_err(|_| "贴图缩放超时。".to_string())?
+        .map_err(|_| "Image window placement timed out; retry".to_string())?
 }
 
 #[cfg(not(target_os = "windows"))]
-fn resize_pin(window: &WebviewWindow, position: [i32; 2], size: [u32; 2]) -> Result<(), String> {
+pub(crate) fn place_physical_window(
+    window: &WebviewWindow,
+    position: [i32; 2],
+    size: [u32; 2],
+) -> Result<(), String> {
     window
         .set_size(tauri::PhysicalSize::new(size[0], size[1]))
         .and_then(|()| window.set_position(tauri::PhysicalPosition::new(position[0], position[1])))
@@ -953,7 +1049,7 @@ pub async fn image_zoom(window: WebviewWindow, factor: f64) -> Result<f64, Strin
                 [image.width, image.height],
                 factor,
             )?;
-        resize_pin(&window, zoom.position, zoom.size)?;
+        place_physical_window(&window, zoom.position, zoom.size)?;
         if let Some(pin) = windows
             .pins
             .lock()
@@ -1015,7 +1111,9 @@ fn clipboard_pin(app: &AppHandle, from_shortcut: bool) -> Result<(), String> {
     if from_shortcut {
         if let Some(editor) = app.get_webview_window("editor") {
             if editor.is_visible().map_err(|error| error.to_string())? {
-                return pin_current_editor(app, &editor);
+                return editor
+                    .emit("pinora://pin-requested", ())
+                    .map_err(|error| error.to_string());
             }
         }
     }
@@ -1065,6 +1163,16 @@ pub async fn open_preview(app: AppHandle) -> Result<(), String> {
             .gate
             .try_lock()
             .map_err(|_| "A capture or output is already running")?;
+        if let Some(editor) = app.get_webview_window("editor") {
+            if state.annotations_editing.load(Ordering::Acquire)
+                || editor.is_visible().map_err(|error| error.to_string())?
+            {
+                return editor
+                    .show()
+                    .and_then(|()| editor.set_focus())
+                    .map_err(|error| error.to_string());
+            }
+        }
         let main = app
             .get_webview_window("main")
             .ok_or("Main window unavailable")?;

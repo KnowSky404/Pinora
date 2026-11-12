@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { APP_VERSION } from "./version";
 
 const desktop = vi.hoisted(() => ({ invoke: vi.fn(), isTauri: vi.fn() }));
 const events = vi.hoisted(() => ({
@@ -53,6 +54,58 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+});
+
+describe("about and support", () => {
+  it("shows the package version on both surfaces and opens only the logs command", async () => {
+    desktop.invoke.mockResolvedValue(undefined);
+    await act(async () => root.render(createElement(App)));
+    expect(container.textContent).toContain(`本地优先 · ${APP_VERSION}`);
+    await act(async () => button("关于").click());
+    expect(container.textContent).toContain(`技术预览 ${APP_VERSION}`);
+    await act(async () => button("打开日志目录").click());
+    expect(desktop.invoke).toHaveBeenCalledWith("open_logs_directory");
+  });
+
+  it("marks edited previews unsaved even after a prior save event", async () => {
+    desktop.invoke.mockResolvedValue(undefined);
+    await act(async () => root.render(createElement(App)));
+    await act(async () =>
+      events.listeners.get("pinora://preview-saved")?.({ payload: null }),
+    );
+    await act(async () =>
+      events.listeners.get("pinora://preview-edited")?.({ payload: null }),
+    );
+    expect(button("打开截图操作栏").disabled).toBe(false);
+    await act(async () => button("开始截图").click());
+    expect(container.querySelector("dialog")?.open).toBe(true);
+    expect(desktop.invoke).not.toHaveBeenCalledWith(
+      "capture_region",
+      expect.anything(),
+    );
+  });
+
+  it("reports a logs-directory error and allows retry", async () => {
+    desktop.invoke.mockImplementation((command: string) =>
+      command === "open_logs_directory"
+        ? Promise.reject(new Error("日志目录不可用"))
+        : Promise.resolve(undefined),
+    );
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("关于").click());
+    await act(async () => button("打开日志目录").click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "日志目录不可用",
+    );
+    expect(button("打开日志目录").disabled).toBe(false);
+  });
+
+  it("disables native logs access in browser previews", async () => {
+    desktop.isTauri.mockReturnValue(false);
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("关于").click());
+    expect(button("打开日志目录").disabled).toBe(true);
+  });
 });
 
 describe("capture preview", () => {

@@ -22,9 +22,9 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
         f64::from(area.width),
         f64::from(area.height),
     ];
-    let gap = 8.0 * units_per_point;
-    let bar_width = (360.0 * units_per_point).min(work[2]);
-    let bar_height = (112.0 * units_per_point).min(work[3]);
+    let gap = (8.0 * units_per_point).round();
+    let bar_width = (360.0 * units_per_point).round().min(work[2]);
+    let bar_height = (176.0 * units_per_point).round().min(work[3]);
     let bar_x = (x + width - bar_width).clamp(work[0], work[0] + work[2] - bar_width);
     let bar_y = if y + height + gap + bar_height <= work[1] + work[3] {
         y + height + gap
@@ -324,7 +324,29 @@ mod tests {
             1.0,
         );
         assert_eq!(bottom.toolbar[1], 0.0);
-        assert_eq!(bottom.image[1], 120.0);
+        assert_eq!(bottom.image[1], 184.0);
+    }
+
+    #[test]
+    fn fractional_dpi_does_not_put_source_pixels_between_device_pixels() {
+        let area = Rect {
+            x: -1850,
+            y: 800,
+            width: 41,
+            height: 23,
+        };
+        let layout = editor_layout(area, [-1920.0, 0.0, 1920.0, 1040.0], 1.1);
+        for value in layout
+            .window
+            .into_iter()
+            .chain(layout.image)
+            .chain(layout.toolbar)
+        {
+            assert_eq!(value, value.round());
+        }
+        assert_eq!(layout.window[0] + layout.image[0], area.x as f64);
+        assert_eq!(layout.window[1] + layout.image[1], area.y as f64);
+        assert_eq!(layout.image[2..], [41.0, 23.0]);
     }
 
     #[test]

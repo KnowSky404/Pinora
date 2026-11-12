@@ -59,9 +59,3 @@
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
-
-.selection-mask {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}

@@ -65,18 +65,26 @@ impl Log {
     }
 }
 
+#[cfg(any(windows, test))]
+fn log_directory_under(parent: &Path) -> PathBuf {
+    parent.join("uk.knowsky.pinora").join("logs")
+}
+
+#[cfg(windows)]
+pub(crate) fn log_directory() -> Result<PathBuf, String> {
+    let parent = std::env::var_os("LOCALAPPDATA").ok_or("无法确定本机日志目录。")?;
+    Ok(log_directory_under(Path::new(&parent)))
+}
+
 pub fn init() {
     #[cfg(windows)]
-    if let Some(parent) = std::env::var_os("LOCALAPPDATA") {
-        let directory = std::path::PathBuf::from(parent)
-            .join("uk.knowsky.pinora")
-            .join("logs");
-        match Log::open(&directory) {
-            Ok(log) => {
-                let _ = LOG.set(Mutex::new(log));
-            }
-            Err(error) => eprintln!("Cannot open startup log: {error}"),
+    match log_directory()
+        .and_then(|directory| Log::open(&directory).map_err(|error| error.to_string()))
+    {
+        Ok(log) => {
+            let _ = LOG.set(Mutex::new(log));
         }
+        Err(error) => eprintln!("Cannot open startup log: {error}"),
     }
     record("process.start");
     record(concat!("build.version=", env!("CARGO_PKG_VERSION")));
@@ -155,6 +163,15 @@ pub fn record(stage: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_directory_is_shared_by_logger_and_support_command() {
+        let parent = Path::new("app-data");
+        assert_eq!(
+            log_directory_under(parent),
+            parent.join("uk.knowsky.pinora").join("logs")
+        );
+    }
 
     #[test]
     fn startup_log_appends_and_rotates_during_the_same_run() {

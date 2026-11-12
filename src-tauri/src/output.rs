@@ -29,6 +29,7 @@ pub(crate) fn copy_image(app: &AppHandle, image: &CapturedImage) -> Result<(), S
 pub async fn copy_preview(
     app: AppHandle,
     window: WebviewWindow,
+    image_id: Option<String>,
     state: State<'_, CaptureState>,
 ) -> Result<(), String> {
     let gate = state.gate.clone();
@@ -36,6 +37,9 @@ pub async fn copy_preview(
         let _guard = gate
             .try_lock()
             .map_err(|_| "A capture is already running")?;
+        if window.label() == "editor" {
+            crate::image_window::check_editor_generation(&window, image_id.as_deref())?;
+        }
         let image = crate::image_window::image_for(&window)?;
         copy_image(&app, &image)?;
         crate::selection::dismiss(&app)
@@ -49,6 +53,7 @@ pub async fn save_preview(
     app: AppHandle,
     window: WebviewWindow,
     format: OutputFormat,
+    image_id: Option<String>,
     state: State<'_, CaptureState>,
 ) -> Result<bool, String> {
     let gate = state.gate.clone();
@@ -57,6 +62,9 @@ pub async fn save_preview(
         let _guard = gate
             .try_lock()
             .map_err(|_| "A capture is already running")?;
+        if window.label() == "editor" {
+            crate::image_window::check_editor_generation(&window, image_id.as_deref())?;
+        }
         let image = crate::image_window::image_for(&window)?;
         let (name, extensions) = match format {
             OutputFormat::Png => ("Pinora.png", &["png"][..]),
