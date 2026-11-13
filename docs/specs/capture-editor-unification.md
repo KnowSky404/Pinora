@@ -1,5 +1,7 @@
 # 截图与贴图统一编辑 SPEC（v0.3.1）
 
+后续 [v0.3.2 SPEC](pin-rendering-toolbar-v032.md) 更新空白双击关闭、保存入口、结果背景及工具栏布局；本文件保留 v0.3.1 设计记录。
+
 ## 目标与现状
 
 基线 origin/main=1f3c211。用户提出的 12 项要求全部纳入本轮，交付包含 PR、rebase 合并、Windows x64 NSIS 和 MicroBin 下载校验，不运行 Actions。

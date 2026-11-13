@@ -108,6 +108,7 @@ async fn capture_region(
         }
         recent::authorize_locked(&app, &capture_state, &preview_revision, confirmed)?;
         diagnostics::record("capture.authorized");
+        selection::dismiss(&app)?;
         selection::wait_for_clear(&app)?;
         diagnostics::record("capture.previous_overlay.cleared");
         let retained = image_window::retained_bytes(&app)?;

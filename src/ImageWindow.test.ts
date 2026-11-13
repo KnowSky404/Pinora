@@ -16,16 +16,25 @@ vi.mock("@tauri-apps/api/window", () => ({
     onResized: async (
       handler: (event: { payload: { width: number; height: number } }) => void,
     ) => {
-      windowEvents.set("resize", (size) => handler({ payload: size }));
-      return () => windowEvents.delete("resize");
+      const forward = (size: { width: number; height: number }) =>
+        handler({ payload: size });
+      windowEvents.set("resize", forward);
+      return () => {
+        if (windowEvents.get("resize") === forward)
+          windowEvents.delete("resize");
+      };
     },
     onScaleChanged: async (
       handler: (event: {
         payload: { size: { width: number; height: number } };
       }) => void,
     ) => {
-      windowEvents.set("scale", (size) => handler({ payload: { size } }));
-      return () => windowEvents.delete("scale");
+      const forward = (size: { width: number; height: number }) =>
+        handler({ payload: { size } });
+      windowEvents.set("scale", forward);
+      return () => {
+        if (windowEvents.get("scale") === forward) windowEvents.delete("scale");
+      };
     },
   }),
 }));
@@ -139,14 +148,18 @@ it("offers output beside the image and reports save cancellation and failure acc
   expect(native.invoke).toHaveBeenCalledWith("image_ready", { imageId: "1" });
   expect(container.querySelector('[aria-label="复制"]')).toBeNull();
   expect(container.querySelector('[aria-label="标注工具"]')).toBeNull();
-  await act(async () => button("保存 PNG").click());
+  expect(container.querySelectorAll('[aria-label="保存"]')).toHaveLength(1);
+  expect(container.querySelector('[aria-label="保存 PNG"]')).toBeNull();
+  expect(container.querySelector('[aria-label="保存 JPG"]')).toBeNull();
+  await act(async () => button("保存").click());
+  expect(native.invoke).toHaveBeenCalledWith("save_preview", { imageId: "1" });
   expect(container.textContent).not.toContain("图片已保存");
   native.invoke.mockImplementation((command: string) =>
     command === "save_preview"
       ? Promise.reject("disk full")
       : Promise.resolve(),
   );
-  await act(async () => button("保存 JPG").click());
+  await act(async () => button("保存").click());
   expect(container.querySelector('[role="alert"]')?.textContent).toBe(
     "disk full",
   );
@@ -166,8 +179,8 @@ it("keeps the toolbar busy until output ends and can pin and close without the m
       : Promise.resolve(),
   );
   await act(async () => {
-    button("保存 PNG").click();
-    button("保存 PNG").click();
+    button("保存").click();
+    button("保存").click();
   });
   expect(button("完成").disabled).toBe(true);
   expect(
@@ -485,7 +498,7 @@ it("keeps a pin image-only, drags after movement, and uses the shared toolbar on
       new MouseEvent("dblclick", { button: 0, bubbles: true }),
     ),
   );
-  expect(native.invoke).not.toHaveBeenCalledWith("close_image");
+  expect(native.invoke).toHaveBeenCalledWith("close_image");
   native.invoke.mockClear();
   await act(async () =>
     container.firstElementChild?.dispatchEvent(
@@ -639,8 +652,7 @@ it("uses the native image and floating toolbar bounds and labels every icon", as
     "文字",
     "形状",
     "马赛克",
-    "保存 PNG",
-    "保存 JPG",
+    "保存",
     "贴图",
     "完成",
   ]) {
@@ -737,9 +749,9 @@ it("refreshes the percentage when native size or monitor DPI changes", async () 
   await act(async () =>
     windowEvents.get("resize")?.({ width: 220, height: 110 }),
   );
-  expect(container.querySelector(".pin-zoom")?.textContent).toBe("110%");
+  expect(container.querySelector(".pin-zoom")).toBeNull();
   await act(async () => windowEvents.get("scale")?.({ width: 60, height: 30 }));
-  expect(container.querySelector(".pin-zoom")?.textContent).toBe("30%");
+  expect(container.querySelector(".pin-zoom")).toBeNull();
   await act(async () => root.unmount());
   expect(windowEvents.size).toBe(0);
 });
@@ -757,7 +769,7 @@ it("keeps the prewarmed editor idle until a real screenshot arrives", async () =
     "image_ready",
     expect.anything(),
   );
-  expect(button("保存 PNG").disabled).toBe(true);
+  expect(button("保存").disabled).toBe(true);
 
   native.invoke.mockImplementation((command: string) =>
     Promise.resolve(command === "image_init" ? image : undefined),
@@ -845,7 +857,7 @@ it("commits original-resolution annotation before output, keeps history, and flu
   const canvas = await drawRectangle();
   expect([canvas.width, canvas.height]).toEqual([200, 100]);
   expect(button("撤销标注").disabled).toBe(false);
-  await finishAnnotationOutput(() => button("保存 PNG").click());
+  await finishAnnotationOutput(() => button("保存").click());
   const commands = native.invoke.mock.calls.map(([command]) => command);
   expect(commands.indexOf("commit_annotations")).toBeLessThan(
     commands.indexOf("save_preview"),
@@ -876,14 +888,13 @@ it("commits original-resolution annotation before output, keeps history, and flu
   await act(async () => button("撤销标注").click());
   expect(button("重做标注").disabled).toBe(false);
   native.invoke.mockClear();
-  await finishAnnotationOutput(() => button("保存 PNG").click());
+  await finishAnnotationOutput(() => button("保存").click());
   expect(native.invoke).toHaveBeenCalledWith("commit_annotations", {
     imageId: "1",
     pngBase64: "cG5n",
     document: { operations: [] },
   });
   expect(native.invoke).toHaveBeenCalledWith("save_preview", {
-    format: "png",
     imageId: "1",
   });
 });
@@ -900,7 +911,7 @@ it("keeps edits after commit failure and never outputs an old image", async () =
       : Promise.resolve(),
   );
   native.invoke.mockClear();
-  await finishAnnotationOutput(() => button("保存 PNG").click());
+  await finishAnnotationOutput(() => button("保存").click());
   expect(native.invoke).not.toHaveBeenCalledWith(
     "save_preview",
     expect.anything(),
@@ -1139,15 +1150,15 @@ it("keeps displayed editor pixels unscaled after monitor DPR changes and removes
   const surface = container.querySelector<HTMLElement>(".image-surface")!;
   expect(surface.style.width).toBe("160px");
   const controls = container.querySelector<HTMLElement>(".image-controls")!;
-  expect(controls.style.width).toBe("360px");
-  expect(controls.style.height).toBe("176px");
+  expect(controls.style.width).toBe("264px");
+  expect(controls.style.height).toBe("36px");
   await act(async () => {
     vi.stubGlobal("devicePixelRatio", 2);
     media[0].change?.();
   });
   expect(surface.style.width).toBe("100px");
-  expect(surface.style.left).toBe("12.5px");
-  expect(controls.style.width).toBe("360px");
+  expect(surface.style.transform).toBe("translate(12.5px, 0px)");
+  expect(controls.style.width).toBe("264px");
   expect(controls.style.maxWidth).toBe("100vw");
   expect(media[0].removed).toBe(true);
   expect(media[1].query).toBe("(resolution: 2dppx)");
@@ -1399,7 +1410,7 @@ it("restores editable pin objects over the source image and commits moved object
     ),
   );
   expect(native.invoke).not.toHaveBeenCalledWith("drag_image");
-  await finishAnnotationOutput(() => button("保存 PNG").click());
+  await finishAnnotationOutput(() => button("保存").click());
   expect(native.invoke).toHaveBeenCalledWith("commit_annotations", {
     imageId: "pin-1",
     pngBase64: "cG5n",
@@ -1410,8 +1421,153 @@ it("restores editable pin objects over the source image and commits moved object
     },
   });
   expect(native.invoke).toHaveBeenCalledWith("save_preview", {
-    format: "png",
     imageId: "pin-1",
   });
   expect(container.querySelector("img")?.src).toContain("source-pixels");
+});
+
+it("shows even 100% at the centre only while zooming and hides after the final request settles", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    let done: ((percent: number) => void) | undefined;
+    native.invoke.mockImplementation((command: string) =>
+      command === "image_zoom"
+        ? new Promise<number>((resolve) => {
+            done = resolve;
+          })
+        : Promise.resolve(),
+    );
+    const wheel = () =>
+      container.firstElementChild?.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: -10,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    await act(async () => wheel());
+    await flushFrame();
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    await act(async () => done?.(100));
+    expect(container.querySelector(".pin-zoom")?.textContent).toBe("100%");
+    await act(async () => vi.advanceTimersByTimeAsync(600));
+    await act(async () => wheel());
+    await flushFrame();
+    await act(async () => vi.advanceTimersByTimeAsync(800));
+    expect(container.querySelector(".pin-zoom")?.textContent).toBe("100%");
+    await act(async () => done?.(101));
+    await act(async () => vi.advanceTimersByTimeAsync(699));
+    expect(container.querySelector(".pin-zoom")?.textContent).toBe("101%");
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(container.querySelector(".pin-zoom")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps a collapsed pin on exact physical pixels across right-click and native resize", async () => {
+  vi.stubGlobal("devicePixelRatio", 1.25);
+  vi.stubGlobal("innerWidth", 160);
+  vi.stubGlobal("innerHeight", 80);
+  const collapsed = {
+    window: [0, 0, 201, 101],
+    image: [0, 0, 201, 101],
+    toolbar: [0, 0, 0, 0],
+    panel: [0, 0, 0, 0],
+  };
+  const expanded = {
+    window: [0, 0, 350, 400],
+    image: [10, 10, 201, 101],
+    toolbar: [0, 120, 330, 45],
+    panel: [0, 170, 330, 170],
+  };
+  Object.defineProperties(HTMLImageElement.prototype, {
+    naturalWidth: { configurable: true, get: () => 201 },
+    naturalHeight: { configurable: true, get: () => 101 },
+  });
+  native.invoke.mockImplementation(
+    (command: string, args?: { open?: boolean }) =>
+      Promise.resolve(
+        command === "image_init"
+          ? {
+              ...image,
+              width: 201,
+              height: 101,
+              imageId: "pin-9",
+              physicalPixels: true,
+              layout: collapsed,
+            }
+          : command === "set_image_toolbar"
+            ? args?.open
+              ? expanded
+              : collapsed
+            : undefined,
+      ),
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const picture = container.querySelector("img")!;
+  vi.spyOn(picture, "getBoundingClientRect").mockReturnValue({
+    width: 160.8,
+    height: 80.8,
+  } as DOMRect);
+  await act(async () => picture.dispatchEvent(new Event("load")));
+  expect(native.invoke).toHaveBeenCalledWith("image_prepare", {
+    imageId: "pin-9",
+  });
+  const surface = container.querySelector<HTMLElement>(".image-surface")!;
+  expect(surface.style.width).toBe("160.8px");
+  expect(surface.style.height).toBe("80.8px");
+  expect(container.querySelector(".source-pixels")).not.toBeNull();
+  const toggle = () =>
+    container.firstElementChild?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+  await act(async () => toggle());
+  expect(surface.style.width).toBe("160.8px");
+  await act(async () =>
+    button("保存").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })),
+  );
+  expect(native.invoke).not.toHaveBeenCalledWith("close_image");
+  await act(async () => toggle());
+  expect(surface.style.width).toBe("160.8px");
+  expect(container.querySelector("img")).toBe(picture);
+  await act(async () =>
+    windowEvents.get("resize")?.({ width: 203, height: 103 }),
+  );
+  expect(surface.style.width).toBe("162.4px");
+  expect(surface.style.height).toBe("82.4px");
+  expect(container.querySelector(".source-pixels")).toBeNull();
+  expect(container.querySelector(".pin-zoom")).toBeNull();
+});
+
+it("renders side toolbars as a column with a separate parameter panel", async () => {
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(
+      command === "image_init"
+        ? {
+            ...image,
+            layout: {
+              window: [0, 0, 500, 600],
+              image: [0, 0, 200, 100],
+              toolbar: [210, 0, 36, 264],
+              panel: [252, 0, 248, 136],
+              vertical: true,
+            },
+          }
+        : undefined,
+    ),
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  expect(container.querySelector(".image-controls.vertical")).not.toBeNull();
+  expect(button("保存").querySelector("svg")?.getAttribute("width")).toBe("16");
+  expect(
+    container.querySelector<HTMLElement>(".image-options")?.style.left,
+  ).toBe("50.4%");
 });

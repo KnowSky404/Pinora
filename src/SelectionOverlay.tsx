@@ -208,26 +208,24 @@ export function SelectionOverlay({
         }
       }}
     >
-      {!locked && (
-        <svg
-          className="selection-mask"
-          viewBox={`0 0 ${desktop.width} ${desktop.height}`}
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <path
-            fill="black"
-            fillOpacity={0.4}
-            fillRule="evenodd"
-            d={
-              `M0 0H${desktop.width}V${desktop.height}H0Z` +
-              (valid && selection
-                ? `M${selection.x - desktop.x} ${selection.y - desktop.y}h${selection.width}v${selection.height}h${-selection.width}Z`
-                : "")
-            }
-          />
-        </svg>
-      )}
+      <svg
+        className="selection-mask"
+        viewBox={`0 0 ${desktop.width} ${desktop.height}`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <path
+          fill="black"
+          fillOpacity={0.4}
+          fillRule="evenodd"
+          d={
+            `M0 0H${desktop.width}V${desktop.height}H0Z` +
+            (!locked && valid && selection
+              ? `M${selection.x - desktop.x} ${selection.y - desktop.y}h${selection.width}v${selection.height}h${-selection.width}Z`
+              : "")
+          }
+        />
+      </svg>
       <div
         id="selection-help"
         hidden={locked}

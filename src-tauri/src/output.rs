@@ -42,7 +42,7 @@ pub async fn copy_preview(
         }
         let image = crate::image_window::image_for(&window)?;
         copy_image(&app, &image)?;
-        crate::selection::dismiss(&app)
+        Ok(())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -52,7 +52,7 @@ pub async fn copy_preview(
 pub async fn save_preview(
     app: AppHandle,
     window: WebviewWindow,
-    format: OutputFormat,
+    format: Option<OutputFormat>,
     image_id: Option<String>,
     state: State<'_, CaptureState>,
 ) -> Result<bool, String> {
@@ -66,6 +66,10 @@ pub async fn save_preview(
             crate::image_window::check_editor_generation(&window, image_id.as_deref())?;
         }
         let image = crate::image_window::image_for(&window)?;
+        let format = match format {
+            Some(format) => format,
+            None => crate::settings::default_format(&app)?,
+        };
         let (name, extensions) = match format {
             OutputFormat::Png => ("Pinora.png", &["png"][..]),
             OutputFormat::Jpeg => ("Pinora.jpg", &["jpg", "jpeg"][..]),
@@ -120,7 +124,6 @@ pub async fn save_preview(
             saved.store(true, Ordering::Release);
             let _ = app.emit_to("main", "pinora://preview-saved", ());
         }
-        crate::selection::dismiss(&app)?;
         Ok(true)
     })
     .await

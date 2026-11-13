@@ -578,6 +578,12 @@ pub struct SelectionBorder {
     color: String,
 }
 
+pub fn default_format(app: &AppHandle) -> Result<OutputFormat, String> {
+    let state = app.state::<SettingsState>();
+    let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+    Ok(runtime.settings.default_format)
+}
+
 pub fn copy_on_complete(app: &AppHandle) -> Result<bool, String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;

@@ -7,6 +7,8 @@ pub struct EditorLayout {
     pub window: [f64; 4],
     pub image: [f64; 4],
     pub toolbar: [f64; 4],
+    pub panel: [f64; 4],
+    pub vertical: bool,
 }
 
 /// A dismissed result must ignore queued readiness notifications from its old WebView image.
@@ -22,28 +24,89 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
         f64::from(area.width),
         f64::from(area.height),
     ];
-    let gap = (8.0 * units_per_point).round();
-    let bar_width = (360.0 * units_per_point).round().min(work[2]);
-    let bar_height = (176.0 * units_per_point).round().min(work[3]);
-    let bar_x = (x + width - bar_width).clamp(work[0], work[0] + work[2] - bar_width);
-    let bar_y = if y + height + gap + bar_height <= work[1] + work[3] {
-        y + height + gap
-    } else if y - gap - bar_height >= work[1] {
-        y - gap - bar_height
+    let gap = (6.0 * units_per_point).round();
+    let length = (264.0 * units_per_point).round();
+    let thickness = (36.0 * units_per_point).round();
+    let horizontal = [length.min(work[2]), thickness.min(work[3])];
+    let vertical_size = [thickness.min(work[2]), length.min(work[3])];
+    let right = work[0] + work[2];
+    let bottom = work[1] + work[3];
+    let (bar_x, bar_y, [bar_width, bar_height], vertical, before) =
+        if y + height + gap + horizontal[1] <= bottom {
+            (
+                x + width - horizontal[0],
+                y + height + gap,
+                horizontal,
+                false,
+                false,
+            )
+        } else if y - gap - horizontal[1] >= work[1] {
+            (
+                x + width - horizontal[0],
+                y - gap - horizontal[1],
+                horizontal,
+                false,
+                true,
+            )
+        } else if x + width + gap + vertical_size[0] <= right {
+            (x + width + gap, y, vertical_size, true, false)
+        } else if x - gap - vertical_size[0] >= work[0] {
+            (x - gap - vertical_size[0], y, vertical_size, true, true)
+        } else {
+            (
+                x + width - horizontal[0],
+                y + height - horizontal[1],
+                horizontal,
+                false,
+                true,
+            )
+        };
+    let bar_x = bar_x.clamp(work[0], right - bar_width);
+    let bar_y = bar_y.clamp(work[1], bottom - bar_height);
+    let panel_width = length.min(work[2]);
+    let panel_height = (136.0 * units_per_point).round().min(work[3]);
+    // Parameters may overlap the image; the primary controls stay beside it.
+    let panel_x = if vertical {
+        if bar_x + bar_width + gap + panel_width <= right && !before {
+            bar_x + bar_width + gap
+        } else if bar_x - gap - panel_width >= work[0] {
+            bar_x - gap - panel_width
+        } else {
+            bar_x + bar_width + gap
+        }
     } else {
-        (y + height - bar_height).clamp(work[1], work[1] + work[3] - bar_height)
-    };
-    let left = x.min(bar_x);
-    let top = y.min(bar_y);
+        bar_x
+    }
+    .clamp(work[0], right - panel_width);
+    let panel_y = if vertical {
+        bar_y
+    } else if before {
+        bar_y - gap - panel_height
+    } else if bar_y + bar_height + gap + panel_height <= bottom {
+        bar_y + bar_height + gap
+    } else {
+        bar_y - gap - panel_height
+    }
+    .clamp(work[1], bottom - panel_height);
+    let left = x.min(bar_x).min(panel_x);
+    let top = y.min(bar_y).min(panel_y);
     EditorLayout {
         window: [
             left,
             top,
-            (x + width).max(bar_x + bar_width) - left,
-            (y + height).max(bar_y + bar_height) - top,
+            (x + width)
+                .max(bar_x + bar_width)
+                .max(panel_x + panel_width)
+                - left,
+            (y + height)
+                .max(bar_y + bar_height)
+                .max(panel_y + panel_height)
+                - top,
         ],
         image: [x - left, y - top, width, height],
         toolbar: [bar_x - left, bar_y - top, bar_width, bar_height],
+        panel: [panel_x - left, panel_y - top, panel_width, panel_height],
+        vertical,
     }
 }
 
@@ -56,7 +119,12 @@ pub fn pin_toolbar_layout(
 ) -> EditorLayout {
     let mut layout = editor_layout(area, work, scale);
     if !physical_pixels {
-        for rect in [&mut layout.window, &mut layout.image, &mut layout.toolbar] {
+        for rect in [
+            &mut layout.window,
+            &mut layout.image,
+            &mut layout.toolbar,
+            &mut layout.panel,
+        ] {
             for value in rect {
                 *value /= scale;
             }
@@ -330,7 +398,7 @@ mod tests {
             [0.0, 0.0, 1920.0, 1040.0],
             1.0,
         );
-        assert_eq!(layout.toolbar[1], 408.0);
+        assert_eq!(layout.toolbar[1], 406.0);
         let bottom = editor_layout(
             Rect {
                 x: 300,
@@ -341,8 +409,85 @@ mod tests {
             [0.0, 0.0, 1920.0, 1040.0],
             1.0,
         );
-        assert_eq!(bottom.toolbar[1], 0.0);
+        assert_eq!(
+            bottom.window[1] + bottom.toolbar[1] + bottom.toolbar[3] + 6.0,
+            900.0
+        );
         assert_eq!(bottom.image[1], 184.0);
+    }
+
+    #[test]
+    fn compact_toolbar_uses_each_available_side_without_moving_the_image() {
+        let work = [-1000.0, -100.0, 1000.0, 800.0];
+        for (area, side) in [
+            (
+                Rect {
+                    x: -700,
+                    y: 100,
+                    width: 300,
+                    height: 200,
+                },
+                "bottom",
+            ),
+            (
+                Rect {
+                    x: -700,
+                    y: 500,
+                    width: 300,
+                    height: 190,
+                },
+                "top",
+            ),
+            (
+                Rect {
+                    x: -900,
+                    y: -100,
+                    width: 500,
+                    height: 800,
+                },
+                "right",
+            ),
+            (
+                Rect {
+                    x: -500,
+                    y: -100,
+                    width: 500,
+                    height: 800,
+                },
+                "left",
+            ),
+            (
+                Rect {
+                    x: -1000,
+                    y: -100,
+                    width: 1000,
+                    height: 800,
+                },
+                "overlay",
+            ),
+        ] {
+            let layout = editor_layout(area, work, 1.0);
+            let [x, y, w, h] = layout.toolbar;
+            let [ix, iy, iw, ih] = layout.image;
+            assert_eq!(layout.window[0] + ix, area.x as f64);
+            assert_eq!(layout.window[1] + iy, area.y as f64);
+            assert_eq!([iw, ih], [area.width as f64, area.height as f64]);
+            assert_eq!(layout.vertical, matches!(side, "left" | "right"));
+            match side {
+                "bottom" => assert_eq!(y, iy + ih + 6.0),
+                "top" => assert_eq!(y + h + 6.0, iy),
+                "right" => assert_eq!(x, ix + iw + 6.0),
+                "left" => assert_eq!(x + w + 6.0, ix),
+                _ => assert!(y >= iy && y + h <= iy + ih),
+            }
+            for rect in [layout.toolbar, layout.panel] {
+                let ax = layout.window[0] + rect[0];
+                let ay = layout.window[1] + rect[1];
+                assert!(ax >= work[0] && ay >= work[1]);
+                assert!(ax + rect[2] <= work[0] + work[2]);
+                assert!(ay + rect[3] <= work[1] + work[3]);
+            }
+        }
     }
 
     #[test]

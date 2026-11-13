@@ -16,7 +16,13 @@ import type { Capture, SelectionBorder } from "./contracts";
 import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
 import "./image-window.css";
 
-type ImageLayout = { window: number[]; image: number[]; toolbar: number[] };
+type ImageLayout = {
+  window: number[];
+  image: number[];
+  toolbar: number[];
+  panel?: number[];
+  vertical?: boolean;
+};
 type ImageCapture = Capture & {
   imageId: string | null;
   error?: null;
@@ -36,8 +42,9 @@ function layoutStyle(
   if (physicalPixels)
     return {
       position: "absolute",
-      left: `${rect[0] / pixelRatio}px`,
-      top: `${rect[1] / pixelRatio}px`,
+      left: 0,
+      top: 0,
+      transform: `translate(${rect[0] / pixelRatio}px, ${rect[1] / pixelRatio}px)`,
       width: `${rect[2] / pixelRatio}px`,
       height: `${rect[3] / pixelRatio}px`,
     };
@@ -53,20 +60,25 @@ function toolbarStyle(
   layout: ImageLayout | null | undefined,
   physicalPixels: boolean | undefined,
   pixelRatio: number,
+  panel = false,
 ): CSSProperties | undefined {
   if (!layout) return;
-  if (!physicalPixels) return layoutStyle(layout, layout.toolbar);
-  // Tool controls keep logical sizes while the screenshot keeps its source pixels.
+  const rect = panel ? layout.panel : layout.toolbar;
+  if (!rect) return;
+  if (!physicalPixels) return layoutStyle(layout, rect);
+  const width = panel || !layout.vertical ? 264 : 36;
+  const height = panel ? 136 : layout.vertical ? 264 : 36;
   return {
     position: "absolute",
-    left: `clamp(0px, ${layout.toolbar[0] / pixelRatio}px, max(0px, calc(100vw - 360px)))`,
-    top: `clamp(0px, ${layout.toolbar[1] / pixelRatio}px, max(0px, calc(100vh - 176px)))`,
-    width: 360,
+    left: `clamp(0px, ${rect[0] / pixelRatio}px, max(0px, calc(100vw - ${width}px)))`,
+    top: `clamp(0px, ${rect[1] / pixelRatio}px, max(0px, calc(100vh - ${height}px)))`,
+    width,
     maxWidth: "100vw",
-    height: 176,
+    height,
     maxHeight: "100vh",
   };
 }
+
 type ImageInit =
   ImageCapture | { imageId: string | null; error: string } | null;
 type RecentFeedback = {
@@ -82,7 +94,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [annotationOpen, setAnnotationOpen] = useState(!pinned);
   const [settingsControls, setSettingsControls] =
     useState<HTMLDivElement | null>(null);
-  const [preparing, setPreparing] = useState(!pinned);
+  const [preparing, setPreparing] = useState(true);
   const [annotationControls, setAnnotationControls] =
     useState<HTMLDivElement | null>(null);
   const annotations = useRef<AnnotationHandle>(null);
@@ -92,6 +104,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [error, setError] = useState("");
   const [zoomError, setZoomError] = useState("");
   const [zoomPercent, setZoomPercent] = useState<number>();
+  const [zoomVisible, setZoomVisible] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [canSkipCopy, setCanSkipCopy] = useState(false);
@@ -189,6 +202,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     let delta = 0;
     let zooming = false;
     let frame = 0;
+    let hideTimer: ReturnType<typeof setTimeout> | undefined;
     function schedule() {
       if (active && !zooming && !frame && delta !== 0)
         frame = requestAnimationFrame(() => void zoom());
@@ -211,11 +225,17 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       } finally {
         zooming = false;
         schedule();
+        if (active && delta === 0) {
+          clearTimeout(hideTimer);
+          hideTimer = setTimeout(() => setZoomVisible(false), 700);
+        }
       }
     }
     function wheel(event: WheelEvent) {
       event.preventDefault();
       if (!Number.isFinite(event.deltaY) || event.deltaY === 0) return;
+      clearTimeout(hideTimer);
+      setZoomVisible(true);
       const unit =
         event.deltaMode === 1
           ? 16
@@ -235,19 +255,37 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     return () => {
       active = false;
       cancelAnimationFrame(frame);
+      clearTimeout(hideTimer);
       element?.removeEventListener("wheel", wheel);
     };
   }, [pinned, annotationOpen]);
 
+  const imageWidth = image?.width;
+  const imageHeight = image?.height;
+  const loadedImageId = image?.imageId;
   useEffect(() => {
-    if (!pinned || !image) return;
-    const { width, height } = image;
+    if (!pinned || !imageWidth || !imageHeight) return;
+    const [width, height] = [imageWidth, imageHeight];
     let active = true;
     function update(size: { width: number; height: number }) {
-      if (active)
-        setZoomPercent(
-          Math.min(size.width / width, size.height / height) * 100,
-        );
+      if (!active || annotationOpen) return;
+      setZoomPercent(Math.min(size.width / width, size.height / height) * 100);
+      setImage((current) =>
+        current?.physicalPixels &&
+        (current.layout?.image[2] !== size.width ||
+          current.layout?.image[3] !== size.height)
+          ? {
+              ...current,
+              layout: {
+                window: [0, 0, size.width, size.height],
+                image: [0, 0, size.width, size.height],
+                toolbar: [0, 0, 0, 0],
+                panel: [0, 0, 0, 0],
+                vertical: false,
+              },
+            }
+          : current,
+      );
     }
     const window = getCurrentWindow();
     const listeners = [
@@ -263,7 +301,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       for (const listener of listeners)
         void listener.then((stop) => stop()).catch(() => {});
     };
-  }, [pinned, image]);
+  }, [pinned, loadedImageId, imageWidth, imageHeight, annotationOpen]);
 
   useEffect(() => {
     if (!image?.physicalPixels) return;
@@ -295,96 +333,93 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     };
   }, [pinned, image?.physicalPixels, image?.imageId]);
 
-  const ready = useCallback(
-    (imageId: string | null, failed = false) => {
-      const expected = currentImage.current;
-      if (
-        !failed &&
-        expected &&
-        ((shownImage.current?.imageId === expected.imageId &&
-          shownImage.current?.pngBase64 === expected.pngBase64) ||
-          readyInFlight.current === expected)
-      )
-        return;
-      readyInFlight.current = expected;
-      void (async () => {
-        if (!failed && expected) {
-          const original = picture.current;
-          if (!original) throw new Error("截图尚未解码完成，请重试。");
-          await original.decode();
+  const ready = useCallback((imageId: string | null, failed = false) => {
+    const expected = currentImage.current;
+    if (
+      !failed &&
+      expected &&
+      ((shownImage.current?.imageId === expected.imageId &&
+        shownImage.current?.pngBase64 === expected.pngBase64) ||
+        readyInFlight.current === expected)
+    )
+      return;
+    readyInFlight.current = expected;
+    void (async () => {
+      if (!failed && expected) {
+        const original = picture.current;
+        if (!original) throw new Error("截图尚未解码完成，请重试。");
+        await original.decode();
+        if (!mounted.current || currentImage.current !== expected) return;
+        if (
+          original.naturalWidth !== expected.width ||
+          original.naturalHeight !== expected.height
+        )
+          throw new Error("截图原始尺寸与解码图片不一致，请重新打开截图。");
+        if (
+          expected.physicalPixels &&
+          appliedRatio.current !== window.devicePixelRatio
+        ) {
+          appliedRatio.current = window.devicePixelRatio;
+          flushSync(() => setPixelRatio(window.devicePixelRatio));
+        }
+        annotations.current?.prepare();
+        if (expected.physicalPixels && expected.layout) {
+          const layout = expected.layout;
+          await invoke("image_prepare", { imageId: expected.imageId });
           if (!mounted.current || currentImage.current !== expected) return;
-          if (
-            original.naturalWidth !== expected.width ||
-            original.naturalHeight !== expected.height
-          )
-            throw new Error("截图原始尺寸与解码图片不一致，请重新打开截图。");
-          if (
-            expected.physicalPixels &&
-            appliedRatio.current !== window.devicePixelRatio
-          ) {
-            appliedRatio.current = window.devicePixelRatio;
-            flushSync(() => setPixelRatio(window.devicePixelRatio));
-          }
-          annotations.current?.prepare();
-          if (!pinned && expected.physicalPixels && expected.layout) {
-            const layout = expected.layout;
-            await invoke("image_prepare", { imageId: expected.imageId });
-            if (!mounted.current || currentImage.current !== expected) return;
-            const deadline = performance.now() + 2000;
-            while (mounted.current && currentImage.current === expected) {
-              const ratio = window.devicePixelRatio;
-              if (appliedRatio.current !== ratio) {
-                flushSync(() => setPixelRatio(ratio));
-                appliedRatio.current = ratio;
-              }
-              const bounds = original.getBoundingClientRect();
-              const tolerance = Math.max(1, ratio / 2);
-              if (
-                window.devicePixelRatio === ratio &&
-                Math.abs(window.innerWidth * ratio - layout.window[2]) <=
-                  tolerance &&
-                Math.abs(window.innerHeight * ratio - layout.window[3]) <=
-                  tolerance &&
-                Math.abs(bounds.width * ratio - layout.image[2]) <= tolerance &&
-                Math.abs(bounds.height * ratio - layout.image[3]) <= tolerance
-              )
-                break;
-              if (performance.now() >= deadline)
-                throw new Error("截图显示比例尚未稳定，请重新打开截图。");
-              // Hidden WebViews may pause rAF; retry only an actual layout mismatch.
-              await new Promise((resolve) => setTimeout(resolve, 16));
+          const deadline = performance.now() + 2000;
+          while (mounted.current && currentImage.current === expected) {
+            const ratio = window.devicePixelRatio;
+            if (appliedRatio.current !== ratio) {
+              flushSync(() => setPixelRatio(ratio));
+              appliedRatio.current = ratio;
             }
+            const bounds = original.getBoundingClientRect();
+            const tolerance = Math.max(1, ratio / 2);
+            if (
+              window.devicePixelRatio === ratio &&
+              Math.abs(window.innerWidth * ratio - layout.window[2]) <=
+                tolerance &&
+              Math.abs(window.innerHeight * ratio - layout.window[3]) <=
+                tolerance &&
+              Math.abs(bounds.width * ratio - layout.image[2]) <= tolerance &&
+              Math.abs(bounds.height * ratio - layout.image[3]) <= tolerance
+            )
+              break;
+            if (performance.now() >= deadline)
+              throw new Error("截图显示比例尚未稳定，请重新打开截图。");
+            // Hidden WebViews may pause rAF; retry only an actual layout mismatch.
+            await new Promise((resolve) => setTimeout(resolve, 16));
           }
         }
-        if (!mounted.current || (expected && currentImage.current !== expected))
-          return;
-        flushSync(() => setPreparing(false));
-        await invoke("image_ready", {
-          imageId,
-          ...(failed && { failed: true }),
-        });
-        shownImage.current = expected;
-        if (mounted.current && currentImage.current === expected)
-          surface.current?.focus({ preventScroll: true });
-      })()
-        .catch((cause: unknown) => {
-          if (mounted.current && currentId.current === imageId) {
-            setPreparing(false);
-            setError(String(cause));
-            setCanSkipCopy(imageId !== null);
-            if (!failed)
-              void invoke("image_ready", { imageId, failed: true }).catch(
-                () => {},
-              );
-          }
-        })
-        .finally(() => {
-          if (readyInFlight.current === expected)
-            readyInFlight.current = undefined;
-        });
-    },
-    [pinned],
-  );
+      }
+      if (!mounted.current || (expected && currentImage.current !== expected))
+        return;
+      flushSync(() => setPreparing(false));
+      await invoke("image_ready", {
+        imageId,
+        ...(failed && { failed: true }),
+      });
+      shownImage.current = expected;
+      if (mounted.current && currentImage.current === expected)
+        surface.current?.focus({ preventScroll: true });
+    })()
+      .catch((cause: unknown) => {
+        if (mounted.current && currentId.current === imageId) {
+          setPreparing(false);
+          setError(String(cause));
+          setCanSkipCopy(imageId !== null);
+          if (!failed)
+            void invoke("image_ready", { imageId, failed: true }).catch(
+              () => {},
+            );
+        }
+      })
+      .finally(() => {
+        if (readyInFlight.current === expected)
+          readyInFlight.current = undefined;
+      });
+  }, []);
 
   const refreshRecent = useCallback(
     (imageId: string | null) => {
@@ -526,11 +561,18 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     <div
       ref={surface}
       tabIndex={0}
-      className={`image-window ${pinned ? "pinned" : "editor"}`}
-      style={preparing ? { visibility: "hidden" } : undefined}
+      className={`image-window ${pinned ? "pinned" : "editor"} ${image?.physicalPixels && image.layout?.image[2] === image.width && image.layout.image[3] === image.height ? "source-pixels" : ""}`}
+      style={
+        {
+          ...(preparing && { visibility: "hidden" }),
+          "--source-width": `${image?.width ?? 0}px`,
+          "--source-height": `${image?.height ?? 0}px`,
+          "--source-scale": 1 / pixelRatio,
+        } as CSSProperties
+      }
       aria-label={
         pinned
-          ? "贴图，拖动移动，滚轮缩放，Esc 完成，右键打开操作栏，双击标注编辑"
+          ? "贴图，拖动移动，滚轮缩放，双击空白或 Esc 关闭，右键打开操作栏，双击标注编辑"
           : "截图操作"
       }
       onKeyDown={(event) => {
@@ -555,6 +597,16 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             setMessage("已复制图片。");
           });
         }
+      }}
+      onDoubleClick={(event) => {
+        if (
+          pinned &&
+          (event.target as HTMLElement).closest(".image-surface") &&
+          !(event.target as HTMLElement).closest(
+            "input,textarea,select,[contenteditable=true]",
+          )
+        )
+          close();
       }}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -638,33 +690,38 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         )}
       </div>
       {(!pinned || annotationOpen) && (
-        <div
-          className="image-controls"
-          style={toolbarStyle(image?.layout, image?.physicalPixels, pixelRatio)}
-        >
+        <>
           <div
-            className="image-toolbar"
-            role="toolbar"
-            aria-label="截图操作栏"
-            aria-busy={busy}
+            className={`image-controls ${image?.layout?.vertical ? "vertical" : "horizontal"}`}
+            data-side={
+              image?.layout?.vertical
+                ? image.layout.toolbar[0] < image.layout.image[0]
+                  ? "left"
+                  : "right"
+                : undefined
+            }
+            style={toolbarStyle(
+              image?.layout,
+              image?.physicalPixels,
+              pixelRatio,
+            )}
           >
-            <div className="annotation-primary" ref={setAnnotationControls} />
-            {(["png", "jpeg"] as const).map((format) => (
+            <div
+              className="image-toolbar"
+              role="toolbar"
+              aria-label="截图操作栏"
+              aria-busy={busy}
+            >
+              <div className="annotation-primary" ref={setAnnotationControls} />
               <IconButton
-                key={format}
-                label={format === "png" ? "保存 PNG" : "保存 JPG"}
-                path={
-                  format === "png"
-                    ? "M4 3h13l3 3v15H4z M8 3v6h8V3 M8 21v-7h8v7"
-                    : "M12 3v12 m-5-5 5 5 5-5 M4 17v4h16v-4"
-                }
+                label="保存"
+                path="M5 3h12l3 3v15H4V3z M8 3v6h8V3 M8 21v-7h8v7"
                 disabled={!image || busy}
                 onClick={() =>
                   void run(async () => {
                     await flushAnnotations();
                     if (
                       await invoke<boolean>("save_preview", {
-                        format,
                         imageId: currentId.current,
                       })
                     )
@@ -672,72 +729,87 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                   })
                 }
               />
-            ))}
-            <IconButton
-              label="贴图"
-              path="m9 3 6 0 -1 6 4 4v2H6v-2l4-4z M12 15v7"
-              disabled={!image || busy}
-              onClick={() =>
-                void run(async () => {
-                  await flushAnnotations();
-                  if (pinned) {
-                    await setPinToolbar(false);
-                  } else
-                    await invoke("pin_preview", { imageId: currentId.current });
-                })
-              }
-            />
-            <IconButton
-              label="完成"
-              path="m5 12 4 4L19 6"
-              disabled={busy}
-              onClick={() => close()}
-            />
-            {canSkipCopy && error && (
               <IconButton
-                label="不复制直接完成"
-                path="M9 5H4v14h5 M12 8l4 4-4 4 M8 12h13"
-                disabled={busy}
-                onClick={() => close(true)}
+                label="贴图"
+                path="m9 3 6 0 -1 6 4 4v2H6v-2l4-4z M12 15v7"
+                disabled={!image || busy}
+                onClick={() =>
+                  void run(async () => {
+                    await flushAnnotations();
+                    if (pinned) {
+                      await setPinToolbar(false);
+                    } else
+                      await invoke("pin_preview", {
+                        imageId: currentId.current,
+                      });
+                  })
+                }
               />
-            )}
-            {!image && error && (
               <IconButton
-                label="重新读取"
-                path="M20 7v5h-5 M20 12a8 8 0 1 0-2 6"
+                label="完成"
+                path="m5 12 4 4L19 6"
                 disabled={busy}
-                onClick={() => setRetry((value) => value + 1)}
+                onClick={() => close()}
               />
-            )}
+            </div>
           </div>
-          <div className="annotation-settings-host" ref={setSettingsControls} />
           <div
-            className={`image-feedback ${error || message || recent?.pending || recent?.retryable || recent?.warning ? "has-feedback" : ""}`}
-            aria-live="polite"
-          >
-            {error ? (
-              <span className="error" role="alert">
-                {error}
-              </span>
-            ) : (
-              <span role="status">
-                {message || (!image ? "正在读取截图…" : "")}
-                {recent?.pending
-                  ? " · 正在暂存截图…"
-                  : recent?.retryable
-                    ? " · 暂存失败，请在近期图片中重试。"
-                    : recent?.warning
-                      ? ` · ${recent.warning}`
-                      : ""}
-              </span>
+            className="image-options"
+            style={toolbarStyle(
+              image?.layout,
+              image?.physicalPixels,
+              pixelRatio,
+              true,
             )}
+          >
+            <div
+              className="annotation-settings-host"
+              ref={setSettingsControls}
+            />
+            <div
+              className={`image-feedback ${error || message || recent?.pending || recent?.retryable || recent?.warning ? "has-feedback" : ""}`}
+              aria-live="polite"
+            >
+              {error ? (
+                <span className="error" role="alert">
+                  {error}
+                </span>
+              ) : (
+                <span role="status">
+                  {message || (!image ? "正在读取截图…" : "")}
+                  {recent?.pending
+                    ? " · 正在暂存截图…"
+                    : recent?.retryable
+                      ? " · 暂存失败，请在近期图片中重试。"
+                      : recent?.warning
+                        ? ` · ${recent.warning}`
+                        : ""}
+                </span>
+              )}
+              {canSkipCopy && error && (
+                <IconButton
+                  label="不复制直接完成"
+                  path="M9 5H4v14h5 M12 8l4 4-4 4 M8 12h13"
+                  disabled={busy}
+                  onClick={() => close(true)}
+                />
+              )}
+              {!image && error && (
+                <IconButton
+                  label="重新读取"
+                  path="M20 7v5h-5 M20 12a8 8 0 1 0-2 6"
+                  disabled={busy}
+                  onClick={() => setRetry((value) => value + 1)}
+                />
+              )}
+            </div>
           </div>
-        </div>
+        </>
       )}
       {pinned &&
         !annotationOpen &&
-        zoomPercent !== undefined &&
-        zoomPercent !== 100 && (
+        zoomVisible &&
+        zoomPercent !== undefined && (
           <output className="pin-zoom" aria-label="贴图缩放比例">
             {Math.round(zoomPercent)}%
           </output>

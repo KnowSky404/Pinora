@@ -569,6 +569,17 @@ fn watchdog_should_restore(
     pending != 0 && pending == active && pending == current && !quitting && !discarded
 }
 
+fn image_only_layout(size: [u32; 2], scale: f64) -> EditorLayout {
+    let [width, height] = size.map(|value| f64::from(value) / scale);
+    EditorLayout {
+        window: [0.0, 0.0, width, height],
+        image: [0.0, 0.0, width, height],
+        toolbar: [0.0; 4],
+        panel: [0.0; 4],
+        vertical: false,
+    }
+}
+
 #[tauri::command]
 pub async fn image_init(window: WebviewWindow) -> Result<Option<ImageResponse>, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -635,13 +646,25 @@ pub async fn image_init(window: WebviewWindow) -> Result<Option<ImageResponse>, 
                     .lock()
                     .map_err(|_| "Image layout unavailable")?
             } else {
-                window
+                let layout = window
                     .state::<ImageWindows>()
                     .pins
                     .lock()
                     .map_err(|_| "Pin state unavailable")?
                     .get(window.label())
-                    .and_then(|pin| pin.layout)
+                    .ok_or("贴图已经关闭。")?
+                    .layout;
+                if let Some(layout) = layout {
+                    Some(layout)
+                } else {
+                    let size = window.inner_size().map_err(|error| error.to_string())?;
+                    let divisor = if cfg!(target_os = "windows") {
+                        1.0
+                    } else {
+                        window.scale_factor().map_err(|error| error.to_string())?
+                    };
+                    Some(image_only_layout([size.width, size.height], divisor))
+                }
             },
             image_id,
             image,
@@ -750,8 +773,7 @@ pub async fn image_ready(
             return Err(error);
         }
         if window.label() == "editor" {
-            // The decoded image now covers the selection at its original pixels and position.
-            crate::selection::dismiss(window.app_handle())?;
+            // Keep the dimmed frozen desktop while the result toolbar remains open.
             let windows = window.state::<ImageWindows>();
             let generation = windows.editor_generation.load(Ordering::Acquire);
             crate::diagnostics::record(&format!("editor.shown image_id={generation}"));
@@ -1279,16 +1301,32 @@ pub async fn open_preview(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub async fn image_prepare(window: WebviewWindow, image_id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        if window.label() != "editor" {
-            return Err("Screenshot window required".into());
-        }
         let capture = window.state::<CaptureState>();
         let _gate = capture
             .gate
             .lock()
             .map_err(|_| "Capture state unavailable")?;
-        check_editor_generation(&window, Some(&image_id))?;
+        if window.label() == "editor" {
+            check_editor_generation(&window, Some(&image_id))?;
+        } else if window.label().starts_with("pin-") && image_id == window.label() {
+            image_for(&window)?;
+        } else {
+            return Err("图片窗口身份无效。".into());
+        }
         let windows = window.state::<ImageWindows>();
+        if window.label().starts_with("pin-") {
+            window.set_zoom(1.0).map_err(|error| error.to_string())?;
+            window.show().map_err(|error| error.to_string())?;
+            let zoom = windows
+                .pins
+                .lock()
+                .map_err(|_| "Pin state unavailable")?
+                .get(window.label())
+                .ok_or("贴图已经关闭。")?
+                .zoom;
+            place_physical_window(&window, zoom.position, zoom.size)?;
+            return Ok(());
+        }
         let pending = windows.editor_pending.load(Ordering::Acquire);
         if pending == 0 || pending != windows.editor_generation.load(Ordering::Acquire) {
             return Err("截图已关闭，请重新打开截图。".into());
@@ -1349,7 +1387,7 @@ pub async fn set_image_toolbar(
             .map_err(|_| "Pin state unavailable")?
             .get(window.label())
             .and_then(|pin| pin.layout);
-        if old.is_some() == open {
+        if old.is_some() && open {
             return Ok(old);
         }
         let scale = window.scale_factor().map_err(|error| error.to_string())?;
@@ -1415,7 +1453,9 @@ pub async fn set_image_toolbar(
             .get_mut(window.label())
             .ok_or("贴图已经关闭。")?
             .layout = layout;
-        Ok(layout)
+        Ok(Some(layout.unwrap_or_else(|| {
+            image_only_layout([area.width, area.height], divisor)
+        })))
     })
     .await
     .map_err(|error| error.to_string())?

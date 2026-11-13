@@ -29,7 +29,7 @@ body:has(.image-window) {
   position: relative;
 }
 .image-controls {
-  flex: 0 0 176px;
+  flex: 0 0 36px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -39,15 +39,15 @@ body:has(.image-window) {
 }
 .image-toolbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 2px;
   justify-content: center;
   width: fit-content;
   max-width: 100%;
   margin: 0 auto;
-  padding: 5px;
+  padding: 4px;
   border: 1px solid #dce6df;
-  border-radius: 10px;
+  border-radius: 7px;
   background: #fff;
   box-shadow: 0 3px 10px rgb(0 0 0 / 15%);
 }
@@ -55,9 +55,10 @@ body:has(.image-window) {
   position: relative;
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 32px;
-  padding: 5px;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 4px;
   border: 0;
   flex-shrink: 0;
 }
@@ -128,8 +129,9 @@ body:has(.image-window) {
 }
 .pin-zoom {
   position: absolute;
-  right: 6px;
-  bottom: 6px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
   max-width: calc(100% - 12px);
   overflow: hidden;
   border-radius: 6px;
@@ -165,9 +167,9 @@ body:has(.image-window) {
 }
 .annotation-controls {
   min-height: 0;
-  max-height: 118px;
+  max-height: 96px;
   overflow: auto;
-  width: min(344px, 100%);
+  width: 100%;
   margin: 0 auto;
   border: 1px solid #dce6df;
   border-radius: 8px;
@@ -187,9 +189,10 @@ body:has(.image-window) {
   position: relative;
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  padding: 5px;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 4px;
   border: 1px solid transparent;
 }
 .annotation-tools button[aria-pressed="true"],
@@ -250,4 +253,68 @@ body:has(.image-window) {
 .image-surface:has(.annotation-canvas[data-painted="true"]:not([hidden]))
   > img {
   visibility: hidden;
+}
+
+.image-controls {
+  padding: 0;
+  pointer-events: none;
+}
+.image-toolbar {
+  box-sizing: border-box;
+  pointer-events: auto;
+  overflow: visible;
+  scrollbar-width: thin;
+}
+.image-controls.vertical .image-toolbar {
+  flex-direction: column;
+  max-height: 100%;
+}
+.image-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  pointer-events: none;
+}
+.annotation-settings-host,
+.image-feedback.has-feedback {
+  pointer-events: auto;
+}
+.image-options:not(:has(.annotation-controls)):not(:has(.has-feedback)) {
+  visibility: hidden;
+}
+
+/* Scale the source bitmap in the compositor, avoiding CSS size rounding at fractional DPR. */
+.source-pixels .image-surface img,
+.source-pixels .annotation-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--source-width);
+  height: var(--source-height);
+  object-fit: fill;
+  transform-origin: top left;
+  transform: scale(var(--source-scale));
+}
+
+.image-controls.vertical .icon-tooltip {
+  top: 50%;
+  bottom: auto;
+  left: auto;
+  right: calc(100% + 8px);
+  transform: translateY(-50%);
+}
+.image-controls.vertical[data-side="left"] .icon-tooltip {
+  left: calc(100% + 8px);
+  right: auto;
+}
+@media (max-width: 263px) {
+  .image-controls.horizontal .image-toolbar {
+    overflow: auto;
+  }
+}
+@media (max-height: 263px) {
+  .image-controls.vertical .image-toolbar {
+    overflow: auto;
+  }
 }

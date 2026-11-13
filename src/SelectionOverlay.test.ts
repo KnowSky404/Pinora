@@ -192,7 +192,7 @@ it("cancels pending frames on pointer cancellation, Escape and unmount", async (
   expect(frames.size).toBe(0);
 });
 
-it("dims only outside the selected pixels and removes the mask on submission", async () => {
+it("dims outside selected pixels and keeps a full dimmed backdrop on submission", async () => {
   await mount();
   const mask = () => container.querySelector(".selection-mask path")!;
   expect(mask().getAttribute("fill-opacity")).toBe("0.4");
@@ -217,7 +217,7 @@ it("dims only outside the selected pixels and removes the mask on submission", a
   await act(async () =>
     root?.render(createElement(SelectionOverlay, { ...props, locked: true })),
   );
-  expect(container.querySelector(".selection-mask")).toBeNull();
+  expect(mask().getAttribute("d")).toBe("M0 0H20V10H0Z");
   expect(container.querySelector(".selection-box")).toBeNull();
 });
 
