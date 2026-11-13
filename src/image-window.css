@@ -3,6 +3,7 @@ body:has(.image-window) {
   background: transparent;
 }
 .image-window {
+  position: relative;
   height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -10,6 +11,7 @@ body:has(.image-window) {
   overflow: hidden;
 }
 .image-surface {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -25,33 +27,33 @@ body:has(.image-window) {
   object-fit: contain;
   display: block;
 }
-.editor {
-  position: relative;
-}
 .image-controls {
   flex: 0 0 36px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 0 4px;
   min-width: 0;
   min-height: 0;
+  pointer-events: none;
+  z-index: 2;
 }
 .image-toolbar {
   display: flex;
-  flex-wrap: nowrap;
-  gap: 2px;
+  align-items: center;
   justify-content: center;
-  width: fit-content;
-  max-width: 100%;
-  margin: 0 auto;
+  gap: 2px;
+  width: 100%;
+  margin: 0;
   padding: 4px;
-  border: 1px solid #dce6df;
-  border-radius: 7px;
+  border: 1px solid #c8d7ce;
+  border-radius: 5px;
   background: #fff;
-  box-shadow: 0 3px 10px rgb(0 0 0 / 15%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
+  pointer-events: auto;
 }
-.image-toolbar button {
+.image-controls.vertical .image-toolbar {
+  flex-direction: column;
+  height: 100%;
+}
+.image-toolbar button,
+.annotation-tools button {
   position: relative;
   display: grid;
   place-items: center;
@@ -59,16 +61,17 @@ body:has(.image-window) {
   height: 26px;
   min-height: 26px;
   padding: 4px;
-  border: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
   flex-shrink: 0;
 }
 .icon-tooltip {
   display: none;
   position: absolute;
-  top: calc(100% + 12px);
+  top: calc(100% + 8px);
   left: 50%;
   transform: translateX(-50%);
-  z-index: 2;
+  z-index: 5;
   white-space: nowrap;
   padding: 4px 8px;
   border-radius: 5px;
@@ -78,7 +81,9 @@ body:has(.image-window) {
   pointer-events: none;
 }
 .image-toolbar button:hover .icon-tooltip,
-.image-toolbar button:focus-visible .icon-tooltip {
+.image-toolbar button:focus-visible .icon-tooltip,
+.annotation-tools button:hover .icon-tooltip,
+.annotation-tools button:focus-visible .icon-tooltip {
   display: block;
 }
 .image-toolbar button:first-child .icon-tooltip {
@@ -90,6 +95,130 @@ body:has(.image-window) {
   right: 0;
   transform: none;
 }
+.image-controls.vertical .icon-tooltip {
+  top: 50%;
+  left: auto;
+  right: calc(100% + 8px);
+  transform: translateY(-50%);
+}
+.image-controls.vertical[data-side="left"] .icon-tooltip {
+  left: calc(100% + 8px);
+  right: auto;
+}
+.annotation-primary {
+  display: contents;
+}
+.image-options {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.image-options[data-placement="above"] {
+  justify-content: flex-end;
+}
+.annotation-settings-host {
+  min-height: 0;
+  pointer-events: auto;
+}
+.annotation-controls,
+.pin-settings,
+.ocr-panel,
+.image-feedback.has-feedback {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid #c8d7ce;
+  border-radius: 3px;
+  background: #fff;
+  color: #20382f;
+  font-size: 11px;
+  line-height: 1.35;
+  pointer-events: auto;
+  flex: 0 0 auto;
+}
+.annotation-controls,
+.annotation-tools,
+.annotation-settings,
+.pin-settings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.annotation-settings {
+  flex: 1;
+}
+.annotation-settings label,
+.pin-settings label {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 3px;
+}
+.image-window .annotation-settings input,
+.image-window .annotation-settings select,
+.ocr-panel button {
+  height: 26px;
+  min-height: 26px;
+  min-width: 0;
+  margin: 0;
+  padding: 2px 4px;
+  border-radius: 3px;
+  font-size: 11px;
+}
+.annotation-settings input {
+  width: 46px;
+}
+.annotation-settings input[type="color"] {
+  width: 30px;
+  padding: 1px;
+}
+.annotation-settings select {
+  max-width: 132px;
+  flex: 1;
+}
+.annotation-tools button[aria-pressed="true"],
+.image-toolbar button[aria-pressed="true"] {
+  border-color: #3b7d59;
+  background: #e4f2e9;
+}
+.annotation-error,
+.ocr-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: #a12b2b;
+  overflow-wrap: anywhere;
+}
+.annotation-inline-text {
+  user-select: text;
+}
+.image-surface:has(.annotation-canvas[data-painted="true"]:not([hidden]))
+  > img {
+  visibility: hidden;
+}
+.annotation-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  cursor: crosshair;
+}
+/* Keep source pixels exact at fractional DPI; only viewport dimensions are quantized. */
+.source-pixels .image-surface img,
+.source-pixels .annotation-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--source-width);
+  height: var(--source-height);
+  object-fit: fill;
+  transform-origin: top left;
+  transform: scale(var(--source-scale));
+}
 .image-feedback {
   position: absolute;
   width: 1px;
@@ -99,20 +228,9 @@ body:has(.image-window) {
 }
 .image-feedback.has-feedback {
   position: static;
-  width: auto;
   height: auto;
-  max-height: 72px;
-  overflow: auto;
   clip-path: none;
-  order: 3;
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: #fff;
-  font-size: 12px;
-  line-height: 1.5;
-  text-align: center;
+  overflow-wrap: anywhere;
 }
 .pin-error {
   position: absolute;
@@ -122,10 +240,7 @@ body:has(.image-window) {
   color: #9a2828;
   padding: 8px;
   font-size: 12px;
-}
-
-.pinned {
-  position: relative;
+  z-index: 3;
 }
 .pin-zoom {
   position: absolute;
@@ -142,216 +257,18 @@ body:has(.image-window) {
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
   pointer-events: none;
-}
-
-.image-surface {
-  position: relative;
-}
-.annotation-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  cursor: crosshair;
-}
-.annotation-canvas[hidden] {
-  display: none;
-}
-.annotation-primary {
-  display: contents;
-}
-.annotation-settings-host {
-  min-height: 0;
-  overflow: auto;
-}
-.annotation-controls {
-  min-height: 0;
-  max-height: 96px;
-  overflow: auto;
-  width: 100%;
-  margin: 0 auto;
-  border: 1px solid #dce6df;
-  border-radius: 8px;
-  padding: 5px;
-  background: #fff;
-  color: #20382f;
-  font-size: 11px;
-  line-height: 1.35;
-}
-.annotation-tools,
-.annotation-settings {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-}
-.annotation-tools button {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  min-height: 26px;
-  padding: 4px;
-  border: 1px solid transparent;
-}
-.annotation-tools button[aria-pressed="true"],
-.image-toolbar button[aria-pressed="true"] {
-  border-color: #3b7d59;
-  background: #e4f2e9;
-}
-.annotation-settings {
-  min-height: 29px;
-  flex-wrap: wrap;
-  margin-top: 3px;
-}
-.annotation-settings label {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-.annotation-controls .annotation-settings input {
-  box-sizing: border-box;
-  width: 56px;
-  height: 24px;
-  min-height: 24px;
-  min-width: 0;
-  margin: 0;
-  padding: 2px 4px;
-  font-size: 11px;
-}
-.annotation-settings input[type="color"] {
-  width: 30px;
-  padding: 1px;
-}
-.annotation-settings input[list] {
-  width: 105px;
-}
-.annotation-error {
-  margin: 3px 0 0;
-  font-size: 11px;
-}
-.annotation-error {
-  color: #a12b2b;
-  max-height: 30px;
-  overflow: auto;
-}
-
-.image-window:has(.annotation-controls) .icon-tooltip {
-  top: auto;
-  bottom: calc(100% + 8px);
-}
-
-.annotation-controls button:hover .icon-tooltip,
-.annotation-controls button:focus-visible .icon-tooltip {
-  display: block;
-}
-.annotation-inline-text {
-  user-select: text;
-}
-
-.image-surface:has(.annotation-canvas[data-painted="true"]:not([hidden]))
-  > img {
-  visibility: hidden;
-}
-
-.image-controls {
-  padding: 0;
-  pointer-events: none;
-}
-.image-toolbar {
-  box-sizing: border-box;
-  pointer-events: auto;
-  overflow: visible;
-  scrollbar-width: thin;
-}
-.image-controls.vertical .image-toolbar {
-  flex-direction: column;
-  max-height: 100%;
-}
-.image-options {
-  overflow: auto;
-  scrollbar-width: thin;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-height: 0;
-  pointer-events: none;
-}
-.annotation-settings-host,
-.image-feedback.has-feedback {
-  pointer-events: auto;
-}
-.image-options:not(:has(.annotation-controls)):not(:has(.has-feedback)):not(
-    :has(.pin-settings)
-  ):not(:has(.ocr-panel)) {
-  visibility: hidden;
-}
-
-/* Scale the source bitmap in the compositor, avoiding CSS size rounding at fractional DPR. */
-.source-pixels .image-surface img,
-.source-pixels .annotation-canvas {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: var(--source-width);
-  height: var(--source-height);
-  object-fit: fill;
-  transform-origin: top left;
-  transform: scale(var(--source-scale));
-}
-
-.image-controls.vertical .icon-tooltip {
-  top: 50%;
-  bottom: auto;
-  left: auto;
-  right: calc(100% + 8px);
-  transform: translateY(-50%);
-}
-.image-controls.vertical[data-side="left"] .icon-tooltip {
-  left: calc(100% + 8px);
-  right: auto;
-}
-@media (max-width: 263px) {
-  .image-controls.horizontal .image-toolbar {
-    overflow: auto;
-  }
-}
-@media (max-height: 263px) {
-  .image-controls.vertical .image-toolbar {
-    overflow: auto;
-  }
-}
-
-.pin-settings,
-.ocr-panel {
-  pointer-events: auto;
-  background: white;
-  border: 1px solid #dce6df;
-  border-radius: 6px;
-  padding: 6px;
-  font-size: 12px;
-  flex: 0 0 auto;
-}
-.pin-settings {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-.pin-settings label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  z-index: 4;
 }
 .pin-settings input[type="range"] {
   width: 88px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
 }
 .ocr-panel {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: 0;
 }
 .ocr-heading,
 .ocr-actions {
@@ -363,37 +280,19 @@ body:has(.image-window) {
 .ocr-panel textarea {
   width: 100%;
   box-sizing: border-box;
-  min-height: 52px;
-  max-height: 240px;
-  resize: vertical;
+  height: 40px;
+  min-height: 0;
+  resize: none;
   user-select: text;
   font-size: 12px;
 }
-.ocr-panel button {
-  min-height: 22px;
-  padding: 2px 6px;
-  font-size: 12px;
-}
-.annotation-settings-host[hidden] {
-  display: none;
-}
-
-@media (max-width: 300px) {
+@media (max-width: 319px) {
   .image-controls.horizontal .image-toolbar {
-    overflow: auto;
-    justify-content: flex-start;
+    flex-wrap: wrap;
   }
 }
-@media (max-height: 300px) {
+@media (max-height: 319px) {
   .image-controls.vertical .image-toolbar {
-    overflow: auto;
+    flex-wrap: wrap;
   }
-}
-
-.ocr-error {
-  margin: 0;
-  max-height: 40px;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  font-size: 12px;
 }

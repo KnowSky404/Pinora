@@ -14,6 +14,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Capture, SelectionBorder } from "./contracts";
 import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
+import { saveTimestamp } from "./output";
 import "./image-window.css";
 
 type ImageLayout = {
@@ -67,8 +68,8 @@ function toolbarStyle(
   if (!rect) return;
   if (!physicalPixels) return layoutStyle(layout, rect);
   const vertical = !!layout.vertical;
-  const barWidth = Math.min(vertical ? 36 : 292, window.innerWidth);
-  const barHeight = Math.min(vertical ? 292 : 36, window.innerHeight);
+  const barWidth = Math.min(vertical ? 36 : 320, window.innerWidth);
+  const barHeight = Math.min(vertical ? 320 : 36, window.innerHeight);
   const clamp = (value: number, maximum: number) =>
     Math.max(0, Math.min(value, maximum));
   const barLeft = clamp(
@@ -81,15 +82,15 @@ function toolbarStyle(
   );
   let [left, top, width, height] = [barLeft, barTop, barWidth, barHeight];
   if (panel) {
-    const before = Math.max(0, (vertical ? barLeft : barTop) - 6);
+    const before = Math.max(0, vertical ? barLeft : barTop);
     const after = Math.max(
       0,
       vertical
-        ? window.innerWidth - barLeft - barWidth - 6
-        : window.innerHeight - barTop - barHeight - 6,
+        ? window.innerWidth - barLeft - barWidth
+        : window.innerHeight - barTop - barHeight,
     );
     width = Math.min(
-      292,
+      320,
       rect[2] / pixelRatio,
       vertical ? Math.max(before, after) : window.innerWidth,
     );
@@ -104,11 +105,11 @@ function toolbarStyle(
       : rect[1] < layout.toolbar[1];
     const useBefore = (preferBefore && before >= extent) || after < extent;
     if (vertical) {
-      left = useBefore ? barLeft - 6 - width : barLeft + barWidth + 6;
+      left = useBefore ? barLeft - width : barLeft + barWidth;
       top = clamp(rect[1] / pixelRatio, window.innerHeight - height);
     } else {
       left = clamp(rect[0] / pixelRatio, window.innerWidth - width);
-      top = useBefore ? barTop - 6 - height : barTop + barHeight + 6;
+      top = useBefore ? barTop - height : barTop + barHeight;
     }
   }
   return {
@@ -150,6 +151,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [ocrOpen, setOcrOpen] = useState(false);
   const ocrSequence = useRef(0);
   const [opacity, setOpacity] = useState(100);
+  const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
+  const copiedText = useRef(false);
+  const [feedbackKind, setFeedbackKind] = useState<"zoom" | "opacity">("zoom");
   const [snap, setSnap] = useState(true);
   const [zoomError, setZoomError] = useState("");
   const [zoomPercent, setZoomPercent] = useState<number>();
@@ -212,14 +216,27 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       throw new Error("截图已更新，请等待新图片加载后重试。");
   }, []);
 
+  const copyOcr = () =>
+    void run(async () => {
+      if (!ocr || ocr.imageId !== currentId.current || !ocr.text) return;
+      setOcrError("");
+      const requested = currentId.current;
+      await invoke("copy_text", { text: ocr.text, imageId: requested });
+      if (!mounted.current || currentId.current !== requested) return;
+      copiedText.current = true;
+      setMessage("已复制文字。");
+    }, setOcrError);
+
   const recognize = () =>
     void run(async () => {
       const requested = currentId.current;
       const sequence = ++ocrSequence.current;
       setOcrError("");
       setOcrOpen(true);
+      setPinSettingsOpen(false);
       setOcr(undefined);
       await flushAnnotations();
+      annotations.current?.deselect();
       const result = await invoke<{ text: string }>("recognize_text", {
         imageId: requested,
       });
@@ -243,7 +260,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           else
             await invoke("close_image", {
               imageId: requestedId,
-              skipCopy,
+              skipCopy: skipCopy || copiedText.current,
             });
         } catch (cause) {
           if (!pinned && currentId.current !== requestedId) return;
@@ -273,7 +290,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   }, []);
 
   useEffect(() => {
-    if (!pinned || annotationOpen) return;
+    if (!pinned) return;
     const element = surface.current;
     let active = true;
     let delta = 0;
@@ -309,10 +326,21 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }
     }
     function wheel(event: WheelEvent) {
-      event.preventDefault();
       if (!Number.isFinite(event.deltaY) || event.deltaY === 0) return;
+      const overImage = (event.target as HTMLElement).closest(".image-surface");
+      if (!overImage || (!event.ctrlKey && annotationOpen)) return;
+      event.preventDefault();
       clearTimeout(hideTimer);
       setZoomVisible(true);
+      if (event.ctrlKey) {
+        setFeedbackKind("opacity");
+        setOpacity((value) =>
+          Math.max(20, Math.min(100, value + (event.deltaY < 0 ? 5 : -5))),
+        );
+        hideTimer = setTimeout(() => setZoomVisible(false), 700);
+        return;
+      }
+      setFeedbackKind("zoom");
       const unit =
         event.deltaMode === 1
           ? 16
@@ -456,19 +484,23 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               appliedRatio.current = ratio;
             }
             const bounds = original.getBoundingClientRect();
-            const tolerance = Math.max(1, ratio / 2);
+            // WebView2 quantizes the viewport to whole CSS pixels; the bitmap does not.
+            const viewportTolerance = ratio + 1 / 64;
+            const tolerance = 1;
             if (
               window.devicePixelRatio === ratio &&
               Math.abs(window.innerWidth * ratio - layout.window[2]) <=
-                tolerance &&
+                viewportTolerance &&
               Math.abs(window.innerHeight * ratio - layout.window[3]) <=
-                tolerance &&
+                viewportTolerance &&
               Math.abs(bounds.width * ratio - layout.image[2]) <= tolerance &&
               Math.abs(bounds.height * ratio - layout.image[3]) <= tolerance
             )
               break;
             if (performance.now() >= deadline)
-              throw new Error("截图显示比例尚未稳定，请重新打开截图。");
+              throw new Error(
+                `截图显示比例尚未稳定，请重新打开截图。 viewport=${window.innerWidth}x${window.innerHeight} DPR=${ratio} image=${bounds.width}x${bounds.height} expected=${layout.window[2]}x${layout.window[3]}/${layout.image[2]}x${layout.image[3]}`,
+              );
             // Hidden WebViews may pause rAF; retry only an actual layout mismatch.
             await new Promise((resolve) => setTimeout(resolve, 16));
           }
@@ -491,9 +523,19 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           setError(String(cause));
           setCanSkipCopy(imageId !== null);
           if (!failed)
-            void invoke("image_ready", { imageId, failed: true }).catch(
-              () => {},
-            );
+            void invoke("image_ready", {
+              imageId,
+              failed: true,
+              ...(expected?.physicalPixels && {
+                viewport: [
+                  window.innerWidth,
+                  window.innerHeight,
+                  window.devicePixelRatio,
+                  picture.current?.getBoundingClientRect().width ?? 0,
+                  picture.current?.getBoundingClientRect().height ?? 0,
+                ],
+              }),
+            }).catch(() => {});
         }
       })
       .finally(() => {
@@ -569,6 +611,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           }
           setImageId(result.imageId ?? null);
           ++ocrSequence.current;
+          copiedText.current = false;
+          setPinSettingsOpen(false);
           setOcrOpen(false);
           setOcr(undefined);
           if (typeof result.error === "string") {
@@ -659,6 +703,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           ? "贴图，拖动移动，滚轮缩放，双击空白或 Esc 关闭，右键打开操作栏，双击标注编辑"
           : "截图操作"
       }
+      onClickCapture={(event) => {
+        if ((event.target as HTMLElement).closest(".annotation-primary")) {
+          ++ocrSequence.current;
+          setOcrOpen(false);
+          setPinSettingsOpen(false);
+        }
+      }}
       onKeyDown={(event) => {
         if (
           (event.target as HTMLElement).closest(
@@ -678,9 +729,14 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           event.key.toLowerCase() === "c"
         ) {
           event.preventDefault();
+          if (ocrOpen) {
+            copyOcr();
+            return;
+          }
           void run(async () => {
             await flushAnnotations();
             await invoke("copy_preview", { imageId: currentId.current });
+            copiedText.current = false;
             setMessage("已复制图片。");
           });
         }
@@ -801,6 +857,23 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               aria-busy={busy}
             >
               <div className="annotation-primary" ref={setAnnotationControls} />
+              {pinned && (
+                <IconButton
+                  label="贴图设置"
+                  path="M12 3v18 M3 8h18 M3 16h18 M8 5v6 M16 13v6"
+                  disabled={busy}
+                  aria-expanded={pinSettingsOpen}
+                  onClick={() => {
+                    void run(async () => {
+                      await flushAnnotations();
+                      annotations.current?.deselect();
+                      ++ocrSequence.current;
+                      setOcrOpen(false);
+                      setPinSettingsOpen((value) => !value);
+                    });
+                  }}
+                />
+              )}
               <IconButton
                 label="识别文字"
                 path="M3 8V3h5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5 M7 8h10 M12 8v9 M9 17h6"
@@ -818,6 +891,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                     if (
                       await invoke<boolean>("save_preview", {
                         imageId: currentId.current,
+                        timestamp: saveTimestamp(),
                       })
                     )
                       setMessage("图片已保存。");
@@ -850,6 +924,17 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           </div>
           <div
             className="image-options"
+            data-placement={
+              image?.layout?.vertical
+                ? image.layout.panel &&
+                  image.layout.panel[0] < image.layout.toolbar[0]
+                  ? "left"
+                  : "right"
+                : image?.layout?.panel &&
+                    image.layout.panel[1] < image.layout.toolbar[1]
+                  ? "above"
+                  : "below"
+            }
             style={toolbarStyle(
               image?.layout,
               image?.physicalPixels,
@@ -857,10 +942,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               true,
             )}
           >
-            {pinned && !ocrOpen && (
+            {pinned && pinSettingsOpen && !ocrOpen && (
               <div className="pin-settings">
-                <label>
-                  透明度{" "}
+                <label title="透明度（Ctrl+滚轮）">
+                  <span aria-hidden="true">◐</span>{" "}
                   <input
                     type="range"
                     aria-label="贴图透明度"
@@ -872,9 +957,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                   />{" "}
                   {opacity}%
                 </label>
-                <label>
+                <label title="边缘吸附">
                   <input
                     type="checkbox"
+                    aria-label="边缘吸附"
                     checked={snap}
                     disabled={busy}
                     onChange={(event) => {
@@ -925,13 +1011,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                   <button
                     type="button"
                     disabled={busy || !ocr?.text || ocr.imageId !== imageId}
-                    onClick={() =>
-                      void run(async () => {
-                        setOcrError("");
-                        await invoke("copy_text", { text: ocr?.text });
-                        setMessage("已复制文字。");
-                      }, setOcrError)
-                    }
+                    onClick={copyOcr}
                   >
                     复制文字
                   </button>
@@ -939,7 +1019,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               </section>
             )}
             <div
-              hidden={ocrOpen}
+              hidden={ocrOpen || pinSettingsOpen}
               className="annotation-settings-host"
               ref={setSettingsControls}
             />
@@ -986,11 +1066,17 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         </>
       )}
       {pinned &&
-        !annotationOpen &&
         zoomVisible &&
-        zoomPercent !== undefined && (
-          <output className="pin-zoom" aria-label="贴图缩放比例">
-            {Math.round(zoomPercent)}%
+        (feedbackKind === "opacity" || zoomPercent !== undefined) && (
+          <output
+            className="pin-zoom"
+            aria-label={
+              feedbackKind === "opacity" ? "贴图透明度" : "贴图缩放比例"
+            }
+          >
+            {feedbackKind === "opacity"
+              ? `透明度 ${opacity}%`
+              : `${Math.round(zoomPercent!)}%`}
           </output>
         )}
       {pinned && (error || zoomError) && (

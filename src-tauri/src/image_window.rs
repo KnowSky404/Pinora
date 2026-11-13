@@ -682,6 +682,7 @@ pub async fn image_ready(
     window: WebviewWindow,
     image_id: Option<String>,
     failed: Option<bool>,
+    viewport: Option<[f64; 5]>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = window.state::<CaptureState>();
@@ -719,6 +720,9 @@ pub async fn image_ready(
             };
             check_editor_generation(&window, Some(&image_id))?;
             if failed.unwrap_or(false) {
+                if let Some([width, height, ratio, image_width, image_height]) = viewport.filter(|values| values.iter().all(|value| value.is_finite() && *value >= 0.0)) {
+                    crate::diagnostics::record(&format!("editor.viewport.failed image_id={image_id} css={width}x{height} dpr={ratio} image_css={image_width}x{image_height}"));
+                }
                 crate::selection::dismiss(window.app_handle())?;
             }
         }

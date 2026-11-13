@@ -541,3 +541,73 @@ it("does not replace the source fallback when full-resolution painting fails its
   expect(original.naturalWidth).toBe(200);
   expect(original.decode).toHaveBeenCalledOnce();
 });
+
+it.each(["Delete", "Backspace"])(
+  "deletes a selected object with %s and restores it through undo/redo",
+  async (key) => {
+    await render([{ ...rectangle, tool: "text", text: "111" }]);
+    await pointer("pointerdown", 20, 20);
+    await pointer("pointerup", 20, 20);
+    await act(async () =>
+      host.querySelector("canvas")!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+    await act(async () => editor.current!.flush());
+    expect(native.invoke).toHaveBeenLastCalledWith(
+      "commit_annotations",
+      expect.objectContaining({ document: { operations: [] } }),
+    );
+    await act(async () => button("撤销标注").click());
+    await act(async () => editor.current!.flush());
+    expect(native.invoke).toHaveBeenLastCalledWith(
+      "commit_annotations",
+      expect.objectContaining({
+        document: { operations: [expect.objectContaining({ text: "111" })] },
+      }),
+    );
+    await act(async () => button("重做标注").click());
+    await act(async () => editor.current!.flush());
+    expect(native.invoke).toHaveBeenLastCalledWith(
+      "commit_annotations",
+      expect.objectContaining({ document: { operations: [] } }),
+    );
+  },
+);
+
+it("leaves deletion in text/parameter inputs and IME composition alone", async () => {
+  await render([rectangle]);
+  await pointer("pointerdown", 20, 20);
+  await pointer("pointerup", 20, 20);
+  const input = document.createElement("input");
+  controls.append(input);
+  await act(async () =>
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Delete",
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  await act(async () =>
+    host.querySelector("canvas")!.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Backspace",
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  await act(async () => editor.current!.flush());
+  expect(
+    native.invoke.mock.calls.some(
+      ([command]) => command === "commit_annotations",
+    ),
+  ).toBe(false);
+});

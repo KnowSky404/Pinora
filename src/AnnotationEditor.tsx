@@ -335,6 +335,34 @@ export const AnnotationEditor = forwardRef<
     },
   }));
 
+  useEffect(() => {
+    if (!open || busy || selected === null) return;
+    const remove = (event: KeyboardEvent) => {
+      if (event.key !== "Backspace" && event.key !== "Delete") return;
+      if (
+        event.isComposing ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        gesture.current ||
+        textEditRef.current ||
+        (event.target as HTMLElement).closest(
+          "input,textarea,select,[contenteditable=true]",
+        )
+      )
+        return;
+      event.preventDefault();
+      const next = currentAnnotations(historyRef.current).filter(
+        (_, index) => index !== selected,
+      );
+      change(next);
+      setSelected(null);
+      canvas.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("keydown", remove);
+    return () => document.removeEventListener("keydown", remove);
+  });
+
   const point = (event: { clientX: number; clientY: number }) =>
     imagePoint(
       { x: event.clientX, y: event.clientY },
@@ -376,6 +404,7 @@ export const AnnotationEditor = forwardRef<
             }
             event.stopPropagation();
             event.preventDefault();
+            event.currentTarget.focus({ preventScroll: true });
             finishText();
             const authorization = begin();
             void authorization.catch((cause: unknown) => {
@@ -550,15 +579,24 @@ export const AnnotationEditor = forwardRef<
             <foreignObject
               x={textEdit.annotation.start.x}
               y={textEdit.annotation.start.y}
-              width={Math.max(1, image.width - textEdit.annotation.start.x)}
+              width={Math.max(
+                1,
+                Math.min(
+                  image.width - textEdit.annotation.start.x,
+                  Math.max(
+                    textEdit.annotation.fontSize * 10,
+                    annotationBounds(textEdit.annotation).width + 8,
+                  ),
+                ),
+              )}
               height={Math.min(
                 image.height - textEdit.annotation.start.y,
                 Math.max(
-                  textEdit.annotation.fontSize * 2.4,
+                  textEdit.annotation.fontSize * 1.2 + 4,
                   textEdit.annotation.text.split("\n").length *
                     textEdit.annotation.fontSize *
                     1.2 +
-                    12,
+                    4,
                 ),
               )}
               style={{ pointerEvents: "auto" }}
@@ -582,7 +620,8 @@ export const AnnotationEditor = forwardRef<
                   color: textEdit.annotation.color,
                   font: annotationFont(textEdit.annotation),
                   lineHeight: 1.2,
-                  background: "rgb(255 255 255 / 80%)",
+                  background: "rgb(255 255 255 / 35%)",
+                  borderRadius: 2,
                 }}
                 onPointerDown={(event) => event.stopPropagation()}
                 onDoubleClick={(event) => event.stopPropagation()}
@@ -719,7 +758,6 @@ export const AnnotationEditor = forwardRef<
               <div className="annotation-settings">
                 {!effectActive && (
                   <label title="颜色">
-                    颜色
                     <input
                       type="color"
                       aria-label="标注颜色"
@@ -734,7 +772,6 @@ export const AnnotationEditor = forwardRef<
                 )}
                 {shapeActive && (
                   <label title="线宽">
-                    线宽
                     <input
                       type="number"
                       aria-label="标注线宽"
@@ -756,7 +793,6 @@ export const AnnotationEditor = forwardRef<
                 {tool === "text" && (
                   <>
                     <label title="字体">
-                      字体
                       <select
                         aria-label="标注字体"
                         value={fontFamily}
@@ -779,7 +815,6 @@ export const AnnotationEditor = forwardRef<
                       </select>
                     </label>
                     <label title="字号">
-                      字号
                       <input
                         type="number"
                         aria-label="标注字号"
@@ -801,25 +836,31 @@ export const AnnotationEditor = forwardRef<
                 )}
                 {effectActive && (
                   <>
-                    <label>
-                      模式
-                      <select
-                        aria-label="像素处理模式"
-                        value={effect}
-                        disabled={busy}
-                        onChange={(event) => {
-                          const value = event.target.value as "mosaic" | "blur";
-                          setEffect(value);
-                          setTool(value);
-                          updateStyle({ tool: value });
-                        }}
-                      >
-                        <option value="mosaic">马赛克</option>
-                        <option value="blur">模糊</option>
-                      </select>
-                    </label>
+                    <div
+                      className="annotation-tools"
+                      role="group"
+                      aria-label="像素处理模式"
+                    >
+                      {(["mosaic", "blur"] as const).map((value) => (
+                        <IconButton
+                          key={value}
+                          label={value === "mosaic" ? "像素马赛克" : "模糊"}
+                          path={
+                            value === "mosaic"
+                              ? "M3 3h6v6H3z M15 3h6v6h-6z M9 9h6v6H9z M3 15h6v6H3z M15 15h6v6h-6z"
+                              : "M4 7h16 M2 12h20 M4 17h16"
+                          }
+                          disabled={busy}
+                          aria-pressed={effect === value}
+                          onClick={() => {
+                            setEffect(value);
+                            setTool(value);
+                            updateStyle({ tool: value });
+                          }}
+                        />
+                      ))}
+                    </div>
                     <label title="强度">
-                      {effect === "blur" ? "模糊半径" : "像素块"}
                       <input
                         type="number"
                         aria-label={

@@ -2,7 +2,7 @@ use std::{io::ErrorKind, sync::atomic::Ordering};
 
 use pinora_core::{
     capture::CapturedImage,
-    output::{decode_preview_reserved, output_path, save, OutputFormat},
+    output::{decode_preview_reserved, output_path, save, suggested_name, OutputFormat},
 };
 use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -53,6 +53,7 @@ pub async fn save_preview(
     app: AppHandle,
     window: WebviewWindow,
     format: Option<OutputFormat>,
+    timestamp: String,
     image_id: Option<String>,
     state: State<'_, CaptureState>,
 ) -> Result<bool, String> {
@@ -70,9 +71,10 @@ pub async fn save_preview(
             Some(format) => format,
             None => crate::settings::default_format(&app)?,
         };
-        let (name, extensions) = match format {
-            OutputFormat::Png => ("Pinora.png", &["png"][..]),
-            OutputFormat::Jpeg => ("Pinora.jpg", &["jpg", "jpeg"][..]),
+        let name = suggested_name(&timestamp, format)?;
+        let extensions = match format {
+            OutputFormat::Png => &["png"][..],
+            OutputFormat::Jpeg => &["jpg", "jpeg"][..],
         };
         let Some(chosen) = app
             .dialog()

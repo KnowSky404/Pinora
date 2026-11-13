@@ -35,17 +35,40 @@ pub async fn recognize_text(
 }
 
 #[tauri::command]
-pub async fn copy_text(window: WebviewWindow, text: String) -> Result<(), String> {
-    if window.label() != "editor" && !window.label().starts_with("pin-") {
-        return Err("Invalid image window".into());
-    }
-    if text.len() > pinora_core::ocr::MAX_OCR_TEXT_BYTES {
-        return Err("文字超出复制限制。".into());
-    }
-    image_window::image_for(&window)?;
-    window
-        .app_handle()
-        .clipboard()
-        .write_text(text)
-        .map_err(|error| error.to_string())
+pub async fn copy_text(
+    window: WebviewWindow,
+    text: String,
+    image_id: Option<String>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if window.label() != "editor" && !window.label().starts_with("pin-") {
+            return Err("Invalid image window".into());
+        }
+        if text.len() > pinora_core::ocr::MAX_OCR_TEXT_BYTES {
+            return Err("文字超出复制限制。".into());
+        }
+        let capture = window.state::<CaptureState>();
+        let _guard = capture
+            .gate
+            .try_lock()
+            .map_err(|_| "正在处理图片，请稍后重试。")?;
+        if window.label() == "editor" {
+            image_window::check_editor_generation(&window, image_id.as_deref())?;
+        }
+        image_window::image_for(&window)?;
+        let clipboard = window.app_handle().clipboard();
+        clipboard
+            .write_text(&text)
+            .map_err(|error| format!("复制文字失败：{error}"))?;
+        if clipboard
+            .read_text()
+            .map_err(|error| format!("无法确认剪贴板文字：{error}"))?
+            != text
+        {
+            return Err("剪贴板已被其他程序修改，请重试复制文字。".into());
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }

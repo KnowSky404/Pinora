@@ -68,7 +68,7 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
         f64::from(area.height),
     ];
     let gap = (6.0 * units_per_point).round();
-    let length = (292.0 * units_per_point).round();
+    let length = (320.0 * units_per_point).round();
     let thickness = (36.0 * units_per_point).round();
     let horizontal = [length.min(work[2]), thickness.min(work[3])];
     let vertical_size = [thickness.min(work[2]), length.min(work[3])];
@@ -107,15 +107,15 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
     let bar_x = bar_x.clamp(work[0], right - bar_width);
     let bar_y = bar_y.clamp(work[1], bottom - bar_height);
     let before_space = if vertical {
-        bar_x - gap - work[0]
+        bar_x - work[0]
     } else {
-        bar_y - gap - work[1]
+        bar_y - work[1]
     }
     .max(0.0);
     let after_space = if vertical {
-        right - bar_x - bar_width - gap
+        right - bar_x - bar_width
     } else {
-        bottom - bar_y - bar_height - gap
+        bottom - bar_y - bar_height
     }
     .max(0.0);
     let available = before_space.max(after_space);
@@ -128,12 +128,12 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
         .min(if vertical { work[3] } else { available });
     // Parameters may overlap the image; the primary controls stay beside it.
     let panel_x = if vertical {
-        if bar_x + bar_width + gap + panel_width <= right && !before {
-            bar_x + bar_width + gap
-        } else if bar_x - gap - panel_width >= work[0] {
-            bar_x - gap - panel_width
+        if bar_x + bar_width + panel_width <= right && !before {
+            bar_x + bar_width
+        } else if bar_x - panel_width >= work[0] {
+            bar_x - panel_width
         } else {
-            bar_x + bar_width + gap
+            bar_x + bar_width
         }
     } else {
         bar_x
@@ -142,11 +142,11 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
     let panel_y = if vertical {
         bar_y
     } else if before && before_space >= panel_height {
-        bar_y - gap - panel_height
+        bar_y - panel_height
     } else if after_space >= panel_height {
-        bar_y + bar_height + gap
+        bar_y + bar_height
     } else {
-        bar_y - gap - panel_height
+        bar_y - panel_height
     }
     .clamp(work[1], bottom - panel_height);
     let left = x.min(bar_x).min(panel_x);
@@ -580,7 +580,8 @@ mod tests {
             bottom.window[1] + bottom.toolbar[1] + bottom.toolbar[3] + 6.0,
             900.0
         );
-        assert_eq!(bottom.image[1], 184.0);
+        assert_eq!(bottom.image[1], 178.0);
+        assert_eq!(bottom.panel[1] + bottom.panel[3], bottom.toolbar[1]);
     }
 
     #[test]

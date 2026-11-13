@@ -152,7 +152,10 @@ it("offers output beside the image and reports save cancellation and failure acc
   expect(container.querySelector('[aria-label="保存 PNG"]')).toBeNull();
   expect(container.querySelector('[aria-label="保存 JPG"]')).toBeNull();
   await act(async () => button("保存").click());
-  expect(native.invoke).toHaveBeenCalledWith("save_preview", { imageId: "1" });
+  expect(native.invoke).toHaveBeenCalledWith("save_preview", {
+    imageId: "1",
+    timestamp: expect.stringMatching(/^\d{14}$/),
+  });
   expect(container.textContent).not.toContain("图片已保存");
   native.invoke.mockImplementation((command: string) =>
     command === "save_preview"
@@ -531,7 +534,7 @@ it("zooms only pins and coalesces wheel movement while native resizing is pendin
       bubbles: true,
       cancelable: true,
     });
-    container.firstElementChild?.dispatchEvent(event);
+    container.querySelector(".image-surface")?.dispatchEvent(event);
     return event;
   };
   await act(async () => {
@@ -588,7 +591,7 @@ it("clears a recovered pin zoom error without hiding an image initialization err
     root.render(createElement(ImageWindow, { pinned: true })),
   );
   const zoom = () =>
-    container.firstElementChild?.dispatchEvent(
+    container.querySelector(".image-surface")?.dispatchEvent(
       new WheelEvent("wheel", {
         deltaY: -100,
         bubbles: true,
@@ -707,9 +710,11 @@ it("combines a wheel burst in one frame and cancels pending zoom when the pin is
     root.render(createElement(ImageWindow, { pinned: true })),
   );
   const wheel = (deltaY: number) =>
-    container.firstElementChild?.dispatchEvent(
-      new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }),
-    );
+    container
+      .querySelector(".image-surface")
+      ?.dispatchEvent(
+        new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }),
+      );
   await act(async () => {
     wheel(-100);
     wheel(100);
@@ -896,6 +901,7 @@ it("commits original-resolution annotation before output, keeps history, and flu
   });
   expect(native.invoke).toHaveBeenCalledWith("save_preview", {
     imageId: "1",
+    timestamp: expect.stringMatching(/^\d{14}$/),
   });
 });
 
@@ -1150,7 +1156,7 @@ it("keeps displayed editor pixels unscaled after monitor DPR changes and removes
   const surface = container.querySelector<HTMLElement>(".image-surface")!;
   expect(surface.style.width).toBe("160px");
   const controls = container.querySelector<HTMLElement>(".image-controls")!;
-  expect(controls.style.width).toBe("292px");
+  expect(controls.style.width).toBe("320px");
   expect(controls.style.height).toBe("36px");
   await act(async () => {
     vi.stubGlobal("devicePixelRatio", 2);
@@ -1158,7 +1164,7 @@ it("keeps displayed editor pixels unscaled after monitor DPR changes and removes
   });
   expect(surface.style.width).toBe("100px");
   expect(surface.style.transform).toBe("translate(12.5px, 0px)");
-  expect(controls.style.width).toBe("292px");
+  expect(controls.style.width).toBe("320px");
   expect(controls.style.maxWidth).toBe("100vw");
   expect(media[0].removed).toBe(true);
   expect(media[1].query).toBe("(resolution: 2dppx)");
@@ -1267,6 +1273,7 @@ it("keeps real viewport mismatches rejected after preparing the native shell", a
     expect(native.invoke).toHaveBeenCalledWith("image_ready", {
       imageId: "1",
       failed: true,
+      viewport: [10, 10, 1.25, 160, 80],
     });
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "显示比例尚未稳定",
@@ -1422,6 +1429,7 @@ it("restores editable pin objects over the source image and commits moved object
   });
   expect(native.invoke).toHaveBeenCalledWith("save_preview", {
     imageId: "pin-1",
+    timestamp: expect.stringMatching(/^\d{14}$/),
   });
   expect(container.querySelector("img")?.src).toContain("source-pixels");
 });
@@ -1441,7 +1449,7 @@ it("shows even 100% at the centre only while zooming and hides after the final r
         : Promise.resolve(),
     );
     const wheel = () =>
-      container.firstElementChild?.dispatchEvent(
+      container.querySelector(".image-surface")?.dispatchEvent(
         new WheelEvent("wheel", {
           deltaY: -10,
           bubbles: true,
@@ -1588,9 +1596,11 @@ it("does not restore a stale zoom hint after reopening the toolbar or cancelling
       root.render(createElement(ImageWindow, { pinned: true })),
     );
     const wheel = (deltaY: number) =>
-      container.firstElementChild?.dispatchEvent(
-        new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }),
-      );
+      container
+        .querySelector(".image-surface")
+        ?.dispatchEvent(
+          new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }),
+        );
     const toggle = () =>
       container.firstElementChild?.dispatchEvent(
         new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
@@ -1686,7 +1696,10 @@ it("recognizes offline, permits text editing and copies text without closing the
   )!;
   expect(text.value).toBe("原生文字");
   await act(async () => button("复制文字").click());
-  expect(native.invoke).toHaveBeenCalledWith("copy_text", { text: "原生文字" });
+  expect(native.invoke).toHaveBeenCalledWith("copy_text", {
+    text: "原生文字",
+    imageId: "1",
+  });
   expect(
     native.invoke.mock.calls.some(([command]) => command === "close_image"),
   ).toBe(false);
@@ -1771,4 +1784,172 @@ it("keeps pinned OCR and clipboard failures inline so recovery controls remain a
   );
   await act(async () => button("收起").click());
   expect(container.querySelector(".ocr-panel")).toBeNull();
+});
+
+it.each([1.25, 1.5, 1.75, 2.5, 1.25 - 1e-7])(
+  "accepts one quantized CSS viewport pixel at DPR %s while keeping image pixels exact",
+  async (ratio) => {
+    const width = Math.floor(901 / ratio);
+    const height = Math.floor(401 / ratio);
+    vi.stubGlobal("devicePixelRatio", ratio);
+    vi.stubGlobal("innerWidth", width);
+    vi.stubGlobal("innerHeight", height);
+    native.invoke.mockImplementation(async (command: string) =>
+      command === "image_init"
+        ? {
+            ...image,
+            physicalPixels: true,
+            layout: {
+              window: [0, 0, 901, 401],
+              image: [0, 0, 200, 100],
+              toolbar: [0, 110, 400, 45],
+            },
+          }
+        : undefined,
+    );
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: false })),
+    );
+    const original = container.querySelector("img")!;
+    vi.spyOn(original, "getBoundingClientRect").mockReturnValue({
+      width: 200 / ratio,
+      height: 100 / ratio,
+    } as DOMRect);
+    await act(async () => original.dispatchEvent(new Event("load")));
+    expect(native.invoke).toHaveBeenCalledWith("image_ready", { imageId: "1" });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  },
+);
+
+it("preserves copied OCR text on completion and routes OCR Ctrl+C to text", async () => {
+  native.invoke.mockImplementation(async (command: string) =>
+    command === "image_init"
+      ? image
+      : command === "recognize_text"
+        ? { text: "111" }
+        : undefined,
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await act(async () => button("识别文字").click());
+  await act(async () =>
+    container.firstElementChild!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }),
+    ),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("copy_text", {
+    text: "111",
+    imageId: "1",
+  });
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "copy_preview",
+    expect.anything(),
+  );
+  expect(container.textContent).toContain("已复制文字");
+  await act(async () => button("完成").click());
+  expect(native.invoke).toHaveBeenCalledWith("close_image", {
+    imageId: "1",
+    skipCopy: true,
+  });
+});
+
+it("keeps OCR open after copy failure without marking text as copied", async () => {
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") return image;
+    if (command === "recognize_text") return { text: "111" };
+    if (command === "copy_text") throw new Error("剪贴板被占用");
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await act(async () => button("识别文字").click());
+  await act(async () => button("复制文字").click());
+  expect(container.querySelector(".ocr-panel")?.textContent).toContain(
+    "剪贴板被占用",
+  );
+  expect(container.textContent).not.toContain("已复制文字");
+  await act(async () => button("完成").click());
+  expect(native.invoke).toHaveBeenCalledWith("close_image", {
+    imageId: "1",
+    skipCopy: false,
+  });
+});
+
+it("opens pin settings separately and closes competing panels when changing tools", async () => {
+  mockAnnotationCanvas();
+  native.invoke.mockImplementation(async (command: string) =>
+    command === "image_init"
+      ? image
+      : command === "recognize_text"
+        ? { text: "111" }
+        : null,
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await act(async () =>
+    container.firstElementChild!.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    ),
+  );
+  expect(container.querySelector(".pin-settings")).toBeNull();
+  await act(async () => button("贴图设置").click());
+  expect(container.querySelector(".pin-settings")).not.toBeNull();
+  await act(async () => button("识别文字").click());
+  expect(container.querySelector(".pin-settings")).toBeNull();
+  await act(async () => button("文字").click());
+  expect(container.querySelector(".ocr-panel")).toBeNull();
+  expect(container.querySelector('[aria-label="标注字号"]')).not.toBeNull();
+});
+
+it("adjusts pin opacity with Ctrl+wheel, clamps it, and leaves normal zoom available", async () => {
+  vi.useFakeTimers();
+  try {
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    const wheel = (deltaY: number, ctrlKey = true) =>
+      container.querySelector(".image-surface")!.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY,
+          ctrlKey,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    await act(async () => wheel(100));
+    expect(
+      container.querySelector<HTMLElement>(".image-surface")!.style.opacity,
+    ).toBe("0.95");
+    expect(container.querySelector(".pin-zoom")?.textContent).toBe(
+      "透明度 95%",
+    );
+    for (let i = 0; i < 30; i++) await act(async () => wheel(100));
+    expect(
+      container.querySelector<HTMLElement>(".image-surface")!.style.opacity,
+    ).toBe("0.2");
+    await act(async () =>
+      container.firstElementChild!.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      ),
+    );
+    await act(async () => wheel(-100));
+    expect(container.querySelector(".pin-zoom")?.textContent).toBe(
+      "透明度 25%",
+    );
+    await act(async () => button("贴图设置").click());
+    expect(
+      container.querySelector<HTMLInputElement>('[aria-label="贴图透明度"]')!
+        .value,
+    ).toBe("25");
+    await act(async () => vi.advanceTimersByTimeAsync(701));
+    expect(container.querySelector(".pin-zoom")).toBeNull();
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "image_zoom",
+      expect.anything(),
+    );
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -20,6 +20,18 @@ pub enum OutputFormat {
     Jpeg,
 }
 
+/// The UI supplies local wall-clock digits, never a path or an extension.
+pub fn suggested_name(timestamp: &str, format: OutputFormat) -> Result<String, &'static str> {
+    if timestamp.len() != 14 || !timestamp.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err("Invalid save timestamp");
+    }
+    let extension = match format {
+        OutputFormat::Png => "png",
+        OutputFormat::Jpeg => "jpg",
+    };
+    Ok(format!("Pinora_{timestamp}.{extension}"))
+}
+
 /// Encode the new preview while retaining the previous preview until success.
 pub fn encode_preview(
     source: CaptureSource,
@@ -328,6 +340,28 @@ pub fn save(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn timestamp_names_keep_format_and_reject_paths() {
+        use super::{suggested_name, OutputFormat};
+        assert_eq!(
+            suggested_name("20261113090405", OutputFormat::Png).unwrap(),
+            "Pinora_20261113090405.png"
+        );
+        assert_eq!(
+            suggested_name("20261113090405", OutputFormat::Jpeg).unwrap(),
+            "Pinora_20261113090405.jpg"
+        );
+        for invalid in [
+            "../test",
+            "2026111309040",
+            "202611130904050",
+            "20261113/90405",
+            "２０２６１１１３０９０４０５",
+        ] {
+            assert!(suggested_name(invalid, OutputFormat::Png).is_err());
+        }
+    }
+
     use super::*;
 
     #[test]
