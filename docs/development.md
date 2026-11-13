@@ -117,7 +117,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_analy
 
 方案见 [SPEC](specs/capture-editor-unification.md)。按钮、快捷键与托盘共用 `capture_region`，差别仅为入口预检/恢复；结果窗先以透明内容显现使 viewport/DPR 更新，再检查源尺寸与物理布局、显示内容、聚焦并释放选区背景。`editor.viewport.prepare` 记录 native 客户区尺寸和缩放；不能把这条记录视为屏幕呈现证明。未就绪 generation 即使已显现也受 watchdog 恢复保护。
 
-框选外部40%暗层不写入输出。候选与贴图共用一级图标，文字/形状/马赛克参数按需展开；文字在图片内输入，Enter确认、Shift+Enter换行、Esc取消、失焦确认。已有标注可拖移/双击编辑，向量快照最多100步、100对象，每段最多2000字符。底图与文档保留在当前会话，不堆叠像素快照；贴图继承对象，近期图片与磁盘导出只保留扁平PNG/JPG。JPG是显式有损格式。
+框选外部40%暗层不写入输出。候选与贴图共用一级图标，文字/形状/打码参数按需展开；文字在图片内输入，Enter/Shift+Enter换行、Ctrl/Cmd+Enter确认、Esc取消、失焦确认。已有标注可拖移/双击编辑，向量快照最多100步、100对象，每段最多2000字符。底图与文档保留在当前会话，不堆叠像素快照；贴图继承对象，近期图片与磁盘导出只保留扁平PNG/JPG。JPG是显式有损格式。
 
 贴图右键扩展工具区而不缩放图片，小图也能显示工具；点击贴图图标或再次右键收起。工具展开时暂停滚轮缩放，收起后恢复；完成/ Esc关闭贴图。候选完成按 `copyOnComplete` 决定是否复制，旧配置缺字段默认true；复制失败仍可不复制直接完成。
 
@@ -190,3 +190,9 @@ v0.4.1 的设备日志确认 CSS viewport 不能直接反推 HWND 物理尺寸�
 覆盖安装后确认日志 `build.version=0.4.2`，保持原双屏 125% 缩放，重复小区域（约 399×88）及奇数宽高截图，再从按钮/快捷键各连续截图数次。`image.viewport.native.checked` 应显示 `origin=0,0`、`expected` 与 `actual` 一致且 `ok=true`；操作栏显示、保存/贴图仍应可用，原图不应缩放。若失败，保留 startup.log、startup.previous.log 和错误截图；同时检查原生 bounds 日志与 `editor.viewport.failed`，不能只凭 shown 判定成功。
 
 不要把 `CSS viewport × DPR` 与 HWND 差 1.5 像素作为真实窗口错误，也不要因为图片可见而跳过原生窗口或图片尺寸校验。真实 native bounds 不符、查询失败、图片原始尺寸或显示尺寸不符仍会拒绝并保留截图供恢复。
+
+## v0.4.3 编辑与默认双平台交付
+
+见 [SPEC](specs/editor-text-redaction-v043.md)。文字初始约两个全角字符，按实际字体测量扩宽并按显式换行扩高；点击另一位置直接继续输入。打码提供矩形/椭圆；轮廓颜色和线宽只提示拖动选区，不进入导出像素。OCR 内容左对齐、紧凑行距，标题行集中重试、复制和收起。
+
+从此版本起，发布默认提供 Windows x64 NSIS，以及 macOS Apple Silicon 和 Intel DMG。优先在已有原生环境打包，Linux VPS 可交叉构建 Windows；macOS 需 macOS/Xcode 环境。缺少 Mac 环境时先明确缺口，再按用户选择使用 Mac 或获明确授权的手动 Actions；不自动扩大 CI 授权。发布记录分别注明签名/公证、构建平台与真机验收结果，不能用历史包替代本次源码的包。

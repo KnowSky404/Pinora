@@ -23,3 +23,5 @@
 当前 v0.4.1 修复定义：[截图稳定性、紧凑操作栏与覆盖升级](editor-reliability-v041.md)。
 
 后续 v0.4.2 根据设备日志修正比例校验的依据，见 [原生 WebView 边界](viewport-native-bounds-v042.md)。
+
+- [v0.4.3 文字、打码与 OCR 操作体验](editor-text-redaction-v043.md)

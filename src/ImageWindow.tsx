@@ -952,7 +952,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                   />{" "}
                   {opacity}%
                 </label>
-                <label title="边缘吸附">
+                <label title="拖动贴图接近当前屏幕工作区或其他贴图边缘时自动对齐；距离较远不会吸附，不改变原图尺寸或保存内容。">
                   <input
                     type="checkbox"
                     aria-label="边缘吸附"
@@ -974,16 +974,28 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               <section className="ocr-panel" aria-label="离线文字识别">
                 <div className="ocr-heading">
                   <strong>离线文字识别</strong>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      ++ocrSequence.current;
-                      setOcrOpen(false);
-                      surface.current?.focus();
-                    }}
-                  >
-                    收起
-                  </button>
+                  <div className="ocr-actions">
+                    <button type="button" disabled={busy} onClick={recognize}>
+                      重新识别
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || !ocr?.text || ocr.imageId !== imageId}
+                      onClick={copyOcr}
+                    >
+                      复制文字
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        ++ocrSequence.current;
+                        setOcrOpen(false);
+                        surface.current?.focus();
+                      }}
+                    >
+                      收起
+                    </button>
+                  </div>
                 </div>
                 <textarea
                   aria-label="识别文字结果"
@@ -999,18 +1011,6 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                     {ocrError}
                   </p>
                 )}
-                <div className="ocr-actions">
-                  <button type="button" disabled={busy} onClick={recognize}>
-                    重新识别
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy || !ocr?.text || ocr.imageId !== imageId}
-                    onClick={copyOcr}
-                  >
-                    复制文字
-                  </button>
-                </div>
               </section>
             )}
             <div

@@ -270,3 +270,13 @@ Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，�
 用户提供的目标环境为 Windows 11 专业版 26H2，双屏均 1920 × 1080、125% 缩放，未开启 HDR；这是用户报告配置，未在该设备执行原生验收。浏览器以对应双屏物理范围检查背景与选区映射；350% 缩放的取整容差另有回归，真实尺寸不符仍拒绝显示。
 
 本轮检查、截图和打包报告保存在 `/path/to/local-workspace`。Windows 包的最终源提交、NSIS/PE 检查和下载回读哈希由其中 `build-report.json`、上传回执分别记录；无签名、Windows 安装启动及真实截图验收以实际证据为准，交叉编译不等于真机通过。未触发 tag/手动 Actions，不宣称 CI 或 macOS 构建通过。
+
+## v0.4.3 文字、打码与 OCR
+
+2026-11-13，基于 v0.4.2；需求与交付边界见 [SPEC](specs/editor-text-redaction-v043.md)。
+
+- 定点 Vitest：AnnotationEditor、annotation、ImageWindow 共 83 项通过；新增多行快捷键/IME、A→B 焦点、两字符起始宽度与测量扩容、两种选区临时轮廓、椭圆像素遮罩与标题行按钮断言。
+- Rust：annotation 4 项通过；旧文档无 maskShape 仍可往返，未知形状拒绝；core 与 Windows x64 target Clippy（含测试目标，`-D warnings`）通过。
+- Chromium + 模拟 Tauri IPC：Enter 换行、Ctrl+Enter 完成、A→B 直接输入；椭圆反向拖动与临时 5px SVG 轮廓；保存像素检查选区外零变化；窄窗口/竖向/底部面板的 OCR 左对齐、紧凑行距、标题操作、复制及长错误恢复通过，无框架错误/console error。Browser plugin 未提供，使用已有 Playwright。
+- Windows 安装包采用 Linux ARM64 交叉构建，交付时记录合并提交、NSIS 完整性、AMD64/GUI PE、解包 EXE 字节一致与 Release 下载 SHA-256；这些不构成 Windows 真机安装、截图、OCR/剪贴板验收。
+- 用户明确选择本次先交付 Windows；macOS DMG 待 macOS/Xcode 环境就绪再补。本次不运行 Actions，不宣称已验证 WKWebView、Intel 硬件、签名或公证。

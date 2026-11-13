@@ -62,11 +62,13 @@ const text = (value: string) =>
   });
 const confirmText = () =>
   act(async () =>
-    host
-      .querySelector("textarea")!
-      .dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-      ),
+    host.querySelector("textarea")!.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        ctrlKey: true,
+        bubbles: true,
+      }),
+    ),
   );
 const render = async (
   operations: Annotation[] = [],
@@ -610,4 +612,107 @@ it("leaves deletion in text/parameter inputs and IME composition alone", async (
       ([command]) => command === "commit_annotations",
     ),
   ).toBe(false);
+});
+
+it("starts at two characters, grows to measured multiline content and focuses each new location", async () => {
+  await render();
+  await act(async () => button("文字").click());
+  await pointer("pointerdown", 10, 10);
+  const first = host.querySelector("textarea")!;
+  expect(document.activeElement).toBe(first);
+  expect(
+    Number(host.querySelector("foreignObject")!.getAttribute("width")),
+  ).toBe(50);
+  await text("first line\nsecond");
+  expect(
+    Number(host.querySelector("foreignObject")!.getAttribute("width")),
+  ).toBe(114);
+  expect(
+    Number(host.querySelector("foreignObject")!.getAttribute("height")),
+  ).toBeCloseTo(61.6);
+  for (const modifiers of [
+    {},
+    { shiftKey: true },
+    { ctrlKey: true, isComposing: true },
+  ]) {
+    const key = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      ...modifiers,
+    });
+    await act(async () => {
+      first.dispatchEvent(key);
+    });
+    expect(key.defaultPrevented).toBe(false);
+    expect(host.querySelector("textarea")).toBe(first);
+  }
+  await pointer("pointerdown", 80, 20);
+  const second = host.querySelector("textarea")!;
+  expect(second).not.toBe(first);
+  expect(document.activeElement).toBe(second);
+  await text("B");
+  await act(async () => {
+    second.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        metaKey: true,
+        bubbles: true,
+      }),
+    );
+  });
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "commit_annotations",
+    expect.objectContaining({
+      document: {
+        operations: [
+          expect.objectContaining({ text: "first line\nsecond" }),
+          expect.objectContaining({ text: "B", start: { x: 80, y: 20 } }),
+        ],
+      },
+    }),
+  );
+});
+
+it("shows rectangle or ellipse redaction outlines only while dragging and persists the mask", async () => {
+  context.getImageData = vi.fn(
+    (_x: number, _y: number, w: number, h: number) => ({
+      data: new Uint8ClampedArray(w * h * 4),
+    }),
+  );
+  context.putImageData = vi.fn();
+  await render();
+  await act(async () => button("打码").click());
+  expect(button("马赛克")).toBeNull();
+  for (const shape of ["rectangle", "ellipse"] as const) {
+    await act(async () =>
+      button(shape === "ellipse" ? "打码椭圆" : "打码方框").click(),
+    );
+    await pointer("pointerdown", 50, 50);
+    await pointer("pointermove", 10, 10);
+    await flushFrame();
+    const outline = host.querySelector('[aria-label="打码选区轮廓"]')!;
+    expect(outline.tagName.toLowerCase()).toBe(
+      shape === "ellipse" ? "ellipse" : "rect",
+    );
+    expect(outline.getAttribute("stroke")).toBe("#ed3434");
+    expect(outline.getAttribute("stroke-width")).toBe("3");
+    await pointer("pointerup", 10, 10);
+    await flushFrame();
+    expect(host.querySelector('[aria-label="打码选区轮廓"]')).toBeNull();
+  }
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "commit_annotations",
+    expect.objectContaining({
+      document: {
+        operations: [
+          expect.objectContaining({ maskShape: "rectangle" }),
+          expect.objectContaining({ maskShape: "ellipse" }),
+        ],
+      },
+    }),
+  );
+  expect(context.strokeRect).not.toHaveBeenCalled();
 });

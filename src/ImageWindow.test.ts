@@ -654,7 +654,7 @@ it("uses the native image and floating toolbar bounds and labels every icon", as
     "移动与选择",
     "文字",
     "形状",
-    "马赛克",
+    "打码",
     "保存",
     "贴图",
     "完成",
@@ -799,6 +799,7 @@ function mockAnnotationCanvas() {
         save: vi.fn(),
         restore: vi.fn(),
         strokeRect: vi.fn(),
+        measureText: vi.fn((value: string) => ({ width: value.length * 10 })),
       } as unknown as CanvasRenderingContext2D;
     },
   );
@@ -1323,7 +1324,7 @@ it("expands a small pin for the shared toolbar and restores its image-only bound
   });
   expect(container.querySelector('[role="toolbar"]')).not.toBeNull();
   expect(button("贴图")).not.toBeNull();
-  for (const label of ["移动与选择", "文字", "形状", "马赛克", "完成"])
+  for (const label of ["移动与选择", "文字", "形状", "打码", "完成"])
     expect(button(label).querySelector("svg")).not.toBeNull();
   expect(
     container.querySelector<HTMLElement>(".image-surface")?.style.width,
@@ -1695,6 +1696,8 @@ it("recognizes offline, permits text editing and copies text without closing the
     '[aria-label="识别文字结果"]',
   )!;
   expect(text.value).toBe("原生文字");
+  for (const label of ["重新识别", "复制文字", "收起"])
+    expect(button(label).closest(".ocr-heading")).not.toBeNull();
   await act(async () => button("复制文字").click());
   expect(native.invoke).toHaveBeenCalledWith("copy_text", {
     text: "原生文字",

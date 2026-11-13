@@ -18,6 +18,7 @@ export type Annotation = {
   fontSize: number;
   text: string;
   blockSize: number;
+  maskShape?: "rectangle" | "ellipse";
 };
 export type AnnotationDocument = { operations: Annotation[] };
 export type AnnotationHistory = { snapshots: Annotation[][]; position: number };
@@ -287,9 +288,30 @@ export function drawAnnotation(
     if (tool === "blur" && width * height * 4 > 64 * 1024 * 1024)
       throw new Error("模糊区域过大，请分块处理。");
     const region = context.getImageData(left, top, width, height);
+    const original =
+      annotation.maskShape === "ellipse"
+        ? new Uint8ClampedArray(region.data)
+        : null;
     if (tool === "blur")
       blurPixels(region.data, width, height, annotation.blockSize);
     else mosaicPixels(region.data, width, height, annotation.blockSize);
+    if (original) {
+      const bounds = annotationBounds(annotation);
+      const rx = bounds.width / 2,
+        ry = bounds.height / 2;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          if (
+            ((left + x + 0.5 - bounds.x - rx) / rx) ** 2 +
+              ((top + y + 0.5 - bounds.y - ry) / ry) ** 2 >
+            1
+          ) {
+            const offset = (y * width + x) * 4;
+            region.data.set(original.subarray(offset, offset + 4), offset);
+          }
+        }
+      }
+    }
     context.putImageData(region, left, top);
     return;
   }

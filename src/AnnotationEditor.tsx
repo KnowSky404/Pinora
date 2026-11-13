@@ -33,7 +33,7 @@ export type AnnotationHandle = {
   prepare: () => void;
   deselect: () => void;
 };
-type TextEdit = { index: number | null; annotation: Annotation };
+type TextEdit = { id: number; index: number | null; annotation: Annotation };
 type Gesture = {
   start: ImagePoint;
   index: number | null;
@@ -97,6 +97,10 @@ export const AnnotationEditor = forwardRef<
     "line" | "arrow" | "rectangle" | "ellipse"
   >("arrow");
   const [effect, setEffect] = useState<"mosaic" | "blur">("mosaic");
+  const [effectShape, setEffectShape] = useState<"rectangle" | "ellipse">(
+    "rectangle",
+  );
+  const [effectPreview, setEffectPreview] = useState<Annotation | null>(null);
   const effectActive = tool === "mosaic" || tool === "blur";
   const [color, setColor] = useState("#ed3434");
   const [lineWidth, setLineWidth] = useState(3);
@@ -113,6 +117,7 @@ export const AnnotationEditor = forwardRef<
   const [error, setError] = useState("");
   const historyRef = useRef(history);
   const textEditRef = useRef(textEdit);
+  const textEditId = useRef(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const draft = useRef<Annotation | null>(null);
   const gesture = useRef<Gesture | null>(null);
@@ -172,6 +177,11 @@ export const AnnotationEditor = forwardRef<
     if (!frame.current)
       frame.current = requestAnimationFrame(() => {
         frame.current = 0;
+        setEffectPreview(
+          draft.current?.tool === "mosaic" || draft.current?.tool === "blur"
+            ? draft.current
+            : null,
+        );
         try {
           paint();
         } catch (cause) {
@@ -244,12 +254,14 @@ export const AnnotationEditor = forwardRef<
     fontSize,
     text: "",
     blockSize,
+    ...(effectActive ? { maskShape: effectShape } : {}),
   });
   const select = (index: number) => {
     const annotation = currentAnnotations(historyRef.current)[index];
     setSelected(index);
     if (annotation.tool === "mosaic" || annotation.tool === "blur")
       setEffect(annotation.tool);
+    setEffectShape(annotation.maskShape ?? "rectangle");
     setColor(annotation.color);
     setLineWidth(annotation.lineWidth);
     setFontFamily(annotation.fontFamily);
@@ -427,7 +439,11 @@ export const AnnotationEditor = forwardRef<
               };
               draft.current = annotation;
             } else if (tool === "text") {
-              const editing = { index: null, annotation: operation(origin) };
+              const editing = {
+                id: ++textEditId.current,
+                index: null,
+                annotation: operation(origin),
+              };
               textEditRef.current = editing;
               setTextEdit(editing);
               setSelected(null);
@@ -538,7 +554,7 @@ export const AnnotationEditor = forwardRef<
             const annotation = currentAnnotations(historyRef.current)[index];
             setTool(annotation.tool);
             if (annotation.tool === "text") {
-              const editing = { index, annotation };
+              const editing = { id: ++textEditId.current, index, annotation };
               textEditRef.current = editing;
               setTextEdit(editing);
               schedulePaint();
@@ -548,7 +564,7 @@ export const AnnotationEditor = forwardRef<
           }
         }}
       />
-      {(textEdit || (open && selectionBounds)) && (
+      {(textEdit || effectPreview || (open && selectionBounds)) && (
         <svg
           className="annotation-overlay"
           viewBox={`0 0 ${image.width} ${image.height}`}
@@ -575,6 +591,29 @@ export const AnnotationEditor = forwardRef<
               vectorEffect="non-scaling-stroke"
             />
           )}
+          {effectPreview &&
+            (() => {
+              const bounds = annotationBounds(effectPreview);
+              const outline = {
+                fill: "none",
+                stroke: effectPreview.color,
+                strokeWidth: effectPreview.lineWidth,
+                strokeDasharray: "4 3",
+                vectorEffect: "non-scaling-stroke",
+                "aria-label": "打码选区轮廓",
+              };
+              return effectPreview.maskShape === "ellipse" ? (
+                <ellipse
+                  {...outline}
+                  cx={bounds.x + bounds.width / 2}
+                  cy={bounds.y + bounds.height / 2}
+                  rx={bounds.width / 2}
+                  ry={bounds.height / 2}
+                />
+              ) : (
+                <rect {...outline} {...bounds} />
+              );
+            })()}
           {textEdit && (
             <foreignObject
               x={textEdit.annotation.start.x}
@@ -584,8 +623,13 @@ export const AnnotationEditor = forwardRef<
                 Math.min(
                   image.width - textEdit.annotation.start.x,
                   Math.max(
-                    textEdit.annotation.fontSize * 10,
-                    annotationBounds(textEdit.annotation).width + 8,
+                    textEdit.annotation.fontSize * 2 + 2,
+                    annotationBounds(
+                      textEdit.annotation,
+                      canvas.current?.getContext("2d") ?? undefined,
+                    ).width +
+                      textEdit.annotation.fontSize / 2 +
+                      2,
                   ),
                 ),
               )}
@@ -602,7 +646,9 @@ export const AnnotationEditor = forwardRef<
               style={{ pointerEvents: "auto" }}
             >
               <textarea
+                key={textEdit.id}
                 autoFocus
+                title="Enter 换行，Ctrl / Cmd + Enter 完成，Esc 取消"
                 className="annotation-inline-text"
                 aria-label="标注文字"
                 wrap="off"
@@ -645,7 +691,7 @@ export const AnnotationEditor = forwardRef<
                     canvas.current?.focus({ preventScroll: true });
                   } else if (
                     event.key === "Enter" &&
-                    !event.shiftKey &&
+                    (event.ctrlKey || event.metaKey) &&
                     !event.nativeEvent.isComposing
                   ) {
                     event.preventDefault();
@@ -690,7 +736,7 @@ export const AnnotationEditor = forwardRef<
               onClick={() => activate(shapeActive ? "move" : shape)}
             />
             <IconButton
-              label="马赛克"
+              label="打码"
               path="M3 3h6v6H3z M15 3h6v6h-6z M9 9h6v6H9z M3 15h6v6H3z M15 15h6v6h-6z"
               disabled={busy}
               aria-pressed={effectActive}
@@ -756,25 +802,29 @@ export const AnnotationEditor = forwardRef<
             )}
             {tool !== "move" && (
               <div className="annotation-settings">
-                {!effectActive && (
-                  <label title="颜色">
-                    <input
-                      type="color"
-                      aria-label="标注颜色"
-                      value={color}
-                      disabled={busy}
-                      onChange={(event) => {
-                        setColor(event.target.value);
-                        updateStyle({ color: event.target.value });
-                      }}
-                    />
-                  </label>
-                )}
-                {shapeActive && (
-                  <label title="线宽">
+                <label
+                  title={effectActive ? "选区轮廓颜色（仅框选时显示）" : "颜色"}
+                >
+                  <input
+                    type="color"
+                    aria-label={effectActive ? "选区轮廓颜色" : "标注颜色"}
+                    value={color}
+                    disabled={busy}
+                    onChange={(event) => {
+                      setColor(event.target.value);
+                      updateStyle({ color: event.target.value });
+                    }}
+                  />
+                </label>
+                {(shapeActive || effectActive) && (
+                  <label
+                    title={
+                      effectActive ? "选区轮廓线宽（仅框选时显示）" : "线宽"
+                    }
+                  >
                     <input
                       type="number"
-                      aria-label="标注线宽"
+                      aria-label={effectActive ? "选区轮廓线宽" : "标注线宽"}
                       min={1}
                       max={64}
                       value={lineWidth}
@@ -856,6 +906,29 @@ export const AnnotationEditor = forwardRef<
                             setEffect(value);
                             setTool(value);
                             updateStyle({ tool: value });
+                          }}
+                        />
+                      ))}
+                    </div>
+                    <div
+                      className="annotation-tools"
+                      role="group"
+                      aria-label="打码选区形状"
+                    >
+                      {SHAPES.filter(
+                        ([value]) =>
+                          value === "rectangle" || value === "ellipse",
+                      ).map(([value, label, path]) => (
+                        <IconButton
+                          key={value}
+                          label={`打码${label}`}
+                          path={path}
+                          disabled={busy}
+                          aria-pressed={effectShape === value}
+                          onClick={() => {
+                            const next = value as "rectangle" | "ellipse";
+                            setEffectShape(next);
+                            updateStyle({ maskShape: next });
                           }}
                         />
                       ))}

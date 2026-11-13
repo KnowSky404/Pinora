@@ -285,6 +285,23 @@ body:has(.image-window) {
   resize: none;
   user-select: text;
   font-size: 12px;
+  font-family: inherit;
+  text-align: left;
+  letter-spacing: normal;
+  word-spacing: normal;
+  line-height: 1.25;
+  padding: 3px 5px;
+}
+.ocr-heading {
+  gap: 4px;
+}
+.ocr-actions {
+  justify-content: flex-end;
+  gap: 3px;
+}
+.ocr-actions button {
+  padding: 3px 5px;
+  white-space: nowrap;
 }
 @media (max-width: 319px) {
   .image-controls.horizontal .image-toolbar {

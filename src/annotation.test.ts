@@ -236,3 +236,44 @@ it("draws and selects a diagonal line without an arrowhead", () => {
   expect(hitAnnotation([line], { x: 5, y: 5 }, undefined, 1)).toBe(0);
   expect(hitAnnotation([line], { x: 0, y: 9 }, undefined, 1)).toBeNull();
 });
+
+it("masks both redaction effects to an ellipse and never paints an outline into output", () => {
+  for (const tool of ["mosaic", "blur"] as const) {
+    const original = new Uint8ClampedArray(8 * 6 * 4);
+    for (let i = 0; i < original.length; i += 4)
+      original.set([i % 251, 100, 200, 255], i);
+    let output: Uint8ClampedArray;
+    const context = {
+      canvas: { width: 20, height: 20 },
+      getImageData: vi.fn(() => ({ data: new Uint8ClampedArray(original) })),
+      putImageData: vi.fn((region: { data: Uint8ClampedArray }) => {
+        output = region.data;
+      }),
+      stroke: vi.fn(),
+      strokeRect: vi.fn(),
+    };
+    const annotation = {
+      ...rectangle,
+      tool,
+      maskShape: "ellipse" as const,
+      start: { x: 10, y: 8 },
+      end: { x: 2, y: 2 },
+    };
+    drawAnnotation(context as unknown as CanvasRenderingContext2D, annotation);
+    expect(context.getImageData).toHaveBeenCalledWith(2, 2, 8, 6);
+    expect(output!.slice(0, 4)).toEqual(original.slice(0, 4));
+    const middle = (3 * 8 + 4) * 4;
+    expect(output!.slice(middle, middle + 4)).not.toEqual(
+      original.slice(middle, middle + 4),
+    );
+    const first = output!.slice();
+    drawAnnotation(context as unknown as CanvasRenderingContext2D, {
+      ...annotation,
+      color: "#00ff00",
+      lineWidth: 64,
+    });
+    expect(output!).toEqual(first);
+    expect(context.stroke).not.toHaveBeenCalled();
+    expect(context.strokeRect).not.toHaveBeenCalled();
+  }
+});

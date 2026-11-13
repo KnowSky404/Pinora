@@ -46,3 +46,8 @@
 - Actions 只允许 `workflow_dispatch`，且仅在用户明确授权运行 CI 时手动触发；push、PR、tag、release 和定时任务均不得自动触发。不要为满足 PR 流程添加自动构建，也不要把不会自动运行的检查设为必需项。
 - 本文件约束开发和交付行为，不自动修改 GitHub 分支保护、rulesets 或机器人配置。签名、发布、部署及上传安装包仍按用户给定的任务范围执行。
 - 最终报告提交/PR、完成的验证、自动审查结果或 `not_triggered`、合并结果及分支/worktree 清理情况；分别说明本地、CI、交叉编译与 Windows/macOS 真机证据。
+
+## 默认发布资产
+
+- 从 v0.4.3 起，版本发布默认同时提供 Windows x64 NSIS，以及 macOS Apple Silicon 和 Intel DMG。缺少平台环境时明确记录未完成的资产，不能用旧包替代。
+- 优先本机/已有原生环境打包；Linux 可交叉编译 Windows，macOS 需 macOS/Xcode。手动 Actions 仍须用户明确授权，不因发布请求自动放开。签名、公证、构建与用户真机验收分别记录。

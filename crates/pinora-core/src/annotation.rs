@@ -91,6 +91,15 @@ pub struct Annotation {
     font_size: f64,
     text: String,
     block_size: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mask_shape: Option<MaskShape>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+enum MaskShape {
+    Rectangle,
+    Ellipse,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
@@ -152,6 +161,21 @@ mod document_tests {
     fn document() -> AnnotationDocument {
         serde_json::from_str(r##"{"operations":[{"tool":"text","start":{"x":2,"y":3},"end":{"x":2,"y":3},"color":"#ed3434","lineWidth":3,"fontFamily":"Arial","fontSize":24,"text":"原位文字","blockSize":12}]}"##).unwrap()
     }
+    #[test]
+    fn redaction_shape_is_bounded_and_legacy_documents_remain_rectangular() {
+        let old = document();
+        assert!(old.operations[0].mask_shape.is_none());
+        let mut json = serde_json::to_value(old).unwrap();
+        assert!(json["operations"][0].get("maskShape").is_none());
+        json["operations"][0]["tool"] = "mosaic".into();
+        json["operations"][0]["maskShape"] = "ellipse".into();
+        let new: AnnotationDocument = serde_json::from_value(json.clone()).unwrap();
+        new.validate(200, 100).unwrap();
+        assert_eq!(serde_json::to_value(new).unwrap(), json);
+        json["operations"][0]["maskShape"] = "triangle".into();
+        assert!(serde_json::from_value::<AnnotationDocument>(json).is_err());
+    }
+
     #[test]
     fn document_roundtrip_keeps_objects_and_rejects_untrusted_parameters() {
         let valid = document();
