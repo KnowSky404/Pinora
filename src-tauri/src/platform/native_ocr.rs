@@ -84,8 +84,8 @@ pub fn recognize_text(image: &CapturedImage) -> Result<OcrResult, String> {
 
 #[cfg(target_os = "macos")]
 pub fn recognize_text(image: &CapturedImage) -> Result<OcrResult, String> {
-    use objc2::{rc::autoreleasepool, AnyThread, ClassType};
-    use objc2_foundation::{NSArray, NSData, NSDictionary};
+    use objc2::{rc::autoreleasepool, sel, AnyThread, ClassType};
+    use objc2_foundation::{NSArray, NSData, NSDictionary, NSObjectProtocol};
     use objc2_vision::{
         VNImageRequestHandler, VNRecognizeTextRequest, VNRequest, VNRequestTextRecognitionLevel,
     };
@@ -93,7 +93,26 @@ pub fn recognize_text(image: &CapturedImage) -> Result<OcrResult, String> {
     autoreleasepool(|_| {
         let request = VNRecognizeTextRequest::new();
         request.setRecognitionLevel(VNRequestTextRecognitionLevel::Accurate);
-        request.setAutomaticallyDetectsLanguage(true);
+        // Automatic language detection is only available on macOS 13+.
+        if request.respondsToSelector(sel!(setAutomaticallyDetectsLanguage:)) {
+            request.setAutomaticallyDetectsLanguage(true);
+        } else {
+            // SAFETY: this language query is available since macOS 12, below our 12.3 minimum.
+            let supported = unsafe { request.supportedRecognitionLanguagesAndReturnError() }
+                .map_err(|error| format!("无法读取系统识别语言：{error}"))?;
+            let selected = supported
+                .iter()
+                .filter(|language| {
+                    matches!(
+                        language.to_string().as_str(),
+                        "zh-Hans" | "zh-Hant" | "en-US"
+                    )
+                })
+                .collect::<Vec<_>>();
+            if !selected.is_empty() {
+                request.setRecognitionLanguages(&NSArray::from_retained_slice(&selected));
+            }
+        }
         let data = NSData::with_bytes(&image.png);
         let handler = VNImageRequestHandler::initWithData_options(
             VNImageRequestHandler::alloc(),
