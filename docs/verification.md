@@ -2,11 +2,11 @@
 
 ## v0.4.0 基础功能补齐（2026-11-13）
 
-范围见 [SPEC](specs/feature-completion-v040.md) 与 [功能总表](specs/README.md)。前端 122 项、Rust core 94 项测试通过，覆盖直线选取/绘制、透明像素模糊、窗口识别/Alt/自由框选、OCR 复制/失败重试/晚结果丢弃，以及边缘吸附几何、展开贴图的实际图片边界和 macOS 混合缩放的全局逻辑坐标。TypeScript、ESLint、格式和生产构建分别执行并记录交付证据。
+范围见 [SPEC](specs/feature-completion-v040.md) 与 [功能总表](specs/README.md)。前端 122 项、Rust core 95 项测试通过，覆盖直线选取/绘制、透明像素模糊、窗口识别/Alt/自由框选、OCR 复制/失败重试/晚结果丢弃，以及边缘吸附几何、展开贴图的实际图片边界和 macOS 混合缩放的全局逻辑坐标。TypeScript、ESLint、格式和生产构建分别执行并记录交付证据。
 
-Windows x64 release all-targets 严格 Clippy 通过。Linux ARM64 不能完成整个 macOS 应用检查（既有 objc2 exception helper 需要 Apple 编译工具/SDK）；单独构建相同依赖版本的验证 crate，对新增 Vision OCR、CG 鼠标查询和 core 执行 aarch64-apple-darwin cargo check 通过。这是 Rust 类型检查，不是 macOS 应用构建、链接或运行证据。
+Windows x64 release all-targets 严格 Clippy 通过。Linux ARM64 不能完成整个 macOS 应用检查（既有 objc2 exception helper 需要 Apple 编译工具/SDK）；单独构建相同依赖版本的验证 crate，对新增 Vision OCR、CG 鼠标查询、一次性 CoreGraphics 窗口枚举和 core 执行 aarch64-apple-darwin cargo check 通过。这是 Rust 类型检查，不是 macOS 应用构建、链接或运行证据。
 
-本地审查另外复现并修复空白/Alt 点击后的残留起点、展开贴图透明留白被当作吸附边缘，以及 macOS 混合缩放窗口没有统一全局坐标的问题；对应回归已加入。后续审查修复贴图 OCR/文字复制失败时错误层遮挡恢复控件的问题，错误改为面板内展示；Windows 拖动结束读取系统交换主键设置。
+本地审查另外复现并修复空白/Alt 点击后的残留起点、展开贴图透明留白被当作吸附边缘，以及 macOS 混合缩放窗口没有统一全局坐标的问题；对应回归已加入。后续审查修复贴图 OCR/文字复制失败时错误层遮挡恢复控件的问题，错误改为面板内展示；Windows 拖动结束读取系统交换主键设置。macOS 改为一次读取 CoreGraphics 窗口信息，直接解析常规应用窗口边界，避免逐属性重枚举拖慢截图；校验非整数/非法窗口边界。
 
 Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，验证横/竖栏的直线+模糊原尺寸导出、OCR 结果编辑/复制和主控件无遮挡、透明度仅影响图片、吸附开关 IPC，以及窗口边界 Enter 确认。已检查页面身份、框架错误层、控制台、截图。mock OCR 不证明系统识别效果，mock 吸附仅验证开关接线；原生枚举/拖动/识别仍需设备验证。
 

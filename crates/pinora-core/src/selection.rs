@@ -21,6 +21,31 @@ pub struct Rect {
     pub height: u32,
 }
 
+/// Window-server bounds may be fractional; expand outwards without accepting invalid coordinates.
+pub fn window_selection_rect(bounds: [f64; 4]) -> Option<Rect> {
+    if !bounds.iter().all(|n| n.is_finite()) || bounds[2] <= 1.0 || bounds[3] <= 1.0 {
+        return None;
+    }
+    let edges = [
+        bounds[0].floor(),
+        bounds[1].floor(),
+        (bounds[0] + bounds[2]).ceil(),
+        (bounds[1] + bounds[3]).ceil(),
+    ];
+    if !edges
+        .iter()
+        .all(|n| *n >= f64::from(i32::MIN) && *n <= f64::from(i32::MAX))
+    {
+        return None;
+    }
+    Some(Rect {
+        x: edges[0] as i64,
+        y: edges[1] as i64,
+        width: (edges[2] - edges[0]) as u32,
+        height: (edges[3] - edges[1]) as u32,
+    })
+}
+
 /// Tauri reports physical window geometry even when the target bounds use points.
 pub fn matches_window_bounds(rect: Rect, position: [i32; 2], size: [u32; 2], scale: f64) -> bool {
     scale.is_finite()
@@ -429,5 +454,23 @@ mod tests {
             [400, 200],
             f64::NAN
         ));
+    }
+}
+
+#[cfg(test)]
+mod window_bounds_tests {
+    use super::window_selection_rect;
+    #[test]
+    fn normalizes_fractional_window_edges_and_rejects_invalid_metadata() {
+        let rect = window_selection_rect([-20.5, 3.2, 100.1, 50.5]).unwrap();
+        assert_eq!((rect.x, rect.y, rect.width, rect.height), (-21, 3, 101, 51));
+        for bounds in [
+            [f64::NAN, 0.0, 20.0, 20.0],
+            [0.0, 0.0, 1.0, 20.0],
+            [0.0, 0.0, -2.0, 20.0],
+            [f64::from(i32::MAX), 0.0, 20.0, 20.0],
+        ] {
+            assert!(window_selection_rect(bounds).is_none());
+        }
     }
 }
