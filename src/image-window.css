@@ -317,3 +317,7 @@ body:has(.image-window) {
   max-height: 42px;
   overflow: auto;
 }
+.image-window:has(.image-options[data-placement="above"]) .icon-tooltip {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
