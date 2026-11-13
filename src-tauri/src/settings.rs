@@ -441,7 +441,9 @@ pub async fn reload_settings(
         runtime.config_error = None;
         runtime.startup_load_failed = false;
         update_latches(&state, &runtime);
-        if let Err(error) = window.set_always_on_top(runtime.settings.always_on_top) {
+        if let Err(error) =
+            crate::lifecycle::set_main_on_top(&window, runtime.settings.always_on_top)
+        {
             runtime.warning = Some(format!("设置已读取，但无法应用窗口置顶：{error}"));
         }
         let result = status(&runtime, &window);
@@ -543,7 +545,9 @@ pub async fn save_settings(
             ));
         }
         if change.use_new {
-            if let Err(error) = window.set_always_on_top(runtime.settings.always_on_top) {
+            if let Err(error) =
+                crate::lifecycle::set_main_on_top(&window, runtime.settings.always_on_top)
+            {
                 let warning = format!("设置已保存，但无法应用窗口置顶：{error}");
                 runtime.warning = Some(match runtime.warning.take() {
                     Some(previous) => format!("{previous}；{warning}"),

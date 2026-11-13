@@ -11,6 +11,42 @@ pub struct EditorLayout {
     pub vertical: bool,
 }
 
+/// The native event loop serializes focus and settings updates to this override.
+#[derive(Default)]
+pub struct FocusPriority(std::sync::atomic::AtomicU8);
+
+impl FocusPriority {
+    pub fn saved(&self) -> Option<bool> {
+        match self.0.load(std::sync::atomic::Ordering::Acquire) {
+            1 => Some(false),
+            2 => Some(true),
+            _ => None,
+        }
+    }
+    pub fn begin(&self, previous: bool) {
+        if self.saved().is_none() {
+            self.0.store(
+                if previous { 2 } else { 1 },
+                std::sync::atomic::Ordering::Release,
+            );
+        }
+    }
+    pub fn configure(&self, requested: bool) -> bool {
+        if self.saved().is_some() {
+            self.0.store(
+                if requested { 2 } else { 1 },
+                std::sync::atomic::Ordering::Release,
+            );
+            true
+        } else {
+            requested
+        }
+    }
+    pub fn finish(&self) {
+        self.0.store(0, std::sync::atomic::Ordering::Release);
+    }
+}
+
 /// A dismissed result must ignore queued readiness notifications from its old WebView image.
 pub fn editor_can_show(generation: u64, pending: u64, visible: bool) -> bool {
     visible || (pending != 0 && pending == generation)
@@ -333,6 +369,31 @@ pub trait PinWindowManager {
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn foreground_priority_preserves_config_changes_until_focus_returns_to_the_editor() {
+        let priority = FocusPriority::default();
+        assert!(!priority.configure(false));
+        priority.begin(false);
+        priority.begin(true);
+        assert_eq!(priority.saved(), Some(false));
+        assert!(priority.configure(true));
+        assert_eq!(priority.saved(), Some(true));
+        assert!(priority.configure(false));
+        assert_eq!(priority.saved(), Some(false));
+        priority.finish();
+        assert_eq!(priority.saved(), None);
+        assert!(!priority.configure(false));
+    }
+
+    #[test]
+    fn foreground_priority_keeps_an_existing_topmost_preference() {
+        let priority = FocusPriority::default();
+        priority.begin(true);
+        assert_eq!(priority.saved(), Some(true));
+        priority.finish();
+        assert!(priority.configure(true));
+    }
 
     #[test]
     fn late_ready_cannot_reopen_a_closed_or_pinned_result() {

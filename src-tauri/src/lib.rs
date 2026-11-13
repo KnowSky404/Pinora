@@ -236,8 +236,10 @@ async fn clear_preview(
 }
 
 #[tauri::command]
-fn set_preview_on_top(window: tauri::WebviewWindow, on_top: bool) -> Result<(), String> {
-    window::TauriPreview(window).set_on_top(on_top)
+async fn set_preview_on_top(window: tauri::WebviewWindow, on_top: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || window::TauriPreview(window).set_on_top(on_top))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 pub fn run() {
@@ -292,6 +294,11 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
+                if let tauri::WindowEvent::Focused(focused) = event {
+                    if let Err(error) = lifecycle::main_focus_changed(window, *focused) {
+                        let _ = window.emit("pinora://window-error", error);
+                    }
+                }
                 if matches!(event, tauri::WindowEvent::Focused(false)) {
                     settings::stop_recording(window.app_handle());
                 }

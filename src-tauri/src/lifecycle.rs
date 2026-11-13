@@ -22,6 +22,7 @@ pub struct Lifecycle {
     tray_error: Mutex<Option<String>>,
     quitting: AtomicBool,
     allow_exit: AtomicBool,
+    main_priority: pinora_core::window::FocusPriority,
 }
 
 #[derive(Clone, Serialize)]
@@ -38,6 +39,59 @@ struct ExternalCapture {
 pub struct RuntimeStatus {
     tray_available: bool,
     tray_error: Option<String>,
+}
+
+/// Called on the native event loop; never lock settings while handling focus.
+pub fn main_focus_changed(window: &tauri::Window, focused: bool) -> Result<(), String> {
+    let state = window.state::<Lifecycle>();
+    if !focused {
+        if let Some(previous) = state.main_priority.saved() {
+            window
+                .set_always_on_top(previous)
+                .map_err(|error| error.to_string())?;
+            state.main_priority.finish();
+        }
+    } else if state.main_priority.saved().is_none() {
+        let app = window.app_handle();
+        let backdrop = app
+            .get_webview_window("selection")
+            .is_some_and(|window| window.is_visible().unwrap_or(false));
+        let editor = app
+            .get_webview_window("editor")
+            .is_some_and(|window| window.is_visible().unwrap_or(false));
+        if backdrop && editor {
+            let previous = window
+                .is_always_on_top()
+                .map_err(|error| error.to_string())?;
+            window
+                .set_always_on_top(true)
+                .map_err(|error| error.to_string())?;
+            state.main_priority.begin(previous);
+        }
+    }
+    Ok(())
+}
+
+/// Settings callers run on workers; applying them on the event loop preserves the focus override.
+pub fn set_main_on_top(window: &WebviewWindow, requested: bool) -> Result<(), String> {
+    let target = window.clone();
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    window
+        .run_on_main_thread(move || {
+            let actual = target
+                .state::<Lifecycle>()
+                .main_priority
+                .configure(requested);
+            let _ = sender.send(
+                target
+                    .set_always_on_top(actual)
+                    .map_err(|error| error.to_string()),
+            );
+        })
+        .map_err(|error| error.to_string())?;
+    receiver
+        .recv_timeout(Duration::from_secs(2))
+        .map_err(|_| "窗口置顶应用超时，稍后可能生效。".to_string())?
 }
 
 pub fn setup(app: &mut App) {
