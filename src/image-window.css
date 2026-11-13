@@ -389,3 +389,11 @@ body:has(.image-window) {
     overflow: auto;
   }
 }
+
+.ocr-error {
+  margin: 0;
+  max-height: 40px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}

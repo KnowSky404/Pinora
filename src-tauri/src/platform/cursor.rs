@@ -25,8 +25,19 @@ pub fn cursor_position() -> Result<[i64; 2], String> {
 
 #[cfg(target_os = "windows")]
 pub fn pointer_is_down() -> bool {
-    // SAFETY: this read-only query takes a virtual-key constant and no pointers.
-    unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(1) < 0 }
+    use windows::Win32::UI::{
+        Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON},
+        WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON},
+    };
+    // SAFETY: these read-only queries take system constants and no pointers.
+    unsafe {
+        let primary = if GetSystemMetrics(SM_SWAPBUTTON) != 0 {
+            VK_RBUTTON
+        } else {
+            VK_LBUTTON
+        };
+        GetAsyncKeyState(i32::from(primary.0)) < 0
+    }
 }
 #[cfg(target_os = "macos")]
 pub fn pointer_is_down() -> bool {

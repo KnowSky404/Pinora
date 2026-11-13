@@ -146,6 +146,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const shownImage = useRef<ImageCapture | undefined>(undefined);
   const [error, setError] = useState("");
   const [ocr, setOcr] = useState<{ imageId: string | null; text: string }>();
+  const [ocrError, setOcrError] = useState("");
   const [ocrOpen, setOcrOpen] = useState(false);
   const ocrSequence = useRef(0);
   const [opacity, setOpacity] = useState(100);
@@ -180,23 +181,29 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     currentImage.current = image;
   }, [imageId, image]);
 
-  const run = useCallback(async (action: () => Promise<void>) => {
-    if (working.current) return;
-    working.current = true;
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      await action();
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      working.current = false;
-      setBusy(false);
-      if (mounted.current && document.activeElement === document.body)
-        surface.current?.focus({ preventScroll: true });
-    }
-  }, []);
+  const run = useCallback(
+    async (
+      action: () => Promise<void>,
+      reportError: (message: string) => void = setError,
+    ) => {
+      if (working.current) return;
+      working.current = true;
+      setBusy(true);
+      setError("");
+      setMessage("");
+      try {
+        await action();
+      } catch (cause) {
+        reportError(String(cause));
+      } finally {
+        working.current = false;
+        setBusy(false);
+        if (mounted.current && document.activeElement === document.body)
+          surface.current?.focus({ preventScroll: true });
+      }
+    },
+    [],
+  );
 
   const flushAnnotations = useCallback(async () => {
     const requested = currentId.current;
@@ -209,6 +216,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     void run(async () => {
       const requested = currentId.current;
       const sequence = ++ocrSequence.current;
+      setOcrError("");
       setOcrOpen(true);
       setOcr(undefined);
       await flushAnnotations();
@@ -223,7 +231,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         return;
       setOcr({ imageId: requested, text: result.text });
       if (!result.text) setMessage("未识别到文字，可放大原始内容后重新截图。");
-    });
+    }, setOcrError);
 
   const close = useCallback(
     (skipCopy = false) =>
@@ -905,6 +913,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                     setOcr({ imageId, text: event.target.value })
                   }
                 />
+                {ocrError && (
+                  <p className="ocr-error error" role="alert">
+                    {ocrError}
+                  </p>
+                )}
                 <div className="ocr-actions">
                   <button type="button" disabled={busy} onClick={recognize}>
                     重新识别
@@ -914,9 +927,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                     disabled={busy || !ocr?.text || ocr.imageId !== imageId}
                     onClick={() =>
                       void run(async () => {
+                        setOcrError("");
                         await invoke("copy_text", { text: ocr?.text });
                         setMessage("已复制文字。");
-                      })
+                      }, setOcrError)
                     }
                   >
                     复制文字

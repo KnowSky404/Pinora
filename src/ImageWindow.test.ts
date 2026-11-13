@@ -1734,3 +1734,41 @@ it("does not reopen an OCR panel after it was dismissed during recognition", asy
   await act(async () => finish({ text: "旧结果" }));
   expect(container.querySelector('[aria-label="离线文字识别"]')).toBeNull();
 });
+
+it("keeps pinned OCR and clipboard failures inline so recovery controls remain available", async () => {
+  let failRecognition = true;
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") return { ...image, imageId: "pin-1" };
+    if (command === "recognize_text") {
+      if (failRecognition) throw new Error("语言组件缺失");
+      return { text: "识别结果" };
+    }
+    if (command === "copy_text") throw new Error("剪贴板暂不可用");
+    return null;
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await act(async () =>
+    container.firstElementChild?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    ),
+  );
+  await act(async () => button("识别文字").click());
+  expect(
+    container.querySelector('.ocr-panel [role="alert"]')?.textContent,
+  ).toContain("语言组件缺失");
+  expect(container.querySelector(".pin-error")).toBeNull();
+  failRecognition = false;
+  await act(async () => button("重新识别").click());
+  await act(async () => button("复制文字").click());
+  expect(
+    container.querySelector('.ocr-panel [role="alert"]')?.textContent,
+  ).toContain("剪贴板暂不可用");
+  expect(container.querySelector(".pin-error")).toBeNull();
+  expect(container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
+    "识别结果",
+  );
+  await act(async () => button("收起").click());
+  expect(container.querySelector(".ocr-panel")).toBeNull();
+});
