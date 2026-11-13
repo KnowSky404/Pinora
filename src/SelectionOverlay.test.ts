@@ -315,3 +315,41 @@ it("clicks a window but preserves even one-pixel free selections", async () => {
     { x: -4, y: 4 },
   );
 });
+
+it("resumes window hover after empty and Alt clicks without extending an unpressed selection", async () => {
+  await mount();
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        windows: [{ x: 2, y: 1, width: 6, height: 6 }],
+      }),
+    ),
+  );
+  for (const alt of [false, true]) {
+    confirm.mockClear();
+    const x = alt ? 150 : 50;
+    for (const type of ["pointerdown", "pointerup"])
+      await act(async () =>
+        surface.dispatchEvent(
+          new MouseEvent(type, {
+            button: 0,
+            clientX: x,
+            clientY: 30,
+            altKey: alt,
+            bubbles: true,
+          }),
+        ),
+      );
+    await pointer("pointermove", 150, 30);
+    await act(async () => {
+      for (const callback of frames.values()) callback(0);
+      frames.clear();
+    });
+    await key("Enter");
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(
+      { x: 2, y: 1 },
+      { x: 8, y: 7 },
+    );
+  }
+});

@@ -941,7 +941,7 @@ fn snap_pin(window: &WebviewWindow) -> Result<(), String> {
         }
         pins.keys()
             .filter(|label| *label != window.label())
-            .cloned()
+            .map(|label| (label.clone(), pins[label].layout))
             .collect::<Vec<_>>()
     };
     let Some(monitor) = window
@@ -953,42 +953,69 @@ fn snap_pin(window: &WebviewWindow) -> Result<(), String> {
     let area = monitor.work_area();
     let position = window.outer_position().map_err(|error| error.to_string())?;
     let size = window.inner_size().map_err(|error| error.to_string())?;
+    let scale = if cfg!(target_os = "windows") {
+        1.0
+    } else {
+        window.scale_factor().map_err(|error| error.to_string())?
+    };
+    let image = pinora_core::window::pin_snap_rect(
+        [position.x, position.y],
+        [size.width, size.height],
+        scale,
+        None,
+    )
+    .ok_or("Invalid pin bounds")?;
     let mut others = Vec::new();
-    for label in labels {
+    for (label, layout) in labels {
         if let Some(other) = window.app_handle().get_webview_window(&label) {
             if !other.is_visible().unwrap_or(false) {
                 continue;
             }
-            if let (Ok(p), Ok(s)) = (other.outer_position(), other.inner_size()) {
-                others.push([
-                    f64::from(p.x),
-                    f64::from(p.y),
-                    f64::from(s.width),
-                    f64::from(s.height),
-                ]);
+            if let (Ok(p), Ok(s), Ok(factor)) = (
+                other.outer_position(),
+                other.inner_size(),
+                other.scale_factor(),
+            ) {
+                let factor = if cfg!(target_os = "windows") {
+                    1.0
+                } else {
+                    factor
+                };
+                if let Some(rect) = pinora_core::window::pin_snap_rect(
+                    [p.x, p.y],
+                    [s.width, s.height],
+                    factor,
+                    layout.map(|layout| layout.image),
+                ) {
+                    others.push(rect);
+                }
             }
         }
     }
+    let work_scale = if cfg!(target_os = "windows") {
+        1.0
+    } else {
+        monitor.scale_factor()
+    };
     let target = pinora_core::window::snap_position(
+        image,
         [
-            f64::from(position.x),
-            f64::from(position.y),
-            f64::from(size.width),
-            f64::from(size.height),
-        ],
-        [
-            f64::from(area.position.x),
-            f64::from(area.position.y),
-            f64::from(area.size.width),
-            f64::from(area.size.height),
+            f64::from(area.position.x) / work_scale,
+            f64::from(area.position.y) / work_scale,
+            f64::from(area.size.width) / work_scale,
+            f64::from(area.size.height) / work_scale,
         ],
         &others,
-        10.0 * monitor.scale_factor(),
+        if cfg!(target_os = "windows") {
+            10.0 * monitor.scale_factor()
+        } else {
+            10.0
+        },
     );
     window
         .set_position(tauri::PhysicalPosition::new(
-            target[0].round() as i32,
-            target[1].round() as i32,
+            (target[0] * scale).round() as i32,
+            (target[1] * scale).round() as i32,
         ))
         .map_err(|error| error.to_string())
 }

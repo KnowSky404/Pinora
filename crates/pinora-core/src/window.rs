@@ -292,7 +292,34 @@ fn zoom_bounds(
     Ok((origin, target, scale))
 }
 
-/// Positions and sizes are physical pixels, including macOS native window geometry.
+/// Convert Tauri window geometry into one global space; image offsets already use that space.
+pub fn pin_snap_rect(
+    position: [i32; 2],
+    size: [u32; 2],
+    scale: f64,
+    image: Option<[f64; 4]>,
+) -> Option<[f64; 4]> {
+    if !scale.is_finite() || scale <= 0.0 {
+        return None;
+    }
+    let local = image.unwrap_or([
+        0.0,
+        0.0,
+        f64::from(size[0]) / scale,
+        f64::from(size[1]) / scale,
+    ]);
+    if !local.iter().all(|n| n.is_finite()) || local[2] <= 0.0 || local[3] <= 0.0 {
+        return None;
+    }
+    Some([
+        f64::from(position[0]) / scale + local[0],
+        f64::from(position[1]) / scale + local[1],
+        local[2],
+        local[3],
+    ])
+}
+
+/// Snap in shared desktop units: physical pixels on Windows, logical points on macOS.
 pub fn snap_position(
     image: [f64; 4],
     work: [f64; 4],
@@ -994,5 +1021,36 @@ mod snap_tests {
             ),
             [205.0, 500.0]
         );
+    }
+}
+
+#[cfg(test)]
+mod snap_rect_tests {
+    use super::{pin_snap_rect, snap_position};
+    #[test]
+    fn expanded_pins_snap_to_image_edges_instead_of_toolbar_padding() {
+        let other =
+            pin_snap_rect([50, 50], [500, 400], 1.0, Some([10.0, 20.0, 200.0, 100.0])).unwrap();
+        assert_eq!(other, [60.0, 70.0, 200.0, 100.0]);
+        assert_eq!(
+            snap_position(
+                [265.0, 80.0, 50.0, 40.0],
+                [0.0, 0.0, 1000.0, 800.0],
+                &[other],
+                10.0
+            ),
+            [260.0, 70.0]
+        );
+    }
+    #[test]
+    fn mixed_mac_scales_share_global_logical_coordinates() {
+        let retina = pin_snap_rect([200, 100], [200, 100], 2.0, None).unwrap();
+        let external = pin_snap_rect([205, 50], [50, 50], 1.0, None).unwrap();
+        assert_eq!(retina, [100.0, 50.0, 100.0, 50.0]);
+        assert_eq!(
+            snap_position(external, [0.0, 0.0, 1000.0, 800.0], &[retina], 10.0),
+            [200.0, 50.0]
+        );
+        assert!(pin_snap_rect([0, 0], [20, 20], 0.0, None).is_none());
     }
 }

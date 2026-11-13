@@ -173,7 +173,8 @@ export function SelectionOverlay({
         update({ cursor: point, anchor: point, dragging: true });
       }}
       onPointerMove={(event) => {
-        if (locked) return;
+        if (locked || (!current.current.dragging && current.current.anchor))
+          return;
         setSkipWindows(event.altKey);
         current.current = { ...current.current, cursor: fromPointer(event) };
         if (pointerFrame.current === undefined) {
@@ -206,12 +207,15 @@ export function SelectionOverlay({
               desktop,
             );
             if (containsPixels(rect(a, b), displays)) {
+              update({ anchor: a, cursor: b, dragging: false });
               onConfirm(a, b);
               return;
             }
           }
         }
-        if (start && containsPixels(rect(start, end), displays))
+        if (start && start.x === end.x && start.y === end.y) {
+          update({ cursor: end, anchor: null, dragging: false });
+        } else if (start && containsPixels(rect(start, end), displays))
           onConfirm(start, end);
       }}
       onPointerCancel={() => {
