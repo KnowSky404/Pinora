@@ -808,9 +808,32 @@ fn prepare_webview_bounds(window: &WebviewWindow, size: [u32; 2]) -> Result<(), 
 }
 
 #[cfg(target_os = "windows")]
+fn webview_client_bounds(
+    window: &WebviewWindow,
+) -> Result<(tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>), String> {
+    let target = window.clone();
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    window
+        .run_on_main_thread(move || {
+            let result = (|| -> Result<_, String> {
+                let scale = target.scale_factor().map_err(|error| error.to_string())?;
+                let webview: &tauri::Webview = target.as_ref();
+                let bounds = webview.bounds().map_err(|error| error.to_string())?;
+                Ok((
+                    bounds.position.to_physical(scale),
+                    bounds.size.to_physical(scale),
+                ))
+            })();
+            let _ = sender.send(result);
+        })
+        .map_err(|error| error.to_string())?;
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .map_err(|_| "Image WebView bounds query timed out; retry".to_string())?
+}
+
+#[cfg(target_os = "windows")]
 fn verify_webview_bounds(window: &WebviewWindow, size: [u32; 2]) -> Result<(), String> {
-    let webview: &tauri::Webview = window.as_ref();
-    let scale = window.scale_factor().map_err(|error| error.to_string())?;
     let expected = Rect {
         x: 0,
         y: 0,
@@ -821,9 +844,7 @@ fn verify_webview_bounds(window: &WebviewWindow, size: [u32; 2]) -> Result<(), S
     let result = crate::selection::selection_poll::wait_for_window_bounds(
         std::time::Duration::from_secs(2),
         || {
-            let bounds = webview.bounds().map_err(|error| error.to_string())?;
-            let position = bounds.position.to_physical::<i32>(scale);
-            let actual = bounds.size.to_physical::<u32>(scale);
+            let (position, actual) = webview_client_bounds(window)?;
             observed = ([position.x, position.y], [actual.width, actual.height]);
             Ok(pinora_core::selection::matches_window_bounds(
                 expected, observed.0, observed.1, 1.0,
