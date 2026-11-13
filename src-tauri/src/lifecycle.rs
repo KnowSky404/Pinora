@@ -45,7 +45,13 @@ pub struct RuntimeStatus {
 pub fn main_focus_changed(window: &tauri::Window, focused: bool) -> Result<(), String> {
     let state = window.state::<Lifecycle>();
     if !focused {
-        if let Some(previous) = state.main_priority.saved() {
+        if state.main_priority.saved().is_none() {
+            return Ok(());
+        }
+        if let Some(previous) = state
+            .main_priority
+            .restorable(crate::platform::has_owned_dialog(window)?)
+        {
             window
                 .set_always_on_top(previous)
                 .map_err(|error| error.to_string())?;

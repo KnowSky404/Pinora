@@ -42,6 +42,13 @@ impl FocusPriority {
             requested
         }
     }
+    pub fn restorable(&self, owned_dialog: bool) -> Option<bool> {
+        if owned_dialog {
+            None
+        } else {
+            self.saved()
+        }
+    }
     pub fn finish(&self) {
         self.0.store(0, std::sync::atomic::Ordering::Release);
     }
@@ -384,6 +391,18 @@ mod tests {
         priority.finish();
         assert_eq!(priority.saved(), None);
         assert!(!priority.configure(false));
+    }
+
+    #[test]
+    fn owned_dialog_focus_does_not_release_the_priority_override() {
+        let priority = FocusPriority::default();
+        priority.begin(false);
+        assert_eq!(priority.restorable(true), None);
+        assert!(priority.configure(true));
+        assert_eq!(priority.restorable(true), None);
+        assert_eq!(priority.restorable(false), Some(true));
+        priority.finish();
+        assert_eq!(priority.saved(), None);
     }
 
     #[test]
