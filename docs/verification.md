@@ -1,5 +1,17 @@
 # 验证记录
 
+## v0.4.2 原生 WebView 边界校验（2026-11-13）
+
+范围见 [SPEC](specs/viewport-native-bounds-v042.md)。用户补交截图及跨版本日志后，按 v0.4.1 / pid=24912 分组，确认四次失败的 CSS viewport 反推物理宽或高均比 HWND 大 1.5 像素；图片显示本身准确。v0.4.1 仅以一次 CSS 取整推导容差，没有解决该设备问题。
+
+Windows prepare 现在设置并精确读取原生 WebView client bounds，显示前后仍检查 HWND 和 WebView；复用已有有界轮询和物理几何匹配。前端去掉 `innerWidth/innerHeight × DPR` 的窗口比较，保留解码、DPR/图片物理尺寸、代际、焦点和失败恢复。实际原生视图的偏移或一像素尺寸错误不获豁免。
+
+前端 ImageWindow 定点 55 项、公共 selection 几何 6 项通过；包括四组日志尺寸、真实图片缩放不符、原生 prepare 拒绝、旧图片隔离与现有操作栏流程。Windows x64 all-targets 严格 Clippy 通过。TypeScript、ESLint、Prettier 与前端生产构建分别记录证据。
+
+Browser plugin not available；使用现有 Playwright / Linux ARM64 Chromium、mock IPC，320×250 CSS viewport、125% DPR、原生合同 400×311、原图 399×88。v0.4.1 在约 2008 ms 后复现同一比例错误；修复版在约 23 ms 返回 ready，图片显示矩形逐值等于设备记录，参数菜单可操作。模拟原生视图 400×310 时仍显示原生边界错误并保留图片。页面标题 Pinora、内容非空、无框架错误层或应用控制台错误。该时间只描述模拟 IPC，不能作为 Windows 实测提速。
+
+证据暂存 `/path/to/local-workspace`，正式包与交付审查、合并、NSIS/PE、下载回读 SHA-256 证据保存至本轮 artifacts。未运行 Actions；未做 Windows/macOS 真机 DPI、安装或截图验收，不将交叉编译和浏览器模拟当作设备通过。
+
 ## v0.4.1 截图稳定性与操作栏修复（2026-11-13）
 
 范围见 [SPEC](specs/editor-reliability-v041.md)，设备复测见 [开发指南](development.md#v041-稳定性与操作栏复测)。用户补充“下拉框”实际为 OCR 面板滚动条，验证包含点击复制后新增反馈的完整状态。

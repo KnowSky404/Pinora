@@ -27,3 +27,5 @@
 前端定点测试覆盖奇数尺寸/125%与150% DPI、真实失配拒绝、OCR复制成功/失败与完成后保留、面板互斥、删除与文本输入隔离、透明度滚轮边界及普通缩放。浏览器 mock IPC 验证横/竖工具栏、字体/形状/OCR、较小窗口、无意外滚动、文字框及反馈。公共 Rust 几何/输出测试、Windows target Clippy、锁定工具链构建通过后提交。安装器需检查模板变更、NSIS归档、提取EXE一致性与AMD64；下载Release字节校验。
 
 不运行 Actions；Linux交叉编译与浏览器mock不证明Windows/macOS真机DPI、系统OCR、剪贴板和升级安装。发布说明保留这些边界，等待用户以新版本复测。
+
+后续设备日志确认 v0.4.1 的 CSS viewport 容差仍会误报；窗口尺寸的校验依据由 [v0.4.2 原生 WebView 边界](viewport-native-bounds-v042.md) 替代，本文件其余功能约定保留。

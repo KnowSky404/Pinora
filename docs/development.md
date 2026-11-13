@@ -182,3 +182,11 @@ Linux/浏览器模拟 IPC、模拟 DPR、Windows 交叉构建及 NSIS 结构检�
 识别文字后点击复制，结果、按钮和“已复制文字”提示应完整可见，无外层滚动条；在记事本粘贴，再点击完成后粘贴，均应为文字。分别验证 OCR 空结果与失败重试。右键贴图 → 贴图设置，可调透明度及边缘吸附；在图片上 Ctrl+滚轮以 5% 改变透明度并显示提示，范围 20%–100%，普通滚轮继续缩放。默认保存名如 `Pinora_20261113090405.png`，JPG 设置对应 `.jpg`，取消和替换确认保持可用。
 
 Windows/macOS 的真实系统 OCR、剪贴板、WebView DPI 和升级安装须在设备验收；浏览器 mock IPC、公共 Rust 测试和 Windows 交叉编译均不替代设备证据。
+
+## v0.4.2 原生 viewport 复测
+
+v0.4.1 的设备日志确认 CSS viewport 不能直接反推 HWND 物理尺寸：125% DPI 下，400×311 原生窗口可能报告 320×250 CSS viewport，而 399×88 原图显示仍准确。v0.4.2 改为同步并检查原生 WebView client bounds；前端只保留原图解码、图片物理显示尺寸和 DPR 握手，不以 CSS viewport 作为窗口尺寸证据。
+
+覆盖安装后确认日志 `build.version=0.4.2`，保持原双屏 125% 缩放，重复小区域（约 399×88）及奇数宽高截图，再从按钮/快捷键各连续截图数次。`image.viewport.native.checked` 应显示 `origin=0,0`、`expected` 与 `actual` 一致且 `ok=true`；操作栏显示、保存/贴图仍应可用，原图不应缩放。若失败，保留 startup.log、startup.previous.log 和错误截图；同时检查原生 bounds 日志与 `editor.viewport.failed`，不能只凭 shown 判定成功。
+
+不要把 `CSS viewport × DPR` 与 HWND 差 1.5 像素作为真实窗口错误，也不要因为图片可见而跳过原生窗口或图片尺寸校验。真实 native bounds 不符、查询失败、图片原始尺寸或显示尺寸不符仍会拒绝并保留截图供恢复。

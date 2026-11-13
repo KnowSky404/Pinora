@@ -26,7 +26,7 @@ use tauri::{
 use crate::{platform, CaptureState};
 
 #[path = "selection_poll.rs"]
-mod selection_poll;
+pub(crate) mod selection_poll;
 
 pub fn prepare(
     displays: &[Display],

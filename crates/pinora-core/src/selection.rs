@@ -318,6 +318,42 @@ impl SelectionBroker {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn webview_bounds_require_exact_native_pixels_for_reported_device_sizes() {
+        for [width, height] in [[1163, 731], [1123, 736], [1566, 702], [400, 311]] {
+            let rect = super::Rect {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            };
+            assert!(super::matches_window_bounds(
+                rect,
+                [0, 0],
+                [width, height],
+                1.0
+            ));
+            assert!(!super::matches_window_bounds(
+                rect,
+                [0, 0],
+                [width, height + 1],
+                1.0
+            ));
+            assert!(!super::matches_window_bounds(
+                rect,
+                [0, 0],
+                [width - 1, height],
+                1.0
+            ));
+            assert!(!super::matches_window_bounds(
+                rect,
+                [1, 0],
+                [width, height],
+                1.0
+            ));
+        }
+    }
+
     use super::*;
 
     fn info() -> SelectionInfo {

@@ -796,6 +796,60 @@ pub async fn image_ready(
 }
 
 #[cfg(target_os = "windows")]
+fn prepare_webview_bounds(window: &WebviewWindow, size: [u32; 2]) -> Result<(), String> {
+    let webview: &tauri::Webview = window.as_ref();
+    webview
+        .set_bounds(tauri::Rect {
+            position: tauri::PhysicalPosition::new(0, 0).into(),
+            size: tauri::PhysicalSize::new(size[0], size[1]).into(),
+        })
+        .map_err(|error| error.to_string())?;
+    verify_webview_bounds(window, size)
+}
+
+#[cfg(target_os = "windows")]
+fn verify_webview_bounds(window: &WebviewWindow, size: [u32; 2]) -> Result<(), String> {
+    let webview: &tauri::Webview = window.as_ref();
+    let scale = window.scale_factor().map_err(|error| error.to_string())?;
+    let expected = Rect {
+        x: 0,
+        y: 0,
+        width: size[0],
+        height: size[1],
+    };
+    let mut observed = ([0, 0], [0, 0]);
+    let result = crate::selection::selection_poll::wait_for_window_bounds(
+        std::time::Duration::from_secs(2),
+        || {
+            let bounds = webview.bounds().map_err(|error| error.to_string())?;
+            let position = bounds.position.to_physical::<i32>(scale);
+            let actual = bounds.size.to_physical::<u32>(scale);
+            observed = ([position.x, position.y], [actual.width, actual.height]);
+            Ok(pinora_core::selection::matches_window_bounds(
+                expected, observed.0, observed.1, 1.0,
+            ))
+        },
+    );
+    crate::diagnostics::record(&format!(
+        "image.viewport.native.checked window={} expected={}x{} origin={},{} actual={}x{} ok={}",
+        window.label(),
+        size[0],
+        size[1],
+        observed.0[0],
+        observed.0[1],
+        observed.1[0],
+        observed.1[1],
+        result.is_ok()
+    ));
+    result.map(|_| ()).map_err(|error| {
+        format!(
+            "截图视图原生边界校验失败：{error} expected={}x{} actual={},{} {}x{}",
+            size[0], size[1], observed.0[0], observed.0[1], observed.1[0], observed.1[1]
+        )
+    })
+}
+
+#[cfg(target_os = "windows")]
 fn verify_editor_bounds(window: &WebviewWindow) -> Result<(), String> {
     let layout = window
         .state::<ImageWindows>()
@@ -811,6 +865,13 @@ fn verify_editor_bounds(window: &WebviewWindow) -> Result<(), String> {
             width: layout.window[2].round() as u32,
             height: layout.window[3].round() as u32,
         },
+    )?;
+    verify_webview_bounds(
+        window,
+        [
+            layout.window[2].round() as u32,
+            layout.window[3].round() as u32,
+        ],
     )
 }
 
@@ -1450,6 +1511,8 @@ pub async fn image_prepare(window: WebviewWindow, image_id: String) -> Result<()
                 .ok_or("贴图已经关闭。")?
                 .zoom;
             place_physical_window(&window, zoom.position, zoom.size)?;
+            #[cfg(target_os = "windows")]
+            prepare_webview_bounds(&window, zoom.size)?;
             return Ok(());
         }
         let pending = windows.editor_pending.load(Ordering::Acquire);
@@ -1477,6 +1540,13 @@ pub async fn image_prepare(window: WebviewWindow, image_id: String) -> Result<()
                     layout.window[0].round() as i32,
                     layout.window[1].round() as i32,
                 ],
+                [
+                    layout.window[2].round() as u32,
+                    layout.window[3].round() as u32,
+                ],
+            )?;
+            prepare_webview_bounds(
+                &window,
                 [
                     layout.window[2].round() as u32,
                     layout.window[3].round() as u32,

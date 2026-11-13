@@ -1233,10 +1233,10 @@ it("prepares the transparent native shell before checking a hidden viewport", as
   expect(document.activeElement).toBe(container.firstElementChild);
 });
 
-it("keeps real viewport mismatches rejected after preparing the native shell", async () => {
+it("rejects a real displayed image mismatch after native viewport preparation", async () => {
   vi.stubGlobal("devicePixelRatio", 1.25);
-  vi.stubGlobal("innerWidth", 10);
-  vi.stubGlobal("innerHeight", 10);
+  vi.stubGlobal("innerWidth", 720);
+  vi.stubGlobal("innerHeight", 320);
   native.invoke.mockImplementation((command: string) =>
     Promise.resolve(
       command === "image_init"
@@ -1259,7 +1259,7 @@ it("keeps real viewport mismatches rejected after preparing the native shell", a
     );
     const original = container.querySelector("img")!;
     vi.spyOn(original, "getBoundingClientRect").mockReturnValue({
-      width: 160,
+      width: 158,
       height: 80,
     } as DOMRect);
     await act(async () => original.dispatchEvent(new Event("load")));
@@ -1273,7 +1273,7 @@ it("keeps real viewport mismatches rejected after preparing the native shell", a
     expect(native.invoke).toHaveBeenCalledWith("image_ready", {
       imageId: "1",
       failed: true,
-      viewport: [10, 10, 1.25, 160, 80],
+      viewport: [720, 320, 1.25, 158, 80],
     });
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "显示比例尚未稳定",
@@ -1787,7 +1787,7 @@ it("keeps pinned OCR and clipboard failures inline so recovery controls remain a
 });
 
 it.each([1.25, 1.5, 1.75, 2.5, 1.25 - 1e-7])(
-  "accepts one quantized CSS viewport pixel at DPR %s while keeping image pixels exact",
+  "uses native viewport preparation while keeping image pixels exact at DPR %s",
   async (ratio) => {
     const width = Math.floor(901 / ratio);
     const height = Math.floor(401 / ratio);
@@ -1952,4 +1952,118 @@ it("adjusts pin opacity with Ctrl+wheel, clamps it, and leaves normal zoom avail
   } finally {
     vi.useRealTimers();
   }
+});
+
+it.each([
+  {
+    id: "3",
+    window: [1163, 731],
+    css: [931, 586],
+    source: [1163, 508],
+    bounds: [930.4000244140624, 406.3999938964844],
+  },
+  {
+    id: "4",
+    window: [1123, 736],
+    css: [899, 590],
+    source: [1123, 513],
+    bounds: [898.4000244140625, 410.3999938964844],
+  },
+  {
+    id: "6",
+    window: [1566, 702],
+    css: [1254, 562],
+    source: [1566, 649],
+    bounds: [1252.800048828125, 519.2000122070313],
+  },
+  {
+    id: "10",
+    window: [400, 311],
+    css: [320, 250],
+    source: [399, 88],
+    bounds: [319.20001220703125, 70.4000015258789],
+  },
+])(
+  "accepts device log image $id without waiting on rounded CSS viewport dimensions",
+  async (sample) => {
+    vi.stubGlobal("devicePixelRatio", 1.25);
+    vi.stubGlobal("innerWidth", sample.css[0]);
+    vi.stubGlobal("innerHeight", sample.css[1]);
+    Object.defineProperties(HTMLImageElement.prototype, {
+      naturalWidth: { configurable: true, get: () => sample.source[0] },
+      naturalHeight: { configurable: true, get: () => sample.source[1] },
+    });
+    native.invoke.mockImplementation(async (command: string) =>
+      command === "image_init"
+        ? {
+            ...image,
+            width: sample.source[0],
+            height: sample.source[1],
+            physicalPixels: true,
+            layout: {
+              window: [0, 0, ...sample.window],
+              image: [0, 0, ...sample.source],
+              toolbar: [0, 0, 400, 45],
+            },
+          }
+        : undefined,
+    );
+    vi.useFakeTimers();
+    try {
+      await act(async () =>
+        root.render(createElement(ImageWindow, { pinned: false })),
+      );
+      const original = container.querySelector("img")!;
+      vi.spyOn(original, "getBoundingClientRect").mockReturnValue({
+        width: sample.bounds[0],
+        height: sample.bounds[1],
+      } as DOMRect);
+      await act(async () => original.dispatchEvent(new Event("load")));
+      expect(native.invoke).toHaveBeenCalledWith("image_prepare", {
+        imageId: "1",
+      });
+      expect(native.invoke).toHaveBeenCalledWith("image_ready", {
+        imageId: "1",
+      });
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("preserves the screenshot and reports a failed native WebView bounds check", async () => {
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return {
+        ...image,
+        physicalPixels: true,
+        layout: {
+          window: [0, 0, 400, 311],
+          image: [0, 0, 200, 100],
+          toolbar: [0, 108, 400, 45],
+        },
+      };
+    if (command === "image_prepare")
+      throw new Error(
+        "截图视图原生边界校验失败 expected=400x311 actual=400x310",
+      );
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await act(async () =>
+    container.querySelector("img")!.dispatchEvent(new Event("load")),
+  );
+  expect(native.invoke).not.toHaveBeenCalledWith("image_ready", {
+    imageId: "1",
+  });
+  expect(native.invoke).toHaveBeenCalledWith(
+    "image_ready",
+    expect.objectContaining({ imageId: "1", failed: true }),
+  );
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "原生边界校验失败",
+  );
+  expect(container.querySelector("img")).not.toBeNull();
 });

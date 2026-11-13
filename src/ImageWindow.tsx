@@ -484,15 +484,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               appliedRatio.current = ratio;
             }
             const bounds = original.getBoundingClientRect();
-            // WebView2 quantizes the viewport to whole CSS pixels; the bitmap does not.
-            const viewportTolerance = ratio + 1 / 64;
+            // image_prepare verifies native window/WebView bounds; CSS viewport rounding is not physical geometry.
             const tolerance = 1;
             if (
               window.devicePixelRatio === ratio &&
-              Math.abs(window.innerWidth * ratio - layout.window[2]) <=
-                viewportTolerance &&
-              Math.abs(window.innerHeight * ratio - layout.window[3]) <=
-                viewportTolerance &&
               Math.abs(bounds.width * ratio - layout.image[2]) <= tolerance &&
               Math.abs(bounds.height * ratio - layout.image[3]) <= tolerance
             )
