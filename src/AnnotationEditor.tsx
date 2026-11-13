@@ -41,6 +41,7 @@ type Gesture = {
   authorization: Promise<void>;
 };
 const SHAPES = [
+  ["line", "直线", "M4 20 20 4"],
   ["arrow", "箭头", "M4 20 20 4 M8 4h12v12"],
   ["rectangle", "方框", "M4 5h16v14H4z"],
   ["ellipse", "椭圆", "M12 4a10 8 0 1 0 0 16 10 8 0 1 0 0-16"],
@@ -92,9 +93,11 @@ export const AnnotationEditor = forwardRef<
   ref,
 ) {
   const [tool, setTool] = useState<AnnotationTool>("move");
-  const [shape, setShape] = useState<"arrow" | "rectangle" | "ellipse">(
-    "arrow",
-  );
+  const [shape, setShape] = useState<
+    "line" | "arrow" | "rectangle" | "ellipse"
+  >("arrow");
+  const [effect, setEffect] = useState<"mosaic" | "blur">("mosaic");
+  const effectActive = tool === "mosaic" || tool === "blur";
   const [color, setColor] = useState("#ed3434");
   const [lineWidth, setLineWidth] = useState(3);
   const [fontFamily, setFontFamily] = useState("Microsoft YaHei");
@@ -120,7 +123,10 @@ export const AnnotationEditor = forwardRef<
   const activeTool = open ? tool : "move";
   const visible = operations.length > 0 || (open && tool !== "move");
   const shapeActive =
-    tool === "arrow" || tool === "rectangle" || tool === "ellipse";
+    tool === "line" ||
+    tool === "arrow" ||
+    tool === "rectangle" ||
+    tool === "ellipse";
 
   const begin = () => {
     if (!session.current) {
@@ -242,12 +248,15 @@ export const AnnotationEditor = forwardRef<
   const select = (index: number) => {
     const annotation = currentAnnotations(historyRef.current)[index];
     setSelected(index);
+    if (annotation.tool === "mosaic" || annotation.tool === "blur")
+      setEffect(annotation.tool);
     setColor(annotation.color);
     setLineWidth(annotation.lineWidth);
     setFontFamily(annotation.fontFamily);
     setFontSize(annotation.fontSize);
     setBlockSize(annotation.blockSize);
     if (
+      annotation.tool === "line" ||
       annotation.tool === "arrow" ||
       annotation.tool === "rectangle" ||
       annotation.tool === "ellipse"
@@ -645,9 +654,9 @@ export const AnnotationEditor = forwardRef<
               label="马赛克"
               path="M3 3h6v6H3z M15 3h6v6h-6z M9 9h6v6H9z M3 15h6v6H3z M15 15h6v6h-6z"
               disabled={busy}
-              aria-pressed={tool === "mosaic"}
-              aria-expanded={tool === "mosaic"}
-              onClick={() => activate(tool === "mosaic" ? "move" : "mosaic")}
+              aria-pressed={effectActive}
+              aria-expanded={effectActive}
+              onClick={() => activate(effectActive ? "move" : effect)}
             />
             <IconButton
               label="撤销标注"
@@ -708,7 +717,7 @@ export const AnnotationEditor = forwardRef<
             )}
             {tool !== "move" && (
               <div className="annotation-settings">
-                {tool !== "mosaic" && (
+                {!effectActive && (
                   <label title="颜色">
                     颜色
                     <input
@@ -790,26 +799,47 @@ export const AnnotationEditor = forwardRef<
                     </label>
                   </>
                 )}
-                {tool === "mosaic" && (
-                  <label title="像素块">
-                    像素块
-                    <input
-                      type="number"
-                      aria-label="马赛克块大小"
-                      min={2}
-                      max={128}
-                      value={blockSize}
-                      disabled={busy}
-                      onChange={(event) => {
-                        const value = Math.max(
-                          2,
-                          Math.min(128, Number(event.target.value) || 2),
-                        );
-                        setBlockSize(value);
-                        updateStyle({ blockSize: value });
-                      }}
-                    />
-                  </label>
+                {effectActive && (
+                  <>
+                    <label>
+                      模式
+                      <select
+                        aria-label="像素处理模式"
+                        value={effect}
+                        disabled={busy}
+                        onChange={(event) => {
+                          const value = event.target.value as "mosaic" | "blur";
+                          setEffect(value);
+                          setTool(value);
+                          updateStyle({ tool: value });
+                        }}
+                      >
+                        <option value="mosaic">马赛克</option>
+                        <option value="blur">模糊</option>
+                      </select>
+                    </label>
+                    <label title="强度">
+                      {effect === "blur" ? "模糊半径" : "像素块"}
+                      <input
+                        type="number"
+                        aria-label={
+                          effect === "blur" ? "模糊半径" : "马赛克块大小"
+                        }
+                        min={2}
+                        max={128}
+                        value={blockSize}
+                        disabled={busy}
+                        onChange={(event) => {
+                          const value = Math.max(
+                            2,
+                            Math.min(128, Number(event.target.value) || 2),
+                          );
+                          setBlockSize(value);
+                          updateStyle({ blockSize: value });
+                        }}
+                      />
+                    </label>
+                  </>
                 )}
               </div>
             )}

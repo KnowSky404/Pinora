@@ -1,5 +1,15 @@
 # 验证记录
 
+## v0.4.0 基础功能补齐（2026-11-13）
+
+范围见 [SPEC](specs/feature-completion-v040.md) 与 [功能总表](specs/README.md)。前端 120 项、Rust core 92 项测试通过，覆盖直线选取/绘制、透明像素模糊、窗口识别/Alt/自由框选、OCR 复制/失败重试/晚结果丢弃，以及边缘吸附几何。TypeScript、ESLint、格式和生产构建分别执行并记录交付证据。
+
+Windows x64 release all-targets 严格 Clippy 通过。Linux ARM64 不能完成整个 macOS 应用检查（既有 objc2 exception helper 需要 Apple 编译工具/SDK）；单独构建相同依赖版本的验证 crate，对新增 Vision OCR、CG 鼠标查询和 core 执行 aarch64-apple-darwin cargo check 通过。这是 Rust 类型检查，不是 macOS 应用构建、链接或运行证据。
+
+Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，验证横/竖栏的直线+模糊原尺寸导出、OCR 结果编辑/复制和主控件无遮挡、透明度仅影响图片、吸附开关 IPC，以及窗口边界 Enter 确认。已检查页面身份、框架错误层、控制台、截图。mock OCR 不证明系统识别效果，mock 吸附仅验证开关接线；原生枚举/拖动/识别仍需设备验证。
+
+证据位于 `/path/to/local-workspace`，审查、合并、最终源码打包、下载回读另绑定相应提交记录。不运行 Actions，未做 Windows/macOS 真机验收。
+
 ## v0.3.2 贴图、背景蒙版与紧凑操作栏（2026-11-13）
 
 范围见 [SPEC](specs/pin-rendering-toolbar-v032.md)，真机步骤见 [开发指南](development.md#v032-贴图与紧凑操作栏复测)。本轮修复收起贴图缺少物理布局、默认格式未参与保存，并恢复空白双击关闭；操作栏增加四向横/竖布局，缩放比例居中短暂显示，结果背景保留到完成或贴图等生命周期出口。

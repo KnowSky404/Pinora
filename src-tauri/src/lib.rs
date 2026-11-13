@@ -2,6 +2,7 @@ mod annotations;
 mod diagnostics;
 mod image_window;
 mod lifecycle;
+mod ocr;
 mod output;
 mod platform;
 mod recent;
@@ -319,6 +320,9 @@ pub fn run() {
             image_window::image_ready,
             image_window::close_image,
             image_window::drag_image,
+            image_window::set_pin_snap,
+            ocr::recognize_text,
+            ocr::copy_text,
             image_window::image_zoom,
             image_window::image_prepare,
             image_window::set_image_toolbar,

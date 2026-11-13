@@ -67,8 +67,8 @@ function toolbarStyle(
   if (!rect) return;
   if (!physicalPixels) return layoutStyle(layout, rect);
   const vertical = !!layout.vertical;
-  const barWidth = Math.min(vertical ? 36 : 264, window.innerWidth);
-  const barHeight = Math.min(vertical ? 264 : 36, window.innerHeight);
+  const barWidth = Math.min(vertical ? 36 : 292, window.innerWidth);
+  const barHeight = Math.min(vertical ? 292 : 36, window.innerHeight);
   const clamp = (value: number, maximum: number) =>
     Math.max(0, Math.min(value, maximum));
   const barLeft = clamp(
@@ -89,7 +89,7 @@ function toolbarStyle(
         : window.innerHeight - barTop - barHeight - 6,
     );
     width = Math.min(
-      264,
+      292,
       rect[2] / pixelRatio,
       vertical ? Math.max(before, after) : window.innerWidth,
     );
@@ -145,6 +145,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const readyInFlight = useRef<ImageCapture | undefined>(undefined);
   const shownImage = useRef<ImageCapture | undefined>(undefined);
   const [error, setError] = useState("");
+  const [ocr, setOcr] = useState<{ imageId: string | null; text: string }>();
+  const [ocrOpen, setOcrOpen] = useState(false);
+  const ocrSequence = useRef(0);
+  const [opacity, setOpacity] = useState(100);
+  const [snap, setSnap] = useState(true);
   const [zoomError, setZoomError] = useState("");
   const [zoomPercent, setZoomPercent] = useState<number>();
   const [zoomVisible, setZoomVisible] = useState(false);
@@ -199,6 +204,26 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     if (!mounted.current || currentId.current !== requested)
       throw new Error("截图已更新，请等待新图片加载后重试。");
   }, []);
+
+  const recognize = () =>
+    void run(async () => {
+      const requested = currentId.current;
+      const sequence = ++ocrSequence.current;
+      setOcrOpen(true);
+      setOcr(undefined);
+      await flushAnnotations();
+      const result = await invoke<{ text: string }>("recognize_text", {
+        imageId: requested,
+      });
+      if (
+        !mounted.current ||
+        currentId.current !== requested ||
+        ocrSequence.current !== sequence
+      )
+        return;
+      setOcr({ imageId: requested, text: result.text });
+      if (!result.text) setMessage("未识别到文字，可放大原始内容后重新截图。");
+    });
 
   const close = useCallback(
     (skipCopy = false) =>
@@ -535,6 +560,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             return;
           }
           setImageId(result.imageId ?? null);
+          ++ocrSequence.current;
+          setOcrOpen(false);
+          setOcr(undefined);
           if (typeof result.error === "string") {
             setImage(undefined);
             setRecent(undefined);
@@ -632,7 +660,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           return;
         if (event.key === "Escape" && !working.current) {
           event.preventDefault();
-          close();
+          if (ocrOpen) {
+            ++ocrSequence.current;
+            setOcrOpen(false);
+          } else close();
         }
         if (
           (event.ctrlKey || event.metaKey) &&
@@ -669,6 +700,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       <div
         className="image-surface"
         style={{
+          opacity: pinned ? opacity / 100 : 1,
           ...layoutStyle(
             image?.layout,
             image?.layout?.image,
@@ -762,6 +794,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             >
               <div className="annotation-primary" ref={setAnnotationControls} />
               <IconButton
+                label="识别文字"
+                path="M3 8V3h5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5 M7 8h10 M12 8v9 M9 17h6"
+                disabled={!image || busy}
+                aria-expanded={ocrOpen}
+                onClick={recognize}
+              />
+              <IconButton
                 label="保存"
                 path="M5 3h12l3 3v15H4V3z M8 3v6h8V3 M8 21v-7h8v7"
                 disabled={!image || busy}
@@ -810,7 +849,83 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               true,
             )}
           >
+            {pinned && !ocrOpen && (
+              <div className="pin-settings">
+                <label>
+                  透明度{" "}
+                  <input
+                    type="range"
+                    aria-label="贴图透明度"
+                    min={20}
+                    max={100}
+                    step={5}
+                    value={opacity}
+                    onChange={(event) => setOpacity(Number(event.target.value))}
+                  />{" "}
+                  {opacity}%
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={snap}
+                    disabled={busy}
+                    onChange={(event) => {
+                      const enabled = event.target.checked;
+                      void run(async () => {
+                        await invoke("set_pin_snap", { enabled });
+                        setSnap(enabled);
+                      });
+                    }}
+                  />
+                  边缘吸附
+                </label>
+              </div>
+            )}
+            {ocrOpen && (
+              <section className="ocr-panel" aria-label="离线文字识别">
+                <div className="ocr-heading">
+                  <strong>离线文字识别</strong>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      ++ocrSequence.current;
+                      setOcrOpen(false);
+                      surface.current?.focus();
+                    }}
+                  >
+                    收起
+                  </button>
+                </div>
+                <textarea
+                  aria-label="识别文字结果"
+                  placeholder={busy ? "正在识别…" : "暂无文字，可重试识别"}
+                  disabled={busy}
+                  value={ocr?.imageId === imageId ? ocr.text : ""}
+                  onChange={(event) =>
+                    setOcr({ imageId, text: event.target.value })
+                  }
+                />
+                <div className="ocr-actions">
+                  <button type="button" disabled={busy} onClick={recognize}>
+                    重新识别
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || !ocr?.text || ocr.imageId !== imageId}
+                    onClick={() =>
+                      void run(async () => {
+                        await invoke("copy_text", { text: ocr?.text });
+                        setMessage("已复制文字。");
+                      })
+                    }
+                  >
+                    复制文字
+                  </button>
+                </div>
+              </section>
+            )}
             <div
+              hidden={ocrOpen}
               className="annotation-settings-host"
               ref={setSettingsControls}
             />

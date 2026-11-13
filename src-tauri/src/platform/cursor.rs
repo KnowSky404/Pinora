@@ -22,3 +22,21 @@ pub fn cursor_position() -> Result<[i64; 2], String> {
 pub fn cursor_position() -> Result<[i64; 2], String> {
     Err("Native capture is only supported on Windows and macOS".into())
 }
+
+#[cfg(target_os = "windows")]
+pub fn pointer_is_down() -> bool {
+    // SAFETY: this read-only query takes a virtual-key constant and no pointers.
+    unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(1) < 0 }
+}
+#[cfg(target_os = "macos")]
+pub fn pointer_is_down() -> bool {
+    use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGMouseButton};
+    CGEventSource::button_state(
+        CGEventSourceStateID::CombinedSessionState,
+        CGMouseButton::Left,
+    )
+}
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub fn pointer_is_down() -> bool {
+    false
+}

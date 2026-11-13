@@ -50,6 +50,7 @@ pub struct SelectionInfo {
     pub desktop: Rect,
     pub displays: Vec<Background>,
     pub initial_cursor: Point,
+    pub windows: Vec<Rect>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -304,6 +305,7 @@ mod tests {
                 height: 1,
             },
             displays: vec![],
+            windows: Vec::new(),
             initial_cursor: Point { x: 0, y: 0 },
         }
     }

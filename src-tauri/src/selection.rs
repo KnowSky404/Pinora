@@ -103,6 +103,7 @@ pub fn prepare(
             },
             displays: backgrounds,
             initial_cursor: Point { x, y },
+            windows: platform::visible_windows().unwrap_or_default(),
         },
         reserved - retained - frame_bytes,
     ))

@@ -124,7 +124,7 @@ impl AnnotationDocument {
         for operation in &self.operations {
             if !matches!(
                 operation.tool.as_str(),
-                "text" | "arrow" | "rectangle" | "ellipse" | "mosaic"
+                "text" | "line" | "arrow" | "rectangle" | "ellipse" | "mosaic" | "blur"
             ) || [&operation.start, &operation.end].iter().any(|point| {
                 !bounded(point.x, 0.0, f64::from(width))
                     || !bounded(point.y, 0.0, f64::from(height))

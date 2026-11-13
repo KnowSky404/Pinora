@@ -26,6 +26,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use crate::{CaptureResponse, CaptureState};
 
 struct Pin {
+    snap: bool,
     image: Arc<CapturedImage>,
     zoom: PinZoom,
     layout: Option<EditorLayout>,
@@ -895,9 +896,101 @@ pub async fn close_image(
 }
 
 #[tauri::command]
-pub fn drag_image(window: WebviewWindow) -> Result<(), String> {
-    image_for(&window)?;
-    window.start_dragging().map_err(|error| error.to_string())
+pub async fn drag_image(window: WebviewWindow) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        image_for(&window)?;
+        window.start_dragging().map_err(|error| error.to_string())?;
+        if !window.label().starts_with("pin-") {
+            return Ok(());
+        }
+        // Native drag APIs differ in whether they return before mouse release.
+        for _ in 0..500 {
+            if !crate::platform::pointer_is_down() {
+                return snap_pin(&window);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub fn set_pin_snap(window: WebviewWindow, enabled: bool) -> Result<(), String> {
+    window
+        .state::<ImageWindows>()
+        .pins
+        .lock()
+        .map_err(|_| "Pin state unavailable")?
+        .get_mut(window.label())
+        .ok_or("贴图已经关闭。")?
+        .snap = enabled;
+    Ok(())
+}
+
+fn snap_pin(window: &WebviewWindow) -> Result<(), String> {
+    let labels = {
+        let state = window.state::<ImageWindows>();
+        let pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
+        let Some(pin) = pins.get(window.label()) else {
+            return Ok(());
+        };
+        if !pin.snap || pin.layout.is_some() {
+            return Ok(());
+        }
+        pins.keys()
+            .filter(|label| *label != window.label())
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let Some(monitor) = window
+        .current_monitor()
+        .map_err(|error| error.to_string())?
+    else {
+        return Ok(());
+    };
+    let area = monitor.work_area();
+    let position = window.outer_position().map_err(|error| error.to_string())?;
+    let size = window.inner_size().map_err(|error| error.to_string())?;
+    let mut others = Vec::new();
+    for label in labels {
+        if let Some(other) = window.app_handle().get_webview_window(&label) {
+            if !other.is_visible().unwrap_or(false) {
+                continue;
+            }
+            if let (Ok(p), Ok(s)) = (other.outer_position(), other.inner_size()) {
+                others.push([
+                    f64::from(p.x),
+                    f64::from(p.y),
+                    f64::from(s.width),
+                    f64::from(s.height),
+                ]);
+            }
+        }
+    }
+    let target = pinora_core::window::snap_position(
+        [
+            f64::from(position.x),
+            f64::from(position.y),
+            f64::from(size.width),
+            f64::from(size.height),
+        ],
+        [
+            f64::from(area.position.x),
+            f64::from(area.position.y),
+            f64::from(area.size.width),
+            f64::from(area.size.height),
+        ],
+        &others,
+        10.0 * monitor.scale_factor(),
+    );
+    window
+        .set_position(tauri::PhysicalPosition::new(
+            target[0].round() as i32,
+            target[1].round() as i32,
+        ))
+        .map_err(|error| error.to_string())
 }
 
 fn pin(
@@ -940,6 +1033,7 @@ fn pin(
         pins.insert(
             label.clone(),
             Pin {
+                snap: true,
                 image: image.clone(),
                 layout: None,
                 zoom: PinZoom::new(

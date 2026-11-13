@@ -282,7 +282,9 @@ body:has(.image-window) {
 .image-feedback.has-feedback {
   pointer-events: auto;
 }
-.image-options:not(:has(.annotation-controls)):not(:has(.has-feedback)) {
+.image-options:not(:has(.annotation-controls)):not(:has(.has-feedback)):not(
+    :has(.pin-settings)
+  ):not(:has(.ocr-panel)) {
   visibility: hidden;
 }
 
@@ -316,6 +318,73 @@ body:has(.image-window) {
   }
 }
 @media (max-height: 263px) {
+  .image-controls.vertical .image-toolbar {
+    overflow: auto;
+  }
+}
+
+.pin-settings,
+.ocr-panel {
+  pointer-events: auto;
+  background: white;
+  border: 1px solid #dce6df;
+  border-radius: 6px;
+  padding: 6px;
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+.pin-settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.pin-settings label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pin-settings input[type="range"] {
+  width: 88px;
+}
+.ocr-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ocr-heading,
+.ocr-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+}
+.ocr-panel textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 52px;
+  max-height: 240px;
+  resize: vertical;
+  user-select: text;
+  font-size: 12px;
+}
+.ocr-panel button {
+  min-height: 22px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+.annotation-settings-host[hidden] {
+  display: none;
+}
+
+@media (max-width: 300px) {
+  .image-controls.horizontal .image-toolbar {
+    overflow: auto;
+    justify-content: flex-start;
+  }
+}
+@media (max-height: 300px) {
   .image-controls.vertical .image-toolbar {
     overflow: auto;
   }

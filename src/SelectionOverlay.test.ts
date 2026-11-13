@@ -243,3 +243,75 @@ it("uses the configured border without changing selection geometry", async () =>
   await pointer("pointerup", 50, 30);
   expect(confirm).toHaveBeenCalledWith({ x: -10, y: 0 }, { x: -5, y: 3 });
 });
+
+it("selects the frontmost hovered window with Enter and clips to the desktop", async () => {
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        windows: [
+          { x: -12, y: 0, width: 8, height: 8 },
+          { x: -10, y: 0, width: 20, height: 10 },
+        ],
+      }),
+    ),
+  );
+  surface = container.querySelector<HTMLDivElement>(
+    '[aria-label="截图区域选择"]',
+  )!;
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "-10, 0；6 × 8",
+  );
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -10, y: 0 },
+    { x: -4, y: 8 },
+  );
+});
+
+it("Alt skips window selection and free dragging still uses the drawn rectangle", async () => {
+  await mount();
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        windows: [{ x: -10, y: 0, width: 20, height: 10 }],
+      }),
+    ),
+  );
+  await act(async () =>
+    surface.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Alt", altKey: true, bubbles: true }),
+    ),
+  );
+  await key("Enter");
+  expect(confirm).not.toHaveBeenCalled();
+  await pointer("pointerdown", 30, 20);
+  await pointer("pointerup", 70, 50);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -7, y: 2 },
+    { x: -3, y: 5 },
+  );
+});
+
+it("clicks a window but preserves even one-pixel free selections", async () => {
+  await mount();
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        windows: [{ x: -8, y: 1, width: 6, height: 6 }],
+      }),
+    ),
+  );
+  await pointer("pointerdown", 50, 30);
+  await pointer("pointerup", 50, 30);
+  expect(confirm).toHaveBeenLastCalledWith({ x: -8, y: 1 }, { x: -2, y: 7 });
+  confirm.mockClear();
+  await pointer("pointerdown", 50, 30);
+  await pointer("pointerup", 60, 40);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -5, y: 3 },
+    { x: -4, y: 4 },
+  );
+});

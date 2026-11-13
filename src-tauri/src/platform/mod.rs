@@ -1,5 +1,7 @@
 pub struct NativeCapture;
 
+mod native_ocr;
+pub use native_ocr::recognize_text;
 mod visibility;
 pub use visibility::wait_for_hidden_window;
 mod window_focus;
@@ -7,8 +9,10 @@ pub use window_focus::has_owned_dialog;
 mod window_motion;
 pub use window_motion::disable_window_animations;
 mod cursor;
+mod window_bounds;
+pub use window_bounds::visible_windows;
 mod session;
-pub use cursor::cursor_position;
+pub use cursor::{cursor_position, pointer_is_down};
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod desktop;

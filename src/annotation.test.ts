@@ -10,6 +10,7 @@ import {
   imagePoint,
   MAX_ANNOTATIONS,
   mosaicPixels,
+  blurPixels,
   type Annotation,
 } from "./annotation";
 
@@ -144,6 +145,7 @@ it("draws all tools in source pixels and only reads the chosen mosaic region", (
     "arrow",
     "text",
     "mosaic",
+    "blur",
   ] as const)
     drawAnnotation(context as unknown as CanvasRenderingContext2D, {
       ...rectangle,
@@ -194,4 +196,43 @@ it("measures narrow text and preserves existing overflow on an untouched movemen
   expect(
     moveAnnotation(annotation, { x: 20, y: 0 }, 200, 100, context),
   ).toMatchObject({ start: { x: 30, y: 10 } });
+});
+
+it("blurs pixels in linear passes with alpha-aware color and bounded scratch memory", () => {
+  const pixels = new Uint8ClampedArray([
+    0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255,
+  ]);
+  blurPixels(pixels, 3, 1, 1);
+  expect([...pixels]).toEqual([
+    128, 128, 128, 255, 85, 85, 85, 255, 128, 128, 128, 255,
+  ]);
+  const transparent = new Uint8ClampedArray([255, 0, 0, 0, 0, 0, 255, 255]);
+  blurPixels(transparent, 2, 1, 1);
+  expect([...transparent]).toEqual([0, 0, 255, 128, 0, 0, 255, 128]);
+  expect(() => blurPixels(pixels, 0, 1, 1)).toThrow("无效");
+});
+
+it("draws and selects a diagonal line without an arrowhead", () => {
+  const context = {
+    canvas: { width: 10, height: 10 },
+    save: vi.fn(),
+    restore: vi.fn(),
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    stroke: vi.fn(),
+    fill: vi.fn(),
+  };
+  const line = {
+    ...rectangle,
+    tool: "line" as const,
+    start: { x: 0, y: 0 },
+    end: { x: 10, y: 10 },
+    lineWidth: 1,
+  };
+  drawAnnotation(context as unknown as CanvasRenderingContext2D, line);
+  expect(context.stroke).toHaveBeenCalledOnce();
+  expect(context.fill).not.toHaveBeenCalled();
+  expect(hitAnnotation([line], { x: 5, y: 5 }, undefined, 1)).toBe(0);
+  expect(hitAnnotation([line], { x: 0, y: 9 }, undefined, 1)).toBeNull();
 });

@@ -1,5 +1,12 @@
 export type AnnotationTool =
-  "move" | "text" | "arrow" | "rectangle" | "ellipse" | "mosaic";
+  | "move"
+  | "text"
+  | "line"
+  | "arrow"
+  | "rectangle"
+  | "ellipse"
+  | "mosaic"
+  | "blur";
 export type ImagePoint = { x: number; y: number };
 export type Annotation = {
   tool: Exclude<AnnotationTool, "move">;
@@ -85,7 +92,7 @@ export function hitAnnotation(
 ): number | null {
   for (let index = operations.length - 1; index >= 0; index--) {
     const annotation = operations[index];
-    if (annotation.tool === "arrow") {
+    if (annotation.tool === "arrow" || annotation.tool === "line") {
       const dx = annotation.end.x - annotation.start.x;
       const dy = annotation.end.y - annotation.start.y;
       const length = dx * dx + dy * dy;
@@ -211,6 +218,55 @@ export function mosaicPixels(
   }
 }
 
+// Two sliding box passes keep work linear in the selected pixel count.
+export function blurPixels(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  radius: number,
+) {
+  if (
+    data.length !== width * height * 4 ||
+    width < 1 ||
+    height < 1 ||
+    !Number.isFinite(radius)
+  )
+    throw new Error("模糊区域无效。");
+  if (data.length > 64 * 1024 * 1024)
+    throw new Error("模糊区域过大，请分块处理。");
+  const size = Math.max(1, Math.min(128, Math.round(radius)));
+  const temporary = new Uint8ClampedArray(data.length);
+  for (let pass = 0; pass < 2; pass++) {
+    const source = pass === 0 ? data : temporary;
+    const target = pass === 0 ? temporary : data;
+    const length = pass === 0 ? width : height;
+    const rows = pass === 0 ? height : width;
+    for (let row = 0; row < rows; row++) {
+      const sums = [0, 0, 0, 0];
+      const offset = (column: number) =>
+        (pass === 0 ? row * width + column : column * width + row) * 4;
+      const add = (column: number, sign: number) => {
+        const index = offset(column);
+        const alpha = source[index + 3] / 255;
+        for (let c = 0; c < 3; c++) sums[c] += source[index + c] * alpha * sign;
+        sums[3] += source[index + 3] * sign;
+      };
+      for (let column = 0; column <= Math.min(size, length - 1); column++)
+        add(column, 1);
+      for (let column = 0; column < length; column++) {
+        const count =
+          Math.min(length - 1, column + size) - Math.max(0, column - size) + 1;
+        const index = offset(column);
+        for (let c = 0; c < 3; c++)
+          target[index + c] = sums[3] > 0 ? (sums[c] * 255) / sums[3] : 0;
+        target[index + 3] = sums[3] / count;
+        if (column - size >= 0) add(column - size, -1);
+        if (column + size + 1 < length) add(column + size + 1, 1);
+      }
+    }
+  }
+}
+
 export function drawAnnotation(
   context: CanvasRenderingContext2D,
   annotation: Annotation,
@@ -226,10 +282,14 @@ export function drawAnnotation(
     context.canvas.height - top,
     Math.ceil(Math.max(start.y, end.y)) - top,
   );
-  if (tool === "mosaic") {
+  if (tool === "mosaic" || tool === "blur") {
     if (width <= 0 || height <= 0) return;
+    if (tool === "blur" && width * height * 4 > 64 * 1024 * 1024)
+      throw new Error("模糊区域过大，请分块处理。");
     const region = context.getImageData(left, top, width, height);
-    mosaicPixels(region.data, width, height, annotation.blockSize);
+    if (tool === "blur")
+      blurPixels(region.data, width, height, annotation.blockSize);
+    else mosaicPixels(region.data, width, height, annotation.blockSize);
     context.putImageData(region, left, top);
     return;
   }
@@ -271,6 +331,10 @@ export function drawAnnotation(
     context.moveTo(start.x, start.y);
     context.lineTo(end.x, end.y);
     context.stroke();
+    if (tool === "line") {
+      context.restore();
+      return;
+    }
     context.beginPath();
     context.moveTo(end.x, end.y);
     context.lineTo(

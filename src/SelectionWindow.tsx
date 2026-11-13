@@ -13,6 +13,7 @@ interface SelectionInfo {
   desktop: DesktopRect;
   displays: (DesktopRect & { pngBase64: string })[];
   initialCursor: Point;
+  windows?: DesktopRect[];
   border: SelectionBorder;
   physicalPixels?: boolean;
 }
@@ -209,6 +210,7 @@ function SelectionSession({ info }: { info: SelectionInfo }) {
         desktop={desktop}
         displays={info.displays}
         initialCursor={info.initialCursor}
+        windows={info.windows}
         onCancel={() => finish(null)}
         onConfirm={(start, end) => finish({ start, end })}
         error={error}

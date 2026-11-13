@@ -68,7 +68,7 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
         f64::from(area.height),
     ];
     let gap = (6.0 * units_per_point).round();
-    let length = (264.0 * units_per_point).round();
+    let length = (292.0 * units_per_point).round();
     let thickness = (36.0 * units_per_point).round();
     let horizontal = [length.min(work[2]), thickness.min(work[3])];
     let vertical_size = [thickness.min(work[2]), length.min(work[3])];
@@ -290,6 +290,48 @@ fn zoom_bounds(
             .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
     });
     Ok((origin, target, scale))
+}
+
+/// Positions and sizes are physical pixels, including macOS native window geometry.
+pub fn snap_position(
+    image: [f64; 4],
+    work: [f64; 4],
+    others: &[[f64; 4]],
+    threshold: f64,
+) -> [f64; 2] {
+    let mut result = [image[0], image[1]];
+    if !image.iter().chain(work.iter()).all(|n| n.is_finite())
+        || !threshold.is_finite()
+        || threshold < 0.0
+    {
+        return result;
+    }
+    for axis in 0..2 {
+        let cross = 1 - axis;
+        let mut targets = vec![work[axis], work[axis] + work[axis + 2] - image[axis + 2]];
+        for other in others {
+            if !other.iter().all(|n| n.is_finite())
+                || image[cross] > other[cross] + other[cross + 2] + threshold
+                || image[cross] + image[cross + 2] < other[cross] - threshold
+            {
+                continue;
+            }
+            targets.extend([
+                other[axis] - image[axis + 2],
+                other[axis] + other[axis + 2],
+                other[axis],
+                other[axis] + other[axis + 2] - image[axis + 2],
+            ]);
+        }
+        if let Some(target) = targets
+            .into_iter()
+            .filter(|n| (*n - image[axis]).abs() <= threshold)
+            .min_by(|a, b| (a - image[axis]).abs().total_cmp(&(b - image[axis]).abs()))
+        {
+            result[axis] = target;
+        }
+    }
+    result
 }
 
 pub trait PreviewWindow {
@@ -917,5 +959,40 @@ mod tests {
         });
         assert!(result.is_err());
         assert!(window.visible.get());
+    }
+}
+
+#[cfg(test)]
+mod snap_tests {
+    use super::snap_position;
+    #[test]
+    fn snaps_only_near_edges_and_overlapping_pins_without_resizing() {
+        let work = [-1920.0, 0.0, 1920.0, 1040.0];
+        assert_eq!(
+            snap_position([-1915.0, 55.0, 200.0, 100.0], work, &[], 12.5),
+            [-1920.0, 55.0]
+        );
+        assert_eq!(
+            snap_position([-400.0, 55.0, 200.0, 100.0], work, &[], 12.5),
+            [-400.0, 55.0]
+        );
+        assert_eq!(
+            snap_position(
+                [205.0, 50.0, 50.0, 40.0],
+                [0.0, 0.0, 1000.0, 800.0],
+                &[[100.0, 40.0, 100.0, 100.0]],
+                10.0
+            ),
+            [200.0, 40.0]
+        );
+        assert_eq!(
+            snap_position(
+                [205.0, 500.0, 50.0, 40.0],
+                [0.0, 0.0, 1000.0, 800.0],
+                &[[100.0, 40.0, 100.0, 100.0]],
+                10.0
+            ),
+            [205.0, 500.0]
+        );
     }
 }
