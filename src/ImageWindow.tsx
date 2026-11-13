@@ -189,6 +189,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     setPixelRatio(window.devicePixelRatio);
     setImage((current) => current && { ...current, layout });
     setAnnotationOpen(open);
+    setZoomVisible(false);
     if (!open) {
       annotations.current?.deselect();
       surface.current?.focus({ preventScroll: true });
@@ -249,7 +250,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           delta + Math.max(-100, Math.min(100, event.deltaY * unit)),
         ),
       );
-      schedule();
+      if (delta === 0 && !zooming) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        setZoomVisible(false);
+      } else schedule();
     }
     element?.addEventListener("wheel", wheel, { passive: false });
     return () => {

@@ -4,7 +4,7 @@
 
 范围见 [SPEC](specs/pin-rendering-toolbar-v032.md)，真机步骤见 [开发指南](development.md#v032-贴图与紧凑操作栏复测)。本轮修复收起贴图缺少物理布局、默认格式未参与保存，并恢复空白双击关闭；操作栏增加四向横/竖布局，缩放比例居中短暂显示，结果背景保留到完成或贴图等生命周期出口。
 
-- 前端 9 文件 / **110 项测试**通过；新增真实未完成缩放 Promise 的提示计时、100% 显示、原生 resize/DPI 不常驻、同一贴图展开/收起的物理布局、按钮双击不误关、单保存命令不再固定格式和竖栏回归。TypeScript、ESLint、Prettier 和生产构建分别执行并记录。
+- 前端 9 文件 / **111 项测试**通过；新增真实未完成缩放 Promise 的提示计时、100% 显示、原生 resize/DPI 不常驻、展开/收起及反向滚轮抵消后不残留提示、同一贴图展开/收起的物理布局、按钮双击不误关、单保存命令不再固定格式和竖栏回归。TypeScript、ESLint、Prettier 和生产构建分别执行并记录。
 - 公共 Rust **86 项测试**与严格 Clippy 通过；四向/覆盖回退验证负坐标、图片原位原尺寸、工作区约束及参数区域。Windows x64 release all-targets Clippy 通过，包含本轮 native IPC 与测试代码编译，不执行 Windows 测试。
 - Browser plugin not available；使用既有 Playwright/ARM64 Chromium、模拟 IPC。125% 和 150% DPR 的 201×101 源图在初始、右键展开、收起三种状态均通过内部像素逐 RGBA 对照；覆盖单像素条纹、小字和半透明红色。默认显示保留原尺寸位图，合成器按 DPR 映射，避免先用 CSS 小数尺寸重新采样；PNG 和导出不变。
 - **350% DPR 证据仍有限**：默认与收起态内部像素对照通过，展开态仍观测到软件 Chromium 采样差异；几何、图片身份、缩放提示和双击流程通过，但不能据此宣称高 DPI 全场景画质已验收，Windows WebView2/DWM 需按指南复测。浏览器 viewport 只能配置整数 CSS 尺寸，保留该模拟限制。

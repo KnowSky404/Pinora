@@ -1571,3 +1571,53 @@ it("renders side toolbars as a column with a separate parameter panel", async ()
     container.querySelector<HTMLElement>(".image-options")?.style.left,
   ).toBe("50.4%");
 });
+
+it("does not restore a stale zoom hint after reopening the toolbar or cancelling a wheel burst", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    native.invoke.mockImplementation((command: string) =>
+      Promise.resolve(
+        command === "image_init"
+          ? image
+          : command === "image_zoom"
+            ? 100
+            : null,
+      ),
+    );
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    const wheel = (deltaY: number) =>
+      container.firstElementChild?.dispatchEvent(
+        new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }),
+      );
+    const toggle = () =>
+      container.firstElementChild?.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+    await act(async () => wheel(-10));
+    await flushFrame();
+    expect(container.querySelector(".pin-zoom")?.textContent).toBe("100%");
+    await act(async () => toggle());
+    await act(async () => toggle());
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(container.querySelector(".pin-zoom")).toBeNull();
+    await act(async () => wheel(-10));
+    await flushFrame();
+    expect(container.querySelector(".pin-zoom")).not.toBeNull();
+    native.invoke.mockClear();
+    await act(async () => {
+      wheel(-10);
+      wheel(10);
+    });
+    await flushFrame();
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(container.querySelector(".pin-zoom")).toBeNull();
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "image_zoom",
+      expect.anything(),
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
