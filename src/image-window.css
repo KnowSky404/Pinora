@@ -101,7 +101,7 @@ body:has(.image-window) {
   position: static;
   width: auto;
   height: auto;
-  max-height: 32px;
+  max-height: 72px;
   overflow: auto;
   clip-path: none;
   order: 3;
@@ -270,6 +270,8 @@ body:has(.image-window) {
   max-height: 100%;
 }
 .image-options {
+  overflow: auto;
+  scrollbar-width: thin;
   display: flex;
   flex-direction: column;
   gap: 4px;

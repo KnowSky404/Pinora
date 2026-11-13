@@ -66,15 +66,58 @@ function toolbarStyle(
   const rect = panel ? layout.panel : layout.toolbar;
   if (!rect) return;
   if (!physicalPixels) return layoutStyle(layout, rect);
-  const width = panel || !layout.vertical ? 264 : 36;
-  const height = panel ? 136 : layout.vertical ? 264 : 36;
+  const vertical = !!layout.vertical;
+  const barWidth = Math.min(vertical ? 36 : 264, window.innerWidth);
+  const barHeight = Math.min(vertical ? 264 : 36, window.innerHeight);
+  const clamp = (value: number, maximum: number) =>
+    Math.max(0, Math.min(value, maximum));
+  const barLeft = clamp(
+    layout.toolbar[0] / pixelRatio,
+    window.innerWidth - barWidth,
+  );
+  const barTop = clamp(
+    layout.toolbar[1] / pixelRatio,
+    window.innerHeight - barHeight,
+  );
+  let [left, top, width, height] = [barLeft, barTop, barWidth, barHeight];
+  if (panel) {
+    const before = Math.max(0, (vertical ? barLeft : barTop) - 6);
+    const after = Math.max(
+      0,
+      vertical
+        ? window.innerWidth - barLeft - barWidth - 6
+        : window.innerHeight - barTop - barHeight - 6,
+    );
+    width = Math.min(
+      264,
+      rect[2] / pixelRatio,
+      vertical ? Math.max(before, after) : window.innerWidth,
+    );
+    height = Math.min(
+      136,
+      rect[3] / pixelRatio,
+      vertical ? window.innerHeight : Math.max(before, after),
+    );
+    const extent = vertical ? width : height;
+    const preferBefore = vertical
+      ? rect[0] < layout.toolbar[0]
+      : rect[1] < layout.toolbar[1];
+    const useBefore = (preferBefore && before >= extent) || after < extent;
+    if (vertical) {
+      left = useBefore ? barLeft - 6 - width : barLeft + barWidth + 6;
+      top = clamp(rect[1] / pixelRatio, window.innerHeight - height);
+    } else {
+      left = clamp(rect[0] / pixelRatio, window.innerWidth - width);
+      top = useBefore ? barTop - 6 - height : barTop + barHeight + 6;
+    }
+  }
   return {
     position: "absolute",
-    left: `clamp(0px, ${rect[0] / pixelRatio}px, max(0px, calc(100vw - ${width}px)))`,
-    top: `clamp(0px, ${rect[1] / pixelRatio}px, max(0px, calc(100vh - ${height}px)))`,
+    left,
+    top,
     width,
-    maxWidth: "100vw",
     height,
+    maxWidth: "100vw",
     maxHeight: "100vh",
   };
 }
@@ -792,20 +835,22 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 </span>
               )}
               {canSkipCopy && error && (
-                <IconButton
-                  label="不复制直接完成"
-                  path="M9 5H4v14h5 M12 8l4 4-4 4 M8 12h13"
+                <button
+                  type="button"
                   disabled={busy}
                   onClick={() => close(true)}
-                />
+                >
+                  不复制直接完成
+                </button>
               )}
               {!image && error && (
-                <IconButton
-                  label="重新读取"
-                  path="M20 7v5h-5 M20 12a8 8 0 1 0-2 6"
+                <button
+                  type="button"
                   disabled={busy}
                   onClick={() => setRetry((value) => value + 1)}
-                />
+                >
+                  重新读取
+                </button>
               )}
             </div>
           </div>

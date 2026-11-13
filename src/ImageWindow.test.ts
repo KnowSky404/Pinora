@@ -1621,3 +1621,47 @@ it("does not restore a stale zoom hint after reopening the toolbar or cancelling
     vi.useRealTimers();
   }
 });
+
+it("constrains parameters beside the actual toolbar after a DPI change", async () => {
+  vi.stubGlobal("devicePixelRatio", 2);
+  vi.stubGlobal("innerWidth", 448);
+  vi.stubGlobal("innerHeight", 384);
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(
+      command === "image_init"
+        ? {
+            ...image,
+            physicalPixels: true,
+            layout: {
+              window: [128, 0, 896, 768],
+              image: [0, 0, 360, 768],
+              toolbar: [372, 0, 72, 528],
+              panel: [368, 0, 528, 272],
+              vertical: true,
+            },
+          }
+        : undefined,
+    ),
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  const check = () => {
+    const toolbar =
+      container.querySelector<HTMLElement>(".image-controls")!.style;
+    const panel = container.querySelector<HTMLElement>(".image-options")!.style;
+    const tx = parseFloat(toolbar.left),
+      tw = parseFloat(toolbar.width);
+    const px = parseFloat(panel.left),
+      pw = parseFloat(panel.width);
+    expect(px >= tx + tw || px + pw <= tx).toBe(true);
+    expect(px).toBeGreaterThanOrEqual(0);
+    expect(px + pw).toBeLessThanOrEqual(window.innerWidth);
+  };
+  check();
+  await act(async () => {
+    vi.stubGlobal("devicePixelRatio", 3.5);
+    window.dispatchEvent(new Event("resize"));
+  });
+  check();
+});

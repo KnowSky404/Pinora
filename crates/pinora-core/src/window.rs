@@ -63,8 +63,26 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
         };
     let bar_x = bar_x.clamp(work[0], right - bar_width);
     let bar_y = bar_y.clamp(work[1], bottom - bar_height);
-    let panel_width = length.min(work[2]);
-    let panel_height = (136.0 * units_per_point).round().min(work[3]);
+    let before_space = if vertical {
+        bar_x - gap - work[0]
+    } else {
+        bar_y - gap - work[1]
+    }
+    .max(0.0);
+    let after_space = if vertical {
+        right - bar_x - bar_width - gap
+    } else {
+        bottom - bar_y - bar_height - gap
+    }
+    .max(0.0);
+    let available = before_space.max(after_space);
+    let panel_width = length
+        .min(work[2])
+        .min(if vertical { available } else { work[2] });
+    let panel_height = (136.0 * units_per_point)
+        .round()
+        .min(work[3])
+        .min(if vertical { work[3] } else { available });
     // Parameters may overlap the image; the primary controls stay beside it.
     let panel_x = if vertical {
         if bar_x + bar_width + gap + panel_width <= right && !before {
@@ -80,9 +98,9 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
     .clamp(work[0], right - panel_width);
     let panel_y = if vertical {
         bar_y
-    } else if before {
+    } else if before && before_space >= panel_height {
         bar_y - gap - panel_height
-    } else if bar_y + bar_height + gap + panel_height <= bottom {
+    } else if after_space >= panel_height {
         bar_y + bar_height + gap
     } else {
         bar_y - gap - panel_height
@@ -486,6 +504,37 @@ mod tests {
                 assert!(ax >= work[0] && ay >= work[1]);
                 assert!(ax + rect[2] <= work[0] + work[2]);
                 assert!(ay + rect[3] <= work[1] + work[3]);
+            }
+        }
+    }
+
+    #[test]
+    fn parameter_panels_never_cover_the_primary_toolbar_in_narrow_work_areas() {
+        for scale in [1.0, 1.25, 1.5, 2.0, 3.5] {
+            for x in [0, 64, 128, 300, 600] {
+                for height in [180, 400, 768] {
+                    let layout = editor_layout(
+                        Rect {
+                            x,
+                            y: 0,
+                            width: 360,
+                            height,
+                        },
+                        [0.0, 0.0, 1024.0, 768.0],
+                        scale,
+                    );
+                    let [x, y, w, h] = layout.toolbar;
+                    let [px, py, pw, ph] = layout.panel;
+                    assert!(
+                        pw == 0.0
+                            || ph == 0.0
+                            || px + pw <= x
+                            || px >= x + w
+                            || py + ph <= y
+                            || py >= y + h,
+                        "{layout:?}"
+                    );
+                }
             }
         }
     }
