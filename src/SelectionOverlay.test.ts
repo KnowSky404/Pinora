@@ -2,7 +2,11 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { SelectionOverlay, type Point } from "./SelectionOverlay";
+import {
+  SelectionOverlay,
+  type DesktopRect,
+  type Point,
+} from "./SelectionOverlay";
 
 let container: HTMLDivElement;
 let root: Root | undefined;
@@ -50,6 +54,7 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) await act(async () => root?.unmount());
   container.remove();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -95,6 +100,254 @@ async function pointer(type: string, x: number, y: number, button = 0) {
     ),
   );
 }
+
+const elementRectangles = [
+  { x: -7, y: 0, width: 4, height: 3 },
+  { x: -9, y: 0, width: 8, height: 8 },
+  props.desktop,
+];
+
+async function mountElements(
+  detectElements: (point: Point) => Promise<DesktopRect[]>,
+) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await mount();
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        windows: [props.desktop],
+        detectElements,
+      }),
+    ),
+  );
+}
+
+async function advanceQuery(milliseconds = 80) {
+  await act(async () => vi.advanceTimersByTimeAsync(milliseconds));
+}
+
+async function flushPointerFrame() {
+  await act(async () => {
+    for (const frame of frames.values()) frame(16);
+    frames.clear();
+  });
+}
+
+it("keeps immediate window fallback then selects nested elements and parent levels with bounded keyboard/wheel controls", async () => {
+  const detect = vi.fn().mockResolvedValue(elementRectangles);
+  await mountElements(detect);
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "20 × 10",
+  );
+  await advanceQuery(79);
+  expect(detect).not.toHaveBeenCalled();
+  await advanceQuery(1);
+  expect(detect).toHaveBeenCalledExactlyOnceWith(props.initialCursor);
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "4 × 3；层级 1/3",
+  );
+  await key("1");
+  await act(async () =>
+    surface.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "2", ctrlKey: true, bubbles: true }),
+    ),
+  );
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "层级 1/3",
+  );
+  await key("2");
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "8 × 8；层级 2/3",
+  );
+  for (let i = 0; i < 2; i++)
+    await act(async () =>
+      surface.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: -100, bubbles: true }),
+      ),
+    );
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "20 × 10；层级 3/3",
+  );
+  await act(async () =>
+    surface.dispatchEvent(
+      new WheelEvent("wheel", { deltaY: 100, bubbles: true }),
+    ),
+  );
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -9, y: 0 },
+    { x: -1, y: 8 },
+  );
+  expect(detect).toHaveBeenCalledTimes(1);
+});
+
+it("confirms the selected parent on click and freezes the candidate at pointer down", async () => {
+  const detect = vi.fn().mockResolvedValue(elementRectangles);
+  await mountElements(detect);
+  await advanceQuery();
+  await key("2");
+  await pointer("pointerdown", 50, 10);
+  await pointer("pointerup", 50, 10);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -9, y: 0 },
+    { x: -1, y: 8 },
+  );
+});
+
+it("does not replace a pressed window candidate with a late element response", async () => {
+  let resolve!: (rectangles: DesktopRect[]) => void;
+  await mountElements(
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  );
+  await advanceQuery();
+  await pointer("pointerdown", 50, 10);
+  await act(async () => resolve(elementRectangles));
+  await pointer("pointerup", 50, 10);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -10, y: 0 },
+    { x: 10, y: 10 },
+  );
+});
+
+it("serializes hover queries and discards old positions while eventually querying the latest cursor", async () => {
+  let resolve!: (rectangles: DesktopRect[]) => void;
+  const next = { x: -5, y: 0, width: 3, height: 4 };
+  const detect = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise<DesktopRect[]>((done) => {
+          resolve = done;
+        }),
+    )
+    .mockResolvedValue([next, props.desktop]);
+  await mountElements(detect);
+  await advanceQuery();
+  await pointer("pointermove", 60, 10);
+  await flushPointerFrame();
+  await advanceQuery(240);
+  expect(detect).toHaveBeenCalledTimes(1);
+  await act(async () => resolve(elementRectangles));
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "20 × 10",
+  );
+  await advanceQuery();
+  expect(detect).toHaveBeenLastCalledWith({ x: -4, y: 1 });
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "3 × 4；层级 1/2",
+  );
+});
+
+it("ignores late queries during Alt and re-detects on release", async () => {
+  let resolve!: (rectangles: DesktopRect[]) => void;
+  const detect = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise<DesktopRect[]>((done) => {
+          resolve = done;
+        }),
+    )
+    .mockResolvedValue(elementRectangles);
+  await mountElements(detect);
+  await advanceQuery();
+  await act(async () =>
+    surface.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Alt", altKey: true, bubbles: true }),
+    ),
+  );
+  await act(async () => resolve(elementRectangles));
+  expect(container.querySelector(".selection-box")).toBeNull();
+  await act(async () =>
+    surface.dispatchEvent(
+      new KeyboardEvent("keyup", { key: "Alt", bubbles: true }),
+    ),
+  );
+  await advanceQuery();
+  expect(detect).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "4 × 3",
+  );
+});
+
+it("keeps free dragging when element results arrive", async () => {
+  let resolve!: (rectangles: DesktopRect[]) => void;
+  const detect = vi.fn(
+    () =>
+      new Promise<DesktopRect[]>((done) => {
+        resolve = done;
+      }),
+  );
+  await mountElements(detect);
+  await advanceQuery();
+  await pointer("pointerdown", 50, 20);
+  await pointer("pointermove", 150, 70);
+  await flushPointerFrame();
+  await act(async () => resolve(elementRectangles));
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "-5, 2；10 × 5",
+  );
+  await pointer("pointerup", 150, 70);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -5, y: 2 },
+    { x: 5, y: 7 },
+  );
+  expect(detect).toHaveBeenCalledTimes(1);
+});
+
+it.each(["locked", "unmounted", "cancelled"])(
+  "ignores pending element results after the overlay is %s",
+  async (transition) => {
+    let resolve!: (rectangles: DesktopRect[]) => void;
+    const detect = vi.fn(
+      () =>
+        new Promise<DesktopRect[]>((done) => {
+          resolve = done;
+        }),
+    );
+    await mountElements(detect);
+    await advanceQuery();
+    if (transition === "locked") {
+      await act(async () =>
+        root?.render(
+          createElement(SelectionOverlay, {
+            ...props,
+            windows: [props.desktop],
+            detectElements: detect,
+            locked: true,
+          }),
+        ),
+      );
+    } else if (transition === "unmounted") {
+      await act(async () => root?.unmount());
+      root = undefined;
+    } else {
+      await key("Escape");
+    }
+    await act(async () => resolve(elementRectangles));
+    await advanceQuery(240);
+    expect(
+      container.querySelector('[role="status"]')?.textContent ?? "",
+    ).not.toContain("4 × 3");
+    expect(detect).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
+  },
+);
+
+it("falls back to a selectable window on detector failure without showing an error", async () => {
+  await mountElements(() => Promise.reject(new Error("provider unavailable")));
+  await advanceQuery();
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -10, y: 0 },
+    { x: 10, y: 10 },
+  );
+});
 
 it("keeps keyboard selection across screens and negative coordinates", async () => {
   await mount();

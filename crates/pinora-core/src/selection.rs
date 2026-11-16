@@ -7,18 +7,61 @@ use std::sync::{
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Point {
     pub x: i64,
     pub y: i64,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 pub struct Rect {
     pub x: i64,
     pub y: i64,
     pub width: u32,
     pub height: u32,
+}
+
+impl Rect {
+    pub fn contains(self, point: Point) -> bool {
+        point
+            .x
+            .checked_sub(self.x)
+            .is_some_and(|x| x >= 0 && x < i64::from(self.width))
+            && point
+                .y
+                .checked_sub(self.y)
+                .is_some_and(|y| y >= 0 && y < i64::from(self.height))
+    }
+
+    pub fn intersection(self, other: Self) -> Option<Self> {
+        let x = self.x.max(other.x);
+        let y = self.y.max(other.y);
+        let right = self
+            .x
+            .checked_add(i64::from(self.width))?
+            .min(other.x.checked_add(i64::from(other.width))?);
+        let bottom = self
+            .y
+            .checked_add(i64::from(self.height))?
+            .min(other.y.checked_add(i64::from(other.height))?);
+        Some(Self {
+            x,
+            y,
+            width: u32::try_from(right.checked_sub(x)?)
+                .ok()
+                .filter(|n| *n > 1)?,
+            height: u32::try_from(bottom.checked_sub(y)?)
+                .ok()
+                .filter(|n| *n > 1)?,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ElementWindow {
+    pub id: u32,
+    pub pid: u32,
+    pub bounds: Rect,
 }
 
 /// Window-server bounds may be fractional; expand outwards without accepting invalid coordinates.
@@ -76,6 +119,8 @@ pub struct SelectionInfo {
     pub displays: Vec<Background>,
     pub initial_cursor: Point,
     pub windows: Vec<Rect>,
+    #[serde(skip)]
+    pub element_windows: Vec<ElementWindow>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -169,6 +214,8 @@ struct Pending {
     id: u32,
     data: Option<SelectionInfo>,
     desktop: Rect,
+    displays: Vec<Rect>,
+    element_windows: Vec<ElementWindow>,
     sender: SyncSender<SelectionEvent>,
     ready: bool,
     finished: bool,
@@ -196,10 +243,14 @@ impl SelectionBroker {
         let (sender, receiver) = sync_channel(2);
         data.session_id = id;
         let desktop = data.desktop;
+        let displays = data.displays.iter().map(|display| display.bounds).collect();
+        let element_windows = std::mem::take(&mut data.element_windows);
         *pending = Some(Pending {
             id,
             data: Some(data),
             desktop,
+            displays,
+            element_windows,
             sender,
             ready: false,
             finished: false,
@@ -225,6 +276,31 @@ impl SelectionBroker {
             .filter(|pending| pending.id == id && !pending.finished)
             .map(|pending| pending.desktop)
             .ok_or("Selection session unavailable")
+    }
+
+    pub fn element_target(
+        &self,
+        id: u32,
+        point: Point,
+    ) -> Result<Option<ElementWindow>, &'static str> {
+        let pending = self
+            .pending
+            .lock()
+            .map_err(|_| "Selection state unavailable")?;
+        let pending = pending
+            .as_ref()
+            .filter(|pending| pending.id == id && pending.ready && !pending.finished)
+            .ok_or("Selection session unavailable")?;
+        if !pending.desktop.contains(point)
+            || !pending.displays.iter().any(|rect| rect.contains(point))
+        {
+            return Ok(None);
+        }
+        Ok(pending
+            .element_windows
+            .iter()
+            .find(|window| window.bounds.contains(point))
+            .copied())
     }
 
     pub fn ready(&self, id: u32) -> Result<(), &'static str> {
@@ -367,8 +443,86 @@ mod tests {
             },
             displays: vec![],
             windows: Vec::new(),
+            element_windows: Vec::new(),
             initial_cursor: Point { x: 0, y: 0 },
         }
+    }
+
+    #[test]
+    fn element_queries_require_a_ready_live_session_and_frontmost_display_target() {
+        let broker = SelectionBroker::default();
+        let bounds = Rect {
+            x: -100,
+            y: -50,
+            width: 300,
+            height: 200,
+        };
+        let front = ElementWindow {
+            id: 1234,
+            pid: 5678,
+            bounds: Rect {
+                x: -80,
+                y: -30,
+                width: 120,
+                height: 100,
+            },
+        };
+        let behind = ElementWindow {
+            id: 9999,
+            pid: 1111,
+            bounds,
+        };
+        let mut data = info();
+        data.desktop = bounds;
+        data.displays = vec![
+            Background {
+                bounds: Rect {
+                    width: 120,
+                    ..bounds
+                },
+                png_base64: String::new(),
+            },
+            Background {
+                bounds: Rect {
+                    x: 40,
+                    width: 160,
+                    ..bounds
+                },
+                png_base64: String::new(),
+            },
+        ];
+        data.windows = vec![front.bounds, behind.bounds];
+        data.element_windows = vec![front, behind];
+        let serialized = serde_json::to_string(&data).unwrap();
+        assert!(
+            !serialized.contains("element_windows")
+                && !serialized.contains("1234")
+                && !serialized.contains("5678")
+        );
+        let point = Point { x: -50, y: 0 };
+        let (id, _events) = broker.start(data).unwrap();
+        assert!(broker.element_target(id, point).is_err());
+        broker.take_info().unwrap();
+        broker.ready(id).unwrap();
+        assert_eq!(broker.element_target(id, point).unwrap(), Some(front));
+        assert_eq!(
+            broker.element_target(id, Point { x: 60, y: 0 }).unwrap(),
+            Some(behind)
+        );
+        for point in [
+            Point { x: 30, y: 0 },
+            Point { x: i64::MIN, y: 0 },
+            Point { x: 0, y: i64::MAX },
+        ] {
+            assert!(broker.element_target(id, point).unwrap().is_none());
+        }
+        assert!(broker.element_target(id + 1, point).is_err());
+        broker.finish(id, None, None).unwrap();
+        assert!(broker.element_target(id, point).is_err());
+        broker.clear(id);
+        let (next, _events) = broker.start(info()).unwrap();
+        assert_ne!(id, next);
+        assert!(broker.element_target(id, point).is_err());
     }
 
     #[test]
@@ -495,7 +649,46 @@ mod tests {
 
 #[cfg(test)]
 mod window_bounds_tests {
-    use super::window_selection_rect;
+    use super::{window_selection_rect, Point, Rect};
+    #[test]
+    fn clips_element_bounds_with_negative_origins_without_overflow() {
+        let window = Rect {
+            x: -100,
+            y: -50,
+            width: 200,
+            height: 100,
+        };
+        let child = Rect {
+            x: -120,
+            y: -60,
+            width: 50,
+            height: 40,
+        };
+        let clipped = child.intersection(window).unwrap();
+        assert_eq!(
+            clipped,
+            Rect {
+                x: -100,
+                y: -50,
+                width: 30,
+                height: 30
+            }
+        );
+        assert!(clipped.contains(Point { x: -90, y: -40 }));
+        assert!(!clipped.contains(Point { x: -70, y: -40 }));
+        assert!(!clipped.contains(Point {
+            x: i64::MAX,
+            y: i64::MIN
+        }));
+        assert!(Rect {
+            x: i64::MAX,
+            ..child
+        }
+        .intersection(window)
+        .is_none());
+        assert!(Rect { x: 100, ..child }.intersection(window).is_none());
+    }
+
     #[test]
     fn normalizes_fractional_window_edges_and_rejects_invalid_metadata() {
         let rect = window_selection_rect([-20.5, 3.2, 100.1, 50.5]).unwrap();

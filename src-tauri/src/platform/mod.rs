@@ -11,6 +11,8 @@ pub use window_motion::disable_window_animations;
 mod cursor;
 mod window_bounds;
 pub use window_bounds::visible_windows;
+mod ui_elements;
+pub use ui_elements::element_rects;
 mod session;
 pub use cursor::{cursor_position, pointer_is_down};
 

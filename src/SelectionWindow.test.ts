@@ -8,6 +8,114 @@ const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => native);
 vi.mock("@tauri-apps/api/event", () => native);
 
+it("queries elements only after native readiness and isolates late responses across selection sessions", async () => {
+  Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
+    value: true,
+    configurable: true,
+  });
+  vi.useFakeTimers();
+  HTMLImageElement.prototype.decode = () => Promise.resolve();
+  native.invoke.mockReset();
+  let listener!: (event: { payload: number }) => void;
+  native.listen.mockImplementation(
+    async (_name: string, handler: typeof listener) => {
+      listener = handler;
+      return () => {};
+    },
+  );
+  let sessionId = 17;
+  let ready!: () => void;
+  let oldResult!: (
+    value: { x: number; y: number; width: number; height: number }[],
+  ) => void;
+  const nativeReady = new Promise<void>((done) => {
+    ready = done;
+  });
+  const desktop = { x: 0, y: 0, width: 400, height: 300 };
+  native.invoke.mockImplementation(
+    (command: string, args?: { sessionId: number }) => {
+      if (command === "selection_init")
+        return Promise.resolve({
+          sessionId,
+          desktop,
+          elementDetection: true,
+          windows: [desktop],
+          initialCursor: {
+            x: sessionId === 17 ? 100 : 120,
+            y: sessionId === 17 ? 100 : 120,
+          },
+          displays: [{ ...desktop, pngBase64: "snapshot" }],
+          border: { width: 2, color: "#ffffff" },
+        });
+      if (command === "selection_ready" && args?.sessionId === 17)
+        return nativeReady;
+      if (command === "selection_elements")
+        return args?.sessionId === 17
+          ? new Promise((done) => {
+              oldResult = done;
+            })
+          : Promise.resolve([
+              { x: 110, y: 110, width: 20, height: 20 },
+              desktop,
+            ]);
+      return Promise.resolve();
+    },
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(SelectionWindow)));
+    await act(async () => vi.advanceTimersByTimeAsync(200));
+    expect(
+      native.invoke.mock.calls.some(
+        ([command]) => command === "selection_elements",
+      ),
+    ).toBe(false);
+    await act(async () => ready());
+    await act(async () => vi.advanceTimersByTimeAsync(80));
+    expect(native.invoke).toHaveBeenCalledWith("selection_elements", {
+      sessionId: 17,
+      point: { x: 100, y: 100 },
+    });
+    sessionId = 18;
+    await act(async () => listener({ payload: sessionId }));
+    await act(async () => vi.advanceTimersByTimeAsync(80));
+    expect(native.invoke).toHaveBeenCalledWith("selection_elements", {
+      sessionId: 18,
+      point: { x: 120, y: 120 },
+    });
+    await act(async () =>
+      oldResult([{ x: 80, y: 80, width: 40, height: 40 }, desktop]),
+    );
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      "110, 110；20 × 20",
+    );
+    await act(async () =>
+      container
+        .querySelector('[role="dialog"]')!
+        .dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+        ),
+    );
+    expect(native.invoke).toHaveBeenCalledWith("selection_finish", {
+      sessionId: 18,
+      selection: { start: { x: 110, y: 110 }, end: { x: 130, y: 130 } },
+      failed: false,
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(400));
+    expect(
+      native.invoke.mock.calls.filter(
+        ([command]) => command === "selection_elements",
+      ),
+    ).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.useRealTimers();
+  }
+});
+
 it("shows the frozen screens and finishes on mouse release without duplicate Enter submission", async () => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     value: true,

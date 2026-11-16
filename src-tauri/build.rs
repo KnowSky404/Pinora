@@ -23,6 +23,7 @@ fn main() {
             "copy_preview",
             "save_preview",
             "selection_init",
+            "selection_elements",
             "selection_ready",
             "selection_finish",
             "selection_cleared",

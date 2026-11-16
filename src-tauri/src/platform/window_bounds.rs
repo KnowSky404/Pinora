@@ -1,38 +1,44 @@
-use pinora_core::selection::Rect;
+use pinora_core::selection::{ElementWindow, Rect};
 
 #[cfg(target_os = "windows")]
-pub fn visible_windows() -> Result<Vec<Rect>, String> {
+pub fn visible_windows() -> Result<(Vec<Rect>, Vec<ElementWindow>), String> {
     let windows = xcap::Window::all().map_err(|error| error.to_string())?;
     let mut result = Vec::new();
     for window in windows {
         let bounds = (|| {
-            if window.pid().ok()? == std::process::id() || window.is_minimized().ok()? {
+            let pid = window.pid().ok()?;
+            if pid == std::process::id() || window.is_minimized().ok()? {
                 return None;
             }
-            pinora_core::selection::window_selection_rect([
+            let bounds = pinora_core::selection::window_selection_rect([
                 f64::from(window.x().ok()?),
                 f64::from(window.y().ok()?),
                 f64::from(window.width().ok()?),
                 f64::from(window.height().ok()?),
-            ])
+            ])?;
+            Some(ElementWindow {
+                id: window.id().ok()?,
+                pid,
+                bounds,
+            })
         })();
-        if let Some(bounds) = bounds.filter(|rect| rect.width > 1 && rect.height > 1) {
+        if let Some(bounds) = bounds {
             result.push(bounds);
             if result.len() == 256 {
                 break;
             }
         }
     }
-    Ok(result)
+    Ok((result.iter().map(|window| window.bounds).collect(), result))
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-pub fn visible_windows() -> Result<Vec<Rect>, String> {
-    Ok(Vec::new())
+pub fn visible_windows() -> Result<(Vec<Rect>, Vec<ElementWindow>), String> {
+    Ok((Vec::new(), Vec::new()))
 }
 
 #[cfg(target_os = "macos")]
-pub fn visible_windows() -> Result<Vec<Rect>, String> {
+pub fn visible_windows() -> Result<(Vec<Rect>, Vec<ElementWindow>), String> {
     use objc2_core_foundation::{
         CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect,
     };
@@ -81,5 +87,5 @@ pub fn visible_windows() -> Result<Vec<Rect>, String> {
             }
         }
     }
-    Ok(result)
+    Ok((result, Vec::new()))
 }

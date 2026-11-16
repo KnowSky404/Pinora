@@ -1,5 +1,18 @@
 # 验证记录
 
+## Windows UI 元素自动选框（2026-11-16）
+
+方案见 [SPEC](specs/ui-element-selection.md)，原生复测步骤见[开发指南](development.md#windows-ui-元素自动选框)。Windows 已接入有界 UIA 矩形查询；后端冻结窗口身份和物理边界，只允许当前就绪选区查询，拒绝旧/已完成会话及桌面间隙，原生描述不序列化。前端停留识别、滚轮/1/2 父子级切换、按下固定候选、Alt 和自由拖选复用现有截图流程。macOS 保持窗口识别，不启用元素查询。
+
+- `bun run test src/SelectionOverlay.test.ts src/SelectionWindow.test.ts`：29 项通过，覆盖候选与父级/端点、Ctrl 组合键不误切换、Enter/单击提交、按下固定候选、慢查询单请求在途、位置/Alt/拖选/锁定/取消/卸载/换会话后的迟到结果，以及原有框选/多屏/键盘与就绪流程。
+- `cargo test -p pinora-core --locked --offline selection::`：9 项通过，覆盖就绪/完成/旧会话、最前方目标、实际显示器间隙与极端坐标拒绝、原生标识不序列化、负坐标矩形裁剪及既有选区生命周期。core all-targets 严格 Clippy 通过。
+- Windows x64 `cargo xwin clippy -p pinora --locked --offline --target x86_64-pc-windows-msvc --all-targets -- -D warnings` 通过，编译 UIA/COM API、单 worker 和最小 IPC 权限。未执行 Windows 二进制或 UIA 查询。TypeScript、ESLint、格式、diff 与前端生产构建分别保留日志。
+- Browser plugin not available，复用现有 Playwright/Chromium（Linux ARM64），访问监听 IPv4/IPv6 的预览 `http://example.invalid:1425`，模拟 Tauri/UIA。800×600 CSS / 125% DPR 与 1000×750 / 100% DPR、桌面原点 -200/-100：按钮→面板→窗口高亮物理矩形精确匹配；滚轮端点、按键、单击/Enter 的提交范围一致；拖动不吸附；Alt/Esc、慢响应串行和最新光标恢复、失败回退及无能力平台不调用元素 IPC 均通过。
+
+浏览器页面标题 Pinora、选区内容非空、无 Vite 错误层、控制台/页面错误为空；已查看按钮/父级截图确认选区内原亮度、框外暗层和底部层级状态，保留自由拖选与回退截图。截图中的示例应用为测试夹具，不是 Windows 实测界面；浏览器记录的 IPC 延迟不能作为 UIA 设备性能证据。
+
+证据目录：`/path/to/local-workspace`。本轮未运行 Actions、未打包或发布、未执行 Windows/macOS 真机验收；浏览器无法验证原生供应方、权限、遮罩下元素查找、浏览器真实辅助功能树、混合 DPI 或无响应供应方。具体识别覆盖率和性能仍须 SPEC 中的 Windows 定点验收。
+
 ## 快捷键占用提示与触发诊断（2026-11-16）
 
 范围与 Windows 复测步骤见[开发指南](development.md#快捷键占用与触发排查)。复用现有系统注册及保存事务；错误增加具体按键、已知占用分类、原始系统原因和重试指引。状态显示已保存按键的“已注册”，不再承诺实际收到按键；日志增加 Pinora 热键注册/注销与事件阶段，不记录按键配置或普通键盘输入。无抢占、优先级、后台扫描、依赖或权限变更。

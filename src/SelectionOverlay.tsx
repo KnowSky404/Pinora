@@ -17,6 +17,7 @@ interface Props {
   displays: DesktopRect[];
   windows?: DesktopRect[];
   initialCursor: Point;
+  detectElements?: (point: Point) => Promise<DesktopRect[]>;
   onConfirm: (start: Point, end: Point) => void;
   onCancel: () => void;
   error?: string;
@@ -68,6 +69,7 @@ export function SelectionOverlay({
   displays,
   windows = [],
   initialCursor,
+  detectElements,
   onConfirm,
   onCancel,
   error,
@@ -83,16 +85,34 @@ export function SelectionOverlay({
   const current = useRef(state);
   const pointerFrame = useRef<number | undefined>(undefined);
   const [skipWindows, setSkipWindows] = useState(false);
+  const [elements, setElements] = useState<{
+    point: Point;
+    rectangles: DesktopRect[];
+    index: number;
+  } | null>(null);
+  const queryInFlight = useRef(false);
+  const cancelled = useRef(false);
+  const pressedCandidate = useRef<DesktopRect | undefined>(undefined);
+  const currentElements =
+    elements?.point.x === state.cursor.x && elements.point.y === state.cursor.y
+      ? elements
+      : null;
+  function candidateAt(point: Point) {
+    return (
+      (elements?.point.x === point.x && elements.point.y === point.y
+        ? elements.rectangles[elements.index]
+        : undefined) ??
+      windows.find(
+        (candidate) =>
+          point.x >= candidate.x &&
+          point.x < candidate.x + candidate.width &&
+          point.y >= candidate.y &&
+          point.y < candidate.y + candidate.height,
+      )
+    );
+  }
   const hovered =
-    !skipWindows && !state.anchor
-      ? windows.find(
-          (candidate) =>
-            state.cursor.x >= candidate.x &&
-            state.cursor.x < candidate.x + candidate.width &&
-            state.cursor.y >= candidate.y &&
-            state.cursor.y < candidate.y + candidate.height,
-        )
-      : undefined;
+    !skipWindows && !state.anchor ? candidateAt(state.cursor) : undefined;
   const selection = state.anchor
     ? rect(state.anchor, state.cursor)
     : hovered
@@ -130,6 +150,70 @@ export function SelectionOverlay({
     };
   }, []);
 
+  useEffect(() => {
+    if (!detectElements || locked || skipWindows || state.anchor) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const point = { x: state.cursor.x, y: state.cursor.y };
+    async function query() {
+      if (!active || cancelled.current) return;
+      if (queryInFlight.current) {
+        timer = setTimeout(() => void query(), 80);
+        return;
+      }
+      queryInFlight.current = true;
+      try {
+        const rectangles = await detectElements!(point);
+        if (active && !cancelled.current && !current.current.anchor) {
+          setElements({
+            point,
+            rectangles: rectangles.filter((rect) =>
+              containsPixels(rect, displays),
+            ),
+            index: 0,
+          });
+        }
+      } catch {
+        if (active && !cancelled.current) setElements(null);
+      } finally {
+        queryInFlight.current = false;
+      }
+    }
+    timer = setTimeout(() => void query(), 80);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [
+    detectElements,
+    displays,
+    locked,
+    skipWindows,
+    state.anchor,
+    state.cursor.x,
+    state.cursor.y,
+  ]);
+
+  function skipDetection(skip: boolean) {
+    setSkipWindows(skip);
+    if (skip) setElements(null);
+  }
+
+  function changeLevel(delta: number) {
+    if (locked || skipWindows || current.current.anchor || !currentElements)
+      return;
+    setElements(
+      (value) =>
+        value && {
+          ...value,
+          index: Math.max(
+            0,
+            Math.min(value.rectangles.length - 1, value.index + delta),
+          ),
+        },
+    );
+  }
+
   function update(next: typeof state) {
     if (pointerFrame.current !== undefined) {
       cancelAnimationFrame(pointerFrame.current);
@@ -140,8 +224,22 @@ export function SelectionOverlay({
   }
 
   function cancel() {
+    cancelled.current = true;
     update({ ...current.current, dragging: false });
     onCancel();
+  }
+
+  function confirmCandidate(candidate: DesktopRect | undefined) {
+    if (!candidate) return false;
+    const start = clamp(candidate, desktop);
+    const end = clamp(
+      { x: candidate.x + candidate.width, y: candidate.y + candidate.height },
+      desktop,
+    );
+    if (!containsPixels(rect(start, end), displays)) return false;
+    update({ anchor: start, cursor: end, dragging: false });
+    onConfirm(start, end);
+    return true;
   }
 
   function fromPointer(event: PointerEvent<HTMLDivElement>): Point {
@@ -169,13 +267,16 @@ export function SelectionOverlay({
       onPointerDown={(event) => {
         if (locked || event.button !== 0) return;
         const point = fromPointer(event);
+        pressedCandidate.current =
+          event.altKey || skipWindows ? undefined : candidateAt(point);
+        setElements(null);
         event.currentTarget.setPointerCapture(event.pointerId);
         update({ cursor: point, anchor: point, dragging: true });
       }}
       onPointerMove={(event) => {
         if (locked || (!current.current.dragging && current.current.anchor))
           return;
-        setSkipWindows(event.altKey);
+        skipDetection(event.altKey);
         current.current = { ...current.current, cursor: fromPointer(event) };
         if (pointerFrame.current === undefined) {
           pointerFrame.current = requestAnimationFrame(() => {
@@ -190,28 +291,7 @@ export function SelectionOverlay({
         const start = current.current.anchor;
         update({ ...current.current, cursor: end, dragging: false });
         if (start && start.x === end.x && start.y === end.y && !event.altKey) {
-          const candidate = windows.find(
-            (window) =>
-              start.x >= window.x &&
-              start.x < window.x + window.width &&
-              start.y >= window.y &&
-              start.y < window.y + window.height,
-          );
-          if (candidate) {
-            const a = clamp(candidate, desktop);
-            const b = clamp(
-              {
-                x: candidate.x + candidate.width,
-                y: candidate.y + candidate.height,
-              },
-              desktop,
-            );
-            if (containsPixels(rect(a, b), displays)) {
-              update({ anchor: a, cursor: b, dragging: false });
-              onConfirm(a, b);
-              return;
-            }
-          }
+          if (confirmCandidate(pressedCandidate.current)) return;
         }
         if (start && start.x === end.x && start.y === end.y) {
           update({ cursor: end, anchor: null, dragging: false });
@@ -221,10 +301,19 @@ export function SelectionOverlay({
       onPointerCancel={() => {
         if (!locked) cancel();
       }}
-      onKeyUp={(event) => setSkipWindows(event.altKey)}
+      onWheel={(event) => {
+        if (
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          event.deltaY !== 0
+        )
+          changeLevel(event.deltaY < 0 ? 1 : -1);
+      }}
+      onKeyUp={(event) => skipDetection(event.altKey)}
       onKeyDown={(event) => {
         if (locked) return;
-        setSkipWindows(event.altKey);
+        skipDetection(event.altKey);
         const step = event.shiftKey ? 10 : 1;
         const delta: Record<string, Point> = {
           ArrowLeft: { x: -step, y: 0 },
@@ -233,7 +322,17 @@ export function SelectionOverlay({
           ArrowDown: { x: 0, y: step },
         };
         const move = delta[event.key];
-        if (move) {
+        if (
+          (event.key === "1" || event.key === "2") &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !current.current.anchor &&
+          currentElements
+        ) {
+          event.preventDefault();
+          changeLevel(event.key === "2" ? 1 : -1);
+        } else if (move) {
           event.preventDefault();
           update({
             ...current.current,
@@ -254,17 +353,11 @@ export function SelectionOverlay({
         } else if (
           event.key === "Enter" &&
           !current.current.anchor &&
-          selection &&
-          valid
+          !skipWindows &&
+          !event.altKey
         ) {
           event.preventDefault();
-          onConfirm(
-            { x: selection.x, y: selection.y },
-            {
-              x: selection.x + selection.width,
-              y: selection.y + selection.height,
-            },
-          );
+          confirmCandidate(candidateAt(current.current.cursor));
         } else if (event.key === "Enter" && current.current.anchor) {
           event.preventDefault();
           if (
@@ -306,7 +399,9 @@ export function SelectionOverlay({
           maxWidth: `calc(${(helpDisplay.width / desktop.width) * 100}% - 32px)`,
         }}
       >
-        悬停并单击或 Enter 选择窗口，Alt
+        {detectElements
+          ? "悬停并单击或 Enter 选择元素/窗口，滚轮或 1/2 切换层级，Alt"
+          : "悬停并单击或 Enter 选择窗口，Alt"}
         跳过识别；拖动自由框选，松开进入操作栏。键盘用方向键移动、Shift
         加速、空格设置起点，Enter 确认。Esc 取消。
         {error && (
@@ -352,6 +447,12 @@ export function SelectionOverlay({
         {selection
           ? `选区 ${selection.x}, ${selection.y}；${selection.width} × ${selection.height}${valid ? "" : "，无法确认"}`
           : `光标 ${state.cursor.x}, ${state.cursor.y}`}
+        {!state.anchor &&
+        !skipWindows &&
+        currentElements &&
+        currentElements.rectangles.length > 1
+          ? `；层级 ${currentElements.index + 1}/${currentElements.rectangles.length}`
+          : ""}
       </div>
     </div>
   );

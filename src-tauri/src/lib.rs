@@ -338,6 +338,7 @@ pub fn run() {
             output::copy_preview,
             output::save_preview,
             selection::selection_init,
+            selection::selection_elements,
             selection::selection_ready,
             selection::selection_finish,
             selection::selection_cleared,

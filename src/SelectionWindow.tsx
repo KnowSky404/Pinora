@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { SelectionBorder } from "./contracts";
@@ -16,6 +16,7 @@ interface SelectionInfo {
   windows?: DesktopRect[];
   border: SelectionBorder;
   physicalPixels?: boolean;
+  elementDetection?: boolean;
 }
 
 export function SelectionWindow() {
@@ -93,6 +94,15 @@ export function SelectionWindow() {
 function SelectionSession({ info }: { info: SelectionInfo }) {
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [selectionReady, setSelectionReady] = useState(false);
+  const detectElements = useCallback(
+    (point: Point) =>
+      invoke<DesktopRect[]>("selection_elements", {
+        sessionId: info.sessionId,
+        point,
+      }),
+    [info.sessionId],
+  );
   const [pixelRatio, setPixelRatio] = useState(window.devicePixelRatio);
   const background = useRef<HTMLDivElement>(null);
   const ready = useRef(false);
@@ -162,6 +172,7 @@ function SelectionSession({ info }: { info: SelectionInfo }) {
             decodeMs: timing.decodeMs,
             viewportMs: Math.round(performance.now() - timing.viewportStarted),
           });
+          if (active) setSelectionReady(true);
         }
       })
       .catch((cause: unknown) => {
@@ -211,6 +222,9 @@ function SelectionSession({ info }: { info: SelectionInfo }) {
         displays={info.displays}
         initialCursor={info.initialCursor}
         windows={info.windows}
+        detectElements={
+          info.elementDetection && selectionReady ? detectElements : undefined
+        }
         onCancel={() => finish(null)}
         onConfirm={(start, end) => finish({ start, end })}
         error={error}

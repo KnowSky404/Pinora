@@ -206,3 +206,13 @@ v0.4.1 的设备日志确认 CSS viewport 不能直接反推 HWND 物理尺寸�
 见 [SPEC](specs/editor-text-redaction-v043.md)。文字初始约两个全角字符，按实际字体测量扩宽并按显式换行扩高；点击另一位置直接继续输入。打码提供矩形/椭圆；轮廓颜色和线宽只提示拖动选区，不进入导出像素。OCR 内容左对齐、紧凑行距，标题行集中重试、复制和收起。
 
 从此版本起，发布默认提供 Windows x64 NSIS，以及 macOS Apple Silicon 和 Intel DMG。优先在已有原生环境打包，Linux VPS 可交叉构建 Windows；macOS 需 macOS/Xcode 环境。缺少 Mac 环境时先明确缺口，再按用户选择使用 Mac 或获明确授权的手动 Actions；不自动扩大 CI 授权。发布记录分别注明签名/公证、构建平台与真机验收结果，不能用历史包替代本次源码的包。
+
+## Windows UI 元素自动选框
+
+方案和限制见 [SPEC](specs/ui-element-selection.md)。Windows 截图就绪后，鼠标停留可识别 UIA 暴露的元素，滚轮向上/`2` 扩大父级，向下/`1` 缩小，单击或 Enter 确认；Alt 暂时跳过自动候选，拖动始终自由框选。查询失败或超时安静回退窗口；macOS 保留窗口与手工框选，不启用元素 IPC。网页纯布局 div、Canvas/游戏、自绘界面不保证提供节点。
+
+只从截图前记录的最前方窗口查找，避开覆盖桌面的 Pinora 遮罩；若目标窗口已关闭、改变 PID、移动或缩放，放弃结果。原生描述只留在后端当前 session，IPC 仅返回矩形。只查询 UIA 矩形/可见性，不读取元素名称、文字或值，也不操作控件。
+
+原生单 MTA worker、长度 1 队列；连接/事务超时 100 ms，遍历预算 180 ms/512 节点/24 级，回复最多等 200 ms（IPC 和线程池调度另计）。供应方卡住时不另建线程，截图/取消继续可用，元素识别可能需要重启恢复。前端约 80 ms 停留防抖、单请求在途，旧光标/旧 session/拖选/Alt/提交后的响应丢弃。诊断仅记录 `selection.elements.completed elapsed_ms=… count=…`、`timeout`、`budget`、`depth_limit`、`unavailable`、`worker.failed`；数量和 IPC 耗时不能证明识别精度或屏幕呈现。
+
+Windows 真机用记事本/资源管理器和 Edge/Chrome/Firefox 的按钮、输入框、列表及网页容器，逐个确认高亮与最终选区一致、父级切换端点、按下/松开间迟到结果不改变目标。覆盖 125%/150%/负坐标/多屏，叠放窗口、目标移动/关闭、无 UIA 或无响应软件、Alt/自由拖选、取消再截和连续十轮。保留日志与软件/屏幕/DPI 信息，并与原窗口框选的启动时间对比；Linux 单测、浏览器模拟 IPC 与 Windows 交叉编译均不能代替这项验收。

@@ -92,6 +92,7 @@ pub fn prepare(
         });
     }
     let [x, y] = platform::cursor_position()?;
+    let (windows, element_windows) = platform::visible_windows().unwrap_or_default();
     Ok((
         SelectionInfo {
             session_id: 0,
@@ -103,7 +104,8 @@ pub fn prepare(
             },
             displays: backgrounds,
             initial_cursor: Point { x, y },
-            windows: platform::visible_windows().unwrap_or_default(),
+            windows,
+            element_windows,
         },
         reserved - retained - frame_bytes,
     ))
@@ -415,6 +417,7 @@ pub struct SelectionResponse {
     info: SelectionInfo,
     border: crate::settings::SelectionBorder,
     physical_pixels: bool,
+    element_detection: bool,
 }
 
 #[tauri::command]
@@ -434,10 +437,45 @@ pub async fn selection_init(
                 info,
                 border,
                 physical_pixels: cfg!(target_os = "windows"),
+                element_detection: cfg!(target_os = "windows"),
             }))
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn selection_elements(
+    window: WebviewWindow,
+    session_id: u32,
+    point: Point,
+) -> Result<Vec<Rect>, String> {
+    selection_window(&window)?;
+    let broker = window.state::<CaptureState>().selection.clone();
+    let Some(target) = broker
+        .element_target(session_id, point)
+        .map_err(str::to_owned)?
+    else {
+        return Ok(Vec::new());
+    };
+    let started = Instant::now();
+    let rectangles =
+        tauri::async_runtime::spawn_blocking(move || platform::element_rects(target, point))
+            .await
+            .map_err(|error| error.to_string())?;
+    if broker
+        .element_target(session_id, point)
+        .map_err(str::to_owned)?
+        != Some(target)
+    {
+        return Err("Selection session unavailable".into());
+    }
+    crate::diagnostics::record(&format!(
+        "selection.elements.completed elapsed_ms={} count={}",
+        started.elapsed().as_millis(),
+        rectangles.len()
+    ));
+    Ok(rectangles)
 }
 
 #[cfg(target_os = "windows")]
