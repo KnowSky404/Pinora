@@ -412,7 +412,7 @@ export function App() {
         >
           <h2 id="replace-heading">替换当前截图？</h2>
           <p>
-            当前截图或尚未输出的标注可能无法恢复。继续将替换当前内容；需要保留请先复制或保存。
+            当前标注尚在编辑。继续将替换当前内容；需要保留请先完成、复制或保存。
           </p>
           <div className="dialog-actions">
             <button onClick={cancelReplacement}>取消</button>
@@ -797,7 +797,7 @@ export function App() {
               关闭，右键打开操作栏，双击标注继续编辑。
             </p>
             <p>
-              关闭设置窗口后可从系统托盘继续使用；截图会自动暂存，不能恢复的未保存截图在退出前会确认。
+              关闭设置窗口后可从系统托盘继续使用；截图默认在完成时复制到剪贴板，并自动暂存到近期图片；退出无需确认，自动保存失败不会阻止操作。
             </p>
             <button
               disabled={!desktop || busy}

@@ -1,7 +1,7 @@
 use pinora_core::selection::{ElementWindow, Point, Rect};
 
 #[cfg(not(target_os = "windows"))]
-pub fn element_rects(_: ElementWindow, _: Point) -> Vec<Rect> {
+pub fn element_rects(_: ElementWindow, _: Point, _: u64) -> Vec<Rect> {
     Vec::new()
 }
 
@@ -19,26 +19,26 @@ mod native {
         time::{Duration, Instant},
     };
     use windows::{
-        core::Result,
+        core::{Error, IUnknown, Interface, Result},
         Win32::{
-            Foundation::{HWND, RECT},
+            Foundation::{E_INVALIDARG, HWND, RECT},
             Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS},
-            System::Com::{
-                CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
-                COINIT_MULTITHREADED,
+            System::{
+                Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED},
+                Variant::{VariantClear, VARIANT, VT_DISPATCH, VT_EMPTY, VT_I4},
             },
             UI::{
-                Accessibility::{
-                    CUIAutomation8, IUIAutomation2, IUIAutomationCacheRequest,
-                    IUIAutomationElement, IUIAutomationTreeWalker, TreeScope_Element,
-                    UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId,
+                Accessibility::{AccessibleObjectFromWindow, IAccessible},
+                WindowsAndMessaging::{
+                    GetWindowThreadProcessId, IsIconic, IsWindowVisible, OBJID_CLIENT,
                 },
-                WindowsAndMessaging::{GetWindowThreadProcessId, IsIconic, IsWindowVisible},
             },
         },
     };
 
     struct Request {
+        id: u64,
+        queued: Instant,
         target: ElementWindow,
         point: Point,
         deadline: Instant,
@@ -47,7 +47,7 @@ mod native {
 
     static WORKER: OnceLock<Option<SyncSender<Request>>> = OnceLock::new();
 
-    pub fn element_rects(target: ElementWindow, point: Point) -> Vec<Rect> {
+    pub fn element_rects(target: ElementWindow, point: Point, id: u64) -> Vec<Rect> {
         let worker = WORKER.get_or_init(|| {
             let (sender, receiver) = sync_channel(1);
             std::thread::Builder::new()
@@ -64,47 +64,55 @@ mod native {
             return Vec::new();
         };
         let (reply, receiver) = sync_channel(1);
+        let queued = Instant::now();
         let request = Request {
+            id,
+            queued,
             target,
             point,
-            deadline: Instant::now() + Duration::from_millis(180),
+            deadline: queued + Duration::from_millis(180),
             reply,
         };
         if worker.try_send(request).is_err() {
-            crate::diagnostics::record("selection.elements.unavailable");
+            crate::diagnostics::record(&format!("selection.elements.unavailable query={id}"));
             return Vec::new();
         }
-        // shortcut: a provider can ignore UIA timeouts, keep one isolated worker until it recovers or the app restarts.
+        // shortcut: a provider can stall a COM call, keep one isolated worker until it recovers or the app restarts.
         receiver
             .recv_timeout(Duration::from_millis(200))
             .unwrap_or_else(|_| {
-                crate::diagnostics::record("selection.elements.timeout");
+                crate::diagnostics::record(&format!("selection.elements.timeout query={id}"));
                 Vec::new()
             })
     }
 
     fn run(receiver: Receiver<Request>) -> Result<()> {
-        // SAFETY: this dedicated thread owns its COM apartment and all UIA objects for their full lifetime.
+        // SAFETY: this dedicated thread owns its COM apartment and all accessibility objects for their full lifetime.
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
         }
         scopeguard::defer! { unsafe { CoUninitialize() }; }
-        // SAFETY: UIA is an in-process COM client; all interfaces stay on this initialized MTA thread.
-        let automation: IUIAutomation2 =
-            unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)? };
-        // SAFETY: valid thread-local COM objects; only geometry/visibility are requested and no UI actions are invoked.
-        let (cache, walker) = unsafe {
-            automation.SetAutoSetFocus(false)?;
-            automation.SetConnectionTimeout(100)?;
-            automation.SetTransactionTimeout(100)?;
-            let cache = automation.CreateCacheRequest()?;
-            cache.SetTreeScope(TreeScope_Element)?;
-            cache.AddProperty(UIA_BoundingRectanglePropertyId)?;
-            cache.AddProperty(UIA_IsOffscreenPropertyId)?;
-            (cache, automation.RawViewWalker()?)
-        };
         for request in receiver {
-            let rectangles = inspect(&automation, &cache, &walker, &request).unwrap_or_default();
+            let started = Instant::now();
+            crate::diagnostics::record(&format!(
+                "selection.elements.native.start query={} queue_ms={}",
+                request.id,
+                started.duration_since(request.queued).as_millis()
+            ));
+            let rectangles = inspect(&request).unwrap_or_else(|error| {
+                crate::diagnostics::record(&format!(
+                    "selection.elements.native.failed query={} hresult={:08x}",
+                    request.id,
+                    error.code().0 as u32
+                ));
+                Vec::new()
+            });
+            crate::diagnostics::record(&format!(
+                "selection.elements.native.completed query={} elapsed_ms={} count={}",
+                request.id,
+                started.elapsed().as_millis(),
+                rectangles.len()
+            ));
             let _ = request.reply.try_send(rectangles);
         }
         Ok(())
@@ -147,107 +155,236 @@ mod native {
         ])
     }
 
-    fn tree_element(result: Result<IUIAutomationElement>) -> Result<Option<IUIAutomationElement>> {
-        match result {
-            Ok(element) => Ok(Some(element)),
-            // windows-rs represents a successful null COM result as Error::empty() with S_OK.
-            Err(error) if error.code().is_ok() => Ok(None),
-            Err(error) => Err(error),
+    enum Hit {
+        Child(i32),
+        Object(IAccessible),
+    }
+
+    fn hit(value: &VARIANT) -> Result<Option<Hit>> {
+        // SAFETY: read only the member selected by the VARIANT tag; cast retains its own reference.
+        unsafe {
+            let value = &value.Anonymous.Anonymous;
+            match value.vt {
+                VT_EMPTY => Ok(None),
+                VT_I4 if value.Anonymous.lVal >= 0 => Ok(Some(Hit::Child(value.Anonymous.lVal))),
+                VT_DISPATCH => value
+                    .Anonymous
+                    .pdispVal
+                    .as_ref()
+                    .map(|object| object.cast().map(Hit::Object))
+                    .transpose(),
+                _ => Err(Error::from_hresult(E_INVALIDARG)),
+            }
         }
     }
 
-    fn inspect(
-        automation: &IUIAutomation2,
-        cache: &IUIAutomationCacheRequest,
-        walker: &IUIAutomationTreeWalker,
-        request: &Request,
-    ) -> Result<Vec<Rect>> {
+    fn child_variant(id: i32) -> VARIANT {
+        let mut value = VARIANT::default();
+        // SAFETY: VT_I4 selects a scalar child ID and owns no allocation.
+        unsafe {
+            (*value.Anonymous.Anonymous).vt = VT_I4;
+            (*value.Anonymous.Anonymous).Anonymous.lVal = id;
+        }
+        value
+    }
+
+    fn inspect(request: &Request) -> Result<Vec<Rect>> {
         if Instant::now() >= request.deadline || !window_matches(request.target) {
             return Ok(Vec::new());
         }
-        // SAFETY: the session supplied the checked HWND; all COM interfaces belong to this MTA thread.
-        let mut parent = unsafe {
-            automation
-                .ElementFromHandleBuildCache(HWND(request.target.id as usize as *mut _), cache)?
+        let (Ok(x), Ok(y)) = (
+            i32::try_from(request.point.x),
+            i32::try_from(request.point.y),
+        ) else {
+            return Ok(Vec::new());
         };
-        let mut chain = vec![request.target.bounds];
-        let mut visited = 0;
-        for _ in 0..24 {
-            let parent_bounds = *chain.last().unwrap();
-            // SAFETY: live thread-local COM interfaces with the same cache request.
-            let mut child =
-                tree_element(unsafe { walker.GetFirstChildElementBuildCache(&parent, cache) })?;
-            let mut best: Option<(IUIAutomationElement, Rect)> = None;
-            while let Some(element) = child {
-                visited += 1;
-                if visited > 512 || Instant::now() >= request.deadline {
-                    crate::diagnostics::record("selection.elements.budget");
-                    return Ok(Vec::new());
-                }
-                // SAFETY: geometry and visibility were cached together for this returned interface.
-                let bounds = unsafe {
-                    (!element.CachedIsOffscreen()?.as_bool())
-                        .then(|| element.CachedBoundingRectangle())
-                        .transpose()?
-                }
-                .and_then(rect)
-                .and_then(|rect| rect.intersection(parent_bounds))
-                .filter(|rect| rect.contains(request.point));
-                if let Some(bounds) = bounds {
-                    if best.as_ref().is_none_or(|(_, previous)| {
-                        u64::from(bounds.width) * u64::from(bounds.height)
-                            < u64::from(previous.width) * u64::from(previous.height)
-                    }) {
-                        best = Some((element.clone(), bounds));
-                    }
-                }
-                // SAFETY: traversal stays inside the supplied target's subtree.
-                child = tree_element(unsafe {
-                    walker.GetNextSiblingElementBuildCache(&element, cache)
-                })?;
-            }
-            let Some((element, bounds)) = best else {
-                if Instant::now() >= request.deadline || !window_matches(request.target) {
-                    return Ok(Vec::new());
-                }
-                chain.reverse();
-                return Ok(chain);
-            };
-            if bounds != parent_bounds {
-                chain.push(bounds);
-            }
-            parent = element;
+        let started = Instant::now();
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: this frozen HWND was checked; returned interface ownership stays in this apartment.
+        unsafe {
+            AccessibleObjectFromWindow(
+                HWND(request.target.id as usize as *mut _),
+                OBJID_CLIENT.0 as u32,
+                &IAccessible::IID,
+                &mut raw,
+            )?;
         }
-        crate::diagnostics::record("selection.elements.depth_limit");
+        if raw.is_null() {
+            return Ok(Vec::new());
+        }
+        // SAFETY: a successful non-null out pointer owns one IAccessible reference.
+        let root = unsafe { IAccessible::from_raw(raw) };
+        let root_identity = root.cast::<IUnknown>()?;
+        let mut element = root;
+        let mut child_id = None;
+        crate::diagnostics::record(&format!(
+            "selection.elements.native.hit query={} root_ms={}",
+            request.id,
+            started.elapsed().as_millis()
+        ));
+        let hit_started = Instant::now();
+        for _ in 0..8 {
+            if Instant::now() >= request.deadline {
+                return Ok(Vec::new());
+            }
+            // SAFETY: accHitTest takes physical screen coordinates; no focus/actions are requested.
+            let value = unsafe { element.accHitTest(x, y)? };
+            let value = scopeguard::guard(value, |mut value| {
+                // SAFETY: this guard owns the provider's VARIANT, including any dispatch reference.
+                unsafe {
+                    let _ = VariantClear(&mut value);
+                }
+            });
+            match hit(&value)? {
+                Some(Hit::Child(id)) => {
+                    child_id = Some(id);
+                    break;
+                }
+                Some(Hit::Object(object)) => {
+                    if object.cast::<IUnknown>()? == element.cast::<IUnknown>()? {
+                        child_id = Some(0);
+                        break;
+                    }
+                    element = object;
+                }
+                None => return Ok(Vec::new()),
+            }
+        }
+        let Some(mut child_id) = child_id else {
+            return Ok(Vec::new());
+        };
+        crate::diagnostics::record(&format!(
+            "selection.elements.native.parents query={} hit_ms={}",
+            request.id,
+            hit_started.elapsed().as_millis()
+        ));
+        let mut chain = Vec::new();
+        for _ in 0..24 {
+            if Instant::now() >= request.deadline {
+                return Ok(Vec::new());
+            }
+            if child_id == 0 && element.cast::<IUnknown>()? == root_identity {
+                if !window_matches(request.target) {
+                    return Ok(Vec::new());
+                }
+                chain.push(request.target.bounds);
+                return Ok(clip_chain(chain, request.point));
+            }
+            let (mut x, mut y, mut width, mut height) = (0, 0, 0, 0);
+            // SAFETY: output storage is live and this scalar VARIANT carries the validated child ID.
+            unsafe {
+                element.accLocation(
+                    &mut x,
+                    &mut y,
+                    &mut width,
+                    &mut height,
+                    &child_variant(child_id),
+                )?;
+            }
+            let Some(bounds) = pinora_core::selection::window_selection_rect([
+                f64::from(x),
+                f64::from(y),
+                f64::from(width),
+                f64::from(height),
+            ]) else {
+                return Ok(Vec::new());
+            };
+            chain.push(bounds);
+            if child_id != 0 {
+                child_id = 0;
+            } else {
+                // SAFETY: only the parent chain of the hit object is read; failure rejects the whole result.
+                element = unsafe { element.accParent()? }.cast()?;
+            }
+        }
         Ok(Vec::new())
+    }
+
+    fn clip_chain(mut chain: Vec<Rect>, point: Point) -> Vec<Rect> {
+        let Some(mut parent) = chain.pop() else {
+            return Vec::new();
+        };
+        if !parent.contains(point) {
+            return Vec::new();
+        }
+        let mut clipped = vec![parent];
+        for bounds in chain.into_iter().rev() {
+            let Some(bounds) = bounds
+                .intersection(parent)
+                .filter(|bounds| bounds.contains(point))
+            else {
+                return Vec::new();
+            };
+            if bounds != parent {
+                clipped.push(bounds);
+            }
+            parent = bounds;
+        }
+        clipped.reverse();
+        clipped
     }
 
     #[cfg(test)]
     mod tests {
         use super::*;
-        use windows::{
-            core::{Error, HRESULT},
-            Win32::{
-                Foundation::E_FAIL,
-                UI::Accessibility::{UIA_E_ELEMENTNOTAVAILABLE, UIA_E_TIMEOUT},
-            },
-        };
+        use windows::Win32::System::Variant::VT_BSTR;
 
         #[test]
-        fn only_successful_null_results_end_a_tree_walk() {
-            assert!(tree_element(Err(Error::empty())).unwrap().is_none());
-            for code in [
-                E_FAIL,
-                HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32),
-                HRESULT(UIA_E_TIMEOUT as i32),
-            ] {
-                assert_eq!(
-                    tree_element(Err(Error::from_hresult(code)))
-                        .unwrap_err()
-                        .code(),
-                    code
+        fn hit_types_validate_child_ids_and_null_dispatch() {
+            assert!(hit(&VARIANT::default()).unwrap().is_none());
+            for id in [0, 1, i32::MAX] {
+                assert!(
+                    matches!(hit(&child_variant(id)).unwrap(), Some(Hit::Child(value)) if value == id)
                 );
             }
+            assert_eq!(hit(&child_variant(-1)).err().unwrap().code(), E_INVALIDARG);
+            let mut value = VARIANT::default();
+            // SAFETY: zero storage represents a null interface; no allocation is owned.
+            unsafe {
+                (*value.Anonymous.Anonymous).vt = VT_DISPATCH;
+            }
+            assert!(hit(&value).unwrap().is_none());
+            unsafe {
+                (*value.Anonymous.Anonymous).vt = VT_BSTR;
+            }
+            assert_eq!(hit(&value).err().unwrap().code(), E_INVALIDARG);
+        }
+
+        #[test]
+        fn clips_to_every_ancestor_and_rejects_inconsistent_chains() {
+            let window = Rect {
+                x: -100,
+                y: -100,
+                width: 200,
+                height: 200,
+            };
+            let panel = Rect {
+                x: -20,
+                y: -20,
+                width: 40,
+                height: 40,
+            };
+            let child = Rect {
+                x: -30,
+                y: -10,
+                width: 20,
+                height: 20,
+            };
+            let point = Point { x: -15, y: 0 };
+            assert_eq!(
+                clip_chain(vec![child, panel, panel, window], point),
+                vec![
+                    Rect {
+                        x: -20,
+                        y: -10,
+                        width: 10,
+                        height: 20
+                    },
+                    panel,
+                    window,
+                ]
+            );
+            assert!(clip_chain(vec![child, panel, window], Point { x: 10, y: 0 }).is_empty());
         }
     }
 }

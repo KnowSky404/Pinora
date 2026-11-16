@@ -107,7 +107,7 @@ async fn capture_region(
         if lifecycle::is_quitting(&app) {
             return Err("The application is exiting".into());
         }
-        recent::authorize_locked(&app, &capture_state, &preview_revision, confirmed)?;
+        recent::authorize_locked(&capture_state, &preview_revision, confirmed)?;
         diagnostics::record("capture.authorized");
         selection::dismiss(&app)?;
         selection::wait_for_clear(&app)?;
@@ -212,7 +212,7 @@ async fn clear_preview(
         if lifecycle::is_quitting(&app) {
             return Err("The application is exiting".into());
         }
-        recent::authorize_locked(&app, &state, &preview_revision, confirmed.unwrap_or(false))?;
+        recent::authorize_locked(&state, &preview_revision, confirmed.unwrap_or(false))?;
         let revision = state
             .revision
             .load(Ordering::Acquire)

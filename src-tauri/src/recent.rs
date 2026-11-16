@@ -25,7 +25,7 @@ use crate::{image_window, lifecycle, settings, CaptureResponse, CaptureState};
 
 enum ArchiveStatus {
     Pending,
-    Ready(String),
+    Ready,
     Failed(Option<RecentTicket>, String),
 }
 
@@ -394,54 +394,6 @@ fn snapshot(app: &AppHandle) -> Result<RecentStatus, String> {
     })
 }
 
-fn notify_failure(app: &AppHandle, image: Weak<CapturedImage>, error: &str) {
-    if lifecycle::is_quitting(app) {
-        return;
-    }
-    let state = app.state::<RecentState>();
-    let is_current = if let Ok(mut view) = state.view.lock() {
-        match image.upgrade().and_then(|image| {
-            view.current.as_ref().filter(|current| same(current, &image)).map(|current| {
-                matches!(&current.status, ArchiveStatus::Failed(_, failure) if failure == error)
-            })
-        }) {
-            Some(current) => current,
-            None => {
-                view.warning = combine(
-                    view.warning.take(),
-                    Some(format!("旧截图暂存失败：{error}")),
-                );
-                false
-            }
-        }
-    } else {
-        false
-    };
-    if !is_current {
-        changed(app);
-        return;
-    }
-    let target = app
-        .get_webview_window("editor")
-        .filter(|window| window.is_visible().unwrap_or(false))
-        .or_else(|| {
-            app.get_webview_window("main").inspect(|window| {
-                let _ = window.show().and_then(|()| window.set_focus());
-            })
-        });
-    if let Some(window) = target {
-        let _ = app
-            .dialog()
-            .message(format!(
-                "截图暂存失败，请在近期图片中检查暂存状态。\n{error}"
-            ))
-            .title("近期图片暂存失败")
-            .parent(&window)
-            .kind(MessageDialogKind::Warning)
-            .blocking_show();
-    }
-}
-
 fn cleanup_ticket(app: AppHandle, ticket: RecentTicket) {
     std::thread::spawn(move || {
         let state = app.state::<RecentState>();
@@ -563,7 +515,6 @@ fn archive(
     captured_at_ms: u64,
 ) {
     let state = app.state::<RecentState>();
-    let image_identity = Arc::downgrade(&image);
     let mut warning = None;
     let result = (|| {
         let _transition = state.lock_transition();
@@ -598,10 +549,9 @@ fn archive(
         )?;
         warning = combine(warning.take(), result.warning);
         let entries = store.list()?;
-        Ok::<_, String>((result.entry.id, entries, store.directory().to_path_buf()))
+        Ok::<_, String>((entries, store.directory().to_path_buf()))
     })();
 
-    let mut show_error = None;
     let mut stale_ticket = None;
     if let Ok(mut view) = state.view.lock() {
         let is_current = view
@@ -609,22 +559,22 @@ fn archive(
             .as_ref()
             .is_some_and(|current| same(current, &image));
         match result {
-            Ok((id, entries, directory)) => {
+            Ok((entries, directory)) => {
                 view.entries = entries;
                 view.directory = directory;
                 view.warning = warning;
                 if is_current {
                     if let Some(current) = &mut view.current {
-                        current.status = ArchiveStatus::Ready(id);
+                        current.status = ArchiveStatus::Ready;
                     }
                 }
             }
             Err(error) => {
+                crate::diagnostics::record("recent.archive.failed");
                 if is_current {
                     if let Some(current) = &mut view.current {
                         current.status = ArchiveStatus::Failed(ticket, error.clone());
                     }
-                    show_error = Some(error);
                 } else {
                     view.warning = combine(
                         view.warning.take(),
@@ -657,16 +607,11 @@ fn archive(
         }
     }
     changed(&app);
-    if let Some(error) = show_error {
-        notify_failure(&app, image_identity, &error);
-    }
 }
 
 pub fn captured(app: &AppHandle, image: Arc<CapturedImage>) {
-    let identity = Arc::downgrade(&image);
-    if let Err(error) = start(app, image, false) {
-        let app = app.clone();
-        std::thread::spawn(move || notify_failure(&app, identity, &error));
+    if start(app, image, false).is_err() {
+        crate::diagnostics::record("recent.archive.failed");
     }
 }
 
@@ -690,78 +635,22 @@ pub fn cleared(app: &AppHandle) {
     changed(app);
 }
 
-fn needs_confirmation(app: &AppHandle, state: &CaptureState) -> Result<bool, String> {
-    if state.annotations_editing.load(Ordering::Acquire) {
-        return Ok(true);
-    }
-    original_needs_confirmation(app, state)
-}
-
-pub(crate) fn original_needs_confirmation(
-    app: &AppHandle,
-    state: &CaptureState,
-) -> Result<bool, String> {
-    if state.saved.load(Ordering::Acquire) {
-        return Ok(false);
-    }
-    let image = state
-        .preview
-        .lock()
-        .map_err(|_| "Preview state unavailable")?
-        .clone();
-    let Some(image) = image else {
-        return Ok(false);
-    };
-    let recent = app.state::<RecentState>();
-    let id = {
-        let view = match recent.view.lock() {
-            Ok(view) => view,
-            Err(_) => return Ok(true),
-        };
-        view.current
-            .as_ref()
-            .filter(|current| same(current, &image))
-            .and_then(|current| match &current.status {
-                ArchiveStatus::Ready(id) => Some(id.clone()),
-                _ => None,
-            })
-    };
-    let Some(id) = id else {
-        return Ok(true);
-    };
-    let result = match recent.store.try_lock() {
-        Ok(store) => Ok(!store
-            .as_ref()
-            .is_some_and(|store| store.contains_valid(&id).unwrap_or(false))),
-        Err(TryLockError::WouldBlock) => Ok(true),
-        Err(TryLockError::Poisoned(_)) => Ok(true),
-    };
-    result
-}
-
-pub fn check_locked(app: &AppHandle, state: &CaptureState) -> Result<PreviewCheck, String> {
-    Ok(PreviewCheck {
-        required: needs_confirmation(app, state)?,
+pub fn check_locked(state: &CaptureState) -> PreviewCheck {
+    PreviewCheck {
+        required: state.annotations_editing.load(Ordering::Acquire),
         revision: state.revision.load(Ordering::Acquire).to_string(),
-    })
-}
-
-pub fn required_locked(app: &AppHandle, state: &CaptureState) -> Result<bool, String> {
-    needs_confirmation(app, state)
+    }
 }
 
 pub fn authorize_locked(
-    app: &AppHandle,
     state: &CaptureState,
     revision: &str,
     confirmed: bool,
 ) -> Result<(), String> {
-    let current = state.revision.load(Ordering::Acquire);
-    authorize_revision(current, revision, false, false)?;
     authorize_revision(
-        current,
+        state.revision.load(Ordering::Acquire),
         revision,
-        needs_confirmation(app, state)?,
+        state.annotations_editing.load(Ordering::Acquire),
         confirmed,
     )
 }
@@ -776,7 +665,7 @@ fn authorize_revision(
         return Err("当前截图已变化，请重新操作。".into());
     }
     if required && !confirmed {
-        return Err("当前截图无法确认可恢复，请重新确认。".into());
+        return Err("当前标注尚在编辑，请重新确认。".into());
     }
     Ok(())
 }
@@ -802,7 +691,7 @@ pub async fn preview_requires_confirmation(
                 "preview_check.gate.ready source={source} elapsed_ms={}",
                 requested.elapsed().as_millis()
             ));
-            check_locked(&app, &state)
+            Ok(check_locked(&state))
         })();
         crate::diagnostics::record(&format!(
             "preview_check.finished source={source} ok={} elapsed_ms={}",
@@ -995,12 +884,7 @@ pub async fn recent_open(
         if lifecycle::is_quitting(&app) {
             return Err("Pinora 正在退出。".into());
         }
-        authorize_locked(
-            &app,
-            &capture,
-            &preview_revision,
-            confirmed.unwrap_or(false),
-        )?;
+        authorize_locked(&capture, &preview_revision, confirmed.unwrap_or(false))?;
         let retained = image_window::retained_bytes(&app)?;
         let (entry, image) = {
             let guard = recent.store.lock().map_err(|_| "近期图片存储不可用。")?;
@@ -1055,7 +939,7 @@ pub async fn recent_open(
             .replace(Current {
                 image: Arc::downgrade(&image),
                 captured_at_ms: entry.captured_at_ms,
-                status: ArchiveStatus::Ready(id),
+                status: ArchiveStatus::Ready,
             })
             .and_then(|current| match current.status {
                 ArchiveStatus::Failed(ticket, _) => ticket,
@@ -1278,8 +1162,8 @@ pub async fn open_recent_directory(app: AppHandle, window: WebviewWindow) -> Res
 #[cfg(test)]
 mod tests {
     use super::{
-        authorize_revision, schedule, ArchiveStatus, Current, RecentState, ThumbnailBudget, View,
-        MAX_THUMBNAIL_REQUESTS,
+        authorize_revision, check_locked, schedule, ArchiveStatus, Current, RecentState,
+        ThumbnailBudget, View, MAX_THUMBNAIL_REQUESTS,
     };
     use pinora_core::{
         capture::{CaptureSource, CapturedImage},
@@ -1295,6 +1179,20 @@ mod tests {
             height: 1,
             png: vec![1],
         })
+    }
+
+    #[test]
+    fn unsaved_preview_does_not_require_recovery_but_active_annotations_do() {
+        let state = crate::CaptureState::default();
+        *state.preview.lock().unwrap() = Some(image());
+        assert!(!check_locked(&state).required);
+        assert!(super::authorize_locked(&state, "0", false).is_ok());
+        state.annotations_editing.store(true, Ordering::Release);
+        assert!(check_locked(&state).required);
+        assert!(super::authorize_locked(&state, "0", false).is_err());
+        assert!(super::authorize_locked(&state, "0", true).is_ok());
+        state.revision.store(1, Ordering::Release);
+        assert!(super::authorize_locked(&state, "0", true).is_err());
     }
 
     #[test]

@@ -961,7 +961,9 @@ pub async fn close_image(
         check_editor_generation(&window, image_id.as_deref())?;
         if !skip_copy.unwrap_or(false) && crate::settings::copy_on_complete(window.app_handle())? {
             let image = image_for(&window)?;
-            crate::output::copy_image(window.app_handle(), &image)?;
+            if crate::output::copy_image(window.app_handle(), &image).is_err() {
+                crate::diagnostics::record("clipboard.auto_copy.failed");
+            }
         }
         crate::selection::dismiss(window.app_handle())?;
         crate::lifecycle::restore_without_tray(window.app_handle())?;

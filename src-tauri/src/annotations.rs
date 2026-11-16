@@ -63,11 +63,6 @@ pub async fn commit_annotations(
         }
         let original = image_window::image_for(&window)?;
         document.validate(original.width, original.height)?;
-        if window.label() == "editor" && recent::original_needs_confirmation(app, &state)? {
-            return Err(
-                "原截图尚未安全暂存，请先在近期图片重试暂存或保存原图，再提交标注。".into(),
-            );
-        }
         // Keep the original, the full-resolution editing canvas and IPC copies within the budget.
         let retained = image_window::retained_bytes(app)?
             .checked_add((png_base64.capacity() as u64).saturating_mul(4))

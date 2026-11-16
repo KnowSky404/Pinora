@@ -110,7 +110,7 @@ const elementRectangles = [
 async function mountElements(
   detectElements: (point: Point) => Promise<DesktopRect[]>,
 ) {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   await mount();
   await act(async () =>
     root?.render(
@@ -140,9 +140,8 @@ it("keeps immediate window fallback then selects nested elements and parent leve
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
     "20 × 10",
   );
-  await advanceQuery(79);
   expect(detect).not.toHaveBeenCalled();
-  await advanceQuery(1);
+  await advanceQuery(0);
   expect(detect).toHaveBeenCalledExactlyOnceWith(props.initialCursor);
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
     "4 × 3；层级 1/3",
@@ -211,6 +210,62 @@ it("does not replace a pressed window candidate with a late element response", a
     { x: -10, y: 0 },
     { x: 10, y: 10 },
   );
+});
+
+it("throttles continuous motion to the latest point without waiting for the pointer to stop", async () => {
+  const detect = vi.fn().mockResolvedValue([]);
+  await mountElements(detect);
+  await advanceQuery(0);
+  for (const x of [60, 70, 80, 90, 100, 110]) {
+    await pointer("pointermove", x, 10);
+    await flushPointerFrame();
+    await advanceQuery(10);
+  }
+  expect(detect).toHaveBeenCalledTimes(1);
+  await advanceQuery(4);
+  expect(detect).toHaveBeenCalledTimes(2);
+  expect(detect).toHaveBeenLastCalledWith({ x: 1, y: 1 });
+});
+
+it("reuses the current control and selected parent while moving, then queries outside it", async () => {
+  const detect = vi.fn().mockResolvedValue(elementRectangles);
+  await mountElements(detect);
+  await advanceQuery(0);
+  await key("2");
+  for (const x of [40, 50, 60]) {
+    await pointer("pointermove", x, 10);
+    await flushPointerFrame();
+    await advanceQuery();
+  }
+  expect(detect).toHaveBeenCalledTimes(1);
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "8 × 8；层级 2/3",
+  );
+  await pointer("pointermove", 130, 10);
+  await flushPointerFrame();
+  await advanceQuery();
+  expect(detect).toHaveBeenCalledTimes(2);
+  expect(detect).toHaveBeenLastCalledWith({ x: 3, y: 1 });
+});
+
+it("never reuses a cached control across a different foreground window", async () => {
+  const detect = vi.fn().mockResolvedValue(elementRectangles);
+  await mountElements(detect);
+  await advanceQuery(0);
+  const foreground = { x: -4, y: 0, width: 3, height: 4 };
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        windows: [foreground, props.desktop],
+        detectElements: detect,
+      }),
+    ),
+  );
+  await pointer("pointermove", 60, 10);
+  await flushPointerFrame();
+  await advanceQuery();
+  expect(detect).toHaveBeenCalledTimes(2);
 });
 
 it("serializes hover queries and discards old positions while eventually querying the latest cursor", async () => {

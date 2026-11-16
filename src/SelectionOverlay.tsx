@@ -64,6 +64,15 @@ function containsPixels(
   );
 }
 
+function contains(bounds: DesktopRect, point: Point) {
+  return (
+    point.x >= bounds.x &&
+    point.x < bounds.x + bounds.width &&
+    point.y >= bounds.y &&
+    point.y < bounds.y + bounds.height
+  );
+}
+
 export function SelectionOverlay({
   desktop,
   displays,
@@ -86,29 +95,42 @@ export function SelectionOverlay({
   const pointerFrame = useRef<number | undefined>(undefined);
   const [skipWindows, setSkipWindows] = useState(false);
   const [elements, setElements] = useState<{
-    point: Point;
+    window: DesktopRect | undefined;
     rectangles: DesktopRect[];
     index: number;
   } | null>(null);
   const queryInFlight = useRef(false);
+  const lastQuery = useRef(-Infinity);
   const cancelled = useRef(false);
   const pressedCandidate = useRef<DesktopRect | undefined>(undefined);
+  const windowAt = (point: Point) =>
+    windows.find((window) => contains(window, point));
+  const currentWindow = windowAt(state.cursor);
   const currentElements =
-    elements?.point.x === state.cursor.x && elements.point.y === state.cursor.y
+    elements?.window === currentWindow &&
+    elements?.rectangles[0] &&
+    contains(elements.rectangles[0], state.cursor)
       ? elements
       : null;
+  const reuseElements =
+    !!currentElements &&
+    !!currentWindow &&
+    (currentElements.rectangles[0].x !== currentWindow.x ||
+      currentElements.rectangles[0].y !== currentWindow.y ||
+      currentElements.rectangles[0].width !== currentWindow.width ||
+      currentElements.rectangles[0].height !== currentWindow.height);
   function candidateAt(point: Point) {
+    const target = windowAt(point);
+    const candidates =
+      elements?.window === target && elements?.rectangles.length
+        ? elements
+        : null;
     return (
-      (elements?.point.x === point.x && elements.point.y === point.y
-        ? elements.rectangles[elements.index]
-        : undefined) ??
-      windows.find(
-        (candidate) =>
-          point.x >= candidate.x &&
-          point.x < candidate.x + candidate.width &&
-          point.y >= candidate.y &&
-          point.y < candidate.y + candidate.height,
-      )
+      (candidates && contains(candidates.rectangles[0], point)
+        ? candidates.rectangles[candidates.index]
+        : candidates?.rectangles.find((rectangle) =>
+            contains(rectangle, point),
+          )) ?? target
     );
   }
   const hovered =
@@ -151,24 +173,32 @@ export function SelectionOverlay({
   }, []);
 
   useEffect(() => {
-    if (!detectElements || locked || skipWindows || state.anchor) return;
+    if (
+      !detectElements ||
+      locked ||
+      skipWindows ||
+      state.anchor ||
+      reuseElements
+    )
+      return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     const point = { x: state.cursor.x, y: state.cursor.y };
     async function query() {
       if (!active || cancelled.current) return;
       if (queryInFlight.current) {
-        timer = setTimeout(() => void query(), 80);
+        timer = setTimeout(() => void query(), 16);
         return;
       }
       queryInFlight.current = true;
+      lastQuery.current = performance.now();
       try {
         const rectangles = await detectElements!(point);
         if (active && !cancelled.current && !current.current.anchor) {
           setElements({
-            point,
-            rectangles: rectangles.filter((rect) =>
-              containsPixels(rect, displays),
+            window: currentWindow,
+            rectangles: rectangles.filter(
+              (rect) => containsPixels(rect, displays) && contains(rect, point),
             ),
             index: 0,
           });
@@ -179,7 +209,10 @@ export function SelectionOverlay({
         queryInFlight.current = false;
       }
     }
-    timer = setTimeout(() => void query(), 80);
+    timer = setTimeout(
+      () => void query(),
+      Math.max(0, 64 - (performance.now() - lastQuery.current)),
+    );
     return () => {
       active = false;
       clearTimeout(timer);
@@ -192,6 +225,8 @@ export function SelectionOverlay({
     state.anchor,
     state.cursor.x,
     state.cursor.y,
+    currentWindow,
+    reuseElements,
   ]);
 
   function skipDetection(skip: boolean) {

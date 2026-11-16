@@ -458,9 +458,14 @@ pub async fn selection_elements(
     else {
         return Ok(Vec::new());
     };
+    static NEXT_QUERY: AtomicU64 = AtomicU64::new(1);
+    let query = NEXT_QUERY.fetch_add(1, Ordering::Relaxed);
     let started = Instant::now();
+    crate::diagnostics::record(&format!(
+        "selection.elements.request query={query} session={session_id}"
+    ));
     let rectangles =
-        tauri::async_runtime::spawn_blocking(move || platform::element_rects(target, point))
+        tauri::async_runtime::spawn_blocking(move || platform::element_rects(target, point, query))
             .await
             .map_err(|error| error.to_string())?;
     if broker
@@ -471,7 +476,7 @@ pub async fn selection_elements(
         return Err("Selection session unavailable".into());
     }
     crate::diagnostics::record(&format!(
-        "selection.elements.completed elapsed_ms={} count={}",
+        "selection.elements.completed query={query} session={session_id} elapsed_ms={} count={}",
         started.elapsed().as_millis(),
         rectangles.len()
     ));

@@ -12,7 +12,7 @@ use tauri::{
     tray::TrayIconBuilder,
     App, AppHandle, Emitter, Manager, State, WebviewWindow,
 };
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use crate::{recent, settings, CaptureState};
 
@@ -181,10 +181,7 @@ pub fn request_capture(app: &AppHandle) {
             return;
         };
         let was_hidden = !window.is_visible().unwrap_or(true);
-        let check = match recent::check_locked(&app, &capture) {
-            Ok(check) => check,
-            Err(_) => return,
-        };
+        let check = recent::check_locked(&capture);
         drop(guard);
         crate::diagnostics::record("external_capture.checked");
         let requires_confirmation = check.required;
@@ -267,39 +264,6 @@ pub fn request_exit(app: &AppHandle) {
         let _ = crate::selection::dismiss(&app);
         let recent = app.state::<recent::RecentState>();
         let _transition = recent.lock_transition();
-        let unsaved = match recent::required_locked(&app, &capture) {
-            Ok(unsaved) => unsaved,
-            Err(_) => {
-                lifecycle.quitting.store(false, Ordering::Release);
-                return;
-            }
-        };
-        if unsaved {
-            let Some(window) = app.get_webview_window("main") else {
-                lifecycle.quitting.store(false, Ordering::Release);
-                return;
-            };
-            let was_visible = window.is_visible().unwrap_or(true);
-            if window.show().and_then(|()| window.set_focus()).is_err() {
-                lifecycle.quitting.store(false, Ordering::Release);
-                return;
-            }
-            let confirmed = app
-                .dialog()
-                .message("退出会丢弃尚未保存的截图。确定退出？")
-                .title("退出 Pinora")
-                .parent(&window)
-                .kind(MessageDialogKind::Warning)
-                .buttons(MessageDialogButtons::OkCancel)
-                .blocking_show();
-            if !confirmed {
-                if !was_visible {
-                    let _ = window.hide();
-                }
-                lifecycle.quitting.store(false, Ordering::Release);
-                return;
-            }
-        }
         drop(guard);
         settings::shutdown(&app);
         lifecycle.allow_exit.store(true, Ordering::Release);
