@@ -571,6 +571,60 @@ describe("capture preview", () => {
     expect(container.querySelector("img")).toBeNull();
   });
 
+  it("retries saved F1/F3 registrations after a conflict is released", async () => {
+    const settings = {
+      shortcutEnabled: true,
+      shortcut: "F1",
+      pinShortcutEnabled: true,
+      pinShortcut: "F3",
+      defaultFormat: "png",
+      alwaysOnTop: false,
+      copyOnComplete: true,
+      selectionBorderWidth: 2,
+      selectionBorderColor: "#ffffff",
+    };
+    const status = {
+      settings,
+      defaults: settings,
+      configError: null,
+      shortcutError: "快捷键 F3 已被其他程序占用",
+      shortcutActive: false,
+      pinShortcutActive: false,
+      initializing: false,
+    };
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "get_settings") return Promise.resolve(status);
+      if (command === "save_settings")
+        return Promise.resolve({
+          ...status,
+          shortcutError: null,
+          shortcutActive: true,
+          pinShortcutActive: true,
+        });
+      return Promise.resolve();
+    });
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("快捷键").click());
+    expect(container.textContent).toContain("快捷键 F3 已被其他程序占用");
+    expect(container.textContent).toContain("解除占用后再次保存即可重试");
+    expect(container.textContent).toContain(
+      "注册成功也不保证能收到被其他软件拦截的按键",
+    );
+    await act(async () => button("保存设置").click());
+    expect(desktop.invoke).toHaveBeenCalledWith("save_settings", {
+      requested: settings,
+    });
+    expect(container.textContent).toContain("截图快捷键已注册：F1");
+    expect(container.textContent).toContain("贴图快捷键已注册：F3");
+    expect(container.textContent).not.toContain("快捷键 F3 已被其他程序占用");
+    expect(container.textContent).toContain("设置已保存。");
+    const enabled = container.querySelector<HTMLInputElement>(
+      'input[type="checkbox"]',
+    )!;
+    await act(async () => enabled.click());
+    expect(container.textContent).toContain("截图快捷键已注册：F1");
+  });
+
   it("does not claim an old shortcut works when rollback is uncertain", async () => {
     const settings = {
       shortcutEnabled: true,
@@ -606,8 +660,8 @@ describe("capture preview", () => {
     await act(async () => button("设置").click());
     await act(async () => button("保存设置").click());
     expect(container.textContent).toContain("系统注册状态无法确认");
-    expect(container.textContent).toContain("快捷键未生效");
-    expect(container.textContent).not.toContain("快捷键已生效");
+    expect(container.textContent).toContain("快捷键未注册");
+    expect(container.textContent).not.toContain("快捷键已注册");
   });
 
   it("disables settings writes when the existing configuration cannot be read", async () => {

@@ -1,5 +1,15 @@
 # 验证记录
 
+## 快捷键占用提示与触发诊断（2026-11-16）
+
+范围与 Windows 复测步骤见[开发指南](development.md#快捷键占用与触发排查)。复用现有系统注册及保存事务；错误增加具体按键、已知占用分类、原始系统原因和重试指引。状态显示已保存按键的“已注册”，不再承诺实际收到按键；日志增加 Pinora 热键注册/注销与事件阶段，不记录按键配置或普通键盘输入。无抢占、优先级、后台扫描、依赖或权限变更。
+
+- `bun run test src/App.test.ts src/ShortcutInput.test.ts`：36 项通过，包括 F1/F3 冲突解除后保存重试、错误清除、已保存状态与未保存草稿区分，以及现有冲突/录制流程。
+- `cargo test -p pinora-core --locked --offline shortcut::`：9 项通过，包括冲突保留旧键及原设置重试、第二键失败清理、交换按键、保存/回滚失败及去重。
+- TypeScript、ESLint、变更文件 Prettier、Rust fmt 与 diff 空白检查通过。Windows x64 `cargo xwin clippy -p pinora --locked --offline --target x86_64-pc-windows-msvc --all-targets -- -D warnings` 通过，包含原生错误分类测试的编译，但不执行 Windows 测试。Cargo 共享缓存 last-use 数据库出现一次锁警告，检查以退出码 0 完成。
+
+证据目录：`/path/to/local-workspace`。未运行 Actions、未打包/发布，未做 Windows/macOS 真机注册冲突或特定软件拦截复现；不据此判定用户设备的唯一根因。既有 API 无法可靠列出占用应用，也不能完整检测软件内部快捷键或输入钩子。
+
 ## v0.4.2 原生 WebView 边界校验（2026-11-13）
 
 范围见 [SPEC](specs/viewport-native-bounds-v042.md)。用户补交截图及跨版本日志后，按 v0.4.1 / pid=24912 分组，确认四次失败的 CSS viewport 反推物理宽或高均比 HWND 大 1.5 像素；图片显示本身准确。v0.4.1 仅以一次 CSS 取整推导容差，没有解决该设备问题。

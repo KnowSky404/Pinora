@@ -68,6 +68,16 @@ v0.2.1 新日志确认设备只创建 1 次、复用 13 次，后六轮选区就
 
 配置文件为对应系统应用配置目录中的 `settings.json`，仅在用户保存设置时写入。测试未知版本、损坏或冲突时使用独立测试目录，不要修改或删除真实配置。全局快捷键插件在主线程初始化，注册和注销从工作线程执行；不要在事件循环中阻塞等待这些操作。
 
+### 快捷键占用与触发排查
+
+启动及保存设置时，通过实际注册检测系统热键占用；失败提示具体按键和原始系统错误，已知 `AlreadyRegistered` 错误明确标为占用，其他错误不推断为冲突。设置页“已注册”只表示 Pinora 注册成功，显示已保存的按键，不代表当前草稿已应用，也不保证其他软件没有拦截按键。F1/F3 等单功能键可以使用，但建议添加 Ctrl/Alt/Shift；应用内部快捷键、键盘钩子和游戏输入不能完整枚举，无法可靠报告占用者。Windows 的 [RegisterHotKey](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey) 没有“最后设置者优先”机制，Pinora 不强制抢占。
+
+冲突时先保留日志，解除其他软件的热键占用后，再点“保存设置”重试，无需清空配置。注册或保存失败仍按已有事务保留旧设置/快捷键；启动时两个快捷键作为一组注册，第二个冲突可能使整组均未启用，修复任意冲突后重试整组。
+
+Windows 日志新增 `shortcut.register.begin/ok/failed`、`shortcut.unregister.begin/ok/failed`，不记录具体按键、配置或普通输入。`shortcut.event state=Pressed/Released capture=… pin=… recording=…` 只来自 Pinora 已注册的热键；`capture/pin` 表示本次事件是否通过去重闩锁。若按键时有 `Pressed capture=true recording=false`，再对齐 `external_capture.requested → checked → dispatched` 排查后续流程；只有注册成功而没有事件不能直接证明被哪个软件占用。`recording=true` 表示正在录制设置，此时不截图/贴图。
+
+Windows 真机定点复测：让另一测试应用先注册 F3，再启动配置为 F1/F3 的 Pinora，确认 F3 占用提示、整组状态与按钮截图可用；释放 F3 后保存原设置，确认两键均已注册并可重复截图/贴图。随后在问题软件前台分别试 F1/F3 与带修饰键的组合，保留两个日志及操作时间，区分注册失败、未收事件和后续截图流程。不要用单测或交叉编译替代这项设备验收。
+
 图标来自仓库内的自有 SVG，修改后运行：
 
 ```sh

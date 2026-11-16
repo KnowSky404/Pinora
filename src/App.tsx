@@ -487,9 +487,9 @@ export function App() {
                   {settingsStatus.initializing
                     ? "正在初始化快捷键…"
                     : settingsStatus.shortcutActive
-                      ? "截图快捷键已生效。"
-                      : settingsDraft.shortcutEnabled
-                        ? "截图快捷键未生效；主窗口和托盘仍可使用。"
+                      ? `截图快捷键已注册：${settingsStatus.settings.shortcut}。`
+                      : settingsStatus.settings.shortcutEnabled
+                        ? "截图快捷键未注册；主窗口和托盘仍可使用。"
                         : "截图快捷键已关闭。"}
                 </p>
                 <div className="settings-fields">
@@ -533,6 +533,13 @@ export function App() {
                         Command+Shift+9；点击录制后按下组合键，也可勾选修饰键并选择按键。
                         Windows 的 F12 为系统保留键，系统占用的快捷键无法绑定。
                       </p>
+                      <p className="hint">
+                        保存设置时会尝试注册并检测系统热键占用；解除占用后再次保存即可重试。
+                        全局快捷键没有“最后设置者优先”，无法强制抢占或显示占用程序名称。
+                        F1、F3 等单功能键容易与软件操作重叠，建议加
+                        Ctrl/Alt/Shift。
+                        注册成功也不保证能收到被其他软件拦截的按键；软件内部快捷键和游戏输入拦截无法完整检测。
+                      </p>
                     </div>
                     <div className="shortcut-setting">
                       <div className="setting-row">
@@ -572,8 +579,10 @@ export function App() {
                         贴图默认
                         Ctrl/Command+Shift+0；截图操作栏打开时在原位贴图，否则读取剪贴板图片。快捷键格式同上。
                         {settingsStatus.pinShortcutActive
-                          ? "贴图快捷键已生效。"
-                          : "贴图快捷键未启用或未生效。"}
+                          ? `贴图快捷键已注册：${settingsStatus.settings.pinShortcut}。`
+                          : settingsStatus.settings.pinShortcutEnabled
+                            ? "贴图快捷键未注册。"
+                            : "贴图快捷键已关闭。"}
                       </p>
                     </div>
                   </div>

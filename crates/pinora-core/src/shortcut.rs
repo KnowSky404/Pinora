@@ -233,6 +233,25 @@ mod tests {
     }
 
     #[test]
+    fn registration_conflict_can_retry_without_changing_saved_shortcuts() {
+        let mut registry = Registry {
+            entries: vec!["old"],
+            fail_register: true,
+            fail_remove_old: false,
+            fail_remove_new: false,
+        };
+        let failed = change_shortcuts(&["old"], &["F1", "F3"], &mut registry, |_| {
+            panic!("must not save after a registration conflict")
+        });
+        assert!(!failed.use_new && failed.error.is_some());
+        assert_eq!(registry.entries, ["old"]);
+        registry.fail_register = false;
+        let retried = change_shortcuts(&["old"], &["F1", "F3"], &mut registry, |_| Ok(None));
+        assert!(retried.use_new && retried.error.is_none());
+        assert_eq!(registry.entries, ["F1", "F3"]);
+    }
+
+    #[test]
     fn shortcut_conflict_or_save_failure_keeps_old_registration() {
         for (fail_register, fail_save) in [(true, false), (false, true)] {
             let mut registry = Registry {

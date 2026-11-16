@@ -227,6 +227,10 @@ fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             let pin = state
                 .pin_latch
                 .event(shortcut.id(), event.state == ShortcutState::Pressed);
+            crate::diagnostics::record(&format!(
+                "shortcut.event state={:?} capture={capture} pin={pin} recording={recording}",
+                event.state
+            ));
             if recording {
                 // Registered system hotkeys may never reach the WebView's keydown handler.
                 if capture || pin {
@@ -349,21 +353,43 @@ struct Registry<'a> {
     registered: &'a mut Vec<Shortcut>,
 }
 
+fn registration_error(shortcut: &Shortcut, reason: &str) -> String {
+    // shortcut: the pinned plugin flattens native errors to strings, recheck this prefix on upgrades.
+    let explanation = if reason.starts_with("HotKey already registered:") {
+        "已被其他程序或当前实例占用"
+    } else {
+        "注册失败"
+    };
+    format!(
+        "快捷键 {shortcut} {explanation}。请更换组合键，或解除占用后再次点击“保存设置”重试；无法强制覆盖其他程序。系统信息：{reason}"
+    )
+}
+
 impl ShortcutRegistration<Shortcut> for Registry<'_> {
     fn register(&mut self, shortcut: &Shortcut) -> Result<(), String> {
+        crate::diagnostics::record("shortcut.register.begin");
         self.app
             .global_shortcut()
             .register(*shortcut)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| {
+                crate::diagnostics::record("shortcut.register.failed");
+                registration_error(shortcut, &error.to_string())
+            })?;
         self.registered.push(*shortcut);
+        crate::diagnostics::record("shortcut.register.ok");
         Ok(())
     }
     fn unregister(&mut self, shortcut: &Shortcut) -> Result<(), String> {
+        crate::diagnostics::record("shortcut.unregister.begin");
         self.app
             .global_shortcut()
             .unregister(*shortcut)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| {
+                crate::diagnostics::record("shortcut.unregister.failed");
+                format!("无法注销快捷键 {shortcut}：{error}")
+            })?;
         self.registered.retain(|value| value != shortcut);
+        crate::diagnostics::record("shortcut.unregister.ok");
         Ok(())
     }
 }
@@ -643,6 +669,18 @@ pub fn save_recent_settings(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registration_errors_identify_the_key_and_only_label_known_conflicts() {
+        let key = "F3".parse().unwrap();
+        let conflict = registration_error(&key, "HotKey already registered: HotKey { ... }");
+        assert!(conflict.contains("F3") && conflict.contains("已被其他程序或当前实例占用"));
+        assert!(conflict.contains("保存设置") && conflict.contains("无法强制覆盖"));
+        let failure = registration_error(&key, "Access is denied. (os error 5)");
+        assert!(failure.contains("F3") && failure.contains("注册失败"));
+        assert!(failure.contains("os error 5"));
+        assert!(!failure.contains("已被其他程序或当前实例占用"));
+    }
 
     #[test]
     fn recovery_is_limited_to_failed_startup_without_registered_keys() {
