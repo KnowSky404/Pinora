@@ -1,5 +1,11 @@
 # 验证记录
 
+## v0.5.1 发布准备（2026-11-16）
+
+本次仅同步 package.json、Cargo.toml、tauri.conf.json 和 Cargo.lock 的应用版本为 0.5.1，打包 [PR #20](https://github.com/KnowSky404/Pinora/pull/20) 已合并的识别性能、阶段日志与自动保存降级修复。发布从版本准备合并后的精确源码构建；本地 Windows x64 NSIS 安装器、校验文件、构建报告及 GitHub 下载回读证据保存到独立 artifacts 目录并随 Release 交付。版本一致性、相关前端测试与生产构建在本轮执行；不重新声称 Windows/macOS 真机性能或外部供应方已验收。
+
+当前主机为 Linux ARM64，使用固定 Bun/Rust 和已有 cargo-xwin 工具链交叉构建 Windows x64，安装器未签名。不运行 Actions；没有 macOS/Xcode 环境，Apple Silicon / Intel DMG 本次缺失，不用旧包替代。安装前完全退出 Pinora，更新后确认关于页与日志为 0.5.1，并在同一画面复测普通/Alt 移动、父级切换及暂存失败后的完成/退出。
+
 ## v0.5.0 后截图识别性能与自动保存降级（2026-11-16）
 
 范围见 [SPEC](specs/capture-responsiveness.md)。用户设备反馈仅截图模式的自动框选与十字光标卡顿，按住 Alt 明显改善；尚未收到本轮原始日志。源码确认旧路径重复扫描兄弟节点、逐像素失效候选，现改 HWND 根的 MSAA 命中/父链读取、64 ms 限频、160 ms 有限候选复用与单请求在途。该证据说明代码路径与模拟交互变化，不能当作用户 Windows 帧率或所有软件覆盖率通过。
