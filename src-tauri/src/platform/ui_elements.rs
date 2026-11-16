@@ -147,6 +147,15 @@ mod native {
         ])
     }
 
+    fn tree_element(result: Result<IUIAutomationElement>) -> Result<Option<IUIAutomationElement>> {
+        match result {
+            Ok(element) => Ok(Some(element)),
+            // windows-rs represents a successful null COM result as Error::empty() with S_OK.
+            Err(error) if error.code().is_ok() => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     fn inspect(
         automation: &IUIAutomation2,
         cache: &IUIAutomationCacheRequest,
@@ -166,9 +175,10 @@ mod native {
         for _ in 0..24 {
             let parent_bounds = *chain.last().unwrap();
             // SAFETY: live thread-local COM interfaces with the same cache request.
-            let mut child = unsafe { walker.GetFirstChildElementBuildCache(&parent, cache) };
+            let mut child =
+                tree_element(unsafe { walker.GetFirstChildElementBuildCache(&parent, cache) })?;
             let mut best: Option<(IUIAutomationElement, Rect)> = None;
-            while let Ok(element) = child {
+            while let Some(element) = child {
                 visited += 1;
                 if visited > 512 || Instant::now() >= request.deadline {
                     crate::diagnostics::record("selection.elements.budget");
@@ -192,7 +202,9 @@ mod native {
                     }
                 }
                 // SAFETY: traversal stays inside the supplied target's subtree.
-                child = unsafe { walker.GetNextSiblingElementBuildCache(&element, cache) };
+                child = tree_element(unsafe {
+                    walker.GetNextSiblingElementBuildCache(&element, cache)
+                })?;
             }
             let Some((element, bounds)) = best else {
                 if Instant::now() >= request.deadline || !window_matches(request.target) {
@@ -208,5 +220,34 @@ mod native {
         }
         crate::diagnostics::record("selection.elements.depth_limit");
         Ok(Vec::new())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use windows::{
+            core::{Error, HRESULT},
+            Win32::{
+                Foundation::E_FAIL,
+                UI::Accessibility::{UIA_E_ELEMENTNOTAVAILABLE, UIA_E_TIMEOUT},
+            },
+        };
+
+        #[test]
+        fn only_successful_null_results_end_a_tree_walk() {
+            assert!(tree_element(Err(Error::empty())).unwrap().is_none());
+            for code in [
+                E_FAIL,
+                HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32),
+                HRESULT(UIA_E_TIMEOUT as i32),
+            ] {
+                assert_eq!(
+                    tree_element(Err(Error::from_hresult(code)))
+                        .unwrap_err()
+                        .code(),
+                    code
+                );
+            }
+        }
     }
 }
