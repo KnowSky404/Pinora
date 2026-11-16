@@ -227,7 +227,7 @@ it("throttles continuous motion to the latest point without waiting for the poin
   expect(detect).toHaveBeenLastCalledWith({ x: 1, y: 1 });
 });
 
-it("reuses the current control and selected parent while moving, then queries outside it", async () => {
+it("briefly reuses the control and preserves the selected parent on re-query", async () => {
   const detect = vi.fn().mockResolvedValue(elementRectangles);
   await mountElements(detect);
   await advanceQuery(0);
@@ -235,17 +235,41 @@ it("reuses the current control and selected parent while moving, then queries ou
   for (const x of [40, 50, 60]) {
     await pointer("pointermove", x, 10);
     await flushPointerFrame();
-    await advanceQuery();
+    await advanceQuery(10);
   }
   expect(detect).toHaveBeenCalledTimes(1);
+  await advanceQuery(130);
+  expect(detect).toHaveBeenCalledTimes(2);
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
     "8 × 8；层级 2/3",
   );
   await pointer("pointermove", 130, 10);
   await flushPointerFrame();
   await advanceQuery();
-  expect(detect).toHaveBeenCalledTimes(2);
+  expect(detect).toHaveBeenCalledTimes(3);
   expect(detect).toHaveBeenLastCalledWith({ x: 3, y: 1 });
+});
+
+it("expires a containing panel cache to discover a nested control even after motion stops", async () => {
+  const detect = vi
+    .fn()
+    .mockResolvedValueOnce(elementRectangles.slice(1))
+    .mockResolvedValue(elementRectangles);
+  await mountElements(detect);
+  await advanceQuery(0);
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "8 × 8",
+  );
+  await pointer("pointermove", 60, 10);
+  await flushPointerFrame();
+  await advanceQuery(159);
+  expect(detect).toHaveBeenCalledTimes(1);
+  await advanceQuery(1);
+  expect(detect).toHaveBeenCalledTimes(2);
+  // A changed leaf resets the parent level instead of retaining an accidental coarse selection.
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "4 × 3；层级 1/3",
+  );
 });
 
 it("never reuses a cached control across a different foreground window", async () => {

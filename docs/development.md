@@ -213,7 +213,7 @@ v0.4.1 的设备日志确认 CSS viewport 不能直接反推 HWND 物理尺寸�
 
 只从截图前记录的最前方窗口客户区查找；父链必须回到该根，窗口 PID、可见性及物理边界前后保持一致。原生标识只留在后端 session，IPC 仅返回矩形。不读取名称、文字或值，也不操作控件。单 MTA worker、长度 1 队列，最多 8 次命中下探、24 级父链、180 ms 整轮预算，回复最多等 200 ms（IPC 和线程池调度另计）。供应方可能在单次 COM 调用中卡住；不另建无限线程，截图/取消继续可用，识别可能需重启恢复。
 
-前端单请求在途，查询启动间隔至少 64 ms，同一内层元素内移动复用候选/所选父级，跨窗口或移出时重新识别。光标仍由 rAF 独立更新；Alt/拖选/锁定/取消/卸载/换 session 隔离迟到结果。
+前端单请求在途，查询启动间隔至少 64 ms，同一内层元素内移动短时复用候选，160 ms 后对最新位置重查（即使已经停下），内层未变时保留所选父级；跨窗口或移出时重新识别。光标仍由 rAF 独立更新；Alt/拖选/锁定/取消/卸载/换 session 隔离迟到结果。
 
 日志入口：**关于 → 打开日志目录**，Windows 路径为 `%LOCALAPPDATA%\uk.knowsky.pinora\logs`。复现后提供 `startup.log` 和 `startup.previous.log`（若存在），注明时间、Pinora 版本、目标软件、DPI，并对比同一画面普通移动与按住 Alt 各约 5 秒。v0.5.0 已有 `selection.elements.completed elapsed_ms/count`；本次新增 `query`/`session`、`native.start queue_ms`、`native.hit root_ms`、`native.parents hit_ms`、`native.completed elapsed_ms/count` 和 `native.failed hresult`，以及 `timeout`/`unavailable`/`worker.failed`。最后出现的原生阶段可辅助判断供应方卡在哪里。日志不记录元素内容、截图、目标句柄/PID或坐标，耗时不能代替识别准确性及实际光标帧率。
 

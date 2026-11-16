@@ -24,11 +24,11 @@ mod native {
             Foundation::{E_INVALIDARG, HWND, RECT},
             Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS},
             System::{
-                Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED},
+                Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_MULTITHREADED},
                 Variant::{VariantClear, VARIANT, VT_DISPATCH, VT_EMPTY, VT_I4},
             },
             UI::{
-                Accessibility::{AccessibleObjectFromWindow, IAccessible},
+                Accessibility::{AccessibleObjectFromWindow, IAccIdentity, IAccessible},
                 WindowsAndMessaging::{
                     GetWindowThreadProcessId, IsIconic, IsWindowVisible, OBJID_CLIENT,
                 },
@@ -155,6 +155,19 @@ mod native {
         ])
     }
 
+    fn identity(element: &IUnknown) -> Option<Vec<u8>> {
+        let identity = element.cast::<IAccIdentity>().ok()?;
+        let (mut bytes, mut length) = (std::ptr::null_mut(), 0);
+        // SAFETY: the provider allocates an opaque identity with CoTaskMemAlloc; the guard always frees it.
+        let result = unsafe { identity.GetIdentityString(0, &mut bytes, &mut length) };
+        let _free = scopeguard::guard(bytes, |bytes| unsafe { CoTaskMemFree(Some(bytes.cast())) });
+        if result.is_err() || bytes.is_null() || !(1..=4096).contains(&length) {
+            return None;
+        }
+        // SAFETY: a successful provider result owns length readable bytes, bounded before copying.
+        Some(unsafe { std::slice::from_raw_parts(bytes, length as usize) }.to_vec())
+    }
+
     enum Hit {
         Child(i32),
         Object(IAccessible),
@@ -215,6 +228,8 @@ mod native {
         // SAFETY: a successful non-null out pointer owns one IAccessible reference.
         let root = unsafe { IAccessible::from_raw(raw) };
         let root_identity = root.cast::<IUnknown>()?;
+        // MSAA may return different COM wrappers for the same accessible object.
+        let root_key = identity(&root_identity);
         let mut element = root;
         let mut child_id = None;
         crate::diagnostics::record(&format!(
@@ -241,7 +256,11 @@ mod native {
                     break;
                 }
                 Some(Hit::Object(object)) => {
-                    if object.cast::<IUnknown>()? == element.cast::<IUnknown>()? {
+                    let next = object.cast::<IUnknown>()?;
+                    let previous = element.cast::<IUnknown>()?;
+                    if next == previous
+                        || identity(&previous).is_some_and(|key| identity(&next) == Some(key))
+                    {
                         child_id = Some(0);
                         break;
                     }
@@ -263,7 +282,13 @@ mod native {
             if Instant::now() >= request.deadline {
                 return Ok(Vec::new());
             }
-            if child_id == 0 && element.cast::<IUnknown>()? == root_identity {
+            let candidate = element.cast::<IUnknown>()?;
+            if child_id == 0
+                && (candidate == root_identity
+                    || root_key
+                        .as_ref()
+                        .is_some_and(|key| identity(&candidate).as_ref() == Some(key)))
+            {
                 if !window_matches(request.target) {
                     return Ok(Vec::new());
                 }
@@ -328,6 +353,44 @@ mod native {
     mod tests {
         use super::*;
         use windows::Win32::System::Variant::VT_BSTR;
+
+        #[windows::core::implement(IAccIdentity)]
+        struct TestIdentity;
+
+        impl windows::Win32::UI::Accessibility::IAccIdentity_Impl for TestIdentity_Impl {
+            fn GetIdentityString(
+                &self,
+                child: u32,
+                bytes: *mut *mut u8,
+                length: *mut u32,
+            ) -> Result<()> {
+                assert_eq!(child, 0);
+                // SAFETY: the COM caller supplies output pointers and receives ownership of this task allocation.
+                unsafe {
+                    let allocation = windows::Win32::System::Com::CoTaskMemAlloc(3).cast::<u8>();
+                    if allocation.is_null() {
+                        return Err(Error::from_hresult(
+                            windows::Win32::Foundation::E_OUTOFMEMORY,
+                        ));
+                    }
+                    std::ptr::copy_nonoverlapping([1, 0, 2].as_ptr(), allocation, 3);
+                    *bytes = allocation;
+                    *length = 3;
+                }
+                Ok(())
+            }
+        }
+
+        #[test]
+        fn compares_opaque_msaa_identity_across_distinct_com_wrappers() {
+            let first: IAccIdentity = TestIdentity.into();
+            let second: IAccIdentity = TestIdentity.into();
+            let first = first.cast::<IUnknown>().unwrap();
+            let second = second.cast::<IUnknown>().unwrap();
+            assert_ne!(first, second);
+            assert_eq!(identity(&first), Some(vec![1, 0, 2]));
+            assert_eq!(identity(&first), identity(&second));
+        }
 
         #[test]
         fn hit_types_validate_child_ids_and_null_dispatch() {

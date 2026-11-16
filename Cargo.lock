@@ -3114,6 +3114,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-global-shortcut",
  "windows",
+ "windows-core",
  "xcap",
 ]
 

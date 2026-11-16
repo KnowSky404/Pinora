@@ -73,6 +73,12 @@ function contains(bounds: DesktopRect, point: Point) {
   );
 }
 
+function sameRect(a: DesktopRect, b: DesktopRect) {
+  return (
+    a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+  );
+}
+
 export function SelectionOverlay({
   desktop,
   displays,
@@ -95,6 +101,8 @@ export function SelectionOverlay({
   const pointerFrame = useRef<number | undefined>(undefined);
   const [skipWindows, setSkipWindows] = useState(false);
   const [elements, setElements] = useState<{
+    point: Point;
+    updated: number;
     window: DesktopRect | undefined;
     rectangles: DesktopRect[];
     index: number;
@@ -115,10 +123,7 @@ export function SelectionOverlay({
   const reuseElements =
     !!currentElements &&
     !!currentWindow &&
-    (currentElements.rectangles[0].x !== currentWindow.x ||
-      currentElements.rectangles[0].y !== currentWindow.y ||
-      currentElements.rectangles[0].width !== currentWindow.width ||
-      currentElements.rectangles[0].height !== currentWindow.height);
+    !sameRect(currentElements.rectangles[0], currentWindow);
   function candidateAt(point: Point) {
     const target = windowAt(point);
     const candidates =
@@ -178,7 +183,9 @@ export function SelectionOverlay({
       locked ||
       skipWindows ||
       state.anchor ||
-      reuseElements
+      (elements?.window === currentWindow &&
+        elements?.point.x === state.cursor.x &&
+        elements.point.y === state.cursor.y)
     )
       return;
     let active = true;
@@ -195,12 +202,27 @@ export function SelectionOverlay({
       try {
         const rectangles = await detectElements!(point);
         if (active && !cancelled.current && !current.current.anchor) {
-          setElements({
-            window: currentWindow,
-            rectangles: rectangles.filter(
-              (rect) => containsPixels(rect, displays) && contains(rect, point),
-            ),
-            index: 0,
+          const validRectangles = rectangles.filter(
+            (rect) => containsPixels(rect, displays) && contains(rect, point),
+          );
+          setElements((previous) => {
+            const selected =
+              previous?.window === currentWindow &&
+              previous?.rectangles[0] &&
+              validRectangles[0] &&
+              sameRect(previous.rectangles[0], validRectangles[0])
+                ? previous.rectangles[previous.index]
+                : undefined;
+            const index = selected
+              ? validRectangles.findIndex((rect) => sameRect(rect, selected))
+              : -1;
+            return {
+              point,
+              updated: performance.now(),
+              window: currentWindow,
+              rectangles: validRectangles,
+              index: Math.max(0, index),
+            };
           });
         }
       } catch {
@@ -211,7 +233,11 @@ export function SelectionOverlay({
     }
     timer = setTimeout(
       () => void query(),
-      Math.max(0, 64 - (performance.now() - lastQuery.current)),
+      Math.max(
+        0,
+        64 - (performance.now() - lastQuery.current),
+        reuseElements ? 160 - (performance.now() - currentElements.updated) : 0,
+      ),
     );
     return () => {
       active = false;
@@ -227,6 +253,8 @@ export function SelectionOverlay({
     state.cursor.y,
     currentWindow,
     reuseElements,
+    currentElements,
+    elements,
   ]);
 
   function skipDetection(skip: boolean) {
