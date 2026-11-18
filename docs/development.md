@@ -30,6 +30,8 @@ bun run build --outDir /path/to/mounted/pinora-dist
 
 ## 截图启动耗时定位
 
+手测记录可先用[截图操作流程与手测状态](specs/capture-user-flow.md)标注入口、最后正常状态及实际现象，再对照下面的日志阶段。
+
 Windows 日志位于 `%LOCALAPPDATA%\uk.knowsky.pinora\logs\startup.log`，达到 256 KiB 后轮转为同目录 `startup.previous.log`。启动后分别从主界面和全局快捷键连续截图三次，保留两个文件并注明首次/后续、屏幕数与分辨率、系统缩放及应用版本。日志只记录阶段、时间、进程号与截图编号，不保存画面或用户路径。
 
 `capture.*` 同一轮带 `capture_id`，`elapsed_ms` 从后端收到命令起累计，`step_ms` 为相邻阶段间隔。关注 `snapshot`/`layout`/`display.metadata`、`wgc.device`/`wgc.frame`、`background`、`overlay.window.ready`/`configured`/`init`/`loaded`/`shown`：分别区分显示器查询、原生捕获、PNG/传输与 WebView 加载。多屏会重复部分阶段。`overlay.shown` 后到 `selection.finished` 含用户选区时间，不能计作截图启动卡顿；`capture.completed` 表示后端结果准备完成，不能代替画面已显示的设备验收。快捷键/托盘入口先看 `external_capture.requested` → `checked` → `dispatched` 的绝对毫秒，再与最近的 `capture.request` 对齐；需要确认替换旧图时，等待确认时间也属于这段间隔。

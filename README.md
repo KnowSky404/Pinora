@@ -18,6 +18,8 @@ Phase 1 的截图、输出、托盘、快捷键和基础设置代码已接入，
 
 工具栏的“识别文字”使用 Windows OCR / macOS Vision 离线识别当前图片，结果可编辑和复制；不上传、不下载独立模型、不记录识别文字。Windows 依赖已安装的系统语言识别组件；大图需分块。模糊仅作视觉处理，敏感内容需另行确认脱敏效果。
 
+截图状态、操作流程图与问题反馈模板见[截图操作流程与手测状态](docs/specs/capture-user-flow.md)。
+
 ## 开发与验证
 
 工具链：Bun **1.4.3**（`.bun-version`）、Rust **1.93.0**（`rust-toolchain.toml` 自动选择）。开发统一使用 Bun，不需要安装 Node.js 或 pnpm；`bunfig.toml` 的 `run.bun = true` 强制现有 CLI 使用 Bun runtime。依赖解析固定在 `bun.lock` 和 `Cargo.lock`，新增依赖默认保存精确版本。不要升级锁文件来绕过构建问题。
