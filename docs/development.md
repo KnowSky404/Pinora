@@ -1,8 +1,24 @@
 # 开发指南
 
+## 公共检查
+
+使用 [.bun-version](../.bun-version) 和 [rust-toolchain.toml](../rust-toolchain.toml) 固定的 Bun 与 Rust 工具链。
+
+```sh
+bun install --frozen-lockfile
+bun run typecheck
+bun run lint
+bun run format:check
+bun run test
+bun run build
+cargo fmt --all -- --check
+cargo clippy -p pinora-core --locked --all-targets -- -D warnings
+cargo test -p pinora-core --locked
+```
+
 ## VPS 公共开发
 
-使用 README 中的固定工具链与完整公共检查命令。`cargo test --locked` 默认只检查公共 crate；明确用 `-p pinora` 才会编译 GUI runtime，并需要当前 OS 的 Tauri 系统依赖。无图形 Linux 不执行截图/原生窗口测试：替代证据是公共几何/配置单测、浏览器 UI 验证、原生 CI 构建以及手工设备验收，四者分别记录。
+Linux VPS 可以执行上述公共检查。`cargo test --locked` 默认只检查公共 crate；明确用 `-p pinora` 才会编译 GUI runtime，并需要当前 OS 的 Tauri 系统依赖。无图形 Linux 不执行截图/原生窗口测试：替代证据是公共几何/配置单测、浏览器 UI 验证、原生 CI 构建以及手工设备验收，四者分别记录。
 
 包管理、脚本执行和 JavaScript CLI 统一使用 Bun。`bunfig.toml` 的 `run.bun = true` 覆盖 CLI 的 Node shebang，子进程中的 `node` 兼容入口也指向 Bun，不依赖系统 Node。保留 Vite、Vitest、TypeScript、ESLint 和 Prettier；测试使用 `bun run test`，不要用 `bun test` 替代现有 Vitest 配置。临时执行未安装的 CLI 使用 `bunx --bun <cli>`。`@types/node` 仅为构建工具提供兼容 API 类型，不安装或启动 Node runtime。
 
@@ -14,6 +30,8 @@ cargo fmt --all
 bun run dev
 ss -lntp 'sport = :1420'
 ```
+
+开发服务器监听 `::` 的 1420 端口。VPS 浏览器预览地址为 `http://example.invalid:1420`，可用上面的命令检查监听地址。
 
 按工作负载选择存储：子进程临时目录、浏览器 profile/socket 优先使用本地私有目录；截图、导出日志、安装包和保留证据使用远程挂载存储。本 VPS 的任务 worktree 与构建输出按根目录约束放在任务专属远程目录，复用既有工具/依赖路径，不搬迁现有配置或凭据。示例（先确认 mount 和空间，目录由调用者创建）：
 
@@ -64,7 +82,20 @@ v0.2.1 新日志确认设备只创建 1 次、复用 13 次，后六轮选区就
 
 ## Windows / macOS
 
-先安装固定版本 Bun、Rust 和 Tauri 官方 prerequisites 中的系统依赖，使用 `bun run tauri dev` 启动。Bun 用于开发和构建，不随应用分发；开发主机的工具链要求与 Pinora 安装包的最低系统版本分别核对。macOS 授权对象可能是开发终端或打包后的 Pinora，请分别验证。窗口只有 UI 加载后才有功能；浏览器的 `isTauri()` 分支禁用全部原生操作。
+先安装固定版本 Bun、Rust 和 [Tauri 系统依赖](https://v2.tauri.app/start/prerequisites/)，JavaScript 工具链使用 Bun。
+
+```sh
+bun run tauri dev
+# Windows x64（MSVC C++ Build Tools + WebView2）
+bun run tauri build --ci --target x86_64-pc-windows-msvc --bundles nsis -- --locked
+# macOS（Xcode Command Line Tools，首次先通过 rustup target add 安装对应目标）
+bun run tauri build --ci --target aarch64-apple-darwin --bundles dmg -- --locked
+bun run tauri build --ci --target x86_64-apple-darwin --bundles dmg -- --locked
+```
+
+Windows 截图目标为 Windows 10 1903+ / 11，需要 Windows Graphics Capture。macOS 部署目标为 12.3 及以上，首次截图可能需要授予屏幕录制权限并重启应用。各平台实测结果见 [验证记录](verification.md)。
+
+Bun 用于开发和构建，不随应用分发；开发主机的工具链要求与 Pinora 安装包的最低系统版本分别核对。macOS 授权对象可能是开发终端或打包后的 Pinora，请分别验证。窗口只有 UI 加载后才有功能；浏览器的 `isTauri()` 分支禁用全部原生操作。
 
 修改 IPC 时同步检查 Rust serde 字段、`src/contracts.ts`、UI 调用和对应 capability / build manifest。新增平台功能先更新公共接口与状态记录，再实现 Adapter；不能返回空结果表示成功。
 
@@ -92,7 +123,7 @@ bun run tauri icon src-tauri/icons/icon.svg --output src-tauri/icons
 
 ## CI 与凭据
 
-为减少私有仓库 Actions 分钟消耗，push、PR、tag、Release 和定时任务均不自动运行 CI，提交前须在本地执行 [README 公共检查](../README.md#开发与验证)；原生改动还需在对应 Windows/macOS 环境验证。仅在用户明确授权运行 CI 后，手动运行现有 `Check and build`，并选择要验证的分支或 tag。
+为减少私有仓库 Actions 分钟消耗，push、PR、tag、Release 和定时任务均不自动运行 CI，提交前须在本地执行 [公共检查](#公共检查)；原生改动还需在对应 Windows/macOS 环境验证。仅在用户明确授权运行 CI 后，手动运行 [Check and build](https://github.com/KnowSky404/Pinora/actions/workflows/ci.yml)，并选择要验证的分支或 tag。
 
 workflow 仅保留 `workflow_dispatch`，没有自动入口；创建 tag 或 Release 不会启动 CI。版本可以在本地构建验证后按授权单独发布。准备版本时，先完成本地检查并核对 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 及锁文件中的版本，再将 tag 指向已验证的提交并推送。workflow 仍先执行 Linux 检查，成功后才运行三个原生构建、Windows 主窗口 smoke test 和安装包上传；不会创建 Release 或自动分发，Artifacts 保留 14 天。
 
@@ -100,7 +131,7 @@ workflow 仅保留 `workflow_dispatch`，没有自动入口；创建 tag 或 Rel
 
 PR 合并规则不能要求这些仅在获明确授权后手动运行的检查：`Linux public logic`、`x86_64-pc-windows-msvc`、`aarch64-apple-darwin`、`x86_64-apple-darwin`，也不能强制要求 `Check and build` workflow。若以后启用分支保护或 rulesets，只移除相应 CI 必需依赖，保留其他保护规则。2026-11-10 查询：唯一分支 `main` 的 `protected` 为 `false`；GraphQL 返回 branch protection rules 和包含父级的 rulesets 均为 0。REST 保护接口因当前私有仓库套餐返回需升级 GitHub Pro，无需更改远端规则。
 
-推送前检查 `git diff --check`、公共检查与敏感文件；保持原子 Conventional Commit。不提交 `.env`、证书、密钥、个人截图；已有登录用于 GitHub 操作，不复制到项目。未来签名凭据只放 GitHub Secrets。默认没有签名、公证、发布或更新步骤。
+推送前检查 `git diff --check`、公共检查与敏感文件；保持原子 Conventional Commit。不提交 `.env`、证书、密钥、个人截图；已有登录用于 GitHub 操作，不复制到项目。未来签名凭据只放 GitHub Secrets。默认构建未配置签名、公证或自动更新。内部安装包可能触发 Windows SmartScreen 或 macOS Gatekeeper。
 
 通过 `gh run list --workflow ci.yml` 查看运行，再使用 `gh run view RUN_ID` 和 `gh run download RUN_ID -n ARTIFACT_NAME -D DEST` 获取内部包。不要用未经验证的旧运行给新提交背书。真机验收按 [验收清单](risks-and-acceptance.md) 记录 OS、版本、提交、屏幕组合及结果，避免提交包含私人内容的截图。
 

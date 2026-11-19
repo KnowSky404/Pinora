@@ -103,7 +103,7 @@ Pinora 是面向 Windows 10/11 和 macOS 的私有、本地优先截图工具。
 - 公共 Rust：反向及零面积选区、负坐标、桌面空隙、旋转/布局变化、镜像屏、溢出/容量上限；用尺寸计算测试验证 8K 可通过新像素上限，以及 64,000,000 边界和会话预算超限处理，不必为了边界测试分配大图。覆盖第 4 节两个跨屏例子的尺寸、接缝及像素来源，验证 PNG 透明空隙和 JPEG 白底。对会话取消、错误、资源释放与旧预览保留做定点测试。
 - 输出与设置：PNG/JPEG 内容可解码且格式、尺寸和颜色通道正确；取消、已存在目标、模拟写入失败不覆盖旧文件；快捷键冲突、配置缺失/损坏/未知版本和写入失败保留原数据，OCR 远程默认仍为关闭。
 - 前端：用适当的 IPC 测试替身验证加载、空屏、错误/恢复、忙碌防重入、取消、未保存预览替换确认以及预览操作；浏览器模式继续禁用实际原生能力。替身结果只证明 UI 状态，不能证明系统截图或剪贴板可用。
-- VPS 与 CI：按 [README](../../README.md#开发与验证) 运行 `bun install --frozen-lockfile`、`bun run typecheck`、`bun run lint`、`bun run format:check`、`bun run test`、`bun run build`，以及 `cargo fmt --all -- --check`、`cargo clippy -p pinora-core --locked --all-targets -- -D warnings`、`cargo test -p pinora-core --locked`。针对新增逻辑补充最小必要测试；VPS 上把临时文件、缓存及构建输出放在已确认挂载的远程任务目录。
+- VPS 与 CI：按 [开发指南](../development.md#公共检查) 执行公共检查。针对新增逻辑补充最小必要测试；VPS 上把临时文件、缓存及构建输出放在已确认挂载的远程任务目录。
 - 普通开发提交先完成上述本地公共检查；PR 和分支 push 不自动运行 CI。交付内部安装包时，仅在用户明确授权运行 CI 后手动运行现有 workflow，执行 Linux 公共检查、Windows x64、macOS ARM/Intel 构建与安装包上传；保留 Windows 主窗口启动检查，具体流程见 [开发指南](../development.md#ci-与凭据)。CI 原生编译、无显示器 runner 的窗口 smoke、浏览器替身、真实设备行为分别记录。适用的 GUI 自动测试可增加，但不能以跳过、模拟或编译成功充当真机截图通过。
 
 ## 8. 真机验收与完成定义
