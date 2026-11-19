@@ -13,7 +13,7 @@
     "allow-get-settings",
     "allow-reload-settings",
     "allow-save-settings",
-    "allow-preview-requires-confirmation",
+    "allow-prepare-preview-replacement",
     "allow-recent-status",
     "allow-recent-retry",
     "allow-recent-thumbnail",

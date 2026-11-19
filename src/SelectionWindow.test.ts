@@ -98,6 +98,15 @@ it("queries elements only after native readiness and isolates late responses acr
           new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
         ),
     );
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "selection_finish",
+      expect.anything(),
+    );
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(".selection-toolbar .primary")!
+        .click(),
+    );
     expect(native.invoke).toHaveBeenCalledWith("selection_finish", {
       sessionId: 18,
       selection: { start: { x: 110, y: 110 }, end: { x: 130, y: 130 } },
@@ -116,7 +125,7 @@ it("queries elements only after native readiness and isolates late responses acr
   }
 });
 
-it("shows the frozen screens and finishes on mouse release without duplicate Enter submission", async () => {
+it("shows the frozen screen after release and submits once on confirmation", async () => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     value: true,
     configurable: true,
@@ -177,11 +186,11 @@ it("shows the frozen screens and finishes on mouse release without duplicate Ent
       );
     }
   });
-  expect(native.invoke).toHaveBeenCalledWith("selection_finish", {
-    sessionId: 7,
-    selection: { start: { x: -2, y: 0 }, end: { x: -1, y: 1 } },
-    failed: false,
-  });
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "selection_finish",
+    expect.anything(),
+  );
+  expect(container.querySelector(".selection-toolbar")).not.toBeNull();
   await act(async () => {
     for (const key of ["Enter", "Enter"]) {
       surface.dispatchEvent(
@@ -205,14 +214,14 @@ it("shows the frozen screens and finishes on mouse release without duplicate Ent
   ]);
   expect(
     container.querySelector(".selection-mask path")?.getAttribute("d"),
-  ).toBe("M0 0H4V1H0Z");
+  ).toBe("M0 0H4V1H0ZM0 0h1v1h-1Z");
   expect(
     container.querySelector("#selection-cutout rect[fill=black]"),
   ).toBeNull();
   expect(container.querySelector<HTMLElement>(".selection-help")?.hidden).toBe(
     true,
   );
-  expect(container.querySelector(".selection-box")).toBeNull();
+  expect(container.querySelector(".selection-toolbar")).toBeNull();
   await act(async () => root.unmount());
   container.remove();
 });
@@ -356,13 +365,14 @@ it("maps dual 1080p screens directly at Windows 125% DPI", async () => {
   const root = createRoot(container);
   await act(async () => root.render(createElement(SelectionWindow)));
   const image = container.querySelector("img")!;
-  expect(image.style.width).toBe("1536px");
-  expect(image.style.height).toBe("864px");
+  expect(image.style.width).toBe("1920px");
+  expect(image.style.height).toBe("1080px");
   expect(image.style.left).toBe("0px");
   const rightScreen = container.querySelectorAll("img")[1]!;
-  expect(rightScreen.style.left).toBe("1536px");
-  expect(rightScreen.style.width).toBe("1536px");
-  expect(rightScreen.style.height).toBe("864px");
+  expect(rightScreen.style.width).toBe("1920px");
+  expect(rightScreen.style.height).toBe("1080px");
+  expect(rightScreen.style.transform).toBe("translate(1536px, 0px) scale(0.8)");
+  expect(rightScreen.style.imageRendering).toBe("pixelated");
   expect(native.invoke).toHaveBeenCalledWith(
     "selection_ready",
     expect.objectContaining({
@@ -511,8 +521,9 @@ it("accepts whole CSS-pixel viewport rounding at Windows 350% DPI", async () => 
   document.body.append(container);
   const root = createRoot(container);
   await act(async () => root.render(createElement(SelectionWindow)));
-  expect(parseFloat(container.querySelector("img")!.style.width)).toBeCloseTo(
-    6400 / 3.5,
+  expect(container.querySelector("img")!.style.width).toBe("6400px");
+  expect(container.querySelector("img")!.style.transform).toBe(
+    `translate(0px, 0px) scale(${1 / 3.5})`,
   );
   expect(native.invoke).toHaveBeenCalledWith(
     "selection_ready",

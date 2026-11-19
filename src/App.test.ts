@@ -37,12 +37,6 @@ beforeEach(() => {
     value: true,
     configurable: true,
   });
-  HTMLDialogElement.prototype.showModal = function () {
-    this.open = true;
-  };
-  HTMLDialogElement.prototype.close = function () {
-    this.open = false;
-  };
   desktop.isTauri.mockReturnValue(true);
   desktop.invoke.mockReset();
   events.listeners.clear();
@@ -67,18 +61,21 @@ describe("about and support", () => {
     expect(desktop.invoke).toHaveBeenCalledWith("open_logs_directory");
   });
 
-  it("marks edited previews unsaved even after a prior save event", async () => {
-    desktop.invoke.mockResolvedValue(undefined);
-    await act(async () => root.render(createElement(App)));
-    await act(async () =>
-      events.listeners.get("pinora://preview-saved")?.({ payload: null }),
+  it("retains access to the edited preview if background preparation fails", async () => {
+    desktop.invoke.mockImplementation((command: string) =>
+      command === "prepare_preview_replacement"
+        ? Promise.reject(new Error("上一张截图暂存失败"))
+        : Promise.resolve(),
     );
+    await act(async () => root.render(createElement(App)));
     await act(async () =>
       events.listeners.get("pinora://preview-edited")?.({ payload: null }),
     );
-    expect(button("打开截图操作栏").disabled).toBe(false);
     await act(async () => button("开始截图").click());
-    expect(container.querySelector("dialog")?.open).toBe(true);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "上一张截图暂存失败",
+    );
+    expect(button("打开截图操作栏").disabled).toBe(false);
     expect(desktop.invoke).not.toHaveBeenCalledWith(
       "capture_region",
       expect.anything(),
@@ -126,14 +123,10 @@ describe("capture preview", () => {
     expect(desktop.invoke).toHaveBeenCalledWith("pin_clipboard");
   });
 
-  it("checks whether the current preview is recoverable before opening history", async () => {
-    let requiresConfirmation = false;
+  it("opens history in one request so the native code can retain the selected entry before replacement", async () => {
     desktop.invoke.mockImplementation((command: string) => {
-      if (command === "preview_requires_confirmation")
-        return Promise.resolve({
-          required: requiresConfirmation,
-          revision: "7",
-        });
+      if (command === "prepare_preview_replacement")
+        return Promise.resolve("7");
       if (command === "capture_region" || command === "recent_open")
         return Promise.resolve(capture);
       if (command === "recent_status")
@@ -154,29 +147,13 @@ describe("capture preview", () => {
     const recentOpen = [...container.querySelectorAll("button")].find(
       (item) => item.textContent === "打开截图",
     )!;
-    requiresConfirmation = true;
     await act(async () => recentOpen.click());
-    expect(container.querySelector("dialog")?.open).toBe(true);
-    await act(async () => button("取消").click());
     expect(desktop.invoke).not.toHaveBeenCalledWith(
-      "recent_open",
-      expect.anything(),
+      "prepare_preview_replacement",
+      {},
     );
-
-    await act(async () => recentOpen.click());
-    await act(async () => button("继续截图").click());
-    expect(desktop.invoke).toHaveBeenCalledWith("recent_open", {
-      id: "older",
-      previewRevision: "7",
-      confirmed: true,
-    });
-    requiresConfirmation = false;
-    await act(async () => recentOpen.click());
-    expect(desktop.invoke).toHaveBeenCalledWith("recent_open", {
-      id: "older",
-      previewRevision: "7",
-    });
-    expect(container.querySelector("dialog")?.open).toBe(false);
+    expect(desktop.invoke).toHaveBeenCalledWith("recent_open", { id: "older" });
+    expect(container.querySelector("dialog")).toBeNull();
   });
 
   it("preserves shortcut drafts across sidebar pages and accepts saves from the result window", async () => {
@@ -220,67 +197,10 @@ describe("capture preview", () => {
     ).toBe(false);
     await act(async () => button("关闭设置").click());
     await act(async () => button("开始截图").click());
-    await act(async () =>
-      events.listeners.get("pinora://preview-saved")?.({ payload: null }),
-    );
     await act(async () => button("开始截图").click());
-    expect(container.querySelector("dialog")?.open).toBe(false);
+    expect(container.querySelector("dialog")).toBeNull();
     await act(async () => button("贴图").click());
     expect(desktop.invoke).toHaveBeenCalledWith("pin_clipboard");
-  });
-
-  it("preserves an unsaved preview on cancel and failure, and prevents duplicate captures", async () => {
-    let fail = false;
-    let finish: ((value: typeof capture) => void) | undefined;
-    desktop.invoke.mockImplementation((command: string) => {
-      if (command === "capture_region") {
-        if (fail) return Promise.reject(new Error("capture failed"));
-        if (finish)
-          return new Promise((resolve) => {
-            finish = resolve;
-          });
-        return Promise.resolve(capture);
-      }
-      return Promise.resolve();
-    });
-    await act(async () => root.render(createElement(App)));
-    await act(async () => button("开始截图").click());
-    expect(container.querySelector("img")).toBeNull();
-
-    await act(async () => button("开始截图").click());
-    expect(container.querySelector("dialog")?.open).toBe(true);
-    await act(async () => button("取消").click());
-    expect(
-      desktop.invoke.mock.calls.filter(
-        ([command]) => command === "capture_region",
-      ),
-    ).toHaveLength(1);
-    expect(container.querySelector("img")).toBeNull();
-
-    fail = true;
-    await act(async () => button("开始截图").click());
-    await act(async () => button("继续截图").click());
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      "capture failed",
-    );
-    expect(container.querySelector("img")).toBeNull();
-
-    fail = false;
-    finish = () => {};
-    await act(async () => button("开始截图").click());
-    await act(async () => {
-      button("继续截图").click();
-      button("继续截图").click();
-    });
-    expect(
-      desktop.invoke.mock.calls.filter(
-        ([command]) => command === "capture_region",
-      ),
-    ).toHaveLength(3);
-    expect(button("处理中…").disabled).toBe(true);
-    await act(async () => finish?.({ ...capture, pngBase64: "second" }));
-    expect(container.querySelector("img")).toBeNull();
-    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
   it("keeps native actions disabled in a browser", async () => {
@@ -305,10 +225,9 @@ describe("capture preview", () => {
     await act(async () => root.render(createElement(App)));
     await act(async () => button("开始截图").click());
     await act(async () => button("开始截图").click());
-    await act(async () => button("继续截图").click());
     expect(container.querySelector("img")).toBeNull();
     await act(async () => button("开始截图").click());
-    expect(container.querySelector("dialog")?.open).toBe(true);
+    expect(button("打开截图操作栏").disabled).toBe(false);
   });
 
   it("restores a hidden window when a tray capture is cancelled or fails", async () => {
@@ -332,16 +251,11 @@ describe("capture preview", () => {
         payload: { kind: "region", restoreHidden: true },
       });
     await act(async () => request());
-    await act(async () => button("取消").click());
-    expect(desktop.invoke).toHaveBeenCalledWith("hide_main");
-    await act(async () => request());
-    await act(async () => button("继续截图").click());
     expect(
       desktop.invoke.mock.calls.filter(([command]) => command === "hide_main"),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
     fail = true;
     await act(async () => request());
-    await act(async () => button("继续截图").click());
     expect(desktop.invoke).toHaveBeenCalledWith("external_capture_failed", {
       message: "Error: capture failed",
       restoreHidden: true,
@@ -349,106 +263,7 @@ describe("capture preview", () => {
     expect(container.querySelector("img")).toBeNull();
   });
 
-  it("uses native saved state when a hidden shortcut outruns the cached save event", async () => {
-    let first = true;
-    desktop.invoke.mockImplementation((command: string) => {
-      if (command === "capture_region") {
-        const result = first ? capture : null;
-        first = false;
-        return Promise.resolve(result);
-      }
-      return Promise.resolve();
-    });
-    await act(async () => root.render(createElement(App)));
-    await act(async () => button("开始截图").click());
-    await act(async () =>
-      events.listeners.get("pinora://capture")?.({
-        payload: {
-          kind: "region",
-          restoreHidden: true,
-          requiresConfirmation: false,
-        },
-      }),
-    );
-    expect(container.querySelector("dialog")?.open).toBe(false);
-    expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {
-      entry: "external",
-      preflightMs: expect.any(Number),
-    });
-    expect(desktop.invoke).toHaveBeenCalledWith("hide_main");
-    expect(container.querySelector("img")).toBeNull();
-  });
-
-  it("uses native unsaved state even when the UI cached preview is already marked saved", async () => {
-    let first = true;
-    desktop.invoke.mockImplementation((command: string) => {
-      if (command === "capture_region" && first) {
-        first = false;
-        return Promise.resolve(capture);
-      }
-      if (command === "capture_region")
-        return Promise.reject(new Error("capture failed"));
-      return Promise.resolve();
-    });
-    await act(async () => root.render(createElement(App)));
-    await act(async () => button("开始截图").click());
-    await act(async () =>
-      events.listeners.get("pinora://preview-saved")?.({ payload: null }),
-    );
-    await act(async () =>
-      events.listeners.get("pinora://capture")?.({
-        payload: {
-          kind: "region",
-          restoreHidden: true,
-          requiresConfirmation: true,
-        },
-      }),
-    );
-    expect(container.querySelector("dialog")?.open).toBe(true);
-    expect(
-      desktop.invoke.mock.calls.filter(
-        ([command]) => command === "capture_region",
-      ),
-    ).toHaveLength(1);
-    await act(async () => button("继续截图").click());
-    expect(desktop.invoke).toHaveBeenCalledWith("external_capture_failed", {
-      message: "Error: capture failed",
-      restoreHidden: true,
-    });
-    expect(container.querySelector("img")).toBeNull();
-  });
-
-  it("keeps a replacement dialog visible when duplicate hidden requests arrive", async () => {
-    desktop.invoke.mockResolvedValue(undefined);
-    await act(async () => root.render(createElement(App)));
-    const request = () =>
-      events.listeners.get("pinora://capture")?.({
-        payload: {
-          kind: "region",
-          restoreHidden: true,
-          requiresConfirmation: true,
-        },
-      });
-    await act(async () => {
-      request();
-      request();
-    });
-    expect(container.querySelector("dialog")?.open).toBe(true);
-    expect(
-      desktop.invoke.mock.calls.filter(([command]) => command === "hide_main"),
-    ).toHaveLength(0);
-    expect(
-      desktop.invoke.mock.calls.filter(
-        ([command]) => command === "capture_region",
-      ),
-    ).toHaveLength(0);
-    await act(async () => button("取消").click());
-    expect(
-      desktop.invoke.mock.calls.filter(([command]) => command === "hide_main"),
-    ).toHaveLength(1);
-  });
-
-  it("rejects duplicate busy requests and only undoes a main window actually raised by native confirmation", async () => {
+  it("uses the native preflight revision and coalesces duplicate shortcut requests", async () => {
     let finish: ((value: typeof capture) => void) | undefined;
     desktop.invoke.mockImplementation((command: string) =>
       command === "capture_region"
@@ -458,29 +273,34 @@ describe("capture preview", () => {
         : Promise.resolve(),
     );
     await act(async () => root.render(createElement(App)));
-    const request = (requiresConfirmation: boolean) =>
+    const request = () =>
       events.listeners.get("pinora://capture")?.({
         payload: {
           kind: "region",
           restoreHidden: true,
-          requiresConfirmation,
           previewRevision: "1",
         },
       });
     await act(async () => {
-      request(false);
-      request(true);
-      request(false);
+      request();
+      request();
+      request();
     });
     expect(
       desktop.invoke.mock.calls.filter(
         ([command]) => command === "capture_region",
       ),
     ).toHaveLength(1);
-    expect(
-      desktop.invoke.mock.calls.filter(([command]) => command === "hide_main"),
-    ).toHaveLength(1);
-    expect(container.querySelector("dialog")?.open).toBe(false);
+    expect(desktop.invoke).not.toHaveBeenCalledWith(
+      "prepare_preview_replacement",
+      expect.anything(),
+    );
+    expect(desktop.invoke).not.toHaveBeenCalledWith("hide_main");
+    expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {
+      previewRevision: "1",
+      entry: "external",
+      preflightMs: expect.any(Number),
+    });
     await act(async () => finish?.(capture));
     expect(container.querySelector("img")).toBeNull();
   });
@@ -830,27 +650,6 @@ describe("capture preview", () => {
       ),
     ).toBe(false);
   });
-
-  it("uses saves from the result window to avoid an unnecessary replacement prompt", async () => {
-    desktop.invoke.mockImplementation((command: string) =>
-      Promise.resolve(command === "capture_region" ? true : undefined),
-    );
-    await act(async () => root.render(createElement(App)));
-    await act(async () => button("开始截图").click());
-    await act(async () => button("开始截图").click());
-    expect(container.querySelector("dialog")?.open).toBe(true);
-    await act(async () => button("取消").click());
-    await act(async () =>
-      events.listeners.get("pinora://preview-saved")?.({ payload: null }),
-    );
-    await act(async () => button("开始截图").click());
-    expect(container.querySelector("dialog")?.open).toBe(false);
-    expect(
-      desktop.invoke.mock.calls.filter(
-        ([command]) => command === "capture_region",
-      ),
-    ).toHaveLength(2);
-  });
 });
 
 it("saves the complete-copy opt-out and restores its default without discarding other settings", async () => {
@@ -960,11 +759,10 @@ it("restores backend defaults per field or page without saving unrelated drafts"
 it("shows busy feedback during preview checking and blocks duplicate or conflicting actions", async () => {
   let now = 100;
   const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
-  let checked:
-    ((value: { required: boolean; revision: string }) => void) | undefined;
+  let checked: ((revision: string) => void) | undefined;
   let captured: ((value: boolean) => void) | undefined;
   desktop.invoke.mockImplementation((command: string) => {
-    if (command === "preview_requires_confirmation")
+    if (command === "prepare_preview_replacement")
       return new Promise((resolve) => {
         checked = resolve;
       });
@@ -990,16 +788,15 @@ it("shows busy feedback during preview checking and blocks duplicate or conflict
     );
     expect(
       desktop.invoke.mock.calls.filter(
-        ([command]) => command === "preview_requires_confirmation",
+        ([command]) => command === "prepare_preview_replacement",
       ),
     ).toHaveLength(1);
-    expect(desktop.invoke).toHaveBeenCalledWith(
-      "preview_requires_confirmation",
-      { entry: "button" },
-    );
+    expect(desktop.invoke).toHaveBeenCalledWith("prepare_preview_replacement", {
+      entry: "button",
+    });
     expect(desktop.invoke).not.toHaveBeenCalledWith("pin_clipboard");
     now = 175.3;
-    await act(async () => checked?.({ required: false, revision: "7" }));
+    await act(async () => checked?.("7"));
     expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {
       previewRevision: "7",
       entry: "button",
@@ -1016,7 +813,7 @@ it("shows busy feedback during preview checking and blocks duplicate or conflict
 it("restores controls after a failed preview check and permits a retry", async () => {
   let rejectCheck: ((reason: Error) => void) | undefined;
   desktop.invoke.mockImplementation((command: string) => {
-    if (command === "preview_requires_confirmation")
+    if (command === "prepare_preview_replacement")
       return new Promise((_, reject) => {
         rejectCheck = reject;
       });
@@ -1034,11 +831,7 @@ it("restores controls after a failed preview check and permits a retry", async (
     desktop.invoke.mock.calls.some(([command]) => command === "capture_region"),
   ).toBe(false);
   desktop.invoke.mockImplementation((command: string) =>
-    Promise.resolve(
-      command === "preview_requires_confirmation"
-        ? { required: false, revision: "8" }
-        : null,
-    ),
+    Promise.resolve(command === "prepare_preview_replacement" ? "8" : null),
   );
   await act(async () => button("开始截图").click());
   expect(container.querySelector('[role="alert"]')).toBeNull();
@@ -1046,37 +839,4 @@ it("restores controls after a failed preview check and permits a retry", async (
     "capture_region",
     expect.objectContaining({ previewRevision: "8", entry: "button" }),
   );
-});
-
-it("keeps preview check timing separate from time spent confirming replacement", async () => {
-  let now = 0;
-  const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
-  desktop.invoke.mockImplementation((command: string) => {
-    if (command === "preview_requires_confirmation") {
-      now = 20;
-      return Promise.resolve({ required: true, revision: "9" });
-    }
-    return Promise.resolve(command === "capture_region" ? true : undefined);
-  });
-  try {
-    await act(async () => root.render(createElement(App)));
-    await act(async () => button("开始截图").click());
-    expect(container.querySelector("dialog")?.open).toBe(true);
-    expect(button("继续截图").disabled).toBe(false);
-    expect(
-      desktop.invoke.mock.calls.some(
-        ([command]) => command === "capture_region",
-      ),
-    ).toBe(false);
-    now = 5000;
-    await act(async () => button("继续截图").click());
-    expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {
-      previewRevision: "9",
-      confirmed: true,
-      entry: "button",
-      preflightMs: 20,
-    });
-  } finally {
-    clock.mockRestore();
-  }
 });

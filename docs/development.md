@@ -52,7 +52,7 @@ bun run build --outDir /path/to/mounted/pinora-dist
 
 Windows 日志位于 `%LOCALAPPDATA%\uk.knowsky.pinora\logs\startup.log`，达到 256 KiB 后轮转为同目录 `startup.previous.log`。启动后分别从主界面和全局快捷键连续截图三次，保留两个文件并注明首次/后续、屏幕数与分辨率、系统缩放及应用版本。日志只记录阶段、时间、进程号与截图编号，不保存画面或用户路径。
 
-`capture.*` 同一轮带 `capture_id`，`elapsed_ms` 从后端收到命令起累计，`step_ms` 为相邻阶段间隔。关注 `snapshot`/`layout`/`display.metadata`、`wgc.device`/`wgc.frame`、`background`、`overlay.window.ready`/`configured`/`init`/`loaded`/`shown`：分别区分显示器查询、原生捕获、PNG/传输与 WebView 加载。多屏会重复部分阶段。`overlay.shown` 后到 `selection.finished` 含用户选区时间，不能计作截图启动卡顿；`capture.completed` 表示后端结果准备完成，不能代替画面已显示的设备验收。快捷键/托盘入口先看 `external_capture.requested` → `checked` → `dispatched` 的绝对毫秒，再与最近的 `capture.request` 对齐；需要确认替换旧图时，等待确认时间也属于这段间隔。
+`capture.*` 同一轮带 `capture_id`，`elapsed_ms` 从后端收到命令起累计，`step_ms` 为相邻阶段间隔。关注 `snapshot`/`layout`/`display.metadata`、`wgc.device`/`wgc.frame`、`background`、`overlay.window.ready`/`configured`/`init`/`loaded`/`shown`：分别区分显示器查询、原生捕获、PNG/传输与 WebView 加载。多屏会重复部分阶段。`overlay.shown` 后到 `selection.finished` 含用户选区时间，不能计作截图启动卡顿；`capture.completed` 表示后端结果准备完成，不能代替画面已显示的设备验收。快捷键/托盘入口先看 `external_capture.requested` → `checked` → `dispatched` 的绝对毫秒，再与最近的 `capture.request` 对齐；旧编辑器仍在标注时，间隔包含后台提交和等待暂存的时间。
 
 首次创建 WGC/D3D 设备或选区 WebView 与后续截图可能不同。先用新安装包日志确认最大间隔再优化；Linux 几何单测、模拟 IPC 浏览器验收与 Windows 交叉编译都不测量设备上的截图启动耗时。
 
@@ -176,14 +176,14 @@ Windows真机应固定桌面内容与DPI，按钮/快捷键交替至少五组；
 
 操作栏“标注工具”包含文字、箭头、方框、椭圆和马赛克，候选面板可滚动；颜色、线宽、字体字号和像素块可调。字体来自本机安装字体，缺失字体按浏览器回退，不下载字体。最多100项操作、每段文字最多2000字符，撤销重做保存操作列表，不堆叠全尺寸快照。Canvas backing 等于原图，复制/PNG/JPG/贴图/关闭默认复制均先提交原尺寸PNG；导出JPG仍按用户显式选择有损，PNG和剪贴板无损。
 
-标注面板打开前先取得同代编辑保护；为避免未输出草稿被F1、清空或近期打开丢弃，整个编辑会话都走旧图替换确认，即使只是打开面板也可能多一次确认。复制/保存后可继续编辑，所以保护持续至关闭、贴图或确认替换；重开操作栏只激活原窗，不重建草稿。Esc 在标注面板打开时先收起候选，输入框内不误关结果；再次关闭按现有复制语义。提交失败阻止后续输出并保留草稿，可重试；自动暂存失败不再阻止标注提交。标注归档新增近期项，原项仍按既有容量淘汰（容量为1时会被新项淘汰），不会永久保留原图。
+标注面板打开前取得同代编辑保护。启动新截图或打开近期图片时，后台提交旧编辑器的标注，等待未另存的标注结果暂存成功，再收起旧窗口。失败时保留旧编辑器，可重试暂存。重新打开可见操作栏只激活原窗。显式输出前先提交最新标注。近期图片容量仍按用户设置执行。
 
 真机验收：
 
 1. 安装前记录旧目录及配置/近期项，检查当前用户覆盖升级和卸载后重装；若仍有旧副本，确认快捷方式实际目标与 exe 文件版本，退出其它目录的旧进程。启动/重复点击开始菜单应仅有一个新版本实例，托盘或最小化后可再次激活。
 2. 确认主界面、关于和 `build.version=0.3.0` 一致。固定主窗口、双屏布局/DPI及桌面内容，首轮单列，预热后按钮/快捷键交替至少5组；截图延迟本轮收尾，不将确认、框选和恢复轮次混入暖态。
 3. 用小字/1像素细线连续框选，检查原位/跨屏/负坐标/125%和混合DPI无意外缩放；松开不变暗，进入结果后桌面可操作。拖动结果到另一DPI屏幕，图像与贴图位置保持一致。
-4. 五类标注与自定义参数、撤销重做、PNG/剪贴板、关闭和快捷键贴图逐项验证。取消替换应保留草稿，重开操作栏不重置；失败重试、取消截图、锁屏/解锁和显示器变化另记。
+4. 五类标注与自定义参数、撤销重做、PNG/剪贴板、关闭和快捷键贴图逐项验证。替换预检失败应保留旧编辑器，重开可见操作栏不重置；失败重试、取消截图、锁屏/解锁和显示器变化另记。
 5. 用关于入口打开并保留 startup.log / startup.previous.log。现有分析脚本继续可用；新增 `overlay.prepare.dispatch` 记录整个Windows显示批处理排队，`prepare.checked` 区分耗时与重试，回调内旧 bounds.query 的 dispatch_us 接近零不表示整体没有排队。
 
 Linux/浏览器模拟 IPC、模拟 DPR、Windows 交叉构建及 NSIS 结构检查均不等于 Windows 实际升级、字体、合成呈现或原生捕获画质验收。
@@ -242,7 +242,7 @@ v0.4.1 的设备日志确认 CSS viewport 不能直接反推 HWND 物理尺寸�
 
 ## Windows UI 元素自动选框
 
-方案和限制见 [性能与自动保存 SPEC](specs/capture-responsiveness.md)。Windows 截图就绪后使用 MSAA 位置命中和父链几何，滚轮向上/`2` 扩大父级，向下/`1` 缩小，单击或 Enter 确认；Alt 暂时跳过自动候选，拖动始终自由框选。查询失败或超时安静回退窗口；macOS 保留窗口与手工框选。网页纯布局 div、Canvas/游戏、自绘界面及不支持被遮挡 HWND 命中的供应方不保证提供节点。
+方案和限制见 [性能与自动保存 SPEC](specs/capture-responsiveness.md)。Windows 截图就绪后使用 MSAA 位置命中和父链几何，滚轮向上/`2` 扩大父级，向下/`1` 缩小，单击或 Enter 选中候选；Alt 暂时跳过自动候选。有效选区进入 S05，可移动或重选，再确认。查询失败或超时安静回退窗口；macOS 保留窗口与手工框选。网页纯布局 div、Canvas/游戏、自绘界面及不支持被遮挡 HWND 命中的供应方不保证提供节点。
 
 只从截图前记录的最前方窗口客户区查找；父链必须回到该根，窗口 PID、可见性及物理边界前后保持一致。原生标识只留在后端 session，IPC 仅返回矩形。不读取名称、文字或值，也不操作控件。单 MTA worker、长度 1 队列，最多 8 次命中下探、24 级父链、180 ms 整轮预算，回复最多等 200 ms（IPC 和线程池调度另计）。供应方可能在单次 COM 调用中卡住；不另建无限线程，截图/取消继续可用，识别可能需重启恢复。
 
@@ -250,6 +250,6 @@ v0.4.1 的设备日志确认 CSS viewport 不能直接反推 HWND 物理尺寸�
 
 日志入口：**关于 → 打开日志目录**，Windows 路径为 `%LOCALAPPDATA%\uk.knowsky.pinora\logs`。复现后提供 `startup.log` 和 `startup.previous.log`（若存在），注明时间、Pinora 版本、目标软件、DPI，并对比同一画面普通移动与按住 Alt 各约 5 秒。v0.5.0 已有 `selection.elements.completed elapsed_ms/count`；本次新增 `query`/`session`、`native.start queue_ms`、`native.hit root_ms`、`native.parents hit_ms`、`native.completed elapsed_ms/count` 和 `native.failed hresult`，以及 `timeout`/`unavailable`/`worker.failed`。最后出现的原生阶段可辅助判断供应方卡在哪里。日志不记录元素内容、截图、目标句柄/PID或坐标，耗时不能代替识别准确性及实际光标帧率。
 
-自动暂存失败不弹窗、不抢焦点，不阻止标注提交、新截图或退出；近期图片仍显示状态和重试入口。默认完成后复制到剪贴板，尊重用户关闭该设置和 OCR 已复制文字。自动复制失败记 `clipboard.auto_copy.failed` 后仍可完成，显式复制/另存错误正常返回；退出不再检查截图可恢复性。替换仍在编辑的标注、覆盖正式文件和清理历史的确认保留。
+自动暂存失败不弹窗、不抢焦点，不阻止标注提交、新截图或退出；近期图片仍显示状态和重试入口。默认完成后复制到剪贴板，尊重用户关闭该设置和 OCR 已复制文字。自动复制失败记 `clipboard.auto_copy.failed` 后仍可完成，显式复制/另存错误正常返回；退出不再检查截图可恢复性。替换旧标注的过程见[截图状态 S02](specs/capture-user-flow.md#截图会话)。覆盖正式文件和清理历史仍需确认。
 
 Windows 真机用记事本/资源管理器及 Edge/Chrome/Firefox 的按钮、输入框、列表和网页容器确认命中、父级和最终选区一致。覆盖 125%/150%/负坐标/多屏、叠放窗口、目标移动/关闭、无辅助功能或无响应软件、连续十轮，以及磁盘不可写/剪贴板占用情况下完成与退出。保留日志与屏幕/DPI 信息，对比 Alt A/B；Linux 单测、浏览器模拟 IPC 与 Windows 交叉编译不能代替设备验收。

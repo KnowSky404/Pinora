@@ -11,7 +11,7 @@ use std::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use image::ImageFormat;
 use pinora_core::{
-    capture::{preview_memory, CaptureSource, CapturedImage},
+    capture::{preview_memory, CapturedImage},
     composition::MAX_SESSION_BYTES,
     config::DEFAULT_RECENT_LIMIT,
     output::decode_preview_reserved,
@@ -21,11 +21,11 @@ use serde::Serialize;
 use tauri::{App, AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
-use crate::{image_window, lifecycle, settings, CaptureResponse, CaptureState};
+use crate::{image_window, lifecycle, settings, CaptureState};
 
 enum ArchiveStatus {
     Pending,
-    Ready,
+    Ready(String),
     Failed(Option<RecentTicket>, String),
 }
 
@@ -44,6 +44,19 @@ struct View {
     pending: Option<Arc<CapturedImage>>,
 }
 
+impl View {
+    fn replace_entries(&mut self, entries: Vec<RecentEntry>) {
+        self.entries = entries;
+        if let Some(current) = self.current.as_mut().filter(|current| {
+            matches!(&current.status, ArchiveStatus::Ready(id)
+                if !self.entries.iter().any(|entry| &entry.id == id))
+        }) {
+            current.status =
+                ArchiveStatus::Failed(None, "上一张截图的暂存条目已移除，可重新暂存。".into());
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct RecentState {
     store: Mutex<Option<RecentStore>>,
@@ -54,6 +67,8 @@ pub struct RecentState {
     thumbnail_loading: AtomicBool,
     shortcut_waiting: AtomicBool,
     thumbnail_bytes: AtomicU64,
+    opening_bytes: AtomicU64,
+    archive_check: Mutex<()>,
 }
 
 const THUMBNAIL_CACHE_BYTES: u64 = 8 * 1024 * 1024;
@@ -141,6 +156,43 @@ impl RecentState {
             std::thread::sleep(GATE_POLL);
         }
     }
+
+    pub fn replacement_gate<'a>(&self, gate: &'a Mutex<()>) -> Result<MutexGuard<'a, ()>, String> {
+        if let Some(guard) = self.capture_gate(gate)? {
+            return Ok(guard);
+        }
+        wait_for_lock(
+            gate,
+            Duration::from_secs(1),
+            "截图或输出正在进行，请稍后重试。",
+        )
+    }
+
+    pub fn lock_capture_transition(&self) -> Result<MutexGuard<'_, ()>, String> {
+        wait_for_lock(
+            &self.transition,
+            Duration::from_secs(5),
+            "近期图片仍在暂存，请稍后重试。",
+        )
+    }
+}
+
+fn wait_for_lock<'a>(
+    lock: &'a Mutex<()>,
+    timeout: Duration,
+    message: &str,
+) -> Result<MutexGuard<'a, ()>, String> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match lock.try_lock() {
+            Ok(guard) => return Ok(guard),
+            Err(TryLockError::Poisoned(_)) => return Err("截图状态不可用。".into()),
+            Err(TryLockError::WouldBlock) if Instant::now() >= deadline => {
+                return Err(message.into());
+            }
+            Err(TryLockError::WouldBlock) => std::thread::sleep(GATE_POLL),
+        }
+    }
 }
 
 struct ThumbnailSlot<'a>(&'a RecentState);
@@ -171,11 +223,11 @@ impl Drop for ShortcutPriority<'_> {
     }
 }
 
-struct ThumbnailBudget<'a>(&'a RecentState);
+struct ImageBudget<'a>(&'a AtomicU64);
 
-impl Drop for ThumbnailBudget<'_> {
+impl Drop for ImageBudget<'_> {
     fn drop(&mut self) {
-        self.0.thumbnail_bytes.store(0, Ordering::SeqCst);
+        self.0.store(0, Ordering::SeqCst);
     }
 }
 
@@ -183,7 +235,7 @@ impl Drop for ThumbnailBudget<'_> {
 // are declared after this value and therefore drop first as well.
 struct ThumbnailWork<'a> {
     image: CapturedImage,
-    _budget: ThumbnailBudget<'a>,
+    _budget: ImageBudget<'a>,
 }
 
 #[derive(Serialize)]
@@ -215,8 +267,6 @@ pub struct RecentFeedback {
     warning: Option<String>,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct PreviewCheck {
     pub required: bool,
     pub revision: String,
@@ -297,7 +347,7 @@ pub fn setup(app: &App) {
         *state.store.lock().map_err(|_| "近期图片存储不可用。")? = Some(store);
         let mut view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
         view.directory = directory;
-        view.entries = entries;
+        view.replace_entries(entries);
         view.warning = warning;
         Ok::<_, String>(())
     })();
@@ -329,7 +379,7 @@ pub fn settings_recovered(app: &AppHandle) {
         *guard = Some(store);
         let mut view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
         view.directory = directory;
-        view.entries = entries;
+        view.replace_entries(entries);
         view.warning = warning;
         Ok::<(), String>(())
     })();
@@ -348,6 +398,7 @@ pub fn pending_bytes(app: &AppHandle) -> Result<u64, String> {
         .as_ref()
         .map_or(0, |image| image.png.capacity() as u64)
         .checked_add(state.thumbnail_bytes.load(Ordering::SeqCst))
+        .and_then(|bytes| bytes.checked_add(state.opening_bytes.load(Ordering::SeqCst)))
         .and_then(|bytes| bytes.checked_add(THUMBNAIL_CACHE_BYTES))
         .ok_or_else(|| "Capture memory budget exceeded".into())
 }
@@ -516,8 +567,8 @@ fn archive(
 ) {
     let state = app.state::<RecentState>();
     let mut warning = None;
+    let transition = state.lock_transition();
     let result = (|| {
-        let _transition = state.lock_transition();
         if lifecycle::is_quitting(&app) {
             return Err("Pinora 正在退出。".into());
         }
@@ -549,7 +600,7 @@ fn archive(
         )?;
         warning = combine(warning.take(), result.warning);
         let entries = store.list()?;
-        Ok::<_, String>((entries, store.directory().to_path_buf()))
+        Ok::<_, String>((entries, store.directory().to_path_buf(), result.entry.id))
     })();
 
     let mut stale_ticket = None;
@@ -559,13 +610,13 @@ fn archive(
             .as_ref()
             .is_some_and(|current| same(current, &image));
         match result {
-            Ok((entries, directory)) => {
-                view.entries = entries;
+            Ok((entries, directory, id)) => {
+                view.replace_entries(entries);
                 view.directory = directory;
                 view.warning = warning;
                 if is_current {
                     if let Some(current) = &mut view.current {
-                        current.status = ArchiveStatus::Ready;
+                        current.status = ArchiveStatus::Ready(id);
                     }
                 }
             }
@@ -589,6 +640,7 @@ fn archive(
     } else {
         drop(image);
     }
+    drop(transition);
     if let Some(ticket) = stale_ticket {
         let cleanup = state
             .store
@@ -613,6 +665,121 @@ pub fn captured(app: &AppHandle, image: Arc<CapturedImage>) {
     if start(app, image, false).is_err() {
         crate::diagnostics::record("recent.archive.failed");
     }
+}
+
+#[derive(Clone)]
+pub(crate) struct ArchiveReceipt {
+    id: String,
+    directory: PathBuf,
+}
+
+pub fn wait_for_archive(
+    app: &AppHandle,
+    image: &Weak<CapturedImage>,
+) -> Result<ArchiveReceipt, String> {
+    let state = app.state::<RecentState>();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        {
+            let view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
+            match view
+                .current
+                .as_ref()
+                .filter(|current| current.image.ptr_eq(image))
+            {
+                Some(current) => match &current.status {
+                    ArchiveStatus::Ready(id) => {
+                        return Ok(ArchiveReceipt {
+                            id: id.clone(),
+                            directory: view.directory.clone(),
+                        });
+                    }
+                    ArchiveStatus::Failed(_, error) => {
+                        return Err(format!("上一张截图暂存失败：{error}"));
+                    }
+                    ArchiveStatus::Pending => (),
+                },
+                None => return Err("上一张截图尚未暂存。".into()),
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err("上一张截图仍在暂存，请稍后重试。".into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+pub fn verify_archived_image(
+    app: &AppHandle,
+    image: &Weak<CapturedImage>,
+    receipt: &ArchiveReceipt,
+) -> Result<(), String> {
+    let state = app.state::<RecentState>();
+    let _check = state
+        .archive_check
+        .try_lock()
+        .map_err(|_| "上一张截图仍在验证暂存，请稍后重试。")?;
+    let ArchiveReceipt { id, directory } = receipt;
+    let check = {
+        let store = state.store.lock().map_err(|_| "近期图片存储不可用。")?;
+        let store = store.as_ref().ok_or("近期图片存储不可用。")?;
+        if store.directory() != directory.as_path() {
+            return Err("近期图片目录已变化，请重试。".into());
+        }
+        store.snapshot_entry_check(id.clone())?
+    };
+    let result = check.verify().and_then(|valid| {
+        if valid {
+            Ok(())
+        } else {
+            Err("上一张截图的暂存条目已移除，请重新暂存。".into())
+        }
+    });
+    if let Err(error) = &result {
+        let store = state.store.lock().map_err(|_| "近期图片存储不可用。")?;
+        if !store
+            .as_ref()
+            .is_some_and(|store| check.matches_store(store))
+        {
+            return Err("近期图片在校验期间已变化，请重试。".into());
+        }
+        let mut view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
+        if &view.directory == directory {
+            if let Some(current) = view
+                .current
+                .as_mut()
+                .filter(|current| current.image.ptr_eq(image))
+            {
+                if matches!(&current.status, ArchiveStatus::Ready(current_id) if current_id == id) {
+                    current.status = ArchiveStatus::Failed(None, error.clone());
+                }
+            }
+        }
+        drop(view);
+        drop(store);
+        changed(app);
+    }
+    result
+}
+
+pub fn check_archive(
+    app: &AppHandle,
+    image: &Weak<CapturedImage>,
+    receipt: &ArchiveReceipt,
+) -> Result<(), String> {
+    let state = app.state::<RecentState>();
+    let view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
+    let ArchiveReceipt { id, directory } = receipt;
+    if &view.directory != directory
+        || !view.entries.iter().any(|entry| &entry.id == id)
+        || !view.current.as_ref().is_some_and(|current| {
+            current.image.ptr_eq(image)
+                && matches!(&current.status, ArchiveStatus::Ready(current_id) if current_id == id)
+        })
+    {
+        return Err("上一张截图的暂存状态已变化，请重试。".into());
+    }
+    Ok(())
 }
 
 pub fn cleared(app: &AppHandle) {
@@ -665,17 +832,33 @@ fn authorize_revision(
         return Err("当前截图已变化，请重新操作。".into());
     }
     if required && !confirmed {
-        return Err("当前标注尚在编辑，请重新确认。".into());
+        return Err("当前标注尚在编辑，请先提交后重试。".into());
     }
     Ok(())
 }
 
+fn prepare_replacement_locked(
+    app: &AppHandle,
+    capture: &CaptureState,
+    guard: MutexGuard<'_, ()>,
+    preview_overhead: u64,
+) -> Result<String, String> {
+    let check = check_locked(capture);
+    if !check.required {
+        return Ok(check.revision);
+    }
+    let editor = app.get_webview_window("editor").ok_or("截图窗口不可用。")?;
+    let image_id = image_window::editor_image_id(&editor);
+    drop(guard);
+    crate::annotations::flush_editor_for_replacement(&editor, image_id, preview_overhead)
+}
+
 #[tauri::command]
-pub async fn preview_requires_confirmation(
+pub async fn prepare_preview_replacement(
     app: AppHandle,
     window: WebviewWindow,
     entry: Option<crate::CaptureEntry>,
-) -> Result<PreviewCheck, String> {
+) -> Result<String, String> {
     main_only(&window)?;
     let requested = Instant::now();
     let source = crate::capture_entry_label(entry);
@@ -691,7 +874,7 @@ pub async fn preview_requires_confirmation(
                 "preview_check.gate.ready source={source} elapsed_ms={}",
                 requested.elapsed().as_millis()
             ));
-            Ok(check_locked(&state))
+            prepare_replacement_locked(&app, &state, _guard, 0)
         })();
         crate::diagnostics::record(&format!(
             "preview_check.finished source={source} ok={} elapsed_ms={}",
@@ -838,7 +1021,7 @@ pub async fn recent_thumbnail(
             break (
                 ThumbnailWork {
                     image,
-                    _budget: ThumbnailBudget(&state),
+                    _budget: ImageBudget(&state.thumbnail_bytes),
                 },
                 retained,
             );
@@ -866,26 +1049,23 @@ pub async fn recent_thumbnail(
 }
 
 #[tauri::command]
-pub async fn recent_open(
-    app: AppHandle,
-    window: WebviewWindow,
-    id: String,
-    preview_revision: String,
-    confirmed: Option<bool>,
-) -> Result<CaptureResponse, String> {
+pub async fn recent_open(app: AppHandle, window: WebviewWindow, id: String) -> Result<(), String> {
     main_only(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         let capture = app.state::<CaptureState>();
         let recent = app.state::<RecentState>();
-        let _guard = recent
+        let gate = recent
             .capture_gate(&capture.gate)?
             .ok_or("截图或输出正在进行。")?;
-        let _transition = recent.lock_transition();
+        let transition = recent.lock_capture_transition()?;
         if lifecycle::is_quitting(&app) {
             return Err("Pinora 正在退出。".into());
         }
-        authorize_locked(&capture, &preview_revision, confirmed.unwrap_or(false))?;
+        if recent.opening_bytes.load(Ordering::SeqCst) != 0 {
+            return Err("近期图片正在打开。".into());
+        }
         let retained = image_window::retained_bytes(&app)?;
+        let _budget = ImageBudget(&recent.opening_bytes);
         let (entry, image) = {
             let guard = recent.store.lock().map_err(|_| "近期图片存储不可用。")?;
             let store = guard.as_ref().ok_or("近期图片存储不可用。")?;
@@ -894,24 +1074,45 @@ pub async fn recent_open(
                 .into_iter()
                 .find(|entry| entry.id == id)
                 .ok_or("近期图片不存在或已被淘汰。")?;
-            let bytes = usize::try_from(entry.bytes).map_err(|_| "近期图片过大。")?;
-            let extra = preview_memory(entry.width, entry.height, bytes, bytes)?;
-            let reserved = retained
-                .checked_add(extra)
-                .filter(|value| *value <= MAX_SESSION_BYTES)
-                .ok_or("Capture memory budget exceeded")?;
-            let image = Arc::new(store.load_reserved(&id, reserved)?);
+            let image = Arc::new(store.load_reserved(&id, retained)?);
             (entry, image)
         };
-        let response = CaptureResponse {
-            display_id: match image.source {
-                CaptureSource::Display(id) => Some(id),
-                _ => None,
-            },
-            width: image.width,
-            height: image.height,
-            png_base64: STANDARD.encode(&image.png),
+        // Keep the selected PNG alive if saving the current annotation evicts its history entry.
+        let was_editing = capture.annotations_editing.load(Ordering::Acquire);
+        let (_gate, _transition) = if was_editing {
+            let buffered = image.png.capacity() as u64;
+            let overhead = preview_memory(
+                image.width,
+                image.height,
+                image.png.len(),
+                image.png.capacity(),
+            )? - buffered;
+            recent.opening_bytes.store(buffered, Ordering::SeqCst);
+            drop(transition);
+            let revision = prepare_replacement_locked(&app, &capture, gate, overhead)?;
+            let gate = image_window::RestoreSuspendedEditor::new(
+                &app,
+                recent.replacement_gate(&capture.gate).inspect_err(|_| {
+                    image_window::queue_suspended_editor_restore(&app);
+                })?,
+            );
+            let transition = recent.lock_capture_transition()?;
+            authorize_locked(&capture, &revision, false)?;
+            image_window::check_suspended_archive(&app)?;
+            if image_window::retained_bytes(&app)?.saturating_add(overhead) > MAX_SESSION_BYTES {
+                return Err("Capture memory budget exceeded".into());
+            }
+            (gate, transition)
+        } else {
+            (
+                image_window::RestoreSuspendedEditor::new(&app, gate),
+                transition,
+            )
         };
+        if lifecycle::is_quitting(&app) {
+            return Err("Pinora 正在退出。".into());
+        }
+        image_window::verify_suspended_archive(&app)?;
         let revision = capture
             .revision
             .load(Ordering::Acquire)
@@ -934,12 +1135,17 @@ pub async fn recent_open(
         capture.annotations_editing.store(false, Ordering::Release);
         capture.revision.store(revision, Ordering::Release);
         capture.saved.store(false, Ordering::Release);
+        let status = if !was_editing || view.entries.iter().any(|listed| listed.id == id) {
+            ArchiveStatus::Ready(id)
+        } else {
+            ArchiveStatus::Failed(None, "选择的图片已从近期图片中淘汰，可重新暂存。".into())
+        };
         let old_ticket = view
             .current
             .replace(Current {
                 image: Arc::downgrade(&image),
                 captured_at_ms: entry.captured_at_ms,
-                status: ArchiveStatus::Ready,
+                status,
             })
             .and_then(|current| match current.status {
                 ArchiveStatus::Failed(ticket, _) => ticket,
@@ -951,7 +1157,7 @@ pub async fn recent_open(
         }
         let _ = app.emit_to("editor", "pinora://preview-changed", ());
         changed(&app);
-        Ok(response)
+        Ok(())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -1016,7 +1222,7 @@ pub async fn recent_remove(
         }
         let warning = store.remove(id.as_deref())?;
         let mut view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
-        view.entries = store.list()?;
+        view.replace_entries(store.list()?);
         view.warning = combine(view.warning.take(), warning);
         drop(view);
         drop(guard);
@@ -1069,7 +1275,7 @@ pub async fn recent_set_limit(
             Ok(())
         })?;
         let mut view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
-        view.entries = store.list()?;
+        view.replace_entries(store.list()?);
         view.warning = combine(setting_warning, warning);
         drop(view);
         drop(guard);
@@ -1125,7 +1331,7 @@ pub async fn recent_choose_directory(
         })?;
         let mut view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
         view.directory = store.directory().to_path_buf();
-        view.entries = store.list()?;
+        view.replace_entries(store.list()?);
         view.warning = combine(setting_warning, warning);
         drop(view);
         drop(guard);
@@ -1162,8 +1368,8 @@ pub async fn open_recent_directory(app: AppHandle, window: WebviewWindow) -> Res
 #[cfg(test)]
 mod tests {
     use super::{
-        authorize_revision, check_locked, schedule, ArchiveStatus, Current, RecentState,
-        ThumbnailBudget, View, MAX_THUMBNAIL_REQUESTS,
+        authorize_revision, check_locked, schedule, ArchiveStatus, Current, ImageBudget,
+        RecentState, View, MAX_THUMBNAIL_REQUESTS,
     };
     use pinora_core::{
         capture::{CaptureSource, CapturedImage},
@@ -1179,6 +1385,24 @@ mod tests {
             height: 1,
             png: vec![1],
         })
+    }
+
+    #[test]
+    fn clearing_the_current_archive_makes_the_open_image_retryable() {
+        let image = image();
+        let mut view = View {
+            current: Some(Current {
+                image: Arc::downgrade(&image),
+                captured_at_ms: 1,
+                status: ArchiveStatus::Ready("removed".into()),
+            }),
+            ..View::default()
+        };
+        view.replace_entries(Vec::new());
+        assert!(matches!(
+            view.current.unwrap().status,
+            ArchiveStatus::Failed(None, _)
+        ));
     }
 
     #[test]
@@ -1303,6 +1527,26 @@ mod tests {
     }
 
     #[test]
+    fn replacement_gate_waits_for_a_short_history_read() {
+        let gate = Arc::new(Mutex::new(()));
+        let reader = gate.lock().unwrap();
+        let (send, recv) = std::sync::mpsc::channel();
+        let worker_gate = gate.clone();
+        let worker = std::thread::spawn(move || {
+            send.send(
+                RecentState::default()
+                    .replacement_gate(&worker_gate)
+                    .is_ok(),
+            )
+            .unwrap();
+        });
+        assert!(recv.recv_timeout(Duration::from_millis(30)).is_err());
+        drop(reader);
+        assert!(recv.recv_timeout(Duration::from_secs(1)).unwrap());
+        worker.join().unwrap();
+    }
+
+    #[test]
     fn shortcut_does_not_queue_behind_an_active_capture() {
         let state = RecentState::default();
         let gate = Mutex::new(());
@@ -1321,7 +1565,7 @@ mod tests {
         drop(slots);
         assert!(state.thumbnail_slot().is_ok());
         state.thumbnail_bytes.store(123, Ordering::SeqCst);
-        let budget = ThumbnailBudget(&state);
+        let budget = ImageBudget(&state.thumbnail_bytes);
         drop(budget);
         assert_eq!(state.thumbnail_bytes.load(Ordering::SeqCst), 0);
     }

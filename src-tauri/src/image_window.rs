@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard,
     },
 };
 
@@ -46,6 +46,10 @@ pub struct ImageWindows {
     next: AtomicU64,
     editor_generation: AtomicU64,
     editor_pending: AtomicU64,
+    editor_suspended: AtomicU64,
+    suspended_archive: Mutex<Option<crate::recent::ArchiveReceipt>>,
+    suspension_id: AtomicU64,
+    restore_requested: AtomicU64,
     editor_watchdog: AtomicBool,
     fitting: AtomicBool,
     editor_bounds: Mutex<Option<Rect>>,
@@ -62,6 +66,7 @@ pub struct ImageResponse {
     error: Option<String>,
     border: crate::settings::SelectionBorder,
     physical_pixels: bool,
+    region: bool,
     annotations: Option<pinora_core::annotation::AnnotationDocument>,
 }
 
@@ -640,6 +645,13 @@ pub async fn image_init(window: WebviewWindow) -> Result<Option<ImageResponse>, 
         Ok(Some(ImageResponse {
             border: crate::settings::selection_border(window.app_handle())?,
             physical_pixels: cfg!(target_os = "windows"),
+            region: window.label() == "editor"
+                && window
+                    .state::<ImageWindows>()
+                    .editor_bounds
+                    .lock()
+                    .map_err(|_| "Image bounds unavailable")?
+                    .is_some(),
             layout: if window.label() == "editor" {
                 *window
                     .state::<ImageWindows>()
@@ -937,6 +949,185 @@ mod tests {
     }
 }
 
+pub(crate) fn editor_image_id(window: &WebviewWindow) -> String {
+    window
+        .state::<ImageWindows>()
+        .editor_generation
+        .load(Ordering::Acquire)
+        .to_string()
+}
+
+pub(crate) fn has_editor_annotations(window: &WebviewWindow) -> Result<bool, String> {
+    Ok(window
+        .state::<ImageWindows>()
+        .documents
+        .lock()
+        .map_err(|_| "Annotation state unavailable")?
+        .contains_key("editor"))
+}
+
+fn hide_editor(window: &WebviewWindow, restore_main: bool) -> Result<(), String> {
+    crate::selection::dismiss(window.app_handle())?;
+    if restore_main {
+        crate::lifecycle::restore_without_tray(window.app_handle())?;
+    }
+    window.hide().map_err(|error| error.to_string())?;
+    window
+        .state::<CaptureState>()
+        .annotations_editing
+        .store(false, Ordering::Release);
+    let windows = window.state::<ImageWindows>();
+    let generation = windows.editor_generation.load(Ordering::Acquire);
+    let _ =
+        windows
+            .editor_pending
+            .compare_exchange(generation, 0, Ordering::AcqRel, Ordering::Acquire);
+    Ok(())
+}
+
+pub(crate) fn suspend_editor(
+    window: &WebviewWindow,
+    id: u64,
+    receipt: Option<crate::recent::ArchiveReceipt>,
+) -> Result<(), String> {
+    let windows = window.state::<ImageWindows>();
+    let mut archive = windows
+        .suspended_archive
+        .lock()
+        .map_err(|_| "截图状态不可用。")?;
+    hide_editor(window, false)?;
+    *archive = receipt;
+    windows.suspension_id.store(id, Ordering::Release);
+    windows.editor_suspended.store(
+        windows.editor_generation.load(Ordering::Acquire),
+        Ordering::Release,
+    );
+    Ok(())
+}
+
+fn editor_is_suspended(app: &AppHandle) -> bool {
+    let windows = app.state::<ImageWindows>();
+    let generation = windows.editor_generation.load(Ordering::Acquire);
+    generation != 0 && windows.editor_suspended.load(Ordering::Acquire) == generation
+}
+
+pub(crate) fn check_suspended_archive(app: &AppHandle) -> Result<(), String> {
+    if !editor_is_suspended(app) {
+        return Ok(());
+    }
+    let windows = app.state::<ImageWindows>();
+    let archive = windows
+        .suspended_archive
+        .lock()
+        .map_err(|_| "截图状态不可用。")?;
+    if let Some(receipt) = archive.as_ref() {
+        let capture = app.state::<CaptureState>();
+        let preview = capture.preview.lock().map_err(|_| "截图状态不可用。")?;
+        let image = Arc::downgrade(preview.as_ref().ok_or("当前没有截图。")?);
+        crate::recent::check_archive(app, &image, receipt)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn verify_suspended_archive(app: &AppHandle) -> Result<(), String> {
+    if !editor_is_suspended(app) {
+        return Ok(());
+    }
+    let windows = app.state::<ImageWindows>();
+    let receipt = windows
+        .suspended_archive
+        .lock()
+        .map_err(|_| "截图状态不可用。")?
+        .clone();
+    let Some(receipt) = receipt else {
+        return Ok(());
+    };
+    let image = {
+        let capture = app.state::<CaptureState>();
+        let preview = capture.preview.lock().map_err(|_| "截图状态不可用。")?;
+        Arc::downgrade(preview.as_ref().ok_or("当前没有截图。")?)
+    };
+    let (send, receive) = std::sync::mpsc::sync_channel(1);
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = send.try_send(crate::recent::verify_archived_image(&app, &image, &receipt));
+    });
+    receive
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .map_err(|_| "等待上一张截图暂存校验超时。".to_owned())?
+}
+
+pub(crate) fn queue_suspended_editor_restore(app: &AppHandle) {
+    if !editor_is_suspended(app) {
+        return;
+    }
+    let windows = app.state::<ImageWindows>();
+    let id = windows.suspension_id.load(Ordering::Acquire);
+    if windows.restore_requested.swap(id, Ordering::AcqRel) != 0 {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let capture = app.state::<CaptureState>();
+        let windows = app.state::<ImageWindows>();
+        let Ok(_gate) = capture.gate.lock() else {
+            windows.restore_requested.store(0, Ordering::Release);
+            return;
+        };
+        let id = windows.restore_requested.swap(0, Ordering::AcqRel);
+        if id == windows.suspension_id.load(Ordering::Acquire)
+            && !crate::lifecycle::is_quitting(&app)
+        {
+            if let Err(error) = resume_suspended_editor(&app) {
+                crate::diagnostics::record(&format!("editor.restore.failed error={error}"));
+            }
+        }
+    });
+}
+
+pub(crate) fn resume_suspended_editor(app: &AppHandle) -> Result<bool, String> {
+    if !editor_is_suspended(app) {
+        return Ok(false);
+    }
+    let windows = app.state::<ImageWindows>();
+    let Some(window) = app.get_webview_window("editor") else {
+        return Ok(false);
+    };
+    let mut archive = windows
+        .suspended_archive
+        .lock()
+        .map_err(|_| "截图状态不可用。")?;
+    window.show().map_err(|error| error.to_string())?;
+    app.state::<CaptureState>()
+        .annotations_editing
+        .store(true, Ordering::Release);
+    windows.editor_suspended.store(0, Ordering::Release);
+    *archive = None;
+    window.set_focus().map_err(|error| error.to_string())?;
+    Ok(true)
+}
+
+pub(crate) struct RestoreSuspendedEditor<'a> {
+    app: &'a AppHandle,
+    _gate: MutexGuard<'a, ()>,
+}
+
+impl<'a> RestoreSuspendedEditor<'a> {
+    pub(crate) fn new(app: &'a AppHandle, gate: MutexGuard<'a, ()>) -> Self {
+        Self { app, _gate: gate }
+    }
+}
+
+impl Drop for RestoreSuspendedEditor<'_> {
+    fn drop(&mut self) {
+        if !crate::lifecycle::is_quitting(self.app) {
+            if let Err(error) = resume_suspended_editor(self.app) {
+                crate::diagnostics::record(&format!("editor.restore.failed error={error}"));
+            }
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn close_image(
     window: WebviewWindow,
@@ -965,19 +1156,7 @@ pub async fn close_image(
                 crate::diagnostics::record("clipboard.auto_copy.failed");
             }
         }
-        crate::selection::dismiss(window.app_handle())?;
-        crate::lifecycle::restore_without_tray(window.app_handle())?;
-        window.hide().map_err(|error| error.to_string())?;
-        state.annotations_editing.store(false, Ordering::Release);
-        let windows = window.state::<ImageWindows>();
-        let generation = windows.editor_generation.load(Ordering::Acquire);
-        let _ = windows.editor_pending.compare_exchange(
-            generation,
-            0,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        );
-        Ok(())
+        hide_editor(&window, true)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -987,6 +1166,16 @@ pub async fn close_image(
 pub async fn drag_image(window: WebviewWindow) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         image_for(&window)?;
+        if window.label() == "editor"
+            && window
+                .state::<ImageWindows>()
+                .editor_bounds
+                .lock()
+                .map_err(|_| "Image bounds unavailable")?
+                .is_some()
+        {
+            return Err("截图范围已确认。".into());
+        }
         window.start_dragging().map_err(|error| error.to_string())?;
         if !window.label().starts_with("pin-") {
             return Ok(());
@@ -1479,6 +1668,9 @@ pub async fn open_preview(app: AppHandle) -> Result<(), String> {
             .gate
             .try_lock()
             .map_err(|_| "A capture or output is already running")?;
+        if resume_suspended_editor(&app)? {
+            return Ok(());
+        }
         if let Some(editor) = app.get_webview_window("editor") {
             if state.annotations_editing.load(Ordering::Acquire)
                 || editor.is_visible().map_err(|error| error.to_string())?

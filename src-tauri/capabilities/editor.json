@@ -2,5 +2,9 @@
   "identifier": "editor",
   "description": "Only the screenshot result window may pin the current preview.",
   "windows": ["editor"],
-  "permissions": ["allow-pin-preview", "allow-recent-feedback"]
+  "permissions": [
+    "allow-pin-preview",
+    "allow-recent-feedback",
+    "allow-replacement-ready"
+  ]
 }

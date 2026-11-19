@@ -1,10 +1,17 @@
-use std::sync::{atomic::Ordering, Arc};
+use std::{
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc::{sync_channel, SyncSender},
+        Arc, Mutex,
+    },
+    time::{Duration, Instant},
+};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
     annotation::validated_png, capture::preview_budget, composition::MAX_SESSION_BYTES,
 };
-use tauri::{Manager, WebviewWindow};
+use tauri::{Emitter, Manager, WebviewWindow};
 
 use crate::{image_window, lifecycle, recent, CaptureState};
 
@@ -48,12 +55,9 @@ pub async fn commit_annotations(
     tauri::async_runtime::spawn_blocking(move || {
         let app = window.app_handle();
         let state = window.state::<CaptureState>();
-        let _gate = state
-            .gate
-            .try_lock()
-            .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
         let history = app.state::<recent::RecentState>();
-        let _transition = history.lock_transition();
+        let _gate = history.replacement_gate(&state.gate)?;
+        let _transition = history.lock_capture_transition()?;
         if lifecycle::is_quitting(app) {
             return Err("Pinora 正在退出。".into());
         }
@@ -92,6 +96,137 @@ pub async fn commit_annotations(
         let edited = Arc::new(validated_png(&original, png, retained)?);
         image_window::replace_annotated_image(&window, edited, document)?;
         Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+struct Replacement {
+    id: u64,
+    deadline: Instant,
+    image_id: String,
+    preview_overhead: u64,
+    reply: SyncSender<Result<String, String>>,
+}
+
+static REPLACEMENT: Mutex<Option<Replacement>> = Mutex::new(None);
+static NEXT_REPLACEMENT: AtomicU64 = AtomicU64::new(1);
+
+pub fn flush_editor_for_replacement(
+    editor: &WebviewWindow,
+    image_id: String,
+    preview_overhead: u64,
+) -> Result<String, String> {
+    let id = NEXT_REPLACEMENT.fetch_add(1, Ordering::Relaxed);
+    let timeout = Duration::from_secs(30);
+    let (reply, result) = sync_channel(1);
+    {
+        let mut pending = REPLACEMENT.lock().map_err(|_| "截图状态不可用。")?;
+        if pending.is_some() {
+            return Err("上一张截图仍在处理。".into());
+        }
+        *pending = Some(Replacement {
+            id,
+            deadline: Instant::now() + timeout,
+            image_id: image_id.clone(),
+            preview_overhead,
+            reply,
+        });
+    }
+    let response = editor
+        .app_handle()
+        .emit_to(
+            "editor",
+            "pinora://replacement-requested",
+            (id.to_string(), image_id),
+        )
+        .map_err(|error| error.to_string())
+        .map(|()| result.recv_timeout(timeout));
+    let mut pending = REPLACEMENT.lock().map_err(|_| "截图状态不可用。")?;
+    if pending.as_ref().is_some_and(|pending| pending.id == id) {
+        pending.take();
+    }
+    match response {
+        Err(error) => Err(error),
+        Ok(Ok(reply)) => reply,
+        // The worker can win the final hide-and-reply decision while this caller is waking up.
+        Ok(Err(_)) => result
+            .try_recv()
+            .map_err(|_| "等待上一张截图提交标注超时。".to_owned())?,
+    }
+}
+
+#[tauri::command]
+pub async fn replacement_ready(
+    window: WebviewWindow,
+    request_id: String,
+    image_id: String,
+    error: Option<String>,
+) -> Result<(), String> {
+    if window.label() != "editor" {
+        return Err("Screenshot editor required".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let request_id = request_id
+            .parse::<u64>()
+            .map_err(|_| "Invalid replacement request")?;
+        {
+            let pending = REPLACEMENT.lock().map_err(|_| "截图状态不可用。")?;
+            if !pending
+                .as_ref()
+                .is_some_and(|request| request.id == request_id && request.image_id == image_id)
+            {
+                return Ok(());
+            }
+        }
+        let state = window.state::<CaptureState>();
+        let history = window.state::<recent::RecentState>();
+        let prepared = (|| {
+            if let Some(error) = error {
+                return Err(error);
+            }
+            let gate = history.replacement_gate(&state.gate)?;
+            image_window::validate_annotation_window(&window, &image_id)?;
+            if state.saved.load(Ordering::Acquire)
+                || !image_window::has_editor_annotations(&window)?
+            {
+                return Ok((gate, None));
+            }
+            let revision = state.revision.load(Ordering::Acquire);
+            let image = Arc::downgrade(&image_window::image_for(&window)?);
+            drop(gate);
+            let receipt = recent::wait_for_archive(window.app_handle(), &image)?;
+            recent::verify_archived_image(window.app_handle(), &image, &receipt)?;
+            let gate = history.replacement_gate(&state.gate)?;
+            image_window::validate_annotation_window(&window, &image_id)?;
+            if state.revision.load(Ordering::Acquire) != revision {
+                return Err("当前截图已变化，请重试。".into());
+            }
+            recent::check_archive(window.app_handle(), &image, &receipt)?;
+            Ok((gate, Some(receipt)))
+        })();
+        // The caller must be able to clear its request while archive I/O is blocked.
+        let pending = REPLACEMENT.lock().map_err(|_| "截图状态不可用。")?;
+        let Some(request) = pending.as_ref().filter(|request| request.id == request_id) else {
+            return Err("上一张截图的替换请求已结束。".into());
+        };
+        let result = prepared.and_then(|(_gate, receipt)| {
+            if Instant::now() >= request.deadline || lifecycle::is_quitting(window.app_handle()) {
+                return Err("上一张截图的替换请求已结束。".into());
+            }
+            if request.preview_overhead > 0
+                && image_window::retained_bytes(window.app_handle())?
+                    .saturating_add(request.preview_overhead)
+                    > MAX_SESSION_BYTES
+            {
+                return Err("Capture memory budget exceeded".into());
+            }
+            image_window::suspend_editor(&window, request_id, receipt)?;
+            Ok(state.revision.load(Ordering::Acquire).to_string())
+        });
+        let editor_result = result.as_ref().map(|_| ()).map_err(Clone::clone);
+        let _ = request.reply.try_send(result);
+        editor_result
     })
     .await
     .map_err(|error| error.to_string())?

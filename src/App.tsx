@@ -4,35 +4,23 @@ import { listen } from "@tauri-apps/api/event";
 import { ShortcutInput } from "./ShortcutInput";
 import { RecentImages } from "./RecentImages";
 import { APP_VERSION } from "./version";
-import {
-  type Capture,
-  type EditableSettings,
-  type SettingsStatus,
-} from "./contracts";
+import { type EditableSettings, type SettingsStatus } from "./contracts";
 
 type CaptureRequest = {
   kind: "region";
   entry?: "button" | "external";
-  preflightMs?: number;
   restoreHidden?: boolean;
-  requiresConfirmation?: boolean;
-  previewRevision?: string;
+  previewRevision?: string | null;
 };
-type RecentRequest = { kind: "recent"; id: string; previewRevision?: string };
+type RecentRequest = { kind: "recent"; id: string };
 type PreviewRequest = CaptureRequest | RecentRequest;
-type PreviewCheck = { required: boolean; revision: string };
 
 export function App() {
   const desktop = isTauri();
   const [hasCapture, setHasCapture] = useState(false);
-  const [saved, setSaved] = useState(false);
   const [working, setWorking] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const busy = working || checking;
+  const busy = working;
   const busyRef = useRef(false);
-  const replaceDialog = useRef<HTMLDialogElement>(null);
-  const pendingCapture = useRef<PreviewRequest>({ kind: "region" });
-  const checkingCapture = useRef(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [trayError, setTrayError] = useState("");
@@ -54,7 +42,7 @@ export function App() {
   }, [settingsOpen]);
 
   async function run(action: () => Promise<void>) {
-    if (busyRef.current || checkingCapture.current) return;
+    if (busyRef.current) return;
     busyRef.current = true;
     setWorking(true);
     setError("");
@@ -69,35 +57,36 @@ export function App() {
     }
   }
 
-  function captureScreen(request: PreviewRequest, confirmed = false) {
-    const authorization = {
-      ...(request.previewRevision && {
-        previewRevision: request.previewRevision,
-      }),
-      ...(confirmed && { confirmed: true }),
-      ...(request.kind === "region" &&
-        request.entry && {
-          entry: request.entry,
-          preflightMs: request.preflightMs ?? 0,
-        }),
-    };
+  function requestCapture(request: PreviewRequest) {
     void run(async () => {
+      if (request.kind === "recent") {
+        await invoke("recent_open", { id: request.id });
+        setHasCapture(true);
+        return;
+      }
+      const started = performance.now();
+      const entry = request.entry;
       try {
-        const result =
-          request.kind === "recent"
-            ? await invoke<Capture>("recent_open", {
-                id: request.id,
-                ...authorization,
-              })
-            : await invoke<boolean | null>("capture_region", authorization);
+        const previewRevision =
+          request.previewRevision ??
+          (await invoke<string>(
+            "prepare_preview_replacement",
+            entry ? { entry } : {},
+          ));
+        const result = await invoke<boolean | null>("capture_region", {
+          previewRevision,
+          ...(entry && {
+            entry,
+            preflightMs: Math.round(performance.now() - started),
+          }),
+        });
         if (result) {
           setHasCapture(true);
-          setSaved(false);
-        } else if (request.kind !== "recent" && request.restoreHidden) {
+        } else if (request.restoreHidden) {
           await invoke("hide_main");
         }
       } catch (cause) {
-        if (request.kind !== "recent" && request.restoreHidden) {
+        if (request.restoreHidden) {
           await invoke("external_capture_failed", {
             message: String(cause).slice(0, 1000),
             restoreHidden: true,
@@ -107,77 +96,6 @@ export function App() {
         }
       }
     });
-  }
-
-  async function requestCapture(request: PreviewRequest) {
-    if (replaceDialog.current?.open) return;
-    if (checkingCapture.current) return;
-    if (busyRef.current) {
-      if (
-        request.kind !== "recent" &&
-        request.restoreHidden &&
-        request.requiresConfirmation !== false
-      )
-        void invoke("hide_main").catch((cause: unknown) =>
-          setError(String(cause)),
-        );
-      return;
-    }
-    const started = performance.now();
-    let requiresConfirmation =
-      request.kind === "recent" ? undefined : request.requiresConfirmation;
-    let revision = request.previewRevision;
-    if ((requiresConfirmation === undefined || !revision) && desktop) {
-      checkingCapture.current = true;
-      setChecking(true);
-      setError("");
-      setMessage("");
-      try {
-        const result = await invoke<PreviewCheck>(
-          "preview_requires_confirmation",
-          request.kind === "region" && request.entry
-            ? { entry: request.entry }
-            : {},
-        );
-        if (result && typeof result.required === "boolean") {
-          requiresConfirmation = result.required;
-          revision = result.revision;
-        } else {
-          requiresConfirmation ??= !!(hasCapture && !saved);
-        }
-      } catch (cause) {
-        setError(String(cause));
-        return;
-      } finally {
-        checkingCapture.current = false;
-        setChecking(false);
-      }
-    }
-    const checkedRequest = {
-      ...request,
-      previewRevision: revision,
-      ...(request.kind === "region" && {
-        preflightMs: Math.round(performance.now() - started),
-      }),
-    };
-    if (requiresConfirmation ?? (hasCapture && !saved)) {
-      pendingCapture.current = checkedRequest;
-      replaceDialog.current?.showModal();
-    } else {
-      captureScreen(checkedRequest);
-    }
-  }
-
-  function cancelReplacement() {
-    replaceDialog.current?.close();
-    if (
-      pendingCapture.current.kind !== "recent" &&
-      pendingCapture.current.restoreHidden
-    ) {
-      void invoke("hide_main").catch((cause: unknown) =>
-        setError(String(cause)),
-      );
-    }
   }
 
   async function refreshSettings(resetDraft: boolean) {
@@ -236,11 +154,7 @@ export function App() {
       ),
       listen("pinora://open-settings", () => onOpenSettings()),
       listen("pinora://settings-changed", () => onSettingsChanged()),
-      listen("pinora://preview-saved", () => setSaved(true)),
-      listen("pinora://preview-edited", () => {
-        setHasCapture(true);
-        setSaved(false);
-      }),
+      listen("pinora://preview-edited", () => setHasCapture(true)),
       listen<string>("pinora://window-error", (event) =>
         setError(event.payload),
       ),
@@ -396,37 +310,11 @@ export function App() {
             )}
           </div>
           <p className="hint">
-            截图时选区外变暗，选区内保持原始亮度；拖动并松开完成。键盘方向键移动、Shift
-            加速、空格设起点、Enter 确认、Esc 取消。macOS
+            松开鼠标后可以拖动选区或重新框选，按 Enter 确认，Esc 取消。macOS
             首次使用需要屏幕录制权限。
           </p>
           {message && <p role="status">{message}</p>}
         </section>
-        <dialog
-          ref={replaceDialog}
-          aria-labelledby="replace-heading"
-          onCancel={(event) => {
-            event.preventDefault();
-            cancelReplacement();
-          }}
-        >
-          <h2 id="replace-heading">替换当前截图？</h2>
-          <p>
-            当前标注尚在编辑。继续将替换当前内容；需要保留请先完成、复制或保存。
-          </p>
-          <div className="dialog-actions">
-            <button onClick={cancelReplacement}>取消</button>
-            <button
-              className="primary"
-              onClick={() => {
-                replaceDialog.current?.close();
-                captureScreen(pendingCapture.current, true);
-              }}
-            >
-              继续截图
-            </button>
-          </div>
-        </dialog>
         {page === "recent" && (
           <RecentImages
             desktop={desktop}

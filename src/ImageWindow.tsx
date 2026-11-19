@@ -30,6 +30,7 @@ type ImageCapture = Capture & {
   layout?: ImageLayout | null;
   border?: SelectionBorder;
   physicalPixels?: boolean;
+  region?: boolean;
   annotations?: AnnotationDocument;
 };
 
@@ -642,6 +643,50 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     const unlistenClose = pinned
       ? undefined
       : listen("pinora://close-requested", () => close());
+    const unlistenReplacement = pinned
+      ? undefined
+      : listen<[string, string]>(
+          "pinora://replacement-requested",
+          ({ payload }) => {
+            const [requestId, imageId] = payload;
+            const reply = async (error?: string) => {
+              let timer: number | undefined;
+              try {
+                await Promise.race([
+                  invoke<void>("replacement_ready", {
+                    requestId,
+                    imageId,
+                    error,
+                  }),
+                  new Promise<never>((_, reject) => {
+                    timer = window.setTimeout(
+                      () => reject(new Error("等待上一张截图暂存超时。")),
+                      30_000,
+                    );
+                  }),
+                ]);
+              } finally {
+                window.clearTimeout(timer);
+              }
+            };
+            const showError = (error: string) => {
+              if (active && currentId.current === imageId) setError(error);
+            };
+            if (working.current || currentId.current !== imageId) {
+              void reply("上一张截图仍在处理，请稍后重试。").catch(showError);
+              return;
+            }
+            void run(async () => {
+              try {
+                await flushAnnotations();
+              } catch (cause) {
+                await reply(String(cause));
+                throw cause;
+              }
+              await reply();
+            }, showError);
+          },
+        );
     const unlistenPin = pinned
       ? undefined
       : listen("pinora://pin-requested", () => {
@@ -656,6 +701,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           refreshRecent(currentId.current),
         );
     void unlistenClose?.catch((cause: unknown) => {
+      if (active) setError(String(cause));
+    });
+    void unlistenReplacement?.catch((cause: unknown) => {
       if (active) setError(String(cause));
     });
     // Subscribe before loading; a reused result window can receive another image.
@@ -677,6 +725,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       void unlistenClose?.then((stop) => stop()).catch(() => {});
       void unlistenRecent?.then((stop) => stop()).catch(() => {});
       void unlistenPin?.then((stop) => stop()).catch(() => {});
+      void unlistenReplacement?.then((stop) => stop()).catch(() => {});
     };
   }, [close, pinned, ready, refreshRecent, retry, run, flushAnnotations]);
 
@@ -760,6 +809,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         className="image-surface"
         style={{
           opacity: pinned ? opacity / 100 : 1,
+          ...(image?.region && { cursor: "default" }),
           ...layoutStyle(
             image?.layout,
             image?.layout?.image,
@@ -773,7 +823,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             }),
         }}
         onPointerDown={(event) => {
-          if (event.button === 0 && !working.current) {
+          if (event.button === 0 && !working.current && !image?.region) {
             dragOrigin.current = { x: event.clientX, y: event.clientY };
             event.currentTarget.setPointerCapture?.(event.pointerId);
           }

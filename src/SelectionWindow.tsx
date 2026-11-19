@@ -200,25 +200,30 @@ function SelectionSession({ info }: { info: SelectionInfo }) {
             key={index}
             alt=""
             src={`data:image/png;base64,${display.pngBase64}`}
-            style={{
-              left: info.physicalPixels
-                ? (display.x - desktop.x) / pixelRatio
-                : `${((display.x - desktop.x) / desktop.width) * 100}%`,
-              top: info.physicalPixels
-                ? (display.y - desktop.y) / pixelRatio
-                : `${((display.y - desktop.y) / desktop.height) * 100}%`,
-              width: info.physicalPixels
-                ? display.width / pixelRatio
-                : `${(display.width / desktop.width) * 100}%`,
-              height: info.physicalPixels
-                ? display.height / pixelRatio
-                : `${(display.height / desktop.height) * 100}%`,
-            }}
+            style={
+              info.physicalPixels
+                ? {
+                    left: 0,
+                    top: 0,
+                    width: display.width,
+                    height: display.height,
+                    transform: `translate(${(display.x - desktop.x) / pixelRatio}px, ${(display.y - desktop.y) / pixelRatio}px) scale(${1 / pixelRatio})`,
+                    transformOrigin: "top left",
+                    imageRendering: "pixelated",
+                  }
+                : {
+                    left: `${((display.x - desktop.x) / desktop.width) * 100}%`,
+                    top: `${((display.y - desktop.y) / desktop.height) * 100}%`,
+                    width: `${(display.width / desktop.width) * 100}%`,
+                    height: `${(display.height / desktop.height) * 100}%`,
+                  }
+            }
           />
         ))}
       </div>
       <SelectionOverlay
         desktop={desktop}
+        pixelRatio={info.physicalPixels ? pixelRatio : undefined}
         displays={info.displays}
         initialCursor={info.initialCursor}
         windows={info.windows}

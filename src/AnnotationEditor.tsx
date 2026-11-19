@@ -70,6 +70,7 @@ export const AnnotationEditor = forwardRef<
       width: number;
       height: number;
       pngBase64: string;
+      region?: boolean;
     };
     source: RefObject<HTMLImageElement | null>;
     controls: HTMLElement | null;
@@ -709,7 +710,7 @@ export const AnnotationEditor = forwardRef<
         createPortal(
           <>
             <IconButton
-              label="移动与选择"
+              label={image.region ? "选择和移动标注" : "移动与选择"}
               path="m12 2 3 3h-2v6h6V9l3 3-3 3v-2h-6v6h2l-3 3-3-3h2v-6H5v2l-3-3 3-3v2h6V5H9z"
               disabled={busy}
               aria-pressed={tool === "move"}

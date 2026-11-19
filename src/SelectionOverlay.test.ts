@@ -80,25 +80,34 @@ async function mount(initialCursor = props.initialCursor) {
   });
 }
 
-async function key(name: string, shiftKey = false) {
+async function key(name: string, shiftKey = false, repeat = false) {
   await act(async () =>
     surface.dispatchEvent(
-      new KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true }),
-    ),
-  );
-}
-
-async function pointer(type: string, x: number, y: number, button = 0) {
-  await act(async () =>
-    surface.dispatchEvent(
-      new MouseEvent(type, {
-        button,
-        clientX: x,
-        clientY: y,
+      new KeyboardEvent("keydown", {
+        key: name,
+        shiftKey,
+        repeat,
         bubbles: true,
       }),
     ),
   );
+}
+
+async function pointer(
+  type: string,
+  x: number,
+  y: number,
+  button = 0,
+  pointerId = 1,
+) {
+  const event = new MouseEvent(type, {
+    button,
+    clientX: x,
+    clientY: y,
+    bubbles: true,
+  });
+  Object.defineProperty(event, "pointerId", { value: pointerId });
+  await act(async () => surface.dispatchEvent(event));
 }
 
 const elementRectangles = [
@@ -174,6 +183,7 @@ it("keeps immediate window fallback then selects nested elements and parent leve
     ),
   );
   await key("Enter");
+  await key("Enter");
   expect(confirm).toHaveBeenCalledExactlyOnceWith(
     { x: -9, y: 0 },
     { x: -1, y: 8 },
@@ -188,6 +198,7 @@ it("confirms the selected parent on click and freezes the candidate at pointer d
   await key("2");
   await pointer("pointerdown", 50, 10);
   await pointer("pointerup", 50, 10);
+  await key("Enter");
   expect(confirm).toHaveBeenCalledExactlyOnceWith(
     { x: -9, y: 0 },
     { x: -1, y: 8 },
@@ -206,6 +217,7 @@ it("does not replace a pressed window candidate with a late element response", a
   await pointer("pointerdown", 50, 10);
   await act(async () => resolve(elementRectangles));
   await pointer("pointerup", 50, 10);
+  await key("Enter");
   expect(confirm).toHaveBeenCalledExactlyOnceWith(
     { x: -10, y: 0 },
     { x: 10, y: 10 },
@@ -371,6 +383,7 @@ it("keeps free dragging when element results arrive", async () => {
     "-5, 2；10 × 5",
   );
   await pointer("pointerup", 150, 70);
+  await key("Enter");
   expect(confirm).toHaveBeenCalledExactlyOnceWith(
     { x: -5, y: 2 },
     { x: 5, y: 7 },
@@ -422,6 +435,7 @@ it("falls back to a selectable window on detector failure without showing an err
   await advanceQuery();
   expect(container.querySelector('[role="alert"]')).toBeNull();
   await key("Enter");
+  await key("Enter");
   expect(confirm).toHaveBeenCalledExactlyOnceWith(
     { x: -10, y: 0 },
     { x: 10, y: 10 },
@@ -436,6 +450,9 @@ it("keeps keyboard selection across screens and negative coordinates", async () 
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
     "-5, 1；10 × 1",
   );
+  await key("Enter");
+  await key("Enter", false, true);
+  expect(confirm).not.toHaveBeenCalled();
   await key("Enter");
   expect(confirm).toHaveBeenCalledExactlyOnceWith(
     { x: -5, y: 1 },
@@ -457,7 +474,7 @@ it("rejects keyboard selections in desktop gaps and supports Escape", async () =
   expect(cancel).toHaveBeenCalledOnce();
 });
 
-it("finishes reverse cross-screen drags on left release, rejecting clicks, gaps and other buttons", async () => {
+it("adjusts reverse cross-screen drags only after left release, rejecting clicks and gaps", async () => {
   await mount();
   await pointer("pointerdown", 50, 20);
   await pointer("pointerup", 50, 20);
@@ -470,6 +487,7 @@ it("finishes reverse cross-screen drags on left release, rejecting clicks, gaps 
   expect(confirm).not.toHaveBeenCalled();
   await pointer("pointerup", 50, 70);
   await pointer("pointerup", 60, 80);
+  await key("Enter");
   expect(confirm).toHaveBeenCalledExactlyOnceWith(
     { x: 5, y: 2 },
     { x: -5, y: 7 },
@@ -496,6 +514,7 @@ it("coalesces pointer moves per frame and uses release coordinates instead of a 
   await pointer("pointermove", 140, 50);
   expect(frames.size).toBe(1);
   await pointer("pointerup", 160, 80);
+  await key("Enter");
   expect(confirm).toHaveBeenCalledExactlyOnceWith(
     { x: -5, y: 2 },
     { x: 6, y: 8 },
@@ -524,7 +543,7 @@ it("cancels pending frames on pointer cancellation, Escape and unmount", async (
   expect(frames.size).toBe(0);
 });
 
-it("dims outside selected pixels and keeps a full dimmed backdrop on submission", async () => {
+it("keeps the cutout bright while locking the selected area for result preparation", async () => {
   await mount();
   const mask = () => container.querySelector(".selection-mask path")!;
   expect(mask().getAttribute("fill-opacity")).toBe("0.4");
@@ -543,14 +562,15 @@ it("dims outside selected pixels and keeps a full dimmed backdrop on submission"
   expect(selection().style.width).toBe("50%");
   expect(selection().style.height).toBe("50%");
   expect(mask().getAttribute("d")).toBe("M0 0H20V10H0ZM5 2h10v5h-10Z");
+  await pointer("pointerup", 50, 20);
   await key("ArrowLeft");
   expect(selection().style.left).toBe("20%");
-  expect(mask().getAttribute("d")).toBe("M0 0H20V10H0ZM4 2h11v5h-11Z");
+  expect(mask().getAttribute("d")).toBe("M0 0H20V10H0ZM4 2h10v5h-10Z");
   await act(async () =>
     root?.render(createElement(SelectionOverlay, { ...props, locked: true })),
   );
-  expect(mask().getAttribute("d")).toBe("M0 0H20V10H0Z");
-  expect(container.querySelector(".selection-box")).toBeNull();
+  expect(mask().getAttribute("d")).toBe("M0 0H20V10H0ZM4 2h10v5h-10Z");
+  expect(container.querySelector(".selection-toolbar")).toBeNull();
 });
 
 it("uses the configured border without changing selection geometry", async () => {
@@ -573,6 +593,7 @@ it("uses the configured border without changing selection geometry", async () =>
   expect(box.style.borderWidth).toBe("6px");
   expect(box.style.borderColor).toBe("rgb(255, 0, 0)");
   await pointer("pointerup", 50, 30);
+  await key("Enter");
   expect(confirm).toHaveBeenCalledWith({ x: -10, y: 0 }, { x: -5, y: 3 });
 });
 
@@ -594,6 +615,7 @@ it("selects the frontmost hovered window with Enter and clips to the desktop", a
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
     "-10, 0；6 × 8",
   );
+  await key("Enter");
   await key("Enter");
   expect(confirm).toHaveBeenCalledExactlyOnceWith(
     { x: -10, y: 0 },
@@ -620,6 +642,7 @@ it("Alt skips window selection and free dragging still uses the drawn rectangle"
   expect(confirm).not.toHaveBeenCalled();
   await pointer("pointerdown", 30, 20);
   await pointer("pointerup", 70, 50);
+  await key("Enter");
   expect(confirm).toHaveBeenCalledExactlyOnceWith(
     { x: -7, y: 2 },
     { x: -3, y: 5 },
@@ -638,10 +661,17 @@ it("clicks a window but preserves even one-pixel free selections", async () => {
   );
   await pointer("pointerdown", 50, 30);
   await pointer("pointerup", 50, 30);
+  await key("Enter");
   expect(confirm).toHaveBeenLastCalledWith({ x: -8, y: 1 }, { x: -2, y: 7 });
   confirm.mockClear();
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>(".selection-toolbar button")!
+      .click(),
+  );
   await pointer("pointerdown", 50, 30);
   await pointer("pointerup", 60, 40);
+  await key("Enter");
   expect(confirm).toHaveBeenCalledExactlyOnceWith(
     { x: -5, y: 3 },
     { x: -4, y: 4 },
@@ -659,6 +689,11 @@ it("resumes window hover after empty and Alt clicks without extending an unpress
     ),
   );
   for (const alt of [false, true]) {
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(".selection-toolbar button")
+        ?.click(),
+    );
     confirm.mockClear();
     const x = alt ? 150 : 50;
     for (const type of ["pointerdown", "pointerup"])
@@ -679,9 +714,108 @@ it("resumes window hover after empty and Alt clicks without extending an unpress
       frames.clear();
     });
     await key("Enter");
+    await key("Enter");
     expect(confirm).toHaveBeenCalledExactlyOnceWith(
       { x: 2, y: 1 },
       { x: 8, y: 7 },
     );
   }
+});
+
+it("moves the selected range on the frozen desktop and submits only the final coordinates", async () => {
+  await mount();
+  await pointer("pointerdown", 20, 10);
+  await pointer("pointerup", 40, 30);
+  expect(container.querySelector('[role="toolbar"]')?.textContent).toContain(
+    "确认选区",
+  );
+  expect(confirm).not.toHaveBeenCalled();
+
+  await pointer("pointerdown", 30, 20);
+  await pointer("pointermove", 150, 40, 0, 2);
+  await pointer("pointerup", 150, 40, 0, 2);
+  await pointer("pointercancel", 150, 40, 0, 2);
+  expect(cancel).not.toHaveBeenCalled();
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "-8, 1；2 × 2",
+  );
+  await pointer("pointermove", 110, 20);
+  await flushPointerFrame();
+  // The same-size rectangle in the gap must not replace the last valid range.
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "-8, 1；2 × 2",
+  );
+  await pointer("pointermove", 160, 40);
+  await pointer("pointerup", 160, 40, 2);
+  await pointer("lostpointercapture", 160, 40);
+  const toolbarButton = container.querySelector<HTMLButtonElement>(
+    ".selection-toolbar .primary",
+  )!;
+  toolbarButton.focus();
+  await act(async () =>
+    toolbarButton.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+    ),
+  );
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "4, 3；2 × 2",
+  );
+  expect(confirm).not.toHaveBeenCalled();
+
+  await pointer("pointerdown", 10, 60);
+  await pointer("pointerup", 30, 60);
+  expect(container.querySelector('[role="toolbar"]')).toBeNull();
+  await pointer("pointermove", 30, 70);
+  await flushPointerFrame();
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    "光标 -7, 7",
+  );
+
+  await pointer("pointerdown", 10, 60);
+  await pointer("pointerup", 30, 90);
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "-9, 6；2 × 3",
+  );
+  const confirmButton = container.querySelector<HTMLButtonElement>(
+    ".selection-toolbar .primary",
+  )!;
+  confirmButton.focus();
+  await act(async () => confirmButton.click());
+  expect(document.activeElement).toBe(surface);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -9, y: 6 },
+    { x: -7, y: 9 },
+  );
+});
+
+it("advances to the next display when a keyboard move encounters a gap", async () => {
+  await mount();
+  await pointer("pointerdown", 70, 10);
+  await pointer("pointerup", 90, 30);
+  await key("ArrowRight");
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "1, 1；2 × 2",
+  );
+  await key("ArrowLeft");
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "-3, 1；2 × 2",
+  );
+});
+
+it("moves to the display edge when an accelerated step overshoots and has no next display", async () => {
+  await mount();
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        displays: [props.displays[0], { x: 2, y: 6, width: 8, height: 4 }],
+      }),
+    ),
+  );
+  await pointer("pointerdown", 40, 10);
+  await pointer("pointerup", 60, 30);
+  await key("ArrowRight", true);
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "-3, 1；2 × 2",
+  );
 });

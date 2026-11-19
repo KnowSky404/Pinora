@@ -2070,3 +2070,85 @@ it("preserves the screenshot and reports a failed native WebView bounds check", 
   );
   expect(container.querySelector("img")).not.toBeNull();
 });
+
+it("flushes the matching editor for background replacement and leaves a fixed region in place", async () => {
+  mockAnnotationCanvas();
+  let failCommit = true;
+  native.invoke.mockImplementation(
+    async (command: string, args?: { requestId?: string }) => {
+      if (command === "commit_annotations" && failCommit)
+        throw new Error("无法提交旧标注");
+      if (command === "image_init") return { ...image, region: true };
+      if (command === "replacement_ready" && args?.requestId === "stalled")
+        return new Promise(() => {});
+    },
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  expect(button("选择和移动标注")).not.toBeNull();
+  const primary = container.querySelector(".image-surface")!;
+  await act(async () => {
+    primary.dispatchEvent(
+      new MouseEvent("pointerdown", { button: 0, clientX: 10, bubbles: true }),
+    );
+    primary.dispatchEvent(
+      new MouseEvent("pointermove", { clientX: 20, bubbles: true }),
+    );
+  });
+  expect(native.invoke).not.toHaveBeenCalledWith("drag_image");
+  const replace = events.handlers.get("pinora://replacement-requested") as
+    ((event: { payload: [string, string] }) => void) | undefined;
+  await act(async () => replace?.({ payload: ["7", "older"] }));
+  expect(native.invoke).toHaveBeenCalledWith("replacement_ready", {
+    requestId: "7",
+    imageId: "older",
+    error: expect.any(String),
+  });
+  await drawRectangle();
+  await finishAnnotationOutput(() => replace?.({ payload: ["failed", "1"] }));
+  expect(native.invoke).toHaveBeenCalledWith("replacement_ready", {
+    requestId: "failed",
+    imageId: "1",
+    error: expect.stringContaining("无法提交旧标注"),
+  });
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "无法提交旧标注",
+  );
+  failCommit = false;
+  await finishAnnotationOutput(() => replace?.({ payload: ["8", "1"] }));
+  const commands = native.invoke.mock.calls.map(([command]) => command);
+  expect(native.invoke).toHaveBeenCalledWith("commit_annotations", {
+    imageId: "1",
+    pngBase64: "cG5n",
+    document: { operations: [expect.objectContaining({ tool: "rectangle" })] },
+  });
+  expect(commands.indexOf("commit_annotations")).toBeLessThan(
+    commands.lastIndexOf("replacement_ready"),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("replacement_ready", {
+    requestId: "8",
+    imageId: "1",
+    error: undefined,
+  });
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "close_image",
+    expect.anything(),
+  );
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "copy_preview",
+    expect.anything(),
+  );
+  vi.useFakeTimers();
+  try {
+    await act(async () => replace?.({ payload: ["stalled", "1"] }));
+    expect(button("完成").disabled).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(button("完成").disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "暂存超时",
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});

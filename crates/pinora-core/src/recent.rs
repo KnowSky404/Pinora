@@ -994,6 +994,23 @@ pub struct RecentStore {
     warning: Option<String>,
 }
 
+pub struct RecentEntryCheck {
+    store: RecentStore,
+    id: String,
+}
+
+impl RecentEntryCheck {
+    pub fn verify(&self) -> Result<bool, String> {
+        self.store.contains_valid(&self.id)
+    }
+
+    pub fn matches_store(&self, store: &RecentStore) -> bool {
+        self.store.root.path == store.root.path
+            && same_identity(&self.store.root.identity, &store.root.identity)
+            && self.store.root.original == store.root.original
+    }
+}
+
 impl RecentStore {
     pub fn open(path: PathBuf, global_lock_path: PathBuf) -> Result<Self, String> {
         let parent = global_lock_path.parent().ok_or("近期图片锁路径无效。")?;
@@ -1197,6 +1214,29 @@ impl RecentStore {
         warning = combine(warning, self.root.commit(next)?);
         warning = combine(warning, self.root.cleanup_garbage());
         Ok(InsertResult { entry, warning })
+    }
+
+    /// Capture the expected store identity for a read-only check without its caller's mutex.
+    pub fn snapshot_entry_check(&self, id: String) -> Result<RecentEntryCheck, String> {
+        let duplicate = |file: &File| file.try_clone().map_err(|error| error.to_string());
+        let snapshot = Self {
+            global_lock_path: self.global_lock_path.clone(),
+            global_lock: duplicate(&self.global_lock)?,
+            root: Root {
+                path: self.root.path.clone(),
+                identity: self.root.identity.clone(),
+                #[cfg(windows)]
+                directory: duplicate(&self.root.directory)?,
+                lock: duplicate(&self.root.lock)?,
+                index: self.root.index.clone(),
+                original: self.root.original.clone(),
+            },
+            warning: None,
+        };
+        Ok(RecentEntryCheck {
+            store: snapshot,
+            id,
+        })
     }
 
     pub fn contains_valid(&self, id: &str) -> Result<bool, String> {
@@ -1505,7 +1545,17 @@ mod tests {
         let foreign = history.directory().join("personal.png");
         fs::write(&foreign, b"keep").unwrap();
         assert!(history.remove(Some("../personal")).is_err());
+        assert!(history
+            .snapshot_entry_check(first.id.clone())
+            .unwrap()
+            .verify()
+            .unwrap());
+        let removed_check = history.snapshot_entry_check(first.id.clone()).unwrap();
         let warning = history.remove(Some(&first.id)).unwrap();
+        assert!(!removed_check.matches_store(&history));
+        assert!(removed_check.verify().is_err());
+        drop(removed_check);
+        assert!(!history.contains_valid(&first.id).unwrap());
         assert_eq!(history.list().unwrap(), vec![second.clone()]);
         if std::env::var_os("PINORA_EXPECT_CLEANUP_COMPLETE").is_some() {
             assert!(warning.is_none(), "{warning:?}");

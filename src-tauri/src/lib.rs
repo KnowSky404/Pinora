@@ -65,14 +65,12 @@ fn capture_entry_label(entry: Option<CaptureEntry>) -> &'static str {
 #[tauri::command]
 async fn capture_region(
     preview_revision: String,
-    confirmed: Option<bool>,
     entry: Option<CaptureEntry>,
     preflight_ms: Option<u32>,
     window: tauri::WebviewWindow,
     state: State<'_, CaptureState>,
 ) -> Result<Option<bool>, String> {
     let requested = std::time::Instant::now();
-    let confirmed = confirmed.unwrap_or(false);
     let lock = state.gate.clone();
     let preview = state.preview.clone();
     let selection = state.selection.clone();
@@ -84,9 +82,12 @@ async fn capture_region(
         let app = window.app_handle().clone();
         let recent_state = app.state::<recent::RecentState>();
         let gate_started = std::time::Instant::now();
-        let _guard = recent_state
-            .capture_gate(&lock)?
-            .ok_or("A capture is already running")?;
+        let _guard = image_window::RestoreSuspendedEditor::new(
+            &app,
+            recent_state.replacement_gate(&lock).inspect_err(|_| {
+                image_window::queue_suspended_editor_restore(&app);
+            })?,
+        );
         let gate_us = gate_started.elapsed().as_micros();
         let mut trace = diagnostics::CaptureTrace::begin(requested);
         diagnostics::record(&format!(
@@ -103,11 +104,12 @@ async fn capture_region(
             return Err("The application is exiting".into());
         }
         let capture_state = app.state::<CaptureState>();
-        let _transition = recent_state.lock_transition();
+        let _transition = recent_state.lock_capture_transition()?;
         if lifecycle::is_quitting(&app) {
             return Err("The application is exiting".into());
         }
-        recent::authorize_locked(&capture_state, &preview_revision, confirmed)?;
+        recent::authorize_locked(&capture_state, &preview_revision, false)?;
+        image_window::check_suspended_archive(&app)?;
         diagnostics::record("capture.authorized");
         selection::dismiss(&app)?;
         selection::wait_for_clear(&app)?;
@@ -162,6 +164,7 @@ async fn capture_region(
             return Err("Capture memory budget exceeded".into());
         }
         diagnostics::record("capture.result.encoded");
+        image_window::verify_suspended_archive(&app)?;
         verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
         let image = Arc::new(image);
         let revision = capture_state
@@ -350,7 +353,8 @@ pub fn run() {
             settings::get_settings,
             settings::reload_settings,
             settings::save_settings,
-            recent::preview_requires_confirmation,
+            recent::prepare_preview_replacement,
+            annotations::replacement_ready,
             recent::recent_status,
             recent::recent_feedback,
             recent::recent_retry,

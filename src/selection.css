@@ -67,3 +67,33 @@
   height: 100%;
   pointer-events: none;
 }
+
+.selection-overlay[data-adjusting="true"] .selection-box {
+  pointer-events: auto;
+  cursor: move;
+}
+.selection-toolbar-anchor {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+}
+.selection-toolbar {
+  position: absolute;
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 212px;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid #c8d7ce;
+  border-radius: 5px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
+  pointer-events: auto;
+  cursor: auto;
+}
+.selection-toolbar button {
+  margin: 0;
+  min-height: 30px;
+  padding: 2px 8px;
+}

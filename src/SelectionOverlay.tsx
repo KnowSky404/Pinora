@@ -23,6 +23,7 @@ interface Props {
   error?: string;
   border?: SelectionBorder;
   locked?: boolean;
+  pixelRatio?: number;
 }
 
 function clamp(point: Point, desktop: DesktopRect): Point {
@@ -90,14 +91,19 @@ export function SelectionOverlay({
   error,
   border,
   locked = false,
+  pixelRatio,
 }: Props) {
   const surface = useRef<HTMLDivElement>(null);
   const [state, setState] = useState(() => ({
     cursor: clamp(initialCursor, desktop),
     anchor: null as Point | null,
     dragging: false,
+    adjusting: false,
   }));
   const current = useRef(state);
+  const dragPointer = useRef<number | null>(null);
+  const redrawing = useRef(false);
+  const moveOrigin = useRef<{ pointer: Point; area: DesktopRect } | null>(null);
   const pointerFrame = useRef<number | undefined>(undefined);
   const [skipWindows, setSkipWindows] = useState(false);
   const [elements, setElements] = useState<{
@@ -155,6 +161,20 @@ export function SelectionOverlay({
         }
       : null;
   const valid = selection !== null && containsPixels(selection, displays);
+  const toolbarDisplay =
+    selection && state.adjusting
+      ? (displays.find((display) =>
+          contains(display, {
+            x: selection.x + selection.width - 1,
+            y: selection.y + selection.height - 1,
+          }),
+        ) ?? displays.find((display) => containsPixels(selection, [display])))
+      : undefined;
+  const toolbarBelow =
+    selection &&
+    toolbarDisplay &&
+    toolbarDisplay.y + toolbarDisplay.height - selection.y - selection.height >=
+      46 * (pixelRatio ?? 1);
   const helpDisplay =
     displays.find(
       (display) =>
@@ -288,11 +308,14 @@ export function SelectionOverlay({
 
   function cancel() {
     cancelled.current = true;
+    dragPointer.current = null;
+    moveOrigin.current = null;
     update({ ...current.current, dragging: false });
+    surface.current?.focus();
     onCancel();
   }
 
-  function confirmCandidate(candidate: DesktopRect | undefined) {
+  function selectCandidate(candidate: DesktopRect | undefined) {
     if (!candidate) return false;
     const start = clamp(candidate, desktop);
     const end = clamp(
@@ -300,9 +323,70 @@ export function SelectionOverlay({
       desktop,
     );
     if (!containsPixels(rect(start, end), displays)) return false;
-    update({ anchor: start, cursor: end, dragging: false });
-    onConfirm(start, end);
+    update({ anchor: start, cursor: end, dragging: false, adjusting: true });
     return true;
+  }
+
+  function moveArea(area: DesktopRect, delta: Point, keyboard = false) {
+    let start = clamp(
+      {
+        x: Math.min(area.x + delta.x, desktop.x + desktop.width - area.width),
+        y: Math.min(area.y + delta.y, desktop.y + desktop.height - area.height),
+      },
+      desktop,
+    );
+    if (!containsPixels({ ...area, ...start }, displays)) {
+      if (!keyboard) return current.current;
+      const axis = delta.x ? "x" : "y";
+      const size = delta.x ? "width" : "height";
+      const direction = Math.sign(delta[axis]);
+      const next = displays
+        .map((display) => {
+          const minimum = Math.max(
+            desktop[axis],
+            display[axis] - area[size] + 1,
+          );
+          const maximum = Math.min(
+            desktop[axis] + desktop[size] - area[size],
+            display[axis] + display[size] - 1,
+          );
+          const position = Math.max(minimum, Math.min(maximum, start[axis]));
+          return { display, point: { ...start, [axis]: position } };
+        })
+        .filter(
+          ({ display, point }) =>
+            (point[axis] - area[axis]) * direction > 0 &&
+            containsPixels({ ...area, ...point }, [display]),
+        )
+        .sort(
+          (a, b) =>
+            Math.abs(a.point[axis] - start[axis]) -
+            Math.abs(b.point[axis] - start[axis]),
+        )[0];
+      if (!next) return current.current;
+      start = next.point;
+    }
+    const end = { x: start.x + area.width, y: start.y + area.height };
+    return { ...current.current, anchor: start, cursor: end };
+  }
+
+  function confirm() {
+    const { anchor, cursor, adjusting, dragging } = current.current;
+    if (adjusting && !dragging && anchor) {
+      surface.current?.focus();
+      onConfirm(anchor, cursor);
+    }
+  }
+
+  function reselect() {
+    moveOrigin.current = null;
+    surface.current?.focus();
+    update({
+      ...current.current,
+      anchor: null,
+      adjusting: false,
+      dragging: false,
+    });
   }
 
   function fromPointer(event: PointerEvent<HTMLDivElement>): Point {
@@ -327,20 +411,58 @@ export function SelectionOverlay({
       aria-modal="true"
       aria-label="截图区域选择"
       aria-describedby="selection-help"
+      aria-busy={locked}
+      data-adjusting={state.adjusting}
+      style={
+        pixelRatio
+          ? {
+              width: desktop.width / pixelRatio,
+              height: desktop.height / pixelRatio,
+            }
+          : undefined
+      }
       onPointerDown={(event) => {
-        if (locked || event.button !== 0) return;
+        if (locked || event.button !== 0 || current.current.dragging) return;
         const point = fromPointer(event);
+        const active = current.current;
+        redrawing.current = active.adjusting;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        dragPointer.current = event.pointerId;
+        if (active.adjusting && active.anchor) {
+          const area = rect(active.anchor, active.cursor);
+          if (contains(area, point)) {
+            moveOrigin.current = { pointer: point, area };
+            update({ ...active, dragging: true });
+            return;
+          }
+        }
         pressedCandidate.current =
           event.altKey || skipWindows ? undefined : candidateAt(point);
         setElements(null);
-        event.currentTarget.setPointerCapture(event.pointerId);
-        update({ cursor: point, anchor: point, dragging: true });
+        update({
+          cursor: point,
+          anchor: point,
+          dragging: true,
+          adjusting: false,
+        });
       }}
       onPointerMove={(event) => {
-        if (locked || (!current.current.dragging && current.current.anchor))
+        if (
+          locked ||
+          (current.current.dragging
+            ? event.pointerId !== dragPointer.current
+            : current.current.anchor)
+        )
           return;
         skipDetection(event.altKey);
-        current.current = { ...current.current, cursor: fromPointer(event) };
+        const point = fromPointer(event);
+        const origin = moveOrigin.current;
+        current.current = origin
+          ? moveArea(origin.area, {
+              x: point.x - origin.pointer.x,
+              y: point.y - origin.pointer.y,
+            })
+          : { ...current.current, cursor: point };
         if (pointerFrame.current === undefined) {
           pointerFrame.current = requestAnimationFrame(() => {
             pointerFrame.current = undefined;
@@ -349,20 +471,66 @@ export function SelectionOverlay({
         }
       }}
       onPointerUp={(event) => {
-        if (locked || event.button !== 0 || !current.current.dragging) return;
+        if (
+          locked ||
+          event.button !== 0 ||
+          !current.current.dragging ||
+          event.pointerId !== dragPointer.current
+        )
+          return;
+        dragPointer.current = null;
         const end = fromPointer(event);
-        const start = current.current.anchor;
-        update({ ...current.current, cursor: end, dragging: false });
-        if (start && start.x === end.x && start.y === end.y && !event.altKey) {
-          if (confirmCandidate(pressedCandidate.current)) return;
+        const origin = moveOrigin.current;
+        moveOrigin.current = null;
+        if (origin) {
+          update({
+            ...moveArea(origin.area, {
+              x: end.x - origin.pointer.x,
+              y: end.y - origin.pointer.y,
+            }),
+            dragging: false,
+          });
+          return;
         }
-        if (start && start.x === end.x && start.y === end.y) {
-          update({ cursor: end, anchor: null, dragging: false });
-        } else if (start && containsPixels(rect(start, end), displays))
-          onConfirm(start, end);
+        const start = current.current.anchor!;
+        const clicked = start.x === end.x && start.y === end.y;
+        if (
+          clicked &&
+          !event.altKey &&
+          selectCandidate(pressedCandidate.current)
+        )
+          return;
+        const adjusting = containsPixels(rect(start, end), displays);
+        update({
+          cursor: end,
+          anchor: clicked || (redrawing.current && !adjusting) ? null : start,
+          dragging: false,
+          adjusting,
+        });
       }}
-      onPointerCancel={() => {
-        if (!locked) cancel();
+      onLostPointerCapture={(event) => {
+        const active = current.current;
+        if (
+          locked ||
+          !active.dragging ||
+          event.pointerId !== dragPointer.current
+        )
+          return;
+        dragPointer.current = null;
+        moveOrigin.current = null;
+        update({
+          ...active,
+          anchor: active.adjusting ? active.anchor : null,
+          dragging: false,
+        });
+      }}
+      onPointerCancel={(event) => {
+        if (
+          !locked &&
+          current.current.dragging &&
+          event.pointerId === dragPointer.current
+        )
+          cancel();
       }}
       onWheel={(event) => {
         if (
@@ -375,7 +543,17 @@ export function SelectionOverlay({
       }}
       onKeyUp={(event) => skipDetection(event.altKey)}
       onKeyDown={(event) => {
-        if (locked) return;
+        if (locked || (current.current.dragging && event.key !== "Escape"))
+          return;
+        if (event.key === "Enter" && event.repeat) {
+          event.preventDefault();
+          return;
+        }
+        if (
+          event.target instanceof HTMLButtonElement &&
+          (event.key === "Enter" || event.key === " ")
+        )
+          return;
         skipDetection(event.altKey);
         const step = event.shiftKey ? 10 : 1;
         const delta: Record<string, Point> = {
@@ -397,8 +575,13 @@ export function SelectionOverlay({
           changeLevel(event.key === "2" ? 1 : -1);
         } else if (move) {
           event.preventDefault();
+          const active = current.current;
+          if (active.adjusting && active.anchor) {
+            update(moveArea(rect(active.anchor, active.cursor), move, true));
+            return;
+          }
           update({
-            ...current.current,
+            ...active,
             cursor: clamp(
               {
                 x: current.current.cursor.x + move.x,
@@ -413,6 +596,9 @@ export function SelectionOverlay({
         } else if (event.key === "Escape") {
           event.preventDefault();
           cancel();
+        } else if (event.key === "Enter" && current.current.adjusting) {
+          event.preventDefault();
+          confirm();
         } else if (
           event.key === "Enter" &&
           !current.current.anchor &&
@@ -420,7 +606,7 @@ export function SelectionOverlay({
           !event.altKey
         ) {
           event.preventDefault();
-          confirmCandidate(candidateAt(current.current.cursor));
+          selectCandidate(candidateAt(current.current.cursor));
         } else if (event.key === "Enter" && current.current.anchor) {
           event.preventDefault();
           if (
@@ -429,7 +615,7 @@ export function SelectionOverlay({
               displays,
             )
           ) {
-            onConfirm(current.current.anchor, current.current.cursor);
+            update({ ...current.current, adjusting: true, dragging: false });
           }
         }
       }}
@@ -446,7 +632,7 @@ export function SelectionOverlay({
           fillRule="evenodd"
           d={
             `M0 0H${desktop.width}V${desktop.height}H0Z` +
-            (!locked && valid && selection
+            (valid && selection
               ? `M${selection.x - desktop.x} ${selection.y - desktop.y}h${selection.width}v${selection.height}h${-selection.width}Z`
               : "")
           }
@@ -462,11 +648,11 @@ export function SelectionOverlay({
           maxWidth: `calc(${(helpDisplay.width / desktop.width) * 100}% - 32px)`,
         }}
       >
-        {detectElements
-          ? "悬停并单击或 Enter 选择元素/窗口，滚轮或 1/2 切换层级，Alt"
-          : "悬停并单击或 Enter 选择窗口，Alt"}
-        跳过识别；拖动自由框选，松开进入操作栏。键盘用方向键移动、Shift
-        加速、空格设置起点，Enter 确认。Esc 取消。
+        {state.adjusting
+          ? "拖动框内或用方向键移动选区，拖动框外重新框选。Enter 确认，Esc 取消。"
+          : detectElements
+            ? "拖动框选，或单击选中元素/窗口。滚轮或 1/2 切换层级，Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"
+            : "拖动框选，或单击选中窗口。Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"}
         {error && (
           <p className="selection-error" role="alert">
             {error}
@@ -486,9 +672,43 @@ export function SelectionOverlay({
           }}
         />
       )}
+      {selection && toolbarDisplay && !locked && (
+        <div
+          className="selection-toolbar-anchor"
+          style={{
+            left: `${((toolbarDisplay.x - desktop.x) / desktop.width) * 100}%`,
+            top: `${((toolbarDisplay.y - desktop.y) / desktop.height) * 100}%`,
+            width: `${(toolbarDisplay.width / desktop.width) * 100}%`,
+            height: `${(toolbarDisplay.height / desktop.height) * 100}%`,
+          }}
+        >
+          <div
+            className="selection-toolbar"
+            role="toolbar"
+            aria-label="选区操作栏"
+            onPointerDown={(event) => event.stopPropagation()}
+            style={{
+              left: `clamp(0px, calc(${((selection.x + selection.width - toolbarDisplay.x) / toolbarDisplay.width) * 100}% - 212px), calc(100% - 212px))`,
+              top: toolbarBelow
+                ? `calc(${((selection.y + selection.height - toolbarDisplay.y) / toolbarDisplay.height) * 100}% + 6px)`
+                : `max(0px, calc(${((selection.y - toolbarDisplay.y) / toolbarDisplay.height) * 100}% - 46px))`,
+            }}
+          >
+            <button type="button" onClick={reselect}>
+              重选
+            </button>
+            <button type="button" onClick={cancel}>
+              取消
+            </button>
+            <button type="button" className="primary" onClick={confirm}>
+              确认选区
+            </button>
+          </div>
+        </div>
+      )}
       <div
         className="selection-cursor"
-        hidden={locked}
+        hidden={locked || state.adjusting}
         style={{
           left: `${((state.cursor.x - desktop.x) / desktop.width) * 100}%`,
           top: `${((state.cursor.y - desktop.y) / desktop.height) * 100}%`,

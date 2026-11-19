@@ -218,6 +218,7 @@ body:has(.image-window) {
   object-fit: fill;
   transform-origin: top left;
   transform: scale(var(--source-scale));
+  image-rendering: pixelated;
 }
 .image-feedback {
   position: absolute;
