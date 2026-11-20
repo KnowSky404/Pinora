@@ -905,19 +905,16 @@ pub async fn recent_feedback(
         return Err("Screenshot window required".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let capture = app.state::<CaptureState>();
-        let _guard = capture
-            .gate
-            .lock()
-            .map_err(|_| "Capture state unavailable")?;
         image_window::check_editor_generation(&window, Some(&image_id))?;
-        let image = image_window::image_for(&window)?;
+        let image = Arc::downgrade(&image_window::image_for(&window)?);
+        // Feedback only needs the image identity. Keep it off the capture/output gate.
         let state = app.state::<RecentState>();
         let view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
+        image_window::check_editor_generation(&window, Some(&image_id))?;
         let current = view
             .current
             .as_ref()
-            .filter(|current| same(current, &image));
+            .filter(|current| current.image.ptr_eq(&image));
         let current_warning = current.and_then(|current| match &current.status {
             ArchiveStatus::Failed(_, error) => Some(format!("截图未暂存：{error}")),
             _ => None,
@@ -1124,7 +1121,7 @@ pub async fn recent_open(app: AppHandle, window: WebviewWindow, id: String) -> R
             .lock()
             .map_err(|_| "Preview state unavailable")?
             .replace(image.clone());
-        if let Err(error) = image_window::prepare_editor(&app, &image, None) {
+        if let Err(error) = image_window::prepare_editor(&app, &image, None, None) {
             *capture
                 .preview
                 .lock()

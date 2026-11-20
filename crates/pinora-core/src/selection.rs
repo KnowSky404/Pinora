@@ -123,10 +123,22 @@ pub struct SelectionInfo {
     pub element_windows: Vec<ElementWindow>,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum CaptureAction {
+    Text,
+    Shape,
+    Redact,
+    Recognize,
+    Save,
+    Pin,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Selection {
     pub start: Point,
     pub end: Point,
+    pub action: Option<CaptureAction>,
 }
 
 pub enum SelectionEvent {
@@ -526,6 +538,29 @@ mod tests {
     }
 
     #[test]
+    fn carries_the_confirming_tool_with_the_selection() {
+        let broker = SelectionBroker::default();
+        let (id, receiver) = broker.start(info()).unwrap();
+        broker.take_info().unwrap();
+        broker.ready(id).unwrap();
+        let selection = serde_json::from_value(serde_json::json!({
+            "start": { "x": 0, "y": 0 },
+            "end": { "x": 5, "y": 5 },
+            "action": "shape"
+        }))
+        .unwrap();
+        broker.finish(id, Some(selection), None).unwrap();
+        assert!(matches!(receiver.recv().unwrap(), SelectionEvent::Ready));
+        assert!(matches!(
+            receiver.recv().unwrap(),
+            SelectionEvent::Finished(Some(Selection {
+                action: Some(CaptureAction::Shape),
+                ..
+            }))
+        ));
+    }
+
+    #[test]
     fn rejects_duplicate_or_stale_selection_events_and_cleans_up() {
         let broker = SelectionBroker::default();
         assert!(broker.take_info().unwrap().is_none());
@@ -538,6 +573,7 @@ mod tests {
             .finish(
                 id,
                 Some(Selection {
+                    action: None,
                     start: Point { x: 0, y: 0 },
                     end: Point { x: 1, y: 1 }
                 }),

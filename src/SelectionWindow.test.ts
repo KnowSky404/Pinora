@@ -125,13 +125,19 @@ it("queries elements only after native readiness and isolates late responses acr
   }
 });
 
-it("shows the frozen screen after release and submits once on confirmation", async () => {
+it("keeps the frozen screen and submits the range and chosen tool only once", async () => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     value: true,
     configurable: true,
   });
   HTMLImageElement.prototype.decode = () => Promise.resolve();
-  native.listen.mockResolvedValue(() => {});
+  let publish!: (event: { payload: { dim: true } }) => void;
+  native.listen.mockImplementation(
+    async (_event: string, listener: typeof publish) => {
+      publish = listener;
+      return () => {};
+    },
+  );
   native.invoke.mockImplementation((command: string) => {
     if (command === "selection_init")
       return Promise.resolve({
@@ -192,11 +198,10 @@ it("shows the frozen screen after release and submits once on confirmation", asy
   );
   expect(container.querySelector(".selection-toolbar")).not.toBeNull();
   await act(async () => {
-    for (const key of ["Enter", "Enter"]) {
-      surface.dispatchEvent(
-        new KeyboardEvent("keydown", { key, bubbles: true }),
-      );
-    }
+    const tool =
+      container.querySelector<HTMLButtonElement>('[aria-label="文字"]')!;
+    tool.click();
+    tool.click();
   });
   expect(
     native.invoke.mock.calls.filter(
@@ -207,7 +212,11 @@ it("shows the frozen screen after release and submits once on confirmation", asy
       "selection_finish",
       {
         sessionId: 7,
-        selection: { start: { x: -2, y: 0 }, end: { x: -1, y: 1 } },
+        selection: {
+          start: { x: -2, y: 0 },
+          end: { x: -1, y: 1 },
+          action: "text",
+        },
         failed: false,
       },
     ],
@@ -222,6 +231,13 @@ it("shows the frozen screen after release and submits once on confirmation", asy
     true,
   );
   expect(container.querySelector(".selection-toolbar")).toBeNull();
+  await act(async () => publish({ payload: { dim: true } }));
+  expect(
+    container.querySelector(".selection-mask path")?.getAttribute("d"),
+  ).toBe("M0 0H4V1H0Z");
+  expect(container.querySelector("img")?.getAttribute("src")).toContain(
+    "first",
+  );
   await act(async () => root.unmount());
   container.remove();
 });

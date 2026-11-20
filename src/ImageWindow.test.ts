@@ -2071,14 +2071,97 @@ it("preserves the screenshot and reports a failed native WebView bounds check", 
   expect(container.querySelector("img")).not.toBeNull();
 });
 
-it("flushes the matching editor for background replacement and leaves a fixed region in place", async () => {
+it("activates the chosen tool after the editor is ready and only drags in move mode", async () => {
+  mockAnnotationCanvas();
+  let finishHandoff!: (action: "text") => void;
+  const handoff = new Promise<"text">((resolve) => {
+    finishHandoff = resolve;
+  });
+  let finishActivation!: () => void;
+  const activation = new Promise<void>((resolve) => {
+    finishActivation = resolve;
+  });
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") return { ...image };
+    if (command === "image_ready") return handoff;
+    if (command === "begin_annotations") return activation;
+    if (command === "drag_image")
+      return {
+        window: [40, 60, 400, 300],
+        image: [0, 0, 200, 100],
+        toolbar: [0, 106, 320, 36],
+      };
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  const photo = container.querySelector("img")!;
+  await act(async () => photo.dispatchEvent(new Event("load")));
+  const surface = container.querySelector<HTMLElement>(".image-window")!;
+  expect(surface.style.visibility).toBe("");
+  expect(surface.hasAttribute("inert")).toBe(true);
+  expect(button("保存").disabled).toBe(true);
+  await act(async () => events.handlers.get("pinora://pin-requested")?.());
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "pin_preview",
+    expect.anything(),
+  );
+  await act(async () => events.handlers.get("pinora://preview-changed")?.());
+  expect(surface.hasAttribute("inert")).toBe(true);
+  await act(async () => finishHandoff("text"));
+  expect(surface.hasAttribute("inert")).toBe(true);
+  expect(button("文字").getAttribute("aria-pressed")).toBe("false");
+  await act(async () => finishActivation());
+  expect(surface.hasAttribute("inert")).toBe(false);
+  expect(button("文字").getAttribute("aria-pressed")).toBe("true");
+  expect(
+    native.invoke.mock.calls.filter(
+      ([command]) => command === "begin_annotations",
+    ),
+  ).toEqual([["begin_annotations", { imageId: "1" }]]);
+  const drag = async (target: Element) => {
+    await act(async () => {
+      target.dispatchEvent(
+        new MouseEvent("pointerdown", {
+          button: 0,
+          clientX: 10,
+          bubbles: true,
+        }),
+      );
+      target.dispatchEvent(
+        new MouseEvent("pointermove", { clientX: 20, bubbles: true }),
+      );
+      target.dispatchEvent(
+        new MouseEvent("pointerup", { clientX: 20, bubbles: true }),
+      );
+    });
+  };
+  const canvas = container.querySelector("canvas")!;
+  canvas.getBoundingClientRect = () =>
+    new DOMRect(0, 0, image.width, image.height);
+  await drag(canvas);
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "drag_image",
+    expect.anything(),
+  );
+  await act(async () => button("移动与选择").click());
+  await drag(photo);
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "drag_image"),
+  ).toEqual([["drag_image", { imageId: "1" }]]);
+  expect(photo.parentElement?.style.width).toBe("50%");
+  await act(async () => photo.dispatchEvent(new Event("load")));
+  expect(button("文字").getAttribute("aria-pressed")).toBe("false");
+});
+
+it("flushes the matching editor for background replacement", async () => {
   mockAnnotationCanvas();
   let failCommit = true;
   native.invoke.mockImplementation(
     async (command: string, args?: { requestId?: string }) => {
       if (command === "commit_annotations" && failCommit)
         throw new Error("无法提交旧标注");
-      if (command === "image_init") return { ...image, region: true };
+      if (command === "image_init") return image;
       if (command === "replacement_ready" && args?.requestId === "stalled")
         return new Promise(() => {});
     },
@@ -2086,17 +2169,6 @@ it("flushes the matching editor for background replacement and leaves a fixed re
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: false })),
   );
-  expect(button("选择和移动标注")).not.toBeNull();
-  const primary = container.querySelector(".image-surface")!;
-  await act(async () => {
-    primary.dispatchEvent(
-      new MouseEvent("pointerdown", { button: 0, clientX: 10, bubbles: true }),
-    );
-    primary.dispatchEvent(
-      new MouseEvent("pointermove", { clientX: 20, bubbles: true }),
-    );
-  });
-  expect(native.invoke).not.toHaveBeenCalledWith("drag_image");
   const replace = events.handlers.get("pinora://replacement-requested") as
     ((event: { payload: [string, string] }) => void) | undefined;
   await act(async () => replace?.({ payload: ["7", "older"] }));

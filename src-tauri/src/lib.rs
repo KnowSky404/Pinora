@@ -176,7 +176,7 @@ async fn capture_region(
             .lock()
             .map_err(|_| "Preview state unavailable")?
             .replace(image.clone());
-        if let Err(error) = image_window::prepare_editor(&app, &image, Some(bounds)) {
+        if let Err(error) = image_window::prepare_editor(&app, &image, Some(bounds), area.action) {
             *preview.lock().map_err(|_| "Preview state unavailable")? = previous;
             return Err(error);
         }

@@ -4,7 +4,7 @@ use pinora_core::{
     capture::CapturedImage,
     output::{decode_preview_reserved, output_path, save, suggested_name, OutputFormat},
 };
-use tauri::{AppHandle, Emitter, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
@@ -60,9 +60,8 @@ pub async fn save_preview(
     let gate = state.gate.clone();
     let saved = state.saved.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = gate
-            .try_lock()
-            .map_err(|_| "A capture is already running")?;
+        let recent = window.state::<crate::recent::RecentState>();
+        let _guard = recent.replacement_gate(&gate)?;
         if window.label() == "editor" {
             crate::image_window::check_editor_generation(&window, image_id.as_deref())?;
         }

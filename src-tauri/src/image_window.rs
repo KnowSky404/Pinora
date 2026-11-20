@@ -10,10 +10,10 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
     capture::{preview_memory, CaptureSource, CapturedImage},
     output::encode_preview_png,
-    selection::Rect,
+    selection::{CaptureAction, Rect},
     window::{
-        editor_can_show, editor_layout, image_size, pin_toolbar_layout, settings_size,
-        EditorLayout, PinZoom,
+        editor_area_covered, editor_can_show, editor_drop_area, editor_layout, image_size,
+        pin_toolbar_layout, settings_size, EditorLayout, PinZoom,
     },
 };
 use serde::Serialize;
@@ -53,6 +53,7 @@ pub struct ImageWindows {
     editor_watchdog: AtomicBool,
     fitting: AtomicBool,
     editor_bounds: Mutex<Option<Rect>>,
+    initial_action: Mutex<Option<CaptureAction>>,
     editor_layout: Mutex<Option<EditorLayout>>,
 }
 
@@ -66,7 +67,6 @@ pub struct ImageResponse {
     error: Option<String>,
     border: crate::settings::SelectionBorder,
     physical_pixels: bool,
-    region: bool,
     annotations: Option<pinora_core::annotation::AnnotationDocument>,
 }
 
@@ -282,6 +282,67 @@ fn create(
     Ok(window)
 }
 
+fn editor_work_bounds(monitor: &tauri::Monitor) -> [f64; 4] {
+    let work = monitor.work_area();
+    let divisor = if cfg!(target_os = "windows") {
+        1.0
+    } else {
+        monitor.scale_factor()
+    };
+    [
+        f64::from(work.position.x) / divisor,
+        f64::from(work.position.y) / divisor,
+        f64::from(work.size.width) / divisor,
+        f64::from(work.size.height) / divisor,
+    ]
+}
+
+fn editor_monitor(monitors: &[tauri::Monitor], area: Rect) -> Option<&tauri::Monitor> {
+    monitors
+        .iter()
+        .map(|monitor| {
+            let divisor = if cfg!(target_os = "windows") {
+                1.0
+            } else {
+                monitor.scale_factor()
+            };
+            let left = f64::from(monitor.position().x) / divisor;
+            let top = f64::from(monitor.position().y) / divisor;
+            let right = left + f64::from(monitor.size().width) / divisor;
+            let bottom = top + f64::from(monitor.size().height) / divisor;
+            let x = area.x as f64;
+            let y = area.y as f64;
+            let width = ((x + f64::from(area.width)).min(right) - x.max(left)).max(0.0);
+            let height = ((y + f64::from(area.height)).min(bottom) - y.max(top)).max(0.0);
+            (monitor, width * height)
+        })
+        .filter(|(_, overlap)| *overlap > 0.0)
+        .max_by(|(_, a), (_, b)| a.total_cmp(b))
+        .map(|(monitor, _)| monitor)
+}
+
+fn place_editor_layout(window: &WebviewWindow, layout: EditorLayout) -> Result<(), String> {
+    let [x, y, width, height] = layout.window;
+    if cfg!(target_os = "windows") {
+        place_physical_window(
+            window,
+            [x.round() as i32, y.round() as i32],
+            [width.round() as u32, height.round() as u32],
+        )
+    } else {
+        window
+            .set_position(tauri::LogicalPosition::new(x, y))
+            .and_then(|()| window.set_size(tauri::LogicalSize::new(width, height)))
+            .map_err(|error| error.to_string())
+    }?;
+    *window
+        .state::<ImageWindows>()
+        .editor_layout
+        .lock()
+        .map_err(|_| "Image layout unavailable")? = Some(layout);
+    Ok(())
+}
+
 fn place(
     app: &AppHandle,
     window: &WebviewWindow,
@@ -303,37 +364,10 @@ fn place(
         let monitors = anchor
             .available_monitors()
             .map_err(|error| error.to_string())?;
-        let work_bounds = |monitor: &tauri::Monitor| {
-            let work = monitor.work_area();
-            let divisor = if cfg!(target_os = "windows") {
-                1.0
-            } else {
-                monitor.scale_factor()
-            };
-            [
-                f64::from(work.position.x) / divisor,
-                f64::from(work.position.y) / divisor,
-                f64::from(work.size.width) / divisor,
-                f64::from(work.size.height) / divisor,
-            ]
-        };
         let monitor = bounds
-            .and_then(|area| {
-                monitors.iter().max_by(|a, b| {
-                    let overlap = |monitor: &tauri::Monitor| {
-                        let [x, y, w, h] = work_bounds(monitor);
-                        ((area.x as f64 + f64::from(area.width)).min(x + w)
-                            - (area.x as f64).max(x))
-                        .max(0.0)
-                            * ((area.y as f64 + f64::from(area.height)).min(y + h)
-                                - (area.y as f64).max(y))
-                            .max(0.0)
-                    };
-                    overlap(a).total_cmp(&overlap(b))
-                })
-            })
+            .and_then(|area| editor_monitor(&monitors, area))
             .unwrap_or(&monitor);
-        let work = work_bounds(monitor);
+        let work = editor_work_bounds(monitor);
         let units = if cfg!(target_os = "windows") {
             monitor.scale_factor()
         } else {
@@ -353,25 +387,7 @@ fn place(
                 height: ((size[1] - 104.0) * units).round().max(1.0) as u32,
             }
         });
-        let layout = editor_layout(area, work, units);
-        let [x, y, width, height] = layout.window;
-        if cfg!(target_os = "windows") {
-            place_physical_window(
-                window,
-                [x.round() as i32, y.round() as i32],
-                [width.round() as u32, height.round() as u32],
-            )
-        } else {
-            window
-                .set_position(tauri::LogicalPosition::new(x, y))
-                .and_then(|()| window.set_size(tauri::LogicalSize::new(width, height)))
-                .map_err(|error| error.to_string())
-        }?;
-        *app.state::<ImageWindows>()
-            .editor_layout
-            .lock()
-            .map_err(|_| "Image layout unavailable")? = Some(layout);
-        return Ok(());
+        return place_editor_layout(window, editor_layout(area, work, units));
     }
     if let Some(area) = bounds {
         if cfg!(target_os = "windows") {
@@ -414,7 +430,7 @@ fn place(
         .map_err(|error| error.to_string())
 }
 
-static EDITOR_CREATION: Mutex<()> = Mutex::new(());
+static EDITOR_GEOMETRY: Mutex<()> = Mutex::new(());
 
 pub fn warm_up(app: &AppHandle) {
     let app = app.clone();
@@ -422,7 +438,7 @@ pub fn warm_up(app: &AppHandle) {
     if std::thread::Builder::new()
         .name("pinora-editor-warmup".into())
         .spawn(move || {
-            let Ok(_guard) = EDITOR_CREATION.lock() else {
+            let Ok(_guard) = EDITOR_GEOMETRY.lock() else {
                 crate::diagnostics::record("editor.warmup.failed");
                 return;
             };
@@ -449,8 +465,9 @@ pub fn prepare_editor(
     app: &AppHandle,
     image: &CapturedImage,
     bounds: Option<Rect>,
+    action: Option<CaptureAction>,
 ) -> Result<(), String> {
-    let _creation = EDITOR_CREATION
+    let _geometry = EDITOR_GEOMETRY
         .lock()
         .map_err(|_| "Editor window unavailable")?;
     if let Some(window) = app.get_webview_window("editor") {
@@ -484,6 +501,10 @@ pub fn prepare_editor(
         .editor_bounds
         .lock()
         .map_err(|_| "Image bounds unavailable")? = bounds;
+    *state
+        .initial_action
+        .lock()
+        .map_err(|_| "Editor action unavailable")? = action;
     crate::diagnostics::record(&format!(
         "capture.editor.prepared image_id={}",
         previous + 1
@@ -645,13 +666,6 @@ pub async fn image_init(window: WebviewWindow) -> Result<Option<ImageResponse>, 
         Ok(Some(ImageResponse {
             border: crate::settings::selection_border(window.app_handle())?,
             physical_pixels: cfg!(target_os = "windows"),
-            region: window.label() == "editor"
-                && window
-                    .state::<ImageWindows>()
-                    .editor_bounds
-                    .lock()
-                    .map_err(|_| "Image bounds unavailable")?
-                    .is_some(),
             layout: if window.label() == "editor" {
                 *window
                     .state::<ImageWindows>()
@@ -695,7 +709,7 @@ pub async fn image_ready(
     image_id: Option<String>,
     failed: Option<bool>,
     viewport: Option<[f64; 5]>,
-) -> Result<(), String> {
+) -> Result<Option<CaptureAction>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = window.state::<CaptureState>();
         let _guard = state.gate.lock().map_err(|_| "Capture state unavailable")?;
@@ -710,7 +724,7 @@ pub async fn image_ready(
                 windows.editor_pending.load(Ordering::Acquire),
                 visible,
             ) {
-                return Ok(());
+                return Ok(None);
             }
             let Some(image_id) = image_id else {
                 if !window.is_visible().map_err(|error| error.to_string())? {
@@ -794,14 +808,22 @@ pub async fn image_ready(
             let windows = window.state::<ImageWindows>();
             let generation = windows.editor_generation.load(Ordering::Acquire);
             crate::diagnostics::record(&format!("editor.shown image_id={generation}"));
-            let _ = windows.editor_pending.compare_exchange(
-                generation,
-                0,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            );
+            let was_pending = windows
+                .editor_pending
+                .compare_exchange(generation, 0, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok();
+            if !failed.unwrap_or(false) {
+                if was_pending && crate::selection::dim(window.app_handle()).is_err() {
+                    let _ = crate::selection::dismiss(window.app_handle());
+                }
+                return Ok(windows
+                    .initial_action
+                    .lock()
+                    .map_err(|_| "Editor action unavailable")?
+                    .take());
+            }
         }
-        Ok(())
+        Ok(None)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -1163,34 +1185,122 @@ pub async fn close_image(
 }
 
 #[tauri::command]
-pub async fn drag_image(window: WebviewWindow) -> Result<(), String> {
+pub async fn drag_image(
+    window: WebviewWindow,
+    image_id: Option<String>,
+) -> Result<Option<EditorLayout>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         image_for(&window)?;
-        if window.label() == "editor"
-            && window
-                .state::<ImageWindows>()
-                .editor_bounds
+        let editor = window.label() == "editor";
+        let geometry = if editor {
+            let guard = EDITOR_GEOMETRY
                 .lock()
-                .map_err(|_| "Image bounds unavailable")?
-                .is_some()
-        {
-            return Err("截图范围已确认。".into());
-        }
+                .map_err(|_| "Editor window unavailable")?;
+            check_editor_generation(&window, image_id.as_deref())?;
+            if !window.is_visible().map_err(|error| error.to_string())? {
+                return Err("截图窗口已关闭。".into());
+            }
+            Some(guard)
+        } else {
+            None
+        };
+        let scale_before = if editor {
+            window.scale_factor().map_err(|error| error.to_string())?
+        } else {
+            1.0
+        };
         window.start_dragging().map_err(|error| error.to_string())?;
-        if !window.label().starts_with("pin-") {
-            return Ok(());
-        }
+        drop(geometry);
         // Native drag APIs differ in whether they return before mouse release.
         for _ in 0..500 {
             if !crate::platform::pointer_is_down() {
-                return snap_pin(&window);
+                if editor {
+                    return fit_dragged_editor(&window, image_id.as_deref(), scale_before);
+                }
+                snap_pin(&window)?;
+                return Ok(None);
             }
             std::thread::sleep(std::time::Duration::from_millis(60));
         }
-        Ok(())
+        Ok(None)
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+fn fit_dragged_editor(
+    window: &WebviewWindow,
+    image_id: Option<&str>,
+    scale_before: f64,
+) -> Result<Option<EditorLayout>, String> {
+    let _geometry = EDITOR_GEOMETRY
+        .lock()
+        .map_err(|_| "Editor window unavailable")?;
+    if check_editor_generation(window, image_id).is_err()
+        || !window.is_visible().map_err(|error| error.to_string())?
+    {
+        return Ok(None);
+    }
+    let windows = window.state::<ImageWindows>();
+    let layout = windows
+        .editor_layout
+        .lock()
+        .map_err(|_| "Image layout unavailable")?
+        .ok_or("Image layout unavailable")?;
+    let size = window.inner_size().map_err(|error| error.to_string())?;
+    let scale = window.scale_factor().map_err(|error| error.to_string())?;
+    let position = window.inner_position().map_err(|error| error.to_string())?;
+    let divisor = if cfg!(target_os = "windows") {
+        1.0
+    } else {
+        scale
+    };
+    let origin = [
+        f64::from(position.x) / divisor,
+        f64::from(position.y) / divisor,
+    ];
+    let area = Rect {
+        x: (origin[0] + layout.image[0]).round() as i64,
+        y: (origin[1] + layout.image[1]).round() as i64,
+        width: layout.image[2].round() as u32,
+        height: layout.image[3].round() as u32,
+    };
+    let monitors = window
+        .available_monitors()
+        .map_err(|error| error.to_string())?;
+    let current = window
+        .current_monitor()
+        .map_err(|error| error.to_string())?;
+    let monitor = editor_monitor(&monitors, area)
+        .or(current.as_ref())
+        .ok_or("Monitor unavailable")?;
+    let work = editor_work_bounds(monitor);
+    let destination_scale = monitor.scale_factor();
+    let mut fitted = editor_drop_area(area, work);
+    if fitted != area && editor_area_covered(area, monitors.iter().map(editor_work_bounds)) {
+        fitted = area;
+    }
+    if area == fitted
+        && scale == scale_before
+        && destination_scale == scale_before
+        && [size.width, size.height]
+            == [
+                (layout.window[2] * divisor).round() as u32,
+                (layout.window[3] * divisor).round() as u32,
+            ]
+        && layout.controls_fit_at(origin, work)
+    {
+        return Ok(None);
+    }
+
+    let units = if cfg!(target_os = "windows") {
+        destination_scale
+    } else {
+        1.0
+    };
+    let moved = editor_layout(fitted, work, units);
+    place_editor_layout(window, moved)?;
+    Ok(Some(moved))
 }
 
 #[tauri::command]
@@ -1448,9 +1558,8 @@ pub async fn pin_preview(
 ) -> Result<(), String> {
     let gate = state.gate.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = gate
-            .try_lock()
-            .map_err(|_| "A capture or output is already running")?;
+        let recent = window.state::<crate::recent::RecentState>();
+        let _guard = recent.replacement_gate(&gate)?;
         if crate::lifecycle::is_quitting(&app) {
             return Err("The application is exiting".into());
         }
@@ -1690,7 +1799,7 @@ pub async fn open_preview(app: AppHandle) -> Result<(), String> {
             .editor_bounds
             .lock()
             .map_err(|_| "Image bounds unavailable")?;
-        prepare_editor(&app, &image, bounds)?;
+        prepare_editor(&app, &image, bounds, None)?;
         app.emit_to("editor", "pinora://preview-changed", ())
             .map_err(|error| error.to_string())
     })

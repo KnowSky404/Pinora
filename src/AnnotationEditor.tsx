@@ -10,6 +10,7 @@ import {
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { IconButton } from "./IconButton";
+import { captureActions } from "./captureActions";
 import {
   addAnnotation,
   annotationBounds,
@@ -32,6 +33,7 @@ export type AnnotationHandle = {
   flush: () => Promise<void>;
   prepare: () => void;
   deselect: () => void;
+  activate: (tool: AnnotationTool) => Promise<void>;
 };
 type TextEdit = { id: number; index: number | null; annotation: Annotation };
 type Gesture = {
@@ -42,7 +44,7 @@ type Gesture = {
 };
 const SHAPES = [
   ["line", "直线", "M4 20 20 4"],
-  ["arrow", "箭头", "M4 20 20 4 M8 4h12v12"],
+  ["arrow", "箭头", captureActions.shape.path],
   ["rectangle", "方框", "M4 5h16v14H4z"],
   ["ellipse", "椭圆", "M12 4a10 8 0 1 0 0 16 10 8 0 1 0 0-16"],
 ] as const;
@@ -70,7 +72,6 @@ export const AnnotationEditor = forwardRef<
       width: number;
       height: number;
       pngBase64: string;
-      region?: boolean;
     };
     source: RefObject<HTMLImageElement | null>;
     controls: HTMLElement | null;
@@ -237,7 +238,7 @@ export const AnnotationEditor = forwardRef<
   };
   const activate = (next: AnnotationTool) => {
     finishText();
-    void begin()
+    return begin()
       .then(() => {
         setTool(next);
         setSelected(null);
@@ -313,6 +314,7 @@ export const AnnotationEditor = forwardRef<
 
   useImperativeHandle(ref, () => ({
     deselect,
+    activate,
     prepare: () => {
       if (
         currentAnnotations(historyRef.current).length > 0 ||
@@ -710,7 +712,7 @@ export const AnnotationEditor = forwardRef<
         createPortal(
           <>
             <IconButton
-              label={image.region ? "选择和移动标注" : "移动与选择"}
+              label="移动与选择"
               path="m12 2 3 3h-2v6h6V9l3 3-3 3v-2h-6v6h2l-3 3-3-3h2v-6H5v2l-3-3 3-3v2h6V5H9z"
               disabled={busy}
               aria-pressed={tool === "move"}
@@ -721,15 +723,14 @@ export const AnnotationEditor = forwardRef<
               }}
             />
             <IconButton
-              label="文字"
-              path="M4 5V3h16v2 M12 3v18 M8 21h8"
+              {...captureActions.text}
               disabled={busy}
               aria-pressed={tool === "text"}
               aria-expanded={tool === "text"}
               onClick={() => activate(tool === "text" ? "move" : "text")}
             />
             <IconButton
-              label="形状"
+              label={captureActions.shape.label}
               path={SHAPES.find(([value]) => value === shape)![2]}
               disabled={busy}
               aria-pressed={shapeActive}
@@ -737,8 +738,7 @@ export const AnnotationEditor = forwardRef<
               onClick={() => activate(shapeActive ? "move" : shape)}
             />
             <IconButton
-              label="打码"
-              path="M3 3h6v6H3z M15 3h6v6h-6z M9 9h6v6H9z M3 15h6v6H3z M15 15h6v6h-6z"
+              {...captureActions.redact}
               disabled={busy}
               aria-pressed={effectActive}
               aria-expanded={effectActive}

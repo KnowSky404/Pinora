@@ -158,6 +158,20 @@ pub fn dismiss(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// The result window now covers the selected pixels with its own image.
+pub fn dim(app: &AppHandle) -> Result<(), String> {
+    #[derive(Clone, Serialize)]
+    struct DimSelection {
+        dim: bool,
+    }
+    if let Some(window) = app.get_webview_window("selection") {
+        window
+            .emit("pinora://selection-session", DimSelection { dim: true })
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 /// Runs on the capture worker, never on the native event-loop thread.
 pub fn wait_for_clear(app: &AppHandle) -> Result<(), String> {
     let reservation = RESERVATION

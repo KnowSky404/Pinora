@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import "./selection.css";
 import type { SelectionBorder } from "./contracts";
+import {
+  captureActionOrder,
+  captureActions,
+  type CaptureAction,
+} from "./captureActions";
+import { IconButton } from "./IconButton";
 
 export interface Point {
   x: number;
@@ -18,11 +24,12 @@ interface Props {
   windows?: DesktopRect[];
   initialCursor: Point;
   detectElements?: (point: Point) => Promise<DesktopRect[]>;
-  onConfirm: (start: Point, end: Point) => void;
+  onConfirm: (start: Point, end: Point, action?: CaptureAction) => void;
   onCancel: () => void;
   error?: string;
   border?: SelectionBorder;
   locked?: boolean;
+  dimmed?: boolean;
   pixelRatio?: number;
 }
 
@@ -91,6 +98,7 @@ export function SelectionOverlay({
   error,
   border,
   locked = false,
+  dimmed = false,
   pixelRatio,
 }: Props) {
   const surface = useRef<HTMLDivElement>(null);
@@ -161,8 +169,12 @@ export function SelectionOverlay({
         }
       : null;
   const valid = selection !== null && containsPixels(selection, displays);
+  const toolbarVisible =
+    valid &&
+    state.anchor &&
+    (state.adjusting ? !state.dragging : state.dragging);
   const toolbarDisplay =
-    selection && state.adjusting
+    selection && toolbarVisible
       ? (displays.find((display) =>
           contains(display, {
             x: selection.x + selection.width - 1,
@@ -170,11 +182,19 @@ export function SelectionOverlay({
           }),
         ) ?? displays.find((display) => containsPixels(selection, [display])))
       : undefined;
+  const toolbarWidth = Math.min(
+    260,
+    (toolbarDisplay?.width ?? desktop.width) / (pixelRatio ?? 1),
+  );
+  // A row contains 26px buttons with 2px gaps and 10px of horizontal padding/borders.
+  const buttonsPerRow = Math.max(1, Math.floor((toolbarWidth - 8) / 28));
+  const toolbarOffset =
+    28 * Math.ceil((captureActionOrder.length + 3) / buttonsPerRow) + 14;
   const toolbarBelow =
     selection &&
     toolbarDisplay &&
     toolbarDisplay.y + toolbarDisplay.height - selection.y - selection.height >=
-      46 * (pixelRatio ?? 1);
+      toolbarOffset * (pixelRatio ?? 1);
   const helpDisplay =
     displays.find(
       (display) =>
@@ -370,11 +390,12 @@ export function SelectionOverlay({
     return { ...current.current, anchor: start, cursor: end };
   }
 
-  function confirm() {
+  function confirm(action?: CaptureAction) {
     const { anchor, cursor, adjusting, dragging } = current.current;
-    if (adjusting && !dragging && anchor) {
+    if (!locked && adjusting && !dragging && anchor) {
       surface.current?.focus();
-      onConfirm(anchor, cursor);
+      if (action) onConfirm(anchor, cursor, action);
+      else onConfirm(anchor, cursor);
     }
   }
 
@@ -632,7 +653,7 @@ export function SelectionOverlay({
           fillRule="evenodd"
           d={
             `M0 0H${desktop.width}V${desktop.height}H0Z` +
-            (valid && selection
+            (valid && selection && !dimmed
               ? `M${selection.x - desktop.x} ${selection.y - desktop.y}h${selection.width}v${selection.height}h${-selection.width}Z`
               : "")
           }
@@ -649,7 +670,7 @@ export function SelectionOverlay({
         }}
       >
         {state.adjusting
-          ? "拖动框内或用方向键移动选区，拖动框外重新框选。Enter 确认，Esc 取消。"
+          ? "拖动框内或用方向键移动选区，拖动框外重新框选。点击工具或按 Enter 确认，Esc 取消。"
           : detectElements
             ? "拖动框选，或单击选中元素/窗口。滚轮或 1/2 切换层级，Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"
             : "拖动框选，或单击选中窗口。Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"}
@@ -683,26 +704,45 @@ export function SelectionOverlay({
           }}
         >
           <div
-            className="selection-toolbar"
+            className="selection-toolbar image-toolbar"
             role="toolbar"
             aria-label="选区操作栏"
+            data-above={!toolbarBelow}
             onPointerDown={(event) => event.stopPropagation()}
             style={{
-              left: `clamp(0px, calc(${((selection.x + selection.width - toolbarDisplay.x) / toolbarDisplay.width) * 100}% - 212px), calc(100% - 212px))`,
+              left: `clamp(0px, calc(${((selection.x + selection.width - toolbarDisplay.x) / toolbarDisplay.width) * 100}% - var(--selection-toolbar-width)), calc(100% - var(--selection-toolbar-width)))`,
               top: toolbarBelow
                 ? `calc(${((selection.y + selection.height - toolbarDisplay.y) / toolbarDisplay.height) * 100}% + 6px)`
-                : `max(0px, calc(${((selection.y - toolbarDisplay.y) / toolbarDisplay.height) * 100}% - 46px))`,
+                : `max(0px, calc(${((selection.y - toolbarDisplay.y) / toolbarDisplay.height) * 100}% - ${toolbarOffset}px))`,
             }}
           >
-            <button type="button" onClick={reselect}>
-              重选
-            </button>
-            <button type="button" onClick={cancel}>
-              取消
-            </button>
-            <button type="button" className="primary" onClick={confirm}>
-              确认选区
-            </button>
+            {captureActionOrder.map((action) => (
+              <IconButton
+                key={action}
+                {...captureActions[action]}
+                disabled={state.dragging}
+                onClick={() => confirm(action)}
+              />
+            ))}
+            <IconButton
+              label="确认选区"
+              className="primary"
+              path="m5 12 4 4L19 6"
+              disabled={state.dragging}
+              onClick={() => confirm()}
+            />
+            <IconButton
+              label="重选"
+              path="M9 4H4v5 M15 4h5v5 M20 15v5h-5 M4 15v5h5"
+              disabled={state.dragging}
+              onClick={reselect}
+            />
+            <IconButton
+              label="取消"
+              path="m6 6 12 12M18 6 6 18"
+              disabled={state.dragging}
+              onClick={cancel}
+            />
           </div>
         </div>
       )}

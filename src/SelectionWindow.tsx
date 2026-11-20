@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { SelectionBorder } from "./contracts";
+import type { CaptureAction } from "./captureActions";
 import {
   SelectionOverlay,
   type DesktopRect,
@@ -23,6 +24,7 @@ export function SelectionWindow() {
   const [info, setInfo] = useState<SelectionInfo>();
   const [error, setError] = useState("");
   const [clearToken, setClearToken] = useState<string>();
+  const [dimmed, setDimmed] = useState(false);
   useEffect(() => {
     if (!info && clearToken) {
       // Effects run after React has removed the previous session's image elements.
@@ -51,27 +53,31 @@ export function SelectionWindow() {
         if (active) setError(String(cause));
       }
     }
-    const subscription = listen<number | { clearToken: string }>(
-      "pinora://selection-session",
-      ({ payload }) => {
-        if (!active) return;
-        if (typeof payload !== "number") {
-          expected = null;
-          currentSession = undefined;
-          setInfo(undefined);
-          setClearToken(payload.clearToken);
-          setError("");
+    const subscription = listen<
+      number | { clearToken: string } | { dim: true }
+    >("pinora://selection-session", ({ payload }) => {
+      if (!active) return;
+      if (typeof payload !== "number") {
+        if ("dim" in payload) {
+          if (currentSession !== undefined) setDimmed(true);
           return;
         }
-        expected = payload;
-        if (payload === currentSession) return;
+        expected = null;
         currentSession = undefined;
         setInfo(undefined);
-        setClearToken(undefined);
+        setClearToken(payload.clearToken);
         setError("");
-        void load();
-      },
-    );
+        return;
+      }
+      expected = payload;
+      if (payload === currentSession) return;
+      currentSession = undefined;
+      setDimmed(false);
+      setInfo(undefined);
+      setClearToken(undefined);
+      setError("");
+      void load();
+    });
     void subscription
       .then(() => {
         if (active) void load();
@@ -85,13 +91,19 @@ export function SelectionWindow() {
     };
   }, []);
   return info ? (
-    <SelectionSession key={info.sessionId} info={info} />
+    <SelectionSession key={info.sessionId} info={info} dimmed={dimmed} />
   ) : (
     <p role="status">{error || "正在准备截图…"}</p>
   );
 }
 
-function SelectionSession({ info }: { info: SelectionInfo }) {
+function SelectionSession({
+  info,
+  dimmed,
+}: {
+  info: SelectionInfo;
+  dimmed: boolean;
+}) {
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [selectionReady, setSelectionReady] = useState(false);
@@ -111,7 +123,7 @@ function SelectionSession({ info }: { info: SelectionInfo }) {
   );
   const finished = useRef(false);
   function finish(
-    selection: { start: Point; end: Point } | null,
+    selection: { start: Point; end: Point; action?: CaptureAction } | null,
     failed = false,
   ) {
     if (finished.current) return;
@@ -231,10 +243,13 @@ function SelectionSession({ info }: { info: SelectionInfo }) {
           info.elementDetection && selectionReady ? detectElements : undefined
         }
         onCancel={() => finish(null)}
-        onConfirm={(start, end) => finish({ start, end })}
+        onConfirm={(start, end, action) =>
+          finish({ start, end, ...(action && { action }) })
+        }
         error={error}
         border={info.border}
         locked={submitted}
+        dimmed={dimmed}
       />
     </>
   );

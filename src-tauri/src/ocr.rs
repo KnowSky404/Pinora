@@ -12,10 +12,8 @@ pub async fn recognize_text(
             return Err("Invalid image window".into());
         }
         let state = window.state::<CaptureState>();
-        let _guard = state
-            .gate
-            .try_lock()
-            .map_err(|_| "正在处理图片，请稍后重试。")?;
+        let recent = window.state::<crate::recent::RecentState>();
+        let _guard = recent.replacement_gate(&state.gate)?;
         if window.label() == "editor" {
             image_window::check_editor_generation(&window, image_id.as_deref())?;
         }

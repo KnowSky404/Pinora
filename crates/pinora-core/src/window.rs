@@ -11,6 +11,21 @@ pub struct EditorLayout {
     pub vertical: bool,
 }
 
+impl EditorLayout {
+    pub fn controls_fit_at(self, origin: [f64; 2], work: [f64; 4]) -> bool {
+        [self.toolbar, self.panel]
+            .into_iter()
+            .all(|[x, y, width, height]| {
+                let left = origin[0] + x;
+                let top = origin[1] + y;
+                left >= work[0]
+                    && top >= work[1]
+                    && left + width <= work[0] + work[2]
+                    && top + height <= work[1] + work[3]
+            })
+    }
+}
+
 /// The native event loop serializes focus and settings updates to this override.
 #[derive(Default)]
 pub struct FocusPriority(std::sync::atomic::AtomicU8);
@@ -57,6 +72,63 @@ impl FocusPriority {
 /// A dismissed result must ignore queued readiness notifications from its old WebView image.
 pub fn editor_can_show(generation: u64, pending: u64, visible: bool) -> bool {
     visible || (pending != 0 && pending == generation)
+}
+
+pub fn editor_area_covered(area: Rect, work_areas: impl IntoIterator<Item = [f64; 4]>) -> bool {
+    let left = area.x as f64;
+    let top = area.y as f64;
+    let right = left + f64::from(area.width);
+    let bottom = top + f64::from(area.height);
+    let mut edges = vec![left, right];
+    let mut covering: Vec<_> = work_areas
+        .into_iter()
+        .filter_map(|[x, y, width, height]| {
+            let clipped = [
+                x.max(left),
+                y.max(top),
+                (x + width).min(right),
+                (y + height).min(bottom),
+            ];
+            (clipped[0] < clipped[2] && clipped[1] < clipped[3]).then(|| {
+                edges.extend([clipped[0], clipped[2]]);
+                clipped
+            })
+        })
+        .collect();
+    edges.sort_unstable_by(f64::total_cmp);
+    edges.dedup();
+    covering.sort_unstable_by(|a, b| a[1].total_cmp(&b[1]));
+    edges.windows(2).all(|band| {
+        let mut covered = top;
+        for &[x1, y1, x2, y2] in &covering {
+            if y1 > covered {
+                break;
+            }
+            if x1 <= band[0] && x2 >= band[1] {
+                covered = covered.max(y2);
+            }
+        }
+        covered >= bottom
+    })
+}
+
+pub fn editor_drop_area(area: Rect, work: [f64; 4]) -> Rect {
+    let fit = |position: i64, size: u32, start: f64, extent: f64| {
+        let end = start + extent - f64::from(size);
+        // A large image can pan between its edges while covering the work area.
+        let first = start.min(end).ceil() as i64;
+        let last = start.max(end).floor() as i64;
+        if first <= last {
+            position.clamp(first, last)
+        } else {
+            start.round() as i64
+        }
+    };
+    Rect {
+        x: fit(area.x, area.width, work[0], work[2]),
+        y: fit(area.y, area.height, work[1], work[3]),
+        ..area
+    }
 }
 
 /// All coordinates use the capture desktop's units (pixels on Windows, points on macOS).
@@ -491,6 +563,81 @@ mod tests {
         assert!(!editor_can_show(4, 3, false));
         assert!(!editor_can_show(0, 0, false));
         assert!(editor_can_show(4, 4, false));
+    }
+
+    #[test]
+    fn editor_preserves_a_drop_across_contiguous_work_areas() {
+        let area = Rect {
+            x: -12,
+            y: 32,
+            width: 24,
+            height: 20,
+        };
+        let left = [-960.0, 0.0, 960.0, 540.0];
+        let right = [0.0, 0.0, 960.0, 540.0];
+        assert!(editor_area_covered(area, [left, right]));
+        assert!(!editor_area_covered(area, [left, [1.0, 0.0, 960.0, 540.0]]));
+        assert!(!editor_area_covered(
+            area,
+            [left, [0.0, 40.0, 960.0, 540.0]]
+        ));
+    }
+
+    #[test]
+    fn editor_keeps_a_dropped_image_visible_where_it_fits() {
+        let work = [-960.0, 20.0, 960.0, 550.0];
+        let image = Rect {
+            x: -5,
+            y: 0,
+            width: 120,
+            height: 600,
+        };
+        let fitted = editor_drop_area(image, work);
+        assert_eq!(fitted, Rect { x: -120, ..image });
+        assert_eq!(
+            editor_drop_area(Rect { y: -400, ..image }, work),
+            Rect {
+                x: -120,
+                y: -30,
+                ..image
+            }
+        );
+        assert_eq!(
+            editor_drop_area(
+                Rect {
+                    height: 100,
+                    ..image
+                },
+                work
+            ),
+            Rect {
+                x: -120,
+                y: 20,
+                height: 100,
+                ..image
+            }
+        );
+    }
+
+    #[test]
+    fn editor_detects_controls_offscreen_after_a_same_scale_drag() {
+        let work = [0.0, 0.0, 1920.0, 1040.0];
+        let area = Rect {
+            x: 400,
+            y: 200,
+            width: 300,
+            height: 160,
+        };
+        let before = editor_layout(area, work, 1.0);
+        assert!(before.controls_fit_at([before.window[0], before.window[1]], work));
+        let moved = Rect { y: 870, ..area };
+        assert!(
+            !before.controls_fit_at([before.window[0], moved.y as f64 - before.image[1]], work,)
+        );
+        let after = editor_layout(moved, work, 1.0);
+        assert!(after.controls_fit_at([after.window[0], after.window[1]], work));
+        assert_eq!(after.window[1] + after.image[1], moved.y as f64);
+        assert_eq!(after.image[2..], before.image[2..]);
     }
 
     #[test]

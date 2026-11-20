@@ -19,10 +19,8 @@ use crate::{image_window, lifecycle, recent, CaptureState};
 pub async fn begin_annotations(window: WebviewWindow, image_id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = window.state::<CaptureState>();
-        let _gate = state
-            .gate
-            .try_lock()
-            .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+        let recent = window.state::<recent::RecentState>();
+        let _gate = recent.replacement_gate(&state.gate)?;
         image_window::validate_annotation_window(&window, &image_id)?;
         if lifecycle::is_quitting(window.app_handle())
             || !window.is_visible().map_err(|error| error.to_string())?

@@ -8,6 +8,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { IconButton } from "./IconButton";
+import { captureActions, type CaptureAction } from "./captureActions";
 import type { AnnotationDocument } from "./annotation";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -30,7 +31,6 @@ type ImageCapture = Capture & {
   layout?: ImageLayout | null;
   border?: SelectionBorder;
   physicalPixels?: boolean;
-  region?: boolean;
   annotations?: AnnotationDocument;
 };
 
@@ -140,6 +140,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [settingsControls, setSettingsControls] =
     useState<HTMLDivElement | null>(null);
   const [preparing, setPreparing] = useState(true);
+  const [handoff, setHandoff] = useState(false);
   const [annotationControls, setAnnotationControls] =
     useState<HTMLDivElement | null>(null);
   const annotations = useRef<AnnotationHandle>(null);
@@ -160,7 +161,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [zoomPercent, setZoomPercent] = useState<number>();
   const [zoomVisible, setZoomVisible] = useState(false);
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [operationBusy, setBusy] = useState(false);
+  const busy = handoff || operationBusy;
   const [canSkipCopy, setCanSkipCopy] = useState(false);
   const [retry, setRetry] = useState(0);
   const [imageId, setImageId] = useState<string | null>(null);
@@ -228,28 +230,47 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       setMessage("已复制文字。");
     }, setOcrError);
 
-  const recognize = () =>
-    void run(async () => {
-      const requested = currentId.current;
-      const sequence = ++ocrSequence.current;
-      setOcrError("");
-      setOcrOpen(true);
-      setPinSettingsOpen(false);
-      setOcr(undefined);
-      await flushAnnotations();
-      annotations.current?.deselect();
-      const result = await invoke<{ text: string }>("recognize_text", {
-        imageId: requested,
-      });
-      if (
-        !mounted.current ||
-        currentId.current !== requested ||
-        ocrSequence.current !== sequence
-      )
-        return;
-      setOcr({ imageId: requested, text: result.text });
-      if (!result.text) setMessage("未识别到文字，可放大原始内容后重新截图。");
-    }, setOcrError);
+  const recognize = useCallback(
+    () =>
+      void run(async () => {
+        const requested = currentId.current;
+        const sequence = ++ocrSequence.current;
+        setOcrError("");
+        setOcrOpen(true);
+        setPinSettingsOpen(false);
+        setOcr(undefined);
+        await flushAnnotations();
+        annotations.current?.deselect();
+        const result = await invoke<{ text: string }>("recognize_text", {
+          imageId: requested,
+        });
+        if (
+          !mounted.current ||
+          currentId.current !== requested ||
+          ocrSequence.current !== sequence
+        )
+          return;
+        setOcr({ imageId: requested, text: result.text });
+        if (!result.text)
+          setMessage("未识别到文字，可放大原始内容后重新截图。");
+      }, setOcrError),
+    [flushAnnotations, run],
+  );
+
+  const save = useCallback(
+    () =>
+      void run(async () => {
+        await flushAnnotations();
+        if (
+          await invoke<boolean>("save_preview", {
+            imageId: currentId.current,
+            timestamp: saveTimestamp(),
+          })
+        )
+          setMessage("图片已保存。");
+      }),
+    [flushAnnotations, run],
+  );
 
   const close = useCallback(
     (skipCopy = false) =>
@@ -443,102 +464,146 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     };
   }, [pinned, image?.physicalPixels, image?.imageId]);
 
-  const ready = useCallback((imageId: string | null, failed = false) => {
-    const expected = currentImage.current;
-    if (
-      !failed &&
-      expected &&
-      ((shownImage.current?.imageId === expected.imageId &&
-        shownImage.current?.pngBase64 === expected.pngBase64) ||
-        readyInFlight.current === expected)
-    )
-      return;
-    readyInFlight.current = expected;
-    void (async () => {
-      if (!failed && expected) {
-        const original = picture.current;
-        if (!original) throw new Error("截图尚未解码完成，请重试。");
-        await original.decode();
-        if (!mounted.current || currentImage.current !== expected) return;
-        if (
-          original.naturalWidth !== expected.width ||
-          original.naturalHeight !== expected.height
-        )
-          throw new Error("截图原始尺寸与解码图片不一致，请重新打开截图。");
-        if (
-          expected.physicalPixels &&
-          appliedRatio.current !== window.devicePixelRatio
-        ) {
-          appliedRatio.current = window.devicePixelRatio;
-          flushSync(() => setPixelRatio(window.devicePixelRatio));
+  const pin = useCallback(
+    () =>
+      void run(async () => {
+        await flushAnnotations();
+        if (pinned) {
+          await setPinToolbar(false);
+        } else {
+          await invoke("pin_preview", { imageId: currentId.current });
         }
-        annotations.current?.prepare();
-        if (expected.physicalPixels && expected.layout) {
-          const layout = expected.layout;
-          await invoke("image_prepare", { imageId: expected.imageId });
+      }),
+    [flushAnnotations, pinned, run, setPinToolbar],
+  );
+
+  const ready = useCallback(
+    (imageId: string | null, failed = false) => {
+      const expected = currentImage.current;
+      if (
+        !failed &&
+        expected &&
+        ((shownImage.current?.imageId === expected.imageId &&
+          shownImage.current?.pngBase64 === expected.pngBase64) ||
+          readyInFlight.current === expected)
+      )
+        return;
+      readyInFlight.current = expected;
+      void (async () => {
+        if (!failed && expected) {
+          const original = picture.current;
+          if (!original) throw new Error("截图尚未解码完成，请重试。");
+          await original.decode();
           if (!mounted.current || currentImage.current !== expected) return;
-          const deadline = performance.now() + 2000;
-          while (mounted.current && currentImage.current === expected) {
-            const ratio = window.devicePixelRatio;
-            if (appliedRatio.current !== ratio) {
-              flushSync(() => setPixelRatio(ratio));
-              appliedRatio.current = ratio;
+          if (
+            original.naturalWidth !== expected.width ||
+            original.naturalHeight !== expected.height
+          )
+            throw new Error("截图原始尺寸与解码图片不一致，请重新打开截图。");
+          if (
+            expected.physicalPixels &&
+            appliedRatio.current !== window.devicePixelRatio
+          ) {
+            appliedRatio.current = window.devicePixelRatio;
+            flushSync(() => setPixelRatio(window.devicePixelRatio));
+          }
+          annotations.current?.prepare();
+          if (expected.physicalPixels && expected.layout) {
+            const layout = expected.layout;
+            await invoke("image_prepare", { imageId: expected.imageId });
+            if (!mounted.current || currentImage.current !== expected) return;
+            const deadline = performance.now() + 2000;
+            while (mounted.current && currentImage.current === expected) {
+              const ratio = window.devicePixelRatio;
+              if (appliedRatio.current !== ratio) {
+                flushSync(() => setPixelRatio(ratio));
+                appliedRatio.current = ratio;
+              }
+              const bounds = original.getBoundingClientRect();
+              // image_prepare verifies native window/WebView bounds; CSS viewport rounding is not physical geometry.
+              const tolerance = 1;
+              if (
+                window.devicePixelRatio === ratio &&
+                Math.abs(bounds.width * ratio - layout.image[2]) <= tolerance &&
+                Math.abs(bounds.height * ratio - layout.image[3]) <= tolerance
+              )
+                break;
+              if (performance.now() >= deadline)
+                throw new Error(
+                  `截图显示比例尚未稳定，请重新打开截图。 viewport=${window.innerWidth}x${window.innerHeight} DPR=${ratio} image=${bounds.width}x${bounds.height} expected=${layout.window[2]}x${layout.window[3]}/${layout.image[2]}x${layout.image[3]}`,
+                );
+              // Hidden WebViews may pause rAF; retry only an actual layout mismatch.
+              await new Promise((resolve) => setTimeout(resolve, 16));
             }
-            const bounds = original.getBoundingClientRect();
-            // image_prepare verifies native window/WebView bounds; CSS viewport rounding is not physical geometry.
-            const tolerance = 1;
-            if (
-              window.devicePixelRatio === ratio &&
-              Math.abs(bounds.width * ratio - layout.image[2]) <= tolerance &&
-              Math.abs(bounds.height * ratio - layout.image[3]) <= tolerance
-            )
-              break;
-            if (performance.now() >= deadline)
-              throw new Error(
-                `截图显示比例尚未稳定，请重新打开截图。 viewport=${window.innerWidth}x${window.innerHeight} DPR=${ratio} image=${bounds.width}x${bounds.height} expected=${layout.window[2]}x${layout.window[3]}/${layout.image[2]}x${layout.image[3]}`,
-              );
-            // Hidden WebViews may pause rAF; retry only an actual layout mismatch.
-            await new Promise((resolve) => setTimeout(resolve, 16));
           }
         }
-      }
-      if (!mounted.current || (expected && currentImage.current !== expected))
-        return;
-      flushSync(() => setPreparing(false));
-      await invoke("image_ready", {
-        imageId,
-        ...(failed && { failed: true }),
-      });
-      shownImage.current = expected;
-      if (mounted.current && currentImage.current === expected)
-        surface.current?.focus({ preventScroll: true });
-    })()
-      .catch((cause: unknown) => {
-        if (mounted.current && currentId.current === imageId) {
+        if (!mounted.current || (expected && currentImage.current !== expected))
+          return;
+        flushSync(() => {
+          setHandoff(true);
           setPreparing(false);
-          setError(String(cause));
-          setCanSkipCopy(imageId !== null);
-          if (!failed)
-            void invoke("image_ready", {
-              imageId,
-              failed: true,
-              ...(expected?.physicalPixels && {
-                viewport: [
-                  window.innerWidth,
-                  window.innerHeight,
-                  window.devicePixelRatio,
-                  picture.current?.getBoundingClientRect().width ?? 0,
-                  picture.current?.getBoundingClientRect().height ?? 0,
-                ],
-              }),
-            }).catch(() => {});
+        });
+        const action = await invoke<CaptureAction | null>("image_ready", {
+          imageId,
+          ...(failed && { failed: true }),
+        });
+        if (!mounted.current || currentId.current !== imageId) return;
+        shownImage.current = expected;
+        if (!failed && expected) {
+          switch (action) {
+            case "text":
+              await annotations.current?.activate("text");
+              break;
+            case "shape":
+              await annotations.current?.activate("arrow");
+              break;
+            case "redact":
+              await annotations.current?.activate("mosaic");
+              break;
+            case "recognize":
+              recognize();
+              break;
+            case "save":
+              save();
+              break;
+            case "pin":
+              pin();
+              break;
+          }
         }
-      })
-      .finally(() => {
-        if (readyInFlight.current === expected)
-          readyInFlight.current = undefined;
-      });
-  }, []);
+        if (!mounted.current || currentId.current !== imageId) return;
+        flushSync(() => setHandoff(false));
+        surface.current?.focus({ preventScroll: true });
+      })()
+        .catch((cause: unknown) => {
+          if (mounted.current && currentId.current === imageId) {
+            setPreparing(false);
+            setHandoff(false);
+            setError(String(cause));
+            setCanSkipCopy(imageId !== null);
+            if (!failed)
+              void invoke("image_ready", {
+                imageId,
+                failed: true,
+                ...(expected?.physicalPixels && {
+                  viewport: [
+                    window.innerWidth,
+                    window.innerHeight,
+                    window.devicePixelRatio,
+                    picture.current?.getBoundingClientRect().width ?? 0,
+                    picture.current?.getBoundingClientRect().height ?? 0,
+                  ],
+                }),
+              }).catch(() => {});
+          }
+        })
+        .finally(() => {
+          if (readyInFlight.current === expected)
+            readyInFlight.current = undefined;
+        });
+    },
+    [pin, recognize, save],
+  );
 
   const refreshRecent = useCallback(
     (imageId: string | null) => {
@@ -591,10 +656,20 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     const feedbackRequests = recentSequence;
     async function load() {
       const current = ++sequence;
-      if (!pinned) flushSync(() => setPreparing(true));
       try {
         const result = await invoke<ImageInit>("image_init");
         if (active && current === sequence) {
+          const loaded = currentImage.current;
+          if (
+            result &&
+            typeof result.error !== "string" &&
+            loaded &&
+            loaded.imageId === result.imageId &&
+            loaded.pngBase64 === result.pngBase64
+          )
+            return;
+          if (!pinned) setPreparing(true);
+          setHandoff(false);
           if (result === null) {
             setImageId(null);
             setImage(undefined);
@@ -642,7 +717,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     const unlisten = listen("pinora://preview-changed", () => void load());
     const unlistenClose = pinned
       ? undefined
-      : listen("pinora://close-requested", () => close());
+      : listen("pinora://close-requested", () => {
+          if (!readyInFlight.current) close();
+        });
     const unlistenReplacement = pinned
       ? undefined
       : listen<[string, string]>(
@@ -672,7 +749,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             const showError = (error: string) => {
               if (active && currentId.current === imageId) setError(error);
             };
-            if (working.current || currentId.current !== imageId) {
+            if (
+              readyInFlight.current ||
+              working.current ||
+              currentId.current !== imageId
+            ) {
               void reply("上一张截图仍在处理，请稍后重试。").catch(showError);
               return;
             }
@@ -690,10 +771,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     const unlistenPin = pinned
       ? undefined
       : listen("pinora://pin-requested", () => {
-          void run(async () => {
-            await flushAnnotations();
-            await invoke("pin_preview", { imageId: currentId.current });
-          });
+          if (!readyInFlight.current) pin();
         });
     const unlistenRecent = pinned
       ? undefined
@@ -727,7 +805,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       void unlistenPin?.then((stop) => stop()).catch(() => {});
       void unlistenReplacement?.then((stop) => stop()).catch(() => {});
     };
-  }, [close, pinned, ready, refreshRecent, retry, run, flushAnnotations]);
+  }, [close, pin, pinned, ready, refreshRecent, retry, run, flushAnnotations]);
 
   return (
     <div
@@ -747,6 +825,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           ? "贴图，拖动移动，滚轮缩放，双击空白或 Esc 关闭，右键打开操作栏，双击标注编辑"
           : "截图操作"
       }
+      aria-busy={handoff}
+      inert={handoff}
       onClickCapture={(event) => {
         if ((event.target as HTMLElement).closest(".annotation-primary")) {
           ++ocrSequence.current;
@@ -755,6 +835,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         }
       }}
       onKeyDown={(event) => {
+        if (handoff) return;
         if (
           (event.target as HTMLElement).closest(
             "input,textarea,select,[contenteditable=true]",
@@ -797,7 +878,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }}
       onContextMenu={(event) => {
         event.preventDefault();
-        if (pinned)
+        if (pinned && !handoff)
           void run(async () => {
             const open = !annotationOpen;
             if (!open) await flushAnnotations();
@@ -809,7 +890,6 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         className="image-surface"
         style={{
           opacity: pinned ? opacity / 100 : 1,
-          ...(image?.region && { cursor: "default" }),
           ...layoutStyle(
             image?.layout,
             image?.layout?.image,
@@ -823,7 +903,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             }),
         }}
         onPointerDown={(event) => {
-          if (event.button === 0 && !working.current && !image?.region) {
+          if (
+            event.button === 0 &&
+            !handoff &&
+            !working.current &&
+            image &&
+            (pinned || shownImage.current?.imageId === image.imageId)
+          ) {
             dragOrigin.current = { x: event.clientX, y: event.clientY };
             event.currentTarget.setPointerCapture?.(event.pointerId);
           }
@@ -838,12 +924,29 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           dragOrigin.current = null;
           if (event.currentTarget.hasPointerCapture?.(event.pointerId))
             event.currentTarget.releasePointerCapture(event.pointerId);
-          void run(() => invoke("drag_image"));
+          void run(async () => {
+            if (pinned) {
+              await invoke("drag_image");
+              return;
+            }
+            const imageId = currentId.current;
+            const layout = await invoke<ImageLayout | null>("drag_image", {
+              imageId,
+            });
+            if (layout && mounted.current && currentId.current === imageId) {
+              appliedRatio.current = window.devicePixelRatio;
+              setPixelRatio(window.devicePixelRatio);
+              setImage((current) => current && { ...current, layout });
+            }
+          });
         }}
         onPointerUp={() => {
           dragOrigin.current = null;
         }}
         onPointerCancel={() => {
+          dragOrigin.current = null;
+        }}
+        onLostPointerCapture={() => {
           dragOrigin.current = null;
         }}
       >
@@ -920,44 +1023,20 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 />
               )}
               <IconButton
-                label="识别文字"
-                path="M3 8V3h5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5 M7 8h10 M12 8v9 M9 17h6"
+                {...captureActions.recognize}
                 disabled={!image || busy}
                 aria-expanded={ocrOpen}
                 onClick={recognize}
               />
               <IconButton
-                label="保存"
-                path="M5 3h12l3 3v15H4V3z M8 3v6h8V3 M8 21v-7h8v7"
+                {...captureActions.save}
                 disabled={!image || busy}
-                onClick={() =>
-                  void run(async () => {
-                    await flushAnnotations();
-                    if (
-                      await invoke<boolean>("save_preview", {
-                        imageId: currentId.current,
-                        timestamp: saveTimestamp(),
-                      })
-                    )
-                      setMessage("图片已保存。");
-                  })
-                }
+                onClick={save}
               />
               <IconButton
-                label="贴图"
-                path="m9 3 6 0 -1 6 4 4v2H6v-2l4-4z M12 15v7"
+                {...captureActions.pin}
                 disabled={!image || busy}
-                onClick={() =>
-                  void run(async () => {
-                    await flushAnnotations();
-                    if (pinned) {
-                      await setPinToolbar(false);
-                    } else
-                      await invoke("pin_preview", {
-                        imageId: currentId.current,
-                      });
-                  })
-                }
+                onClick={pin}
               />
               <IconButton
                 label="完成"

@@ -665,9 +665,7 @@ it("clicks a window but preserves even one-pixel free selections", async () => {
   expect(confirm).toHaveBeenLastCalledWith({ x: -8, y: 1 }, { x: -2, y: 7 });
   confirm.mockClear();
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>(".selection-toolbar button")!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[aria-label="重选"]')!.click(),
   );
   await pointer("pointerdown", 50, 30);
   await pointer("pointerup", 60, 40);
@@ -691,7 +689,7 @@ it("resumes window hover after empty and Alt clicks without extending an unpress
   for (const alt of [false, true]) {
     await act(async () =>
       container
-        .querySelector<HTMLButtonElement>(".selection-toolbar button")
+        .querySelector<HTMLButtonElement>('[aria-label="重选"]')
         ?.click(),
     );
     confirm.mockClear();
@@ -722,9 +720,23 @@ it("resumes window hover after empty and Alt clicks without extending an unpress
   }
 });
 
-it("moves the selected range on the frozen desktop and submits only the final coordinates", async () => {
+it("follows the initial drag, hides during a move, and submits only the final range", async () => {
   await mount();
+  const toolbar = () =>
+    container.querySelector<HTMLElement>(".selection-toolbar");
   await pointer("pointerdown", 20, 10);
+  expect(toolbar()).toBeNull();
+  await pointer("pointermove", 40, 30);
+  await flushPointerFrame();
+  const position = toolbar()?.style.left;
+  expect(position).toBeTruthy();
+  expect(
+    toolbar()?.querySelector<HTMLButtonElement>('[aria-label="文字"]')
+      ?.disabled,
+  ).toBe(true);
+  await pointer("pointermove", 50, 35);
+  await flushPointerFrame();
+  expect(toolbar()?.style.left).not.toBe(position);
   await pointer("pointerup", 40, 30);
   expect(container.querySelector('[role="toolbar"]')?.textContent).toContain(
     "确认选区",
@@ -732,6 +744,7 @@ it("moves the selected range on the frozen desktop and submits only the final co
   expect(confirm).not.toHaveBeenCalled();
 
   await pointer("pointerdown", 30, 20);
+  expect(toolbar()).toBeNull();
   await pointer("pointermove", 150, 40, 0, 2);
   await pointer("pointerup", 150, 40, 0, 2);
   await pointer("pointercancel", 150, 40, 0, 2);
@@ -746,6 +759,8 @@ it("moves the selected range on the frozen desktop and submits only the final co
     "-8, 1；2 × 2",
   );
   await pointer("pointermove", 160, 40);
+  await flushPointerFrame();
+  expect(toolbar()).toBeNull();
   await pointer("pointerup", 160, 40, 2);
   await pointer("lostpointercapture", 160, 40);
   const toolbarButton = container.querySelector<HTMLButtonElement>(
