@@ -22,7 +22,8 @@ mod native {
     }
 
     pub fn acquire() -> Result<Option<InstanceGuard>, String> {
-        acquire_named("Local\\uk.knowsky.pinora")
+        // An old and a new Pinora must not open the shared profile simultaneously.
+        acquire_named(&format!("Local\\{}", crate::PROFILE_DIRECTORY))
     }
 
     fn acquire_named(prefix: &str) -> Result<Option<InstanceGuard>, String> {

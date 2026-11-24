@@ -27,6 +27,17 @@ use pinora_core::{
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
 
+// Keep using the existing profile so an in-place upgrade can read old settings and recent captures.
+const PROFILE_DIRECTORY: &str = "uk.knowsky.pinora";
+
+fn profile_config_dir(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
+    Ok(app.path().config_dir()?.join(PROFILE_DIRECTORY))
+}
+
+fn profile_data_dir(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
+    Ok(app.path().data_dir()?.join(PROFILE_DIRECTORY))
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CaptureResponse {

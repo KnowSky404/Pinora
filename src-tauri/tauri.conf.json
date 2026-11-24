@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Pinora",
-  "version": "0.6.1",
-  "identifier": "uk.knowsky.pinora",
+  "version": "0.6.2",
+  "identifier": "com.knowsky404.pinora",
   "build": {
     "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:1420",
@@ -30,7 +30,13 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "knowsky",
     "copyright": "Copyright © 2026 Pinora. All rights reserved.",
+    "resources": {
+      "../COPYRIGHT": "COPYRIGHT",
+      "../licenses/xcap-APACHE-2.0.txt": "licenses/xcap-APACHE-2.0.txt",
+      "windows/LICENSE-tauri-nsis": "licenses/LICENSE-tauri-nsis"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

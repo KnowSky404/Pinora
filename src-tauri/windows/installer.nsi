@@ -55,6 +55,7 @@ ${StrLoc}
 !define MAINBINARYNAME "{{main_binary_name}}"
 !define MAINBINARYSRCPATH "{{main_binary_path}}"
 !define BUNDLEID "{{bundle_id}}"
+!define PROFILE_DIRECTORY "uk.knowsky.pinora"
 !define COPYRIGHT "{{copyright}}"
 !define OUTFILE "{{out_file}}"
 !define ARCH "{{arch}}"
@@ -939,6 +940,8 @@ Section Uninstall
     SetShellVarContext current
     RmDir /r "$APPDATA\${BUNDLEID}"
     RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
+    RmDir /r "$APPDATA\${PROFILE_DIRECTORY}"
+    RmDir /r "$LOCALAPPDATA\${PROFILE_DIRECTORY}"
   ${EndIf}
 
   !ifmacrodef NSIS_HOOK_POSTUNINSTALL

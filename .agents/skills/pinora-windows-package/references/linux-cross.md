@@ -34,7 +34,7 @@ A cloned checkout on the root-squashed NFS mount may require Git's `safe.directo
 
 ## Build and bundle
 
-Use a Tauri config override in the task directory to direct `build.frontendDist` and the Vite `--outDir` to `$TASK_TMP/dist`. Direct Vite/Vitest caches to task-local directories too. The existing Vite config can be imported by a small task-local override that sets `cacheDir`; check the current config's shape before assuming it exports an object. Run the checkout's frontend tests and then:
+Keep Tauri's frontend path and build command relative because Tauri embeds its configuration in the executable. If build output needs a separate task directory, link the disposable checkout's `dist` to that directory and keep the configured `../dist`. Direct Vite/Vitest caches to task-local directories too. Remap absolute Rust source, Cargo registry, and toolchain paths through `--remap-path-prefix`. The existing Vite config can be imported by a small task-local override that sets `cacheDir`; check the current config's shape before assuming it exports an object. Run the checkout's frontend tests and then:
 
 ```sh
 bun run tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc \
@@ -64,6 +64,6 @@ The last run required `--no-binary-patching` on the cross host and was unsigned.
 
 ## Installer inspection
 
-Use `llvm-readobj --file-headers` on the newly built `pinora.exe` and verify x86-64 / Windows GUI. Use full `7z`, not necessarily `7za`: the tested `7za` lacked NSIS support. Run `7z t` on the new installer, extract its `pinora.exe` into the task directory, and `cmp` it with the just-built binary; compute and record `sha256sum` of the installer. If no NSIS-capable 7z is available, use an authenticated OS package or another trusted existing tool in the task directory rather than modifying global tools. On root-squashed NFS, a Debian package can be unpacked without changing ownership using `dpkg-deb --fsys-tarfile ... | tar --no-same-owner -x -C ...`.
+Use `llvm-readobj --file-headers` on the newly built `pinora.exe` and verify x86-64 / Windows GUI. Use full `7z`, not necessarily `7za`: the tested `7za` lacked NSIS support. Run `7z t` on the new installer, extract its `pinora.exe` into the task directory, and `cmp` it with the just-built binary; compute and record `sha256sum` of the installer. Scan the installer and extracted payload for build-machine paths in ASCII and UTF-16 before publication. If no NSIS-capable 7z is available, use an authenticated OS package or another trusted existing tool in the task directory rather than modifying global tools. On root-squashed NFS, a Debian package can be unpacked without changing ownership using `dpkg-deb --fsys-tarfile ... | tar --no-same-owner -x -C ...`.
 
 The previous validation only demonstrated an ARM64 Linux cross-build, archive integrity, and byte-matched download. It did not demonstrate signed binaries, a native Windows build, installer execution, Windows UI, shortcuts, clipboard, or capture behavior. Keep those evidence boundaries separate on each run.

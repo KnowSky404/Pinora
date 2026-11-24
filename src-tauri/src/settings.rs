@@ -254,7 +254,7 @@ pub fn setup(app: &App) {
         Ok(runtime) => runtime,
         Err(_) => return,
     };
-    match app.path().app_config_dir() {
+    match crate::profile_config_dir(app.handle()) {
         Ok(dir) => {
             let path = dir.join("settings.json");
             match SettingsStore::load(path.clone()) {
@@ -430,9 +430,7 @@ pub async fn reload_settings(
         if runtime.initializing {
             return Err("快捷键仍在初始化，请稍后重试。".into());
         }
-        let path = app
-            .path()
-            .app_config_dir()
+        let path = crate::profile_config_dir(&app)
             .map_err(|error| error.to_string())?
             .join("settings.json");
         let (store, settings) = SettingsStore::load_existing(path)

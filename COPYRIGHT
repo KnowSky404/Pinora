@@ -1,4 +1,8 @@
 Copyright (c) 2026 Pinora. All rights reserved.
 
-This repository is private, proprietary source code. No open-source license is
-granted. Third-party dependencies retain their respective licenses.
+Pinora is proprietary software. No open-source license is granted for Pinora.
+
+xcap is licensed under Apache-2.0. See licenses/xcap-APACHE-2.0.txt.
+The adapted Tauri NSIS installer is MIT licensed. See
+src-tauri/windows/LICENSE-tauri-nsis (licenses/LICENSE-tauri-nsis in packages).
+Other third-party dependencies retain their respective licenses.

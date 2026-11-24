@@ -297,18 +297,13 @@ fn directory(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn default_directory(app: &AppHandle) -> Result<PathBuf, String> {
-    let parent = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| error.to_string())?;
+    let parent = crate::profile_data_dir(app).map_err(|error| error.to_string())?;
     std::fs::create_dir_all(&parent).map_err(|error| error.to_string())?;
     Ok(parent.join("recent"))
 }
 
 fn open_store(app: &AppHandle) -> Result<RecentStore, String> {
-    let lock = app
-        .path()
-        .app_config_dir()
+    let lock = crate::profile_config_dir(app)
         .map_err(|error| error.to_string())?
         .join("recent.lock");
     RecentStore::open(directory(app)?, lock)
@@ -325,9 +320,7 @@ pub fn setup(app: &App) {
     let result = (|| {
         if let Ok((_, configured)) = settings::recent_settings(handle) {
             let attempted = configured.or_else(|| {
-                handle
-                    .path()
-                    .app_data_dir()
+                crate::profile_data_dir(handle)
                     .ok()
                     .map(|parent| parent.join("recent"))
             });

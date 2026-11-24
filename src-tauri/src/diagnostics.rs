@@ -67,7 +67,7 @@ impl Log {
 
 #[cfg(any(windows, test))]
 fn log_directory_under(parent: &Path) -> PathBuf {
-    parent.join("uk.knowsky.pinora").join("logs")
+    parent.join(crate::PROFILE_DIRECTORY).join("logs")
 }
 
 #[cfg(windows)]
