@@ -4,7 +4,7 @@
 
 ## 新证据
 
-用户截图 https://example.invalid/file/e0m0Va ，两份日志 https://example.invalid/file/dBPxxa 与 https://example.invalid/file/eZWvga 。日志跨 v0.3.2、v0.4.0 和 v0.4.1，必须按版本/PID 分组；本次 v0.4.1 为 pid=24912。
+分析依据为用户截图与两份日志。日志跨 v0.3.2、v0.4.0 和 v0.4.1，必须按版本/PID 分组；本次 v0.4.1 为 pid=24912。
 
 四次失败均为 DPR=1.25，至少一边 `innerWidth/innerHeight × DPR` 比原生窗口大 1.5 像素：
 

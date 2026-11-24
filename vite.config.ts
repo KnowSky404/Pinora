@@ -9,7 +9,9 @@ export default defineConfig({
     host: "::",
     port: 1420,
     strictPort: true,
-    allowedHosts: ["example.invalid"],
+    allowedHosts: process.env.PINORA_DEV_HOST
+      ? [process.env.PINORA_DEV_HOST]
+      : [],
   },
   build: { target: ["es2022", "safari15"] },
 });

@@ -2,7 +2,7 @@
 
 ## 证据与范围
 
-用户 v0.2.1 日志 https://example.invalid/raw/ejPrWb 共 7 轮：首次 496 ms，后六轮选区就绪平均 320 ms，D3D 只创建一次且复用 13 次。第 4 轮无 external_capture 标记、约 320 ms，与外部入口暖态平均接近；仅按标记推断按钮来源，不能证明按钮整段延迟相同，因为原日志不包含按钮预检查。
+用户 v0.2.1 日志 共 7 轮：首次 496 ms，后六轮选区就绪平均 320 ms，D3D 只创建一次且复用 13 次。第 4 轮无 external_capture 标记、约 320 ms，与外部入口暖态平均接近；仅按标记推断按钮来源，不能证明按钮整段延迟相同，因为原日志不包含按钮预检查。
 
 用户明确反馈每次点击都有延迟。代码确认 requestCapture 在等待 preview_requires_confirmation 时只有 ref 防重，没有进入 UI busy；按钮和其他输出仍可显示空闲。按钮还会在进入现有 capture.request 计时之前做旧图可恢复性检查，这段耗时尚不可见。
 

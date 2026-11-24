@@ -2,7 +2,7 @@
 
 ## 问题、证据与假设
 
-基线 origin/main 为 c64b1bfcf1c66b4e0e53b3798dc2ecc52916b7ca，PR #8 已合并，最新性能预发布 v0.2.2。原始 Windows 日志 https://example.invalid/raw/bqpg7a 已保存并独立复算；按进程、版本、capture_id 分组并单独排除首次冷态。独立复核确认：v0.2.1 暖态七次 request→shown 平均约 322 ms（来源未知）；v0.2.2 暖态快捷键两次 309 ms，按钮三次 341/365/357 ms。preflight 约 8–10 ms；D3D 缓存已生效。v0.2.2 改善忙碌反馈，尚无显著提速证据。
+基线 origin/main 为 c64b1bfcf1c66b4e0e53b3798dc2ecc52916b7ca，PR #8 已合并，最新性能预发布 v0.2.2。原始 Windows 日志 已保存并独立复算；按进程、版本、capture_id 分组并单独排除首次冷态。独立复核确认：v0.2.1 暖态七次 request→shown 平均约 322 ms（来源未知）；v0.2.2 暖态快捷键两次 309 ms，按钮三次 341/365/357 ms。preflight 约 8–10 ms；D3D 缓存已生效。v0.2.2 改善忙碌反馈，尚无显著提速证据。
 
 共同瓶颈候选是双屏 snapshot、捕获项准备和 overlay 显示/边界/聚焦。item.ready 前包含显示器查找、factory、CreateForMonitor、Size，现有日志不能归因单一 API。focus.requested→bounds.confirmed 包含查询与可能的重试，不能全算固定 sleep。主窗口前台状态、按钮 React 更新和线程调度仅为待验证假设。
 

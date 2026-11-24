@@ -17,7 +17,7 @@
 
 本地审查发现 COM 包装地址不能代替稳定 MSAA 身份，已补充 IAccIdentity 校验及 Windows COM mock 回归（复用已锁定 windows-core，仅为测试显式声明，未新增解析包）。自查同时修复无限期缓存面板导致无法发现内层按钮的问题，移动后 160 ms 重查并保持同一控件的父级选择。
 
-证据目录 `/path/to/local-workspace`。未运行 Actions、未改版本或发布安装包。Windows 实际命中、混合 DPI/多屏、连续鼠标流畅度、磁盘失败/剪贴板占用及系统退出仍需设备复测；不支持 MSAA 快速命中的供应方会降级到窗口。
+证据由维护者私下保留。未运行 Actions、未改版本或发布安装包。Windows 实际命中、混合 DPI/多屏、连续鼠标流畅度、磁盘失败/剪贴板占用及系统退出仍需设备复测；不支持 MSAA 快速命中的供应方会降级到窗口。
 
 ## Windows UI 元素自动选框（2026-11-16）
 
@@ -26,13 +26,13 @@
 - `bun run test src/SelectionOverlay.test.ts src/SelectionWindow.test.ts`：29 项通过，覆盖候选与父级/端点、Ctrl 组合键不误切换、Enter/单击提交、按下固定候选、慢查询单请求在途、位置/Alt/拖选/锁定/取消/卸载/换会话后的迟到结果，以及原有框选/多屏/键盘与就绪流程。
 - `cargo test -p pinora-core --locked --offline selection::`：9 项通过，覆盖就绪/完成/旧会话、最前方目标、实际显示器间隙与极端坐标拒绝、原生标识不序列化、负坐标矩形裁剪及既有选区生命周期。core all-targets 严格 Clippy 通过。
 - Windows x64 `cargo xwin clippy -p pinora --locked --offline --target x86_64-pc-windows-msvc --all-targets -- -D warnings` 通过，编译 UIA/COM API、单 worker 和最小 IPC 权限。未执行 Windows 二进制或 UIA 查询。TypeScript、ESLint、格式、diff 与前端生产构建分别保留日志。
-- Browser plugin not available，复用现有 Playwright/Chromium（Linux ARM64），访问监听 IPv4/IPv6 的预览 `http://example.invalid:1425`，模拟 Tauri/UIA。800×600 CSS / 125% DPR 与 1000×750 / 100% DPR、桌面原点 -200/-100：按钮→面板→窗口高亮物理矩形精确匹配；滚轮端点、按键、单击/Enter 的提交范围一致；拖动不吸附；Alt/Esc、慢响应串行和最新光标恢复、失败回退及无能力平台不调用元素 IPC 均通过。
+- Browser plugin not available，复用现有 Playwright/Chromium（Linux ARM64），访问监听 IPv4/IPv6 的开发预览，模拟 Tauri/UIA。800×600 CSS / 125% DPR 与 1000×750 / 100% DPR、桌面原点 -200/-100：按钮→面板→窗口高亮物理矩形精确匹配；滚轮端点、按键、单击/Enter 的提交范围一致；拖动不吸附；Alt/Esc、慢响应串行和最新光标恢复、失败回退及无能力平台不调用元素 IPC 均通过。
 
 浏览器页面标题 Pinora、选区内容非空、无 Vite 错误层、控制台/页面错误为空；已查看按钮/父级截图确认选区内原亮度、框外暗层和底部层级状态，保留自由拖选与回退截图。截图中的示例应用为测试夹具，不是 Windows 实测界面；浏览器记录的 IPC 延迟不能作为 UIA 设备性能证据。
 
 推送前本地审查发现并修复 UIA 遍历错误被当成列表结束的问题。固定版本 windows-rs 将成功空接口包装为 `Error::empty()`（HRESULT S_OK），现只把成功空结果当作正常结束，其他 HRESULT 向上传播并丢弃整轮候选。回归覆盖成功空结果、E_FAIL、元素失效和 UIA 超时；该原生测试纳入 Windows all-targets 编译，未在 Linux 执行 Windows 测试。
 
-证据目录：`/path/to/local-workspace`。本轮未运行 Actions、未打包或发布、未执行 Windows/macOS 真机验收；浏览器无法验证原生供应方、权限、遮罩下元素查找、浏览器真实辅助功能树、混合 DPI 或无响应供应方。具体识别覆盖率和性能仍须 SPEC 中的 Windows 定点验收。
+证据由维护者私下保留。本轮未运行 Actions、未打包或发布、未执行 Windows/macOS 真机验收；浏览器无法验证原生供应方、权限、遮罩下元素查找、浏览器真实辅助功能树、混合 DPI 或无响应供应方。具体识别覆盖率和性能仍须 SPEC 中的 Windows 定点验收。
 
 ## 快捷键占用提示与触发诊断（2026-11-16）
 
@@ -42,7 +42,7 @@
 - `cargo test -p pinora-core --locked --offline shortcut::`：9 项通过，包括冲突保留旧键及原设置重试、第二键失败清理、交换按键、保存/回滚失败及去重。
 - TypeScript、ESLint、变更文件 Prettier、Rust fmt 与 diff 空白检查通过。Windows x64 `cargo xwin clippy -p pinora --locked --offline --target x86_64-pc-windows-msvc --all-targets -- -D warnings` 通过，包含原生错误分类测试的编译，但不执行 Windows 测试。Cargo 共享缓存 last-use 数据库出现一次锁警告，检查以退出码 0 完成。
 
-证据目录：`/path/to/local-workspace`。未运行 Actions、未打包/发布，未做 Windows/macOS 真机注册冲突或特定软件拦截复现；不据此判定用户设备的唯一根因。既有 API 无法可靠列出占用应用，也不能完整检测软件内部快捷键或输入钩子。
+证据由维护者私下保留。未运行 Actions、未打包/发布，未做 Windows/macOS 真机注册冲突或特定软件拦截复现；不据此判定用户设备的唯一根因。既有 API 无法可靠列出占用应用，也不能完整检测软件内部快捷键或输入钩子。
 
 ## v0.4.2 原生 WebView 边界校验（2026-11-13）
 
@@ -54,7 +54,7 @@ Windows prepare 现在设置并精确读取原生 WebView client bounds，显示
 
 Browser plugin not available；使用现有 Playwright / Linux ARM64 Chromium、mock IPC，320×250 CSS viewport、125% DPR、原生合同 400×311、原图 399×88。v0.4.1 在约 2008 ms 后复现同一比例错误；修复版在约 23 ms 返回 ready，图片显示矩形逐值等于设备记录，参数菜单可操作。模拟原生视图 400×310 时仍显示原生边界错误并保留图片。页面标题 Pinora、内容非空、无框架错误层或应用控制台错误。该时间只描述模拟 IPC，不能作为 Windows 实测提速。
 
-证据暂存 `/path/to/local-workspace`，正式包与交付审查、合并、NSIS/PE、下载回读 SHA-256 证据保存至本轮 artifacts。未运行 Actions；未做 Windows/macOS 真机 DPI、安装或截图验收，不将交叉编译和浏览器模拟当作设备通过。
+证据由维护者私下保留，正式包与交付审查、合并、NSIS/PE、下载回读 SHA-256 证据保存至本轮 artifacts。未运行 Actions；未做 Windows/macOS 真机 DPI、安装或截图验收，不将交叉编译和浏览器模拟当作设备通过。
 
 ## v0.4.1 截图稳定性与操作栏修复（2026-11-13）
 
@@ -66,7 +66,7 @@ Browser plugin not available；使用现有 Playwright / Linux ARM64 Chromium、
 - Browser plugin not available；使用现有 Playwright/ARM64 Chromium、mock Tauri IPC。横向与纵向栏实际交互验证文字框大小/透明度、删除后撤销、完整原尺寸输出、时间戳保存名、形状/模糊图标、OCR 复制后无外层滚动条、贴图设置/透明度提示与面板互斥；另验证 150%/175%/250% 奇数物理窗口。页面标题 Pinora、内容非空、无框架错误层或应用控制台错误。二级输入框确认为 26 CSS px，与一级按钮一致。本地审查复现长 OCR/剪贴板错误裁掉底部按钮后，错误文本改为内部限高可滚动，保留按钮行空间；复测覆盖面板恰好贴着窗口底边的复制成功和长错误恢复。后续审查复现底边工具栏的 hover 提示被裁剪，按面板朝向恢复向窗口内侧显示并验证提示矩形位于 viewport 内。
 - TypeScript、ESLint、Prettier、生产构建通过。安装器采用 Tauri CLI v2.12.4 原模板，除署名外仅增加同版/新版 NSIS 跳过维护页及其无控件返回的两处判断，保留原安装路径恢复、运行中应用检查、MSI 迁移及降级行为。预合并 NSIS 构建与归档、提取 EXE 字节比对和 AMD64/GUI PE 检查通过，正式发布会从合并结果再次构建并保留证据。
 
-任务证据位于 `/path/to/local-workspace`；发布安装包及最终源提交、SHA-256、NSIS/PE 与 GitHub 下载回读证据另保存在本轮 artifacts 目录并随 Release 提供校验文件。未运行 Actions；未做 Windows/macOS 真机截图、系统 OCR、剪贴板、升级/安装验收，也未构建 macOS 应用。Windows 包为 Linux ARM64 交叉编译，未签名。
+任务证据由维护者私下保留；发布安装包及最终源提交、SHA-256、NSIS/PE 与 GitHub 下载回读证据另保存在本轮 artifacts 目录并随 Release 提供校验文件。未运行 Actions；未做 Windows/macOS 真机截图、系统 OCR、剪贴板、升级/安装验收，也未构建 macOS 应用。Windows 包为 Linux ARM64 交叉编译，未签名。
 
 ## v0.4.0 基础功能补齐（2026-11-13）
 
@@ -78,7 +78,7 @@ Windows x64 release all-targets 严格 Clippy 通过。Linux ARM64 不能完成�
 
 Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，验证横/竖栏的直线+模糊原尺寸导出、OCR 结果编辑/复制和主控件无遮挡、透明度仅影响图片、吸附开关 IPC，以及窗口边界 Enter 确认。已检查页面身份、框架错误层、控制台、截图。mock OCR 不证明系统识别效果，mock 吸附仅验证开关接线；原生枚举/拖动/识别仍需设备验证。
 
-证据位于 `/path/to/local-workspace`，审查、合并、最终源码打包、下载回读另绑定相应提交记录。不运行 Actions，未做 Windows/macOS 真机验收。
+证据由维护者私下保留，审查、合并、最终源码打包、下载回读另绑定相应提交记录。不运行 Actions，未做 Windows/macOS 真机验收。
 
 ## v0.3.2 贴图、背景蒙版与紧凑操作栏（2026-11-13）
 
@@ -89,7 +89,7 @@ Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，�
 - Browser plugin not available；使用既有 Playwright/ARM64 Chromium、模拟 IPC。125% 和 150% DPR 的 201×101 源图在初始、右键展开、收起三种状态均通过内部像素逐 RGBA 对照；覆盖单像素条纹、小字和半透明红色。默认显示保留原尺寸位图，合成器按 DPR 映射，避免先用 CSS 小数尺寸重新采样；PNG 和导出不变。
 - **350% DPR 证据仍有限**：默认与收起态内部像素对照通过，展开态仍观测到软件 Chromium 采样差异；几何、图片身份、缩放提示和双击流程通过，但不能据此宣称高 DPI 全场景画质已验收，Windows WebView2/DWM 需按指南复测。浏览器 viewport 只能配置整数 CSS 尺寸，保留该模拟限制。
 - 浏览器另验证横/竖工具栏、原位文字、提交原尺寸 PNG、单保存按钮、JPG 设置持久化、居中比例及自动隐藏、锁定后的整屏暗层。页面身份、非空、无框架错误层和控制台错误检查通过。mock 保存只证明格式参数/设置接线，不证明原生文件对话框或磁盘编码；编码测试由 core 覆盖。
-- 证据保留在 `/path/to/local-workspace`。本地 review、自动审查/未触发、rebase 合并、最终源码 NSIS/PE/提取程序及 GitHub 下载回读另绑定交付记录。
+- 证据由维护者私下保留。本地 review、自动审查/未触发、rebase 合并、最终源码 NSIS/PE/提取程序及 GitHub 下载回读另绑定交付记录。
 
 原生层级审查补充：保留置顶背景时，主窗口激活会临时升到遮罩上方，确保替换确认/设置可达；失焦恢复此前置顶值，设置变更更新恢复目标。原生模态窗口/附属 sheet 存在时保留临时层级，避免目录选择器失焦后被遮住；状态测试覆盖对话框期间不恢复。Windows 读取已禁用的 owner 和可见 owned popup，macOS 查询公开 attachedSheet API（此分支未编译/真机验证）。置顶应用与焦点处理在主线程串行，焦点回调不等待设置锁；启动初始化保留原有直接应用路径。Windows 原生确认框堆叠、取消及重复快捷键仍须真机复测。
 
@@ -148,7 +148,7 @@ Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，�
 - App 24 项定点测试、TypeScript、ESLint、生产构建通过。新增用未完成的预检查 Promise 验证即时 busy、防重复与冲突动作，覆盖检查失败/重试、确认等待不计入 preflightMs；原有旧图保护、外部入口与设置回归保留。
 - Windows x64 `cargo xwin clippy -p pinora --locked --release --target x86_64-pc-windows-msvc --all-targets -- -D warnings` 通过，包含新增入口标签测试代码编译，不代表在 Windows 执行测试。来源枚举和耗时参数可选，不新增 IPC 或权限，不改 revision/近期图片完整性授权。
 - Browser plugin not available，使用既有 Playwright / ARM64 Chromium 与模拟 IPC，880×620、640×480 验证慢预检查下立即忙碌和禁用、检查完成到截图阶段持续 busy、错误恢复、取消旧图替换、外部来源与跳过冗余前端检查。页面身份、非空内容、错误层、控制台及溢出检查通过，截图仅显示合成状态。
-- 证据目录：`/path/to/local-workspace`。原始用户日志、测试/浏览器/交叉检查与审查记录保留；合并后安装包绑定源码、PE/NSIS/负载和下载哈希结果另记交付报告。
+- 证据由维护者私下保留。原始用户日志、测试/浏览器/交叉检查与审查记录保留；合并后安装包绑定源码、PE/NSIS/负载和下载哈希结果另记交付报告。
 - 本轮不触发 Actions；Windows 实际按钮端到端延迟、焦点/锁屏恢复及 macOS 真机仍待验收，macOS 未编译。本轮未进一步优化共有 WGC 捕获项创建，也未将忙碌提示修复宣称为已测得的截图提速。
 
 ## v0.2.1 截图设备复用与结果窗口预热（2026-11-11）
@@ -160,7 +160,7 @@ Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，�
 - Browser plugin not available，复用既有 Playwright/ARM64 Chromium 与模拟 IPC。880×620、640×480 验证隐藏编辑页空闲不报告 ready，收到真实截图后解码/ready/复制正常；640×360 验证选区初始化、整数 decodeMs/viewportMs 和拖动松开提交。页面身份、非空内容、框架错误层、控制台及无横向溢出检查通过。
 - 隐藏结果窗口预热不持 capture gate、不变更图片代次或 pending/watchdog；与真实建窗使用同一创建锁，仅 generation=0 且没有预览时返回空闲。真实截图错误仍沿原有失败恢复。
 - 首轮本地审查发现结果准备日志误用截图 revision，清除/重开预览后会与 editor generation 分叉；已将日志移至共享 prepare_editor，统一使用其实际窗口代次，并重新检查所有调用。
-- 日志补充构建版本、WGC 各阶段、选区解码/尺寸等待/显示/焦点、结果准备与显示编号。基线日志、测试/构建/审查证据及合并后安装包交付报告保存于 `/path/to/local-workspace`。
+- 日志补充构建版本、WGC 各阶段、选区解码/尺寸等待/显示/焦点、结果准备与显示编号。基线日志、测试/构建/审查证据及合并后安装包交付报告由维护者私下保留。
 - 本轮不运行 GitHub Actions。Windows 实际提速、预热焦点行为、锁屏/显卡失效恢复、显示器变化和 macOS 真机仍未验收；macOS 未编译。合并后使用合并提交构建 Windows x64 未签名 NSIS，PE/归档/内嵌程序和下载哈希的实际结果另记交付证据。
 
 ## v0.2.0 贴图、菜单与截图计时（2026-11-11）
@@ -171,7 +171,7 @@ Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，�
 - Windows x64 `cargo xwin clippy -p pinora --locked --release --target x86_64-pc-windows-msvc --all-targets -- -D warnings` 通过，包含测试代码编译；没有执行 Windows 测试。新增缩放覆盖负坐标、拖动后往返中心稳定、帧内/等待原生返回时合并及实际百分比显示。
 - Browser plugin not available，使用既有 Playwright / Linux ARM64 Chromium 与模拟 IPC，在 880×620、640×480 和贴图 640×360 验证所有导航页、输出恢复/保存、快捷键录制/恢复/保存、111%→100% 缩放与高频合并、右键和 Esc。页面身份、非空内容、错误层、控制台、同排恢复按钮及无横向溢出检查通过；截图是合成画面。
 - 首轮本地 Codex 审查发现跨 DPI 移动后百分比可能过期，已订阅原生尺寸与缩放变化事件刷新比例，并补充事件和清理回归；修复后重新审查当前 HEAD。
-- 证据目录：`/path/to/local-workspace`，包含测试/交叉检查/浏览器日志和截图。安装包在合并后基于合并提交另行构建；其源身份、PE/NSIS/内嵌负载、校验和、发布与 MicroBin 回读结果分别写入该目录的交付证据。
+- 维护者保留的验证证据包括测试/交叉检查/浏览器日志和截图。安装包在合并后基于合并提交另行构建；其源身份、PE/NSIS/内嵌负载、校验和、发布与 MicroBin 回读结果分别写入该目录的交付证据。
 - Windows/macOS 真机缩放平滑度、混合 DPI、实际截图启动耗时及安装运行仍待验收；macOS 未编译。WGC/D3D 每轮初始化是否为瓶颈需按[日志指南](development.md#截图启动耗时定位)复测，不能据代码精简或交叉编译宣称端到端提速。
 
 ## 区域截图交互迭代（2026-11-11）
@@ -183,7 +183,7 @@ Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，�
 - `cargo test -p pinora-core --locked` 67 项通过；`cargo clippy -p pinora-core --locked --all-targets -- -D warnings` 通过。新窗口几何测试涵盖原位图片、小选区、负坐标、跨屏、缩放和工具栏上下/覆盖回退。
 - 复用既有 SDK 和工具链执行 `cargo xwin clippy -p pinora --locked --release --target x86_64-pc-windows-msvc --all-targets -- -D warnings` 通过。此项编译全部 Windows target（含测试代码），不等于在 Windows 执行测试或启动应用；未编译 macOS target。
 - Browser plugin not available，复用现有 Playwright/Chromium。1280×800、880×620、640×520 和 660×532 下检查页面身份、非空内容、框架错误层、控制台、截图和交互均通过。模拟 IPC 验证录制 Control+Shift+F1、系统截获键回传、选择 F3、保存、拖动确认坐标、图标悬停/键盘提示与复制反馈；截图像素确认选区内保持原色、选区外约 60% 原亮度，以及结果窗口透明留白。没有应用控制台错误。模拟结果不证明原生窗口或全局按键已在设备生效。
-- 证据目录：`/path/to/local-workspace`，包含 UI 截图、浏览器回放脚本与测试/编译/构建日志。界面截图使用合成测试画面，不含用户屏幕内容。
+- 维护者保留的验证证据包括 UI 截图、浏览器回放脚本与测试/编译/构建日志。界面截图使用合成测试画面，不含用户屏幕内容。
 - Windows/macOS 真机原位显示、混合 DPI、系统快捷键注册/拦截、边缘工具栏、透明合成及剪贴板仍待验收；自动窗口边界识别未实现，保留为后续迭代。
 
 本文件记录执行证据，不能以工作流配置替代工作流运行或真实设备验收。
@@ -197,7 +197,7 @@ Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，�
 - 另在唯一 `/tmp/pinora-cleanup.*` 目录执行 1 项定点测试，强制断言清理无警告，并确认 PNG 实际删除、外来文件保留且重启后索引为空。此例需要本地文件系统的无覆盖隔离语义，NFS 上若无法安全清理会保留文件并报告警告；该本地目录已清理，构建输出和日志仍在远程存储。
 - Playwright / Linux ARM64 Chromium 使用 IPC 替身，通过 880 × 620、640 × 480、1280 × 800、660 × 532、640 × 360 的默认设置、边框保存、历史清理与取消、选区边框像素、提交后保留蒙版/锁定、操作栏边框与原位尺寸、保存取消、复制反馈及贴图不带边框。页面身份、非空内容、无框架错误层和控制台检查通过；Browser plugin not available。浏览器不能证明原生截图、磁盘迁移、系统确认框、焦点或剪贴板行为。
 - 首轮本地审查发现有效截图编号的读取/解码失败未释放蒙版；已增加显式失败参数，在代次校验后清理蒙版，并补充前端读取/解码失败回归。最终本地 Codex 审查另记录实际 HEAD、基线和结论。没有触发 hosted CI、创建 tag、生成/上传安装包；Windows/macOS 真机截图、焦点、透明窗口、混合 DPI、对话框取消与剪贴板仍待验收，macOS 未编译。
-- 本轮单测、浏览器截图、静态检查、交叉编译和审查证据保存于 `/path/to/local-workspace`，与此前 PR #2 的测试或安装包证据分开。
+- 本轮单测、浏览器截图、静态检查、交叉编译和审查证据由维护者私下保留，与此前 PR #2 的测试或安装包证据分开。
 
 ## Windows 空白窗口挂起修复（2026-11-11）
 
@@ -209,7 +209,7 @@ Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，�
 
 代码检查对象为 `3e1abbae8126591394b70dafbeb8e93fb98bdbb8`；范围见 [SPEC](specs/capture-workflow-recent-images.md)。Windows 打包流程另收录为[项目技能](../.agents/skills/pinora-windows-package/SKILL.md)，并通过技能结构校验。
 
-- 前端类型检查、ESLint、Prettier、44 项测试及生产构建通过。Linux ARM64 的 Playwright / Chromium 使用 IPC 替身，在 880 × 620 和 640 × 480 覆盖近期图片列表、缩略图、数量和目录、打开与清除前确认；无页面错误或横向溢出。截图和报告保存在远程私有目录 `/path/to/local-workspace`。这些结果不能证明原生截图或剪贴板操作。
+- 前端类型检查、ESLint、Prettier、44 项测试及生产构建通过。Linux ARM64 的 Playwright / Chromium 使用 IPC 替身，在 880 × 620 和 640 × 480 覆盖近期图片列表、缩略图、数量和目录、打开与清除前确认；无页面错误或横向溢出。截图和报告由维护者私下保留。这些结果不能证明原生截图或剪贴板操作。
 - 公共 core 的 66 项测试、Rust 格式检查及严格 Clippy 通过，覆盖容量淘汰、重启恢复、目录迁移、配置并发、损坏文件与符号链接保护。另在本地 ext4 临时目录执行跨进程迁移测试，确认旧图实际清理后旧配置仍不能覆盖新目录；该临时目录已清理。远程 NFS 不支持所需的无覆盖原子隔离时，旧文件保留并提示。
 - 独立 Linux 测试使用锁定的真实 `global-hotkey 0.8.0` 解析器和逐字核对的桌面快捷键逻辑，3 项通过：`F1`/`F2`、等价按键冲突、Windows 新旧 `F12` 配置及非 Windows 分支。该测试不等于运行桌面 crate 测试或完成系统注册。
 - Linux ARM64 使用已固定的 xwin/Windows SDK 交叉检查 Windows x64：core 和桌面 crate 的 `--all-targets -D warnings` 均通过。桌面检查在独立检出执行，最终 63 个受版本控制的应用文件与上述提交逐字节一致。已有桌面逻辑提取测试覆盖窗口代次、归档和缩略图并发，但它们不是原生 Tauri 测试。
@@ -221,7 +221,7 @@ Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，�
 - 从旧锁文件转换为 `bun.lock`，自检逐项核对全部 283 个依赖的版本与完整性哈希，直接依赖版本不变。Windows x64、macOS ARM/Intel 的 Tauri CLI、esbuild 和 Rollup 原生可选依赖均保留。
 - 在远程 NFS 独立依赖目录完成首次冻结安装，当前平台安装 224 个包。随后仅向 PATH 提供 Bun、sh 和 env，不提供系统 Node/pnpm：再次冻结安装无变更，类型检查、ESLint、Prettier、6 个前端测试文件 / 30 项、Vite 生产构建及 Tauri CLI 2.12.4 启动检查均通过。安装目录与仓库的 Bun 锁文件逐字节一致，`bun pm untrusted` 为 0，未添加安装脚本信任例外。
 - 同一环境下 Vite 开发服务器在 `::` 的 1420 端口启动，通过 IPv4、IPv6、TypeScript 模块转换和已配置域名 Host 检查；验证后关闭服务器。Rust 格式检查、core Clippy 与 40 项 core 测试通过；未修改 Rust 源码或 `Cargo.lock`。
-- 依赖和包缓存保留在 `/path/to/local-workspace`，项目 `node_modules` 链接到本轮 Bun 安装目录；既有依赖目录、共享工具及未跟踪的 `.vfox/` 保留。自检脚本、工具日志及源码哈希位于 `/path/to/local-workspace`。
+- 依赖和包缓存保留在项目的 Bun 缓存，项目 `node_modules` 链接到本轮 Bun 安装目录；既有依赖目录、共享工具及未跟踪的 `.vfox/` 保留。自检脚本、工具日志及源码哈希由维护者私下保留。
 - CI 已配置固定 Bun 版本，仍仅在版本 tag 或手动运行时触发；本轮未推送、触发 hosted CI 或验证 Windows/macOS 原生打包及真机截图。历史章节中的 pnpm 命令仅记录当时执行的验证。
 
 ## Phase 1 实施记录（2026-11-09）
@@ -229,7 +229,7 @@ Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，�
 - [整桌面提交 `6c52f73` 的 CI 42601848878](https://github.com/KnowSky404/Pinora/actions/runs/42601848878) 和 [区域选择提交 `3e13aff` 的 CI 42605258349](https://github.com/KnowSky404/Pinora/actions/runs/42605258349) 均通过 Linux 公共检查、Windows x64 和 macOS ARM/Intel 构建；Windows runner 执行了主窗口启动检查。后续代码必须以其自身提交的 CI 为准。
 - [托盘与退出提交 `d5c142a` 的 CI 42607593809](https://github.com/KnowSky404/Pinora/actions/runs/42607593809) 也通过同一组检查；这不证明真实托盘、截图或退出确认行为。
 - 当前 Linux ARM64 VPS 上的公共 Rust 测试、格式与 clippy 以及前端类型、lint、构建和交互测试用于验证状态机、几何、设置和错误分支。Windows Tauri 接口另做过交叉类型检查；它不能代替 Windows 原生 CI。macOS 完整 Tauri 交叉检查缺少 Apple SDK，使用原生 CI 验证编译。
-- Browser 插件不可用，使用 Playwright/Chromium 验证浏览器模式和 IPC 替身：覆盖未保存替换、取消、错误恢复、跨屏键盘选择、托盘事件及设置界面。截图位于远程私有证据目录 `/path/to/local-workspace`；替身不能证明原生截图、剪贴板、快捷键或托盘可用。
+- Browser 插件不可用，使用 Playwright/Chromium 验证浏览器模式和 IPC 替身：覆盖未保存替换、取消、错误恢复、跨屏键盘选择、托盘事件及设置界面。截图由维护者私下保留；替身不能证明原生截图、剪贴板、快捷键或托盘可用。
 - Windows 会话状态查询和变化通知、选区失焦取消已接入，尚未在真实锁屏场景验证。macOS 失焦取消仅作部分缓解；[Apple DTS 的说明](https://developer.apple.com/forums/thread/850327)不提供可靠的公开通用锁屏查询，不能声称锁屏会话失效要求已完成。
 - Windows/macOS 的真实截图、权限、混合缩放、Spaces、剪贴板、快捷键、托盘、退出确认及内存/耗时测量均**待设备验收**。最终提交与 CI 状态见 [私有 PR](https://github.com/KnowSky404/Pinora/pull/1)，设备结果按 [验收清单](risks-and-acceptance.md) 逐项记录。
 
@@ -248,7 +248,7 @@ Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，�
 - 原生 [GitHub Actions 运行 42583321223](https://github.com/KnowSky404/Pinora/actions/runs/42583321223) 完成且四个任务全部成功，绑定代码提交 `89cbfd06dc882d9db15aead00805b35189f89506`。Linux 公共检查、三个原生 target 的 `cargo clippy -p pinora --locked --target TARGET --all-targets -- -D warnings` 和 `pnpm tauri build --ci --target TARGET --bundles nsis/dmg -- --locked` 均通过。
 - Windows CI 实际执行 `scripts/desktop-window-smoke.ps1`，启动 release 程序并检查非零窗口句柄和标题；日志为 `Desktop smoke passed: window 'Pinora', handle 196988`。这证明 CI 上主窗口能创建，不证明用户设备上的完整 GUI 与截图行为。
 - 三个安装包均成功上传私有 Artifacts，下载后检查 EXE 的 MZ 头 / DMG 的 koly 尾部标记并计算 SHA-256。未创建 Release，未公开仓库。
-- 完整 CI 日志、运行与 artifact 元数据、安装包、校验清单和两个 UI 截图保存在远程证据目录 `/path/to/local-workspace`，不进入 Git。
+- 完整 CI 日志、运行与 artifact 元数据、安装包、校验清单和两个 UI 截图由维护者私下保留，不进入 Git。
 - 后续收尾提交仅改文档和 `.gitignore`，不更改应用源码、依赖或打包配置，使用 `[skip ci]` 避免重复相同原生构建；编译证据明确绑定上述代码提交。
 - Windows/macOS 安装、可运行窗口、截图、置顶和屏幕权限真实设备验收：**待执行**，见 [清单](risks-and-acceptance.md)。
 
@@ -274,7 +274,7 @@ Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，�
 | 交互                       | 快捷键草稿 → 输出页 → 返回 → 保存保留草稿；结果栏复制、保存取消/成功、贴图与关闭；纯图片贴图无工具栏，Esc/右键可关闭                                                                       |
 | 未验收                     | Windows 原生运行、混合 DPI/真实跨屏、全局键注册和剪贴板粘贴、保存对话框/置顶/透明窗口；macOS 编译及设备行为                                                                                |
 
-截图使用临时画布生成的测试图，无个人屏幕内容。截图、浏览器脚本、检查日志和提交关联证据保存在远程目录 `/path/to/local-workspace`。
+截图使用临时画布生成的测试图，无个人屏幕内容。截图、浏览器脚本、检查日志和提交关联证据由维护者私下保留。
 
 工具链修复仅补充现有依赖目录中缺失的 jsdom 符号链接，指向此前已安装的锁定版本 29.1.1；没有升级或重装依赖。全局 pnpm 包装器失效时使用已安装的项目 pnpm 10.28.2 入口。浏览器远程 TMPDIR 超过 Unix socket 路径上限，因此仅 Chromium 的临时运行目录使用唯一 `/tmp/pinora-ux-browser.*`，运行结束后清理；配置缓存、构建和截图继续放远程存储。
 
@@ -297,7 +297,7 @@ Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，�
 
 浏览器使用 Linux ARM64 Chromium / Playwright，Browser plugin not available，IPC 为 mock。1000 × 600、592 × 320、640 × 444 下的松开确认、反向/跨屏坐标、无效选区、键盘、取消、失败重试和结果栏复制均通过；页面身份、非空内容、无框架遮罩、控制台及截图检查通过。原有 IPC 失败提示会被固定遮罩遮住，本轮将提示移入可见帮助层；最终截图与遮挡检测确认可见。
 
-本轮证据（含源文件哈希、编码基准、浏览器脚本/截图和构建日志）存放在 `/path/to/local-workspace`。安装包另以构建报告记录实际提交与下载回读校验；没有推送 GitHub、触发 hosted CI 或公开 Release。Windows 实机响应速度、WGC 冷启动、多屏混合 DPI 及原生焦点仍待设备验收。
+本轮证据（含源文件哈希、编码基准、浏览器脚本/截图和构建日志）由维护者私下保留。安装包另以构建报告记录实际提交与下载回读校验；没有推送 GitHub、触发 hosted CI 或公开 Release。Windows 实机响应速度、WGC 冷启动、多屏混合 DPI 及原生焦点仍待设备验收。
 
 ## 2026-11-11 截图与贴图交互
 
@@ -313,7 +313,7 @@ Browser plugin not available；沿用 Playwright/ARM64 Chromium 与 mock IPC，�
 
 用户提供的目标环境为 Windows 11 专业版 26H2，双屏均 1920 × 1080、125% 缩放，未开启 HDR；这是用户报告配置，未在该设备执行原生验收。浏览器以对应双屏物理范围检查背景与选区映射；350% 缩放的取整容差另有回归，真实尺寸不符仍拒绝显示。
 
-本轮检查、截图和打包报告保存在 `/path/to/local-workspace`。Windows 包的最终源提交、NSIS/PE 检查和下载回读哈希由其中 `build-report.json`、上传回执分别记录；无签名、Windows 安装启动及真实截图验收以实际证据为准，交叉编译不等于真机通过。未触发 tag/手动 Actions，不宣称 CI 或 macOS 构建通过。
+本轮检查、截图和打包报告由维护者私下保留。Windows 包的最终源提交、NSIS/PE 检查和下载回读哈希由其中 `build-report.json`、上传回执分别记录；无签名、Windows 安装启动及真实截图验收以实际证据为准，交叉编译不等于真机通过。未触发 tag/手动 Actions，不宣称 CI 或 macOS 构建通过。
 
 ## v0.4.3 文字、打码与 OCR
 

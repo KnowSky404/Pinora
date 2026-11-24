@@ -4,7 +4,7 @@
 
 ## 证据与问题边界
 
-用户日志 https://example.invalid/raw/ej6mve 记录 v0.4.0、DPI 1.25；13 次结果显示中 6 次在 viewport.prepare 后约 2 秒才 shown，与前端比例校验的 2 秒期限相符。日志缺少 CSS viewport/图片矩形，不能把推测当作设备唯一根因。现有校验把整数 CSS viewport 与物理窗口尺寸直接比较，容差不能完整覆盖非整数 DPI 的一个 CSS 像素量化；必须区分 viewport 量化与图片真实物理像素，记录失败几何信息，保留代际、原图尺寸及后端原生 bounds 校验。
+用户日志 记录 v0.4.0、DPI 1.25；13 次结果显示中 6 次在 viewport.prepare 后约 2 秒才 shown，与前端比例校验的 2 秒期限相符。日志缺少 CSS viewport/图片矩形，不能把推测当作设备唯一根因。现有校验把整数 CSS viewport 与物理窗口尺寸直接比较，容差不能完整覆盖非整数 DPI 的一个 CSS 像素量化；必须区分 viewport 量化与图片真实物理像素，记录失败几何信息，保留代际、原图尺寸及后端原生 bounds 校验。
 
 用户补充确认“下拉框”指 OCR 操作面板出现滚动条，尤其复制后的反馈阶段。OCR 当前展示结果面板；全局图片 Ctrl+C 与完成时自动复制可能覆盖已复制文字。字体 select 沿用全局 34px 控件而一级按钮为 26px；二级菜单可独立滚动，OCR section 继承全局 margin，都会挤占有限空间。
 

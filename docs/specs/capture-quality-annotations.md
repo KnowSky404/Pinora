@@ -4,7 +4,7 @@
 
 用户优先级：原始画质和无感、稳定的交互优先；截图延迟只在本轮做最后一次有证据的调整，后续暂不继续性能迭代。本轮交付 PR→rebase 合并 main→Windows x64 NSIS→MicroBin 下载校验，不运行 CI。
 
-当前基线 origin/main=98812536b5cdd1c3bd8dba9dbcf364f7f989916a，主检出干净，未发现开放 PR；保留历史本地分支。最新 Windows 日志 https://example.invalid/raw/aKqRGd 为 v0.2.3、PID18064，共14轮。排除首次后 external 6轮 request→shown 均值299.333ms，button 7轮345.429ms、preflight8.429ms。snapshot198.167/224.286ms、item准备117.667/134ms、overlay81.333/101ms。逐API数据确认双屏 CreateForMonitor 累计约116.5/133.4ms；monitor/factory调用合计各不足0.1ms。bounds两轮累计主线程排队约36.4/39.1ms，原生查询不足0.1ms，无重试sleep。不能承诺截图启动无等待，也不为减少数字移除检查。
+当前基线 origin/main=98812536b5cdd1c3bd8dba9dbcf364f7f989916a，主检出干净，未发现开放 PR；保留历史本地分支。最新 Windows 日志 为 v0.2.3、PID18064，共14轮。排除首次后 external 6轮 request→shown 均值299.333ms，button 7轮345.429ms、preflight8.429ms。snapshot198.167/224.286ms、item准备117.667/134ms、overlay81.333/101ms。逐API数据确认双屏 CreateForMonitor 累计约116.5/133.4ms；monitor/factory调用合计各不足0.1ms。bounds两轮累计主线程排队约36.4/39.1ms，原生查询不足0.1ms，无重试sleep。不能承诺截图启动无等待，也不为减少数字移除检查。
 
 确定的问题：App主界面及关于硬编码0.2.2，与包0.2.3不符；selection SVG在提交后移除选区镂空，导致此前原亮度选区骤变为整屏40%黑；选区背景一直保留到输出，结果阶段仍覆盖整个桌面。用户补充：覆盖安装后开始菜单可能仍启动旧内容，且可同时打开两个版本；需检查多安装路径/旧快捷方式/旧进程与重复启动。画质变差主要在框选后的截图/操作栏窗口，不预先认定保存PNG也失真。
 

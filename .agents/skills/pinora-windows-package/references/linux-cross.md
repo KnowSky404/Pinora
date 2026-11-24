@@ -4,27 +4,27 @@ This route was used on 2026-11-10; verify every path and tool version before reu
 
 ## Existing toolchain
 
-On the known VPS, the project cache was:
+A project cache may contain:
 
 ```text
-/path/to/local-workspace
+$PINORA_TOOL_CACHE/
 ├── cargo/                       # CARGO_HOME, registry and rustup shims
 ├── rustup/                      # RUSTUP_HOME; Rust 1.93 and Windows x64 target
 ├── bun/                         # cached dependency installations
-└── windows-cross.X6Eb1NA3/      # cargo-xwin, LLVM 18, NSIS, SDK and target cache
+└── windows-cross/      # cargo-xwin, LLVM 18, NSIS, SDK and target cache
 ```
 
 The last successful build used Bun 1.4.3 and cargo-xwin 0.23.1. Treat the directory name and versions as observations, not promises: check the repository pins, installed target, executable versions, xwin SDK, and enough disk space. If cached `node_modules` are reused, first byte-compare the checkout's `bun.lock`, `package.json`, and `bunfig.toml` with the installation's manifests; otherwise install locked dependencies in an isolated checkout with a remote task cache.
 
-Example environment, with `TASK_REPO`, `TASK_TMP`, and `TASK_ARTIFACTS` set to this task's directories and `TASK_TOOL` set only after verifying the tool directory:
+Example environment, with `PINORA_TOOL_CACHE` set to the machine's tool cache, `TASK_REPO`, `TASK_TMP`, and `TASK_ARTIFACTS` set to this task's directories and `TASK_TOOL` set only after verifying the tool directory:
 
 ```sh
 export TMPDIR="$TASK_TMP" TMP="$TASK_TMP" TEMP="$TASK_TMP"
-export CARGO_HOME=/path/to/local-workspace
-export RUSTUP_HOME=/path/to/local-workspace
+export CARGO_HOME="$PINORA_TOOL_CACHE/cargo"
+export RUSTUP_HOME="$PINORA_TOOL_CACHE/rustup"
 export XWIN_CACHE_DIR="$TASK_TOOL/xwin" XDG_CACHE_HOME="$TASK_TMP/cache"
 export LD_LIBRARY_PATH="$TASK_TOOL/tools/usr/lib/aarch64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-export PATH="$TASK_TMP/bin:$TASK_TOOL/bin:$TASK_TOOL/tools/usr/lib/llvm-18/bin:$TASK_TOOL/tools/usr/bin:$CARGO_HOME/bin:/path/to/local-workspace:$PATH"
+export PATH="$TASK_TMP/bin:$TASK_TOOL/bin:$TASK_TOOL/tools/usr/lib/llvm-18/bin:$TASK_TOOL/tools/usr/bin:$CARGO_HOME/bin:$PATH"
 export CARGO_TARGET_DIR="$TASK_TMP/build-target"
 ```
 
