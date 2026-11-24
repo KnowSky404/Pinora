@@ -9,7 +9,7 @@ import {
 import { flushSync } from "react-dom";
 import { IconButton } from "./IconButton";
 import { captureActions, type CaptureAction } from "./captureActions";
-import type { AnnotationDocument } from "./annotation";
+import type { AnnotationDocument, AnnotationHistory } from "./annotation";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -32,6 +32,7 @@ type ImageCapture = Capture & {
   border?: SelectionBorder;
   physicalPixels?: boolean;
   annotations?: AnnotationDocument;
+  restoredHistory?: AnnotationHistory;
 };
 
 function layoutStyle(
@@ -144,9 +145,18 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [annotationControls, setAnnotationControls] =
     useState<HTMLDivElement | null>(null);
   const annotations = useRef<AnnotationHandle>(null);
+  const retiredHistory = useRef<
+    { imageId: string; history: AnnotationHistory } | undefined
+  >(undefined);
   const currentImage = useRef<ImageCapture | undefined>(undefined);
-  const readyInFlight = useRef<ImageCapture | undefined>(undefined);
+  const readyInFlight = useRef(new Set<ImageCapture>());
   const shownImage = useRef<ImageCapture | undefined>(undefined);
+  const retiringView = useRef<
+    { generation: string; images: Set<ImageCapture> } | undefined
+  >(undefined);
+  const pendingImageLoad = useRef<
+    { completion: Promise<void>; afterRetirement?: string } | undefined
+  >(undefined);
   const [error, setError] = useState("");
   const [ocr, setOcr] = useState<{ imageId: string | null; text: string }>();
   const [ocrError, setOcrError] = useState("");
@@ -187,6 +197,25 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     currentId.current = imageId;
     currentImage.current = image;
   }, [imageId, image]);
+
+  const acknowledgeIdle = useCallback(() => {
+    const retired = retiringView.current;
+    if (!retired) return;
+    const { generation, images } = retired;
+    const belongsToRetiredView = (image?: ImageCapture) =>
+      image !== undefined && images.has(image);
+    const pending = pendingImageLoad.current;
+    if (
+      belongsToRetiredView(currentImage.current) ||
+      Array.from(readyInFlight.current).some(belongsToRetiredView) ||
+      (pending && pending.afterRetirement !== generation)
+    )
+      return;
+    retiringView.current = undefined;
+    void invoke("image_init", { clearedGeneration: generation }).catch(
+      () => {},
+    );
+  }, []);
 
   const run = useCallback(
     async (
@@ -485,10 +514,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         expected &&
         ((shownImage.current?.imageId === expected.imageId &&
           shownImage.current?.pngBase64 === expected.pngBase64) ||
-          readyInFlight.current === expected)
+          readyInFlight.current.has(expected))
       )
         return;
-      readyInFlight.current = expected;
+      if (expected) readyInFlight.current.add(expected);
       void (async () => {
         if (!failed && expected) {
           const original = picture.current;
@@ -598,11 +627,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           }
         })
         .finally(() => {
-          if (readyInFlight.current === expected)
-            readyInFlight.current = undefined;
+          if (expected) readyInFlight.current.delete(expected);
+          acknowledgeIdle();
         });
     },
-    [pin, recognize, save],
+    [acknowledgeIdle, pin, recognize, save],
   );
 
   const refreshRecent = useCallback(
@@ -654,12 +683,33 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     let active = true;
     let sequence = 0;
     const feedbackRequests = recentSequence;
-    async function load() {
+    async function load(idleGeneration?: string) {
       const current = ++sequence;
+      let release: (() => void) | undefined;
+      let consumedGeneration: string | undefined;
       try {
-        const result = await invoke<ImageInit>("image_init");
+        if (!idleGeneration) {
+          // The native gate does not cover delivery of a previous base64 response.
+          while (pendingImageLoad.current) {
+            await pendingImageLoad.current.completion;
+            if (!active || current !== sequence) return;
+          }
+          pendingImageLoad.current = {
+            completion: new Promise<void>((resolve) => {
+              release = resolve;
+            }),
+            afterRetirement: retiringView.current?.generation,
+          };
+        }
+        const result = idleGeneration
+          ? null
+          : await invoke<ImageInit>("image_init");
+        if (!pinned && result && typeof result.error !== "string")
+          consumedGeneration = result.imageId ?? undefined;
         if (active && current === sequence) {
           const loaded = currentImage.current;
+          // A load can be superseded before native sends the retirement token.
+          if (!pinned && loaded && result === null && !idleGeneration) return;
           if (
             result &&
             typeof result.error !== "string" &&
@@ -671,8 +721,21 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           if (!pinned) setPreparing(true);
           setHandoff(false);
           if (result === null) {
+            shownImage.current = undefined;
             setImageId(null);
-            setImage(undefined);
+            if (idleGeneration) {
+              if (loaded?.imageId && annotations.current) {
+                retiredHistory.current = {
+                  imageId: loaded.imageId,
+                  history: annotations.current.history(),
+                };
+              }
+              const images = new Set(readyInFlight.current);
+              if (loaded) images.add(loaded);
+              retiringView.current = { generation: idleGeneration, images };
+              flushSync(() => setImage(undefined));
+              acknowledgeIdle();
+            } else setImage(undefined);
             setRecent(undefined);
             setFailedReady(undefined);
             setError("");
@@ -694,7 +757,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             setFailedReady({ imageId: result.imageId });
             return;
           }
-          setImage(result);
+          const history = retiredHistory.current;
+          retiredHistory.current = undefined;
+          setImage(
+            history && history.imageId === result.imageId
+              ? { ...result, restoredHistory: history.history }
+              : result,
+          );
           setAnnotationOpen(!pinned);
           setFailedReady(undefined);
           setError("");
@@ -712,13 +781,24 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           // Without a verified identity, return to the main window instead.
           setFailedReady({ imageId: null });
         }
+      } finally {
+        if (release) {
+          if (consumedGeneration)
+            await invoke("image_init", { consumedGeneration }).catch(() => {});
+          pendingImageLoad.current = undefined;
+          release();
+          acknowledgeIdle();
+        }
       }
     }
-    const unlisten = listen("pinora://preview-changed", () => void load());
+    const unlisten = listen<string | null>(
+      "pinora://preview-changed",
+      (event) => void load(event?.payload ?? undefined),
+    );
     const unlistenClose = pinned
       ? undefined
       : listen("pinora://close-requested", () => {
-          if (!readyInFlight.current) close();
+          if (!readyInFlight.current.size) close();
         });
     const unlistenReplacement = pinned
       ? undefined
@@ -750,7 +830,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               if (active && currentId.current === imageId) setError(error);
             };
             if (
-              readyInFlight.current ||
+              readyInFlight.current.size ||
               working.current ||
               currentId.current !== imageId
             ) {
@@ -771,7 +851,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     const unlistenPin = pinned
       ? undefined
       : listen("pinora://pin-requested", () => {
-          if (!readyInFlight.current) pin();
+          if (!readyInFlight.current.size) pin();
         });
     const unlistenRecent = pinned
       ? undefined
@@ -805,7 +885,17 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       void unlistenPin?.then((stop) => stop()).catch(() => {});
       void unlistenReplacement?.then((stop) => stop()).catch(() => {});
     };
-  }, [close, pin, pinned, ready, refreshRecent, retry, run, flushAnnotations]);
+  }, [
+    acknowledgeIdle,
+    close,
+    pin,
+    pinned,
+    ready,
+    refreshRecent,
+    retry,
+    run,
+    flushAnnotations,
+  ]);
 
   return (
     <div
@@ -975,6 +1065,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             controls={annotationControls}
             settingsControls={settingsControls}
             initialDocument={image.annotations}
+            initialHistory={image.restoredHistory}
             onRequestOpen={pinned ? () => setPinToolbar(true) : undefined}
             open={annotationOpen}
             busy={busy}

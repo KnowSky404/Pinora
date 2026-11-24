@@ -739,7 +739,7 @@ it("follows the initial drag, hides during a move, and submits only the final ra
   expect(toolbar()?.style.left).not.toBe(position);
   await pointer("pointerup", 40, 30);
   expect(container.querySelector('[role="toolbar"]')?.textContent).toContain(
-    "确认选区",
+    "完成截图",
   );
   expect(confirm).not.toHaveBeenCalled();
 

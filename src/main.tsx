@@ -10,6 +10,8 @@ import "./styles.css";
 
 if (isTauri()) preventZoom();
 const label = isTauri() ? getCurrentWindow().label : "main";
+if (label === "selection")
+  document.documentElement.classList.add("selection-window");
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     {label === "selection" ? (

@@ -31,6 +31,7 @@ import {
 
 export type AnnotationHandle = {
   flush: () => Promise<void>;
+  history: () => AnnotationHistory;
   prepare: () => void;
   deselect: () => void;
   activate: (tool: AnnotationTool) => Promise<void>;
@@ -77,6 +78,7 @@ export const AnnotationEditor = forwardRef<
     controls: HTMLElement | null;
     settingsControls?: HTMLElement | null;
     initialDocument?: AnnotationDocument;
+    initialHistory?: AnnotationHistory;
     onRequestOpen?: () => Promise<void>;
     open: boolean;
     busy: boolean;
@@ -88,6 +90,7 @@ export const AnnotationEditor = forwardRef<
     controls,
     settingsControls,
     initialDocument,
+    initialHistory,
     onRequestOpen,
     open,
     busy,
@@ -109,10 +112,12 @@ export const AnnotationEditor = forwardRef<
   const [fontFamily, setFontFamily] = useState("Microsoft YaHei");
   const [fontSize, setFontSize] = useState(24);
   const [blockSize, setBlockSize] = useState(12);
-  const [history, setHistory] = useState<AnnotationHistory>(() =>
-    initialDocument
-      ? { snapshots: [initialDocument.operations], position: 0 }
-      : EMPTY_HISTORY,
+  const [history, setHistory] = useState<AnnotationHistory>(
+    () =>
+      initialHistory ??
+      (initialDocument
+        ? { snapshots: [initialDocument.operations], position: 0 }
+        : EMPTY_HISTORY),
   );
   const [selected, setSelected] = useState<number | null>(null);
   const [textEdit, setTextEdit] = useState<TextEdit | null>(null);
@@ -315,6 +320,7 @@ export const AnnotationEditor = forwardRef<
   useImperativeHandle(ref, () => ({
     deselect,
     activate,
+    history: () => historyRef.current,
     prepare: () => {
       if (
         currentAnnotations(historyRef.current).length > 0 ||

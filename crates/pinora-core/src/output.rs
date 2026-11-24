@@ -9,7 +9,10 @@ use image::{codecs::jpeg::JpegEncoder, GenericImageView, ImageFormat, ImageReade
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    capture::{preview_budget, preview_memory, BoundedBuffer, CaptureSource, CapturedImage},
+    capture::{
+        png_encoding_budget, preview_budget, preview_memory, BoundedBuffer, CaptureSource,
+        CapturedImage,
+    },
     composition::{pixels, MAX_SESSION_BYTES},
 };
 
@@ -60,6 +63,26 @@ pub fn encode_preview_png(
     retained_bytes: u64,
 ) -> Result<Vec<u8>, String> {
     let limit = preview_budget(width, height, retained_bytes)?;
+    encode_bounded_png(rgba, width, height, retained_bytes, limit)
+}
+
+pub fn encode_capture_png(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    retained_bytes: u64,
+) -> Result<Vec<u8>, String> {
+    let limit = png_encoding_budget(width, height, retained_bytes)?;
+    encode_bounded_png(rgba, width, height, retained_bytes, limit)
+}
+
+fn encode_bounded_png(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    retained_bytes: u64,
+    limit: usize,
+) -> Result<Vec<u8>, String> {
     let mut png = BoundedBuffer::new(limit)?;
     let reserved = retained_bytes
         .checked_add((limit as u64) * 2)
@@ -173,6 +196,63 @@ pub fn encode(
     }
 }
 
+/// Budget the captured pixels, retained PNG, and clipboard workspace without an editor preview.
+pub fn check_capture_clipboard_budget(
+    rgba_len: usize,
+    rgba_capacity: usize,
+    png_capacity: usize,
+    clipboard_png_bytes: usize,
+    retained_bytes: u64,
+) -> Result<(), String> {
+    let required = (rgba_len as u64)
+        .saturating_mul(2)
+        .saturating_add(rgba_capacity as u64)
+        .saturating_add(png_capacity as u64)
+        .saturating_add(clipboard_png_bytes as u64)
+        .saturating_add(retained_bytes)
+        .saturating_add(8 * 1024 * 1024);
+    if required > MAX_SESSION_BYTES {
+        return Err("Capture memory budget exceeded".into());
+    }
+    Ok(())
+}
+
+pub fn clipboard_dib_v5(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+    const HEADER: usize = 124;
+    let pixel_bytes = (pixels(width, height)? * 4) as usize;
+    if rgba.len() != pixel_bytes {
+        return Err("Image data does not match its dimensions".into());
+    }
+    let mut dib = Vec::new();
+    dib.try_reserve_exact(HEADER + pixel_bytes)
+        .map_err(|_| "Could not allocate clipboard bitmap")?;
+    dib.resize(HEADER, 0);
+    // BITMAPV5HEADER with explicit BGRA masks and sRGB.
+    for (offset, value) in [
+        (0, HEADER as u32),
+        (4, width),
+        (8, height),
+        (16, 3),
+        (20, pixel_bytes as u32),
+        (40, 0x00ff_0000),
+        (44, 0x0000_ff00),
+        (48, 0x0000_00ff),
+        (52, 0xff00_0000),
+        (56, 0x7352_4742),
+        (108, 4),
+    ] {
+        dib[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    dib[12..16].copy_from_slice(&[1, 0, 32, 0]);
+    // Use bottom-up rows for Windows applications that reject top-down clipboard bitmaps.
+    for row in rgba.chunks_exact(width as usize * 4).rev() {
+        for pixel in row.chunks_exact(4) {
+            dib.extend_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]);
+        }
+    }
+    Ok(dib)
+}
+
 /// Decode a retained PNG preview after budgeting the WebView, decoder, and optional clipboard copy.
 pub fn decode_preview(
     png: &[u8],
@@ -205,6 +285,25 @@ pub fn decode_preview_reserved(
     if required > MAX_SESSION_BYTES {
         return Err("Capture memory budget exceeded".into());
     }
+    Ok((decode_captured_pixels(png, width, height)?, retained))
+}
+
+/// Decode a PNG already included in the retained allocation total.
+pub fn decode_captured_pixels_reserved(
+    png: &[u8],
+    width: u32,
+    height: u32,
+    retained: u64,
+) -> Result<Vec<u8>, String> {
+    let raster = pixels(width, height)? * 4;
+    if retained.saturating_add(raster * 2 + 8 * 1024 * 1024) > MAX_SESSION_BYTES {
+        return Err("Capture memory budget exceeded".into());
+    }
+    decode_captured_pixels(png, width, height)
+}
+
+pub fn decode_captured_pixels(png: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+    let raster_bytes = pixels(width, height)? * 4;
     let mut reader = ImageReader::with_format(Cursor::new(png), ImageFormat::Png);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(width);
@@ -218,7 +317,13 @@ pub fn decode_preview_reserved(
     if image.dimensions() != (width, height) {
         return Err("Preview dimensions do not match the stored image".into());
     }
-    Ok((image.into_raw(), retained))
+    Ok(image.into_raw())
+}
+
+pub fn save_captured_png(path: &Path, png: &[u8], overwrite: bool) -> Result<(), String> {
+    save_using(path, overwrite, |file| {
+        file.write_all(png).map_err(|error| error.to_string())
+    })
 }
 
 pub(crate) fn save_using(
@@ -369,6 +474,36 @@ mod tests {
         let error = decode_preview_reserved(&[], 0, 1, 1, true, MAX_SESSION_BYTES).unwrap_err();
         assert_eq!(error, "Capture memory budget exceeded");
     }
+
+    #[test]
+    fn png_only_capture_does_not_require_editor_ipc_headroom() {
+        let retained = MAX_SESSION_BYTES - 12 * 1024 * 1024;
+        assert!(encode_capture_png(&[1, 2, 3, 255], 1, 1, retained).is_ok());
+        assert!(encode_preview_png(&[1, 2, 3, 255], 1, 1, retained).is_err());
+    }
+
+    #[test]
+    fn direct_clipboard_budget_counts_live_allocations_without_an_editor_raster() {
+        let rgba = 12_800 * 2_880 * 4;
+        let capacity = rgba + 4_096;
+        let png = 4 * 1024 * 1024;
+        let room = MAX_SESSION_BYTES - (rgba * 2 + capacity + png * 2) as u64 - 8 * 1024 * 1024;
+        assert!(check_capture_clipboard_budget(rgba, capacity, png, png, room).is_ok());
+        assert!(check_capture_clipboard_budget(rgba, capacity, png, png, room + 1).is_err());
+        assert!(check_capture_clipboard_budget(rgba, capacity, png, 0, room + 1).is_ok());
+    }
+
+    #[test]
+    fn clipboard_bitmap_preserves_bottom_up_bgra_and_alpha() {
+        let rgba = [255, 0, 0, 255, 15, 20, 30, 80];
+        let dib = clipboard_dib_v5(&rgba, 1, 2).unwrap();
+        assert_eq!(&dib[..12], &[124, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0]);
+        assert_eq!(&dib[12..16], &[1, 0, 32, 0]);
+        assert_eq!(&dib[52..56], &0xff00_0000_u32.to_le_bytes());
+        assert_eq!(&dib[124..], &[30, 20, 15, 80, 0, 0, 255, 255]);
+        assert!(clipboard_dib_v5(&rgba, 1, 1).is_err());
+    }
+
     use image::ImageFormat;
 
     #[test]
@@ -385,6 +520,17 @@ mod tests {
             rgba
         );
         assert!(decode_preview(&png, png.capacity(), 1, 1, false).is_err());
+        let retained = MAX_SESSION_BYTES - 8 * 1024 * 1024 - 16;
+        assert_eq!(
+            decode_captured_pixels_reserved(&png, 2, 1, retained).unwrap(),
+            rgba
+        );
+        assert!(decode_captured_pixels_reserved(&png, 2, 1, retained + 1).is_err());
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("capture.png");
+        save_captured_png(&path, &png, false).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), png);
+        assert!(save_captured_png(&path, &png, false).is_err());
         let preview = encode_preview(CaptureSource::Desktop, 2, 1, rgba.to_vec(), 0).unwrap();
         assert_eq!(
             decode_preview(&preview.png, preview.png.capacity(), 2, 1, false)

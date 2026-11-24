@@ -134,22 +134,35 @@ static RESERVATION: (Mutex<SelectionReservation>, Condvar) =
 #[serde(rename_all = "camelCase")]
 struct ClearSelection {
     clear_token: String,
+    completing: bool,
 }
 
 pub fn dismiss(app: &AppHandle) -> Result<(), String> {
+    clear_background(app, false)
+}
+
+pub fn prepare_completion(app: &AppHandle) -> Result<(), String> {
+    clear_background(app, true)?;
+    wait_for_background(app, true)
+}
+
+fn clear_background(app: &AppHandle, completing: bool) -> Result<(), String> {
     let token = RESERVATION
         .0
         .lock()
         .map_err(|_| "Selection state unavailable")?
         .begin_clear();
     if let Some(window) = app.get_webview_window("selection") {
-        window.hide().map_err(|error| error.to_string())?;
+        if !completing {
+            window.hide().map_err(|error| error.to_string())?;
+        }
         if let Some(token) = token {
             window
                 .emit(
                     "pinora://selection-session",
                     ClearSelection {
                         clear_token: token.to_string(),
+                        completing,
                     },
                 )
                 .map_err(|error| error.to_string())?;
@@ -174,17 +187,21 @@ pub fn dim(app: &AppHandle) -> Result<(), String> {
 
 /// Runs on the capture worker, never on the native event-loop thread.
 pub fn wait_for_clear(app: &AppHandle) -> Result<(), String> {
+    wait_for_background(app, false)
+}
+
+fn wait_for_background(app: &AppHandle, completing: bool) -> Result<(), String> {
+    let timeout = Duration::from_millis(if completing { 2_000 } else { 250 });
     let reservation = RESERVATION
         .0
         .lock()
         .map_err(|_| "Selection state unavailable")?;
     let (mut reservation, _) = RESERVATION
         .1
-        .wait_timeout_while(reservation, Duration::from_millis(250), |state| {
-            state.is_clearing()
-        })
+        .wait_timeout_while(reservation, timeout, |state| state.is_clearing())
         .map_err(|_| "Selection state unavailable")?;
-    if !reservation.is_clearing() {
+    // Completion can also copy with the outstanding background reservation charged.
+    if completing || !reservation.is_clearing() {
         return Ok(());
     }
     // A suspended/broken WebView cannot acknowledge DOM release; require native destruction.
@@ -197,6 +214,7 @@ pub fn wait_for_clear(app: &AppHandle) -> Result<(), String> {
                 "pinora://selection-session",
                 ClearSelection {
                     clear_token: token.to_string(),
+                    completing: false,
                 },
             );
         }
@@ -275,6 +293,8 @@ fn selection_surface(app: &AppHandle) -> Result<(WebviewWindow, u64), String> {
     let window = WebviewWindowBuilder::new(app, "selection", WebviewUrl::App("index.html".into()))
         .decorations(false)
         .shadow(false)
+        .transparent(true)
+        .background_color(tauri::webview::Color(0, 0, 0, 0))
         .resizable(false)
         .skip_taskbar(true)
         .always_on_top(true)

@@ -11,10 +11,10 @@ use std::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use image::ImageFormat;
 use pinora_core::{
-    capture::{preview_memory, CapturedImage},
+    capture::CapturedImage,
     composition::MAX_SESSION_BYTES,
     config::DEFAULT_RECENT_LIMIT,
-    output::decode_preview_reserved,
+    output::decode_captured_pixels,
     recent::{RecentEntry, RecentStore, RecentTicket},
 };
 use serde::Serialize;
@@ -391,11 +391,15 @@ pub fn settings_recovered(app: &AppHandle) {
     changed(app);
 }
 
-pub fn pending_bytes(app: &AppHandle) -> Result<u64, String> {
+pub fn pending_bytes(
+    app: &AppHandle,
+    current_preview: Option<&Arc<CapturedImage>>,
+) -> Result<u64, String> {
     let state = app.state::<RecentState>();
     let view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
     view.pending
         .as_ref()
+        .filter(|image| !current_preview.is_some_and(|current| Arc::ptr_eq(image, current)))
         .map_or(0, |image| image.png.capacity() as u64)
         .checked_add(state.thumbnail_bytes.load(Ordering::SeqCst))
         .and_then(|bytes| bytes.checked_add(state.opening_bytes.load(Ordering::SeqCst)))
@@ -976,7 +980,7 @@ pub async fn recent_thumbnail(
         };
         let capture = app.state::<CaptureState>();
         let store_deadline = Instant::now() + THUMBNAIL_WAIT;
-        let (work, retained) = loop {
+        let work = loop {
             let _loading = state.thumbnail_gate(&capture.gate)?;
             let store = match state.store.try_lock() {
                 Ok(store) => store,
@@ -996,18 +1000,11 @@ pub async fn recent_thumbnail(
             let image = store
                 .as_ref()
                 .ok_or("近期图片存储不可用。")?
-                .load_reserved(&id, retained)?;
+                .load_png_reserved(&id, retained)?;
             drop(store);
             let raster = u64::from(image.width) * u64::from(image.height) * 4;
-            let bytes = preview_memory(
-                image.width,
-                image.height,
-                image.png.len(),
-                image.png.capacity(),
-            )?
-            .checked_add(raster * 2)
-            .and_then(|n| n.checked_add(8 * 1024 * 1024 + 512 * 1024))
-            .ok_or("Capture memory budget exceeded")?;
+            // Keep the PNG, the bounded decoder workspace, and the small thumbnail response.
+            let bytes = image.png.capacity() as u64 + raster * 2 + 8 * 1024 * 1024 + 512 * 1024;
             if retained
                 .checked_add(bytes)
                 .is_none_or(|n| n > MAX_SESSION_BYTES)
@@ -1015,23 +1012,13 @@ pub async fn recent_thumbnail(
                 return Err("Capture memory budget exceeded".into());
             }
             state.thumbnail_bytes.store(bytes, Ordering::SeqCst);
-            break (
-                ThumbnailWork {
-                    image,
-                    _budget: ImageBudget(&state.thumbnail_bytes),
-                },
-                retained,
-            );
+            break ThumbnailWork {
+                image,
+                _budget: ImageBudget(&state.thumbnail_bytes),
+            };
         };
         let image = &work.image;
-        let (rgba, _) = decode_preview_reserved(
-            &image.png,
-            image.png.capacity(),
-            image.width,
-            image.height,
-            false,
-            retained,
-        )?;
+        let rgba = decode_captured_pixels(&image.png, image.width, image.height)?;
         let pixels = image::RgbaImage::from_raw(image.width, image.height, rgba)
             .ok_or("近期图片尺寸无效。")?;
         let thumb = image::DynamicImage::ImageRgba8(pixels).thumbnail(160, 100);
@@ -1071,22 +1058,18 @@ pub async fn recent_open(app: AppHandle, window: WebviewWindow, id: String) -> R
                 .into_iter()
                 .find(|entry| entry.id == id)
                 .ok_or("近期图片不存在或已被淘汰。")?;
-            let image = Arc::new(store.load_reserved(&id, retained)?);
+            let image = Arc::new(store.load_png_reserved(&id, retained)?);
             (entry, image)
         };
+        image_window::editor_load_peak(&image)?;
+        recent
+            .opening_bytes
+            .store(image.png.capacity() as u64, Ordering::SeqCst);
         // Keep the selected PNG alive if saving the current annotation evicts its history entry.
         let was_editing = capture.annotations_editing.load(Ordering::Acquire);
         let (_gate, _transition) = if was_editing {
-            let buffered = image.png.capacity() as u64;
-            let overhead = preview_memory(
-                image.width,
-                image.height,
-                image.png.len(),
-                image.png.capacity(),
-            )? - buffered;
-            recent.opening_bytes.store(buffered, Ordering::SeqCst);
             drop(transition);
-            let revision = prepare_replacement_locked(&app, &capture, gate, overhead)?;
+            let revision = prepare_replacement_locked(&app, &capture, gate, 0)?;
             let gate = image_window::RestoreSuspendedEditor::new(
                 &app,
                 recent.replacement_gate(&capture.gate).inspect_err(|_| {
@@ -1096,9 +1079,6 @@ pub async fn recent_open(app: AppHandle, window: WebviewWindow, id: String) -> R
             let transition = recent.lock_capture_transition()?;
             authorize_locked(&capture, &revision, false)?;
             image_window::check_suspended_archive(&app)?;
-            if image_window::retained_bytes(&app)?.saturating_add(overhead) > MAX_SESSION_BYTES {
-                return Err("Capture memory budget exceeded".into());
-            }
             (gate, transition)
         } else {
             (
@@ -1115,20 +1095,24 @@ pub async fn recent_open(app: AppHandle, window: WebviewWindow, id: String) -> R
             .load(Ordering::Acquire)
             .checked_add(1)
             .ok_or("截图序号已耗尽。")?;
-        let mut view = recent.view.lock().map_err(|_| "近期图片状态不可用。")?;
         let previous = capture
             .preview
             .lock()
             .map_err(|_| "Preview state unavailable")?
             .replace(image.clone());
-        if let Err(error) = image_window::prepare_editor(&app, &image, None, None) {
+        recent.opening_bytes.store(0, Ordering::SeqCst);
+        if let Err(error) =
+            image_window::prepare_editor(&app, &image, previous.as_ref(), None, None)
+        {
             *capture
                 .preview
                 .lock()
                 .map_err(|_| "Preview state unavailable")? = previous;
             return Err(error);
         }
+        drop(previous);
         crate::selection::dismiss(&app)?;
+        let mut view = recent.view.lock().map_err(|_| "近期图片状态不可用。")?;
         capture.annotations_editing.store(false, Ordering::Release);
         capture.revision.store(revision, Ordering::Release);
         capture.saved.store(false, Ordering::Release);

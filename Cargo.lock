@@ -3098,6 +3098,7 @@ name = "pinora"
 version = "0.6.1"
 dependencies = [
  "base64 0.22.1",
+ "clipboard-win",
  "image",
  "objc2",
  "objc2-app-kit",

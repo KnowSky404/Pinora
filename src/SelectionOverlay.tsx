@@ -670,7 +670,7 @@ export function SelectionOverlay({
         }}
       >
         {state.adjusting
-          ? "拖动框内或用方向键移动选区，拖动框外重新框选。点击工具或按 Enter 确认，Esc 取消。"
+          ? "拖动框内或用方向键移动选区，拖动框外重新框选。按 Enter 完成截图，Esc 取消。"
           : detectElements
             ? "拖动框选，或单击选中元素/窗口。滚轮或 1/2 切换层级，Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"
             : "拖动框选，或单击选中窗口。Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"}
@@ -725,7 +725,7 @@ export function SelectionOverlay({
               />
             ))}
             <IconButton
-              label="确认选区"
+              label="完成截图"
               className="primary"
               path="m5 12 4 4L19 6"
               disabled={state.dragging}

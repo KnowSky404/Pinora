@@ -1256,6 +1256,24 @@ impl RecentStore {
 
     /// Include all other retained windows and buffers before loading an image.
     pub fn load_reserved(&self, id: &str, retained_bytes: u64) -> Result<CapturedImage, String> {
+        self.load_with_budget(id, retained_bytes, true)
+    }
+
+    /// Load the compressed image before reserving downstream editor memory.
+    pub fn load_png_reserved(
+        &self,
+        id: &str,
+        retained_bytes: u64,
+    ) -> Result<CapturedImage, String> {
+        self.load_with_budget(id, retained_bytes, false)
+    }
+
+    fn load_with_budget(
+        &self,
+        id: &str,
+        retained_bytes: u64,
+        include_preview: bool,
+    ) -> Result<CapturedImage, String> {
         self.verify()?;
         let entry = self
             .root
@@ -1265,23 +1283,22 @@ impl RecentStore {
             .find(|entry| entry.id == id)
             .ok_or("近期图片不存在或已被淘汰。")?;
         let size = usize::try_from(entry.bytes).map_err(|_| "近期图片过大。")?;
-        if preview_memory(entry.width, entry.height, size, size)
-            .map_err(str::to_owned)?
-            .checked_add(retained_bytes)
-            .is_none_or(|total| total > MAX_SESSION_BYTES)
-        {
-            return Err("Capture memory budget exceeded".into());
-        }
+        let check_budget = |capacity| {
+            let bytes = if include_preview {
+                preview_memory(entry.width, entry.height, size, capacity).map_err(str::to_owned)?
+            } else {
+                capacity as u64
+            };
+            if bytes.saturating_add(retained_bytes) > MAX_SESSION_BYTES {
+                return Err("Capture memory budget exceeded".to_owned());
+            }
+            Ok(())
+        };
+        check_budget(size)?;
         let mut png = Vec::new();
         png.try_reserve_exact(size)
             .map_err(|_| "无法分配近期图片内存。")?;
-        if preview_memory(entry.width, entry.height, size, png.capacity())
-            .map_err(str::to_owned)?
-            .checked_add(retained_bytes)
-            .is_none_or(|total| total > MAX_SESSION_BYTES)
-        {
-            return Err("Capture memory budget exceeded".into());
-        }
+        check_budget(png.capacity())?;
         self.root.copy_checked(entry, &mut png)?;
         let image = CapturedImage {
             source: entry.source.into(),
@@ -1525,6 +1542,18 @@ mod tests {
                 .any(|item| item.id == entries[0].id)
         );
         assert_eq!(history.load(&entries[4].id).unwrap().png, image(4).png);
+        let retained = MAX_SESSION_BYTES - entries[4].bytes;
+        assert!(history.load_reserved(&entries[4].id, retained).is_err());
+        assert_eq!(
+            history
+                .load_png_reserved(&entries[4].id, retained)
+                .unwrap()
+                .png,
+            image(4).png
+        );
+        assert!(history
+            .load_png_reserved(&entries[4].id, retained + 1)
+            .is_err());
         assert!(history
             .load_reserved(&entries[4].id, MAX_SESSION_BYTES)
             .is_err());

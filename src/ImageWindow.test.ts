@@ -787,7 +787,104 @@ it("keeps the prewarmed editor idle until a real screenshot arrives", async () =
     container.querySelector("img")?.dispatchEvent(new Event("load")),
   );
   expect(native.invoke).toHaveBeenCalledWith("image_ready", { imageId: "1" });
+
+  native.invoke.mockClear();
+  await act(async () => events.handlers.get("pinora://preview-changed")?.());
+  expect(native.invoke).toHaveBeenCalledWith("image_init", {
+    consumedGeneration: "1",
+  });
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "image_ready",
+    expect.anything(),
+  );
+
+  native.invoke.mockClear();
+  let resolveStaleLoad!: (value: typeof image) => void;
+  native.invoke.mockImplementation(
+    (command: string, args?: { clearedGeneration?: string }) => {
+      if (command === "image_init" && !args)
+        return new Promise((resolve) => {
+          resolveStaleLoad = resolve;
+        });
+      if (command === "image_init")
+        expect(container.querySelector("img")).toBeNull();
+      return Promise.resolve();
+    },
+  );
+  const previewChanged = events.handlers.get("pinora://preview-changed") as
+    ((event?: { payload: string }) => void) | undefined;
+  await act(async () => previewChanged?.());
+  await act(async () => previewChanged?.());
+  expect(native.invoke).toHaveBeenCalledTimes(1);
+  await act(async () => previewChanged?.({ payload: "2" }));
+  expect(container.querySelector("img")).toBeNull();
+  expect(native.invoke).not.toHaveBeenCalledWith("image_init", {
+    clearedGeneration: "2",
+  });
+  await act(async () => resolveStaleLoad(image));
+  expect(container.querySelector("img")).toBeNull();
+  expect(native.invoke).toHaveBeenCalledWith("image_init", {
+    consumedGeneration: "1",
+  });
+  expect(native.invoke).toHaveBeenCalledWith("image_init", {
+    clearedGeneration: "2",
+  });
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "image_ready",
+    expect.anything(),
+  );
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(
+      command === "image_init"
+        ? { ...image, imageId: "2", pngBase64: "replacement" }
+        : undefined,
+    ),
+  );
+  await act(async () => previewChanged?.());
+  expect(container.querySelector("img")?.getAttribute("src")).toContain(
+    "replacement",
+  );
 });
+
+it.each(["1", "3"])(
+  "releases a retired editor image when its decode settles under generation %s",
+  async (imageId) => {
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: false })),
+    );
+    const oldImage = container.querySelector<HTMLImageElement>("img")!;
+    let finishDecode!: () => void;
+    vi.spyOn(oldImage, "decode").mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishDecode = resolve;
+        }),
+    );
+    await act(async () => oldImage.dispatchEvent(new Event("load")));
+    native.invoke.mockClear();
+    const previewChanged = events.handlers.get("pinora://preview-changed") as
+      ((event?: { payload: string }) => void) | undefined;
+    await act(async () => previewChanged?.({ payload: "2" }));
+    native.invoke.mockImplementation((command: string) =>
+      Promise.resolve(
+        command === "image_init"
+          ? { ...image, imageId, pngBase64: "newer" }
+          : undefined,
+      ),
+    );
+    await act(async () => previewChanged?.());
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(
+      "newer",
+    );
+    expect(native.invoke).not.toHaveBeenCalledWith("image_init", {
+      clearedGeneration: "2",
+    });
+    await act(async () => finishDecode());
+    expect(native.invoke).toHaveBeenCalledWith("image_init", {
+      clearedGeneration: "2",
+    });
+  },
+);
 
 function mockAnnotationCanvas() {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
@@ -806,6 +903,14 @@ function mockAnnotationCanvas() {
   vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(
     (callback) => callback(new Blob(["png"], { type: "image/png" })),
   );
+  vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(function (
+    this: FileReader,
+  ) {
+    Object.defineProperty(this, "result", {
+      value: "data:image/png;base64,cG5n",
+    });
+    this.dispatchEvent(new ProgressEvent("load"));
+  });
 }
 async function drawRectangle() {
   const original = container.querySelector("img")!;
@@ -848,12 +953,6 @@ async function drawRectangle() {
   await flushFrame();
   return canvas;
 }
-async function finishAnnotationOutput(action: () => void) {
-  await act(async () => {
-    action();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-  });
-}
 
 it("commits original-resolution annotation before output, keeps history, and flushes shortcut pin", async () => {
   mockAnnotationCanvas();
@@ -863,7 +962,7 @@ it("commits original-resolution annotation before output, keeps history, and flu
   const canvas = await drawRectangle();
   expect([canvas.width, canvas.height]).toEqual([200, 100]);
   expect(button("撤销标注").disabled).toBe(false);
-  await finishAnnotationOutput(() => button("保存").click());
+  await act(async () => button("保存").click());
   const commands = native.invoke.mock.calls.map(([command]) => command);
   expect(commands.indexOf("commit_annotations")).toBeLessThan(
     commands.indexOf("save_preview"),
@@ -883,9 +982,7 @@ it("commits original-resolution annotation before output, keeps history, and flu
   });
   expect(button("撤销标注").disabled).toBe(false);
   native.invoke.mockClear();
-  await finishAnnotationOutput(() =>
-    events.handlers.get("pinora://pin-requested")?.(),
-  );
+  await act(async () => events.handlers.get("pinora://pin-requested")?.());
   expect(native.invoke).toHaveBeenCalledWith("pin_preview", { imageId: "1" });
   expect(native.invoke).not.toHaveBeenCalledWith(
     "commit_annotations",
@@ -894,7 +991,7 @@ it("commits original-resolution annotation before output, keeps history, and flu
   await act(async () => button("撤销标注").click());
   expect(button("重做标注").disabled).toBe(false);
   native.invoke.mockClear();
-  await finishAnnotationOutput(() => button("保存").click());
+  await act(async () => button("保存").click());
   expect(native.invoke).toHaveBeenCalledWith("commit_annotations", {
     imageId: "1",
     pngBase64: "cG5n",
@@ -904,6 +1001,26 @@ it("commits original-resolution annotation before output, keeps history, and flu
     imageId: "1",
     timestamp: expect.stringMatching(/^\d{14}$/),
   });
+});
+
+it("restores undo and redo when a retired editor reloads the same image", async () => {
+  mockAnnotationCanvas();
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await drawRectangle();
+  await act(async () => button("撤销标注").click());
+  const previewChanged = events.handlers.get("pinora://preview-changed") as
+    ((event?: { payload: string }) => void) | undefined;
+  native.invoke.mockResolvedValueOnce(null);
+  await act(async () => previewChanged?.());
+  expect(button("重做标注").disabled).toBe(false);
+  await act(async () => previewChanged?.({ payload: "2" }));
+  expect(container.querySelector("img")).toBeNull();
+  await act(async () => previewChanged?.());
+  expect(button("重做标注").disabled).toBe(false);
+  await act(async () => button("重做标注").click());
+  expect(button("撤销标注").disabled).toBe(false);
 });
 
 it("keeps edits after commit failure and never outputs an old image", async () => {
@@ -918,7 +1035,7 @@ it("keeps edits after commit failure and never outputs an old image", async () =
       : Promise.resolve(),
   );
   native.invoke.mockClear();
-  await finishAnnotationOutput(() => button("保存").click());
+  await act(async () => button("保存").click());
   expect(native.invoke).not.toHaveBeenCalledWith(
     "save_preview",
     expect.anything(),
@@ -928,7 +1045,7 @@ it("keeps edits after commit failure and never outputs an old image", async () =
   );
   expect(button("撤销标注").disabled).toBe(false);
   native.invoke.mockResolvedValue(undefined);
-  await finishAnnotationOutput(() => button("完成").click());
+  await act(async () => button("完成").click());
   expect(native.invoke).toHaveBeenCalledWith(
     "commit_annotations",
     expect.anything(),
@@ -1418,7 +1535,7 @@ it("restores editable pin objects over the source image and commits moved object
     ),
   );
   expect(native.invoke).not.toHaveBeenCalledWith("drag_image");
-  await finishAnnotationOutput(() => button("保存").click());
+  await act(async () => button("保存").click());
   expect(native.invoke).toHaveBeenCalledWith("commit_annotations", {
     imageId: "pin-1",
     pngBase64: "cG5n",
@@ -2178,7 +2295,7 @@ it("flushes the matching editor for background replacement", async () => {
     error: expect.any(String),
   });
   await drawRectangle();
-  await finishAnnotationOutput(() => replace?.({ payload: ["failed", "1"] }));
+  await act(async () => replace?.({ payload: ["failed", "1"] }));
   expect(native.invoke).toHaveBeenCalledWith("replacement_ready", {
     requestId: "failed",
     imageId: "1",
@@ -2188,7 +2305,7 @@ it("flushes the matching editor for background replacement", async () => {
     "无法提交旧标注",
   );
   failCommit = false;
-  await finishAnnotationOutput(() => replace?.({ payload: ["8", "1"] }));
+  await act(async () => replace?.({ payload: ["8", "1"] }));
   const commands = native.invoke.mock.calls.map(([command]) => command);
   expect(native.invoke).toHaveBeenCalledWith("commit_annotations", {
     imageId: "1",

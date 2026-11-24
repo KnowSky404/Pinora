@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { ShortcutInput } from "./ShortcutInput";
 import { RecentImages } from "./RecentImages";
 import { APP_VERSION } from "./version";
+import { saveTimestamp } from "./output";
 import { type EditableSettings, type SettingsStatus } from "./contracts";
 
 type CaptureRequest = {
@@ -23,6 +24,8 @@ export function App() {
   const busyRef = useRef(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [copyRetry, setCopyRetry] = useState<string>();
+  const copyFailureSequence = useRef(0);
   const [trayError, setTrayError] = useState("");
   const [page, setPage] = useState<
     "capture" | "recent" | "shortcuts" | "output" | "about"
@@ -59,8 +62,10 @@ export function App() {
 
   function requestCapture(request: PreviewRequest) {
     void run(async () => {
+      const previousCopyFailure = copyFailureSequence.current;
       if (request.kind === "recent") {
         await invoke("recent_open", { id: request.id });
+        setCopyRetry(undefined);
         setHasCapture(true);
         return;
       }
@@ -81,6 +86,8 @@ export function App() {
           }),
         });
         if (result) {
+          if (copyFailureSequence.current === previousCopyFailure)
+            setCopyRetry(undefined);
           setHasCapture(true);
         } else if (request.restoreHidden) {
           await invoke("hide_main");
@@ -154,7 +161,14 @@ export function App() {
       ),
       listen("pinora://open-settings", () => onOpenSettings()),
       listen("pinora://settings-changed", () => onSettingsChanged()),
-      listen("pinora://preview-edited", () => setHasCapture(true)),
+      listen("pinora://preview-edited", () => {
+        setHasCapture(true);
+        setCopyRetry(undefined);
+      }),
+      listen<string>("pinora://capture-copy-failed", ({ payload }) => {
+        ++copyFailureSequence.current;
+        setCopyRetry(payload);
+      }),
       listen<string>("pinora://window-error", (event) =>
         setError(event.payload),
       ),
@@ -253,10 +267,32 @@ export function App() {
             {error}
           </p>
         )}
+        {copyRetry && (
+          <>
+            {!error && (
+              <p className="error" role="alert">
+                截图已保留。复制到剪贴板失败，可重试复制截图。
+              </p>
+            )}
+            <button
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await invoke("copy_preview", { copyRetryId: copyRetry });
+                  setCopyRetry(undefined);
+                  setMessage("已复制图片。");
+                })
+              }
+            >
+              重试复制截图
+            </button>
+          </>
+        )}
+        {message && <p role="status">{message}</p>}
         <section aria-labelledby="capture-heading" hidden={page !== "capture"}>
           <h2 id="capture-heading">屏幕截图</h2>
           <p>
-            拖动选择截图区域，图片留在原位，可在浮动操作栏标注、保存、贴图或完成。
+            拖动选择截图区域，可在选区工具栏直接标注、保存、贴图或完成截图。
           </p>
           {!desktop && (
             <p className="notice" role="status">
@@ -301,19 +337,36 @@ export function App() {
               从剪贴板贴图
             </button>
             {hasCapture && (
-              <button
-                disabled={!desktop || busy}
-                onClick={() => void run(() => invoke("open_preview"))}
-              >
-                打开截图操作栏
-              </button>
+              <>
+                <button
+                  disabled={!desktop || busy}
+                  onClick={() => void run(() => invoke("open_preview"))}
+                >
+                  打开截图操作栏
+                </button>
+                <button
+                  disabled={!desktop || busy}
+                  onClick={() =>
+                    void run(async () => {
+                      if (
+                        await invoke<boolean>("save_preview", {
+                          format: "png",
+                          timestamp: saveTimestamp(),
+                        })
+                      )
+                        setMessage("已保存截图。");
+                    })
+                  }
+                >
+                  保存截图为 PNG
+                </button>
+              </>
             )}
           </div>
           <p className="hint">
-            松开鼠标后可以拖动选区或重新框选，按 Enter 确认，Esc 取消。macOS
+            松开鼠标后可以拖动选区或重新框选，按 Enter 完成截图，Esc 取消。macOS
             首次使用需要屏幕录制权限。
           </p>
-          {message && <p role="status">{message}</p>}
         </section>
         {page === "recent" && (
           <RecentImages

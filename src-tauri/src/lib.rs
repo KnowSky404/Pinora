@@ -14,13 +14,13 @@ mod window;
 
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
-    Arc, Mutex,
+    Arc, Mutex, Weak,
 };
 
 use pinora_core::{
     capture::{capture_snapshots_checked, verify_display_layout, CaptureSource, CapturedImage},
     composition::compose_snapshots,
-    output::encode_preview,
+    output::{encode_capture_png, encode_preview_png},
     selection::{Rect, SelectionBroker},
     window::PreviewWindow,
 };
@@ -44,6 +44,7 @@ struct CaptureState {
     saved: Arc<AtomicBool>,
     annotations_editing: AtomicBool,
     revision: Arc<AtomicU64>,
+    failed_copy: Mutex<Option<(u64, Weak<CapturedImage>)>>,
     selection_bytes: AtomicU64,
 }
 
@@ -114,6 +115,7 @@ async fn capture_region(
         selection::dismiss(&app)?;
         selection::wait_for_clear(&app)?;
         diagnostics::record("capture.previous_overlay.cleared");
+        image_window::release_closed_editor(&app)?;
         let retained = image_window::retained_bytes(&app)?;
         diagnostics::record("capture.snapshot.begin");
         // Snapshot the visible desktop before creating or changing any Pinora window.
@@ -128,6 +130,8 @@ async fn capture_region(
         };
         diagnostics::record("capture.selection.finished");
         let area = &chosen.selection;
+        let action = area.action;
+        let copy_on_complete = action.is_none() && settings::copy_on_complete(&app)?;
         verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
         let reserved = retained
             .checked_add(background_bytes)
@@ -147,20 +151,24 @@ async fn capture_region(
             height: u32::try_from(plan.bottom - plan.top).map_err(|_| "Invalid capture height")?,
         };
         verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
-        let image = encode_preview(
-            CaptureSource::Region,
-            plan.width,
-            plan.height,
-            rgba,
-            reserved,
-        )?;
-        let image_bytes = pinora_core::capture::preview_memory(
-            image.width,
-            image.height,
-            image.png.len(),
-            image.png.capacity(),
-        )?;
-        if reserved.saturating_add(image_bytes) > pinora_core::composition::MAX_SESSION_BYTES {
+        let encoding_reserved = reserved
+            .checked_add(rgba.capacity().saturating_sub(rgba.len()) as u64)
+            .ok_or("Capture memory budget exceeded")?;
+        let png = if action.is_some() {
+            encode_preview_png(&rgba, plan.width, plan.height, encoding_reserved)?
+        } else {
+            encode_capture_png(&rgba, plan.width, plan.height, encoding_reserved)?
+        };
+        let clipboard_pixels = copy_on_complete.then_some(rgba);
+        let image = CapturedImage {
+            source: CaptureSource::Region,
+            width: plan.width,
+            height: plan.height,
+            png,
+        };
+        if reserved.saturating_add(image.png.capacity() as u64)
+            > pinora_core::composition::MAX_SESSION_BYTES
+        {
             return Err("Capture memory budget exceeded".into());
         }
         diagnostics::record("capture.result.encoded");
@@ -176,17 +184,68 @@ async fn capture_region(
             .lock()
             .map_err(|_| "Preview state unavailable")?
             .replace(image.clone());
-        if let Err(error) = image_window::prepare_editor(&app, &image, Some(bounds), area.action) {
-            *preview.lock().map_err(|_| "Preview state unavailable")? = previous;
-            return Err(error);
-        }
-        chosen.keep();
+        let prepared = match action {
+            Some(action) => image_window::prepare_editor(
+                &app,
+                &image,
+                previous.as_ref(),
+                Some(bounds),
+                Some(action),
+            )
+            .map(|()| None),
+            None => image_window::finish_region_capture(&app, bounds).map(Some),
+        };
+        let idle_generation = match prepared {
+            Ok(generation) => generation,
+            Err(error) => {
+                *preview.lock().map_err(|_| "Preview state unavailable")? = previous;
+                return Err(error);
+            }
+        };
+        drop(previous);
         capture_state
             .annotations_editing
             .store(false, Ordering::Release);
         capture_state.revision.store(revision, Ordering::Release);
         saved.store(false, Ordering::Release);
-        let _ = app.emit_to("editor", "pinora://preview-changed", ());
+        let _ = app.emit_to(
+            "editor",
+            "pinora://preview-changed",
+            idle_generation.map(|generation| generation.to_string()),
+        );
+        let copy_failed = clipboard_pixels.is_some_and(|pixels| {
+            selection::prepare_completion(&app)
+                .and_then(|()| {
+                    image_window::wait_for_editor_release(&app)?;
+                    let live = image_window::retained_for_captured_pixels(&app)?;
+                    output::copy_captured_pixels(&app, &image, pixels, live)
+                })
+                .is_err()
+        });
+        if action.is_some() {
+            chosen.keep();
+        } else {
+            drop(chosen);
+            let _ = lifecycle::restore_without_tray(&app);
+        }
+        if copy_failed {
+            if let Ok(mut failed) = capture_state.failed_copy.lock() {
+                *failed = Some((revision, Arc::downgrade(&image)));
+            }
+            diagnostics::record("clipboard.auto_copy.failed");
+            let _ = window
+                .unminimize()
+                .and_then(|()| window.show())
+                .and_then(|()| window.set_focus());
+            let _ = app.emit_to("main", "pinora://capture-copy-failed", revision.to_string());
+        }
+        if action.is_none() && image_window::editor_load_peak(&image).is_err() {
+            let _ = app.emit_to(
+                "main",
+                "pinora://window-error",
+                "截图过大，无法在编辑器中打开。可在主窗口选择「保存截图为 PNG」。",
+            );
+        }
         recent::captured(&app, image);
         trace.finish("capture.completed");
         Ok(Some(true))

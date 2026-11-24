@@ -20,10 +20,16 @@ interface SelectionInfo {
   elementDetection?: boolean;
 }
 
+interface ClearSelection {
+  clearToken: string;
+  completing?: boolean;
+}
+
 export function SelectionWindow() {
   const [info, setInfo] = useState<SelectionInfo>();
   const [error, setError] = useState("");
-  const [clearToken, setClearToken] = useState<string>();
+  const [clear, setClear] = useState<ClearSelection>();
+  const clearToken = clear?.clearToken;
   const [dimmed, setDimmed] = useState(false);
   useEffect(() => {
     if (!info && clearToken) {
@@ -53,31 +59,32 @@ export function SelectionWindow() {
         if (active) setError(String(cause));
       }
     }
-    const subscription = listen<
-      number | { clearToken: string } | { dim: true }
-    >("pinora://selection-session", ({ payload }) => {
-      if (!active) return;
-      if (typeof payload !== "number") {
-        if ("dim" in payload) {
-          if (currentSession !== undefined) setDimmed(true);
+    const subscription = listen<number | ClearSelection | { dim: true }>(
+      "pinora://selection-session",
+      ({ payload }) => {
+        if (!active) return;
+        if (typeof payload !== "number") {
+          if ("dim" in payload) {
+            if (currentSession !== undefined) setDimmed(true);
+            return;
+          }
+          expected = null;
+          currentSession = undefined;
+          setInfo(undefined);
+          setClear(payload);
+          setError("");
           return;
         }
-        expected = null;
+        expected = payload;
+        if (payload === currentSession) return;
         currentSession = undefined;
+        setDimmed(false);
         setInfo(undefined);
-        setClearToken(payload.clearToken);
+        setClear(undefined);
         setError("");
-        return;
-      }
-      expected = payload;
-      if (payload === currentSession) return;
-      currentSession = undefined;
-      setDimmed(false);
-      setInfo(undefined);
-      setClearToken(undefined);
-      setError("");
-      void load();
-    });
+        void load();
+      },
+    );
     void subscription
       .then(() => {
         if (active) void load();
@@ -92,6 +99,12 @@ export function SelectionWindow() {
   }, []);
   return info ? (
     <SelectionSession key={info.sessionId} info={info} dimmed={dimmed} />
+  ) : clear?.completing ? (
+    <div className="selection-overlay selection-completing">
+      <p className="selection-help" role="status">
+        {error || "正在完成截图…"}
+      </p>
+    </div>
   ) : (
     <p role="status">{error || "正在准备截图…"}</p>
   );

@@ -125,13 +125,18 @@ it("queries elements only after native readiness and isolates late responses acr
   }
 });
 
-it("keeps the frozen screen and submits the range and chosen tool only once", async () => {
+it.each([
+  ["文字", "text"],
+  ["完成截图", undefined],
+])("submits the final range once for %s", async (label, action) => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     value: true,
     configurable: true,
   });
   HTMLImageElement.prototype.decode = () => Promise.resolve();
-  let publish!: (event: { payload: { dim: true } }) => void;
+  let publish!: (event: {
+    payload: { dim: true } | { clearToken: string; completing?: boolean };
+  }) => void;
   native.listen.mockImplementation(
     async (_event: string, listener: typeof publish) => {
       publish = listener;
@@ -198,8 +203,9 @@ it("keeps the frozen screen and submits the range and chosen tool only once", as
   );
   expect(container.querySelector(".selection-toolbar")).not.toBeNull();
   await act(async () => {
-    const tool =
-      container.querySelector<HTMLButtonElement>('[aria-label="文字"]')!;
+    const tool = container.querySelector<HTMLButtonElement>(
+      `[aria-label="${label}"]`,
+    )!;
     tool.click();
     tool.click();
   });
@@ -215,7 +221,7 @@ it("keeps the frozen screen and submits the range and chosen tool only once", as
         selection: {
           start: { x: -2, y: 0 },
           end: { x: -1, y: 1 },
-          action: "text",
+          ...(action && { action }),
         },
         failed: false,
       },
@@ -231,13 +237,26 @@ it("keeps the frozen screen and submits the range and chosen tool only once", as
     true,
   );
   expect(container.querySelector(".selection-toolbar")).toBeNull();
-  await act(async () => publish({ payload: { dim: true } }));
-  expect(
-    container.querySelector(".selection-mask path")?.getAttribute("d"),
-  ).toBe("M0 0H4V1H0Z");
-  expect(container.querySelector("img")?.getAttribute("src")).toContain(
-    "first",
-  );
+  if (action) {
+    await act(async () => publish({ payload: { dim: true } }));
+    expect(
+      container.querySelector(".selection-mask path")?.getAttribute("d"),
+    ).toBe("M0 0H4V1H0Z");
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(
+      "first",
+    );
+  } else {
+    await act(async () =>
+      publish({ payload: { clearToken: "31", completing: true } }),
+    );
+    expect(container.querySelector(".selection-background img")).toBeNull();
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      "正在完成截图…",
+    );
+    expect(native.invoke).toHaveBeenCalledWith("selection_cleared", {
+      clearToken: "31",
+    });
+  }
   await act(async () => root.unmount());
   container.remove();
 });

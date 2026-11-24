@@ -2,23 +2,127 @@ use std::{io::ErrorKind, sync::atomic::Ordering};
 
 use pinora_core::{
     capture::CapturedImage,
-    output::{decode_preview_reserved, output_path, save, suggested_name, OutputFormat},
+    output::{
+        check_capture_clipboard_budget, decode_captured_pixels, decode_captured_pixels_reserved,
+        output_path, save, save_captured_png, suggested_name, OutputFormat,
+    },
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+#[cfg(not(target_os = "windows"))]
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::CaptureState;
 
-pub(crate) fn copy_image(app: &AppHandle, image: &CapturedImage) -> Result<(), String> {
-    let (rgba, _) = decode_preview_reserved(
-        &image.png,
+pub(crate) fn copy_image(window: &WebviewWindow, image: &CapturedImage) -> Result<(), String> {
+    let app = window.app_handle();
+    let retained = if window.label().starts_with("pin-") {
+        crate::image_window::retained_bytes(app)?
+    } else {
+        crate::image_window::retained_for_captured_pixels(app)?
+    };
+    let bytes = image.width as usize * image.height as usize * 4;
+    check_copy_budget(image, bytes, bytes, retained)?;
+    let rgba = decode_captured_pixels(&image.png, image.width, image.height)?;
+    copy_captured_pixels(app, image, rgba, retained)
+}
+
+fn check_copy_budget(
+    image: &CapturedImage,
+    rgba_len: usize,
+    rgba_capacity: usize,
+    retained: u64,
+) -> Result<(), String> {
+    check_capture_clipboard_budget(
+        rgba_len,
+        rgba_capacity,
         image.png.capacity(),
-        image.width,
-        image.height,
-        true,
-        crate::image_window::retained_bytes(app)?,
-    )?;
+        if cfg!(target_os = "windows") {
+            image.png.len()
+        } else {
+            0
+        },
+        retained,
+    )
+}
+
+pub(crate) fn copy_captured_pixels(
+    app: &AppHandle,
+    image: &CapturedImage,
+    rgba: Vec<u8>,
+    retained: u64,
+) -> Result<(), String> {
+    check_copy_budget(image, rgba.len(), rgba.capacity(), retained)?;
+    #[cfg(target_os = "windows")]
+    {
+        write_windows_capture(app, image, &rgba)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        write_clipboard(app, image, rgba)
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn write_windows_capture(
+    app: &AppHandle,
+    image: &CapturedImage,
+    rgba: &[u8],
+) -> Result<(), String> {
+    use clipboard_win::{formats::CF_DIBV5, raw, Clipboard};
+    use scopeguard::{guard, ScopeGuard};
+    use windows::{
+        core::Error,
+        Win32::{
+            Foundation::{GlobalFree, HANDLE, HGLOBAL},
+            System::{
+                DataExchange::SetClipboardData,
+                Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE},
+            },
+        },
+    };
+
+    fn clipboard_memory(bytes: &[u8]) -> Result<ScopeGuard<HGLOBAL, impl FnOnce(HGLOBAL)>, String> {
+        // The guard frees the memory unless Windows accepts ownership.
+        let memory = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len()) }
+            .map_err(|error| error.to_string())?;
+        let memory = guard(memory, |memory| {
+            let _ = unsafe { GlobalFree(Some(memory)) };
+        });
+        let pointer = unsafe { GlobalLock(*memory) }.cast::<u8>();
+        if pointer.is_null() {
+            return Err(Error::from_thread().to_string());
+        }
+        // GlobalLock returned a writable region of the requested size.
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), pointer, bytes.len());
+            let _ = GlobalUnlock(*memory);
+        }
+        Ok(memory)
+    }
+
+    let dib = pinora_core::output::clipboard_dib_v5(rgba, image.width, image.height)?;
+    let png = raw::register_format("PNG").ok_or("Could not register clipboard PNG")?;
+    let png_memory = clipboard_memory(&image.png)?;
+    let dib_memory = clipboard_memory(&dib)?;
+    let owner = app
+        .get_webview_window("main")
+        .ok_or("Main window unavailable")?;
+    let hwnd = owner.hwnd().map_err(|error| error.to_string())?;
+    let _clipboard = Clipboard::new_attempts_for(hwnd.0, 10).map_err(|error| error.to_string())?;
+    raw::empty().map_err(|error| error.to_string())?;
+    // The clipboard is open and both unlocked buffers were allocated with GMEM_MOVEABLE.
+    unsafe { SetClipboardData(png.get(), Some(HANDLE(png_memory.0))) }
+        .map_err(|error| error.to_string())?;
+    let _ = ScopeGuard::into_inner(png_memory);
+    unsafe { SetClipboardData(CF_DIBV5, Some(HANDLE(dib_memory.0))) }
+        .map_err(|error| error.to_string())?;
+    let _ = ScopeGuard::into_inner(dib_memory);
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn write_clipboard(app: &AppHandle, image: &CapturedImage, rgba: Vec<u8>) -> Result<(), String> {
     let clipboard_image = tauri::image::Image::new_owned(rgba, image.width, image.height);
     app.clipboard()
         .write_image(&clipboard_image)
@@ -30,6 +134,7 @@ pub async fn copy_preview(
     app: AppHandle,
     window: WebviewWindow,
     image_id: Option<String>,
+    copy_retry_id: Option<String>,
     state: State<'_, CaptureState>,
 ) -> Result<(), String> {
     let gate = state.gate.clone();
@@ -41,7 +146,22 @@ pub async fn copy_preview(
             crate::image_window::check_editor_generation(&window, image_id.as_deref())?;
         }
         let image = crate::image_window::image_for(&window)?;
-        copy_image(&app, &image)?;
+        if window.label() == "main" {
+            if let Some(retry_id) = copy_retry_id {
+                let state = window.state::<CaptureState>();
+                let id = retry_id
+                    .parse::<u64>()
+                    .map_err(|_| "无效的复制重试请求。")?;
+                let failed = state.failed_copy.lock().map_err(|_| "截图状态不可用。")?;
+                if !failed.as_ref().is_some_and(|(expected, captured)| {
+                    *expected == id && captured.ptr_eq(&std::sync::Arc::downgrade(&image))
+                }) {
+                    return Err("当前截图已更新。".into());
+                }
+            }
+            crate::image_window::release_closed_editor(&app)?;
+        }
+        copy_image(&window, &image)?;
         Ok(())
     })
     .await
@@ -64,6 +184,14 @@ pub async fn save_preview(
         let _guard = recent.replacement_gate(&gate)?;
         if window.label() == "editor" {
             crate::image_window::check_editor_generation(&window, image_id.as_deref())?;
+        }
+        if window.label() == "main"
+            && window
+                .state::<CaptureState>()
+                .annotations_editing
+                .load(Ordering::Acquire)
+        {
+            return Err("当前截图仍在标注，请从截图操作栏保存。".into());
         }
         let image = crate::image_window::image_for(&window)?;
         let format = match format {
@@ -104,23 +232,22 @@ pub async fn save_preview(
         {
             return Ok(false);
         }
-        let (rgba, retained) = decode_preview_reserved(
-            &image.png,
-            image.png.capacity(),
-            image.width,
-            image.height,
-            false,
-            crate::image_window::retained_bytes(&app)?,
-        )?;
-        save(
-            &path,
-            format,
-            &rgba,
-            image.width,
-            image.height,
-            retained,
-            exists,
-        )?;
+        if window.label() == "main" && format == OutputFormat::Png {
+            save_captured_png(&path, &image.png, exists)?;
+        } else {
+            let retained = crate::image_window::retained_bytes(&app)?;
+            let rgba =
+                decode_captured_pixels_reserved(&image.png, image.width, image.height, retained)?;
+            save(
+                &path,
+                format,
+                &rgba,
+                image.width,
+                image.height,
+                retained,
+                exists,
+            )?;
+        }
         if window.label() == "main" || window.label() == "editor" {
             saved.store(true, Ordering::Release);
             let _ = app.emit_to("main", "pinora://preview-saved", ());

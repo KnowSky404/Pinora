@@ -82,6 +82,23 @@ describe("about and support", () => {
     );
   });
 
+  it("saves a retained screenshot as PNG without opening the editor", async () => {
+    desktop.invoke.mockImplementation((command: string) =>
+      Promise.resolve(command === "save_preview" ? true : undefined),
+    );
+    await act(async () => root.render(createElement(App)));
+    await act(async () =>
+      events.listeners.get("pinora://preview-edited")?.({ payload: null }),
+    );
+    await act(async () => button("保存截图为 PNG").click());
+    expect(desktop.invoke).toHaveBeenCalledWith("save_preview", {
+      format: "png",
+      timestamp: expect.stringMatching(/^\d{14}$/),
+    });
+    expect(desktop.invoke).not.toHaveBeenCalledWith("open_preview");
+    expect(container.textContent).toContain("已保存截图。");
+  });
+
   it("reports a logs-directory error and allows retry", async () => {
     desktop.invoke.mockImplementation((command: string) =>
       command === "open_logs_directory"
@@ -103,6 +120,28 @@ describe("about and support", () => {
     await act(async () => button("关于").click());
     expect(button("打开日志目录").disabled).toBe(true);
   });
+});
+
+it("retries a failed automatic copy from the main window without loading the editor", async () => {
+  desktop.invoke.mockResolvedValue(undefined);
+  await act(async () => root.render(createElement(App)));
+  await act(async () =>
+    events.listeners.get("pinora://capture-copy-failed")?.({ payload: "8" }),
+  );
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "截图已保留",
+  );
+  desktop.invoke.mockImplementation((command: string) =>
+    Promise.resolve(command === "capture_region" ? null : undefined),
+  );
+  await act(async () => button("开始截图").click());
+  await act(async () => button("重试复制截图").click());
+  expect(desktop.invoke).toHaveBeenCalledWith("copy_preview", {
+    copyRetryId: "8",
+  });
+  expect(desktop.invoke).not.toHaveBeenCalledWith("open_preview");
+  expect(container.textContent).not.toContain("重试复制截图");
+  expect(container.textContent).toContain("已复制图片");
 });
 
 describe("capture preview", () => {

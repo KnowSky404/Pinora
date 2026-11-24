@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc, Mutex, MutexGuard,
+        Arc, Condvar, Mutex, MutexGuard, TryLockError,
     },
 };
 
@@ -39,6 +39,13 @@ struct EditingImage {
     document: pinora_core::annotation::AnnotationDocument,
 }
 
+#[derive(Clone, Copy)]
+struct EditorRetirement {
+    generation: u64,
+    bytes: u64,
+    reload_on_release: bool,
+}
+
 #[derive(Default)]
 pub struct ImageWindows {
     pins: Mutex<HashMap<String, Pin>>,
@@ -46,6 +53,12 @@ pub struct ImageWindows {
     next: AtomicU64,
     editor_generation: AtomicU64,
     editor_pending: AtomicU64,
+    editor_view_bytes: AtomicU64,
+    editor_response_bytes: AtomicU64,
+    editor_response_generation: AtomicU64,
+    editor_idle: Mutex<Option<EditorRetirement>>,
+    editor_idle_changed: Condvar,
+    resetting_editor: AtomicBool,
     editor_suspended: AtomicU64,
     suspended_archive: Mutex<Option<crate::recent::ArchiveReceipt>>,
     suspension_id: AtomicU64,
@@ -145,6 +158,18 @@ pub fn refit_main(app: &AppHandle) {
 }
 
 pub fn retained_bytes(app: &AppHandle) -> Result<u64, String> {
+    retained_image_bytes(app, true, None)
+}
+
+pub(crate) fn retained_for_captured_pixels(app: &AppHandle) -> Result<u64, String> {
+    retained_image_bytes(app, false, None)
+}
+
+fn retained_image_bytes(
+    app: &AppHandle,
+    include_preview: bool,
+    rollback_preview: Option<&Arc<CapturedImage>>,
+) -> Result<u64, String> {
     let capture = app.state::<CaptureState>();
     let preview = capture
         .preview
@@ -152,42 +177,56 @@ pub fn retained_bytes(app: &AppHandle) -> Result<u64, String> {
         .map_err(|_| "Preview state unavailable")?;
     let state = app.state::<ImageWindows>();
     let pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
-    // Only the result WebView renders the preview.
-    let retained = preview
-        .iter()
-        .chain(pins.values().map(|pin| &pin.image))
-        .try_fold(
-            capture.selection_bytes.load(Ordering::Acquire),
-            |sum, image| {
-                sum.checked_add(preview_memory(
-                    image.width,
-                    image.height,
-                    image.png.len(),
-                    image.png.capacity(),
-                )?)
-                .ok_or_else(|| "Capture memory budget exceeded".to_string())
-            },
-        )?;
+    let editor_bytes = state.editor_view_bytes.load(Ordering::Acquire);
+    let mut retained = capture.selection_bytes.load(Ordering::Acquire);
+    retained = retained
+        .checked_add(editor_bytes)
+        .ok_or("Capture memory budget exceeded")?;
+    let projected_preview = rollback_preview.or(preview.as_ref());
+    if let Some(image) = projected_preview.filter(|_| include_preview) {
+        retained = retained
+            .checked_add(image.png.capacity() as u64)
+            .ok_or("Capture memory budget exceeded")?;
+    }
+    let retained = pins
+        .values()
+        .map(|pin| &pin.image)
+        .try_fold(retained, |sum, image| {
+            sum.checked_add(preview_memory(
+                image.width,
+                image.height,
+                image.png.len(),
+                image.png.capacity(),
+            )?)
+            .ok_or_else(|| "Capture memory budget exceeded".to_string())
+        })?;
     drop(pins);
+    let current_preview = projected_preview.cloned();
     drop(preview);
     let retained = app
         .state::<ImageWindows>()
         .documents
         .lock()
         .map_err(|_| "Annotation state unavailable")?
-        .values()
-        .try_fold(retained, |sum, editing| {
-            sum.checked_add(preview_memory(
-                editing.source.width,
-                editing.source.height,
-                editing.source.png.len(),
-                editing.source.png.capacity(),
-            )?)
-            .and_then(|bytes| bytes.checked_add(editing.document.memory_bytes()))
-            .ok_or_else(|| "Capture memory budget exceeded".to_string())
+        .iter()
+        .try_fold(retained, |sum, (label, editing)| {
+            let source = &editing.source;
+            let bytes = if label == "editor" {
+                source.png.capacity() as u64
+            } else {
+                preview_memory(
+                    source.width,
+                    source.height,
+                    source.png.len(),
+                    source.png.capacity(),
+                )?
+            };
+            sum.checked_add(bytes)
+                .and_then(|bytes| bytes.checked_add(editing.document.memory_bytes()))
+                .ok_or_else(|| "Capture memory budget exceeded".to_string())
         })?;
     retained
-        .checked_add(crate::recent::pending_bytes(app)?)
+        .checked_add(crate::recent::pending_bytes(app, current_preview.as_ref())?)
         .ok_or_else(|| "Capture memory budget exceeded".into())
 }
 
@@ -252,15 +291,28 @@ fn configure_image_events(app: &AppHandle, window: &WebviewWindow, label: &str) 
             }
         }
         if matches!(event, tauri::WindowEvent::Destroyed) {
-            if let Ok(mut pins) = handle.state::<ImageWindows>().pins.lock() {
+            let windows = handle.state::<ImageWindows>();
+            let resetting = label == "editor" && windows.resetting_editor.load(Ordering::Acquire);
+            if let Ok(mut pins) = windows.pins.lock() {
                 pins.remove(&label);
             }
-            if let Ok(mut documents) = handle.state::<ImageWindows>().documents.lock() {
-                documents.remove(&label);
+            if !resetting {
+                if let Ok(mut documents) = windows.documents.lock() {
+                    documents.remove(&label);
+                }
             }
             if label == "editor" {
-                let _ = crate::selection::dismiss(&handle);
-                let _ = crate::lifecycle::restore_without_tray(&handle);
+                if let Ok(mut idle) = windows.editor_idle.lock() {
+                    *idle = None;
+                    windows.editor_view_bytes.store(0, Ordering::Release);
+                    windows.editor_idle_changed.notify_all();
+                }
+                if resetting {
+                    windows.resetting_editor.store(false, Ordering::Release);
+                } else {
+                    let _ = crate::selection::dismiss(&handle);
+                    let _ = crate::lifecycle::restore_without_tray(&handle);
+                }
             }
         }
     });
@@ -464,24 +516,141 @@ pub fn warm_up(app: &AppHandle) {
 pub fn prepare_editor(
     app: &AppHandle,
     image: &CapturedImage,
+    previous: Option<&Arc<CapturedImage>>,
     bounds: Option<Rect>,
     action: Option<CaptureAction>,
 ) -> Result<(), String> {
     let _geometry = EDITOR_GEOMETRY
         .lock()
         .map_err(|_| "Editor window unavailable")?;
-    if let Some(window) = app.get_webview_window("editor") {
-        window.hide().map_err(|error| error.to_string())?;
-        place(app, &window, image, true, bounds)?;
-    } else {
-        create(app, "editor", image, true, bounds)?;
-    }
     let state = app.state::<ImageWindows>();
-    {
+    let generation = state
+        .editor_generation
+        .load(Ordering::Acquire)
+        .checked_add(1)
+        .ok_or("截图窗口状态已耗尽，请重新启动 Pinora。")?;
+    if state.resetting_editor.load(Ordering::Acquire) {
+        wait_for_editor_destruction(app)?;
+    }
+    let editor = app.get_webview_window("editor");
+    let was_visible = editor
+        .as_ref()
+        .map(WebviewWindow::is_visible)
+        .transpose()
+        .map_err(|error| error.to_string())?
+        .unwrap_or(false);
+    let previous_layout = *state
+        .editor_layout
+        .lock()
+        .map_err(|_| "Image layout unavailable")?;
+    let (peak, rollback_source) = {
+        let documents = state
+            .documents
+            .lock()
+            .map_err(|_| "Annotation state unavailable")?;
+        let annotation_source = |rendered: &CapturedImage| {
+            documents
+                .get("editor")
+                .filter(|editing| std::ptr::eq(editing.rendered.as_ptr(), rendered))
+                .map(|editing| &editing.source)
+        };
+        let source = annotation_source(image).map_or(image, Arc::as_ref);
+        let rollback_source =
+            previous.map(|previous| annotation_source(previous).unwrap_or(previous).clone());
+        (editor_load_peak(source)?, rollback_source)
+    };
+    let (release, previous_pending) = {
+        let mut idle = state
+            .editor_idle
+            .lock()
+            .map_err(|_| "Editor memory unavailable")?;
+        let bytes = state.editor_view_bytes.load(Ordering::Acquire);
+        let fits = |retained: u64, peak: u64| {
+            retained.saturating_sub(bytes).saturating_add(peak)
+                <= pinora_core::composition::MAX_SESSION_BYTES
+        };
+        if !fits(retained_bytes(app)?, peak) {
+            return Err("Capture memory budget exceeded".into());
+        }
+        if let Some((previous, source)) = previous.zip(rollback_source).filter(|_| bytes != 0) {
+            if was_visible
+                || editor_is_suspended(app)
+                || state.editor_pending.load(Ordering::Acquire) != 0
+            {
+                let (_, rollback_peak) = editor_load_memory(&source)?;
+                let rollback_retained = retained_image_bytes(app, true, Some(previous))?;
+                let outgoing_overlay = if action.is_some() {
+                    // The capture guard dismisses this selection before restoring the previous image.
+                    app.state::<CaptureState>()
+                        .selection_bytes
+                        .load(Ordering::Acquire)
+                } else {
+                    0
+                };
+                if !fits(
+                    rollback_retained.saturating_sub(outgoing_overlay),
+                    rollback_peak,
+                ) {
+                    return Err("内存不足，无法安全替换当前截图。请关闭部分贴图后重试。".into());
+                }
+            }
+        }
+        *idle = (bytes != 0).then_some(EditorRetirement {
+            generation,
+            bytes,
+            reload_on_release: false,
+        });
+        state.editor_response_generation.store(0, Ordering::Release);
+        (
+            idle.is_some(),
+            state.editor_pending.swap(0, Ordering::AcqRel),
+        )
+    };
+    let retiring = release
+        && app
+            .emit_to("editor", "pinora://preview-changed", generation.to_string())
+            .is_ok();
+    let mut moved_editor = false;
+    let prepared = (|| -> Result<(), String> {
+        if retiring {
+            wait_for_editor_release(app)?;
+        }
+        if retained_bytes(app)?.saturating_add(peak) > pinora_core::composition::MAX_SESSION_BYTES {
+            if let Some(window) = editor.as_ref().filter(|_| {
+                release && !was_visible && previous_pending == 0 && !editor_is_suspended(app)
+            }) {
+                reset_hidden_editor(app, window)?;
+            }
+            if retained_bytes(app)?.saturating_add(peak)
+                > pinora_core::composition::MAX_SESSION_BYTES
+            {
+                return Err("Capture memory budget exceeded".into());
+            }
+        }
+        if let Some(window) = app.get_webview_window("editor") {
+            window.hide().map_err(|error| error.to_string())?;
+            moved_editor = true;
+            place(app, &window, image, true, bounds)?;
+        } else {
+            create(app, "editor", image, true, bounds)?;
+        }
         let mut documents = state
             .documents
             .lock()
             .map_err(|_| "Annotation state unavailable")?;
+        let mut editor_bounds = state
+            .editor_bounds
+            .lock()
+            .map_err(|_| "Image bounds unavailable")?;
+        let mut initial_action = state
+            .initial_action
+            .lock()
+            .map_err(|_| "Editor action unavailable")?;
+        state.editor_pending.store(generation, Ordering::Release);
+        if let Err(error) = start_editor_watchdog(app) {
+            state.editor_pending.store(0, Ordering::Release);
+            return Err(error);
+        }
         if documents.get("editor").is_some_and(|editing| {
             editing
                 .rendered
@@ -490,25 +659,169 @@ pub fn prepare_editor(
         }) {
             documents.remove("editor");
         }
+        state.editor_generation.store(generation, Ordering::Release);
+        *editor_bounds = bounds;
+        *initial_action = action;
+        crate::diagnostics::record(&format!("capture.editor.prepared image_id={generation}"));
+        Ok(())
+    })();
+    if prepared.is_err() {
+        if let Some(window) = editor.as_ref().filter(|_| moved_editor) {
+            if let Some(layout) = previous_layout {
+                let _ = place_editor_layout(window, layout);
+            }
+            if was_visible {
+                let _ = window.show().and_then(|()| window.set_focus());
+            }
+        }
+        state
+            .editor_pending
+            .store(previous_pending, Ordering::Release);
+        if previous_pending != 0 {
+            let _ = start_editor_watchdog(app);
+        }
+        if retiring {
+            let mut idle = state
+                .editor_idle
+                .lock()
+                .map_err(|_| "Editor memory unavailable")?;
+            if let Some(retirement) = idle.as_mut() {
+                retirement.reload_on_release = true;
+            } else {
+                reload_after_capture(app);
+            }
+        } else if previous_pending != 0 {
+            reload_after_capture(app);
+        }
     }
-    let previous = state
+    prepared
+}
+
+pub(crate) fn finish_region_capture(app: &AppHandle, bounds: Rect) -> Result<u64, String> {
+    let windows = app.state::<ImageWindows>();
+    let generation = windows
         .editor_generation
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |id| id.checked_add(1))
-        .map_err(|_| "截图窗口状态已耗尽，请重新启动 Pinora。")?;
-    state.editor_pending.store(previous + 1, Ordering::Release);
-    start_editor_watchdog(app)?;
-    *state
+        .load(Ordering::Acquire)
+        .checked_add(1)
+        .ok_or("截图窗口状态已耗尽，请重新启动 Pinora。")?;
+    let mut editor_bounds = windows
         .editor_bounds
         .lock()
-        .map_err(|_| "Image bounds unavailable")? = bounds;
-    *state
-        .initial_action
+        .map_err(|_| "Image bounds unavailable")?;
+    let mut archive = windows
+        .suspended_archive
         .lock()
-        .map_err(|_| "Editor action unavailable")? = action;
-    crate::diagnostics::record(&format!(
-        "capture.editor.prepared image_id={}",
-        previous + 1
-    ));
+        .map_err(|_| "截图状态不可用。")?;
+    let mut documents = windows
+        .documents
+        .lock()
+        .map_err(|_| "Annotation state unavailable")?;
+    if let Some(editor) = app.get_webview_window("editor") {
+        editor.hide().map_err(|error| error.to_string())?;
+    }
+    retire_editor_view(&windows, generation)?;
+    *editor_bounds = Some(bounds);
+    *archive = None;
+    windows.editor_suspended.store(0, Ordering::Release);
+    documents.remove("editor");
+    Ok(generation)
+}
+
+fn retire_editor_view(windows: &ImageWindows, generation: u64) -> Result<(), String> {
+    let mut idle = windows
+        .editor_idle
+        .lock()
+        .map_err(|_| "Editor memory unavailable")?;
+    windows.editor_pending.store(0, Ordering::Release);
+    windows
+        .editor_generation
+        .store(generation, Ordering::Release);
+    *idle = Some(EditorRetirement {
+        generation,
+        bytes: windows.editor_view_bytes.load(Ordering::Acquire),
+        reload_on_release: false,
+    });
+    Ok(())
+}
+
+fn retire_hidden_editor(window: &WebviewWindow) -> Result<(), String> {
+    let windows = window.state::<ImageWindows>();
+    let generation = windows
+        .editor_generation
+        .load(Ordering::Acquire)
+        .checked_add(1)
+        .ok_or("截图窗口状态已耗尽，请重新启动 Pinora。")?;
+    retire_editor_view(&windows, generation)?;
+    let app = window.app_handle();
+    let _ = app.emit_to("editor", "pinora://preview-changed", generation.to_string());
+    Ok(())
+}
+
+pub(crate) fn wait_for_editor_release(app: &AppHandle) -> Result<(), String> {
+    let windows = app.state::<ImageWindows>();
+    let idle = windows
+        .editor_idle
+        .lock()
+        .map_err(|_| "Editor memory unavailable")?;
+    let _release = windows
+        .editor_idle_changed
+        .wait_timeout_while(idle, std::time::Duration::from_millis(250), |idle| {
+            idle.is_some() && windows.editor_view_bytes.load(Ordering::Acquire) != 0
+        })
+        .map_err(|_| "Editor memory unavailable")?;
+    Ok(())
+}
+
+pub(crate) fn release_closed_editor(app: &AppHandle) -> Result<(), String> {
+    wait_for_editor_release(app)?;
+    let windows = app.state::<ImageWindows>();
+    if windows.resetting_editor.load(Ordering::Acquire) {
+        return wait_for_editor_destruction(app);
+    }
+    if windows.editor_view_bytes.load(Ordering::Acquire) == 0
+        || windows.editor_pending.load(Ordering::Acquire) != 0
+        || editor_is_suspended(app)
+        || windows
+            .editor_idle
+            .lock()
+            .map_err(|_| "Editor memory unavailable")?
+            .is_none()
+    {
+        return Ok(());
+    }
+    if let Some(window) = app.get_webview_window("editor") {
+        if !window.is_visible().map_err(|error| error.to_string())? {
+            let _geometry = EDITOR_GEOMETRY
+                .lock()
+                .map_err(|_| "Editor window unavailable")?;
+            reset_hidden_editor(app, &window)?;
+        }
+    }
+    Ok(())
+}
+
+fn reset_hidden_editor(app: &AppHandle, window: &WebviewWindow) -> Result<(), String> {
+    let windows = app.state::<ImageWindows>();
+    if !windows.resetting_editor.swap(true, Ordering::AcqRel) {
+        if let Err(error) = window.destroy() {
+            windows.resetting_editor.store(false, Ordering::Release);
+            return Err(error.to_string());
+        }
+    }
+    wait_for_editor_destruction(app)
+}
+
+fn wait_for_editor_destruction(app: &AppHandle) -> Result<(), String> {
+    let windows = app.state::<ImageWindows>();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    while windows.resetting_editor.load(Ordering::Acquire)
+        || app.get_webview_window("editor").is_some()
+    {
+        if std::time::Instant::now() >= deadline {
+            return Err("等待关闭无响应的截图编辑器超时，请重试。".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(8));
+    }
     Ok(())
 }
 
@@ -557,7 +870,9 @@ fn editor_watchdog(app: &AppHandle) {
             .unwrap_or(false);
         if watchdog_should_restore(pending, active, current, quitting, discarded) {
             if let Some(editor) = app.get_webview_window("editor") {
-                let _ = editor.hide();
+                if editor.hide().is_ok() {
+                    let _ = retire_hidden_editor(&editor);
+                }
             }
             let _ = crate::selection::dismiss(app);
             if let Some(main) = app.get_webview_window("main") {
@@ -607,29 +922,149 @@ fn image_only_layout(size: [u32; 2], scale: f64) -> EditorLayout {
     }
 }
 
-#[tauri::command]
-pub async fn image_init(window: WebviewWindow) -> Result<Option<ImageResponse>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let capture = window.state::<CaptureState>();
-        let _guard = capture
+fn editor_image_gate<'a>(
+    window: &WebviewWindow,
+    capture: &'a CaptureState,
+) -> Result<Option<MutexGuard<'a, ()>>, String> {
+    if window.label() != "editor" {
+        return capture
             .gate
             .lock()
-            .map_err(|_| "Capture state unavailable")?;
-        let generation = (window.label() == "editor").then(|| {
-            window
-                .state::<ImageWindows>()
-                .editor_generation
-                .load(Ordering::Acquire)
-        });
-        if generation == Some(0)
-            && capture
-                .preview
-                .lock()
-                .map_err(|_| "Preview state unavailable")?
-                .is_none()
-        {
-            return Ok(None);
+            .map(Some)
+            .map_err(|_| "Capture state unavailable".into());
+    }
+    let windows = window.state::<ImageWindows>();
+    loop {
+        match capture.gate.try_lock() {
+            Ok(guard) => return Ok(Some(guard)),
+            Err(TryLockError::Poisoned(_)) => return Err("Capture state unavailable".into()),
+            Err(TryLockError::WouldBlock) => {
+                // An idle editor cannot use the image request that predates this capture.
+                if windows.editor_pending.load(Ordering::Acquire) == 0
+                    && windows
+                        .editor_idle
+                        .lock()
+                        .map_err(|_| "Editor memory unavailable")?
+                        .is_some()
+                {
+                    return Ok(None);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
         }
+    }
+}
+
+pub(crate) fn editor_load_peak(image: &CapturedImage) -> Result<u64, String> {
+    let (_, peak) = editor_load_memory(image)?;
+    if peak.saturating_add(image.png.len() as u64) > pinora_core::composition::MAX_SESSION_BYTES {
+        return Err("截图过大，无法在编辑器中打开。暂存成功后可在近期图片目录查看 PNG。".into());
+    }
+    Ok(peak)
+}
+
+fn editor_load_memory(image: &CapturedImage) -> Result<(u64, u64), String> {
+    // The editor mounts a full-resolution annotation canvas alongside the decoded image.
+    let canvas = u64::from(image.width) * u64::from(image.height) * 4;
+    let steady = preview_memory(
+        image.width,
+        image.height,
+        image.png.len(),
+        image.png.capacity(),
+    )? - image.png.capacity() as u64
+        + canvas;
+    let base64_bytes =
+        base64::encoded_len(image.png.len(), true).ok_or("Capture memory budget exceeded")? as u64;
+    let peak = steady
+        .saturating_add(base64_bytes.saturating_mul(2))
+        .saturating_add(16 * 1024 * 1024);
+    Ok((steady, peak))
+}
+
+fn settle_editor_view(windows: &ImageWindows, generation: u64) -> Result<(), String> {
+    let idle = windows
+        .editor_idle
+        .lock()
+        .map_err(|_| "Editor memory unavailable")?;
+    if windows.editor_generation.load(Ordering::Acquire) == generation
+        && windows.editor_response_generation.load(Ordering::Acquire) == generation
+    {
+        let retired = idle.map_or(0, |retirement| retirement.bytes);
+        windows.editor_view_bytes.store(
+            windows
+                .editor_response_bytes
+                .load(Ordering::Acquire)
+                .saturating_add(retired),
+            Ordering::Release,
+        );
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn image_init(
+    window: WebviewWindow,
+    cleared_generation: Option<String>,
+    consumed_generation: Option<String>,
+) -> Result<Option<ImageResponse>, String> {
+    if let Some(token) = consumed_generation {
+        if window.label() != "editor" {
+            return Err("Screenshot editor required".into());
+        }
+        let token = token
+            .parse::<u64>()
+            .map_err(|_| "Invalid editor generation")?;
+        settle_editor_view(&window.state::<ImageWindows>(), token)?;
+        return Ok(None);
+    }
+    if let Some(token) = cleared_generation {
+        if window.label() != "editor" {
+            return Err("Screenshot editor required".into());
+        }
+        let token = token
+            .parse::<u64>()
+            .map_err(|_| "Invalid editor generation")?;
+        let windows = window.state::<ImageWindows>();
+        let mut idle = windows
+            .editor_idle
+            .lock()
+            .map_err(|_| "Editor memory unavailable")?;
+        if let Some(retirement) = idle.filter(|retirement| retirement.generation == token) {
+            *idle = None;
+            let remaining = windows
+                .editor_view_bytes
+                .load(Ordering::Acquire)
+                .saturating_sub(retirement.bytes);
+            windows
+                .editor_view_bytes
+                .store(remaining, Ordering::Release);
+            windows.editor_idle_changed.notify_all();
+            drop(idle);
+            if retirement.reload_on_release {
+                reload_after_capture(window.app_handle());
+            }
+        }
+        return Ok(None);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let capture = window.state::<CaptureState>();
+        let Some(_guard) = editor_image_gate(&window, &capture)? else {
+            return Ok(None);
+        };
+        let generation = if window.label() == "editor" {
+            let windows = window.state::<ImageWindows>();
+            let generation = windows.editor_generation.load(Ordering::Acquire);
+            let pending = windows.editor_pending.load(Ordering::Acquire);
+            let visible = window.is_visible().map_err(|error| error.to_string())?;
+            if !editor_can_show(generation, pending, visible)
+                && !editor_is_suspended(window.app_handle())
+            {
+                return Ok(None);
+            }
+            Some(generation)
+        } else {
+            None
+        };
         let image_id = generation.map(|id| id.to_string()).or_else(|| {
             window
                 .label()
@@ -649,8 +1084,40 @@ pub async fn image_init(window: WebviewWindow) -> Result<Option<ImageResponse>, 
             .map(Ok)
             .unwrap_or_else(|| image_for(&window))
         {
-            Ok(image) => (
-                Some(CaptureResponse {
+            Ok(image) => {
+                if let Some(generation) = generation {
+                    let (bytes, peak) = editor_load_memory(&image)?;
+                    let windows = window.state::<ImageWindows>();
+                    let idle = windows
+                        .editor_idle
+                        .lock()
+                        .map_err(|_| "Editor memory unavailable")?;
+                    let already_reserved = windows.editor_view_bytes.load(Ordering::Acquire);
+                    let previous_generation =
+                        windows.editor_response_generation.load(Ordering::Acquire);
+                    let reservation = if generation == previous_generation {
+                        already_reserved
+                            .max(peak.saturating_add(idle.map_or(0, |retirement| retirement.bytes)))
+                    } else {
+                        already_reserved.saturating_add(peak)
+                    };
+                    if retained_bytes(window.app_handle())?
+                        .saturating_add(reservation.saturating_sub(already_reserved))
+                        > pinora_core::composition::MAX_SESSION_BYTES
+                    {
+                        return Err("Capture memory budget exceeded".into());
+                    }
+                    windows
+                        .editor_response_bytes
+                        .store(bytes, Ordering::Release);
+                    windows
+                        .editor_response_generation
+                        .store(generation, Ordering::Release);
+                    windows
+                        .editor_view_bytes
+                        .store(reservation, Ordering::Release);
+                }
+                let response = CaptureResponse {
                     display_id: match image.source {
                         CaptureSource::Display(id) => Some(id),
                         _ => None,
@@ -658,9 +1125,9 @@ pub async fn image_init(window: WebviewWindow) -> Result<Option<ImageResponse>, 
                     width: image.width,
                     height: image.height,
                     png_base64: STANDARD.encode(&image.png),
-                }),
-                None,
-            ),
+                };
+                (Some(response), None)
+            }
             Err(error) => (None, Some(error)),
         };
         Ok(Some(ImageResponse {
@@ -712,7 +1179,9 @@ pub async fn image_ready(
 ) -> Result<Option<CaptureAction>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = window.state::<CaptureState>();
-        let _guard = state.gate.lock().map_err(|_| "Capture state unavailable")?;
+        let Some(_guard) = editor_image_gate(&window, &state)? else {
+            return Ok(None);
+        };
         if window.label() != "editor" && !window.label().starts_with("pin-") {
             return Err("Invalid image window".into());
         }
@@ -791,7 +1260,9 @@ pub async fn image_ready(
         if let Err(error) = shown {
             if window.label() == "editor" {
                 let app = window.app_handle();
-                let _ = window.hide();
+                if window.hide().is_ok() {
+                    let _ = retire_hidden_editor(&window);
+                }
                 let _ = crate::selection::dismiss(app);
                 app.state::<ImageWindows>()
                     .editor_pending
@@ -1107,6 +1578,22 @@ pub(crate) fn queue_suspended_editor_restore(app: &AppHandle) {
     });
 }
 
+fn reload_after_capture(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let capture = app.state::<CaptureState>();
+        // Rollback loads must wait until the replacement releases the capture gate.
+        let Ok(gate) = capture.gate.lock() else {
+            return;
+        };
+        if let Err(error) = crate::selection::wait_for_clear(&app) {
+            crate::diagnostics::record(&format!("editor.restore.overlay_retained error={error}"));
+        }
+        drop(gate);
+        let _ = app.emit_to("editor", "pinora://preview-changed", ());
+    });
+}
+
 pub(crate) fn resume_suspended_editor(app: &AppHandle) -> Result<bool, String> {
     if !editor_is_suspended(app) {
         return Ok(false);
@@ -1174,11 +1661,12 @@ pub async fn close_image(
         check_editor_generation(&window, image_id.as_deref())?;
         if !skip_copy.unwrap_or(false) && crate::settings::copy_on_complete(window.app_handle())? {
             let image = image_for(&window)?;
-            if crate::output::copy_image(window.app_handle(), &image).is_err() {
+            if crate::output::copy_image(&window, &image).is_err() {
                 crate::diagnostics::record("clipboard.auto_copy.failed");
             }
         }
-        hide_editor(&window, true)
+        hide_editor(&window, true)?;
+        retire_hidden_editor(&window)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -1543,9 +2031,7 @@ fn pin_current_editor(app: &AppHandle, editor: &WebviewWindow) -> Result<(), Str
     app.state::<CaptureState>()
         .annotations_editing
         .store(false, Ordering::Release);
-    app.state::<ImageWindows>()
-        .editor_pending
-        .store(0, Ordering::Release);
+    retire_hidden_editor(editor)?;
     crate::lifecycle::restore_without_tray(app)
 }
 
@@ -1799,7 +2285,7 @@ pub async fn open_preview(app: AppHandle) -> Result<(), String> {
             .editor_bounds
             .lock()
             .map_err(|_| "Image bounds unavailable")?;
-        prepare_editor(&app, &image, bounds, None)?;
+        prepare_editor(&app, &image, Some(&image), bounds, None)?;
         app.emit_to("editor", "pinora://preview-changed", ())
             .map_err(|error| error.to_string())
     })
@@ -1812,10 +2298,9 @@ pub async fn open_preview(app: AppHandle) -> Result<(), String> {
 pub async fn image_prepare(window: WebviewWindow, image_id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let capture = window.state::<CaptureState>();
-        let _gate = capture
-            .gate
-            .lock()
-            .map_err(|_| "Capture state unavailable")?;
+        let Some(_gate) = editor_image_gate(&window, &capture)? else {
+            return Ok(());
+        };
         if window.label() == "editor" {
             check_editor_generation(&window, Some(&image_id))?;
         } else if window.label().starts_with("pin-") && image_id == window.label() {
@@ -1839,8 +2324,12 @@ pub async fn image_prepare(window: WebviewWindow, image_id: String) -> Result<()
             prepare_webview_bounds(&window, zoom.size)?;
             return Ok(());
         }
-        let pending = windows.editor_pending.load(Ordering::Acquire);
-        if pending == 0 || pending != windows.editor_generation.load(Ordering::Acquire) {
+        let visible = window.is_visible().map_err(|error| error.to_string())?;
+        if !editor_can_show(
+            windows.editor_generation.load(Ordering::Acquire),
+            windows.editor_pending.load(Ordering::Acquire),
+            visible,
+        ) {
             return Err("截图已关闭，请重新打开截图。".into());
         }
         window.set_zoom(1.0).map_err(|error| error.to_string())?;

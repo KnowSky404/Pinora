@@ -281,8 +281,11 @@ pub fn capture_budget(width: u32, height: u32, retained_bytes: u64) -> Result<us
     preview_budget(width, height, retained_bytes)
 }
 
-/// Bound encoding and IPC allocations after the raw image is available.
-pub fn preview_budget(width: u32, height: u32, retained_bytes: u64) -> Result<usize, &'static str> {
+pub(crate) fn png_encoding_budget(
+    width: u32,
+    height: u32,
+    retained_bytes: u64,
+) -> Result<usize, &'static str> {
     validate_image_size(width, height)?;
     let rgba = u64::from(width) * u64::from(height) * 4;
     let scratch = u64::from(width) * 12 + 8 * 1024 * 1024;
@@ -292,13 +295,23 @@ pub fn preview_budget(width: u32, height: u32, retained_bytes: u64) -> Result<us
         .and_then(|n| n.checked_sub(scratch))
         .ok_or("Capture memory budget exceeded")?
         / 2;
+    let limit = encoding_available.min(rgba * 2 + 1024 * 1024);
+    if limit < 1024 {
+        return Err("Capture memory budget exceeded");
+    }
+    usize::try_from(limit).map_err(|_| "Capture memory budget exceeded")
+}
+
+/// Bound encoding and IPC allocations after the raw image is available.
+pub fn preview_budget(width: u32, height: u32, retained_bytes: u64) -> Result<usize, &'static str> {
+    let mut high = png_encoding_budget(width, height, retained_bytes)? as u64;
+    let rgba = u64::from(width) * u64::from(height) * 4;
     let response_available = MAX_SESSION_BYTES
         .checked_sub(retained_bytes)
         .and_then(|n| n.checked_sub(rgba))
         .and_then(|n| n.checked_sub(16 * 1024 * 1024))
         .ok_or("Capture memory budget exceeded")?;
     let mut low = 0_u64;
-    let mut high = encoding_available.min(rgba * 2 + 1024 * 1024);
     while low < high {
         let candidate = low + (high - low).div_ceil(2);
         let needed = base64_bytes(candidate)
