@@ -304,6 +304,24 @@ export const AnnotationEditor = forwardRef<
       })
       .catch((cause: unknown) => setError(String(cause)));
   };
+  const fitStep = (annotation: Annotation): Annotation => {
+    const surface = canvas.current;
+    const bounds = annotationBounds(
+      annotation,
+      surface?.dataset.painted === "true"
+        ? (surface.getContext("2d") ?? undefined)
+        : undefined,
+    );
+    const center = (value: number, size: number, span: number) =>
+      size >= span
+        ? span / 2
+        : Math.max(size / 2, Math.min(span - size / 2, value));
+    const point = {
+      x: center(annotation.start.x, bounds.width, image.width),
+      y: center(annotation.start.y, bounds.height, image.height),
+    };
+    return { ...annotation, start: point, end: point };
+  };
   const operation = (point: ImagePoint): Annotation => {
     const annotation: Annotation = {
       tool: tool === "move" ? "rectangle" : tool,
@@ -330,21 +348,7 @@ export const AnnotationEditor = forwardRef<
       if (annotation.stepNumber > MAX_STEP_NUMBER)
         throw new Error(`步骤编号最多可到 ${MAX_STEP_NUMBER}。`);
       annotation.stepStyle = preferences.stepStyle;
-      const surface = canvas.current;
-      const bounds = annotationBounds(
-        annotation,
-        surface?.dataset.painted === "true"
-          ? (surface.getContext("2d") ?? undefined)
-          : undefined,
-      );
-      const center = (value: number, size: number, span: number) =>
-        size >= span
-          ? span / 2
-          : Math.max(size / 2, Math.min(span - size / 2, value));
-      annotation.start = annotation.end = {
-        x: center(point.x, bounds.width, image.width),
-        y: center(point.y, bounds.height, image.height),
-      };
+      return fitStep(annotation);
     }
     return annotation;
   };
@@ -377,7 +381,8 @@ export const AnnotationEditor = forwardRef<
     } else if (selected !== null && styled) {
       const next = [...currentAnnotations(historyRef.current)];
       if (next[selected]) {
-        next[selected] = { ...next[selected], ...update };
+        const updated = { ...next[selected], ...update };
+        next[selected] = updated.tool === "step" ? fitStep(updated) : updated;
         change(next);
       }
     }

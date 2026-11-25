@@ -8,6 +8,8 @@ use pinora_core::{capture::CapturedImage, composition::MAX_SESSION_BYTES};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
+const RECOGNITION_BUSY: &str = "上一次文字识别仍在进行，请稍后重试。";
+
 #[derive(Clone)]
 struct OcrSession {
     label: String,
@@ -91,6 +93,9 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
         let image = image_window::image_for(&window)?;
 
         let state = app.state::<OcrState>();
+        if state.reserved_bytes.load(Ordering::Acquire) != 0 {
+            return Err(RECOGNITION_BUSY.into());
+        }
         let label = format!("ocr-{}", state.next.fetch_add(1, Ordering::Relaxed));
         let previous = state
             .session
@@ -176,7 +181,7 @@ pub async fn recognize_text(window: WebviewWindow) -> Result<String, String> {
             session.check_image(&image)?;
             pinora_core::ocr::validate_dimensions(image.width, image.height)?;
             if ocr.reserved_bytes.load(Ordering::Acquire) != 0 {
-                return Err("上一次文字识别仍在进行，请稍后重试。".into());
+                return Err(RECOGNITION_BUSY.into());
             }
             let retained = image_window::retained_bytes(app)?;
             // Charge the source PNG too in case the editor replaces it before OCR finishes.

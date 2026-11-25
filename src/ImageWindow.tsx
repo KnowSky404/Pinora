@@ -185,6 +185,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [failedReady, setFailedReady] = useState<{ imageId: string | null }>();
   const [recent, setRecent] = useState<RecentFeedback>();
   const working = useRef(false);
+  const queuedPinClose = useRef<(() => void) | null>(null);
   const mounted = useRef(true);
   const recentSequence = useRef(0);
   const currentId = useRef<string | null>(null);
@@ -240,12 +241,16 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       } finally {
         working.current = false;
         setBusy(false);
-        if (
-          mounted.current &&
-          document.hasFocus() &&
-          document.activeElement === document.body
-        )
-          surface.current?.focus({ preventScroll: true });
+        const closeAfterOperation = queuedPinClose.current;
+        queuedPinClose.current = null;
+        if (mounted.current) {
+          if (closeAfterOperation) closeAfterOperation();
+          else if (
+            document.hasFocus() &&
+            document.activeElement === document.body
+          )
+            surface.current?.focus({ preventScroll: true });
+        }
       }
     },
     [],
@@ -805,6 +810,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       (event) => void load(event?.payload ?? undefined),
     );
     const unlistenClose = listen("pinora://close-requested", () => {
+      if (pinned && working.current) {
+        queuedPinClose.current = close;
+        return;
+      }
       if (pinned || !readyInFlight.current.size) close();
     });
     const unlistenReplacement = pinned

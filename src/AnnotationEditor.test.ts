@@ -859,7 +859,7 @@ it("activates the default step menu on click and preserves numbering through und
   );
 });
 
-it("keeps the full circled outline inside the exported image when placed or moved against its edges", async () => {
+it("keeps the full circled outline inside the export after placement, movement, and resizing at an edge", async () => {
   await render([], {
     preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, stepStyle: "circled" },
   });
@@ -892,14 +892,37 @@ it("keeps the full circled outline inside the exported image when placed or move
     0,
     Math.PI * 2,
   );
+  await pointer("dblclick", 181, 81);
+  const size = settings.querySelector<HTMLInputElement>(
+    '[aria-label="步骤标记大小"]',
+  )!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(size, "48");
+    size.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => editor.current!.flush());
+  expect(context.ellipse).toHaveBeenLastCalledWith(
+    162,
+    62,
+    36,
+    36,
+    0,
+    0,
+    Math.PI * 2,
+  );
+  expect(context.lineWidth).toBe(4);
   expect(native.invoke).toHaveBeenLastCalledWith(
     "commit_annotations",
     expect.objectContaining({
       document: {
         operations: [
           expect.objectContaining({
-            start: { x: 181, y: 81 },
+            start: { x: 162, y: 62 },
             stepStyle: "circled",
+            fontSize: 48,
           }),
         ],
       },

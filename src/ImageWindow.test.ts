@@ -516,11 +516,16 @@ it("keeps a pin image-only, drags after movement, and uses the shared toolbar on
   expect(native.invoke).not.toHaveBeenCalledWith("close_image");
 });
 
-it("waits for every pending style change before closing a pin from the OS", async () => {
+it("waits for output and every pending style change before closing a pin from the OS", async () => {
   const saves: (() => void)[] = [];
+  let finishCopy!: () => void;
   native.invoke.mockImplementation((command: string) => {
     if (command === "save_annotation_preferences")
       return new Promise<void>((resolve) => saves.push(resolve));
+    if (command === "copy_preview")
+      return new Promise<void>((resolve) => {
+        finishCopy = resolve;
+      });
     return Promise.resolve(command === "image_init" ? image : undefined);
   });
   await act(async () =>
@@ -533,7 +538,14 @@ it("waits for every pending style change before closing a pin from the OS", asyn
   );
   await act(async () => button("方框").click());
   await act(async () => button("椭圆").click());
+  await act(async () =>
+    container.firstElementChild?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }),
+    ),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("copy_preview", { imageId: "1" });
   await act(async () => events.handlers.get("pinora://close-requested")?.());
+  await act(async () => finishCopy());
   expect(saves).toHaveLength(1);
   expect(native.invoke).not.toHaveBeenCalledWith("close_image");
   await act(async () => saves[0]());

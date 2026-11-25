@@ -738,7 +738,11 @@ export function App() {
                           if (sequence !== settingsSequence.current) return;
                           setSettingsStatus(result);
                           setSettingsDraft(result.settings);
-                          if (!result.shortcutError)
+                          if (
+                            !result.shortcutError &&
+                            result.settings.annotationDefaultMenu ===
+                              settingsDraft.annotationDefaultMenu
+                          )
                             setSettingsMessage("设置已保存。");
                         } catch (cause) {
                           if (sequence === settingsSequence.current)

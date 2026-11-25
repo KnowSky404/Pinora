@@ -5,7 +5,7 @@ use std::{
 
 use pinora_core::{
     annotation_preferences::{AnnotationMenu, AnnotationPreferenceUpdate, AnnotationPreferences},
-    config::{Settings, SettingsStore},
+    config::{AnnotationPreferencesStore, Settings, SettingsStore},
     output::OutputFormat,
     shortcut::{change_shortcuts, ShortcutLatch, ShortcutRegistration},
 };
@@ -18,6 +18,9 @@ use crate::lifecycle;
 struct Runtime {
     settings: Settings,
     store: Option<SettingsStore>,
+    annotation_preferences: AnnotationPreferences,
+    annotation_preferences_store: Option<AnnotationPreferencesStore>,
+    annotation_preferences_error: Option<String>,
     registered: Vec<Shortcut>,
     active: Vec<Shortcut>,
     config_error: Option<String>,
@@ -33,6 +36,9 @@ impl Default for Runtime {
         Self {
             settings: Settings::default(),
             store: None,
+            annotation_preferences: AnnotationPreferences::default(),
+            annotation_preferences_store: None,
+            annotation_preferences_error: None,
             registered: Vec::new(),
             active: Vec::new(),
             config_error: None,
@@ -42,6 +48,50 @@ impl Default for Runtime {
             plugin_ready: false,
             initializing: true,
         }
+    }
+}
+
+impl Runtime {
+    fn load_annotation_preferences(&mut self, path: PathBuf) {
+        match AnnotationPreferencesStore::load(path.clone()) {
+            Ok((store, preferences)) => {
+                self.annotation_preferences = preferences;
+                self.annotation_preferences_store = Some(store);
+                self.annotation_preferences_error = None;
+            }
+            Err(error) => {
+                self.annotation_preferences_error = Some(format!(
+                    "无法读取标注偏好文件 {}：{error}。当前使用默认样式，请修复文件后重启应用。",
+                    path.display()
+                ));
+            }
+        }
+    }
+
+    fn save_annotation_preferences(
+        &mut self,
+        preferences: AnnotationPreferences,
+    ) -> Result<Option<String>, String> {
+        if preferences == self.annotation_preferences {
+            return Ok(None);
+        }
+        if let Some(error) = &self.annotation_preferences_error {
+            return Err(error.clone());
+        }
+        let warning = self
+            .annotation_preferences_store
+            .as_mut()
+            .ok_or("标注偏好存储不可用。")?
+            .save(&preferences)?;
+        self.annotation_preferences = preferences;
+        Ok(warning)
+    }
+
+    fn add_warning(&mut self, warning: String) {
+        self.warning = Some(match self.warning.take() {
+            Some(previous) => format!("{previous}；{warning}"),
+            None => warning,
+        });
     }
 }
 
@@ -68,8 +118,8 @@ pub struct EditableSettings {
     annotation_default_menu: AnnotationMenu,
 }
 
-impl From<&Settings> for EditableSettings {
-    fn from(settings: &Settings) -> Self {
+impl EditableSettings {
+    fn new(settings: &Settings, annotation_default_menu: AnnotationMenu) -> Self {
         Self {
             shortcut_enabled: settings.shortcut_enabled,
             shortcut: settings.shortcut.clone(),
@@ -80,7 +130,7 @@ impl From<&Settings> for EditableSettings {
             copy_on_complete: settings.copy_on_complete,
             selection_border_width: settings.selection_border_width,
             selection_border_color: settings.selection_border_color.clone(),
-            annotation_default_menu: settings.annotation_preferences.default_menu,
+            annotation_default_menu,
         }
     }
 }
@@ -101,13 +151,20 @@ pub struct SettingsStatus {
 }
 
 fn status(runtime: &Runtime, window: &WebviewWindow) -> SettingsStatus {
+    let warning = match (&runtime.warning, &runtime.annotation_preferences_error) {
+        (Some(base), Some(preferences)) => Some(format!("{base}；{preferences}")),
+        (warning, preferences) => warning.clone().or_else(|| preferences.clone()),
+    };
     SettingsStatus {
-        settings: (&runtime.settings).into(),
-        defaults: (&Settings::default()).into(),
+        settings: EditableSettings::new(
+            &runtime.settings,
+            runtime.annotation_preferences.default_menu,
+        ),
+        defaults: EditableSettings::new(&Settings::default(), AnnotationMenu::default()),
         config_error: runtime.config_error.clone(),
         can_reload_config: can_reload_config(runtime),
         shortcut_error: runtime.shortcut_error.clone(),
-        warning: runtime.warning.clone(),
+        warning,
         shortcut_active: active_key(
             runtime.settings.shortcut_enabled,
             &runtime.settings.shortcut,
@@ -259,6 +316,7 @@ pub fn setup(app: &App) {
     };
     match crate::profile_config_dir(app.handle()) {
         Ok(dir) => {
+            runtime.load_annotation_preferences(dir.join("annotation-preferences.json"));
             let path = dir.join("settings.json");
             match SettingsStore::load(path.clone()) {
                 Ok((store, settings)) => {
@@ -433,11 +491,12 @@ pub async fn reload_settings(
         if runtime.initializing {
             return Err("快捷键仍在初始化，请稍后重试。".into());
         }
-        let path = crate::profile_config_dir(&app)
-            .map_err(|error| error.to_string())?
-            .join("settings.json");
-        let (store, settings) = SettingsStore::load_existing(path)
+        let directory = crate::profile_config_dir(&app).map_err(|error| error.to_string())?;
+        let (store, settings) = SettingsStore::load_existing(directory.join("settings.json"))
             .map_err(|error| format!("设置仍无法读取：{error}；请修复原文件后重试。"))?;
+        if runtime.annotation_preferences_store.is_none() {
+            runtime.load_annotation_preferences(directory.join("annotation-preferences.json"));
+        }
 
         if runtime.plugin_ready {
             runtime.shortcut_error = match startup_keys(&settings, cfg!(target_os = "windows")) {
@@ -509,7 +568,6 @@ pub async fn save_settings(
         candidate.copy_on_complete = requested.copy_on_complete;
         candidate.selection_border_width = requested.selection_border_width;
         candidate.selection_border_color = requested.selection_border_color;
-        candidate.annotation_preferences.default_menu = requested.annotation_default_menu;
         candidate.pin_shortcut_enabled = requested.pin_shortcut_enabled;
         candidate.pin_shortcut = requested.pin_shortcut;
         candidate.validate().map_err(str::to_owned)?;
@@ -573,14 +631,19 @@ pub async fn save_settings(
             ));
         }
         if change.use_new {
+            let mut preferences = runtime.annotation_preferences.clone();
+            preferences.default_menu = requested.annotation_default_menu;
+            match runtime.save_annotation_preferences(preferences) {
+                Ok(Some(warning)) => runtime.add_warning(format!("标注偏好已保存：{warning}")),
+                Ok(None) => {}
+                Err(error) => {
+                    runtime.add_warning(format!("常规设置已保存，但无法保存默认标注菜单：{error}"))
+                }
+            }
             if let Err(error) =
                 crate::lifecycle::set_main_on_top(&window, runtime.settings.always_on_top)
             {
-                let warning = format!("设置已保存，但无法应用窗口置顶：{error}");
-                runtime.warning = Some(match runtime.warning.take() {
-                    Some(previous) => format!("{previous}；{warning}"),
-                    None => warning,
-                });
+                runtime.add_warning(format!("设置已保存，但无法应用窗口置顶：{error}"));
             }
         }
         Ok(status(&runtime, &window))
@@ -634,7 +697,7 @@ pub fn selection_border(app: &AppHandle) -> Result<SelectionBorder, String> {
 pub fn annotation_preferences(app: &AppHandle) -> Result<AnnotationPreferences, String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
-    Ok(runtime.settings.annotation_preferences.clone())
+    Ok(runtime.annotation_preferences.clone())
 }
 
 #[tauri::command]
@@ -655,23 +718,11 @@ pub async fn save_annotation_preferences(
         }
         let state = app.state::<SettingsState>();
         let mut runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
-        if let Some(error) = &runtime.config_error {
-            return Err(error.clone());
-        }
-        let mut candidate = runtime.settings.clone();
+        let mut preferences = runtime.annotation_preferences.clone();
         for update in updates {
-            candidate.annotation_preferences.apply(update);
+            preferences.apply(update);
         }
-        if candidate.annotation_preferences == runtime.settings.annotation_preferences {
-            return Ok(None);
-        }
-        let warning = runtime
-            .store
-            .as_mut()
-            .ok_or("Settings storage unavailable")?
-            .save(&candidate)?;
-        runtime.settings = candidate;
-        Ok(warning)
+        runtime.save_annotation_preferences(preferences)
     })
     .await
     .map_err(|error| error.to_string())?

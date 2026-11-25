@@ -55,8 +55,6 @@ pub struct Settings {
     pub selection_border_width: u8,
     #[serde(default = "border_color")]
     pub selection_border_color: String,
-    #[serde(default)]
-    pub annotation_preferences: AnnotationPreferences,
     #[serde(default = "recent_limit")]
     pub recent_limit: u16,
     #[serde(default)]
@@ -78,7 +76,6 @@ impl Default for Settings {
             copy_on_complete: true,
             selection_border_width: border_width(),
             selection_border_color: border_color(),
-            annotation_preferences: AnnotationPreferences::default(),
             recent_limit: DEFAULT_RECENT_LIMIT,
             recent_directory: None,
             ocr_engine: OcrEngineKind::Native,
@@ -106,7 +103,6 @@ impl Settings {
         {
             return Err("Selection border requires a width of 1 to 12 and a hex color");
         }
-        self.annotation_preferences.validate()?;
         if !(1..=100).contains(&self.recent_limit) {
             return Err("Recent image limit must be between 1 and 100");
         }
@@ -144,14 +140,16 @@ fn read_file(path: &Path) -> Result<Option<Vec<u8>>, String> {
 }
 
 /// The original bytes are retained to reject concurrent edits instead of overwriting them.
-pub struct SettingsStore {
+struct SettingsFile {
     path: PathBuf,
     original: Option<Vec<u8>>,
 }
 
+pub struct SettingsStore(SettingsFile);
+
 impl SettingsStore {
     pub fn path(&self) -> &Path {
-        &self.path
+        &self.0.path
     }
 
     pub fn load(path: PathBuf) -> Result<(Self, Settings), String> {
@@ -181,13 +179,40 @@ impl SettingsStore {
             }
         };
         settings.validate().map_err(str::to_owned)?;
-        Ok((Self { path, original }, settings))
+        Ok((Self(SettingsFile { path, original }), settings))
     }
 
     /// A warning means the requested data was saved but temporary cleanup reported an error.
     pub fn save(&mut self, settings: &Settings) -> Result<Option<String>, String> {
         settings.validate().map_err(str::to_owned)?;
-        let mut bytes = serde_json::to_vec_pretty(settings).map_err(|error| error.to_string())?;
+        self.0.save(settings, ".pinora-settings.lock")
+    }
+}
+
+pub struct AnnotationPreferencesStore(SettingsFile);
+
+impl AnnotationPreferencesStore {
+    pub fn load(path: PathBuf) -> Result<(Self, AnnotationPreferences), String> {
+        let original = read_file(&path)?;
+        let preferences = match &original {
+            Some(bytes) => serde_json::from_slice::<AnnotationPreferences>(bytes)
+                .map_err(|error| error.to_string())?,
+            None => AnnotationPreferences::default(),
+        };
+        preferences.validate().map_err(str::to_owned)?;
+        Ok((Self(SettingsFile { path, original }), preferences))
+    }
+
+    pub fn save(&mut self, preferences: &AnnotationPreferences) -> Result<Option<String>, String> {
+        preferences.validate().map_err(str::to_owned)?;
+        self.0
+            .save(preferences, ".pinora-annotation-preferences.lock")
+    }
+}
+
+impl SettingsFile {
+    fn save(&mut self, value: &impl Serialize, lock_name: &str) -> Result<Option<String>, String> {
+        let mut bytes = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
         bytes.push(b'\n');
         let parent = self
             .path
@@ -195,7 +220,7 @@ impl SettingsStore {
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        let lock_path = parent.join(".pinora-settings.lock");
+        let lock_path = parent.join(lock_name);
         let settings_lock =
             open_lock(&lock_path).map_err(|error| format!("Settings are locked: {error}"))?;
         let result = save_using(&self.path, true, |file| {
@@ -409,42 +434,57 @@ mod tests {
     }
 
     #[test]
-    fn annotation_preferences_default_and_merge_independent_changes() {
+    fn annotation_preferences_preserve_the_legacy_settings_file() {
         use crate::annotation_preferences::{AnnotationMenu, AnnotationPreferenceUpdate};
 
-        let mut legacy = serde_json::to_value(Settings::default()).unwrap();
-        legacy
-            .as_object_mut()
-            .unwrap()
-            .remove("annotationPreferences");
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("settings.json");
-        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
-        let (mut store, mut settings) = SettingsStore::load(path.clone()).unwrap();
-        assert_eq!(
-            settings.annotation_preferences.default_menu,
-            AnnotationMenu::Shape
-        );
-        settings.annotation_preferences.default_menu = AnnotationMenu::Text;
+        let settings_path = directory.path().join("settings.json");
+        let preferences_path = directory.path().join("annotation-preferences.json");
+        let (mut settings_store, mut settings) =
+            SettingsStore::load(settings_path.clone()).unwrap();
+        settings.shortcut = "F1".into();
+        settings_store.save(&settings).unwrap();
+        let legacy_bytes = fs::read(&settings_path).unwrap();
+        let legacy: serde_json::Value = serde_json::from_slice(&legacy_bytes).unwrap();
+        assert!(legacy.get("annotationPreferences").is_none());
+
+        let (mut store, mut preferences) =
+            AnnotationPreferencesStore::load(preferences_path.clone()).unwrap();
+        let (mut stale, defaults) =
+            AnnotationPreferencesStore::load(preferences_path.clone()).unwrap();
+        assert_eq!(preferences.default_menu, AnnotationMenu::Shape);
+        preferences.default_menu = AnnotationMenu::Text;
         for patch in [
             serde_json::json!({ "shape": "ellipse" }),
             serde_json::json!({ "fontSize": 48 }),
         ] {
             let update: AnnotationPreferenceUpdate = serde_json::from_value(patch).unwrap();
-            settings.annotation_preferences.apply(update);
+            preferences.apply(update);
         }
-        store.save(&settings).unwrap();
-        let (_, persisted) = SettingsStore::load(path.clone()).unwrap();
-        let values = serde_json::to_value(&persisted.annotation_preferences).unwrap();
+        store.save(&preferences).unwrap();
+        assert!(stale.save(&defaults).is_err());
+        let (_, persisted) = AnnotationPreferencesStore::load(preferences_path.clone()).unwrap();
+        let values = serde_json::to_value(&persisted).unwrap();
         assert_eq!(values["defaultMenu"], "text");
         assert_eq!(values["shape"], "ellipse");
         assert_eq!(values["fontSize"], 48);
         assert_eq!(values["stepFontSize"], 24);
-        settings
-            .annotation_preferences
-            .apply(AnnotationPreferenceUpdate::FontSize(0));
-        assert!(store.save(&settings).is_err());
-        assert_eq!(SettingsStore::load(path).unwrap().1, persisted);
+        preferences.apply(AnnotationPreferenceUpdate::FontSize(0));
+        assert!(store.save(&preferences).is_err());
+        assert_eq!(
+            AnnotationPreferencesStore::load(preferences_path.clone())
+                .unwrap()
+                .1,
+            persisted
+        );
+        assert_eq!(fs::read(&settings_path).unwrap(), legacy_bytes);
+
+        fs::write(&preferences_path, b"corrupt").unwrap();
+        assert!(AnnotationPreferencesStore::load(preferences_path.clone()).is_err());
+        assert_eq!(SettingsStore::load(settings_path).unwrap().1, settings);
+        settings.copy_on_complete = false;
+        settings_store.save(&settings).unwrap();
+        assert_eq!(fs::read(preferences_path).unwrap(), b"corrupt");
     }
 
     #[test]
