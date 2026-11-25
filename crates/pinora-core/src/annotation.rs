@@ -89,10 +89,35 @@ pub struct Annotation {
     line_width: f64,
     font_family: String,
     font_size: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    font_style: Option<FontStyle>,
     text: String,
     block_size: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mask_shape: Option<MaskShape>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    step_number: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    step_style: Option<StepStyle>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FontStyle {
+    #[default]
+    Normal,
+    Bold,
+    Italic,
+    BoldItalic,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StepStyle {
+    #[default]
+    Arabic,
+    Roman,
+    Circled,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
@@ -131,9 +156,14 @@ impl AnnotationDocument {
             return Err("标注文档超出限制。".into());
         }
         for operation in &self.operations {
+            let valid_step = if operation.tool == "step" {
+                matches!(operation.step_number, Some(1..=3999)) && operation.step_style.is_some()
+            } else {
+                operation.step_number.is_none() && operation.step_style.is_none()
+            };
             if !matches!(
                 operation.tool.as_str(),
-                "text" | "line" | "arrow" | "rectangle" | "ellipse" | "mosaic" | "blur"
+                "text" | "step" | "line" | "arrow" | "rectangle" | "ellipse" | "mosaic" | "blur"
             ) || [&operation.start, &operation.end].iter().any(|point| {
                 !bounded(point.x, 0.0, f64::from(width))
                     || !bounded(point.y, 0.0, f64::from(height))
@@ -142,6 +172,7 @@ impl AnnotationDocument {
                 || !bounded(operation.block_size, 2.0, 128.0)
                 || operation.font_family.chars().count() > 80
                 || operation.text.chars().count() > 2000
+                || !valid_step
                 || operation.color.len() != 7
                 || !operation.color.starts_with('#')
                 || !operation.color[1..]
@@ -173,6 +204,26 @@ mod document_tests {
         new.validate(200, 100).unwrap();
         assert_eq!(serde_json::to_value(new).unwrap(), json);
         json["operations"][0]["maskShape"] = "triangle".into();
+        assert!(serde_json::from_value::<AnnotationDocument>(json).is_err());
+    }
+
+    #[test]
+    fn validates_step_numbers_presets_and_font_style() {
+        let mut json = serde_json::to_value(document()).unwrap();
+        let operation = &mut json["operations"][0];
+        operation["tool"] = "step".into();
+        operation["stepNumber"] = 12.into();
+        operation["stepStyle"] = "circled".into();
+        operation["fontStyle"] = "boldItalic".into();
+        let valid: AnnotationDocument = serde_json::from_value(json.clone()).unwrap();
+        assert!(valid.validate(200, 100).is_ok());
+        assert_eq!(serde_json::to_value(valid).unwrap(), json);
+        for number in [0, 4000] {
+            json["operations"][0]["stepNumber"] = number.into();
+            let invalid: AnnotationDocument = serde_json::from_value(json.clone()).unwrap();
+            assert!(invalid.validate(200, 100).is_err());
+        }
+        json["operations"][0]["stepStyle"] = "other".into();
         assert!(serde_json::from_value::<AnnotationDocument>(json).is_err());
     }
 

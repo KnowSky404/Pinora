@@ -22,19 +22,25 @@ import {
   hitAnnotation,
   imagePoint,
   moveAnnotation,
+  DEFAULT_ANNOTATION_PREFERENCES,
+  MAX_STEP_NUMBER,
   type Annotation,
   type AnnotationDocument,
   type AnnotationHistory,
+  type AnnotationPreferencePatch,
+  type AnnotationPreferences,
   type AnnotationTool,
+  type FontStyle,
   type ImagePoint,
+  type StepStyle,
 } from "./annotation";
 
 export type AnnotationHandle = {
   flush: () => Promise<void>;
   history: () => AnnotationHistory;
   prepare: () => void;
-  deselect: () => void;
-  activate: (tool: AnnotationTool) => Promise<void>;
+  deselect: (restoreDefault?: boolean) => void;
+  activate: (tool: AnnotationTool | "shape") => Promise<void>;
 };
 type TextEdit = { id: number; index: number | null; annotation: Annotation };
 type Gesture = {
@@ -48,6 +54,25 @@ const SHAPES = [
   ["arrow", "箭头", captureActions.shape.path],
   ["rectangle", "方框", "M4 5h16v14H4z"],
   ["ellipse", "椭圆", "M12 4a10 8 0 1 0 0 16 10 8 0 1 0 0-16"],
+] as const;
+const FONTS = [
+  "Microsoft YaHei",
+  "Arial",
+  "SimSun",
+  "sans-serif",
+  "serif",
+  "monospace",
+];
+const FONT_STYLES = [
+  ["normal", "常规"],
+  ["bold", "粗体"],
+  ["italic", "斜体"],
+  ["boldItalic", "粗斜体"],
+] as const;
+const STEP_STYLES = [
+  ["arabic", "1 2 3"],
+  ["roman", "Ⅰ Ⅱ Ⅲ"],
+  ["circled", "① ② ③"],
 ] as const;
 
 function pngFromCanvas(canvas: HTMLCanvasElement): Promise<string> {
@@ -79,6 +104,8 @@ export const AnnotationEditor = forwardRef<
     settingsControls?: HTMLElement | null;
     initialDocument?: AnnotationDocument;
     initialHistory?: AnnotationHistory;
+    preferences?: AnnotationPreferences;
+    onPreferencesChange?: (update: AnnotationPreferencePatch) => void;
     onRequestOpen?: () => Promise<void>;
     open: boolean;
     busy: boolean;
@@ -91,26 +118,24 @@ export const AnnotationEditor = forwardRef<
     settingsControls,
     initialDocument,
     initialHistory,
+    preferences: initialPreferences = DEFAULT_ANNOTATION_PREFERENCES,
+    onPreferencesChange,
     onRequestOpen,
     open,
     busy,
   },
   ref,
 ) {
-  const [tool, setTool] = useState<AnnotationTool>("move");
-  const [shape, setShape] = useState<
-    "line" | "arrow" | "rectangle" | "ellipse"
-  >("arrow");
+  const [chosenTool, setTool] = useState<AnnotationTool | null>(null);
+  const [preferenceOverrides, setPreferenceOverrides] =
+    useState<AnnotationPreferencePatch>({});
   const [effect, setEffect] = useState<"mosaic" | "blur">("mosaic");
   const [effectShape, setEffectShape] = useState<"rectangle" | "ellipse">(
     "rectangle",
   );
   const [effectPreview, setEffectPreview] = useState<Annotation | null>(null);
-  const effectActive = tool === "mosaic" || tool === "blur";
-  const [color, setColor] = useState("#ed3434");
-  const [lineWidth, setLineWidth] = useState(3);
-  const [fontFamily, setFontFamily] = useState("Microsoft YaHei");
-  const [fontSize, setFontSize] = useState(24);
+  const [effectColor, setEffectColor] = useState("#ed3434");
+  const [effectLineWidth, setEffectLineWidth] = useState(3);
   const [blockSize, setBlockSize] = useState(12);
   const [history, setHistory] = useState<AnnotationHistory>(
     () =>
@@ -132,13 +157,41 @@ export const AnnotationEditor = forwardRef<
   const committed = useRef(JSON.stringify(initialDocument?.operations ?? []));
   const session = useRef<Promise<void> | null>(null);
   const operations = currentAnnotations(history);
-  const activeTool = open ? tool : "move";
-  const visible = operations.length > 0 || (open && tool !== "move");
+  const preferences = { ...initialPreferences, ...preferenceOverrides };
+  const defaultTool = {
+    shape: preferences.shape,
+    text: "text",
+    step: "step",
+    redact: effect,
+    none: "move",
+  } as const;
+  const tool = chosenTool ?? defaultTool[preferences.defaultMenu];
+  // An expanded default menu leaves native image dragging available.
+  const activeTool = open ? (chosenTool ?? "move") : "move";
+  const visible = operations.length > 0 || activeTool !== "move";
   const shapeActive =
     tool === "line" ||
     tool === "arrow" ||
     tool === "rectangle" ||
     tool === "ellipse";
+  const effectActive = tool === "mosaic" || tool === "blur";
+  const stepActive = tool === "step";
+  const textActive = tool === "text";
+  const selection = selected !== null ? operations[selected] : undefined;
+  const styled =
+    textEdit?.annotation ?? (selection?.tool === tool ? selection : undefined);
+  const color = textActive
+    ? preferences.textColor
+    : stepActive
+      ? preferences.stepColor
+      : effectActive
+        ? effectColor
+        : preferences.shapeColor;
+  const fontFamily = stepActive
+    ? preferences.stepFontFamily
+    : preferences.fontFamily;
+  const fontSize = stepActive ? preferences.stepFontSize : preferences.fontSize;
+  const lineWidth = effectActive ? effectLineWidth : preferences.lineWidth;
 
   const begin = () => {
     if (!session.current) {
@@ -234,55 +287,86 @@ export const AnnotationEditor = forwardRef<
     setTextEdit(null);
     schedulePaint();
   };
-  const deselect = () => {
+  const deselect = (restoreDefault = false) => {
     cancelText();
     draft.current = null;
     gesture.current = null;
     setSelected(null);
-    setTool("move");
+    setTool(restoreDefault ? null : "move");
   };
-  const activate = (next: AnnotationTool) => {
+  const activate = (next: AnnotationTool | "shape") => {
     finishText();
     return begin()
       .then(() => {
-        setTool(next);
+        setTool(next === "shape" ? preferences.shape : next);
         setSelected(null);
         setError("");
       })
       .catch((cause: unknown) => setError(String(cause)));
   };
-  const operation = (point: ImagePoint): Annotation => ({
-    tool: tool === "move" ? "rectangle" : tool,
-    start: point,
-    end: point,
-    color,
-    lineWidth,
-    fontFamily,
-    fontSize,
-    text: "",
-    blockSize,
-    ...(effectActive ? { maskShape: effectShape } : {}),
-  });
+  const operation = (point: ImagePoint): Annotation => {
+    const annotation: Annotation = {
+      tool: tool === "move" ? "rectangle" : tool,
+      start: point,
+      end: point,
+      color,
+      lineWidth,
+      fontFamily,
+      fontSize,
+      text: "",
+      blockSize,
+      ...(effectActive ? { maskShape: effectShape } : {}),
+      ...(textActive && preferences.fontStyle !== "normal"
+        ? { fontStyle: preferences.fontStyle }
+        : {}),
+    };
+    if (stepActive) {
+      annotation.stepNumber =
+        1 +
+        currentAnnotations(historyRef.current).reduce(
+          (last, operation) => Math.max(last, operation.stepNumber ?? 0),
+          0,
+        );
+      if (annotation.stepNumber > MAX_STEP_NUMBER)
+        throw new Error(`步骤编号最多可到 ${MAX_STEP_NUMBER}。`);
+      annotation.stepStyle = preferences.stepStyle;
+      const surface = canvas.current;
+      const bounds = annotationBounds(
+        annotation,
+        surface?.dataset.painted === "true"
+          ? (surface.getContext("2d") ?? undefined)
+          : undefined,
+      );
+      const center = (value: number, size: number, span: number) =>
+        size >= span
+          ? span / 2
+          : Math.max(size / 2, Math.min(span - size / 2, value));
+      annotation.start = annotation.end = {
+        x: center(point.x, bounds.width, image.width),
+        y: center(point.y, bounds.height, image.height),
+      };
+    }
+    return annotation;
+  };
   const select = (index: number) => {
     const annotation = currentAnnotations(historyRef.current)[index];
     setSelected(index);
-    if (annotation.tool === "mosaic" || annotation.tool === "blur")
+    if (annotation.tool === "mosaic" || annotation.tool === "blur") {
       setEffect(annotation.tool);
-    setEffectShape(annotation.maskShape ?? "rectangle");
-    setColor(annotation.color);
-    setLineWidth(annotation.lineWidth);
-    setFontFamily(annotation.fontFamily);
-    setFontSize(annotation.fontSize);
-    setBlockSize(annotation.blockSize);
-    if (
-      annotation.tool === "line" ||
-      annotation.tool === "arrow" ||
-      annotation.tool === "rectangle" ||
-      annotation.tool === "ellipse"
-    )
-      setShape(annotation.tool);
+      setEffectShape(annotation.maskShape ?? "rectangle");
+      setEffectColor(annotation.color);
+      setEffectLineWidth(annotation.lineWidth);
+      setBlockSize(annotation.blockSize);
+    }
   };
-  const updateStyle = (update: Partial<Annotation>) => {
+  const updateStyle = (
+    update: Partial<Annotation>,
+    preference?: AnnotationPreferencePatch,
+  ) => {
+    if (preference) {
+      setPreferenceOverrides((current) => ({ ...current, ...preference }));
+      onPreferencesChange?.(preference);
+    }
     if (textEditRef.current) {
       const editing = {
         ...textEditRef.current,
@@ -290,7 +374,7 @@ export const AnnotationEditor = forwardRef<
       };
       textEditRef.current = editing;
       setTextEdit(editing);
-    } else if (selected !== null) {
+    } else if (selected !== null && styled) {
       const next = [...currentAnnotations(historyRef.current)];
       if (next[selected]) {
         next[selected] = { ...next[selected], ...update };
@@ -324,7 +408,7 @@ export const AnnotationEditor = forwardRef<
     prepare: () => {
       if (
         currentAnnotations(historyRef.current).length > 0 ||
-        (open && tool !== "move")
+        activeTool !== "move"
       )
         paint();
     },
@@ -397,7 +481,6 @@ export const AnnotationEditor = forwardRef<
       position,
       canvas.current?.getContext("2d") ?? undefined,
     );
-  const selection = selected !== null ? operations[selected] : undefined;
   const selectionBounds = selection ? annotationBounds(selection) : null;
   const settings = settingsControls ?? controls;
   return (
@@ -416,6 +499,10 @@ export const AnnotationEditor = forwardRef<
         aria-label="截图标注画布"
         onPointerDown={(event) => {
           if (busy || event.button !== 0) return;
+          if (gesture.current) {
+            event.stopPropagation();
+            return;
+          }
           try {
             const origin = point(event);
             const index = activeTool === "move" ? hit(origin) : null;
@@ -457,13 +544,14 @@ export const AnnotationEditor = forwardRef<
               setTextEdit(editing);
               setSelected(null);
             } else {
+              const annotation = operation(origin);
               gesture.current = {
                 start: origin,
                 index: null,
-                original: operation(origin),
+                original: annotation,
                 authorization,
               };
-              draft.current = operation(origin);
+              draft.current = annotation;
               setSelected(null);
             }
             if (gesture.current)
@@ -477,6 +565,8 @@ export const AnnotationEditor = forwardRef<
           const current = gesture.current;
           if (!current) return;
           event.stopPropagation();
+          if (current.index === null && current.original.tool === "step")
+            return;
           try {
             const end = point(event);
             draft.current =
@@ -500,9 +590,13 @@ export const AnnotationEditor = forwardRef<
           event.stopPropagation();
           try {
             const end = point(event);
+            const newStep =
+              current.index === null && current.original.tool === "step";
             const annotation =
               current.index === null
-                ? { ...current.original, end }
+                ? newStep
+                  ? current.original
+                  : { ...current.original, end }
                 : moveAnnotation(
                     current.original,
                     { x: end.x - current.start.x, y: end.y - current.start.y },
@@ -515,6 +609,7 @@ export const AnnotationEditor = forwardRef<
             await current.authorization;
             if (gesture.current !== current) return;
             if (
+              newStep ||
               Math.hypot(end.x - current.start.x, end.y - current.start.y) >= 1
             ) {
               if (current.index === null) {
@@ -550,6 +645,10 @@ export const AnnotationEditor = forwardRef<
         }}
         onDoubleClick={async (event) => {
           if (busy) return;
+          if (activeTool === "step") {
+            event.stopPropagation();
+            return;
+          }
           const index = hit(point(event));
           if (index === null) return;
           event.stopPropagation();
@@ -733,22 +832,42 @@ export const AnnotationEditor = forwardRef<
               disabled={busy}
               aria-pressed={tool === "text"}
               aria-expanded={tool === "text"}
-              onClick={() => activate(tool === "text" ? "move" : "text")}
+              onClick={() => activate(activeTool === "text" ? "move" : "text")}
             />
             <IconButton
               label={captureActions.shape.label}
-              path={SHAPES.find(([value]) => value === shape)![2]}
+              path={
+                SHAPES.find(
+                  ([value]) =>
+                    value === (shapeActive ? tool : preferences.shape),
+                )![2]
+              }
               disabled={busy}
               aria-pressed={shapeActive}
               aria-expanded={shapeActive}
-              onClick={() => activate(shapeActive ? "move" : shape)}
+              onClick={() =>
+                activate(
+                  shapeActive && activeTool !== "move" ? "move" : "shape",
+                )
+              }
+            />
+            <IconButton
+              {...captureActions.step}
+              disabled={busy}
+              aria-pressed={stepActive}
+              aria-expanded={stepActive}
+              onClick={() => activate(activeTool === "step" ? "move" : "step")}
             />
             <IconButton
               {...captureActions.redact}
               disabled={busy}
               aria-pressed={effectActive}
               aria-expanded={effectActive}
-              onClick={() => activate(effectActive ? "move" : effect)}
+              onClick={() =>
+                activate(
+                  effectActive && activeTool !== "move" ? "move" : effect,
+                )
+              }
             />
             <IconButton
               label="撤销标注"
@@ -799,9 +918,8 @@ export const AnnotationEditor = forwardRef<
                     disabled={busy}
                     aria-pressed={tool === value}
                     onClick={() => {
-                      setShape(value);
                       setTool(value);
-                      updateStyle({ tool: value });
+                      updateStyle({ tool: value }, { shape: value });
                     }}
                   />
                 ))}
@@ -815,11 +933,21 @@ export const AnnotationEditor = forwardRef<
                   <input
                     type="color"
                     aria-label={effectActive ? "选区轮廓颜色" : "标注颜色"}
-                    value={color}
+                    value={styled?.color ?? color}
                     disabled={busy}
                     onChange={(event) => {
-                      setColor(event.target.value);
-                      updateStyle({ color: event.target.value });
+                      const value = event.target.value;
+                      if (effectActive) setEffectColor(value);
+                      updateStyle(
+                        { color: value },
+                        effectActive
+                          ? undefined
+                          : textActive
+                            ? { textColor: value }
+                            : stepActive
+                              ? { stepColor: value }
+                              : { shapeColor: value },
+                      );
                     }}
                   />
                 </label>
@@ -834,39 +962,62 @@ export const AnnotationEditor = forwardRef<
                       aria-label={effectActive ? "选区轮廓线宽" : "标注线宽"}
                       min={1}
                       max={64}
-                      value={lineWidth}
+                      value={styled?.lineWidth ?? lineWidth}
                       disabled={busy}
                       onChange={(event) => {
                         const value = Math.max(
                           1,
-                          Math.min(64, Number(event.target.value) || 1),
+                          Math.min(
+                            64,
+                            Math.round(Number(event.target.value)) || 1,
+                          ),
                         );
-                        setLineWidth(value);
-                        updateStyle({ lineWidth: value });
+                        if (effectActive) setEffectLineWidth(value);
+                        updateStyle(
+                          { lineWidth: value },
+                          effectActive ? undefined : { lineWidth: value },
+                        );
                       }}
                     />
                   </label>
                 )}
-                {tool === "text" && (
+                {stepActive && (
+                  <label title="编号样式">
+                    <select
+                      aria-label="编号样式"
+                      value={styled?.stepStyle ?? preferences.stepStyle}
+                      disabled={busy}
+                      onChange={(event) => {
+                        const value = event.target.value as StepStyle;
+                        updateStyle({ stepStyle: value }, { stepStyle: value });
+                      }}
+                    >
+                      {STEP_STYLES.map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {(textActive || stepActive) && (
                   <>
                     <label title="字体">
                       <select
-                        aria-label="标注字体"
-                        value={fontFamily}
+                        aria-label={stepActive ? "步骤标记字体" : "标注字体"}
+                        value={styled?.fontFamily ?? fontFamily}
                         disabled={busy}
                         onChange={(event) => {
-                          setFontFamily(event.target.value);
-                          updateStyle({ fontFamily: event.target.value });
+                          const value = event.target.value;
+                          updateStyle(
+                            { fontFamily: value },
+                            stepActive
+                              ? { stepFontFamily: value }
+                              : { fontFamily: value },
+                          );
                         }}
                       >
-                        {[
-                          "Microsoft YaHei",
-                          "Arial",
-                          "SimSun",
-                          "sans-serif",
-                          "serif",
-                          "monospace",
-                        ].map((font) => (
+                        {FONTS.map((font) => (
                           <option key={font}>{font}</option>
                         ))}
                       </select>
@@ -874,21 +1025,54 @@ export const AnnotationEditor = forwardRef<
                     <label title="字号">
                       <input
                         type="number"
-                        aria-label="标注字号"
+                        aria-label={stepActive ? "步骤标记大小" : "标注字号"}
                         min={8}
                         max={256}
-                        value={fontSize}
+                        value={styled?.fontSize ?? fontSize}
                         disabled={busy}
                         onChange={(event) => {
                           const value = Math.max(
                             8,
-                            Math.min(256, Number(event.target.value) || 8),
+                            Math.min(
+                              256,
+                              Math.round(Number(event.target.value)) || 8,
+                            ),
                           );
-                          setFontSize(value);
-                          updateStyle({ fontSize: value });
+                          updateStyle(
+                            { fontSize: value },
+                            stepActive
+                              ? { stepFontSize: value }
+                              : { fontSize: value },
+                          );
                         }}
                       />
                     </label>
+                    {textActive && (
+                      <label title="字形">
+                        <select
+                          aria-label="标注字形"
+                          value={
+                            styled
+                              ? (styled.fontStyle ?? "normal")
+                              : preferences.fontStyle
+                          }
+                          disabled={busy}
+                          onChange={(event) => {
+                            const value = event.target.value as FontStyle;
+                            updateStyle(
+                              { fontStyle: value },
+                              { fontStyle: value },
+                            );
+                          }}
+                        >
+                          {FONT_STYLES.map(([value, label]) => (
+                            <option key={value} value={value}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                   </>
                 )}
                 {effectActive && (

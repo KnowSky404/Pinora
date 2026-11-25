@@ -1,12 +1,48 @@
 export type AnnotationTool =
   | "move"
   | "text"
+  | "step"
   | "line"
   | "arrow"
   | "rectangle"
   | "ellipse"
   | "mosaic"
   | "blur";
+export type AnnotationShape = "line" | "arrow" | "rectangle" | "ellipse";
+export type FontStyle = "normal" | "bold" | "italic" | "boldItalic";
+export type StepStyle = "arabic" | "roman" | "circled";
+export type AnnotationPreferences = {
+  defaultMenu: "shape" | "text" | "step" | "redact" | "none";
+  shape: AnnotationShape;
+  shapeColor: string;
+  lineWidth: number;
+  textColor: string;
+  fontFamily: string;
+  fontSize: number;
+  fontStyle: FontStyle;
+  stepColor: string;
+  stepFontFamily: string;
+  stepFontSize: number;
+  stepStyle: StepStyle;
+};
+export const DEFAULT_ANNOTATION_PREFERENCES: AnnotationPreferences = {
+  defaultMenu: "shape",
+  shape: "arrow",
+  shapeColor: "#ed3434",
+  lineWidth: 3,
+  textColor: "#ed3434",
+  fontFamily: "Microsoft YaHei",
+  fontSize: 24,
+  fontStyle: "normal",
+  stepColor: "#ed3434",
+  stepFontFamily: "Microsoft YaHei",
+  stepFontSize: 24,
+  stepStyle: "arabic",
+};
+export type AnnotationPreferencePatch = Omit<
+  Partial<AnnotationPreferences>,
+  "defaultMenu"
+>;
 export type ImagePoint = { x: number; y: number };
 export type Annotation = {
   tool: Exclude<AnnotationTool, "move">;
@@ -16,9 +52,12 @@ export type Annotation = {
   lineWidth: number;
   fontFamily: string;
   fontSize: number;
+  fontStyle?: FontStyle;
   text: string;
   blockSize: number;
   maskShape?: "rectangle" | "ellipse";
+  stepNumber?: number;
+  stepStyle?: StepStyle;
 };
 export type AnnotationDocument = { operations: Annotation[] };
 export type AnnotationHistory = { snapshots: Annotation[][]; position: number };
@@ -27,7 +66,26 @@ export const EMPTY_HISTORY: AnnotationHistory = {
   position: 0,
 };
 export const MAX_ANNOTATIONS = 100;
+export const MAX_STEP_NUMBER = 3999;
 const MAX_HISTORY = 100;
+
+const ROMAN_DIGITS = [
+  ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"],
+  ["", "X", "XX", "XXX", "XL", "L", "LX", "LXX", "LXXX", "XC"],
+  ["", "C", "CC", "CCC", "CD", "D", "DC", "DCC", "DCCC", "CM"],
+  ["", "M", "MM", "MMM"],
+];
+
+function stepLabel(annotation: Annotation) {
+  const number = annotation.stepNumber ?? 1;
+  return annotation.stepStyle === "roman"
+    ? ROMAN_DIGITS.map(
+        (digits, place) => digits[Math.floor(number / 10 ** place) % 10],
+      )
+        .reverse()
+        .join("")
+    : String(number);
+}
 
 export function currentAnnotations(history: AnnotationHistory): Annotation[] {
   return history.snapshots[history.position];
@@ -60,6 +118,24 @@ export function annotationBounds(
   annotation: Annotation,
   context?: CanvasRenderingContext2D,
 ) {
+  if (annotation.tool === "step") {
+    if (context) context.font = annotationFont(annotation);
+    const label = stepLabel(annotation);
+    const size = annotation.fontSize;
+    const textWidth =
+      context?.measureText(label).width ?? label.length * size * 0.65;
+    const circled = annotation.stepStyle === "circled";
+    const height = size * (circled ? 1.5 : 1.2);
+    const width = circled
+      ? Math.max(height, textWidth + size * 0.5)
+      : textWidth;
+    return {
+      x: annotation.start.x - width / 2,
+      y: annotation.start.y - height / 2,
+      width,
+      height,
+    };
+  }
   if (annotation.tool === "text") {
     if (context) context.font = annotationFont(annotation);
     const lines = annotation.text.split("\n");
@@ -158,7 +234,13 @@ export function annotationFont(annotation: Annotation) {
   const cssFamily = ["sans-serif", "serif", "monospace"].includes(family)
     ? family
     : JSON.stringify(family);
-  return `${annotation.fontSize}px ${cssFamily}`;
+  const style =
+    annotation.fontStyle === "boldItalic"
+      ? "italic bold "
+      : annotation.fontStyle === "bold" || annotation.fontStyle === "italic"
+        ? `${annotation.fontStyle} `
+        : "";
+  return `${style}${annotation.fontSize}px ${cssFamily}`;
 }
 
 export function imagePoint(
@@ -321,7 +403,27 @@ export function drawAnnotation(
   context.lineWidth = annotation.lineWidth;
   context.lineCap = "round";
   context.lineJoin = "round";
-  if (tool === "text") {
+  if (tool === "step") {
+    context.font = annotationFont(annotation);
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    if (annotation.stepStyle === "circled") {
+      const bounds = annotationBounds(annotation, context);
+      context.lineWidth = Math.max(1, annotation.fontSize / 12);
+      context.beginPath();
+      context.ellipse(
+        start.x,
+        start.y,
+        bounds.width / 2,
+        bounds.height / 2,
+        0,
+        0,
+        Math.PI * 2,
+      );
+      context.stroke();
+    }
+    context.fillText(stepLabel(annotation), start.x, start.y);
+  } else if (tool === "text") {
     context.font = annotationFont(annotation);
     context.textBaseline = "top";
     annotation.text.split("\n").forEach((line, index) => {

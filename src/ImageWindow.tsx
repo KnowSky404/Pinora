@@ -9,7 +9,11 @@ import {
 import { flushSync } from "react-dom";
 import { IconButton } from "./IconButton";
 import { captureActions, type CaptureAction } from "./captureActions";
-import type { AnnotationDocument, AnnotationHistory } from "./annotation";
+import type {
+  AnnotationDocument,
+  AnnotationHistory,
+  AnnotationPreferences,
+} from "./annotation";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -32,8 +36,11 @@ type ImageCapture = Capture & {
   border?: SelectionBorder;
   physicalPixels?: boolean;
   annotations?: AnnotationDocument;
+  annotationPreferences?: AnnotationPreferences;
   restoredHistory?: AnnotationHistory;
 };
+
+const TOOLBAR_LENGTH = 352;
 
 function layoutStyle(
   layout: ImageLayout | null | undefined,
@@ -70,8 +77,11 @@ function toolbarStyle(
   if (!rect) return;
   if (!physicalPixels) return layoutStyle(layout, rect);
   const vertical = !!layout.vertical;
-  const barWidth = Math.min(vertical ? 36 : 320, window.innerWidth);
-  const barHeight = Math.min(vertical ? 320 : 36, window.innerHeight);
+  const barWidth = Math.min(vertical ? 36 : TOOLBAR_LENGTH, window.innerWidth);
+  const barHeight = Math.min(
+    vertical ? TOOLBAR_LENGTH : 36,
+    window.innerHeight,
+  );
   const clamp = (value: number, maximum: number) =>
     Math.max(0, Math.min(value, maximum));
   const barLeft = clamp(
@@ -145,6 +155,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [annotationControls, setAnnotationControls] =
     useState<HTMLDivElement | null>(null);
   const annotations = useRef<AnnotationHandle>(null);
+  const preferenceSaves = useRef(Promise.resolve());
   const retiredHistory = useRef<
     { imageId: string; history: AnnotationHistory } | undefined
   >(undefined);
@@ -158,13 +169,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     { completion: Promise<void>; afterRetirement?: string } | undefined
   >(undefined);
   const [error, setError] = useState("");
-  const [ocr, setOcr] = useState<{ imageId: string | null; text: string }>();
-  const [ocrError, setOcrError] = useState("");
-  const [ocrOpen, setOcrOpen] = useState(false);
-  const ocrSequence = useRef(0);
   const [opacity, setOpacity] = useState(100);
   const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
-  const copiedText = useRef(false);
   const [feedbackKind, setFeedbackKind] = useState<"zoom" | "opacity">("zoom");
   const [snap, setSnap] = useState(true);
   const [zoomError, setZoomError] = useState("");
@@ -234,7 +240,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       } finally {
         working.current = false;
         setBusy(false);
-        if (mounted.current && document.activeElement === document.body)
+        if (
+          mounted.current &&
+          document.hasFocus() &&
+          document.activeElement === document.body
+        )
           surface.current?.focus({ preventScroll: true });
       }
     },
@@ -248,41 +258,36 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       throw new Error("截图已更新，请等待新图片加载后重试。");
   }, []);
 
-  const copyOcr = () =>
-    void run(async () => {
-      if (!ocr || ocr.imageId !== currentId.current || !ocr.text) return;
-      setOcrError("");
-      const requested = currentId.current;
-      await invoke("copy_text", { text: ocr.text, imageId: requested });
-      if (!mounted.current || currentId.current !== requested) return;
-      copiedText.current = true;
-      setMessage("已复制文字。");
-    }, setOcrError);
+  const saveAnnotationPreferences = useCallback(
+    (patch: Omit<Partial<AnnotationPreferences>, "defaultMenu">) => {
+      const updates = Object.entries(patch).map(([field, value]) => ({
+        [field]: value,
+      }));
+      preferenceSaves.current = preferenceSaves.current
+        .then(async () => {
+          const warning = await invoke<string | null>(
+            "save_annotation_preferences",
+            { updates },
+          );
+          if (warning && mounted.current)
+            setError(`标注偏好已保存：${warning}`);
+        })
+        .catch((cause: unknown) => {
+          if (mounted.current) setError(`无法保存标注偏好：${String(cause)}`);
+        });
+    },
+    [],
+  );
 
   const recognize = useCallback(
     () =>
       void run(async () => {
         const requested = currentId.current;
-        const sequence = ++ocrSequence.current;
-        setOcrError("");
-        setOcrOpen(true);
         setPinSettingsOpen(false);
-        setOcr(undefined);
         await flushAnnotations();
         annotations.current?.deselect();
-        const result = await invoke<{ text: string }>("recognize_text", {
-          imageId: requested,
-        });
-        if (
-          !mounted.current ||
-          currentId.current !== requested ||
-          ocrSequence.current !== sequence
-        )
-          return;
-        setOcr({ imageId: requested, text: result.text });
-        if (!result.text)
-          setMessage("未识别到文字，可放大原始内容后重新截图。");
-      }, setOcrError),
+        await invoke("open_ocr", { imageId: requested });
+      }),
     [flushAnnotations, run],
   );
 
@@ -306,12 +311,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       void run(async () => {
         const requestedId = currentId.current;
         try {
+          await preferenceSaves.current;
           if (!pinned && !skipCopy) await flushAnnotations();
           if (pinned) await invoke("close_image");
           else
             await invoke("close_image", {
               imageId: requestedId,
-              skipCopy: skipCopy || copiedText.current,
+              skipCopy,
             });
         } catch (cause) {
           if (!pinned && currentId.current !== requestedId) return;
@@ -335,7 +341,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     setAnnotationOpen(open);
     setZoomVisible(false);
     if (!open) {
-      annotations.current?.deselect();
+      annotations.current?.deselect(true);
       surface.current?.focus({ preventScroll: true });
     }
   }, []);
@@ -584,7 +590,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               await annotations.current?.activate("text");
               break;
             case "shape":
-              await annotations.current?.activate("arrow");
+              await annotations.current?.activate("shape");
+              break;
+            case "step":
+              await annotations.current?.activate("step");
               break;
             case "redact":
               await annotations.current?.activate("mosaic");
@@ -602,7 +611,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         }
         if (!mounted.current || currentId.current !== imageId) return;
         flushSync(() => setHandoff(false));
-        surface.current?.focus({ preventScroll: true });
+        if (action !== "recognize")
+          surface.current?.focus({ preventScroll: true });
       })()
         .catch((cause: unknown) => {
           if (mounted.current && currentId.current === imageId) {
@@ -689,6 +699,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       let consumedGeneration: string | undefined;
       try {
         if (!idleGeneration) {
+          await preferenceSaves.current;
+          if (!active || current !== sequence) return;
           // The native gate does not cover delivery of a previous base64 response.
           while (pendingImageLoad.current) {
             await pendingImageLoad.current.completion;
@@ -744,11 +756,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             return;
           }
           setImageId(result.imageId ?? null);
-          ++ocrSequence.current;
-          copiedText.current = false;
           setPinSettingsOpen(false);
-          setOcrOpen(false);
-          setOcr(undefined);
           if (typeof result.error === "string") {
             setImage(undefined);
             setRecent(undefined);
@@ -918,11 +926,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       aria-busy={handoff}
       inert={handoff}
       onClickCapture={(event) => {
-        if ((event.target as HTMLElement).closest(".annotation-primary")) {
-          ++ocrSequence.current;
-          setOcrOpen(false);
+        if ((event.target as HTMLElement).closest(".annotation-primary"))
           setPinSettingsOpen(false);
-        }
       }}
       onKeyDown={(event) => {
         if (handoff) return;
@@ -934,24 +939,16 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           return;
         if (event.key === "Escape" && !working.current) {
           event.preventDefault();
-          if (ocrOpen) {
-            ++ocrSequence.current;
-            setOcrOpen(false);
-          } else close();
+          close();
         }
         if (
           (event.ctrlKey || event.metaKey) &&
           event.key.toLowerCase() === "c"
         ) {
           event.preventDefault();
-          if (ocrOpen) {
-            copyOcr();
-            return;
-          }
           void run(async () => {
             await flushAnnotations();
             await invoke("copy_preview", { imageId: currentId.current });
-            copiedText.current = false;
             setMessage("已复制图片。");
           });
         }
@@ -1066,6 +1063,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             settingsControls={settingsControls}
             initialDocument={image.annotations}
             initialHistory={image.restoredHistory}
+            preferences={image.annotationPreferences}
+            onPreferencesChange={saveAnnotationPreferences}
             onRequestOpen={pinned ? () => setPinToolbar(true) : undefined}
             open={annotationOpen}
             busy={busy}
@@ -1106,8 +1105,6 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                     void run(async () => {
                       await flushAnnotations();
                       annotations.current?.deselect();
-                      ++ocrSequence.current;
-                      setOcrOpen(false);
                       setPinSettingsOpen((value) => !value);
                     });
                   }}
@@ -1116,7 +1113,6 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               <IconButton
                 {...captureActions.recognize}
                 disabled={!image || busy}
-                aria-expanded={ocrOpen}
                 onClick={recognize}
               />
               <IconButton
@@ -1157,7 +1153,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               true,
             )}
           >
-            {pinned && pinSettingsOpen && !ocrOpen && (
+            {pinned && pinSettingsOpen && (
               <div className="pin-settings">
                 <label title="透明度（Ctrl+滚轮）">
                   <span aria-hidden="true">◐</span>{" "}
@@ -1190,51 +1186,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 </label>
               </div>
             )}
-            {ocrOpen && (
-              <section className="ocr-panel" aria-label="离线文字识别">
-                <div className="ocr-heading">
-                  <strong>离线文字识别</strong>
-                  <div className="ocr-actions">
-                    <button type="button" disabled={busy} onClick={recognize}>
-                      重新识别
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy || !ocr?.text || ocr.imageId !== imageId}
-                      onClick={copyOcr}
-                    >
-                      复制文字
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        ++ocrSequence.current;
-                        setOcrOpen(false);
-                        surface.current?.focus();
-                      }}
-                    >
-                      收起
-                    </button>
-                  </div>
-                </div>
-                <textarea
-                  aria-label="识别文字结果"
-                  placeholder={busy ? "正在识别…" : "暂无文字，可重试识别"}
-                  disabled={busy}
-                  value={ocr?.imageId === imageId ? ocr.text : ""}
-                  onChange={(event) =>
-                    setOcr({ imageId, text: event.target.value })
-                  }
-                />
-                {ocrError && (
-                  <p className="ocr-error error" role="alert">
-                    {ocrError}
-                  </p>
-                )}
-              </section>
-            )}
             <div
-              hidden={ocrOpen || pinSettingsOpen}
+              hidden={pinSettingsOpen}
               className="annotation-settings-host"
               ref={setSettingsControls}
             />

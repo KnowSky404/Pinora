@@ -1,47 +1,165 @@
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Mutex,
+};
+
 use crate::{image_window, CaptureState};
-use tauri::{Manager, WebviewWindow};
+use tauri::{Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
-#[tauri::command]
-pub async fn recognize_text(
-    window: WebviewWindow,
+#[derive(Clone)]
+struct OcrSession {
+    label: String,
+    source: String,
     image_id: Option<String>,
-) -> Result<pinora_core::ocr::OcrResult, String> {
+}
+
+#[derive(Default)]
+pub(crate) struct OcrState {
+    next: AtomicU64,
+    session: Mutex<Option<OcrSession>>,
+    copied_editor: AtomicU64,
+}
+
+fn session_for(window: &WebviewWindow) -> Result<OcrSession, String> {
+    window
+        .state::<OcrState>()
+        .session
+        .lock()
+        .map_err(|_| "识别窗口状态不可用。")?
+        .as_ref()
+        .filter(|session| session.label == window.label())
+        .cloned()
+        .ok_or_else(|| "识别窗口已关闭。".into())
+}
+
+fn source_for(window: &WebviewWindow, session: &OcrSession) -> Result<WebviewWindow, String> {
+    let source = window
+        .app_handle()
+        .get_webview_window(&session.source)
+        .ok_or("原图已关闭，无法重新识别。")?;
+    if session.source == "editor" {
+        image_window::check_editor_generation(&source, session.image_id.as_deref())
+            .map_err(|_| "原图已关闭或更新，无法重新识别。")?;
+    }
+    Ok(source)
+}
+
+#[tauri::command]
+pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         if window.label() != "editor" && !window.label().starts_with("pin-") {
             return Err("Invalid image window".into());
         }
-        let state = window.state::<CaptureState>();
-        let recent = window.state::<crate::recent::RecentState>();
-        let _guard = recent.replacement_gate(&state.gate)?;
+        let app = window.app_handle();
+        let capture = app.state::<CaptureState>();
+        let recent = app.state::<crate::recent::RecentState>();
+        let _guard = recent.replacement_gate(&capture.gate)?;
+        if crate::lifecycle::is_quitting(app) {
+            return Err("Pinora 正在退出。".into());
+        }
         if window.label() == "editor" {
             image_window::check_editor_generation(&window, image_id.as_deref())?;
         }
-        let image = image_window::image_for(&window)?;
-        pinora_core::ocr::validate_dimensions(image.width, image.height)?;
-        let retained = image_window::retained_bytes(window.app_handle())?;
-        let cost = u64::from(image.width) * u64::from(image.height) * 16 + image.png.len() as u64;
-        if retained.saturating_add(cost) > pinora_core::composition::MAX_SESSION_BYTES {
-            return Err("识别内存不足，请关闭部分贴图或缩小区域。".into());
+        image_window::image_for(&window)?;
+
+        let state = app.state::<OcrState>();
+        let label = format!("ocr-{}", state.next.fetch_add(1, Ordering::Relaxed));
+        let previous = state
+            .session
+            .lock()
+            .map_err(|_| "识别窗口状态不可用。")?
+            .replace(OcrSession {
+                label: label.clone(),
+                source: window.label().to_owned(),
+                image_id,
+            });
+
+        let open = || -> tauri::Result<()> {
+            let popup =
+                WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
+                    .title("Pinora · 识别文字")
+                    .inner_size(640.0, 440.0)
+                    .min_inner_size(320.0, 240.0)
+                    .zoom_hotkeys_enabled(false)
+                    .center()
+                    .always_on_top(true)
+                    .focused(false)
+                    .visible(false)
+                    .build()?;
+            let listener = popup.clone();
+            popup.on_window_event(move |event| match event {
+                WindowEvent::Focused(focused) => {
+                    // A result from an old or hidden capture should lose its z-order priority.
+                    let above_source = *focused
+                        && session_for(&listener)
+                            .and_then(|session| source_for(&listener, &session))
+                            .is_ok_and(|source| source.is_visible().unwrap_or(false));
+                    let _ = listener.set_always_on_top(above_source);
+                }
+                WindowEvent::Destroyed => {
+                    let state = listener.state::<OcrState>();
+                    if let Ok(mut session) = state.session.lock() {
+                        if session
+                            .as_ref()
+                            .is_some_and(|s| s.label == listener.label())
+                        {
+                            *session = None;
+                        }
+                    };
+                }
+                _ => {}
+            });
+            popup.show().and_then(|()| popup.set_focus())
+        };
+
+        if let Err(error) = open() {
+            if let Some(popup) = app.get_webview_window(&label) {
+                let _ = popup.destroy();
+            }
+            if let Ok(mut session) = state.session.lock() {
+                *session = previous;
+            }
+            return Err(format!("无法打开文字识别窗口：{error}"));
         }
-        let result = crate::platform::recognize_text(&image)?;
-        result.validate(image.width, image.height)?;
-        Ok(result)
+        if let Some(previous) = previous {
+            if let Some(popup) = app.get_webview_window(&previous.label) {
+                let _ = popup.destroy();
+            }
+        }
+        Ok(())
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-pub async fn copy_text(
-    window: WebviewWindow,
-    text: String,
-    image_id: Option<String>,
-) -> Result<(), String> {
+pub async fn recognize_text(window: WebviewWindow) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        if window.label() != "editor" && !window.label().starts_with("pin-") {
-            return Err("Invalid image window".into());
+        let app = window.app_handle();
+        let state = app.state::<CaptureState>();
+        let recent = app.state::<crate::recent::RecentState>();
+        let _guard = recent.replacement_gate(&state.gate)?;
+        let session = session_for(&window)?;
+        let source = source_for(&window, &session)?;
+        let image = image_window::image_for(&source)?;
+        pinora_core::ocr::validate_dimensions(image.width, image.height)?;
+        let retained = image_window::retained_bytes(app)?;
+        let cost = u64::from(image.width) * u64::from(image.height) * 16 + image.png.len() as u64;
+        if retained.saturating_add(cost) > pinora_core::composition::MAX_SESSION_BYTES {
+            return Err("识别内存不足，请关闭部分贴图或缩小区域。".into());
         }
+        let result = crate::platform::recognize_text(&image)?;
+        result.validate(image.width, image.height)?;
+        Ok(result.text)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn copy_text(window: WebviewWindow, text: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
         if text.len() > pinora_core::ocr::MAX_OCR_TEXT_BYTES {
             return Err("文字超出复制限制。".into());
         }
@@ -50,10 +168,7 @@ pub async fn copy_text(
             .gate
             .try_lock()
             .map_err(|_| "正在处理图片，请稍后重试。")?;
-        if window.label() == "editor" {
-            image_window::check_editor_generation(&window, image_id.as_deref())?;
-        }
-        image_window::image_for(&window)?;
+        let session = session_for(&window)?;
         let clipboard = window.app_handle().clipboard();
         clipboard
             .write_text(&text)
@@ -65,8 +180,37 @@ pub async fn copy_text(
         {
             return Err("剪贴板已被其他程序修改，请重试复制文字。".into());
         }
+        if session.source == "editor" {
+            if let Some(generation) = editor_generation(session.image_id.as_deref()) {
+                window
+                    .state::<OcrState>()
+                    .copied_editor
+                    .store(generation, Ordering::Release);
+            }
+        }
         Ok(())
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+fn editor_generation(image_id: Option<&str>) -> Option<u64> {
+    image_id?.parse().ok().filter(|&generation| generation != 0)
+}
+
+pub(crate) fn editor_copied_text(window: &WebviewWindow, image_id: Option<&str>) -> bool {
+    editor_generation(image_id).is_some_and(|generation| {
+        window
+            .state::<OcrState>()
+            .copied_editor
+            .load(Ordering::Acquire)
+            == generation
+    })
+}
+
+pub(crate) fn editor_copied_image(window: &WebviewWindow) {
+    window
+        .state::<OcrState>()
+        .copied_editor
+        .store(0, Ordering::Release);
 }

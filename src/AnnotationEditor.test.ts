@@ -5,7 +5,14 @@ import { createPortal } from "react-dom";
 import { IconButton } from "./IconButton";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
-import { type Annotation, MAX_ANNOTATIONS } from "./annotation";
+import {
+  currentAnnotations,
+  DEFAULT_ANNOTATION_PREFERENCES,
+  MAX_ANNOTATIONS,
+  type Annotation,
+  type AnnotationPreferencePatch,
+  type AnnotationPreferences,
+} from "./annotation";
 
 const native = vi.hoisted(() => ({
   invoke: vi.fn().mockResolvedValue(undefined),
@@ -72,7 +79,12 @@ const confirmText = () =>
   );
 const render = async (
   operations: Annotation[] = [],
-  options: { open?: boolean; onRequestOpen?: () => Promise<void> } = {},
+  options: {
+    open?: boolean;
+    onRequestOpen?: () => Promise<void>;
+    preferences?: AnnotationPreferences;
+    onPreferencesChange?: (update: AnnotationPreferencePatch) => void;
+  } = {},
 ) => {
   await act(async () =>
     root.render(
@@ -85,6 +97,8 @@ const render = async (
         initialDocument: { operations },
         open: options.open ?? true,
         onRequestOpen: options.onRequestOpen,
+        preferences: options.preferences,
+        onPreferencesChange: options.onPreferencesChange,
         busy: false,
       }),
     ),
@@ -138,6 +152,9 @@ beforeEach(() => {
     restore: vi.fn(),
     fillText: vi.fn(),
     strokeRect: vi.fn(),
+    beginPath: vi.fn(),
+    ellipse: vi.fn(),
+    stroke: vi.fn(),
     measureText: vi.fn((value: string) => ({ width: value.length * 10 })),
   };
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
@@ -163,7 +180,9 @@ it("flattens icon tools and types on the image while exporting source pixels wit
   await render();
   expect(controls.querySelector("textarea")).toBeNull();
   expect(button("文字").querySelector("svg")).not.toBeNull();
-  expect(button("方框")).toBeNull();
+  expect(button("方框")).not.toBeNull();
+  expect(host.querySelector("canvas")!.hidden).toBe(true);
+  expect(native.invoke).not.toHaveBeenCalled();
   await act(async () => button("文字").click());
   expect(settings.querySelector('[aria-label="标注字号"]')).not.toBeNull();
   await pointer("pointerdown", 20, 15);
@@ -324,7 +343,7 @@ it("preserves restored objects when native editing protection fails", async () =
     ),
   ).toBe(false);
   await pointer("dblclick", 20, 20);
-  expect(button("方框")).toBeNull();
+  expect(button("方框").getAttribute("aria-pressed")).toBe("false");
   native.invoke.mockResolvedValue(undefined);
 });
 
@@ -715,4 +734,127 @@ it("shows rectangle or ellipse redaction outlines only while dragging and persis
     }),
   );
   expect(context.strokeRect).not.toHaveBeenCalled();
+});
+
+it("shows the stored shape without authorizing edits and remembers only explicit preference changes", async () => {
+  const onPreferencesChange = vi.fn();
+  await render([rectangle], {
+    preferences: {
+      ...DEFAULT_ANNOTATION_PREFERENCES,
+      shape: "ellipse",
+      shapeColor: "#225544",
+      lineWidth: 8,
+    },
+    onPreferencesChange,
+  });
+  expect(button("椭圆").getAttribute("aria-pressed")).toBe("true");
+  expect(native.invoke).not.toHaveBeenCalled();
+  await pointer("dblclick", 20, 20);
+  expect(button("方框").getAttribute("aria-pressed")).toBe("true");
+  expect(onPreferencesChange).not.toHaveBeenCalled();
+  await act(async () => button("椭圆").click());
+  expect(onPreferencesChange).toHaveBeenCalledWith({ shape: "ellipse" });
+});
+
+it("opens the remembered text style and paints it on the exported image", async () => {
+  await render([], {
+    preferences: {
+      ...DEFAULT_ANNOTATION_PREFERENCES,
+      defaultMenu: "text",
+      textColor: "#224466",
+      fontFamily: "serif",
+      fontSize: 32,
+      fontStyle: "boldItalic",
+    },
+  });
+  expect(button("方框")).toBeNull();
+  expect(host.querySelector("canvas")!.hidden).toBe(true);
+  expect(native.invoke).not.toHaveBeenCalled();
+  await act(async () => button("文字").click());
+  await pointer("pointerdown", 20, 25);
+  await text("标题");
+  await confirmText();
+  await act(async () => editor.current!.flush());
+  expect(context.font).toBe("italic bold 32px serif");
+  expect(context.fillStyle).toBe("#224466");
+  expect(context.fillText).toHaveBeenCalledWith("标题", 20, 25);
+});
+
+it("activates the default step menu on click and preserves numbering through undo, redo, and export", async () => {
+  const onPreferencesChange = vi.fn();
+  const preferences: AnnotationPreferences = {
+    ...DEFAULT_ANNOTATION_PREFERENCES,
+    defaultMenu: "step",
+    stepStyle: "circled",
+    stepColor: "#225544",
+    stepFontFamily: "Arial",
+    stepFontSize: 20,
+  };
+  await render([], { preferences, onPreferencesChange });
+  const preset = settings.querySelector<HTMLSelectElement>(
+    '[aria-label="编号样式"]',
+  )!;
+  expect(preset.value).toBe("circled");
+  expect(host.querySelector("canvas")!.hidden).toBe(true);
+  expect(native.invoke).not.toHaveBeenCalled();
+  await act(async () => button("步骤标记").click());
+  const click = async (x: number) => {
+    await pointer("pointerdown", x, 40);
+    await pointer("pointerup", x, 40);
+  };
+  const numbers = () =>
+    currentAnnotations(editor.current!.history()).map(
+      ({ stepNumber }) => stepNumber,
+    );
+  await click(30);
+  await click(70);
+  expect(numbers()).toEqual([1, 2]);
+  await act(async () => button("撤销标注").click());
+  expect(numbers()).toEqual([1]);
+  await act(async () => button("重做标注").click());
+  expect(numbers()).toEqual([1, 2]);
+  await act(async () => button("撤销标注").click());
+  await act(async () => {
+    preset.value = "roman";
+    preset.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(onPreferencesChange).toHaveBeenCalledWith({ stepStyle: "roman" });
+  expect(preset.value).toBe("roman");
+  await click(100);
+  expect(numbers()).toEqual([1, 2]);
+  expect(button("重做标注").disabled).toBe(true);
+  await act(async () => editor.current!.flush());
+  expect(context.fillText).toHaveBeenCalledWith("1", 30, 40);
+  expect(context.fillText).toHaveBeenCalledWith("II", 100, 40);
+  expect(context.ellipse).toHaveBeenCalledWith(
+    30,
+    40,
+    15,
+    15,
+    0,
+    0,
+    Math.PI * 2,
+  );
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "commit_annotations",
+    expect.objectContaining({
+      document: {
+        operations: [
+          expect.objectContaining({
+            tool: "step",
+            stepNumber: 1,
+            stepStyle: "circled",
+            color: "#225544",
+            fontFamily: "Arial",
+            fontSize: 20,
+          }),
+          expect.objectContaining({
+            tool: "step",
+            stepNumber: 2,
+            stepStyle: "roman",
+          }),
+        ],
+      },
+    }),
+  );
 });

@@ -1,0 +1,10 @@
+{
+  "identifier": "ocr",
+  "description": "The text recognition window can read its linked image via OCR and copy text.",
+  "windows": ["ocr-*"],
+  "permissions": [
+    "allow-recognize-text",
+    "allow-copy-text",
+    "core:window:allow-close"
+  ]
+}

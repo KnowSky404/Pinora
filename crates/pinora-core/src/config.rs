@@ -7,6 +7,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    annotation_preferences::{valid_hex_color, AnnotationPreferences},
     ocr::OcrEngineKind,
     output::{save_using, OutputFormat},
     recent::{open_lock, verify_lock},
@@ -29,7 +30,7 @@ fn border_width() -> u8 {
 }
 
 fn border_color() -> String {
-    "#ffffff".into()
+    "#286447".into()
 }
 
 fn recent_limit() -> u16 {
@@ -54,6 +55,8 @@ pub struct Settings {
     pub selection_border_width: u8,
     #[serde(default = "border_color")]
     pub selection_border_color: String,
+    #[serde(default)]
+    pub annotation_preferences: AnnotationPreferences,
     #[serde(default = "recent_limit")]
     pub recent_limit: u16,
     #[serde(default)]
@@ -75,6 +78,7 @@ impl Default for Settings {
             copy_on_complete: true,
             selection_border_width: border_width(),
             selection_border_color: border_color(),
+            annotation_preferences: AnnotationPreferences::default(),
             recent_limit: DEFAULT_RECENT_LIMIT,
             recent_directory: None,
             ocr_engine: OcrEngineKind::Native,
@@ -98,14 +102,11 @@ impl Settings {
             }
         }
         if !(1..=12).contains(&self.selection_border_width)
-            || self.selection_border_color.len() != 7
-            || !self.selection_border_color.starts_with('#')
-            || !self.selection_border_color.as_bytes()[1..]
-                .iter()
-                .all(u8::is_ascii_hexdigit)
+            || !valid_hex_color(&self.selection_border_color)
         {
             return Err("Selection border requires a width of 1 to 12 and a hex color");
         }
+        self.annotation_preferences.validate()?;
         if !(1..=100).contains(&self.recent_limit) {
             return Err("Recent image limit must be between 1 and 100");
         }
@@ -408,6 +409,45 @@ mod tests {
     }
 
     #[test]
+    fn annotation_preferences_default_and_merge_independent_changes() {
+        use crate::annotation_preferences::{AnnotationMenu, AnnotationPreferenceUpdate};
+
+        let mut legacy = serde_json::to_value(Settings::default()).unwrap();
+        legacy
+            .as_object_mut()
+            .unwrap()
+            .remove("annotationPreferences");
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let (mut store, mut settings) = SettingsStore::load(path.clone()).unwrap();
+        assert_eq!(
+            settings.annotation_preferences.default_menu,
+            AnnotationMenu::Shape
+        );
+        settings.annotation_preferences.default_menu = AnnotationMenu::Text;
+        for patch in [
+            serde_json::json!({ "shape": "ellipse" }),
+            serde_json::json!({ "fontSize": 48 }),
+        ] {
+            let update: AnnotationPreferenceUpdate = serde_json::from_value(patch).unwrap();
+            settings.annotation_preferences.apply(update);
+        }
+        store.save(&settings).unwrap();
+        let (_, persisted) = SettingsStore::load(path.clone()).unwrap();
+        let values = serde_json::to_value(&persisted.annotation_preferences).unwrap();
+        assert_eq!(values["defaultMenu"], "text");
+        assert_eq!(values["shape"], "ellipse");
+        assert_eq!(values["fontSize"], 48);
+        assert_eq!(values["stepFontSize"], 24);
+        settings
+            .annotation_preferences
+            .apply(AnnotationPreferenceUpdate::FontSize(0));
+        assert!(store.save(&settings).is_err());
+        assert_eq!(SettingsStore::load(path).unwrap().1, persisted);
+    }
+
+    #[test]
     fn recent_settings_validate_capacity_and_directory() {
         let mut settings = Settings::default();
         for limit in [0, 101] {
@@ -432,10 +472,13 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("selectionBorderColor");
-        let mut settings: Settings = serde_json::from_value(value).unwrap();
+        let mut settings: Settings = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(settings.selection_border_width, 2);
-        assert_eq!(settings.selection_border_color, "#ffffff");
+        assert_eq!(settings.selection_border_color, "#286447");
         assert!(settings.validate().is_ok());
+        value["selectionBorderColor"] = "#ffffff".into();
+        let saved: Settings = serde_json::from_value(value).unwrap();
+        assert_eq!(saved.selection_border_color, "#ffffff");
         for width in [0, 13] {
             settings.selection_border_width = width;
             assert!(settings.validate().is_err());

@@ -460,6 +460,22 @@ it("keeps keyboard selection across screens and negative coordinates", async () 
   );
 });
 
+it("shows a virtual crosshair only during keyboard movement", async () => {
+  await mount();
+  const crosshair = () => container.querySelector(".selection-cursor");
+  expect(crosshair()).toBeNull();
+  await pointer("pointermove", 60, 20);
+  await flushPointerFrame();
+  expect(crosshair()).toBeNull();
+
+  await key("ArrowRight");
+  expect(crosshair()).not.toBeNull();
+  expect(surface.dataset.keyboardCursor).toBe("true");
+  await pointer("pointermove", 70, 30);
+  expect(crosshair()).toBeNull();
+  expect(surface.dataset.keyboardCursor).toBe("false");
+});
+
 it("rejects keyboard selections in desktop gaps and supports Escape", async () => {
   await mount({ x: 0, y: 2 });
   expect(
@@ -595,6 +611,21 @@ it("uses the configured border without changing selection geometry", async () =>
   await pointer("pointerup", 50, 30);
   await key("Enter");
   expect(confirm).toHaveBeenCalledWith({ x: -10, y: 0 }, { x: -5, y: 3 });
+});
+
+it("opens step markings for the confirmed selection", async () => {
+  await mount();
+  await pointer("pointerdown", 30, 20);
+  await pointer("pointerup", 60, 50);
+  const step = container.querySelector<HTMLButtonElement>(
+    '.selection-toolbar [aria-label="步骤标记"]',
+  )!;
+  await act(async () => step.click());
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -7, y: 2 },
+    { x: -4, y: 5 },
+    "step",
+  );
 });
 
 it("selects the frontmost hovered window with Enter and clips to the desktop", async () => {

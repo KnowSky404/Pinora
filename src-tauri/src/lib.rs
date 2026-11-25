@@ -335,6 +335,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(CaptureState::default())
+        .manage(ocr::OcrState::default())
         .manage(image_window::ImageWindows::default())
         .manage(lifecycle::Lifecycle::default())
         .manage(settings::SettingsState::default())
@@ -395,6 +396,7 @@ pub fn run() {
             image_window::close_image,
             image_window::drag_image,
             image_window::set_pin_snap,
+            ocr::open_ocr,
             ocr::recognize_text,
             ocr::copy_text,
             image_window::image_zoom,
@@ -425,6 +427,7 @@ pub fn run() {
             settings::get_settings,
             settings::reload_settings,
             settings::save_settings,
+            settings::save_annotation_preferences,
             recent::prepare_preview_replacement,
             annotations::replacement_ready,
             recent::recent_status,

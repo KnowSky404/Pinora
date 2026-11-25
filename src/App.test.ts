@@ -336,6 +336,7 @@ describe("capture preview", () => {
       copyOnComplete: true,
       selectionBorderWidth: 2,
       selectionBorderColor: "#ffffff",
+      annotationDefaultMenu: "shape",
     };
     desktop.invoke.mockImplementation((command: string) => {
       if (command === "get_settings")
@@ -497,6 +498,7 @@ describe("capture preview", () => {
       copyOnComplete: true,
       selectionBorderWidth: 2,
       selectionBorderColor: "#ffffff",
+      annotationDefaultMenu: "shape",
       pinShortcutEnabled: true,
       pinShortcut: "CommandOrControl+Shift+Digit0",
     };
@@ -541,6 +543,7 @@ describe("capture preview", () => {
             copyOnComplete: true,
             selectionBorderWidth: 2,
             selectionBorderColor: "#ffffff",
+            annotationDefaultMenu: "shape",
             pinShortcutEnabled: true,
             pinShortcut: "CommandOrControl+Shift+Digit0",
           },
@@ -571,6 +574,7 @@ describe("capture preview", () => {
       copyOnComplete: true,
       selectionBorderWidth: 2,
       selectionBorderColor: "#ffffff",
+      annotationDefaultMenu: "shape",
     };
     const status = {
       settings,
@@ -623,6 +627,7 @@ describe("capture preview", () => {
       copyOnComplete: true,
       selectionBorderWidth: 2,
       selectionBorderColor: "#ffffff",
+      annotationDefaultMenu: "shape",
       pinShortcutEnabled: true,
       pinShortcut: "CommandOrControl+Shift+Digit0",
     };
@@ -665,6 +670,7 @@ describe("capture preview", () => {
               copyOnComplete: true,
               selectionBorderWidth: 2,
               selectionBorderColor: "#ffffff",
+              annotationDefaultMenu: "shape",
               pinShortcutEnabled: true,
               pinShortcut: "CommandOrControl+Shift+Digit0",
             },
@@ -747,6 +753,7 @@ describe("capture preview", () => {
       copyOnComplete: true,
       selectionBorderWidth: 2,
       selectionBorderColor: "#ffffff",
+      annotationDefaultMenu: "shape",
       pinShortcutEnabled: true,
       pinShortcut: "CommandOrControl+Shift+Digit0",
     };
@@ -832,6 +839,7 @@ it("saves the complete-copy opt-out and restores its default without discarding 
     copyOnComplete: true,
     selectionBorderWidth: 2,
     selectionBorderColor: "#ffffff",
+    annotationDefaultMenu: "shape",
   };
   desktop.invoke.mockImplementation(
     (command: string, args?: { requested: typeof defaults }) => {
@@ -876,7 +884,8 @@ it("restores backend defaults per field or page without saving unrelated drafts"
     alwaysOnTop: false,
     copyOnComplete: true,
     selectionBorderWidth: 2,
-    selectionBorderColor: "#ffffff",
+    selectionBorderColor: "#286447",
+    annotationDefaultMenu: "shape",
   };
   const settings = {
     ...defaults,
@@ -886,6 +895,7 @@ it("restores backend defaults per field or page without saving unrelated drafts"
     copyOnComplete: false,
     selectionBorderWidth: 8,
     selectionBorderColor: "#ff0000",
+    annotationDefaultMenu: "text",
   };
   desktop.invoke.mockImplementation(
     (command: string, args?: { requested: typeof settings }) => {
@@ -901,10 +911,24 @@ it("restores backend defaults per field or page without saving unrelated drafts"
   );
   await act(async () => root.render(createElement(App)));
   await act(async () => button("输出设置").click());
+  const annotationMenu = [...container.querySelectorAll("select")].find(
+    (select) =>
+      select.parentElement?.textContent?.includes("默认展开的标注菜单"),
+  )!;
+  expect(annotationMenu.value).toBe("text");
+  await act(async () => {
+    annotationMenu.value = "step";
+    annotationMenu.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => button("保存设置").click());
+  expect(desktop.invoke).toHaveBeenCalledWith("save_settings", {
+    requested: { ...settings, annotationDefaultMenu: "step" },
+  });
+  desktop.invoke.mockClear();
   await act(async () => button("恢复边框颜色默认设置").click());
   expect(
     container.querySelector<HTMLInputElement>('input[type="color"]')?.value,
-  ).toBe("#ffffff");
+  ).toBe("#286447");
   expect(
     container.querySelector<HTMLInputElement>('input[type="number"]')?.value,
   ).toBe("8");
@@ -913,6 +937,7 @@ it("restores backend defaults per field or page without saving unrelated drafts"
     expect.anything(),
   );
   await act(async () => button("恢复本页默认设置").click());
+  expect(annotationMenu.value).toBe("shape");
   await act(async () => button("保存设置").click());
   expect(desktop.invoke).toHaveBeenCalledWith("save_settings", {
     requested: { ...defaults, shortcut: "F1" },

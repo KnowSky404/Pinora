@@ -557,6 +557,36 @@ export function App() {
                   <div className="settings-group" hidden={page !== "output"}>
                     <div className="setting-row">
                       <label>
+                        默认展开的标注菜单
+                        <select
+                          value={settingsDraft.annotationDefaultMenu}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              annotationDefaultMenu: event.target
+                                .value as EditableSettings["annotationDefaultMenu"],
+                            })
+                          }
+                        >
+                          <option value="shape">形状</option>
+                          <option value="text">文字</option>
+                          <option value="step">步骤标记</option>
+                          <option value="redact">马赛克与模糊</option>
+                          <option value="none">收起</option>
+                        </select>
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复标注菜单默认设置"
+                        title="恢复标注菜单默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["annotationDefaultMenu"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <div className="setting-row">
+                      <label>
                         默认保存格式
                         <select
                           value={settingsDraft.defaultFormat}
@@ -731,6 +761,7 @@ export function App() {
                               "pinShortcut",
                             ]
                           : [
+                              "annotationDefaultMenu",
                               "defaultFormat",
                               "alwaysOnTop",
                               "copyOnComplete",
@@ -777,8 +808,7 @@ export function App() {
               升级前请从托盘完全退出旧版，再运行安装包。覆盖安装会保留配置和近期图片；若曾安装多份，请核对快捷方式目标。
             </p>
             <p className="hint">
-              OCR 尚未接入。截图、全局快捷键及原生窗口仍需 Windows/macOS
-              真机验收。
+              截图和贴图中的识别文字功能使用系统离线识别，可在独立窗口编辑并复制结果。
             </p>
           </section>
         )}

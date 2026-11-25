@@ -1,0 +1,115 @@
+// @vitest-environment jsdom
+import { act, createElement, StrictMode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { OcrWindow } from "./OcrWindow";
+
+const native = vi.hoisted(() => ({ invoke: vi.fn(), close: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke }));
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({ close: native.close }),
+}));
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  native.invoke.mockReset();
+  native.close.mockReset().mockResolvedValue(undefined);
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+const click = (text: string) =>
+  act(async () =>
+    Array.from(host.querySelectorAll("button"))
+      .find((button) => button.textContent === text)!
+      .click(),
+  );
+
+it("recognizes once on mount and copies edited multiline text from the separate window", async () => {
+  native.invoke.mockImplementation(async (command: string) =>
+    command === "recognize_text" ? "原生文字\n第二行" : undefined,
+  );
+  await act(async () =>
+    root.render(createElement(StrictMode, {}, createElement(OcrWindow))),
+  );
+  expect(native.invoke).toHaveBeenCalledExactlyOnceWith("recognize_text");
+  const text = host.querySelector("textarea")!;
+  expect(text.value).toBe("原生文字\n第二行");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )!.set!.call(text, "编辑过的文字");
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click("复制文字");
+  expect(native.invoke).toHaveBeenCalledWith("copy_text", {
+    text: "编辑过的文字",
+  });
+  expect(host.querySelector('[role="status"]')?.textContent).toBe(
+    "已复制文字。",
+  );
+  expect(native.close).not.toHaveBeenCalled();
+
+  await act(async () => {
+    text.setSelectionRange(0, 3);
+    const event = new Event("copy", { bubbles: true, cancelable: true });
+    text.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+  expect(native.invoke).toHaveBeenLastCalledWith("copy_text", {
+    text: "编辑过",
+  });
+});
+
+it("supports retry after recognition and clipboard errors", async () => {
+  native.invoke
+    .mockRejectedValueOnce("语言组件缺失")
+    .mockResolvedValueOnce("识别结果")
+    .mockRejectedValueOnce("剪贴板暂不可用")
+    .mockResolvedValueOnce(undefined);
+  await act(async () => root.render(createElement(OcrWindow)));
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+    "语言组件缺失",
+  );
+  await click("重新识别");
+  await click("复制文字");
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+    "剪贴板暂不可用",
+  );
+  expect(host.querySelector("textarea")?.value).toBe("识别结果");
+  await click("复制文字");
+  expect(host.querySelector('[role="status"]')?.textContent).toBe(
+    "已复制文字。",
+  );
+});
+
+it("allows Esc to close the result window while recognition is pending", async () => {
+  let finish!: (value: string) => void;
+  native.invoke.mockImplementation(
+    () => new Promise<string>((resolve) => (finish = resolve)),
+  );
+  await act(async () => root.render(createElement(OcrWindow)));
+  expect(host.querySelector('[role="status"]')?.textContent).toBe("正在识别…");
+  expect(document.activeElement).toBe(host.querySelector("textarea"));
+  await act(async () =>
+    host
+      .querySelector("textarea")!
+      .dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      ),
+  );
+  expect(native.close).toHaveBeenCalledOnce();
+  await act(async () => root.render(null));
+  await act(async () => finish("晚返回的结果"));
+  expect(host.children).toHaveLength(0);
+});

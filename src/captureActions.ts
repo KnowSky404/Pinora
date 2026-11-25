@@ -1,6 +1,10 @@
 export const captureActions = {
   text: { label: "文字", path: "M4 5V3h16v2 M12 3v18 M8 21h8" },
   shape: { label: "形状", path: "M4 20 20 4 M8 4h12v12" },
+  step: {
+    label: "步骤标记",
+    path: "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20 M10 9l2-2v10m-2 0h4",
+  },
   redact: {
     label: "打码",
     path: "M3 3h6v6H3z M15 3h6v6h-6z M9 9h6v6H9z M3 15h6v6H3z M15 15h6v6h-6z",
@@ -17,6 +21,7 @@ export type CaptureAction = keyof typeof captureActions;
 export const captureActionOrder = [
   "text",
   "shape",
+  "step",
   "redact",
   "recognize",
   "save",

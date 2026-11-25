@@ -1274,7 +1274,7 @@ it("keeps displayed editor pixels unscaled after monitor DPR changes and removes
   const surface = container.querySelector<HTMLElement>(".image-surface")!;
   expect(surface.style.width).toBe("160px");
   const controls = container.querySelector<HTMLElement>(".image-controls")!;
-  expect(controls.style.width).toBe("320px");
+  expect(controls.style.width).toBe("352px");
   expect(controls.style.height).toBe("36px");
   await act(async () => {
     vi.stubGlobal("devicePixelRatio", 2);
@@ -1282,7 +1282,7 @@ it("keeps displayed editor pixels unscaled after monitor DPR changes and removes
   });
   expect(surface.style.width).toBe("100px");
   expect(surface.style.transform).toBe("translate(12.5px, 0px)");
-  expect(controls.style.width).toBe("320px");
+  expect(controls.style.width).toBe("352px");
   expect(controls.style.maxWidth).toBe("100vw");
   expect(media[0].removed).toBe(true);
   expect(media[1].query).toBe("(resolution: 2dppx)");
@@ -1794,116 +1794,40 @@ it("constrains parameters beside the actual toolbar after a DPI change", async (
   check();
 });
 
-it("recognizes offline, permits text editing and copies text without closing the image", async () => {
-  native.invoke.mockImplementation(async (command: string) =>
-    command === "image_init"
-      ? image
-      : command === "recognize_text"
-        ? { text: "原生文字", fragments: [] }
-        : undefined,
-  );
-  await act(async () =>
-    root.render(createElement(ImageWindow, { pinned: false })),
-  );
-  await act(async () => button("识别文字").click());
-  expect(native.invoke).toHaveBeenCalledWith("recognize_text", {
-    imageId: "1",
-  });
-  const text = container.querySelector<HTMLTextAreaElement>(
-    '[aria-label="识别文字结果"]',
-  )!;
-  expect(text.value).toBe("原生文字");
-  for (const label of ["重新识别", "复制文字", "收起"])
-    expect(button(label).closest(".ocr-heading")).not.toBeNull();
-  await act(async () => button("复制文字").click());
-  expect(native.invoke).toHaveBeenCalledWith("copy_text", {
-    text: "原生文字",
-    imageId: "1",
-  });
-  expect(
-    native.invoke.mock.calls.some(([command]) => command === "close_image"),
-  ).toBe(false);
-  await act(async () => button("收起").click());
-  expect(container.querySelector('[aria-label="离线文字识别"]')).toBeNull();
-});
-
-it("keeps the image after an OCR error and can retry", async () => {
-  let attempts = 0;
+it("opens the OCR window after the selected image has been handed off", async () => {
   native.invoke.mockImplementation(async (command: string) => {
     if (command === "image_init") return image;
-    if (command === "recognize_text") {
-      if (++attempts === 1) throw new Error("语言包缺失");
-      return { text: "恢复" };
-    }
+    if (command === "image_ready") return "recognize";
   });
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: false })),
   );
-  await act(async () => button("识别文字").click());
-  expect(container.textContent).toContain("语言包缺失");
-  expect(container.querySelector("img")).not.toBeNull();
-  await act(async () => button("重新识别").click());
-  expect(container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
-    "恢复",
-  );
-});
-
-it("does not reopen an OCR panel after it was dismissed during recognition", async () => {
-  let finish!: (value: { text: string }) => void;
-  native.invoke.mockImplementation(async (command: string) =>
-    command === "image_init"
-      ? image
-      : command === "recognize_text"
-        ? new Promise((resolve) => {
-            finish = resolve;
-          })
-        : undefined,
-  );
+  expect(native.invoke).not.toHaveBeenCalledWith("open_ocr", expect.anything());
   await act(async () =>
-    root.render(createElement(ImageWindow, { pinned: false })),
+    container.querySelector("img")?.dispatchEvent(new Event("load")),
   );
-  await act(async () => button("识别文字").click());
-  await act(async () => button("收起").click());
-  await act(async () => finish({ text: "旧结果" }));
-  expect(container.querySelector('[aria-label="离线文字识别"]')).toBeNull();
+  expect(native.invoke).toHaveBeenCalledWith("open_ocr", { imageId: "1" });
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "close_image",
+    expect.anything(),
+  );
+  expect(container.querySelector("textarea")).toBeNull();
 });
 
-it("keeps pinned OCR and clipboard failures inline so recovery controls remain available", async () => {
-  let failRecognition = true;
+it("reports OCR window creation failure on the editor and allows retry", async () => {
   native.invoke.mockImplementation(async (command: string) => {
-    if (command === "image_init") return { ...image, imageId: "pin-1" };
-    if (command === "recognize_text") {
-      if (failRecognition) throw new Error("语言组件缺失");
-      return { text: "识别结果" };
-    }
-    if (command === "copy_text") throw new Error("剪贴板暂不可用");
-    return null;
+    if (command === "image_init") return image;
+    if (command === "open_ocr") throw new Error("无法打开窗口");
   });
   await act(async () =>
-    root.render(createElement(ImageWindow, { pinned: true })),
-  );
-  await act(async () =>
-    container.firstElementChild?.dispatchEvent(
-      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-    ),
+    root.render(createElement(ImageWindow, { pinned: false })),
   );
   await act(async () => button("识别文字").click());
-  expect(
-    container.querySelector('.ocr-panel [role="alert"]')?.textContent,
-  ).toContain("语言组件缺失");
-  expect(container.querySelector(".pin-error")).toBeNull();
-  failRecognition = false;
-  await act(async () => button("重新识别").click());
-  await act(async () => button("复制文字").click());
-  expect(
-    container.querySelector('.ocr-panel [role="alert"]')?.textContent,
-  ).toContain("剪贴板暂不可用");
-  expect(container.querySelector(".pin-error")).toBeNull();
-  expect(container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
-    "识别结果",
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "无法打开窗口",
   );
-  await act(async () => button("收起").click());
-  expect(container.querySelector(".ocr-panel")).toBeNull();
+  expect(container.querySelector("img")).not.toBeNull();
+  expect(button("识别文字").disabled).toBe(false);
 });
 
 it.each([1.25, 1.5, 1.75, 2.5, 1.25 - 1e-7])(
@@ -1941,69 +1865,10 @@ it.each([1.25, 1.5, 1.75, 2.5, 1.25 - 1e-7])(
   },
 );
 
-it("preserves copied OCR text on completion and routes OCR Ctrl+C to text", async () => {
-  native.invoke.mockImplementation(async (command: string) =>
-    command === "image_init"
-      ? image
-      : command === "recognize_text"
-        ? { text: "111" }
-        : undefined,
-  );
-  await act(async () =>
-    root.render(createElement(ImageWindow, { pinned: false })),
-  );
-  await act(async () => button("识别文字").click());
-  await act(async () =>
-    container.firstElementChild!.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }),
-    ),
-  );
-  expect(native.invoke).toHaveBeenCalledWith("copy_text", {
-    text: "111",
-    imageId: "1",
-  });
-  expect(native.invoke).not.toHaveBeenCalledWith(
-    "copy_preview",
-    expect.anything(),
-  );
-  expect(container.textContent).toContain("已复制文字");
-  await act(async () => button("完成").click());
-  expect(native.invoke).toHaveBeenCalledWith("close_image", {
-    imageId: "1",
-    skipCopy: true,
-  });
-});
-
-it("keeps OCR open after copy failure without marking text as copied", async () => {
-  native.invoke.mockImplementation(async (command: string) => {
-    if (command === "image_init") return image;
-    if (command === "recognize_text") return { text: "111" };
-    if (command === "copy_text") throw new Error("剪贴板被占用");
-  });
-  await act(async () =>
-    root.render(createElement(ImageWindow, { pinned: false })),
-  );
-  await act(async () => button("识别文字").click());
-  await act(async () => button("复制文字").click());
-  expect(container.querySelector(".ocr-panel")?.textContent).toContain(
-    "剪贴板被占用",
-  );
-  expect(container.textContent).not.toContain("已复制文字");
-  await act(async () => button("完成").click());
-  expect(native.invoke).toHaveBeenCalledWith("close_image", {
-    imageId: "1",
-    skipCopy: false,
-  });
-});
-
-it("opens pin settings separately and closes competing panels when changing tools", async () => {
+it("opens OCR from the pin toolbar while the image controls remain usable", async () => {
   mockAnnotationCanvas();
   native.invoke.mockImplementation(async (command: string) =>
-    command === "image_init"
-      ? image
-      : command === "recognize_text"
-        ? { text: "111" }
-        : null,
+    command === "image_init" ? { ...image, imageId: "pin-1" } : null,
   );
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: true })),
@@ -2017,9 +1882,9 @@ it("opens pin settings separately and closes competing panels when changing tool
   await act(async () => button("贴图设置").click());
   expect(container.querySelector(".pin-settings")).not.toBeNull();
   await act(async () => button("识别文字").click());
+  expect(native.invoke).toHaveBeenCalledWith("open_ocr", { imageId: "pin-1" });
   expect(container.querySelector(".pin-settings")).toBeNull();
   await act(async () => button("文字").click());
-  expect(container.querySelector(".ocr-panel")).toBeNull();
   expect(container.querySelector('[aria-label="标注字号"]')).not.toBeNull();
 });
 

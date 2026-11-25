@@ -1,5 +1,6 @@
 //! Platform-independent contracts; no WebView, OS APIs, network or GUI needed.
 pub mod annotation;
+pub mod annotation_preferences;
 pub mod capture;
 pub mod composition;
 pub mod config;

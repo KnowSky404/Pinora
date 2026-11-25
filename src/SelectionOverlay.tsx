@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+} from "react";
 import "./selection.css";
 import type { SelectionBorder } from "./contracts";
 import {
@@ -113,6 +119,8 @@ export function SelectionOverlay({
   const redrawing = useRef(false);
   const moveOrigin = useRef<{ pointer: Point; area: DesktopRect } | null>(null);
   const pointerFrame = useRef<number | undefined>(undefined);
+  const [keyboardCursor, setKeyboardCursor] = useState(false);
+  const keyboardCursorVisible = keyboardCursor && !locked && !state.adjusting;
   const [skipWindows, setSkipWindows] = useState(false);
   const [elements, setElements] = useState<{
     point: Point;
@@ -182,14 +190,14 @@ export function SelectionOverlay({
           }),
         ) ?? displays.find((display) => containsPixels(selection, [display])))
       : undefined;
+  const toolbarButtonCount = captureActionOrder.length + 3;
   const toolbarWidth = Math.min(
-    260,
+    toolbarButtonCount * 28 + 8,
     (toolbarDisplay?.width ?? desktop.width) / (pixelRatio ?? 1),
   );
   // A row contains 26px buttons with 2px gaps and 10px of horizontal padding/borders.
   const buttonsPerRow = Math.max(1, Math.floor((toolbarWidth - 8) / 28));
-  const toolbarOffset =
-    28 * Math.ceil((captureActionOrder.length + 3) / buttonsPerRow) + 14;
+  const toolbarOffset = 28 * Math.ceil(toolbarButtonCount / buttonsPerRow) + 14;
   const toolbarBelow =
     selection &&
     toolbarDisplay &&
@@ -401,6 +409,7 @@ export function SelectionOverlay({
 
   function reselect() {
     moveOrigin.current = null;
+    setKeyboardCursor(false);
     surface.current?.focus();
     update({
       ...current.current,
@@ -434,6 +443,7 @@ export function SelectionOverlay({
       aria-describedby="selection-help"
       aria-busy={locked}
       data-adjusting={state.adjusting}
+      data-keyboard-cursor={keyboardCursorVisible}
       style={
         pixelRatio
           ? {
@@ -444,6 +454,7 @@ export function SelectionOverlay({
       }
       onPointerDown={(event) => {
         if (locked || event.button !== 0 || current.current.dragging) return;
+        setKeyboardCursor(false);
         const point = fromPointer(event);
         const active = current.current;
         redrawing.current = active.adjusting;
@@ -468,6 +479,7 @@ export function SelectionOverlay({
         });
       }}
       onPointerMove={(event) => {
+        if (keyboardCursorVisible) setKeyboardCursor(false);
         if (
           locked ||
           (current.current.dragging
@@ -601,6 +613,7 @@ export function SelectionOverlay({
             update(moveArea(rect(active.anchor, active.cursor), move, true));
             return;
           }
+          setKeyboardCursor(true);
           update({
             ...active,
             cursor: clamp(
@@ -709,12 +722,15 @@ export function SelectionOverlay({
             aria-label="选区操作栏"
             data-above={!toolbarBelow}
             onPointerDown={(event) => event.stopPropagation()}
-            style={{
-              left: `clamp(0px, calc(${((selection.x + selection.width - toolbarDisplay.x) / toolbarDisplay.width) * 100}% - var(--selection-toolbar-width)), calc(100% - var(--selection-toolbar-width)))`,
-              top: toolbarBelow
-                ? `calc(${((selection.y + selection.height - toolbarDisplay.y) / toolbarDisplay.height) * 100}% + 6px)`
-                : `max(0px, calc(${((selection.y - toolbarDisplay.y) / toolbarDisplay.height) * 100}% - ${toolbarOffset}px))`,
-            }}
+            style={
+              {
+                "--selection-toolbar-width": `min(${toolbarWidth}px, 100%)`,
+                left: `clamp(0px, calc(${((selection.x + selection.width - toolbarDisplay.x) / toolbarDisplay.width) * 100}% - var(--selection-toolbar-width)), calc(100% - var(--selection-toolbar-width)))`,
+                top: toolbarBelow
+                  ? `calc(${((selection.y + selection.height - toolbarDisplay.y) / toolbarDisplay.height) * 100}% + 6px)`
+                  : `max(0px, calc(${((selection.y - toolbarDisplay.y) / toolbarDisplay.height) * 100}% - ${toolbarOffset}px))`,
+              } as CSSProperties
+            }
           >
             {captureActionOrder.map((action) => (
               <IconButton
@@ -746,17 +762,18 @@ export function SelectionOverlay({
           </div>
         </div>
       )}
-      <div
-        className="selection-cursor"
-        hidden={locked || state.adjusting}
-        style={{
-          left: `${((state.cursor.x - desktop.x) / desktop.width) * 100}%`,
-          top: `${((state.cursor.y - desktop.y) / desktop.height) * 100}%`,
-        }}
-        aria-hidden="true"
-      >
-        +
-      </div>
+      {keyboardCursorVisible && (
+        <div
+          className="selection-cursor"
+          style={{
+            left: `${((state.cursor.x - desktop.x) / desktop.width) * 100}%`,
+            top: `${((state.cursor.y - desktop.y) / desktop.height) * 100}%`,
+          }}
+          aria-hidden="true"
+        >
+          +
+        </div>
+      )}
       <div
         className="selection-status"
         hidden={locked}

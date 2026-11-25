@@ -178,6 +178,9 @@ pub async fn copy_preview(
             crate::image_window::release_closed_editor(&app)?;
         }
         copy_image(&window, &image)?;
+        if window.label() == "editor" {
+            crate::ocr::editor_copied_image(&window);
+        }
         Ok(())
     })
     .await

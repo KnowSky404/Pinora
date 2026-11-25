@@ -79,6 +79,7 @@ pub struct ImageResponse {
     layout: Option<EditorLayout>,
     error: Option<String>,
     border: crate::settings::SelectionBorder,
+    annotation_preferences: pinora_core::annotation_preferences::AnnotationPreferences,
     physical_pixels: bool,
     annotations: Option<pinora_core::annotation::AnnotationDocument>,
 }
@@ -1144,6 +1145,7 @@ pub async fn image_init(
         };
         Ok(Some(ImageResponse {
             border: crate::settings::selection_border(window.app_handle())?,
+            annotation_preferences: crate::settings::annotation_preferences(window.app_handle())?,
             physical_pixels: cfg!(target_os = "windows"),
             layout: if window.label() == "editor" {
                 *window
@@ -1699,7 +1701,10 @@ pub async fn close_image(
             return Err("截图窗口已关闭。".into());
         }
         check_editor_generation(&window, image_id.as_deref())?;
-        if !skip_copy.unwrap_or(false) && crate::settings::copy_on_complete(window.app_handle())? {
+        if !skip_copy.unwrap_or(false)
+            && !crate::ocr::editor_copied_text(&window, image_id.as_deref())
+            && crate::settings::copy_on_complete(window.app_handle())?
+        {
             let image = image_for(&window)?;
             if crate::output::copy_image(&window, &image).is_err() {
                 crate::diagnostics::record("clipboard.auto_copy.failed");

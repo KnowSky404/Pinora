@@ -124,7 +124,6 @@ body:has(.image-window) {
 }
 .annotation-controls,
 .pin-settings,
-.ocr-panel,
 .image-feedback.has-feedback {
   width: 100%;
   min-width: 0;
@@ -159,8 +158,7 @@ body:has(.image-window) {
   gap: 3px;
 }
 .image-window .annotation-settings input,
-.image-window .annotation-settings select,
-.ocr-panel button {
+.image-window .annotation-settings select {
   height: 26px;
   min-height: 26px;
   min-width: 0;
@@ -185,8 +183,7 @@ body:has(.image-window) {
   border-color: #3b7d59;
   background: #e4f2e9;
 }
-.annotation-error,
-.ocr-error {
+.annotation-error {
   flex-basis: 100%;
   margin: 0;
   color: #a12b2b;
@@ -266,75 +263,37 @@ body:has(.image-window) {
   min-height: 26px;
   padding: 0;
 }
-.ocr-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+@media (max-width: 343px) {
+  .image-controls.horizontal .image-toolbar {
+    gap: 1px;
+  }
+  .image-controls.horizontal .image-toolbar button {
+    width: 24px;
+    height: 24px;
+    min-height: 24px;
+  }
 }
-.ocr-heading,
-.ocr-actions {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  justify-content: space-between;
+@media (max-height: 343px) {
+  .image-controls.vertical .image-toolbar {
+    gap: 1px;
+  }
+  .image-controls.vertical .image-toolbar button {
+    width: 24px;
+    height: 24px;
+    min-height: 24px;
+  }
 }
-.ocr-panel textarea {
-  width: 100%;
-  box-sizing: border-box;
-  height: 40px;
-  min-height: 0;
-  resize: none;
-  user-select: text;
-  font-size: 12px;
-  font-family: inherit;
-  text-align: left;
-  letter-spacing: normal;
-  word-spacing: normal;
-  line-height: 1.25;
-  padding: 3px 5px;
-}
-.ocr-heading {
-  gap: 4px;
-}
-.ocr-actions {
-  justify-content: flex-end;
-  gap: 3px;
-}
-.ocr-actions button {
-  padding: 3px 5px;
-  white-space: nowrap;
-}
-@media (max-width: 319px) {
+@media (max-width: 308px) {
   .image-controls.horizontal .image-toolbar {
     flex-wrap: wrap;
   }
 }
-@media (max-height: 319px) {
+@media (max-height: 308px) {
   .image-controls.vertical .image-toolbar {
     flex-wrap: wrap;
   }
 }
 
-/* Reserve button rows even when native OCR/clipboard errors wrap. */
-.ocr-panel {
-  flex: 0 1 auto;
-  min-height: 0;
-  max-height: 100%;
-}
-.ocr-heading,
-.ocr-actions {
-  flex: 0 0 auto;
-}
-.ocr-panel textarea {
-  flex: 1 1 40px;
-  min-height: 24px;
-}
-.ocr-error {
-  flex: 0 1 auto;
-  min-height: 0;
-  max-height: 42px;
-  overflow: auto;
-}
 .image-window:has(.image-options[data-placement="above"]) .icon-tooltip {
   top: auto;
   bottom: calc(100% + 8px);

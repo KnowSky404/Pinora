@@ -128,6 +128,7 @@ pub struct SelectionInfo {
 pub enum CaptureAction {
     Text,
     Shape,
+    Step,
     Redact,
     Recognize,
     Save,

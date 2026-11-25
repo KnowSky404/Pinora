@@ -4,6 +4,7 @@ use std::{
 };
 
 use pinora_core::{
+    annotation_preferences::{AnnotationMenu, AnnotationPreferenceUpdate, AnnotationPreferences},
     config::{Settings, SettingsStore},
     output::OutputFormat,
     shortcut::{change_shortcuts, ShortcutLatch, ShortcutRegistration},
@@ -64,6 +65,7 @@ pub struct EditableSettings {
     copy_on_complete: bool,
     selection_border_width: u8,
     selection_border_color: String,
+    annotation_default_menu: AnnotationMenu,
 }
 
 impl From<&Settings> for EditableSettings {
@@ -78,6 +80,7 @@ impl From<&Settings> for EditableSettings {
             copy_on_complete: settings.copy_on_complete,
             selection_border_width: settings.selection_border_width,
             selection_border_color: settings.selection_border_color.clone(),
+            annotation_default_menu: settings.annotation_preferences.default_menu,
         }
     }
 }
@@ -506,6 +509,7 @@ pub async fn save_settings(
         candidate.copy_on_complete = requested.copy_on_complete;
         candidate.selection_border_width = requested.selection_border_width;
         candidate.selection_border_color = requested.selection_border_color;
+        candidate.annotation_preferences.default_menu = requested.annotation_default_menu;
         candidate.pin_shortcut_enabled = requested.pin_shortcut_enabled;
         candidate.pin_shortcut = requested.pin_shortcut;
         candidate.validate().map_err(str::to_owned)?;
@@ -625,6 +629,52 @@ pub fn selection_border(app: &AppHandle) -> Result<SelectionBorder, String> {
         width: runtime.settings.selection_border_width,
         color: runtime.settings.selection_border_color.clone(),
     })
+}
+
+pub fn annotation_preferences(app: &AppHandle) -> Result<AnnotationPreferences, String> {
+    let state = app.state::<SettingsState>();
+    let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+    Ok(runtime.settings.annotation_preferences.clone())
+}
+
+#[tauri::command]
+pub async fn save_annotation_preferences(
+    window: WebviewWindow,
+    updates: Vec<AnnotationPreferenceUpdate>,
+) -> Result<Option<String>, String> {
+    if window.label() != "editor" && !window.label().starts_with("pin-") {
+        return Err("Image window required".into());
+    }
+    if updates.len() > 11 {
+        return Err("Invalid annotation preference updates".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = window.app_handle();
+        if lifecycle::is_quitting(app) {
+            return Err("The application is exiting".into());
+        }
+        let state = app.state::<SettingsState>();
+        let mut runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+        if let Some(error) = &runtime.config_error {
+            return Err(error.clone());
+        }
+        let mut candidate = runtime.settings.clone();
+        for update in updates {
+            candidate.annotation_preferences.apply(update);
+        }
+        if candidate.annotation_preferences == runtime.settings.annotation_preferences {
+            return Ok(None);
+        }
+        let warning = runtime
+            .store
+            .as_mut()
+            .ok_or("Settings storage unavailable")?
+            .save(&candidate)?;
+        runtime.settings = candidate;
+        Ok(warning)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 pub fn recent_settings(app: &AppHandle) -> Result<(u16, Option<PathBuf>), String> {

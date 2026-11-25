@@ -1,3 +1,5 @@
+import type { AnnotationPreferences } from "./annotation";
+
 // Keep IPC fields aligned with pinora-core's serde camelCase types.
 export interface Capture {
   displayId: number | null;
@@ -16,6 +18,7 @@ export interface EditableSettings {
   copyOnComplete: boolean;
   selectionBorderWidth: number;
   selectionBorderColor: string;
+  annotationDefaultMenu: AnnotationPreferences["defaultMenu"];
 }
 
 export interface SelectionBorder {
