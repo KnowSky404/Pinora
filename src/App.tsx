@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ShortcutInput } from "./ShortcutInput";
+import { LoginStartupSettings } from "./LoginStartupSettings";
 import { RecentImages } from "./RecentImages";
 import { APP_VERSION } from "./version";
 import { saveTimestamp } from "./output";
@@ -23,12 +24,14 @@ export function App() {
   const busy = working;
   const busyRef = useRef(false);
   const [error, setError] = useState("");
+  const [loginStartupError, setLoginStartupError] = useState("");
+  const [generalVisit, setGeneralVisit] = useState(0);
   const [message, setMessage] = useState("");
   const [copyRetry, setCopyRetry] = useState<string>();
   const copyFailureSequence = useRef(0);
   const [trayError, setTrayError] = useState("");
   const [page, setPage] = useState<
-    "capture" | "recent" | "shortcuts" | "output" | "about"
+    "capture" | "recent" | "general" | "shortcuts" | "output" | "about"
   >("capture");
   const settingsOpen = page === "shortcuts" || page === "output";
   const [settingsStatus, setSettingsStatus] = useState<SettingsStatus>();
@@ -218,6 +221,7 @@ export function App() {
             [
               ["capture", "截图"],
               ["recent", "近期图片"],
+              ["general", "常规设置"],
               ["shortcuts", "快捷键设置"],
               ["output", "输出设置"],
               ["about", "关于"],
@@ -226,11 +230,16 @@ export function App() {
             <button
               key={key}
               aria-current={page === key ? "page" : undefined}
-              onClick={() =>
-                key === "shortcuts" || key === "output"
-                  ? openSettings(key)
-                  : setPage(key)
-              }
+              onClick={() => {
+                if (key === "shortcuts" || key === "output") {
+                  openSettings(key);
+                } else {
+                  if (key === "general" && page !== key) {
+                    setGeneralVisit((visit) => visit + 1);
+                  }
+                  setPage(key);
+                }
+              }}
             >
               {title}
             </button>
@@ -257,11 +266,13 @@ export function App() {
               ? "截图"
               : page === "recent"
                 ? "近期图片"
-                : page === "shortcuts"
-                  ? "快捷键设置"
-                  : page === "output"
-                    ? "输出设置"
-                    : "关于 Pinora"}
+                : page === "general"
+                  ? "常规设置"
+                  : page === "shortcuts"
+                    ? "快捷键设置"
+                    : page === "output"
+                      ? "输出设置"
+                      : "关于 Pinora"}
           </h1>
           <span className="badge">所有图片仅在本机处理</span>
         </header>
@@ -269,6 +280,14 @@ export function App() {
           <p className="error" role="alert">
             {error}
           </p>
+        )}
+        {loginStartupError && (
+          <div className="error">
+            <p role="alert">{loginStartupError}</p>
+            <button type="button" onClick={() => setLoginStartupError("")}>
+              关闭提示
+            </button>
+          </div>
         )}
         {copyRetry && (
           <>
@@ -380,6 +399,11 @@ export function App() {
             onReloadSettings={reloadSettings}
           />
         )}
+        <LoginStartupSettings
+          desktop={desktop}
+          visit={page === "general" ? generalVisit : undefined}
+          onError={setLoginStartupError}
+        />
         {settingsOpen && (
           <section aria-labelledby="settings-heading">
             <h2 id="settings-heading" ref={settingsHeading} tabIndex={-1}>

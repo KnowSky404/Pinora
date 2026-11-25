@@ -28,6 +28,7 @@ fn main() {
             "selection_finish",
             "selection_cleared",
             "runtime_status",
+            "login_startup",
             "hide_main",
             "external_capture_failed",
             "exit_app",

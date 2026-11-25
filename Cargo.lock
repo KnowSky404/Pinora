@@ -3107,6 +3107,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-vision",
  "pinora-core",
+ "plist",
  "scopeguard",
  "serde",
  "tauri",
@@ -3114,8 +3115,10 @@ dependencies = [
  "tauri-plugin-clipboard-manager",
  "tauri-plugin-dialog",
  "tauri-plugin-global-shortcut",
+ "tempfile",
  "windows",
  "windows-core",
+ "winreg",
  "xcap",
 ]
 

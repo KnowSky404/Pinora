@@ -5,6 +5,7 @@
   "permissions": [
     "allow-capture-region",
     "allow-runtime-status",
+    "allow-login-startup",
     "allow-open-logs-directory",
     "allow-hide-main",
     "allow-external-capture-failed",

@@ -2,6 +2,7 @@ mod annotations;
 mod diagnostics;
 mod image_window;
 mod lifecycle;
+mod login_startup;
 mod ocr;
 mod output;
 mod platform;
@@ -416,6 +417,7 @@ pub fn run() {
             selection::selection_finish,
             selection::selection_cleared,
             lifecycle::runtime_status,
+            login_startup::login_startup,
             lifecycle::hide_main,
             lifecycle::external_capture_failed,
             lifecycle::exit_app,

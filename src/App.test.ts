@@ -50,6 +50,120 @@ afterEach(async () => {
   container.remove();
 });
 
+it("reads and changes login startup independently of saved settings", async () => {
+  let registered: "disabled" | "registered" | "stale" | "blocked" = "disabled";
+  desktop.invoke.mockImplementation(
+    (command: string, args?: { enabled: boolean }) => {
+      if (command !== "login_startup") return Promise.resolve();
+      if (args) registered = args.enabled ? "registered" : "disabled";
+      return Promise.resolve(registered);
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  expect(desktop.invoke).not.toHaveBeenCalledWith("login_startup");
+  await act(async () => button("常规设置").click());
+  expect(desktop.invoke).toHaveBeenCalledWith("login_startup");
+  const checkbox = container.querySelector<HTMLInputElement>(
+    'input[aria-describedby="login-startup-hint"]',
+  )!;
+  expect(checkbox.checked).toBe(false);
+
+  await act(async () => checkbox.click());
+  expect(desktop.invoke).toHaveBeenCalledWith("login_startup", {
+    enabled: true,
+  });
+  expect(checkbox.checked).toBe(true);
+
+  desktop.invoke.mockRejectedValueOnce(new Error("权限不足"));
+  await act(async () => checkbox.click());
+  expect(checkbox.checked).toBe(true);
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "权限不足",
+  );
+
+  await act(async () => checkbox.click());
+  expect(desktop.invoke).toHaveBeenCalledWith("login_startup", {
+    enabled: false,
+  });
+  expect(checkbox.checked).toBe(false);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+
+  registered = "stale";
+  await act(async () => button("截图").click());
+  let resolveRegistration: (registration: typeof registered) => void = () => {};
+  desktop.invoke.mockImplementationOnce(
+    () =>
+      new Promise<typeof registered>((resolve) => {
+        resolveRegistration = resolve;
+      }),
+  );
+  await act(async () => button("常规设置").click());
+  const reopened = container.querySelector<HTMLInputElement>(
+    'input[aria-describedby="login-startup-hint"]',
+  )!;
+  expect(reopened.disabled).toBe(true);
+  await act(async () => resolveRegistration(registered));
+  expect(reopened.checked).toBe(true);
+  expect(reopened.disabled).toBe(false);
+  expect(container.textContent).toContain("现有启动项与当前安装不一致");
+  await act(async () => reopened.click());
+  expect(reopened.checked).toBe(false);
+
+  let rejectChange: (cause: Error) => void = () => {};
+  desktop.invoke.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        rejectChange = reject;
+      }),
+  );
+  await act(async () =>
+    events.listeners.get("pinora://window-error")?.({ payload: "窗口错误" }),
+  );
+  await act(async () => reopened.click());
+  await act(async () => button("截图").click());
+  await act(async () => rejectChange(new Error("系统拒绝更新")));
+  expect(container.textContent).toContain("窗口错误");
+  expect(container.textContent).toContain("系统拒绝更新");
+  await act(async () => button("关闭提示").click());
+  expect(container.textContent).toContain("窗口错误");
+  expect(container.textContent).not.toContain("系统拒绝更新");
+
+  await act(async () => button("常规设置").click());
+  let finishChange: (registration: string) => void = () => {};
+  desktop.invoke.mockImplementationOnce(
+    () =>
+      new Promise<string>((resolve) => {
+        finishChange = resolve;
+      }),
+  );
+  await act(async () =>
+    container
+      .querySelector<HTMLInputElement>(
+        'input[aria-describedby="login-startup-hint"]',
+      )!
+      .click(),
+  );
+  await act(async () => button("截图").click());
+  await act(async () => button("常规设置").click());
+  const duringWrite = container.querySelector<HTMLInputElement>(
+    'input[aria-describedby="login-startup-hint"]',
+  )!;
+  expect(duringWrite.disabled).toBe(true);
+  await act(async () => {
+    registered = "registered";
+    finishChange(registered);
+  });
+  expect(duringWrite.checked).toBe(true);
+  expect(duringWrite.disabled).toBe(false);
+
+  registered = "blocked";
+  await act(async () => button("截图").click());
+  await act(async () => button("常规设置").click());
+  expect(container.textContent).toContain(
+    "Windows 已在「启动应用」中禁用 Pinora",
+  );
+});
+
 describe("about and support", () => {
   it("shows the package version on both surfaces and opens only the logs command", async () => {
     desktop.invoke.mockResolvedValue(undefined);
@@ -405,7 +519,7 @@ describe("capture preview", () => {
       return Promise.resolve();
     });
     await act(async () => root.render(createElement(App)));
-    await act(async () => button("设置").click());
+    await act(async () => button("快捷键设置").click());
     await act(async () => button("保存设置").click());
     expect(container.textContent).toContain("shortcut occupied");
     expect(container.textContent).not.toContain("设置已保存。");
@@ -532,7 +646,7 @@ describe("capture preview", () => {
       return Promise.resolve();
     });
     await act(async () => root.render(createElement(App)));
-    await act(async () => button("设置").click());
+    await act(async () => button("快捷键设置").click());
     await act(async () => button("保存设置").click());
     expect(container.textContent).toContain("系统注册状态无法确认");
     expect(container.textContent).toContain("快捷键未注册");
@@ -564,7 +678,7 @@ describe("capture preview", () => {
         : Promise.resolve(),
     );
     await act(async () => root.render(createElement(App)));
-    await act(async () => button("设置").click());
+    await act(async () => button("快捷键设置").click());
     expect(container.textContent).toContain("unsupported version");
     expect(button("保存设置").disabled).toBe(true);
     expect(
@@ -608,7 +722,7 @@ describe("capture preview", () => {
       return Promise.resolve();
     });
     await act(async () => root.render(createElement(App)));
-    await act(async () => button("设置").click());
+    await act(async () => button("快捷键设置").click());
     expect(button("保存设置").disabled).toBe(true);
     await act(async () => button("修复文件后重新读取设置").click());
     expect(container.textContent).toContain("设置已重新读取");
@@ -659,7 +773,7 @@ describe("capture preview", () => {
       },
     );
     await act(async () => root.render(createElement(App)));
-    await act(async () => button("设置").click());
+    await act(async () => button("快捷键设置").click());
     const toggle = container.querySelector<HTMLInputElement>(
       'input[type="checkbox"]',
     )!;
