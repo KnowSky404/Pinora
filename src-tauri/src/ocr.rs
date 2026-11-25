@@ -9,6 +9,37 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 const RECOGNITION_BUSY: &str = "上一次文字识别仍在进行，请稍后重试。";
+const COPY_BUSY: &str = "正在复制识别文字，请稍后重试。";
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum CopyState {
+    #[default]
+    Idle,
+    Running,
+    CloseRequested,
+}
+
+impl CopyState {
+    fn begin(&mut self) -> Result<(), &'static str> {
+        if *self != Self::Idle {
+            return Err(COPY_BUSY);
+        }
+        *self = Self::Running;
+        Ok(())
+    }
+
+    fn request_close(&mut self) -> bool {
+        if *self == Self::Idle {
+            return false;
+        }
+        *self = Self::CloseRequested;
+        true
+    }
+
+    fn finish(&mut self, copied: bool) -> bool {
+        std::mem::take(self) == Self::CloseRequested && copied
+    }
+}
 
 #[derive(Clone)]
 struct OcrSession {
@@ -16,6 +47,7 @@ struct OcrSession {
     source: String,
     image_id: Option<String>,
     image: Weak<CapturedImage>,
+    copy: CopyState,
 }
 
 impl OcrSession {
@@ -50,16 +82,39 @@ pub(crate) fn reserved_bytes(app: &AppHandle) -> u64 {
         .load(Ordering::Acquire)
 }
 
-fn session_for(window: &WebviewWindow) -> Result<OcrSession, String> {
+fn with_session<T>(
+    window: &WebviewWindow,
+    action: impl FnOnce(&mut OcrSession) -> T,
+) -> Result<T, String> {
     window
         .state::<OcrState>()
         .session
         .lock()
         .map_err(|_| "识别窗口状态不可用。")?
-        .as_ref()
+        .as_mut()
         .filter(|session| session.label == window.label())
-        .cloned()
+        .map(action)
         .ok_or_else(|| "识别窗口已关闭。".into())
+}
+
+fn session_for(window: &WebviewWindow) -> Result<OcrSession, String> {
+    with_session(window, |session| session.clone())
+}
+
+struct PendingCopy {
+    window: WebviewWindow,
+    copied: bool,
+}
+
+impl Drop for PendingCopy {
+    fn drop(&mut self) {
+        let close = with_session(&self.window, |session| session.copy.finish(self.copied));
+        if close == Ok(true) {
+            if let Err(error) = self.window.destroy() {
+                crate::diagnostics::record(&format!("ocr.close.failed error={error}"));
+            }
+        }
+    }
 }
 
 fn source_for(window: &WebviewWindow, session: &OcrSession) -> Result<WebviewWindow, String> {
@@ -97,16 +152,22 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
             return Err(RECOGNITION_BUSY.into());
         }
         let label = format!("ocr-{}", state.next.fetch_add(1, Ordering::Relaxed));
-        let previous = state
-            .session
-            .lock()
-            .map_err(|_| "识别窗口状态不可用。")?
-            .replace(OcrSession {
+        let previous = {
+            let mut session = state.session.lock().map_err(|_| "识别窗口状态不可用。")?;
+            if session
+                .as_ref()
+                .is_some_and(|session| session.copy != CopyState::Idle)
+            {
+                return Err(COPY_BUSY.into());
+            }
+            session.replace(OcrSession {
                 label: label.clone(),
                 source: window.label().to_owned(),
                 image_id,
                 image: Arc::downgrade(&image),
-            });
+                copy: CopyState::Idle,
+            })
+        };
 
         let open = || -> tauri::Result<()> {
             let popup =
@@ -122,13 +183,10 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
                     .build()?;
             let listener = popup.clone();
             popup.on_window_event(move |event| match event {
-                WindowEvent::Focused(focused) => {
-                    // A result from an old or hidden capture should lose its z-order priority.
-                    let above_source = *focused
-                        && session_for(&listener)
-                            .and_then(|session| source_for(&listener, &session))
-                            .is_ok_and(|source| source.is_visible().unwrap_or(false));
-                    let _ = listener.set_always_on_top(above_source);
+                WindowEvent::CloseRequested { api, .. } => {
+                    if with_session(&listener, |session| session.copy.request_close()) == Ok(true) {
+                        api.prevent_close();
+                    }
                 }
                 WindowEvent::Destroyed => {
                     let state = listener.state::<OcrState>();
@@ -208,13 +266,19 @@ pub async fn copy_text(window: WebviewWindow, text: String) -> Result<(), String
     if text.len() > pinora_core::ocr::MAX_OCR_TEXT_BYTES {
         return Err("文字超出复制限制。".into());
     }
-    let session = session_for(&window)?;
+    let session = with_session(&window, |session| {
+        session.copy.begin()?;
+        Ok::<_, &str>(session.clone())
+    })??;
+    let mut pending = PendingCopy {
+        window,
+        copied: false,
+    };
     tauri::async_runtime::spawn_blocking(move || {
+        let window = &pending.window;
         let capture = window.state::<CaptureState>();
-        let _guard = capture
-            .gate
-            .try_lock()
-            .map_err(|_| "正在处理图片，请稍后重试。")?;
+        let recent = window.state::<crate::recent::RecentState>();
+        let _guard = recent.replacement_gate(&capture.gate)?;
         let clipboard = window.app_handle().clipboard();
         clipboard
             .write_text(&text)
@@ -234,6 +298,7 @@ pub async fn copy_text(window: WebviewWindow, text: String) -> Result<(), String
                     .store(generation, Ordering::Release);
             }
         }
+        pending.copied = true;
         Ok(())
     })
     .await
@@ -267,6 +332,24 @@ mod tests {
     use pinora_core::capture::CaptureSource;
 
     #[test]
+    fn close_waits_for_an_accepted_copy_and_only_follows_success() {
+        let mut copy = CopyState::default();
+        assert!(!copy.request_close());
+        assert!(copy.begin().is_ok());
+        assert!(copy.request_close());
+        assert!(copy.request_close());
+        assert!(copy.begin().is_err());
+        assert!(copy.finish(true));
+        assert!(!copy.request_close());
+
+        assert!(copy.begin().is_ok());
+        assert!(copy.request_close());
+        assert!(!copy.finish(false));
+        assert!(copy.begin().is_ok());
+        assert!(!copy.finish(true));
+    }
+
+    #[test]
     fn ocr_retry_requires_the_original_image_even_with_the_same_editor_generation() {
         let snapshot = || {
             Arc::new(CapturedImage {
@@ -282,6 +365,7 @@ mod tests {
             source: "editor".into(),
             image_id: Some("1".into()),
             image: Arc::downgrade(&original),
+            copy: CopyState::Idle,
         };
         assert!(session.check_image(&original.clone()).is_ok());
         assert!(session.check_image(&snapshot()).is_err());
