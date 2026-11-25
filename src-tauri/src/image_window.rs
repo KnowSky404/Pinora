@@ -30,6 +30,7 @@ struct Pin {
     image: Arc<CapturedImage>,
     zoom: PinZoom,
     layout: Option<EditorLayout>,
+    close_request: Option<Arc<AtomicBool>>,
 }
 
 #[derive(Clone)]
@@ -282,19 +283,48 @@ fn create_surface(app: &AppHandle, label: &str, editor: bool) -> Result<WebviewW
     Ok(window)
 }
 
+fn defer_pin_close(window: &WebviewWindow) -> bool {
+    let state = window.state::<ImageWindows>();
+    let request = {
+        let Ok(mut pins) = state.pins.lock() else {
+            return false;
+        };
+        let Some(pin) = pins.get_mut(window.label()) else {
+            return false;
+        };
+        if pin.close_request.is_some() {
+            return true;
+        }
+        let request = Arc::new(AtomicBool::new(false));
+        pin.close_request = Some(request.clone());
+        request
+    };
+    if window
+        .emit_to(window.label(), "pinora://close-requested", ())
+        .is_err()
+    {
+        return false;
+    }
+    let window = window.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        if !request.swap(true, Ordering::AcqRel) {
+            let _ = window.destroy();
+        }
+    });
+    true
+}
+
 fn configure_image_events(app: &AppHandle, window: &WebviewWindow, label: &str) {
     let handle = app.clone();
     let label = label.to_owned();
-    let pin_close_requested = AtomicBool::new(false);
+    let listener = window.clone();
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-            let editor = label == "editor";
-            // A repeated system close still works if the pin's WebView stopped responding.
-            if !editor && pin_close_requested.swap(true, Ordering::AcqRel) {
-                return;
-            }
-            let requested = handle.emit_to(label.as_str(), "pinora://close-requested", ());
-            if editor || requested.is_ok() {
+            if label == "editor" {
+                api.prevent_close();
+                let _ = handle.emit_to("editor", "pinora://close-requested", ());
+            } else if defer_pin_close(&listener) {
                 api.prevent_close();
             }
         }
@@ -1691,12 +1721,24 @@ pub async fn close_image(
     window: WebviewWindow,
     image_id: Option<String>,
     skip_copy: Option<bool>,
+    acknowledge: Option<bool>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         if window.label().starts_with("pin-") {
+            if acknowledge == Some(true) {
+                let state = window.state::<ImageWindows>();
+                let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
+                if let Some(request) = pins
+                    .get_mut(window.label())
+                    .and_then(|pin| pin.close_request.take())
+                {
+                    request.store(true, Ordering::Release);
+                }
+                return Ok(());
+            }
             return window.destroy().map_err(|error| error.to_string());
         }
-        if window.label() != "editor" {
+        if window.label() != "editor" || acknowledge == Some(true) {
             return Err("Invalid image window".into());
         }
         let state = window.state::<CaptureState>();
@@ -1990,6 +2032,7 @@ fn pin(
                 snap: true,
                 image: image.clone(),
                 layout: None,
+                close_request: None,
                 zoom: PinZoom::new(
                     [0, 0],
                     [image.width, image.height],

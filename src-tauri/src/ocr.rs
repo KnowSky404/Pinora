@@ -47,10 +47,21 @@ struct OcrSession {
     source: String,
     image_id: Option<String>,
     image: Weak<CapturedImage>,
+    starting: bool,
     copy: CopyState,
 }
 
 impl OcrSession {
+    fn check_replaceable(&self) -> Result<(), &'static str> {
+        if self.starting {
+            return Err(RECOGNITION_BUSY);
+        }
+        if self.copy != CopyState::Idle {
+            return Err(COPY_BUSY);
+        }
+        Ok(())
+    }
+
     fn check_image(&self, image: &Arc<CapturedImage>) -> Result<(), String> {
         if std::ptr::eq(self.image.as_ptr(), Arc::as_ptr(image)) {
             Ok(())
@@ -154,17 +165,15 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
         let label = format!("ocr-{}", state.next.fetch_add(1, Ordering::Relaxed));
         let previous = {
             let mut session = state.session.lock().map_err(|_| "识别窗口状态不可用。")?;
-            if session
-                .as_ref()
-                .is_some_and(|session| session.copy != CopyState::Idle)
-            {
-                return Err(COPY_BUSY.into());
+            if let Some(previous) = session.as_ref() {
+                previous.check_replaceable()?;
             }
             session.replace(OcrSession {
                 label: label.clone(),
                 source: window.label().to_owned(),
                 image_id,
                 image: Arc::downgrade(&image),
+                starting: true,
                 copy: CopyState::Idle,
             })
         };
@@ -232,8 +241,12 @@ pub async fn recognize_text(window: WebviewWindow) -> Result<String, String> {
         let recent = app.state::<crate::recent::RecentState>();
         let ocr = app.state::<OcrState>();
         let (_budget, image) = {
-            let _gate = recent.replacement_gate(&capture.gate)?;
-            let session = session_for(&window)?;
+            let gate = recent.replacement_gate(&capture.gate);
+            let session = with_session(&window, |session| {
+                session.starting = false;
+                session.clone()
+            })?;
+            let _gate = gate?;
             let source = source_for(&window, &session)?;
             let image = image_window::image_for(&source)?;
             session.check_image(&image)?;
@@ -351,6 +364,23 @@ mod tests {
     }
 
     #[test]
+    fn replacement_waits_for_the_first_recognition_request_and_pending_copy() {
+        let mut session = OcrSession {
+            label: "ocr-0".into(),
+            source: "editor".into(),
+            image_id: Some("1".into()),
+            image: Weak::new(),
+            starting: true,
+            copy: CopyState::Idle,
+        };
+        assert_eq!(session.check_replaceable(), Err(RECOGNITION_BUSY));
+        session.starting = false;
+        assert_eq!(session.check_replaceable(), Ok(()));
+        assert_eq!(session.copy.begin(), Ok(()));
+        assert_eq!(session.check_replaceable(), Err(COPY_BUSY));
+    }
+
+    #[test]
     fn ocr_retry_requires_the_original_image_even_with_the_same_editor_generation() {
         let snapshot = || {
             Arc::new(CapturedImage {
@@ -366,6 +396,7 @@ mod tests {
             source: "editor".into(),
             image_id: Some("1".into()),
             image: Arc::downgrade(&original),
+            starting: false,
             copy: CopyState::Idle,
         };
         assert!(session.check_image(&original.clone()).is_ok());

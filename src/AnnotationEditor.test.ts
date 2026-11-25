@@ -47,14 +47,15 @@ const flushFrame = () =>
     frames.clear();
     for (const callback of pending) callback(0);
   });
-const pointer = (type: string, x: number, y: number) =>
+const pointer = (type: string, x: number, y: number, pointerId = 1) =>
   act(async () => {
     host.querySelector("canvas")!.dispatchEvent(
-      new MouseEvent(type, {
+      new PointerEvent(type, {
         button: 0,
         bubbles: true,
         clientX: x,
         clientY: y,
+        pointerId,
       }),
     );
   });
@@ -1044,4 +1045,36 @@ it("refreshes local annotation preferences in place without replacing the editin
     { fontSize: 18, stepStyle: "arabic" },
     { fontSize: 30, stepStyle: "roman" },
   ]);
+});
+
+it("commits only on release of the touch that started a step gesture", async () => {
+  await render();
+  await act(async () => button("步骤标记").click());
+  const canvas = host.querySelector("canvas")!;
+  Object.defineProperties(canvas, {
+    hasPointerCapture: { value: () => true },
+    releasePointerCapture: {
+      value: (pointerId: number) =>
+        canvas.dispatchEvent(
+          new PointerEvent("lostpointercapture", { bubbles: true, pointerId }),
+        ),
+    },
+  });
+  const operations = () => currentAnnotations(editor.current!.history());
+  await pointer("pointerdown", 30, 40, 1);
+  await pointer("pointerdown", 60, 50, 2);
+  await pointer("pointermove", 70, 60, 2);
+  await pointer("pointerup", 70, 60, 2);
+  await pointer("pointercancel", 70, 60, 2);
+  await pointer("lostpointercapture", 70, 60, 2);
+  expect(operations()).toEqual([]);
+  await pointer("pointerup", 30, 40, 1);
+  expect(operations()).toMatchObject([
+    { stepNumber: 1, start: { x: 30, y: 40 } },
+  ]);
+
+  await pointer("pointerdown", 70, 60, 1);
+  await pointer("lostpointercapture", 70, 60, 1);
+  await pointer("pointerup", 70, 60, 1);
+  expect(operations()).toHaveLength(1);
 });

@@ -582,6 +582,9 @@ it("coalesces pending style changes and waits for them when closing a busy pin f
   );
   expect(native.invoke).toHaveBeenCalledWith("copy_preview", { imageId: "1" });
   await act(async () => events.handlers.get("pinora://close-requested")?.());
+  expect(native.invoke).toHaveBeenCalledWith("close_image", {
+    acknowledge: true,
+  });
   await act(async () => finishCopy());
   expect(saves).toHaveLength(1);
   expect(native.invoke).not.toHaveBeenCalledWith("close_image");
@@ -596,6 +599,32 @@ it("coalesces pending style changes and waits for them when closing a busy pin f
   expect(native.invoke).not.toHaveBeenCalledWith("close_image");
   await act(async () => saves[1]());
   expect(native.invoke).toHaveBeenCalledWith("close_image");
+});
+
+it("keeps the pin toolbar usable when OCR reports a recoverable error", async () => {
+  let ocrReady = false;
+  native.invoke.mockImplementation((command: string) => {
+    if (command === "open_ocr" && !ocrReady)
+      return Promise.reject(new Error("文字识别正在进行，请稍后重试。"));
+    return Promise.resolve(command === "image_init" ? image : undefined);
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await act(async () =>
+    container.firstElementChild?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    ),
+  );
+  await act(async () => button("识别文字").click());
+  expect(
+    container.querySelector(".image-feedback [role='alert']")?.textContent,
+  ).toContain("请稍后重试");
+  expect(container.querySelector(".pin-error")).toBeNull();
+  expect(button("识别文字").disabled).toBe(false);
+  ocrReady = true;
+  await act(async () => button("识别文字").click());
+  expect(native.invoke).toHaveBeenLastCalledWith("open_ocr", { imageId: "1" });
 });
 
 it("keeps the editor open to show a style save failure during Done", async () => {

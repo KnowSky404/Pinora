@@ -843,6 +843,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       (event) => void load(event?.payload ?? undefined),
     );
     const unlistenClose = listen("pinora://close-requested", () => {
+      if (pinned)
+        void invoke("close_image", { acknowledge: true }).catch(() => {});
       if (pinned && working.current) {
         queuedPinClose.current = close;
         return;
@@ -1288,7 +1290,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               : `${Math.round(zoomPercent!)}%`}
           </output>
         )}
-      {pinned && (error || zoomError) && (
+      {pinned && ((!annotationOpen && error) || zoomError) && (
         <div className="pin-error" role="alert">
           {error || zoomError}
           <button onClick={() => close()}>完成</button>

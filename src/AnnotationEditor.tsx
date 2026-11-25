@@ -5,6 +5,7 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type PointerEvent,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
@@ -44,6 +45,7 @@ export type AnnotationHandle = {
 };
 type TextEdit = { id: number; index: number | null; annotation: Annotation };
 type Gesture = {
+  pointerId: number | null;
   start: ImagePoint;
   index: number | null;
   original: Annotation;
@@ -519,6 +521,15 @@ export const AnnotationEditor = forwardRef<
       position,
       canvas.current?.getContext("2d") ?? undefined,
     );
+  const cancelGesture = (event: PointerEvent<HTMLCanvasElement>) => {
+    const current = gesture.current;
+    if (!current) return;
+    event.stopPropagation();
+    if (current.pointerId !== event.pointerId) return;
+    draft.current = null;
+    gesture.current = null;
+    schedulePaint();
+  };
   const selectionBounds = selection ? annotationBounds(selection) : null;
   const settings = settingsControls ?? controls;
   return (
@@ -566,6 +577,7 @@ export const AnnotationEditor = forwardRef<
               select(index);
               const annotation = currentAnnotations(historyRef.current)[index];
               gesture.current = {
+                pointerId: event.pointerId,
                 start: origin,
                 index,
                 original: annotation,
@@ -584,6 +596,7 @@ export const AnnotationEditor = forwardRef<
             } else {
               const annotation = operation(origin);
               gesture.current = {
+                pointerId: event.pointerId,
                 start: origin,
                 index: null,
                 original: annotation,
@@ -603,6 +616,7 @@ export const AnnotationEditor = forwardRef<
           const current = gesture.current;
           if (!current) return;
           event.stopPropagation();
+          if (current.pointerId !== event.pointerId) return;
           if (current.index === null && current.original.tool === "step")
             return;
           try {
@@ -626,6 +640,7 @@ export const AnnotationEditor = forwardRef<
           const current = gesture.current;
           if (!current || !draft.current) return;
           event.stopPropagation();
+          if (current.pointerId !== event.pointerId) return;
           try {
             const end = point(event);
             const newStep =
@@ -642,6 +657,7 @@ export const AnnotationEditor = forwardRef<
                     image.height,
                     canvas.current?.getContext("2d") ?? undefined,
                   );
+            current.pointerId = null;
             if (event.currentTarget.hasPointerCapture?.(event.pointerId))
               event.currentTarget.releasePointerCapture(event.pointerId);
             await current.authorization;
@@ -676,11 +692,8 @@ export const AnnotationEditor = forwardRef<
             setError(String(cause));
           }
         }}
-        onPointerCancel={() => {
-          draft.current = null;
-          gesture.current = null;
-          schedulePaint();
-        }}
+        onPointerCancel={cancelGesture}
+        onLostPointerCapture={cancelGesture}
         onDoubleClick={async (event) => {
           if (busy) return;
           if (activeTool === "step") {
