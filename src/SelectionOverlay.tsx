@@ -626,6 +626,7 @@ export function SelectionOverlay({
           });
         } else if (event.key === " " && !current.current.anchor) {
           event.preventDefault();
+          setKeyboardCursor(true);
           update({ ...current.current, anchor: current.current.cursor });
         } else if (event.key === "Escape") {
           event.preventDefault();

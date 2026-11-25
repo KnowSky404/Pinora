@@ -445,6 +445,8 @@ it("falls back to a selectable window on detector failure without showing an err
 it("keeps keyboard selection across screens and negative coordinates", async () => {
   await mount();
   await key(" ");
+  expect(surface.dataset.keyboardCursor).toBe("true");
+  expect(container.querySelector(".selection-cursor")).not.toBeNull();
   await key("ArrowRight", true);
   await key("ArrowDown");
   await pointer("pointermove", 30, 40);
@@ -463,7 +465,7 @@ it("keeps keyboard selection across screens and negative coordinates", async () 
   );
 });
 
-it("shows a virtual crosshair only during keyboard movement", async () => {
+it("switches cursor mode when input changes from keyboard to pointer", async () => {
   await mount();
   const crosshair = () => container.querySelector(".selection-cursor");
   expect(crosshair()).toBeNull();

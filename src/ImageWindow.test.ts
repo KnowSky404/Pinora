@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ImageWindow } from "./ImageWindow";
+import { DEFAULT_ANNOTATION_PREFERENCES } from "./annotation";
 
 const native = vi.hoisted(() => ({ invoke: vi.fn() }));
 const events = vi.hoisted(() => ({
@@ -514,6 +515,41 @@ it("keeps a pin image-only, drags after movement, and uses the shared toolbar on
   expect(container.querySelector('[role="toolbar"]')).not.toBeNull();
   expect(native.invoke).not.toHaveBeenCalledWith("image_context_menu");
   expect(native.invoke).not.toHaveBeenCalledWith("close_image");
+});
+
+it("refreshes the saved annotation menu when a pin toolbar is reopened", async () => {
+  const layout = {
+    window: [0, 0, 400, 180],
+    image: [0, 0, 200, 100],
+    toolbar: [0, 100, 352, 36],
+  };
+  let preferences = DEFAULT_ANNOTATION_PREFERENCES;
+  native.invoke.mockImplementation(
+    (command: string, args?: { open: boolean }) =>
+      Promise.resolve(
+        command === "image_init"
+          ? image
+          : command === "set_image_toolbar" && args?.open
+            ? { ...layout, annotationPreferences: preferences }
+            : null,
+      ),
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const toggleToolbar = () =>
+    container.firstElementChild?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+  await act(async () => toggleToolbar());
+  expect(container.querySelector('[aria-label="选择形状"]')).not.toBeNull();
+  await act(async () => toggleToolbar());
+  preferences = { ...preferences, defaultMenu: "text", fontSize: 48 };
+  await act(async () => toggleToolbar());
+  expect(container.querySelector('[aria-label="选择形状"]')).toBeNull();
+  expect(
+    container.querySelector<HTMLInputElement>('[aria-label="标注字号"]')?.value,
+  ).toBe("48");
 });
 
 it("waits for output and every pending style change before closing a pin from the OS", async () => {

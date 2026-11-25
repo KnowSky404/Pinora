@@ -2417,11 +2417,20 @@ pub async fn image_prepare(window: WebviewWindow, image_id: String) -> Result<()
     .map_err(|error| error.to_string())?
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PinToolbarResponse {
+    #[serde(flatten)]
+    layout: EditorLayout,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    annotation_preferences: Option<pinora_core::annotation_preferences::AnnotationPreferences>,
+}
+
 #[tauri::command]
 pub async fn set_image_toolbar(
     window: WebviewWindow,
     open: bool,
-) -> Result<Option<EditorLayout>, String> {
+) -> Result<PinToolbarResponse, String> {
     tauri::async_runtime::spawn_blocking(move || {
         if !window.label().starts_with("pin-") {
             return Err("Pin window required".into());
@@ -2432,6 +2441,9 @@ pub async fn set_image_toolbar(
             .try_lock()
             .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
         image_for(&window)?;
+        let annotation_preferences = open
+            .then(|| crate::settings::annotation_preferences(window.app_handle()))
+            .transpose()?;
         let windows = window.state::<ImageWindows>();
         let old = windows
             .pins
@@ -2439,8 +2451,11 @@ pub async fn set_image_toolbar(
             .map_err(|_| "Pin state unavailable")?
             .get(window.label())
             .and_then(|pin| pin.layout);
-        if old.is_some() && open {
-            return Ok(old);
+        if let Some(layout) = old.filter(|_| open) {
+            return Ok(PinToolbarResponse {
+                layout,
+                annotation_preferences,
+            });
         }
         let scale = window.scale_factor().map_err(|error| error.to_string())?;
         let divisor = if cfg!(target_os = "windows") {
@@ -2505,9 +2520,10 @@ pub async fn set_image_toolbar(
             .get_mut(window.label())
             .ok_or("贴图已经关闭。")?
             .layout = layout;
-        Ok(Some(layout.unwrap_or_else(|| {
-            image_only_layout([area.width, area.height], divisor)
-        })))
+        Ok(PinToolbarResponse {
+            layout: layout.unwrap_or_else(|| image_only_layout([area.width, area.height], divisor)),
+            annotation_preferences,
+        })
     })
     .await
     .map_err(|error| error.to_string())?

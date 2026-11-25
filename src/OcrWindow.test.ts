@@ -69,6 +69,17 @@ it("recognizes once on mount and copies edited multiline text from the separate 
   expect(native.invoke).toHaveBeenLastCalledWith("copy_text", {
     text: "编辑过",
   });
+
+  text.blur();
+  expect(document.activeElement).toBe(document.body);
+  await act(async () =>
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }),
+    ),
+  );
+  expect(native.invoke).toHaveBeenLastCalledWith("copy_text", {
+    text: "编辑过的文字",
+  });
 });
 
 it("supports retry after recognition and clipboard errors", async () => {
@@ -123,12 +134,22 @@ it("allows Esc to close the result window while recognition is pending", async (
   await act(async () => root.render(createElement(OcrWindow)));
   expect(host.querySelector('[role="status"]')?.textContent).toBe("正在识别…");
   expect(document.activeElement).toBe(host.querySelector("textarea"));
+  host.querySelector("textarea")!.blur();
+  expect(document.activeElement).toBe(document.body);
   await act(async () =>
-    host
-      .querySelector("textarea")!
-      .dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      ),
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        isComposing: true,
+        bubbles: true,
+      }),
+    ),
+  );
+  expect(native.close).not.toHaveBeenCalled();
+  await act(async () =>
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    ),
   );
   expect(native.close).toHaveBeenCalledOnce();
   await act(async () => root.render(null));

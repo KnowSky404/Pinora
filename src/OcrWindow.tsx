@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./ocr-window.css";
@@ -65,25 +71,28 @@ export function OcrWindow() {
       .catch((cause: unknown) => setError(String(cause)));
   }
 
+  const onShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+    } else if (
+      (event.ctrlKey || event.metaKey) &&
+      event.key.toLowerCase() === "c" &&
+      !(event.target instanceof HTMLTextAreaElement)
+    ) {
+      event.preventDefault();
+      void copy();
+    }
+  });
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => onShortcut(event);
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, []);
+
   return (
-    <main
-      className="ocr-window"
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return;
-        if (event.key === "Escape") {
-          event.preventDefault();
-          close();
-        }
-        if (
-          (event.ctrlKey || event.metaKey) &&
-          event.key.toLowerCase() === "c" &&
-          !(event.target instanceof HTMLTextAreaElement)
-        ) {
-          event.preventDefault();
-          void copy();
-        }
-      }}
-    >
+    <main className="ocr-window">
       <label htmlFor="ocr-result">识别文字结果</label>
       <textarea
         id="ocr-result"

@@ -347,14 +347,25 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
 
   const setPinToolbar = useCallback(async (open: boolean) => {
     const requestedId = currentId.current;
-    const layout = await invoke<ImageLayout | null>("set_image_toolbar", {
-      open,
-    });
+    if (open) await preferenceSaves.current;
+    if (!mounted.current || currentId.current !== requestedId)
+      throw new Error("贴图已更新，请重试。");
+    const layout = await invoke<
+      (ImageLayout & { annotationPreferences?: AnnotationPreferences }) | null
+    >("set_image_toolbar", { open });
     if (!mounted.current || currentId.current !== requestedId)
       throw new Error("贴图已更新，请重试。");
     appliedRatio.current = window.devicePixelRatio;
     setPixelRatio(window.devicePixelRatio);
-    setImage((current) => current && { ...current, layout });
+    setImage(
+      (current) =>
+        current && {
+          ...current,
+          layout,
+          annotationPreferences:
+            layout?.annotationPreferences ?? current.annotationPreferences,
+        },
+    );
     setAnnotationOpen(open);
     setZoomVisible(false);
     if (!open) {

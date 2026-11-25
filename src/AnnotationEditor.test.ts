@@ -962,3 +962,33 @@ it("rejects oversized step placements and resizes without discarding valid marks
   expect(editor.current!.history()).toBe(validHistory);
   expect(onPreferencesChange).toHaveBeenLastCalledWith({ stepFontSize: 24 });
 });
+
+it("refreshes local annotation preferences in place without replacing the editing history", async () => {
+  const preferences: AnnotationPreferences = {
+    ...DEFAULT_ANNOTATION_PREFERENCES,
+    defaultMenu: "step",
+  };
+  await render([], { preferences });
+  await act(async () => button("步骤标记").click());
+  await setStepSize("18");
+  await pointer("pointerdown", 30, 40);
+  await pointer("pointerup", 30, 40);
+  const originalHistory = editor.current!.history();
+  expect(currentAnnotations(originalHistory)).toMatchObject([{ fontSize: 18 }]);
+
+  await render([], {
+    preferences: { ...preferences, stepFontSize: 36, stepStyle: "roman" },
+  });
+  expect(editor.current!.history()).toBe(originalHistory);
+  expect(
+    settings.querySelector<HTMLInputElement>('[aria-label="步骤标记大小"]')!
+      .value,
+  ).toBe("36");
+  await setStepSize("30");
+  await pointer("pointerdown", 70, 40);
+  await pointer("pointerup", 70, 40);
+  expect(currentAnnotations(editor.current!.history())).toMatchObject([
+    { fontSize: 18, stepStyle: "arabic" },
+    { fontSize: 30, stepStyle: "roman" },
+  ]);
+});

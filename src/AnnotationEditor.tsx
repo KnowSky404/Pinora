@@ -127,8 +127,15 @@ export const AnnotationEditor = forwardRef<
   ref,
 ) {
   const [chosenTool, setTool] = useState<AnnotationTool | null>(null);
-  const [preferenceOverrides, setPreferenceOverrides] =
-    useState<AnnotationPreferencePatch>({});
+  const [preferenceState, setPreferenceState] = useState({
+    source: initialPreferences,
+    value: initialPreferences,
+  });
+  if (preferenceState.source !== initialPreferences)
+    setPreferenceState({
+      source: initialPreferences,
+      value: initialPreferences,
+    });
   const [effect, setEffect] = useState<"mosaic" | "blur">("mosaic");
   const [effectShape, setEffectShape] = useState<"rectangle" | "ellipse">(
     "rectangle",
@@ -157,7 +164,7 @@ export const AnnotationEditor = forwardRef<
   const committed = useRef(JSON.stringify(initialDocument?.operations ?? []));
   const session = useRef<Promise<void> | null>(null);
   const operations = currentAnnotations(history);
-  const preferences = { ...initialPreferences, ...preferenceOverrides };
+  const preferences = preferenceState.value;
   const defaultTool = {
     shape: preferences.shape,
     text: "text",
@@ -368,7 +375,10 @@ export const AnnotationEditor = forwardRef<
     preference?: AnnotationPreferencePatch,
   ) => {
     if (preference) {
-      setPreferenceOverrides((current) => ({ ...current, ...preference }));
+      setPreferenceState((current) => ({
+        ...current,
+        value: { ...current.value, ...preference },
+      }));
       onPreferencesChange?.(preference);
     }
     if (textEditRef.current) {
