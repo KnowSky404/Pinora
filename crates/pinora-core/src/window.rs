@@ -148,6 +148,9 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
     let bottom = work[1] + work[3];
     let panel_width = length.min(work[2]);
     let panel_height = (136.0 * units_per_point).round().min(work[3]);
+    // A compact panel needs one control row or room for its widest select.
+    let min_panel_height = thickness;
+    let min_panel_width = (142.0 * units_per_point).round();
     enum Side {
         Below,
         Above,
@@ -157,23 +160,43 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
     let margins = [
         (
             Side::Below,
-            bottom - y - height - gap,
-            horizontal[1],
+            bottom - y - height - gap - horizontal[1],
             panel_height,
+            min_panel_height,
         ),
-        (Side::Above, y - work[1] - gap, horizontal[1], panel_height),
+        (
+            Side::Above,
+            y - work[1] - gap - horizontal[1],
+            panel_height,
+            min_panel_height,
+        ),
         (
             Side::Right,
-            right - x - width - gap,
-            vertical_size[0],
+            right - x - width - gap - vertical_size[0],
             panel_width,
+            min_panel_width,
         ),
-        (Side::Left, x - work[0] - gap, vertical_size[0], panel_width),
+        (
+            Side::Left,
+            x - work[0] - gap - vertical_size[0],
+            panel_width,
+            min_panel_width,
+        ),
     ];
-    let side = margins
+    let outer_panel = margins
         .iter()
-        .find(|(_, space, bar, panel)| *space >= bar + panel)
-        .or_else(|| margins.iter().find(|(_, space, bar, _)| space >= bar))
+        .find(|(_, space, reserve, _)| space >= reserve)
+        .or_else(|| {
+            margins
+                .iter()
+                .rev()
+                .filter(|(_, space, _, minimum)| space >= minimum)
+                .max_by(|(_, a, a_reserve, _), (_, b, b_reserve, _)| {
+                    (a / a_reserve).total_cmp(&(b / b_reserve))
+                })
+        });
+    let side = outer_panel
+        .or_else(|| margins.iter().find(|(_, space, ..)| *space >= 0.0))
         .map(|(side, ..)| side);
     let (bar_x, bar_y, [bar_width, bar_height], vertical, before) = match side {
         Some(Side::Below) => (
@@ -214,7 +237,13 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
         bottom - bar_y - bar_height
     }
     .max(0.0);
-    let available = before_space.max(after_space);
+    let available = if outer_panel.is_none() {
+        before_space.max(after_space)
+    } else if before {
+        before_space
+    } else {
+        after_space
+    };
     let panel_width = panel_width.min(if vertical { available } else { work[2] });
     let panel_height = panel_height.min(if vertical { work[3] } else { available });
     // Parameters may overlap the image; the primary controls stay beside it.
@@ -784,6 +813,24 @@ mod tests {
         assert!(sides_fit_more.vertical);
         assert_eq!(image_x + image_width + 6.0, bar_x);
         assert_eq!(bar_x + bar_width, sides_fit_more.panel[0]);
+    }
+
+    #[test]
+    fn editor_uses_a_partial_outer_panel_for_full_width_captures() {
+        let layout = editor_layout(
+            Rect {
+                x: 0,
+                y: 150,
+                width: 1920,
+                height: 798,
+            },
+            [0.0, 0.0, 1920.0, 1000.0],
+            1.0,
+        );
+        assert_eq!(layout.window[1] + layout.image[1], 150.0);
+        assert_eq!(layout.toolbar[1] + layout.toolbar[3] + 6.0, layout.image[1]);
+        assert_eq!(layout.panel[1] + layout.panel[3], layout.toolbar[1]);
+        assert_eq!(layout.panel[3], 108.0);
     }
 
     #[test]

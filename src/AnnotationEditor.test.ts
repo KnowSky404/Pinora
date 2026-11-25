@@ -254,6 +254,27 @@ it("moves existing shapes, changes their parameters on double click, and undoes 
   );
 });
 
+it("uses the displayed shape style for new strokes without overwriting the saved default", async () => {
+  const onPreferencesChange = vi.fn();
+  const color = "#2266ff";
+  await render([{ ...rectangle, color, lineWidth: 8 }], {
+    onPreferencesChange,
+  });
+  await pointer("dblclick", 20, 20);
+  const colorInput = settings.querySelector<HTMLInputElement>(
+    '[aria-label="标注颜色"]',
+  )!;
+  expect(colorInput.value).toBe(color);
+  await pointer("pointerdown", 100, 50);
+  await pointer("pointerup", 130, 80);
+  expect(currentAnnotations(editor.current!.history())[1]).toMatchObject({
+    color,
+    lineWidth: 8,
+  });
+  expect(colorInput.value).toBe(DEFAULT_ANNOTATION_PREFERENCES.shapeColor);
+  expect(onPreferencesChange).not.toHaveBeenCalled();
+});
+
 it("reopens text at its original position and cancels a draft without closing the image", async () => {
   const annotation = {
     ...rectangle,
@@ -1014,7 +1035,15 @@ it("rejects oversized step placements and resizes without discarding valid marks
   await setStepSize("24");
   expect(warning()).toContain("请减小字号");
   expect(editor.current!.history()).toBe(validHistory);
-  expect(onPreferencesChange).toHaveBeenLastCalledWith({ stepFontSize: 24 });
+  expect(onPreferencesChange).toHaveBeenCalledExactlyOnceWith({
+    stepFontSize: 12,
+  });
+  await act(async () => button("移动与选择").click());
+  await act(async () => button("步骤标记").click());
+  expect(
+    settings.querySelector<HTMLInputElement>('[aria-label="步骤标记大小"]')!
+      .value,
+  ).toBe("12");
 });
 
 it("refreshes local annotation preferences in place without replacing the editing history", async () => {

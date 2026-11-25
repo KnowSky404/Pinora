@@ -191,18 +191,28 @@ export const AnnotationEditor = forwardRef<
   const selection = selected !== null ? operations[selected] : undefined;
   const styled =
     textEdit?.annotation ?? (selection?.tool === tool ? selection : undefined);
-  const color = textActive
-    ? preferences.textColor
-    : stepActive
-      ? preferences.stepColor
-      : effectActive
-        ? effectColor
-        : preferences.shapeColor;
-  const fontFamily = stepActive
-    ? preferences.stepFontFamily
-    : preferences.fontFamily;
-  const fontSize = stepActive ? preferences.stepFontSize : preferences.fontSize;
-  const lineWidth = effectActive ? effectLineWidth : preferences.lineWidth;
+  const color =
+    styled?.color ??
+    (textActive
+      ? preferences.textColor
+      : stepActive
+        ? preferences.stepColor
+        : effectActive
+          ? effectColor
+          : preferences.shapeColor);
+  const fontFamily =
+    styled?.fontFamily ??
+    (stepActive ? preferences.stepFontFamily : preferences.fontFamily);
+  const fontSize =
+    styled?.fontSize ??
+    (stepActive ? preferences.stepFontSize : preferences.fontSize);
+  const lineWidth =
+    styled?.lineWidth ??
+    (effectActive ? effectLineWidth : preferences.lineWidth);
+  const fontStyle = styled
+    ? (styled.fontStyle ?? "normal")
+    : preferences.fontStyle;
+  const stepStyle = styled?.stepStyle ?? preferences.stepStyle;
 
   const begin = () => {
     if (!session.current) {
@@ -345,9 +355,7 @@ export const AnnotationEditor = forwardRef<
       text: "",
       blockSize,
       ...(effectActive ? { maskShape: effectShape } : {}),
-      ...(textActive && preferences.fontStyle !== "normal"
-        ? { fontStyle: preferences.fontStyle }
-        : {}),
+      ...(textActive && fontStyle !== "normal" ? { fontStyle } : {}),
     };
     if (stepActive) {
       annotation.stepNumber =
@@ -358,7 +366,7 @@ export const AnnotationEditor = forwardRef<
         );
       if (annotation.stepNumber > MAX_STEP_NUMBER)
         throw new Error(`步骤编号最多可到 ${MAX_STEP_NUMBER}。`);
-      annotation.stepStyle = preferences.stepStyle;
+      annotation.stepStyle = stepStyle;
       return fitStep(annotation);
     }
     return annotation;
@@ -378,13 +386,6 @@ export const AnnotationEditor = forwardRef<
     update: Partial<Annotation>,
     preference?: AnnotationPreferencePatch,
   ) => {
-    if (preference) {
-      setPreferenceState((current) => ({
-        ...current,
-        value: { ...current.value, ...preference },
-      }));
-      onPreferencesChange?.(preference);
-    }
     if (textEditRef.current) {
       const editing = {
         ...textEditRef.current,
@@ -401,8 +402,16 @@ export const AnnotationEditor = forwardRef<
           change(next);
         } catch (cause) {
           setError(String(cause));
+          return;
         }
       }
+    }
+    if (preference) {
+      setPreferenceState((current) => ({
+        ...current,
+        value: { ...current.value, ...preference },
+      }));
+      onPreferencesChange?.(preference);
     }
   };
   const chooseSubtool = async (
@@ -973,7 +982,7 @@ export const AnnotationEditor = forwardRef<
                   <input
                     type="color"
                     aria-label={effectActive ? "选区轮廓颜色" : "标注颜色"}
-                    value={styled?.color ?? color}
+                    value={color}
                     disabled={busy}
                     onChange={(event) => {
                       const value = event.target.value;
@@ -1002,7 +1011,7 @@ export const AnnotationEditor = forwardRef<
                       aria-label={effectActive ? "选区轮廓线宽" : "标注线宽"}
                       min={1}
                       max={64}
-                      value={styled?.lineWidth ?? lineWidth}
+                      value={lineWidth}
                       disabled={busy}
                       onChange={(event) => {
                         const value = Math.max(
@@ -1025,7 +1034,7 @@ export const AnnotationEditor = forwardRef<
                   <label title="编号样式">
                     <select
                       aria-label="编号样式"
-                      value={styled?.stepStyle ?? preferences.stepStyle}
+                      value={stepStyle}
                       disabled={busy}
                       onChange={(event) => {
                         const value = event.target.value as StepStyle;
@@ -1045,7 +1054,7 @@ export const AnnotationEditor = forwardRef<
                     <label title="字体">
                       <select
                         aria-label={stepActive ? "步骤标记字体" : "标注字体"}
-                        value={styled?.fontFamily ?? fontFamily}
+                        value={fontFamily}
                         disabled={busy}
                         onChange={(event) => {
                           const value = event.target.value;
@@ -1068,7 +1077,7 @@ export const AnnotationEditor = forwardRef<
                         aria-label={stepActive ? "步骤标记大小" : "标注字号"}
                         min={8}
                         max={256}
-                        value={styled?.fontSize ?? fontSize}
+                        value={fontSize}
                         disabled={busy}
                         onChange={(event) => {
                           const value = Math.max(
@@ -1091,11 +1100,7 @@ export const AnnotationEditor = forwardRef<
                       <label title="字形">
                         <select
                           aria-label="标注字形"
-                          value={
-                            styled
-                              ? (styled.fontStyle ?? "normal")
-                              : preferences.fontStyle
-                          }
+                          value={fontStyle}
                           disabled={busy}
                           onChange={(event) => {
                             const value = event.target.value as FontStyle;
