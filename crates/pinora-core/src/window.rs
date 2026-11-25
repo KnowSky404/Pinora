@@ -148,8 +148,8 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
     let bottom = work[1] + work[3];
     let panel_width = length.min(work[2]);
     let panel_height = (136.0 * units_per_point).round().min(work[3]);
-    // A compact panel needs one control row or room for its widest select.
-    let min_panel_height = thickness;
+    // A compact panel reserves a control row, status text, and a recovery button.
+    let min_panel_height = (96.0 * units_per_point).round();
     let min_panel_width = (142.0 * units_per_point).round();
     enum Side {
         Below,
@@ -831,6 +831,24 @@ mod tests {
         assert_eq!(layout.toolbar[1] + layout.toolbar[3] + 6.0, layout.image[1]);
         assert_eq!(layout.panel[1] + layout.panel[3], layout.toolbar[1]);
         assert_eq!(layout.panel[3], 108.0);
+    }
+
+    #[test]
+    fn editor_reserves_recovery_space_when_the_outer_margin_is_too_short() {
+        let layout = editor_layout(
+            Rect {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 922,
+            },
+            [0.0, 0.0, 1920.0, 1000.0],
+            1.0,
+        );
+        assert_eq!(layout.window[1] + layout.image[1], 0.0);
+        assert_eq!(layout.toolbar[1], 928.0);
+        assert_eq!(layout.panel[1] + layout.panel[3], layout.toolbar[1]);
+        assert_eq!(layout.panel[3], 136.0);
     }
 
     #[test]

@@ -122,6 +122,9 @@ body:has(.image-window) {
   min-height: 0;
   pointer-events: auto;
 }
+.image-options:has(.image-feedback.has-feedback) .annotation-settings-host {
+  overflow: auto;
+}
 .annotation-controls,
 .pin-settings,
 .image-feedback.has-feedback {
@@ -226,9 +229,26 @@ body:has(.image-window) {
 }
 .image-feedback.has-feedback {
   position: static;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 1;
   height: auto;
+  min-height: 0;
+  overflow: auto;
   clip-path: none;
   overflow-wrap: anywhere;
+}
+.image-feedback.has-feedback:has(> button) {
+  min-height: min(60px, 100%);
+}
+.image-feedback.has-feedback > span {
+  min-height: 1.35em;
+  max-height: 4.05em;
+  overflow: auto;
+}
+.image-feedback.has-feedback > button {
+  align-self: flex-start;
+  flex-shrink: 0;
 }
 .pin-error {
   position: absolute;
