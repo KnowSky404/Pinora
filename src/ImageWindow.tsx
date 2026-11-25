@@ -155,7 +155,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [annotationControls, setAnnotationControls] =
     useState<HTMLDivElement | null>(null);
   const annotations = useRef<AnnotationHandle>(null);
-  const preferenceSaves = useRef<Promise<void> | null>(null);
+  const preferenceSaves = useRef<Promise<string | null> | null>(null);
   const pendingPreferences = useRef<AnnotationPreferencePatch | null>(null);
   const retiredHistory = useRef<
     { imageId: string; history: AnnotationHistory } | undefined
@@ -279,6 +279,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     (patch: AnnotationPreferencePatch) => {
       pendingPreferences.current = { ...pendingPreferences.current, ...patch };
       preferenceSaves.current ??= Promise.resolve().then(async () => {
+        let failure = null;
         while (pendingPreferences.current) {
           const updates = Object.entries(pendingPreferences.current).map(
             ([field, value]) => ({ [field]: value }),
@@ -292,10 +293,12 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             if (warning && mounted.current)
               setError(`标注偏好已保存：${warning}`);
           } catch (cause) {
-            if (mounted.current) setError(`无法保存标注偏好：${String(cause)}`);
+            failure = `无法保存标注偏好：${String(cause)}`;
+            if (mounted.current) setError(failure);
           }
         }
         preferenceSaves.current = null;
+        return failure;
       });
     },
     [],
@@ -332,9 +335,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     (skipCopy = false) =>
       void run(async () => {
         const requestedId = currentId.current;
+        const preferenceFailure = await preferenceSaves.current;
+        if (!mounted.current || currentId.current !== requestedId) return;
+        if (preferenceFailure)
+          throw new Error(`${preferenceFailure}。再次完成可关闭窗口。`);
         try {
-          await preferenceSaves.current;
-          if (!mounted.current || currentId.current !== requestedId) return;
           if (!pinned && !skipCopy) await flushAnnotations();
           if (pinned) await invoke("close_image");
           else

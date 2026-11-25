@@ -485,12 +485,16 @@ export function SelectionOverlay({
         const active = current.current;
         if (
           locked ||
-          (active.dragging
-            ? event.pointerId !== dragPointer.current
-            : active.anchor && (active.adjusting || !keyboardAnchor.current))
+          (active.dragging && event.pointerId !== dragPointer.current)
         )
           return;
         if (keyboardCursorVisible) setKeyboardCursor(false);
+        if (
+          !active.dragging &&
+          active.anchor &&
+          (active.adjusting || !keyboardAnchor.current)
+        )
+          return;
         skipDetection(event.altKey);
         const point = fromPointer(event);
         const origin = moveOrigin.current;

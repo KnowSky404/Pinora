@@ -182,6 +182,8 @@ export const AnnotationEditor = forwardRef<
     tool === "rectangle" ||
     tool === "ellipse";
   const effectActive = tool === "mosaic" || tool === "blur";
+  const shapeArmed = shapeActive && activeTool === tool;
+  const effectArmed = effectActive && activeTool === tool;
   const stepActive = tool === "step";
   const textActive = tool === "text";
   const selection = selected !== null ? operations[selected] : undefined;
@@ -856,7 +858,7 @@ export const AnnotationEditor = forwardRef<
               label="移动与选择"
               path="m12 2 3 3h-2v6h6V9l3 3-3 3v-2h-6v6h2l-3 3-3-3h2v-6H5v2l-3-3 3-3v2h6V5H9z"
               disabled={busy}
-              aria-pressed={tool === "move"}
+              aria-pressed={activeTool === "move"}
               onClick={() => {
                 finishText();
                 setTool("move");
@@ -866,7 +868,7 @@ export const AnnotationEditor = forwardRef<
             <IconButton
               {...captureActions.text}
               disabled={busy}
-              aria-pressed={tool === "text"}
+              aria-pressed={activeTool === "text"}
               aria-expanded={tool === "text"}
               onClick={() => activate(activeTool === "text" ? "move" : "text")}
             />
@@ -879,31 +881,23 @@ export const AnnotationEditor = forwardRef<
                 )![2]
               }
               disabled={busy}
-              aria-pressed={shapeActive}
+              aria-pressed={shapeArmed}
               aria-expanded={shapeActive}
-              onClick={() =>
-                activate(
-                  shapeActive && activeTool !== "move" ? "move" : "shape",
-                )
-              }
+              onClick={() => activate(shapeArmed ? "move" : "shape")}
             />
             <IconButton
               {...captureActions.step}
               disabled={busy}
-              aria-pressed={stepActive}
+              aria-pressed={activeTool === "step"}
               aria-expanded={stepActive}
               onClick={() => activate(activeTool === "step" ? "move" : "step")}
             />
             <IconButton
               {...captureActions.redact}
               disabled={busy}
-              aria-pressed={effectActive}
+              aria-pressed={effectArmed}
               aria-expanded={effectActive}
-              onClick={() =>
-                activate(
-                  effectActive && activeTool !== "move" ? "move" : effect,
-                )
-              }
+              onClick={() => activate(effectArmed ? "move" : effect)}
             />
             <IconButton
               label="撤销标注"

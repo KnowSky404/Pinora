@@ -770,6 +770,29 @@ it("shows the stored shape without authorizing edits and remembers only explicit
 });
 
 it.each([
+  ["shape", "形状"],
+  ["text", "文字"],
+  ["step", "步骤标记"],
+  ["redact", "打码"],
+] as const)(
+  "reports the passive %s menu as expanded while the move tool remains pressed",
+  async (defaultMenu, label) => {
+    await render([], {
+      preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, defaultMenu },
+    });
+    const menu = button(label);
+    const move = button("移动与选择");
+    expect(menu.getAttribute("aria-expanded")).toBe("true");
+    expect(menu.getAttribute("aria-pressed")).toBe("false");
+    expect(move.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => menu.click());
+    expect(menu.getAttribute("aria-expanded")).toBe("true");
+    expect(menu.getAttribute("aria-pressed")).toBe("true");
+    expect(move.getAttribute("aria-pressed")).toBe("false");
+  },
+);
+
+it.each([
   ["shape", "方框"],
   ["redact", "模糊"],
 ] as const)(

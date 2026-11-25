@@ -498,6 +498,24 @@ it("switches cursor mode when input changes from keyboard to pointer", async () 
   expect(surface.dataset.keyboardCursor).toBe("false");
 });
 
+it("restores the pointer after keyboard correction of a zero-height drag", async () => {
+  await mount();
+  await pointer("pointerdown", 50, 20);
+  await pointer("pointerup", 110, 20);
+  await key("ArrowDown");
+  expect(surface.dataset.keyboardCursor).toBe("true");
+
+  await pointer("pointermove", 150, 70);
+  expect(surface.dataset.keyboardCursor).toBe("false");
+  expect(container.querySelector(".selection-cursor")).toBeNull();
+  await key("Enter");
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -5, y: 2 },
+    { x: 1, y: 3 },
+  );
+});
+
 it("rejects keyboard selections in desktop gaps and supports Escape", async () => {
   await mount({ x: 0, y: 2 });
   expect(

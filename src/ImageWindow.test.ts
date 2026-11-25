@@ -598,6 +598,35 @@ it("coalesces pending style changes and waits for them when closing a busy pin f
   expect(native.invoke).toHaveBeenCalledWith("close_image");
 });
 
+it("keeps the editor open to show a style save failure during Done", async () => {
+  let rejectSave!: (error: Error) => void;
+  native.invoke.mockImplementation((command: string) => {
+    if (command === "save_annotation_preferences")
+      return new Promise((_, reject) => {
+        rejectSave = reject;
+      });
+    return Promise.resolve(command === "image_init" ? image : undefined);
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await act(async () => button("方框").click());
+  await act(async () => button("完成").click());
+  await act(async () => rejectSave(new Error("settings write failed")));
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "settings write failed",
+  );
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "close_image",
+    expect.anything(),
+  );
+  await act(async () => button("完成").click());
+  expect(native.invoke).toHaveBeenCalledWith("close_image", {
+    imageId: "1",
+    skipCopy: false,
+  });
+});
+
 it("zooms only pins and coalesces wheel movement while native resizing is pending", async () => {
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: true })),
