@@ -1,0 +1,6 @@
+{
+  "version": "../package.json",
+  "bundle": {
+    "targets": ["nsis"]
+  }
+}
