@@ -646,6 +646,10 @@ pub fn prepare_editor(
             .initial_action
             .lock()
             .map_err(|_| "Editor action unavailable")?;
+        let _idle = state
+            .editor_idle
+            .lock()
+            .map_err(|_| "Editor memory unavailable")?;
         state.editor_pending.store(generation, Ordering::Release);
         if let Err(error) = start_editor_watchdog(app) {
             state.editor_pending.store(0, Ordering::Release);
@@ -659,6 +663,9 @@ pub fn prepare_editor(
         }) {
             documents.remove("editor");
         }
+        // Reserve the accepted editor's first response before another capture operation can run.
+        let reservation = state.editor_view_bytes.load(Ordering::Acquire) + peak;
+        reserve_editor_response(&state, generation, peak, reservation);
         state.editor_generation.store(generation, Ordering::Release);
         *editor_bounds = bounds;
         *initial_action = action;
@@ -981,6 +988,19 @@ fn editor_load_memory(image: &CapturedImage) -> Result<(u64, u64), String> {
     Ok((steady, peak))
 }
 
+// The caller holds editor_idle so a retirement or delivery acknowledgement cannot overlap.
+fn reserve_editor_response(windows: &ImageWindows, generation: u64, bytes: u64, reservation: u64) {
+    windows
+        .editor_response_bytes
+        .store(bytes, Ordering::Release);
+    windows
+        .editor_response_generation
+        .store(generation, Ordering::Release);
+    windows
+        .editor_view_bytes
+        .store(reservation, Ordering::Release);
+}
+
 fn settle_editor_view(windows: &ImageWindows, generation: u64) -> Result<(), String> {
     let idle = windows
         .editor_idle
@@ -1107,15 +1127,7 @@ pub async fn image_init(
                     {
                         return Err("Capture memory budget exceeded".into());
                     }
-                    windows
-                        .editor_response_bytes
-                        .store(bytes, Ordering::Release);
-                    windows
-                        .editor_response_generation
-                        .store(generation, Ordering::Release);
-                    windows
-                        .editor_view_bytes
-                        .store(reservation, Ordering::Release);
+                    reserve_editor_response(&windows, generation, bytes, reservation);
                 }
                 let response = CaptureResponse {
                     display_id: match image.source {
@@ -1422,7 +1434,35 @@ fn validate_editor_generation(generation: u64, image_id: Option<&str>) -> Result
 
 #[cfg(test)]
 mod tests {
-    use super::{validate_editor_generation, watchdog_should_restore};
+    use super::{
+        reserve_editor_response, settle_editor_view, validate_editor_generation,
+        watchdog_should_restore, EditorRetirement, ImageWindows, Ordering,
+    };
+
+    #[test]
+    fn pending_editor_preserves_peak_until_the_response_is_consumed() {
+        let windows = ImageWindows::default();
+        windows.editor_generation.store(2, Ordering::Release);
+        {
+            let mut idle = windows.editor_idle.lock().unwrap();
+            *idle = Some(EditorRetirement {
+                generation: 2,
+                bytes: 12,
+                reload_on_release: false,
+            });
+            reserve_editor_response(&windows, 2, 40, 52);
+        }
+        settle_editor_view(&windows, 2).unwrap();
+        assert_eq!(windows.editor_view_bytes.load(Ordering::Acquire), 52);
+        {
+            let _idle = windows.editor_idle.lock().unwrap();
+            reserve_editor_response(&windows, 2, 24, 52);
+        }
+        settle_editor_view(&windows, 1).unwrap();
+        assert_eq!(windows.editor_view_bytes.load(Ordering::Acquire), 52);
+        settle_editor_view(&windows, 2).unwrap();
+        assert_eq!(windows.editor_view_bytes.load(Ordering::Acquire), 36);
+    }
 
     #[test]
     fn stale_editor_generation_cannot_close_or_show_new_image() {

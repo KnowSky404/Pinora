@@ -159,6 +159,7 @@ pub async fn copy_preview(
                     return Err("当前截图已更新。".into());
                 }
             }
+            crate::selection::wait_for_clear(&app)?;
             crate::image_window::release_closed_editor(&app)?;
         }
         copy_image(&window, &image)?;
