@@ -552,7 +552,7 @@ it("refreshes the saved annotation menu when a pin toolbar is reopened", async (
   ).toBe("48");
 });
 
-it("waits for output and every pending style change before closing a pin from the OS", async () => {
+it("coalesces pending style changes and waits for them when closing a busy pin from the OS", async () => {
   const saves: (() => void)[] = [];
   let finishCopy!: () => void;
   native.invoke.mockImplementation((command: string) => {
@@ -573,6 +573,7 @@ it("waits for output and every pending style change before closing a pin from th
     ),
   );
   await act(async () => button("方框").click());
+  await act(async () => button("直线").click());
   await act(async () => button("椭圆").click());
   await act(async () =>
     container.firstElementChild?.dispatchEvent(

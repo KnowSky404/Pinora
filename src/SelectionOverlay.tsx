@@ -115,6 +115,7 @@ export function SelectionOverlay({
     adjusting: false,
   }));
   const current = useRef(state);
+  const keyboardAnchor = useRef(false);
   const dragPointer = useRef<number | null>(null);
   const redrawing = useRef(false);
   const moveOrigin = useRef<{ pointer: Point; area: DesktopRect } | null>(null);
@@ -409,6 +410,7 @@ export function SelectionOverlay({
 
   function reselect() {
     moveOrigin.current = null;
+    keyboardAnchor.current = false;
     setKeyboardCursor(false);
     surface.current?.focus();
     update({
@@ -454,6 +456,7 @@ export function SelectionOverlay({
       }
       onPointerDown={(event) => {
         if (locked || event.button !== 0 || current.current.dragging) return;
+        keyboardAnchor.current = false;
         setKeyboardCursor(false);
         const point = fromPointer(event);
         const active = current.current;
@@ -479,11 +482,12 @@ export function SelectionOverlay({
         });
       }}
       onPointerMove={(event) => {
+        const active = current.current;
         if (
           locked ||
-          (current.current.dragging
+          (active.dragging
             ? event.pointerId !== dragPointer.current
-            : current.current.anchor)
+            : active.anchor && (active.adjusting || !keyboardAnchor.current))
         )
           return;
         if (keyboardCursorVisible) setKeyboardCursor(false);
@@ -495,7 +499,7 @@ export function SelectionOverlay({
               x: point.x - origin.pointer.x,
               y: point.y - origin.pointer.y,
             })
-          : { ...current.current, cursor: point };
+          : { ...active, cursor: point };
         if (pointerFrame.current === undefined) {
           pointerFrame.current = requestAnimationFrame(() => {
             pointerFrame.current = undefined;
@@ -626,6 +630,7 @@ export function SelectionOverlay({
           });
         } else if (event.key === " " && !current.current.anchor) {
           event.preventDefault();
+          keyboardAnchor.current = true;
           setKeyboardCursor(true);
           update({ ...current.current, anchor: current.current.cursor });
         } else if (event.key === "Escape") {

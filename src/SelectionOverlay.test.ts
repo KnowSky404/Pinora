@@ -449,9 +449,6 @@ it("keeps keyboard selection across screens and negative coordinates", async () 
   expect(container.querySelector(".selection-cursor")).not.toBeNull();
   await key("ArrowRight", true);
   await key("ArrowDown");
-  await pointer("pointermove", 30, 40);
-  expect(surface.dataset.keyboardCursor).toBe("true");
-  expect(container.querySelector(".selection-cursor")).not.toBeNull();
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
     "-5, 1；10 × 1",
   );
@@ -462,6 +459,26 @@ it("keeps keyboard selection across screens and negative coordinates", async () 
   expect(confirm).toHaveBeenCalledExactlyOnceWith(
     { x: -5, y: 1 },
     { x: 5, y: 2 },
+  );
+});
+
+it("lets the pointer update the endpoint of a keyboard-anchored selection", async () => {
+  await mount();
+  await key(" ");
+  await key("ArrowRight", true);
+  await pointer("pointermove", 30, 40);
+  expect(surface.dataset.keyboardCursor).toBe("false");
+  expect(container.querySelector(".selection-cursor")).toBeNull();
+  await pointer("pointermove", 140, 60);
+  await flushPointerFrame();
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "-5, 1；9 × 5",
+  );
+  await key("Enter");
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -5, y: 1 },
+    { x: 4, y: 6 },
   );
 });
 

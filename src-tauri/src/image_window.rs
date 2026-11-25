@@ -285,10 +285,18 @@ fn create_surface(app: &AppHandle, label: &str, editor: bool) -> Result<WebviewW
 fn configure_image_events(app: &AppHandle, window: &WebviewWindow, label: &str) {
     let handle = app.clone();
     let label = label.to_owned();
+    let pin_close_requested = AtomicBool::new(false);
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-            api.prevent_close();
-            let _ = handle.emit_to(label.as_str(), "pinora://close-requested", ());
+            let editor = label == "editor";
+            // A repeated system close still works if the pin's WebView stopped responding.
+            if !editor && pin_close_requested.swap(true, Ordering::AcqRel) {
+                return;
+            }
+            let requested = handle.emit_to(label.as_str(), "pinora://close-requested", ());
+            if editor || requested.is_ok() {
+                api.prevent_close();
+            }
         }
         if matches!(event, tauri::WindowEvent::Destroyed) {
             let windows = handle.state::<ImageWindows>();

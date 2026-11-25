@@ -12,6 +12,7 @@ import { captureActions, type CaptureAction } from "./captureActions";
 import type {
   AnnotationDocument,
   AnnotationHistory,
+  AnnotationPreferencePatch,
   AnnotationPreferences,
 } from "./annotation";
 import { invoke } from "@tauri-apps/api/core";
@@ -155,7 +156,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [annotationControls, setAnnotationControls] =
     useState<HTMLDivElement | null>(null);
   const annotations = useRef<AnnotationHandle>(null);
-  const preferenceSaves = useRef(Promise.resolve());
+  const preferenceSaves = useRef<Promise<void> | null>(null);
+  const pendingPreferences = useRef<AnnotationPreferencePatch | null>(null);
   const retiredHistory = useRef<
     { imageId: string; history: AnnotationHistory } | undefined
   >(undefined);
@@ -275,22 +277,27 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   }, []);
 
   const saveAnnotationPreferences = useCallback(
-    (patch: Omit<Partial<AnnotationPreferences>, "defaultMenu">) => {
-      const updates = Object.entries(patch).map(([field, value]) => ({
-        [field]: value,
-      }));
-      preferenceSaves.current = preferenceSaves.current
-        .then(async () => {
-          const warning = await invoke<string | null>(
-            "save_annotation_preferences",
-            { updates },
+    (patch: AnnotationPreferencePatch) => {
+      pendingPreferences.current = { ...pendingPreferences.current, ...patch };
+      preferenceSaves.current ??= Promise.resolve().then(async () => {
+        while (pendingPreferences.current) {
+          const updates = Object.entries(pendingPreferences.current).map(
+            ([field, value]) => ({ [field]: value }),
           );
-          if (warning && mounted.current)
-            setError(`标注偏好已保存：${warning}`);
-        })
-        .catch((cause: unknown) => {
-          if (mounted.current) setError(`无法保存标注偏好：${String(cause)}`);
-        });
+          pendingPreferences.current = null;
+          try {
+            const warning = await invoke<string | null>(
+              "save_annotation_preferences",
+              { updates },
+            );
+            if (warning && mounted.current)
+              setError(`标注偏好已保存：${warning}`);
+          } catch (cause) {
+            if (mounted.current) setError(`无法保存标注偏好：${String(cause)}`);
+          }
+        }
+        preferenceSaves.current = null;
+      });
     },
     [],
   );
