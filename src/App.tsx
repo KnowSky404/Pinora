@@ -169,6 +169,9 @@ export function App() {
         ++copyFailureSequence.current;
         setCopyRetry(payload);
       }),
+      listen<string>("pinora://capture-copy-recovered", ({ payload }) => {
+        setCopyRetry((retry) => (retry === payload ? undefined : retry));
+      }),
       listen<string>("pinora://window-error", (event) =>
         setError(event.payload),
       ),

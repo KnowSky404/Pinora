@@ -54,13 +54,28 @@ pub(crate) fn copy_captured_pixels(
 ) -> Result<(), String> {
     check_copy_budget(image, rgba.len(), rgba.capacity(), retained)?;
     #[cfg(target_os = "windows")]
-    {
-        write_windows_capture(app, image, &rgba)
-    }
+    write_windows_capture(app, image, &rgba)?;
     #[cfg(not(target_os = "windows"))]
-    {
-        write_clipboard(app, image, rgba)
+    write_clipboard(app, image, rgba)?;
+
+    let capture = app.state::<CaptureState>();
+    let recovered = capture.failed_copy.lock().ok().and_then(|mut failed| {
+        let (revision, target) = failed.as_ref()?;
+        if !std::ptr::eq(target.as_ptr(), image) {
+            return None;
+        }
+        let revision = *revision;
+        *failed = None;
+        Some(revision)
+    });
+    if let Some(revision) = recovered {
+        let _ = app.emit_to(
+            "main",
+            "pinora://capture-copy-recovered",
+            revision.to_string(),
+        );
     }
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]
@@ -77,15 +92,15 @@ fn write_windows_capture(
             Foundation::{GlobalFree, HANDLE, HGLOBAL},
             System::{
                 DataExchange::SetClipboardData,
-                Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE},
+                Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GHND},
             },
         },
     };
 
     fn clipboard_memory(bytes: &[u8]) -> Result<ScopeGuard<HGLOBAL, impl FnOnce(HGLOBAL)>, String> {
-        // The guard frees the memory unless Windows accepts ownership.
-        let memory = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len()) }
-            .map_err(|error| error.to_string())?;
+        // Clipboard clients can read beyond the payload if Windows rounds up the block.
+        let memory =
+            unsafe { GlobalAlloc(GHND, bytes.len()) }.map_err(|error| error.to_string())?;
         let memory = guard(memory, |memory| {
             let _ = unsafe { GlobalFree(Some(memory)) };
         });
@@ -111,7 +126,7 @@ fn write_windows_capture(
     let hwnd = owner.hwnd().map_err(|error| error.to_string())?;
     let _clipboard = Clipboard::new_attempts_for(hwnd.0, 10).map_err(|error| error.to_string())?;
     raw::empty().map_err(|error| error.to_string())?;
-    // The clipboard is open and both unlocked buffers were allocated with GMEM_MOVEABLE.
+    // The clipboard is open and both unlocked buffers were allocated with GHND.
     unsafe { SetClipboardData(png.get(), Some(HANDLE(png_memory.0))) }
         .map_err(|error| error.to_string())?;
     let _ = ScopeGuard::into_inner(png_memory);

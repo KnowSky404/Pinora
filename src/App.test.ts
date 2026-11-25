@@ -144,6 +144,22 @@ it("retries a failed automatic copy from the main window without loading the edi
   expect(container.textContent).toContain("已复制图片");
 });
 
+it("clears a retry notice only when that capture is copied elsewhere", async () => {
+  desktop.invoke.mockResolvedValue(undefined);
+  await act(async () => root.render(createElement(App)));
+  await act(async () =>
+    events.listeners.get("pinora://capture-copy-failed")?.({ payload: "8" }),
+  );
+  await act(async () =>
+    events.listeners.get("pinora://capture-copy-recovered")?.({ payload: "7" }),
+  );
+  expect(container.textContent).toContain("重试复制截图");
+  await act(async () =>
+    events.listeners.get("pinora://capture-copy-recovered")?.({ payload: "8" }),
+  );
+  expect(container.textContent).not.toContain("重试复制截图");
+});
+
 describe("capture preview", () => {
   it("keeps screenshot content and output controls out of the main menu", async () => {
     desktop.invoke.mockImplementation((command: string) =>
