@@ -10,6 +10,7 @@ fn main() {
             "close_ocr",
             "recognize_text",
             "copy_text",
+            "note_ocr_browser_copy",
             "image_zoom",
             "image_prepare",
             "set_image_toolbar",

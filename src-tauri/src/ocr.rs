@@ -345,6 +345,9 @@ pub async fn recognize_text(window: WebviewWindow) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn copy_text(window: WebviewWindow, text: String) -> Result<(), String> {
+    if text.len() > pinora_core::ocr::MAX_OCR_TEXT_BYTES {
+        return Err("文字较长，请在结果框中选中文本并使用系统复制。".into());
+    }
     let session = with_session(&window, |session| {
         session.copy.begin()?;
         Ok::<_, &str>(session.clone())
@@ -368,19 +371,36 @@ pub async fn copy_text(window: WebviewWindow, text: String) -> Result<(), String
         {
             return Err("剪贴板已被其他程序修改，请重试复制文字。".into());
         }
-        if session.source == "editor" {
-            if let Some(generation) = editor_generation(session.image_id.as_deref()) {
-                window
-                    .state::<OcrState>()
-                    .copied_editor
-                    .store(generation, Ordering::Release);
-            }
-        }
+        mark_editor_copy(window, &session);
         pending.copied = true;
         Ok(())
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn note_ocr_browser_copy(window: WebviewWindow) -> Result<(), String> {
+    let session = session_for(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _clipboard = crate::output::lock_clipboard()?;
+        // The webview handles the copy event. This only records the editor generation.
+        mark_editor_copy(&window, &session);
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn mark_editor_copy(window: &WebviewWindow, session: &OcrSession) {
+    if session.source == "editor" {
+        if let Some(generation) = editor_generation(session.image_id.as_deref()) {
+            window
+                .state::<OcrState>()
+                .copied_editor
+                .store(generation, Ordering::Release);
+        }
+    }
 }
 
 fn editor_generation(image_id: Option<&str>) -> Option<u64> {

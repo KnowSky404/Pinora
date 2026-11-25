@@ -90,6 +90,41 @@ it("recognizes once on mount and copies edited multiline text from the separate 
   });
 });
 
+it("leaves oversized edited selections to system copy without sending the text", async () => {
+  native.invoke.mockResolvedValueOnce("初始识别结果");
+  await act(async () => root.render(createElement(OcrWindow)));
+  const text = host.querySelector("textarea")!;
+  const longText = "字".repeat(90_000);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )!.set!.call(text, longText);
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  await click("复制文字");
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+    "选中文本",
+  );
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "copy_text",
+    expect.anything(),
+  );
+
+  await act(async () => {
+    text.setSelectionRange(0, longText.length);
+    const event = new Event("copy", { bubbles: true, cancelable: true });
+    text.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+  expect(native.invoke).toHaveBeenLastCalledWith("note_ocr_browser_copy");
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "copy_text",
+    expect.anything(),
+  );
+});
+
 it("supports retry after recognition and clipboard errors", async () => {
   native.invoke
     .mockRejectedValueOnce("语言组件缺失")

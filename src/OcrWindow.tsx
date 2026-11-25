@@ -9,6 +9,16 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "./ocr-window.css";
 
+const MAX_MANAGED_COPY_BYTES = 256 * 1024;
+
+function exceedsManagedCopyLimit(value: string): boolean {
+  return (
+    value.length > MAX_MANAGED_COPY_BYTES ||
+    (value.length * 3 > MAX_MANAGED_COPY_BYTES &&
+      new TextEncoder().encode(value).byteLength > MAX_MANAGED_COPY_BYTES)
+  );
+}
+
 export function OcrWindow() {
   const [text, setText] = useState("");
   const [status, setStatus] = useState("正在识别…");
@@ -54,6 +64,11 @@ export function OcrWindow() {
 
   async function copy(value = text) {
     if (busy || copying.current || !value) return;
+    if (exceedsManagedCopyLimit(value)) {
+      setStatus("");
+      setError("文字较长，请在结果框中选中文本，再按 Ctrl+C 或 ⌘C 复制。");
+      return;
+    }
     copying.current = true;
     setBusy(true);
     setStatus("");
@@ -128,10 +143,19 @@ export function OcrWindow() {
         value={text}
         onChange={(event) => setText(event.target.value)}
         onCopy={(event) => {
-          event.preventDefault();
           const { selectionStart, selectionEnd } = event.currentTarget;
-          if (selectionStart !== selectionEnd)
-            void copy(text.slice(selectionStart, selectionEnd));
+          if (busy || copying.current || selectionStart === selectionEnd) {
+            event.preventDefault();
+            return;
+          }
+          const selected = text.slice(selectionStart, selectionEnd);
+          if (exceedsManagedCopyLimit(selected)) {
+            setError("");
+            void invoke("note_ocr_browser_copy").catch(() => {});
+            return;
+          }
+          event.preventDefault();
+          void copy(selected);
         }}
       />
       <div className="ocr-feedback">
