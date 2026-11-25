@@ -270,11 +270,12 @@ pub async fn copy_text(window: WebviewWindow, text: String) -> Result<(), String
         session.copy.begin()?;
         Ok::<_, &str>(session.clone())
     })??;
-    let mut pending = PendingCopy {
+    let pending = PendingCopy {
         window,
         copied: false,
     };
     tauri::async_runtime::spawn_blocking(move || {
+        let mut pending = pending;
         let window = &pending.window;
         let capture = window.state::<CaptureState>();
         let recent = window.state::<crate::recent::RecentState>();
