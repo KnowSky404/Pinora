@@ -195,8 +195,19 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
 
   useEffect(() => {
     mounted.current = true;
+    const restoreFocus = () => {
+      const target = surface.current;
+      if (
+        target &&
+        !target.hasAttribute("inert") &&
+        document.activeElement === document.body
+      )
+        target.focus({ preventScroll: true });
+    };
+    window.addEventListener("focus", restoreFocus);
     return () => {
       mounted.current = false;
+      window.removeEventListener("focus", restoreFocus);
     };
   }, []);
 

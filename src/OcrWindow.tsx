@@ -92,10 +92,10 @@ export function OcrWindow() {
         value={text}
         onChange={(event) => setText(event.target.value)}
         onCopy={(event) => {
-          const { selectionStart, selectionEnd } = event.currentTarget;
-          if (busy || selectionStart === selectionEnd) return;
           event.preventDefault();
-          void copy(text.slice(selectionStart, selectionEnd));
+          const { selectionStart, selectionEnd } = event.currentTarget;
+          if (selectionStart !== selectionEnd)
+            void copy(text.slice(selectionStart, selectionEnd));
         }}
       />
       <div className="ocr-feedback">

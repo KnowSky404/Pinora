@@ -93,6 +93,28 @@ it("supports retry after recognition and clipboard errors", async () => {
   );
 });
 
+it("blocks default clipboard writes while retrying recognition", async () => {
+  let finish!: (value: string) => void;
+  native.invoke
+    .mockResolvedValueOnce("识别结果")
+    .mockImplementationOnce(
+      () => new Promise<string>((resolve) => (finish = resolve)),
+    );
+  await act(async () => root.render(createElement(OcrWindow)));
+  await click("重新识别");
+  const text = host.querySelector("textarea")!;
+  expect(text.readOnly).toBe(true);
+  text.setSelectionRange(0, 2);
+  const event = new Event("copy", { bubbles: true, cancelable: true });
+  text.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "copy_text",
+    expect.anything(),
+  );
+  await act(async () => finish("新的结果"));
+});
+
 it("allows Esc to close the result window while recognition is pending", async () => {
   let finish!: (value: string) => void;
   native.invoke.mockImplementation(

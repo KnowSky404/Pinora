@@ -312,10 +312,10 @@ export const AnnotationEditor = forwardRef<
         ? (surface.getContext("2d") ?? undefined)
         : undefined,
     );
+    if (bounds.width > image.width || bounds.height > image.height)
+      throw new Error("步骤标记放不进当前截图，请减小字号或扩大截图范围。");
     const center = (value: number, size: number, span: number) =>
-      size >= span
-        ? span / 2
-        : Math.max(size / 2, Math.min(span - size / 2, value));
+      Math.max(size / 2, Math.min(span - size / 2, value));
     const point = {
       x: center(annotation.start.x, bounds.width, image.width),
       y: center(annotation.start.y, bounds.height, image.height),
@@ -381,9 +381,13 @@ export const AnnotationEditor = forwardRef<
     } else if (selected !== null && styled) {
       const next = [...currentAnnotations(historyRef.current)];
       if (next[selected]) {
-        const updated = { ...next[selected], ...update };
-        next[selected] = updated.tool === "step" ? fitStep(updated) : updated;
-        change(next);
+        try {
+          const updated = { ...next[selected], ...update };
+          next[selected] = updated.tool === "step" ? fitStep(updated) : updated;
+          change(next);
+        } catch (cause) {
+          setError(String(cause));
+        }
       }
     }
   };

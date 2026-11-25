@@ -1839,7 +1839,7 @@ it("constrains parameters beside the actual toolbar after a DPI change", async (
   check();
 });
 
-it("opens the OCR window after the selected image has been handed off", async () => {
+it("opens OCR after selection and restores shortcuts when the editor regains focus", async () => {
   native.invoke.mockImplementation(async (command: string) => {
     if (command === "image_init") return image;
     if (command === "image_ready") return "recognize";
@@ -1857,6 +1857,22 @@ it("opens the OCR window after the selected image has been handed off", async ()
     expect.anything(),
   );
   expect(container.querySelector("textarea")).toBeNull();
+
+  const editor = container.querySelector<HTMLElement>(".image-window")!;
+  editor.blur();
+  expect(document.activeElement).toBe(document.body);
+  window.dispatchEvent(new Event("focus"));
+  expect(document.activeElement).toBe(editor);
+  await act(async () =>
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }),
+    ),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("copy_preview", { imageId: "1" });
+
+  button("保存").focus();
+  window.dispatchEvent(new Event("focus"));
+  expect(document.activeElement).toBe(button("保存"));
 });
 
 it("reports OCR window creation failure on the editor and allows retry", async () => {

@@ -479,7 +479,6 @@ export function SelectionOverlay({
         });
       }}
       onPointerMove={(event) => {
-        if (keyboardCursorVisible) setKeyboardCursor(false);
         if (
           locked ||
           (current.current.dragging
@@ -487,6 +486,7 @@ export function SelectionOverlay({
             : current.current.anchor)
         )
           return;
+        if (keyboardCursorVisible) setKeyboardCursor(false);
         skipDetection(event.altKey);
         const point = fromPointer(event);
         const origin = moveOrigin.current;

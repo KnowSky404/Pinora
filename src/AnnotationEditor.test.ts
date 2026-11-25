@@ -77,20 +77,33 @@ const confirmText = () =>
       }),
     ),
   );
+const setStepSize = (value: string) =>
+  act(async () => {
+    const input = settings.querySelector<HTMLInputElement>(
+      '[aria-label="步骤标记大小"]',
+    )!;
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 const render = async (
   operations: Annotation[] = [],
   options: {
     open?: boolean;
+    height?: number;
     onRequestOpen?: () => Promise<void>;
     preferences?: AnnotationPreferences;
     onPreferencesChange?: (update: AnnotationPreferencePatch) => void;
   } = {},
 ) => {
+  const height = options.height ?? 100;
   await act(async () =>
     root.render(
       createElement(AnnotationEditor, {
         ref: editor,
-        image: { imageId: "1", width: 200, height: 100, pngBase64: "original" },
+        image: { imageId: "1", width: 200, height, pngBase64: "original" },
         source: { current: original },
         controls,
         settingsControls: settings,
@@ -112,9 +125,9 @@ const render = async (
     left: 0,
     top: 0,
     right: 200,
-    bottom: 100,
+    bottom: height,
     width: 200,
-    height: 100,
+    height,
     toJSON: () => ({}),
   });
   await flushFrame();
@@ -893,16 +906,7 @@ it("keeps the full circled outline inside the export after placement, movement, 
     Math.PI * 2,
   );
   await pointer("dblclick", 181, 81);
-  const size = settings.querySelector<HTMLInputElement>(
-    '[aria-label="步骤标记大小"]',
-  )!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!.call(size, "48");
-    size.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await setStepSize("48");
   await act(async () => editor.current!.flush());
   expect(context.ellipse).toHaveBeenLastCalledWith(
     162,
@@ -928,4 +932,33 @@ it("keeps the full circled outline inside the export after placement, movement, 
       },
     }),
   );
+});
+
+it("rejects oversized step placements and resizes without discarding valid marks", async () => {
+  const onPreferencesChange = vi.fn();
+  await render([], {
+    height: 20,
+    preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, stepStyle: "circled" },
+    onPreferencesChange,
+  });
+  const operations = () => currentAnnotations(editor.current!.history());
+  const warning = () => settings.querySelector('[role="alert"]')?.textContent;
+  await act(async () => button("步骤标记").click());
+  await pointer("pointerdown", 40, 10);
+  await pointer("pointerup", 40, 10);
+  expect(warning()).toContain("请减小字号");
+  expect(operations()).toEqual([]);
+
+  await setStepSize("12");
+  await pointer("pointerdown", 40, 10);
+  await pointer("pointerup", 40, 10);
+  expect(warning()).toBeUndefined();
+  expect(operations()).toMatchObject([{ stepNumber: 1, fontSize: 12 }]);
+  await act(async () => button("移动与选择").click());
+  await pointer("dblclick", 40, 10);
+  const validHistory = editor.current!.history();
+  await setStepSize("24");
+  expect(warning()).toContain("请减小字号");
+  expect(editor.current!.history()).toBe(validHistory);
+  expect(onPreferencesChange).toHaveBeenLastCalledWith({ stepFontSize: 24 });
 });

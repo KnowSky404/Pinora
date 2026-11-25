@@ -447,6 +447,9 @@ it("keeps keyboard selection across screens and negative coordinates", async () 
   await key(" ");
   await key("ArrowRight", true);
   await key("ArrowDown");
+  await pointer("pointermove", 30, 40);
+  expect(surface.dataset.keyboardCursor).toBe("true");
+  expect(container.querySelector(".selection-cursor")).not.toBeNull();
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
     "-5, 1；10 × 1",
   );
