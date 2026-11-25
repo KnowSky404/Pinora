@@ -230,7 +230,13 @@ async fn capture_region(
                 .and_then(|()| {
                     image_window::wait_for_editor_release(&app)?;
                     let live = image_window::retained_for_captured_pixels(&app)?;
-                    output::copy_captured_pixels(&app, &image, pixels, live)
+                    output::copy_captured_pixels(
+                        &app,
+                        &image,
+                        pixels,
+                        live,
+                        output::ImageCopy::Standard,
+                    )
                 })
                 .is_err()
         });

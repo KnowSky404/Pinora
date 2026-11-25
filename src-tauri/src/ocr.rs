@@ -345,9 +345,6 @@ pub async fn recognize_text(window: WebviewWindow) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn copy_text(window: WebviewWindow, text: String) -> Result<(), String> {
-    if text.len() > pinora_core::ocr::MAX_OCR_TEXT_BYTES {
-        return Err("文字超出复制限制。".into());
-    }
     let session = with_session(&window, |session| {
         session.copy.begin()?;
         Ok::<_, &str>(session.clone())
@@ -359,9 +356,7 @@ pub async fn copy_text(window: WebviewWindow, text: String) -> Result<(), String
     tauri::async_runtime::spawn_blocking(move || {
         let mut pending = pending;
         let window = &pending.window;
-        let capture = window.state::<CaptureState>();
-        let recent = window.state::<crate::recent::RecentState>();
-        let _guard = recent.replacement_gate(&capture.gate)?;
+        let _clipboard = crate::output::lock_clipboard()?;
         let clipboard = window.app_handle().clipboard();
         clipboard
             .write_text(&text)
@@ -392,19 +387,17 @@ fn editor_generation(image_id: Option<&str>) -> Option<u64> {
     image_id?.parse().ok().filter(|&generation| generation != 0)
 }
 
-pub(crate) fn editor_copied_text(window: &WebviewWindow, image_id: Option<&str>) -> bool {
+pub(crate) fn editor_copied_text(app: &AppHandle, image_id: Option<&str>) -> bool {
     editor_generation(image_id).is_some_and(|generation| {
-        window
-            .state::<OcrState>()
+        app.state::<OcrState>()
             .copied_editor
             .load(Ordering::Acquire)
             == generation
     })
 }
 
-pub(crate) fn editor_copied_image(window: &WebviewWindow) {
-    window
-        .state::<OcrState>()
+pub(crate) fn editor_copied_image(app: &AppHandle) {
+    app.state::<OcrState>()
         .copied_editor
         .store(0, Ordering::Release);
 }

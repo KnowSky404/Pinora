@@ -1750,12 +1750,10 @@ pub async fn close_image(
             return Err("截图窗口已关闭。".into());
         }
         check_editor_generation(&window, image_id.as_deref())?;
-        if !skip_copy.unwrap_or(false)
-            && !crate::ocr::editor_copied_text(&window, image_id.as_deref())
-            && crate::settings::copy_on_complete(window.app_handle())?
-        {
+        if !skip_copy.unwrap_or(false) && crate::settings::copy_on_complete(window.app_handle())? {
             let image = image_for(&window)?;
-            if crate::output::copy_image(&window, &image).is_err() {
+            let mode = crate::output::ImageCopy::EditorComplete(image_id.as_deref());
+            if crate::output::copy_image(&window, &image, mode).is_err() {
                 crate::diagnostics::record("clipboard.auto_copy.failed");
             }
         }
@@ -2312,10 +2310,12 @@ fn clipboard_pin(app: &AppHandle, from_shortcut: bool) -> Result<(), String> {
         }
     }
     let retained = retained_bytes(app)?;
-    let image = app
-        .clipboard()
-        .read_image()
-        .map_err(|error| format!("剪贴板中没有可读取的图片：{error}"))?;
+    let image = {
+        let _clipboard = crate::output::lock_clipboard()?;
+        app.clipboard()
+            .read_image()
+            .map_err(|error| format!("剪贴板中没有可读取的图片：{error}"))?
+    };
     let png = encode_preview_png(image.rgba(), image.width(), image.height(), retained)?;
     pin(
         app,

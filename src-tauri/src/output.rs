@@ -1,4 +1,7 @@
-use std::{io::ErrorKind, sync::atomic::Ordering};
+use std::{
+    io::ErrorKind,
+    sync::{atomic::Ordering, Mutex, MutexGuard},
+};
 
 use pinora_core::{
     capture::CapturedImage,
@@ -14,8 +17,56 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::CaptureState;
 
-pub(crate) fn copy_image(window: &WebviewWindow, image: &CapturedImage) -> Result<(), String> {
+static CLIPBOARD_IO: Mutex<()> = Mutex::new(());
+
+pub(crate) fn lock_clipboard() -> Result<MutexGuard<'static, ()>, String> {
+    CLIPBOARD_IO.lock().map_err(|_| "剪贴板状态不可用。".into())
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ImageCopy<'a> {
+    Standard,
+    EditorExplicit,
+    EditorComplete(Option<&'a str>),
+}
+
+impl ImageCopy<'_> {
+    fn preserves_ocr_text(self, app: &AppHandle) -> bool {
+        match self {
+            Self::EditorComplete(image_id) => crate::ocr::editor_copied_text(app, image_id),
+            _ => false,
+        }
+    }
+
+    fn write(
+        self,
+        app: &AppHandle,
+        write: impl FnOnce() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let _clipboard = lock_clipboard()?;
+        if self.preserves_ocr_text(app) {
+            return Ok(false);
+        }
+        write()?;
+        if matches!(self, Self::EditorExplicit) {
+            crate::ocr::editor_copied_image(app);
+        }
+        Ok(true)
+    }
+}
+
+pub(crate) fn copy_image(
+    window: &WebviewWindow,
+    image: &CapturedImage,
+    mode: ImageCopy<'_>,
+) -> Result<(), String> {
     let app = window.app_handle();
+    if matches!(mode, ImageCopy::EditorComplete(_)) {
+        let _clipboard = lock_clipboard()?;
+        if mode.preserves_ocr_text(app) {
+            return Ok(());
+        }
+    }
     let retained = if window.label().starts_with("pin-") {
         crate::image_window::retained_bytes(app)?
     } else {
@@ -24,7 +75,7 @@ pub(crate) fn copy_image(window: &WebviewWindow, image: &CapturedImage) -> Resul
     let bytes = image.width as usize * image.height as usize * 4;
     check_copy_budget(image, bytes, bytes, retained)?;
     let rgba = decode_captured_pixels(&image.png, image.width, image.height)?;
-    copy_captured_pixels(app, image, rgba, retained)
+    copy_captured_pixels(app, image, rgba, retained, mode)
 }
 
 fn check_copy_budget(
@@ -51,12 +102,16 @@ pub(crate) fn copy_captured_pixels(
     image: &CapturedImage,
     rgba: Vec<u8>,
     retained: u64,
+    mode: ImageCopy<'_>,
 ) -> Result<(), String> {
     check_copy_budget(image, rgba.len(), rgba.capacity(), retained)?;
     #[cfg(target_os = "windows")]
-    write_windows_capture(app, image, &rgba)?;
+    let written = write_windows_capture(app, image, &rgba, mode)?;
     #[cfg(not(target_os = "windows"))]
-    write_clipboard(app, image, rgba)?;
+    let written = write_clipboard(app, image, rgba, mode)?;
+    if !written {
+        return Ok(());
+    }
 
     let capture = app.state::<CaptureState>();
     let recovered = capture.failed_copy.lock().ok().and_then(|mut failed| {
@@ -83,7 +138,8 @@ fn write_windows_capture(
     app: &AppHandle,
     image: &CapturedImage,
     rgba: &[u8],
-) -> Result<(), String> {
+    mode: ImageCopy<'_>,
+) -> Result<bool, String> {
     use clipboard_win::{formats::CF_DIBV5, raw, Clipboard};
     use scopeguard::{guard, ScopeGuard};
     use windows::{
@@ -124,24 +180,34 @@ fn write_windows_capture(
         .get_webview_window("main")
         .ok_or("Main window unavailable")?;
     let hwnd = owner.hwnd().map_err(|error| error.to_string())?;
-    let _clipboard = Clipboard::new_attempts_for(hwnd.0, 10).map_err(|error| error.to_string())?;
-    raw::empty().map_err(|error| error.to_string())?;
-    // The clipboard is open and both unlocked buffers were allocated with GHND.
-    unsafe { SetClipboardData(png.get(), Some(HANDLE(png_memory.0))) }
-        .map_err(|error| error.to_string())?;
-    let _ = ScopeGuard::into_inner(png_memory);
-    unsafe { SetClipboardData(CF_DIBV5, Some(HANDLE(dib_memory.0))) }
-        .map_err(|error| error.to_string())?;
-    let _ = ScopeGuard::into_inner(dib_memory);
-    Ok(())
+    mode.write(app, || {
+        let _clipboard =
+            Clipboard::new_attempts_for(hwnd.0, 10).map_err(|error| error.to_string())?;
+        raw::empty().map_err(|error| error.to_string())?;
+        // The clipboard is open and both unlocked buffers were allocated with GHND.
+        unsafe { SetClipboardData(png.get(), Some(HANDLE(png_memory.0))) }
+            .map_err(|error| error.to_string())?;
+        let _ = ScopeGuard::into_inner(png_memory);
+        unsafe { SetClipboardData(CF_DIBV5, Some(HANDLE(dib_memory.0))) }
+            .map_err(|error| error.to_string())?;
+        let _ = ScopeGuard::into_inner(dib_memory);
+        Ok(())
+    })
 }
 
 #[cfg(not(target_os = "windows"))]
-fn write_clipboard(app: &AppHandle, image: &CapturedImage, rgba: Vec<u8>) -> Result<(), String> {
+fn write_clipboard(
+    app: &AppHandle,
+    image: &CapturedImage,
+    rgba: Vec<u8>,
+    mode: ImageCopy<'_>,
+) -> Result<bool, String> {
     let clipboard_image = tauri::image::Image::new_owned(rgba, image.width, image.height);
-    app.clipboard()
-        .write_image(&clipboard_image)
-        .map_err(|error| error.to_string())
+    mode.write(app, || {
+        app.clipboard()
+            .write_image(&clipboard_image)
+            .map_err(|error| error.to_string())
+    })
 }
 
 #[tauri::command]
@@ -177,11 +243,12 @@ pub async fn copy_preview(
             crate::selection::wait_for_clear(&app)?;
             crate::image_window::release_closed_editor(&app)?;
         }
-        copy_image(&window, &image)?;
-        if window.label() == "editor" {
-            crate::ocr::editor_copied_image(&window);
-        }
-        Ok(())
+        let mode = if window.label() == "editor" {
+            ImageCopy::EditorExplicit
+        } else {
+            ImageCopy::Standard
+        };
+        copy_image(&window, &image, mode)
     })
     .await
     .map_err(|error| error.to_string())?
