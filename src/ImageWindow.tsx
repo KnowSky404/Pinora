@@ -102,27 +102,26 @@ function toolbarStyle(
         ? window.innerWidth - barLeft - barWidth
         : window.innerHeight - barTop - barHeight,
     );
+    const beforeToolbar = vertical
+      ? rect[0] < layout.toolbar[0]
+      : rect[1] < layout.toolbar[1];
+    const available = beforeToolbar ? before : after;
     width = Math.min(
       320,
       rect[2] / pixelRatio,
-      vertical ? Math.max(before, after) : window.innerWidth,
+      vertical ? available : window.innerWidth,
     );
     height = Math.min(
       136,
       rect[3] / pixelRatio,
-      vertical ? window.innerHeight : Math.max(before, after),
+      vertical ? window.innerHeight : available,
     );
-    const extent = vertical ? width : height;
-    const preferBefore = vertical
-      ? rect[0] < layout.toolbar[0]
-      : rect[1] < layout.toolbar[1];
-    const useBefore = (preferBefore && before >= extent) || after < extent;
     if (vertical) {
-      left = useBefore ? barLeft - width : barLeft + barWidth;
+      left = beforeToolbar ? barLeft - width : barLeft + barWidth;
       top = clamp(rect[1] / pixelRatio, window.innerHeight - height);
     } else {
       left = clamp(rect[0] / pixelRatio, window.innerWidth - width);
-      top = useBefore ? barTop - height : barTop + barHeight;
+      top = beforeToolbar ? barTop - height : barTop + barHeight;
     }
   }
   return {

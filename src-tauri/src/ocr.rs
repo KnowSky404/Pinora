@@ -205,16 +205,16 @@ pub async fn recognize_text(window: WebviewWindow) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn copy_text(window: WebviewWindow, text: String) -> Result<(), String> {
+    if text.len() > pinora_core::ocr::MAX_OCR_TEXT_BYTES {
+        return Err("文字超出复制限制。".into());
+    }
+    let session = session_for(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
-        if text.len() > pinora_core::ocr::MAX_OCR_TEXT_BYTES {
-            return Err("文字超出复制限制。".into());
-        }
         let capture = window.state::<CaptureState>();
         let _guard = capture
             .gate
             .try_lock()
             .map_err(|_| "正在处理图片，请稍后重试。")?;
-        let session = session_for(&window)?;
         let clipboard = window.app_handle().clipboard();
         clipboard
             .write_text(&text)

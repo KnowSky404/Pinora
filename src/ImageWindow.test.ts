@@ -1876,6 +1876,35 @@ it("constrains parameters beside the actual toolbar after a DPI change", async (
   check();
 });
 
+it("keeps the native panel side when the viewport rounds down at fractional DPI", async () => {
+  vi.stubGlobal("devicePixelRatio", 1.25);
+  vi.stubGlobal("innerWidth", 352);
+  vi.stubGlobal("innerHeight", 339);
+  native.invoke.mockImplementation(async (command: string) =>
+    command === "image_init"
+      ? {
+          ...image,
+          height: 201,
+          physicalPixels: true,
+          layout: {
+            window: [0, 0, 440, 424],
+            image: [0, 0, 200, 201],
+            toolbar: [0, 209, 440, 45],
+            panel: [0, 254, 440, 170],
+            vertical: false,
+          },
+        }
+      : undefined,
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  const panel = container.querySelector<HTMLElement>(".image-options")!;
+  expect(panel.dataset.placement).toBe("below");
+  expect(parseFloat(panel.style.top)).toBeCloseTo(203.2);
+  expect(parseFloat(panel.style.height)).toBeCloseTo(135.8);
+});
+
 it("opens OCR after selection and restores shortcuts when the editor regains focus", async () => {
   native.invoke.mockImplementation(async (command: string) => {
     if (command === "image_init") return image;

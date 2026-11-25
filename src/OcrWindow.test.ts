@@ -126,6 +126,38 @@ it("blocks default clipboard writes while retrying recognition", async () => {
   await act(async () => finish("新的结果"));
 });
 
+it.each([true, false])(
+  "defers closing during copy (success: %s)",
+  async (succeed) => {
+    let finish!: (error?: string) => void;
+    native.invoke.mockResolvedValueOnce("识别结果").mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          finish = (error) => (error ? reject(error) : resolve());
+        }),
+    );
+    await act(async () => root.render(createElement(OcrWindow)));
+    await click("复制文字");
+    await click("关闭");
+    await act(async () =>
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      ),
+    );
+    expect(native.close).not.toHaveBeenCalled();
+
+    await act(async () => finish(succeed ? undefined : "剪贴板暂不可用"));
+    if (succeed) expect(native.close).toHaveBeenCalledOnce();
+    else {
+      expect(native.close).not.toHaveBeenCalled();
+      expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+        "剪贴板暂不可用",
+      );
+      expect(host.querySelector("textarea")?.value).toBe("识别结果");
+    }
+  },
+);
+
 it("allows Esc to close the result window while recognition is pending", async () => {
   let finish!: (value: string) => void;
   native.invoke.mockImplementation(

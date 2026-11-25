@@ -401,6 +401,23 @@ export const AnnotationEditor = forwardRef<
       }
     }
   };
+  const chooseSubtool = async (
+    next: Exclude<AnnotationTool, "move">,
+    preference?: AnnotationPreferencePatch,
+  ) => {
+    if (activeTool === "move") {
+      try {
+        await begin();
+      } catch (cause) {
+        setError(String(cause));
+        return;
+      }
+    }
+    if (next === "mosaic" || next === "blur") setEffect(next);
+    setTool(next);
+    setError("");
+    updateStyle({ tool: next }, preference);
+  };
 
   useEffect(() => {
     if (!visible) return;
@@ -936,10 +953,7 @@ export const AnnotationEditor = forwardRef<
                     path={path}
                     disabled={busy}
                     aria-pressed={tool === value}
-                    onClick={() => {
-                      setTool(value);
-                      updateStyle({ tool: value }, { shape: value });
-                    }}
+                    onClick={() => chooseSubtool(value, { shape: value })}
                   />
                 ))}
               </div>
@@ -1112,11 +1126,7 @@ export const AnnotationEditor = forwardRef<
                           }
                           disabled={busy}
                           aria-pressed={effect === value}
-                          onClick={() => {
-                            setEffect(value);
-                            setTool(value);
-                            updateStyle({ tool: value });
-                          }}
+                          onClick={() => chooseSubtool(value)}
                         />
                       ))}
                     </div>

@@ -15,6 +15,8 @@ export function OcrWindow() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
   const initialRecognition = useRef<Promise<string> | undefined>(undefined);
+  const copying = useRef(false);
+  const closeAfterCopy = useRef(false);
 
   const applyRecognition = useCallback(
     async (task: Promise<string>, active: () => boolean = () => true) => {
@@ -51,21 +53,32 @@ export function OcrWindow() {
   }
 
   async function copy(value = text) {
-    if (busy || !value) return;
+    if (busy || copying.current || !value) return;
+    copying.current = true;
     setBusy(true);
     setStatus("");
     setError("");
+    let copied = false;
     try {
       await invoke("copy_text", { text: value });
+      copied = true;
       setStatus("已复制文字。");
     } catch (cause) {
       setError(String(cause));
     } finally {
+      copying.current = false;
+      const requestedClose = closeAfterCopy.current;
+      closeAfterCopy.current = false;
       setBusy(false);
+      if (copied && requestedClose) close();
     }
   }
 
   function close() {
+    if (copying.current) {
+      closeAfterCopy.current = true;
+      return;
+    }
     void getCurrentWindow()
       .close()
       .catch((cause: unknown) => setError(String(cause)));

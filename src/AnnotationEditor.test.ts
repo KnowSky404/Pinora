@@ -769,6 +769,36 @@ it("shows the stored shape without authorizing edits and remembers only explicit
   expect(onPreferencesChange).toHaveBeenCalledWith({ shape: "ellipse" });
 });
 
+it.each([
+  ["shape", "方框"],
+  ["redact", "模糊"],
+] as const)(
+  "authorizes an explicit choice in the passive %s menu before drawing",
+  async (defaultMenu, label) => {
+    await render([], {
+      preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, defaultMenu },
+    });
+    const canvas = host.querySelector("canvas")!;
+    expect(canvas.hidden).toBe(true);
+    expect(native.invoke).not.toHaveBeenCalled();
+    let authorize!: () => void;
+    native.invoke.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          authorize = resolve;
+        }),
+    );
+    await act(async () => button(label).click());
+    expect(native.invoke).toHaveBeenCalledExactlyOnceWith("begin_annotations", {
+      imageId: "1",
+    });
+    expect(canvas.hidden).toBe(true);
+    await act(async () => authorize());
+    expect(button(label).getAttribute("aria-pressed")).toBe("true");
+    expect(canvas.hidden).toBe(false);
+  },
+);
+
 it("opens the remembered text style and paints it on the exported image", async () => {
   await render([], {
     preferences: {

@@ -146,36 +146,60 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
     let vertical_size = [thickness.min(work[2]), length.min(work[3])];
     let right = work[0] + work[2];
     let bottom = work[1] + work[3];
-    let (bar_x, bar_y, [bar_width, bar_height], vertical, before) =
-        if y + height + gap + horizontal[1] <= bottom {
-            (
-                x + width - horizontal[0],
-                y + height + gap,
-                horizontal,
-                false,
-                false,
-            )
-        } else if y - gap - horizontal[1] >= work[1] {
-            (
-                x + width - horizontal[0],
-                y - gap - horizontal[1],
-                horizontal,
-                false,
-                true,
-            )
-        } else if x + width + gap + vertical_size[0] <= right {
-            (x + width + gap, y, vertical_size, true, false)
-        } else if x - gap - vertical_size[0] >= work[0] {
-            (x - gap - vertical_size[0], y, vertical_size, true, true)
-        } else {
-            (
-                x + width - horizontal[0],
-                y + height - horizontal[1],
-                horizontal,
-                false,
-                true,
-            )
-        };
+    let panel_width = length.min(work[2]);
+    let panel_height = (136.0 * units_per_point).round().min(work[3]);
+    enum Side {
+        Below,
+        Above,
+        Right,
+        Left,
+    }
+    let margins = [
+        (
+            Side::Below,
+            bottom - y - height - gap,
+            horizontal[1],
+            panel_height,
+        ),
+        (Side::Above, y - work[1] - gap, horizontal[1], panel_height),
+        (
+            Side::Right,
+            right - x - width - gap,
+            vertical_size[0],
+            panel_width,
+        ),
+        (Side::Left, x - work[0] - gap, vertical_size[0], panel_width),
+    ];
+    let side = margins
+        .iter()
+        .find(|(_, space, bar, panel)| *space >= bar + panel)
+        .or_else(|| margins.iter().find(|(_, space, bar, _)| space >= bar))
+        .map(|(side, ..)| side);
+    let (bar_x, bar_y, [bar_width, bar_height], vertical, before) = match side {
+        Some(Side::Below) => (
+            x + width - horizontal[0],
+            y + height + gap,
+            horizontal,
+            false,
+            false,
+        ),
+        Some(Side::Above) => (
+            x + width - horizontal[0],
+            y - gap - horizontal[1],
+            horizontal,
+            false,
+            true,
+        ),
+        Some(Side::Right) => (x + width + gap, y, vertical_size, true, false),
+        Some(Side::Left) => (x - gap - vertical_size[0], y, vertical_size, true, true),
+        None => (
+            x + width - horizontal[0],
+            y + height - horizontal[1],
+            horizontal,
+            false,
+            true,
+        ),
+    };
     let bar_x = bar_x.clamp(work[0], right - bar_width);
     let bar_y = bar_y.clamp(work[1], bottom - bar_height);
     let before_space = if vertical {
@@ -191,13 +215,8 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
     }
     .max(0.0);
     let available = before_space.max(after_space);
-    let panel_width = length
-        .min(work[2])
-        .min(if vertical { available } else { work[2] });
-    let panel_height = (136.0 * units_per_point)
-        .round()
-        .min(work[3])
-        .min(if vertical { work[3] } else { available });
+    let panel_width = panel_width.min(if vertical { available } else { work[2] });
+    let panel_height = panel_height.min(if vertical { work[3] } else { available });
     // Parameters may overlap the image; the primary controls stay beside it.
     let panel_x = if vertical {
         if bar_x + bar_width + panel_width <= right && !before {
@@ -729,6 +748,42 @@ mod tests {
         );
         assert_eq!(bottom.image[1], 178.0);
         assert_eq!(bottom.panel[1] + bottom.panel[3], bottom.toolbar[1]);
+    }
+
+    #[test]
+    fn editor_prefers_a_margin_that_fits_the_toolbar_and_parameters() {
+        let below_only_fits_toolbar = editor_layout(
+            Rect {
+                x: 300,
+                y: 950,
+                width: 80,
+                height: 24,
+            },
+            [0.0, 0.0, 1920.0, 1040.0],
+            1.25,
+        );
+        let [_, image_y, ..] = below_only_fits_toolbar.image;
+        let [_, bar_y, _, bar_height] = below_only_fits_toolbar.toolbar;
+        let [_, panel_y, _, panel_height] = below_only_fits_toolbar.panel;
+        assert_eq!(bar_y + bar_height + 8.0, image_y);
+        assert_eq!(panel_y + panel_height, bar_y);
+        assert_eq!(panel_height, 170.0);
+
+        let sides_fit_more = editor_layout(
+            Rect {
+                x: 50,
+                y: 100,
+                width: 200,
+                height: 160,
+            },
+            [0.0, 0.0, 1024.0, 360.0],
+            1.0,
+        );
+        let [image_x, _, image_width, _] = sides_fit_more.image;
+        let [bar_x, _, bar_width, _] = sides_fit_more.toolbar;
+        assert!(sides_fit_more.vertical);
+        assert_eq!(image_x + image_width + 6.0, bar_x);
+        assert_eq!(bar_x + bar_width, sides_fit_more.panel[0]);
     }
 
     #[test]
