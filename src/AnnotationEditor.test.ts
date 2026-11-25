@@ -858,3 +858,51 @@ it("activates the default step menu on click and preserves numbering through und
     }),
   );
 });
+
+it("keeps the full circled outline inside the exported image when placed or moved against its edges", async () => {
+  await render([], {
+    preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, stepStyle: "circled" },
+  });
+  await act(async () => button("步骤标记").click());
+  await pointer("pointerdown", 0, 0);
+  await pointer("pointerup", 0, 0);
+  await act(async () => editor.current!.flush());
+  expect(context.ellipse).toHaveBeenLastCalledWith(
+    19,
+    19,
+    18,
+    18,
+    0,
+    0,
+    Math.PI * 2,
+  );
+  expect(context.lineWidth).toBe(2);
+
+  await act(async () => button("移动与选择").click());
+  await pointer("pointerdown", 19, 19);
+  await pointer("pointermove", 200, 100);
+  await pointer("pointerup", 200, 100);
+  await act(async () => editor.current!.flush());
+  expect(context.ellipse).toHaveBeenLastCalledWith(
+    181,
+    81,
+    18,
+    18,
+    0,
+    0,
+    Math.PI * 2,
+  );
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "commit_annotations",
+    expect.objectContaining({
+      document: {
+        operations: [
+          expect.objectContaining({
+            start: { x: 181, y: 81 },
+            stepStyle: "circled",
+          }),
+        ],
+      },
+    }),
+  );
+});

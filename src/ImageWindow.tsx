@@ -312,6 +312,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         const requestedId = currentId.current;
         try {
           await preferenceSaves.current;
+          if (!mounted.current || currentId.current !== requestedId) return;
           if (!pinned && !skipCopy) await flushAnnotations();
           if (pinned) await invoke("close_image");
           else
@@ -803,11 +804,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       "pinora://preview-changed",
       (event) => void load(event?.payload ?? undefined),
     );
-    const unlistenClose = pinned
-      ? undefined
-      : listen("pinora://close-requested", () => {
-          if (!readyInFlight.current.size) close();
-        });
+    const unlistenClose = listen("pinora://close-requested", () => {
+      if (pinned || !readyInFlight.current.size) close();
+    });
     const unlistenReplacement = pinned
       ? undefined
       : listen<[string, string]>(
@@ -866,7 +865,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       : listen("pinora://recent-changed", () =>
           refreshRecent(currentId.current),
         );
-    void unlistenClose?.catch((cause: unknown) => {
+    void unlistenClose.catch((cause: unknown) => {
       if (active) setError(String(cause));
     });
     void unlistenReplacement?.catch((cause: unknown) => {
@@ -888,7 +887,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       active = false;
       feedbackRequests.current++;
       void unlisten.then((stop) => stop()).catch(() => {});
-      void unlistenClose?.then((stop) => stop()).catch(() => {});
+      void unlistenClose.then((stop) => stop()).catch(() => {});
       void unlistenRecent?.then((stop) => stop()).catch(() => {});
       void unlistenPin?.then((stop) => stop()).catch(() => {});
       void unlistenReplacement?.then((stop) => stop()).catch(() => {});

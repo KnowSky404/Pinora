@@ -1,10 +1,11 @@
 use std::sync::{
     atomic::{AtomicU64, Ordering},
-    Mutex,
+    Arc, Mutex, Weak,
 };
 
 use crate::{image_window, CaptureState};
-use tauri::{Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use pinora_core::{capture::CapturedImage, composition::MAX_SESSION_BYTES};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 #[derive(Clone)]
@@ -12,6 +13,17 @@ struct OcrSession {
     label: String,
     source: String,
     image_id: Option<String>,
+    image: Weak<CapturedImage>,
+}
+
+impl OcrSession {
+    fn check_image(&self, image: &Arc<CapturedImage>) -> Result<(), String> {
+        if std::ptr::eq(self.image.as_ptr(), Arc::as_ptr(image)) {
+            Ok(())
+        } else {
+            Err("原图已更新，请从图片重新打开文字识别。".into())
+        }
+    }
 }
 
 #[derive(Default)]
@@ -19,6 +31,21 @@ pub(crate) struct OcrState {
     next: AtomicU64,
     session: Mutex<Option<OcrSession>>,
     copied_editor: AtomicU64,
+    reserved_bytes: AtomicU64,
+}
+
+struct OcrBudget<'a>(&'a AtomicU64);
+
+impl Drop for OcrBudget<'_> {
+    fn drop(&mut self) {
+        self.0.store(0, Ordering::Release);
+    }
+}
+
+pub(crate) fn reserved_bytes(app: &AppHandle) -> u64 {
+    app.state::<OcrState>()
+        .reserved_bytes
+        .load(Ordering::Acquire)
 }
 
 fn session_for(window: &WebviewWindow) -> Result<OcrSession, String> {
@@ -61,7 +88,7 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
         if window.label() == "editor" {
             image_window::check_editor_generation(&window, image_id.as_deref())?;
         }
-        image_window::image_for(&window)?;
+        let image = image_window::image_for(&window)?;
 
         let state = app.state::<OcrState>();
         let label = format!("ocr-{}", state.next.fetch_add(1, Ordering::Relaxed));
@@ -73,6 +100,7 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
                 label: label.clone(),
                 source: window.label().to_owned(),
                 image_id,
+                image: Arc::downgrade(&image),
             });
 
         let open = || -> tauri::Result<()> {
@@ -137,20 +165,33 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
 pub async fn recognize_text(window: WebviewWindow) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = window.app_handle();
-        let state = app.state::<CaptureState>();
+        let capture = app.state::<CaptureState>();
         let recent = app.state::<crate::recent::RecentState>();
-        let _guard = recent.replacement_gate(&state.gate)?;
-        let session = session_for(&window)?;
-        let source = source_for(&window, &session)?;
-        let image = image_window::image_for(&source)?;
-        pinora_core::ocr::validate_dimensions(image.width, image.height)?;
-        let retained = image_window::retained_bytes(app)?;
-        let cost = u64::from(image.width) * u64::from(image.height) * 16 + image.png.len() as u64;
-        if retained.saturating_add(cost) > pinora_core::composition::MAX_SESSION_BYTES {
-            return Err("识别内存不足，请关闭部分贴图或缩小区域。".into());
-        }
+        let ocr = app.state::<OcrState>();
+        let (_budget, image) = {
+            let _gate = recent.replacement_gate(&capture.gate)?;
+            let session = session_for(&window)?;
+            let source = source_for(&window, &session)?;
+            let image = image_window::image_for(&source)?;
+            session.check_image(&image)?;
+            pinora_core::ocr::validate_dimensions(image.width, image.height)?;
+            if ocr.reserved_bytes.load(Ordering::Acquire) != 0 {
+                return Err("上一次文字识别仍在进行，请稍后重试。".into());
+            }
+            let retained = image_window::retained_bytes(app)?;
+            // Charge the source PNG too in case the editor replaces it before OCR finishes.
+            let cost = u64::from(image.width) * u64::from(image.height) * 16
+                + image.png.len() as u64
+                + image.png.capacity() as u64;
+            if retained.saturating_add(cost) > MAX_SESSION_BYTES {
+                return Err("识别内存不足，请关闭部分贴图或缩小区域。".into());
+            }
+            ocr.reserved_bytes.store(cost, Ordering::Release);
+            (OcrBudget(&ocr.reserved_bytes), image)
+        };
         let result = crate::platform::recognize_text(&image)?;
         result.validate(image.width, image.height)?;
+        session_for(&window)?;
         Ok(result.text)
     })
     .await
@@ -213,4 +254,31 @@ pub(crate) fn editor_copied_image(window: &WebviewWindow) {
         .state::<OcrState>()
         .copied_editor
         .store(0, Ordering::Release);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pinora_core::capture::CaptureSource;
+
+    #[test]
+    fn ocr_retry_requires_the_original_image_even_with_the_same_editor_generation() {
+        let snapshot = || {
+            Arc::new(CapturedImage {
+                source: CaptureSource::Region,
+                width: 1,
+                height: 1,
+                png: vec![1],
+            })
+        };
+        let original = snapshot();
+        let session = OcrSession {
+            label: "ocr-0".into(),
+            source: "editor".into(),
+            image_id: Some("1".into()),
+            image: Arc::downgrade(&original),
+        };
+        assert!(session.check_image(&original.clone()).is_ok());
+        assert!(session.check_image(&snapshot()).is_err());
+    }
 }

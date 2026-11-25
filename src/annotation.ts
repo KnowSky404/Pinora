@@ -87,6 +87,10 @@ function stepLabel(annotation: Annotation) {
     : String(number);
 }
 
+function stepOutlineWidth(fontSize: number) {
+  return Math.max(1, fontSize / 12);
+}
+
 export function currentAnnotations(history: AnnotationHistory): Annotation[] {
   return history.snapshots[history.position];
 }
@@ -125,9 +129,10 @@ export function annotationBounds(
     const textWidth =
       context?.measureText(label).width ?? label.length * size * 0.65;
     const circled = annotation.stepStyle === "circled";
-    const height = size * (circled ? 1.5 : 1.2);
+    const outlineWidth = circled ? stepOutlineWidth(size) : 0;
+    const height = size * (circled ? 1.5 : 1.2) + outlineWidth;
     const width = circled
-      ? Math.max(height, textWidth + size * 0.5)
+      ? Math.max(height, textWidth + size * 0.5 + outlineWidth)
       : textWidth;
     return {
       x: annotation.start.x - width / 2,
@@ -409,13 +414,14 @@ export function drawAnnotation(
     context.textBaseline = "middle";
     if (annotation.stepStyle === "circled") {
       const bounds = annotationBounds(annotation, context);
-      context.lineWidth = Math.max(1, annotation.fontSize / 12);
+      const outlineWidth = stepOutlineWidth(annotation.fontSize);
+      context.lineWidth = outlineWidth;
       context.beginPath();
       context.ellipse(
         start.x,
         start.y,
-        bounds.width / 2,
-        bounds.height / 2,
+        (bounds.width - outlineWidth) / 2,
+        (bounds.height - outlineWidth) / 2,
         0,
         0,
         Math.PI * 2,

@@ -182,6 +182,7 @@ fn retained_image_bytes(
     let mut retained = capture.selection_bytes.load(Ordering::Acquire);
     retained = retained
         .checked_add(editor_bytes)
+        .and_then(|bytes| bytes.checked_add(crate::ocr::reserved_bytes(app)))
         .ok_or("Capture memory budget exceeded")?;
     let projected_preview = rollback_preview.or(preview.as_ref());
     if let Some(image) = projected_preview.filter(|_| include_preview) {
@@ -286,10 +287,8 @@ fn configure_image_events(app: &AppHandle, window: &WebviewWindow, label: &str) 
     let label = label.to_owned();
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-            if label == "editor" {
-                api.prevent_close();
-                let _ = handle.emit_to("editor", "pinora://close-requested", ());
-            }
+            api.prevent_close();
+            let _ = handle.emit_to(label.as_str(), "pinora://close-requested", ());
         }
         if matches!(event, tauri::WindowEvent::Destroyed) {
             let windows = handle.state::<ImageWindows>();

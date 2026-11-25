@@ -516,6 +516,39 @@ it("keeps a pin image-only, drags after movement, and uses the shared toolbar on
   expect(native.invoke).not.toHaveBeenCalledWith("close_image");
 });
 
+it("waits for every pending style change before closing a pin from the OS", async () => {
+  const saves: (() => void)[] = [];
+  native.invoke.mockImplementation((command: string) => {
+    if (command === "save_annotation_preferences")
+      return new Promise<void>((resolve) => saves.push(resolve));
+    return Promise.resolve(command === "image_init" ? image : undefined);
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await act(async () =>
+    container.firstElementChild?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    ),
+  );
+  await act(async () => button("方框").click());
+  await act(async () => button("椭圆").click());
+  await act(async () => events.handlers.get("pinora://close-requested")?.());
+  expect(saves).toHaveLength(1);
+  expect(native.invoke).not.toHaveBeenCalledWith("close_image");
+  await act(async () => saves[0]());
+  expect(saves).toHaveLength(2);
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "save_annotation_preferences",
+    {
+      updates: [{ shape: "ellipse" }],
+    },
+  );
+  expect(native.invoke).not.toHaveBeenCalledWith("close_image");
+  await act(async () => saves[1]());
+  expect(native.invoke).toHaveBeenCalledWith("close_image");
+});
+
 it("zooms only pins and coalesces wheel movement while native resizing is pending", async () => {
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: true })),
