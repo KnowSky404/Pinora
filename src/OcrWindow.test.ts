@@ -90,39 +90,54 @@ it("recognizes once on mount and copies edited multiline text from the separate 
   });
 });
 
-it("leaves oversized edited selections to system copy without sending the text", async () => {
+it("copies edited text above the recognition limit and rejects edits over 1 MiB", async () => {
   native.invoke.mockResolvedValueOnce("初始识别结果");
   await act(async () => root.render(createElement(OcrWindow)));
   const text = host.querySelector("textarea")!;
-  const longText = "字".repeat(90_000);
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value",
-    )!.set!.call(text, longText);
-    text.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-
-  await click("复制文字");
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-    "选中文本",
-  );
-  expect(native.invoke).not.toHaveBeenCalledWith(
-    "copy_text",
-    expect.anything(),
-  );
+  const edit = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )!.set!.call(text, value);
+      text.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const edited = "字".repeat(90_000);
+  await edit(edited);
 
   await act(async () => {
-    text.setSelectionRange(0, longText.length);
+    text.setSelectionRange(0, edited.length);
     const event = new Event("copy", { bubbles: true, cancelable: true });
     text.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(false);
+    expect(event.defaultPrevented).toBe(true);
   });
-  expect(native.invoke).toHaveBeenLastCalledWith("note_ocr_browser_copy");
-  expect(native.invoke).not.toHaveBeenCalledWith(
-    "copy_text",
-    expect.anything(),
-  );
+  expect(native.invoke).toHaveBeenLastCalledWith("copy_text", { text: edited });
+
+  await edit("字".repeat(360_000));
+  expect(text.value).toBe(edited);
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("1 MiB");
+  await click("复制文字");
+  expect(native.invoke).toHaveBeenLastCalledWith("copy_text", { text: edited });
+});
+
+it("cuts a selection only after verifying the clipboard write", async () => {
+  native.invoke
+    .mockResolvedValueOnce("识别结果")
+    .mockRejectedValueOnce("剪贴板暂不可用");
+  await act(async () => root.render(createElement(OcrWindow)));
+  const text = host.querySelector("textarea")!;
+  const cut = () =>
+    act(async () => {
+      text.setSelectionRange(0, 2);
+      const event = new Event("cut", { bubbles: true, cancelable: true });
+      text.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    });
+  await cut();
+  expect(text.value).toBe("识别结果");
+  await cut();
+  expect(native.invoke).toHaveBeenLastCalledWith("copy_text", { text: "识别" });
+  expect(text.value).toBe("结果");
 });
 
 it("supports retry after recognition and clipboard errors", async () => {

@@ -190,7 +190,8 @@ export const AnnotationEditor = forwardRef<
   const textActive = tool === "text";
   const selection = selected !== null ? operations[selected] : undefined;
   const styled =
-    textEdit?.annotation ?? (selection?.tool === tool ? selection : undefined);
+    textEdit?.annotation ??
+    (selection?.tool === activeTool ? selection : undefined);
   const color =
     styled?.color ??
     (textActive
@@ -425,6 +426,7 @@ export const AnnotationEditor = forwardRef<
         setError(String(cause));
         return;
       }
+      setSelected(null);
     }
     if (next === "mosaic" || next === "blur") setEffect(next);
     setTool(next);

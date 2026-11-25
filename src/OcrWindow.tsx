@@ -9,13 +9,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "./ocr-window.css";
 
-const MAX_MANAGED_COPY_BYTES = 256 * 1024;
+const MAX_CLIPBOARD_TEXT_BYTES = 1024 * 1024;
+const TEXT_LIMIT_MESSAGE = "文字超过 1 MiB 上限，请缩短内容后重试。";
 
-function exceedsManagedCopyLimit(value: string): boolean {
+function exceedsTextLimit(value: string): boolean {
   return (
-    value.length > MAX_MANAGED_COPY_BYTES ||
-    (value.length * 3 > MAX_MANAGED_COPY_BYTES &&
-      new TextEncoder().encode(value).byteLength > MAX_MANAGED_COPY_BYTES)
+    value.length > MAX_CLIPBOARD_TEXT_BYTES ||
+    (value.length * 3 > MAX_CLIPBOARD_TEXT_BYTES &&
+      new TextEncoder().encode(value).byteLength > MAX_CLIPBOARD_TEXT_BYTES)
   );
 }
 
@@ -62,11 +63,19 @@ export function OcrWindow() {
     void applyRecognition(invoke<string>("recognize_text"));
   }
 
-  async function copy(value = text) {
+  function edit(value: string) {
+    if (exceedsTextLimit(value)) {
+      setError(TEXT_LIMIT_MESSAGE);
+      return;
+    }
+    setError("");
+    setText(value);
+  }
+
+  async function copy(value = text, onCopied?: () => void) {
     if (busy || copying.current || !value) return;
-    if (exceedsManagedCopyLimit(value)) {
-      setStatus("");
-      setError("文字较长，请在结果框中选中文本，再按 Ctrl+C 或 ⌘C 复制。");
+    if (exceedsTextLimit(value)) {
+      setError(TEXT_LIMIT_MESSAGE);
       return;
     }
     copying.current = true;
@@ -77,6 +86,7 @@ export function OcrWindow() {
     try {
       await invoke("copy_text", { text: value });
       copied = true;
+      onCopied?.();
       setStatus("已复制文字。");
     } catch (cause) {
       setError(String(cause));
@@ -141,21 +151,18 @@ export function OcrWindow() {
         autoFocus
         readOnly={busy}
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => edit(event.target.value)}
         onCopy={(event) => {
-          const { selectionStart, selectionEnd } = event.currentTarget;
-          if (busy || copying.current || selectionStart === selectionEnd) {
-            event.preventDefault();
-            return;
-          }
-          const selected = text.slice(selectionStart, selectionEnd);
-          if (exceedsManagedCopyLimit(selected)) {
-            setError("");
-            void invoke("note_ocr_browser_copy").catch(() => {});
-            return;
-          }
           event.preventDefault();
-          void copy(selected);
+          const { selectionStart, selectionEnd } = event.currentTarget;
+          void copy(text.slice(selectionStart, selectionEnd));
+        }}
+        onCut={(event) => {
+          event.preventDefault();
+          const { selectionStart, selectionEnd } = event.currentTarget;
+          void copy(text.slice(selectionStart, selectionEnd), () =>
+            setText(text.slice(0, selectionStart) + text.slice(selectionEnd)),
+          );
         }}
       />
       <div className="ocr-feedback">

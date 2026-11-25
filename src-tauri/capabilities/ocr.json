@@ -5,7 +5,6 @@
   "permissions": [
     "allow-recognize-text",
     "allow-copy-text",
-    "allow-note-ocr-browser-copy",
     "allow-close-ocr",
     "core:event:allow-listen",
     "core:event:allow-unlisten"

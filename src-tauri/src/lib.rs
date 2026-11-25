@@ -406,7 +406,6 @@ pub fn run() {
             ocr::close_ocr,
             ocr::recognize_text,
             ocr::copy_text,
-            ocr::note_ocr_browser_copy,
             image_window::image_zoom,
             image_window::image_prepare,
             image_window::set_image_toolbar,

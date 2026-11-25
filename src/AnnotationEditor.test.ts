@@ -168,6 +168,10 @@ beforeEach(() => {
     strokeRect: vi.fn(),
     beginPath: vi.fn(),
     ellipse: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    closePath: vi.fn(),
+    fill: vi.fn(),
     stroke: vi.fn(),
     measureText: vi.fn((value: string) => ({ width: value.length * 10 })),
   };
@@ -273,6 +277,27 @@ it("uses the displayed shape style for new strokes without overwriting the saved
   });
   expect(colorInput.value).toBe(DEFAULT_ANNOTATION_PREFERENCES.shapeColor);
   expect(onPreferencesChange).not.toHaveBeenCalled();
+});
+
+it("arms a new shape from the passive menu without changing an arrow selected for movement", async () => {
+  const onPreferencesChange = vi.fn();
+  await render([{ ...rectangle, tool: "arrow" }], { onPreferencesChange });
+  await pointer("pointerdown", 20, 16);
+  await pointer("pointerup", 40, 26);
+  const moved = editor.current!.history();
+  expect(currentAnnotations(moved)).toMatchObject([
+    { tool: "arrow", start: { x: 30, y: 20 } },
+  ]);
+  await act(async () => button("方框").click());
+  expect(editor.current!.history()).toBe(moved);
+  expect(onPreferencesChange).toHaveBeenCalledExactlyOnceWith({
+    shape: "rectangle",
+  });
+  await pointer("pointerdown", 100, 50);
+  await pointer("pointerup", 130, 80);
+  expect(
+    currentAnnotations(editor.current!.history()).map(({ tool }) => tool),
+  ).toEqual(["arrow", "rectangle"]);
 });
 
 it("reopens text at its original position and cancels a draft without closing the image", async () => {
