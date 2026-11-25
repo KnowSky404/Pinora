@@ -4,18 +4,26 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { OcrWindow } from "./OcrWindow";
 
-const native = vi.hoisted(() => ({ invoke: vi.fn(), close: vi.fn() }));
+const native = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  closeRequested: undefined as (() => void) | undefined,
+}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke }));
-vi.mock("@tauri-apps/api/window", () => ({
-  getCurrentWindow: () => ({ close: native.close }),
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (_name: string, callback: () => void) => {
+    native.closeRequested = callback;
+    return () => {
+      if (native.closeRequested === callback) native.closeRequested = undefined;
+    };
+  },
 }));
 let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  native.invoke.mockReset();
-  native.close.mockReset().mockResolvedValue(undefined);
+  native.invoke.mockReset().mockResolvedValue(undefined);
+  native.closeRequested = undefined;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -58,7 +66,7 @@ it("recognizes once on mount and copies edited multiline text from the separate 
   expect(host.querySelector('[role="status"]')?.textContent).toBe(
     "已复制文字。",
   );
-  expect(native.close).not.toHaveBeenCalled();
+  expect(native.invoke).not.toHaveBeenCalledWith("close_ocr");
 
   await act(async () => {
     text.setSelectionRange(0, 3);
@@ -138,18 +146,27 @@ it.each([true, false])(
     );
     await act(async () => root.render(createElement(OcrWindow)));
     await click("复制文字");
+    await act(async () => native.closeRequested?.());
+    expect(native.invoke).toHaveBeenCalledWith("close_ocr", {
+      acknowledge: true,
+    });
     await click("关闭");
     await act(async () =>
       document.body.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
       ),
     );
-    expect(native.close).not.toHaveBeenCalled();
+    expect(native.invoke).not.toHaveBeenCalledWith("close_ocr");
 
     await act(async () => finish(succeed ? undefined : "剪贴板暂不可用"));
-    if (succeed) expect(native.close).toHaveBeenCalledOnce();
+    if (succeed)
+      expect(
+        native.invoke.mock.calls.filter(
+          ([command, args]) => command === "close_ocr" && args === undefined,
+        ),
+      ).toHaveLength(1);
     else {
-      expect(native.close).not.toHaveBeenCalled();
+      expect(native.invoke).not.toHaveBeenCalledWith("close_ocr");
       expect(host.querySelector('[role="alert"]')?.textContent).toBe(
         "剪贴板暂不可用",
       );
@@ -160,8 +177,10 @@ it.each([true, false])(
 
 it("allows Esc to close the result window while recognition is pending", async () => {
   let finish!: (value: string) => void;
-  native.invoke.mockImplementation(
-    () => new Promise<string>((resolve) => (finish = resolve)),
+  native.invoke.mockImplementation((command: string) =>
+    command === "recognize_text"
+      ? new Promise<string>((resolve) => (finish = resolve))
+      : Promise.resolve(),
   );
   await act(async () => root.render(createElement(OcrWindow)));
   expect(host.querySelector('[role="status"]')?.textContent).toBe("正在识别…");
@@ -177,13 +196,13 @@ it("allows Esc to close the result window while recognition is pending", async (
       }),
     ),
   );
-  expect(native.close).not.toHaveBeenCalled();
+  expect(native.invoke).not.toHaveBeenCalledWith("close_ocr");
   await act(async () =>
     document.body.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     ),
   );
-  expect(native.close).toHaveBeenCalledOnce();
+  expect(native.invoke).toHaveBeenCalledWith("close_ocr");
   await act(async () => root.render(null));
   await act(async () => finish("晚返回的结果"));
   expect(host.children).toHaveLength(0);

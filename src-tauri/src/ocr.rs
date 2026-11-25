@@ -5,7 +5,9 @@ use std::sync::{
 
 use crate::{image_window, CaptureState};
 use pinora_core::{capture::CapturedImage, composition::MAX_SESSION_BYTES};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{
+    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 const RECOGNITION_BUSY: &str = "上一次文字识别仍在进行，请稍后重试。";
@@ -17,6 +19,7 @@ enum CopyState {
     Idle,
     Running,
     CloseRequested,
+    Closing,
 }
 
 impl CopyState {
@@ -29,15 +32,24 @@ impl CopyState {
     }
 
     fn request_close(&mut self) -> bool {
-        if *self == Self::Idle {
+        if *self == Self::Running {
+            *self = Self::CloseRequested;
+        }
+        *self != Self::Idle
+    }
+
+    fn claim_close(&mut self) -> bool {
+        if self.request_close() {
             return false;
         }
-        *self = Self::CloseRequested;
+        *self = Self::Closing;
         true
     }
 
     fn finish(&mut self, copied: bool) -> bool {
-        std::mem::take(self) == Self::CloseRequested && copied
+        let close = *self == Self::CloseRequested && copied;
+        *self = if close { Self::Closing } else { Self::Idle };
+        close
     }
 }
 
@@ -49,6 +61,7 @@ struct OcrSession {
     image: Weak<CapturedImage>,
     starting: bool,
     copy: CopyState,
+    close_request: Option<Arc<()>>,
 }
 
 impl OcrSession {
@@ -121,11 +134,66 @@ impl Drop for PendingCopy {
     fn drop(&mut self) {
         let close = with_session(&self.window, |session| session.copy.finish(self.copied));
         if close == Ok(true) {
-            if let Err(error) = self.window.destroy() {
+            if let Err(error) = destroy_ocr(&self.window) {
                 crate::diagnostics::record(&format!("ocr.close.failed error={error}"));
             }
         }
     }
+}
+
+fn destroy_ocr(window: &WebviewWindow) -> Result<(), String> {
+    window.destroy().map_err(|error| {
+        let _ = with_session(window, |session| session.copy = CopyState::Idle);
+        error.to_string()
+    })
+}
+
+fn defer_ocr_close(window: &WebviewWindow) -> bool {
+    let request = with_session(window, |session| {
+        if session.copy.request_close() || session.close_request.is_some() {
+            return None;
+        }
+        let request = Arc::new(());
+        session.close_request = Some(request.clone());
+        Some(request)
+    });
+    let Ok(request) = request else {
+        return false;
+    };
+    if let Some(request) = request {
+        let _ = window.emit_to(window.label(), "pinora://ocr-close-requested", ());
+        let window = window.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            let close = with_session(&window, |session| {
+                if !session
+                    .close_request
+                    .as_ref()
+                    .is_some_and(|active| Arc::ptr_eq(active, &request))
+                {
+                    return false;
+                }
+                session.close_request = None;
+                session.copy.claim_close()
+            });
+            if close == Ok(true) {
+                let _ = destroy_ocr(&window);
+            }
+        });
+    }
+    true
+}
+
+#[tauri::command]
+pub fn close_ocr(window: WebviewWindow, acknowledge: Option<bool>) -> Result<(), String> {
+    let close = with_session(&window, |session| {
+        session.close_request = None;
+        !acknowledge.unwrap_or(false) && session.copy.claim_close()
+    })?;
+    if close {
+        destroy_ocr(&window)?;
+    }
+    Ok(())
 }
 
 fn source_for(window: &WebviewWindow, session: &OcrSession) -> Result<WebviewWindow, String> {
@@ -175,6 +243,7 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
                 image: Arc::downgrade(&image),
                 starting: true,
                 copy: CopyState::Idle,
+                close_request: None,
             })
         };
 
@@ -193,7 +262,7 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
             let listener = popup.clone();
             popup.on_window_event(move |event| match event {
                 WindowEvent::CloseRequested { api, .. } => {
-                    if with_session(&listener, |session| session.copy.request_close()) == Ok(true) {
+                    if defer_ocr_close(&listener) {
                         api.prevent_close();
                     }
                 }
@@ -354,13 +423,16 @@ mod tests {
         assert!(copy.request_close());
         assert!(copy.begin().is_err());
         assert!(copy.finish(true));
-        assert!(!copy.request_close());
+        assert!(copy.begin().is_err());
 
+        let mut copy = CopyState::default();
         assert!(copy.begin().is_ok());
         assert!(copy.request_close());
         assert!(!copy.finish(false));
         assert!(copy.begin().is_ok());
         assert!(!copy.finish(true));
+        assert!(copy.claim_close());
+        assert!(copy.begin().is_err());
     }
 
     #[test]
@@ -372,6 +444,7 @@ mod tests {
             image: Weak::new(),
             starting: true,
             copy: CopyState::Idle,
+            close_request: None,
         };
         assert_eq!(session.check_replaceable(), Err(RECOGNITION_BUSY));
         session.starting = false;
@@ -398,6 +471,7 @@ mod tests {
             image: Arc::downgrade(&original),
             starting: false,
             copy: CopyState::Idle,
+            close_request: None,
         };
         assert!(session.check_image(&original.clone()).is_ok());
         assert!(session.check_image(&snapshot()).is_err());

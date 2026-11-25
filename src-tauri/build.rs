@@ -7,6 +7,7 @@ fn main() {
             "drag_image",
             "set_pin_snap",
             "open_ocr",
+            "close_ocr",
             "recognize_text",
             "copy_text",
             "image_zoom",

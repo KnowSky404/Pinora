@@ -397,6 +397,7 @@ pub fn run() {
             image_window::drag_image,
             image_window::set_pin_snap,
             ocr::open_ocr,
+            ocr::close_ocr,
             ocr::recognize_text,
             ocr::copy_text,
             image_window::image_zoom,

@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import "./ocr-window.css";
 
 export function OcrWindow() {
@@ -79,10 +79,24 @@ export function OcrWindow() {
       closeAfterCopy.current = true;
       return;
     }
-    void getCurrentWindow()
-      .close()
-      .catch((cause: unknown) => setError(String(cause)));
+    void invoke("close_ocr").catch((cause: unknown) => setError(String(cause)));
   }
+
+  const onNativeClose = useEffectEvent(() => {
+    void invoke("close_ocr", { acknowledge: true }).catch(() => {});
+    close();
+  });
+
+  useEffect(() => {
+    let active = true;
+    const unlisten = listen("pinora://ocr-close-requested", () => {
+      if (active) onNativeClose();
+    });
+    return () => {
+      active = false;
+      void unlisten.then((stop) => stop()).catch(() => {});
+    };
+  }, []);
 
   const onShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return;
