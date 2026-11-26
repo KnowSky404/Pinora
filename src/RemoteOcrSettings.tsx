@@ -129,9 +129,9 @@ export function RemoteOcrSettings({
             .filter(
               ({ unreadable, id }) => !unreadable || id === settings.defaultId,
             )
-            .map(({ id, name, unreadable }) => (
+            .map(({ id, name, baseUrl, model, unreadable }) => (
               <option key={id} value={id} disabled={unreadable}>
-                {name}
+                {unreadable ? name : `${name} · ${baseUrl} · ${model}`}
               </option>
             ))}
         </select>
@@ -164,6 +164,10 @@ export function RemoteOcrSettings({
       </div>
       <form
         key={JSON.stringify(profile)}
+        onChange={() => {
+          setStatus("");
+          setError("");
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           if (formDisabled) return;

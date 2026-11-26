@@ -228,6 +228,15 @@ it("tests and saves separate remote OCR profiles and selects the default", async
   await act(async () => button("测试模型").click());
   expect(container.textContent).toContain("模型正确识别了样图");
   expect(input("apiKey").value).toBe(inputProfile.apiKey);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(input("model"), "edited");
+    input("model").dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(container.textContent).not.toContain("模型正确识别了样图");
+  input("model").value = second.model;
   expect([...select("default").options].map((option) => option.value)).toEqual([
     "",
     "0",
@@ -249,6 +258,12 @@ it("tests and saves separate remote OCR profiles and selects the default", async
     change: { action: "setDefault", id: 1 },
   });
   expect(select("default").value).toBe("1");
+  expect(select("default").selectedOptions[0].textContent).toContain(
+    second.baseUrl,
+  );
+  expect(select("default").selectedOptions[0].textContent).toContain(
+    second.model,
+  );
 
   await act(async () => button("移除远程 OCR 配置").click());
   expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {

@@ -156,6 +156,10 @@ section {
   display: grid;
   gap: 0;
 }
+#ocr-default-profile {
+  min-width: 0;
+  max-width: 100%;
+}
 .remote-ocr-fields {
   display: grid;
   gap: 12px;
