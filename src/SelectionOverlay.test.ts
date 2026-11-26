@@ -647,8 +647,7 @@ it("uses the configured border without changing selection geometry", async () =>
     frames.clear();
   });
   const box = container.querySelector<HTMLElement>(".selection-outline")!;
-  expect(box.style.borderWidth).toBe("6px");
-  expect(box.style.borderColor).toBe("rgb(255, 0, 0)");
+  expect(box.style.boxShadow).toBe("inset 0 0 0 6px #ff0000");
   await pointer("pointerup", 50, 30);
   await key("Enter");
   expect(confirm).toHaveBeenCalledWith({ x: -10, y: 0 }, { x: -5, y: 3 });

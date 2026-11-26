@@ -524,12 +524,17 @@ export function SelectionOverlay({
         dragPointer.current = event.pointerId;
         if (active.adjusting && active.anchor) {
           const area = rect(active.anchor, active.cursor);
-          const edge =
-            event.target instanceof HTMLElement
-              ? event.target.dataset.resizeEdge
-              : undefined;
-          if (edge || contains(area, point)) {
-            adjustment.current = { pointer: point, area, edge };
+          const target =
+            event.target instanceof HTMLElement ? event.target : undefined;
+          if (
+            target?.closest(".selection-resize-edges") ||
+            contains(area, point)
+          ) {
+            adjustment.current = {
+              pointer: point,
+              area,
+              edge: target?.dataset.resizeEdge,
+            };
             update({ ...active, dragging: true });
             return;
           }
@@ -770,7 +775,11 @@ export function SelectionOverlay({
         >
           <div
             className="selection-outline"
-            style={{ borderWidth: border?.width, borderColor: border?.color }}
+            style={
+              border && {
+                boxShadow: `inset 0 0 0 ${border.width}px ${border.color}`,
+              }
+            }
           />
           {state.adjusting && !state.dragging && (
             <div className="selection-resize-edges">
