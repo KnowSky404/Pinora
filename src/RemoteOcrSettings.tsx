@@ -34,6 +34,12 @@ type Change =
 
 const RECOVERY_MESSAGE = "远程 OCR 配置列表需要恢复";
 
+function recoveryReason(message: string) {
+  if (message.startsWith(`${RECOVERY_MESSAGE}：发现未登记的系统凭据`))
+    return "unindexed";
+  return message.startsWith(RECOVERY_MESSAGE) ? "index" : undefined;
+}
+
 export function RemoteOcrSettings({
   desktop,
   visit,
@@ -49,7 +55,7 @@ export function RemoteOcrSettings({
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
-  const [recoveryRequired, setRecoveryRequired] = useState(false);
+  const [recovery, setRecovery] = useState<ReturnType<typeof recoveryReason>>();
   const profile = settings?.profiles.find(({ id }) => id === editing);
   const refreshing = desktop && visit !== loadedVisit;
   const disabled = !desktop || !settings || refreshing || !!pending;
@@ -70,7 +76,7 @@ export function RemoteOcrSettings({
           setSettings(settings);
           setLoadedVisit(visit);
           setDefaultDraft(undefined);
-          setRecoveryRequired(false);
+          setRecovery(undefined);
           setStatus("");
           setError("");
         }
@@ -78,7 +84,7 @@ export function RemoteOcrSettings({
       (cause: unknown) => {
         if (!active) return;
         const message = String(cause);
-        setRecoveryRequired(message.startsWith(RECOVERY_MESSAGE));
+        setRecovery(recoveryReason(message));
         setError(message);
       },
     );
@@ -127,7 +133,7 @@ export function RemoteOcrSettings({
           setStatus("已更新默认 OCR。");
           break;
         case "recover":
-          setRecoveryRequired(false);
+          setRecovery(undefined);
           setRefreshRevision((revision) => revision + 1);
           setEditing(null);
           setStatus("已读取 OCR 配置。");
@@ -136,7 +142,8 @@ export function RemoteOcrSettings({
     } catch (cause) {
       if (request.action !== "test" || form?.isConnected) {
         const message = String(cause);
-        if (message.startsWith(RECOVERY_MESSAGE)) setRecoveryRequired(true);
+        const reason = recoveryReason(message);
+        if (reason) setRecovery(reason);
         setError(message);
       }
     } finally {
@@ -148,15 +155,17 @@ export function RemoteOcrSettings({
   return (
     <section aria-labelledby="remote-ocr-settings-heading">
       <h2 id="remote-ocr-settings-heading">OCR</h2>
-      {desktop && recoveryRequired && (
+      {desktop && recovery && (
         <div className="toolbar">
-          <button
-            type="button"
-            disabled={!!pending}
-            onClick={() => void change({ action: "setDefault", id: null })}
-          >
-            切回本地 OCR
-          </button>
+          {recovery === "unindexed" && (
+            <button
+              type="button"
+              disabled={!!pending}
+              onClick={() => void change({ action: "setDefault", id: null })}
+            >
+              切回本地 OCR
+            </button>
+          )}
           <button
             type="button"
             disabled={!!pending}

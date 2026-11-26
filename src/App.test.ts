@@ -369,7 +369,9 @@ it("restores the OCR list from saved credentials after a settings read error", a
       if (args?.change.action === "setDefault")
         return { defaultId: null, profiles: [] };
       if (recovered) return { defaultId: null, profiles: [] };
-      return Promise.reject("远程 OCR 配置列表需要恢复。");
+      return Promise.reject(
+        "远程 OCR 配置列表需要恢复：发现未登记的系统凭据。",
+      );
     },
   );
   await act(async () => root.render(createElement(App)));
@@ -413,6 +415,11 @@ it("keeps settings enabled when recovery completes after a newer visit", async (
   );
   await act(async () => root.render(createElement(App)));
   await act(async () => button("常规设置").click());
+  expect(
+    Array.from(container.querySelectorAll("button")).some(
+      ({ textContent }) => textContent === "切回本地 OCR",
+    ),
+  ).toBe(false);
   await act(async () => button("从系统凭据恢复配置").click());
   await act(async () => button("截图").click());
   await act(async () => button("常规设置").click());

@@ -15,6 +15,7 @@ const STORE_ERROR: &str = "无法访问系统凭据存储，请检查 Windows �
 const MISSING_PROFILE: &str = "找不到该远程 OCR 配置，请在「常规设置」中检查。";
 const INVALID_PROFILE: &str = "远程 OCR 配置无法读取，请移除该配置后重新添加。";
 const RECOVERY_REQUIRED: &str = "远程 OCR 配置列表需要恢复。";
+const UNINDEXED_CREDENTIALS: &str = "远程 OCR 配置列表需要恢复：发现未登记的系统凭据。";
 const MAX_PROFILES: usize = 32;
 const INDEX_LOCK: &str = ".pinora-ocr-profiles.lock";
 static SETTINGS: Mutex<()> = Mutex::new(());
@@ -308,7 +309,7 @@ pub(super) fn settings(
                     Ok(true)
                 )
             {
-                return Err(RECOVERY_REQUIRED.into());
+                return Err(UNINDEXED_CREDENTIALS.into());
             }
         }
     }
@@ -367,7 +368,7 @@ pub(super) fn settings(
                 index.ids.push(id);
                 let entry = profile_entry(id)?;
                 if credential_exists(&entry)? {
-                    return Err(RECOVERY_REQUIRED.into());
+                    return Err(UNINDEXED_CREDENTIALS.into());
                 }
                 write(&entry, &config)?;
                 if let Err(error) = file.save(&index, INDEX_LOCK) {
