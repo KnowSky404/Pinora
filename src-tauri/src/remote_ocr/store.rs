@@ -30,13 +30,13 @@ pub(super) struct Settings {
     pub(super) model: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Index {
     ids: Vec<u32>,
     default: Option<DefaultProfile>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct DefaultProfile {
     id: u32,
     revision: u64,
@@ -301,7 +301,8 @@ pub(super) fn settings(
             if !index.ids.contains(&id) {
                 return Err(MISSING_PROFILE.into());
             }
-            remove(&profile_entry(id)?)?;
+            let entry = profile_entry(id)?;
+            let previous = index.clone();
             index.ids.retain(|stored| *stored != id);
             if index
                 .default
@@ -311,11 +312,24 @@ pub(super) fn settings(
                 index.default = None;
             }
             file.save(&index, INDEX_LOCK)?;
+            if let Err(error) = remove(&entry) {
+                file.save(&previous, INDEX_LOCK)?;
+                return Err(error);
+            }
         }
-        Some(RemoteOcrChange::SetDefault { id }) => {
+        Some(RemoteOcrChange::SetDefault {
+            id,
+            base_url,
+            model,
+        }) => {
             index.default = match id {
                 Some(id) => {
                     let config = index.get(id)?.ok_or(MISSING_PROFILE)?;
+                    if base_url.as_deref() != Some(config.settings.base_url.as_str())
+                        || model.as_deref() != Some(config.settings.model.as_str())
+                    {
+                        return Err("远程 OCR 配置已更改，请重新打开设置并确认服务。".into());
+                    }
                     Some(DefaultProfile::from_config(id, &config))
                 }
                 None => None,

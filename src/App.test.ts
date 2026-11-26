@@ -255,11 +255,21 @@ it("tests and saves separate remote OCR profiles and selects the default", async
     select("default").dispatchEvent(new Event("change", { bubbles: true }));
   });
   expect(desktop.invoke).not.toHaveBeenCalledWith("remote_ocr_settings", {
-    change: { action: "setDefault", id: 1 },
+    change: {
+      action: "setDefault",
+      id: 1,
+      baseUrl: second.baseUrl,
+      model: second.model,
+    },
   });
   await act(async () => button("应用默认 OCR").click());
   expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
-    change: { action: "setDefault", id: 1 },
+    change: {
+      action: "setDefault",
+      id: 1,
+      baseUrl: second.baseUrl,
+      model: second.model,
+    },
   });
   expect(select("default").value).toBe("1");
   expect(select("default").selectedOptions[0].textContent).toContain(

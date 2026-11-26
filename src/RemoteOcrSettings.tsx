@@ -22,7 +22,12 @@ type ProfileInput = Omit<OcrProfile, "id" | "unreadable"> & {
 type Change =
   | { action: "save" | "test"; profile: ProfileInput }
   | { action: "remove"; id: number }
-  | { action: "setDefault"; id: number | null };
+  | {
+      action: "setDefault";
+      id: number | null;
+      baseUrl?: string;
+      model?: string;
+    };
 
 export function RemoteOcrSettings({
   desktop,
@@ -43,6 +48,9 @@ export function RemoteOcrSettings({
   const savedDefault = settings?.defaultId ?? null;
   const selectedDefault =
     defaultDraft === undefined ? savedDefault : defaultDraft;
+  const selectedProfile = settings?.profiles.find(
+    ({ id, unreadable }) => id === selectedDefault && !unreadable,
+  );
 
   useEffect(() => {
     if (!desktop || !visible) return;
@@ -143,9 +151,20 @@ export function RemoteOcrSettings({
         </select>
         <button
           type="button"
-          disabled={disabled || selectedDefault === savedDefault}
+          disabled={
+            disabled ||
+            selectedDefault === savedDefault ||
+            (selectedDefault !== null && !selectedProfile)
+          }
           onClick={() =>
-            void change({ action: "setDefault", id: selectedDefault })
+            void change({
+              action: "setDefault",
+              id: selectedDefault,
+              ...(selectedProfile && {
+                baseUrl: selectedProfile.baseUrl,
+                model: selectedProfile.model,
+              }),
+            })
           }
         >
           应用默认 OCR

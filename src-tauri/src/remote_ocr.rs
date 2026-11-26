@@ -35,10 +35,20 @@ pub struct ProfileInput {
     rename_all_fields = "camelCase"
 )]
 pub enum RemoteOcrChange {
-    Save { profile: ProfileInput },
-    Remove { id: u32 },
-    SetDefault { id: Option<u32> },
-    Test { profile: ProfileInput },
+    Save {
+        profile: ProfileInput,
+    },
+    Remove {
+        id: u32,
+    },
+    SetDefault {
+        id: Option<u32>,
+        base_url: Option<String>,
+        model: Option<String>,
+    },
+    Test {
+        profile: ProfileInput,
+    },
 }
 
 #[derive(Deserialize)]
@@ -215,8 +225,12 @@ mod platform {
                 let _ = id;
                 Err(UNSUPPORTED.into())
             }
-            Some(RemoteOcrChange::SetDefault { id }) => {
-                let _ = id;
+            Some(RemoteOcrChange::SetDefault {
+                id,
+                base_url,
+                model,
+            }) => {
+                let _ = (id, base_url, model);
                 Err(UNSUPPORTED.into())
             }
         }
