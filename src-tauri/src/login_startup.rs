@@ -283,6 +283,7 @@ fn macos_registration(
             let agent = LaunchAgent {
                 label: identifier.clone(),
                 associated_bundle_identifiers: [identifier.clone()],
+                // A login-triggered reopen leaves the existing window state to the tray.
                 program_arguments: ["/usr/bin/open", "-g", "-a", bundle, "--args", ARGUMENT]
                     .map(String::from)
                     .to_vec(),

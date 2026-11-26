@@ -468,14 +468,6 @@ pub fn run() {
             if matches!(event, tauri::RunEvent::Ready) {
                 diagnostics::record("event_loop.ready");
             }
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen {
-                has_visible_windows: false,
-                ..
-            } = event
-            {
-                lifecycle::show_main(app, false);
-            }
             if let tauri::RunEvent::ExitRequested { api, .. } = event {
                 lifecycle::exit_requested(app, &api);
             }
