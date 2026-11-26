@@ -440,32 +440,49 @@ export function SelectionOverlay({
 
     const right = area.x + area.width;
     const bottom = area.y + area.height;
-    const desktopRight = desktop.x + desktop.width;
-    const desktopBottom = desktop.y + desktop.height;
-    // Outset handles can leave an offset even at the last reachable desktop pixel.
-    const draggedLeft =
-      delta.x < 0 && point.x === desktop.x ? desktop.x : area.x + delta.x;
-    const draggedTop =
-      delta.y < 0 && point.y === desktop.y ? desktop.y : area.y + delta.y;
-    const draggedRight =
-      delta.x > 0 && point.x >= desktopRight - 1
-        ? desktopRight
-        : right + delta.x;
-    const draggedBottom =
-      delta.y > 0 && point.y >= desktopBottom - 1
-        ? desktopBottom
-        : bottom + delta.y;
+    function draggedEdge(axis: "x" | "y", direction: -1 | 1, original: number) {
+      const position = original + delta[axis];
+      if (delta[axis] * direction <= 0) return position;
+
+      const size = axis === "x" ? "width" : "height";
+      const pixel = point[axis];
+      const end = direction === 1;
+      const boundary = desktop[axis] + (end ? desktop[size] : 0);
+      if (end ? pixel >= boundary - 1 : pixel === boundary) return boundary;
+
+      // Outset grips can trail behind the last reachable pixel of an exposed edge.
+      const atDisplayEdge = displays.some(
+        (display) =>
+          contains(display, point) &&
+          pixel === display[axis] + (end ? display[size] - 1 : 0),
+      );
+      const adjacent = { ...point, [axis]: pixel + direction };
+      if (
+        !atDisplayEdge ||
+        displays.some((display) => contains(display, adjacent))
+      )
+        return position;
+      return end ? Math.max(position, pixel + 1) : Math.min(position, pixel);
+    }
     const start = clamp(
       {
-        x: edge.includes("w") ? Math.min(draggedLeft, right - 1) : area.x,
-        y: edge.includes("n") ? Math.min(draggedTop, bottom - 1) : area.y,
+        x: edge.includes("w")
+          ? Math.min(draggedEdge("x", -1, area.x), right - 1)
+          : area.x,
+        y: edge.includes("n")
+          ? Math.min(draggedEdge("y", -1, area.y), bottom - 1)
+          : area.y,
       },
       desktop,
     );
     const end = clamp(
       {
-        x: edge.includes("e") ? Math.max(draggedRight, area.x + 1) : right,
-        y: edge.includes("s") ? Math.max(draggedBottom, area.y + 1) : bottom,
+        x: edge.includes("e")
+          ? Math.max(draggedEdge("x", 1, right), area.x + 1)
+          : right,
+        y: edge.includes("s")
+          ? Math.max(draggedEdge("y", 1, bottom), area.y + 1)
+          : bottom,
       },
       desktop,
     );

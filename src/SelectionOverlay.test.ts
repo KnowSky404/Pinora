@@ -940,6 +940,38 @@ it("reaches the desktop edge when a thin selection handle starts outside the out
   );
 });
 
+it("snaps an outset resize handle at exposed monitor edges without snapping at shared seams", async () => {
+  await mount();
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        displays: [
+          { x: -10, y: 0, width: 10, height: 6 },
+          { x: 0, y: 4, width: 10, height: 6 },
+        ],
+      }),
+    ),
+  );
+  for (const [y, right] of [
+    [2, 0],
+    [5, -2],
+  ]) {
+    await pointer("pointerdown", 30, y * 10);
+    await pointer("pointerup", 40, (y + 1) * 10);
+    const east = container.querySelector<HTMLDivElement>(
+      '[data-resize-edge="e"]',
+    )!;
+    await pointer("pointerdown", 50, y * 10, 0, 1, east);
+    await pointer("pointerup", 90, y * 10);
+    await key("Enter");
+    expect(confirm).toHaveBeenLastCalledWith(
+      { x: -7, y },
+      { x: right, y: y + 1 },
+    );
+  }
+});
+
 it("insets a full-display toolbar from the resize handles when it must overlap", async () => {
   await mount();
   const desktop = { x: -1200, y: 0, width: 1200, height: 750 };
