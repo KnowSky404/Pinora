@@ -33,12 +33,16 @@ export function RemoteOcrSettings({
 }) {
   const [settings, setSettings] = useState<OcrSettings>();
   const [editing, setEditing] = useState<number | null>(null);
+  const [defaultDraft, setDefaultDraft] = useState<number | null>();
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const profile = settings?.profiles.find(({ id }) => id === editing);
   const disabled = !desktop || !settings || !!pending;
   const formDisabled = disabled || !!profile?.unreadable;
+  const savedDefault = settings?.defaultId ?? null;
+  const selectedDefault =
+    defaultDraft === undefined ? savedDefault : defaultDraft;
 
   useEffect(() => {
     if (!desktop || !visible) return;
@@ -47,6 +51,7 @@ export function RemoteOcrSettings({
       (settings) => {
         if (active) {
           setSettings(settings);
+          setDefaultDraft(undefined);
           setError("");
         }
       },
@@ -70,9 +75,10 @@ export function RemoteOcrSettings({
         change: request,
       });
       setSettings(result);
+      if (request.action !== "test") setDefaultDraft(undefined);
       switch (request.action) {
         case "test":
-          setStatus("测试通过。模型正确识别了样图。");
+          if (form?.isConnected) setStatus("测试通过。模型正确识别了样图。");
           break;
         case "save":
           form?.reset();
@@ -99,7 +105,8 @@ export function RemoteOcrSettings({
           break;
       }
     } catch (cause) {
-      setError(String(cause));
+      if (request.action !== "test" || form?.isConnected)
+        setError(String(cause));
     } finally {
       setPending("");
     }
@@ -115,13 +122,12 @@ export function RemoteOcrSettings({
           id="ocr-default-profile"
           aria-describedby="remote-ocr-settings-hint"
           disabled={disabled}
-          value={settings?.defaultId ?? ""}
+          value={selectedDefault ?? ""}
           onChange={(event) => {
             const value = event.currentTarget.value;
-            void change({
-              action: "setDefault",
-              id: value ? Number(value) : null,
-            });
+            setDefaultDraft(value ? Number(value) : null);
+            setStatus("");
+            setError("");
           }}
         >
           <option value="">本地系统 OCR</option>
@@ -135,6 +141,15 @@ export function RemoteOcrSettings({
               </option>
             ))}
         </select>
+        <button
+          type="button"
+          disabled={disabled || selectedDefault === savedDefault}
+          onClick={() =>
+            void change({ action: "setDefault", id: selectedDefault })
+          }
+        >
+          应用默认 OCR
+        </button>
       </div>
       <p className="hint" id="remote-ocr-settings-hint">
         {desktop

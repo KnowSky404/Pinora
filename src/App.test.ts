@@ -254,6 +254,10 @@ it("tests and saves separate remote OCR profiles and selects the default", async
     select("default").value = "1";
     select("default").dispatchEvent(new Event("change", { bubbles: true }));
   });
+  expect(desktop.invoke).not.toHaveBeenCalledWith("remote_ocr_settings", {
+    change: { action: "setDefault", id: 1 },
+  });
+  await act(async () => button("应用默认 OCR").click());
   expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
     change: { action: "setDefault", id: 1 },
   });
@@ -310,6 +314,7 @@ it("allows removal of an unreadable profile without enabling it for OCR", async 
     defaultChoice.value = "";
     defaultChoice.dispatchEvent(new Event("change", { bubbles: true }));
   });
+  await act(async () => button("应用默认 OCR").click());
   expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
     change: { action: "setDefault", id: null },
   });
@@ -330,6 +335,41 @@ it("allows removal of an unreadable profile without enabling it for OCR", async 
     change: { action: "remove", id: 0 },
   });
   expect(button("保存远程 OCR").disabled).toBe(false);
+});
+
+it("discards a completed model test after the form was replaced", async () => {
+  const settings = { defaultId: null, profiles: [] };
+  let finish!: () => void;
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { change: { action: string } }) => {
+      if (command !== "remote_ocr_settings") return undefined;
+      if (args?.change.action === "test")
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      return settings;
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("常规设置").click());
+  for (const [name, value] of Object.entries({
+    name: "草稿",
+    baseUrl: "https://example.test/v1",
+    model: "vision",
+    apiKey: "fixture-key",
+  })) {
+    container.querySelector<HTMLInputElement>(`input[name="${name}"]`)!.value =
+      value;
+  }
+  await act(async () => button("测试模型").click());
+  expect(container.textContent).toContain("正在测试模型");
+  await act(async () => button("截图").click());
+  await act(async () => button("常规设置").click());
+  await act(async () => finish());
+  expect(
+    container.querySelector<HTMLInputElement>('input[name="model"]')?.value,
+  ).toBe("");
+  expect(container.textContent).not.toContain("模型正确识别了样图");
 });
 
 describe("about and support", () => {
