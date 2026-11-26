@@ -1563,6 +1563,11 @@ fn hide_editor(window: &WebviewWindow, restore_main: bool) -> Result<(), String>
     Ok(())
 }
 
+pub(crate) fn finish_editor(window: &WebviewWindow) -> Result<(), String> {
+    hide_editor(window, true)?;
+    retire_hidden_editor(window)
+}
+
 pub(crate) fn suspend_editor(
     window: &WebviewWindow,
     id: u64,
@@ -1763,8 +1768,7 @@ pub async fn close_image(
                 crate::diagnostics::record("clipboard.auto_copy.failed");
             }
         }
-        hide_editor(&window, true)?;
-        retire_hidden_editor(&window)
+        finish_editor(&window)
     })
     .await
     .map_err(|error| error.to_string())?

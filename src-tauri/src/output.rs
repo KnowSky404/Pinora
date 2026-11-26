@@ -338,6 +338,10 @@ pub async fn save_preview(
             saved.store(true, Ordering::Release);
             let _ = app.emit_to("main", "pinora://preview-saved", ());
         }
+        if window.label() == "editor" {
+            crate::image_window::finish_editor(&window)
+                .map_err(|error| format!("图片已保存，截图窗口关闭失败（{error}）。"))?;
+        }
         Ok(true)
     })
     .await

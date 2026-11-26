@@ -158,6 +158,7 @@ it("offers output beside the image and reports save cancellation and failure acc
     timestamp: expect.stringMatching(/^\d{14}$/),
   });
   expect(container.textContent).not.toContain("图片已保存");
+  expect(container.querySelector("img")).not.toBeNull();
   native.invoke.mockImplementation((command: string) =>
     command === "save_preview"
       ? Promise.reject("disk full")
@@ -168,6 +169,28 @@ it("offers output beside the image and reports save cancellation and failure acc
     "disk full",
   );
   expect(container.textContent).not.toContain("图片已保存");
+  expect(container.querySelector("img")).not.toBeNull();
+});
+
+it("clears a saved screenshot when native retires its editor", async () => {
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(command === "save_preview" ? true : undefined),
+  );
+  await act(async () => button("保存").click());
+  expect(container.textContent).not.toContain("图片已保存");
+  const retired = events.handlers.get("pinora://preview-changed") as
+    ((event: { payload: string }) => void) | undefined;
+  await act(async () => retired?.({ payload: "2" }));
+  expect(container.querySelector("img")).toBeNull();
+  expect(native.invoke).toHaveBeenCalledWith("image_init", {
+    clearedGeneration: "2",
+  });
+  expect(native.invoke.mock.calls.map(([command]) => command)).not.toContain(
+    "close_image",
+  );
 });
 
 it("keeps the toolbar busy until output ends and can pin and close without the main window", async () => {
@@ -1675,6 +1698,9 @@ it("restores editable pin objects over the source image and commits moved object
     ),
   );
   expect(native.invoke).not.toHaveBeenCalledWith("drag_image");
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(command === "save_preview" ? true : undefined),
+  );
   await act(async () => button("保存").click());
   expect(native.invoke).toHaveBeenCalledWith("commit_annotations", {
     imageId: "pin-1",
@@ -1690,6 +1716,7 @@ it("restores editable pin objects over the source image and commits moved object
     timestamp: expect.stringMatching(/^\d{14}$/),
   });
   expect(container.querySelector("img")?.src).toContain("source-pixels");
+  expect(container.textContent).toContain("图片已保存");
 });
 
 it("shows even 100% at the centre only while zooming and hides after the final request settles", async () => {

@@ -324,15 +324,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     () =>
       void run(async () => {
         await flushAnnotations();
-        if (
-          await invoke<boolean>("save_preview", {
-            imageId: currentId.current,
-            timestamp: saveTimestamp(),
-          })
-        )
-          setMessage("图片已保存。");
+        const saved = await invoke<boolean>("save_preview", {
+          imageId: currentId.current,
+          timestamp: saveTimestamp(),
+        });
+        if (pinned && saved) setMessage("图片已保存。");
       }),
-    [flushAnnotations, run],
+    [flushAnnotations, pinned, run],
   );
 
   const close = useCallback(
