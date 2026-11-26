@@ -27,4 +27,4 @@
 
 前端定点验证单请求、限频、同控件复用、跨窗口/移出重查、迟到隔离、Alt、按下固定和自由拖动；保留真实浏览器模拟截图和控制台检查。原生定点检查 VARIANT 分类、错误传播、几何裁剪及 best effort 门禁/revision，Windows x64 all-targets 严格 Clippy；测试代码只编译，不能写成 Windows 执行通过。实际编辑器默认复制、磁盘失败、MSAA 覆盖率、多屏混合 DPI 与连续鼠标流畅度需要 Windows 复测。
 
-日志入口：关于 → 打开日志目录；Windows `%LOCALAPPDATA%\uk.knowsky.pinora\logs` 的 `startup.log`、`startup.previous.log`。复现同一画面普通移动与 Alt 移动，各约 5 秒，记录时间、目标软件、DPI；日志不得包含截图内容。源码验证记录写入 `docs/verification.md`。
+日志入口：关于 → 打开日志目录；Windows `%LOCALAPPDATA%\com.knowsky404.pinora\logs` 的 `startup.log`、`startup.previous.log`。复现同一画面普通移动与 Alt 移动，各约 5 秒，记录时间、目标软件、DPI；日志不得包含截图内容。源码验证记录写入 `docs/verification.md`。

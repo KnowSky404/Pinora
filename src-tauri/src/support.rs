@@ -1,3 +1,5 @@
+#[cfg(windows)]
+use tauri::Manager;
 use tauri::WebviewWindow;
 
 #[tauri::command]
@@ -8,7 +10,8 @@ pub async fn open_logs_directory(window: WebviewWindow) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "windows")]
         {
-            let directory = crate::diagnostics::log_directory()?;
+            let directory =
+                crate::diagnostics::log_directory(&window.app_handle().config().identifier)?;
             std::fs::create_dir_all(&directory)
                 .map_err(|error| format!("无法创建日志目录：{error}"))?;
             std::process::Command::new("explorer.exe")

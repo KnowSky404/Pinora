@@ -65,25 +65,35 @@ impl Log {
     }
 }
 
-#[cfg(any(windows, test))]
-fn log_directory_under(parent: &Path) -> PathBuf {
-    parent.join(crate::PROFILE_DIRECTORY).join("logs")
-}
-
 #[cfg(windows)]
-pub(crate) fn log_directory() -> Result<PathBuf, String> {
+pub(crate) fn log_directory(identifier: &str) -> Result<PathBuf, String> {
     let parent = std::env::var_os("LOCALAPPDATA").ok_or("无法确定本机日志目录。")?;
-    Ok(log_directory_under(Path::new(&parent)))
+    Ok(Path::new(&parent).join(identifier).join("logs"))
 }
 
-pub fn init() {
+pub fn init(identifier: &str, primary: bool) {
+    #[cfg(not(windows))]
+    let _ = (identifier, primary);
     #[cfg(windows)]
-    match log_directory()
-        .and_then(|directory| Log::open(&directory).map_err(|error| error.to_string()))
-    {
-        Ok(log) => {
+    match log_directory(identifier).and_then(|directory| {
+        if primary {
+            let profile = directory.parent().ok_or("无法确定本机日志目录。")?;
+            let legacy = profile.with_file_name(crate::app_profile::LEGACY_PROFILE_DIRECTORY);
+            if let Err(error) = crate::app_profile::move_entry(&legacy, profile, "logs") {
+                eprintln!("Cannot migrate startup logs: {error}");
+            }
+        } else if !directory.is_dir() {
+            // A secondary launch must leave the destination free for the primary migration.
+            return Ok(None);
+        }
+        Log::open(&directory)
+            .map(Some)
+            .map_err(|error| error.to_string())
+    }) {
+        Ok(Some(log)) => {
             let _ = LOG.set(Mutex::new(log));
         }
+        Ok(None) => {}
         Err(error) => eprintln!("Cannot open startup log: {error}"),
     }
     record("process.start");
@@ -163,15 +173,6 @@ pub fn record(stage: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn log_directory_is_shared_by_logger_and_support_command() {
-        let parent = Path::new("app-data");
-        assert_eq!(
-            log_directory_under(parent),
-            parent.join("uk.knowsky.pinora").join("logs")
-        );
-    }
 
     #[test]
     fn startup_log_appends_and_rotates_during_the_same_run() {

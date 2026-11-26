@@ -293,7 +293,19 @@ fn directory(app: &AppHandle) -> Result<PathBuf, String> {
     if let Some(directory) = configured {
         return Ok(directory);
     }
-    default_directory(app)
+    let destination = default_directory(app)?;
+    let legacy = app
+        .path()
+        .data_dir()
+        .map_err(|error| error.to_string())?
+        .join(crate::app_profile::LEGACY_PROFILE_DIRECTORY);
+    crate::app_profile::move_entry(
+        &legacy,
+        destination.parent().ok_or("无法定位应用数据目录。")?,
+        "recent",
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(destination)
 }
 
 fn default_directory(app: &AppHandle) -> Result<PathBuf, String> {

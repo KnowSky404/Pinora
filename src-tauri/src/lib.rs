@@ -1,4 +1,5 @@
 mod annotations;
+mod app_profile;
 mod diagnostics;
 mod image_window;
 mod lifecycle;
@@ -29,15 +30,29 @@ use pinora_core::{
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
 
-// Keep using the existing profile so an in-place upgrade can read old settings and recent captures.
-const PROFILE_DIRECTORY: &str = "uk.knowsky.pinora";
-
 fn profile_config_dir(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
-    Ok(app.path().config_dir()?.join(PROFILE_DIRECTORY))
+    static MIGRATION: Mutex<()> = Mutex::new(());
+    let _migration = MIGRATION
+        .lock()
+        .map_err(|_| std::io::Error::other("应用配置迁移不可用。"))?;
+    let directory = app.path().app_config_dir()?;
+    let legacy = app
+        .path()
+        .config_dir()?
+        .join(app_profile::LEGACY_PROFILE_DIRECTORY);
+    for name in [
+        "settings.json",
+        "annotation-preferences.json",
+        "ocr-profiles.json",
+        ".pinora-recent-migration.json",
+    ] {
+        app_profile::move_entry(&legacy, &directory, name)?;
+    }
+    Ok(directory)
 }
 
 fn profile_data_dir(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
-    Ok(app.path().data_dir()?.join(PROFILE_DIRECTORY))
+    app.path().app_data_dir()
 }
 
 #[derive(Serialize)]
@@ -325,10 +340,18 @@ async fn set_preview_on_top(window: tauri::WebviewWindow, on_top: bool) -> Resul
 }
 
 pub fn run() {
-    diagnostics::init();
+    let context = tauri::generate_context!();
     let background = login_startup::is_login_launch();
-    let instance = match single_instance::acquire(background) {
-        Ok(Some(instance)) => instance,
+    let instance = single_instance::acquire(background);
+    diagnostics::init(
+        &context.config().identifier,
+        matches!(&instance, Ok(Some(_))),
+    );
+    let instance = match instance {
+        Ok(Some(instance)) => {
+            diagnostics::record("instance.primary");
+            instance
+        }
         Ok(None) => {
             if !background {
                 diagnostics::record("instance.activation.requested");
@@ -463,7 +486,7 @@ pub fn run() {
             recent::recent_choose_directory,
             recent::open_recent_directory
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Pinora desktop runtime failed")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Ready) {

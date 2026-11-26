@@ -2,7 +2,7 @@
 
 ## 应用标识与升级
 
-从 v0.6.2 起，安装包使用 `com.knowsky404.pinora` 作为应用标识。Windows 安装器沿用 Pinora 的安装记录和自定义安装目录。设置、近期图片及 Windows 启动日志继续使用原有数据目录，覆盖升级时可直接读取。安装前请从系统托盘退出旧版。macOS 之后安装新标识的版本时，系统可能要求重新授予屏幕录制权限。
+从 v0.6.2 起，安装包使用 `com.knowsky404.pinora` 作为应用标识。Windows 安装器沿用 Pinora 的安装记录和自定义安装目录。从 v0.6.3-pre.5 起，设置、默认近期图片和 Windows 启动日志使用新标识的数据目录。首次启动会迁移旧目录中对应的文件，自定义近期图片路径和系统凭据继续沿用。若目标已存在，保留新旧两份数据，使用新目录中的数据。Windows 默认近期图片路径为 `%APPDATA%\com.knowsky404.pinora\recent`。安装前请从系统托盘退出旧版。macOS 之后安装新标识的版本时，系统可能要求重新授予屏幕录制权限。
 
 「常规设置 → 开机启动」为当前用户登记登录启动项。Pinora 在登录后后台运行，可从托盘打开主窗口。macOS 从旧版升级后打开 Pinora 一次即可更新原有启动项。Windows 使用项目的 NSIS 安装器安装。macOS 请将 Pinora 放入系统或当前用户的「应用程序」目录。移动 Pinora 后，开关会提示已有启动项与当前安装不一致，可关闭以移除旧启动项。Windows 重新开启前须通过 NSIS 安装器登记新安装路径，卸载时会清理启动项。开发版不管理系统启动项。系统启动项权限仍由系统管理。macOS 用户可在移除应用前关闭此项，系统的「重新登录时重新打开窗口」可单独恢复应用和窗口。
 
@@ -62,7 +62,7 @@ bun run build --outDir /path/to/mounted/pinora-dist
 
 手测记录可先用[截图操作流程与手测状态](specs/capture-user-flow.md)标注入口、最后正常状态及实际现象，再对照下面的日志阶段。
 
-Windows 日志位于 `%LOCALAPPDATA%\uk.knowsky.pinora\logs\startup.log`，达到 256 KiB 后轮转为同目录 `startup.previous.log`。启动后分别从主界面和全局快捷键连续截图三次，保留两个文件并注明首次/后续、屏幕数与分辨率、系统缩放及应用版本。日志只记录阶段、时间、进程号与截图编号，不保存画面或用户路径。
+Windows 日志位于 `%LOCALAPPDATA%\com.knowsky404.pinora\logs\startup.log`，达到 256 KiB 后轮转为同目录 `startup.previous.log`。启动后分别从主界面和全局快捷键连续截图三次，保留两个文件并注明首次/后续、屏幕数与分辨率、系统缩放及应用版本。日志只记录阶段、时间、进程号与截图编号，不保存画面或用户路径。
 
 `capture.*` 同一轮带 `capture_id`，`elapsed_ms` 从后端收到命令起累计，`step_ms` 为相邻阶段间隔。关注 `snapshot`/`layout`/`display.metadata`、`wgc.device`/`wgc.frame`、`background`、`overlay.window.ready`/`configured`/`init`/`loaded`/`shown`：分别区分显示器查询、原生捕获、PNG/传输与 WebView 加载。多屏会重复部分阶段。`overlay.shown` 后到 `selection.finished` 含用户选区时间，不能计作截图启动卡顿；`capture.completed` 表示后端结果准备完成，不能代替画面已显示的设备验收。快捷键/托盘入口先看 `external_capture.requested` → `checked` → `dispatched` 的绝对毫秒，再与最近的 `capture.request` 对齐；旧编辑器仍在标注时，间隔包含后台提交和等待暂存的时间。
 
@@ -186,7 +186,7 @@ Windows真机应固定桌面内容与DPI，按钮/快捷键交替至少五组；
 
 实现与回滚见 [SPEC](specs/capture-quality-annotations.md)。版本徽标和关于由 package.json 构建值统一生成，原生版本同步到 Cargo/tauri 配置。Windows 使用与原包相同的 currentUser scope 和安装身份，优先复用注册目录；既有 NSIS Restart Manager 只处理目标 exe，postinstall 仅修复已有本用户快捷方式并尊重 /NS。运行中升级、快捷方式真实目标和新单实例保护必须在 Windows 验证。v0.2.3 及更早版本不参与新 mutex；另一目录的旧副本需先退出或卸载，不扫描清理未知目录或用户数据。
 
-关于→打开日志目录只打开 diagnostics 实际使用的 `%LOCALAPPDATA%\uk.knowsky.pinora\logs`，创建/打开失败可重试，无自动上传。日志仍只记录阶段和耗时，不记录截图或文字标注；其他平台尚未启用文件日志时返回明确错误。
+关于→打开日志目录只打开 diagnostics 实际使用的 `%LOCALAPPDATA%\com.knowsky404.pinora\logs`，创建/打开失败可重试，无自动上传。日志仍只记录阶段和耗时，不记录截图或文字标注；其他平台尚未启用文件日志时返回明确错误。
 
 框选默认保持原亮度，松开后不再突然整屏变暗；结果解码、原生边界及焦点通过后即释放全屏冻结背景。Windows 使用原生 client 像素定位、整数像素工具区，前端按 physical/DPR 显示；跨 DPI 移动后更新实际 DPR，不把已显示图片按新窗口比例缩放。隐藏 WebView 不依赖 requestAnimationFrame 才能 ready，只有实际布局不匹配时有界重试。未将 PNG 改成有损或降采样。
 
@@ -264,7 +264,7 @@ v0.4.1 的设备日志确认 CSS viewport 不能直接反推 HWND 物理尺寸�
 
 前端单请求在途，查询启动间隔至少 64 ms，同一内层元素内移动短时复用候选，160 ms 后对最新位置重查（即使已经停下），内层未变时保留所选父级；跨窗口或移出时重新识别。光标仍由 rAF 独立更新；Alt/拖选/锁定/取消/卸载/换 session 隔离迟到结果。
 
-日志入口：**关于 → 打开日志目录**，Windows 路径为 `%LOCALAPPDATA%\uk.knowsky.pinora\logs`。复现后提供 `startup.log` 和 `startup.previous.log`（若存在），注明时间、Pinora 版本、目标软件、DPI，并对比同一画面普通移动与按住 Alt 各约 5 秒。v0.5.0 已有 `selection.elements.completed elapsed_ms/count`；本次新增 `query`/`session`、`native.start queue_ms`、`native.hit root_ms`、`native.parents hit_ms`、`native.completed elapsed_ms/count` 和 `native.failed hresult`，以及 `timeout`/`unavailable`/`worker.failed`。最后出现的原生阶段可辅助判断供应方卡在哪里。日志不记录元素内容、截图、目标句柄/PID或坐标，耗时不能代替识别准确性及实际光标帧率。
+日志入口：**关于 → 打开日志目录**，Windows 路径为 `%LOCALAPPDATA%\com.knowsky404.pinora\logs`。复现后提供 `startup.log` 和 `startup.previous.log`（若存在），注明时间、Pinora 版本、目标软件、DPI，并对比同一画面普通移动与按住 Alt 各约 5 秒。v0.5.0 已有 `selection.elements.completed elapsed_ms/count`；本次新增 `query`/`session`、`native.start queue_ms`、`native.hit root_ms`、`native.parents hit_ms`、`native.completed elapsed_ms/count` 和 `native.failed hresult`，以及 `timeout`/`unavailable`/`worker.failed`。最后出现的原生阶段可辅助判断供应方卡在哪里。日志不记录元素内容、截图、目标句柄/PID或坐标，耗时不能代替识别准确性及实际光标帧率。
 
 自动暂存失败不弹窗、不抢焦点，不阻止标注提交、新截图或退出；近期图片仍显示状态和重试入口。默认完成后复制到剪贴板，尊重用户关闭该设置和 OCR 已复制文字。自动复制失败记 `clipboard.auto_copy.failed` 后仍可完成，显式复制/另存错误正常返回；退出不再检查截图可恢复性。替换旧标注的过程见[截图状态 S02](specs/capture-user-flow.md#截图会话)。覆盖正式文件和清理历史仍需确认。
 

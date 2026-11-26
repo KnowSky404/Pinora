@@ -22,8 +22,11 @@ mod native {
     }
 
     pub fn acquire(background: bool) -> Result<Option<InstanceGuard>, String> {
-        // An old and a new Pinora must not open the shared profile simultaneously.
-        acquire_named(&format!("Local\\{}", crate::PROFILE_DIRECTORY), background)
+        // Keep the pre-upgrade lock name so the old process cannot race profile migration.
+        acquire_named(
+            &format!("Local\\{}", crate::app_profile::LEGACY_PROFILE_DIRECTORY),
+            background,
+        )
     }
 
     fn acquire_named(prefix: &str, background: bool) -> Result<Option<InstanceGuard>, String> {
@@ -46,10 +49,8 @@ mod native {
             // SAFETY: the event handle remains live for this notification.
             unsafe { SetEvent(HANDLE(event.as_raw_handle())) }
                 .map_err(|error| format!("无法唤醒已运行的 Pinora：{error}"))?;
-            crate::diagnostics::record("instance.secondary.notified");
             return Ok(None);
         }
-        crate::diagnostics::record("instance.primary");
         Ok(Some(InstanceGuard {
             _mutex: mutex,
             activation: Arc::new(event),
@@ -138,7 +139,7 @@ pub fn acquire(background: bool) -> Result<Option<InstanceGuard>, String> {
         .and_then(|home| {
             let directory = home
                 .join("Library/Application Support")
-                .join(crate::PROFILE_DIRECTORY);
+                .join(crate::app_profile::LEGACY_PROFILE_DIRECTORY);
             lock_macos_profile(&directory)
         });
     match result {

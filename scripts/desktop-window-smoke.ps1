@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $executable = Join-Path $env:CARGO_TARGET_DIR 'x86_64-pc-windows-msvc/release/pinora.exe'
 $startedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 $app = Start-Process -FilePath $executable -PassThru
-$startupLog = Join-Path $env:LOCALAPPDATA 'uk.knowsky.pinora/logs/startup.log'
+$startupLog = Join-Path $env:LOCALAPPDATA 'com.knowsky404.pinora/logs/startup.log'
 try {
     $deadline = (Get-Date).AddSeconds(30)
     do {
