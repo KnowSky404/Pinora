@@ -61,10 +61,11 @@ pub(super) fn recognize(base: &Url, model: &str, key: &str, png: &[u8]) -> Resul
         .redirect(Policy::none())
         .retry(reqwest::retry::never())
         .connect_timeout(Duration::from_secs(8))
-        .timeout(Duration::from_secs(50))
         .build()
         .map_err(|_| "无法初始化远程识别连接。")?
         .post(endpoint)
+        // Set the deadline on the request so it also bounds a slowly streamed body.
+        .timeout(Duration::from_secs(50))
         .bearer_auth(key)
         .json(&payload)
         .send()
