@@ -89,7 +89,7 @@
   cursor: move;
 }
 .selection-resize-edges {
-  --edge: min(12px, 33%);
+  --edge: min(var(--selection-resize-edge), 33%);
   position: absolute;
   inset: 0;
   display: grid;

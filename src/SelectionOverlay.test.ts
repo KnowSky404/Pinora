@@ -925,6 +925,30 @@ it("resizes by the edge or corner before confirmation and keeps the last valid r
   );
 });
 
+it("insets a full-display toolbar from the resize handles when it must overlap", async () => {
+  await mount();
+  const desktop = { x: -1200, y: 0, width: 1200, height: 750 };
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        desktop,
+        displays: [desktop],
+        pixelRatio: 1.25,
+      }),
+    ),
+  );
+  await pointer("pointerdown", 0, 0);
+  await pointer("pointerup", 200, 100);
+
+  const toolbar = container.querySelector<HTMLElement>(".selection-toolbar")!;
+  expect(toolbar.style.top).toContain("12px");
+  expect(toolbar.style.left).toContain("12px");
+  expect(toolbar.querySelector<HTMLButtonElement>(".primary")?.disabled).toBe(
+    false,
+  );
+});
+
 it("moves to the display edge when an accelerated step overshoots and has no next display", async () => {
   await mount();
   await act(async () =>

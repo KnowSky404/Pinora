@@ -25,6 +25,7 @@ export interface DesktopRect extends Point {
 }
 
 const resizeEdges = ["nw", "n", "ne", "w", "e", "sw", "s", "se"];
+const resizeEdgeWidth = 12;
 
 interface Adjustment {
   pointer: Point;
@@ -200,18 +201,44 @@ export function SelectionOverlay({
         ) ?? displays.find((display) => containsPixels(selection, [display])))
       : undefined;
   const toolbarButtonCount = captureActionOrder.length + 3;
+  const cssScale = pixelRatio ?? 1;
   const toolbarWidth = Math.min(
     toolbarButtonCount * 28 + 8,
-    (toolbarDisplay?.width ?? desktop.width) / (pixelRatio ?? 1),
+    (toolbarDisplay?.width ?? desktop.width) / cssScale,
   );
   // A row contains 26px buttons with 2px gaps and 10px of horizontal padding/borders.
   const buttonsPerRow = Math.max(1, Math.floor((toolbarWidth - 8) / 28));
-  const toolbarOffset = 28 * Math.ceil(toolbarButtonCount / buttonsPerRow) + 14;
+  const toolbarHeight = 28 * Math.ceil(toolbarButtonCount / buttonsPerRow) + 8;
+  const toolbarOffset = toolbarHeight + 6;
   const toolbarBelow =
     selection &&
     toolbarDisplay &&
     toolbarDisplay.y + toolbarDisplay.height - selection.y - selection.height >=
-      toolbarOffset * (pixelRatio ?? 1);
+      toolbarOffset * cssScale;
+  let toolbarInsetX = 0;
+  let toolbarInsetY = 0;
+  if (
+    state.adjusting &&
+    selection &&
+    toolbarDisplay &&
+    !toolbarBelow &&
+    selection.y < toolbarDisplay.y + toolbarHeight * cssScale
+  ) {
+    const visibleWidth =
+      Math.min(
+        selection.x + selection.width,
+        toolbarDisplay.x + toolbarDisplay.width,
+      ) - Math.max(selection.x, toolbarDisplay.x);
+    const visibleHeight =
+      Math.min(
+        selection.y + selection.height,
+        toolbarDisplay.y + toolbarDisplay.height,
+      ) - Math.max(selection.y, toolbarDisplay.y);
+    if (visibleWidth / cssScale >= toolbarWidth + 2 * resizeEdgeWidth)
+      toolbarInsetX = resizeEdgeWidth;
+    if (visibleHeight / cssScale >= toolbarHeight + 2 * resizeEdgeWidth)
+      toolbarInsetY = resizeEdgeWidth;
+  }
   const helpDisplay =
     displays.find(
       (display) =>
@@ -480,12 +507,11 @@ export function SelectionOverlay({
       data-adjusting={state.adjusting}
       data-keyboard-cursor={keyboardCursorVisible}
       style={
-        pixelRatio
-          ? {
-              width: desktop.width / pixelRatio,
-              height: desktop.height / pixelRatio,
-            }
-          : undefined
+        {
+          "--selection-resize-edge": `${resizeEdgeWidth}px`,
+          width: pixelRatio ? desktop.width / pixelRatio : undefined,
+          height: pixelRatio ? desktop.height / pixelRatio : undefined,
+        } as CSSProperties
       }
       onPointerDown={(event) => {
         if (locked || event.button !== 0 || current.current.dragging) return;
@@ -773,15 +799,17 @@ export function SelectionOverlay({
             className="selection-toolbar image-toolbar"
             role="toolbar"
             aria-label="选区操作栏"
-            data-above={!toolbarBelow}
+            data-above={!toolbarBelow && !toolbarInsetY}
             onPointerDown={(event) => event.stopPropagation()}
             style={
               {
                 "--selection-toolbar-width": `min(${toolbarWidth}px, 100%)`,
-                left: `clamp(0px, calc(${((selection.x + selection.width - toolbarDisplay.x) / toolbarDisplay.width) * 100}% - var(--selection-toolbar-width)), calc(100% - var(--selection-toolbar-width)))`,
-                top: toolbarBelow
-                  ? `calc(${((selection.y + selection.height - toolbarDisplay.y) / toolbarDisplay.height) * 100}% + 6px)`
-                  : `max(0px, calc(${((selection.y - toolbarDisplay.y) / toolbarDisplay.height) * 100}% - ${toolbarOffset}px))`,
+                left: `clamp(${toolbarInsetX}px, calc(${((selection.x + selection.width - toolbarDisplay.x) / toolbarDisplay.width) * 100}% - var(--selection-toolbar-width) - ${toolbarInsetX}px), calc(100% - var(--selection-toolbar-width) - ${toolbarInsetX}px))`,
+                top: toolbarInsetY
+                  ? `calc(max(0px, ${((selection.y - toolbarDisplay.y) / toolbarDisplay.height) * 100}%) + ${toolbarInsetY}px)`
+                  : toolbarBelow
+                    ? `calc(${((selection.y + selection.height - toolbarDisplay.y) / toolbarDisplay.height) * 100}% + 6px)`
+                    : `max(0px, calc(${((selection.y - toolbarDisplay.y) / toolbarDisplay.height) * 100}% - ${toolbarOffset}px))`,
               } as CSSProperties
             }
           >
