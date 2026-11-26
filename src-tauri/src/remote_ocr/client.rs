@@ -46,14 +46,26 @@ pub(super) fn upload_working_bytes(png: &[u8]) -> u64 {
 }
 
 pub(super) fn test_model(base: &Url, model: &str, key: &str) -> Result<(), String> {
-    let text = recognize(base, model, key, include_bytes!("model-test.png"))?;
+    let text = recognize(
+        base,
+        model,
+        key,
+        include_bytes!("model-test.png"),
+        || Ok(()),
+    )?;
     if !text.trim().eq_ignore_ascii_case("PINORA") {
         return Err("模型已响应，但未识别出测试图中的文字。请检查模型的图像识别能力。".into());
     }
     Ok(())
 }
 
-pub(super) fn recognize(base: &Url, model: &str, key: &str, png: &[u8]) -> Result<String, String> {
+pub(super) fn recognize(
+    base: &Url,
+    model: &str,
+    key: &str,
+    png: &[u8],
+    before_send: impl FnOnce() -> Result<(), String>,
+) -> Result<String, String> {
     validate_png(png)?;
     let endpoint = format!("{}/chat/completions", base.as_str().trim_end_matches('/'));
     let payload = json!({
@@ -69,26 +81,29 @@ pub(super) fn recognize(base: &Url, model: &str, key: &str, png: &[u8]) -> Resul
             ]}
         ],
     });
-    let response = Client::builder()
+    let client = Client::builder()
         .https_only(true)
         .redirect(Policy::none())
         .retry(reqwest::retry::never())
         .connect_timeout(Duration::from_secs(8))
         .build()
-        .map_err(|_| "无法初始化远程识别连接。")?
+        .map_err(|_| "无法初始化远程识别连接。")?;
+    let request = client
         .post(endpoint)
         // Set the deadline on the request so it also bounds a slowly streamed body.
         .timeout(Duration::from_secs(50))
         .bearer_auth(key)
         .json(&payload)
-        .send()
-        .map_err(|error| {
-            if error.is_timeout() {
-                "远程识别超时，请重试。"
-            } else {
-                "无法连接远程识别服务，请检查地址和网络。"
-            }
-        })?;
+        .build()
+        .map_err(|_| "无法准备远程识别请求。")?;
+    before_send()?;
+    let response = client.execute(request).map_err(|error| {
+        if error.is_timeout() {
+            "远程识别超时，请重试。"
+        } else {
+            "无法连接远程识别服务，请检查地址和网络。"
+        }
+    })?;
 
     let status = response.status();
     if !status.is_success() {
@@ -157,6 +172,19 @@ fn response_text(bytes: &[u8]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aborted_request_is_not_sent() {
+        let base = base_url("https://example.test/v1").unwrap();
+        let result = recognize(
+            &base,
+            "vision",
+            "fixture-key",
+            include_bytes!("model-test.png"),
+            || Err("request canceled".into()),
+        );
+        assert_eq!(result, Err("request canceled".into()));
+    }
 
     #[test]
     fn validates_https_base_and_extracts_only_complete_text() {
