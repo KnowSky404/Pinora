@@ -419,6 +419,7 @@ pub fn run() {
             ocr::open_ocr,
             ocr::close_ocr,
             ocr::recognize_text,
+            ocr::ocr_choices,
             remote_ocr::remote_ocr_settings,
             ocr::copy_text,
             image_window::image_zoom,

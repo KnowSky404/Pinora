@@ -8,7 +8,15 @@ const native = vi.hoisted(() => ({
   invoke: vi.fn(),
   closeRequested: undefined as (() => void) | undefined,
 }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (command: string, ...args: unknown[]) =>
+    command === "ocr_choices"
+      ? Promise.resolve({
+          defaultId: null,
+          profiles: [{ id: 2, name: "视觉服务" }],
+        })
+      : native.invoke(command, ...args),
+}));
 vi.mock("@tauri-apps/api/event", () => ({
   listen: async (_name: string, callback: () => void) => {
     native.closeRequested = callback;
@@ -172,23 +180,38 @@ it("sends a remote request only on explicit action and keeps text when canceled 
   const text = host.querySelector("textarea")!;
   expect(native.invoke).toHaveBeenCalledExactlyOnceWith("recognize_text");
 
-  await click("远程识别");
+  const select = host.querySelector("select")!;
+  await act(async () => {
+    select.value = "2";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await click("重新识别");
   expect(native.invoke).toHaveBeenLastCalledWith("recognize_text", {
-    remote: true,
+    choice: { kind: "remote", id: 2 },
   });
   expect(text.value).toBe("本地识别结果");
   expect(host.querySelector('[role="status"]')?.textContent).toBe(
     "已取消远程识别。",
   );
 
-  await click("远程识别");
+  await click("重新识别");
   expect(host.querySelector('[role="alert"]')?.textContent).toBe(
     "远程服务不可用",
   );
   expect(text.value).toBe("本地识别结果");
 
-  await click("远程识别");
+  await click("重新识别");
   expect(text.value).toBe("远程识别结果");
+  native.invoke.mockResolvedValueOnce("本地重试结果");
+  await act(async () => {
+    select.value = "local";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await click("重新识别");
+  expect(native.invoke).toHaveBeenLastCalledWith("recognize_text", {
+    choice: { kind: "local" },
+  });
+  expect(text.value).toBe("本地重试结果");
 });
 
 it("blocks default clipboard writes while retrying recognition", async () => {

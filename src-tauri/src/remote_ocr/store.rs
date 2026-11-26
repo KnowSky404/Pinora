@@ -1,0 +1,315 @@
+use std::sync::Mutex;
+
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+
+use super::{client, OcrChoice, OcrSettings, ProfileInput, RemoteOcrChange, RemoteProfile};
+
+const STORE_ERROR: &str = "无法访问系统凭据存储，请检查 Windows 凭据管理器或 macOS 钥匙串。";
+const MISSING_PROFILE: &str = "找不到该远程 OCR 配置，请在「常规设置」中检查。";
+const INVALID_PROFILE: &str = "远程 OCR 配置无法读取，请移除该配置后重新添加。";
+const MAX_PROFILES: usize = 32;
+static SETTINGS: Mutex<()> = Mutex::new(());
+
+#[derive(Deserialize, PartialEq, Eq, Serialize)]
+pub(super) struct Config {
+    pub(super) settings: Settings,
+    pub(super) api_key: String,
+    #[serde(default)]
+    revision: u64,
+}
+
+#[derive(Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Settings {
+    #[serde(default)]
+    name: String,
+    pub(super) base_url: String,
+    pub(super) model: String,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Index {
+    ids: Vec<u32>,
+    default: Option<(u32, u64)>,
+}
+
+impl Default for Index {
+    fn default() -> Self {
+        // The previous versions stored their single remote profile in the "remote" entry.
+        Self {
+            ids: vec![0],
+            default: None,
+        }
+    }
+}
+
+impl Index {
+    fn get(&self, id: u32) -> Result<Option<Config>, String> {
+        if !self.ids.contains(&id) {
+            return Ok(None);
+        }
+        read(&profile_entry(id)?, INVALID_PROFILE)
+    }
+
+    fn selected(&self, id: u32, config: &Config) -> bool {
+        self.default == Some((id, config.revision))
+    }
+
+    fn public(&self) -> Result<OcrSettings, String> {
+        let mut result = OcrSettings {
+            default_id: None,
+            profiles: Vec::new(),
+        };
+        for &id in &self.ids {
+            let config = match self.get(id) {
+                Ok(Some(config)) => config,
+                Ok(None) => continue,
+                Err(error) if error == INVALID_PROFILE => {
+                    result.profiles.push(RemoteProfile {
+                        id,
+                        name: format!("无法读取的配置 ({id})"),
+                        base_url: String::new(),
+                        model: String::new(),
+                        unreadable: true,
+                    });
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            if self.selected(id, &config) {
+                result.default_id = Some(id);
+            }
+            let Settings {
+                name,
+                base_url,
+                model,
+            } = config.settings;
+            result.profiles.push(RemoteProfile {
+                id,
+                name: if name.is_empty() { model.clone() } else { name },
+                base_url,
+                model,
+                unreadable: false,
+            });
+        }
+        Ok(result)
+    }
+}
+
+fn credential(account: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new("com.knowsky404.pinora.ocr", account).map_err(|_| STORE_ERROR.to_owned())
+}
+
+fn profile_entry(id: u32) -> Result<keyring::Entry, String> {
+    if id == 0 {
+        credential("remote")
+    } else {
+        credential(&format!("remote-profile-{id}"))
+    }
+}
+
+fn read<T: DeserializeOwned>(entry: &keyring::Entry, invalid: &str) -> Result<Option<T>, String> {
+    match entry.get_secret() {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|_| invalid.into()),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(_) => Err(STORE_ERROR.into()),
+    }
+}
+
+fn write(entry: &keyring::Entry, value: &impl Serialize) -> Result<(), String> {
+    let bytes = serde_json::to_vec(value).map_err(|_| STORE_ERROR)?;
+    entry.set_secret(&bytes).map_err(|_| STORE_ERROR.into())
+}
+
+fn remove(entry: &keyring::Entry) -> Result<(), String> {
+    match entry.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(_) => Err(STORE_ERROR.into()),
+    }
+}
+
+fn index(entry: &keyring::Entry) -> Result<Index, String> {
+    let index = read::<Index>(entry, "远程 OCR 配置列表无法读取。")?.unwrap_or_default();
+    if index.ids.len() > MAX_PROFILES || index.ids.iter().any(|id| *id > MAX_PROFILES as u32) {
+        return Err("远程 OCR 配置列表无法读取。".into());
+    }
+    Ok(index)
+}
+
+fn build_config(index: &Index, profile: ProfileInput) -> Result<Config, String> {
+    let ProfileInput {
+        id,
+        name,
+        base_url,
+        model,
+        api_key,
+    } = profile;
+    let name = name.trim();
+    if name.is_empty() || name.len() > 80 || name.chars().any(char::is_control) {
+        return Err("请输入有效的配置名称（最多 80 字节）。".into());
+    }
+    let base = client::base_url(&base_url)?;
+    let base_url = base.as_str().trim_end_matches('/').to_owned();
+    let model = model.trim();
+    if model.is_empty()
+        || model.len() > 128
+        || model
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return Err("请输入有效的视觉模型名称。".into());
+    }
+    let existing = match id {
+        Some(id) => Some(index.get(id)?.ok_or(MISSING_PROFILE)?),
+        None => None,
+    };
+    let revision = match &existing {
+        Some(config) if config.settings.base_url != base_url || config.settings.model != model => {
+            config.revision.checked_add(1).ok_or(INVALID_PROFILE)?
+        }
+        Some(config) => config.revision,
+        None => 0,
+    };
+    let api_key = match api_key {
+        Some(key) => key.trim().to_owned(),
+        None => {
+            existing
+                .filter(|current| current.settings.base_url == base_url)
+                .ok_or("首次配置或更改服务地址时，请填写 API 密钥。")?
+                .api_key
+        }
+    };
+    if api_key.is_empty()
+        || api_key.len() > 512
+        || !api_key.bytes().all(|byte| byte.is_ascii_graphic())
+    {
+        return Err("请输入有效的 API 密钥。".into());
+    }
+    Ok(Config {
+        settings: Settings {
+            name: name.into(),
+            base_url,
+            model: model.into(),
+        },
+        api_key,
+        revision,
+    })
+}
+
+pub(super) fn settings(change: Option<RemoteOcrChange>) -> Result<OcrSettings, String> {
+    let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
+    let index_entry = credential("remote-profiles")?;
+    let mut index = index(&index_entry)?;
+    match change {
+        None => {}
+        Some(RemoteOcrChange::Save { profile }) => {
+            let id = profile.id;
+            let config = build_config(&index, profile)?;
+            if let Some(id) = id {
+                write(&profile_entry(id)?, &config)?;
+            } else {
+                if index.ids.len() >= MAX_PROFILES {
+                    let mut present = Vec::new();
+                    for &id in &index.ids {
+                        if profile_entry(id)?.get_secret().map_or_else(
+                            |error| !matches!(error, keyring::Error::NoEntry),
+                            |_| true,
+                        ) {
+                            present.push(id);
+                        }
+                    }
+                    index.ids = present;
+                    if index
+                        .default
+                        .is_some_and(|(id, _)| !index.ids.contains(&id))
+                    {
+                        index.default = None;
+                    }
+                }
+                if index.ids.len() >= MAX_PROFILES {
+                    return Err("最多可保存 32 个远程 OCR 配置。".into());
+                }
+                let id = (1..=MAX_PROFILES as u32)
+                    .find(|id| !index.ids.contains(id))
+                    .ok_or(INVALID_PROFILE)?;
+                index.ids.push(id);
+                let entry = profile_entry(id)?;
+                write(&entry, &config)?;
+                if let Err(error) = write(&index_entry, &index) {
+                    let _ = remove(&entry);
+                    return Err(error);
+                }
+            }
+        }
+        Some(RemoteOcrChange::Remove { id }) => {
+            if !index.ids.contains(&id) {
+                return Err(MISSING_PROFILE.into());
+            }
+            remove(&profile_entry(id)?)?;
+            index.ids.retain(|stored| *stored != id);
+            if index.default.is_some_and(|(selected, _)| selected == id) {
+                index.default = None;
+            }
+            write(&index_entry, &index)?;
+        }
+        Some(RemoteOcrChange::SetDefault { id }) => {
+            index.default = match id {
+                Some(id) => Some((id, index.get(id)?.ok_or(MISSING_PROFILE)?.revision)),
+                None => None,
+            };
+            write(&index_entry, &index)?;
+        }
+        Some(RemoteOcrChange::Test { .. }) => unreachable!("test handled by the caller"),
+    }
+    index.public()
+}
+
+pub(super) fn test_config(profile: ProfileInput) -> Result<Config, String> {
+    let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
+    build_config(&index(&credential("remote-profiles")?)?, profile)
+}
+
+pub(super) fn resolve(choice: Option<&OcrChoice>) -> Result<Option<(u32, Config)>, String> {
+    if matches!(choice, Some(OcrChoice::Local)) {
+        return Ok(None);
+    }
+    let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
+    let index = index(&credential("remote-profiles")?)?;
+    match choice {
+        Some(OcrChoice::Local) => Ok(None),
+        Some(OcrChoice::Remote { id }) => Ok(Some((*id, index.get(*id)?.ok_or(MISSING_PROFILE)?))),
+        None => {
+            let Some((id, _)) = index.default else {
+                return Ok(None);
+            };
+            Ok(index
+                .get(id)?
+                .filter(|config| index.selected(id, config))
+                .map(|config| (id, config)))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_profile_is_local_until_explicit_opt_in_and_revision_must_match() {
+        let mut index = Index::default();
+        let mut config: Config = serde_json::from_str(
+            r#"{"settings":{"baseUrl":"https://example.test/v1","model":"vision"},"api_key":"fixture"}"#,
+        ).unwrap();
+        assert!(index.ids.contains(&0));
+        assert_eq!(config.revision, 0);
+        assert_eq!(config.settings.name, "");
+        assert!(!index.selected(0, &config));
+        index.default = Some((0, config.revision));
+        assert!(index.selected(0, &config));
+        assert!(!index.selected(1, &config));
+        config.revision += 1;
+        assert!(!index.selected(0, &config));
+    }
+}

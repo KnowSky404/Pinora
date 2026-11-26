@@ -1,13 +1,28 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
-interface Provider {
-  baseUrl: string;
-  model: string;
+export interface OcrSettings {
+  defaultId: number | null;
+  profiles: OcrProfile[];
 }
 
+interface OcrProfile {
+  id: number;
+  name: string;
+  baseUrl: string;
+  model: string;
+  unreadable?: boolean;
+}
+
+type ProfileInput = Omit<OcrProfile, "id" | "unreadable"> & {
+  id: number | null;
+  apiKey: string | null;
+};
+
 type Change =
-  ({ action: "save"; apiKey: string | null } & Provider) | { action: "remove" };
+  | { action: "save" | "test"; profile: ProfileInput }
+  | { action: "remove"; id: number }
+  | { action: "setDefault"; id: number | null };
 
 export function RemoteOcrSettings({
   desktop,
@@ -16,19 +31,24 @@ export function RemoteOcrSettings({
   desktop: boolean;
   visible: boolean;
 }) {
-  const [provider, setProvider] = useState<Provider | null>();
-  const [pending, setPending] = useState(false);
+  const [settings, setSettings] = useState<OcrSettings>();
+  const [editing, setEditing] = useState<number | null>(null);
+  const [pending, setPending] = useState("");
   const [error, setError] = useState("");
-  const saveDisabled = !desktop || provider === undefined || pending;
+  const [status, setStatus] = useState("");
+  const profile = settings?.profiles.find(({ id }) => id === editing);
+  const disabled = !desktop || !settings || !!pending;
+  const formDisabled = disabled || !!profile?.unreadable;
 
   useEffect(() => {
-    if (!desktop || !visible || provider !== undefined || pending) return;
+    if (!desktop || !visible) return;
     let active = true;
-    void invoke<Provider | null>("remote_ocr_settings").then(
-      (result) => {
-        if (!active) return;
-        setProvider(result);
-        setError("");
+    void invoke<OcrSettings>("remote_ocr_settings").then(
+      (settings) => {
+        if (active) {
+          setSettings(settings);
+          setError("");
+        }
       },
       (cause: unknown) => {
         if (active) setError(String(cause));
@@ -37,62 +57,149 @@ export function RemoteOcrSettings({
     return () => {
       active = false;
     };
-  }, [desktop, pending, provider, visible]);
+  }, [desktop, visible]);
 
   async function change(request: Change, form?: HTMLFormElement) {
-    setPending(true);
     setError("");
+    setStatus("");
+    setPending(
+      request.action === "test" ? "正在测试模型…" : "正在更新 OCR 设置…",
+    );
     try {
-      const result = await invoke<Provider | null>("remote_ocr_settings", {
+      const result = await invoke<OcrSettings>("remote_ocr_settings", {
         change: request,
       });
-      form?.reset();
-      setProvider(result);
+      setSettings(result);
+      switch (request.action) {
+        case "test":
+          setStatus("测试通过。模型正确识别了样图。");
+          break;
+        case "save":
+          form?.reset();
+          setEditing(
+            request.profile.id ??
+              result.profiles.find(
+                ({ id }) =>
+                  !settings?.profiles.some((profile) => profile.id === id),
+              )?.id ??
+              null,
+          );
+          setStatus(
+            settings?.defaultId != null && result.defaultId === null
+              ? "已保存。地址或模型已变更，默认 OCR 已切回本地。"
+              : "已保存远程 OCR。",
+          );
+          break;
+        case "remove":
+          setEditing(null);
+          setStatus("已移除远程 OCR 配置。");
+          break;
+        case "setDefault":
+          setStatus("已更新默认 OCR。");
+          break;
+      }
     } catch (cause) {
       setError(String(cause));
     } finally {
-      setPending(false);
+      setPending("");
     }
   }
 
   if (!visible) return null;
   return (
     <section aria-labelledby="remote-ocr-settings-heading">
-      <h2 id="remote-ocr-settings-heading">远程 OCR</h2>
+      <h2 id="remote-ocr-settings-heading">OCR</h2>
+      <div className="setting-row">
+        <label htmlFor="ocr-default-profile">默认 OCR</label>
+        <select
+          id="ocr-default-profile"
+          aria-describedby="remote-ocr-settings-hint"
+          disabled={disabled}
+          value={settings?.defaultId ?? ""}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            void change({
+              action: "setDefault",
+              id: value ? Number(value) : null,
+            });
+          }}
+        >
+          <option value="">本地系统 OCR</option>
+          {settings?.profiles
+            .filter(({ unreadable }) => !unreadable)
+            .map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+        </select>
+      </div>
       <p className="hint" id="remote-ocr-settings-hint">
         {desktop
-          ? "系统 OCR 默认在本机运行。每次选择并确认远程识别后，当前图片才会发送到配置的服务。"
+          ? "默认使用本地系统 OCR。设为远程默认后，识别时会直接发送当前图片到该服务，可能产生费用。"
           : "请在桌面应用中配置远程 OCR。"}
       </p>
+      <div className="setting-row">
+        <label htmlFor="ocr-edit-profile">远程配置</label>
+        <select
+          id="ocr-edit-profile"
+          disabled={disabled}
+          value={profile?.id ?? ""}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            setEditing(value ? Number(value) : null);
+            setError("");
+            setStatus("");
+          }}
+        >
+          <option value="">添加远程配置</option>
+          {settings?.profiles.map(({ id, name }) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
       <form
-        key={JSON.stringify(provider)}
+        key={JSON.stringify(profile)}
         onSubmit={(event) => {
           event.preventDefault();
-          if (saveDisabled) return;
+          if (formDisabled) return;
           const form = event.currentTarget;
           const fields = new FormData(form);
+          const submitter = (event.nativeEvent as SubmitEvent).submitter;
           void change(
             {
-              action: "save",
-              baseUrl: String(fields.get("baseUrl") ?? ""),
-              model: String(fields.get("model") ?? ""),
-              apiKey: String(fields.get("apiKey") ?? "").trim() || null,
+              action:
+                submitter?.getAttribute("value") === "test" ? "test" : "save",
+              profile: {
+                id: profile?.id ?? null,
+                name: String(fields.get("name") ?? ""),
+                baseUrl: String(fields.get("baseUrl") ?? ""),
+                model: String(fields.get("model") ?? ""),
+                apiKey: String(fields.get("apiKey") ?? "").trim() || null,
+              },
             },
             form,
           );
         }}
       >
-        <fieldset
-          className="remote-ocr-fields"
-          aria-describedby="remote-ocr-settings-hint"
-          disabled={saveDisabled}
-        >
+        <fieldset className="remote-ocr-fields" disabled={formDisabled}>
+          <label>
+            配置名称
+            <input
+              name="name"
+              defaultValue={profile?.name}
+              maxLength={80}
+              required
+            />
+          </label>
           <label>
             服务地址
             <input
               name="baseUrl"
               type="url"
-              defaultValue={provider?.baseUrl}
+              defaultValue={profile?.baseUrl}
               placeholder="https://api.openai.com/v1"
               maxLength={768}
               autoComplete="off"
@@ -103,8 +210,7 @@ export function RemoteOcrSettings({
             视觉模型
             <input
               name="model"
-              defaultValue={provider?.model}
-              placeholder="gpt-5.4-mini 或 deepseek-flash"
+              defaultValue={profile?.model}
               maxLength={128}
               autoComplete="off"
               required
@@ -116,30 +222,33 @@ export function RemoteOcrSettings({
               name="apiKey"
               type="password"
               placeholder={
-                provider ? "留空保留密钥，更改地址需重新填写" : undefined
+                profile ? "留空保留密钥，更改地址需重新填写" : undefined
               }
               maxLength={512}
               autoComplete="new-password"
-              required={!provider}
+              required={!profile}
             />
           </label>
         </fieldset>
         <div className="toolbar">
-          <button type="submit" className="primary" disabled={saveDisabled}>
+          <button type="submit" className="primary" disabled={formDisabled}>
             保存远程 OCR
           </button>
-          {desktop &&
-            (provider || (provider === undefined && (error || pending))) && (
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => void change({ action: "remove" })}
-              >
-                移除远程 OCR 配置
-              </button>
-            )}
+          <button type="submit" value="test" disabled={formDisabled}>
+            测试模型
+          </button>
+          {profile && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => void change({ action: "remove", id: profile.id })}
+            >
+              移除远程 OCR 配置
+            </button>
+          )}
         </div>
       </form>
+      {desktop && <p className="hint">测试仅发送内置样图，可能产生费用。</p>}
       {error ? (
         <p className="error" role="alert">
           {error}
@@ -147,13 +256,7 @@ export function RemoteOcrSettings({
       ) : (
         desktop && (
           <p className="hint" role="status">
-            {pending
-              ? "正在保存远程 OCR 设置…"
-              : provider === undefined
-                ? "正在读取远程 OCR 设置…"
-                : provider
-                  ? "已配置远程 OCR。"
-                  : "远程 OCR 未配置。"}
+            {pending || status || (!settings ? "正在读取 OCR 设置…" : "")}
           </p>
         )
       )}

@@ -938,13 +938,24 @@ Section Uninstall
     DeleteRegKey /ifempty HKCU "${MANUKEY}"
 
     SetShellVarContext current
-    ; Match keyring's Windows target for the remote OCR entry in remote_ocr.rs.
-    System::Call 'advapi32::CredDeleteW(w "remote.com.knowsky404.pinora.ocr", i 1, i 0) i .r0 ?e'
-    Pop $1
-    ${If} $0 = 0
-    ${AndIf} $1 <> 1168 ; ERROR_NOT_FOUND
-      DetailPrint "Could not remove the Pinora remote OCR credential (Windows error $1)."
-    ${EndIf}
+    ; Keep the profile slots in sync with MAX_PROFILES in remote_ocr/store.rs.
+    StrCpy $2 -1
+    ${Do}
+      ${If} $2 = -1
+        StrCpy $3 "remote-profiles"
+      ${ElseIf} $2 = 0
+        StrCpy $3 "remote"
+      ${Else}
+        StrCpy $3 "remote-profile-$2"
+      ${EndIf}
+      System::Call 'advapi32::CredDeleteW(w "$3.com.knowsky404.pinora.ocr", i 1, i 0) i .r0 ?e'
+      Pop $1
+      ${If} $0 = 0
+      ${AndIf} $1 <> 1168 ; ERROR_NOT_FOUND
+        DetailPrint "Could not remove a Pinora remote OCR credential (Windows error $1)."
+      ${EndIf}
+      IntOp $2 $2 + 1
+    ${LoopUntil} $2 > 32
 
     RmDir /r "$APPDATA\${BUNDLEID}"
     RmDir /r "$LOCALAPPDATA\${BUNDLEID}"

@@ -45,6 +45,14 @@ pub(super) fn upload_working_bytes(png: &[u8]) -> u64 {
     16 * (png.len() as u64).div_ceil(3) + 6 * MAX_RESPONSE_BYTES + 64 * 1024
 }
 
+pub(super) fn test_model(base: &Url, model: &str, key: &str) -> Result<(), String> {
+    let text = recognize(base, model, key, include_bytes!("model-test.png"))?;
+    if !text.trim().eq_ignore_ascii_case("PINORA") {
+        return Err("模型已响应，但未识别出测试图中的文字。请检查模型的图像识别能力。".into());
+    }
+    Ok(())
+}
+
 pub(super) fn recognize(base: &Url, model: &str, key: &str, png: &[u8]) -> Result<String, String> {
     validate_png(png)?;
     let endpoint = format!("{}/chat/completions", base.as_str().trim_end_matches('/'));

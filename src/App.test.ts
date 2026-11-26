@@ -164,62 +164,141 @@ it("reads and changes login startup independently of saved settings", async () =
   );
 });
 
-it("configures and removes remote OCR without repopulating its key", async () => {
-  const provider = { baseUrl: "https://api.example.test/v1", model: "vision" };
+it("tests and saves separate remote OCR profiles and selects the default", async () => {
+  const first = {
+    id: 0,
+    name: "旧配置",
+    baseUrl: "https://api.example.test/v1",
+    model: "vision",
+  };
+  const second = {
+    id: 1,
+    name: "备用服务",
+    baseUrl: "https://other.example.test/v1",
+    model: "vision2",
+  };
+  const inputProfile = { ...second, id: null, apiKey: "fixture-key" };
+  let settings = { defaultId: null as number | null, profiles: [first] };
+  let failTest = true;
   desktop.invoke.mockImplementation(
-    async (command: string, args?: { change: { action: string } }) => {
-      if (command === "remote_ocr_settings")
-        return args?.change.action === "save" ? provider : null;
-      return undefined;
+    async (
+      command: string,
+      args?: { change: { action: string; id?: number } },
+    ) => {
+      if (command !== "remote_ocr_settings") return undefined;
+      switch (args?.change.action) {
+        case "test":
+          if (failTest) throw new Error("模型不支持图像输入");
+          break;
+        case "save":
+          settings = { ...settings, profiles: [first, second] };
+          break;
+        case "setDefault":
+          settings = { ...settings, defaultId: args.change.id ?? null };
+          break;
+        case "remove":
+          settings = { defaultId: null, profiles: [first] };
+          break;
+      }
+      return settings;
     },
   );
   await act(async () => root.render(createElement(App)));
   expect(desktop.invoke).not.toHaveBeenCalledWith("remote_ocr_settings");
   await act(async () => button("常规设置").click());
+  const select = (id: "default" | "edit") =>
+    container.querySelector<HTMLSelectElement>(`#ocr-${id}-profile`)!;
   const input = (name: string) =>
     container.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
-  input("baseUrl").value = provider.baseUrl;
-  input("model").value = provider.model;
-  input("apiKey").value = "fixture-key";
+  expect(select("default").value).toBe("");
+  input("name").value = second.name;
+  input("baseUrl").value = second.baseUrl;
+  input("model").value = second.model;
+  input("apiKey").value = inputProfile.apiKey;
   expect(input("apiKey").type).toBe("password");
 
-  await act(async () => button("保存远程 OCR").click());
-  expect(desktop.invoke).toHaveBeenCalledWith("remote_ocr_settings", {
-    change: { action: "save", ...provider, apiKey: "fixture-key" },
+  await act(async () => button("测试模型").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
+    change: { action: "test", profile: inputProfile },
   });
-  expect(input("baseUrl").value).toBe(provider.baseUrl);
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "模型不支持图像输入",
+  );
+  failTest = false;
+  await act(async () => button("测试模型").click());
+  expect(container.textContent).toContain("模型正确识别了样图");
+  expect(input("apiKey").value).toBe(inputProfile.apiKey);
+  expect([...select("default").options].map((option) => option.value)).toEqual([
+    "",
+    "0",
+  ]);
+
+  await act(async () => button("保存远程 OCR").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
+    change: { action: "save", profile: inputProfile },
+  });
+  expect(select("edit").value).toBe("1");
+  expect(input("baseUrl").value).toBe(second.baseUrl);
   expect(input("apiKey").value).toBe("");
 
-  await act(async () => button("移除远程 OCR 配置").click());
-  expect(desktop.invoke).toHaveBeenCalledWith("remote_ocr_settings", {
-    change: { action: "remove" },
+  await act(async () => {
+    select("default").value = "1";
+    select("default").dispatchEvent(new Event("change", { bubbles: true }));
   });
-  expect(input("baseUrl").value).toBe("");
-  expect(container.textContent).toContain("远程 OCR 未配置。");
+  expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
+    change: { action: "setDefault", id: 1 },
+  });
+  expect(select("default").value).toBe("1");
+
+  await act(async () => button("移除远程 OCR 配置").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
+    change: { action: "remove", id: 1 },
+  });
+  expect(select("default").value).toBe("");
+  expect([...select("edit").options].map((option) => option.value)).toEqual([
+    "",
+    "0",
+  ]);
 });
 
-it("allows removing unreadable remote OCR settings while keeping save disabled", async () => {
+it("allows removal of an unreadable profile without enabling it for OCR", async () => {
   desktop.invoke.mockImplementation(
     async (command: string, args?: { change: { action: string } }) => {
       if (command !== "remote_ocr_settings") return undefined;
-      if (args?.change.action === "remove") return null;
-      throw new Error("无法读取远程 OCR 配置");
+      return {
+        defaultId: null,
+        profiles:
+          args?.change.action === "remove"
+            ? []
+            : [
+                {
+                  id: 0,
+                  name: "无法读取的配置 (0)",
+                  baseUrl: "",
+                  model: "",
+                  unreadable: true,
+                },
+              ],
+      };
     },
   );
   await act(async () => root.render(createElement(App)));
   await act(async () => button("常规设置").click());
-  const save = () => button("保存远程 OCR");
-  expect(save().disabled).toBe(true);
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    "无法读取远程 OCR 配置",
-  );
-
-  await act(async () => button("移除远程 OCR 配置").click());
-  expect(desktop.invoke).toHaveBeenCalledWith("remote_ocr_settings", {
-    change: { action: "remove" },
+  const profile =
+    container.querySelector<HTMLOptionElement>('option[value="0"]')!;
+  await act(async () => {
+    profile.selected = true;
+    profile.parentElement?.dispatchEvent(
+      new Event("change", { bubbles: true }),
+    );
   });
-  expect(save().disabled).toBe(false);
-  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(button("保存远程 OCR").disabled).toBe(true);
+  expect(button("测试模型").disabled).toBe(true);
+  await act(async () => button("移除远程 OCR 配置").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
+    change: { action: "remove", id: 0 },
+  });
+  expect(button("保存远程 OCR").disabled).toBe(false);
 });
 
 describe("about and support", () => {

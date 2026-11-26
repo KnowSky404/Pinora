@@ -7,6 +7,7 @@ import {
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { OcrSettings } from "./RemoteOcrSettings";
 import "./ocr-window.css";
 
 const MAX_CLIPBOARD_TEXT_BYTES = 1024 * 1024;
@@ -25,7 +26,11 @@ export function OcrWindow() {
   const [status, setStatus] = useState("正在识别…");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
-  const initialRecognition = useRef<Promise<string> | undefined>(undefined);
+  const [choices, setChoices] = useState<OcrSettings>();
+  const [choice, setChoice] = useState("");
+  const initialRecognition = useRef<Promise<string | null> | undefined>(
+    undefined,
+  );
   const mounted = useRef(false);
   const copying = useRef(false);
   const closeAfterCopy = useRef(false);
@@ -55,7 +60,7 @@ export function OcrWindow() {
   useEffect(() => {
     let active = true;
     mounted.current = true;
-    initialRecognition.current ??= invoke<string>("recognize_text");
+    initialRecognition.current ??= invoke<string | null>("recognize_text");
     void applyRecognition(initialRecognition.current, () => active);
     return () => {
       active = false;
@@ -63,13 +68,31 @@ export function OcrWindow() {
     };
   }, [applyRecognition]);
 
-  function recognize(remote = false) {
+  useEffect(() => {
+    let active = true;
+    void invoke<OcrSettings>("ocr_choices")
+      .then((options) => {
+        if (active) setChoices(options);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function recognize() {
     setBusy(true);
-    setStatus(remote ? "正在请求远程识别…" : "正在识别…");
+    setStatus("正在识别…");
     setError("");
-    const task = remote
-      ? invoke<string | null>("recognize_text", { remote: true })
-      : invoke<string>("recognize_text");
+    const request =
+      choice === ""
+        ? undefined
+        : choice === "local"
+          ? { kind: "local" }
+          : { kind: "remote", id: Number(choice) };
+    const task = request
+      ? invoke<string | null>("recognize_text", { choice: request })
+      : invoke<string | null>("recognize_text");
     void applyRecognition(task, () => mounted.current);
   }
 
@@ -185,11 +208,24 @@ export function OcrWindow() {
         )}
       </div>
       <div className="toolbar ocr-actions">
-        <button type="button" disabled={busy} onClick={() => recognize()}>
+        <select
+          aria-label="本次识别配置"
+          value={choice}
+          disabled={busy}
+          onChange={(event) => setChoice(event.currentTarget.value)}
+        >
+          <option value="">默认 OCR</option>
+          <option value="local">本地系统 OCR</option>
+          {choices?.profiles
+            .filter(({ unreadable }) => !unreadable)
+            .map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+        </select>
+        <button type="button" disabled={busy} onClick={recognize}>
           重新识别
-        </button>
-        <button type="button" disabled={busy} onClick={() => recognize(true)}>
-          远程识别
         </button>
         <button
           type="button"

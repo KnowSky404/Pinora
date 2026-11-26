@@ -3,7 +3,11 @@ use std::sync::{
     Arc, Mutex, Weak,
 };
 
-use crate::{image_window, CaptureState};
+use crate::{
+    image_window,
+    remote_ocr::{self, OcrChoice, OcrSettings},
+    CaptureState,
+};
 use pinora_core::{capture::CapturedImage, composition::MAX_SESSION_BYTES};
 use tauri::{
     AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl,
@@ -382,23 +386,29 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
 }
 
 #[tauri::command]
+pub async fn ocr_choices(window: WebviewWindow) -> Result<OcrSettings, String> {
+    session_for(&window)?;
+    tauri::async_runtime::spawn_blocking(remote_ocr::choices)
+        .await
+        .map_err(|_| "无法读取 OCR 配置。".to_owned())?
+}
+
+#[tauri::command]
 pub async fn recognize_text(
     window: WebviewWindow,
-    remote: Option<bool>,
+    choice: Option<OcrChoice>,
 ) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = window.app_handle();
         let capture = app.state::<CaptureState>();
         let recent = app.state::<crate::recent::RecentState>();
         let ocr = app.state::<OcrState>();
-        let remote = remote.unwrap_or_default();
+        with_session(&window, |session| session.starting = false)?;
+        let request = remote_ocr::prepare_request(choice)?;
+        let remote = request.is_some();
         let (budget, image) = {
-            let gate = recent.replacement_gate(&capture.gate);
-            let session = with_session(&window, |session| {
-                session.starting = false;
-                session.clone()
-            })?;
-            let _gate = gate?;
+            let _gate = recent.replacement_gate(&capture.gate)?;
+            let session = session_for(&window)?;
             let source = source_for(&window, &session)?;
             let image = image_window::image_for(&source)?;
             session.check_image(&image)?;
@@ -434,8 +444,8 @@ pub async fn recognize_text(
             }
             (budget, image)
         };
-        let text = if remote {
-            crate::remote_ocr::recognize(&window, &image, |extra| {
+        let text = if let Some(request) = request {
+            request.recognize(&window, &image, |extra| {
                 let _gate = recent.replacement_gate(&capture.gate)?;
                 let session = session_for(&window)?;
                 let source = source_for(&window, &session)?;

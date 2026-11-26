@@ -4,6 +4,7 @@
   "windows": ["ocr-*"],
   "permissions": [
     "allow-recognize-text",
+    "allow-ocr-choices",
     "allow-copy-text",
     "allow-close-ocr",
     "core:event:allow-listen",
