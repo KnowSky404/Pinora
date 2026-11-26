@@ -1,6 +1,7 @@
 mod annotations;
 mod app_profile;
 mod diagnostics;
+mod image_host;
 mod image_window;
 mod lifecycle;
 mod login_startup;
@@ -71,6 +72,7 @@ struct CaptureState {
     selection: Arc<SelectionBroker>,
     saved: Arc<AtomicBool>,
     annotations_editing: AtomicBool,
+    copied_editor_text: AtomicU64,
     revision: Arc<AtomicU64>,
     failed_copy: Mutex<Option<(u64, Weak<CapturedImage>)>>,
     selection_bytes: AtomicU64,
@@ -444,6 +446,9 @@ pub fn run() {
             ocr::recognize_text,
             ocr::ocr_choices,
             remote_ocr::remote_ocr_settings,
+            image_host::image_host_settings,
+            image_host::upload_image,
+            image_host::copy_image_host_link,
             ocr::copy_text,
             image_window::image_zoom,
             image_window::image_prepare,

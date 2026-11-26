@@ -152,6 +152,12 @@ section {
   gap: 12px;
   margin: 16px 0;
 }
+.image-host-fields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
 .settings-group {
   display: grid;
   gap: 0;

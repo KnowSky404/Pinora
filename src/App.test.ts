@@ -50,6 +50,52 @@ afterEach(async () => {
   container.remove();
 });
 
+it("configures MicroBin from general settings and preserves the stored password when selecting it", async () => {
+  const saved = {
+    baseUrl: "https://microbin.example.com",
+    username: "",
+    hasPassword: true,
+    enabled: false,
+    copyLink: true,
+  };
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { change: { enabled: boolean } }) => {
+      if (command === "image_host_settings")
+        return { ...saved, enabled: args?.change.enabled ?? saved.enabled };
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  expect(desktop.invoke).not.toHaveBeenCalledWith("image_host_settings");
+  await act(async () => button("常规设置").click());
+  const select = container.querySelector<HTMLSelectElement>(
+    "#image-host-default",
+  )!;
+  const password =
+    container.querySelector<HTMLInputElement>("#microbin-password")!;
+  expect(password.type).toBe("password");
+  expect(password.value).toBe("");
+  await act(async () => {
+    select.value = "microbin";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const form = select.closest("form")!;
+  await act(async () =>
+    form.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    ),
+  );
+  expect(desktop.invoke).toHaveBeenCalledWith("image_host_settings", {
+    change: {
+      action: "save",
+      baseUrl: saved.baseUrl,
+      username: "",
+      enabled: true,
+      copyLink: true,
+    },
+  });
+  expect(container.textContent).toContain("图床设置已保存");
+});
+
 it("reads and changes login startup independently of saved settings", async () => {
   let registered: "disabled" | "registered" | "stale" | "blocked" = "disabled";
   desktop.invoke.mockImplementation(

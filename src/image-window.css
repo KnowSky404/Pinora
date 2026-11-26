@@ -283,7 +283,7 @@ body:has(.image-window) {
   min-height: 26px;
   padding: 0;
 }
-@media (max-width: 343px) {
+@media (max-width: 371px) {
   .image-controls.horizontal .image-toolbar {
     gap: 1px;
   }
@@ -293,7 +293,7 @@ body:has(.image-window) {
     min-height: 24px;
   }
 }
-@media (max-height: 343px) {
+@media (max-height: 371px) {
   .image-controls.vertical .image-toolbar {
     gap: 1px;
   }
@@ -303,12 +303,12 @@ body:has(.image-window) {
     min-height: 24px;
   }
 }
-@media (max-width: 308px) {
+@media (max-width: 333px) {
   .image-controls.horizontal .image-toolbar {
     flex-wrap: wrap;
   }
 }
-@media (max-height: 308px) {
+@media (max-height: 333px) {
   .image-controls.vertical .image-toolbar {
     flex-wrap: wrap;
   }

@@ -9,6 +9,8 @@
     "allow-drag-image",
     "allow-set-pin-snap",
     "allow-open-ocr",
+    "allow-upload-image",
+    "allow-copy-image-host-link",
     "allow-image-zoom",
     "allow-image-prepare",
     "allow-set-image-toolbar",

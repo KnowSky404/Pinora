@@ -19,6 +19,10 @@ export const captureActions = {
     label: "识别文字",
     path: "M3 8V3h5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5 M7 8h10 M12 8v9 M9 17h6",
   },
+  upload: {
+    label: "上传到图床",
+    path: "M7 18H6a4 4 0 0 1-.7-7.9 6.5 6.5 0 0 1 12.5-1.7A5 5 0 0 1 19 18h-2 M12 21V12m-4 4 4-4 4 4",
+  },
   save: { label: "保存", path: "M5 3h12l3 3v15H4V3z M8 3v6h8V3 M8 21v-7h8v7" },
   pin: { label: "贴图", path: "m9 3 6 0 -1 6 4 4v2H6v-2l4-4z M12 15v7" },
 } as const;
@@ -108,6 +112,7 @@ export const captureActionOrder = [
   "step",
   "redact",
   "recognize",
+  "upload",
   "save",
   "pin",
 ] as const satisfies readonly (keyof typeof captureActions)[];

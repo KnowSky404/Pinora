@@ -190,6 +190,7 @@ fn retained_image_bytes(
     retained = retained
         .checked_add(editor_bytes)
         .and_then(|bytes| bytes.checked_add(crate::ocr::reserved_bytes(app)))
+        .and_then(|bytes| bytes.checked_add(crate::image_host::reserved_bytes()))
         .ok_or("Capture memory budget exceeded")?;
     let projected_preview = rollback_preview.or(preview.as_ref());
     if let Some(image) = projected_preview.filter(|_| include_preview) {

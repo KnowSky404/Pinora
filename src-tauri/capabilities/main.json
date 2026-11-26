@@ -7,6 +7,7 @@
     "allow-runtime-status",
     "allow-login-startup",
     "allow-remote-ocr-settings",
+    "allow-image-host-settings",
     "allow-open-logs-directory",
     "allow-hide-main",
     "allow-external-capture-failed",

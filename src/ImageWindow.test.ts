@@ -193,6 +193,37 @@ it("clears a saved screenshot when native retires its editor", async () => {
   );
 });
 
+it("uploads from the initial selection action and retries copying the existing link", async () => {
+  const url = "https://microbin.example.com/file/example";
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") return image;
+    if (command === "image_ready") return "upload";
+    if (command === "upload_image")
+      return { url, copied: false, copyFailed: true };
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await act(async () =>
+    container.querySelector("img")?.dispatchEvent(new Event("load")),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("upload_image", { imageId: "1" });
+  expect(container.textContent).toContain("已上传，复制链接失败");
+  expect(
+    container.querySelector<HTMLInputElement>('[aria-label="已上传的图片链接"]')
+      ?.value,
+  ).toBe(url);
+  await act(async () => button("复制图片链接").click());
+  expect(native.invoke).toHaveBeenCalledWith("copy_image_host_link", {
+    imageId: "1",
+    url,
+  });
+  expect(container.textContent).toContain("已复制图片链接");
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "upload_image"),
+  ).toHaveLength(1);
+});
+
 it("keeps the toolbar busy until output ends and can pin and close without the main window", async () => {
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: false })),
@@ -1437,7 +1468,7 @@ it("keeps displayed editor pixels unscaled after monitor DPR changes and removes
   const surface = container.querySelector<HTMLElement>(".image-surface")!;
   expect(surface.style.width).toBe("160px");
   const controls = container.querySelector<HTMLElement>(".image-controls")!;
-  expect(controls.style.width).toBe("352px");
+  expect(controls.style.width).toBe("380px");
   expect(controls.style.height).toBe("36px");
   await act(async () => {
     vi.stubGlobal("devicePixelRatio", 2);
@@ -1445,7 +1476,7 @@ it("keeps displayed editor pixels unscaled after monitor DPR changes and removes
   });
   expect(surface.style.width).toBe("100px");
   expect(surface.style.transform).toBe("translate(12.5px, 0px)");
-  expect(controls.style.width).toBe("352px");
+  expect(controls.style.width).toBe("380px");
   expect(controls.style.maxWidth).toBe("100vw");
   expect(media[0].removed).toBe(true);
   expect(media[1].query).toBe("(resolution: 2dppx)");

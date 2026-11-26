@@ -13,7 +13,6 @@ use tauri::{
     AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
-use tauri_plugin_clipboard_manager::ClipboardExt;
 
 const RECOGNITION_BUSY: &str = "上一次文字识别仍在进行，请稍后重试。";
 const COPY_BUSY: &str = "正在复制识别文字，请稍后重试。";
@@ -95,7 +94,6 @@ impl OcrSession {
 pub(crate) struct OcrState {
     next: AtomicU64,
     session: Mutex<Option<OcrSession>>,
-    copied_editor: AtomicU64,
     native_bytes: AtomicU64,
     remote_bytes: AtomicU64,
 }
@@ -553,50 +551,20 @@ pub async fn copy_text(window: WebviewWindow, text: String) -> Result<(), String
     tauri::async_runtime::spawn_blocking(move || {
         let mut pending = pending;
         let window = &pending.window;
-        let _clipboard = crate::output::lock_clipboard()?;
-        let clipboard = window.app_handle().clipboard();
-        clipboard
-            .write_text(&text)
-            .map_err(|error| format!("复制文字失败：{error}"))?;
-        if clipboard
-            .read_text()
-            .map_err(|error| format!("无法确认剪贴板文字：{error}"))?
-            != text
-        {
-            return Err("剪贴板已被其他程序修改，请重试复制文字。".into());
-        }
-        if session.source == "editor" {
-            if let Some(generation) = editor_generation(session.image_id.as_deref()) {
-                window
-                    .state::<OcrState>()
-                    .copied_editor
-                    .store(generation, Ordering::Release);
-            }
-        }
+        crate::output::copy_output_text(
+            window.app_handle(),
+            if session.source == "editor" {
+                session.image_id.as_deref()
+            } else {
+                None
+            },
+            &text,
+        )?;
         pending.copied = true;
         Ok(())
     })
     .await
     .map_err(|error| error.to_string())?
-}
-
-fn editor_generation(image_id: Option<&str>) -> Option<u64> {
-    image_id?.parse().ok().filter(|&generation| generation != 0)
-}
-
-pub(crate) fn editor_copied_text(app: &AppHandle, image_id: Option<&str>) -> bool {
-    editor_generation(image_id).is_some_and(|generation| {
-        app.state::<OcrState>()
-            .copied_editor
-            .load(Ordering::Acquire)
-            == generation
-    })
-}
-
-pub(crate) fn editor_copied_image(app: &AppHandle) {
-    app.state::<OcrState>()
-        .copied_editor
-        .store(0, Ordering::Release);
 }
 
 #[cfg(test)]

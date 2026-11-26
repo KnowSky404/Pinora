@@ -27,6 +27,12 @@ import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
 import { saveTimestamp } from "./output";
 import "./image-window.css";
 
+type UploadResult = {
+  url: string;
+  copied: boolean;
+  copyFailed: boolean;
+};
+
 type ImageLayout = {
   window: number[];
   image: number[];
@@ -45,7 +51,7 @@ type ImageCapture = Capture & {
   restoredHistory?: AnnotationHistory;
 };
 
-const TOOLBAR_LENGTH = 352;
+const TOOLBAR_LENGTH = 380;
 
 function layoutStyle(
   layout: ImageLayout | null | undefined,
@@ -182,6 +188,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [zoomPercent, setZoomPercent] = useState<number>();
   const [zoomVisible, setZoomVisible] = useState(false);
   const [message, setMessage] = useState("");
+  const [uploadedLink, setUploadedLink] = useState("");
   const [operationBusy, setBusy] = useState(false);
   const busy = handoff || operationBusy;
   const [canSkipCopy, setCanSkipCopy] = useState(false);
@@ -319,6 +326,31 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }),
     [flushAnnotations, run],
   );
+
+  const upload = useCallback(() => {
+    const imageId = currentId.current;
+    const current = () => mounted.current && currentId.current === imageId;
+    void run(
+      async () => {
+        setPinSettingsOpen(false);
+        await flushAnnotations();
+        setMessage("正在上传图片…");
+        const result = await invoke<UploadResult>("upload_image", { imageId });
+        if (!current()) return;
+        setUploadedLink(result.url);
+        setMessage(
+          result.copied
+            ? "已上传并复制图片链接。"
+            : result.copyFailed
+              ? "已上传，复制链接失败。可重新复制。"
+              : "图片已上传。",
+        );
+      },
+      (error) => {
+        if (current()) setError(error);
+      },
+    );
+  }, [flushAnnotations, run]);
 
   const save = useCallback(
     () =>
@@ -644,6 +676,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             case "recognize":
               recognize();
               break;
+            case "upload":
+              upload();
+              break;
             case "save":
               save();
               break;
@@ -684,7 +719,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           acknowledgeIdle();
         });
     },
-    [acknowledgeIdle, pin, recognize, save],
+    [acknowledgeIdle, pin, recognize, save, upload],
   );
 
   const refreshRecent = useCallback(
@@ -791,6 +826,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               flushSync(() => setImage(undefined));
               acknowledgeIdle();
             } else setImage(undefined);
+            setUploadedLink("");
             setRecent(undefined);
             setFailedReady(undefined);
             setError("");
@@ -798,6 +834,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             setCanSkipCopy(false);
             return;
           }
+          setUploadedLink("");
           setImageId(result.imageId ?? null);
           setPinSettingsOpen(false);
           if (typeof result.error === "string") {
@@ -826,6 +863,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         if (active && current === sequence) {
           setImageId(null);
           setImage(undefined);
+          setUploadedLink("");
           setError(String(cause));
           setCanSkipCopy(false);
           setRecent(undefined);
@@ -1163,6 +1201,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 onClick={recognize}
               />
               <IconButton
+                {...captureActions.upload}
+                disabled={!image || busy}
+                onClick={upload}
+              />
+              <IconButton
                 {...captureActions.save}
                 disabled={!image || busy}
                 onClick={save}
@@ -1239,7 +1282,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               ref={setSettingsControls}
             />
             <div
-              className={`image-feedback ${error || message || recent?.pending || recent?.retryable || recent?.warning ? "has-feedback" : ""}`}
+              className={`image-feedback ${error || message || uploadedLink || recent?.pending || recent?.retryable || recent?.warning ? "has-feedback" : ""}`}
               aria-live="polite"
             >
               {error ? (
@@ -1257,6 +1300,31 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                         ? ` · ${recent.warning}`
                         : ""}
                 </span>
+              )}
+              {uploadedLink && (
+                <>
+                  <input
+                    aria-label="已上传的图片链接"
+                    readOnly
+                    value={uploadedLink}
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        await invoke("copy_image_host_link", {
+                          imageId: currentId.current,
+                          url: uploadedLink,
+                        });
+                        setMessage("已复制图片链接。");
+                      })
+                    }
+                  >
+                    复制图片链接
+                  </button>
+                </>
               )}
               {canSkipCopy && error && (
                 <button

@@ -955,6 +955,13 @@ Section Uninstall
       IntOp $2 $2 + 1
     ${LoopUntil} $2 > 32
 
+    System::Call 'advapi32::CredDeleteW(w "microbin.com.knowsky404.pinora.image-host", i 1, i 0) i .r0 ?e'
+    Pop $1
+    ${If} $0 = 0
+    ${AndIf} $1 <> 1168 ; ERROR_NOT_FOUND
+      DetailPrint "Could not remove the Pinora image host credential (Windows error $1)."
+    ${EndIf}
+
     RmDir /r "$APPDATA\${BUNDLEID}"
     RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
     RmDir /r "$APPDATA\${LEGACY_PROFILE_DIRECTORY}"

@@ -11,7 +11,6 @@ use pinora_core::{
     },
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
-#[cfg(not(target_os = "windows"))]
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
@@ -21,6 +20,35 @@ static CLIPBOARD_IO: Mutex<()> = Mutex::new(());
 
 pub(crate) fn lock_clipboard() -> Result<MutexGuard<'static, ()>, String> {
     CLIPBOARD_IO.lock().map_err(|_| "剪贴板状态不可用。".into())
+}
+
+fn editor_generation(image_id: Option<&str>) -> Option<u64> {
+    image_id?.parse().ok().filter(|&generation| generation != 0)
+}
+
+pub(crate) fn copy_output_text(
+    app: &AppHandle,
+    editor_image_id: Option<&str>,
+    text: &str,
+) -> Result<(), String> {
+    let _clipboard = lock_clipboard()?;
+    let clipboard = app.clipboard();
+    clipboard
+        .write_text(text)
+        .map_err(|error| format!("复制文字失败：{error}"))?;
+    if clipboard
+        .read_text()
+        .map_err(|error| format!("无法确认剪贴板文字：{error}"))?
+        != text
+    {
+        return Err("剪贴板已被其他程序修改，请重试复制。".into());
+    }
+    if let Some(generation) = editor_generation(editor_image_id) {
+        app.state::<CaptureState>()
+            .copied_editor_text
+            .store(generation, Ordering::Release);
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -33,7 +61,14 @@ pub(crate) enum ImageCopy<'a> {
 impl ImageCopy<'_> {
     fn preserves_ocr_text(self, app: &AppHandle) -> bool {
         match self {
-            Self::EditorComplete(image_id) => crate::ocr::editor_copied_text(app, image_id),
+            Self::EditorComplete(image_id) => {
+                editor_generation(image_id).is_some_and(|generation| {
+                    app.state::<CaptureState>()
+                        .copied_editor_text
+                        .load(Ordering::Acquire)
+                        == generation
+                })
+            }
             _ => false,
         }
     }
@@ -49,7 +84,9 @@ impl ImageCopy<'_> {
         }
         write()?;
         if matches!(self, Self::EditorExplicit) {
-            crate::ocr::editor_copied_image(app);
+            app.state::<CaptureState>()
+                .copied_editor_text
+                .store(0, Ordering::Release);
         }
         Ok(true)
     }

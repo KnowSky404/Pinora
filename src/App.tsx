@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ShortcutInput } from "./ShortcutInput";
+import { ImageHostSettings } from "./ImageHostSettings";
 import { LoginStartupSettings } from "./LoginStartupSettings";
 import { RemoteOcrSettings } from "./RemoteOcrSettings";
 import { RecentImages } from "./RecentImages";
@@ -315,7 +316,7 @@ export function App() {
         <section aria-labelledby="capture-heading" hidden={page !== "capture"}>
           <h2 id="capture-heading">屏幕截图</h2>
           <p>
-            拖动选择截图区域，可在选区工具栏直接标注、保存、贴图或完成截图。
+            拖动选择截图区域，可在选区工具栏直接标注、上传、保存、贴图或完成截图。
           </p>
           {!desktop && (
             <p className="notice" role="status">
@@ -405,6 +406,7 @@ export function App() {
           visit={page === "general" ? generalVisit : undefined}
           onError={setLoginStartupError}
         />
+        <ImageHostSettings desktop={desktop} visible={page === "general"} />
         <RemoteOcrSettings
           desktop={desktop}
           visit={page === "general" ? generalVisit : undefined}

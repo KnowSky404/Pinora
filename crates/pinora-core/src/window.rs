@@ -159,7 +159,7 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
         f64::from(area.height),
     ];
     let gap = (6.0 * units_per_point).round();
-    let length = (352.0 * units_per_point).round();
+    let length = (380.0 * units_per_point).round();
     let thickness = (36.0 * units_per_point).round();
     let horizontal = [length.min(work[2]), thickness.min(work[3])];
     let vertical_size = [thickness.min(work[2]), length.min(work[3])];
