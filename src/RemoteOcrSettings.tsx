@@ -100,7 +100,7 @@ export function RemoteOcrSettings({
           );
           setStatus(
             settings?.defaultId != null && result.defaultId === null
-              ? "已保存。地址或模型已变更，默认 OCR 已切回本地。"
+              ? "已保存。连接信息已变更，默认 OCR 已切回本地。"
               : "已保存远程 OCR。",
           );
           break;

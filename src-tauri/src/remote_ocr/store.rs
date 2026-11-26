@@ -195,13 +195,6 @@ fn build_config(previous: Option<&Config>, profile: ProfileInput) -> Result<Conf
     {
         return Err("请输入有效的视觉模型名称。".into());
     }
-    let revision = match previous {
-        Some(config) if config.settings.base_url != base_url || config.settings.model != model => {
-            config.revision.checked_add(1).ok_or(INVALID_PROFILE)?
-        }
-        Some(config) => config.revision,
-        None => 0,
-    };
     let api_key = match api_key {
         Some(key) => key.trim().to_owned(),
         None => previous
@@ -216,6 +209,17 @@ fn build_config(previous: Option<&Config>, profile: ProfileInput) -> Result<Conf
     {
         return Err("请输入有效的 API 密钥。".into());
     }
+    let revision = match previous {
+        Some(config)
+            if config.settings.base_url != base_url
+                || config.settings.model != model
+                || config.api_key != api_key =>
+        {
+            config.revision.checked_add(1).ok_or(INVALID_PROFILE)?
+        }
+        Some(config) => config.revision,
+        None => 0,
+    };
     Ok(Config {
         settings: Settings {
             name: name.into(),
@@ -324,11 +328,16 @@ pub(super) fn settings(
         }) => {
             index.default = match id {
                 Some(id) => {
-                    let config = index.get(id)?.ok_or(MISSING_PROFILE)?;
+                    let mut config = index.get(id)?.ok_or(MISSING_PROFILE)?;
                     if base_url.as_deref() != Some(config.settings.base_url.as_str())
                         || model.as_deref() != Some(config.settings.model.as_str())
                     {
                         return Err("远程 OCR 配置已更改，请重新打开设置并确认服务。".into());
+                    }
+                    if id == 0 && config.revision == 0 {
+                        // A previous release would replace this entry without a revision.
+                        config.revision = 1;
+                        write(&profile_entry(id)?, &config)?;
                     }
                     Some(DefaultProfile::from_config(id, &config))
                 }
@@ -409,6 +418,32 @@ mod tests {
         drop(guard);
         thread.join().unwrap();
         assert_eq!(result, Ok(true));
+    }
+
+    #[test]
+    fn changing_the_key_revises_the_approved_profile() {
+        let previous: Config = serde_json::from_str(
+            r#"{"settings":{"baseUrl":"https://example.test/v1","model":"vision"},"api_key":"original","revision":7}"#,
+        ).unwrap();
+        let draft = |api_key: Option<&str>| ProfileInput {
+            id: Some(0),
+            name: "Provider".into(),
+            base_url: previous.settings.base_url.clone(),
+            model: previous.settings.model.clone(),
+            api_key: api_key.map(str::to_owned),
+        };
+        for key in [None, Some("original")] {
+            assert_eq!(
+                build_config(Some(&previous), draft(key)).unwrap().revision,
+                7
+            );
+        }
+        assert_eq!(
+            build_config(Some(&previous), draft(Some("updated")))
+                .unwrap()
+                .revision,
+            8
+        );
     }
 
     #[test]
