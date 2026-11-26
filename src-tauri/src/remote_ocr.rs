@@ -157,12 +157,12 @@ mod platform {
     }
 
     impl RemoteRequest {
-        pub(crate) fn recognize(
+        pub(crate) fn recognize<SourceGuard>(
             self,
             window: &WebviewWindow,
             image: &CapturedImage,
             reserve: impl FnOnce(u64) -> Result<(), String>,
-            check_source: impl Fn(bool) -> Result<(), String>,
+            check_source: impl Fn(bool) -> Result<SourceGuard, String>,
         ) -> Result<Option<String>, String> {
             client::validate_png(&image.png)?;
             let config = self.config;
@@ -199,15 +199,15 @@ mod platform {
                 &config.api_key,
                 &image.png,
                 || {
-                    check_source(true)?;
+                    drop(check_source(true)?);
                     let guard = store::authorize_dispatch(
                         &self.path,
                         self.choice.as_ref(),
                         self.id,
                         &config,
                     )?;
-                    check_source(false)?;
-                    Ok(guard)
+                    let source = check_source(false)?;
+                    Ok((guard, source))
                 },
             )
             .map(Some)
@@ -278,12 +278,12 @@ mod platform {
     }
 
     impl RemoteRequest {
-        pub(crate) fn recognize(
+        pub(crate) fn recognize<SourceGuard>(
             self,
             _: &WebviewWindow,
             _: &CapturedImage,
             _: impl FnOnce(u64) -> Result<(), String>,
-            _: impl Fn(bool) -> Result<(), String>,
+            _: impl Fn(bool) -> Result<SourceGuard, String>,
         ) -> Result<Option<String>, String> {
             Err(UNSUPPORTED.into())
         }

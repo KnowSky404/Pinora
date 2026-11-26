@@ -501,7 +501,7 @@ pub async fn recognize_text(
                 |wait| {
                     // Wait for short capture operations before looking up consent. After the
                     // lookup, the final check must not wait on another capture operation.
-                    let _gate = if wait {
+                    let gate = if wait {
                         recent.replacement_gate(&capture.gate)?
                     } else {
                         capture
@@ -512,7 +512,17 @@ pub async fn recognize_text(
                     let session = session_for(&window)?;
                     let source = source_for(&window, &session)?;
                     let current = image_window::image_for(&source)?;
-                    session.check_image(&current)
+                    session.check_image(&current)?;
+                    let sessions = ocr.session.lock().map_err(|_| "识别窗口状态不可用。")?;
+                    if !sessions.as_ref().is_some_and(|session| {
+                        session.label == window.label()
+                            && session.close_request.is_none()
+                            && session.copy != CopyState::Closing
+                            && session.copy != CopyState::CloseRequested
+                    }) {
+                        return Err("识别窗口已关闭。".into());
+                    }
+                    Ok((gate, sessions))
                 },
             )?
         } else {
