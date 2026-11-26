@@ -99,6 +99,7 @@ async function pointer(
   y: number,
   button = 0,
   pointerId = 1,
+  target = surface,
 ) {
   const event = new MouseEvent(type, {
     button,
@@ -107,7 +108,7 @@ async function pointer(
     bubbles: true,
   });
   Object.defineProperty(event, "pointerId", { value: pointerId });
-  await act(async () => surface.dispatchEvent(event));
+  await act(async () => target.dispatchEvent(event));
 }
 
 const elementRectangles = [
@@ -645,7 +646,7 @@ it("uses the configured border without changing selection geometry", async () =>
     for (const callback of frames.values()) callback(0);
     frames.clear();
   });
-  const box = container.querySelector<HTMLElement>(".selection-box")!;
+  const box = container.querySelector<HTMLElement>(".selection-outline")!;
   expect(box.style.borderWidth).toBe("6px");
   expect(box.style.borderColor).toBe("rgb(255, 0, 0)");
   await pointer("pointerup", 50, 30);
@@ -885,6 +886,42 @@ it("advances to the next display when a keyboard move encounters a gap", async (
   await key("ArrowLeft");
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
     "-3, 1；2 × 2",
+  );
+});
+
+it("resizes by the edge or corner before confirmation and keeps the last valid range", async () => {
+  await mount();
+  await pointer("pointerdown", 90, 60);
+  await pointer("pointerup", 60, 20);
+  const status = () => container.querySelector('[role="status"]')?.textContent;
+  const toolbar = () => container.querySelector(".selection-toolbar");
+  const edge = (direction: string) =>
+    container.querySelector<HTMLDivElement>(
+      `[data-resize-edge="${direction}"]`,
+    )!;
+
+  await pointer("pointerdown", 60, 40, 0, 1, edge("w"));
+  expect(toolbar()).toBeNull();
+  await pointer("pointermove", 70, 40);
+  await flushPointerFrame();
+  expect(status()).toContain("-3, 2；2 × 4");
+  await pointer("pointerup", 80, 40);
+  expect(status()).toContain("-3, 2；2 × 4");
+  expect(toolbar()).not.toBeNull();
+
+  await pointer("pointerdown", 90, 60, 0, 1, edge("se"));
+  await pointer("pointermove", 180, 90);
+  await pointer("pointerup", 250, 120);
+  expect(status()).toContain("-3, 2；13 × 8");
+
+  await pointer("pointerdown", 199, 62, 0, 1, edge("e"));
+  await pointer("pointerup", 10, 10);
+  expect(status()).toContain("-3, 2；1 × 8");
+  expect(confirm).not.toHaveBeenCalled();
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -3, y: 2 },
+    { x: -2, y: 10 },
   );
 });
 

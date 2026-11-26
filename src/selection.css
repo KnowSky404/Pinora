@@ -54,8 +54,14 @@
 }
 .selection-box {
   position: absolute;
-  border: 2px solid #286447;
+  overflow: hidden;
   box-shadow: 0 0 0 1px black;
+  pointer-events: none;
+}
+.selection-outline {
+  position: absolute;
+  inset: 0;
+  border: 2px solid #286447;
   pointer-events: none;
 }
 .selection-cursor {
@@ -81,6 +87,17 @@
 .selection-overlay[data-adjusting="true"] .selection-box {
   pointer-events: auto;
   cursor: move;
+}
+.selection-resize-edges {
+  --edge: min(12px, 33%);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template:
+    "nw n ne" var(--edge)
+    "w  . e " 1fr
+    "sw s se" var(--edge)
+    / var(--edge) 1fr var(--edge);
 }
 .selection-toolbar-anchor {
   position: absolute;

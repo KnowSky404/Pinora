@@ -24,6 +24,14 @@ export interface DesktopRect extends Point {
   height: number;
 }
 
+const resizeEdges = ["nw", "n", "ne", "w", "e", "sw", "s", "se"];
+
+interface Adjustment {
+  pointer: Point;
+  area: DesktopRect;
+  edge?: string;
+}
+
 interface Props {
   desktop: DesktopRect;
   displays: DesktopRect[];
@@ -118,7 +126,7 @@ export function SelectionOverlay({
   const keyboardAnchor = useRef(false);
   const dragPointer = useRef<number | null>(null);
   const redrawing = useRef(false);
-  const moveOrigin = useRef<{ pointer: Point; area: DesktopRect } | null>(null);
+  const adjustment = useRef<Adjustment | null>(null);
   const pointerFrame = useRef<number | undefined>(undefined);
   const [keyboardCursor, setKeyboardCursor] = useState(false);
   const keyboardCursorVisible = keyboardCursor && !locked && !state.adjusting;
@@ -338,7 +346,7 @@ export function SelectionOverlay({
   function cancel() {
     cancelled.current = true;
     dragPointer.current = null;
-    moveOrigin.current = null;
+    adjustment.current = null;
     update({ ...current.current, dragging: false });
     surface.current?.focus();
     onCancel();
@@ -399,6 +407,31 @@ export function SelectionOverlay({
     return { ...current.current, anchor: start, cursor: end };
   }
 
+  function adjustArea({ pointer, area, edge }: Adjustment, point: Point) {
+    const delta = { x: point.x - pointer.x, y: point.y - pointer.y };
+    if (!edge) return moveArea(area, delta);
+
+    const right = area.x + area.width;
+    const bottom = area.y + area.height;
+    const start = clamp(
+      {
+        x: edge.includes("w") ? Math.min(area.x + delta.x, right - 1) : area.x,
+        y: edge.includes("n") ? Math.min(area.y + delta.y, bottom - 1) : area.y,
+      },
+      desktop,
+    );
+    const end = clamp(
+      {
+        x: edge.includes("e") ? Math.max(right + delta.x, area.x + 1) : right,
+        y: edge.includes("s") ? Math.max(bottom + delta.y, area.y + 1) : bottom,
+      },
+      desktop,
+    );
+    return containsPixels(rect(start, end), displays)
+      ? { ...current.current, anchor: start, cursor: end }
+      : current.current;
+  }
+
   function confirm(action?: CaptureAction) {
     const { anchor, cursor, adjusting, dragging } = current.current;
     if (!locked && adjusting && !dragging && anchor) {
@@ -409,7 +442,7 @@ export function SelectionOverlay({
   }
 
   function reselect() {
-    moveOrigin.current = null;
+    adjustment.current = null;
     keyboardAnchor.current = false;
     setKeyboardCursor(false);
     surface.current?.focus();
@@ -465,8 +498,12 @@ export function SelectionOverlay({
         dragPointer.current = event.pointerId;
         if (active.adjusting && active.anchor) {
           const area = rect(active.anchor, active.cursor);
-          if (contains(area, point)) {
-            moveOrigin.current = { pointer: point, area };
+          const edge =
+            event.target instanceof HTMLElement
+              ? event.target.dataset.resizeEdge
+              : undefined;
+          if (edge || contains(area, point)) {
+            adjustment.current = { pointer: point, area, edge };
             update({ ...active, dragging: true });
             return;
           }
@@ -497,12 +534,9 @@ export function SelectionOverlay({
           return;
         skipDetection(event.altKey);
         const point = fromPointer(event);
-        const origin = moveOrigin.current;
+        const origin = adjustment.current;
         current.current = origin
-          ? moveArea(origin.area, {
-              x: point.x - origin.pointer.x,
-              y: point.y - origin.pointer.y,
-            })
+          ? adjustArea(origin, point)
           : { ...active, cursor: point };
         if (pointerFrame.current === undefined) {
           pointerFrame.current = requestAnimationFrame(() => {
@@ -521,16 +555,10 @@ export function SelectionOverlay({
           return;
         dragPointer.current = null;
         const end = fromPointer(event);
-        const origin = moveOrigin.current;
-        moveOrigin.current = null;
+        const origin = adjustment.current;
+        adjustment.current = null;
         if (origin) {
-          update({
-            ...moveArea(origin.area, {
-              x: end.x - origin.pointer.x,
-              y: end.y - origin.pointer.y,
-            }),
-            dragging: false,
-          });
+          update({ ...adjustArea(origin, end), dragging: false });
           return;
         }
         const start = current.current.anchor!;
@@ -558,7 +586,7 @@ export function SelectionOverlay({
         )
           return;
         dragPointer.current = null;
-        moveOrigin.current = null;
+        adjustment.current = null;
         update({
           ...active,
           anchor: active.adjusting ? active.anchor : null,
@@ -693,7 +721,7 @@ export function SelectionOverlay({
         }}
       >
         {state.adjusting
-          ? "拖动框内或用方向键移动选区，拖动框外重新框选。按 Enter 完成截图，Esc 取消。"
+          ? "拖动边缘或四角调整大小，拖动框内或用方向键移动选区，拖动框外重选。Enter 完成截图，Esc 取消。"
           : detectElements
             ? "拖动框选，或单击选中元素/窗口。滚轮或 1/2 切换层级，Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"
             : "拖动框选，或单击选中窗口。Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"}
@@ -706,15 +734,30 @@ export function SelectionOverlay({
       {selection && !locked && (
         <div
           className="selection-box"
+          aria-hidden="true"
           style={{
-            borderWidth: border?.width,
-            borderColor: border?.color,
             left: `${((selection.x - desktop.x) / desktop.width) * 100}%`,
             top: `${((selection.y - desktop.y) / desktop.height) * 100}%`,
             width: `${(selection.width / desktop.width) * 100}%`,
             height: `${(selection.height / desktop.height) * 100}%`,
           }}
-        />
+        >
+          <div
+            className="selection-outline"
+            style={{ borderWidth: border?.width, borderColor: border?.color }}
+          />
+          {state.adjusting && !state.dragging && (
+            <div className="selection-resize-edges">
+              {resizeEdges.map((edge) => (
+                <div
+                  key={edge}
+                  data-resize-edge={edge}
+                  style={{ gridArea: edge, cursor: `${edge}-resize` }}
+                />
+              ))}
+            </div>
+          )}
+        </div>
       )}
       {selection && toolbarDisplay && !locked && (
         <div
