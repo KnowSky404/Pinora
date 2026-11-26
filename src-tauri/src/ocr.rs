@@ -61,13 +61,14 @@ struct OcrSession {
     image_id: Option<String>,
     image: Weak<CapturedImage>,
     starting: bool,
+    recognizing_remote: bool,
     copy: CopyState,
     close_request: Option<Arc<()>>,
 }
 
 impl OcrSession {
     fn check_replaceable(&self) -> Result<(), &'static str> {
-        if self.starting {
+        if self.starting || self.recognizing_remote {
             return Err(RECOGNITION_BUSY);
         }
         if self.copy != CopyState::Idle {
@@ -90,10 +91,14 @@ pub(crate) struct OcrState {
     next: AtomicU64,
     session: Mutex<Option<OcrSession>>,
     copied_editor: AtomicU64,
-    reserved_bytes: AtomicU64,
+    native_bytes: AtomicU64,
+    remote_bytes: AtomicU64,
 }
 
-struct OcrBudget<'a>(&'a AtomicU64);
+struct OcrBudget<'a> {
+    bytes: &'a AtomicU64,
+    remote_window: Option<&'a WebviewWindow>,
+}
 
 impl OcrBudget<'_> {
     // The caller holds the capture gate with a current retained-byte count.
@@ -101,21 +106,23 @@ impl OcrBudget<'_> {
         if retained.saturating_add(extra) > MAX_SESSION_BYTES {
             return Err("识别内存不足，请关闭部分贴图或缩小区域。".into());
         }
-        self.0.fetch_add(extra, Ordering::Release);
+        self.bytes.fetch_add(extra, Ordering::Release);
         Ok(())
     }
 }
 
 impl Drop for OcrBudget<'_> {
     fn drop(&mut self) {
-        self.0.store(0, Ordering::Release);
+        if let Some(window) = self.remote_window {
+            let _ = with_session(window, |session| session.recognizing_remote = false);
+        }
+        self.bytes.store(0, Ordering::Release);
     }
 }
 
 pub(crate) fn reserved_bytes(app: &AppHandle) -> u64 {
-    app.state::<OcrState>()
-        .reserved_bytes
-        .load(Ordering::Acquire)
+    let ocr = app.state::<OcrState>();
+    ocr.native_bytes.load(Ordering::Acquire) + ocr.remote_bytes.load(Ordering::Acquire)
 }
 
 fn with_session<T>(
@@ -239,7 +246,7 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
         let image = image_window::image_for(&window)?;
 
         let state = app.state::<OcrState>();
-        if state.reserved_bytes.load(Ordering::Acquire) != 0 {
+        if state.native_bytes.load(Ordering::Acquire) != 0 {
             return Err(RECOGNITION_BUSY.into());
         }
         let label = format!("ocr-{}", state.next.fetch_add(1, Ordering::Relaxed));
@@ -254,6 +261,7 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
                 image_id,
                 image: Arc::downgrade(&image),
                 starting: true,
+                recognizing_remote: false,
                 copy: CopyState::Idle,
                 close_request: None,
             })
@@ -336,7 +344,10 @@ pub async fn recognize_text(
             let image = image_window::image_for(&source)?;
             session.check_image(&image)?;
             pinora_core::ocr::validate_dimensions(image.width, image.height)?;
-            if ocr.reserved_bytes.load(Ordering::Acquire) != 0 {
+            if session.recognizing_remote
+                || ocr.native_bytes.load(Ordering::Acquire) != 0
+                || (remote && ocr.remote_bytes.load(Ordering::Acquire) != 0)
+            {
                 return Err(RECOGNITION_BUSY.into());
             }
             let retained = image_window::retained_bytes(app)?;
@@ -349,14 +360,28 @@ pub async fn recognize_text(
                     + image.png.len() as u64
                     + u64::from(image.width) * u64::from(image.height) * 16
             };
-            let budget = OcrBudget(&ocr.reserved_bytes);
+            // An abandoned remote request keeps its own charge until it returns.
+            let budget = OcrBudget {
+                bytes: if remote {
+                    &ocr.remote_bytes
+                } else {
+                    &ocr.native_bytes
+                },
+                remote_window: remote.then_some(&window),
+            };
             budget.reserve(retained, cost)?;
+            if remote {
+                with_session(&window, |session| session.recognizing_remote = true)?;
+            }
             (budget, image)
         };
         let text = if remote {
             crate::remote_ocr::recognize(&window, &image, |extra| {
                 let _gate = recent.replacement_gate(&capture.gate)?;
-                session_for(&window)?;
+                let session = session_for(&window)?;
+                let source = source_for(&window, &session)?;
+                let current = image_window::image_for(&source)?;
+                session.check_image(&current)?;
                 budget.reserve(image_window::retained_bytes(app)?, extra)
             })?
         } else {
@@ -442,7 +467,10 @@ mod tests {
     fn rejected_upload_reservation_keeps_only_the_source_charge() {
         let reserved = AtomicU64::new(12);
         {
-            let budget = OcrBudget(&reserved);
+            let budget = OcrBudget {
+                bytes: &reserved,
+                remote_window: None,
+            };
             assert!(budget.reserve(MAX_SESSION_BYTES - 100, 101).is_err());
             assert_eq!(reserved.load(Ordering::Acquire), 12);
             assert!(budget.reserve(MAX_SESSION_BYTES - 100, 100).is_ok());
@@ -480,11 +508,15 @@ mod tests {
             image_id: Some("1".into()),
             image: Weak::new(),
             starting: true,
+            recognizing_remote: false,
             copy: CopyState::Idle,
             close_request: None,
         };
         assert_eq!(session.check_replaceable(), Err(RECOGNITION_BUSY));
         session.starting = false;
+        session.recognizing_remote = true;
+        assert_eq!(session.check_replaceable(), Err(RECOGNITION_BUSY));
+        session.recognizing_remote = false;
         assert_eq!(session.check_replaceable(), Ok(()));
         assert_eq!(session.copy.begin(), Ok(()));
         assert_eq!(session.check_replaceable(), Err(COPY_BUSY));
@@ -507,6 +539,7 @@ mod tests {
             image_id: Some("1".into()),
             image: Arc::downgrade(&original),
             starting: false,
+            recognizing_remote: false,
             copy: CopyState::Idle,
             close_request: None,
         };
