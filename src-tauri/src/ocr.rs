@@ -246,24 +246,43 @@ fn place_on_source_monitor(popup: &WebviewWindow, monitor: &Monitor) -> tauri::R
             tauri::Position::Physical(position)
         }
     };
-    // Move the hidden window first so its decorations and scaling come from the destination.
-    let outer = popup.outer_size()?;
-    popup.set_position(centered([outer.width, outer.height]))?;
+    if !cfg!(target_os = "macos") {
+        // Move the hidden window first so Win32 applies the destination DPI.
+        let outer = popup.outer_size()?;
+        popup.set_position(centered([outer.width, outer.height]))?;
+    }
     let outer = popup.outer_size()?;
     let inner = popup.inner_size()?;
-    let desired = tauri::LogicalSize::new(640.0, 440.0).to_physical::<u32>(monitor.scale_factor());
-    popup.set_size(PhysicalSize::new(
-        desired.width.min(
-            work[0]
-                .saturating_sub(outer.width.saturating_sub(inner.width))
-                .max(1),
-        ),
-        desired.height.min(
-            work[1]
-                .saturating_sub(outer.height.saturating_sub(inner.height))
-                .max(1),
-        ),
-    ))?;
+    let scale = monitor.scale_factor();
+    let frame = PhysicalSize::new(
+        outer.width.saturating_sub(inner.width),
+        outer.height.saturating_sub(inner.height),
+    );
+    let frame = if cfg!(target_os = "macos") {
+        frame
+            .to_logical::<f64>(popup.scale_factor()?)
+            .to_physical::<u32>(scale)
+    } else {
+        frame
+    };
+    let desired = tauri::LogicalSize::new(640.0, 440.0).to_physical::<u32>(scale);
+    let size = PhysicalSize::new(
+        desired
+            .width
+            .min(work[0].saturating_sub(frame.width).max(1)),
+        desired
+            .height
+            .min(work[1].saturating_sub(frame.height).max(1)),
+    );
+    if cfg!(target_os = "macos") {
+        // Tao queues AppKit geometry changes. Use points and the predicted final frame.
+        popup.set_size(size.to_logical::<f64>(scale))?;
+        return popup.set_position(centered([
+            size.width.saturating_add(frame.width),
+            size.height.saturating_add(frame.height),
+        ]));
+    }
+    popup.set_size(size)?;
     let outer = popup.outer_size()?;
     popup.set_position(centered([outer.width, outer.height]))
 }
