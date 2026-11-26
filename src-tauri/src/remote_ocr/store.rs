@@ -284,9 +284,16 @@ pub(super) fn settings(
         return Ok(index.public());
     }
     let mut index = decode_index(&file)?;
-    if change.is_none() || !file.existed() {
+    if change.is_none() || !file.existed() && matches!(change, Some(RemoteOcrChange::Save { .. })) {
         for id in 0..=MAX_PROFILES as u32 {
-            if !index.ids.contains(&id) && credential_exists(&profile_entry(id)?)? {
+            // A best-effort listing must leave the option to disable an existing remote default.
+            // Allocation and recovery still require definitive answers from the credential store.
+            if !index.ids.contains(&id)
+                && matches!(
+                    profile_entry(id).and_then(|entry| credential_exists(&entry)),
+                    Ok(true)
+                )
+            {
                 return Err(RECOVERY_REQUIRED.into());
             }
         }
