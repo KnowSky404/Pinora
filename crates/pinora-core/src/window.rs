@@ -26,6 +26,25 @@ impl EditorLayout {
     }
 }
 
+pub fn centered_in_work_area(origin: [i32; 2], work: [u32; 2], outer: [u32; 2]) -> [i32; 2] {
+    std::array::from_fn(|axis| {
+        origin[axis].saturating_add((work[axis].saturating_sub(outer[axis]) / 2) as i32)
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn centers_popup_in_a_secondary_work_area_with_negative_coordinates() {
+    assert_eq!(
+        centered_in_work_area([-1600, -80], [1600, 860], [814, 590]),
+        [-1207, 55]
+    );
+    assert_eq!(
+        centered_in_work_area([1920, -500], [600, 400], [814, 590]),
+        [1920, -500]
+    );
+}
+
 /// The native event loop serializes focus and settings updates to this override.
 #[derive(Default)]
 pub struct FocusPriority(std::sync::atomic::AtomicU8);

@@ -6,7 +6,8 @@ use std::sync::{
 use crate::{image_window, CaptureState};
 use pinora_core::{capture::CapturedImage, composition::MAX_SESSION_BYTES};
 use tauri::{
-    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
@@ -227,6 +228,42 @@ fn source_for(window: &WebviewWindow, session: &OcrSession) -> Result<WebviewWin
     Ok(source)
 }
 
+fn place_on_source_monitor(popup: &WebviewWindow, monitor: &Monitor) -> tauri::Result<()> {
+    let area = monitor.work_area();
+    let origin = [area.position.x, area.position.y];
+    let work = [area.size.width, area.size.height];
+    let centered = |outer| {
+        let [x, y] = pinora_core::window::centered_in_work_area(origin, work, outer);
+        let position = PhysicalPosition::new(x, y);
+        if cfg!(target_os = "macos") {
+            // AppKit's desktop positions use points even across mixed-DPI displays.
+            tauri::Position::Logical(position.to_logical(monitor.scale_factor()))
+        } else {
+            tauri::Position::Physical(position)
+        }
+    };
+    // Move the hidden window first so its decorations and scaling come from the destination.
+    let outer = popup.outer_size()?;
+    popup.set_position(centered([outer.width, outer.height]))?;
+    let outer = popup.outer_size()?;
+    let inner = popup.inner_size()?;
+    let desired = tauri::LogicalSize::new(640.0, 440.0).to_physical::<u32>(monitor.scale_factor());
+    popup.set_size(PhysicalSize::new(
+        desired.width.min(
+            work[0]
+                .saturating_sub(outer.width.saturating_sub(inner.width))
+                .max(1),
+        ),
+        desired.height.min(
+            work[1]
+                .saturating_sub(outer.height.saturating_sub(inner.height))
+                .max(1),
+        ),
+    ))?;
+    let outer = popup.outer_size()?;
+    popup.set_position(centered([outer.width, outer.height]))
+}
+
 #[tauri::command]
 pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -244,6 +281,9 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
             image_window::check_editor_generation(&window, image_id.as_deref())?;
         }
         let image = image_window::image_for(&window)?;
+        let monitor = window
+            .current_monitor()
+            .map_err(|error| error.to_string())?;
 
         let state = app.state::<OcrState>();
         if state.native_bytes.load(Ordering::Acquire) != 0 {
@@ -267,18 +307,18 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
             })
         };
 
-        let open = || -> tauri::Result<()> {
+        let open = || -> Result<(), String> {
             let popup =
                 WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
                     .title("Pinora · 识别文字")
                     .inner_size(640.0, 440.0)
                     .min_inner_size(320.0, 240.0)
                     .zoom_hotkeys_enabled(false)
-                    .center()
                     .always_on_top(true)
                     .focused(false)
                     .visible(false)
-                    .build()?;
+                    .build()
+                    .map_err(|error| error.to_string())?;
             let listener = popup.clone();
             popup.on_window_event(move |event| match event {
                 WindowEvent::CloseRequested { api, .. } => {
@@ -299,7 +339,26 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
                 }
                 _ => {}
             });
-            popup.show().and_then(|()| popup.set_focus())
+            let (send, receive) = std::sync::mpsc::sync_channel(1);
+            let native = popup.clone();
+            popup
+                .run_on_main_thread(move || {
+                    let result = if let Some(monitor) = monitor {
+                        place_on_source_monitor(&native, &monitor)
+                    } else {
+                        native.center()
+                    };
+                    let _ = send.send(
+                        result
+                            .and_then(|()| native.show())
+                            .and_then(|()| native.set_focus()),
+                    );
+                })
+                .map_err(|error| error.to_string())?;
+            receive
+                .recv()
+                .map_err(|error| error.to_string())?
+                .map_err(|error| error.to_string())
         };
 
         if let Err(error) = open() {
