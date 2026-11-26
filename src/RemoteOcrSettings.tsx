@@ -31,19 +31,21 @@ type Change =
 
 export function RemoteOcrSettings({
   desktop,
-  visible,
+  visit,
 }: {
   desktop: boolean;
-  visible: boolean;
+  visit: number | undefined;
 }) {
   const [settings, setSettings] = useState<OcrSettings>();
+  const [loadedVisit, setLoadedVisit] = useState<number>();
   const [editing, setEditing] = useState<number | null>(null);
   const [defaultDraft, setDefaultDraft] = useState<number | null>();
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const profile = settings?.profiles.find(({ id }) => id === editing);
-  const disabled = !desktop || !settings || !!pending;
+  const refreshing = desktop && visit !== loadedVisit;
+  const disabled = !desktop || !settings || refreshing || !!pending;
   const formDisabled = disabled || !!profile?.unreadable;
   const savedDefault = settings?.defaultId ?? null;
   const selectedDefault =
@@ -53,13 +55,15 @@ export function RemoteOcrSettings({
   );
 
   useEffect(() => {
-    if (!desktop || !visible) return;
+    if (!desktop || visit === undefined) return;
     let active = true;
     void invoke<OcrSettings>("remote_ocr_settings").then(
       (settings) => {
         if (active) {
           setSettings(settings);
+          setLoadedVisit(visit);
           setDefaultDraft(undefined);
+          setStatus("");
           setError("");
         }
       },
@@ -70,7 +74,7 @@ export function RemoteOcrSettings({
     return () => {
       active = false;
     };
-  }, [desktop, visible]);
+  }, [desktop, visit]);
 
   async function change(request: Change, form?: HTMLFormElement) {
     setError("");
@@ -120,7 +124,7 @@ export function RemoteOcrSettings({
     }
   }
 
-  if (!visible) return null;
+  if (visit === undefined) return null;
   return (
     <section aria-labelledby="remote-ocr-settings-heading">
       <h2 id="remote-ocr-settings-heading">OCR</h2>
@@ -296,7 +300,7 @@ export function RemoteOcrSettings({
       ) : (
         desktop && (
           <p className="hint" role="status">
-            {pending || status || (!settings ? "正在读取 OCR 设置…" : "")}
+            {pending || status || (refreshing ? "正在读取 OCR 设置…" : "")}
           </p>
         )
       )}

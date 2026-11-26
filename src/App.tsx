@@ -405,7 +405,10 @@ export function App() {
           visit={page === "general" ? generalVisit : undefined}
           onError={setLoginStartupError}
         />
-        <RemoteOcrSettings desktop={desktop} visible={page === "general"} />
+        <RemoteOcrSettings
+          desktop={desktop}
+          visit={page === "general" ? generalVisit : undefined}
+        />
         {settingsOpen && (
           <section aria-labelledby="settings-heading">
             <h2 id="settings-heading" ref={settingsHeading} tabIndex={-1}>

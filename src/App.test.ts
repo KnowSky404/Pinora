@@ -347,6 +347,31 @@ it("allows removal of an unreadable profile without enabling it for OCR", async 
   expect(button("保存远程 OCR").disabled).toBe(false);
 });
 
+it("waits for settings to refresh before enabling the default selector", async () => {
+  const settings = { defaultId: null, profiles: [] };
+  desktop.invoke.mockImplementation(async (command: string) =>
+    command === "remote_ocr_settings" ? settings : undefined,
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("常规设置").click());
+  const select = () =>
+    container.querySelector<HTMLSelectElement>("#ocr-default-profile")!;
+  expect(select().disabled).toBe(false);
+  await act(async () => button("截图").click());
+
+  let finish!: (value: typeof settings) => void;
+  desktop.invoke.mockImplementation(async (command: string) => {
+    if (command === "remote_ocr_settings")
+      return new Promise<typeof settings>((resolve) => {
+        finish = resolve;
+      });
+  });
+  await act(async () => button("常规设置").click());
+  expect(select().disabled).toBe(true);
+  await act(async () => finish(settings));
+  expect(select().disabled).toBe(false);
+});
+
 it("discards a completed model test after the form was replaced", async () => {
   const settings = { defaultId: null, profiles: [] };
   let finish!: () => void;
