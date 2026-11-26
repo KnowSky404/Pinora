@@ -972,6 +972,27 @@ it("snaps an outset resize handle at exposed monitor edges without snapping at s
   }
 });
 
+it("moves within a tiny outline and redraws from the overhanging resize center", async () => {
+  await mount();
+  await pointer("pointerdown", 30, 20);
+  await pointer("pointerup", 40, 30);
+  const resizeCenter = () =>
+    container.querySelector<HTMLDivElement>(".selection-resize-edges")!;
+  await pointer("pointerdown", 39, 29, 0, 1, resizeCenter());
+  await pointer("pointerup", 49, 39);
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "-6, 3；1 × 1",
+  );
+
+  await pointer("pointerdown", 50, 35, 0, 1, resizeCenter());
+  await pointer("pointerup", 80, 60);
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -5, y: 4 },
+    { x: -2, y: 6 },
+  );
+});
+
 it("insets a full-display toolbar from the resize handles when it must overlap", async () => {
   await mount();
   const desktop = { x: -1200, y: 0, width: 1200, height: 750 };

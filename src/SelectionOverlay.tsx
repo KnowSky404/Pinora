@@ -516,14 +516,10 @@ export function SelectionOverlay({
   function fromPointer(event: PointerEvent<HTMLDivElement>): Point {
     const box = event.currentTarget.getBoundingClientRect();
     if (box.width <= 0 || box.height <= 0) return current.current.cursor;
-    return clamp(
-      {
-        x: desktop.x + ((event.clientX - box.left) / box.width) * desktop.width,
-        y:
-          desktop.y + ((event.clientY - box.top) / box.height) * desktop.height,
-      },
-      desktop,
-    );
+    return {
+      x: desktop.x + ((event.clientX - box.left) / box.width) * desktop.width,
+      y: desktop.y + ((event.clientY - box.top) / box.height) * desktop.height,
+    };
   }
 
   return (
@@ -549,24 +545,20 @@ export function SelectionOverlay({
         if (locked || event.button !== 0 || current.current.dragging) return;
         keyboardAnchor.current = false;
         setKeyboardCursor(false);
-        const point = fromPointer(event);
+        const rawPoint = fromPointer(event);
+        const point = clamp(rawPoint, desktop);
         const active = current.current;
         redrawing.current = active.adjusting;
         event.currentTarget.setPointerCapture(event.pointerId);
         dragPointer.current = event.pointerId;
         if (active.adjusting && active.anchor) {
           const area = rect(active.anchor, active.cursor);
-          const target =
-            event.target instanceof HTMLElement ? event.target : undefined;
-          if (
-            target?.closest(".selection-resize-edges") ||
-            contains(area, point)
-          ) {
-            adjustment.current = {
-              pointer: point,
-              area,
-              edge: target?.dataset.resizeEdge,
-            };
+          const edge =
+            event.target instanceof HTMLElement
+              ? event.target.dataset.resizeEdge
+              : undefined;
+          if (edge || contains(area, rawPoint)) {
+            adjustment.current = { pointer: point, area, edge };
             update({ ...active, dragging: true });
             return;
           }
@@ -596,7 +588,7 @@ export function SelectionOverlay({
         )
           return;
         skipDetection(event.altKey);
-        const point = fromPointer(event);
+        const point = clamp(fromPointer(event), desktop);
         const origin = adjustment.current;
         current.current = origin
           ? adjustArea(origin, point)
@@ -617,7 +609,7 @@ export function SelectionOverlay({
         )
           return;
         dragPointer.current = null;
-        const end = fromPointer(event);
+        const end = clamp(fromPointer(event), desktop);
         const origin = adjustment.current;
         adjustment.current = null;
         if (origin) {
