@@ -341,7 +341,10 @@ pub fn run() {
             return;
         }
     };
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(!background);
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(CaptureState::default())
@@ -360,6 +363,11 @@ pub fn run() {
             diagnostics::record("setup.window.end");
             diagnostics::record("setup.tray.begin");
             lifecycle::setup(app);
+            if background {
+                if let Err(error) = lifecycle::restore_without_tray(app.handle()) {
+                    diagnostics::record(&format!("setup.window.fallback.failed error={error}"));
+                }
+            }
             diagnostics::record("setup.tray.end");
             diagnostics::record("setup.settings.begin");
             settings::setup(app);

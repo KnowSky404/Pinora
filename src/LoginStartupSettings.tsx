@@ -2,7 +2,22 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 type Registration =
-  "disabled" | "registered" | "stale" | "blocked" | "approval_unknown";
+  | "disabled"
+  | "registered"
+  | "stale"
+  | "legacy_path_too_long"
+  | "blocked"
+  | "approval_unknown";
+
+const registrationHints: Partial<Record<Registration, string>> = {
+  stale: "现有启动项与当前安装不一致。取消勾选可移除。",
+  legacy_path_too_long:
+    "安装路径太长，原有启动项仍会打开主窗口。可取消勾选，安装到较短的路径后再开启后台启动。",
+  blocked:
+    "Windows 已在「启动应用」中禁用 Pinora。可在系统设置中恢复，或在此移除登记。",
+  approval_unknown:
+    "启动项已登记。请在 Windows「启动应用」中核对系统是否允许。",
+};
 
 export function LoginStartupSettings({
   desktop,
@@ -73,13 +88,8 @@ export function LoginStartupSettings({
       </div>
       <p id="login-startup-hint" className="hint">
         {supported
-          ? registration === "stale"
-            ? "现有启动项与当前安装不一致。取消勾选可移除。"
-            : registration === "blocked"
-              ? "Windows 已在「启动应用」中禁用 Pinora。可在系统设置中恢复，或在此移除登记。"
-              : registration === "approval_unknown"
-                ? "启动项已登记。请在 Windows「启动应用」中核对系统是否允许。"
-                : "登录后在后台运行。可从系统托盘打开主窗口。"
+          ? ((registration && registrationHints[registration]) ??
+            "登录后在后台运行。可从系统托盘打开主窗口。")
           : "仅在 Windows 和 macOS 安装版可用。"}
       </p>
       {current?.error && (

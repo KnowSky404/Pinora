@@ -1,5 +1,8 @@
 pub const ARGUMENT: &str = "--launch-at-login";
 
+#[cfg(target_os = "windows")]
+const MAX_RUN_COMMAND_UNITS: usize = 260;
+
 pub fn is_login_launch() -> bool {
     std::env::args_os().skip(1).any(|arg| arg == ARGUMENT)
 }
@@ -17,6 +20,8 @@ pub enum Registration {
     Disabled,
     Registered,
     Stale,
+    #[cfg(target_os = "windows")]
+    LegacyPathTooLong,
     #[cfg(target_os = "windows")]
     Blocked,
     #[cfg(target_os = "windows")]
@@ -59,7 +64,11 @@ pub fn login_startup(
 
 #[cfg(target_os = "windows")]
 fn windows_registration(enabled: Option<bool>) -> std::io::Result<Registration> {
-    use std::{ffi::OsString, io, os::windows::ffi::OsStrExt};
+    use std::{
+        ffi::OsString,
+        io,
+        os::windows::ffi::{OsStrExt, OsStringExt},
+    };
     use winreg::{
         enums::{HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ},
         types::FromRegValue,
@@ -96,46 +105,61 @@ fn windows_registration(enabled: Option<bool>) -> std::io::Result<Registration> 
     if enabled == Some(true) {
         let command = installed_command
             .ok_or_else(|| io::Error::other("请从 NSIS 安装版 Pinora 开启开机启动。"))?;
-        let mut command = command;
-        command.push(" ");
-        command.push(ARGUMENT);
-        if command.encode_wide().count() > 260 {
-            return Err(io::Error::new(
+        let command = windows_run_command(command).ok_or_else(|| {
+            io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "安装路径太长，无法加入 Windows 启动项。",
-            ));
-        }
+                "安装路径太长，请安装到较短的路径后开启开机启动。",
+            )
+        })?;
         user.create_subkey_with_flags(RUN, KEY_SET_VALUE)?
             .0
             .set_value(NAME, &command)?;
         return Ok(windows_registered_status(&user));
     }
 
-    match user
+    let registered = match user
         .open_subkey(RUN)
         .and_then(|key| key.get_raw_value(NAME))
     {
-        Ok(registered)
-            if installed_command.is_some()
-                && registered.vtype == REG_SZ
-                && OsString::from_reg_value(&registered)
-                    .ok()
-                    .filter(|command| command.encode_wide().count() <= 260)
-                    .and_then(|command| {
-                        use std::os::windows::ffi::OsStringExt;
-                        let wide: Vec<_> = command.encode_wide().collect();
-                        let suffix: Vec<_> = format!(" {ARGUMENT}").encode_utf16().collect();
-                        let executable = wide.strip_suffix(suffix.as_slice())?;
-                        resolve_windows_command(&OsString::from_wide(executable))
-                    })
-                    == actual_path =>
-        {
-            Ok(windows_registered_status(&user))
+        Ok(registered) => registered,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(Registration::Disabled);
         }
-        Ok(_) => Ok(Registration::Stale),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Registration::Disabled),
-        Err(error) => Err(error),
+        Err(error) => return Err(error),
+    };
+    if installed_command.is_none() || registered.vtype != REG_SZ {
+        return Ok(Registration::Stale);
     }
+    let Ok(command) = OsString::from_reg_value(&registered) else {
+        return Ok(Registration::Stale);
+    };
+    let wide: Vec<_> = command.encode_wide().collect();
+    if wide.len() > MAX_RUN_COMMAND_UNITS {
+        return Ok(Registration::Stale);
+    }
+    let suffix: Vec<_> = format!(" {ARGUMENT}").encode_utf16().collect();
+    if let Some(executable) = wide.strip_suffix(suffix.as_slice()) {
+        if resolve_windows_command(&OsString::from_wide(executable)) == actual_path {
+            return Ok(windows_registered_status(&user));
+        }
+    } else if resolve_windows_command(&command) == actual_path
+        && windows_run_command(command).is_none()
+    {
+        return Ok(match windows_registered_status(&user) {
+            Registration::Registered => Registration::LegacyPathTooLong,
+            status => status,
+        });
+    }
+    Ok(Registration::Stale)
+}
+
+#[cfg(target_os = "windows")]
+fn windows_run_command(mut command: std::ffi::OsString) -> Option<std::ffi::OsString> {
+    use std::os::windows::ffi::OsStrExt;
+
+    command.push(" ");
+    command.push(ARGUMENT);
+    (command.encode_wide().count() <= MAX_RUN_COMMAND_UNITS).then_some(command)
 }
 
 #[cfg(target_os = "windows")]
@@ -198,6 +222,24 @@ fn windows_startup_command_resolves_only_a_quoted_executable() {
     );
     command.push(" --other-argument");
     assert!(resolve_windows_command(&command).is_none());
+}
+
+#[cfg(all(target_os = "windows", test))]
+#[test]
+fn windows_startup_command_limit_counts_utf16_units_after_adding_the_argument() {
+    use std::{ffi::OsString, os::windows::ffi::OsStrExt};
+
+    let available = MAX_RUN_COMMAND_UNITS - ARGUMENT.len() - 1;
+    let mut command = OsString::from(format!("\"{}🙂\"", "a".repeat(available - 4)));
+    assert_eq!(
+        windows_run_command(command.clone())
+            .unwrap()
+            .encode_wide()
+            .count(),
+        MAX_RUN_COMMAND_UNITS,
+    );
+    command.push("a");
+    assert!(windows_run_command(command).is_none());
 }
 
 #[cfg(target_os = "macos")]

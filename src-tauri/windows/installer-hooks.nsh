@@ -8,6 +8,8 @@
     StrLen $1 $0
     ${If} $1 <= 260
       WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}" "$0"
+    ${Else}
+      DetailPrint "Pinora preserved the startup entry. Install to a shorter path for background startup."
     ${EndIf}
   ${EndIf}
   Pop $1
