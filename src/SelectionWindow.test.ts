@@ -126,9 +126,11 @@ it("queries elements only after native readiness and isolates late responses acr
 });
 
 it.each([
-  ["文字", "text"],
-  ["完成截图", undefined],
-])("submits the final range once for %s", async (label, action) => {
+  ["文字", "text", "none", undefined],
+  ["椭圆", "ellipse", "shape", "形状选项"],
+  ["粗体", "text-bold", "text", "文字选项"],
+  ["完成截图", undefined, "shape", "形状选项"],
+])("submits range once for %s", async (label, action, value, menu) => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     value: true,
     configurable: true,
@@ -147,6 +149,7 @@ it.each([
     if (command === "selection_init")
       return Promise.resolve({
         sessionId: 7,
+        defaultAnnotationMenu: value,
         border: { width: 5, color: "#ff0000" },
         desktop: { x: -2, y: 0, width: 4, height: 1 },
         displays: [{ x: -2, y: 0, width: 2, height: 1, pngBase64: "first" }],
@@ -202,6 +205,11 @@ it.each([
     expect.anything(),
   );
   expect(container.querySelector(".selection-toolbar")).not.toBeNull();
+  expect(
+    container
+      .querySelector('.selection-toolbar [role="group"]')
+      ?.getAttribute("aria-label"),
+  ).toBe(menu);
   await act(async () => {
     const tool = container.querySelector<HTMLButtonElement>(
       `[aria-label="${label}"]`,

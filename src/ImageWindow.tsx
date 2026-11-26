@@ -8,7 +8,11 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { IconButton } from "./IconButton";
-import { captureActions, type CaptureAction } from "./captureActions";
+import {
+  captureActions,
+  captureAnnotationOption,
+  type CaptureAction,
+} from "./captureActions";
 import type {
   AnnotationDocument,
   AnnotationHistory,
@@ -310,7 +314,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         const requested = currentId.current;
         setPinSettingsOpen(false);
         await flushAnnotations();
-        annotations.current?.deselect();
+        annotations.current?.deselect(true);
         await invoke("open_ocr", { imageId: requested });
       }),
     [flushAnnotations, run],
@@ -624,6 +628,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         if (!mounted.current || currentId.current !== imageId) return;
         shownImage.current = expected;
         if (!failed && expected) {
+          const option = captureAnnotationOption(action);
+          if (option) await annotations.current?.activateOption(option);
           switch (action) {
             case "text":
               await annotations.current?.activate("text");

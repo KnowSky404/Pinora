@@ -1,3 +1,9 @@
+import type {
+  AnnotationPreferencePatch,
+  AnnotationPreferences,
+  AnnotationTool,
+} from "./annotation";
+
 export const captureActions = {
   text: { label: "文字", path: "M4 5V3h16v2 M12 3v18 M8 21h8" },
   shape: { label: "形状", path: "M4 20 20 4 M8 4h12v12" },
@@ -17,7 +23,85 @@ export const captureActions = {
   pin: { label: "贴图", path: "m9 3 6 0 -1 6 4 4v2H6v-2l4-4z M12 15v7" },
 } as const;
 
-export type CaptureAction = keyof typeof captureActions;
+export const shapeOptions = [
+  ["line", "直线", "M4 20 20 4"],
+  ["arrow", "箭头", captureActions.shape.path],
+  ["rectangle", "方框", "M4 5h16v14H4z"],
+  ["ellipse", "椭圆", "M12 4a10 8 0 1 0 0 16 10 8 0 1 0 0-16"],
+] as const;
+
+export const fontStyles = [
+  ["normal", "常规"],
+  ["bold", "粗体"],
+  ["italic", "斜体"],
+  ["boldItalic", "粗斜体"],
+] as const;
+
+export const stepStyles = [
+  ["arabic", "1 2 3"],
+  ["roman", "Ⅰ Ⅱ Ⅲ"],
+  ["circled", "① ② ③"],
+] as const;
+
+export const captureAnnotationMenus = {
+  shape: shapeOptions.map(([tool, label, path]) => ({
+    action: tool,
+    tool,
+    label,
+    path,
+    preference: { shape: tool },
+  })),
+  text: fontStyles.map(([fontStyle, label]) => ({
+    action: `text-${fontStyle}` as const,
+    tool: "text",
+    label,
+    text: { normal: "A", bold: "𝐀", italic: "𝐴", boldItalic: "𝑨" }[fontStyle],
+    preference: { fontStyle },
+  })),
+  step: stepStyles.map(([stepStyle, label]) => ({
+    action: `step-${stepStyle}` as const,
+    tool: "step",
+    label,
+    text: label[0],
+    preference: { stepStyle },
+  })),
+  redact: [
+    {
+      action: "mosaic",
+      tool: "mosaic",
+      label: "马赛克",
+      path: captureActions.redact.path,
+    },
+    {
+      action: "blur",
+      tool: "blur",
+      label: "模糊",
+      path: "M4 5h16v14H4z M8 9h8 M8 12h8 M8 15h8",
+    },
+  ] as const,
+  none: [],
+} satisfies Record<
+  AnnotationPreferences["defaultMenu"],
+  readonly {
+    action: string;
+    tool: Exclude<AnnotationTool, "move">;
+    label: string;
+    path?: string;
+    text?: string;
+    preference?: AnnotationPreferencePatch;
+  }[]
+>;
+
+export type CaptureAnnotationOption =
+  (typeof captureAnnotationMenus)[keyof typeof captureAnnotationMenus][number];
+export type CaptureAction =
+  keyof typeof captureActions | CaptureAnnotationOption["action"];
+
+export function captureAnnotationOption(action: CaptureAction | null) {
+  return Object.values(captureAnnotationMenus)
+    .flat()
+    .find((option) => option.action === action);
+}
 export const captureActionOrder = [
   "text",
   "shape",
@@ -26,4 +110,4 @@ export const captureActionOrder = [
   "recognize",
   "save",
   "pin",
-] as const satisfies readonly CaptureAction[];
+] as const satisfies readonly (keyof typeof captureActions)[];

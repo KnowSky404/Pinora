@@ -117,8 +117,15 @@
 .image-toolbar.selection-toolbar {
   position: absolute;
   width: var(--selection-toolbar-width);
-  flex-wrap: wrap;
+  flex-direction: column;
   cursor: auto;
+}
+.selection-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: 100%;
+  gap: 2px;
 }
 .selection-toolbar[data-above="true"] .icon-tooltip {
   top: auto;

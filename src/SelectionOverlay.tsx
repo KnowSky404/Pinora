@@ -6,9 +6,14 @@ import {
   type PointerEvent,
 } from "react";
 import "./selection.css";
+import {
+  DEFAULT_ANNOTATION_PREFERENCES,
+  type AnnotationPreferences,
+} from "./annotation";
 import type { SelectionBorder } from "./contracts";
 import {
   captureActionOrder,
+  captureAnnotationMenus,
   captureActions,
   type CaptureAction,
 } from "./captureActions";
@@ -44,6 +49,7 @@ interface Props {
   onCancel: () => void;
   error?: string;
   border?: SelectionBorder;
+  defaultAnnotationMenu?: AnnotationPreferences["defaultMenu"];
   locked?: boolean;
   dimmed?: boolean;
   pixelRatio?: number;
@@ -127,6 +133,7 @@ export function SelectionOverlay({
   onCancel,
   error,
   border,
+  defaultAnnotationMenu = DEFAULT_ANNOTATION_PREFERENCES.defaultMenu,
   locked = false,
   dimmed = false,
   pixelRatio,
@@ -215,6 +222,8 @@ export function SelectionOverlay({
           }),
         ) ?? displays.find((display) => containsPixels(selection, [display])))
       : undefined;
+  const submenu =
+    captureAnnotationMenus[state.adjusting ? defaultAnnotationMenu : "none"];
   const toolbarButtonCount = captureActionOrder.length + 3;
   const cssScale = pixelRatio ?? 1;
   const minimumHit = minimumResizeHitSize * cssScale;
@@ -257,7 +266,11 @@ export function SelectionOverlay({
   );
   // A row contains 26px buttons with 2px gaps and 10px of horizontal padding/borders.
   const buttonsPerRow = Math.max(1, Math.floor((toolbarWidth - 8) / 28));
-  const toolbarHeight = 28 * Math.ceil(toolbarButtonCount / buttonsPerRow) + 8;
+  const toolbarHeight =
+    28 *
+      (Math.ceil(toolbarButtonCount / buttonsPerRow) +
+        Math.ceil(submenu.length / buttonsPerRow)) +
+    8;
   const toolbarOffset = toolbarHeight + 6;
   const toolbarBelow =
     selection &&
@@ -916,33 +929,70 @@ export function SelectionOverlay({
               } as CSSProperties
             }
           >
-            {captureActionOrder.map((action) => (
+            <div className="selection-toolbar-row">
+              {captureActionOrder.map((action) => (
+                <IconButton
+                  key={action}
+                  {...captureActions[action]}
+                  disabled={state.dragging}
+                  aria-expanded={
+                    action === defaultAnnotationMenu
+                      ? submenu.length > 0
+                      : undefined
+                  }
+                  onClick={() => confirm(action)}
+                />
+              ))}
               <IconButton
-                key={action}
-                {...captureActions[action]}
+                label="完成截图"
+                className="primary"
+                path="m5 12 4 4L19 6"
                 disabled={state.dragging}
-                onClick={() => confirm(action)}
+                onClick={() => confirm()}
               />
-            ))}
-            <IconButton
-              label="完成截图"
-              className="primary"
-              path="m5 12 4 4L19 6"
-              disabled={state.dragging}
-              onClick={() => confirm()}
-            />
-            <IconButton
-              label="重选"
-              path="M9 4H4v5 M15 4h5v5 M20 15v5h-5 M4 15v5h5"
-              disabled={state.dragging}
-              onClick={reselect}
-            />
-            <IconButton
-              label="取消"
-              path="m6 6 12 12M18 6 6 18"
-              disabled={state.dragging}
-              onClick={cancel}
-            />
+              <IconButton
+                label="重选"
+                path="M9 4H4v5 M15 4h5v5 M20 15v5h-5 M4 15v5h5"
+                disabled={state.dragging}
+                onClick={reselect}
+              />
+              <IconButton
+                label="取消"
+                path="m6 6 12 12M18 6 6 18"
+                disabled={state.dragging}
+                onClick={cancel}
+              />
+            </div>
+            {defaultAnnotationMenu !== "none" && submenu.length > 0 && (
+              <div
+                className="selection-toolbar-row"
+                role="group"
+                aria-label={
+                  captureActions[defaultAnnotationMenu].label + "选项"
+                }
+              >
+                {submenu.map((option) =>
+                  "path" in option ? (
+                    <IconButton
+                      key={option.action}
+                      label={option.label}
+                      path={option.path}
+                      onClick={() => confirm(option.action)}
+                    />
+                  ) : (
+                    <button
+                      key={option.action}
+                      type="button"
+                      aria-label={option.label}
+                      title={option.label}
+                      onClick={() => confirm(option.action)}
+                    >
+                      {option.text}
+                    </button>
+                  ),
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

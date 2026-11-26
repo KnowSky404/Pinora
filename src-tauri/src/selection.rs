@@ -450,6 +450,7 @@ pub struct SelectionResponse {
     #[serde(flatten)]
     info: SelectionInfo,
     border: crate::settings::SelectionBorder,
+    default_annotation_menu: pinora_core::annotation_preferences::AnnotationMenu,
     physical_pixels: bool,
     element_detection: bool,
 }
@@ -464,12 +465,15 @@ pub async fn selection_init(
     let broker = state.selection.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let border = crate::settings::selection_border(window.app_handle())?;
+        let default_annotation_menu =
+            crate::settings::annotation_preferences(window.app_handle())?.default_menu;
         Ok(broker
             .take_info()
             .map_err(str::to_owned)?
             .map(|info| SelectionResponse {
                 info,
                 border,
+                default_annotation_menu,
                 physical_pixels: cfg!(target_os = "windows"),
                 element_detection: cfg!(target_os = "windows"),
             }))

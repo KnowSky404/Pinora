@@ -128,8 +128,28 @@ pub struct SelectionInfo {
 pub enum CaptureAction {
     Text,
     Shape,
+    Line,
+    Arrow,
+    Rectangle,
+    Ellipse,
+    #[serde(rename = "text-normal")]
+    TextNormal,
+    #[serde(rename = "text-bold")]
+    TextBold,
+    #[serde(rename = "text-italic")]
+    TextItalic,
+    #[serde(rename = "text-boldItalic")]
+    TextBoldItalic,
     Step,
+    #[serde(rename = "step-arabic")]
+    StepArabic,
+    #[serde(rename = "step-roman")]
+    StepRoman,
+    #[serde(rename = "step-circled")]
+    StepCircled,
     Redact,
+    Mosaic,
+    Blur,
     Recognize,
     Save,
     Pin,

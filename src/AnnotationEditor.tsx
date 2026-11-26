@@ -11,7 +11,13 @@ import {
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { IconButton } from "./IconButton";
-import { captureActions } from "./captureActions";
+import {
+  captureActions,
+  shapeOptions,
+  fontStyles,
+  stepStyles,
+  type CaptureAnnotationOption,
+} from "./captureActions";
 import {
   addAnnotation,
   annotationBounds,
@@ -41,6 +47,7 @@ export type AnnotationHandle = {
   history: () => AnnotationHistory;
   prepare: () => void;
   deselect: (restoreDefault?: boolean) => void;
+  activateOption: (option: CaptureAnnotationOption) => Promise<void>;
   activate: (tool: AnnotationTool | "shape") => Promise<void>;
 };
 type TextEdit = { id: number; index: number | null; annotation: Annotation };
@@ -51,12 +58,6 @@ type Gesture = {
   original: Annotation;
   authorization: Promise<void>;
 };
-const SHAPES = [
-  ["line", "直线", "M4 20 20 4"],
-  ["arrow", "箭头", captureActions.shape.path],
-  ["rectangle", "方框", "M4 5h16v14H4z"],
-  ["ellipse", "椭圆", "M12 4a10 8 0 1 0 0 16 10 8 0 1 0 0-16"],
-] as const;
 const FONTS = [
   "Microsoft YaHei",
   "Arial",
@@ -65,18 +66,6 @@ const FONTS = [
   "serif",
   "monospace",
 ];
-const FONT_STYLES = [
-  ["normal", "常规"],
-  ["bold", "粗体"],
-  ["italic", "斜体"],
-  ["boldItalic", "粗斜体"],
-] as const;
-const STEP_STYLES = [
-  ["arabic", "1 2 3"],
-  ["roman", "Ⅰ Ⅱ Ⅲ"],
-  ["circled", "① ② ③"],
-] as const;
-
 function pngFromCanvas(canvas: HTMLCanvasElement): Promise<string> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -455,6 +444,11 @@ export const AnnotationEditor = forwardRef<
   useImperativeHandle(ref, () => ({
     deselect,
     activate,
+    activateOption: (option) =>
+      chooseSubtool(
+        option.tool,
+        "preference" in option ? option.preference : undefined,
+      ),
     history: () => historyRef.current,
     prepare: () => {
       if (
@@ -899,7 +893,7 @@ export const AnnotationEditor = forwardRef<
             <IconButton
               label={captureActions.shape.label}
               path={
-                SHAPES.find(
+                shapeOptions.find(
                   ([value]) =>
                     value === (shapeActive ? tool : preferences.shape),
                 )![2]
@@ -964,7 +958,7 @@ export const AnnotationEditor = forwardRef<
                 role="group"
                 aria-label="选择形状"
               >
-                {SHAPES.map(([value, label, path]) => (
+                {shapeOptions.map(([value, label, path]) => (
                   <IconButton
                     key={value}
                     label={label}
@@ -1043,7 +1037,7 @@ export const AnnotationEditor = forwardRef<
                         updateStyle({ stepStyle: value }, { stepStyle: value });
                       }}
                     >
-                      {STEP_STYLES.map(([value, label]) => (
+                      {stepStyles.map(([value, label]) => (
                         <option key={value} value={value}>
                           {label}
                         </option>
@@ -1112,7 +1106,7 @@ export const AnnotationEditor = forwardRef<
                             );
                           }}
                         >
-                          {FONT_STYLES.map(([value, label]) => (
+                          {fontStyles.map(([value, label]) => (
                             <option key={value} value={value}>
                               {label}
                             </option>
@@ -1149,23 +1143,25 @@ export const AnnotationEditor = forwardRef<
                       role="group"
                       aria-label="打码选区形状"
                     >
-                      {SHAPES.filter(
-                        ([value]) =>
-                          value === "rectangle" || value === "ellipse",
-                      ).map(([value, label, path]) => (
-                        <IconButton
-                          key={value}
-                          label={`打码${label}`}
-                          path={path}
-                          disabled={busy}
-                          aria-pressed={effectShape === value}
-                          onClick={() => {
-                            const next = value as "rectangle" | "ellipse";
-                            setEffectShape(next);
-                            updateStyle({ maskShape: next });
-                          }}
-                        />
-                      ))}
+                      {shapeOptions
+                        .filter(
+                          ([value]) =>
+                            value === "rectangle" || value === "ellipse",
+                        )
+                        .map(([value, label, path]) => (
+                          <IconButton
+                            key={value}
+                            label={`打码${label}`}
+                            path={path}
+                            disabled={busy}
+                            aria-pressed={effectShape === value}
+                            onClick={() => {
+                              const next = value as "rectangle" | "ellipse";
+                              setEffectShape(next);
+                              updateStyle({ maskShape: next });
+                            }}
+                          />
+                        ))}
                     </div>
                     <label title="强度">
                       <input

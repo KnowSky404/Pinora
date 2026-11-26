@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { SelectionBorder } from "./contracts";
+import type { AnnotationPreferences } from "./annotation";
 import type { CaptureAction } from "./captureActions";
 import {
   SelectionOverlay,
@@ -16,6 +17,7 @@ interface SelectionInfo {
   initialCursor: Point;
   windows?: DesktopRect[];
   border: SelectionBorder;
+  defaultAnnotationMenu?: AnnotationPreferences["defaultMenu"];
   physicalPixels?: boolean;
   elementDetection?: boolean;
 }
@@ -261,6 +263,7 @@ function SelectionSession({
         }
         error={error}
         border={info.border}
+        defaultAnnotationMenu={info.defaultAnnotationMenu}
         locked={submitted}
         dimmed={dimmed}
       />
