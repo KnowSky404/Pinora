@@ -176,8 +176,15 @@ it("tests and saves separate remote OCR profiles and selects the default", async
     name: "备用服务",
     baseUrl: "https://other.example.test/v1",
     model: "vision2",
+    version: "saved-profile",
   };
-  const inputProfile = { ...second, id: null, apiKey: "fixture-key" };
+  const inputProfile = {
+    id: null,
+    name: second.name,
+    baseUrl: second.baseUrl,
+    model: second.model,
+    apiKey: "fixture-key",
+  };
   let settings = { defaultId: null as number | null, profiles: [first] };
   let failTest = true;
   desktop.invoke.mockImplementation(
@@ -260,6 +267,7 @@ it("tests and saves separate remote OCR profiles and selects the default", async
       id: 1,
       baseUrl: second.baseUrl,
       model: second.model,
+      version: second.version,
     },
   });
   await act(async () => button("应用默认 OCR").click());
@@ -269,6 +277,7 @@ it("tests and saves separate remote OCR profiles and selects the default", async
       id: 1,
       baseUrl: second.baseUrl,
       model: second.model,
+      version: second.version,
     },
   });
   expect(select("default").value).toBe("1");

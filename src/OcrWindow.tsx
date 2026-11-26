@@ -26,8 +26,9 @@ function profileChoice({
   name,
   baseUrl,
   model,
+  version,
 }: OcrSettings["profiles"][number]) {
-  return JSON.stringify([id, name, baseUrl, model]);
+  return JSON.stringify([id, name, baseUrl, model, version]);
 }
 
 export function OcrWindow() {
@@ -127,6 +128,7 @@ export function OcrWindow() {
           id: profile.id,
           baseUrl: profile.baseUrl,
           model: profile.model,
+          version: profile.version,
         }
       : choice === ""
         ? undefined

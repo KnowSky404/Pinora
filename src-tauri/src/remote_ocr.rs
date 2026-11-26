@@ -15,6 +15,7 @@ struct RemoteProfile {
     name: String,
     base_url: String,
     model: String,
+    version: Option<String>,
     unreadable: bool,
 }
 
@@ -45,6 +46,7 @@ pub enum RemoteOcrChange {
         id: Option<u32>,
         base_url: Option<String>,
         model: Option<String>,
+        version: Option<String>,
     },
     Test {
         profile: ProfileInput,
@@ -64,6 +66,7 @@ pub enum OcrChoice {
         id: u32,
         base_url: String,
         model: String,
+        version: String,
     },
 }
 
@@ -250,8 +253,9 @@ mod platform {
                 id,
                 base_url,
                 model,
+                version,
             }) => {
-                let _ = (id, base_url, model);
+                let _ = (id, base_url, model, version);
                 Err(UNSUPPORTED.into())
             }
             Some(RemoteOcrChange::Recover) => Err(UNSUPPORTED.into()),
@@ -269,8 +273,9 @@ mod platform {
                 id,
                 base_url,
                 model,
+                version,
             }) => {
-                let _ = (id, base_url, model);
+                let _ = (id, base_url, model, version);
                 Err(UNSUPPORTED.into())
             }
             _ => Ok(None),

@@ -1,7 +1,8 @@
 use std::{
     fs::File,
+    hash::{BuildHasher, RandomState},
     path::Path,
-    sync::{Mutex, MutexGuard},
+    sync::{Mutex, MutexGuard, OnceLock},
 };
 
 use pinora_core::{config::SettingsFile, recent::open_lock};
@@ -24,6 +25,16 @@ pub(super) struct Config {
     pub(super) api_key: String,
     #[serde(default)]
     revision: u64,
+}
+
+fn profile_version(config: &Config) -> String {
+    // The token is opaque outside this run and does not persist the API key.
+    static VERSION_HASHER: OnceLock<RandomState> = OnceLock::new();
+    let hasher = VERSION_HASHER.get_or_init(RandomState::new);
+    format!(
+        "{:016x}",
+        hasher.hash_one((config.revision, config.api_key.as_str()))
+    )
 }
 
 #[derive(Deserialize, PartialEq, Eq, Serialize)]
@@ -109,6 +120,7 @@ impl Index {
                         name: format!("无法读取的配置 ({id})"),
                         base_url: String::new(),
                         model: String::new(),
+                        version: None,
                         unreadable: true,
                     });
                     continue;
@@ -117,6 +129,7 @@ impl Index {
             if self.selected(id, &config) {
                 result.default_id = Some(id);
             }
+            let version = profile_version(&config);
             let Settings {
                 name,
                 base_url,
@@ -127,6 +140,7 @@ impl Index {
                 name: if name.is_empty() { model.clone() } else { name },
                 base_url,
                 model,
+                version: Some(version),
                 unreadable: false,
             });
         }
@@ -386,12 +400,14 @@ pub(super) fn settings(
             id,
             base_url,
             model,
+            version,
         }) => {
             index.default = match id {
                 Some(id) => {
                     let mut config = index.get(id)?.ok_or(MISSING_PROFILE)?;
                     if base_url.as_deref() != Some(config.settings.base_url.as_str())
                         || model.as_deref() != Some(config.settings.model.as_str())
+                        || version.as_deref() != Some(profile_version(&config).as_str())
                     {
                         return Err("远程 OCR 配置已更改，请重新打开设置并确认服务。".into());
                     }
@@ -434,9 +450,13 @@ fn resolve_locked(
             id,
             base_url,
             model,
+            version,
         }) => {
             let config = index.get(*id)?.ok_or(MISSING_PROFILE)?;
-            if config.settings.base_url != *base_url || config.settings.model != *model {
+            if config.settings.base_url != *base_url
+                || config.settings.model != *model
+                || profile_version(&config) != *version
+            {
                 return Err("远程 OCR 配置已更改，请重新选择。".into());
             }
             Ok(Some((*id, config)))
@@ -540,12 +560,10 @@ mod tests {
                 7
             );
         }
-        assert_eq!(
-            build_config(Some(&previous), draft(Some("updated")))
-                .unwrap()
-                .revision,
-            8
-        );
+        let mut updated = build_config(Some(&previous), draft(Some("updated"))).unwrap();
+        assert_eq!(updated.revision, 8);
+        updated.revision = previous.revision;
+        assert_ne!(profile_version(&updated), profile_version(&previous));
     }
 
     #[test]

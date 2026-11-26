@@ -37,6 +37,7 @@ beforeEach(() => {
         name: "视觉服务",
         baseUrl: "https://first.example.test/v1",
         model: "vision",
+        version: "old-profile",
       },
     ],
   });
@@ -203,6 +204,7 @@ it("sends a remote request only on explicit action and keeps text when canceled 
       id: 2,
       baseUrl: "https://first.example.test/v1",
       model: "vision",
+      version: "old-profile",
     },
   });
   expect(text.value).toBe("本地识别结果");
@@ -226,6 +228,7 @@ it("sends a remote request only on explicit action and keeps text when canceled 
         name: "新服务",
         baseUrl: "https://second.example.test/v1",
         model: "other",
+        version: "new-profile",
       },
     ],
   });

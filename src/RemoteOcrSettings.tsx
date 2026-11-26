@@ -11,10 +11,11 @@ interface OcrProfile {
   name: string;
   baseUrl: string;
   model: string;
+  version?: string | null;
   unreadable?: boolean;
 }
 
-type ProfileInput = Omit<OcrProfile, "id" | "unreadable"> & {
+type ProfileInput = Omit<OcrProfile, "id" | "unreadable" | "version"> & {
   id: number | null;
   apiKey: string | null;
 };
@@ -28,6 +29,7 @@ type Change =
       id: number | null;
       baseUrl?: string;
       model?: string;
+      version?: string;
     };
 
 const RECOVERY_MESSAGE = "远程 OCR 配置列表需要恢复";
@@ -199,6 +201,7 @@ export function RemoteOcrSettings({
               ...(selectedProfile && {
                 baseUrl: selectedProfile.baseUrl,
                 model: selectedProfile.model,
+                version: selectedProfile.version ?? undefined,
               }),
             })
           }
