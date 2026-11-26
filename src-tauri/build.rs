@@ -9,6 +9,7 @@ fn main() {
             "open_ocr",
             "close_ocr",
             "recognize_text",
+            "remote_ocr_settings",
             "copy_text",
             "image_zoom",
             "image_prepare",

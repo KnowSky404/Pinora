@@ -162,6 +162,35 @@ it("supports retry after recognition and clipboard errors", async () => {
   );
 });
 
+it("sends a remote request only on explicit action and keeps text when canceled or rejected", async () => {
+  native.invoke
+    .mockResolvedValueOnce("本地识别结果")
+    .mockResolvedValueOnce(null)
+    .mockRejectedValueOnce("远程服务不可用")
+    .mockResolvedValueOnce("远程识别结果");
+  await act(async () => root.render(createElement(OcrWindow)));
+  const text = host.querySelector("textarea")!;
+  expect(native.invoke).toHaveBeenCalledExactlyOnceWith("recognize_text");
+
+  await click("远程识别");
+  expect(native.invoke).toHaveBeenLastCalledWith("recognize_text", {
+    remote: true,
+  });
+  expect(text.value).toBe("本地识别结果");
+  expect(host.querySelector('[role="status"]')?.textContent).toBe(
+    "已取消远程识别。",
+  );
+
+  await click("远程识别");
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+    "远程服务不可用",
+  );
+  expect(text.value).toBe("本地识别结果");
+
+  await click("远程识别");
+  expect(text.value).toBe("远程识别结果");
+});
+
 it("blocks default clipboard writes while retrying recognition", async () => {
   let finish!: (value: string) => void;
   native.invoke

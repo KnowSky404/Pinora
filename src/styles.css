@@ -156,6 +156,18 @@ section {
   display: grid;
   gap: 0;
 }
+.remote-ocr-fields {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+.remote-ocr-fields > label {
+  display: grid;
+  gap: 4px;
+}
 .setting-row {
   display: flex;
   align-items: center;

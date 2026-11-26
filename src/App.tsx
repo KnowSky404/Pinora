@@ -3,6 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ShortcutInput } from "./ShortcutInput";
 import { LoginStartupSettings } from "./LoginStartupSettings";
+import { RemoteOcrSettings } from "./RemoteOcrSettings";
 import { RecentImages } from "./RecentImages";
 import { APP_VERSION } from "./version";
 import { saveTimestamp } from "./output";
@@ -274,7 +275,7 @@ export function App() {
                       ? "输出设置"
                       : "关于 Pinora"}
           </h1>
-          <span className="badge">所有图片仅在本机处理</span>
+          <span className="badge">默认本机处理</span>
         </header>
         {error && (
           <p className="error" role="alert">
@@ -404,6 +405,7 @@ export function App() {
           visit={page === "general" ? generalVisit : undefined}
           onError={setLoginStartupError}
         />
+        <RemoteOcrSettings desktop={desktop} visible={page === "general"} />
         {settingsOpen && (
           <section aria-labelledby="settings-heading">
             <h2 id="settings-heading" ref={settingsHeading} tabIndex={-1}>
@@ -812,7 +814,8 @@ export function App() {
               升级前请从托盘完全退出旧版，再运行安装包。覆盖安装会保留配置和近期图片；若曾安装多份，请核对快捷方式目标。
             </p>
             <p className="hint">
-              截图和贴图中的识别文字功能使用系统离线识别，可在独立窗口编辑并复制结果。
+              截图和贴图默认使用系统离线识别，可在独立窗口编辑并复制结果。常规设置可配置远程
+              OCR。
             </p>
           </section>
         )}

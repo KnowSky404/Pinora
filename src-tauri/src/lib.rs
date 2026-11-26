@@ -7,6 +7,7 @@ mod ocr;
 mod output;
 mod platform;
 mod recent;
+mod remote_ocr;
 mod selection;
 mod settings;
 mod single_instance;
@@ -410,6 +411,7 @@ pub fn run() {
             ocr::open_ocr,
             ocr::close_ocr,
             ocr::recognize_text,
+            remote_ocr::remote_ocr_settings,
             ocr::copy_text,
             image_window::image_zoom,
             image_window::image_prepare,

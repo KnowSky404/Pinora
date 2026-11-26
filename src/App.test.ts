@@ -164,6 +164,64 @@ it("reads and changes login startup independently of saved settings", async () =
   );
 });
 
+it("configures and removes remote OCR without repopulating its key", async () => {
+  const provider = { baseUrl: "https://api.example.test/v1", model: "vision" };
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { change: { action: string } }) => {
+      if (command === "remote_ocr_settings")
+        return args?.change.action === "save" ? provider : null;
+      return undefined;
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  expect(desktop.invoke).not.toHaveBeenCalledWith("remote_ocr_settings");
+  await act(async () => button("常规设置").click());
+  const input = (name: string) =>
+    container.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+  input("baseUrl").value = provider.baseUrl;
+  input("model").value = provider.model;
+  input("apiKey").value = "fixture-key";
+  expect(input("apiKey").type).toBe("password");
+
+  await act(async () => button("保存远程 OCR").click());
+  expect(desktop.invoke).toHaveBeenCalledWith("remote_ocr_settings", {
+    change: { action: "save", ...provider, apiKey: "fixture-key" },
+  });
+  expect(input("baseUrl").value).toBe(provider.baseUrl);
+  expect(input("apiKey").value).toBe("");
+
+  await act(async () => button("移除远程 OCR 配置").click());
+  expect(desktop.invoke).toHaveBeenCalledWith("remote_ocr_settings", {
+    change: { action: "remove" },
+  });
+  expect(input("baseUrl").value).toBe("");
+  expect(container.textContent).toContain("远程 OCR 未配置。");
+});
+
+it("allows removing unreadable remote OCR settings while keeping save disabled", async () => {
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { change: { action: string } }) => {
+      if (command !== "remote_ocr_settings") return undefined;
+      if (args?.change.action === "remove") return null;
+      throw new Error("无法读取远程 OCR 配置");
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("常规设置").click());
+  const save = () => button("保存远程 OCR");
+  expect(save().disabled).toBe(true);
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "无法读取远程 OCR 配置",
+  );
+
+  await act(async () => button("移除远程 OCR 配置").click());
+  expect(desktop.invoke).toHaveBeenCalledWith("remote_ocr_settings", {
+    change: { action: "remove" },
+  });
+  expect(save().disabled).toBe(false);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
 describe("about and support", () => {
   it("shows the package version on both surfaces and opens only the logs command", async () => {
     desktop.invoke.mockResolvedValue(undefined);

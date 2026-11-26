@@ -26,14 +26,19 @@ export function OcrWindow() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
   const initialRecognition = useRef<Promise<string> | undefined>(undefined);
+  const mounted = useRef(false);
   const copying = useRef(false);
   const closeAfterCopy = useRef(false);
 
   const applyRecognition = useCallback(
-    async (task: Promise<string>, active: () => boolean = () => true) => {
+    async (task: Promise<string | null>, active: () => boolean) => {
       try {
         const result = await task;
         if (!active()) return;
+        if (result === null) {
+          setStatus("已取消远程识别。");
+          return;
+        }
         setText(result);
         setStatus(result ? "" : "未识别到文字，可放大原始内容后重新截图。");
       } catch (cause) {
@@ -49,18 +54,23 @@ export function OcrWindow() {
 
   useEffect(() => {
     let active = true;
+    mounted.current = true;
     initialRecognition.current ??= invoke<string>("recognize_text");
     void applyRecognition(initialRecognition.current, () => active);
     return () => {
       active = false;
+      mounted.current = false;
     };
   }, [applyRecognition]);
 
-  function recognize() {
+  function recognize(remote = false) {
     setBusy(true);
-    setStatus("正在识别…");
+    setStatus(remote ? "正在请求远程识别…" : "正在识别…");
     setError("");
-    void applyRecognition(invoke<string>("recognize_text"));
+    const task = remote
+      ? invoke<string | null>("recognize_text", { remote: true })
+      : invoke<string>("recognize_text");
+    void applyRecognition(task, () => mounted.current);
   }
 
   function edit(value: string) {
@@ -175,8 +185,11 @@ export function OcrWindow() {
         )}
       </div>
       <div className="toolbar ocr-actions">
-        <button type="button" disabled={busy} onClick={recognize}>
+        <button type="button" disabled={busy} onClick={() => recognize()}>
           重新识别
+        </button>
+        <button type="button" disabled={busy} onClick={() => recognize(true)}>
+          远程识别
         </button>
         <button
           type="button"

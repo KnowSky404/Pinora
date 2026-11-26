@@ -304,7 +304,10 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
 }
 
 #[tauri::command]
-pub async fn recognize_text(window: WebviewWindow) -> Result<String, String> {
+pub async fn recognize_text(
+    window: WebviewWindow,
+    remote: Option<bool>,
+) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = window.app_handle();
         let capture = app.state::<CaptureState>();
@@ -335,10 +338,15 @@ pub async fn recognize_text(window: WebviewWindow) -> Result<String, String> {
             ocr.reserved_bytes.store(cost, Ordering::Release);
             (OcrBudget(&ocr.reserved_bytes), image)
         };
-        let result = crate::platform::recognize_text(&image)?;
-        result.validate(image.width, image.height)?;
+        let text = if remote == Some(true) {
+            crate::remote_ocr::recognize(&window, &image)?
+        } else {
+            let result = crate::platform::recognize_text(&image)?;
+            result.validate(image.width, image.height)?;
+            Some(result.text)
+        };
         session_for(&window)?;
-        Ok(result.text)
+        Ok(text)
     })
     .await
     .map_err(|error| error.to_string())?
