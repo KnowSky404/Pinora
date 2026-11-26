@@ -1,3 +1,16 @@
+pub const ARGUMENT: &str = "--launch-at-login";
+
+pub fn is_login_launch() -> bool {
+    std::env::args_os().skip(1).any(|arg| arg == ARGUMENT)
+}
+
+#[cfg(target_os = "macos")]
+pub fn migrate_macos_registration(app: &tauri::AppHandle) {
+    if !tauri::is_dev() && macos_registration(app, None).is_err() {
+        crate::diagnostics::record("login_startup.migration.failed");
+    }
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Registration {
@@ -83,6 +96,9 @@ fn windows_registration(enabled: Option<bool>) -> std::io::Result<Registration> 
     if enabled == Some(true) {
         let command = installed_command
             .ok_or_else(|| io::Error::other("请从 NSIS 安装版 Pinora 开启开机启动。"))?;
+        let mut command = command;
+        command.push(" ");
+        command.push(ARGUMENT);
         if command.encode_wide().count() > 260 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -105,7 +121,13 @@ fn windows_registration(enabled: Option<bool>) -> std::io::Result<Registration> 
                 && OsString::from_reg_value(&registered)
                     .ok()
                     .filter(|command| command.encode_wide().count() <= 260)
-                    .and_then(|command| resolve_windows_command(&command))
+                    .and_then(|command| {
+                        use std::os::windows::ffi::OsStringExt;
+                        let wide: Vec<_> = command.encode_wide().collect();
+                        let suffix: Vec<_> = format!(" {ARGUMENT}").encode_utf16().collect();
+                        let executable = wide.strip_suffix(suffix.as_slice())?;
+                        resolve_windows_command(&OsString::from_wide(executable))
+                    })
                     == actual_path =>
         {
             Ok(windows_registered_status(&user))
@@ -191,7 +213,7 @@ fn macos_registration(
     struct LaunchAgent {
         label: String,
         associated_bundle_identifiers: [String; 1],
-        program_arguments: [String; 3],
+        program_arguments: Vec<String>,
         run_at_load: bool,
     }
 
@@ -219,7 +241,9 @@ fn macos_registration(
             let agent = LaunchAgent {
                 label: identifier.clone(),
                 associated_bundle_identifiers: [identifier.clone()],
-                program_arguments: ["/usr/bin/open".into(), "-a".into(), bundle.into()],
+                program_arguments: ["/usr/bin/open", "-g", "-a", bundle, "--args", ARGUMENT]
+                    .map(String::from)
+                    .to_vec(),
                 run_at_load: true,
             };
             fs::create_dir_all(&directory)?;
@@ -247,15 +271,25 @@ fn macos_registration(
             let executable = std::env::current_exe()
                 .and_then(|path| path.canonicalize())
                 .ok();
-            let [program, option, target] = agent.program_arguments;
-            if agent.run_at_load
-                && &agent.label == identifier
-                && &agent.associated_bundle_identifiers[0] == identifier
-                && program == "/usr/bin/open"
-                && option == "-a"
-                && executable.as_deref().and_then(app_bundle) == Some(Path::new(&target))
+            let Some(bundle) = executable
+                .as_deref()
+                .and_then(app_bundle)
+                .and_then(Path::to_str)
+            else {
+                return Ok(Registration::Stale);
+            };
+            if !agent.run_at_load
+                || &agent.label != identifier
+                || &agent.associated_bundle_identifiers[0] != identifier
+            {
+                return Ok(Registration::Stale);
+            }
+            if agent.program_arguments == ["/usr/bin/open", "-g", "-a", bundle, "--args", ARGUMENT]
             {
                 Ok(Registration::Registered)
+            } else if agent.program_arguments == ["/usr/bin/open", "-a", bundle] {
+                // Migrate an existing registration without creating or enabling a new one.
+                macos_registration(app, Some(true))
             } else {
                 Ok(Registration::Stale)
             }

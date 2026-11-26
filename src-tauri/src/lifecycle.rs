@@ -142,7 +142,7 @@ fn create_tray(app: &App) -> Result<(), String> {
     Ok(())
 }
 
-fn show_main(app: &AppHandle, settings: bool) {
+pub(crate) fn show_main(app: &AppHandle, settings: bool) {
     let app = app.clone();
     std::thread::spawn(move || {
         if let Some(window) = app.get_webview_window("main") {

@@ -21,12 +21,12 @@ mod native {
         activation: Arc<OwnedHandle>,
     }
 
-    pub fn acquire() -> Result<Option<InstanceGuard>, String> {
+    pub fn acquire(background: bool) -> Result<Option<InstanceGuard>, String> {
         // An old and a new Pinora must not open the shared profile simultaneously.
-        acquire_named(&format!("Local\\{}", crate::PROFILE_DIRECTORY))
+        acquire_named(&format!("Local\\{}", crate::PROFILE_DIRECTORY), background)
     }
 
-    fn acquire_named(prefix: &str) -> Result<Option<InstanceGuard>, String> {
+    fn acquire_named(prefix: &str, background: bool) -> Result<Option<InstanceGuard>, String> {
         let event_name = HSTRING::from(format!("{prefix}.activate"));
         let mutex_name = HSTRING::from(format!("{prefix}.instance"));
         // Create the event first so a second launch during setup cannot lose its activation.
@@ -40,6 +40,9 @@ mod native {
         let existing = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
         let mutex = unsafe { OwnedHandle::from_raw_handle(mutex.0) };
         if existing {
+            if background {
+                return Ok(None);
+            }
             // SAFETY: the event handle remains live for this notification.
             unsafe { SetEvent(HANDLE(event.as_raw_handle())) }
                 .map_err(|error| format!("无法唤醒已运行的 Pinora：{error}"))?;
@@ -100,15 +103,21 @@ mod native {
                     .unwrap()
                     .as_nanos()
             );
-            let first = acquire_named(&name).unwrap().unwrap();
-            assert!(acquire_named(&name).unwrap().is_none());
+            let first = acquire_named(&name, false).unwrap().unwrap();
+            assert!(acquire_named(&name, false).unwrap().is_none());
             // SAFETY: the first guard owns the event throughout this nonblocking check.
             assert_eq!(
                 unsafe { WaitForSingleObject(HANDLE(first.activation.as_raw_handle()), 0) },
                 WAIT_OBJECT_0
             );
+            assert!(acquire_named(&name, true).unwrap().is_none());
+            // SAFETY: the same live handle must stay unsignaled for a background launch.
+            assert_ne!(
+                unsafe { WaitForSingleObject(HANDLE(first.activation.as_raw_handle()), 0) },
+                WAIT_OBJECT_0
+            );
             drop(first);
-            assert!(acquire_named(&name).unwrap().is_some());
+            assert!(acquire_named(&name, false).unwrap().is_some());
         }
     }
 }
@@ -120,7 +129,7 @@ pub use native::acquire;
 pub struct InstanceGuard;
 
 #[cfg(not(target_os = "windows"))]
-pub fn acquire() -> Result<Option<InstanceGuard>, String> {
+pub fn acquire(_background: bool) -> Result<Option<InstanceGuard>, String> {
     Ok(Some(InstanceGuard))
 }
 

@@ -85,10 +85,16 @@ pub struct ImageResponse {
     annotations: Option<pinora_core::annotation::AnnotationDocument>,
 }
 
-pub fn configure_main(app: &App) -> Result<(), Box<dyn std::error::Error>> {
+pub fn configure_main(app: &App, background: bool) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(window) = app.get_webview_window("main") {
         let animation_error = crate::platform::disable_window_animations(&window).err();
         fit_main(&window)?;
+        if background {
+            if animation_error.is_some() {
+                crate::diagnostics::record("setup.window.animation.failed");
+            }
+            return Ok(());
+        }
         window.show()?;
         if let Some(error) = animation_error {
             app.dialog()

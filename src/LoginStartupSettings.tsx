@@ -79,7 +79,7 @@ export function LoginStartupSettings({
               ? "Windows 已在「启动应用」中禁用 Pinora。可在系统设置中恢复，或在此移除登记。"
               : registration === "approval_unknown"
                 ? "启动项已登记。请在 Windows「启动应用」中核对系统是否允许。"
-                : "此开关管理 Pinora 的启动登记。实际启动还受系统设置控制。"
+                : "登录后在后台运行。可从系统托盘打开主窗口。"
           : "仅在 Windows 和 macOS 安装版可用。"}
       </p>
       {current?.error && (

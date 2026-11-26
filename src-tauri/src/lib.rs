@@ -325,10 +325,13 @@ async fn set_preview_on_top(window: tauri::WebviewWindow, on_top: bool) -> Resul
 
 pub fn run() {
     diagnostics::init();
-    let instance = match single_instance::acquire() {
+    let background = login_startup::is_login_launch();
+    let instance = match single_instance::acquire(background) {
         Ok(Some(instance)) => instance,
         Ok(None) => {
-            diagnostics::record("instance.activation.requested");
+            if !background {
+                diagnostics::record("instance.activation.requested");
+            }
             return;
         }
         Err(error) => {
@@ -350,7 +353,9 @@ pub fn run() {
             instance.listen(app.handle())?;
             app.manage(instance);
             diagnostics::record("setup.window.begin");
-            image_window::configure_main(app)?;
+            image_window::configure_main(app, background)?;
+            #[cfg(target_os = "macos")]
+            login_startup::migrate_macos_registration(app.handle());
             diagnostics::record("setup.window.end");
             diagnostics::record("setup.tray.begin");
             lifecycle::setup(app);
@@ -452,6 +457,14 @@ pub fn run() {
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Ready) {
                 diagnostics::record("event_loop.ready");
+            }
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = event
+            {
+                lifecycle::show_main(app, false);
             }
             if let tauri::RunEvent::ExitRequested { api, .. } = event {
                 lifecycle::exit_requested(app, &api);
