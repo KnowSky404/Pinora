@@ -262,11 +262,13 @@ it("tests and saves separate remote OCR profiles and selects the default", async
 });
 
 it("allows removal of an unreadable profile without enabling it for OCR", async () => {
+  let defaultId: number | null = 0;
   desktop.invoke.mockImplementation(
     async (command: string, args?: { change: { action: string } }) => {
       if (command !== "remote_ocr_settings") return undefined;
+      if (args?.change.action === "setDefault") defaultId = null;
       return {
-        defaultId: null,
+        defaultId,
         profiles:
           args?.change.action === "remove"
             ? []
@@ -284,8 +286,22 @@ it("allows removal of an unreadable profile without enabling it for OCR", async 
   );
   await act(async () => root.render(createElement(App)));
   await act(async () => button("常规设置").click());
-  const profile =
-    container.querySelector<HTMLOptionElement>('option[value="0"]')!;
+  const defaultChoice = container.querySelector<HTMLSelectElement>(
+    "#ocr-default-profile",
+  )!;
+  expect(defaultChoice.value).toBe("0");
+  expect(defaultChoice.selectedOptions[0].disabled).toBe(true);
+  await act(async () => {
+    defaultChoice.value = "";
+    defaultChoice.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
+    change: { action: "setDefault", id: null },
+  });
+  expect(defaultChoice.value).toBe("");
+  const profile = container.querySelector<HTMLOptionElement>(
+    '#ocr-edit-profile option[value="0"]',
+  )!;
   await act(async () => {
     profile.selected = true;
     profile.parentElement?.dispatchEvent(

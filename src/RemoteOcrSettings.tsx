@@ -126,9 +126,11 @@ export function RemoteOcrSettings({
         >
           <option value="">本地系统 OCR</option>
           {settings?.profiles
-            .filter(({ unreadable }) => !unreadable)
-            .map(({ id, name }) => (
-              <option key={id} value={id}>
+            .filter(
+              ({ unreadable, id }) => !unreadable || id === settings.defaultId,
+            )
+            .map(({ id, name, unreadable }) => (
+              <option key={id} value={id} disabled={unreadable}>
                 {name}
               </option>
             ))}

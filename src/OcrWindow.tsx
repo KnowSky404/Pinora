@@ -84,7 +84,7 @@ export function OcrWindow() {
             current === "local" ||
             profiles.some(({ id }) => String(id) === current)
               ? current
-              : "",
+              : "local",
           );
         })
         .catch(() => {});

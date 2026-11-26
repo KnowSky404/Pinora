@@ -29,12 +29,10 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   native.invoke.mockReset().mockResolvedValue(undefined);
-  native.choices
-    .mockReset()
-    .mockResolvedValue({
-      defaultId: null,
-      profiles: [{ id: 2, name: "视觉服务" }],
-    });
+  native.choices.mockReset().mockResolvedValue({
+    defaultId: null,
+    profiles: [{ id: 2, name: "视觉服务" }],
+  });
   native.closeRequested = undefined;
   host = document.createElement("div");
   document.body.append(host);
@@ -216,13 +214,9 @@ it("sends a remote request only on explicit action and keeps text when canceled 
     "local",
     "3",
   ]);
-  expect(select.value).toBe("");
+  expect(select.value).toBe("local");
 
   native.invoke.mockResolvedValueOnce("本地重试结果");
-  await act(async () => {
-    select.value = "local";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
   await click("重新识别");
   expect(native.invoke).toHaveBeenLastCalledWith("recognize_text", {
     choice: { kind: "local" },

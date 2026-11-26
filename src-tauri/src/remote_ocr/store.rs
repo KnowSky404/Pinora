@@ -85,10 +85,17 @@ impl Index {
             profiles: Vec::new(),
         };
         for &id in &self.ids {
+            let saved_default = self
+                .default
+                .as_ref()
+                .is_some_and(|default| default.id == id);
             let config = match self.get(id) {
                 Ok(Some(config)) => config,
-                Ok(None) => continue,
-                Err(_) => {
+                Ok(None) if !saved_default => continue,
+                Ok(None) | Err(_) => {
+                    if saved_default {
+                        result.default_id = Some(id);
+                    }
                     result.profiles.push(RemoteProfile {
                         id,
                         name: format!("无法读取的配置 ({id})"),
