@@ -488,14 +488,25 @@ pub async fn recognize_text(
             (budget, image, request)
         };
         let text = if let Some(request) = request {
-            request.recognize(&window, &image, |extra| {
-                let _gate = recent.replacement_gate(&capture.gate)?;
-                let session = session_for(&window)?;
-                let source = source_for(&window, &session)?;
-                let current = image_window::image_for(&source)?;
-                session.check_image(&current)?;
-                budget.reserve(image_window::retained_bytes(app)?, extra)
-            })?
+            request.recognize(
+                &window,
+                &image,
+                |extra| {
+                    let _gate = recent.replacement_gate(&capture.gate)?;
+                    budget.reserve(image_window::retained_bytes(app)?, extra)
+                },
+                || {
+                    // Consent and the source can both change while a gate or credential is loading.
+                    let _gate = capture
+                        .gate
+                        .try_lock()
+                        .map_err(|_| "截图或输出正在进行，请重新识别。")?;
+                    let session = session_for(&window)?;
+                    let source = source_for(&window, &session)?;
+                    let current = image_window::image_for(&source)?;
+                    session.check_image(&current)
+                },
+            )?
         } else {
             let result = crate::platform::recognize_text(&image)?;
             result.validate(image.width, image.height)?;

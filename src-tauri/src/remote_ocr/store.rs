@@ -1,6 +1,6 @@
 use std::{path::Path, sync::Mutex};
 
-use pinora_core::config::SettingsFile;
+use pinora_core::{config::SettingsFile, recent::open_lock};
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
@@ -232,6 +232,13 @@ pub(super) fn settings(
     change: Option<RemoteOcrChange>,
 ) -> Result<OcrSettings, String> {
     let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
+    let transaction = if change.is_some() {
+        let parent = path.parent().ok_or("远程 OCR 设置目录不可用。")?;
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        Some(open_lock(&parent.join(".pinora-ocr-credentials.lock"))?)
+    } else {
+        None
+    };
     let (mut file, mut index) = load_index(path)?;
     match change {
         None => {}
@@ -317,6 +324,7 @@ pub(super) fn settings(
         }
         Some(RemoteOcrChange::Test { .. }) => unreachable!("test handled by the caller"),
     }
+    drop(transaction);
     Ok(index.public())
 }
 

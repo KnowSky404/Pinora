@@ -143,6 +143,7 @@ mod platform {
             window: &WebviewWindow,
             image: &CapturedImage,
             reserve: impl FnOnce(u64) -> Result<(), String>,
+            check_source: impl FnOnce() -> Result<(), String>,
         ) -> Result<Option<String>, String> {
             client::validate_png(&image.png)?;
             let config = self.config;
@@ -172,11 +173,12 @@ mod platform {
             {
                 return Ok(None);
             }
+            reserve(client::upload_working_bytes(&image.png))?;
             let current = store::resolve(&self.path, self.choice.as_ref())?;
             if !current.is_some_and(|(id, current)| id == self.id && current == config) {
                 return Err("OCR 配置已更改，请重新识别。".into());
             }
-            reserve(client::upload_working_bytes(&image.png))?;
+            check_source()?;
             client::recognize(&base, &config.settings.model, &config.api_key, &image.png).map(Some)
         }
     }
@@ -241,6 +243,7 @@ mod platform {
             _: &WebviewWindow,
             _: &CapturedImage,
             _: impl FnOnce(u64) -> Result<(), String>,
+            _: impl FnOnce() -> Result<(), String>,
         ) -> Result<Option<String>, String> {
             Err(UNSUPPORTED.into())
         }

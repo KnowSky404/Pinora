@@ -408,7 +408,8 @@ fn parse_index(bytes: &[u8]) -> Result<Index, String> {
     Ok(index)
 }
 
-pub(crate) fn open_lock(path: &Path) -> Result<File, String> {
+/// Acquires an exclusive process lock on a regular file without waiting.
+pub fn open_lock(path: &Path) -> Result<File, String> {
     let existing = regular(path)?;
     let mut options = OpenOptions::new();
     options.read(true).write(true);
