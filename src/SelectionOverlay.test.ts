@@ -924,6 +924,22 @@ it("resizes by the edge or corner before confirmation and keeps the last valid r
   );
 });
 
+it("reaches the desktop edge when a thin selection handle starts outside the outline", async () => {
+  await mount();
+  await pointer("pointerdown", 30, 20);
+  await pointer("pointerup", 40, 30);
+  const corner = container.querySelector<HTMLDivElement>(
+    '[data-resize-edge="se"]',
+  )!;
+  await pointer("pointerdown", 50, 40, 0, 1, corner);
+  await pointer("pointerup", 190, 90);
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -7, y: 2 },
+    { x: 10, y: 10 },
+  );
+});
+
 it("insets a full-display toolbar from the resize handles when it must overlap", async () => {
   await mount();
   const desktop = { x: -1200, y: 0, width: 1200, height: 750 };

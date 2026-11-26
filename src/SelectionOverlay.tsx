@@ -440,17 +440,32 @@ export function SelectionOverlay({
 
     const right = area.x + area.width;
     const bottom = area.y + area.height;
+    const desktopRight = desktop.x + desktop.width;
+    const desktopBottom = desktop.y + desktop.height;
+    // Outset handles can leave an offset even at the last reachable desktop pixel.
+    const draggedLeft =
+      delta.x < 0 && point.x === desktop.x ? desktop.x : area.x + delta.x;
+    const draggedTop =
+      delta.y < 0 && point.y === desktop.y ? desktop.y : area.y + delta.y;
+    const draggedRight =
+      delta.x > 0 && point.x >= desktopRight - 1
+        ? desktopRight
+        : right + delta.x;
+    const draggedBottom =
+      delta.y > 0 && point.y >= desktopBottom - 1
+        ? desktopBottom
+        : bottom + delta.y;
     const start = clamp(
       {
-        x: edge.includes("w") ? Math.min(area.x + delta.x, right - 1) : area.x,
-        y: edge.includes("n") ? Math.min(area.y + delta.y, bottom - 1) : area.y,
+        x: edge.includes("w") ? Math.min(draggedLeft, right - 1) : area.x,
+        y: edge.includes("n") ? Math.min(draggedTop, bottom - 1) : area.y,
       },
       desktop,
     );
     const end = clamp(
       {
-        x: edge.includes("e") ? Math.max(right + delta.x, area.x + 1) : right,
-        y: edge.includes("s") ? Math.max(bottom + delta.y, area.y + 1) : bottom,
+        x: edge.includes("e") ? Math.max(draggedRight, area.x + 1) : right,
+        y: edge.includes("s") ? Math.max(draggedBottom, area.y + 1) : bottom,
       },
       desktop,
     );
