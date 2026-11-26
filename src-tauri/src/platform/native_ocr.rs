@@ -2,7 +2,7 @@ use pinora_core::{capture::CapturedImage, ocr::OcrResult};
 
 #[cfg(target_os = "windows")]
 pub fn recognize_text(image: &CapturedImage) -> Result<OcrResult, String> {
-    use pinora_core::ocr::{pixel_bounds, TextFragment};
+    use pinora_core::ocr::{normalize_windows_line, pixel_bounds, TextFragment};
     use windows::{
         Graphics::Imaging::{BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap},
         Media::Ocr::OcrEngine,
@@ -43,7 +43,7 @@ pub fn recognize_text(image: &CapturedImage) -> Result<OcrResult, String> {
         let mut fragments = Vec::new();
         let mut lines = Vec::new();
         for line in result.Lines()? {
-            lines.push(line.Text()?.to_string());
+            lines.push(normalize_windows_line(&line.Text()?.to_string()));
             for word in line.Words()? {
                 let rect = word.BoundingRect()?;
                 if let Some(bounds) = pixel_bounds(
@@ -72,7 +72,7 @@ pub fn recognize_text(image: &CapturedImage) -> Result<OcrResult, String> {
             }
         }
         Ok(OcrResult {
-            text: lines.join("\n"),
+            text: lines.join("\n").trim().to_owned(),
             fragments,
             language: Some(language),
         })

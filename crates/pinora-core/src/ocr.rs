@@ -29,11 +29,46 @@ pub struct OcrResult {
     pub language: Option<String>,
 }
 
-/// Platform adapters provide native recognition; no network client is installed.
+/// Platform adapters provide recognition while keeping I/O outside the core.
 /// Remote implementations must check Settings and per-request consent before I/O.
 pub trait OcrEngine {
     fn kind(&self) -> OcrEngineKind;
     fn recognize(&self, png: &[u8]) -> Result<OcrResult, String>;
+}
+
+/// Windows OCR separates individual Han characters with spaces.
+pub fn normalize_windows_line(line: &str) -> String {
+    fn is_han_or_cjk_punctuation(ch: char) -> bool {
+        matches!(
+            ch,
+            '\u{3400}'..='\u{9fff}'
+                | '\u{f900}'..='\u{faff}'
+                | '\u{20000}'..='\u{2fa1f}'
+                | '\u{30000}'..='\u{323af}'
+                | '、' | '。' | '，' | '．' | '！' | '？' | '；' | '：'
+                | '「' | '」' | '『' | '』' | '《' | '》' | '（' | '）'
+        )
+    }
+
+    let line = line.trim();
+    let mut text = String::with_capacity(line.len());
+    let mut gap = None;
+    let mut previous = false;
+    for (index, ch) in line.char_indices() {
+        if ch.is_whitespace() {
+            gap.get_or_insert(index);
+            continue;
+        }
+        let next = is_han_or_cjk_punctuation(ch);
+        if let Some(start) = gap.take() {
+            if !(previous && next) {
+                text.push_str(&line[start..index]);
+            }
+        }
+        text.push(ch);
+        previous = next;
+    }
+    text
 }
 
 pub const MAX_OCR_TEXT_BYTES: usize = 256 * 1024;
@@ -86,6 +121,16 @@ impl OcrResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn trims_han_character_gaps_without_joining_mixed_script_words() {
+        assert_eq!(
+            normalize_windows_line("  截  图 𠀀　格 式 ， JPEG  or PNG  "),
+            "截图𠀀格式， JPEG  or PNG"
+        );
+        assert_eq!(normalize_windows_line("OCR 2.0  中 文"), "OCR 2.0  中文");
+        assert!(normalize_windows_line("  ").is_empty());
+    }
+
     #[test]
     fn rejects_oversized_inputs_and_clips_fractional_native_boxes() {
         assert!(validate_dimensions(8192, 8192).is_err());
