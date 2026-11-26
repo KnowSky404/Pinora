@@ -26,6 +26,7 @@ export interface DesktopRect extends Point {
 
 const resizeEdges = ["nw", "n", "ne", "w", "e", "sw", "s", "se"];
 const resizeEdgeWidth = 12;
+const minimumResizeHitSize = 11;
 
 interface Adjustment {
   pointer: Point;
@@ -99,6 +100,20 @@ function contains(bounds: DesktopRect, point: Point) {
 function sameRect(a: DesktopRect, b: DesktopRect) {
   return (
     a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+  );
+}
+
+function resizeHitShift(
+  start: number,
+  size: number,
+  limit: number,
+  available: number,
+  minimum: number,
+) {
+  if (size >= minimum || available < minimum) return 0;
+  const centered = start + (size - minimum) / 2;
+  return (
+    Math.max(limit, Math.min(centered, limit + available - minimum)) - centered
   );
 }
 
@@ -202,6 +217,40 @@ export function SelectionOverlay({
       : undefined;
   const toolbarButtonCount = captureActionOrder.length + 3;
   const cssScale = pixelRatio ?? 1;
+  const minimumHit = minimumResizeHitSize * cssScale;
+  let shiftedHit: Point | undefined;
+  if (
+    state.adjusting &&
+    selection &&
+    Math.min(selection.width, selection.height) < minimumHit
+  ) {
+    const lastPixel = {
+      x: selection.x + selection.width - 1,
+      y: selection.y + selection.height - 1,
+    };
+    const bounds =
+      displays.find(
+        (display) =>
+          contains(display, selection) && contains(display, lastPixel),
+      ) ?? desktop;
+    const x =
+      resizeHitShift(
+        selection.x,
+        selection.width,
+        bounds.x,
+        bounds.width,
+        minimumHit,
+      ) / cssScale;
+    const y =
+      resizeHitShift(
+        selection.y,
+        selection.height,
+        bounds.y,
+        bounds.height,
+        minimumHit,
+      ) / cssScale;
+    if (x || y) shiftedHit = { x, y };
+  }
   const toolbarWidth = Math.min(
     toolbarButtonCount * 28 + 8,
     (toolbarDisplay?.width ?? desktop.width) / cssScale,
@@ -537,6 +586,7 @@ export function SelectionOverlay({
       style={
         {
           "--selection-resize-edge": `${resizeEdgeWidth}px`,
+          "--selection-resize-minimum": `${minimumResizeHitSize}px`,
           width: pixelRatio ? desktop.width / pixelRatio : undefined,
           height: pixelRatio ? desktop.height / pixelRatio : undefined,
         } as CSSProperties
@@ -553,11 +603,14 @@ export function SelectionOverlay({
         dragPointer.current = event.pointerId;
         if (active.adjusting && active.anchor) {
           const area = rect(active.anchor, active.cursor);
-          const edge =
-            event.target instanceof HTMLElement
-              ? event.target.dataset.resizeEdge
-              : undefined;
-          if (edge || contains(area, rawPoint)) {
+          const target =
+            event.target instanceof HTMLElement ? event.target : undefined;
+          const edge = target?.dataset.resizeEdge;
+          if (
+            edge ||
+            contains(area, rawPoint) ||
+            target?.matches(".selection-tiny-move")
+          ) {
             adjustment.current = { pointer: point, area, edge };
             update({ ...active, dragging: true });
             return;
@@ -806,7 +859,15 @@ export function SelectionOverlay({
             }
           />
           {state.adjusting && !state.dragging && (
-            <div className="selection-resize-edges">
+            <div
+              className="selection-resize-edges"
+              style={
+                shiftedHit && {
+                  left: `calc(50% + ${shiftedHit.x}px)`,
+                  top: `calc(50% + ${shiftedHit.y}px)`,
+                }
+              }
+            >
               {resizeEdges.map((edge) => (
                 <div
                   key={edge}
@@ -815,6 +876,15 @@ export function SelectionOverlay({
                 />
               ))}
             </div>
+          )}
+          {shiftedHit && !state.dragging && (
+            <div
+              className="selection-tiny-move"
+              style={{
+                width: shiftedHit.x ? "min(100%, 2px)" : "100%",
+                height: shiftedHit.y ? "min(100%, 2px)" : "100%",
+              }}
+            />
           )}
         </div>
       )}

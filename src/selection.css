@@ -93,8 +93,8 @@
   top: 50%;
   left: 50%;
   /* Four-pixel edges leave three center pixels for rounded hit coordinates. */
-  width: max(100%, 11px);
-  height: max(100%, 11px);
+  width: max(100%, var(--selection-resize-minimum));
+  height: max(100%, var(--selection-resize-minimum));
   transform: translate(-50%, -50%);
   display: grid;
   grid-template:
@@ -102,6 +102,12 @@
     "w  . e " 1fr
     "sw s se" var(--edge)
     / var(--edge) 1fr var(--edge);
+}
+.selection-tiny-move {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  z-index: 1;
 }
 .selection-toolbar-anchor {
   position: absolute;
