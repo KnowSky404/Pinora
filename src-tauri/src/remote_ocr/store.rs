@@ -277,7 +277,7 @@ pub(super) fn settings(
     }
     let mut index = decode_index(&file)?;
     if change.is_none() || !file.existed() {
-        for id in 1..=MAX_PROFILES as u32 {
+        for id in 0..=MAX_PROFILES as u32 {
             if !index.ids.contains(&id) && credential_exists(&profile_entry(id)?)? {
                 return Err(RECOVERY_REQUIRED.into());
             }
