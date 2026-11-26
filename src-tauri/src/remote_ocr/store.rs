@@ -1,4 +1,8 @@
-use std::{path::Path, sync::Mutex};
+use std::{
+    fs::File,
+    path::Path,
+    sync::{Mutex, MutexGuard},
+};
 
 use pinora_core::{config::SettingsFile, recent::open_lock};
 
@@ -248,15 +252,19 @@ fn build_config(previous: Option<&Config>, profile: ProfileInput) -> Result<Conf
     })
 }
 
+fn lock_credentials(path: &Path) -> Result<File, String> {
+    let parent = path.parent().ok_or("远程 OCR 设置目录不可用。")?;
+    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    open_lock(&parent.join(".pinora-ocr-credentials.lock"))
+}
+
 pub(super) fn settings(
     path: &Path,
     change: Option<RemoteOcrChange>,
 ) -> Result<OcrSettings, String> {
     let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
     let transaction = if change.is_some() {
-        let parent = path.parent().ok_or("远程 OCR 设置目录不可用。")?;
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        Some(open_lock(&parent.join(".pinora-ocr-credentials.lock"))?)
+        Some(lock_credentials(path)?)
     } else {
         None
     };
@@ -408,15 +416,42 @@ pub(super) fn test_config(path: &Path, profile: ProfileInput) -> Result<Config, 
     build_config(previous.as_ref(), profile)
 }
 
+fn resolve_locked(
+    path: &Path,
+    choice: Option<&OcrChoice>,
+) -> Result<Option<(u32, Config)>, String> {
+    let index = load_index(path)?;
+    match choice {
+        Some(OcrChoice::Local) => Ok(None),
+        Some(OcrChoice::Remote {
+            id,
+            base_url,
+            model,
+        }) => {
+            let config = index.get(*id)?.ok_or(MISSING_PROFILE)?;
+            if config.settings.base_url != *base_url || config.settings.model != *model {
+                return Err("远程 OCR 配置已更改，请重新选择。".into());
+            }
+            Ok(Some((*id, config)))
+        }
+        None => {
+            let Some(approved) = index.default.as_ref() else {
+                return Ok(None);
+            };
+            let config = index.get(approved.id)?;
+            Ok(config
+                .filter(|config| index.selected(approved.id, config))
+                .map(|config| (approved.id, config)))
+        }
+    }
+}
+
 fn resolve_default(path: &Path) -> Option<(u32, Config)> {
     // A local default must not wait for OS credentials or a profile list already reading them.
     let index = load_index(path).ok()?;
     index.default.as_ref()?;
     let _guard = SETTINGS.lock().ok()?;
-    let index = load_index(path).ok()?;
-    let id = index.default.as_ref()?.id;
-    let config = index.get(id).ok()??;
-    index.selected(id, &config).then_some((id, config))
+    resolve_locked(path, None).ok().flatten()
 }
 
 pub(super) fn resolve(
@@ -425,21 +460,34 @@ pub(super) fn resolve(
 ) -> Result<Option<(u32, Config)>, String> {
     match choice {
         Some(OcrChoice::Local) => Ok(None),
-        Some(OcrChoice::Remote {
-            id,
-            base_url,
-            model,
-        }) => {
+        Some(OcrChoice::Remote { .. }) => {
             let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
-            let index = load_index(path)?;
-            let config = index.get(*id)?.ok_or(MISSING_PROFILE)?;
-            if config.settings.base_url != *base_url || config.settings.model != *model {
-                return Err("远程 OCR 配置已更改，请重新选择。".into());
-            }
-            Ok(Some((*id, config)))
+            resolve_locked(path, choice)
         }
         None => Ok(resolve_default(path)),
     }
+}
+
+pub(super) struct DispatchGuard {
+    _settings: MutexGuard<'static, ()>,
+    _credentials: File,
+}
+
+pub(super) fn authorize_dispatch(
+    path: &Path,
+    choice: Option<&OcrChoice>,
+    id: u32,
+    expected: &Config,
+) -> Result<DispatchGuard, String> {
+    let guard = DispatchGuard {
+        _settings: SETTINGS.lock().map_err(|_| STORE_ERROR)?,
+        _credentials: lock_credentials(path)?,
+    };
+    let current = resolve_locked(path, choice)?;
+    if !current.is_some_and(|(current_id, current)| current_id == id && current == *expected) {
+        return Err("OCR 配置已更改，请重新识别。".into());
+    }
+    Ok(guard)
 }
 
 #[cfg(test)]

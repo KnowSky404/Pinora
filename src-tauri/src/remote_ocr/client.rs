@@ -59,12 +59,12 @@ pub(super) fn test_model(base: &Url, model: &str, key: &str) -> Result<(), Strin
     Ok(())
 }
 
-pub(super) fn recognize(
+pub(super) fn recognize<Guard>(
     base: &Url,
     model: &str,
     key: &str,
     png: &[u8],
-    before_send: impl FnOnce() -> Result<(), String>,
+    before_send: impl FnOnce() -> Result<Guard, String>,
 ) -> Result<String, String> {
     validate_png(png)?;
     let endpoint = format!("{}/chat/completions", base.as_str().trim_end_matches('/'));
@@ -96,8 +96,18 @@ pub(super) fn recognize(
         .json(&payload)
         .build()
         .map_err(|_| "无法准备远程识别请求。")?;
-    before_send()?;
-    let response = client.execute(request).map_err(|error| {
+    let response = std::thread::scope(|scope| {
+        let guard = before_send()?;
+        // Hold approval through handoff and release it before waiting for the response.
+        let request = std::thread::Builder::new()
+            .spawn_scoped(scope, move || client.execute(request))
+            .map_err(|_| "无法启动远程识别请求。")?;
+        drop(guard);
+        request
+            .join()
+            .map_err(|_| "远程识别请求未完成。".to_owned())
+    })?
+    .map_err(|error| {
         if error.is_timeout() {
             "远程识别超时，请重试。"
         } else {
@@ -181,7 +191,7 @@ mod tests {
             "vision",
             "fixture-key",
             include_bytes!("model-test.png"),
-            || Err("request canceled".into()),
+            || Err::<(), _>("request canceled".into()),
         );
         assert_eq!(result, Err("request canceled".into()));
     }

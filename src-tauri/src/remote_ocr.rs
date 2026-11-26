@@ -200,11 +200,14 @@ mod platform {
                 &image.png,
                 || {
                     check_source(true)?;
-                    let current = store::resolve(&self.path, self.choice.as_ref())?;
-                    if !current.is_some_and(|(id, current)| id == self.id && current == config) {
-                        return Err("OCR 配置已更改，请重新识别。".into());
-                    }
-                    check_source(false)
+                    let guard = store::authorize_dispatch(
+                        &self.path,
+                        self.choice.as_ref(),
+                        self.id,
+                        &config,
+                    )?;
+                    check_source(false)?;
+                    Ok(guard)
                 },
             )
             .map(Some)
