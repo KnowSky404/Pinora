@@ -375,6 +375,31 @@ it("restores the OCR list from saved credentials after a settings read error", a
   expect(button("保存远程 OCR").disabled).toBe(false);
 });
 
+it("keeps settings enabled when recovery completes after a newer visit", async () => {
+  const settings = { defaultId: null, profiles: [] };
+  let failRead = true;
+  let finish!: (value: typeof settings) => void;
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { change: { action: string } }) => {
+      if (command !== "remote_ocr_settings") return undefined;
+      if (args?.change.action === "recover")
+        return new Promise<typeof settings>((resolve) => {
+          finish = resolve;
+        });
+      if (failRead) return Promise.reject("远程 OCR 配置列表需要恢复。");
+      return settings;
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("常规设置").click());
+  await act(async () => button("从系统凭据恢复配置").click());
+  await act(async () => button("截图").click());
+  failRead = false;
+  await act(async () => button("常规设置").click());
+  await act(async () => finish(settings));
+  expect(button("保存远程 OCR").disabled).toBe(false);
+});
+
 it("waits for settings to refresh before enabling the default selector", async () => {
   const settings = { defaultId: null, profiles: [] };
   desktop.invoke.mockImplementation(async (command: string) =>

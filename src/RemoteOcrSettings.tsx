@@ -125,7 +125,8 @@ export function RemoteOcrSettings({
           break;
         case "recover":
           setRecoveryRequired(false);
-          setLoadedVisit(visit);
+          if (visit !== undefined)
+            setLoadedVisit((current) => Math.max(current ?? visit, visit));
           setEditing(null);
           setStatus("已读取 OCR 配置。");
           break;
