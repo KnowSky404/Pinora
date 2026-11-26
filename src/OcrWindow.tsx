@@ -26,7 +26,7 @@ export function OcrWindow() {
   const [status, setStatus] = useState("正在识别…");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
-  const [choices, setChoices] = useState<OcrSettings>();
+  const [profiles, setProfiles] = useState<OcrSettings["profiles"]>([]);
   const [choice, setChoice] = useState("");
   const initialRecognition = useRef<Promise<string | null> | undefined>(
     undefined,
@@ -69,14 +69,31 @@ export function OcrWindow() {
   }, [applyRecognition]);
 
   useEffect(() => {
-    let active = true;
-    void invoke<OcrSettings>("ocr_choices")
-      .then((options) => {
-        if (active) setChoices(options);
-      })
-      .catch(() => {});
+    let sequence = 0;
+    const refreshChoices = () => {
+      const request = ++sequence;
+      void invoke<OcrSettings>("ocr_choices")
+        .then((settings) => {
+          if (request !== sequence) return;
+          const profiles = settings.profiles.filter(
+            ({ unreadable }) => !unreadable,
+          );
+          setProfiles(profiles);
+          setChoice((current) =>
+            current === "" ||
+            current === "local" ||
+            profiles.some(({ id }) => String(id) === current)
+              ? current
+              : "",
+          );
+        })
+        .catch(() => {});
+    };
+    refreshChoices();
+    window.addEventListener("focus", refreshChoices);
     return () => {
-      active = false;
+      sequence += 1;
+      window.removeEventListener("focus", refreshChoices);
     };
   }, []);
 
@@ -216,13 +233,11 @@ export function OcrWindow() {
         >
           <option value="">默认 OCR</option>
           <option value="local">本地系统 OCR</option>
-          {choices?.profiles
-            .filter(({ unreadable }) => !unreadable)
-            .map(({ id, name }) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
+          {profiles.map(({ id, name }) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
         </select>
         <button type="button" disabled={busy} onClick={recognize}>
           重新识别

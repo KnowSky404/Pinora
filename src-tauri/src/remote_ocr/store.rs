@@ -30,7 +30,26 @@ pub(super) struct Settings {
 #[derive(Deserialize, Serialize)]
 struct Index {
     ids: Vec<u32>,
-    default: Option<(u32, u64)>,
+    default: Option<DefaultProfile>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct DefaultProfile {
+    id: u32,
+    revision: u64,
+    base_url: String,
+    model: String,
+}
+
+impl DefaultProfile {
+    fn from_config(id: u32, config: &Config) -> Self {
+        Self {
+            id,
+            revision: config.revision,
+            base_url: config.settings.base_url.clone(),
+            model: config.settings.model.clone(),
+        }
+    }
 }
 
 impl Default for Index {
@@ -52,10 +71,15 @@ impl Index {
     }
 
     fn selected(&self, id: u32, config: &Config) -> bool {
-        self.default == Some((id, config.revision))
+        self.default.as_ref().is_some_and(|approved| {
+            approved.id == id
+                && approved.revision == config.revision
+                && approved.base_url == config.settings.base_url
+                && approved.model == config.settings.model
+        })
     }
 
-    fn public(&self) -> Result<OcrSettings, String> {
+    fn public(&self) -> OcrSettings {
         let mut result = OcrSettings {
             default_id: None,
             profiles: Vec::new(),
@@ -64,7 +88,7 @@ impl Index {
             let config = match self.get(id) {
                 Ok(Some(config)) => config,
                 Ok(None) => continue,
-                Err(error) if error == INVALID_PROFILE => {
+                Err(_) => {
                     result.profiles.push(RemoteProfile {
                         id,
                         name: format!("无法读取的配置 ({id})"),
@@ -74,7 +98,6 @@ impl Index {
                     });
                     continue;
                 }
-                Err(error) => return Err(error),
             };
             if self.selected(id, &config) {
                 result.default_id = Some(id);
@@ -92,7 +115,7 @@ impl Index {
                 unreadable: false,
             });
         }
-        Ok(result)
+        result
     }
 }
 
@@ -223,7 +246,8 @@ pub(super) fn settings(change: Option<RemoteOcrChange>) -> Result<OcrSettings, S
                     index.ids = present;
                     if index
                         .default
-                        .is_some_and(|(id, _)| !index.ids.contains(&id))
+                        .as_ref()
+                        .is_some_and(|default| !index.ids.contains(&default.id))
                     {
                         index.default = None;
                     }
@@ -249,21 +273,28 @@ pub(super) fn settings(change: Option<RemoteOcrChange>) -> Result<OcrSettings, S
             }
             remove(&profile_entry(id)?)?;
             index.ids.retain(|stored| *stored != id);
-            if index.default.is_some_and(|(selected, _)| selected == id) {
+            if index
+                .default
+                .as_ref()
+                .is_some_and(|default| default.id == id)
+            {
                 index.default = None;
             }
             write(&index_entry, &index)?;
         }
         Some(RemoteOcrChange::SetDefault { id }) => {
             index.default = match id {
-                Some(id) => Some((id, index.get(id)?.ok_or(MISSING_PROFILE)?.revision)),
+                Some(id) => {
+                    let config = index.get(id)?.ok_or(MISSING_PROFILE)?;
+                    Some(DefaultProfile::from_config(id, &config))
+                }
                 None => None,
             };
             write(&index_entry, &index)?;
         }
         Some(RemoteOcrChange::Test { .. }) => unreachable!("test handled by the caller"),
     }
-    index.public()
+    Ok(index.public())
 }
 
 pub(super) fn test_config(profile: ProfileInput) -> Result<Config, String> {
@@ -271,24 +302,24 @@ pub(super) fn test_config(profile: ProfileInput) -> Result<Config, String> {
     build_config(&index(&credential("remote-profiles")?)?, profile)
 }
 
+fn resolve_default() -> Option<(u32, Config)> {
+    let _guard = SETTINGS.lock().ok()?;
+    let index = index(&credential("remote-profiles").ok()?).ok()?;
+    let id = index.default.as_ref()?.id;
+    let config = index.get(id).ok()??;
+    index.selected(id, &config).then_some((id, config))
+}
+
 pub(super) fn resolve(choice: Option<&OcrChoice>) -> Result<Option<(u32, Config)>, String> {
-    if matches!(choice, Some(OcrChoice::Local)) {
-        return Ok(None);
-    }
-    let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
-    let index = index(&credential("remote-profiles")?)?;
     match choice {
         Some(OcrChoice::Local) => Ok(None),
-        Some(OcrChoice::Remote { id }) => Ok(Some((*id, index.get(*id)?.ok_or(MISSING_PROFILE)?))),
-        None => {
-            let Some((id, _)) = index.default else {
-                return Ok(None);
-            };
-            Ok(index
-                .get(id)?
-                .filter(|config| index.selected(id, config))
-                .map(|config| (id, config)))
+        Some(OcrChoice::Remote { id }) => {
+            let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
+            let index = index(&credential("remote-profiles")?)?;
+            Ok(Some((*id, index.get(*id)?.ok_or(MISSING_PROFILE)?)))
         }
+        // Credential access is optional for system OCR.
+        None => Ok(resolve_default()),
     }
 }
 
@@ -306,10 +337,18 @@ mod tests {
         assert_eq!(config.revision, 0);
         assert_eq!(config.settings.name, "");
         assert!(!index.selected(0, &config));
-        index.default = Some((0, config.revision));
+        index.default = Some(DefaultProfile::from_config(0, &config));
         assert!(index.selected(0, &config));
         assert!(!index.selected(1, &config));
         config.revision += 1;
+        assert!(!index.selected(0, &config));
+
+        // An older release may rewrite slot zero without a revision on downgrade.
+        config.revision = 0;
+        config.settings.model = "other-model".into();
+        assert!(!index.selected(0, &config));
+        config.settings.model = "vision".into();
+        config.settings.base_url = "https://other.example.test/v1".into();
         assert!(!index.selected(0, &config));
     }
 }

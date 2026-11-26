@@ -6,15 +6,13 @@ import { OcrWindow } from "./OcrWindow";
 
 const native = vi.hoisted(() => ({
   invoke: vi.fn(),
+  choices: vi.fn(),
   closeRequested: undefined as (() => void) | undefined,
 }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (command: string, ...args: unknown[]) =>
     command === "ocr_choices"
-      ? Promise.resolve({
-          defaultId: null,
-          profiles: [{ id: 2, name: "视觉服务" }],
-        })
+      ? native.choices()
       : native.invoke(command, ...args),
 }));
 vi.mock("@tauri-apps/api/event", () => ({
@@ -31,6 +29,12 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   native.invoke.mockReset().mockResolvedValue(undefined);
+  native.choices
+    .mockReset()
+    .mockResolvedValue({
+      defaultId: null,
+      profiles: [{ id: 2, name: "视觉服务" }],
+    });
   native.closeRequested = undefined;
   host = document.createElement("div");
   document.body.append(host);
@@ -202,6 +206,18 @@ it("sends a remote request only on explicit action and keeps text when canceled 
 
   await click("重新识别");
   expect(text.value).toBe("远程识别结果");
+  native.choices.mockResolvedValueOnce({
+    defaultId: null,
+    profiles: [{ id: 3, name: "新服务" }],
+  });
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  expect([...select.options].map((option) => option.value)).toEqual([
+    "",
+    "local",
+    "3",
+  ]);
+  expect(select.value).toBe("");
+
   native.invoke.mockResolvedValueOnce("本地重试结果");
   await act(async () => {
     select.value = "local";
