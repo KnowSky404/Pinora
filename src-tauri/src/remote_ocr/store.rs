@@ -172,13 +172,13 @@ fn load_index(path: &Path) -> Result<(SettingsFile, Index), String> {
     Ok((file, index))
 }
 
-fn build_config(index: &Index, profile: ProfileInput) -> Result<Config, String> {
+fn build_config(previous: Option<&Config>, profile: ProfileInput) -> Result<Config, String> {
     let ProfileInput {
-        id,
         name,
         base_url,
         model,
         api_key,
+        ..
     } = profile;
     let name = name.trim();
     if name.is_empty() || name.len() > 80 || name.chars().any(char::is_control) {
@@ -195,11 +195,7 @@ fn build_config(index: &Index, profile: ProfileInput) -> Result<Config, String> 
     {
         return Err("请输入有效的视觉模型名称。".into());
     }
-    let existing = match id {
-        Some(id) => Some(index.get(id)?.ok_or(MISSING_PROFILE)?),
-        None => None,
-    };
-    let revision = match &existing {
+    let revision = match previous {
         Some(config) if config.settings.base_url != base_url || config.settings.model != model => {
             config.revision.checked_add(1).ok_or(INVALID_PROFILE)?
         }
@@ -208,12 +204,11 @@ fn build_config(index: &Index, profile: ProfileInput) -> Result<Config, String> 
     };
     let api_key = match api_key {
         Some(key) => key.trim().to_owned(),
-        None => {
-            existing
-                .filter(|current| current.settings.base_url == base_url)
-                .ok_or("首次配置或更改服务地址时，请填写 API 密钥。")?
-                .api_key
-        }
+        None => previous
+            .filter(|current| current.settings.base_url == base_url)
+            .ok_or("首次配置或更改服务地址时，请填写 API 密钥。")?
+            .api_key
+            .clone(),
     };
     if api_key.is_empty()
         || api_key.len() > 512
@@ -242,8 +237,11 @@ pub(super) fn settings(
         None => {}
         Some(RemoteOcrChange::Save { profile }) => {
             let id = profile.id;
-            let config = build_config(&index, profile)?;
             if let Some(id) = id {
+                let previous = index.get(id)?.ok_or(MISSING_PROFILE)?;
+                let config = build_config(Some(&previous), profile)?;
+                let entry = profile_entry(id)?;
+                write(&entry, &config)?;
                 if index
                     .default
                     .as_ref()
@@ -251,10 +249,13 @@ pub(super) fn settings(
                     && !index.selected(id, &config)
                 {
                     index.default = None;
-                    file.save(&index, INDEX_LOCK)?;
+                    if let Err(error) = file.save(&index, INDEX_LOCK) {
+                        write(&entry, &previous)?;
+                        return Err(error);
+                    }
                 }
-                write(&profile_entry(id)?, &config)?;
             } else {
+                let config = build_config(None, profile)?;
                 if index.ids.len() >= MAX_PROFILES {
                     let mut present = Vec::new();
                     for &id in &index.ids {
@@ -322,7 +323,11 @@ pub(super) fn settings(
 pub(super) fn test_config(path: &Path, profile: ProfileInput) -> Result<Config, String> {
     let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
     let (_, index) = load_index(path)?;
-    build_config(&index, profile)
+    let previous = match profile.id {
+        Some(id) => Some(index.get(id)?.ok_or(MISSING_PROFILE)?),
+        None => None,
+    };
+    build_config(previous.as_ref(), profile)
 }
 
 fn resolve_default(path: &Path) -> Option<(u32, Config)> {
