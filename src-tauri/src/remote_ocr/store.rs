@@ -252,13 +252,17 @@ pub(super) fn settings(
                 let previous = index.get(id)?.ok_or(MISSING_PROFILE)?;
                 let config = build_config(Some(&previous), profile)?;
                 let entry = profile_entry(id)?;
-                write(&entry, &config)?;
-                if index
+                let editing_default = index
                     .default
                     .as_ref()
-                    .is_some_and(|approved| approved.id == id)
-                    && !index.selected(id, &config)
-                {
+                    .is_some_and(|approved| approved.id == id);
+                if editing_default && !index.selected(id, &previous) {
+                    // A legacy edit can reset the revision and make a later write reuse an old one.
+                    index.default = None;
+                    file.save(&index, INDEX_LOCK)?;
+                }
+                write(&entry, &config)?;
+                if editing_default && index.default.is_some() && !index.selected(id, &config) {
                     index.default = None;
                     if let Err(error) = file.save(&index, INDEX_LOCK) {
                         write(&entry, &previous)?;
