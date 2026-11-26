@@ -49,6 +49,7 @@ pub enum RemoteOcrChange {
     Test {
         profile: ProfileInput,
     },
+    Recover,
 }
 
 #[derive(Deserialize)]
@@ -250,6 +251,7 @@ mod platform {
                 let _ = (id, base_url, model);
                 Err(UNSUPPORTED.into())
             }
+            Some(RemoteOcrChange::Recover) => Err(UNSUPPORTED.into()),
         }
     }
 

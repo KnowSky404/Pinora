@@ -206,15 +206,24 @@ impl AnnotationPreferencesStore {
 }
 
 impl SettingsFile {
+    pub fn open(path: PathBuf) -> Result<Self, String> {
+        let original = read_file(&path)?;
+        Ok(Self { path, original })
+    }
+
     pub fn load<T: serde::de::DeserializeOwned + Default>(
         path: PathBuf,
     ) -> Result<(Self, T), String> {
-        let original = read_file(&path)?;
-        let value = match &original {
-            Some(bytes) => serde_json::from_slice(bytes).map_err(|error| error.to_string())?,
-            None => T::default(),
-        };
-        Ok((Self { path, original }, value))
+        let file = Self::open(path)?;
+        let value = file.decode()?;
+        Ok((file, value))
+    }
+
+    pub fn decode<T: serde::de::DeserializeOwned + Default>(&self) -> Result<T, String> {
+        match &self.original {
+            Some(bytes) => serde_json::from_slice(bytes).map_err(|error| error.to_string()),
+            None => Ok(T::default()),
+        }
     }
 
     /// A warning means the requested data was saved but temporary cleanup reported an error.

@@ -22,6 +22,7 @@ type ProfileInput = Omit<OcrProfile, "id" | "unreadable"> & {
 type Change =
   | { action: "save" | "test"; profile: ProfileInput }
   | { action: "remove"; id: number }
+  | { action: "recover" }
   | {
       action: "setDefault";
       id: number | null;
@@ -115,6 +116,11 @@ export function RemoteOcrSettings({
         case "setDefault":
           setStatus("已更新默认 OCR。");
           break;
+        case "recover":
+          setLoadedVisit(visit);
+          setEditing(null);
+          setStatus("已读取 OCR 配置。");
+          break;
       }
     } catch (cause) {
       if (request.action !== "test" || form?.isConnected)
@@ -128,6 +134,20 @@ export function RemoteOcrSettings({
   return (
     <section aria-labelledby="remote-ocr-settings-heading">
       <h2 id="remote-ocr-settings-heading">OCR</h2>
+      {desktop && refreshing && error && (
+        <div className="toolbar">
+          <button
+            type="button"
+            disabled={!!pending}
+            onClick={() => void change({ action: "recover" })}
+          >
+            从系统凭据恢复配置
+          </button>
+          <span className="hint">
+            保留已有凭据并重建列表，默认切回本地 OCR。
+          </span>
+        </div>
+      )}
       <div className="setting-row">
         <label htmlFor="ocr-default-profile">默认 OCR</label>
         <select

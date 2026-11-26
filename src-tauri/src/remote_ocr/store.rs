@@ -163,13 +163,23 @@ fn remove(entry: &keyring::Entry) -> Result<(), String> {
     }
 }
 
-fn load_index(path: &Path) -> Result<(SettingsFile, Index), String> {
-    let (file, index) = SettingsFile::load::<Index>(path.to_path_buf())
+fn open_index(path: &Path) -> Result<SettingsFile, String> {
+    SettingsFile::open(path.to_path_buf())
+        .map_err(|error| format!("远程 OCR 配置列表无法读取：{error}"))
+}
+
+fn decode_index(file: &SettingsFile) -> Result<Index, String> {
+    let index = file
+        .decode::<Index>()
         .map_err(|error| format!("远程 OCR 配置列表无法读取：{error}"))?;
-    if index.ids.len() > MAX_PROFILES || index.ids.iter().any(|id| *id > MAX_PROFILES as u32) {
+    if index.ids.len() > MAX_PROFILES + 1 || index.ids.iter().any(|id| *id > MAX_PROFILES as u32) {
         return Err("远程 OCR 配置列表无法读取。".into());
     }
-    Ok((file, index))
+    Ok(index)
+}
+
+fn load_index(path: &Path) -> Result<Index, String> {
+    decode_index(&open_index(path)?)
 }
 
 fn build_config(previous: Option<&Config>, profile: ProfileInput) -> Result<Config, String> {
@@ -243,7 +253,16 @@ pub(super) fn settings(
     } else {
         None
     };
-    let (mut file, mut index) = load_index(path)?;
+    let mut file = open_index(path)?;
+    let loaded = decode_index(&file);
+    let needs_recovery = loaded.is_err();
+    let mut index = match loaded {
+        Err(_) if matches!(change, Some(RemoteOcrChange::Recover)) => Index {
+            ids: Vec::new(),
+            default: None,
+        },
+        result => result?,
+    };
     match change {
         None => {}
         Some(RemoteOcrChange::Save { profile }) => {
@@ -349,6 +368,18 @@ pub(super) fn settings(
             };
             file.save(&index, INDEX_LOCK)?;
         }
+        Some(RemoteOcrChange::Recover) => {
+            if needs_recovery {
+                for id in 0..=MAX_PROFILES as u32 {
+                    match profile_entry(id)?.get_secret() {
+                        Ok(_) => index.ids.push(id),
+                        Err(keyring::Error::NoEntry) => {}
+                        Err(_) => return Err(STORE_ERROR.into()),
+                    }
+                }
+                file.save(&index, INDEX_LOCK)?;
+            }
+        }
         Some(RemoteOcrChange::Test { .. }) => unreachable!("test handled by the caller"),
     }
     drop(transaction);
@@ -357,7 +388,7 @@ pub(super) fn settings(
 
 pub(super) fn test_config(path: &Path, profile: ProfileInput) -> Result<Config, String> {
     let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
-    let (_, index) = load_index(path)?;
+    let index = load_index(path)?;
     let previous = match profile.id {
         Some(id) => Some(index.get(id)?.ok_or(MISSING_PROFILE)?),
         None => None,
@@ -367,10 +398,10 @@ pub(super) fn test_config(path: &Path, profile: ProfileInput) -> Result<Config, 
 
 fn resolve_default(path: &Path) -> Option<(u32, Config)> {
     // A local default must not wait for OS credentials or a profile list already reading them.
-    let (_, index) = load_index(path).ok()?;
+    let index = load_index(path).ok()?;
     index.default.as_ref()?;
     let _guard = SETTINGS.lock().ok()?;
-    let (_, index) = load_index(path).ok()?;
+    let index = load_index(path).ok()?;
     let id = index.default.as_ref()?.id;
     let config = index.get(id).ok()??;
     index.selected(id, &config).then_some((id, config))
@@ -388,7 +419,7 @@ pub(super) fn resolve(
             model,
         }) => {
             let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
-            let (_, index) = load_index(path)?;
+            let index = load_index(path)?;
             let config = index.get(*id)?.ok_or(MISSING_PROFILE)?;
             if config.settings.base_url != *base_url || config.settings.model != *model {
                 return Err("远程 OCR 配置已更改，请重新选择。".into());
