@@ -137,7 +137,10 @@ fn response_text(bytes: &[u8]) -> Result<String, String> {
     if text.len() > pinora_core::ocr::MAX_OCR_TEXT_BYTES {
         return Err("远程识别文字过多，请缩小截图范围。".into());
     }
-    Ok(text.trim().to_owned())
+    if text.trim().is_empty() {
+        return Ok(String::new());
+    }
+    Ok(text)
 }
 
 #[cfg(test)]
@@ -161,11 +164,16 @@ mod tests {
         }
         assert_eq!(
             response_text(
-                br#"{"choices":[{"message":{"content":" A B\nC "},"finish_reason":"stop"}]}"#
+                br#"{"choices":[{"message":{"content":"  A B\nC "},"finish_reason":"stop"}]}"#
             )
             .unwrap(),
-            "A B\nC"
+            "  A B\nC "
         );
+        assert!(response_text(
+            br#"{"choices":[{"message":{"content":" \n\t"},"finish_reason":"stop"}]}"#
+        )
+        .unwrap()
+        .is_empty());
         assert!(response_text(
             br#"{"choices":[{"message":{"content":"A"},"finish_reason":"length"}]}"#
         )
