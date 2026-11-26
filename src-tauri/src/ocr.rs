@@ -371,11 +371,18 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
                     } else {
                         native.center()
                     };
-                    let _ = send.send(
-                        result
-                            .and_then(|()| native.show())
-                            .and_then(|()| native.set_focus()),
-                    );
+                    let show = move || {
+                        let _ = send.send(
+                            result
+                                .and_then(|()| native.show())
+                                .and_then(|()| native.set_focus()),
+                        );
+                    };
+                    // Tao enqueues AppKit geometry changes on this same queue.
+                    #[cfg(target_os = "macos")]
+                    dispatch2::DispatchQueue::main().exec_async(show);
+                    #[cfg(not(target_os = "macos"))]
+                    show();
                 })
                 .map_err(|error| error.to_string())?;
             receive
@@ -422,12 +429,17 @@ pub async fn recognize_text(
         let capture = app.state::<CaptureState>();
         let recent = app.state::<crate::recent::RecentState>();
         let ocr = app.state::<OcrState>();
-        with_session(&window, |session| session.starting = false)?;
-        let request = remote_ocr::prepare_request(choice)?;
-        let remote = request.is_some();
-        let (budget, image) = {
-            let _gate = recent.replacement_gate(&capture.gate)?;
-            let session = session_for(&window)?;
+        session_for(&window)?;
+        let request = remote_ocr::prepare_request(choice);
+        let (budget, image, request) = {
+            let gate = recent.replacement_gate(&capture.gate);
+            let session = with_session(&window, |session| {
+                session.starting = false;
+                session.clone()
+            })?;
+            let _gate = gate?;
+            let request = request?;
+            let remote = request.is_some();
             let source = source_for(&window, &session)?;
             let image = image_window::image_for(&source)?;
             session.check_image(&image)?;
@@ -461,7 +473,7 @@ pub async fn recognize_text(
             if remote {
                 with_session(&window, |session| session.recognizing_remote = true)?;
             }
-            (budget, image)
+            (budget, image, request)
         };
         let text = if let Some(request) = request {
             request.recognize(&window, &image, |extra| {
