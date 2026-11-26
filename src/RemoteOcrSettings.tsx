@@ -153,6 +153,13 @@ export function RemoteOcrSettings({
           <button
             type="button"
             disabled={!!pending}
+            onClick={() => void change({ action: "setDefault", id: null })}
+          >
+            切回本地 OCR
+          </button>
+          <button
+            type="button"
+            disabled={!!pending}
             onClick={() => void change({ action: "recover" })}
           >
             从系统凭据恢复配置

@@ -38,6 +38,11 @@ export function OcrWindow() {
   const [profiles, setProfiles] = useState<OcrSettings["profiles"]>();
   const [choice, setChoice] = useState("");
   const [choosingProfile, setChoosingProfile] = useState(false);
+  const selectedProfile = profiles?.find(
+    (profile) => profileChoice(profile) === choice,
+  );
+  const needsNewChoice =
+    choice !== "" && choice !== "local" && !selectedProfile;
   const initialRecognition = useRef<Promise<string | null> | undefined>(
     undefined,
   );
@@ -90,19 +95,11 @@ export function OcrWindow() {
             ({ unreadable }) => !unreadable,
           );
           setProfiles(profiles);
-          setChoice((current) =>
-            current === "" ||
-            current === "local" ||
-            profiles.some((profile) => profileChoice(profile) === current)
-              ? current
-              : "local",
-          );
         })
         .catch((cause: unknown) => {
           if (request !== sequence) return;
           setError(String(cause));
           setProfiles(undefined);
-          setChoice((current) => (current === "" ? "" : "local"));
           setChoosingProfile(false);
         });
     };
@@ -118,16 +115,13 @@ export function OcrWindow() {
     setBusy(true);
     setStatus("正在识别…");
     setError("");
-    const profile = profiles?.find(
-      (profile) => profileChoice(profile) === choice,
-    );
-    const request = profile
+    const request = selectedProfile
       ? {
           kind: "remote",
-          id: profile.id,
-          baseUrl: profile.baseUrl,
-          model: profile.model,
-          version: profile.version,
+          id: selectedProfile.id,
+          baseUrl: selectedProfile.baseUrl,
+          model: selectedProfile.model,
+          version: selectedProfile.version,
         }
       : choice === ""
         ? undefined
@@ -254,10 +248,18 @@ export function OcrWindow() {
           aria-label="本次识别配置"
           value={choice}
           disabled={busy}
-          onChange={(event) => setChoice(event.currentTarget.value)}
+          onChange={(event) => {
+            setChoice(event.currentTarget.value);
+            setError("");
+          }}
         >
           <option value="">默认 OCR</option>
           <option value="local">本地系统 OCR</option>
+          {needsNewChoice && (
+            <option value={choice} disabled>
+              原配置已变更或不可用，请重新选择
+            </option>
+          )}
           {profiles?.map((profile) => (
             <option key={profile.id} value={profileChoice(profile)}>
               {profile.name}
@@ -276,7 +278,11 @@ export function OcrWindow() {
             {choosingProfile ? "正在加载远程配置…" : "加载远程配置"}
           </button>
         )}
-        <button type="button" disabled={busy} onClick={recognize}>
+        <button
+          type="button"
+          disabled={busy || needsNewChoice}
+          onClick={recognize}
+        >
           重新识别
         </button>
         <button

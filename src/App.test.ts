@@ -366,6 +366,8 @@ it("restores the OCR list from saved credentials after a settings read error", a
         if (failRecovery) return Promise.reject("无法访问系统凭据存储。");
         recovered = true;
       }
+      if (args?.change.action === "setDefault")
+        return { defaultId: null, profiles: [] };
       if (recovered) return { defaultId: null, profiles: [] };
       return Promise.reject("远程 OCR 配置列表需要恢复。");
     },
@@ -378,6 +380,11 @@ it("restores the OCR list from saved credentials after a settings read error", a
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "无法访问系统凭据存储",
   );
+  await act(async () => button("切回本地 OCR").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
+    change: { action: "setDefault", id: null },
+  });
+  expect(container.textContent).toContain("已更新默认 OCR。");
   failRecovery = false;
   await act(async () => button("从系统凭据恢复配置").click());
   expect(desktop.invoke).toHaveBeenCalledWith("remote_ocr_settings", {
