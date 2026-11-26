@@ -140,6 +140,7 @@ mod platform {
     pub(crate) fn recognize(
         window: &WebviewWindow,
         image: &CapturedImage,
+        reserve: impl FnOnce(u64) -> Result<(), String>,
     ) -> Result<Option<String>, String> {
         client::validate_png(&image.png)?;
         let entry = credential()?;
@@ -166,6 +167,7 @@ mod platform {
         {
             return Ok(None);
         }
+        reserve(client::upload_working_bytes(&image.png))?;
         {
             let _guard = SETTINGS_WRITE.lock().map_err(|_| STORE_ERROR)?;
             let current = load(&entry)?.ok_or(MISSING_CONFIG)?;
@@ -203,6 +205,7 @@ mod platform {
     pub(crate) fn recognize(
         _: &WebviewWindow,
         _: &CapturedImage,
+        _: impl FnOnce(u64) -> Result<(), String>,
     ) -> Result<Option<String>, String> {
         Err("远程 OCR 仅在 Windows 和 macOS 可用。".into())
     }

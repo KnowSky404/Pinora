@@ -95,6 +95,17 @@ pub(crate) struct OcrState {
 
 struct OcrBudget<'a>(&'a AtomicU64);
 
+impl OcrBudget<'_> {
+    // The caller holds the capture gate with a current retained-byte count.
+    fn reserve(&self, retained: u64, extra: u64) -> Result<(), String> {
+        if retained.saturating_add(extra) > MAX_SESSION_BYTES {
+            return Err("识别内存不足，请关闭部分贴图或缩小区域。".into());
+        }
+        self.0.fetch_add(extra, Ordering::Release);
+        Ok(())
+    }
+}
+
 impl Drop for OcrBudget<'_> {
     fn drop(&mut self) {
         self.0.store(0, Ordering::Release);
@@ -313,7 +324,8 @@ pub async fn recognize_text(
         let capture = app.state::<CaptureState>();
         let recent = app.state::<crate::recent::RecentState>();
         let ocr = app.state::<OcrState>();
-        let (_budget, image) = {
+        let remote = remote.unwrap_or_default();
+        let (budget, image) = {
             let gate = recent.replacement_gate(&capture.gate);
             let session = with_session(&window, |session| {
                 session.starting = false;
@@ -328,18 +340,25 @@ pub async fn recognize_text(
                 return Err(RECOGNITION_BUSY.into());
             }
             let retained = image_window::retained_bytes(app)?;
-            // Charge the source PNG too in case the editor replaces it before OCR finishes.
-            let cost = u64::from(image.width) * u64::from(image.height) * 16
-                + image.png.len() as u64
-                + image.png.capacity() as u64;
-            if retained.saturating_add(cost) > MAX_SESSION_BYTES {
-                return Err("识别内存不足，请关闭部分贴图或缩小区域。".into());
-            }
-            ocr.reserved_bytes.store(cost, Ordering::Release);
-            (OcrBudget(&ocr.reserved_bytes), image)
+            // Charge the PNG in case the editor replaces it while OCR holds a reference.
+            let source = (image.png.capacity() as u64).max(1);
+            let cost = if remote {
+                source
+            } else {
+                source
+                    + image.png.len() as u64
+                    + u64::from(image.width) * u64::from(image.height) * 16
+            };
+            let budget = OcrBudget(&ocr.reserved_bytes);
+            budget.reserve(retained, cost)?;
+            (budget, image)
         };
-        let text = if remote == Some(true) {
-            crate::remote_ocr::recognize(&window, &image)?
+        let text = if remote {
+            crate::remote_ocr::recognize(&window, &image, |extra| {
+                let _gate = recent.replacement_gate(&capture.gate)?;
+                session_for(&window)?;
+                budget.reserve(image_window::retained_bytes(app)?, extra)
+            })?
         } else {
             let result = crate::platform::recognize_text(&image)?;
             result.validate(image.width, image.height)?;
@@ -418,6 +437,19 @@ pub(crate) fn editor_copied_image(app: &AppHandle) {
 mod tests {
     use super::*;
     use pinora_core::capture::CaptureSource;
+
+    #[test]
+    fn rejected_upload_reservation_keeps_only_the_source_charge() {
+        let reserved = AtomicU64::new(12);
+        {
+            let budget = OcrBudget(&reserved);
+            assert!(budget.reserve(MAX_SESSION_BYTES - 100, 101).is_err());
+            assert_eq!(reserved.load(Ordering::Acquire), 12);
+            assert!(budget.reserve(MAX_SESSION_BYTES - 100, 100).is_ok());
+            assert_eq!(reserved.load(Ordering::Acquire), 112);
+        }
+        assert_eq!(reserved.load(Ordering::Acquire), 0);
+    }
 
     #[test]
     fn close_waits_for_an_accepted_copy_and_only_follows_success() {

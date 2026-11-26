@@ -40,6 +40,11 @@ pub(super) fn validate_png(png: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+pub(super) fn upload_working_bytes(png: &[u8]) -> u64 {
+    // Budget for base64 and request copies, the bounded response and JSON parsing.
+    16 * (png.len() as u64).div_ceil(3) + 6 * MAX_RESPONSE_BYTES + 64 * 1024
+}
+
 pub(super) fn recognize(base: &Url, model: &str, key: &str, png: &[u8]) -> Result<String, String> {
     validate_png(png)?;
     let endpoint = format!("{}/chat/completions", base.as_str().trim_end_matches('/'));
@@ -105,7 +110,7 @@ pub(super) fn recognize(base: &Url, model: &str, key: &str, png: &[u8]) -> Resul
 fn response_text(bytes: &[u8]) -> Result<String, String> {
     #[derive(Deserialize)]
     struct Completion {
-        choices: Vec<Choice>,
+        choices: [Choice; 1],
     }
 
     #[derive(Deserialize)]
@@ -121,15 +126,12 @@ fn response_text(bytes: &[u8]) -> Result<String, String> {
 
     let completion: Completion =
         serde_json::from_slice(bytes).map_err(|_| "远程服务返回了不兼容的识别结果。")?;
-    let choice = completion
-        .choices
-        .into_iter()
-        .next()
-        .ok_or("远程服务未返回识别结果。")?;
+    let [choice] = completion.choices;
     match choice.finish_reason.as_deref() {
+        Some("stop") => {}
         Some("length") => return Err("远程识别结果被截断，请缩小截图范围。".into()),
         Some("content_filter") => return Err("远程服务未能识别这张图片。".into()),
-        _ => {}
+        _ => return Err("远程识别未正常完成，请重试。".into()),
     }
     let text = choice
         .message
@@ -179,5 +181,13 @@ mod tests {
             br#"{"choices":[{"message":{"content":"A"},"finish_reason":"length"}]}"#
         )
         .is_err());
+        for reason in ["aborted", "insufficient_system_resource"] {
+            let bytes = serde_json::to_vec(&json!({
+                "choices": [{"message": {"content": "partial"}, "finish_reason": reason}]
+            }))
+            .unwrap();
+            assert!(response_text(&bytes).is_err(), "{reason}");
+        }
+        assert!(response_text(br#"{"choices":[{"message":{"content":"partial"}}]}"#).is_err());
     }
 }
