@@ -369,10 +369,18 @@ pub(super) fn resolve(
 ) -> Result<Option<(u32, Config)>, String> {
     match choice {
         Some(OcrChoice::Local) => Ok(None),
-        Some(OcrChoice::Remote { id }) => {
+        Some(OcrChoice::Remote {
+            id,
+            base_url,
+            model,
+        }) => {
             let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
             let (_, index) = load_index(path)?;
-            Ok(Some((*id, index.get(*id)?.ok_or(MISSING_PROFILE)?)))
+            let config = index.get(*id)?.ok_or(MISSING_PROFILE)?;
+            if config.settings.base_url != *base_url || config.settings.model != *model {
+                return Err("远程 OCR 配置已更改，请重新选择。".into());
+            }
+            Ok(Some((*id, config)))
         }
         None => Ok(resolve_default(path)),
     }

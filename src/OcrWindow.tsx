@@ -21,6 +21,15 @@ function exceedsTextLimit(value: string): boolean {
   );
 }
 
+function profileChoice({
+  id,
+  name,
+  baseUrl,
+  model,
+}: OcrSettings["profiles"][number]) {
+  return JSON.stringify([id, name, baseUrl, model]);
+}
+
 export function OcrWindow() {
   const [text, setText] = useState("");
   const [status, setStatus] = useState("正在识别…");
@@ -84,7 +93,7 @@ export function OcrWindow() {
           setChoice((current) =>
             current === "" ||
             current === "local" ||
-            profiles.some(({ id }) => String(id) === current)
+            profiles.some((profile) => profileChoice(profile) === current)
               ? current
               : "local",
           );
@@ -109,12 +118,19 @@ export function OcrWindow() {
     setBusy(true);
     setStatus("正在识别…");
     setError("");
-    const request =
-      choice === ""
+    const profile = profiles?.find(
+      (profile) => profileChoice(profile) === choice,
+    );
+    const request = profile
+      ? {
+          kind: "remote",
+          id: profile.id,
+          baseUrl: profile.baseUrl,
+          model: profile.model,
+        }
+      : choice === ""
         ? undefined
-        : choice === "local"
-          ? { kind: "local" }
-          : { kind: "remote", id: Number(choice) };
+        : { kind: "local" };
     const task = request
       ? invoke<string | null>("recognize_text", { choice: request })
       : invoke<string | null>("recognize_text");
@@ -241,9 +257,9 @@ export function OcrWindow() {
         >
           <option value="">默认 OCR</option>
           <option value="local">本地系统 OCR</option>
-          {profiles?.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
+          {profiles?.map((profile) => (
+            <option key={profile.id} value={profileChoice(profile)}>
+              {profile.name}
             </option>
           ))}
         </select>

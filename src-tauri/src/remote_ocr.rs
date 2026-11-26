@@ -52,10 +52,18 @@ pub enum RemoteOcrChange {
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum OcrChoice {
     Local,
-    Remote { id: u32 },
+    Remote {
+        id: u32,
+        base_url: String,
+        model: String,
+    },
 }
 
 #[tauri::command]
@@ -153,7 +161,7 @@ mod platform {
             window: &WebviewWindow,
             image: &CapturedImage,
             reserve: impl FnOnce(u64) -> Result<(), String>,
-            check_source: impl FnOnce() -> Result<(), String>,
+            check_source: impl Fn(bool) -> Result<(), String>,
         ) -> Result<Option<String>, String> {
             client::validate_png(&image.png)?;
             let config = self.config;
@@ -190,11 +198,12 @@ mod platform {
                 &config.api_key,
                 &image.png,
                 || {
+                    check_source(true)?;
                     let current = store::resolve(&self.path, self.choice.as_ref())?;
                     if !current.is_some_and(|(id, current)| id == self.id && current == config) {
                         return Err("OCR 配置已更改，请重新识别。".into());
                     }
-                    check_source()
+                    check_source(false)
                 },
             )
             .map(Some)
@@ -251,8 +260,12 @@ mod platform {
         choice: Option<OcrChoice>,
     ) -> Result<Option<RemoteRequest>, String> {
         match choice {
-            Some(OcrChoice::Remote { id }) => {
-                let _ = id;
+            Some(OcrChoice::Remote {
+                id,
+                base_url,
+                model,
+            }) => {
+                let _ = (id, base_url, model);
                 Err(UNSUPPORTED.into())
             }
             _ => Ok(None),
@@ -265,7 +278,7 @@ mod platform {
             _: &WebviewWindow,
             _: &CapturedImage,
             _: impl FnOnce(u64) -> Result<(), String>,
-            _: impl FnOnce() -> Result<(), String>,
+            _: impl Fn(bool) -> Result<(), String>,
         ) -> Result<Option<String>, String> {
             Err(UNSUPPORTED.into())
         }

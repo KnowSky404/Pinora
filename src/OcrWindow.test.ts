@@ -31,7 +31,14 @@ beforeEach(() => {
   native.invoke.mockReset().mockResolvedValue(undefined);
   native.choices.mockReset().mockResolvedValue({
     defaultId: null,
-    profiles: [{ id: 2, name: "视觉服务" }],
+    profiles: [
+      {
+        id: 2,
+        name: "视觉服务",
+        baseUrl: "https://first.example.test/v1",
+        model: "vision",
+      },
+    ],
   });
   native.closeRequested = undefined;
   host = document.createElement("div");
@@ -186,12 +193,17 @@ it("sends a remote request only on explicit action and keeps text when canceled 
   expect(native.choices).not.toHaveBeenCalled();
   await click("加载远程配置");
   await act(async () => {
-    select.value = "2";
+    select.value = select.options[2].value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
   });
   await click("重新识别");
   expect(native.invoke).toHaveBeenLastCalledWith("recognize_text", {
-    choice: { kind: "remote", id: 2 },
+    choice: {
+      kind: "remote",
+      id: 2,
+      baseUrl: "https://first.example.test/v1",
+      model: "vision",
+    },
   });
   expect(text.value).toBe("本地识别结果");
   expect(host.querySelector('[role="status"]')?.textContent).toBe(
@@ -208,14 +220,17 @@ it("sends a remote request only on explicit action and keeps text when canceled 
   expect(text.value).toBe("远程识别结果");
   native.choices.mockResolvedValueOnce({
     defaultId: null,
-    profiles: [{ id: 3, name: "新服务" }],
+    profiles: [
+      {
+        id: 2,
+        name: "新服务",
+        baseUrl: "https://second.example.test/v1",
+        model: "other",
+      },
+    ],
   });
   await act(async () => window.dispatchEvent(new Event("focus")));
-  expect([...select.options].map((option) => option.value)).toEqual([
-    "",
-    "local",
-    "3",
-  ]);
+  expect(select.options[2].textContent).toBe("新服务");
   expect(select.value).toBe("local");
 
   native.invoke.mockResolvedValueOnce("本地重试结果");
