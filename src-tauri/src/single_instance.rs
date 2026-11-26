@@ -132,16 +132,23 @@ pub struct InstanceGuard {
 
 #[cfg(target_os = "macos")]
 pub fn acquire(background: bool) -> Result<Option<InstanceGuard>, String> {
-    let home = match std::env::home_dir() {
-        Some(home) if home.is_absolute() => home,
-        // An ordinary Launch Services launch can show the app without a resolvable profile.
-        None if !background => return Ok(Some(InstanceGuard { _lock: None })),
-        _ => return Err("无法找到 Pinora 的用户目录。".into()),
-    };
-    let directory = home
-        .join("Library/Application Support")
-        .join(crate::PROFILE_DIRECTORY);
-    lock_macos_profile(&directory)
+    let result = std::env::home_dir()
+        .filter(|home| home.is_absolute())
+        .ok_or_else(|| "无法找到 Pinora 的用户目录。".to_owned())
+        .and_then(|home| {
+            let directory = home
+                .join("Library/Application Support")
+                .join(crate::PROFILE_DIRECTORY);
+            lock_macos_profile(&directory)
+        });
+    match result {
+        // A manual Launch Services start can still show storage recovery controls.
+        Err(error) if !background => {
+            crate::diagnostics::record(&format!("instance.lock.failed error={error}"));
+            Ok(Some(InstanceGuard { _lock: None }))
+        }
+        result => result,
+    }
 }
 
 #[cfg(target_os = "macos")]
