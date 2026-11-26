@@ -250,6 +250,11 @@ fn place_on_source_monitor(popup: &WebviewWindow, monitor: &Monitor) -> tauri::R
         // Move the hidden window first so Win32 applies the destination DPI.
         let outer = popup.outer_size()?;
         popup.set_position(centered([outer.width, outer.height]))?;
+        if popup.scale_factor()? != monitor.scale_factor() {
+            return Err(tauri::Error::Io(std::io::Error::other(
+                "无法应用来源显示器的缩放比例。",
+            )));
+        }
     }
     let outer = popup.outer_size()?;
     let inner = popup.inner_size()?;
@@ -331,11 +336,15 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
         };
 
         let open = || -> Result<(), String> {
+            let initial_size = if monitor.is_some() {
+                (1.0, 1.0)
+            } else {
+                (640.0, 440.0)
+            };
             let popup =
                 WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
                     .title("Pinora · 识别文字")
-                    .inner_size(640.0, 440.0)
-                    .min_inner_size(320.0, 240.0)
+                    .inner_size(initial_size.0, initial_size.1)
                     .zoom_hotkeys_enabled(false)
                     .always_on_top(true)
                     .focused(false)
@@ -374,6 +383,9 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
                     let show = move || {
                         let _ = send.send(
                             result
+                                .and_then(|()| {
+                                    native.set_min_size(Some(tauri::LogicalSize::new(320.0, 240.0)))
+                                })
                                 .and_then(|()| native.show())
                                 .and_then(|()| native.set_focus()),
                         );
