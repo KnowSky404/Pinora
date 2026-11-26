@@ -220,6 +220,23 @@ it("sends a remote request only on explicit action and keeps text when canceled 
 
   await click("重新识别");
   expect(text.value).toBe("远程识别结果");
+  const selectedProfile = select.value;
+  native.choices.mockResolvedValueOnce({
+    defaultId: null,
+    profiles: [
+      {
+        id: 2,
+        name: "改名后的服务",
+        baseUrl: "https://first.example.test/v1",
+        model: "vision",
+        version: "old-profile",
+      },
+    ],
+  });
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  expect(select.selectedOptions[0].textContent).toBe("改名后的服务");
+  expect(select.value).toBe(selectedProfile);
+
   native.choices.mockResolvedValueOnce({
     defaultId: null,
     profiles: [

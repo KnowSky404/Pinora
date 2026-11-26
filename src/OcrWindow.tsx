@@ -23,12 +23,11 @@ function exceedsTextLimit(value: string): boolean {
 
 function profileChoice({
   id,
-  name,
   baseUrl,
   model,
   version,
 }: OcrSettings["profiles"][number]) {
-  return JSON.stringify([id, name, baseUrl, model, version]);
+  return JSON.stringify([id, baseUrl, model, version]);
 }
 
 export function OcrWindow() {
