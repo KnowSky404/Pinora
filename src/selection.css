@@ -92,8 +92,9 @@
   position: absolute;
   top: 50%;
   left: 50%;
-  width: max(100%, 9px);
-  height: max(100%, 9px);
+  /* Four-pixel edges leave three center pixels for rounded hit coordinates. */
+  width: max(100%, 11px);
+  height: max(100%, 11px);
   transform: translate(-50%, -50%);
   display: grid;
   grid-template:
