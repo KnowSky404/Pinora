@@ -12,7 +12,7 @@
 
 ## 公共检查
 
-使用 [.bun-version](../.bun-version) 和 [rust-toolchain.toml](../rust-toolchain.toml) 固定的 Bun 与 Rust 工具链。
+使用 [.bun-version](../.bun-version) 和 [rust-toolchain.toml](../rust-toolchain.toml) 固定的 Bun 与 Rust 工具链。按改动选择最小验证范围，例如用 `bun run test src/SelectionOverlay.test.ts` 验证选区交互，或用 `cargo test -p pinora-core --locked <测试名>` 验证一个 Rust 场景。纯文档改动检查格式和链接。仅在改动涉及共享核心、配置迁移、影响范围难以确定或用户要求时扩展回归。下列命令供选择。
 
 ```sh
 bun install --frozen-lockfile
@@ -135,7 +135,7 @@ bun run tauri icon src-tauri/icons/icon.svg --output src-tauri/icons
 
 ## CI 与凭据
 
-为减少私有仓库 Actions 分钟消耗，push、PR、tag、Release 和定时任务均不自动运行 CI，提交前须在本地执行 [公共检查](#公共检查)；原生改动还需在对应 Windows/macOS 环境验证。仅在用户明确授权运行 CI 后，手动运行 [Check and build](https://github.com/KnowSky404/Pinora/actions/workflows/ci.yml)，并选择要验证的分支或 tag。
+为减少私有仓库 Actions 分钟消耗，push、PR、tag、Release 和定时任务均不自动运行 CI，提交前按改动执行必要的 [本地检查](#公共检查)。原生行为需要在对应 Windows/macOS 设备验收，并与交叉构建结果分别记录。仅在用户明确授权运行 CI 后，手动运行 [Check and build](https://github.com/KnowSky404/Pinora/actions/workflows/ci.yml)，并选择要验证的分支或 tag。
 
 workflow 仅保留 `workflow_dispatch`，没有自动入口；创建 tag 或 Release 不会启动 CI。版本可以在本地构建验证后按授权单独发布。准备版本时，先完成本地检查并核对 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 及锁文件中的版本，再将 tag 指向已验证的提交并推送。workflow 仍先执行 Linux 检查，成功后才运行三个原生构建、Windows 主窗口 smoke test 和安装包上传；不会创建 Release 或自动分发，Artifacts 保留 14 天。
 
@@ -143,9 +143,11 @@ workflow 仅保留 `workflow_dispatch`，没有自动入口；创建 tag 或 Rel
 
 PR 合并规则不能要求这些仅在获明确授权后手动运行的检查：`Linux public logic`、`x86_64-pc-windows-msvc`、`aarch64-apple-darwin`、`x86_64-apple-darwin`，也不能强制要求 `Check and build` workflow。若以后启用分支保护或 rulesets，只移除相应 CI 必需依赖，保留其他保护规则。2026-11-10 查询：唯一分支 `main` 的 `protected` 为 `false`；GraphQL 返回 branch protection rules 和包含父级的 rulesets 均为 0。REST 保护接口因当前私有仓库套餐返回需升级 GitHub Pro，无需更改远端规则。
 
-推送前检查 `git diff --check`、公共检查与敏感文件；保持原子 Conventional Commit。不提交 `.env`、证书、密钥、个人截图；已有登录用于 GitHub 操作，不复制到项目。未来签名凭据只放 GitHub Secrets。默认构建未配置签名、公证或自动更新。内部安装包可能触发 Windows SmartScreen 或 macOS Gatekeeper。
+推送前检查 `git diff --check`、改动相关的本地验证与敏感文件，并完成本地 Codex review；保持原子 Conventional Commit。不提交 `.env`、证书、密钥、个人截图；已有登录用于 GitHub 操作，不复制到项目。未来签名凭据只放 GitHub Secrets。默认构建未配置签名、公证或自动更新。内部安装包可能触发 Windows SmartScreen 或 macOS Gatekeeper。
 
 通过 `gh run list --workflow ci.yml` 查看运行，再使用 `gh run view RUN_ID` 和 `gh run download RUN_ID -n ARTIFACT_NAME -D DEST` 获取内部包。不要用未经验证的旧运行给新提交背书。真机验收按 [验收清单](risks-and-acceptance.md) 记录 OS、版本、提交、屏幕组合及结果，避免提交包含私人内容的截图。
+
+发布上传后，从 Release 下载本次安装包并核对大小和 SHA-256。校验一致后，清理本次专属的 Cargo 构建目录、前端构建和依赖副本、NSIS 打包及解包目录、下载副本与临时 checkout。保留最终安装包、校验和、构建报告及验证日志；共享依赖缓存与交叉工具继续复用。
 
 ## v0.2.3 共同路径与入口复测
 
