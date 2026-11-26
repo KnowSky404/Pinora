@@ -41,6 +41,7 @@ export function RemoteOcrSettings({
 }) {
   const [settings, setSettings] = useState<OcrSettings>();
   const [loadedVisit, setLoadedVisit] = useState<number>();
+  const [refreshRevision, setRefreshRevision] = useState(0);
   const [editing, setEditing] = useState<number | null>(null);
   const [defaultDraft, setDefaultDraft] = useState<number | null>();
   const [pending, setPending] = useState("");
@@ -82,7 +83,7 @@ export function RemoteOcrSettings({
     return () => {
       active = false;
     };
-  }, [desktop, visit]);
+  }, [desktop, visit, refreshRevision]);
 
   async function change(request: Change, form?: HTMLFormElement) {
     setError("");
@@ -125,8 +126,7 @@ export function RemoteOcrSettings({
           break;
         case "recover":
           setRecoveryRequired(false);
-          if (visit !== undefined)
-            setLoadedVisit((current) => Math.max(current ?? visit, visit));
+          setRefreshRevision((revision) => revision + 1);
           setEditing(null);
           setStatus("已读取 OCR 配置。");
           break;

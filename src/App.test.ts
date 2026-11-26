@@ -349,13 +349,15 @@ it("allows removal of an unreadable profile without enabling it for OCR", async 
 
 it("restores the OCR list from saved credentials after a settings read error", async () => {
   let failRecovery = true;
+  let recovered = false;
   desktop.invoke.mockImplementation(
     async (command: string, args?: { change: { action: string } }) => {
       if (command !== "remote_ocr_settings") return undefined;
       if (args?.change.action === "recover") {
         if (failRecovery) return Promise.reject("无法访问系统凭据存储。");
-        return { defaultId: null, profiles: [] };
+        recovered = true;
       }
+      if (recovered) return { defaultId: null, profiles: [] };
       return Promise.reject("远程 OCR 配置列表需要恢复。");
     },
   );
@@ -369,7 +371,7 @@ it("restores the OCR list from saved credentials after a settings read error", a
   );
   failRecovery = false;
   await act(async () => button("从系统凭据恢复配置").click());
-  expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
+  expect(desktop.invoke).toHaveBeenCalledWith("remote_ocr_settings", {
     change: { action: "recover" },
   });
   expect(button("保存远程 OCR").disabled).toBe(false);
@@ -382,10 +384,13 @@ it("keeps settings enabled when recovery completes after a newer visit", async (
   desktop.invoke.mockImplementation(
     async (command: string, args?: { change: { action: string } }) => {
       if (command !== "remote_ocr_settings") return undefined;
-      if (args?.change.action === "recover")
-        return new Promise<typeof settings>((resolve) => {
+      if (args?.change.action === "recover") {
+        const result = await new Promise<typeof settings>((resolve) => {
           finish = resolve;
         });
+        failRead = false;
+        return result;
+      }
       if (failRead) return Promise.reject("远程 OCR 配置列表需要恢复。");
       return settings;
     },
@@ -394,8 +399,8 @@ it("keeps settings enabled when recovery completes after a newer visit", async (
   await act(async () => button("常规设置").click());
   await act(async () => button("从系统凭据恢复配置").click());
   await act(async () => button("截图").click());
-  failRead = false;
   await act(async () => button("常规设置").click());
+  expect(button("保存远程 OCR").disabled).toBe(true);
   await act(async () => finish(settings));
   expect(button("保存远程 OCR").disabled).toBe(false);
 });
