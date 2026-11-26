@@ -456,15 +456,17 @@ export function App() {
             {settingsMessage && <p role="status">{settingsMessage}</p>}
             {settingsDraft && settingsStatus ? (
               <>
-                <p>
-                  {settingsStatus.initializing
-                    ? "正在初始化快捷键…"
-                    : settingsStatus.shortcutActive
-                      ? `截图快捷键已注册：${settingsStatus.settings.shortcut}。`
-                      : settingsStatus.settings.shortcutEnabled
-                        ? "截图快捷键未注册；主窗口和托盘仍可使用。"
-                        : "截图快捷键已关闭。"}
-                </p>
+                {page === "shortcuts" && (
+                  <p>
+                    {settingsStatus.initializing
+                      ? "正在初始化快捷键…"
+                      : settingsStatus.shortcutActive
+                        ? `截图快捷键已注册：${settingsStatus.settings.shortcut}。`
+                        : settingsStatus.settings.shortcutEnabled
+                          ? "截图快捷键未注册；主窗口和托盘仍可使用。"
+                          : "截图快捷键已关闭。"}
+                  </p>
+                )}
                 <div className="settings-fields">
                   <div className="settings-group" hidden={page !== "shortcuts"}>
                     <div className="shortcut-setting">

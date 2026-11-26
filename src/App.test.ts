@@ -940,6 +940,10 @@ describe("capture preview", () => {
     )!;
     await act(async () => enabled.click());
     expect(container.textContent).toContain("截图快捷键已注册：F1");
+    await act(async () => button("输出设置").click());
+    expect(container.textContent).not.toContain("截图快捷键已注册：F1");
+    await act(async () => button("快捷键").click());
+    expect(container.textContent).toContain("截图快捷键已注册：F1");
   });
 
   it("does not claim an old shortcut works when rollback is uncertain", async () => {
