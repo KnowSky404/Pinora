@@ -183,6 +183,8 @@ it("sends a remote request only on explicit action and keeps text when canceled 
   expect(native.invoke).toHaveBeenCalledExactlyOnceWith("recognize_text");
 
   const select = host.querySelector("select")!;
+  expect(native.choices).not.toHaveBeenCalled();
+  await act(async () => select.focus());
   await act(async () => {
     select.value = "2";
     select.dispatchEvent(new Event("change", { bubbles: true }));

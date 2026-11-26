@@ -56,15 +56,15 @@ pub async fn remote_ocr_settings(
     if window.label() != "main" {
         return Err("请从主窗口配置远程识别。".into());
     }
-    tauri::async_runtime::spawn_blocking(move || platform::settings(change))
+    tauri::async_runtime::spawn_blocking(move || platform::settings(&window, change))
         .await
         .map_err(|_| "无法访问远程识别配置。".to_owned())?
 }
 
 pub(crate) use platform::prepare_request;
 
-pub(crate) fn choices() -> Result<OcrSettings, String> {
-    platform::settings(None)
+pub(crate) fn choices(window: &WebviewWindow) -> Result<OcrSettings, String> {
+    platform::settings(window, None)
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -75,7 +75,7 @@ mod store;
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod platform {
-    use std::sync::Mutex;
+    use std::{path::PathBuf, sync::Mutex};
 
     use pinora_core::capture::CapturedImage;
     use tauri::Manager;
@@ -85,30 +85,51 @@ mod platform {
 
     static MODEL_TEST: Mutex<()> = Mutex::new(());
 
-    pub(super) fn settings(change: Option<RemoteOcrChange>) -> Result<OcrSettings, String> {
+    fn index_path(window: &WebviewWindow) -> Result<PathBuf, String> {
+        crate::profile_config_dir(window.app_handle())
+            .map(|dir| dir.join("ocr-profiles.json"))
+            .map_err(|error| error.to_string())
+    }
+
+    pub(super) fn settings(
+        window: &WebviewWindow,
+        change: Option<RemoteOcrChange>,
+    ) -> Result<OcrSettings, String> {
+        let path = index_path(window)?;
         match change {
             Some(RemoteOcrChange::Test { profile }) => {
                 let _test = MODEL_TEST.try_lock().map_err(|_| "已在测试视觉模型。")?;
-                let config = store::test_config(profile)?;
+                let config = store::test_config(&path, profile)?;
                 let base = client::base_url(&config.settings.base_url)?;
                 client::test_model(&base, &config.settings.model, &config.api_key)?;
-                store::settings(None)
+                store::settings(&path, None)
             }
-            change => store::settings(change),
+            change => store::settings(&path, change),
         }
     }
 
     pub(crate) struct RemoteRequest {
+        path: PathBuf,
         choice: Option<OcrChoice>,
         id: u32,
         config: store::Config,
     }
 
     pub(crate) fn prepare_request(
+        window: &WebviewWindow,
         choice: Option<OcrChoice>,
     ) -> Result<Option<RemoteRequest>, String> {
+        if matches!(choice, Some(OcrChoice::Local)) {
+            return Ok(None);
+        }
+        let path = match index_path(window) {
+            Ok(path) => path,
+            Err(_) if choice.is_none() => return Ok(None),
+            Err(error) => return Err(error),
+        };
         Ok(
-            store::resolve(choice.as_ref())?.map(|(id, config)| RemoteRequest {
+            store::resolve(&path, choice.as_ref())?.map(|(id, config)| RemoteRequest {
+                path,
                 choice,
                 id,
                 config,
@@ -152,7 +173,7 @@ mod platform {
                 return Ok(None);
             }
             reserve(client::upload_working_bytes(&image.png))?;
-            let current = store::resolve(self.choice.as_ref())?;
+            let current = store::resolve(&self.path, self.choice.as_ref())?;
             if !current.is_some_and(|(id, current)| id == self.id && current == config) {
                 return Err("OCR 配置已更改，请重新识别。".into());
             }
@@ -168,7 +189,10 @@ mod platform {
 
     const UNSUPPORTED: &str = "远程 OCR 仅在 Windows 和 macOS 可用。";
 
-    pub(super) fn settings(change: Option<RemoteOcrChange>) -> Result<OcrSettings, String> {
+    pub(super) fn settings(
+        _: &WebviewWindow,
+        change: Option<RemoteOcrChange>,
+    ) -> Result<OcrSettings, String> {
         match change {
             None => Ok(OcrSettings {
                 default_id: None,
@@ -199,6 +223,7 @@ mod platform {
     pub(crate) struct RemoteRequest;
 
     pub(crate) fn prepare_request(
+        _: &WebviewWindow,
         choice: Option<OcrChoice>,
     ) -> Result<Option<RemoteRequest>, String> {
         match choice {

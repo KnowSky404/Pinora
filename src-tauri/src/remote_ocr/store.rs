@@ -1,4 +1,6 @@
-use std::sync::Mutex;
+use std::{path::Path, sync::Mutex};
+
+use pinora_core::config::SettingsFile;
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
@@ -8,6 +10,7 @@ const STORE_ERROR: &str = "无法访问系统凭据存储，请检查 Windows �
 const MISSING_PROFILE: &str = "找不到该远程 OCR 配置，请在「常规设置」中检查。";
 const INVALID_PROFILE: &str = "远程 OCR 配置无法读取，请移除该配置后重新添加。";
 const MAX_PROFILES: usize = 32;
+const INDEX_LOCK: &str = ".pinora-ocr-profiles.lock";
 static SETTINGS: Mutex<()> = Mutex::new(());
 
 #[derive(Deserialize, PartialEq, Eq, Serialize)]
@@ -160,12 +163,13 @@ fn remove(entry: &keyring::Entry) -> Result<(), String> {
     }
 }
 
-fn index(entry: &keyring::Entry) -> Result<Index, String> {
-    let index = read::<Index>(entry, "远程 OCR 配置列表无法读取。")?.unwrap_or_default();
+fn load_index(path: &Path) -> Result<(SettingsFile, Index), String> {
+    let (file, index) = SettingsFile::load::<Index>(path.to_path_buf())
+        .map_err(|error| format!("远程 OCR 配置列表无法读取：{error}"))?;
     if index.ids.len() > MAX_PROFILES || index.ids.iter().any(|id| *id > MAX_PROFILES as u32) {
         return Err("远程 OCR 配置列表无法读取。".into());
     }
-    Ok(index)
+    Ok((file, index))
 }
 
 fn build_config(index: &Index, profile: ProfileInput) -> Result<Config, String> {
@@ -228,16 +232,27 @@ fn build_config(index: &Index, profile: ProfileInput) -> Result<Config, String> 
     })
 }
 
-pub(super) fn settings(change: Option<RemoteOcrChange>) -> Result<OcrSettings, String> {
+pub(super) fn settings(
+    path: &Path,
+    change: Option<RemoteOcrChange>,
+) -> Result<OcrSettings, String> {
     let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
-    let index_entry = credential("remote-profiles")?;
-    let mut index = index(&index_entry)?;
+    let (mut file, mut index) = load_index(path)?;
     match change {
         None => {}
         Some(RemoteOcrChange::Save { profile }) => {
             let id = profile.id;
             let config = build_config(&index, profile)?;
             if let Some(id) = id {
+                if index
+                    .default
+                    .as_ref()
+                    .is_some_and(|approved| approved.id == id)
+                    && !index.selected(id, &config)
+                {
+                    index.default = None;
+                    file.save(&index, INDEX_LOCK)?;
+                }
                 write(&profile_entry(id)?, &config)?;
             } else {
                 if index.ids.len() >= MAX_PROFILES {
@@ -268,7 +283,7 @@ pub(super) fn settings(change: Option<RemoteOcrChange>) -> Result<OcrSettings, S
                 index.ids.push(id);
                 let entry = profile_entry(id)?;
                 write(&entry, &config)?;
-                if let Err(error) = write(&index_entry, &index) {
+                if let Err(error) = file.save(&index, INDEX_LOCK) {
                     let _ = remove(&entry);
                     return Err(error);
                 }
@@ -287,7 +302,7 @@ pub(super) fn settings(change: Option<RemoteOcrChange>) -> Result<OcrSettings, S
             {
                 index.default = None;
             }
-            write(&index_entry, &index)?;
+            file.save(&index, INDEX_LOCK)?;
         }
         Some(RemoteOcrChange::SetDefault { id }) => {
             index.default = match id {
@@ -297,42 +312,69 @@ pub(super) fn settings(change: Option<RemoteOcrChange>) -> Result<OcrSettings, S
                 }
                 None => None,
             };
-            write(&index_entry, &index)?;
+            file.save(&index, INDEX_LOCK)?;
         }
         Some(RemoteOcrChange::Test { .. }) => unreachable!("test handled by the caller"),
     }
     Ok(index.public())
 }
 
-pub(super) fn test_config(profile: ProfileInput) -> Result<Config, String> {
+pub(super) fn test_config(path: &Path, profile: ProfileInput) -> Result<Config, String> {
     let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
-    build_config(&index(&credential("remote-profiles")?)?, profile)
+    let (_, index) = load_index(path)?;
+    build_config(&index, profile)
 }
 
-fn resolve_default() -> Option<(u32, Config)> {
+fn resolve_default(path: &Path) -> Option<(u32, Config)> {
+    // A local default must not wait for OS credentials or a profile list already reading them.
+    let (_, index) = load_index(path).ok()?;
+    index.default.as_ref()?;
     let _guard = SETTINGS.lock().ok()?;
-    let index = index(&credential("remote-profiles").ok()?).ok()?;
+    let (_, index) = load_index(path).ok()?;
     let id = index.default.as_ref()?.id;
     let config = index.get(id).ok()??;
     index.selected(id, &config).then_some((id, config))
 }
 
-pub(super) fn resolve(choice: Option<&OcrChoice>) -> Result<Option<(u32, Config)>, String> {
+pub(super) fn resolve(
+    path: &Path,
+    choice: Option<&OcrChoice>,
+) -> Result<Option<(u32, Config)>, String> {
     match choice {
         Some(OcrChoice::Local) => Ok(None),
         Some(OcrChoice::Remote { id }) => {
             let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
-            let index = index(&credential("remote-profiles")?)?;
+            let (_, index) = load_index(path)?;
             Ok(Some((*id, index.get(*id)?.ok_or(MISSING_PROFILE)?)))
         }
-        // Credential access is optional for system OCR.
-        None => Ok(resolve_default()),
+        None => Ok(resolve_default(path)),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_default_does_not_wait_for_credential_access() {
+        let path = std::env::temp_dir().join(format!(
+            "pinora-test-ocr-no-profile-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let guard = SETTINGS.lock().unwrap();
+        let (send, receive) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            send.send(resolve_default(&path).is_none()).unwrap();
+        });
+        let result = receive.recv_timeout(std::time::Duration::from_secs(2));
+        drop(guard);
+        thread.join().unwrap();
+        assert_eq!(result, Ok(true));
+    }
 
     #[test]
     fn legacy_profile_is_local_until_explicit_opt_in_and_revision_must_match() {

@@ -28,6 +28,7 @@ export function OcrWindow() {
   const [busy, setBusy] = useState(true);
   const [profiles, setProfiles] = useState<OcrSettings["profiles"]>([]);
   const [choice, setChoice] = useState("");
+  const [choosingProfile, setChoosingProfile] = useState(false);
   const initialRecognition = useRef<Promise<string | null> | undefined>(
     undefined,
   );
@@ -69,6 +70,7 @@ export function OcrWindow() {
   }, [applyRecognition]);
 
   useEffect(() => {
+    if (!choosingProfile) return;
     let sequence = 0;
     const refreshChoices = () => {
       const request = ++sequence;
@@ -95,7 +97,7 @@ export function OcrWindow() {
       sequence += 1;
       window.removeEventListener("focus", refreshChoices);
     };
-  }, []);
+  }, [choosingProfile]);
 
   function recognize() {
     setBusy(true);
@@ -227,6 +229,7 @@ export function OcrWindow() {
       <div className="toolbar ocr-actions">
         <select
           aria-label="本次识别配置"
+          onFocus={() => setChoosingProfile(true)}
           value={choice}
           disabled={busy}
           onChange={(event) => setChoice(event.currentTarget.value)}

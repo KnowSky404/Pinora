@@ -426,7 +426,7 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
 #[tauri::command]
 pub async fn ocr_choices(window: WebviewWindow) -> Result<OcrSettings, String> {
     session_for(&window)?;
-    tauri::async_runtime::spawn_blocking(remote_ocr::choices)
+    tauri::async_runtime::spawn_blocking(move || remote_ocr::choices(&window))
         .await
         .map_err(|_| "无法读取 OCR 配置。".to_owned())?
 }
@@ -442,7 +442,7 @@ pub async fn recognize_text(
         let recent = app.state::<crate::recent::RecentState>();
         let ocr = app.state::<OcrState>();
         session_for(&window)?;
-        let request = remote_ocr::prepare_request(choice);
+        let request = remote_ocr::prepare_request(&window, choice);
         let (budget, image, request) = {
             let gate = recent.replacement_gate(&capture.gate);
             let session = with_session(&window, |session| {

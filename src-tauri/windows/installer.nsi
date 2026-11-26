@@ -939,11 +939,9 @@ Section Uninstall
 
     SetShellVarContext current
     ; Keep the profile slots in sync with MAX_PROFILES in remote_ocr/store.rs.
-    StrCpy $2 -1
+    StrCpy $2 0
     ${Do}
-      ${If} $2 = -1
-        StrCpy $3 "remote-profiles"
-      ${ElseIf} $2 = 0
+      ${If} $2 = 0
         StrCpy $3 "remote"
       ${Else}
         StrCpy $3 "remote-profile-$2"

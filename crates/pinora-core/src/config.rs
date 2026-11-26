@@ -140,7 +140,7 @@ fn read_file(path: &Path) -> Result<Option<Vec<u8>>, String> {
 }
 
 /// The original bytes are retained to reject concurrent edits instead of overwriting them.
-struct SettingsFile {
+pub struct SettingsFile {
     path: PathBuf,
     original: Option<Vec<u8>>,
 }
@@ -193,14 +193,9 @@ pub struct AnnotationPreferencesStore(SettingsFile);
 
 impl AnnotationPreferencesStore {
     pub fn load(path: PathBuf) -> Result<(Self, AnnotationPreferences), String> {
-        let original = read_file(&path)?;
-        let preferences = match &original {
-            Some(bytes) => serde_json::from_slice::<AnnotationPreferences>(bytes)
-                .map_err(|error| error.to_string())?,
-            None => AnnotationPreferences::default(),
-        };
+        let (file, preferences) = SettingsFile::load::<AnnotationPreferences>(path)?;
         preferences.validate().map_err(str::to_owned)?;
-        Ok((Self(SettingsFile { path, original }), preferences))
+        Ok((Self(file), preferences))
     }
 
     pub fn save(&mut self, preferences: &AnnotationPreferences) -> Result<Option<String>, String> {
@@ -211,7 +206,23 @@ impl AnnotationPreferencesStore {
 }
 
 impl SettingsFile {
-    fn save(&mut self, value: &impl Serialize, lock_name: &str) -> Result<Option<String>, String> {
+    pub fn load<T: serde::de::DeserializeOwned + Default>(
+        path: PathBuf,
+    ) -> Result<(Self, T), String> {
+        let original = read_file(&path)?;
+        let value = match &original {
+            Some(bytes) => serde_json::from_slice(bytes).map_err(|error| error.to_string())?,
+            None => T::default(),
+        };
+        Ok((Self { path, original }, value))
+    }
+
+    /// A warning means the requested data was saved but temporary cleanup reported an error.
+    pub fn save(
+        &mut self,
+        value: &impl Serialize,
+        lock_name: &str,
+    ) -> Result<Option<String>, String> {
         let mut bytes = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
         bytes.push(b'\n');
         let parent = self
