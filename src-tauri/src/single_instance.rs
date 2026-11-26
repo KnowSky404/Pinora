@@ -125,10 +125,54 @@ mod native {
 #[cfg(target_os = "windows")]
 pub use native::acquire;
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+pub struct InstanceGuard {
+    _lock: Option<std::fs::File>,
+}
+
+#[cfg(target_os = "macos")]
+pub fn acquire(background: bool) -> Result<Option<InstanceGuard>, String> {
+    let home = match std::env::home_dir() {
+        Some(home) if home.is_absolute() => home,
+        // An ordinary Launch Services launch can show the app without a resolvable profile.
+        None if !background => return Ok(Some(InstanceGuard { _lock: None })),
+        _ => return Err("无法找到 Pinora 的用户目录。".into()),
+    };
+    let directory = home
+        .join("Library/Application Support")
+        .join(crate::PROFILE_DIRECTORY);
+    lock_macos_profile(&directory)
+}
+
+#[cfg(target_os = "macos")]
+fn lock_macos_profile(directory: &std::path::Path) -> Result<Option<InstanceGuard>, String> {
+    use std::{
+        fs::{self, OpenOptions, TryLockError},
+        os::unix::fs::OpenOptionsExt,
+    };
+
+    fs::create_dir_all(directory)
+        .map_err(|error| format!("无法访问 Pinora 的用户目录：{error}"))?;
+    // Leave the file in place so concurrent launches always lock the same inode.
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(directory.join(".instance.lock"))
+        .map_err(|error| format!("无法打开 Pinora 单实例锁：{error}"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(InstanceGuard { _lock: Some(file) })),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(error)) => Err(format!("无法检查 Pinora 实例：{error}")),
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub struct InstanceGuard;
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn acquire(_background: bool) -> Result<Option<InstanceGuard>, String> {
     Ok(Some(InstanceGuard))
 }

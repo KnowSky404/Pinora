@@ -283,10 +283,7 @@ fn macos_registration(
             let agent = LaunchAgent {
                 label: identifier.clone(),
                 associated_bundle_identifiers: [identifier.clone()],
-                // A login-triggered reopen leaves the existing window state to the tray.
-                program_arguments: ["/usr/bin/open", "-g", "-a", bundle, "--args", ARGUMENT]
-                    .map(String::from)
-                    .to_vec(),
+                program_arguments: macos_login_arguments(bundle).map(String::from).to_vec(),
                 run_at_load: true,
             };
             fs::create_dir_all(&directory)?;
@@ -327,8 +324,7 @@ fn macos_registration(
             {
                 return Ok(Registration::Stale);
             }
-            if agent.program_arguments == ["/usr/bin/open", "-g", "-a", bundle, "--args", ARGUMENT]
-            {
+            if agent.program_arguments == macos_login_arguments(bundle) {
                 Ok(Registration::Registered)
             } else if agent.program_arguments == ["/usr/bin/open", "-a", bundle] {
                 // Migrate an existing registration without creating or enabling a new one.
@@ -338,6 +334,20 @@ fn macos_registration(
             }
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_login_arguments(bundle: &str) -> [&str; 7] {
+    // Start without a Reopen event; the instance guard exits if Pinora is already running.
+    [
+        "/usr/bin/open",
+        "-g",
+        "-n",
+        "-a",
+        bundle,
+        "--args",
+        ARGUMENT,
+    ]
 }
 
 #[cfg(target_os = "macos")]
