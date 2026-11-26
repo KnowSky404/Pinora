@@ -279,17 +279,21 @@ fn place_on_source_monitor(popup: &WebviewWindow, monitor: &Monitor) -> tauri::R
             .height
             .min(work[1].saturating_sub(frame.height).max(1)),
     );
+    let logical = size.to_logical::<f64>(scale);
+    let minimum = tauri::LogicalSize::new(logical.width.min(320.0), logical.height.min(240.0));
     if cfg!(target_os = "macos") {
         // Tao queues AppKit geometry changes. Use points and the predicted final frame.
-        popup.set_size(size.to_logical::<f64>(scale))?;
-        return popup.set_position(centered([
+        popup.set_size(logical)?;
+        popup.set_position(centered([
             size.width.saturating_add(frame.width),
             size.height.saturating_add(frame.height),
-        ]));
+        ]))?;
+    } else {
+        popup.set_size(size)?;
+        let outer = popup.outer_size()?;
+        popup.set_position(centered([outer.width, outer.height]))?;
     }
-    popup.set_size(size)?;
-    let outer = popup.outer_size()?;
-    popup.set_position(centered([outer.width, outer.height]))
+    popup.set_min_size(Some(minimum))
 }
 
 #[tauri::command]
@@ -378,14 +382,13 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
                     let result = if let Some(monitor) = monitor {
                         place_on_source_monitor(&native, &monitor)
                     } else {
-                        native.center()
+                        native.center().and_then(|()| {
+                            native.set_min_size(Some(tauri::LogicalSize::new(320.0, 240.0)))
+                        })
                     };
                     let show = move || {
                         let _ = send.send(
                             result
-                                .and_then(|()| {
-                                    native.set_min_size(Some(tauri::LogicalSize::new(320.0, 240.0)))
-                                })
                                 .and_then(|()| native.show())
                                 .and_then(|()| native.set_focus()),
                         );
