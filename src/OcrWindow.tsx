@@ -26,7 +26,7 @@ export function OcrWindow() {
   const [status, setStatus] = useState("正在识别…");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
-  const [profiles, setProfiles] = useState<OcrSettings["profiles"]>([]);
+  const [profiles, setProfiles] = useState<OcrSettings["profiles"]>();
   const [choice, setChoice] = useState("");
   const [choosingProfile, setChoosingProfile] = useState(false);
   const initialRecognition = useRef<Promise<string | null> | undefined>(
@@ -89,7 +89,13 @@ export function OcrWindow() {
               : "local",
           );
         })
-        .catch(() => {});
+        .catch((cause: unknown) => {
+          if (request !== sequence) return;
+          setError(String(cause));
+          setProfiles(undefined);
+          setChoice((current) => (current === "" ? "" : "local"));
+          setChoosingProfile(false);
+        });
     };
     refreshChoices();
     window.addEventListener("focus", refreshChoices);
@@ -229,19 +235,30 @@ export function OcrWindow() {
       <div className="toolbar ocr-actions">
         <select
           aria-label="本次识别配置"
-          onFocus={() => setChoosingProfile(true)}
           value={choice}
           disabled={busy}
           onChange={(event) => setChoice(event.currentTarget.value)}
         >
           <option value="">默认 OCR</option>
           <option value="local">本地系统 OCR</option>
-          {profiles.map(({ id, name }) => (
+          {profiles?.map(({ id, name }) => (
             <option key={id} value={id}>
               {name}
             </option>
           ))}
         </select>
+        {!profiles && (
+          <button
+            type="button"
+            disabled={busy || choosingProfile}
+            onClick={() => {
+              setError("");
+              setChoosingProfile(true);
+            }}
+          >
+            {choosingProfile ? "正在加载远程配置…" : "加载远程配置"}
+          </button>
+        )}
         <button type="button" disabled={busy} onClick={recognize}>
           重新识别
         </button>
