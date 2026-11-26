@@ -134,7 +134,7 @@ export function RemoteOcrSettings({
   return (
     <section aria-labelledby="remote-ocr-settings-heading">
       <h2 id="remote-ocr-settings-heading">OCR</h2>
-      {desktop && refreshing && error && (
+      {desktop && error.startsWith("远程 OCR 配置列表需要恢复") && (
         <div className="toolbar">
           <button
             type="button"

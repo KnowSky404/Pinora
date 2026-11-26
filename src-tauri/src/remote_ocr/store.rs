@@ -9,6 +9,7 @@ use super::{client, OcrChoice, OcrSettings, ProfileInput, RemoteOcrChange, Remot
 const STORE_ERROR: &str = "无法访问系统凭据存储，请检查 Windows 凭据管理器或 macOS 钥匙串。";
 const MISSING_PROFILE: &str = "找不到该远程 OCR 配置，请在「常规设置」中检查。";
 const INVALID_PROFILE: &str = "远程 OCR 配置无法读取，请移除该配置后重新添加。";
+const RECOVERY_REQUIRED: &str = "远程 OCR 配置列表需要恢复。";
 const MAX_PROFILES: usize = 32;
 const INDEX_LOCK: &str = ".pinora-ocr-profiles.lock";
 static SETTINGS: Mutex<()> = Mutex::new(());
@@ -156,6 +157,14 @@ fn write(entry: &keyring::Entry, value: &impl Serialize) -> Result<(), String> {
     entry.set_secret(&bytes).map_err(|_| STORE_ERROR.into())
 }
 
+fn credential_exists(entry: &keyring::Entry) -> Result<bool, String> {
+    match entry.get_secret() {
+        Ok(_) => Ok(true),
+        Err(keyring::Error::NoEntry) => Ok(false),
+        Err(_) => Err(STORE_ERROR.into()),
+    }
+}
+
 fn remove(entry: &keyring::Entry) -> Result<(), String> {
     match entry.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
@@ -165,15 +174,13 @@ fn remove(entry: &keyring::Entry) -> Result<(), String> {
 
 fn open_index(path: &Path) -> Result<SettingsFile, String> {
     SettingsFile::open(path.to_path_buf())
-        .map_err(|error| format!("远程 OCR 配置列表无法读取：{error}"))
+        .map_err(|error| format!("无法打开 OCR 配置文件 ocr-profiles.json：{error}"))
 }
 
 fn decode_index(file: &SettingsFile) -> Result<Index, String> {
-    let index = file
-        .decode::<Index>()
-        .map_err(|error| format!("远程 OCR 配置列表无法读取：{error}"))?;
+    let index = file.decode::<Index>().map_err(|_| RECOVERY_REQUIRED)?;
     if index.ids.len() > MAX_PROFILES + 1 || index.ids.iter().any(|id| *id > MAX_PROFILES as u32) {
-        return Err("远程 OCR 配置列表无法读取。".into());
+        return Err(RECOVERY_REQUIRED.into());
     }
     Ok(index)
 }
@@ -254,15 +261,28 @@ pub(super) fn settings(
         None
     };
     let mut file = open_index(path)?;
-    let loaded = decode_index(&file);
-    let needs_recovery = loaded.is_err();
-    let mut index = match loaded {
-        Err(_) if matches!(change, Some(RemoteOcrChange::Recover)) => Index {
+    if matches!(change, Some(RemoteOcrChange::Recover)) {
+        let mut index = Index {
             ids: Vec::new(),
             default: None,
-        },
-        result => result?,
-    };
+        };
+        for id in 0..=MAX_PROFILES as u32 {
+            if credential_exists(&profile_entry(id)?)? {
+                index.ids.push(id);
+            }
+        }
+        file.save(&index, INDEX_LOCK)?;
+        drop(transaction);
+        return Ok(index.public());
+    }
+    let mut index = decode_index(&file)?;
+    if !file.existed() {
+        for id in 1..=MAX_PROFILES as u32 {
+            if credential_exists(&profile_entry(id)?)? {
+                return Err(RECOVERY_REQUIRED.into());
+            }
+        }
+    }
     match change {
         None => {}
         Some(RemoteOcrChange::Save { profile }) => {
@@ -317,6 +337,9 @@ pub(super) fn settings(
                     .ok_or(INVALID_PROFILE)?;
                 index.ids.push(id);
                 let entry = profile_entry(id)?;
+                if credential_exists(&entry)? {
+                    return Err(RECOVERY_REQUIRED.into());
+                }
                 write(&entry, &config)?;
                 if let Err(error) = file.save(&index, INDEX_LOCK) {
                     let _ = remove(&entry);
@@ -368,18 +391,7 @@ pub(super) fn settings(
             };
             file.save(&index, INDEX_LOCK)?;
         }
-        Some(RemoteOcrChange::Recover) => {
-            if needs_recovery {
-                for id in 0..=MAX_PROFILES as u32 {
-                    match profile_entry(id)?.get_secret() {
-                        Ok(_) => index.ids.push(id),
-                        Err(keyring::Error::NoEntry) => {}
-                        Err(_) => return Err(STORE_ERROR.into()),
-                    }
-                }
-                file.save(&index, INDEX_LOCK)?;
-            }
-        }
+        Some(RemoteOcrChange::Recover) => unreachable!("recovery handled before parsing"),
         Some(RemoteOcrChange::Test { .. }) => unreachable!("test handled by the caller"),
     }
     drop(transaction);

@@ -219,6 +219,10 @@ impl SettingsFile {
         Ok((file, value))
     }
 
+    pub fn existed(&self) -> bool {
+        self.original.is_some()
+    }
+
     pub fn decode<T: serde::de::DeserializeOwned + Default>(&self) -> Result<T, String> {
         match &self.original {
             Some(bytes) => serde_json::from_slice(bytes).map_err(|error| error.to_string()),

@@ -353,7 +353,7 @@ it("restores the OCR list from saved credentials after a settings read error", a
       if (command !== "remote_ocr_settings") return undefined;
       if (args?.change.action === "recover")
         return { defaultId: null, profiles: [] };
-      throw new Error("远程 OCR 配置列表无法读取");
+      return Promise.reject("远程 OCR 配置列表需要恢复。");
     },
   );
   await act(async () => root.render(createElement(App)));
