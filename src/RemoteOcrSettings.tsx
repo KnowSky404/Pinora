@@ -30,6 +30,8 @@ type Change =
       model?: string;
     };
 
+const RECOVERY_MESSAGE = "远程 OCR 配置列表需要恢复";
+
 export function RemoteOcrSettings({
   desktop,
   visit,
@@ -44,6 +46,7 @@ export function RemoteOcrSettings({
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
+  const [recoveryRequired, setRecoveryRequired] = useState(false);
   const profile = settings?.profiles.find(({ id }) => id === editing);
   const refreshing = desktop && visit !== loadedVisit;
   const disabled = !desktop || !settings || refreshing || !!pending;
@@ -64,12 +67,16 @@ export function RemoteOcrSettings({
           setSettings(settings);
           setLoadedVisit(visit);
           setDefaultDraft(undefined);
+          setRecoveryRequired(false);
           setStatus("");
           setError("");
         }
       },
       (cause: unknown) => {
-        if (active) setError(String(cause));
+        if (!active) return;
+        const message = String(cause);
+        setRecoveryRequired(message.startsWith(RECOVERY_MESSAGE));
+        setError(message);
       },
     );
     return () => {
@@ -117,14 +124,18 @@ export function RemoteOcrSettings({
           setStatus("已更新默认 OCR。");
           break;
         case "recover":
+          setRecoveryRequired(false);
           setLoadedVisit(visit);
           setEditing(null);
           setStatus("已读取 OCR 配置。");
           break;
       }
     } catch (cause) {
-      if (request.action !== "test" || form?.isConnected)
-        setError(String(cause));
+      if (request.action !== "test" || form?.isConnected) {
+        const message = String(cause);
+        if (message.startsWith(RECOVERY_MESSAGE)) setRecoveryRequired(true);
+        setError(message);
+      }
     } finally {
       setPending("");
     }
@@ -134,7 +145,7 @@ export function RemoteOcrSettings({
   return (
     <section aria-labelledby="remote-ocr-settings-heading">
       <h2 id="remote-ocr-settings-heading">OCR</h2>
-      {desktop && error.startsWith("远程 OCR 配置列表需要恢复") && (
+      {desktop && recoveryRequired && (
         <div className="toolbar">
           <button
             type="button"

@@ -348,11 +348,14 @@ it("allows removal of an unreadable profile without enabling it for OCR", async 
 });
 
 it("restores the OCR list from saved credentials after a settings read error", async () => {
+  let failRecovery = true;
   desktop.invoke.mockImplementation(
     async (command: string, args?: { change: { action: string } }) => {
       if (command !== "remote_ocr_settings") return undefined;
-      if (args?.change.action === "recover")
+      if (args?.change.action === "recover") {
+        if (failRecovery) return Promise.reject("无法访问系统凭据存储。");
         return { defaultId: null, profiles: [] };
+      }
       return Promise.reject("远程 OCR 配置列表需要恢复。");
     },
   );
@@ -360,6 +363,11 @@ it("restores the OCR list from saved credentials after a settings read error", a
   await act(async () => button("常规设置").click());
   expect(button("保存远程 OCR").disabled).toBe(true);
 
+  await act(async () => button("从系统凭据恢复配置").click());
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "无法访问系统凭据存储",
+  );
+  failRecovery = false;
   await act(async () => button("从系统凭据恢复配置").click());
   expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
     change: { action: "recover" },
