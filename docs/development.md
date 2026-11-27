@@ -40,7 +40,7 @@ Linux VPS 可以执行上述公共检查。`cargo test --locked` 默认只检查
 
 包管理、脚本执行和 JavaScript CLI 统一使用 Bun。`bunfig.toml` 的 `run.bun = true` 覆盖 CLI 的 Node shebang，子进程中的 `node` 兼容入口也指向 Bun，不依赖系统 Node。保留 Vite、Vitest、TypeScript、ESLint 和 Prettier；测试使用 `bun run test`，不要用 `bun test` 替代现有 Vitest 配置。临时执行未安装的 CLI 使用 `bunx --bun <cli>`。`@types/node` 仅为构建工具提供兼容 API 类型，不安装或启动 Node runtime。
 
-依赖版本锁定在 `bun.lock`，CI 使用 `bun install --frozen-lockfile`。新增依赖使用 `bun add` / `bun add --dev`，默认保存精确版本。安装后如有脚本被阻止，先用 `bun pm untrusted` 确认具体依赖与必要性，再仅信任所需包；不要统一放开安装脚本。历史验证记录中的 pnpm 命令保留为当时证据，当前开发以本指南为准。
+依赖版本锁定在 `bun.lock`，自动验证使用 `bun install --frozen-lockfile`。新增依赖使用 `bun add` / `bun add --dev`，默认保存精确版本。安装后如有脚本被阻止，先用 `bun pm untrusted` 确认具体依赖与必要性，再仅信任所需包；不要统一放开安装脚本。历史验证记录中的 pnpm 命令保留为当时证据，当前开发以本指南为准。
 
 ```sh
 bun run format
@@ -142,13 +142,13 @@ bun run tauri icon src-tauri/icons/icon.svg --output src-tauri/icons
 
 ## CI 与凭据
 
-PR 的自动 Linux 验证按可信基线选择检查范围，并汇总到 `PR verification gate`。确认当前 HEAD 的检查结果。真实 Windows/macOS 交互另行验收。仓库侧实际门禁能力和管理员设置见 [Workflow 的仓库差异与管理设置](workflow.md#仓库差异与管理设置)。
+取回最新 `origin/main` 后，在包含该基线的干净任务 worktree 运行 `bash scripts/verify-pr.sh origin/main HEAD`，保留当前基线、HEAD、实际验证树与命令结果。脚本按改动范围运行自动检查。GitHub 连接器的自动审查单独记录。Pinora 的日常验证和原生构建均不使用 GitHub Actions。 [本地研发 Workflow](workflow.md#本地检查与自动验证)
 
-原生构建继续由授权人员手动运行 [Check and build](https://github.com/KnowSky404/Pinora/actions/workflows/ci.yml)，并选择要验证的提交对应分支或 tag。先执行完整 Linux 检查，然后运行 Windows x64、macOS Apple Silicon 和 Intel 矩阵。每个原生 job 只构建一次前端产物，用于 Clippy 和打包。Windows 保留主窗口启动检查，构建产物保留 14 天。Intel 交叉目标需要独立 Intel 设备验收。版本准备核对 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 和锁文件，并把发布 tag 指向已完成集成验证的提交。下载指定运行的产物可用 `gh run download RUN_ID -n ARTIFACT_NAME -D DEST`。Release、tag 或构建成功不授予分发权限。
+构建 Windows x64 NSIS 优先使用已有 Windows 环境，也可按 [交叉打包说明](../.agents/skills/pinora-windows-package/references/linux-cross.md) 使用 Linux。构建 macOS Apple Silicon 和 Intel DMG 使用已有 macOS/Xcode 环境。构建与安装启动分别验证。在隔离的 Windows 测试环境退出旧实例后，可将 `CARGO_TARGET_DIR` 指向本次目标目录并运行 `./scripts/desktop-window-smoke.ps1`。版本准备核对 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 和锁文件，并把发布 tag 指向已完成集成验证的提交。 [设备验收清单](risks-and-acceptance.md)
 
-只复用现有系统登录或授权凭据。不提交 `.env`、证书、密钥、私人截图及配置。签名、发布和上传分别按授权执行并记录结果。默认构建无签名、公证或自动更新，系统可能提示 SmartScreen 或 Gatekeeper。未来签名凭据只放 GitHub 受保护发布环境的 secrets。 [发布环境设置](workflow.md#仓库差异与管理设置)
+只复用现有系统登录或授权凭据。不提交 `.env`、证书、密钥、私人截图及配置。签名、发布和上传分别按授权执行并记录结果。签名凭据与本地自动验证隔离，仅进入已授权的受保护发布环境。默认构建无签名、公证或自动更新，系统可能提示 SmartScreen 或 Gatekeeper。
 
-对已授权发布从真实目标回读安装包，核对大小与 SHA-256。保留安装包、校验和、构建及验收记录。验证完成并确认资源闲置后清理任务专属构建、依赖、打包及解包目录、下载副本和已安全合并的临时 worktree。按 [设备验收清单](risks-and-acceptance.md) 记录平台覆盖与限制。
+对已授权发布从真实目标回读安装包，核对大小与 SHA-256。保留安装包、校验和、构建及验收记录。验证完成且资源闲置后清理任务专属构建、依赖、打包及解包目录、下载副本和已安全合并的临时 worktree。
 
 ## v0.2.3 共同路径与入口复测
 
@@ -253,7 +253,7 @@ v0.4.1 的设备日志确认 CSS viewport 不能直接反推 HWND 物理尺寸�
 
 见 [SPEC](specs/editor-text-redaction-v043.md)。文字初始约两个全角字符，按实际字体测量扩宽并按显式换行扩高；点击另一位置直接继续输入。打码提供矩形/椭圆；轮廓颜色和线宽只提示拖动选区，不进入导出像素。该版调整了 OCR 面板布局。当前结果、重试与复制操作位于[独立文字识别结果窗口](specs/capture-user-flow.md#独立文字识别结果窗口)。
 
-从此版本起，发布默认提供 Windows x64 NSIS，以及 macOS Apple Silicon 和 Intel DMG。优先在已有原生环境打包，Linux VPS 可交叉构建 Windows；macOS 需 macOS/Xcode 环境。缺少 Mac 环境时先明确缺口，再按用户选择使用 Mac 或获明确授权的手动 Actions；不自动扩大 CI 授权。发布记录分别注明签名/公证、构建平台与真机验收结果，不能用历史包替代本次源码的包。
+从此版本起，发布默认提供 Windows x64 NSIS，以及 macOS Apple Silicon 和 Intel DMG。优先在已有原生环境打包，Linux VPS 可交叉构建 Windows；macOS 需 macOS/Xcode 环境。缺少 Mac 环境时先明确缺口，再按授权使用已有 Mac 构建。发布记录分别注明签名/公证、构建平台与真机验收结果，不能用历史包替代本次源码的包。
 
 ## Windows UI 元素自动选框
 
