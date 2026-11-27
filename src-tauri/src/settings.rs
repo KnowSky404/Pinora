@@ -53,7 +53,7 @@ impl Default for Runtime {
 
 impl Runtime {
     fn load_annotation_preferences(&mut self, path: PathBuf) {
-        match AnnotationPreferencesStore::load(path.clone()) {
+        match AnnotationPreferencesStore::load(path) {
             Ok((store, preferences)) => {
                 self.annotation_preferences = preferences;
                 self.annotation_preferences_store = Some(store);
@@ -61,8 +61,7 @@ impl Runtime {
             }
             Err(error) => {
                 self.annotation_preferences_error = Some(format!(
-                    "无法读取标注偏好文件 {}：{error}。当前使用默认样式，请修复文件后重启应用。",
-                    path.display()
+                    "无法读取标注偏好文件：{error}。当前使用默认样式，请修复该文件后重启应用。"
                 ));
             }
         }

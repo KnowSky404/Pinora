@@ -200,11 +200,15 @@ pub struct AnnotationPreferencesStore {
 impl AnnotationPreferencesStore {
     pub fn load(path: PathBuf) -> Result<(Self, AnnotationPreferences), String> {
         let style_path = path.with_extension("step-font-style.json");
-        let (base, mut preferences) = SettingsFile::load::<AnnotationPreferences>(path)?;
-        preferences.validate().map_err(str::to_owned)?;
-        let step_font_style = SettingsFile::open(style_path)?;
+        let (base, mut preferences) = SettingsFile::load::<AnnotationPreferences>(path.clone())
+            .map_err(|error| format!("{}：{error}", path.display()))?;
+        preferences
+            .validate()
+            .map_err(|error| format!("{}：{error}", path.display()))?;
+        let style_error = |error| format!("{}：{error}", style_path.display());
+        let step_font_style = SettingsFile::open(style_path.clone()).map_err(style_error)?;
         if step_font_style.existed() {
-            preferences.step_font_style = step_font_style.decode()?;
+            preferences.step_font_style = step_font_style.decode().map_err(style_error)?;
         }
         Ok((
             Self {
@@ -672,7 +676,10 @@ mod tests {
         assert!(store.save(&preferences).is_err());
         assert_eq!(fs::read(&style_path).unwrap(), br#""italic""#);
         assert_eq!(fs::read(&path).unwrap(), br#"{"defaultMenu":"text"}"#);
-        fs::set_permissions(path, original_permissions).unwrap();
+        fs::set_permissions(&path, original_permissions).unwrap();
+        fs::write(&style_path, b"invalid").unwrap();
+        let error = AnnotationPreferencesStore::load(path).err().unwrap();
+        assert!(error.contains(style_path.to_str().unwrap()), "{error}");
     }
 
     #[test]
