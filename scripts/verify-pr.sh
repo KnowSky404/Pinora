@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export GIT_NO_REPLACE_OBJECTS=1
 
 if (( $# < 1 || $# > 2 )); then
   printf 'Usage: bash scripts/verify-pr.sh BASE [HEAD]\n' >&2
@@ -9,6 +10,7 @@ fi
 cd -- "$(git rev-parse --show-toplevel)"
 base=$(git rev-parse --verify --end-of-options "$1^{commit}")
 head=$(git rev-parse --verify --end-of-options "${2:-HEAD}^{commit}")
+tree=$(git rev-parse "${head}^{tree}")
 check_checkout() {
   local checkout status
   checkout=$(git rev-parse --verify HEAD)
@@ -42,9 +44,13 @@ git clone --quiet --shared --no-checkout -c core.autocrlf=false -c core.eol=lf \
 cd -- "$scratch/checkout"
 git checkout --quiet --detach "$head"
 check_checkout
+if [[ $(git rev-parse 'HEAD^{tree}') != "$tree" ]]; then
+  printf 'The verification checkout does not match the selected tree.\n' >&2
+  exit 1
+fi
 
 printf 'Base: %s\nHEAD: %s\nTree: %s\nScope: %s\n' \
-  "$base" "$head" "$(git rev-parse 'HEAD^{tree}')" "$scope"
+  "$base" "$head" "$tree" "$scope"
 
 if [[ $scope != core ]]; then
   bun_version=$(bun --version)
