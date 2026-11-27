@@ -205,6 +205,8 @@ enum StepFontStyleFile {
 struct PendingStepFontStyle {
     previous: FontStyle,
     next: FontStyle,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    previous_legacy: Option<[u8; 32]>,
     expected_legacy: [u8; 32],
 }
 
@@ -215,17 +217,20 @@ impl Default for StepFontStyleFile {
 }
 
 impl StepFontStyleFile {
-    fn style(&self, legacy: Option<&[u8]>) -> FontStyle {
+    fn style(&self, legacy: Option<&[u8]>) -> Result<FontStyle, String> {
         match self {
-            Self::Stable(style) => *style,
-            Self::Pending(pending)
-                if legacy.is_some_and(|bytes| {
-                    <[u8; 32]>::from(Sha256::digest(bytes)) == pending.expected_legacy
-                }) =>
-            {
-                pending.next
+            Self::Stable(style) => Ok(*style),
+            Self::Pending(pending) => {
+                let fingerprint: Option<[u8; 32]> =
+                    legacy.map(|bytes| Sha256::digest(bytes).into());
+                if fingerprint == Some(pending.expected_legacy) {
+                    Ok(pending.next)
+                } else if fingerprint == pending.previous_legacy {
+                    Ok(pending.previous)
+                } else {
+                    Err("标注偏好恢复冲突。主偏好文件与待完成记录不匹配，请先备份两份文件。".into())
+                }
             }
-            Self::Pending(pending) => pending.previous,
         }
     }
 }
@@ -249,7 +254,8 @@ impl AnnotationPreferencesStore {
             preferences.step_font_style = step_font_style
                 .decode::<StepFontStyleFile>()
                 .map_err(style_error)?
-                .style(base.original.as_deref());
+                .style(base.original.as_deref())
+                .map_err(style_error)?;
         }
         Ok((
             Self {
@@ -270,7 +276,7 @@ impl AnnotationPreferencesStore {
             .transpose()?;
         let saved_style = self.step_font_style.decode::<StepFontStyleFile>()?;
         let previous = if self.step_font_style.existed() {
-            saved_style.style(self.base.original.as_deref())
+            saved_style.style(self.base.original.as_deref())?
         } else {
             saved_base.step_font_style
         };
@@ -280,6 +286,11 @@ impl AnnotationPreferencesStore {
             StepFontStyleFile::Pending(PendingStepFontStyle {
                 previous,
                 next,
+                previous_legacy: self
+                    .base
+                    .original
+                    .as_deref()
+                    .map(|bytes| Sha256::digest(bytes).into()),
                 expected_legacy: Sha256::digest(bytes).into(),
             })
         });
@@ -731,6 +742,7 @@ mod tests {
         let pending = StepFontStyleFile::Pending(PendingStepFontStyle {
             previous: FontStyle::Italic,
             next: FontStyle::Bold,
+            previous_legacy: Some(Sha256::digest(old_base).into()),
             expected_legacy: Sha256::digest(&new_base).into(),
         });
         for legacy_was_replaced in [false, true] {
@@ -772,6 +784,48 @@ mod tests {
                 preferences
             );
         }
+    }
+
+    #[test]
+    fn annotation_preferences_retains_both_files_on_recovery_conflict() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("annotation-preferences.json");
+        let style_path = path.with_extension("step-font-style.json");
+        let intended = br#"{"defaultMenu":"step"}"#;
+        let pending = SettingsFile::encode(&StepFontStyleFile::Pending(PendingStepFontStyle {
+            previous: FontStyle::Normal,
+            next: FontStyle::Bold,
+            previous_legacy: None,
+            expected_legacy: Sha256::digest(intended).into(),
+        }))
+        .unwrap();
+        fs::write(&style_path, &pending).unwrap();
+        assert_eq!(
+            AnnotationPreferencesStore::load(path.clone())
+                .unwrap()
+                .1
+                .step_font_style,
+            FontStyle::Normal
+        );
+        fs::write(&path, intended).unwrap();
+        assert_eq!(
+            AnnotationPreferencesStore::load(path.clone())
+                .unwrap()
+                .1
+                .step_font_style,
+            FontStyle::Bold
+        );
+
+        // A downgraded app can write the legacy file without resolving the sidecar.
+        let downgraded_edit = br#"{"defaultMenu":"none"}"#;
+        fs::write(&path, downgraded_edit).unwrap();
+        let error = AnnotationPreferencesStore::load(path.clone())
+            .err()
+            .unwrap();
+        assert!(error.contains("恢复冲突"), "{error}");
+        assert!(error.contains(style_path.to_str().unwrap()), "{error}");
+        assert_eq!(fs::read(&path).unwrap(), downgraded_edit);
+        assert_eq!(fs::read(&style_path).unwrap(), pending);
     }
 
     #[test]
