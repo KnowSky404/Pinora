@@ -163,8 +163,7 @@ function SelectionSession({
     setSubmitted(true);
     void (async () => {
       try {
-        const preferenceFailure = await preferenceSaves.current;
-        if (preferenceFailure && selection) throw preferenceFailure;
+        await preferenceSaves.current;
         await invoke("selection_finish", {
           sessionId: info.sessionId,
           selection,

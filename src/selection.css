@@ -140,6 +140,14 @@
   flex-wrap: nowrap;
   max-width: none;
 }
+.selection-toolbar .annotation-controls button {
+  position: static;
+}
+.image-toolbar.selection-toolbar .annotation-controls .icon-tooltip {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+}
 .selection-toolbar[data-above="true"] .icon-tooltip {
   top: auto;
   bottom: calc(100% + 8px);

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { fontStyles } from "./captureActions";
 import type {
   Annotation,
@@ -23,6 +23,7 @@ export function AnnotationStyleControls({
   fontSize,
   fontStyle,
   disabled,
+  inlineColor = false,
   onChange,
   children,
 }: {
@@ -33,6 +34,7 @@ export function AnnotationStyleControls({
   fontSize: number;
   fontStyle: FontStyle;
   disabled: boolean;
+  inlineColor?: boolean;
   onChange: (
     update: Partial<Annotation>,
     preference?: AnnotationPreferencePatch,
@@ -41,29 +43,68 @@ export function AnnotationStyleControls({
 }) {
   const step = menu === "step";
   const redact = menu === "redact";
+  const [hex, setHex] = useState({ source: color, value: color });
+  if (inlineColor && hex.source !== color)
+    setHex({ source: color, value: color });
+  const colorLabel = redact ? "选区轮廓颜色" : "标注颜色";
+  const changeColor = (value: string) => {
+    onChange(
+      { color: value },
+      redact
+        ? undefined
+        : menu === "text"
+          ? { textColor: value }
+          : step
+            ? { stepColor: value }
+            : { shapeColor: value },
+    );
+  };
+  const commitHex = () => {
+    const value = hex.value.trim().replace(/^#?/, "#").toLowerCase();
+    if (!/^#[\da-f]{6}$/.test(value)) {
+      setHex({ source: color, value: color });
+      return;
+    }
+    setHex({ source: color, value });
+    if (value !== color) changeColor(value);
+  };
   return (
     <div className="annotation-settings">
-      <label title={redact ? "选区轮廓颜色（仅框选时显示）" : "颜色"}>
-        <input
-          type="color"
-          aria-label={redact ? "选区轮廓颜色" : "标注颜色"}
-          value={color}
-          disabled={disabled}
-          onChange={(event) => {
-            const value = event.target.value;
-            onChange(
-              { color: value },
-              redact
-                ? undefined
-                : menu === "text"
-                  ? { textColor: value }
-                  : step
-                    ? { stepColor: value }
-                    : { shapeColor: value },
-            );
-          }}
-        />
-      </label>
+      {inlineColor ? (
+        // Native color panels can take focus away from the selection window.
+        <label title="颜色（六位十六进制，例如 #286447）">
+          <input
+            className="annotation-color-hex"
+            type="text"
+            aria-label={colorLabel}
+            style={{ borderLeftColor: color }}
+            value={hex.value}
+            maxLength={7}
+            spellCheck={false}
+            disabled={disabled}
+            onChange={(event) =>
+              setHex({ source: color, value: event.target.value })
+            }
+            onBlur={commitHex}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                commitHex();
+              }
+            }}
+          />
+        </label>
+      ) : (
+        <label title={redact ? "选区轮廓颜色（仅框选时显示）" : "颜色"}>
+          <input
+            type="color"
+            aria-label={colorLabel}
+            value={color}
+            disabled={disabled}
+            onChange={(event) => changeColor(event.target.value)}
+          />
+        </label>
+      )}
       {(menu === "shape" || redact) && (
         <label title={redact ? "选区轮廓线宽（仅框选时显示）" : "线宽"}>
           <input

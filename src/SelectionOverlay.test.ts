@@ -531,6 +531,32 @@ it("rejects keyboard selections in desktop gaps and supports Escape", async () =
   expect(cancel).toHaveBeenCalledOnce();
 });
 
+it("cancels the selection from a focused numeric style control", async () => {
+  await mount();
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        onPreferenceChange: vi.fn(),
+      }),
+    ),
+  );
+  await pointer("pointerdown", 50, 20);
+  await pointer("pointerup", 150, 70);
+  const widthInput = container.querySelector<HTMLInputElement>(
+    '[aria-label="标注线宽"]',
+  )!;
+  await act(async () => widthInput.focus());
+  expect(document.activeElement).toBe(widthInput);
+  await act(async () =>
+    widthInput.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    ),
+  );
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(confirm).not.toHaveBeenCalled();
+});
+
 it("adjusts reverse cross-screen drags only after left release, rejecting clicks and gaps", async () => {
   await mount();
   await pointer("pointerdown", 50, 20);

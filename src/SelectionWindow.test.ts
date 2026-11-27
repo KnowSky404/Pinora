@@ -224,41 +224,55 @@ it.each([
       .querySelector('.selection-toolbar [role="group"]')
       ?.getAttribute("aria-label"),
   ).toBe(menu);
+  const lineWidth = () =>
+    container.querySelector<HTMLInputElement>('[aria-label="标注线宽"]')!;
+  const setInput = (input: HTMLInputElement, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
   if (action === "ellipse") {
-    const lineWidth = () =>
-      container.querySelector<HTMLInputElement>('[aria-label="标注线宽"]')!;
-    const setWidth = (width: string) =>
-      act(async () => {
-        const input = lineWidth();
-        Object.getOwnPropertyDescriptor(
-          HTMLInputElement.prototype,
-          "value",
-        )!.set!.call(input, width);
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-    const pickShape = () =>
+    const color = container.querySelector<HTMLInputElement>(
+      '[aria-label="标注颜色"]',
+    )!;
+    const enterColor = () =>
       act(async () =>
-        container
-          .querySelector<HTMLButtonElement>('[aria-label="椭圆"]')!
-          .click(),
+        color.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+        ),
       );
-    expect(
-      container.querySelector<HTMLInputElement>('[aria-label="标注颜色"]')
-        ?.value,
-    ).toBe("#445566");
+    expect(color.type).toBe("text");
+    expect(color.value).toBe("#445566");
+    await setInput(color, "#invalid");
+    await enterColor();
+    expect(color.value).toBe("#445566");
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "save_annotation_preferences",
+      expect.anything(),
+    );
+    await setInput(color, "FFFFFF");
+    await enterColor();
+    expect(native.invoke).toHaveBeenCalledWith("save_annotation_preferences", {
+      sessionId: 7,
+      updates: [{ shapeColor: "#ffffff" }],
+    });
+    await act(async () => completeSave());
+    expect(color.value).toBe("#ffffff");
     expect(lineWidth().value).toBe("8");
     await act(async () => {
-      for (const key of ["ArrowUp", "Enter", "Escape"])
+      for (const key of ["ArrowUp", "Enter"])
         lineWidth().dispatchEvent(
           new KeyboardEvent("keydown", { key, bubbles: true }),
         );
     });
-    await setWidth("11");
+    await setInput(lineWidth(), "11");
     expect(native.invoke).toHaveBeenCalledWith("save_annotation_preferences", {
       sessionId: 7,
       updates: [{ lineWidth: 11 }],
     });
-    await pickShape();
     expect(native.invoke).not.toHaveBeenCalledWith(
       "selection_finish",
       expect.anything(),
@@ -266,7 +280,7 @@ it.each([
     await act(async () => failSave("设置文件无法写入"));
     expect(container.textContent).toContain("无法保存标注偏好");
     expect(lineWidth().value).toBe("8");
-    await setWidth("13");
+    await setInput(lineWidth(), "13");
     await act(async () => completeSave());
     expect(lineWidth().value).toBe("13");
     expect(native.invoke).not.toHaveBeenCalledWith(
@@ -274,6 +288,7 @@ it.each([
       expect.anything(),
     );
   }
+  if (!action) await setInput(lineWidth(), "12");
   await act(async () => {
     const tool = container.querySelector<HTMLButtonElement>(
       `[aria-label="${label}"]`,
@@ -281,6 +296,16 @@ it.each([
     tool.click();
     tool.click();
   });
+  if (!action) {
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "selection_finish",
+      expect.anything(),
+    );
+    await act(async () => failSave("设置文件无法写入"));
+    expect(
+      container.querySelector<HTMLElement>('[role="alert"]')?.textContent,
+    ).toContain("无法保存标注偏好");
+  }
   expect(
     native.invoke.mock.calls.filter(
       ([command]) => command === "selection_finish",
@@ -306,7 +331,7 @@ it.each([
     container.querySelector("#selection-cutout rect[fill=black]"),
   ).toBeNull();
   expect(container.querySelector<HTMLElement>(".selection-help")?.hidden).toBe(
-    true,
+    !!action,
   );
   expect(container.querySelector(".selection-toolbar")).toBeNull();
   if (action) {

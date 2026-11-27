@@ -277,8 +277,10 @@ export function SelectionOverlay({
       ) / cssScale;
     if (x || y) shiftedHit = { x, y };
   }
+  // Only the step row needs extra space for an inline hex color field.
+  const preferredToolbarWidth = stepMenu ? 416 : CAPTURE_TOOLBAR_LENGTH;
   const toolbarWidth = Math.min(
-    CAPTURE_TOOLBAR_LENGTH,
+    preferredToolbarWidth,
     (toolbarDisplay?.width ?? desktop.width) / cssScale,
   );
   // A row contains 26px buttons with 2px gaps and 10px of horizontal padding/borders.
@@ -286,7 +288,7 @@ export function SelectionOverlay({
   const toolbarHeight =
     28 * Math.ceil(toolbarButtonCount / buttonsPerRow) +
     8 +
-    (submenu.length ? (toolbarWidth < CAPTURE_TOOLBAR_LENGTH ? 36 : 28) : 0);
+    (submenu.length ? (toolbarWidth < preferredToolbarWidth ? 36 : 28) : 0);
   const toolbarOffset = toolbarHeight + 6;
   const toolbarBelow =
     selection &&
@@ -453,8 +455,8 @@ export function SelectionOverlay({
     dragPointer.current = null;
     adjustment.current = null;
     update({ ...current.current, dragging: false });
-    surface.current?.focus();
     onCancel();
+    surface.current?.focus();
   }
 
   function selectCandidate(candidate: DesktopRect | undefined) {
@@ -752,8 +754,8 @@ export function SelectionOverlay({
         if (locked || (current.current.dragging && event.key !== "Escape"))
           return;
         if (
-          event.target instanceof HTMLInputElement ||
-          event.target instanceof HTMLSelectElement
+          event.target instanceof HTMLSelectElement ||
+          (event.target instanceof HTMLInputElement && event.key !== "Escape")
         )
           return;
         if (event.key === "Enter" && event.repeat) {
@@ -854,7 +856,7 @@ export function SelectionOverlay({
       </svg>
       <div
         id="selection-help"
-        hidden={locked}
+        hidden={locked && !error}
         className="selection-help"
         style={{
           left: `calc(${helpLeft} + 16px)`,
@@ -862,11 +864,12 @@ export function SelectionOverlay({
           maxWidth: `calc(${(helpDisplay.width / desktop.width) * 100}% - 32px)`,
         }}
       >
-        {state.adjusting
-          ? "拖动边缘或四角调整大小，拖动框内或用方向键移动选区，拖动框外重选。Enter 完成截图，Esc 取消。"
-          : detectElements
-            ? "拖动框选，或单击选中元素/窗口。滚轮或 1/2 切换层级，Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"
-            : "拖动框选，或单击选中窗口。Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"}
+        {!locked &&
+          (state.adjusting
+            ? "拖动边缘或四角调整大小，拖动框内或用方向键移动选区，拖动框外重选。Enter 完成截图，Esc 取消。"
+            : detectElements
+              ? "拖动框选，或单击选中元素/窗口。滚轮或 1/2 切换层级，Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"
+              : "拖动框选，或单击选中窗口。Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。")}
         {error && (
           <p className="selection-error" role="alert">
             {error}
@@ -999,6 +1002,7 @@ export function SelectionOverlay({
                 {defaultAnnotationMenu !== "redact" && (
                   <AnnotationStyleControls
                     menu={defaultAnnotationMenu}
+                    inlineColor
                     color={
                       stepMenu
                         ? annotationPreferences.stepColor

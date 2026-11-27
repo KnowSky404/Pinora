@@ -28,6 +28,7 @@ body:has(.image-window) {
   display: block;
 }
 .image-controls {
+  position: relative;
   flex: 0 0 36px;
   min-width: 0;
   min-height: 0;
@@ -100,6 +101,11 @@ body:has(.image-window) {
 .annotation-tools button:focus-visible .icon-tooltip {
   display: block;
 }
+.image-toolbar:has(button:focus-visible)
+  button:hover:not(:focus-visible)
+  .icon-tooltip {
+  display: none;
+}
 .image-toolbar button:first-child .icon-tooltip {
   left: 0;
   transform: none;
@@ -109,7 +115,7 @@ body:has(.image-window) {
   right: 0;
   transform: none;
 }
-.image-controls.vertical .icon-tooltip {
+.image-controls.vertical .image-toolbar .icon-tooltip {
   top: 50%;
   left: auto;
   right: calc(100% + 8px);
@@ -204,6 +210,13 @@ body:has(.image-window) {
 .annotation-settings label > input[type="color"] {
   width: 28px;
   padding: 1px;
+}
+.annotation-settings label > input.annotation-color-hex {
+  width: 64px;
+  border-left-width: 9px;
+  padding-inline: 3px;
+  font-family: monospace;
+  user-select: text;
 }
 .annotation-settings select {
   max-width: 94px;
@@ -342,6 +355,15 @@ body:has(.image-window) {
     padding-bottom: 0;
     scrollbar-width: thin;
   }
+  /* Anchor labels to the outer controls so the scroll area cannot clip them. */
+  .image-controls.horizontal .image-toolbar button {
+    position: static;
+  }
+  .image-controls.horizontal .image-toolbar button .icon-tooltip {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
 }
 @media (max-height: 333px) {
   .image-controls.vertical .image-toolbar {
@@ -349,6 +371,9 @@ body:has(.image-window) {
     overflow-y: auto;
     padding-right: 0;
     scrollbar-width: thin;
+  }
+  .image-controls.vertical .image-toolbar button {
+    position: static;
   }
 }
 
