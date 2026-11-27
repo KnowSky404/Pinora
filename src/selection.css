@@ -148,7 +148,10 @@
   right: auto;
   transform: translateX(-50%);
 }
-.selection-toolbar[data-above="true"] .icon-tooltip {
+.selection-toolbar .icon-tooltip {
+  line-height: 18px;
+}
+.selection-toolbar[data-tooltip-above="true"] .icon-tooltip {
   top: auto;
   bottom: calc(100% + 8px);
 }

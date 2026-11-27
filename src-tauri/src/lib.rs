@@ -237,6 +237,7 @@ async fn capture_region(
             .lock()
             .map_err(|_| "Preview state unavailable")?
             .replace(image.clone());
+        let mut preference_warning = None;
         let prepared = match action {
             Some(action) => image_window::prepare_editor(
                 &app,
@@ -248,9 +249,7 @@ async fn capture_region(
             )
             .map(|()| None),
             None => {
-                if let Some(handoff) = annotation_handoff {
-                    let _ = app.emit_to("main", "pinora://window-error", handoff.warning);
-                }
+                preference_warning = annotation_handoff.map(|handoff| handoff.warning);
                 image_window::finish_region_capture(&app, bounds).map(Some)
             }
         };
@@ -298,18 +297,25 @@ async fn capture_region(
                 *failed = Some((revision, Arc::downgrade(&image)));
             }
             diagnostics::record("clipboard.auto_copy.failed");
+        }
+        if copy_failed || preference_warning.is_some() {
             let _ = window
                 .unminimize()
                 .and_then(|()| window.show())
                 .and_then(|()| window.set_focus());
+        }
+        if copy_failed {
             let _ = app.emit_to("main", "pinora://capture-copy-failed", revision.to_string());
         }
         if action.is_none() && image_window::editor_load_peak(&image).is_err() {
-            let _ = app.emit_to(
-                "main",
-                "pinora://window-error",
-                "截图过大，无法在编辑器中打开。可在主窗口选择「保存截图为 PNG」。",
-            );
+            let message = "截图过大，无法在编辑器中打开。可在主窗口选择「保存截图为 PNG」。";
+            preference_warning = Some(match preference_warning {
+                Some(warning) => format!("{warning}\n{message}"),
+                None => message.to_owned(),
+            });
+        }
+        if let Some(warning) = preference_warning {
+            let _ = app.emit_to("main", "pinora://window-error", warning);
         }
         recent::captured(&app, image);
         trace.finish("capture.completed");

@@ -1078,6 +1078,12 @@ it("rejects oversized step placements and resizes without discarding valid marks
   expect(warning()).toContain("请减小字号");
   expect(operations()).toEqual([]);
 
+  await setStepSize("1");
+  expect(
+    settings.querySelector<HTMLInputElement>('[aria-label="步骤标记大小"]')
+      ?.value,
+  ).toBe("1");
+  expect(onPreferencesChange).not.toHaveBeenCalled();
   await setStepSize("12");
   await pointer("pointerdown", 40, 10);
   await pointer("pointerup", 40, 10);

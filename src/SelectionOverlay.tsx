@@ -290,6 +290,7 @@ export function SelectionOverlay({
     8 +
     (submenu.length ? (toolbarWidth < preferredToolbarWidth ? 36 : 28) : 0);
   const toolbarOffset = toolbarHeight + 6;
+  const tooltipClearance = 34; // The 26px tooltip and its 8px gap.
   const toolbarBelow =
     selection &&
     toolbarDisplay &&
@@ -943,7 +944,12 @@ export function SelectionOverlay({
             className="selection-toolbar image-toolbar"
             role="toolbar"
             aria-label="选区操作栏"
-            data-above={!toolbarBelow && !toolbarInsetY}
+            data-tooltip-above={
+              !toolbarBelow &&
+              !toolbarInsetY &&
+              selection.y - toolbarDisplay.y >=
+                (toolbarOffset + tooltipClearance) * cssScale
+            }
             onPointerDown={(event) => event.stopPropagation()}
             style={
               {

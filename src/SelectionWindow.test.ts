@@ -246,9 +246,34 @@ it.each([
       "save_annotation_preferences",
       expect.anything(),
     );
+    await act(async () => color.focus());
     await setInput(color, "FFFFFF");
-    await enterColor();
-    expect(color.value).toBe("#ffffff");
+    expect(color.value).toBe("FFFFFF");
+    await act(async () => {
+      surface.dispatchEvent(
+        new MouseEvent("pointerdown", {
+          button: 0,
+          clientX: 50,
+          clientY: 50,
+          bubbles: true,
+        }),
+      );
+    });
+    expect(container.querySelector(".selection-toolbar")).toBeNull();
+    await act(async () => {
+      surface.dispatchEvent(
+        new MouseEvent("pointerup", {
+          button: 0,
+          clientX: 50,
+          clientY: 50,
+          bubbles: true,
+        }),
+      );
+    });
+    expect(
+      container.querySelector<HTMLInputElement>('[aria-label="标注颜色"]')
+        ?.value,
+    ).toBe("#ffffff");
     expect(lineWidth().value).toBe("8");
     await act(async () => {
       for (const key of ["ArrowUp", "Enter"])

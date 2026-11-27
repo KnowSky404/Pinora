@@ -15,6 +15,60 @@ const FONTS = [
   "monospace",
 ];
 
+function AnnotationNumberInput({
+  label,
+  value,
+  min,
+  max,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  disabled: boolean;
+  onChange: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState<{ source: number; text: string } | null>(
+    null,
+  );
+  const commit = (number: number) => {
+    setDraft(null);
+    if (!Number.isFinite(number)) return;
+    const next = Math.max(min, Math.min(max, Math.round(number)));
+    if (next !== value) onChange(next);
+  };
+  return (
+    <input
+      type="number"
+      aria-label={label}
+      min={min}
+      max={max}
+      value={draft?.source === value ? draft.text : value}
+      disabled={disabled}
+      onChange={(event) => {
+        const { value: text, valueAsNumber } = event.currentTarget;
+        if (
+          Number.isInteger(valueAsNumber) &&
+          valueAsNumber >= min &&
+          valueAsNumber <= max
+        ) {
+          setDraft(null);
+          if (valueAsNumber !== value) onChange(valueAsNumber);
+        } else setDraft({ source: value, text });
+      }}
+      onBlur={(event) => commit(event.currentTarget.valueAsNumber)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          commit(event.currentTarget.valueAsNumber);
+        }
+      }}
+    />
+  );
+}
+
 export function AnnotationStyleControls({
   menu,
   color,
@@ -59,15 +113,13 @@ export function AnnotationStyleControls({
             : { shapeColor: value },
     );
   };
-  const commitHex = () => {
-    const value = hex.value.trim().replace(/^#?/, "#").toLowerCase();
-    if (!/^#[\da-f]{6}$/.test(value)) {
-      setHex({ source: color, value: color });
-      return;
-    }
-    setHex({ source: color, value });
-    if (value !== color) changeColor(value);
+  const editHex = (text: string) => {
+    const value = `#${text.trim().replace(/^#/, "")}`.toLowerCase();
+    const complete = /^#[\da-f]{6}$/.test(value);
+    setHex({ source: complete ? value : color, value: text });
+    if (complete && value !== color) changeColor(value);
   };
+  const normalizeHex = () => setHex({ source: color, value: color });
   return (
     <div className="annotation-settings">
       {inlineColor ? (
@@ -82,14 +134,12 @@ export function AnnotationStyleControls({
             maxLength={7}
             spellCheck={false}
             disabled={disabled}
-            onChange={(event) =>
-              setHex({ source: color, value: event.target.value })
-            }
-            onBlur={commitHex}
+            onChange={(event) => editHex(event.target.value)}
+            onBlur={normalizeHex}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                 event.preventDefault();
-                commitHex();
+                normalizeHex();
               }
             }}
           />
@@ -107,18 +157,13 @@ export function AnnotationStyleControls({
       )}
       {(menu === "shape" || redact) && (
         <label title={redact ? "选区轮廓线宽（仅框选时显示）" : "线宽"}>
-          <input
-            type="number"
-            aria-label={redact ? "选区轮廓线宽" : "标注线宽"}
+          <AnnotationNumberInput
+            label={redact ? "选区轮廓线宽" : "标注线宽"}
             min={1}
             max={64}
             value={lineWidth}
             disabled={disabled}
-            onChange={(event) => {
-              const value = Math.max(
-                1,
-                Math.min(64, Math.round(Number(event.target.value)) || 1),
-              );
+            onChange={(value) => {
               onChange(
                 { lineWidth: value },
                 redact ? undefined : { lineWidth: value },
@@ -148,18 +193,13 @@ export function AnnotationStyleControls({
             </select>
           </label>
           <label title="字号">
-            <input
-              type="number"
-              aria-label={step ? "步骤标记大小" : "标注字号"}
+            <AnnotationNumberInput
+              label={step ? "步骤标记大小" : "标注字号"}
               min={8}
               max={256}
               value={fontSize}
               disabled={disabled}
-              onChange={(event) => {
-                const value = Math.max(
-                  8,
-                  Math.min(256, Math.round(Number(event.target.value)) || 8),
-                );
+              onChange={(value) => {
                 onChange(
                   { fontSize: value },
                   step ? { stepFontSize: value } : { fontSize: value },
