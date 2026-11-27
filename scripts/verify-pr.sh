@@ -10,7 +10,10 @@ cd -- "$(git rev-parse --show-toplevel)"
 base=$(git rev-parse --verify --end-of-options "$1^{commit}")
 head=$(git rev-parse --verify --end-of-options "${2:-HEAD}^{commit}")
 check_checkout() {
-  if [[ $(git rev-parse HEAD) != "$head" || -n $(git status --porcelain) ]]; then
+  local checkout status
+  checkout=$(git rev-parse --verify HEAD)
+  status=$(git status --porcelain=v1 --untracked-files=all)
+  if [[ $checkout != "$head" || -n $status ]]; then
     printf 'Verify the requested HEAD in a clean task worktree.\n' >&2
     exit 1
   fi
@@ -53,10 +56,15 @@ if [[ $scope == frontend || $scope == all ]]; then
   bun run build
 fi
 if [[ $scope == core || $scope == all ]]; then
-  rustc --version
-  cargo fmt --all -- --check
-  cargo clippy -p pinora-core --locked --all-targets -- -D warnings
-  cargo test -p pinora-core --locked
+  rust_toolchain=$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust-toolchain.toml)
+  if [[ ! $rust_toolchain =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf 'Pin an exact Rust version in rust-toolchain.toml.\n' >&2
+    exit 1
+  fi
+  rustc +"$rust_toolchain" --version
+  cargo +"$rust_toolchain" fmt --all -- --check
+  cargo +"$rust_toolchain" clippy -p pinora-core --locked --all-targets -- -D warnings
+  cargo +"$rust_toolchain" test -p pinora-core --locked
 fi
 if [[ $scope == all ]]; then
   bash scripts/test-pr-check-scope.sh

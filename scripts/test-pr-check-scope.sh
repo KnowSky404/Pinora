@@ -76,4 +76,12 @@ expect_scope all "$base"
 expect_scope all unknown
 expect_scope all 0000000000000000000000000000000000000000 2>/dev/null
 
+printf 'uncommitted fixture' > src/local.test.ts
+if result=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=status.showUntrackedFiles \
+  GIT_CONFIG_VALUE_0=no bash "${classifier%/*}/verify-pr.sh" main HEAD 2>&1); then
+  printf 'Local verification accepted untracked test inputs.\n' >&2
+  exit 1
+fi
+[[ $result == *"clean task worktree"* ]]
+
 printf 'PR scope checks passed.\n'
