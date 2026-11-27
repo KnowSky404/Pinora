@@ -21,6 +21,12 @@
 
 旧的 Windows/macOS 矩阵保留为单独授权的手动任务。浏览器 mock、Linux 公共 Rust、Windows 交叉编译、Actions 原生 runner、实际 Windows/macOS 安装交互各有自己的证据。PR 代码只能在隔离、最小权限的 runner 上运行。发布凭据、真实数据和生产绑定不进入该流程。
 
+### 基线变化
+
+直接创建目标为 `main` 的 PR。修改标题、描述、草稿状态或目标分支本身不启动 CI，避免重复验证同一提交。若误选目标，保留原功能分支和提交，用正确目标创建替代 PR 并关联原记录。核对替代 PR 后关闭旧 PR。
+
+合并前核对 PR 的 HEAD、当前 `origin/main` 和验证摘要中的 HEAD、base、merge tree。若 `main` 前移使测试输入失效，在干净的任务分支运行 `git fetch origin main` 和 `git merge origin/main`。解决实际冲突，验证合并结果后用 `git push origin HEAD:refs/heads/<任务分支>` 推送。等待 `synchronize` 生成的新门禁，并核对新 base。重跑旧 Actions 运行仍检验原事件。若 GitHub 无法安全 rebase 合并，从新 `origin/main` 建替代任务分支并转移任务提交，保留旧历史供核对。
+
 ## 审查取舍
 
 P0/P1 阻塞。P2 要结合明确验收和影响判断。P3 和普通建议一般可记录后续。找到既存问题时说明它是否由当前改动引入或加重，避免把无关范围混入当前任务。有效发现要有复现或明确的代码路径和用户影响。记录已修复的证据、误报依据和延期理由。
