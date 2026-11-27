@@ -37,7 +37,8 @@ case "$scope" in
   *) printf 'Invalid verification scope: %s\n' "$scope" >&2; exit 1 ;;
 esac
 
-git clone --quiet --shared --no-checkout -- "$PWD" "$scratch/checkout"
+git clone --quiet --shared --no-checkout -c core.autocrlf=false -c core.eol=lf \
+  -- "$PWD" "$scratch/checkout"
 cd -- "$scratch/checkout"
 git checkout --quiet --detach "$head"
 check_checkout

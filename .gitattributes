@@ -1,0 +1,3 @@
+/.bun-version text eol=lf
+/rust-toolchain.toml text eol=lf
+/scripts/*.sh text eol=lf
