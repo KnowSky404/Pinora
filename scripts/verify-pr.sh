@@ -39,11 +39,17 @@ case "$scope" in
   *) printf 'Invalid verification scope: %s\n' "$scope" >&2; exit 1 ;;
 esac
 
-git clone --quiet --shared --no-checkout -c core.autocrlf=false -c core.eol=lf \
+git clone --quiet --shared --no-checkout --template= \
+  -c core.autocrlf=false -c core.eol=lf -c "core.hooksPath=$scratch/no-hooks" \
   -- "$PWD" "$scratch/checkout"
 cd -- "$scratch/checkout"
 git checkout --quiet --detach "$head"
 check_checkout
+ignored=$(git ls-files --others --ignored --exclude-standard)
+if [[ -n $ignored ]]; then
+  printf 'Verification checkout contains ignored inputs before checks.\n' >&2
+  exit 1
+fi
 if [[ $(git rev-parse 'HEAD^{tree}') != "$tree" ]]; then
   printf 'The verification checkout does not match the selected tree.\n' >&2
   exit 1
