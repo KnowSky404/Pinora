@@ -27,7 +27,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run format:check
       - run: bun run lint
-      - run: bun run typecheck
       - run: bun run test
       - run: bun run build
       - run: cargo fmt --all -- --check
@@ -66,9 +65,8 @@ jobs:
           targets: ${{ matrix.target }}
           components: clippy
       - run: bun install --frozen-lockfile
-      - run: bun run build
-      - run: cargo clippy -p pinora --locked --target ${{ matrix.target }} --all-targets -- -D warnings
       - run: bun run tauri build --ci --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} -- --locked
+      - run: cargo clippy -p pinora --locked --target ${{ matrix.target }} --all-targets -- -D warnings
       - name: Verify Windows main window starts
         if: runner.os == 'Windows'
         shell: pwsh

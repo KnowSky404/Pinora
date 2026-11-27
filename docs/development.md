@@ -20,7 +20,7 @@
 
 ## 公共检查
 
-使用 [.bun-version](../.bun-version) 和 [rust-toolchain.toml](../rust-toolchain.toml) 固定的 Bun 与 Rust 工具链。按改动选择最小验证范围，例如用 `bun run test src/SelectionOverlay.test.ts` 验证选区交互，或用 `cargo test -p pinora-core --locked <测试名>` 验证一个 Rust 场景。纯文档改动检查格式和链接。仅在改动涉及共享核心、配置迁移、影响范围难以确定或用户要求时扩展回归。下列命令供选择。
+使用 [.bun-version](../.bun-version) 和 [rust-toolchain.toml](../rust-toolchain.toml) 固定的 Bun 与 Rust 工具链。按改动选择最小验证范围，例如用 `bun run test src/SelectionOverlay.test.ts` 验证选区交互，或用 `cargo test -p pinora-core --locked <测试名>` 验证一个 Rust 场景。纯文档改动检查格式和链接。按 [风险与门禁](../AGENTS.md#风险与门禁) 判断是否扩展回归。下列命令按场景选用。`bun run build` 已包含 TypeScript 检查，验证构建时无需另跑相同的 `bun run typecheck`。
 
 ```sh
 bun install --frozen-lockfile
@@ -51,15 +51,14 @@ ss -lntp 'sport = :1420'
 
 开发服务器监听 `::` 的 1420 端口。通过远程主机名预览时，在启动前将 `PINORA_DEV_HOST` 设置为浏览器使用的主机名。
 
-按工作负载选择存储：子进程临时目录、浏览器 profile/socket 优先使用本地私有目录；截图、导出日志、安装包和保留证据使用远程挂载存储。本 VPS 的任务 worktree 与构建输出按根目录约束放在任务专属远程目录，复用既有工具/依赖路径，不搬迁现有配置或凭据。示例（先确认 mount 和空间，目录由调用者创建）：
+按工作负载选择存储：子进程临时目录、浏览器 profile/socket 优先使用本地私有目录；截图、导出日志、安装包和保留证据使用远程挂载存储。活跃 worktree、依赖和构建输出优先用本地任务专属目录，复用既有工具路径。使用远程挂载写入大型保留证据前核验挂载、空间和 I/O。目录由调用者创建。
 
 ```sh
 export TMPDIR="$(mktemp -d /tmp/pinora-dev.XXXXXXXX)"
 export TMP="$TMPDIR" TEMP="$TMPDIR"
-export CARGO_TARGET_DIR=/path/to/mounted/pinora-target
-export BUN_INSTALL_CACHE_DIR=/path/to/mounted/bun-cache
+export CARGO_TARGET_DIR="$TMPDIR/target"
 bun install --frozen-lockfile
-bun run build --outDir /path/to/mounted/pinora-dist
+bun run build --outDir "$TMPDIR/dist"
 ```
 
 原生打包时 Tauri 的 `frontendDist` 必须指向实际 Vite 输出。普通工作站/CI 使用默认 `dist/`，不要提交生成目录。如当前环境需要将依赖安装到远程目录，可在挂载目录的独立安装目录复制 `package.json`、`bun.lock` 和 `bunfig.toml`，执行 `bun install --frozen-lockfile --backend=copyfile`，再将项目的 `node_modules` 链接到该目录。`copyfile` 避免 NFS 的硬链接限制。不要把依赖复制回本地；不搬迁全局凭据、已有工具或应用数据。
@@ -139,23 +138,17 @@ bun run tauri icon src-tauri/icons/icon.svg --output src-tauri/icons
 
 ## 开发与交付流程
 
-所有仓库变更遵循根目录 [AGENTS.md](../AGENTS.md)：独立 worktree 与功能分支开发，必要验证和原子提交，每次推送或创建 PR 前完成本地 `/review` 并解决问题。PR 仅等待自动触发的 Codex 机器人审查；确认未自动触发时记录 `not_triggered`，满足其余条件后直接 rebase 合并。禁止手动召唤机器人；合并后核验结果并清理本任务分支和 worktree。具体门禁和异常处理以 `AGENTS.md` 为准。
+仓库约束见 [AGENTS.md](../AGENTS.md)，风险分级、审查收敛、候选复用和完成标准见 [Pinora 研发 Workflow](workflow.md)。从新任务建立独立 worktree。开始和续接时核对实际基线、风险、授权及剩余验收工作。
 
 ## CI 与凭据
 
-为减少私有仓库 Actions 分钟消耗，push、PR、tag、Release 和定时任务均不自动运行 CI，提交前按改动执行必要的 [本地检查](#公共检查)。原生行为需要在对应 Windows/macOS 设备验收，并与交叉构建结果分别记录。仅在用户明确授权运行 CI 后，手动运行 [Check and build](https://github.com/KnowSky404/Pinora/actions/workflows/ci.yml)，并选择要验证的分支或 tag。
+PR 的自动 Linux 验证按可信基线选择检查范围，并汇总到 `PR verification gate`。确认当前 HEAD 的检查结果。真实 Windows/macOS 交互另行验收。仓库侧实际门禁能力和管理员设置见 [Workflow 的仓库差异与管理设置](workflow.md#仓库差异与管理设置)。
 
-workflow 仅保留 `workflow_dispatch`，没有自动入口；创建 tag 或 Release 不会启动 CI。版本可以在本地构建验证后按授权单独发布。准备版本时，先完成本地检查并核对 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 及锁文件中的版本，再将 tag 指向已验证的提交并推送。workflow 仍先执行 Linux 检查，成功后才运行三个原生构建、Windows 主窗口 smoke test 和安装包上传；不会创建 Release 或自动分发，Artifacts 保留 14 天。
+原生构建继续由授权人员手动运行 [Check and build](https://github.com/KnowSky404/Pinora/actions/workflows/ci.yml)，并选择要验证的提交对应分支或 tag。先执行完整 Linux 检查，然后运行 Windows x64、macOS Apple Silicon 和 Intel 矩阵。每个原生 job 只构建一次前端产物，用于 Clippy 和打包。Windows 保留主窗口启动检查，构建产物保留 14 天。Intel 交叉目标需要独立 Intel 设备验收。版本准备核对 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 和锁文件，并把发布 tag 指向已完成集成验证的提交。下载指定运行的产物可用 `gh run download RUN_ID -n ARTIFACT_NAME -D DEST`。Release、tag 或构建成功不授予分发权限。
 
-`.github/workflows/ci.yml` 固定 Bun、Rust、runner 系列及 action SHA。Linux 不构建桌面依赖；Windows/macOS 执行 native clippy 和 Tauri bundle，使用 `--locked`。Intel 通过 macOS runner 编译 x86_64 target，不因此宣称在 Intel 硬件运行过。Hosted runner 镜像与 OS SDK 会随供应商更新，不承诺二进制逐字节一致。
+只复用现有系统登录或授权凭据。不提交 `.env`、证书、密钥、私人截图及配置。签名、发布和上传分别按授权执行并记录结果。未来签名凭据只放 GitHub Secrets，与 PR CI 隔离。默认构建无签名、公证或自动更新，系统可能提示 SmartScreen 或 Gatekeeper。
 
-PR 合并规则不能要求这些仅在获明确授权后手动运行的检查：`Linux public logic`、`x86_64-pc-windows-msvc`、`aarch64-apple-darwin`、`x86_64-apple-darwin`，也不能强制要求 `Check and build` workflow。若以后启用分支保护或 rulesets，只移除相应 CI 必需依赖，保留其他保护规则。2026-11-10 查询：唯一分支 `main` 的 `protected` 为 `false`；GraphQL 返回 branch protection rules 和包含父级的 rulesets 均为 0。REST 保护接口因当前私有仓库套餐返回需升级 GitHub Pro，无需更改远端规则。
-
-推送前检查 `git diff --check`、改动相关的本地验证与敏感文件，并完成本地 Codex review；保持原子 Conventional Commit。不提交 `.env`、证书、密钥、个人截图；已有登录用于 GitHub 操作，不复制到项目。未来签名凭据只放 GitHub Secrets。默认构建未配置签名、公证或自动更新。内部安装包可能触发 Windows SmartScreen 或 macOS Gatekeeper。
-
-通过 `gh run list --workflow ci.yml` 查看运行，再使用 `gh run view RUN_ID` 和 `gh run download RUN_ID -n ARTIFACT_NAME -D DEST` 获取内部包。不要用未经验证的旧运行给新提交背书。真机验收按 [验收清单](risks-and-acceptance.md) 记录 OS、版本、提交、屏幕组合及结果，避免提交包含私人内容的截图。
-
-发布上传后，从 Release 下载本次安装包并核对大小和 SHA-256。校验一致后，清理本次专属的 Cargo 构建目录、前端构建和依赖副本、NSIS 打包及解包目录、下载副本与临时 checkout。保留最终安装包、校验和、构建报告及验证日志；共享依赖缓存与交叉工具继续复用。
+对已授权发布从真实目标回读安装包，核对大小与 SHA-256。保留安装包、校验和、构建及验收记录。验证完成并确认资源闲置后清理任务专属构建、依赖、打包及解包目录、下载副本和已安全合并的临时 worktree。按 [设备验收清单](risks-and-acceptance.md) 记录平台覆盖与限制。
 
 ## v0.2.3 共同路径与入口复测
 
