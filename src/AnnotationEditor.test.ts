@@ -763,7 +763,7 @@ it("shows rectangle or ellipse redaction outlines only while dragging and persis
   context.putImageData = vi.fn();
   await render();
   await act(async () => button("打码").click());
-  expect(button("马赛克")).toBeNull();
+  expect(button("马赛克").getAttribute("aria-pressed")).toBe("true");
   for (const shape of ["rectangle", "ellipse"] as const) {
     await act(async () =>
       button(shape === "ellipse" ? "打码椭圆" : "打码方框").click(),
@@ -841,6 +841,8 @@ it.each([
 
 it.each([
   ["shape", "方框"],
+  ["text", "粗体"],
+  ["step", "A B C"],
   ["redact", "模糊"],
 ] as const)(
   "authorizes an explicit choice in the passive %s menu before drawing",
@@ -904,10 +906,9 @@ it("activates the default step menu on click and preserves numbering through und
     stepFontSize: 20,
   };
   await render([], { preferences, onPreferencesChange });
-  const preset = settings.querySelector<HTMLSelectElement>(
-    '[aria-label="编号样式"]',
-  )!;
-  expect(preset.value).toBe("circled");
+  const circled = button("① ② ③");
+  const roman = button("Ⅰ Ⅱ Ⅲ");
+  expect(circled.getAttribute("aria-pressed")).toBe("true");
   expect(host.querySelector("canvas")!.hidden).toBe(true);
   expect(native.invoke).not.toHaveBeenCalled();
   await act(async () => button("步骤标记").click());
@@ -927,12 +928,9 @@ it("activates the default step menu on click and preserves numbering through und
   await act(async () => button("重做标注").click());
   expect(numbers()).toEqual([1, 2]);
   await act(async () => button("撤销标注").click());
-  await act(async () => {
-    preset.value = "roman";
-    preset.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await act(async () => roman.click());
   expect(onPreferencesChange).toHaveBeenCalledWith({ stepStyle: "roman" });
-  expect(preset.value).toBe("roman");
+  expect(roman.getAttribute("aria-pressed")).toBe("true");
   await click(100);
   expect(numbers()).toEqual([1, 2]);
   expect(button("重做标注").disabled).toBe(true);

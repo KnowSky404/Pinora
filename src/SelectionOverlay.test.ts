@@ -799,16 +799,20 @@ it("follows the initial drag, hides during a move, and submits only the final ra
   expect(toolbar()).toBeNull();
   await pointer("pointermove", 40, 30);
   await flushPointerFrame();
+  const shape = () =>
+    toolbar()?.querySelector<HTMLButtonElement>('[aria-label="椭圆"]');
   const position = toolbar()?.style.left;
   expect(position).toBeTruthy();
   expect(
     toolbar()?.querySelector<HTMLButtonElement>('[aria-label="文字"]')
       ?.disabled,
   ).toBe(true);
+  expect(shape()?.disabled).toBe(true);
   await pointer("pointermove", 50, 35);
   await flushPointerFrame();
   expect(toolbar()?.style.left).not.toBe(position);
   await pointer("pointerup", 40, 30);
+  expect(shape()?.disabled).toBe(false);
   expect(container.querySelector('[role="toolbar"]')?.textContent).toContain(
     "完成截图",
   );

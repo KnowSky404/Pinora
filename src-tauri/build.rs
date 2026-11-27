@@ -14,6 +14,8 @@ fn main() {
             "image_host_settings",
             "upload_image",
             "copy_image_host_link",
+            "image_host_receipt",
+            "close_image_host_receipt",
             "copy_text",
             "image_zoom",
             "image_prepare",

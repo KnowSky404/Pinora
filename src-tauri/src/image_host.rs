@@ -6,6 +6,9 @@ use tauri::WebviewWindow;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod client;
 
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+mod receipt;
+
 static UPLOAD_BYTES: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn reserved_bytes() -> u64 {
@@ -39,12 +42,29 @@ pub struct ImageHostSettings {
     copy_link: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadResult {
     url: String,
     copied: bool,
     copy_failed: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkFormat {
+    Url,
+    Markdown,
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+impl LinkFormat {
+    fn clipboard_text(&self, url: String) -> String {
+        match self {
+            Self::Url => url,
+            Self::Markdown => format!("![截图](<{}>)", url.replace('&', "&amp;")),
+        }
+    }
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -84,7 +104,7 @@ mod native {
                 username: String::new(),
                 password: String::new(),
                 enabled: false,
-                copy_link: true,
+                copy_link: false,
             }
         }
     }
@@ -177,8 +197,8 @@ mod native {
     pub(super) fn upload(
         window: &WebviewWindow,
         image_id: Option<&str>,
-    ) -> Result<UploadResult, String> {
-        let _upload = UPLOAD_LOCK.try_lock().map_err(|error| match error {
+    ) -> Result<Option<UploadResult>, String> {
+        let upload = UPLOAD_LOCK.try_lock().map_err(|error| match error {
             TryLockError::WouldBlock => "正在上传另一张图片，请稍后重试。",
             TryLockError::Poisoned(_) => "上传状态不可用，请重启 Pinora。",
         })?;
@@ -186,7 +206,7 @@ mod native {
             let _settings = SETTINGS_LOCK.lock().map_err(|_| CREDENTIAL_ERROR)?;
             let config = read(&credential()?)?;
             if !config.enabled {
-                return Err("请先在「常规设置 → 图床」设置默认图床。".into());
+                return Err("请先在「远程服务 → 图床」设置默认图床。".into());
             }
             config
         };
@@ -213,32 +233,43 @@ mod native {
         };
         let url = client::upload(&base, &config.username, &config.password, png)?;
         drop(reservation);
-        let copied = config.copy_link && copy(window, image_id, &url).is_ok();
-        Ok(UploadResult {
+        drop(upload);
+        let copied =
+            config.copy_link && copy(window, image_id, url.clone(), LinkFormat::Url).is_ok();
+        let result = UploadResult {
             url,
             copied,
             copy_failed: config.copy_link && !copied,
-        })
+        };
+        let editor_image_id = image_id.filter(|_| window.label() == "editor");
+        if let Err(error) = receipt::open(window, editor_image_id, result.clone()) {
+            crate::diagnostics::record(&format!("image_host.receipt.failed error={error}"));
+            return Ok(Some(result));
+        }
+        Ok(None)
     }
 
     pub(super) fn copy(
         window: &WebviewWindow,
         image_id: Option<&str>,
-        url: &str,
+        url: String,
+        format: LinkFormat,
     ) -> Result<(), String> {
         let capture = window.state::<CaptureState>();
         let recent = window.state::<RecentState>();
         let _gate = recent.replacement_gate(&capture.gate)?;
         check_image(window, image_id)?;
-        if !client::copyable_link(url) {
-            return Err("图片链接无效。".into());
-        }
+        let url = client::copyable_link(&url).ok_or("图片链接无效。")?;
         let editor_image_id = if window.label() == "editor" {
             image_id
         } else {
             None
         };
-        crate::output::copy_output_text(window.app_handle(), editor_image_id, url)
+        crate::output::copy_output_text(
+            window.app_handle(),
+            editor_image_id,
+            &format.clipboard_text(url.into()),
+        )
     }
 }
 
@@ -265,7 +296,7 @@ pub async fn image_host_settings(
 pub async fn upload_image(
     window: WebviewWindow,
     image_id: Option<String>,
-) -> Result<UploadResult, String> {
+) -> Result<Option<UploadResult>, String> {
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     return tauri::async_runtime::spawn_blocking(move || {
         native::upload(&window, image_id.as_deref())
@@ -283,17 +314,71 @@ pub async fn upload_image(
 pub async fn copy_image_host_link(
     window: WebviewWindow,
     image_id: Option<String>,
-    url: String,
+    url: Option<String>,
+    format: LinkFormat,
 ) -> Result<(), String> {
     #[cfg(any(target_os = "windows", target_os = "macos"))]
-    return tauri::async_runtime::spawn_blocking(move || {
-        native::copy(&window, image_id.as_deref(), &url)
-    })
-    .await
-    .map_err(|error| error.to_string())?;
+    {
+        use tauri::Manager;
+
+        let result = window
+            .label()
+            .starts_with("upload-result-")
+            .then(|| receipt::get(&window))
+            .transpose()?;
+        return tauri::async_runtime::spawn_blocking(move || {
+            if let Some(result) = result {
+                return receipt::copy(window.app_handle(), result, format);
+            }
+            let url = url.ok_or("图片链接无效。")?;
+            native::copy(&window, image_id.as_deref(), url, format)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        let _ = (window, image_id, url);
+        let _ = (window, image_id, url, format);
         Err("当前平台不支持图床上传。".into())
+    }
+}
+
+#[tauri::command]
+pub fn image_host_receipt(window: WebviewWindow) -> Result<UploadResult, String> {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    return receipt::get(&window).map(|receipt| receipt.result);
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = window;
+        Err("当前平台不支持图床上传。".into())
+    }
+}
+
+#[tauri::command]
+pub async fn close_image_host_receipt(window: WebviewWindow) -> Result<(), String> {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        receipt::get(&window)?;
+        window.destroy().map_err(|error| error.to_string())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = window;
+        Err("当前平台不支持图床上传。".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LinkFormat;
+
+    #[test]
+    fn markdown_handles_parentheses_and_literal_html_entities_in_the_image_url() {
+        let url = "https://images.example.test/(demo)&copy;/file/example";
+        assert_eq!(LinkFormat::Url.clipboard_text(url.into()), url);
+        assert_eq!(
+            LinkFormat::Markdown.clipboard_text(url.into()),
+            "![截图](<https://images.example.test/(demo)&amp;copy;/file/example>)"
+        );
     }
 }

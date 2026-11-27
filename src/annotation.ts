@@ -10,7 +10,8 @@ export type AnnotationTool =
   | "blur";
 export type AnnotationShape = "line" | "arrow" | "rectangle" | "ellipse";
 export type FontStyle = "normal" | "bold" | "italic" | "boldItalic";
-export type StepStyle = "arabic" | "roman" | "circled";
+export type StepStyle =
+  "arabic" | "roman" | "circled" | "uppercase" | "lowercase";
 export type AnnotationPreferences = {
   defaultMenu: "shape" | "text" | "step" | "redact" | "none";
   shape: AnnotationShape;
@@ -78,6 +79,16 @@ const ROMAN_DIGITS = [
 
 function stepLabel(annotation: Annotation) {
   const number = annotation.stepNumber ?? 1;
+  if (
+    annotation.stepStyle === "uppercase" ||
+    annotation.stepStyle === "lowercase"
+  ) {
+    const first = annotation.stepStyle === "uppercase" ? 65 : 97;
+    let label = "";
+    for (let index = number - 1; index >= 0; index = Math.floor(index / 26) - 1)
+      label = String.fromCharCode(first + (index % 26)) + label;
+    return label;
+  }
   return annotation.stepStyle === "roman"
     ? ROMAN_DIGITS.map(
         (digits, place) => digits[Math.floor(number / 10 ** place) % 10],

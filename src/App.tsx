@@ -9,6 +9,7 @@ import { RecentImages } from "./RecentImages";
 import { APP_VERSION } from "./version";
 import { saveTimestamp } from "./output";
 import { type EditableSettings, type SettingsStatus } from "./contracts";
+import "./remote-services.css";
 
 type CaptureRequest = {
   kind: "region";
@@ -28,12 +29,19 @@ export function App() {
   const [error, setError] = useState("");
   const [loginStartupError, setLoginStartupError] = useState("");
   const [generalVisit, setGeneralVisit] = useState(0);
+  const [remoteVisit, setRemoteVisit] = useState(0);
   const [message, setMessage] = useState("");
   const [copyRetry, setCopyRetry] = useState<string>();
   const copyFailureSequence = useRef(0);
   const [trayError, setTrayError] = useState("");
   const [page, setPage] = useState<
-    "capture" | "recent" | "general" | "shortcuts" | "output" | "about"
+    | "capture"
+    | "recent"
+    | "general"
+    | "shortcuts"
+    | "output"
+    | "remote"
+    | "about"
   >("capture");
   const settingsOpen = page === "shortcuts" || page === "output";
   const [settingsStatus, setSettingsStatus] = useState<SettingsStatus>();
@@ -217,7 +225,6 @@ export function App() {
           </span>
           <strong>Pinora</strong>
         </div>
-        <p className="sidebar-caption">捕捉此刻，留在眼前</p>
         <nav aria-label="页面">
           {(
             [
@@ -225,7 +232,8 @@ export function App() {
               ["recent", "近期图片"],
               ["general", "常规设置"],
               ["shortcuts", "快捷键设置"],
-              ["output", "输出设置"],
+              ["output", "截图与输出"],
+              ["remote", "远程服务"],
               ["about", "关于"],
             ] as const
           ).map(([key, title]) => (
@@ -238,6 +246,9 @@ export function App() {
                 } else {
                   if (key === "general" && page !== key) {
                     setGeneralVisit((visit) => visit + 1);
+                  }
+                  if (key === "remote" && page !== key) {
+                    setRemoteVisit((visit) => visit + 1);
                   }
                   setPage(key);
                 }
@@ -273,10 +284,11 @@ export function App() {
                   : page === "shortcuts"
                     ? "快捷键设置"
                     : page === "output"
-                      ? "输出设置"
-                      : "关于 Pinora"}
+                      ? "截图与输出"
+                      : page === "remote"
+                        ? "远程服务"
+                        : "关于 Pinora"}
           </h1>
-          <span className="badge">默认本机处理</span>
         </header>
         {error && (
           <p className="error" role="alert">
@@ -406,15 +418,15 @@ export function App() {
           visit={page === "general" ? generalVisit : undefined}
           onError={setLoginStartupError}
         />
-        <ImageHostSettings desktop={desktop} visible={page === "general"} />
+        {page === "remote" && <ImageHostSettings desktop={desktop} />}
         <RemoteOcrSettings
           desktop={desktop}
-          visit={page === "general" ? generalVisit : undefined}
+          visit={page === "remote" ? remoteVisit : undefined}
         />
         {settingsOpen && (
           <section aria-labelledby="settings-heading">
             <h2 id="settings-heading" ref={settingsHeading} tabIndex={-1}>
-              {page === "shortcuts" ? "全局快捷键" : "保存与窗口"}
+              {page === "shortcuts" ? "全局快捷键" : "标注、保存与窗口"}
             </h2>
             {settingsStatus?.configError && (
               <p className="error" role="alert">
@@ -821,7 +833,7 @@ export function App() {
               升级前请从托盘完全退出旧版，再运行安装包。覆盖安装会保留配置和近期图片；若曾安装多份，请核对快捷方式目标。
             </p>
             <p className="hint">
-              截图和贴图使用「常规设置」中的默认
+              截图和贴图使用「远程服务」中的默认
               OCR，可在独立窗口编辑、复制，或切换配置重新识别。
             </p>
           </section>

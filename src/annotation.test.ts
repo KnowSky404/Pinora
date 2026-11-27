@@ -198,6 +198,29 @@ it("measures narrow text and preserves existing overflow on an untouched movemen
   ).toMatchObject({ start: { x: 30, y: 10 } });
 });
 
+it.each([
+  ["uppercase", ["A", "Z", "AA", "AAA"]],
+  ["lowercase", ["a", "z", "aa", "aaa"]],
+] as const)(
+  "draws %s step labels past the first alphabet",
+  (stepStyle, labels) => {
+    const context = {
+      canvas: { width: 20, height: 10 },
+      save: vi.fn(),
+      restore: vi.fn(),
+      fillText: vi.fn(),
+    };
+    for (const stepNumber of [1, 26, 27, 703])
+      drawAnnotation(context as unknown as CanvasRenderingContext2D, {
+        ...rectangle,
+        tool: "step",
+        stepStyle,
+        stepNumber,
+      });
+    expect(context.fillText.mock.calls.map(([label]) => label)).toEqual(labels);
+  },
+);
+
 it("blurs pixels in linear passes with alpha-aware color and bounded scratch memory", () => {
   const pixels = new Uint8ClampedArray([
     0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255,

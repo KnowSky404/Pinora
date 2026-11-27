@@ -129,6 +129,7 @@ it.each([
   ["文字", "text", "none", undefined],
   ["椭圆", "ellipse", "shape", "形状选项"],
   ["粗体", "text-bold", "text", "文字选项"],
+  ["A B C", "step-uppercase", "step", "步骤标记选项"],
   ["完成截图", undefined, "shape", "形状选项"],
 ])("submits range once for %s", async (label, action, value, menu) => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {

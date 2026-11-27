@@ -14,10 +14,9 @@ import { IconButton } from "./IconButton";
 import {
   captureActions,
   shapeOptions,
-  fontStyles,
-  stepStyles,
   type CaptureAnnotationOption,
 } from "./captureActions";
+import { AnnotationMenuOptions } from "./AnnotationMenuOptions";
 import {
   addAnnotation,
   annotationBounds,
@@ -37,9 +36,7 @@ import {
   type AnnotationPreferencePatch,
   type AnnotationPreferences,
   type AnnotationTool,
-  type FontStyle,
   type ImagePoint,
-  type StepStyle,
 } from "./annotation";
 
 export type AnnotationHandle = {
@@ -203,6 +200,23 @@ export const AnnotationEditor = forwardRef<
     ? (styled.fontStyle ?? "normal")
     : preferences.fontStyle;
   const stepStyle = styled?.stepStyle ?? preferences.stepStyle;
+  const menu = shapeActive
+    ? "shape"
+    : textActive
+      ? "text"
+      : stepActive
+        ? "step"
+        : effectActive
+          ? "redact"
+          : "none";
+  const selectedOption =
+    shapeActive || effectActive
+      ? tool
+      : textActive
+        ? (`text-${fontStyle}` as const)
+        : stepActive
+          ? (`step-${stepStyle}` as const)
+          : undefined;
 
   const begin = () => {
     if (!session.current) {
@@ -404,10 +418,9 @@ export const AnnotationEditor = forwardRef<
       onPreferencesChange?.(preference);
     }
   };
-  const chooseSubtool = async (
-    next: Exclude<AnnotationTool, "move">,
-    preference?: AnnotationPreferencePatch,
-  ) => {
+  const chooseSubtool = async (option: CaptureAnnotationOption) => {
+    const next = option.tool;
+    const preference = "preference" in option ? option.preference : undefined;
     if (activeTool === "move") {
       try {
         await begin();
@@ -420,7 +433,16 @@ export const AnnotationEditor = forwardRef<
     if (next === "mosaic" || next === "blur") setEffect(next);
     setTool(next);
     setError("");
-    updateStyle({ tool: next }, preference);
+    updateStyle(
+      {
+        tool: next,
+        ...(preference &&
+          "fontStyle" in preference && { fontStyle: preference.fontStyle }),
+        ...(preference &&
+          "stepStyle" in preference && { stepStyle: preference.stepStyle }),
+      },
+      preference,
+    );
   };
 
   useEffect(() => {
@@ -444,11 +466,7 @@ export const AnnotationEditor = forwardRef<
   useImperativeHandle(ref, () => ({
     deselect,
     activate,
-    activateOption: (option) =>
-      chooseSubtool(
-        option.tool,
-        "preference" in option ? option.preference : undefined,
-      ),
+    activateOption: chooseSubtool,
     history: () => historyRef.current,
     prepare: () => {
       if (
@@ -952,24 +970,13 @@ export const AnnotationEditor = forwardRef<
             aria-label="标注参数"
             onPointerDown={(event) => event.stopPropagation()}
           >
-            {shapeActive && (
-              <div
-                className="annotation-tools"
-                role="group"
-                aria-label="选择形状"
-              >
-                {shapeOptions.map(([value, label, path]) => (
-                  <IconButton
-                    key={value}
-                    label={label}
-                    path={path}
-                    disabled={busy}
-                    aria-pressed={tool === value}
-                    onClick={() => chooseSubtool(value, { shape: value })}
-                  />
-                ))}
-              </div>
-            )}
+            <AnnotationMenuOptions
+              menu={menu}
+              className="annotation-tools"
+              disabled={busy}
+              selected={selectedOption}
+              onPick={chooseSubtool}
+            />
             {tool !== "move" && (
               <div className="annotation-settings">
                 <label
@@ -1026,25 +1033,6 @@ export const AnnotationEditor = forwardRef<
                     />
                   </label>
                 )}
-                {stepActive && (
-                  <label title="编号样式">
-                    <select
-                      aria-label="编号样式"
-                      value={stepStyle}
-                      disabled={busy}
-                      onChange={(event) => {
-                        const value = event.target.value as StepStyle;
-                        updateStyle({ stepStyle: value }, { stepStyle: value });
-                      }}
-                    >
-                      {stepStyles.map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
                 {(textActive || stepActive) && (
                   <>
                     <label title="字体">
@@ -1092,52 +1080,10 @@ export const AnnotationEditor = forwardRef<
                         }}
                       />
                     </label>
-                    {textActive && (
-                      <label title="字形">
-                        <select
-                          aria-label="标注字形"
-                          value={fontStyle}
-                          disabled={busy}
-                          onChange={(event) => {
-                            const value = event.target.value as FontStyle;
-                            updateStyle(
-                              { fontStyle: value },
-                              { fontStyle: value },
-                            );
-                          }}
-                        >
-                          {fontStyles.map(([value, label]) => (
-                            <option key={value} value={value}>
-                              {label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
                   </>
                 )}
                 {effectActive && (
                   <>
-                    <div
-                      className="annotation-tools"
-                      role="group"
-                      aria-label="像素处理模式"
-                    >
-                      {(["mosaic", "blur"] as const).map((value) => (
-                        <IconButton
-                          key={value}
-                          label={value === "mosaic" ? "像素马赛克" : "模糊"}
-                          path={
-                            value === "mosaic"
-                              ? "M3 3h6v6H3z M15 3h6v6h-6z M9 9h6v6H9z M3 15h6v6H3z M15 15h6v6h-6z"
-                              : "M4 7h16 M2 12h20 M4 17h16"
-                          }
-                          disabled={busy}
-                          aria-pressed={effect === value}
-                          onClick={() => chooseSubtool(value)}
-                        />
-                      ))}
-                    </div>
                     <div
                       className="annotation-tools"
                       role="group"

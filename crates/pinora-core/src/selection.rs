@@ -147,6 +147,10 @@ pub enum CaptureAction {
     StepRoman,
     #[serde(rename = "step-circled")]
     StepCircled,
+    #[serde(rename = "step-uppercase")]
+    StepUppercase,
+    #[serde(rename = "step-lowercase")]
+    StepLowercase,
     Redact,
     Mosaic,
     Blur,

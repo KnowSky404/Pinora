@@ -1,0 +1,10 @@
+{
+  "identifier": "upload-result",
+  "description": "The upload result window can read and copy its own image link and close.",
+  "windows": ["upload-result-*"],
+  "permissions": [
+    "allow-image-host-receipt",
+    "allow-copy-image-host-link",
+    "allow-close-image-host-receipt"
+  ]
+}

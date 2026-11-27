@@ -127,6 +127,10 @@
   width: 100%;
   gap: 2px;
 }
+.selection-toolbar-row + .selection-toolbar-row {
+  border-radius: 6px;
+  background: #f0f5f1;
+}
 .selection-toolbar[data-above="true"] .icon-tooltip {
   top: auto;
   bottom: calc(100% + 8px);

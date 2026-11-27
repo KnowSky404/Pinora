@@ -10,8 +10,7 @@ use crate::{
 };
 use pinora_core::{capture::CapturedImage, composition::MAX_SESSION_BYTES};
 use tauri::{
-    AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
 const RECOGNITION_BUSY: &str = "上一次文字识别仍在进行，请稍后重试。";
@@ -230,70 +229,6 @@ fn source_for(window: &WebviewWindow, session: &OcrSession) -> Result<WebviewWin
     Ok(source)
 }
 
-fn place_on_source_monitor(popup: &WebviewWindow, monitor: &Monitor) -> tauri::Result<()> {
-    let area = monitor.work_area();
-    let origin = [area.position.x, area.position.y];
-    let work = [area.size.width, area.size.height];
-    let centered = |outer| {
-        let [x, y] = pinora_core::window::centered_in_work_area(origin, work, outer);
-        let position = PhysicalPosition::new(x, y);
-        if cfg!(target_os = "macos") {
-            // AppKit's desktop positions use points even across mixed-DPI displays.
-            tauri::Position::Logical(position.to_logical(monitor.scale_factor()))
-        } else {
-            tauri::Position::Physical(position)
-        }
-    };
-    if !cfg!(target_os = "macos") {
-        // Move the hidden window first so Win32 applies the destination DPI.
-        let outer = popup.outer_size()?;
-        popup.set_position(centered([outer.width, outer.height]))?;
-        if popup.scale_factor()? != monitor.scale_factor() {
-            return Err(tauri::Error::Io(std::io::Error::other(
-                "无法应用来源显示器的缩放比例。",
-            )));
-        }
-    }
-    let outer = popup.outer_size()?;
-    let inner = popup.inner_size()?;
-    let scale = monitor.scale_factor();
-    let frame = PhysicalSize::new(
-        outer.width.saturating_sub(inner.width),
-        outer.height.saturating_sub(inner.height),
-    );
-    let frame = if cfg!(target_os = "macos") {
-        frame
-            .to_logical::<f64>(popup.scale_factor()?)
-            .to_physical::<u32>(scale)
-    } else {
-        frame
-    };
-    let desired = tauri::LogicalSize::new(640.0, 440.0).to_physical::<u32>(scale);
-    let size = PhysicalSize::new(
-        desired
-            .width
-            .min(work[0].saturating_sub(frame.width).max(1)),
-        desired
-            .height
-            .min(work[1].saturating_sub(frame.height).max(1)),
-    );
-    let logical = size.to_logical::<f64>(scale);
-    let minimum = tauri::LogicalSize::new(logical.width.min(320.0), logical.height.min(240.0));
-    if cfg!(target_os = "macos") {
-        // Tao queues AppKit geometry changes. Use points and the predicted final frame.
-        popup.set_size(logical)?;
-        popup.set_position(centered([
-            size.width.saturating_add(frame.width),
-            size.height.saturating_add(frame.height),
-        ]))?;
-    } else {
-        popup.set_size(size)?;
-        let outer = popup.outer_size()?;
-        popup.set_position(centered([outer.width, outer.height]))?;
-    }
-    popup.set_min_size(Some(minimum))
-}
-
 #[tauri::command]
 pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -373,34 +308,12 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
                 }
                 _ => {}
             });
-            let (send, receive) = std::sync::mpsc::sync_channel(1);
-            let native = popup.clone();
-            popup
-                .run_on_main_thread(move || {
-                    let result = if let Some(monitor) = monitor {
-                        place_on_source_monitor(&native, &monitor)
-                    } else {
-                        native.center().and_then(|()| {
-                            native.set_min_size(Some(tauri::LogicalSize::new(320.0, 240.0)))
-                        })
-                    };
-                    let show = move || {
-                        let _ = send.send(
-                            result
-                                .and_then(|()| native.show())
-                                .and_then(|()| native.set_focus()),
-                        );
-                    };
-                    // Tao enqueues AppKit geometry changes on this same queue.
-                    #[cfg(target_os = "macos")]
-                    dispatch2::DispatchQueue::main().exec_async(show);
-                    #[cfg(not(target_os = "macos"))]
-                    show();
+            crate::window::configure_utility_window(&popup, monitor, (640.0, 440.0), (320.0, 240.0))
+                .and_then(|()| {
+                    crate::window::run_utility_task(&popup, |window| {
+                        window.show().and_then(|()| window.set_focus())
+                    })
                 })
-                .map_err(|error| error.to_string())?;
-            receive
-                .recv()
-                .map_err(|error| error.to_string())?
                 .map_err(|error| error.to_string())
         };
 

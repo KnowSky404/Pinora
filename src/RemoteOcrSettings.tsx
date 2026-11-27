@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ServiceDialog } from "./ServiceDialog";
 
 export interface OcrSettings {
   defaultId: number | null;
@@ -32,6 +33,10 @@ type Change =
       version?: string;
     };
 
+type Dialog =
+  | { kind: "edit"; id: number | null; visit: number }
+  | { kind: "remove"; id: number; visit: number };
+
 const RECOVERY_MESSAGE = "远程 OCR 配置列表需要恢复";
 
 function recoveryReason(message: string) {
@@ -50,16 +55,20 @@ export function RemoteOcrSettings({
   const [settings, setSettings] = useState<OcrSettings>();
   const [loadedVisit, setLoadedVisit] = useState<number>();
   const [refreshRevision, setRefreshRevision] = useState(0);
-  const [editing, setEditing] = useState<number | null>(null);
+  const [dialog, setDialog] = useState<Dialog>();
   const [defaultDraft, setDefaultDraft] = useState<number | null>();
-  const [pending, setPending] = useState("");
+  const [pending, setPending] = useState<Change["action"]>();
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [recovery, setRecovery] = useState<ReturnType<typeof recoveryReason>>();
-  const profile = settings?.profiles.find(({ id }) => id === editing);
+  const activeDialog = dialog?.visit === visit ? dialog : undefined;
+  const profile = settings?.profiles.find(({ id }) => id === activeDialog?.id);
   const refreshing = desktop && visit !== loadedVisit;
   const disabled = !desktop || !settings || refreshing || !!pending;
-  const formDisabled = disabled || !!profile?.unreadable;
+  const formDisabled =
+    disabled ||
+    (activeDialog?.id != null && (!profile || !!profile.unreadable));
+  const dialogLocked = !!pending && pending !== "test";
   const savedDefault = settings?.defaultId ?? null;
   const selectedDefault =
     defaultDraft === undefined ? savedDefault : defaultDraft;
@@ -96,29 +105,20 @@ export function RemoteOcrSettings({
   async function change(request: Change, form?: HTMLFormElement) {
     setError("");
     setStatus("");
-    setPending(
-      request.action === "test" ? "正在测试模型…" : "正在更新 OCR 设置…",
-    );
+    setPending(request.action);
     try {
       const result = await invoke<OcrSettings>("remote_ocr_settings", {
         change: request,
       });
+      if (request.action === "test") {
+        if (form?.isConnected) setStatus("测试通过。模型正确识别了样图。");
+        return;
+      }
       setSettings(result);
-      if (request.action !== "test") setDefaultDraft(undefined);
+      setDefaultDraft(undefined);
       switch (request.action) {
-        case "test":
-          if (form?.isConnected) setStatus("测试通过。模型正确识别了样图。");
-          break;
         case "save":
-          form?.reset();
-          setEditing(
-            request.profile.id ??
-              result.profiles.find(
-                ({ id }) =>
-                  !settings?.profiles.some((profile) => profile.id === id),
-              )?.id ??
-              null,
-          );
+          setDialog(undefined);
           setStatus(
             settings?.defaultId != null && result.defaultId === null
               ? "已保存。连接信息已变更，默认 OCR 已切回本地。"
@@ -126,8 +126,8 @@ export function RemoteOcrSettings({
           );
           break;
         case "remove":
-          setEditing(null);
-          setStatus("已移除远程 OCR 配置。");
+          setDialog(undefined);
+          setStatus("已删除远程 OCR 配置。");
           break;
         case "setDefault":
           setStatus("已更新默认 OCR。");
@@ -135,7 +135,7 @@ export function RemoteOcrSettings({
         case "recover":
           setRecovery(undefined);
           setRefreshRevision((revision) => revision + 1);
-          setEditing(null);
+          setDialog(undefined);
           setStatus("已读取 OCR 配置。");
           break;
       }
@@ -147,14 +147,59 @@ export function RemoteOcrSettings({
         setError(message);
       }
     } finally {
-      setPending("");
+      setPending(undefined);
     }
   }
 
   if (visit === undefined) return null;
+
+  function openDialog(next: Dialog) {
+    setStatus("");
+    setError("");
+    setDialog(next);
+  }
+
+  function closeDialog() {
+    setStatus("");
+    setError("");
+    setDialog(undefined);
+  }
+
+  function submitProfile(form: HTMLFormElement, action: "test" | "save") {
+    if (formDisabled) return;
+    const fields = new FormData(form);
+    void change(
+      {
+        action,
+        profile: {
+          id: profile?.id ?? null,
+          name: String(fields.get("name") ?? ""),
+          baseUrl: String(fields.get("baseUrl") ?? ""),
+          model: String(fields.get("model") ?? ""),
+          apiKey: String(fields.get("apiKey") ?? "").trim() || null,
+        },
+      },
+      form,
+    );
+  }
+
+  const pendingMessage =
+    pending === "test" ? "正在测试模型…" : pending ? "正在更新 OCR 设置…" : "";
+  const feedback = error ? (
+    <p className="error" role="alert">
+      {error}
+    </p>
+  ) : (
+    desktop && (
+      <p className="hint" role="status">
+        {pendingMessage || status || (refreshing ? "正在读取 OCR 设置…" : "")}
+      </p>
+    )
+  );
+
   return (
     <section aria-labelledby="remote-ocr-settings-heading">
-      <h2 id="remote-ocr-settings-heading">OCR</h2>
+      <h2 id="remote-ocr-settings-heading">远程 OCR</h2>
       {desktop && recovery && (
         <div className="toolbar">
           {recovery === "unindexed" && (
@@ -230,130 +275,175 @@ export function RemoteOcrSettings({
           ? "默认使用本地系统 OCR。设为远程默认后，识别时会直接发送当前图片到该服务，可能产生费用。"
           : "请在桌面应用中配置远程 OCR。"}
       </p>
-      <div className="setting-row">
-        <label htmlFor="ocr-edit-profile">远程配置</label>
-        <select
-          id="ocr-edit-profile"
-          disabled={disabled}
-          value={profile?.id ?? ""}
-          onChange={(event) => {
-            const value = event.currentTarget.value;
-            setEditing(value ? Number(value) : null);
-            setError("");
-            setStatus("");
-          }}
+      {desktop && (
+        <>
+          {!!settings?.profiles.length && (
+            <ul className="service-list" aria-label="远程 OCR 配置">
+              {settings.profiles.map(
+                ({ id, name, baseUrl, model, unreadable }) => (
+                  <li className="service-row" key={id}>
+                    <div>
+                      <strong>{name}</strong>
+                      {!unreadable && (
+                        <p className="hint">
+                          {baseUrl} · {model}
+                        </p>
+                      )}
+                    </div>
+                    <div className="toolbar">
+                      {!unreadable && (
+                        <button
+                          type="button"
+                          disabled={disabled}
+                          aria-label={`编辑 ${name}`}
+                          onClick={() =>
+                            openDialog({ kind: "edit", id, visit })
+                          }
+                        >
+                          编辑
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        className="service-remove"
+                        aria-label={`删除 ${name}`}
+                        onClick={() =>
+                          openDialog({ kind: "remove", id, visit })
+                        }
+                      >
+                        删除
+                      </button>
+                    </div>
+                  </li>
+                ),
+              )}
+            </ul>
+          )}
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => openDialog({ kind: "edit", id: null, visit })}
+          >
+            添加远程 OCR
+          </button>
+        </>
+      )}
+      {!activeDialog && feedback}
+      {activeDialog?.kind === "edit" && (
+        <ServiceDialog
+          title={profile ? `编辑 ${profile.name}` : "添加远程 OCR"}
+          locked={dialogLocked}
+          onDismiss={closeDialog}
         >
-          <option value="">添加远程配置</option>
-          {settings?.profiles.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </div>
-      <form
-        key={JSON.stringify(profile)}
-        onChange={() => {
-          setStatus("");
-          setError("");
-        }}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (formDisabled) return;
-          const form = event.currentTarget;
-          const fields = new FormData(form);
-          const submitter = (event.nativeEvent as SubmitEvent).submitter;
-          void change(
-            {
-              action:
-                submitter?.getAttribute("value") === "test" ? "test" : "save",
-              profile: {
-                id: profile?.id ?? null,
-                name: String(fields.get("name") ?? ""),
-                baseUrl: String(fields.get("baseUrl") ?? ""),
-                model: String(fields.get("model") ?? ""),
-                apiKey: String(fields.get("apiKey") ?? "").trim() || null,
-              },
-            },
-            form,
-          );
-        }}
-      >
-        <fieldset className="remote-ocr-fields" disabled={formDisabled}>
-          <label>
-            配置名称
-            <input
-              name="name"
-              defaultValue={profile?.name}
-              maxLength={80}
-              required
-            />
-          </label>
-          <label>
-            服务地址
-            <input
-              name="baseUrl"
-              type="url"
-              defaultValue={profile?.baseUrl}
-              placeholder="https://api.openai.com/v1"
-              maxLength={768}
-              autoComplete="off"
-              required
-            />
-          </label>
-          <label>
-            视觉模型
-            <input
-              name="model"
-              defaultValue={profile?.model}
-              maxLength={128}
-              autoComplete="off"
-              required
-            />
-          </label>
-          <label>
-            API Key
-            <input
-              name="apiKey"
-              type="password"
-              placeholder={
-                profile ? "留空保留密钥，更改地址需重新填写" : undefined
-              }
-              maxLength={512}
-              autoComplete="new-password"
-              required={!profile}
-            />
-          </label>
-        </fieldset>
-        <div className="toolbar">
-          <button type="submit" className="primary" disabled={formDisabled}>
-            保存远程 OCR
-          </button>
-          <button type="submit" value="test" disabled={formDisabled}>
-            测试模型
-          </button>
-          {profile && (
+          <form
+            onChange={() => {
+              setStatus("");
+              setError("");
+            }}
+            onSubmit={(event) => {
+              event.preventDefault();
+              submitProfile(event.currentTarget, "save");
+            }}
+          >
+            <fieldset className="service-fields" disabled={formDisabled}>
+              <label>
+                配置名称
+                <input
+                  name="name"
+                  defaultValue={profile?.name}
+                  maxLength={80}
+                  required
+                />
+              </label>
+              <label>
+                服务地址
+                <input
+                  name="baseUrl"
+                  type="url"
+                  defaultValue={profile?.baseUrl}
+                  placeholder="https://api.openai.com/v1"
+                  maxLength={768}
+                  autoComplete="off"
+                  required
+                />
+              </label>
+              <label>
+                视觉模型
+                <input
+                  name="model"
+                  defaultValue={profile?.model}
+                  maxLength={128}
+                  autoComplete="off"
+                  required
+                />
+              </label>
+              <label>
+                API Key
+                <input
+                  name="apiKey"
+                  type="password"
+                  placeholder={
+                    profile ? "留空保留密钥，更改地址需重新填写" : undefined
+                  }
+                  maxLength={512}
+                  autoComplete="new-password"
+                  required={!profile}
+                />
+              </label>
+            </fieldset>
+            <p className="hint">测试仅发送内置样图，可能产生费用。</p>
+            {feedback}
+            <div className="dialog-actions">
+              <button
+                type="button"
+                disabled={dialogLocked}
+                onClick={closeDialog}
+              >
+                {pending === "test" ? "关闭" : "取消"}
+              </button>
+              <button
+                type="button"
+                disabled={formDisabled}
+                onClick={(event) => {
+                  const form = event.currentTarget.form;
+                  if (form?.reportValidity()) submitProfile(form, "test");
+                }}
+              >
+                测试模型
+              </button>
+              <button type="submit" className="primary" disabled={formDisabled}>
+                保存远程 OCR
+              </button>
+            </div>
+          </form>
+        </ServiceDialog>
+      )}
+      {activeDialog?.kind === "remove" && profile && (
+        <ServiceDialog
+          title={`删除 ${profile.name}`}
+          locked={!!pending}
+          onDismiss={closeDialog}
+        >
+          <p>
+            将从本机删除此配置和 API 密钥。
+            {savedDefault === profile.id && "默认识别将切回本地系统 OCR。"}
+          </p>
+          {feedback}
+          <div className="dialog-actions">
+            <button type="button" disabled={!!pending} onClick={closeDialog}>
+              取消
+            </button>
             <button
               type="button"
+              className="service-remove"
               disabled={disabled}
               onClick={() => void change({ action: "remove", id: profile.id })}
             >
-              移除远程 OCR 配置
+              确认删除
             </button>
-          )}
-        </div>
-      </form>
-      {desktop && <p className="hint">测试仅发送内置样图，可能产生费用。</p>}
-      {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      ) : (
-        desktop && (
-          <p className="hint" role="status">
-            {pending || status || (refreshing ? "正在读取 OCR 设置…" : "")}
-          </p>
-        )
+          </div>
+        </ServiceDialog>
       )}
     </section>
   );

@@ -18,6 +18,7 @@ import {
   type CaptureAction,
 } from "./captureActions";
 import { IconButton } from "./IconButton";
+import { AnnotationMenuOptions } from "./AnnotationMenuOptions";
 
 export interface Point {
   x: number;
@@ -222,8 +223,7 @@ export function SelectionOverlay({
           }),
         ) ?? displays.find((display) => containsPixels(selection, [display])))
       : undefined;
-  const submenu =
-    captureAnnotationMenus[state.adjusting ? defaultAnnotationMenu : "none"];
+  const submenu = captureAnnotationMenus[defaultAnnotationMenu];
   const toolbarButtonCount = captureActionOrder.length + 3;
   const cssScale = pixelRatio ?? 1;
   const minimumHit = minimumResizeHitSize * cssScale;
@@ -963,36 +963,12 @@ export function SelectionOverlay({
                 onClick={cancel}
               />
             </div>
-            {defaultAnnotationMenu !== "none" && submenu.length > 0 && (
-              <div
-                className="selection-toolbar-row"
-                role="group"
-                aria-label={
-                  captureActions[defaultAnnotationMenu].label + "选项"
-                }
-              >
-                {submenu.map((option) =>
-                  "path" in option ? (
-                    <IconButton
-                      key={option.action}
-                      label={option.label}
-                      path={option.path}
-                      onClick={() => confirm(option.action)}
-                    />
-                  ) : (
-                    <button
-                      key={option.action}
-                      type="button"
-                      aria-label={option.label}
-                      title={option.label}
-                      onClick={() => confirm(option.action)}
-                    >
-                      {option.text}
-                    </button>
-                  ),
-                )}
-              </div>
-            )}
+            <AnnotationMenuOptions
+              menu={defaultAnnotationMenu}
+              className="selection-toolbar-row"
+              disabled={state.dragging}
+              onPick={(option) => confirm(option.action)}
+            />
           </div>
         </div>
       )}

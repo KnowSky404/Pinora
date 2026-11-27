@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ServiceDialog } from "./ServiceDialog";
 
 type Settings = {
   baseUrl: string;
@@ -13,24 +14,21 @@ type Change =
   | ({ action: "save"; password?: string } & Omit<Settings, "hasPassword">)
   | { action: "remove" };
 
-export function ImageHostSettings({
-  desktop,
-  visible,
-}: {
-  desktop: boolean;
-  visible: boolean;
-}) {
+export function ImageHostSettings({ desktop }: { desktop: boolean }) {
   const [settings, setSettings] = useState<Settings>();
+  const [dialog, setDialog] = useState<"edit" | "remove">();
   const [password, setPassword] = useState("");
   const [clearPassword, setClearPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [dialogError, setDialogError] = useState("");
   const [status, setStatus] = useState("");
   const [reload, setReload] = useState(0);
 
   const loaded = settings !== undefined;
+  const configured = !!settings?.baseUrl;
   useEffect(() => {
-    if (!desktop || !visible || loaded) return;
+    if (!desktop || loaded) return;
     let active = true;
     void invoke<Settings>("image_host_settings")
       .then((result) => {
@@ -42,23 +40,35 @@ export function ImageHostSettings({
     return () => {
       active = false;
     };
-  }, [desktop, loaded, reload, visible]);
+  }, [desktop, loaded, reload]);
+
+  function openDialog(kind: "edit" | "remove") {
+    setPassword("");
+    setClearPassword(false);
+    setDialogError("");
+    setDialog(kind);
+  }
+
+  function closeDialog() {
+    setPassword("");
+    setDialog(undefined);
+  }
 
   async function changeSettings(change: Change) {
     setBusy(true);
-    setError("");
+    setDialogError("");
     setStatus("");
     try {
       setSettings(await invoke<Settings>("image_host_settings", { change }));
-      setPassword("");
-      setClearPassword(false);
+      closeDialog();
+      setError("");
       setStatus(
         change.action === "save"
           ? "图床设置已保存。"
-          : "已移除 MicroBin 配置。",
+          : "已删除 MicroBin 配置。",
       );
     } catch (cause) {
-      setError(String(cause));
+      setDialogError(String(cause));
     } finally {
       setBusy(false);
     }
@@ -67,130 +77,61 @@ export function ImageHostSettings({
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!settings || busy) return;
-    const { baseUrl, username, enabled, copyLink } = settings;
+    const fields = new FormData(event.currentTarget);
     void changeSettings({
       action: "save",
-      baseUrl,
-      username,
-      enabled,
-      copyLink,
+      baseUrl: String(fields.get("baseUrl") ?? ""),
+      username: String(fields.get("username") ?? ""),
+      enabled: fields.has("enabled"),
+      copyLink: fields.has("copyLink"),
       ...(password || clearPassword ? { password } : {}),
     });
   }
 
   return (
-    <section aria-labelledby="image-host-heading" hidden={!visible}>
+    <section aria-labelledby="image-host-heading">
       <h2 id="image-host-heading">图床</h2>
       <p className="hint">
-        点击「上传到图床」时，Pinora 会将当前图片发送给默认图床。 MicroBin
+        点击「上传到图床」会发送当前图片。MicroBin
         上传的图片可通过链接访问，有效期为 7 天。
       </p>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {status && <p role="status">{status}</p>}
-      {settings ? (
-        <form onSubmit={save}>
-          <fieldset
-            className="settings-group image-host-fields"
-            disabled={busy}
-          >
-            <div className="setting-row">
-              <label htmlFor="image-host-default">默认图床</label>
-              <select
-                id="image-host-default"
-                value={settings.enabled ? "microbin" : ""}
-                onChange={(event) =>
-                  setSettings({
-                    ...settings,
-                    enabled: event.target.value === "microbin",
-                  })
-                }
-              >
-                <option value="">未启用</option>
-                <option value="microbin">MicroBin</option>
-              </select>
+      {settings &&
+        (configured ? (
+          <div className="service-row">
+            <div>
+              <strong>MicroBin</strong>
+              <p className="hint">
+                {settings.enabled ? "默认图床" : "未启用"} · {settings.baseUrl}
+              </p>
             </div>
-            <div className="setting-row">
-              <label htmlFor="microbin-url">服务地址</label>
-              <input
-                id="microbin-url"
-                type="url"
-                required
-                placeholder="https://microbin.example.com"
-                value={settings.baseUrl}
-                onChange={(event) =>
-                  setSettings({ ...settings, baseUrl: event.target.value })
-                }
-              />
-            </div>
-            <div className="setting-row">
-              <label htmlFor="microbin-user">管理员账号（可选）</label>
-              <input
-                id="microbin-user"
-                autoComplete="off"
-                value={settings.username}
-                onChange={(event) =>
-                  setSettings({ ...settings, username: event.target.value })
-                }
-              />
-            </div>
-            <div className="setting-row">
-              <label htmlFor="microbin-password">上传密码或管理员密码</label>
-              <input
-                id="microbin-password"
-                type="password"
-                autoComplete="new-password"
-                placeholder={
-                  settings.hasPassword ? "留空保留已存密码" : "按服务要求填写"
-                }
-                value={password}
-                onChange={(event) => {
-                  setPassword(event.target.value);
-                  setClearPassword(false);
-                }}
-              />
-            </div>
-            {settings.hasPassword && !password && (
-              <label className="setting-row">
-                <span>清除已存密码</span>
-                <input
-                  type="checkbox"
-                  checked={clearPassword}
-                  onChange={(event) => setClearPassword(event.target.checked)}
-                />
-              </label>
-            )}
-            <label className="setting-row">
-              <span>上传成功后复制图片链接</span>
-              <input
-                type="checkbox"
-                checked={settings.copyLink}
-                onChange={(event) =>
-                  setSettings({ ...settings, copyLink: event.target.checked })
-                }
-              />
-            </label>
             <div className="toolbar">
-              <button type="submit" className="primary">
-                保存图床设置
+              <button type="button" onClick={() => openDialog("edit")}>
+                编辑 MicroBin
               </button>
               <button
                 type="button"
-                onClick={() => void changeSettings({ action: "remove" })}
+                className="service-remove"
+                onClick={() => openDialog("remove")}
               >
-                移除配置
+                删除 MicroBin
               </button>
             </div>
-          </fieldset>
-        </form>
-      ) : desktop ? (
-        error ? (
+          </div>
+        ) : (
+          <button type="button" onClick={() => openDialog("edit")}>
+            添加 MicroBin
+          </button>
+        ))}
+      {!desktop && <p className="hint">请在桌面应用中配置图床。</p>}
+      {desktop && !loaded && !error && <p role="status">正在读取图床设置…</p>}
+      {error && (
+        <>
+          <p className="error" role="alert">
+            {error}
+          </p>
           <div className="toolbar">
             <button
-              disabled={busy}
+              type="button"
               onClick={() => {
                 setError("");
                 setReload((value) => value + 1);
@@ -199,17 +140,147 @@ export function ImageHostSettings({
               重新读取
             </button>
             <button
+              type="button"
+              className="service-remove"
+              onClick={() => openDialog("remove")}
+            >
+              删除 MicroBin
+            </button>
+          </div>
+        </>
+      )}
+      {status && (
+        <p className="hint" role="status">
+          {status}
+        </p>
+      )}
+      {dialog === "edit" && settings && (
+        <ServiceDialog
+          title={configured ? "编辑 MicroBin" : "添加 MicroBin"}
+          locked={busy}
+          onDismiss={closeDialog}
+        >
+          <form onSubmit={save}>
+            <fieldset className="service-fields" disabled={busy}>
+              <label>
+                服务地址
+                <input
+                  id="microbin-url"
+                  name="baseUrl"
+                  type="url"
+                  required
+                  placeholder="https://microbin.example.com"
+                  defaultValue={settings.baseUrl}
+                />
+              </label>
+              <label>
+                管理员账号（可选）
+                <input
+                  name="username"
+                  autoComplete="off"
+                  defaultValue={settings.username}
+                />
+              </label>
+              <label>
+                上传密码或管理员密码
+                <input
+                  id="microbin-password"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={
+                    settings.hasPassword ? "留空保留原密码" : "按服务要求填写"
+                  }
+                  aria-describedby={
+                    settings.hasPassword ? "microbin-password-hint" : undefined
+                  }
+                  value={password}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    setClearPassword(false);
+                  }}
+                />
+              </label>
+              {settings.hasPassword && (
+                <>
+                  <span id="microbin-password-hint" className="hint">
+                    更改服务地址或账号后，请重新填写密码。
+                  </span>
+                  {!password && (
+                    <label className="setting-row">
+                      <span>清除已存密码</span>
+                      <input
+                        type="checkbox"
+                        checked={clearPassword}
+                        onChange={(event) =>
+                          setClearPassword(event.target.checked)
+                        }
+                      />
+                    </label>
+                  )}
+                </>
+              )}
+              <label className="setting-row">
+                <span>设为默认图床</span>
+                <input
+                  name="enabled"
+                  type="checkbox"
+                  defaultChecked={settings.enabled}
+                />
+              </label>
+              <label className="setting-row">
+                <span>上传后自动复制原始链接</span>
+                <input
+                  name="copyLink"
+                  type="checkbox"
+                  defaultChecked={settings.copyLink}
+                />
+              </label>
+            </fieldset>
+            {dialogError && (
+              <p className="error" role="alert">
+                {dialogError}
+              </p>
+            )}
+            <div className="dialog-actions">
+              <button type="button" disabled={busy} onClick={closeDialog}>
+                取消
+              </button>
+              <button type="submit" className="primary" disabled={busy}>
+                {busy ? "正在保存…" : "保存图床设置"}
+              </button>
+            </div>
+          </form>
+        </ServiceDialog>
+      )}
+      {dialog === "remove" && (
+        <ServiceDialog
+          title="删除 MicroBin 配置"
+          locked={busy}
+          onDismiss={closeDialog}
+        >
+          <p>
+            删除后将清除本机保存的服务地址和凭据。已经上传的图片仍由 MicroBin
+            管理。
+          </p>
+          {dialogError && (
+            <p className="error" role="alert">
+              {dialogError}
+            </p>
+          )}
+          <div className="dialog-actions">
+            <button type="button" disabled={busy} onClick={closeDialog}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="service-remove"
               disabled={busy}
               onClick={() => void changeSettings({ action: "remove" })}
             >
-              移除配置
+              {busy ? "正在删除…" : "确认删除"}
             </button>
           </div>
-        ) : (
-          <p role="status">正在读取图床设置…</p>
-        )
-      ) : (
-        <p className="hint">请在桌面应用中配置图床。</p>
+        </ServiceDialog>
       )}
     </section>
   );

@@ -1,0 +1,70 @@
+.service-list {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+}
+
+.service-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 12px;
+  border: 1px solid #e3ebe6;
+  border-radius: 10px;
+  background: #f9fbf9;
+}
+
+.service-row > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.service-row p {
+  margin: 3px 0 0;
+}
+
+.service-dialog {
+  width: min(460px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  box-shadow: 0 16px 50px rgb(20 40 30 / 18%);
+}
+
+.service-dialog > h2 {
+  font-size: 17px;
+}
+
+.service-fields {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+
+.service-fields > label:not(.setting-row) {
+  display: grid;
+  gap: 5px;
+}
+
+.service-fields > .setting-row {
+  padding: 0;
+}
+
+button.service-remove:enabled {
+  color: #8a3535;
+}
+
+button.service-remove:enabled:hover {
+  background: #fff0ef;
+  border-color: #dfbfbf;
+}
+
+.service-dialog .dialog-actions {
+  margin-top: 14px;
+}

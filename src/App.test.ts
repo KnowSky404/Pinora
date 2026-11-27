@@ -37,6 +37,20 @@ beforeEach(() => {
     value: true,
     configurable: true,
   });
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = true;
+      },
+    },
+    close: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = false;
+      },
+    },
+  });
   desktop.isTauri.mockReturnValue(true);
   desktop.invoke.mockReset();
   events.listeners.clear();
@@ -50,50 +64,105 @@ afterEach(async () => {
   container.remove();
 });
 
-it("configures MicroBin from general settings and preserves the stored password when selecting it", async () => {
-  const saved = {
-    baseUrl: "https://microbin.example.com",
+it("edits, confirms removal, and adds MicroBin under remote services", async () => {
+  const empty = {
+    baseUrl: "",
     username: "",
-    hasPassword: true,
+    hasPassword: false,
     enabled: false,
+    copyLink: false,
+  };
+  let settings = {
+    ...empty,
+    baseUrl: "https://microbin.example.com",
+    hasPassword: true,
     copyLink: true,
   };
   desktop.invoke.mockImplementation(
-    async (command: string, args?: { change: { enabled: boolean } }) => {
-      if (command === "image_host_settings")
-        return { ...saved, enabled: args?.change.enabled ?? saved.enabled };
+    async (
+      command: string,
+      args?: { change: { action: string } & typeof settings },
+    ) => {
+      if (command !== "image_host_settings") return undefined;
+      if (args?.change.action === "remove") settings = empty;
+      if (args?.change.action === "save")
+        settings = { ...settings, ...args.change };
+      return settings;
     },
   );
   await act(async () => root.render(createElement(App)));
-  expect(desktop.invoke).not.toHaveBeenCalledWith("image_host_settings");
   await act(async () => button("常规设置").click());
-  const select = container.querySelector<HTMLSelectElement>(
-    "#image-host-default",
-  )!;
+  expect(desktop.invoke).not.toHaveBeenCalledWith("image_host_settings");
+  await act(async () => button("远程服务").click());
+  expect(container.querySelector("#microbin-url")).toBeNull();
+  await act(async () => button("编辑 MicroBin").click());
+  const dialog = container.querySelector<HTMLDialogElement>("dialog[open]")!;
+  expect(dialog.querySelector("h2")?.id).toBe(
+    dialog.getAttribute("aria-labelledby"),
+  );
   const password =
-    container.querySelector<HTMLInputElement>("#microbin-password")!;
+    dialog.querySelector<HTMLInputElement>("#microbin-password")!;
   expect(password.type).toBe("password");
   expect(password.value).toBe("");
   await act(async () => {
-    select.value = "microbin";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(password, "unsaved-password");
+    password.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  const form = select.closest("form")!;
   await act(async () =>
-    form.dispatchEvent(
-      new Event("submit", { bubbles: true, cancelable: true }),
-    ),
+    events.listeners.get("pinora://open-settings")?.({ payload: null }),
   );
+  await act(async () => button("远程服务").click());
+  expect(container.querySelector("dialog")).toBeNull();
+  await act(async () => button("编辑 MicroBin").click());
+  expect(
+    container.querySelector<HTMLInputElement>("#microbin-password")?.value,
+  ).toBe("");
+  await act(async () =>
+    container
+      .querySelector("dialog")!
+      .dispatchEvent(new Event("cancel", { cancelable: true })),
+  );
+  expect(container.querySelector("dialog")).toBeNull();
+
+  await act(async () => button("编辑 MicroBin").click());
+  await act(async () =>
+    container.querySelector<HTMLInputElement>('input[name="enabled"]')!.click(),
+  );
+  await act(async () => button("保存图床设置").click());
   expect(desktop.invoke).toHaveBeenCalledWith("image_host_settings", {
     change: {
       action: "save",
-      baseUrl: saved.baseUrl,
+      baseUrl: settings.baseUrl,
       username: "",
       enabled: true,
       copyLink: true,
     },
   });
   expect(container.textContent).toContain("图床设置已保存");
+  expect(container.querySelector("dialog")).toBeNull();
+
+  await act(async () => button("删除 MicroBin").click());
+  expect(container.querySelector("dialog[open]")).not.toBeNull();
+  await act(async () => button("取消").click());
+  expect(desktop.invoke).not.toHaveBeenCalledWith("image_host_settings", {
+    change: { action: "remove" },
+  });
+  await act(async () => button("删除 MicroBin").click());
+  await act(async () => button("确认删除").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("image_host_settings", {
+    change: { action: "remove" },
+  });
+  await act(async () => button("添加 MicroBin").click());
+  expect(
+    container.querySelector<HTMLInputElement>("#microbin-url")?.value,
+  ).toBe("");
+  expect(
+    container.querySelector<HTMLInputElement>('input[name="copyLink"]')
+      ?.checked,
+  ).toBe(false);
 });
 
 it("reads and changes login startup independently of saved settings", async () => {
@@ -258,12 +327,14 @@ it("tests and saves separate remote OCR profiles and selects the default", async
   );
   await act(async () => root.render(createElement(App)));
   expect(desktop.invoke).not.toHaveBeenCalledWith("remote_ocr_settings");
-  await act(async () => button("常规设置").click());
-  const select = (id: "default" | "edit") =>
-    container.querySelector<HTMLSelectElement>(`#ocr-${id}-profile`)!;
+  await act(async () => button("远程服务").click());
+  const select = () =>
+    container.querySelector<HTMLSelectElement>("#ocr-default-profile")!;
   const input = (name: string) =>
     container.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
-  expect(select("default").value).toBe("");
+  expect(select().value).toBe("");
+  expect(container.querySelector("input[name='apiKey']")).toBeNull();
+  await act(async () => button("添加远程 OCR").click());
   input("name").value = second.name;
   input("baseUrl").value = second.baseUrl;
   input("model").value = second.model;
@@ -290,7 +361,7 @@ it("tests and saves separate remote OCR profiles and selects the default", async
   });
   expect(container.textContent).not.toContain("模型正确识别了样图");
   input("model").value = second.model;
-  expect([...select("default").options].map((option) => option.value)).toEqual([
+  expect([...select().options].map((option) => option.value)).toEqual([
     "",
     "0",
   ]);
@@ -299,13 +370,15 @@ it("tests and saves separate remote OCR profiles and selects the default", async
   expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
     change: { action: "save", profile: inputProfile },
   });
-  expect(select("edit").value).toBe("1");
+  expect(container.querySelector("dialog")).toBeNull();
+  await act(async () => button("编辑 备用服务").click());
   expect(input("baseUrl").value).toBe(second.baseUrl);
   expect(input("apiKey").value).toBe("");
+  await act(async () => button("取消").click());
 
   await act(async () => {
-    select("default").value = "1";
-    select("default").dispatchEvent(new Event("change", { bubbles: true }));
+    select().value = "1";
+    select().dispatchEvent(new Event("change", { bubbles: true }));
   });
   expect(desktop.invoke).not.toHaveBeenCalledWith("remote_ocr_settings", {
     change: {
@@ -326,23 +399,27 @@ it("tests and saves separate remote OCR profiles and selects the default", async
       version: second.version,
     },
   });
-  expect(select("default").value).toBe("1");
-  expect(select("default").selectedOptions[0].textContent).toContain(
-    second.baseUrl,
-  );
-  expect(select("default").selectedOptions[0].textContent).toContain(
-    second.model,
-  );
+  expect(select().value).toBe("1");
+  expect(select().selectedOptions[0].textContent).toContain(second.baseUrl);
+  expect(select().selectedOptions[0].textContent).toContain(second.model);
 
-  await act(async () => button("移除远程 OCR 配置").click());
+  await act(async () => button("删除 备用服务").click());
+  expect(container.querySelector("dialog")?.textContent).toContain(
+    "默认识别将切回本地系统 OCR",
+  );
+  await act(async () => button("取消").click());
+  expect(desktop.invoke).not.toHaveBeenCalledWith("remote_ocr_settings", {
+    change: { action: "remove", id: 1 },
+  });
+  await act(async () => button("删除 备用服务").click());
+  await act(async () => button("确认删除").click());
   expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
     change: { action: "remove", id: 1 },
   });
-  expect(select("default").value).toBe("");
-  expect([...select("edit").options].map((option) => option.value)).toEqual([
-    "",
-    "0",
-  ]);
+  expect(select().value).toBe("");
+  expect(container.querySelector(".service-list")?.textContent).not.toContain(
+    second.name,
+  );
 });
 
 it("allows removal of an unreadable profile without enabling it for OCR", async () => {
@@ -369,7 +446,7 @@ it("allows removal of an unreadable profile without enabling it for OCR", async 
     },
   );
   await act(async () => root.render(createElement(App)));
-  await act(async () => button("常规设置").click());
+  await act(async () => button("远程服务").click());
   const defaultChoice = container.querySelector<HTMLSelectElement>(
     "#ocr-default-profile",
   )!;
@@ -384,22 +461,15 @@ it("allows removal of an unreadable profile without enabling it for OCR", async 
     change: { action: "setDefault", id: null },
   });
   expect(defaultChoice.value).toBe("");
-  const profile = container.querySelector<HTMLOptionElement>(
-    '#ocr-edit-profile option[value="0"]',
-  )!;
-  await act(async () => {
-    profile.selected = true;
-    profile.parentElement?.dispatchEvent(
-      new Event("change", { bubbles: true }),
-    );
-  });
-  expect(button("保存远程 OCR").disabled).toBe(true);
-  expect(button("测试模型").disabled).toBe(true);
-  await act(async () => button("移除远程 OCR 配置").click());
+  expect(
+    container.querySelector('[aria-label="编辑 无法读取的配置 (0)"]'),
+  ).toBeNull();
+  await act(async () => button("删除 无法读取的配置 (0)").click());
+  await act(async () => button("确认删除").click());
   expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
     change: { action: "remove", id: 0 },
   });
-  expect(button("保存远程 OCR").disabled).toBe(false);
+  expect(button("添加远程 OCR").disabled).toBe(false);
 });
 
 it("restores the OCR list from saved credentials after a settings read error", async () => {
@@ -421,8 +491,8 @@ it("restores the OCR list from saved credentials after a settings read error", a
     },
   );
   await act(async () => root.render(createElement(App)));
-  await act(async () => button("常规设置").click());
-  expect(button("保存远程 OCR").disabled).toBe(true);
+  await act(async () => button("远程服务").click());
+  expect(button("添加远程 OCR").disabled).toBe(true);
 
   await act(async () => button("从系统凭据恢复配置").click());
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
@@ -438,7 +508,7 @@ it("restores the OCR list from saved credentials after a settings read error", a
   expect(desktop.invoke).toHaveBeenCalledWith("remote_ocr_settings", {
     change: { action: "recover" },
   });
-  expect(button("保存远程 OCR").disabled).toBe(false);
+  expect(button("添加远程 OCR").disabled).toBe(false);
 });
 
 it("keeps settings enabled when recovery completes after a newer visit", async () => {
@@ -460,7 +530,7 @@ it("keeps settings enabled when recovery completes after a newer visit", async (
     },
   );
   await act(async () => root.render(createElement(App)));
-  await act(async () => button("常规设置").click());
+  await act(async () => button("远程服务").click());
   expect(
     Array.from(container.querySelectorAll("button")).some(
       ({ textContent }) => textContent === "切回本地 OCR",
@@ -468,10 +538,10 @@ it("keeps settings enabled when recovery completes after a newer visit", async (
   ).toBe(false);
   await act(async () => button("从系统凭据恢复配置").click());
   await act(async () => button("截图").click());
-  await act(async () => button("常规设置").click());
-  expect(button("保存远程 OCR").disabled).toBe(true);
+  await act(async () => button("远程服务").click());
+  expect(button("添加远程 OCR").disabled).toBe(true);
   await act(async () => finish(settings));
-  expect(button("保存远程 OCR").disabled).toBe(false);
+  expect(button("添加远程 OCR").disabled).toBe(false);
 });
 
 it("waits for settings to refresh before enabling the default selector", async () => {
@@ -480,7 +550,7 @@ it("waits for settings to refresh before enabling the default selector", async (
     command === "remote_ocr_settings" ? settings : undefined,
   );
   await act(async () => root.render(createElement(App)));
-  await act(async () => button("常规设置").click());
+  await act(async () => button("远程服务").click());
   const select = () =>
     container.querySelector<HTMLSelectElement>("#ocr-default-profile")!;
   expect(select().disabled).toBe(false);
@@ -493,7 +563,7 @@ it("waits for settings to refresh before enabling the default selector", async (
         finish = resolve;
       });
   });
-  await act(async () => button("常规设置").click());
+  await act(async () => button("远程服务").click());
   expect(select().disabled).toBe(true);
   await act(async () => finish(settings));
   expect(select().disabled).toBe(false);
@@ -513,7 +583,8 @@ it("discards a completed model test after the form was replaced", async () => {
     },
   );
   await act(async () => root.render(createElement(App)));
-  await act(async () => button("常规设置").click());
+  await act(async () => button("远程服务").click());
+  await act(async () => button("添加远程 OCR").click());
   for (const [name, value] of Object.entries({
     name: "草稿",
     baseUrl: "https://example.test/v1",
@@ -525,9 +596,12 @@ it("discards a completed model test after the form was replaced", async () => {
   }
   await act(async () => button("测试模型").click());
   expect(container.textContent).toContain("正在测试模型");
+  await act(async () => button("关闭").click());
+  expect(container.querySelector("dialog")).toBeNull();
   await act(async () => button("截图").click());
-  await act(async () => button("常规设置").click());
+  await act(async () => button("远程服务").click());
   await act(async () => finish());
+  await act(async () => button("添加远程 OCR").click());
   expect(
     container.querySelector<HTMLInputElement>('input[name="model"]')?.value,
   ).toBe("");
@@ -729,7 +803,7 @@ describe("capture preview", () => {
       'input[type="checkbox"]',
     )[5];
     await act(async () => pinToggle.click());
-    await act(async () => button("输出设置").click());
+    await act(async () => button("截图与输出").click());
     await act(async () => button("快捷键设置").click());
     expect(
       container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[5]
@@ -986,7 +1060,7 @@ describe("capture preview", () => {
     )!;
     await act(async () => enabled.click());
     expect(container.textContent).toContain("截图快捷键已注册：F1");
-    await act(async () => button("输出设置").click());
+    await act(async () => button("截图与输出").click());
     expect(container.textContent).not.toContain("截图快捷键已注册：F1");
     await act(async () => button("快捷键").click());
     expect(container.textContent).toContain("截图快捷键已注册：F1");
@@ -1172,7 +1246,7 @@ describe("capture preview", () => {
     });
     expect(container.textContent).toContain("设置已保存。");
     await act(async () => button("开始截图").click());
-    await act(async () => button("输出设置").click());
+    await act(async () => button("截图与输出").click());
     expect(
       [...container.querySelectorAll("select")].find(
         (element) => element.value === "jpeg",
@@ -1228,7 +1302,7 @@ it("saves the complete-copy opt-out and restores its default without discarding 
     },
   );
   await act(async () => root.render(createElement(App)));
-  await act(async () => button("输出设置").click());
+  await act(async () => button("截图与输出").click());
   const checkbox = [
     ...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
   ].find((input) =>
@@ -1284,7 +1358,7 @@ it("restores backend defaults per field or page without saving unrelated drafts"
     },
   );
   await act(async () => root.render(createElement(App)));
-  await act(async () => button("输出设置").click());
+  await act(async () => button("截图与输出").click());
   const annotationMenu = [...container.querySelectorAll("select")].find(
     (select) =>
       select.parentElement?.textContent?.includes("默认展开的标注菜单"),

@@ -449,6 +449,8 @@ pub fn run() {
             image_host::image_host_settings,
             image_host::upload_image,
             image_host::copy_image_host_link,
+            image_host::image_host_receipt,
+            image_host::close_image_host_receipt,
             ocr::copy_text,
             image_window::image_zoom,
             image_window::image_prepare,

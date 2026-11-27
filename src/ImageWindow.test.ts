@@ -193,13 +193,18 @@ it("clears a saved screenshot when native retires its editor", async () => {
   );
 });
 
-it("uploads from the initial selection action and retries copying the existing link", async () => {
+it("uploads from the initial selection action and offers a dismissible copy fallback", async () => {
+  let copied!: () => void;
   const url = "https://microbin.example.com/file/example";
   native.invoke.mockImplementation(async (command: string) => {
     if (command === "image_init") return image;
     if (command === "image_ready") return "upload";
     if (command === "upload_image")
       return { url, copied: false, copyFailed: true };
+    if (command === "copy_image_host_link")
+      return new Promise<void>((resolve) => {
+        copied = resolve;
+      });
   });
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: false })),
@@ -208,7 +213,7 @@ it("uploads from the initial selection action and retries copying the existing l
     container.querySelector("img")?.dispatchEvent(new Event("load")),
   );
   expect(native.invoke).toHaveBeenCalledWith("upload_image", { imageId: "1" });
-  expect(container.textContent).toContain("已上传，复制链接失败");
+  expect(container.textContent).toContain("图片已上传，可从这里复制链接");
   expect(
     container.querySelector<HTMLInputElement>('[aria-label="已上传的图片链接"]')
       ?.value,
@@ -217,11 +222,60 @@ it("uploads from the initial selection action and retries copying the existing l
   expect(native.invoke).toHaveBeenCalledWith("copy_image_host_link", {
     imageId: "1",
     url,
+    format: "url",
   });
+  expect((button("完成") as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => button("完成").click());
+  expect(native.invoke.mock.calls.map(([command]) => command)).not.toContain(
+    "close_image",
+  );
+  await act(async () => copied());
   expect(container.textContent).toContain("已复制图片链接");
+  await act(async () => button("关闭上传结果").click());
+  expect(container.querySelector('[aria-label="已上传的图片链接"]')).toBeNull();
+  expect(container.querySelector("img")).not.toBeNull();
   expect(
     native.invoke.mock.calls.filter(([command]) => command === "upload_image"),
   ).toHaveLength(1);
+});
+
+it("closes a pin on Escape when its upload fallback is hidden", async () => {
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") return { ...image, imageId: "pin-1" };
+    if (command === "upload_image")
+      return {
+        url: "https://example.com/file/image",
+        copied: false,
+        copyFailed: false,
+      };
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const surface = container.querySelector(".image-window")!;
+  const toggleToolbar = () =>
+    surface.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  await act(async () => toggleToolbar());
+  await act(async () => button("上传到图床").click());
+  expect(
+    container.querySelector('[aria-label="已上传的图片链接"]'),
+  ).not.toBeNull();
+  await act(async () => toggleToolbar());
+  expect(container.querySelector('[aria-label="已上传的图片链接"]')).toBeNull();
+  await act(async () =>
+    surface.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        bubbles: true,
+        key: "Escape",
+      }),
+    ),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("close_image");
 });
 
 it("keeps the toolbar busy until output ends and can pin and close without the main window", async () => {
@@ -596,11 +650,14 @@ it("refreshes the saved annotation menu when a pin toolbar is reopened", async (
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
   await act(async () => toggleToolbar());
-  expect(container.querySelector('[aria-label="选择形状"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label="形状选项"]')).not.toBeNull();
   await act(async () => toggleToolbar());
   preferences = { ...preferences, defaultMenu: "text", fontSize: 48 };
   await act(async () => toggleToolbar());
-  expect(container.querySelector('[aria-label="选择形状"]')).toBeNull();
+  expect(container.querySelector('[aria-label="形状选项"]')).toBeNull();
+  expect(
+    container.querySelector('[aria-label="文字选项"] [aria-label="粗体"]'),
+  ).not.toBeNull();
   expect(
     container.querySelector<HTMLInputElement>('[aria-label="标注字号"]')?.value,
   ).toBe("48");

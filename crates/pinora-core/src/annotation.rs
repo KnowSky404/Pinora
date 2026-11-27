@@ -118,6 +118,8 @@ pub enum StepStyle {
     Arabic,
     Roman,
     Circled,
+    Uppercase,
+    Lowercase,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
@@ -213,11 +215,13 @@ mod document_tests {
         let operation = &mut json["operations"][0];
         operation["tool"] = "step".into();
         operation["stepNumber"] = 12.into();
-        operation["stepStyle"] = "circled".into();
         operation["fontStyle"] = "boldItalic".into();
-        let valid: AnnotationDocument = serde_json::from_value(json.clone()).unwrap();
-        assert!(valid.validate(200, 100).is_ok());
-        assert_eq!(serde_json::to_value(valid).unwrap(), json);
+        for style in ["uppercase", "lowercase", "circled"] {
+            json["operations"][0]["stepStyle"] = style.into();
+            let valid: AnnotationDocument = serde_json::from_value(json.clone()).unwrap();
+            assert!(valid.validate(200, 100).is_ok());
+            assert_eq!(serde_json::to_value(valid).unwrap(), json);
+        }
         for number in [0, 4000] {
             json["operations"][0]["stepNumber"] = number.into();
             let invalid: AnnotationDocument = serde_json::from_value(json.clone()).unwrap();

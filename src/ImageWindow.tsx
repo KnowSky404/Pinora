@@ -25,13 +25,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Capture, SelectionBorder } from "./contracts";
 import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
 import { saveTimestamp } from "./output";
+import { UploadResultDetails, type UploadResult } from "./UploadResultWindow";
 import "./image-window.css";
-
-type UploadResult = {
-  url: string;
-  copied: boolean;
-  copyFailed: boolean;
-};
 
 type ImageLayout = {
   window: number[];
@@ -188,7 +183,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [zoomPercent, setZoomPercent] = useState<number>();
   const [zoomVisible, setZoomVisible] = useState(false);
   const [message, setMessage] = useState("");
-  const [uploadedLink, setUploadedLink] = useState("");
+  const [uploadFallback, setUploadFallback] = useState<UploadResult | null>(
+    null,
+  );
   const [operationBusy, setBusy] = useState(false);
   const busy = handoff || operationBusy;
   const [canSkipCopy, setCanSkipCopy] = useState(false);
@@ -335,16 +332,12 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         setPinSettingsOpen(false);
         await flushAnnotations();
         setMessage("正在上传图片…");
-        const result = await invoke<UploadResult>("upload_image", { imageId });
+        const fallback = await invoke<UploadResult | null>("upload_image", {
+          imageId,
+        });
         if (!current()) return;
-        setUploadedLink(result.url);
-        setMessage(
-          result.copied
-            ? "已上传并复制图片链接。"
-            : result.copyFailed
-              ? "已上传，复制链接失败。可重新复制。"
-              : "图片已上传。",
-        );
+        setUploadFallback(fallback);
+        setMessage(fallback ? "图片已上传，可从这里复制链接。" : "");
       },
       (error) => {
         if (current()) setError(error);
@@ -826,7 +819,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               flushSync(() => setImage(undefined));
               acknowledgeIdle();
             } else setImage(undefined);
-            setUploadedLink("");
+            setUploadFallback(null);
             setRecent(undefined);
             setFailedReady(undefined);
             setError("");
@@ -834,7 +827,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             setCanSkipCopy(false);
             return;
           }
-          setUploadedLink("");
+          setUploadFallback(null);
           setImageId(result.imageId ?? null);
           setPinSettingsOpen(false);
           if (typeof result.error === "string") {
@@ -863,7 +856,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         if (active && current === sequence) {
           setImageId(null);
           setImage(undefined);
-          setUploadedLink("");
+          setUploadFallback(null);
           setError(String(cause));
           setCanSkipCopy(false);
           setRecent(undefined);
@@ -1016,6 +1009,18 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }}
       onKeyDown={(event) => {
         if (handoff) return;
+        if (
+          event.key === "Escape" &&
+          uploadFallback &&
+          (!pinned || annotationOpen) &&
+          !working.current
+        ) {
+          event.preventDefault();
+          setUploadFallback(null);
+          setMessage("");
+          surface.current?.focus({ preventScroll: true });
+          return;
+        }
         if (
           (event.target as HTMLElement).closest(
             "input,textarea,select,[contenteditable=true]",
@@ -1282,7 +1287,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               ref={setSettingsControls}
             />
             <div
-              className={`image-feedback ${error || message || uploadedLink || recent?.pending || recent?.retryable || recent?.warning ? "has-feedback" : ""}`}
+              className={`image-feedback ${error || message || uploadFallback || recent?.pending || recent?.retryable || recent?.warning ? "has-feedback" : ""}`}
               aria-live="polite"
             >
               {error ? (
@@ -1301,29 +1306,40 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                         : ""}
                 </span>
               )}
-              {uploadedLink && (
+              {uploadFallback && (
                 <>
-                  <input
-                    aria-label="已上传的图片链接"
-                    readOnly
-                    value={uploadedLink}
-                    onFocus={(event) => event.currentTarget.select()}
-                  />
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        await invoke("copy_image_host_link", {
-                          imageId: currentId.current,
-                          url: uploadedLink,
-                        });
-                        setMessage("已复制图片链接。");
-                      })
-                    }
+                    onClick={() => {
+                      setUploadFallback(null);
+                      setMessage("");
+                      surface.current?.focus({ preventScroll: true });
+                    }}
                   >
-                    复制图片链接
+                    关闭上传结果
                   </button>
+                  <UploadResultDetails
+                    key={uploadFallback.url}
+                    compact
+                    result={uploadFallback}
+                    disabled={busy}
+                    copy={(format) => {
+                      if (working.current)
+                        return Promise.reject("正在处理截图。");
+                      return run(
+                        () =>
+                          invoke("copy_image_host_link", {
+                            imageId: currentId.current,
+                            url: uploadFallback.url,
+                            format,
+                          }),
+                        (message) => {
+                          throw new Error(message);
+                        },
+                      );
+                    }}
+                  />
                 </>
               )}
               {canSkipCopy && error && (

@@ -37,19 +37,22 @@ pub(super) fn base_url(value: &str) -> Result<Url, String> {
     Ok(url)
 }
 
-pub(super) fn copyable_link(value: &str) -> bool {
-    value.len() <= 1024
-        && !value
+pub(super) fn copyable_link(value: &str) -> Option<Url> {
+    if value.len() > 1024
+        || value
             .chars()
             .any(|ch| ch.is_whitespace() || ch.is_control())
-        && Url::parse(value).is_ok_and(|url| {
-            url.scheme() == "https"
-                && url.has_host()
-                && url.username().is_empty()
-                && url.password().is_none()
-                && url.query().is_none()
-                && url.fragment().is_none()
-        })
+    {
+        return None;
+    }
+    Url::parse(value).ok().filter(|url| {
+        url.scheme() == "https"
+            && url.has_host()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+    })
 }
 
 pub(super) fn validate_auth(username: &str, password: &str) -> Result<(), String> {
@@ -287,8 +290,12 @@ mod tests {
         ] {
             assert!(base_url(invalid).is_err(), "{invalid}");
         }
-        assert!(copyable_link("https://microbin.test/share/file/abc"));
-        assert!(!copyable_link("https://user:pass@microbin.test/file/abc"));
+        assert!(copyable_link("https://microbin.test/share/file/abc").is_some());
+        assert!(copyable_link("https://user:pass@microbin.test/file/abc").is_none());
+        assert_eq!(
+            copyable_link("https://microbin.test/>)").unwrap().as_str(),
+            "https://microbin.test/%3E)",
+        );
         assert!(validate_auth("", "").is_ok());
         assert!(validate_auth("", "fixture").is_ok());
         assert!(validate_auth("fixture", "").is_err());

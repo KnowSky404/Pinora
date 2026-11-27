@@ -12,7 +12,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use super::{client, OcrChoice, OcrSettings, ProfileInput, RemoteOcrChange, RemoteProfile};
 
 const STORE_ERROR: &str = "无法访问系统凭据存储，请检查 Windows 凭据管理器或 macOS 钥匙串。";
-const MISSING_PROFILE: &str = "找不到该远程 OCR 配置，请在「常规设置」中检查。";
+const MISSING_PROFILE: &str = "找不到该远程 OCR 配置，请在「远程服务 → 远程 OCR」中检查。";
 const INVALID_PROFILE: &str = "远程 OCR 配置无法读取，请移除该配置后重新添加。";
 const RECOVERY_REQUIRED: &str = "远程 OCR 配置列表需要恢复。";
 const UNINDEXED_CREDENTIALS: &str = "远程 OCR 配置列表需要恢复：发现未登记的系统凭据。";

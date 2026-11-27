@@ -43,9 +43,11 @@ body:has(.image-window) {
   margin: 0;
   padding: 4px;
   border: 1px solid #c8d7ce;
-  border-radius: 5px;
+  border-radius: 8px;
   background: #fff;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
+  box-shadow:
+    0 1px 3px rgb(20 40 30 / 10%),
+    0 3px 10px rgb(20 40 30 / 12%);
   pointer-events: auto;
 }
 .image-controls.vertical .image-toolbar {
@@ -62,8 +64,22 @@ body:has(.image-window) {
   min-height: 26px;
   padding: 4px;
   border: 1px solid transparent;
-  border-radius: 3px;
+  border-radius: 5px;
+  box-shadow: none;
   flex-shrink: 0;
+}
+.annotation-tools button,
+.selection-toolbar-row + .selection-toolbar-row button {
+  background: transparent;
+}
+.annotation-tools button:hover:enabled,
+.selection-toolbar-row + .selection-toolbar-row button:hover:enabled {
+  background: #e0ece4;
+}
+.image-toolbar button:focus-visible,
+.annotation-tools button:focus-visible {
+  outline-width: 2px;
+  outline-offset: -2px;
 }
 .icon-tooltip {
   display: none;
@@ -133,7 +149,7 @@ body:has(.image-window) {
   margin: 0;
   padding: 4px;
   border: 1px solid #c8d7ce;
-  border-radius: 3px;
+  border-radius: 6px;
   background: #fff;
   color: #20382f;
   font-size: 11px;
@@ -149,6 +165,18 @@ body:has(.image-window) {
   align-items: center;
   flex-wrap: wrap;
   gap: 3px;
+}
+.annotation-tools {
+  flex: 0 0 auto;
+  max-width: 100%;
+  border-radius: 6px;
+  background: #f0f5f1;
+}
+.annotation-controls > .annotation-tools {
+  column-gap: 2px;
+}
+.annotation-controls > .annotation-tools button {
+  width: 24px;
 }
 .annotation-settings {
   flex: 1;
@@ -182,6 +210,7 @@ body:has(.image-window) {
   flex: 1;
 }
 .annotation-tools button[aria-pressed="true"],
+.image-toolbar button[aria-expanded="true"],
 .image-toolbar button[aria-pressed="true"] {
   border-color: #3b7d59;
   background: #e4f2e9;

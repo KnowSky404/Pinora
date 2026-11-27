@@ -34,17 +34,19 @@ export const shapeOptions = [
   ["ellipse", "椭圆", "M12 4a10 8 0 1 0 0 16 10 8 0 1 0 0-16"],
 ] as const;
 
-export const fontStyles = [
+const fontStyles = [
   ["normal", "常规"],
   ["bold", "粗体"],
   ["italic", "斜体"],
   ["boldItalic", "粗斜体"],
 ] as const;
 
-export const stepStyles = [
+const stepStyles = [
   ["arabic", "1 2 3"],
   ["roman", "Ⅰ Ⅱ Ⅲ"],
   ["circled", "① ② ③"],
+  ["uppercase", "A B C"],
+  ["lowercase", "a b c"],
 ] as const;
 
 export const captureAnnotationMenus = {
@@ -59,14 +61,14 @@ export const captureAnnotationMenus = {
     action: `text-${fontStyle}` as const,
     tool: "text",
     label,
-    text: { normal: "A", bold: "𝐀", italic: "𝐴", boldItalic: "𝑨" }[fontStyle],
+    glyph: { normal: "A", bold: "𝐀", italic: "𝐴", boldItalic: "𝑨" }[fontStyle],
     preference: { fontStyle },
   })),
   step: stepStyles.map(([stepStyle, label]) => ({
     action: `step-${stepStyle}` as const,
     tool: "step",
     label,
-    text: label[0],
+    glyph: label[0],
     preference: { stepStyle },
   })),
   redact: [
@@ -91,7 +93,7 @@ export const captureAnnotationMenus = {
     tool: Exclude<AnnotationTool, "move">;
     label: string;
     path?: string;
-    text?: string;
+    glyph?: string;
     preference?: AnnotationPreferencePatch;
   }[]
 >;
