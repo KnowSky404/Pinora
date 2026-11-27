@@ -24,7 +24,7 @@ export type AnnotationPreferences = {
   stepColor: string;
   stepFontFamily: string;
   stepFontSize: number;
-  stepFontStyle: FontStyle;
+  stepFontStyle?: FontStyle;
   stepStyle: StepStyle;
 };
 export const DEFAULT_ANNOTATION_PREFERENCES: AnnotationPreferences = {

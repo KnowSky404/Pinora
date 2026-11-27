@@ -36,8 +36,14 @@ pub struct AnnotationPreferences {
     step_color: String,
     step_font_family: String,
     step_font_size: u16,
+    #[serde(skip_serializing_if = "is_normal_font_style")]
     step_font_style: FontStyle,
     step_style: StepStyle,
+}
+
+// Older previews reject unknown preference keys.
+fn is_normal_font_style(style: &FontStyle) -> bool {
+    *style == FontStyle::Normal
 }
 
 impl Default for AnnotationPreferences {
@@ -60,7 +66,7 @@ impl Default for AnnotationPreferences {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AnnotationPreferenceUpdate {
     Shape(AnnotationShape),
@@ -84,7 +90,7 @@ pub(crate) fn valid_hex_color(color: &str) -> bool {
 }
 
 impl AnnotationPreferences {
-    pub(crate) fn validate(&self) -> Result<(), &'static str> {
+    pub fn validate(&self) -> Result<(), &'static str> {
         if ![&self.shape_color, &self.text_color, &self.step_color]
             .into_iter()
             .all(|color| valid_hex_color(color))

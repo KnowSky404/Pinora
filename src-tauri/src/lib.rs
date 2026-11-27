@@ -154,13 +154,36 @@ async fn capture_region(
         diagnostics::record("capture.snapshot.end");
         let (info, background_bytes) = selection::prepare(&displays, &snapshots, retained)?;
         diagnostics::record("capture.background.end");
-        let Some(chosen) = selection::choose(&app, &selection, info, background_bytes)? else {
+        let Some(mut chosen) = selection::choose(&app, &selection, info, background_bytes)? else {
             trace.finish("capture.cancelled");
             return Ok(None);
         };
         diagnostics::record("capture.selection.finished");
-        let area = &chosen.selection;
+        let area = &mut chosen.selection;
         let action = area.action;
+        let updates = std::mem::take(&mut area.annotation_updates);
+        let annotation_handoff = if updates.is_empty() {
+            None
+        } else {
+            let (preferences, warning) = match settings::save_annotation_updates(&app, updates) {
+                Ok(saved) => match saved.stored {
+                    Ok(warning) => (
+                        None,
+                        warning.map(|warning| format!("标注偏好已保存：{warning}")),
+                    ),
+                    Err(error) if action.is_some() => (
+                        Some(saved.preferences),
+                        Some(format!("本次编辑仍使用所选样式。无法保存标注偏好：{error}")),
+                    ),
+                    Err(error) => (None, Some(format!("无法保存标注偏好：{error}"))),
+                },
+                Err(error) => (None, Some(format!("无法保存标注偏好：{error}"))),
+            };
+            warning.map(|warning| image_window::EditorAnnotationHandoff {
+                preferences,
+                warning,
+            })
+        };
         let copy_on_complete = action.is_none() && settings::copy_on_complete(&app)?;
         verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
         let reserved = retained
@@ -221,9 +244,15 @@ async fn capture_region(
                 previous.as_ref(),
                 Some(bounds),
                 Some(action),
+                annotation_handoff,
             )
             .map(|()| None),
-            None => image_window::finish_region_capture(&app, bounds).map(Some),
+            None => {
+                if let Some(handoff) = annotation_handoff {
+                    let _ = app.emit_to("main", "pinora://window-error", handoff.warning);
+                }
+                image_window::finish_region_capture(&app, bounds).map(Some)
+            }
         };
         let idle_generation = match prepared {
             Ok(generation) => generation,

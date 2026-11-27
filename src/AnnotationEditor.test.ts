@@ -996,10 +996,14 @@ it("activates the default step menu on click and preserves numbering through und
 });
 
 it("keeps the full circled outline inside the export after placement, movement, and resizing at an edge", async () => {
-  await render([], {
-    preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, stepStyle: "circled" },
-  });
+  const preferences: AnnotationPreferences = {
+    ...DEFAULT_ANNOTATION_PREFERENCES,
+    stepStyle: "circled",
+  };
+  delete preferences.stepFontStyle;
+  await render([], { preferences });
   await act(async () => button("步骤标记").click());
+  expect(stepFontStyle().value).toBe("normal");
   await pointer("pointerdown", 0, 0);
   await pointer("pointerup", 0, 0);
   await act(async () => editor.current!.flush());

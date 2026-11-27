@@ -724,6 +724,11 @@ pub fn selection_finish(
     state: State<'_, CaptureState>,
 ) -> Result<(), String> {
     selection_window(&window)?;
+    if selection.as_ref().is_some_and(|selection| {
+        selection.annotation_updates.len() > crate::settings::MAX_ANNOTATION_UPDATES
+    }) {
+        return Err("Invalid annotation preference updates".into());
+    }
     state
         .selection
         .finish(

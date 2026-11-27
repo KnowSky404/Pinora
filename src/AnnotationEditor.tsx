@@ -192,7 +192,7 @@ export const AnnotationEditor = forwardRef<
   const fontStyle = styled
     ? (styled.fontStyle ?? "normal")
     : stepActive
-      ? preferences.stepFontStyle
+      ? (preferences.stepFontStyle ?? "normal")
       : preferences.fontStyle;
   const stepStyle = styled?.stepStyle ?? preferences.stepStyle;
   const menu = shapeActive

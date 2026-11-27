@@ -147,8 +147,6 @@ it.each([
       return () => {};
     },
   );
-  let completeSave!: () => void;
-  let failSave!: (cause: string) => void;
   native.invoke.mockImplementation((command: string) => {
     if (command === "selection_init")
       return Promise.resolve({
@@ -163,11 +161,6 @@ it.each([
         desktop: { x: -2, y: 0, width: 4, height: 1 },
         displays: [{ x: -2, y: 0, width: 2, height: 1, pngBase64: "first" }],
         initialCursor: { x: -2, y: 0 },
-      });
-    if (command === "save_annotation_preferences")
-      return new Promise<void>((resolve, reject) => {
-        completeSave = resolve;
-        failSave = reject;
       });
     return Promise.resolve();
   });
@@ -255,11 +248,6 @@ it.each([
     );
     await setInput(color, "FFFFFF");
     await enterColor();
-    expect(native.invoke).toHaveBeenCalledWith("save_annotation_preferences", {
-      sessionId: 7,
-      updates: [{ shapeColor: "#ffffff" }],
-    });
-    await act(async () => completeSave());
     expect(color.value).toBe("#ffffff");
     expect(lineWidth().value).toBe("8");
     await act(async () => {
@@ -269,19 +257,7 @@ it.each([
         );
     });
     await setInput(lineWidth(), "11");
-    expect(native.invoke).toHaveBeenCalledWith("save_annotation_preferences", {
-      sessionId: 7,
-      updates: [{ lineWidth: 11 }],
-    });
-    expect(native.invoke).not.toHaveBeenCalledWith(
-      "selection_finish",
-      expect.anything(),
-    );
-    await act(async () => failSave("设置文件无法写入"));
-    expect(container.textContent).toContain("无法保存标注偏好");
-    expect(lineWidth().value).toBe("8");
     await setInput(lineWidth(), "13");
-    await act(async () => completeSave());
     expect(lineWidth().value).toBe("13");
     expect(native.invoke).not.toHaveBeenCalledWith(
       "selection_finish",
@@ -296,16 +272,10 @@ it.each([
     tool.click();
     tool.click();
   });
-  if (!action) {
-    expect(native.invoke).not.toHaveBeenCalledWith(
-      "selection_finish",
-      expect.anything(),
-    );
-    await act(async () => failSave("设置文件无法写入"));
-    expect(
-      container.querySelector<HTMLElement>('[role="alert"]')?.textContent,
-    ).toContain("无法保存标注偏好");
-  }
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "save_annotation_preferences",
+    expect.anything(),
+  );
   expect(
     native.invoke.mock.calls.filter(
       ([command]) => command === "selection_finish",
@@ -319,6 +289,10 @@ it.each([
           start: { x: -2, y: 0 },
           end: { x: -1, y: 1 },
           ...(action && { action }),
+          ...(action === "ellipse" && {
+            annotationUpdates: [{ shapeColor: "#ffffff" }, { lineWidth: 13 }],
+          }),
+          ...(!action && { annotationUpdates: [{ lineWidth: 12 }] }),
         },
         failed: false,
       },
@@ -331,7 +305,7 @@ it.each([
     container.querySelector("#selection-cutout rect[fill=black]"),
   ).toBeNull();
   expect(container.querySelector<HTMLElement>(".selection-help")?.hidden).toBe(
-    !!action,
+    true,
   );
   expect(container.querySelector(".selection-toolbar")).toBeNull();
   if (action) {

@@ -165,6 +165,8 @@ pub struct Selection {
     pub start: Point,
     pub end: Point,
     pub action: Option<CaptureAction>,
+    #[serde(default, rename = "annotationUpdates")]
+    pub annotation_updates: Vec<crate::annotation_preferences::AnnotationPreferenceUpdate>,
 }
 
 pub enum SelectionEvent {
@@ -564,7 +566,7 @@ mod tests {
     }
 
     #[test]
-    fn carries_the_confirming_tool_with_the_selection() {
+    fn carries_the_confirmed_tool_and_styles_even_after_focus_loss() {
         let broker = SelectionBroker::default();
         let (id, receiver) = broker.start(info()).unwrap();
         broker.take_info().unwrap();
@@ -572,17 +574,21 @@ mod tests {
         let selection = serde_json::from_value(serde_json::json!({
             "start": { "x": 0, "y": 0 },
             "end": { "x": 5, "y": 5 },
-            "action": "shape"
+            "action": "shape",
+            "annotationUpdates": [{ "lineWidth": 13 }]
         }))
         .unwrap();
         broker.finish(id, Some(selection), None).unwrap();
+        broker.cancel_if_ready(Some(id));
         assert!(matches!(receiver.recv().unwrap(), SelectionEvent::Ready));
         assert!(matches!(
             receiver.recv().unwrap(),
             SelectionEvent::Finished(Some(Selection {
                 action: Some(CaptureAction::Shape),
+                annotation_updates,
                 ..
-            }))
+            })) if matches!(annotation_updates.as_slice(),
+                [crate::annotation_preferences::AnnotationPreferenceUpdate::LineWidth(13)])
         ));
     }
 
@@ -601,7 +607,8 @@ mod tests {
                 Some(Selection {
                     action: None,
                     start: Point { x: 0, y: 0 },
-                    end: Point { x: 1, y: 1 }
+                    end: Point { x: 1, y: 1 },
+                    annotation_updates: vec![]
                 }),
                 None
             )

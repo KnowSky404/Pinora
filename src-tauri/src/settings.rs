@@ -704,38 +704,46 @@ pub fn annotation_preferences(app: &AppHandle) -> Result<AnnotationPreferences, 
 pub async fn save_annotation_preferences(
     window: WebviewWindow,
     updates: Vec<AnnotationPreferenceUpdate>,
-    session_id: Option<u32>,
 ) -> Result<Option<String>, String> {
-    if window.label() != "selection"
-        && window.label() != "editor"
-        && !window.label().starts_with("pin-")
-    {
-        return Err("Annotation window required".into());
-    }
-    if updates.len() > 12 {
-        return Err("Invalid annotation preference updates".into());
+    if window.label() != "editor" && !window.label().starts_with("pin-") {
+        return Err("Image window required".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let app = window.app_handle();
-        if lifecycle::is_quitting(app) {
-            return Err("The application is exiting".into());
-        }
-        let state = app.state::<SettingsState>();
-        let mut runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
-        if window.label() == "selection" {
-            window
-                .state::<crate::CaptureState>()
-                .selection
-                .bounds(session_id.ok_or("Selection session unavailable")?)?;
-        }
-        let mut preferences = runtime.annotation_preferences.clone();
-        for update in updates {
-            preferences.apply(update);
-        }
-        runtime.save_annotation_preferences(preferences)
+        save_annotation_updates(window.app_handle(), updates)?.stored
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+pub const MAX_ANNOTATION_UPDATES: usize = 12;
+
+pub struct AnnotationPreferenceSave {
+    pub preferences: AnnotationPreferences,
+    pub stored: Result<Option<String>, String>,
+}
+
+pub fn save_annotation_updates(
+    app: &AppHandle,
+    updates: Vec<AnnotationPreferenceUpdate>,
+) -> Result<AnnotationPreferenceSave, String> {
+    if updates.len() > MAX_ANNOTATION_UPDATES {
+        return Err("Invalid annotation preference updates".into());
+    }
+    if lifecycle::is_quitting(app) {
+        return Err("The application is exiting".into());
+    }
+    let state = app.state::<SettingsState>();
+    let mut runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+    let mut preferences = runtime.annotation_preferences.clone();
+    for update in updates {
+        preferences.apply(update);
+    }
+    preferences.validate()?;
+    let stored = runtime.save_annotation_preferences(preferences.clone());
+    Ok(AnnotationPreferenceSave {
+        preferences,
+        stored,
+    })
 }
 
 pub fn recent_settings(app: &AppHandle) -> Result<(u16, Option<PathBuf>), String> {

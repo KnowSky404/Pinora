@@ -459,6 +459,7 @@ mod tests {
 
     #[test]
     fn annotation_preferences_preserve_the_legacy_settings_file() {
+        use crate::annotation::FontStyle;
         use crate::annotation_preferences::{AnnotationMenu, AnnotationPreferenceUpdate};
 
         let directory = tempfile::tempdir().unwrap();
@@ -475,10 +476,6 @@ mod tests {
         fs::write(&preferences_path, r#"{"stepStyle":"roman"}"#).unwrap();
         let (mut store, mut preferences) =
             AnnotationPreferencesStore::load(preferences_path.clone()).unwrap();
-        assert_eq!(
-            serde_json::to_value(&preferences).unwrap()["stepFontStyle"],
-            "normal"
-        );
         let (mut stale, defaults) =
             AnnotationPreferencesStore::load(preferences_path.clone()).unwrap();
         assert_eq!(preferences.default_menu, AnnotationMenu::Shape);
@@ -486,13 +483,22 @@ mod tests {
         for patch in [
             serde_json::json!({ "shape": "ellipse" }),
             serde_json::json!({ "fontSize": 48 }),
-            serde_json::json!({ "stepFontStyle": "boldItalic" }),
         ] {
             let update: AnnotationPreferenceUpdate = serde_json::from_value(patch).unwrap();
             preferences.apply(update);
         }
         store.save(&preferences).unwrap();
         assert!(stale.save(&defaults).is_err());
+        let compatible_bytes = fs::read(&preferences_path).unwrap();
+        let compatible: serde_json::Value = serde_json::from_slice(&compatible_bytes).unwrap();
+        assert!(compatible.get("stepFontStyle").is_none());
+        assert_eq!(compatible["shape"], "ellipse");
+        assert_eq!(compatible["fontSize"], 48);
+
+        let update: AnnotationPreferenceUpdate =
+            serde_json::from_value(serde_json::json!({ "stepFontStyle": "boldItalic" })).unwrap();
+        preferences.apply(update);
+        store.save(&preferences).unwrap();
         let (_, persisted) = AnnotationPreferencesStore::load(preferences_path.clone()).unwrap();
         let values = serde_json::to_value(&persisted).unwrap();
         assert_eq!(values["defaultMenu"], "text");
@@ -511,6 +517,11 @@ mod tests {
             persisted
         );
         assert_eq!(fs::read(&settings_path).unwrap(), legacy_bytes);
+
+        preferences = persisted;
+        preferences.apply(AnnotationPreferenceUpdate::StepFontStyle(FontStyle::Normal));
+        store.save(&preferences).unwrap();
+        assert_eq!(fs::read(&preferences_path).unwrap(), compatible_bytes);
 
         fs::write(&preferences_path, b"corrupt").unwrap();
         assert!(AnnotationPreferencesStore::load(preferences_path.clone()).is_err());

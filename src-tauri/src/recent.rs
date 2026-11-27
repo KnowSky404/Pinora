@@ -1107,7 +1107,7 @@ pub async fn recent_open(app: AppHandle, window: WebviewWindow, id: String) -> R
             .replace(image.clone());
         recent.opening_bytes.store(0, Ordering::SeqCst);
         if let Err(error) =
-            image_window::prepare_editor(&app, &image, previous.as_ref(), None, None)
+            image_window::prepare_editor(&app, &image, previous.as_ref(), None, None, None)
         {
             *capture
                 .preview

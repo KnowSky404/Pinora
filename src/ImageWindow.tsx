@@ -17,6 +17,7 @@ import {
 import type {
   AnnotationDocument,
   AnnotationHistory,
+  AnnotationPreferencePatch,
   AnnotationPreferences,
 } from "./annotation";
 import { invoke } from "@tauri-apps/api/core";
@@ -24,7 +25,6 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Capture, SelectionBorder } from "./contracts";
 import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
-import { useAnnotationPreferenceSaves } from "./annotationPreferenceSaves";
 import { saveTimestamp } from "./output";
 import { UploadResultDetails, type UploadResult } from "./UploadResultWindow";
 import "./image-window.css";
@@ -44,6 +44,7 @@ type ImageCapture = Capture & {
   physicalPixels?: boolean;
   annotations?: AnnotationDocument;
   annotationPreferences?: AnnotationPreferences;
+  annotationPreferenceWarning?: string | null;
   restoredHistory?: AnnotationHistory;
 };
 
@@ -159,6 +160,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [annotationControls, setAnnotationControls] =
     useState<HTMLDivElement | null>(null);
   const annotations = useRef<AnnotationHandle>(null);
+  const preferenceSaves = useRef<Promise<string | null> | null>(null);
+  const pendingPreferences = useRef<AnnotationPreferencePatch | null>(null);
   const retiredHistory = useRef<
     { imageId: string; history: AnnotationHistory } | undefined
   >(undefined);
@@ -280,12 +283,34 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       throw new Error("截图已更新，请等待新图片加载后重试。");
   }, []);
 
-  const { save: saveAnnotationPreferences, active: preferenceSaves } =
-    useAnnotationPreferenceSaves(
-      useCallback((message: string) => {
-        if (mounted.current) setError(message);
-      }, []),
-    );
+  const saveAnnotationPreferences = useCallback(
+    (patch: AnnotationPreferencePatch) => {
+      pendingPreferences.current = { ...pendingPreferences.current, ...patch };
+      preferenceSaves.current ??= Promise.resolve().then(async () => {
+        let failure = null;
+        while (pendingPreferences.current) {
+          const updates = Object.entries(pendingPreferences.current).map(
+            ([field, value]) => ({ [field]: value }),
+          );
+          pendingPreferences.current = null;
+          try {
+            const warning = await invoke<string | null>(
+              "save_annotation_preferences",
+              { updates },
+            );
+            if (warning && mounted.current)
+              setError(`标注偏好已保存：${warning}`);
+          } catch (cause) {
+            failure = `无法保存标注偏好：${String(cause)}`;
+            if (mounted.current) setError(failure);
+          }
+        }
+        preferenceSaves.current = null;
+        return failure;
+      });
+    },
+    [],
+  );
 
   const recognize = useCallback(
     () =>
@@ -356,7 +381,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           throw cause;
         }
       }),
-    [pinned, run, flushAnnotations, preferenceSaves],
+    [pinned, run, flushAnnotations],
   );
 
   const setPinToolbar = useCallback(
@@ -955,7 +980,6 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     close,
     pin,
     pinned,
-    preferenceSaves,
     ready,
     refreshRecent,
     retry,
@@ -1267,7 +1291,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               ref={setSettingsControls}
             />
             <div
-              className={`image-feedback ${error || message || uploadFallback || recent?.pending || recent?.retryable || recent?.warning ? "has-feedback" : ""}`}
+              className={`image-feedback ${error || message || image?.annotationPreferenceWarning || uploadFallback || recent?.pending || recent?.retryable || recent?.warning ? "has-feedback" : ""}`}
               aria-live="polite"
             >
               {error ? (
@@ -1284,6 +1308,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                       : recent?.warning
                         ? ` · ${recent.warning}`
                         : ""}
+                </span>
+              )}
+              {image?.annotationPreferenceWarning && (
+                <span className="error" role="alert">
+                  {image.annotationPreferenceWarning}
                 </span>
               )}
               {uploadFallback && (

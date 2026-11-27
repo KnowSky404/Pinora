@@ -68,7 +68,14 @@ pub struct ImageWindows {
     fitting: AtomicBool,
     editor_bounds: Mutex<Option<Rect>>,
     initial_action: Mutex<Option<CaptureAction>>,
+    annotation_handoff: Mutex<Option<EditorAnnotationHandoff>>,
     editor_layout: Mutex<Option<EditorLayout>>,
+}
+
+#[derive(Clone)]
+pub struct EditorAnnotationHandoff {
+    pub preferences: Option<pinora_core::annotation_preferences::AnnotationPreferences>,
+    pub warning: String,
 }
 
 #[derive(Serialize)]
@@ -81,6 +88,7 @@ pub struct ImageResponse {
     error: Option<String>,
     border: crate::settings::SelectionBorder,
     annotation_preferences: pinora_core::annotation_preferences::AnnotationPreferences,
+    annotation_preference_warning: Option<String>,
     physical_pixels: bool,
     annotations: Option<pinora_core::annotation::AnnotationDocument>,
 }
@@ -564,6 +572,7 @@ pub fn prepare_editor(
     previous: Option<&Arc<CapturedImage>>,
     bounds: Option<Rect>,
     action: Option<CaptureAction>,
+    annotation_handoff: Option<EditorAnnotationHandoff>,
 ) -> Result<(), String> {
     let _geometry = EDITOR_GEOMETRY
         .lock()
@@ -691,6 +700,10 @@ pub fn prepare_editor(
             .initial_action
             .lock()
             .map_err(|_| "Editor action unavailable")?;
+        let mut handoff = state
+            .annotation_handoff
+            .lock()
+            .map_err(|_| "Annotation settings unavailable")?;
         let _idle = state
             .editor_idle
             .lock()
@@ -714,6 +727,7 @@ pub fn prepare_editor(
         state.editor_generation.store(generation, Ordering::Release);
         *editor_bounds = bounds;
         *initial_action = action;
+        *handoff = annotation_handoff;
         crate::diagnostics::record(&format!("capture.editor.prepared image_id={generation}"));
         Ok(())
     })();
@@ -1187,9 +1201,26 @@ pub async fn image_init(
             }
             Err(error) => (None, Some(error)),
         };
+        let handoff = if generation.is_some() {
+            window
+                .state::<ImageWindows>()
+                .annotation_handoff
+                .lock()
+                .map_err(|_| "Annotation settings unavailable")?
+                .clone()
+        } else {
+            None
+        };
+        let (preferences, warning) = handoff
+            .map(|handoff| (handoff.preferences, Some(handoff.warning)))
+            .unwrap_or_default();
         Ok(Some(ImageResponse {
             border: crate::settings::selection_border(window.app_handle())?,
-            annotation_preferences: crate::settings::annotation_preferences(window.app_handle())?,
+            annotation_preferences: match preferences {
+                Some(preferences) => preferences,
+                None => crate::settings::annotation_preferences(window.app_handle())?,
+            },
+            annotation_preference_warning: warning,
             physical_pixels: cfg!(target_os = "windows"),
             layout: if window.label() == "editor" {
                 *window
@@ -2391,7 +2422,7 @@ pub async fn open_preview(app: AppHandle) -> Result<(), String> {
             .editor_bounds
             .lock()
             .map_err(|_| "Image bounds unavailable")?;
-        prepare_editor(&app, &image, Some(&image), bounds, None)?;
+        prepare_editor(&app, &image, Some(&image), bounds, None, None)?;
         app.emit_to("editor", "pinora://preview-changed", ())
             .map_err(|error| error.to_string())
     })

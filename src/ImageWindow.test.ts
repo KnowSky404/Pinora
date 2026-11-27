@@ -193,6 +193,35 @@ it("clears a saved screenshot when native retires its editor", async () => {
   );
 });
 
+it("uses the selected style and reports a preference write failure in the editor", async () => {
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return {
+        ...image,
+        annotationPreferences: {
+          ...DEFAULT_ANNOTATION_PREFERENCES,
+          lineWidth: 13,
+        },
+        annotationPreferenceWarning:
+          "无法保存标注偏好。当前截图仍使用所选样式。",
+      };
+    if (command === "image_ready") return "shape";
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await act(async () =>
+    container.querySelector("img")?.dispatchEvent(new Event("load")),
+  );
+  expect(button("形状").getAttribute("aria-pressed")).toBe("true");
+  expect(
+    container.querySelector<HTMLInputElement>('[aria-label="标注线宽"]')?.value,
+  ).toBe("13");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "无法保存标注偏好",
+  );
+});
+
 it("uploads from the initial selection action and offers a dismissible copy fallback", async () => {
   let copied!: () => void;
   const url = "https://microbin.example.com/file/example";

@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { DEFAULT_ANNOTATION_PREFERENCES } from "./annotation";
 import {
   SelectionOverlay,
   type DesktopRect,
@@ -531,31 +532,49 @@ it("rejects keyboard selections in desktop gaps and supports Escape", async () =
   expect(cancel).toHaveBeenCalledOnce();
 });
 
-it("cancels the selection from a focused numeric style control", async () => {
-  await mount();
-  await act(async () =>
-    root?.render(
-      createElement(SelectionOverlay, {
-        ...props,
-        onPreferenceChange: vi.fn(),
-      }),
-    ),
-  );
-  await pointer("pointerdown", 50, 20);
-  await pointer("pointerup", 150, 70);
-  const widthInput = container.querySelector<HTMLInputElement>(
-    '[aria-label="标注线宽"]',
-  )!;
-  await act(async () => widthInput.focus());
-  expect(document.activeElement).toBe(widthInput);
-  await act(async () =>
-    widthInput.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    ),
-  );
-  expect(cancel).toHaveBeenCalledOnce();
-  expect(confirm).not.toHaveBeenCalled();
-});
+it.each([
+  ["shape", "标注线宽"],
+  ["text", "标注字体"],
+] as const)(
+  "cancels the selection when an Escape event reaches a focused %s control",
+  async (defaultMenu, label) => {
+    await mount();
+    await act(async () =>
+      root?.render(
+        createElement(SelectionOverlay, {
+          ...props,
+          annotationPreferences: {
+            ...DEFAULT_ANNOTATION_PREFERENCES,
+            defaultMenu,
+          },
+          onPreferenceChange: vi.fn(),
+        }),
+      ),
+    );
+    await pointer("pointerdown", 50, 20);
+    await pointer("pointerup", 150, 70);
+    const control = container.querySelector<HTMLElement>(
+      `[aria-label="${label}"]`,
+    )!;
+    await act(async () => control.focus());
+    expect(document.activeElement).toBe(control);
+    const consumed = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    consumed.preventDefault();
+    await act(async () => control.dispatchEvent(consumed));
+    expect(cancel).not.toHaveBeenCalled();
+    await act(async () =>
+      control.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      ),
+    );
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(confirm).not.toHaveBeenCalled();
+  },
+);
 
 it("adjusts reverse cross-screen drags only after left release, rejecting clicks and gaps", async () => {
   await mount();

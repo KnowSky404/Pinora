@@ -751,11 +751,16 @@ export function SelectionOverlay({
       }}
       onKeyUp={(event) => skipDetection(event.altKey)}
       onKeyDown={(event) => {
-        if (locked || (current.current.dragging && event.key !== "Escape"))
+        if (
+          event.defaultPrevented ||
+          locked ||
+          (current.current.dragging && event.key !== "Escape")
+        )
           return;
         if (
-          event.target instanceof HTMLSelectElement ||
-          (event.target instanceof HTMLInputElement && event.key !== "Escape")
+          event.key !== "Escape" &&
+          (event.target instanceof HTMLSelectElement ||
+            event.target instanceof HTMLInputElement)
         )
           return;
         if (event.key === "Enter" && event.repeat) {
@@ -856,7 +861,7 @@ export function SelectionOverlay({
       </svg>
       <div
         id="selection-help"
-        hidden={locked && !error}
+        hidden={locked}
         className="selection-help"
         style={{
           left: `calc(${helpLeft} + 16px)`,
@@ -864,12 +869,11 @@ export function SelectionOverlay({
           maxWidth: `calc(${(helpDisplay.width / desktop.width) * 100}% - 32px)`,
         }}
       >
-        {!locked &&
-          (state.adjusting
-            ? "拖动边缘或四角调整大小，拖动框内或用方向键移动选区，拖动框外重选。Enter 完成截图，Esc 取消。"
-            : detectElements
-              ? "拖动框选，或单击选中元素/窗口。滚轮或 1/2 切换层级，Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"
-              : "拖动框选，或单击选中窗口。Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。")}
+        {state.adjusting
+          ? "拖动边缘或四角调整大小，拖动框内或用方向键移动选区，拖动框外重选。Enter 完成截图，Esc 取消。"
+          : detectElements
+            ? "拖动框选，或单击选中元素/窗口。滚轮或 1/2 切换层级，Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"
+            : "拖动框选，或单击选中窗口。Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"}
         {error && (
           <p className="selection-error" role="alert">
             {error}
@@ -1023,7 +1027,7 @@ export function SelectionOverlay({
                     }
                     fontStyle={
                       stepMenu
-                        ? annotationPreferences.stepFontStyle
+                        ? (annotationPreferences.stepFontStyle ?? "normal")
                         : annotationPreferences.fontStyle
                     }
                     disabled={state.dragging || !onPreferenceChange}

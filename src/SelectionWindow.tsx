@@ -7,7 +7,6 @@ import {
   type AnnotationPreferencePatch,
   type AnnotationPreferences,
 } from "./annotation";
-import { useAnnotationPreferenceSaves } from "./annotationPreferenceSaves";
 import type { CaptureAction } from "./captureActions";
 import {
   SelectionOverlay,
@@ -127,18 +126,10 @@ function SelectionSession({
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [selectionReady, setSelectionReady] = useState(false);
-  const [preferences, setPreferences] = useState(
-    info.annotationPreferences ?? DEFAULT_ANNOTATION_PREFERENCES,
-  );
-  const savedPreferences = useRef(preferences);
-  const { save, active: preferenceSaves } = useAnnotationPreferenceSaves(
-    setError,
-    info.sessionId,
-    useCallback((patch: AnnotationPreferencePatch) => {
-      savedPreferences.current = { ...savedPreferences.current, ...patch };
-      setPreferences(savedPreferences.current);
-    }, []),
-  );
+  const initialPreferences =
+    info.annotationPreferences ?? DEFAULT_ANNOTATION_PREFERENCES;
+  const [preferences, setPreferences] = useState(initialPreferences);
+  const annotationUpdates = useRef<AnnotationPreferencePatch>({});
   const detectElements = useCallback(
     (point: Point) =>
       invoke<DesktopRect[]>("selection_elements", {
@@ -161,20 +152,28 @@ function SelectionSession({
     if (finished.current) return;
     finished.current = true;
     setSubmitted(true);
-    void (async () => {
-      try {
-        await preferenceSaves.current;
-        await invoke("selection_finish", {
-          sessionId: info.sessionId,
-          selection,
-          failed,
-        });
-      } catch (cause) {
-        finished.current = false;
-        setSubmitted(false);
-        setError(String(cause));
-      }
-    })();
+    const updates = (
+      Object.keys(
+        annotationUpdates.current,
+      ) as (keyof AnnotationPreferencePatch)[]
+    )
+      .filter(
+        (field) =>
+          annotationUpdates.current[field] !== initialPreferences[field],
+      )
+      .map((field) => ({ [field]: annotationUpdates.current[field] }));
+    void invoke("selection_finish", {
+      sessionId: info.sessionId,
+      selection: selection && {
+        ...selection,
+        ...(updates.length > 0 && { annotationUpdates: updates }),
+      },
+      failed,
+    }).catch((cause: unknown) => {
+      finished.current = false;
+      setSubmitted(false);
+      setError(String(cause));
+    });
   }
 
   useEffect(() => {
@@ -289,8 +288,11 @@ function SelectionSession({
         onPreferenceChange={(patch) => {
           if (finished.current) return;
           setError("");
+          annotationUpdates.current = {
+            ...annotationUpdates.current,
+            ...patch,
+          };
           setPreferences((current) => ({ ...current, ...patch }));
-          save(patch);
         }}
         locked={submitted}
         dimmed={dimmed}

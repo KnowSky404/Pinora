@@ -101,7 +101,7 @@ body:has(.image-window) {
 .annotation-tools button:focus-visible .icon-tooltip {
   display: block;
 }
-.image-toolbar:has(button:focus-visible)
+:is(.image-toolbar, .annotation-controls):has(button:focus-visible)
   button:hover:not(:focus-visible)
   .icon-tooltip {
   display: none;
@@ -129,6 +129,7 @@ body:has(.image-window) {
   display: contents;
 }
 .image-options {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -146,6 +147,25 @@ body:has(.image-window) {
   .annotation-settings-host,
 .image-options:has(.image-feedback.has-feedback) .annotation-settings-host {
   overflow: auto;
+}
+/* Position side-panel tooltips from the outer panel, outside the scroll clip. */
+.image-options:is([data-placement="left"], [data-placement="right"])
+  .annotation-tools
+  button {
+  position: static;
+}
+.image-options:is([data-placement="left"], [data-placement="right"])
+  .annotation-tools
+  .icon-tooltip {
+  top: calc(100% + 8px);
+}
+@media (max-height: 170px) {
+  .image-options:is([data-placement="left"], [data-placement="right"])
+    .annotation-tools
+    .icon-tooltip {
+    top: auto;
+    bottom: 4px;
+  }
 }
 .annotation-controls,
 .pin-settings,
