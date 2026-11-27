@@ -202,9 +202,19 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
             min_panel_width,
         ),
     ];
-    let outer_panel = margins
+    let outer_panel = margins[..2]
         .iter()
         .find(|(_, space, reserve, _)| space >= reserve)
+        .or_else(|| {
+            margins[..2]
+                .iter()
+                .find(|(_, space, _, minimum)| space >= minimum)
+        })
+        .or_else(|| {
+            margins[2..]
+                .iter()
+                .find(|(_, space, reserve, _)| space >= reserve)
+        })
         .or_else(|| {
             margins
                 .iter()
@@ -832,6 +842,21 @@ mod tests {
         assert!(sides_fit_more.vertical);
         assert_eq!(image_x + image_width + 6.0, bar_x);
         assert_eq!(bar_x + bar_width, sides_fit_more.panel[0]);
+
+        let compact_horizontal = editor_layout(
+            Rect {
+                x: 50,
+                y: 20,
+                width: 200,
+                height: 196,
+            },
+            [0.0, 0.0, 1024.0, 360.0],
+            1.0,
+        );
+        assert!(!compact_horizontal.vertical);
+        assert_eq!(compact_horizontal.panel[0], compact_horizontal.toolbar[0]);
+        assert_eq!(compact_horizontal.panel[2], compact_horizontal.toolbar[2]);
+        assert_eq!(compact_horizontal.panel[3], 102.0);
     }
 
     #[test]

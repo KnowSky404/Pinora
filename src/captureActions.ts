@@ -34,7 +34,7 @@ export const shapeOptions = [
   ["ellipse", "椭圆", "M12 4a10 8 0 1 0 0 16 10 8 0 1 0 0-16"],
 ] as const;
 
-const fontStyles = [
+export const fontStyles = [
   ["normal", "常规"],
   ["bold", "粗体"],
   ["italic", "斜体"],
@@ -108,6 +108,8 @@ export function captureAnnotationOption(action: CaptureAction | null) {
     .flat()
     .find((option) => option.action === action);
 }
+export const CAPTURE_TOOLBAR_LENGTH = 380;
+
 export const captureActionOrder = [
   "text",
   "shape",

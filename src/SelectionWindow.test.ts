@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { DEFAULT_ANNOTATION_PREFERENCES } from "./annotation";
 import { SelectionWindow } from "./SelectionWindow";
 
 const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
@@ -146,15 +147,27 @@ it.each([
       return () => {};
     },
   );
+  let completeSave!: () => void;
+  let failSave!: (cause: string) => void;
   native.invoke.mockImplementation((command: string) => {
     if (command === "selection_init")
       return Promise.resolve({
         sessionId: 7,
-        defaultAnnotationMenu: value,
+        annotationPreferences: {
+          ...DEFAULT_ANNOTATION_PREFERENCES,
+          defaultMenu: value,
+          shapeColor: "#445566",
+          lineWidth: 8,
+        },
         border: { width: 5, color: "#ff0000" },
         desktop: { x: -2, y: 0, width: 4, height: 1 },
         displays: [{ x: -2, y: 0, width: 2, height: 1, pngBase64: "first" }],
         initialCursor: { x: -2, y: 0 },
+      });
+    if (command === "save_annotation_preferences")
+      return new Promise<void>((resolve, reject) => {
+        completeSave = resolve;
+        failSave = reject;
       });
     return Promise.resolve();
   });
@@ -211,6 +224,56 @@ it.each([
       .querySelector('.selection-toolbar [role="group"]')
       ?.getAttribute("aria-label"),
   ).toBe(menu);
+  if (action === "ellipse") {
+    const lineWidth = () =>
+      container.querySelector<HTMLInputElement>('[aria-label="标注线宽"]')!;
+    const setWidth = (width: string) =>
+      act(async () => {
+        const input = lineWidth();
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value",
+        )!.set!.call(input, width);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    const pickShape = () =>
+      act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('[aria-label="椭圆"]')!
+          .click(),
+      );
+    expect(
+      container.querySelector<HTMLInputElement>('[aria-label="标注颜色"]')
+        ?.value,
+    ).toBe("#445566");
+    expect(lineWidth().value).toBe("8");
+    await act(async () => {
+      for (const key of ["ArrowUp", "Enter", "Escape"])
+        lineWidth().dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true }),
+        );
+    });
+    await setWidth("11");
+    expect(native.invoke).toHaveBeenCalledWith("save_annotation_preferences", {
+      sessionId: 7,
+      updates: [{ lineWidth: 11 }],
+    });
+    await pickShape();
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "selection_finish",
+      expect.anything(),
+    );
+    await act(async () => failSave("设置文件无法写入"));
+    expect(container.textContent).toContain("无法保存标注偏好");
+    expect(lineWidth().value).toBe("8");
+    await setWidth("13");
+    await act(async () => completeSave());
+    expect(lineWidth().value).toBe("13");
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "selection_finish",
+      expect.anything(),
+    );
+  }
   await act(async () => {
     const tool = container.querySelector<HTMLButtonElement>(
       `[aria-label="${label}"]`,

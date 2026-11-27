@@ -1,6 +1,6 @@
 {
   "identifier": "selection",
-  "description": "The local selection window can initialize, inspect element bounds for, and complete its active selection.",
+  "description": "The local selection window can initialize, inspect element bounds, adjust annotation styles, and complete its active selection.",
   "windows": ["selection"],
   "permissions": [
     "allow-selection-init",
@@ -8,6 +8,7 @@
     "allow-selection-ready",
     "allow-selection-finish",
     "allow-selection-cleared",
+    "allow-save-annotation-preferences",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

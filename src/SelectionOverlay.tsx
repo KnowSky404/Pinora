@@ -8,10 +8,12 @@ import {
 import "./selection.css";
 import {
   DEFAULT_ANNOTATION_PREFERENCES,
+  type AnnotationPreferencePatch,
   type AnnotationPreferences,
 } from "./annotation";
 import type { SelectionBorder } from "./contracts";
 import {
+  CAPTURE_TOOLBAR_LENGTH,
   captureActionOrder,
   captureAnnotationMenus,
   captureActions,
@@ -19,6 +21,7 @@ import {
 } from "./captureActions";
 import { IconButton } from "./IconButton";
 import { AnnotationMenuOptions } from "./AnnotationMenuOptions";
+import { AnnotationStyleControls } from "./AnnotationStyleControls";
 
 export interface Point {
   x: number;
@@ -50,7 +53,8 @@ interface Props {
   onCancel: () => void;
   error?: string;
   border?: SelectionBorder;
-  defaultAnnotationMenu?: AnnotationPreferences["defaultMenu"];
+  annotationPreferences?: AnnotationPreferences;
+  onPreferenceChange?: (patch: AnnotationPreferencePatch) => void;
   locked?: boolean;
   dimmed?: boolean;
   pixelRatio?: number;
@@ -134,7 +138,8 @@ export function SelectionOverlay({
   onCancel,
   error,
   border,
-  defaultAnnotationMenu = DEFAULT_ANNOTATION_PREFERENCES.defaultMenu,
+  annotationPreferences = DEFAULT_ANNOTATION_PREFERENCES,
+  onPreferenceChange,
   locked = false,
   dimmed = false,
   pixelRatio,
@@ -223,7 +228,19 @@ export function SelectionOverlay({
           }),
         ) ?? displays.find((display) => containsPixels(selection, [display])))
       : undefined;
+  const defaultAnnotationMenu = annotationPreferences.defaultMenu;
   const submenu = captureAnnotationMenus[defaultAnnotationMenu];
+  const stepMenu = defaultAnnotationMenu === "step";
+  const selectedOption =
+    defaultAnnotationMenu === "shape"
+      ? annotationPreferences.shape
+      : defaultAnnotationMenu === "text"
+        ? (`text-${annotationPreferences.fontStyle}` as const)
+        : stepMenu
+          ? (`step-${annotationPreferences.stepStyle}` as const)
+          : defaultAnnotationMenu === "redact"
+            ? "mosaic"
+            : undefined;
   const toolbarButtonCount = captureActionOrder.length + 3;
   const cssScale = pixelRatio ?? 1;
   const minimumHit = minimumResizeHitSize * cssScale;
@@ -261,16 +278,15 @@ export function SelectionOverlay({
     if (x || y) shiftedHit = { x, y };
   }
   const toolbarWidth = Math.min(
-    toolbarButtonCount * 28 + 8,
+    CAPTURE_TOOLBAR_LENGTH,
     (toolbarDisplay?.width ?? desktop.width) / cssScale,
   );
   // A row contains 26px buttons with 2px gaps and 10px of horizontal padding/borders.
   const buttonsPerRow = Math.max(1, Math.floor((toolbarWidth - 8) / 28));
   const toolbarHeight =
-    28 *
-      (Math.ceil(toolbarButtonCount / buttonsPerRow) +
-        Math.ceil(submenu.length / buttonsPerRow)) +
-    8;
+    28 * Math.ceil(toolbarButtonCount / buttonsPerRow) +
+    8 +
+    (submenu.length ? (toolbarWidth < CAPTURE_TOOLBAR_LENGTH ? 36 : 28) : 0);
   const toolbarOffset = toolbarHeight + 6;
   const toolbarBelow =
     selection &&
@@ -735,6 +751,11 @@ export function SelectionOverlay({
       onKeyDown={(event) => {
         if (locked || (current.current.dragging && event.key !== "Escape"))
           return;
+        if (
+          event.target instanceof HTMLInputElement ||
+          event.target instanceof HTMLSelectElement
+        )
+          return;
         if (event.key === "Enter" && event.repeat) {
           event.preventDefault();
           return;
@@ -963,12 +984,52 @@ export function SelectionOverlay({
                 onClick={cancel}
               />
             </div>
-            <AnnotationMenuOptions
-              menu={defaultAnnotationMenu}
-              className="selection-toolbar-row"
-              disabled={state.dragging}
-              onPick={(option) => confirm(option.action)}
-            />
+            {defaultAnnotationMenu !== "none" && (
+              <div
+                className="annotation-controls"
+                onWheel={(event) => event.stopPropagation()}
+              >
+                <AnnotationMenuOptions
+                  menu={defaultAnnotationMenu}
+                  className="annotation-tools"
+                  disabled={state.dragging}
+                  selected={selectedOption}
+                  onPick={(option) => confirm(option.action)}
+                />
+                {defaultAnnotationMenu !== "redact" && (
+                  <AnnotationStyleControls
+                    menu={defaultAnnotationMenu}
+                    color={
+                      stepMenu
+                        ? annotationPreferences.stepColor
+                        : defaultAnnotationMenu === "text"
+                          ? annotationPreferences.textColor
+                          : annotationPreferences.shapeColor
+                    }
+                    lineWidth={annotationPreferences.lineWidth}
+                    fontFamily={
+                      stepMenu
+                        ? annotationPreferences.stepFontFamily
+                        : annotationPreferences.fontFamily
+                    }
+                    fontSize={
+                      stepMenu
+                        ? annotationPreferences.stepFontSize
+                        : annotationPreferences.fontSize
+                    }
+                    fontStyle={
+                      stepMenu
+                        ? annotationPreferences.stepFontStyle
+                        : annotationPreferences.fontStyle
+                    }
+                    disabled={state.dragging || !onPreferenceChange}
+                    onChange={(_, patch) => {
+                      if (patch) onPreferenceChange?.(patch);
+                    }}
+                  />
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

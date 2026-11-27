@@ -198,6 +198,33 @@ it("measures narrow text and preserves existing overflow on an untouched movemen
   ).toMatchObject({ start: { x: 30, y: 10 } });
 });
 
+it("keeps a slanted step glyph inside the image when moved to an edge", () => {
+  const context = {
+    textAlign: "start",
+    measureText: () => ({
+      width: 10,
+      actualBoundingBoxLeft: 5,
+      actualBoundingBoxRight: 8,
+    }),
+  } as unknown as CanvasRenderingContext2D;
+  const step: Annotation = {
+    ...rectangle,
+    tool: "step",
+    start: { x: 20, y: 20 },
+    end: { x: 20, y: 20 },
+    fontStyle: "italic",
+    stepNumber: 1,
+    stepStyle: "uppercase",
+  };
+
+  expect(
+    moveAnnotation(step, { x: 100, y: 0 }, 100, 80, context),
+  ).toMatchObject({
+    start: { x: 92, y: 20 },
+  });
+  expect(context.textAlign).toBe("start");
+});
+
 it.each([
   ["uppercase", ["A", "Z", "AA", "AAA"]],
   ["lowercase", ["a", "z", "aa", "aaa"]],

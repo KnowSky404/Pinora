@@ -24,6 +24,7 @@ export type AnnotationPreferences = {
   stepColor: string;
   stepFontFamily: string;
   stepFontSize: number;
+  stepFontStyle: FontStyle;
   stepStyle: StepStyle;
 };
 export const DEFAULT_ANNOTATION_PREFERENCES: AnnotationPreferences = {
@@ -38,6 +39,7 @@ export const DEFAULT_ANNOTATION_PREFERENCES: AnnotationPreferences = {
   stepColor: "#ed3434",
   stepFontFamily: "Microsoft YaHei",
   stepFontSize: 24,
+  stepFontStyle: "normal",
   stepStyle: "arabic",
 };
 export type AnnotationPreferencePatch = Omit<
@@ -134,11 +136,21 @@ export function annotationBounds(
   context?: CanvasRenderingContext2D,
 ) {
   if (annotation.tool === "step") {
-    if (context) context.font = annotationFont(annotation);
     const label = stepLabel(annotation);
     const size = annotation.fontSize;
-    const textWidth =
-      context?.measureText(label).width ?? label.length * size * 0.65;
+    let textWidth = label.length * size * 0.65;
+    if (context) {
+      context.font = annotationFont(annotation);
+      const alignment = context.textAlign;
+      context.textAlign = "center";
+      const metrics = context.measureText(label);
+      context.textAlign = alignment;
+      textWidth = Math.max(
+        metrics.width,
+        2 * (metrics.actualBoundingBoxLeft ?? 0),
+        2 * (metrics.actualBoundingBoxRight ?? 0),
+      );
+    }
     const circled = annotation.stepStyle === "circled";
     const outlineWidth = circled ? stepOutlineWidth(size) : 0;
     const height = size * (circled ? 1.5 : 1.2) + outlineWidth;

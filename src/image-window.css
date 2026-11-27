@@ -68,12 +68,10 @@ body:has(.image-window) {
   box-shadow: none;
   flex-shrink: 0;
 }
-.annotation-tools button,
-.selection-toolbar-row + .selection-toolbar-row button {
+.annotation-tools button {
   background: transparent;
 }
-.annotation-tools button:hover:enabled,
-.selection-toolbar-row + .selection-toolbar-row button:hover:enabled {
+.annotation-tools button:hover:enabled {
   background: #e0ece4;
 }
 .image-toolbar button:focus-visible,
@@ -138,6 +136,8 @@ body:has(.image-window) {
   min-height: 0;
   pointer-events: auto;
 }
+.image-options:is([data-placement="left"], [data-placement="right"])
+  .annotation-settings-host,
 .image-options:has(.image-feedback.has-feedback) .annotation-settings-host {
   overflow: auto;
 }
@@ -179,7 +179,7 @@ body:has(.image-window) {
   width: 24px;
 }
 .annotation-settings {
-  flex: 1;
+  flex: 1 1 auto;
 }
 .annotation-settings label,
 .pin-settings label {
@@ -188,8 +188,8 @@ body:has(.image-window) {
   flex-wrap: nowrap;
   gap: 3px;
 }
-.image-window .annotation-settings input,
-.image-window .annotation-settings select {
+.annotation-settings label > input,
+.annotation-settings label > select {
   height: 26px;
   min-height: 26px;
   min-width: 0;
@@ -199,15 +199,17 @@ body:has(.image-window) {
   font-size: 11px;
 }
 .annotation-settings input {
-  width: 46px;
+  width: 42px;
 }
-.annotation-settings input[type="color"] {
-  width: 30px;
+.annotation-settings label > input[type="color"] {
+  width: 28px;
   padding: 1px;
 }
 .annotation-settings select {
-  max-width: 132px;
-  flex: 1;
+  max-width: 94px;
+}
+.annotation-settings .annotation-font-style {
+  max-width: 64px;
 }
 .annotation-tools button[aria-pressed="true"],
 .image-toolbar button[aria-expanded="true"],
@@ -334,12 +336,19 @@ body:has(.image-window) {
 }
 @media (max-width: 333px) {
   .image-controls.horizontal .image-toolbar {
-    flex-wrap: wrap;
+    height: 100%;
+    justify-content: flex-start;
+    overflow-x: auto;
+    padding-bottom: 0;
+    scrollbar-width: thin;
   }
 }
 @media (max-height: 333px) {
   .image-controls.vertical .image-toolbar {
-    flex-wrap: wrap;
+    justify-content: flex-start;
+    overflow-y: auto;
+    padding-right: 0;
+    scrollbar-width: thin;
   }
 }
 

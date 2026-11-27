@@ -36,6 +36,7 @@ pub struct AnnotationPreferences {
     step_color: String,
     step_font_family: String,
     step_font_size: u16,
+    step_font_style: FontStyle,
     step_style: StepStyle,
 }
 
@@ -53,6 +54,7 @@ impl Default for AnnotationPreferences {
             step_color: "#ed3434".into(),
             step_font_family: "Microsoft YaHei".into(),
             step_font_size: 24,
+            step_font_style: FontStyle::default(),
             step_style: StepStyle::default(),
         }
     }
@@ -71,6 +73,7 @@ pub enum AnnotationPreferenceUpdate {
     StepColor(String),
     StepFontFamily(String),
     StepFontSize(u16),
+    StepFontStyle(FontStyle),
     StepStyle(StepStyle),
 }
 
@@ -117,6 +120,7 @@ impl AnnotationPreferences {
             AnnotationPreferenceUpdate::StepColor(value) => self.step_color = value,
             AnnotationPreferenceUpdate::StepFontFamily(value) => self.step_font_family = value,
             AnnotationPreferenceUpdate::StepFontSize(value) => self.step_font_size = value,
+            AnnotationPreferenceUpdate::StepFontStyle(value) => self.step_font_style = value,
             AnnotationPreferenceUpdate::StepStyle(value) => self.step_style = value,
         }
     }

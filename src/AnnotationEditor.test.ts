@@ -89,6 +89,14 @@ const setStepSize = (value: string) =>
     )!.set!.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
+const stepFontStyle = () =>
+  settings.querySelector<HTMLSelectElement>('[aria-label="步骤标记字形"]')!;
+const setStepFontStyle = (value: string) =>
+  act(async () => {
+    const select = stepFontStyle();
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
 const render = async (
   operations: Annotation[] = [],
   options: {
@@ -817,18 +825,24 @@ it("shows the stored shape without authorizing edits and remembers only explicit
 });
 
 it.each([
-  ["shape", "形状"],
-  ["text", "文字"],
-  ["step", "步骤标记"],
-  ["redact", "打码"],
+  ["shape", "形状", "标注颜色", "标注线宽"],
+  ["text", "文字", "标注颜色", "标注字号"],
+  ["step", "步骤标记", "标注颜色", "步骤标记大小"],
+  ["redact", "打码", "选区轮廓颜色", "选区轮廓线宽"],
 ] as const)(
   "reports the passive %s menu as expanded while the move tool remains pressed",
-  async (defaultMenu, label) => {
+  async (defaultMenu, label, colorLabel, sizeLabel) => {
     await render([], {
       preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, defaultMenu },
     });
     const menu = button(label);
     const move = button("移动与选择");
+    const colorSelector = `[aria-label="${colorLabel}"]`;
+    const sizeSelector = `[aria-label="${sizeLabel}"]`;
+    const color = settings.querySelector(colorSelector);
+    const size = settings.querySelector(sizeSelector);
+    expect(color).not.toBeNull();
+    expect(size).not.toBeNull();
     expect(menu.getAttribute("aria-expanded")).toBe("true");
     expect(menu.getAttribute("aria-pressed")).toBe("false");
     expect(move.getAttribute("aria-pressed")).toBe("true");
@@ -836,6 +850,8 @@ it.each([
     expect(menu.getAttribute("aria-expanded")).toBe("true");
     expect(menu.getAttribute("aria-pressed")).toBe("true");
     expect(move.getAttribute("aria-pressed")).toBe("false");
+    expect(settings.querySelector(colorSelector)).toBe(color);
+    expect(settings.querySelector(sizeSelector)).toBe(size);
   },
 );
 
@@ -904,11 +920,13 @@ it("activates the default step menu on click and preserves numbering through und
     stepColor: "#225544",
     stepFontFamily: "Arial",
     stepFontSize: 20,
+    stepFontStyle: "italic",
   };
   await render([], { preferences, onPreferencesChange });
   const circled = button("① ② ③");
   const roman = button("Ⅰ Ⅱ Ⅲ");
   expect(circled.getAttribute("aria-pressed")).toBe("true");
+  expect(stepFontStyle().value).toBe("italic");
   expect(host.querySelector("canvas")!.hidden).toBe(true);
   expect(native.invoke).not.toHaveBeenCalled();
   await act(async () => button("步骤标记").click());
@@ -931,12 +949,17 @@ it("activates the default step menu on click and preserves numbering through und
   await act(async () => roman.click());
   expect(onPreferencesChange).toHaveBeenCalledWith({ stepStyle: "roman" });
   expect(roman.getAttribute("aria-pressed")).toBe("true");
+  await setStepFontStyle("boldItalic");
+  expect(onPreferencesChange).toHaveBeenCalledWith({
+    stepFontStyle: "boldItalic",
+  });
   await click(100);
   expect(numbers()).toEqual([1, 2]);
   expect(button("重做标注").disabled).toBe(true);
   await act(async () => editor.current!.flush());
   expect(context.fillText).toHaveBeenCalledWith("1", 30, 40);
   expect(context.fillText).toHaveBeenCalledWith("II", 100, 40);
+  expect(context.font).toBe('italic bold 20px "Arial"');
   expect(context.ellipse).toHaveBeenCalledWith(
     30,
     40,
@@ -958,11 +981,13 @@ it("activates the default step menu on click and preserves numbering through und
             color: "#225544",
             fontFamily: "Arial",
             fontSize: 20,
+            fontStyle: "italic",
           }),
           expect.objectContaining({
             tool: "step",
             stepNumber: 2,
             stepStyle: "roman",
+            fontStyle: "boldItalic",
           }),
         ],
       },
@@ -1005,6 +1030,7 @@ it("keeps the full circled outline inside the export after placement, movement, 
   );
   await pointer("dblclick", 181, 81);
   await setStepSize("48");
+  await setStepFontStyle("bold");
   await act(async () => editor.current!.flush());
   expect(context.ellipse).toHaveBeenLastCalledWith(
     162,
@@ -1025,6 +1051,7 @@ it("keeps the full circled outline inside the export after placement, movement, 
             start: { x: 162, y: 62 },
             stepStyle: "circled",
             fontSize: 48,
+            fontStyle: "bold",
           }),
         ],
       },

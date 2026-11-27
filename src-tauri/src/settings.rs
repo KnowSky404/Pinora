@@ -704,11 +704,15 @@ pub fn annotation_preferences(app: &AppHandle) -> Result<AnnotationPreferences, 
 pub async fn save_annotation_preferences(
     window: WebviewWindow,
     updates: Vec<AnnotationPreferenceUpdate>,
+    session_id: Option<u32>,
 ) -> Result<Option<String>, String> {
-    if window.label() != "editor" && !window.label().starts_with("pin-") {
-        return Err("Image window required".into());
+    if window.label() != "selection"
+        && window.label() != "editor"
+        && !window.label().starts_with("pin-")
+    {
+        return Err("Annotation window required".into());
     }
-    if updates.len() > 11 {
+    if updates.len() > 12 {
         return Err("Invalid annotation preference updates".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -718,6 +722,12 @@ pub async fn save_annotation_preferences(
         }
         let state = app.state::<SettingsState>();
         let mut runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+        if window.label() == "selection" {
+            window
+                .state::<crate::CaptureState>()
+                .selection
+                .bounds(session_id.ok_or("Selection session unavailable")?)?;
+        }
         let mut preferences = runtime.annotation_preferences.clone();
         for update in updates {
             preferences.apply(update);

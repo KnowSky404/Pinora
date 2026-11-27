@@ -9,6 +9,7 @@ import {
 import { flushSync } from "react-dom";
 import { IconButton } from "./IconButton";
 import {
+  CAPTURE_TOOLBAR_LENGTH,
   captureActions,
   captureAnnotationOption,
   type CaptureAction,
@@ -16,7 +17,6 @@ import {
 import type {
   AnnotationDocument,
   AnnotationHistory,
-  AnnotationPreferencePatch,
   AnnotationPreferences,
 } from "./annotation";
 import { invoke } from "@tauri-apps/api/core";
@@ -24,6 +24,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Capture, SelectionBorder } from "./contracts";
 import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
+import { useAnnotationPreferenceSaves } from "./annotationPreferenceSaves";
 import { saveTimestamp } from "./output";
 import { UploadResultDetails, type UploadResult } from "./UploadResultWindow";
 import "./image-window.css";
@@ -45,8 +46,6 @@ type ImageCapture = Capture & {
   annotationPreferences?: AnnotationPreferences;
   restoredHistory?: AnnotationHistory;
 };
-
-const TOOLBAR_LENGTH = 380;
 
 function layoutStyle(
   layout: ImageLayout | null | undefined,
@@ -83,9 +82,12 @@ function toolbarStyle(
   if (!rect) return;
   if (!physicalPixels) return layoutStyle(layout, rect);
   const vertical = !!layout.vertical;
-  const barWidth = Math.min(vertical ? 36 : TOOLBAR_LENGTH, window.innerWidth);
+  const barWidth = Math.min(
+    vertical ? 36 : CAPTURE_TOOLBAR_LENGTH,
+    window.innerWidth,
+  );
   const barHeight = Math.min(
-    vertical ? TOOLBAR_LENGTH : 36,
+    vertical ? CAPTURE_TOOLBAR_LENGTH : 36,
     window.innerHeight,
   );
   const clamp = (value: number, maximum: number) =>
@@ -111,11 +113,9 @@ function toolbarStyle(
       ? rect[0] < layout.toolbar[0]
       : rect[1] < layout.toolbar[1];
     const available = beforeToolbar ? before : after;
-    width = Math.min(
-      320,
-      rect[2] / pixelRatio,
-      vertical ? available : window.innerWidth,
-    );
+    width = vertical
+      ? Math.min(CAPTURE_TOOLBAR_LENGTH, rect[2] / pixelRatio, available)
+      : barWidth;
     height = Math.min(
       136,
       rect[3] / pixelRatio,
@@ -125,7 +125,6 @@ function toolbarStyle(
       left = beforeToolbar ? barLeft - width : barLeft + barWidth;
       top = clamp(rect[1] / pixelRatio, window.innerHeight - height);
     } else {
-      left = clamp(rect[0] / pixelRatio, window.innerWidth - width);
       top = beforeToolbar ? barTop - height : barTop + barHeight;
     }
   }
@@ -160,8 +159,6 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [annotationControls, setAnnotationControls] =
     useState<HTMLDivElement | null>(null);
   const annotations = useRef<AnnotationHandle>(null);
-  const preferenceSaves = useRef<Promise<string | null> | null>(null);
-  const pendingPreferences = useRef<AnnotationPreferencePatch | null>(null);
   const retiredHistory = useRef<
     { imageId: string; history: AnnotationHistory } | undefined
   >(undefined);
@@ -283,34 +280,12 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       throw new Error("截图已更新，请等待新图片加载后重试。");
   }, []);
 
-  const saveAnnotationPreferences = useCallback(
-    (patch: AnnotationPreferencePatch) => {
-      pendingPreferences.current = { ...pendingPreferences.current, ...patch };
-      preferenceSaves.current ??= Promise.resolve().then(async () => {
-        let failure = null;
-        while (pendingPreferences.current) {
-          const updates = Object.entries(pendingPreferences.current).map(
-            ([field, value]) => ({ [field]: value }),
-          );
-          pendingPreferences.current = null;
-          try {
-            const warning = await invoke<string | null>(
-              "save_annotation_preferences",
-              { updates },
-            );
-            if (warning && mounted.current)
-              setError(`标注偏好已保存：${warning}`);
-          } catch (cause) {
-            failure = `无法保存标注偏好：${String(cause)}`;
-            if (mounted.current) setError(failure);
-          }
-        }
-        preferenceSaves.current = null;
-        return failure;
-      });
-    },
-    [],
-  );
+  const { save: saveAnnotationPreferences, active: preferenceSaves } =
+    useAnnotationPreferenceSaves(
+      useCallback((message: string) => {
+        if (mounted.current) setError(message);
+      }, []),
+    );
 
   const recognize = useCallback(
     () =>
@@ -381,37 +356,40 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           throw cause;
         }
       }),
-    [pinned, run, flushAnnotations],
+    [pinned, run, flushAnnotations, preferenceSaves],
   );
 
-  const setPinToolbar = useCallback(async (open: boolean) => {
-    const requestedId = currentId.current;
-    if (open) await preferenceSaves.current;
-    if (!mounted.current || currentId.current !== requestedId)
-      throw new Error("贴图已更新，请重试。");
-    const layout = await invoke<
-      (ImageLayout & { annotationPreferences?: AnnotationPreferences }) | null
-    >("set_image_toolbar", { open });
-    if (!mounted.current || currentId.current !== requestedId)
-      throw new Error("贴图已更新，请重试。");
-    appliedRatio.current = window.devicePixelRatio;
-    setPixelRatio(window.devicePixelRatio);
-    setImage(
-      (current) =>
-        current && {
-          ...current,
-          layout,
-          annotationPreferences:
-            layout?.annotationPreferences ?? current.annotationPreferences,
-        },
-    );
-    setAnnotationOpen(open);
-    setZoomVisible(false);
-    if (!open) {
-      annotations.current?.deselect(true);
-      surface.current?.focus({ preventScroll: true });
-    }
-  }, []);
+  const setPinToolbar = useCallback(
+    async (open: boolean) => {
+      const requestedId = currentId.current;
+      if (open) await preferenceSaves.current;
+      if (!mounted.current || currentId.current !== requestedId)
+        throw new Error("贴图已更新，请重试。");
+      const layout = await invoke<
+        (ImageLayout & { annotationPreferences?: AnnotationPreferences }) | null
+      >("set_image_toolbar", { open });
+      if (!mounted.current || currentId.current !== requestedId)
+        throw new Error("贴图已更新，请重试。");
+      appliedRatio.current = window.devicePixelRatio;
+      setPixelRatio(window.devicePixelRatio);
+      setImage(
+        (current) =>
+          current && {
+            ...current,
+            layout,
+            annotationPreferences:
+              layout?.annotationPreferences ?? current.annotationPreferences,
+          },
+      );
+      setAnnotationOpen(open);
+      setZoomVisible(false);
+      if (!open) {
+        annotations.current?.deselect(true);
+        surface.current?.focus({ preventScroll: true });
+      }
+    },
+    [preferenceSaves],
+  );
 
   useEffect(() => {
     if (!pinned) return;
@@ -977,6 +955,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     close,
     pin,
     pinned,
+    preferenceSaves,
     ready,
     refreshRecent,
     retry,

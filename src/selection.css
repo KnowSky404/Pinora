@@ -127,9 +127,18 @@
   width: 100%;
   gap: 2px;
 }
-.selection-toolbar-row + .selection-toolbar-row {
-  border-radius: 6px;
-  background: #f0f5f1;
+.selection-toolbar .annotation-controls {
+  padding: 0;
+  border: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.selection-toolbar .annotation-tools,
+.selection-toolbar .annotation-settings {
+  flex: none;
+  flex-wrap: nowrap;
+  max-width: none;
 }
 .selection-toolbar[data-above="true"] .icon-tooltip {
   top: auto;

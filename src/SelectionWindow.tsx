@@ -2,7 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { SelectionBorder } from "./contracts";
-import type { AnnotationPreferences } from "./annotation";
+import {
+  DEFAULT_ANNOTATION_PREFERENCES,
+  type AnnotationPreferencePatch,
+  type AnnotationPreferences,
+} from "./annotation";
+import { useAnnotationPreferenceSaves } from "./annotationPreferenceSaves";
 import type { CaptureAction } from "./captureActions";
 import {
   SelectionOverlay,
@@ -17,7 +22,7 @@ interface SelectionInfo {
   initialCursor: Point;
   windows?: DesktopRect[];
   border: SelectionBorder;
-  defaultAnnotationMenu?: AnnotationPreferences["defaultMenu"];
+  annotationPreferences?: AnnotationPreferences;
   physicalPixels?: boolean;
   elementDetection?: boolean;
 }
@@ -122,6 +127,18 @@ function SelectionSession({
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [selectionReady, setSelectionReady] = useState(false);
+  const [preferences, setPreferences] = useState(
+    info.annotationPreferences ?? DEFAULT_ANNOTATION_PREFERENCES,
+  );
+  const savedPreferences = useRef(preferences);
+  const { save, active: preferenceSaves } = useAnnotationPreferenceSaves(
+    setError,
+    info.sessionId,
+    useCallback((patch: AnnotationPreferencePatch) => {
+      savedPreferences.current = { ...savedPreferences.current, ...patch };
+      setPreferences(savedPreferences.current);
+    }, []),
+  );
   const detectElements = useCallback(
     (point: Point) =>
       invoke<DesktopRect[]>("selection_elements", {
@@ -144,15 +161,21 @@ function SelectionSession({
     if (finished.current) return;
     finished.current = true;
     setSubmitted(true);
-    void invoke("selection_finish", {
-      sessionId: info.sessionId,
-      selection,
-      failed,
-    }).catch((cause: unknown) => {
-      finished.current = false;
-      setSubmitted(false);
-      setError(String(cause));
-    });
+    void (async () => {
+      try {
+        const preferenceFailure = await preferenceSaves.current;
+        if (preferenceFailure && selection) throw preferenceFailure;
+        await invoke("selection_finish", {
+          sessionId: info.sessionId,
+          selection,
+          failed,
+        });
+      } catch (cause) {
+        finished.current = false;
+        setSubmitted(false);
+        setError(String(cause));
+      }
+    })();
   }
 
   useEffect(() => {
@@ -263,7 +286,13 @@ function SelectionSession({
         }
         error={error}
         border={info.border}
-        defaultAnnotationMenu={info.defaultAnnotationMenu}
+        annotationPreferences={preferences}
+        onPreferenceChange={(patch) => {
+          if (finished.current) return;
+          setError("");
+          setPreferences((current) => ({ ...current, ...patch }));
+          save(patch);
+        }}
         locked={submitted}
         dimmed={dimmed}
       />

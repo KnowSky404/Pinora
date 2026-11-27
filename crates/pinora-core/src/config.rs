@@ -472,8 +472,13 @@ mod tests {
         let legacy: serde_json::Value = serde_json::from_slice(&legacy_bytes).unwrap();
         assert!(legacy.get("annotationPreferences").is_none());
 
+        fs::write(&preferences_path, r#"{"stepStyle":"roman"}"#).unwrap();
         let (mut store, mut preferences) =
             AnnotationPreferencesStore::load(preferences_path.clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(&preferences).unwrap()["stepFontStyle"],
+            "normal"
+        );
         let (mut stale, defaults) =
             AnnotationPreferencesStore::load(preferences_path.clone()).unwrap();
         assert_eq!(preferences.default_menu, AnnotationMenu::Shape);
@@ -481,6 +486,7 @@ mod tests {
         for patch in [
             serde_json::json!({ "shape": "ellipse" }),
             serde_json::json!({ "fontSize": 48 }),
+            serde_json::json!({ "stepFontStyle": "boldItalic" }),
         ] {
             let update: AnnotationPreferenceUpdate = serde_json::from_value(patch).unwrap();
             preferences.apply(update);
@@ -493,6 +499,9 @@ mod tests {
         assert_eq!(values["shape"], "ellipse");
         assert_eq!(values["fontSize"], 48);
         assert_eq!(values["stepFontSize"], 24);
+        assert_eq!(values["stepStyle"], "roman");
+        assert_eq!(values["fontStyle"], "normal");
+        assert_eq!(values["stepFontStyle"], "boldItalic");
         preferences.apply(AnnotationPreferenceUpdate::FontSize(0));
         assert!(store.save(&preferences).is_err());
         assert_eq!(

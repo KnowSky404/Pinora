@@ -17,6 +17,7 @@ import {
   type CaptureAnnotationOption,
 } from "./captureActions";
 import { AnnotationMenuOptions } from "./AnnotationMenuOptions";
+import { AnnotationStyleControls } from "./AnnotationStyleControls";
 import {
   addAnnotation,
   annotationBounds,
@@ -55,14 +56,6 @@ type Gesture = {
   original: Annotation;
   authorization: Promise<void>;
 };
-const FONTS = [
-  "Microsoft YaHei",
-  "Arial",
-  "SimSun",
-  "sans-serif",
-  "serif",
-  "monospace",
-];
 function pngFromCanvas(canvas: HTMLCanvasElement): Promise<string> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -198,7 +191,9 @@ export const AnnotationEditor = forwardRef<
     (effectActive ? effectLineWidth : preferences.lineWidth);
   const fontStyle = styled
     ? (styled.fontStyle ?? "normal")
-    : preferences.fontStyle;
+    : stepActive
+      ? preferences.stepFontStyle
+      : preferences.fontStyle;
   const stepStyle = styled?.stepStyle ?? preferences.stepStyle;
   const menu = shapeActive
     ? "shape"
@@ -359,7 +354,9 @@ export const AnnotationEditor = forwardRef<
       text: "",
       blockSize,
       ...(effectActive ? { maskShape: effectShape } : {}),
-      ...(textActive && fontStyle !== "normal" ? { fontStyle } : {}),
+      ...((textActive || stepActive) && fontStyle !== "normal"
+        ? { fontStyle }
+        : {}),
     };
     if (stepActive) {
       annotation.stepNumber =
@@ -977,111 +974,25 @@ export const AnnotationEditor = forwardRef<
               selected={selectedOption}
               onPick={chooseSubtool}
             />
-            {tool !== "move" && (
-              <div className="annotation-settings">
-                <label
-                  title={effectActive ? "选区轮廓颜色（仅框选时显示）" : "颜色"}
-                >
-                  <input
-                    type="color"
-                    aria-label={effectActive ? "选区轮廓颜色" : "标注颜色"}
-                    value={color}
-                    disabled={busy}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      if (effectActive) setEffectColor(value);
-                      updateStyle(
-                        { color: value },
-                        effectActive
-                          ? undefined
-                          : textActive
-                            ? { textColor: value }
-                            : stepActive
-                              ? { stepColor: value }
-                              : { shapeColor: value },
-                      );
-                    }}
-                  />
-                </label>
-                {(shapeActive || effectActive) && (
-                  <label
-                    title={
-                      effectActive ? "选区轮廓线宽（仅框选时显示）" : "线宽"
-                    }
-                  >
-                    <input
-                      type="number"
-                      aria-label={effectActive ? "选区轮廓线宽" : "标注线宽"}
-                      min={1}
-                      max={64}
-                      value={lineWidth}
-                      disabled={busy}
-                      onChange={(event) => {
-                        const value = Math.max(
-                          1,
-                          Math.min(
-                            64,
-                            Math.round(Number(event.target.value)) || 1,
-                          ),
-                        );
-                        if (effectActive) setEffectLineWidth(value);
-                        updateStyle(
-                          { lineWidth: value },
-                          effectActive ? undefined : { lineWidth: value },
-                        );
-                      }}
-                    />
-                  </label>
-                )}
-                {(textActive || stepActive) && (
-                  <>
-                    <label title="字体">
-                      <select
-                        aria-label={stepActive ? "步骤标记字体" : "标注字体"}
-                        value={fontFamily}
-                        disabled={busy}
-                        onChange={(event) => {
-                          const value = event.target.value;
-                          updateStyle(
-                            { fontFamily: value },
-                            stepActive
-                              ? { stepFontFamily: value }
-                              : { fontFamily: value },
-                          );
-                        }}
-                      >
-                        {FONTS.map((font) => (
-                          <option key={font}>{font}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label title="字号">
-                      <input
-                        type="number"
-                        aria-label={stepActive ? "步骤标记大小" : "标注字号"}
-                        min={8}
-                        max={256}
-                        value={fontSize}
-                        disabled={busy}
-                        onChange={(event) => {
-                          const value = Math.max(
-                            8,
-                            Math.min(
-                              256,
-                              Math.round(Number(event.target.value)) || 8,
-                            ),
-                          );
-                          updateStyle(
-                            { fontSize: value },
-                            stepActive
-                              ? { stepFontSize: value }
-                              : { fontSize: value },
-                          );
-                        }}
-                      />
-                    </label>
-                  </>
-                )}
+            {menu !== "none" && (
+              <AnnotationStyleControls
+                menu={menu}
+                color={color}
+                lineWidth={lineWidth}
+                fontFamily={fontFamily}
+                fontSize={fontSize}
+                fontStyle={fontStyle}
+                disabled={busy}
+                onChange={(update, preference) => {
+                  if (effectActive) {
+                    if (update.color !== undefined)
+                      setEffectColor(update.color);
+                    if (update.lineWidth !== undefined)
+                      setEffectLineWidth(update.lineWidth);
+                  }
+                  updateStyle(update, preference);
+                }}
+              >
                 {effectActive && (
                   <>
                     <div
@@ -1131,7 +1042,7 @@ export const AnnotationEditor = forwardRef<
                     </label>
                   </>
                 )}
-              </div>
+              </AnnotationStyleControls>
             )}
             {error && (
               <p className="annotation-error" role="alert">
