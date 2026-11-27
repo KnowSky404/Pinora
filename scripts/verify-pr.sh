@@ -52,20 +52,33 @@ fi
 printf 'Base: %s\nHEAD: %s\nTree: %s\nScope: %s\n' \
   "$base" "$head" "$tree" "$scope"
 
+# Checks run trusted task code. Keep ambient credentials out of these processes.
+mkdir -- "$scratch/tmp"
+check_env=("PATH=$PATH" "TMPDIR=$scratch/tmp" "TMP=$scratch/tmp" "TEMP=$scratch/tmp" GIT_NO_REPLACE_OBJECTS=1)
+for key in HOME USERPROFILE SYSTEMROOT SystemRoot WINDIR COMSPEC APPDATA LOCALAPPDATA \
+  LANG LC_ALL BUN_INSTALL_CACHE_DIR CARGO_HOME CARGO_TARGET_DIR CARGO_NET_OFFLINE RUSTUP_HOME; do
+  if [[ ${!key+x} ]]; then
+    check_env+=("$key=${!key}")
+  fi
+done
+run_check() {
+  env -i "${check_env[@]}" "$@"
+}
+
 if [[ $scope != core ]]; then
-  bun_version=$(bun --version)
+  bun_version=$(run_check bun --version)
   printf 'Bun: %s\n' "$bun_version"
   if [[ $bun_version != "$(cat .bun-version)" ]]; then
     printf 'Use the Bun version pinned in .bun-version.\n' >&2
     exit 1
   fi
-  bun install --frozen-lockfile
-  bun run format:check
+  run_check bun install --frozen-lockfile
+  run_check bun run format:check
 fi
 if [[ $scope == frontend || $scope == all ]]; then
-  bun run lint
-  bun run test
-  bun run build
+  run_check bun run lint
+  run_check bun run test
+  run_check bun run build
 fi
 if [[ $scope == core || $scope == all ]]; then
   rust_toolchain=$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust-toolchain.toml)
@@ -73,13 +86,13 @@ if [[ $scope == core || $scope == all ]]; then
     printf 'Pin an exact Rust version in rust-toolchain.toml.\n' >&2
     exit 1
   fi
-  rustc +"$rust_toolchain" --version
-  cargo +"$rust_toolchain" fmt --all -- --check
-  cargo +"$rust_toolchain" clippy -p pinora-core --locked --all-targets -- -D warnings
-  cargo +"$rust_toolchain" test -p pinora-core --locked
+  run_check rustc +"$rust_toolchain" --version
+  run_check cargo +"$rust_toolchain" fmt --all -- --check
+  run_check cargo +"$rust_toolchain" clippy -p pinora-core --locked --all-targets -- -D warnings
+  run_check cargo +"$rust_toolchain" test -p pinora-core --locked
 fi
 if [[ $scope == all ]]; then
-  bash scripts/test-pr-check-scope.sh
+  run_check bash scripts/test-pr-check-scope.sh
 fi
 
 check_checkout
