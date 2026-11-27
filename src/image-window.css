@@ -148,8 +148,12 @@ body:has(.image-window) {
 .image-options:has(.image-feedback.has-feedback) .annotation-settings-host {
   overflow: auto;
 }
-/* Position side-panel tooltips from the outer panel, outside the scroll clip. */
-.image-options:is([data-placement="left"], [data-placement="right"])
+/* Keep the positioned labels outside the settings host’s scroll clip. */
+.image-options:is(
+    [data-placement="left"],
+    [data-placement="right"],
+    :has(.image-feedback.has-feedback)
+  )
   .annotation-tools
   button {
   position: static;
@@ -166,6 +170,18 @@ body:has(.image-window) {
     top: auto;
     bottom: 4px;
   }
+}
+.image-options:has(.image-feedback.has-feedback)
+  .annotation-tools
+  .icon-tooltip {
+  top: auto;
+  bottom: 4px;
+}
+.image-options[data-placement="above"]:has(.image-feedback.has-feedback)
+  .annotation-tools
+  .icon-tooltip {
+  top: 4px;
+  bottom: auto;
 }
 .annotation-controls,
 .pin-settings,

@@ -37,7 +37,7 @@ pub struct AnnotationPreferences {
     step_font_family: String,
     step_font_size: u16,
     #[serde(skip_serializing_if = "is_normal_font_style")]
-    step_font_style: FontStyle,
+    pub(crate) step_font_style: FontStyle,
     step_style: StepStyle,
 }
 

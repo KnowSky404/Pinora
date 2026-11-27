@@ -7,6 +7,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    annotation::FontStyle,
     annotation_preferences::{valid_hex_color, AnnotationPreferences},
     ocr::OcrEngineKind,
     output::{save_using, OutputFormat},
@@ -189,19 +190,72 @@ impl SettingsStore {
     }
 }
 
-pub struct AnnotationPreferencesStore(SettingsFile);
+const ANNOTATION_LOCK: &str = ".pinora-annotation-preferences.lock";
+
+pub struct AnnotationPreferencesStore {
+    base: SettingsFile,
+    step_font_style: SettingsFile,
+}
 
 impl AnnotationPreferencesStore {
     pub fn load(path: PathBuf) -> Result<(Self, AnnotationPreferences), String> {
-        let (file, preferences) = SettingsFile::load::<AnnotationPreferences>(path)?;
+        let style_path = path.with_extension("step-font-style.json");
+        let (base, mut preferences) = SettingsFile::load::<AnnotationPreferences>(path)?;
         preferences.validate().map_err(str::to_owned)?;
-        Ok((Self(file), preferences))
+        let step_font_style = SettingsFile::open(style_path)?;
+        if step_font_style.existed() {
+            preferences.step_font_style = step_font_style.decode()?;
+        }
+        Ok((
+            Self {
+                base,
+                step_font_style,
+            },
+            preferences,
+        ))
     }
 
     pub fn save(&mut self, preferences: &AnnotationPreferences) -> Result<Option<String>, String> {
         preferences.validate().map_err(str::to_owned)?;
-        self.0
-            .save(preferences, ".pinora-annotation-preferences.lock")
+        let mut legacy = preferences.clone();
+        legacy.step_font_style = FontStyle::Normal;
+        let base = (self.base.decode::<AnnotationPreferences>()? != legacy)
+            .then(|| SettingsFile::encode(&legacy))
+            .transpose()?;
+        let style = (self.step_font_style.decode::<FontStyle>()? != preferences.step_font_style)
+            .then(|| SettingsFile::encode(&preferences.step_font_style))
+            .transpose()?;
+
+        let (lock_path, lock) = self.base.lock(ANNOTATION_LOCK)?;
+        self.base.verify_original()?;
+        self.step_font_style.verify_original()?;
+        let previous_style = self.step_font_style.original.clone();
+        let style_warning = style
+            .map(|bytes| self.step_font_style.save_bytes(bytes, &lock_path, &lock))
+            .transpose()?
+            .flatten();
+        let Some(base) = base else {
+            return Ok(style_warning);
+        };
+        match self.base.save_bytes(base, &lock_path, &lock) {
+            Ok(Some(base_warning)) => Ok(Some(match style_warning {
+                Some(style_warning) => format!("{style_warning}; {base_warning}"),
+                None => base_warning,
+            })),
+            Ok(None) => Ok(style_warning),
+            Err(error) if self.step_font_style.original != previous_style => {
+                match self
+                    .step_font_style
+                    .restore(previous_style, &lock_path, &lock)
+                {
+                    Ok(()) => Err(error),
+                    Err(restore_error) => Err(format!(
+                        "{error}; could not restore step font style: {restore_error}"
+                    )),
+                }
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -236,8 +290,18 @@ impl SettingsFile {
         value: &impl Serialize,
         lock_name: &str,
     ) -> Result<Option<String>, String> {
+        let bytes = Self::encode(value)?;
+        let (lock_path, lock) = self.lock(lock_name)?;
+        self.save_bytes(bytes, &lock_path, &lock)
+    }
+
+    fn encode(value: &impl Serialize) -> Result<Vec<u8>, String> {
         let mut bytes = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
         bytes.push(b'\n');
+        Ok(bytes)
+    }
+
+    fn lock(&self, lock_name: &str) -> Result<(PathBuf, File), String> {
         let parent = self
             .path
             .parent()
@@ -245,15 +309,29 @@ impl SettingsFile {
             .unwrap_or(Path::new("."));
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let lock_path = parent.join(lock_name);
-        let settings_lock =
+        let lock =
             open_lock(&lock_path).map_err(|error| format!("Settings are locked: {error}"))?;
+        Ok((lock_path, lock))
+    }
+
+    fn verify_original(&self) -> Result<(), String> {
+        if read_file(&self.path)? != self.original {
+            return Err("Settings changed on disk; reload them before saving".into());
+        }
+        Ok(())
+    }
+
+    fn save_bytes(
+        &mut self,
+        bytes: Vec<u8>,
+        lock_path: &Path,
+        lock: &File,
+    ) -> Result<Option<String>, String> {
         let result = save_using(&self.path, true, |file| {
-            verify_lock(&lock_path, &settings_lock)?;
-            if read_file(&self.path)? != self.original {
-                return Err("Settings changed on disk; reload them before saving".into());
-            }
+            verify_lock(lock_path, lock)?;
+            self.verify_original()?;
             file.write_all(&bytes).map_err(|error| error.to_string())?;
-            verify_lock(&lock_path, &settings_lock)
+            verify_lock(lock_path, lock)
         });
         match result {
             Ok(()) => {
@@ -268,6 +346,23 @@ impl SettingsFile {
             }
             Err(error) => Err(error),
         }
+    }
+
+    fn restore(
+        &mut self,
+        original: Option<Vec<u8>>,
+        lock_path: &Path,
+        lock: &File,
+    ) -> Result<(), String> {
+        if let Some(bytes) = original {
+            self.save_bytes(bytes, lock_path, lock)?;
+        } else {
+            verify_lock(lock_path, lock)?;
+            self.verify_original()?;
+            fs::remove_file(&self.path).map_err(|error| error.to_string())?;
+            self.original = None;
+        }
+        Ok(())
     }
 }
 
@@ -495,10 +590,22 @@ mod tests {
         assert_eq!(compatible["shape"], "ellipse");
         assert_eq!(compatible["fontSize"], 48);
 
+        let style_path = preferences_path.with_extension("step-font-style.json");
+        assert!(!style_path.exists());
+        let (mut stale_style, mut stale_preferences) =
+            AnnotationPreferencesStore::load(preferences_path.clone()).unwrap();
         let update: AnnotationPreferenceUpdate =
             serde_json::from_value(serde_json::json!({ "stepFontStyle": "boldItalic" })).unwrap();
         preferences.apply(update);
         store.save(&preferences).unwrap();
+        assert_eq!(fs::read(&preferences_path).unwrap(), compatible_bytes);
+        assert_eq!(
+            serde_json::from_slice::<FontStyle>(&fs::read(&style_path).unwrap()).unwrap(),
+            FontStyle::BoldItalic
+        );
+        stale_preferences.default_menu = AnnotationMenu::Step;
+        assert!(stale_style.save(&stale_preferences).is_err());
+        assert_eq!(fs::read(&preferences_path).unwrap(), compatible_bytes);
         let (_, persisted) = AnnotationPreferencesStore::load(preferences_path.clone()).unwrap();
         let values = serde_json::to_value(&persisted).unwrap();
         assert_eq!(values["defaultMenu"], "text");
@@ -522,6 +629,13 @@ mod tests {
         preferences.apply(AnnotationPreferenceUpdate::StepFontStyle(FontStyle::Normal));
         store.save(&preferences).unwrap();
         assert_eq!(fs::read(&preferences_path).unwrap(), compatible_bytes);
+        assert_eq!(
+            AnnotationPreferencesStore::load(preferences_path.clone())
+                .unwrap()
+                .1
+                .step_font_style,
+            FontStyle::Normal
+        );
 
         fs::write(&preferences_path, b"corrupt").unwrap();
         assert!(AnnotationPreferencesStore::load(preferences_path.clone()).is_err());
@@ -529,6 +643,36 @@ mod tests {
         settings.copy_on_complete = false;
         settings_store.save(&settings).unwrap();
         assert_eq!(fs::read(preferences_path).unwrap(), b"corrupt");
+    }
+
+    #[test]
+    fn annotation_preferences_restore_sidecar_if_legacy_write_fails() {
+        use crate::annotation_preferences::AnnotationMenu;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("annotation-preferences.json");
+        let style_path = path.with_extension("step-font-style.json");
+        fs::write(&path, br#"{"defaultMenu":"text"}"#).unwrap();
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        let original_permissions = permissions.clone();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+
+        let (mut store, mut preferences) = AnnotationPreferencesStore::load(path.clone()).unwrap();
+        preferences.default_menu = AnnotationMenu::Step;
+        preferences.step_font_style = FontStyle::Bold;
+        assert!(store.save(&preferences).is_err());
+        assert!(!style_path.exists());
+        assert_eq!(fs::read(&path).unwrap(), br#"{"defaultMenu":"text"}"#);
+
+        fs::write(&style_path, br#""italic""#).unwrap();
+        let (mut store, mut preferences) = AnnotationPreferencesStore::load(path.clone()).unwrap();
+        preferences.default_menu = AnnotationMenu::Step;
+        preferences.step_font_style = FontStyle::BoldItalic;
+        assert!(store.save(&preferences).is_err());
+        assert_eq!(fs::read(&style_path).unwrap(), br#""italic""#);
+        assert_eq!(fs::read(&path).unwrap(), br#"{"defaultMenu":"text"}"#);
+        fs::set_permissions(path, original_permissions).unwrap();
     }
 
     #[test]

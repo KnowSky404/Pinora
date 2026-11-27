@@ -222,6 +222,11 @@ it("keeps a slanted step glyph inside the image when moved to an edge", () => {
   ).toMatchObject({
     start: { x: 92, y: 20 },
   });
+  expect(
+    moveAnnotation(step, { x: -100, y: 0 }, 100, 80, context),
+  ).toMatchObject({
+    start: { x: 5, y: 20 },
+  });
   expect(context.textAlign).toBe("start");
 });
 

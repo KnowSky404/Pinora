@@ -249,27 +249,23 @@ it.each([
     await act(async () => color.focus());
     await setInput(color, "FFFFFF");
     expect(color.value).toBe("FFFFFF");
-    await act(async () => {
-      surface.dispatchEvent(
-        new MouseEvent("pointerdown", {
-          button: 0,
-          clientX: 50,
-          clientY: 50,
-          bubbles: true,
-        }),
-      );
-    });
-    expect(container.querySelector(".selection-toolbar")).toBeNull();
-    await act(async () => {
-      surface.dispatchEvent(
-        new MouseEvent("pointerup", {
-          button: 0,
-          clientX: 50,
-          clientY: 50,
-          bubbles: true,
-        }),
-      );
-    });
+    const adjustSelection = async () => {
+      const pointer = (type: string) =>
+        act(async () =>
+          surface.dispatchEvent(
+            new MouseEvent(type, {
+              button: 0,
+              clientX: 50,
+              clientY: 50,
+              bubbles: true,
+            }),
+          ),
+        );
+      await pointer("pointerdown");
+      expect(container.querySelector(".selection-toolbar")).toBeNull();
+      await pointer("pointerup");
+    };
+    await adjustSelection();
     expect(
       container.querySelector<HTMLInputElement>('[aria-label="标注颜色"]')
         ?.value,
@@ -282,8 +278,11 @@ it.each([
         );
     });
     await setInput(lineWidth(), "11");
-    await setInput(lineWidth(), "13");
-    expect(lineWidth().value).toBe("13");
+    await act(async () => lineWidth().focus());
+    await setInput(lineWidth(), "100");
+    expect(lineWidth().value).toBe("100");
+    await adjustSelection();
+    expect(lineWidth().value).toBe("64");
     expect(native.invoke).not.toHaveBeenCalledWith(
       "selection_finish",
       expect.anything(),
@@ -315,7 +314,7 @@ it.each([
           end: { x: -1, y: 1 },
           ...(action && { action }),
           ...(action === "ellipse" && {
-            annotationUpdates: [{ shapeColor: "#ffffff" }, { lineWidth: 13 }],
+            annotationUpdates: [{ shapeColor: "#ffffff" }, { lineWidth: 64 }],
           }),
           ...(!action && { annotationUpdates: [{ lineWidth: 12 }] }),
         },

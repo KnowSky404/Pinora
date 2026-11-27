@@ -334,11 +334,15 @@ export const AnnotationEditor = forwardRef<
     );
     if (bounds.width > image.width || bounds.height > image.height)
       throw new Error("步骤标记放不进当前截图，请减小字号或扩大截图范围。");
-    const center = (value: number, size: number, span: number) =>
-      Math.max(size / 2, Math.min(span - size / 2, value));
+    const shiftInto = (
+      position: number,
+      start: number,
+      size: number,
+      span: number,
+    ) => position + Math.max(-start, Math.min(span - start - size, 0));
     const point = {
-      x: center(annotation.start.x, bounds.width, image.width),
-      y: center(annotation.start.y, bounds.height, image.height),
+      x: shiftInto(annotation.start.x, bounds.x, bounds.width, image.width),
+      y: shiftInto(annotation.start.y, bounds.y, bounds.height, image.height),
     };
     return { ...annotation, start: point, end: point };
   };

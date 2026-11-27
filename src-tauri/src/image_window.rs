@@ -1597,7 +1597,23 @@ fn hide_editor(window: &WebviewWindow, restore_main: bool) -> Result<(), String>
 
 pub(crate) fn finish_editor(window: &WebviewWindow) -> Result<(), String> {
     hide_editor(window, true)?;
-    retire_hidden_editor(window)
+    retire_hidden_editor(window)?;
+    report_editor_annotation_warning(window);
+    Ok(())
+}
+
+fn report_editor_annotation_warning(window: &WebviewWindow) {
+    let app = window.app_handle();
+    let state = app.state::<ImageWindows>();
+    let warning = state
+        .annotation_handoff
+        .lock()
+        .ok()
+        .and_then(|mut handoff| handoff.take());
+    if let Some(handoff) = warning {
+        let _ = app.emit_to("main", "pinora://window-error", handoff.warning);
+        crate::lifecycle::show_main(app, false);
+    }
 }
 
 pub(crate) fn suspend_editor(
@@ -2167,6 +2183,7 @@ fn pin_current_editor(app: &AppHandle, editor: &WebviewWindow) -> Result<(), Str
         .annotations_editing
         .store(false, Ordering::Release);
     retire_hidden_editor(editor)?;
+    report_editor_annotation_warning(editor);
     crate::lifecycle::restore_without_tray(app)
 }
 

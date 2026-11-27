@@ -625,6 +625,7 @@ export function SelectionOverlay({
       }
       onPointerDown={(event) => {
         if (locked || event.button !== 0 || current.current.dragging) return;
+        event.currentTarget.focus({ preventScroll: true });
         keyboardAnchor.current = false;
         setKeyboardCursor(false);
         const rawPoint = fromPointer(event);

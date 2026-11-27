@@ -995,6 +995,29 @@ it("activates the default step menu on click and preserves numbering through und
   );
 });
 
+it("places an uncircled step using the measured ink on both sides", async () => {
+  vi.mocked(
+    context.measureText as CanvasRenderingContext2D["measureText"],
+  ).mockReturnValue({
+    width: 190,
+    actualBoundingBoxLeft: 84,
+    actualBoundingBoxRight: 114,
+  } as TextMetrics);
+  await render([], {
+    preferences: {
+      ...DEFAULT_ANNOTATION_PREFERENCES,
+      stepStyle: "roman",
+      stepFontStyle: "italic",
+    },
+  });
+  await act(async () => button("步骤标记").click());
+  await pointer("pointerdown", 100, 50);
+  await pointer("pointerup", 100, 50);
+  expect(currentAnnotations(editor.current!.history())).toMatchObject([
+    { stepNumber: 1, start: { x: 86, y: 50 } },
+  ]);
+});
+
 it("keeps the full circled outline inside the export after placement, movement, and resizing at an edge", async () => {
   const preferences: AnnotationPreferences = {
     ...DEFAULT_ANNOTATION_PREFERENCES,

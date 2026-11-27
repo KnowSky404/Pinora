@@ -138,29 +138,34 @@ export function annotationBounds(
   if (annotation.tool === "step") {
     const label = stepLabel(annotation);
     const size = annotation.fontSize;
-    let textWidth = label.length * size * 0.65;
+    let halfAdvance = (label.length * size * 0.65) / 2;
+    let left = halfAdvance;
+    let right = halfAdvance;
     if (context) {
       context.font = annotationFont(annotation);
       const alignment = context.textAlign;
       context.textAlign = "center";
       const metrics = context.measureText(label);
       context.textAlign = alignment;
-      textWidth = Math.max(
-        metrics.width,
-        2 * (metrics.actualBoundingBoxLeft ?? 0),
-        2 * (metrics.actualBoundingBoxRight ?? 0),
-      );
+      halfAdvance = metrics.width / 2;
+      left = Math.max(0, metrics.actualBoundingBoxLeft ?? halfAdvance);
+      right = Math.max(0, metrics.actualBoundingBoxRight ?? halfAdvance);
     }
     const circled = annotation.stepStyle === "circled";
     const outlineWidth = circled ? stepOutlineWidth(size) : 0;
     const height = size * (circled ? 1.5 : 1.2) + outlineWidth;
-    const width = circled
-      ? Math.max(height, textWidth + size * 0.5 + outlineWidth)
-      : textWidth;
+    if (circled) {
+      const radius = Math.max(
+        height / 2,
+        Math.max(halfAdvance, left, right) + (size * 0.5 + outlineWidth) / 2,
+      );
+      left = radius;
+      right = radius;
+    }
     return {
-      x: annotation.start.x - width / 2,
+      x: annotation.start.x - left,
       y: annotation.start.y - height / 2,
-      width,
+      width: left + right,
       height,
     };
   }
