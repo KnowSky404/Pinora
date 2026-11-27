@@ -239,6 +239,7 @@ it.each([
       );
     expect(color.type).toBe("text");
     expect(color.value).toBe("#445566");
+    await act(async () => color.focus());
     await setInput(color, "#invalid");
     await enterColor();
     expect(color.value).toBe("#445566");

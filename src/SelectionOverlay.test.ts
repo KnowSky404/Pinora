@@ -576,6 +576,53 @@ it.each([
   },
 );
 
+it("commits a numeric style with Enter and finishes the selection on the next press", async () => {
+  const onPreferenceChange = vi.fn();
+  await mount();
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, { ...props, onPreferenceChange }),
+    ),
+  );
+  await pointer("pointerdown", 50, 20);
+  await pointer("pointerup", 150, 70);
+  const width = container.querySelector<HTMLInputElement>(
+    '[aria-label="标注线宽"]',
+  )!;
+  await act(async () => {
+    width.focus();
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(width, "100");
+    width.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const enter = (isComposing = false) =>
+    act(async () =>
+      width.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+          isComposing,
+        }),
+      ),
+    );
+  await enter(true);
+  expect(document.activeElement).toBe(width);
+  expect(onPreferenceChange).not.toHaveBeenCalled();
+  await enter();
+  expect(document.activeElement).toBe(surface);
+  expect(onPreferenceChange).toHaveBeenCalledExactlyOnceWith({ lineWidth: 64 });
+  await key("Enter", false, true);
+  expect(confirm).not.toHaveBeenCalled();
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -5, y: 2 },
+    { x: 5, y: 7 },
+  );
+});
+
 it("adjusts reverse cross-screen drags only after left release, rejecting clicks and gaps", async () => {
   await mount();
   await pointer("pointerdown", 50, 20);

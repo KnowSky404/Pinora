@@ -1002,6 +1002,19 @@ export function SelectionOverlay({
               <div
                 className="annotation-controls"
                 onWheel={(event) => event.stopPropagation()}
+                onKeyDownCapture={(event) => {
+                  if (
+                    event.key !== "Enter" ||
+                    event.defaultPrevented ||
+                    event.nativeEvent.isComposing ||
+                    !(event.target instanceof HTMLInputElement)
+                  )
+                    return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (!event.repeat)
+                    surface.current?.focus({ preventScroll: true });
+                }}
               >
                 <AnnotationMenuOptions
                   menu={defaultAnnotationMenu}
