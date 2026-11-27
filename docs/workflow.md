@@ -53,5 +53,6 @@ R0 不开独立审查循环。R1/R2/R3 默认最多 2/3/3 轮自动推进。同�
 
 - 保留 rebase merge 和受控手动原生构建。未启用自动发布、部署、tag 或定时触发，不在这次改革中添加远端 PRE、签名系统或测试框架。
 - 截至本次迁移基线，仓库仍为私有，`main` 未受保护。GitHub REST 规则设置在当前私有仓库套餐下返回 403。由授权合并人检查当前基线、最终门禁和实际审查，合并命令绑定 HEAD。基线若在合并期间变化，复核已集成的树，并在发布前补失效的验证。机器人动态、评论和本地规则不等于服务器强制检查。
-- 若 Owner 以后授权且套餐支持服务器门禁，在 GitHub 的 **Settings → Branches** 为 `main` 添加保护规则。开启 **Require a pull request before merging**，单维护者仓库无需强制人工审批数。开启 **Require status checks to pass before merging**，从真实工作流选择 GitHub Actions 的 `PR verification gate`，保留会话解决和防绕过等适用保护。分别用通过和失败的 PR 验证门控。手动原生矩阵不设为必需项，仓库隐私和机器人配置仍按 Owner 授权维护。
+- 若 Owner 以后授权且套餐支持服务器门禁，在 **Settings → Branches** 为 `main` 要求 PR，并可把实际运行的 `PR verification gate` 设为必需状态。PR 合并树可修改 workflow，同名状态无法证明工作流定义受信。要强制验证，需由组织 ruleset 从 PR 无法修改的受保护来源要求 workflow，或让独立维护者审批 workflow、分类器和门禁规则改动。用通过、失败和尝试改写门禁的 PR 验证保护效果。缺少这项能力时，继续由授权合并者检查具体定义和结果。单维护者仓库不加无法满足的审批，手动原生矩阵不设为必需项。 [GitHub Rulesets 规则](https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-workflows-to-pass-before-merging)
+- 将来若获授权使用 GitHub 签名，在 **Settings → Environments** 创建专用发布环境。通过 **Deployment branches and tags → Selected branches and tags** 只允许受保护的发布分支或标签，排除 PR merge refs。在该环境设置 secrets，仅由已授权发布作业引用。套餐和人员允许时另加发布审批。无法隔离时保留无签名流程。 [GitHub 发布环境设置](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 - 用 PR 或验证记录观察交付耗时、CI 门禁耗时、审查轮数、候选重复构建数、上下文重载和回退事件。缺乏可比基线时记录实际数值，不用估算冒充实测改善。

@@ -146,7 +146,7 @@ PR 的自动 Linux 验证按可信基线选择检查范围，并汇总到 `PR ve
 
 原生构建继续由授权人员手动运行 [Check and build](https://github.com/KnowSky404/Pinora/actions/workflows/ci.yml)，并选择要验证的提交对应分支或 tag。先执行完整 Linux 检查，然后运行 Windows x64、macOS Apple Silicon 和 Intel 矩阵。每个原生 job 只构建一次前端产物，用于 Clippy 和打包。Windows 保留主窗口启动检查，构建产物保留 14 天。Intel 交叉目标需要独立 Intel 设备验收。版本准备核对 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 和锁文件，并把发布 tag 指向已完成集成验证的提交。下载指定运行的产物可用 `gh run download RUN_ID -n ARTIFACT_NAME -D DEST`。Release、tag 或构建成功不授予分发权限。
 
-只复用现有系统登录或授权凭据。不提交 `.env`、证书、密钥、私人截图及配置。签名、发布和上传分别按授权执行并记录结果。未来签名凭据只放 GitHub Secrets，与 PR CI 隔离。默认构建无签名、公证或自动更新，系统可能提示 SmartScreen 或 Gatekeeper。
+只复用现有系统登录或授权凭据。不提交 `.env`、证书、密钥、私人截图及配置。签名、发布和上传分别按授权执行并记录结果。默认构建无签名、公证或自动更新，系统可能提示 SmartScreen 或 Gatekeeper。未来签名凭据只放 GitHub 受保护发布环境的 secrets。 [发布环境设置](workflow.md#仓库差异与管理设置)
 
 对已授权发布从真实目标回读安装包，核对大小与 SHA-256。保留安装包、校验和、构建及验收记录。验证完成并确认资源闲置后清理任务专属构建、依赖、打包及解包目录、下载副本和已安全合并的临时 worktree。按 [设备验收清单](risks-and-acceptance.md) 记录平台覆盖与限制。
 

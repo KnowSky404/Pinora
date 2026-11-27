@@ -35,6 +35,6 @@
 - 核对当前基线、必需结果、审查及验收，确认阻塞已解决且延期有记录，才用 `gh pr merge <PR> --rebase --match-head-commit <SHA>` 合并。禁止直接推送 `main`、强推及管理员绕过。仓库实际保护仍须满足。按授权范围完成 PR、合并和清理，用户指定的停止点优先。GitHub 设置、签名、发布、部署和上传继续遵从用户授权。
 - 合并后确认 PR 为 `MERGED`，取回 `origin/main` 并核对集成树或实际补丁。只对干净、可快进的本地 `main` 执行 `git merge --ff-only origin/main`，保留本地未合并及分叉的工作。
 - 按 [本地研发 Workflow](docs/workflow.md) 记录 DEV、PRE、正式交付的真实边界。只在候选与集成版本的运行和构建输入等价时复用验收或已验证安装包。需要重新构建时只处理受影响的目标。确认签名、构建、安装及原生行为各自的证据。
-- Windows x64 NSIS、macOS Apple Silicon 和 Intel DMG 仍是默认发布资产。优先使用现有原生能力，Linux 可交叉构建 Windows。缺平台环境就明确缺口。原生矩阵 `Check and build` 仍只在用户明确授权时手动 dispatch。自动 CI 不发布资产，也不涉及部署、签名或外部上传。未来签名凭据只放 GitHub Secrets，PR 流程不能访问。
+- Windows x64 NSIS、macOS Apple Silicon 和 Intel DMG 仍是默认发布资产。优先使用现有原生能力，Linux 可交叉构建 Windows。缺平台环境就明确缺口。原生矩阵 `Check and build` 仍只在用户明确授权时手动 dispatch。自动 CI 不发布资产，也不涉及部署、签名或外部上传。未来 GitHub 签名凭据只放限制到可信发布 refs 的受保护 environment secrets。
 - 仅清理本任务已完整合并且无活动写入者的分支和 worktree。删除远端分支前核对预期 HEAD，删除本地分支前核对改动已合并。保留未合并工作、用户数据、凭据和交付证据。
 - 最终说明实现、待合并、已合并、可交付、已发布及实际验收分别到哪一步。列出检查依据、延期和缺失证据，以及任务分支/worktree 的处置。
