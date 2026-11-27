@@ -197,6 +197,7 @@ mod native {
     pub(super) fn upload(
         window: &WebviewWindow,
         image_id: Option<&str>,
+        timestamp: &str,
     ) -> Result<Option<UploadResult>, String> {
         let upload = UPLOAD_LOCK.try_lock().map_err(|error| match error {
             TryLockError::WouldBlock => "正在上传另一张图片，请稍后重试。",
@@ -231,7 +232,7 @@ mod native {
             let reservation = UploadBytes;
             (image.png.to_vec(), reservation)
         };
-        let url = client::upload(&base, &config.username, &config.password, png)?;
+        let url = client::upload(&base, &config.username, &config.password, png, timestamp)?;
         drop(reservation);
         drop(upload);
         let copied =
@@ -296,16 +297,17 @@ pub async fn image_host_settings(
 pub async fn upload_image(
     window: WebviewWindow,
     image_id: Option<String>,
+    timestamp: String,
 ) -> Result<Option<UploadResult>, String> {
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     return tauri::async_runtime::spawn_blocking(move || {
-        native::upload(&window, image_id.as_deref())
+        native::upload(&window, image_id.as_deref(), &timestamp)
     })
     .await
     .map_err(|error| error.to_string())?;
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        let _ = (window, image_id);
+        let _ = (window, image_id, timestamp);
         Err("当前平台不支持图床上传。".into())
     }
 }

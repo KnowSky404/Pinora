@@ -212,7 +212,10 @@ it("uploads from the initial selection action and offers a dismissible copy fall
   await act(async () =>
     container.querySelector("img")?.dispatchEvent(new Event("load")),
   );
-  expect(native.invoke).toHaveBeenCalledWith("upload_image", { imageId: "1" });
+  expect(native.invoke).toHaveBeenCalledWith("upload_image", {
+    imageId: "1",
+    timestamp: expect.stringMatching(/^\d{14}$/),
+  });
   expect(container.textContent).toContain("图片已上传，可从这里复制链接");
   expect(
     container.querySelector<HTMLInputElement>('[aria-label="已上传的图片链接"]')

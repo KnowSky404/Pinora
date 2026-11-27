@@ -1,5 +1,6 @@
 use std::{io::Read, time::Duration};
 
+use pinora_core::output::{suggested_name, OutputFormat};
 use reqwest::{
     blocking::{
         multipart::{Form, Part},
@@ -73,6 +74,7 @@ pub(super) fn upload(
     username: &str,
     password: &str,
     png: Vec<u8>,
+    timestamp: &str,
 ) -> Result<String, String> {
     validate_auth(username, password)?;
     if png.len() > MAX_PNG_BYTES {
@@ -90,7 +92,7 @@ pub(super) fn upload(
         .user_agent("Pinora")
         .build()
         .map_err(|_| "无法初始化 MicroBin 连接。")?;
-    upload_with(&client, base, username, password, png)
+    upload_with(&client, base, username, password, png, timestamp)
 }
 
 fn upload_with(
@@ -99,7 +101,9 @@ fn upload_with(
     username: &str,
     password: &str,
     png: Vec<u8>,
+    timestamp: &str,
 ) -> Result<String, String> {
+    let filename = suggested_name(timestamp, OutputFormat::Png)?;
     let admin = if username.is_empty() {
         None
     } else {
@@ -107,7 +111,7 @@ fn upload_with(
     };
 
     let part = Part::bytes(png)
-        .file_name("Pinora.png")
+        .file_name(filename)
         .mime_str("image/png")
         .map_err(|_| "无法准备图床上传请求。")?;
     let mut form = Form::new()
@@ -344,6 +348,8 @@ mod tests {
                     assert!(headers.contains("cookie: microbin_admin_session=fixture-cookie"));
                 }
                 if route.starts_with("POST /share/upload") {
+                    let filename = b"filename=\"Pinora_20261127090405.png\"";
+                    assert!(body.windows(filename.len()).any(|bytes| bytes == filename));
                     assert!(body.windows(png.len()).any(|bytes| bytes == png));
                     assert!(body.windows(8).any(|bytes| bytes == b"unlisted"));
                     assert!(!body.windows(14).any(|bytes| bytes == b"fixture-secret"));
@@ -369,7 +375,8 @@ mod tests {
                 &base,
                 "fixture-user",
                 "fixture-secret",
-                png.to_vec()
+                png.to_vec(),
+                "20261127090405",
             )
             .unwrap(),
             base.join("file/cat-dog").unwrap().as_str()

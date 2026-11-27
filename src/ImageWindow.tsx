@@ -334,6 +334,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         setMessage("正在上传图片…");
         const fallback = await invoke<UploadResult | null>("upload_image", {
           imageId,
+          timestamp: saveTimestamp(),
         });
         if (!current()) return;
         setUploadFallback(fallback);
