@@ -25,17 +25,22 @@ if ! git merge-base --is-ancestor "$base" "$head"; then
   exit 1
 fi
 
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
 scope=all
 if git cat-file -e "$base:scripts/pr-check-scope.sh" 2>/dev/null; then
-  classifier=$(mktemp)
-  trap 'rm -f -- "$classifier"' EXIT
-  git show "$base:scripts/pr-check-scope.sh" >"$classifier"
-  scope=$(bash "$classifier" "$base" "$head")
+  git show "$base:scripts/pr-check-scope.sh" >"$scratch/classifier.sh"
+  scope=$(bash "$scratch/classifier.sh" "$base" "$head")
 fi
 case "$scope" in
   docs|frontend|core|all) ;;
   *) printf 'Invalid verification scope: %s\n' "$scope" >&2; exit 1 ;;
 esac
+
+git clone --quiet --shared --no-checkout -- "$PWD" "$scratch/checkout"
+cd -- "$scratch/checkout"
+git checkout --quiet --detach "$head"
+check_checkout
 
 printf 'Base: %s\nHEAD: %s\nTree: %s\nScope: %s\n' \
   "$base" "$head" "$(git rev-parse 'HEAD^{tree}')" "$scope"
