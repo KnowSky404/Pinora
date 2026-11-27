@@ -597,7 +597,7 @@ it("commits a numeric style with Enter and finishes the selection on the next pr
     )!.set!.call(width, "100");
     width.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  const enter = (isComposing = false) =>
+  const enter = (isComposing = false, keyCode = 13) =>
     act(async () =>
       width.dispatchEvent(
         new KeyboardEvent("keydown", {
@@ -605,11 +605,16 @@ it("commits a numeric style with Enter and finishes the selection on the next pr
           bubbles: true,
           cancelable: true,
           isComposing,
+          keyCode,
         }),
       ),
     );
   await enter(true);
   expect(document.activeElement).toBe(width);
+  expect(onPreferenceChange).not.toHaveBeenCalled();
+  await enter(false, 229);
+  expect(document.activeElement).toBe(width);
+  expect(width.value).toBe("100");
   expect(onPreferenceChange).not.toHaveBeenCalled();
   await enter();
   expect(document.activeElement).toBe(surface);

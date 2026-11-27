@@ -60,7 +60,11 @@ function AnnotationNumberInput({
       }}
       onBlur={(event) => commit(event.currentTarget.valueAsNumber)}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+        if (
+          event.key === "Enter" &&
+          !event.nativeEvent.isComposing &&
+          event.nativeEvent.keyCode !== 229
+        ) {
           event.preventDefault();
           commit(event.currentTarget.valueAsNumber);
         }
@@ -137,7 +141,11 @@ export function AnnotationStyleControls({
             onChange={(event) => editHex(event.target.value)}
             onBlur={normalizeHex}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              if (
+                event.key === "Enter" &&
+                !event.nativeEvent.isComposing &&
+                event.nativeEvent.keyCode !== 229
+              ) {
                 event.preventDefault();
                 normalizeHex();
               }

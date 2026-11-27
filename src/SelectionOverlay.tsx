@@ -1007,6 +1007,8 @@ export function SelectionOverlay({
                     event.key !== "Enter" ||
                     event.defaultPrevented ||
                     event.nativeEvent.isComposing ||
+                    // WebKit can clear isComposing on the IME confirmation key.
+                    event.nativeEvent.keyCode === 229 ||
                     !(event.target instanceof HTMLInputElement)
                   )
                     return;
