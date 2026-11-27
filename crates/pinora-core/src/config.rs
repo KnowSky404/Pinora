@@ -5,6 +5,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::{
     annotation::FontStyle,
@@ -192,6 +193,43 @@ impl SettingsStore {
 
 const ANNOTATION_LOCK: &str = ".pinora-annotation-preferences.lock";
 
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum StepFontStyleFile {
+    Stable(FontStyle),
+    Pending(PendingStepFontStyle),
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PendingStepFontStyle {
+    previous: FontStyle,
+    next: FontStyle,
+    expected_legacy: [u8; 32],
+}
+
+impl Default for StepFontStyleFile {
+    fn default() -> Self {
+        Self::Stable(FontStyle::Normal)
+    }
+}
+
+impl StepFontStyleFile {
+    fn style(&self, legacy: Option<&[u8]>) -> FontStyle {
+        match self {
+            Self::Stable(style) => *style,
+            Self::Pending(pending)
+                if legacy.is_some_and(|bytes| {
+                    <[u8; 32]>::from(Sha256::digest(bytes)) == pending.expected_legacy
+                }) =>
+            {
+                pending.next
+            }
+            Self::Pending(pending) => pending.previous,
+        }
+    }
+}
+
 pub struct AnnotationPreferencesStore {
     base: SettingsFile,
     step_font_style: SettingsFile,
@@ -208,7 +246,10 @@ impl AnnotationPreferencesStore {
         let style_error = |error| format!("{}：{error}", style_path.display());
         let step_font_style = SettingsFile::open(style_path.clone()).map_err(style_error)?;
         if step_font_style.existed() {
-            preferences.step_font_style = step_font_style.decode().map_err(style_error)?;
+            preferences.step_font_style = step_font_style
+                .decode::<StepFontStyleFile>()
+                .map_err(style_error)?
+                .style(base.original.as_deref());
         }
         Ok((
             Self {
@@ -223,43 +264,73 @@ impl AnnotationPreferencesStore {
         preferences.validate().map_err(str::to_owned)?;
         let mut legacy = preferences.clone();
         legacy.step_font_style = FontStyle::Normal;
-        let base = (self.base.decode::<AnnotationPreferences>()? != legacy)
+        let saved_base = self.base.decode::<AnnotationPreferences>()?;
+        let base = (saved_base != legacy)
             .then(|| SettingsFile::encode(&legacy))
             .transpose()?;
-        let style = (self.step_font_style.decode::<FontStyle>()? != preferences.step_font_style)
-            .then(|| SettingsFile::encode(&preferences.step_font_style))
-            .transpose()?;
+        let saved_style = self.step_font_style.decode::<StepFontStyleFile>()?;
+        let previous = if self.step_font_style.existed() {
+            saved_style.style(self.base.original.as_deref())
+        } else {
+            saved_base.step_font_style
+        };
+        let next = preferences.step_font_style;
+        // Replacing the legacy file commits a mixed update.
+        let pending = base.as_ref().filter(|_| previous != next).map(|bytes| {
+            StepFontStyleFile::Pending(PendingStepFontStyle {
+                previous,
+                next,
+                expected_legacy: Sha256::digest(bytes).into(),
+            })
+        });
+        let promote = pending.is_some();
+        let style = pending.or_else(|| {
+            (previous != next
+                || matches!(saved_style, StepFontStyleFile::Pending(_))
+                || (!self.step_font_style.existed() && next != FontStyle::Normal))
+                .then_some(StepFontStyleFile::Stable(next))
+        });
 
         let (lock_path, lock) = self.base.lock(ANNOTATION_LOCK)?;
         self.base.verify_original()?;
         self.step_font_style.verify_original()?;
         let previous_style = self.step_font_style.original.clone();
-        let style_warning = style
-            .map(|bytes| self.step_font_style.save_bytes(bytes, &lock_path, &lock))
-            .transpose()?
-            .flatten();
-        let Some(base) = base else {
-            return Ok(style_warning);
-        };
-        match self.base.save_bytes(base, &lock_path, &lock) {
-            Ok(Some(base_warning)) => Ok(Some(match style_warning {
-                Some(style_warning) => format!("{style_warning}; {base_warning}"),
-                None => base_warning,
-            })),
-            Ok(None) => Ok(style_warning),
-            Err(error) if self.step_font_style.original != previous_style => {
-                match self
-                    .step_font_style
-                    .restore(previous_style, &lock_path, &lock)
-                {
-                    Ok(()) => Err(error),
-                    Err(restore_error) => Err(format!(
-                        "{error}; could not restore step font style: {restore_error}"
-                    )),
+        let mut warnings = Vec::new();
+        if let Some(style) = style {
+            warnings.extend(self.step_font_style.save_bytes(
+                SettingsFile::encode(&style)?,
+                &lock_path,
+                &lock,
+            )?);
+        }
+        if let Some(base) = base {
+            match self.base.save_bytes(base, &lock_path, &lock) {
+                Ok(warning) => warnings.extend(warning),
+                Err(error) => {
+                    if self.step_font_style.original != previous_style {
+                        self.step_font_style
+                            .restore(previous_style, &lock_path, &lock)
+                            .map_err(|restore_error| {
+                                format!(
+                                    "{error}; could not restore step font style: {restore_error}"
+                                )
+                            })?;
+                    }
+                    return Err(error);
                 }
             }
-            Err(error) => Err(error),
         }
+        if promote {
+            let result = SettingsFile::encode(&StepFontStyleFile::Stable(next))
+                .and_then(|bytes| self.step_font_style.save_bytes(bytes, &lock_path, &lock));
+            match result {
+                Ok(warning) => warnings.extend(warning),
+                Err(error) => {
+                    warnings.push(format!("步骤标记字形已保存，但无法清理待完成记录：{error}"))
+                }
+            }
+        }
+        Ok((!warnings.is_empty()).then(|| warnings.join("；")))
     }
 }
 
@@ -647,6 +718,60 @@ mod tests {
         settings.copy_on_complete = false;
         settings_store.save(&settings).unwrap();
         assert_eq!(fs::read(preferences_path).unwrap(), b"corrupt");
+    }
+
+    #[test]
+    fn annotation_preferences_recovers_interrupted_mixed_updates() {
+        use crate::annotation_preferences::AnnotationMenu;
+
+        let old_base = br#"{"defaultMenu":"text"}"#;
+        let mut updated_legacy = AnnotationPreferences::default();
+        updated_legacy.default_menu = AnnotationMenu::Step;
+        let new_base = SettingsFile::encode(&updated_legacy).unwrap();
+        let pending = StepFontStyleFile::Pending(PendingStepFontStyle {
+            previous: FontStyle::Italic,
+            next: FontStyle::Bold,
+            expected_legacy: Sha256::digest(&new_base).into(),
+        });
+        for legacy_was_replaced in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("annotation-preferences.json");
+            let style_path = path.with_extension("step-font-style.json");
+            let (legacy, menu, expected_style) = if legacy_was_replaced {
+                (new_base.as_slice(), AnnotationMenu::Step, FontStyle::Bold)
+            } else {
+                (old_base.as_slice(), AnnotationMenu::Text, FontStyle::Italic)
+            };
+            fs::write(&path, legacy).unwrap();
+            fs::write(&style_path, SettingsFile::encode(&pending).unwrap()).unwrap();
+            let (mut store, mut preferences) =
+                AnnotationPreferencesStore::load(path.clone()).unwrap();
+            assert_eq!(preferences.default_menu, menu);
+            assert_eq!(preferences.step_font_style, expected_style);
+
+            preferences.default_menu = AnnotationMenu::Shape;
+            store.save(&preferences).unwrap();
+            assert_eq!(
+                serde_json::from_slice::<FontStyle>(&fs::read(&style_path).unwrap()).unwrap(),
+                expected_style
+            );
+            assert_eq!(
+                AnnotationPreferencesStore::load(path.clone()).unwrap().1,
+                preferences
+            );
+
+            preferences.default_menu = AnnotationMenu::None;
+            preferences.step_font_style = FontStyle::BoldItalic;
+            store.save(&preferences).unwrap();
+            assert_eq!(
+                serde_json::from_slice::<FontStyle>(&fs::read(&style_path).unwrap()).unwrap(),
+                FontStyle::BoldItalic
+            );
+            assert_eq!(
+                AnnotationPreferencesStore::load(path).unwrap().1,
+                preferences
+            );
+        }
     }
 
     #[test]
