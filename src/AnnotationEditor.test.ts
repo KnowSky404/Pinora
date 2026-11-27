@@ -1159,6 +1159,22 @@ it("refreshes local annotation preferences in place without replacing the editin
   ]);
 });
 
+it("uses the size committed by canvas focus for the first step marker", async () => {
+  await render();
+  await act(async () => button("步骤标记").click());
+  const size = settings.querySelector<HTMLInputElement>(
+    '[aria-label="步骤标记大小"]',
+  )!;
+  await act(async () => size.focus());
+  await setStepSize("20.7");
+  await pointer("pointerdown", 70, 40);
+  await pointer("pointerup", 70, 40);
+  expect(size.value).toBe("21");
+  expect(currentAnnotations(editor.current!.history())).toMatchObject([
+    { fontSize: 21 },
+  ]);
+});
+
 it("commits only on release of the touch that started a step gesture", async () => {
   await render();
   await act(async () => button("步骤标记").click());

@@ -49,6 +49,7 @@ export type AnnotationHandle = {
   activate: (tool: AnnotationTool | "shape") => Promise<void>;
 };
 type TextEdit = { id: number; index: number | null; annotation: Annotation };
+type NumericStyle = Partial<Pick<Annotation, "fontSize" | "lineWidth">>;
 type Gesture = {
   pointerId: number | null;
   start: ImagePoint;
@@ -139,6 +140,7 @@ export const AnnotationEditor = forwardRef<
   const textEditRef = useRef(textEdit);
   const textEditId = useRef(0);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const styleOnFocus = useRef<NumericStyle | null>(null);
   const draft = useRef<Annotation | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const frame = useRef(0);
@@ -346,15 +348,15 @@ export const AnnotationEditor = forwardRef<
     };
     return { ...annotation, start: point, end: point };
   };
-  const operation = (point: ImagePoint): Annotation => {
+  const operation = (point: ImagePoint, style: NumericStyle): Annotation => {
     const annotation: Annotation = {
       tool: tool === "move" ? "rectangle" : tool,
       start: point,
       end: point,
       color,
-      lineWidth,
+      lineWidth: style.lineWidth ?? lineWidth,
       fontFamily,
-      fontSize,
+      fontSize: style.fontSize ?? fontSize,
       text: "",
       blockSize,
       ...(effectActive ? { maskShape: effectShape } : {}),
@@ -417,6 +419,12 @@ export const AnnotationEditor = forwardRef<
         value: { ...current.value, ...preference },
       }));
       onPreferencesChange?.(preference);
+    }
+    if (styleOnFocus.current) {
+      if (update.fontSize !== undefined)
+        styleOnFocus.current.fontSize = update.fontSize;
+      if (update.lineWidth !== undefined)
+        styleOnFocus.current.lineWidth = update.lineWidth;
     }
   };
   const chooseSubtool = async (option: CaptureAnnotationOption) => {
@@ -585,7 +593,14 @@ export const AnnotationEditor = forwardRef<
             }
             event.stopPropagation();
             event.preventDefault();
-            event.currentTarget.focus({ preventScroll: true });
+            const numericStyle: NumericStyle = {};
+            // A focused number input commits on blur before React renders its new value.
+            styleOnFocus.current = numericStyle;
+            try {
+              event.currentTarget.focus({ preventScroll: true });
+            } finally {
+              styleOnFocus.current = null;
+            }
             finishText();
             const authorization = begin();
             void authorization.catch((cause: unknown) => {
@@ -612,13 +627,13 @@ export const AnnotationEditor = forwardRef<
               const editing = {
                 id: ++textEditId.current,
                 index: null,
-                annotation: operation(origin),
+                annotation: operation(origin, numericStyle),
               };
               textEditRef.current = editing;
               setTextEdit(editing);
               setSelected(null);
             } else {
-              const annotation = operation(origin);
+              const annotation = operation(origin, numericStyle);
               gesture.current = {
                 pointerId: event.pointerId,
                 start: origin,
