@@ -1,6 +1,6 @@
 [package]
 name = "pinora"
-version = "0.6.3-pre.5"
+version = "0.6.3-pre.6"
 description = "Local-first screenshot utility"
 edition = "2021"
 rust-version = "1.93"
