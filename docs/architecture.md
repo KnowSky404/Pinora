@@ -66,7 +66,7 @@ Windows 通过 WTS 检查桌面会话状态并监听会话变化，在截图与�
 
 应用 CSP 禁用外部资源与普通网络连接；截图和输出命令仅授予需要它们的本地窗口，selection 窗口只获得其会话所需命令，不开放远程域名。没有对 WebView 授权的 HTTP、shell 或任意文件系统命令。截图会自动以 PNG 暂存到本地；选择云同步目录时第三方可能同步这些文件。关闭结果窗口默认复制图片，正式保存仍由用户选择；暂存不提供加密或安全擦除保证。截图不会写入日志。
 
-仓库为私有专有源码，不添加开源许可证。Tauri、React、Vite、serde、image、xcap 等主要依赖具有 MIT/Apache/BSD 等清晰许可；实际分发仍需按锁文件审计全部传递依赖与保留通知。此处不是已完成的全量法律审查。Actions 仅 `contents: read`，使用提交 SHA 固定第三方 action，不创建 Release 或接入外部服务。
+仓库为私有专有源码，不添加开源许可证。Tauri、React、Vite、serde、image、xcap 等主要依赖具有 MIT/Apache/BSD 等清晰许可；实际分发仍需按锁文件审计全部传递依赖与保留通知。此处不是已完成的全量法律审查。研发检查和构建在本地执行。签名、Release 和外部分发按单独授权执行。 [研发 Workflow](workflow.md)
 
 ## 当前截图交互
 
