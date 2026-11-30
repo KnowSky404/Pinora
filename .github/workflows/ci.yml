@@ -11,7 +11,6 @@ permissions:
 jobs:
   checks:
     name: PR verification
-    if: github.event.action != 'edited' || github.event.changes.base.ref.from != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     concurrency:

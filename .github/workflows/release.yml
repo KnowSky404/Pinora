@@ -107,6 +107,9 @@ jobs:
         include: ${{ fromJSON(needs.checks.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
       MACOSX_DEPLOYMENT_TARGET: "12.3"
@@ -126,7 +129,8 @@ jobs:
           [[ "$toolchain" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           rustup toolchain install "$toolchain" --profile minimal --target "$TARGET"
       - run: bun install --frozen-lockfile
-      - run: bun run tauri build --ci --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} -- --locked
+      - name: Build the native installer
+        run: bun run tauri build --ci --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} ${{ runner.os == 'Windows' && '--no-binary-patching' || '' }} -- --locked
       - name: Verify Windows main window starts
         if: runner.os == 'Windows'
         shell: pwsh
@@ -161,7 +165,24 @@ jobs:
           if ((Get-FileHash $packaged).Hash -ne (Get-FileHash $smokeTested).Hash) {
             throw 'The Windows installer contains an unexpected executable'
           }
+      - name: Reuse a finalized artifact on retry
+        if: github.run_attempt > 1
+        id: retry
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ARTIFACT: Pinora-${{ matrix.asset }}
+        run: |
+          artifacts=$(gh api --paginate "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" |
+            jq -sc --arg name "$ARTIFACT" '[.[].artifacts[] | select(.name == $name)]')
+          if [[ "$(jq length <<< "$artifacts")" != 0 ]]; then
+            jq -e 'length == 1 and (.[0].expired == false) and (.[0].digest | test("^sha256:[0-9a-f]{64}$"))' \
+              <<< "$artifacts" >/dev/null
+            printf 'exists=true\n' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.retry.outputs.exists != 'true'
         with:
           name: Pinora-${{ matrix.asset }}
           path: release-assets/*
@@ -264,9 +285,12 @@ jobs:
           source_line="Source: $GITHUB_SERVER_URL/$GH_REPO/tree/$source_sha"
           prerelease=false
           if [[ "$TAG" == *-* ]]; then prerelease=true; fi
-          draft=$(gh release view "$TAG" --json isDraft,isPrerelease,body,tagName,assets)
+          matches=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
+            jq -sc --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]')
+          draft=$(jq -ec 'select(length == 1) | .[0]' <<< "$matches")
+          release_id=$(jq -r .id <<< "$draft")
           build_run=$(jq -er --arg tag "$TAG" --arg source "$source_line" --argjson prerelease "$prerelease" '
-            select(.isDraft and .tagName == $tag and .isPrerelease == $prerelease) |
+            select(.draft and .tag_name == $tag and .prerelease == $prerelease) |
             select((.body | split("\n") | index($source)) != null) |
             select(([.assets[].name] | sort) == [
               "Pinora-macos-arm64.dmg", "Pinora-macos-x64.dmg",
@@ -291,5 +315,14 @@ jobs:
           done
           sha256sum -- "${files[@]}" > actual-checksums
           cmp SHA256SUMS actual-checksums
+          for file in "${files[@]}" SHA256SUMS; do
+            digest="sha256:$(sha256sum -- "$file" | cut -d ' ' -f 1)"
+            jq -e --arg file "$file" --arg digest "$digest" '
+              any(.assets[]; .name == $file and .state == "uploaded" and .digest == $digest)
+            ' <<< "$draft" >/dev/null
+          done
           test "$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)" = "$source_sha"
-          gh release edit "$TAG" --verify-tag --draft=false
+          live=$(gh api "repos/$GH_REPO/releases/$release_id")
+          snapshot='{tag_name, draft, prerelease, body, assets: ([.assets[] | {id,name,digest,state}] | sort_by(.name))}'
+          test "$(jq -c "$snapshot" <<< "$live")" = "$(jq -c "$snapshot" <<< "$draft")"
+          gh api --method PATCH "repos/$GH_REPO/releases/$release_id" -F draft=false --jq .html_url
