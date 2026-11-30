@@ -23,17 +23,25 @@ concurrency:
 jobs:
   checks:
     name: Verify build inputs
-    if: github.event_name != 'workflow_dispatch' || !inputs.publish_tag
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
       source: ${{ steps.tag.outputs.source }}
     steps:
+      - name: Verify publish branch
+        if: inputs.publish_tag
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            printf 'Run draft publication from main.\n' >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !inputs.publish_tag }}
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: ${{ !inputs.publish_tag }}
         with:
           bun-version-file: .bun-version
       - name: Verify release tag
@@ -64,13 +72,14 @@ jobs:
               raise SystemExit("The release tag and package versions must agree.")
           PY
       - name: Verify the package source
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !inputs.publish_tag
         run: |
           rustc --version
           bash scripts/verify-pr.sh HEAD HEAD
 
   packages:
     name: ${{ matrix.target }}
+    if: ${{ !inputs.publish_tag }}
     needs: checks
     strategy:
       fail-fast: false
@@ -103,7 +112,14 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - run: rustup target add ${{ matrix.target }}
+      - name: Install pinned Rust for the package target
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          toolchain=$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust-toolchain.toml)
+          [[ "$toolchain" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          rustup toolchain install "$toolchain" --profile minimal --target "$TARGET"
       - run: bun install --frozen-lockfile
       - run: bun run tauri build --ci --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} -- --locked
       - name: Verify Windows main window starts
@@ -169,12 +185,14 @@ jobs:
   publish:
     name: Publish verified draft
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_tag
+    needs: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - name: Check the tag, source and draft assets
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -195,4 +213,5 @@ jobs:
           gh release download "$TAG" --pattern 'Pinora-*' --pattern SHA256SUMS
           sha256sum -- Pinora-windows-x64-setup.exe Pinora-macos-arm64.dmg Pinora-macos-x64.dmg > actual-checksums
           cmp SHA256SUMS actual-checksums
-          gh release edit "$TAG" --draft=false
+          test "$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)" = "$source_sha"
+          gh release edit "$TAG" --verify-tag --draft=false
