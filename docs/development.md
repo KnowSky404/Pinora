@@ -140,11 +140,11 @@ bun run tauri icon src-tauri/icons/icon.svg --output src-tauri/icons
 
 仓库约束见 [AGENTS.md](../AGENTS.md)，风险分级、审查收敛、候选复用和完成标准见 [Pinora 研发 Workflow](workflow.md)。从新任务建立独立 worktree。开始和续接时核对实际基线、风险、授权及剩余验收工作。
 
-## CI 与凭据
+## CI 与发布
 
-取回最新 `origin/main` 后，在包含该基线的干净任务 worktree 运行 `bash scripts/verify-pr.sh origin/main HEAD`，保留当前基线、HEAD、实际验证树与命令结果。脚本按改动范围运行自动检查。GitHub 连接器的自动审查单独记录。Pinora 的日常验证和原生构建均不使用 GitHub Actions。 [本地研发 Workflow](workflow.md#本地检查与自动验证)
+面向 `main` 的 PR 由 GitHub Actions 对合并测试树运行范围检查。本地可以在干净任务 worktree 运行 `bash scripts/verify-pr.sh origin/main HEAD` 复查。分别记录 CI、连接器审查和设备验收。 [研发 Workflow](workflow.md#本地检查与自动验证)
 
-构建 Windows x64 NSIS 优先使用已有 Windows 环境，也可按 [交叉打包说明](../.agents/skills/pinora-windows-package/references/linux-cross.md) 使用 Linux。构建 macOS Apple Silicon 和 Intel DMG 使用已有 macOS/Xcode 环境。构建与安装启动分别验证。在隔离的 Windows 测试环境退出旧实例后，可将 `CARGO_TARGET_DIR` 指向本次目标目录并运行 `./scripts/desktop-window-smoke.ps1`。版本准备核对 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 和锁文件，并把发布 tag 指向已完成集成验证的提交。 [设备验收清单](risks-and-acceptance.md)
+打包使用 GitHub Actions 的 **Desktop packages**。手动运行时留空 `publish_tag`，即可生成 Windows x64 NSIS、macOS Apple Silicon 和 Intel DMG 三份临时产物。推送指向 `main` 已集成提交的版本标签（例如 `v0.6.3` 或 `v0.6.3-pre.7`）会构建同样的三份安装包及 SHA-256 清单，并在所有平台成功后创建 GitHub Release 草稿。标签必须与 `package.json`、Rust 桌面包版本和 Tauri 版本一致。核对平台验证、对应源码和第三方许可义务后，在 `main` 手动运行同一工作流并填写 `publish_tag`。发布任务会回读草稿附件，对照标签、来源和校验和，然后发布草稿。
 
 只复用现有系统登录或授权凭据。不提交 `.env`、证书、密钥、私人截图及配置。签名、发布和上传分别按授权执行并记录结果。签名凭据与本地自动验证隔离，仅进入已授权的受保护发布环境。默认构建无签名、公证或自动更新，系统可能提示 SmartScreen 或 Gatekeeper。
 
@@ -255,7 +255,7 @@ v0.4.1 的设备日志确认 CSS viewport 不能直接反推 HWND 物理尺寸�
 
 见 [SPEC](specs/editor-text-redaction-v043.md)。文字初始约两个全角字符，按实际字体测量扩宽并按显式换行扩高；点击另一位置直接继续输入。打码提供矩形/椭圆；轮廓颜色和线宽只提示拖动选区，不进入导出像素。该版调整了 OCR 面板布局。当前结果、重试与复制操作位于[独立文字识别结果窗口](specs/capture-user-flow.md#独立文字识别结果窗口)。
 
-从此版本起，发布默认提供 Windows x64 NSIS，以及 macOS Apple Silicon 和 Intel DMG。优先在已有原生环境打包，Linux VPS 可交叉构建 Windows；macOS 需 macOS/Xcode 环境。缺少 Mac 环境时先明确缺口，再按授权使用已有 Mac 构建。发布记录分别注明签名/公证、构建平台与真机验收结果，不能用历史包替代本次源码的包。
+从此版本起，发布默认提供 Windows x64 NSIS，以及 macOS Apple Silicon 和 Intel DMG。当前通过 [CI 与发布](#ci-与发布) 生成安装包。发布记录分别注明签名/公证、构建平台与真机验收结果。
 
 ## Windows UI 元素自动选框
 
