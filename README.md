@@ -4,9 +4,15 @@
 
 Pinora 是面向 Windows 和 macOS 的本地截图工具，支持区域截图、标注、置顶贴图和离线文字识别。
 
-## 内部下载
+## 下载
 
-从 [GitHub Releases](https://github.com/KnowSky404/Pinora/releases) 获取安装包。下载需要仓库访问权限，可用平台以各版本附件为准。
+已发布的安装包见 [GitHub Releases](https://github.com/KnowSky404/Pinora/releases)。平台和预览状态以各版本说明为准。
+
+## 截图与隐私
+
+默认使用系统本地 OCR。选用远程 OCR 或点击「上传到图床」时，Pinora 会把当前图片发送到你配置的服务。将远程 OCR 设为默认后，常用的识别操作也会发送图片。「测试模型」发送内置样图。MicroBin 上传结果可以通过生成的链接访问，数据保留由服务端决定。
+
+反馈问题时，请用合成图片复现，并从截图和日志中移除账户、凭据和私人链接。
 
 ## 文档
 
