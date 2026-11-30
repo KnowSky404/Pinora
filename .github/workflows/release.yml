@@ -10,6 +10,10 @@ on:
       publish_tag:
         description: Publish a prepared draft from main. Leave blank to build preview artifacts.
         type: string
+      windows_only:
+        description: Build only the Windows installer for a manual preview.
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 
@@ -27,6 +31,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       source: ${{ steps.tag.outputs.source }}
+      matrix: ${{ steps.packages.outputs.matrix }}
     steps:
       - name: Verify publish branch
         if: inputs.publish_tag
@@ -76,6 +81,21 @@ jobs:
         run: |
           rustc --version
           bash scripts/verify-pr.sh HEAD HEAD
+      - name: Select package targets
+        if: ${{ !inputs.publish_tag }}
+        id: packages
+        env:
+          WINDOWS_ONLY: ${{ inputs.windows_only }}
+        run: |
+          matrix=$(jq -c 'if env.WINDOWS_ONLY == "true" then [.[0]] else . end' <<'JSON'
+          [
+            {"runner":"windows-2025","target":"x86_64-pc-windows-msvc","bundle":"nsis","extension":"exe","asset":"windows-x64-setup"},
+            {"runner":"macos-15","target":"aarch64-apple-darwin","bundle":"dmg","extension":"dmg","asset":"macos-arm64"},
+            {"runner":"macos-15-intel","target":"x86_64-apple-darwin","bundle":"dmg","extension":"dmg","asset":"macos-x64"}
+          ]
+          JSON
+          )
+          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
 
   packages:
     name: ${{ matrix.target }}
@@ -84,22 +104,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: windows-2025
-            target: x86_64-pc-windows-msvc
-            bundle: nsis
-            extension: exe
-            asset: windows-x64-setup
-          - runner: macos-15
-            target: aarch64-apple-darwin
-            bundle: dmg
-            extension: dmg
-            asset: macos-arm64
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
-            bundle: dmg
-            extension: dmg
-            asset: macos-x64
+        include: ${{ fromJSON(needs.checks.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
@@ -140,6 +145,22 @@ jobs:
           fi
           mkdir release-assets
           cp -- "${files[0]}" "release-assets/Pinora-${{ matrix.asset }}.${{ matrix.extension }}"
+      - name: Verify the Windows installer payload
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+          $installer = 'release-assets/Pinora-windows-x64-setup.exe'
+          $extracted = Join-Path $env:RUNNER_TEMP 'pinora-nsis'
+          & $sevenZip t $installer
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS integrity check failed' }
+          & $sevenZip x "-o$extracted" $installer pinora.exe
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS executable extraction failed' }
+          $packaged = Join-Path $extracted 'pinora.exe'
+          $smokeTested = Join-Path $env:CARGO_TARGET_DIR 'x86_64-pc-windows-msvc/release/pinora.exe'
+          if ((Get-FileHash $packaged).Hash -ne (Get-FileHash $smokeTested).Hash) {
+            throw 'The Windows installer contains an unexpected executable'
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Pinora-${{ matrix.asset }}
@@ -161,26 +182,63 @@ jobs:
           pattern: Pinora-*
           merge-multiple: true
           path: release-assets
-      - name: Create draft with all verified packages
+      - name: Prepare draft with all verified packages
         working-directory: release-assets
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
           SOURCE: ${{ needs.checks.outputs.source }}
         run: |
-          files=(Pinora-windows-x64-setup.exe Pinora-macos-arm64.dmg Pinora-macos-x64.dmg)
-          sha256sum -- "${files[@]}" > SHA256SUMS
+          packages=(Pinora-windows-x64-setup.exe Pinora-macos-arm64.dmg Pinora-macos-x64.dmg)
+          sha256sum -- "${packages[@]}" > SHA256SUMS
+          files=("${packages[@]}" SHA256SUMS)
           current_sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
           test "$current_sha" = "$SOURCE"
-          printf 'Source: %s/%s/tree/%s\n\nThe Windows and macOS installers are unsigned.\n' \
-            "$GITHUB_SERVER_URL" "$GH_REPO" "$SOURCE" > "$RUNNER_TEMP/release-notes.md"
-          options=()
-          if [[ "$TAG" == *-* ]]; then
-            options+=(--prerelease)
+          source_line="Source: $GITHUB_SERVER_URL/$GH_REPO/tree/$SOURCE"
+          matches=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
+            jq -sc --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]')
+          if [[ "$(jq length <<< "$matches")" == 0 ]]; then
+            printf '%s\n\nThe Windows and macOS installers are unsigned.\n' \
+              "$source_line" > "$RUNNER_TEMP/release-notes.md"
+            options=()
+            if [[ "$TAG" == *-* ]]; then
+              options+=(--prerelease)
+            fi
+            gh release create "$TAG" "${files[@]}" --verify-tag --draft \
+              --title "Pinora $TAG" --notes-file "$RUNNER_TEMP/release-notes.md" "${options[@]}"
+            exit 0
           fi
-          gh release create "$TAG" "${files[@]}" SHA256SUMS --verify-tag --draft \
-            --title "Pinora $TAG" --notes-file "$RUNNER_TEMP/release-notes.md" "${options[@]}"
+
+          expected=$(printf '%s\n' "${files[@]}" | jq -Rsc 'split("\n")[:-1]')
+          jq -e --arg source "$source_line" --argjson expected "$expected" '
+            length == 1 and .[0].draft and
+            ((.[0].body | split("\n") | index($source)) != null) and
+            (([.[0].assets[].name] - $expected) | length == 0)
+          ' <<< "$matches" >/dev/null
+          release_id=$(jq -r '.[0].id' <<< "$matches")
+          printf 'Resume uploads to verified draft %s\n' "$release_id"
+          pending=()
+          for file in "${files[@]}"; do
+            asset=$(jq -c --arg file "$file" '.[0].assets[] | select(.name == $file)' <<< "$matches")
+            if [[ -z "$asset" ]]; then
+              pending+=("$file")
+              continue
+            fi
+            if jq -e '.state == "starter" and .size == 0' <<< "$asset" >/dev/null; then
+              asset_id=$(jq -r .id <<< "$asset")
+              gh api --method DELETE "repos/$GH_REPO/releases/assets/$asset_id"
+              pending+=("$file")
+              continue
+            fi
+            expected_digest="sha256:$(sha256sum -- "$file" | cut -d ' ' -f 1)"
+            test "$(jq -r .digest <<< "$asset")" = "$expected_digest"
+          done
+          if (( ${#pending[@]} )); then
+            test "$(gh api "repos/$GH_REPO/releases/$release_id" --jq .draft)" = true
+            gh release upload "$TAG" "${pending[@]}"
+          fi
 
   publish:
     name: Publish verified draft

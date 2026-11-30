@@ -144,7 +144,7 @@ bun run tauri icon src-tauri/icons/icon.svg --output src-tauri/icons
 
 面向 `main` 的 PR 由 GitHub Actions 对合并测试树运行范围检查。本地可以在干净任务 worktree 运行 `bash scripts/verify-pr.sh origin/main HEAD` 复查。分别记录 CI、连接器审查和设备验收。 [研发 Workflow](workflow.md#本地检查与自动验证)
 
-打包使用 GitHub Actions 的 **Desktop packages**。手动运行时留空 `publish_tag`，即可生成 Windows x64 NSIS、macOS Apple Silicon 和 Intel DMG 三份临时产物。推送指向 `main` 已集成提交的版本标签（例如 `v0.6.3` 或 `v0.6.3-pre.7`）会构建同样的三份安装包及 SHA-256 清单，并在所有平台成功后创建 GitHub Release 草稿。标签必须与 `package.json`、Rust 桌面包版本和 Tauri 版本一致。固定发布标签，直到草稿发布完成。核对平台验证、对应源码和第三方许可义务后，在 `main` 手动运行同一工作流并填写 `publish_tag`。发布任务会回读草稿附件，对照标签、来源和校验和，然后发布草稿。
+打包使用 GitHub Actions 的 **Desktop packages**。手动运行时留空 `publish_tag`，即可生成 Windows x64 NSIS、macOS Apple Silicon 和 Intel DMG 三份临时产物。勾选 `windows_only` 可将预览限制为 Windows。推送指向 `main` 已集成提交的版本标签（例如 `v0.6.3` 或 `v0.6.3-pre.7`）会构建三份安装包及 SHA-256 清单，并在所有平台成功后创建 GitHub Release 草稿。标签必须与 `package.json`、Rust 桌面包版本和 Tauri 版本一致。固定发布标签，直到草稿发布完成。草稿上传失败时重跑失败的任务，工作流会核对同一草稿中已有附件的摘要并补齐缺失文件。核对平台验证、对应源码和第三方许可义务后，在 `main` 手动运行同一工作流并填写 `publish_tag`。发布任务会回读草稿附件，对照标签、来源和校验和，然后发布草稿。
 
 只复用现有系统登录或授权凭据。不提交 `.env`、证书、密钥、私人截图及配置。签名、发布和上传分别按授权执行并记录结果。签名凭据与本地自动验证隔离，仅进入已授权的受保护发布环境。默认构建无签名、公证或自动更新，系统可能提示 SmartScreen 或 Gatekeeper。
 
