@@ -3,6 +3,7 @@ name: Desktop packages
 on:
   pull_request:
     branches: [main]
+    types: [opened, reopened, synchronize, edited]
     paths:
       - .github/workflows/release.yml
   workflow_dispatch:
@@ -325,4 +326,8 @@ jobs:
           live=$(gh api "repos/$GH_REPO/releases/$release_id")
           snapshot='{tag_name, draft, prerelease, body, assets: ([.assets[] | {id,name,digest,state}] | sort_by(.name))}'
           test "$(jq -c "$snapshot" <<< "$live")" = "$(jq -c "$snapshot" <<< "$draft")"
-          gh api --method PATCH "repos/$GH_REPO/releases/$release_id" -F draft=false --jq .html_url
+          gh api --method PATCH "repos/$GH_REPO/releases/$release_id" \
+            -f "tag_name=$TAG" -F "prerelease=$prerelease" -F draft=false |
+            jq -er --arg tag "$TAG" --argjson prerelease "$prerelease" '
+              select(.tag_name == $tag and .draft == false and .prerelease == $prerelease) | .html_url
+            '
