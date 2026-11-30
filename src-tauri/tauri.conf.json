@@ -31,8 +31,10 @@
     "active": true,
     "targets": "all",
     "publisher": "knowsky",
-    "copyright": "Copyright © 2026 Pinora. All rights reserved.",
+    "copyright": "Copyright © 2026 Pinora",
+    "license": "AGPL-3.0-only",
     "resources": {
+      "../LICENSE": "LICENSE",
       "../COPYRIGHT": "COPYRIGHT",
       "../licenses/xcap-APACHE-2.0.txt": "licenses/xcap-APACHE-2.0.txt",
       "windows/LICENSE-tauri-nsis": "licenses/LICENSE-tauri-nsis"

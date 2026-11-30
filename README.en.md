@@ -22,4 +22,6 @@ The linked guides are in Chinese.
 - [Development and builds](docs/development.md)
 - [Features and specifications](docs/specs/README.md)
 
-Pinora is proprietary. All rights reserved. See [COPYRIGHT](COPYRIGHT).
+## License
+
+Pinora's own source code is licensed under the [AGPL-3.0-only](LICENSE). See [COPYRIGHT](COPYRIGHT) for third-party license notices.

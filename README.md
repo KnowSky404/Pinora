@@ -20,4 +20,6 @@ Pinora 是面向 Windows 和 macOS 的本地截图工具，支持区域截图、
 - [开发与构建](docs/development.md)
 - [功能与规格](docs/specs/README.md)
 
-Pinora 为闭源项目，保留所有权利。详见 [COPYRIGHT](COPYRIGHT)。
+## 许可证
+
+Pinora 自有源码采用 [AGPL-3.0-only](LICENSE)。第三方组件的许可说明见 [COPYRIGHT](COPYRIGHT)。
