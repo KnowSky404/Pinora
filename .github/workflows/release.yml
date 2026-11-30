@@ -166,7 +166,7 @@ jobs:
           name: Pinora-${{ matrix.asset }}
           path: release-assets/*
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ github.event_name == 'push' && 90 || 14 }}
 
   release:
     name: Prepare GitHub Release
@@ -197,11 +197,12 @@ jobs:
           current_sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
           test "$current_sha" = "$SOURCE"
           source_line="Source: $GITHUB_SERVER_URL/$GH_REPO/tree/$SOURCE"
+          build_line="Build run: $GITHUB_RUN_ID"
           matches=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
             jq -sc --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]')
           if [[ "$(jq length <<< "$matches")" == 0 ]]; then
-            printf '%s\n\nThe Windows and macOS installers are unsigned.\n' \
-              "$source_line" > "$RUNNER_TEMP/release-notes.md"
+            printf '%s\n%s\n\nThe Windows and macOS installers are unsigned.\n' \
+              "$source_line" "$build_line" > "$RUNNER_TEMP/release-notes.md"
             options=()
             if [[ "$TAG" == *-* ]]; then
               options+=(--prerelease)
@@ -212,9 +213,10 @@ jobs:
           fi
 
           expected=$(printf '%s\n' "${files[@]}" | jq -Rsc 'split("\n")[:-1]')
-          jq -e --arg source "$source_line" --argjson expected "$expected" '
+          jq -e --arg source "$source_line" --arg build "$build_line" --argjson expected "$expected" '
             length == 1 and .[0].draft and
             ((.[0].body | split("\n") | index($source)) != null) and
+            ((.[0].body | split("\n") | index($build)) != null) and
             (([.[0].assets[].name] - $expected) | length == 0)
           ' <<< "$matches" >/dev/null
           release_id=$(jq -r '.[0].id' <<< "$matches")
@@ -248,6 +250,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: read
     steps:
       - name: Check the tag, source and draft assets
         shell: bash
@@ -259,17 +262,34 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]
           source_sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
           source_line="Source: $GITHUB_SERVER_URL/$GH_REPO/tree/$source_sha"
-          gh release view "$TAG" --json isDraft,body,tagName,assets |
-            jq -e --arg tag "$TAG" --arg source "$source_line" '
-              .isDraft and .tagName == $tag and
-              ((.body | split("\n") | index($source)) != null) and
-              ([.assets[].name] | sort) == [
-                "Pinora-macos-arm64.dmg", "Pinora-macos-x64.dmg",
-                "Pinora-windows-x64-setup.exe", "SHA256SUMS"
-              ]'
+          prerelease=false
+          if [[ "$TAG" == *-* ]]; then prerelease=true; fi
+          draft=$(gh release view "$TAG" --json isDraft,isPrerelease,body,tagName,assets)
+          build_run=$(jq -er --arg tag "$TAG" --arg source "$source_line" --argjson prerelease "$prerelease" '
+            select(.isDraft and .tagName == $tag and .isPrerelease == $prerelease) |
+            select((.body | split("\n") | index($source)) != null) |
+            select(([.assets[].name] | sort) == [
+              "Pinora-macos-arm64.dmg", "Pinora-macos-x64.dmg",
+              "Pinora-windows-x64-setup.exe", "SHA256SUMS"
+            ]) |
+            [.body | split("\n")[] | capture("^Build run: (?<id>[0-9]+)$").id] |
+            select(length == 1) | .[0]
+          ' <<< "$draft")
+          gh api "repos/$GH_REPO/actions/runs/$build_run" |
+            jq -e --arg repo "$GH_REPO" --arg tag "$TAG" --arg sha "$source_sha" '
+              .conclusion == "success" and .event == "push" and
+              .head_branch == $tag and .head_sha == $sha and
+              .head_repository.full_name == $repo and
+              (.path | split("@")[0]) == ".github/workflows/release.yml"
+            ' >/dev/null
           cd "$RUNNER_TEMP"
           gh release download "$TAG" --pattern 'Pinora-*' --pattern SHA256SUMS
-          sha256sum -- Pinora-windows-x64-setup.exe Pinora-macos-arm64.dmg Pinora-macos-x64.dmg > actual-checksums
+          gh run download "$build_run" --pattern 'Pinora-*' --dir verified-packages
+          files=(Pinora-windows-x64-setup.exe Pinora-macos-arm64.dmg Pinora-macos-x64.dmg)
+          for file in "${files[@]}"; do
+            cmp -- "$file" "verified-packages/${file%.*}/$file"
+          done
+          sha256sum -- "${files[@]}" > actual-checksums
           cmp SHA256SUMS actual-checksums
           test "$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)" = "$source_sha"
           gh release edit "$TAG" --verify-tag --draft=false
