@@ -141,13 +141,13 @@ bun run tauri icon src-tauri/icons/icon.svg --output src-tauri/icons
 
 ## CI 与发布
 
-面向 `main` 的 PR 由 GitHub Actions 对合并测试树运行范围检查。本地可以在干净任务 worktree 运行 `bash scripts/verify-pr.sh origin/main HEAD` 复查。分别记录 CI、连接器审查和设备验收。 [研发 Workflow](workflow.md#本地检查与自动验证)
+普通 PR、PR 更新和分支推送不触发 GitHub Actions。在干净任务 worktree 运行 `bash scripts/verify-pr.sh origin/main HEAD`，按范围添加本地验证并记录适用的审查结果。 [研发 Workflow](workflow.md#本地检查与自动验证)
 
-打包使用 GitHub Actions 的 **Desktop packages**。当前原生构建目标是 Windows x64 NSIS 和 macOS Apple Silicon DMG。手动运行时留空 `publish_tag` 可生成两份临时产物，勾选 `windows_only` 可将预览限制为 Windows。推送指向 `main` 已集成提交的版本标签（例如 `v0.6.3` 或 `v0.6.3-pre.9`）会构建两份安装包及 SHA-256 清单，并在两个平台成功后创建 GitHub Release 草稿。标签的完整版本号必须与 `package.json` 和 Rust 桌面包一致，Tauri 配置使用对应的 `主版本.次版本.修订号`。固定发布标签，直到草稿发布完成。草稿上传失败时重跑失败的任务，工作流会核对同一草稿中已有附件的摘要并补齐缺失文件。
+GitHub Actions 的 **Desktop packages** 仅处理正式和预发布 Release。推送指向 `main` 已集成提交的版本标签（例如 `v0.6.3` 或 `v0.6.3-pre.9`）时，工作流运行全量验证并构建 Windows x64 NSIS 和 macOS Apple Silicon DMG。两个目标成功后，工作流将安装包与 SHA-256 清单上传到 GitHub Release 草稿。标签的完整版本号必须与 `package.json` 和 Rust 桌面包一致，Tauri 配置使用对应的 `主版本.次版本.修订号`。固定发布标签，直到草稿发布完成。草稿上传失败时重跑失败的任务，工作流会核对同一草稿中已有附件的摘要并补齐缺失文件。
 
 CI 候选和 Release 附件使用 `Pinora-<完整版本号>-<平台标识>.<扩展名>`。例如正式版的 Windows 包为 `Pinora-0.6.3-windows-x64-setup.exe`，预发布版的 macOS 包为 `Pinora-0.6.3-pre.9-macos-arm64.dmg`。Actions 产物名称与安装包的文件名主体一致。`SHA256SUMS` 列出带完整版本号的文件名。
 
-核对平台验证、对应源码和第三方许可义务后，在 `main` 手动运行同一工作流并填写 `publish_tag`。发布任务会核对标签和预览状态，并将草稿附件逐字节对照同一标签构建的 Actions 产物。运行期间固定标签及草稿内容，并等任务结束后再编辑草稿。标签构建的产物保留 90 天，请在有效期内完成发布。
+核对平台验证、对应源码和第三方许可义务后，在 `main` 手动运行同一工作流，必填 `publish_tag`。发布任务会核对标签和预览状态，并将草稿附件逐字节对照同一标签构建的 Actions 产物。运行期间固定标签及草稿内容，任务结束后再编辑。标签构建的产物保留 90 天，请在有效期内完成发布。
 
 只复用现有系统登录或授权凭据。不提交 `.env`、证书、密钥、私人截图及配置。签名、发布和上传分别按授权执行并记录结果。签名凭据与本地自动验证隔离，仅进入已授权的受保护发布环境。默认构建无签名、公证或自动更新，系统可能提示 SmartScreen 或 Gatekeeper。
 
