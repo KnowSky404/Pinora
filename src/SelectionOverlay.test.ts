@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DEFAULT_ANNOTATION_PREFERENCES } from "./annotation";
+import type { ImageLayout } from "./contracts";
 import {
   SelectionOverlay,
   type DesktopRect,
@@ -834,7 +835,105 @@ it("keeps the annotation menus collapsed when no default is configured", async (
   const toolbar = container.querySelector(".selection-toolbar")!;
   expect(toolbar.querySelector(".annotation-controls")).toBeNull();
   expect(toolbar.querySelector('button[aria-expanded="true"]')).toBeNull();
-  expect(toolbar.querySelector('button[aria-label="完成截图"]')).not.toBeNull();
+  expect(toolbar.querySelector('button[aria-label="完成"]')).not.toBeNull();
+});
+
+it("lays out the shared toolbar on the target monitor and discards stale geometry", async () => {
+  await mount();
+  const desktop = { x: -1200, y: 0, width: 2400, height: 1000 };
+  const layout = {
+    window: [-850, 100, 900, 700],
+    image: [130, 70, 640, 700],
+    toolbar: [18, 70, 54, 570],
+    panel: [72, 70, 570, 204],
+    unitsPerPoint: 1.5,
+    vertical: true,
+  };
+  let resolveOld!: (layout: ImageLayout) => void;
+  const getToolbarLayout = vi
+    .fn<() => Promise<ImageLayout>>()
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOld = resolve;
+        }),
+    )
+    .mockResolvedValue(layout);
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        desktop,
+        displays: [desktop],
+        pixelRatio: 1.25,
+        getToolbarLayout,
+      }),
+    ),
+  );
+  await pointer("pointerdown", 30, 20);
+  await pointer("pointermove", 40, 30);
+  await flushPointerFrame();
+  expect(getToolbarLayout).not.toHaveBeenCalled();
+  expect(container.querySelector(".selection-toolbar")).toBeNull();
+  await pointer("pointerup", 60, 50);
+  expect(getToolbarLayout).toHaveBeenCalledWith({
+    x: -840,
+    y: 200,
+    width: 360,
+    height: 300,
+  });
+  expect(container.querySelector(".selection-toolbar")).toBeNull();
+  await key("ArrowRight");
+  expect(getToolbarLayout).toHaveBeenLastCalledWith({
+    x: -839,
+    y: 200,
+    width: 360,
+    height: 300,
+  });
+  await act(async () => resolveOld({ ...layout, toolbar: [0, 0, 0, 0] }));
+  const controls = container.querySelector<HTMLElement>(
+    ".selection-toolbar .image-controls",
+  )!;
+  const panel = container.querySelector<HTMLElement>(
+    ".selection-toolbar .image-options",
+  )!;
+  expect(controls.matches(".vertical[data-side=left]")).toBe(true);
+  expect(controls.style.left).toBe("294.4px");
+  expect(controls.style.top).toBe("136px");
+  expect(controls.style.width).toBe("36px");
+  expect(controls.style.height).toBe("380px");
+  expect(controls.style.transform).toBe("scale(1.2)");
+  expect(panel.dataset.placement).toBe("right");
+  expect(panel.style.left).toBe("337.6px");
+  expect(panel.style.width).toBe("380px");
+  expect(panel.style.height).toBe("136px");
+  const toolbar = controls.querySelector('[aria-label="截图操作栏"]')!;
+  expect(
+    Array.from(toolbar.querySelectorAll("button"), (item) =>
+      item.getAttribute("aria-label"),
+    ),
+  ).toEqual([
+    "移动与选择",
+    "文字",
+    "形状",
+    "步骤标记",
+    "打码",
+    "撤销标注",
+    "重做标注",
+    "识别文字",
+    "上传到图床",
+    "保存",
+    "贴图",
+    "完成",
+  ]);
+  expect(toolbar.querySelector('[aria-label="撤销标注"]')).toHaveProperty(
+    "disabled",
+    true,
+  );
+  expect(controls.querySelector('[aria-label="重选"]')).toBeNull();
+  expect(
+    container.querySelector('[aria-label="调整选区"] [aria-label="重选"]'),
+  ).not.toBeNull();
 });
 
 it("selects the frontmost hovered window with Enter and clips to the desktop", async () => {
@@ -970,8 +1069,7 @@ it("follows the initial drag, hides during a move, and submits only the final ra
   await flushPointerFrame();
   const shape = () =>
     toolbar()?.querySelector<HTMLButtonElement>('[aria-label="椭圆"]');
-  const position = toolbar()?.style.left;
-  expect(position).toBeTruthy();
+  expect(toolbar()?.querySelector(".image-controls")).not.toBeNull();
   expect(
     toolbar()?.querySelector<HTMLButtonElement>('[aria-label="文字"]')
       ?.disabled,
@@ -979,11 +1077,11 @@ it("follows the initial drag, hides during a move, and submits only the final ra
   expect(shape()?.disabled).toBe(true);
   await pointer("pointermove", 50, 35);
   await flushPointerFrame();
-  expect(toolbar()?.style.left).not.toBe(position);
+  expect(toolbar()?.querySelector(".image-controls")).not.toBeNull();
   await pointer("pointerup", 40, 30);
   expect(shape()?.disabled).toBe(false);
   expect(container.querySelector('[role="toolbar"]')?.textContent).toContain(
-    "完成截图",
+    "完成",
   );
   expect(confirm).not.toHaveBeenCalled();
 
@@ -1182,9 +1280,11 @@ it("insets a full-display toolbar from the resize handles when it must overlap",
   await pointer("pointerdown", 0, 0);
   await pointer("pointerup", 200, 100);
 
-  const toolbar = container.querySelector<HTMLElement>(".selection-toolbar")!;
-  expect(toolbar.style.top).toContain("12px");
-  expect(toolbar.style.left).toContain("12px");
+  const toolbar = container.querySelector<HTMLElement>(
+    ".selection-toolbar .image-controls",
+  )!;
+  expect(toolbar.style.top).toBe("12px");
+  expect(toolbar.style.left).toBe("568px");
   expect(toolbar.querySelector<HTMLButtonElement>(".primary")?.disabled).toBe(
     false,
   );

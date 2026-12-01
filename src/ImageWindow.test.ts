@@ -222,6 +222,38 @@ it("uses the selected style and reports a preference write failure in the editor
   );
 });
 
+it("renders the selected annotation state before the native editor is shown", async () => {
+  let showEditor: ((action: string) => void) | undefined;
+  native.invoke.mockImplementation((command: string) => {
+    if (command === "image_init")
+      return Promise.resolve({ ...image, initialAction: "step-uppercase" });
+    if (command === "image_ready")
+      return new Promise<string>((resolve) => (showEditor = resolve));
+    return Promise.resolve();
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await act(async () =>
+    container.querySelector("img")?.dispatchEvent(new Event("load")),
+  );
+  expect(showEditor).toBeDefined();
+  const toolbar = container.querySelector('[role="toolbar"]');
+  expect(toolbar?.getAttribute("aria-label")).toBe("截图操作栏");
+  expect(button("步骤标记").getAttribute("aria-pressed")).toBe("true");
+  expect(button("A B C").getAttribute("aria-pressed")).toBe("true");
+  expect(native.invoke).not.toHaveBeenCalledWith("begin_annotations", {
+    imageId: "1",
+  });
+  await act(async () => showEditor?.("step-uppercase"));
+  expect(container.querySelector('[role="toolbar"]')).toBe(toolbar);
+  expect(button("步骤标记").getAttribute("aria-pressed")).toBe("true");
+  expect(button("A B C").getAttribute("aria-pressed")).toBe("true");
+  expect(native.invoke).toHaveBeenCalledWith("begin_annotations", {
+    imageId: "1",
+  });
+});
+
 it("keeps both color inputs in sync while editor shortcuts stay out of the hex field", async () => {
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: false })),
@@ -2141,6 +2173,42 @@ it("constrains parameters beside the actual toolbar after a DPI change", async (
     window.dispatchEvent(new Event("resize"));
   });
   check();
+});
+
+it("projects a region toolbar at the monitor layout scale before showing the editor", async () => {
+  vi.stubGlobal("devicePixelRatio", 1.25);
+  native.invoke.mockImplementation(async (command: string) =>
+    command === "image_init"
+      ? {
+          ...image,
+          physicalPixels: true,
+          layout: {
+            window: [-182, 40, 730, 600],
+            image: [40, 0, 400, 600],
+            toolbar: [18, 70, 54, 570],
+            panel: [72, 70, 540, 204],
+            vertical: true,
+            unitsPerPoint: 1.5,
+          },
+        }
+      : undefined,
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  const controls = container.querySelector<HTMLElement>(".image-controls")!;
+  expect(controls.style.left).toBe("14.4px");
+  expect(controls.style.top).toBe("56px");
+  expect(controls.style.width).toBe("36px");
+  expect(controls.style.height).toBe("380px");
+  expect(controls.style.transform).toBe("scale(1.2)");
+  expect(controls.firstElementChild?.getAttribute("data-density")).toBe(
+    "regular",
+  );
+  const panel = container.querySelector<HTMLElement>(".image-options")!;
+  expect(panel.style.left).toBe("57.6px");
+  expect(panel.style.width).toBe("360px");
+  expect(panel.style.transform).toBe("scale(1.2)");
 });
 
 it("keeps the native panel side when the viewport rounds down at fractional DPI", async () => {

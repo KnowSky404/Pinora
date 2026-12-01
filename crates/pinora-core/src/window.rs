@@ -9,6 +9,8 @@ pub struct EditorLayout {
     pub toolbar: [f64; 4],
     pub panel: [f64; 4],
     pub vertical: bool,
+    #[serde(rename = "unitsPerPoint", skip_serializing_if = "Option::is_none")]
+    pub units_per_point: Option<f64>,
 }
 
 impl EditorLayout {
@@ -317,6 +319,7 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
         toolbar: [bar_x - left, bar_y - top, bar_width, bar_height],
         panel: [panel_x - left, panel_y - top, panel_width, panel_height],
         vertical,
+        units_per_point: None,
     }
 }
 

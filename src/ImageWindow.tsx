@@ -9,8 +9,12 @@ import {
 import { flushSync } from "react-dom";
 import { IconButton } from "./IconButton";
 import {
+  CaptureToolbar,
+  nativeToolbarLength,
+  projectToolbarRect,
+} from "./CaptureToolbar";
+import {
   CAPTURE_TOOLBAR_LENGTH,
-  captureActions,
   captureAnnotationOption,
   type CaptureAction,
 } from "./captureActions";
@@ -23,19 +27,17 @@ import type {
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Capture, PinBorder, SelectionBorder } from "./contracts";
+import type {
+  Capture,
+  ImageLayout,
+  PinBorder,
+  SelectionBorder,
+} from "./contracts";
 import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
 import { saveTimestamp } from "./output";
 import { UploadResultDetails, type UploadResult } from "./UploadResultWindow";
 import "./image-window.css";
 
-type ImageLayout = {
-  window: number[];
-  image: number[];
-  toolbar: number[];
-  panel?: number[];
-  vertical?: boolean;
-};
 type ImageCapture = Capture & {
   imageId: string | null;
   error?: null;
@@ -47,6 +49,7 @@ type ImageCapture = Capture & {
   annotationPreferences?: AnnotationPreferences;
   annotationPreferenceWarning?: string | null;
   restoredHistory?: AnnotationHistory;
+  initialAction?: CaptureAction;
 };
 
 function layoutStyle(
@@ -82,6 +85,13 @@ function toolbarStyle(
   if (!layout) return;
   const rect = panel ? layout.panel : layout.toolbar;
   if (!rect) return;
+  if (layout.unitsPerPoint)
+    return projectToolbarRect(
+      layout,
+      rect,
+      [layout.window[0], layout.window[1]],
+      physicalPixels ? pixelRatio : 1,
+    );
   if (!physicalPixels) return layoutStyle(layout, rect);
   const vertical = !!layout.vertical;
   const barWidth = Math.min(
@@ -1158,6 +1168,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             settingsControls={settingsControls}
             initialDocument={image.annotations}
             initialHistory={image.restoredHistory}
+            incomingAction={
+              preparing || handoff ? image.initialAction : undefined
+            }
             preferences={image.annotationPreferences}
             onPreferencesChange={saveAnnotationPreferences}
             onRequestOpen={pinned ? () => setPinToolbar(true) : undefined}
@@ -1193,55 +1206,38 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               pixelRatio,
             )}
           >
-            <div
-              className="image-toolbar"
-              role="toolbar"
-              aria-label="截图操作栏"
-              aria-busy={busy}
-            >
-              <div className="annotation-primary" ref={setAnnotationControls} />
-              {pinned && (
-                <IconButton
-                  label="贴图设置"
-                  path="M12 3v18 M3 8h18 M3 16h18 M8 5v6 M16 13v6"
-                  disabled={busy}
-                  aria-expanded={pinSettingsOpen}
-                  onClick={() => {
-                    void run(async () => {
-                      await flushAnnotations();
-                      annotations.current?.deselect();
-                      setPinSettingsOpen((value) => !value);
-                    });
-                  }}
+            <CaptureToolbar
+              annotationControls={
+                <div
+                  className="annotation-primary"
+                  ref={setAnnotationControls}
                 />
-              )}
-              <IconButton
-                {...captureActions.recognize}
-                disabled={!image || busy}
-                onClick={recognize}
-              />
-              <IconButton
-                {...captureActions.upload}
-                disabled={!image || busy}
-                onClick={upload}
-              />
-              <IconButton
-                {...captureActions.save}
-                disabled={!image || busy}
-                onClick={save}
-              />
-              <IconButton
-                {...captureActions.pin}
-                disabled={!image || busy}
-                onClick={pin}
-              />
-              <IconButton
-                label="完成"
-                path="m5 12 4 4L19 6"
-                disabled={busy}
-                onClick={() => close()}
-              />
-            </div>
+              }
+              extraControls={
+                pinned && (
+                  <IconButton
+                    label="贴图设置"
+                    path="M12 3v18 M3 8h18 M3 16h18 M8 5v6 M16 13v6"
+                    disabled={busy}
+                    aria-expanded={pinSettingsOpen}
+                    onClick={() => {
+                      void run(async () => {
+                        await flushAnnotations();
+                        annotations.current?.deselect();
+                        setPinSettingsOpen((value) => !value);
+                      });
+                    }}
+                  />
+                )
+              }
+              disabled={busy}
+              outputDisabled={!image}
+              availableLength={nativeToolbarLength(image?.layout)}
+              onOutput={(action) =>
+                ({ recognize, upload, save, pin })[action]()
+              }
+              onComplete={() => close()}
+            />
           </div>
           <div
             className="image-options"

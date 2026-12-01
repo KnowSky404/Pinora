@@ -391,28 +391,58 @@ body:has(.image-window) {
   min-height: 26px;
   padding: 0;
 }
+/* The region toolbar uses its own native extent in either WebView. */
+.image-toolbar:is([data-density="compact"], [data-density="scroll"]) {
+  gap: 1px;
+}
+.image-toolbar:is([data-density="compact"], [data-density="scroll"]) button {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+}
+.image-toolbar[data-density="scroll"] {
+  height: 100%;
+  justify-content: flex-start;
+  scrollbar-width: thin;
+}
+.image-controls.horizontal .image-toolbar[data-density="scroll"] {
+  overflow-x: auto;
+  padding-bottom: 0;
+}
+.image-controls.vertical .image-toolbar[data-density="scroll"] {
+  overflow-y: auto;
+  padding-right: 0;
+}
+.image-toolbar[data-density="scroll"] button {
+  position: static;
+}
+.image-controls.horizontal .image-toolbar[data-density="scroll"] .icon-tooltip {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+}
 @media (max-width: 371px) {
-  .image-controls.horizontal .image-toolbar {
+  .image-controls.horizontal .image-toolbar:not([data-density]) {
     gap: 1px;
   }
-  .image-controls.horizontal .image-toolbar button {
+  .image-controls.horizontal .image-toolbar:not([data-density]) button {
     width: 24px;
     height: 24px;
     min-height: 24px;
   }
 }
 @media (max-height: 371px) {
-  .image-controls.vertical .image-toolbar {
+  .image-controls.vertical .image-toolbar:not([data-density]) {
     gap: 1px;
   }
-  .image-controls.vertical .image-toolbar button {
+  .image-controls.vertical .image-toolbar:not([data-density]) button {
     width: 24px;
     height: 24px;
     min-height: 24px;
   }
 }
 @media (max-width: 333px) {
-  .image-controls.horizontal .image-toolbar {
+  .image-controls.horizontal .image-toolbar:not([data-density]) {
     height: 100%;
     justify-content: flex-start;
     overflow-x: auto;
@@ -420,28 +450,34 @@ body:has(.image-window) {
     scrollbar-width: thin;
   }
   /* Anchor labels to the outer controls so the scroll area cannot clip them. */
-  .image-controls.horizontal .image-toolbar button {
+  .image-controls.horizontal .image-toolbar:not([data-density]) button {
     position: static;
   }
-  .image-controls.horizontal .image-toolbar button .icon-tooltip {
+  .image-controls.horizontal
+    .image-toolbar:not([data-density])
+    button
+    .icon-tooltip {
     left: 50%;
     right: auto;
     transform: translateX(-50%);
   }
 }
 @media (max-height: 333px) {
-  .image-controls.vertical .image-toolbar {
+  .image-controls.vertical .image-toolbar:not([data-density]) {
     justify-content: flex-start;
     overflow-y: auto;
     padding-right: 0;
     scrollbar-width: thin;
   }
-  .image-controls.vertical .image-toolbar button {
+  .image-controls.vertical .image-toolbar:not([data-density]) button {
     position: static;
   }
 }
 
-.image-window:has(.image-options[data-placement="above"]) .icon-tooltip {
+:is(.image-window, .selection-toolbar):has(
+    .image-options[data-placement="above"]
+  )
+  .icon-tooltip {
   top: auto;
   bottom: calc(100% + 8px);
 }

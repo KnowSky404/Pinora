@@ -503,6 +503,7 @@ pub fn run() {
             output::save_preview,
             selection::selection_init,
             selection::selection_elements,
+            selection::selection_toolbar_layout,
             selection::selection_ready,
             selection::selection_finish,
             selection::selection_cleared,
