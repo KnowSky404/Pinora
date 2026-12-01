@@ -1,20 +1,12 @@
 name: Desktop packages
 
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, reopened, synchronize, edited]
-    paths:
-      - .github/workflows/release.yml
   workflow_dispatch:
     inputs:
       publish_tag:
-        description: Publish a prepared draft from main. Leave blank to build preview artifacts.
+        description: Tag of the prepared release draft to publish from main.
+        required: true
         type: string
-      windows_only:
-        description: Build only the Windows installer for a manual preview.
-        type: boolean
-        default: false
   push:
     tags: ["v*"]
 
@@ -36,20 +28,26 @@ jobs:
       matrix: ${{ steps.packages.outputs.matrix }}
       assets: ${{ steps.packages.outputs.assets }}
     steps:
-      - name: Verify publish branch
-        if: inputs.publish_tag
+      - name: Verify publish request
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
         run: |
           if [[ "$GITHUB_REF" != refs/heads/main ]]; then
             printf 'Run draft publication from main.\n' >&2
             exit 1
           fi
+          if [[ -z "$PUBLISH_TAG" ]]; then
+            printf 'Provide the release tag to publish.\n' >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ !inputs.publish_tag }}
+        if: github.event_name == 'push'
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: ${{ !inputs.publish_tag }}
+        if: github.event_name == 'push'
         with:
           bun-version-file: .bun-version
       - name: Verify package version
@@ -90,15 +88,15 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main
           printf 'source=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Verify the package source
-        if: github.event_name != 'pull_request' && !inputs.publish_tag
+        if: github.event_name == 'push'
         run: |
           rustc --version
           bash scripts/verify-pr.sh HEAD HEAD
       - name: Select package targets
         id: packages
+        if: github.event_name == 'push'
         env:
           VERSION: ${{ steps.version.outputs.version }}
-          WINDOWS_ONLY: ${{ inputs.windows_only }}
         run: |
           targets=$(jq -ce --arg version "$VERSION" '
             map(.artifact = ("Pinora-" + $version + "-" + .asset) |
@@ -111,13 +109,12 @@ jobs:
           JSON
           )
           assets=$(jq -ce 'map(.filename)' <<< "$targets")
-          matrix=$(jq -ce 'if env.WINDOWS_ONLY == "true" then [.[0]] else . end' <<< "$targets")
           printf 'assets=%s\n' "$assets" >> "$GITHUB_OUTPUT"
-          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+          printf 'matrix=%s\n' "$targets" >> "$GITHUB_OUTPUT"
 
   packages:
     name: ${{ matrix.target }}
-    if: ${{ !inputs.publish_tag }}
+    if: github.event_name == 'push'
     needs: checks
     strategy:
       fail-fast: false
@@ -209,7 +206,7 @@ jobs:
           name: ${{ matrix.artifact }}
           path: release-assets/${{ matrix.filename }}
           if-no-files-found: error
-          retention-days: ${{ github.event_name == 'push' && 90 || 14 }}
+          retention-days: 90
 
   release:
     name: Prepare GitHub Release
