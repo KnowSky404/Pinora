@@ -20,6 +20,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 
+const defaultPinBorder = { width: 1, color: "#286447", lineStyle: "solid" };
 const capture = { displayId: 0, width: 1, height: 1, pngBase64: "first" };
 let container: HTMLDivElement;
 let root: Root;
@@ -780,6 +781,7 @@ describe("capture preview", () => {
       copyOnComplete: true,
       selectionBorderWidth: 2,
       selectionBorderColor: "#ffffff",
+      pinBorder: defaultPinBorder,
       annotationDefaultMenu: "shape",
     };
     desktop.invoke.mockImplementation((command: string) => {
@@ -942,6 +944,7 @@ describe("capture preview", () => {
       copyOnComplete: true,
       selectionBorderWidth: 2,
       selectionBorderColor: "#ffffff",
+      pinBorder: defaultPinBorder,
       annotationDefaultMenu: "shape",
       pinShortcutEnabled: true,
       pinShortcut: "CommandOrControl+Shift+Digit0",
@@ -987,6 +990,7 @@ describe("capture preview", () => {
             copyOnComplete: true,
             selectionBorderWidth: 2,
             selectionBorderColor: "#ffffff",
+            pinBorder: defaultPinBorder,
             annotationDefaultMenu: "shape",
             pinShortcutEnabled: true,
             pinShortcut: "CommandOrControl+Shift+Digit0",
@@ -1018,6 +1022,7 @@ describe("capture preview", () => {
       copyOnComplete: true,
       selectionBorderWidth: 2,
       selectionBorderColor: "#ffffff",
+      pinBorder: defaultPinBorder,
       annotationDefaultMenu: "shape",
     };
     const status = {
@@ -1075,6 +1080,7 @@ describe("capture preview", () => {
       copyOnComplete: true,
       selectionBorderWidth: 2,
       selectionBorderColor: "#ffffff",
+      pinBorder: defaultPinBorder,
       annotationDefaultMenu: "shape",
       pinShortcutEnabled: true,
       pinShortcut: "CommandOrControl+Shift+Digit0",
@@ -1118,6 +1124,7 @@ describe("capture preview", () => {
               copyOnComplete: true,
               selectionBorderWidth: 2,
               selectionBorderColor: "#ffffff",
+              pinBorder: defaultPinBorder,
               annotationDefaultMenu: "shape",
               pinShortcutEnabled: true,
               pinShortcut: "CommandOrControl+Shift+Digit0",
@@ -1149,6 +1156,7 @@ describe("capture preview", () => {
       defaultFormat: "png",
       alwaysOnTop: true,
       copyOnComplete: true,
+      pinBorder: defaultPinBorder,
       pinShortcutEnabled: true,
       pinShortcut: "F2",
     };
@@ -1201,6 +1209,7 @@ describe("capture preview", () => {
       copyOnComplete: true,
       selectionBorderWidth: 2,
       selectionBorderColor: "#ffffff",
+      pinBorder: defaultPinBorder,
       annotationDefaultMenu: "shape",
       pinShortcutEnabled: true,
       pinShortcut: "CommandOrControl+Shift+Digit0",
@@ -1287,6 +1296,7 @@ it("saves the complete-copy opt-out and restores its default without discarding 
     copyOnComplete: true,
     selectionBorderWidth: 2,
     selectionBorderColor: "#ffffff",
+    pinBorder: defaultPinBorder,
     annotationDefaultMenu: "shape",
   };
   desktop.invoke.mockImplementation(
@@ -1333,6 +1343,7 @@ it("restores backend defaults per field or page without saving unrelated drafts"
     copyOnComplete: true,
     selectionBorderWidth: 2,
     selectionBorderColor: "#286447",
+    pinBorder: defaultPinBorder,
     annotationDefaultMenu: "shape",
   };
   const settings = {
@@ -1343,6 +1354,7 @@ it("restores backend defaults per field or page without saving unrelated drafts"
     copyOnComplete: false,
     selectionBorderWidth: 8,
     selectionBorderColor: "#ff0000",
+    pinBorder: defaultPinBorder,
     annotationDefaultMenu: "text",
   };
   desktop.invoke.mockImplementation(
@@ -1392,6 +1404,121 @@ it("restores backend defaults per field or page without saving unrelated drafts"
   });
   await act(async () => button("快捷键设置").click());
   await act(async () => button("恢复截图快捷键默认设置").click());
+  await act(async () => button("保存设置").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: defaults,
+  });
+});
+
+it("defaults step descriptions to enabled and saves or restores the setting", async () => {
+  const settings = {
+    shortcutEnabled: true,
+    shortcut: "CommandOrControl+Shift+Digit9",
+    pinShortcutEnabled: true,
+    pinShortcut: "CommandOrControl+Shift+Digit0",
+    defaultFormat: "png",
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#286447",
+    pinBorder: defaultPinBorder,
+    annotationDefaultMenu: "shape",
+  };
+  desktop.invoke.mockImplementation(
+    (command: string, args?: { requested: typeof settings }) => {
+      if (command === "get_settings" || command === "save_settings")
+        return Promise.resolve({
+          settings: args?.requested ?? settings,
+          defaults: { ...settings, stepAutoText: true },
+          configError: null,
+          initializing: false,
+        });
+      return Promise.resolve();
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("截图与输出").click());
+  const toggle = Array.from(
+    container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+  ).find((input) => input.parentElement?.textContent === "添加步骤后输入说明")!;
+  expect(toggle.checked).toBe(true);
+  await act(async () => toggle.click());
+  await act(async () => button("保存设置").click());
+  expect(desktop.invoke).toHaveBeenCalledWith("save_settings", {
+    requested: expect.objectContaining({ stepAutoText: false }),
+  });
+  expect(toggle.checked).toBe(false);
+  await act(async () => button("恢复步骤说明默认设置").click());
+  expect(toggle.checked).toBe(true);
+  await act(async () => button("保存设置").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: expect.objectContaining({ stepAutoText: true }),
+  });
+});
+
+it("saves and restores pin border controls independently of the selection border", async () => {
+  const defaults = {
+    shortcutEnabled: true,
+    shortcut: "F1",
+    pinShortcutEnabled: true,
+    pinShortcut: "F2",
+    defaultFormat: "png",
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    selectionBorderWidth: 6,
+    selectionBorderColor: "#112233",
+    pinBorder: defaultPinBorder,
+    annotationDefaultMenu: "shape",
+  };
+  desktop.invoke.mockImplementation(
+    (command: string, args?: { requested: typeof defaults }) => {
+      if (command === "get_settings" || command === "save_settings")
+        return Promise.resolve({
+          settings: args?.requested ?? defaults,
+          defaults,
+          configError: null,
+          initializing: false,
+        });
+      return Promise.resolve();
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("截图与输出").click());
+
+  const label = (text: string) =>
+    [...container.querySelectorAll("label")].find((item) =>
+      item.textContent?.includes(text),
+    )!;
+  const width = label("贴图边框宽度").querySelector("input")!;
+  const color = label("贴图边框颜色").querySelector("input")!;
+  const lineStyle = label("贴图边框线型").querySelector("select")!;
+  expect([width.value, color.value, lineStyle.value]).toEqual([
+    "1",
+    "#286447",
+    "solid",
+  ]);
+
+  const setInputValue = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )!.set!;
+  await act(async () => {
+    setInputValue.call(width, "4");
+    width.dispatchEvent(new Event("input", { bubbles: true }));
+    setInputValue.call(color, "#abcdef");
+    color.dispatchEvent(new Event("input", { bubbles: true }));
+    lineStyle.value = "dashed";
+    lineStyle.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => button("保存设置").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: {
+      ...defaults,
+      pinBorder: { width: 4, color: "#abcdef", lineStyle: "dashed" },
+    },
+  });
+
+  await act(async () => button("恢复贴图边框默认设置").click());
   await act(async () => button("保存设置").click());
   expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
     requested: defaults,

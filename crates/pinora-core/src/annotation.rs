@@ -87,6 +87,8 @@ pub struct Annotation {
     end: AnnotationPoint,
     color: String,
     line_width: f64,
+    #[serde(default, skip_serializing_if = "LineStyle::is_solid")]
+    line_style: LineStyle,
     font_family: String,
     font_size: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -109,6 +111,20 @@ pub enum FontStyle {
     Bold,
     Italic,
     BoldItalic,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LineStyle {
+    #[default]
+    Solid,
+    Dashed,
+}
+
+impl LineStyle {
+    pub fn is_solid(&self) -> bool {
+        *self == Self::Solid
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -175,6 +191,11 @@ impl AnnotationDocument {
                 || operation.font_family.chars().count() > 80
                 || operation.text.chars().count() > 2000
                 || !valid_step
+                || (!operation.line_style.is_solid()
+                    && !matches!(
+                        operation.tool.as_str(),
+                        "line" | "arrow" | "rectangle" | "ellipse"
+                    ))
                 || operation.color.len() != 7
                 || !operation.color.starts_with('#')
                 || !operation.color[1..]
@@ -194,6 +215,30 @@ mod document_tests {
     fn document() -> AnnotationDocument {
         serde_json::from_str(r##"{"operations":[{"tool":"text","start":{"x":2,"y":3},"end":{"x":2,"y":3},"color":"#ed3434","lineWidth":3,"fontFamily":"Arial","fontSize":24,"text":"原位文字","blockSize":12}]}"##).unwrap()
     }
+
+    #[test]
+    fn validates_dashes_only_for_shape_annotations() {
+        let mut json = serde_json::to_value(document()).unwrap();
+        json["operations"][0]["tool"] = "line".into();
+        let legacy: AnnotationDocument = serde_json::from_value(json.clone()).unwrap();
+        legacy.validate(200, 100).unwrap();
+        assert_eq!(legacy.operations[0].line_style, LineStyle::Solid);
+        assert_eq!(serde_json::to_value(legacy).unwrap(), json);
+
+        json["operations"][0]["lineStyle"] = "dashed".into();
+        for tool in ["line", "arrow", "rectangle", "ellipse", "text", "mosaic"] {
+            json["operations"][0]["tool"] = tool.into();
+            let document: AnnotationDocument = serde_json::from_value(json.clone()).unwrap();
+            assert_eq!(
+                document.validate(200, 100).is_ok(),
+                tool != "text" && tool != "mosaic"
+            );
+            assert_eq!(serde_json::to_value(document).unwrap(), json);
+        }
+        json["operations"][0]["lineStyle"] = "unknown".into();
+        assert!(serde_json::from_value::<AnnotationDocument>(json).is_err());
+    }
+
     #[test]
     fn redaction_shape_is_bounded_and_legacy_documents_remain_rectangular() {
         let old = document();

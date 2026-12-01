@@ -214,7 +214,7 @@ it.each([
   expect(container.querySelector(".selection-toolbar")).not.toBeNull();
   expect(
     container
-      .querySelector('.selection-toolbar [role="group"]')
+      .querySelector('.selection-toolbar .annotation-tools[role="group"]')
       ?.getAttribute("aria-label"),
   ).toBe(menu);
   const lineWidth = () =>
@@ -284,6 +284,14 @@ it.each([
     expect(lineWidth().value).toBe("100");
     await adjustSelection();
     expect(lineWidth().value).toBe("64");
+    const lineStyle = container.querySelector<HTMLSelectElement>(
+      '[aria-label="标注线型"]',
+    )!;
+    expect(lineStyle.value).toBe("solid");
+    await act(async () => {
+      lineStyle.value = "dashed";
+      lineStyle.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     expect(native.invoke).not.toHaveBeenCalledWith(
       "selection_finish",
       expect.anything(),
@@ -315,7 +323,11 @@ it.each([
           end: { x: -1, y: 1 },
           ...(action && { action }),
           ...(action === "ellipse" && {
-            annotationUpdates: [{ shapeColor: "#ffffff" }, { lineWidth: 64 }],
+            annotationUpdates: [
+              { shapeColor: "#ffffff" },
+              { lineWidth: 64 },
+              { lineStyle: "dashed" },
+            ],
           }),
           ...(!action && { annotationUpdates: [{ lineWidth: 12 }] }),
         },

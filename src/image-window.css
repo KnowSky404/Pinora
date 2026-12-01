@@ -27,6 +27,11 @@ body:has(.image-window) {
   object-fit: contain;
   display: block;
 }
+.pin-border {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 .image-controls {
   position: relative;
   flex: 0 0 36px;
@@ -243,13 +248,36 @@ body:has(.image-window) {
 .annotation-settings input {
   width: 42px;
 }
-.annotation-settings label > input[type="color"] {
-  width: 28px;
-  padding: 1px;
+.annotation-color-control {
+  display: inline-flex;
+  flex: none;
+}
+.annotation-color-control .annotation-color-swatch {
+  position: relative;
+  width: 16px;
+  height: 26px;
+  border: 1px solid #c8d7ce;
+  border-right: 0;
+  border-radius: 3px 0 0 3px;
+}
+.annotation-color-swatch:has(input:focus-visible) {
+  outline: 2px solid #3b7d59;
+  outline-offset: -2px;
+}
+.annotation-settings .annotation-color-swatch > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.annotation-settings .annotation-color-swatch > input:disabled {
+  cursor: default;
 }
 .annotation-settings label > input.annotation-color-hex {
-  width: 64px;
-  border-left-width: 9px;
+  width: 56px;
+  border-radius: 0 3px 3px 0;
   padding-inline: 3px;
   font-family: monospace;
   user-select: text;

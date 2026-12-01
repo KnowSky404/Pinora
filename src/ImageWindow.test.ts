@@ -222,6 +222,58 @@ it("uses the selected style and reports a preference write failure in the editor
   );
 });
 
+it("keeps both color inputs in sync while editor shortcuts stay out of the hex field", async () => {
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await act(async () =>
+    container.querySelector("img")?.dispatchEvent(new Event("load")),
+  );
+  const picker = container.querySelector<HTMLInputElement>(
+    '[aria-label="选择标注颜色"]',
+  )!;
+  const hex = container.querySelector<HTMLInputElement>(
+    '[aria-label="标注颜色"]',
+  )!;
+  const setValue = (input: HTMLInputElement, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  await setValue(picker, "#117733");
+  expect(hex.value).toBe("#117733");
+  expect(native.invoke).toHaveBeenCalledWith("save_annotation_preferences", {
+    updates: [{ shapeColor: "#117733" }],
+  });
+  await act(async () => hex.focus());
+  await setValue(hex, "#bad");
+  await act(async () => {
+    for (const key of ["Enter", "c"]) {
+      hex.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key,
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }
+  });
+  expect(hex.value).toBe("#117733");
+  expect(document.activeElement).toBe(hex);
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "copy_preview",
+    expect.anything(),
+  );
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "close_image",
+    expect.anything(),
+  );
+});
+
 it("uploads from the initial selection action and offers a dismissible copy fallback", async () => {
   let copied!: () => void;
   const url = "https://microbin.example.com/file/example";
@@ -947,10 +999,11 @@ it("uses the native image and floating toolbar bounds and labels every icon", as
   }
 });
 
-it("draws the configured border only in the screenshot editor", async () => {
+it("draws the selection border in the editor and a separate pin border on the image surface", async () => {
   native.invoke.mockResolvedValue({
     ...image,
     border: { width: 6, color: "#ff0000" },
+    pinBorder: { width: 3, color: "#123456", lineStyle: "dashed" },
   });
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: false })),
@@ -961,12 +1014,21 @@ it("draws the configured border only in the screenshot editor", async () => {
   expect(
     container.querySelector<HTMLElement>(".image-surface")?.style.outlineOffset,
   ).toBe("-6px");
+  expect(container.querySelector(".pin-border")).toBeNull();
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: true })),
   );
   expect(
     container.querySelector<HTMLElement>(".image-surface")?.style.outline,
   ).toBe("");
+  const pinBorder = container.querySelector<HTMLElement>(
+    ".image-surface > .pin-border",
+  )!;
+  expect(pinBorder.style.outline).toBe("3px dashed #123456");
+  expect(pinBorder.style.outlineOffset).toBe("-3px");
+  expect(container.querySelector("img")?.src).toBe(
+    "data:image/png;base64,first",
+  );
 });
 
 it("reports decode failure with its current identity so native code can release the mask", async () => {

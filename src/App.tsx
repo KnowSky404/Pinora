@@ -8,7 +8,11 @@ import { RemoteOcrSettings } from "./RemoteOcrSettings";
 import { RecentImages } from "./RecentImages";
 import { APP_VERSION } from "./version";
 import { saveTimestamp } from "./output";
-import { type EditableSettings, type SettingsStatus } from "./contracts";
+import {
+  type EditableSettings,
+  type PinBorder,
+  type SettingsStatus,
+} from "./contracts";
 import "./remote-services.css";
 
 type CaptureRequest = {
@@ -150,6 +154,16 @@ export function App() {
     setSettingsDraft(next);
     setSettingsError("");
     setSettingsMessage("已恢复默认值，保存设置后生效。");
+  }
+
+  function updatePinBorder(change: Partial<PinBorder>) {
+    setSettingsDraft(
+      (current) =>
+        current && {
+          ...current,
+          pinBorder: { ...current.pinBorder, ...change },
+        },
+    );
   }
 
   function openSettings(next: "shortcuts" | "output" = "shortcuts") {
@@ -607,6 +621,30 @@ export function App() {
                       </button>
                     </div>
                     <div className="setting-row">
+                      <label className="toggle">
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.stepAutoText !== false}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              stepAutoText: event.target.checked,
+                            })
+                          }
+                        />
+                        添加步骤后输入说明
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复步骤说明默认设置"
+                        title="恢复步骤说明默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["stepAutoText"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <div className="setting-row">
                       <label>
                         默认保存格式
                         <select
@@ -733,9 +771,64 @@ export function App() {
                         恢复默认
                       </button>
                     </div>
-                    <p className="hint">
-                      边框保存后用于下一次截图的框选与操作栏，不会出现在复制、保存或贴图的图片中。
-                    </p>
+                    <p className="hint">截图边框用于选区和截图编辑器。</p>
+                    <div className="setting-row">
+                      <label>
+                        贴图边框宽度
+                        <input
+                          type="number"
+                          min="1"
+                          max="12"
+                          step="1"
+                          value={settingsDraft.pinBorder.width}
+                          onChange={(event) =>
+                            updatePinBorder({
+                              width: Number(event.target.value),
+                            })
+                          }
+                        />
+                        像素
+                      </label>
+                    </div>
+                    <div className="setting-row">
+                      <label>
+                        贴图边框颜色
+                        <input
+                          type="color"
+                          value={settingsDraft.pinBorder.color}
+                          onChange={(event) =>
+                            updatePinBorder({ color: event.target.value })
+                          }
+                        />
+                      </label>
+                    </div>
+                    <div className="setting-row">
+                      <label>
+                        贴图边框线型
+                        <select
+                          value={settingsDraft.pinBorder.lineStyle}
+                          onChange={(event) =>
+                            updatePinBorder({
+                              lineStyle: event.target
+                                .value as PinBorder["lineStyle"],
+                            })
+                          }
+                        >
+                          <option value="solid">实线</option>
+                          <option value="dashed">虚线</option>
+                        </select>
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复贴图边框默认设置"
+                        title="恢复贴图边框默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["pinBorder"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <p className="hint">贴图边框保存后用于新打开的贴图。</p>
                   </div>
                 </div>
                 <div className="toolbar settings-actions">
@@ -787,11 +880,13 @@ export function App() {
                             ]
                           : [
                               "annotationDefaultMenu",
+                              "stepAutoText",
                               "defaultFormat",
                               "alwaysOnTop",
                               "copyOnComplete",
                               "selectionBorderWidth",
                               "selectionBorderColor",
+                              "pinBorder",
                             ],
                       )
                     }

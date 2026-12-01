@@ -14,14 +14,13 @@ import {
 import type { SelectionBorder } from "./contracts";
 import {
   CAPTURE_TOOLBAR_LENGTH,
-  captureActionOrder,
-  captureAnnotationMenus,
+  annotationMenuOrder,
+  captureOutputActionOrder,
   captureActions,
   type CaptureAction,
 } from "./captureActions";
 import { IconButton } from "./IconButton";
-import { AnnotationMenuOptions } from "./AnnotationMenuOptions";
-import { AnnotationStyleControls } from "./AnnotationStyleControls";
+import { AnnotationMenu, AnnotationMenuButtons } from "./AnnotationMenu";
 
 export interface Point {
   x: number;
@@ -229,19 +228,8 @@ export function SelectionOverlay({
         ) ?? displays.find((display) => containsPixels(selection, [display])))
       : undefined;
   const defaultAnnotationMenu = annotationPreferences.defaultMenu;
-  const submenu = captureAnnotationMenus[defaultAnnotationMenu];
-  const stepMenu = defaultAnnotationMenu === "step";
-  const selectedOption =
-    defaultAnnotationMenu === "shape"
-      ? annotationPreferences.shape
-      : defaultAnnotationMenu === "text"
-        ? (`text-${annotationPreferences.fontStyle}` as const)
-        : stepMenu
-          ? (`step-${annotationPreferences.stepStyle}` as const)
-          : defaultAnnotationMenu === "redact"
-            ? "mosaic"
-            : undefined;
-  const toolbarButtonCount = captureActionOrder.length + 3;
+  const toolbarButtonCount =
+    annotationMenuOrder.length + captureOutputActionOrder.length + 3;
   const cssScale = pixelRatio ?? 1;
   const minimumHit = minimumResizeHitSize * cssScale;
   let shiftedHit: Point | undefined;
@@ -278,7 +266,8 @@ export function SelectionOverlay({
     if (x || y) shiftedHit = { x, y };
   }
   // Only the step row needs extra space for an inline hex color field.
-  const preferredToolbarWidth = stepMenu ? 416 : CAPTURE_TOOLBAR_LENGTH;
+  const preferredToolbarWidth =
+    defaultAnnotationMenu === "step" ? 432 : CAPTURE_TOOLBAR_LENGTH;
   const toolbarWidth = Math.min(
     preferredToolbarWidth,
     (toolbarDisplay?.width ?? desktop.width) / cssScale,
@@ -288,7 +277,11 @@ export function SelectionOverlay({
   const toolbarHeight =
     28 * Math.ceil(toolbarButtonCount / buttonsPerRow) +
     8 +
-    (submenu.length ? (toolbarWidth < preferredToolbarWidth ? 36 : 28) : 0);
+    (defaultAnnotationMenu !== "none"
+      ? toolbarWidth < preferredToolbarWidth
+        ? 36
+        : 28
+      : 0);
   const toolbarOffset = toolbarHeight + 6;
   const tooltipClearance = 34; // The 26px tooltip and its 8px gap.
   const toolbarBelow =
@@ -952,6 +945,21 @@ export function SelectionOverlay({
                 (toolbarOffset + tooltipClearance) * cssScale
             }
             onPointerDown={(event) => event.stopPropagation()}
+            onKeyDownCapture={(event) => {
+              if (
+                event.key !== "Enter" ||
+                event.defaultPrevented ||
+                event.nativeEvent.isComposing ||
+                // WebKit can clear isComposing on the IME confirmation key.
+                event.nativeEvent.keyCode === 229 ||
+                !(event.target instanceof HTMLInputElement)
+              )
+                return;
+              event.preventDefault();
+              event.stopPropagation();
+              if (!event.repeat)
+                surface.current?.focus({ preventScroll: true });
+            }}
             style={
               {
                 "--selection-toolbar-width": `min(${toolbarWidth}px, 100%)`,
@@ -965,16 +973,17 @@ export function SelectionOverlay({
             }
           >
             <div className="selection-toolbar-row">
-              {captureActionOrder.map((action) => (
+              <AnnotationMenuButtons
+                expanded={defaultAnnotationMenu}
+                shape={annotationPreferences.shape}
+                disabled={state.dragging}
+                onPick={confirm}
+              />
+              {captureOutputActionOrder.map((action) => (
                 <IconButton
                   key={action}
                   {...captureActions[action]}
                   disabled={state.dragging}
-                  aria-expanded={
-                    action === defaultAnnotationMenu
-                      ? submenu.length > 0
-                      : undefined
-                  }
                   onClick={() => confirm(action)}
                 />
               ))}
@@ -998,68 +1007,18 @@ export function SelectionOverlay({
                 onClick={cancel}
               />
             </div>
-            {defaultAnnotationMenu !== "none" && (
-              <div
-                className="annotation-controls"
-                onWheel={(event) => event.stopPropagation()}
-                onKeyDownCapture={(event) => {
-                  if (
-                    event.key !== "Enter" ||
-                    event.defaultPrevented ||
-                    event.nativeEvent.isComposing ||
-                    // WebKit can clear isComposing on the IME confirmation key.
-                    event.nativeEvent.keyCode === 229 ||
-                    !(event.target instanceof HTMLInputElement)
-                  )
-                    return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  if (!event.repeat)
-                    surface.current?.focus({ preventScroll: true });
-                }}
-              >
-                <AnnotationMenuOptions
-                  menu={defaultAnnotationMenu}
-                  className="annotation-tools"
-                  disabled={state.dragging}
-                  selected={selectedOption}
-                  onPick={(option) => confirm(option.action)}
-                />
-                {defaultAnnotationMenu !== "redact" && (
-                  <AnnotationStyleControls
-                    menu={defaultAnnotationMenu}
-                    inlineColor
-                    color={
-                      stepMenu
-                        ? annotationPreferences.stepColor
-                        : defaultAnnotationMenu === "text"
-                          ? annotationPreferences.textColor
-                          : annotationPreferences.shapeColor
-                    }
-                    lineWidth={annotationPreferences.lineWidth}
-                    fontFamily={
-                      stepMenu
-                        ? annotationPreferences.stepFontFamily
-                        : annotationPreferences.fontFamily
-                    }
-                    fontSize={
-                      stepMenu
-                        ? annotationPreferences.stepFontSize
-                        : annotationPreferences.fontSize
-                    }
-                    fontStyle={
-                      stepMenu
-                        ? (annotationPreferences.stepFontStyle ?? "normal")
-                        : annotationPreferences.fontStyle
-                    }
-                    disabled={state.dragging || !onPreferenceChange}
-                    onChange={(_, patch) => {
-                      if (patch) onPreferenceChange?.(patch);
-                    }}
-                  />
-                )}
-              </div>
-            )}
+            <AnnotationMenu
+              menu={defaultAnnotationMenu}
+              preferences={annotationPreferences}
+              disabled={state.dragging}
+              onPick={(option) => confirm(option.action)}
+              onStyleChange={
+                onPreferenceChange &&
+                ((_, patch) => {
+                  if (patch) onPreferenceChange(patch);
+                })
+              }
+            />
           </div>
         </div>
       )}

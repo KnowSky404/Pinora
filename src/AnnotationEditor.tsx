@@ -11,13 +11,8 @@ import {
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { IconButton } from "./IconButton";
-import {
-  captureActions,
-  shapeOptions,
-  type CaptureAnnotationOption,
-} from "./captureActions";
-import { AnnotationMenuOptions } from "./AnnotationMenuOptions";
-import { AnnotationStyleControls } from "./AnnotationStyleControls";
+import { shapeOptions, type CaptureAnnotationOption } from "./captureActions";
+import { AnnotationMenu, AnnotationMenuButtons } from "./AnnotationMenu";
 import {
   addAnnotation,
   annotationBounds,
@@ -29,7 +24,10 @@ import {
   hitAnnotation,
   imagePoint,
   moveAnnotation,
+  stepDescription,
+  stepDescriptionLayout,
   DEFAULT_ANNOTATION_PREFERENCES,
+  MAX_ANNOTATIONS,
   MAX_STEP_NUMBER,
   type Annotation,
   type AnnotationDocument,
@@ -57,6 +55,9 @@ type Gesture = {
   original: Annotation;
   authorization: Promise<void>;
 };
+const STEP_DESCRIPTION_SPACE_ERROR =
+  "步骤说明放不进当前截图，请减小字号或扩大截图范围。";
+
 function pngFromCanvas(canvas: HTMLCanvasElement): Promise<string> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -165,8 +166,6 @@ export const AnnotationEditor = forwardRef<
     tool === "rectangle" ||
     tool === "ellipse";
   const effectActive = tool === "mosaic" || tool === "blur";
-  const shapeArmed = shapeActive && activeTool === tool;
-  const effectArmed = effectActive && activeTool === tool;
   const stepActive = tool === "step";
   const textActive = tool === "text";
   const selection = selected !== null ? operations[selected] : undefined;
@@ -191,6 +190,8 @@ export const AnnotationEditor = forwardRef<
   const lineWidth =
     styled?.lineWidth ??
     (effectActive ? effectLineWidth : preferences.lineWidth);
+  const lineStyle =
+    (styled ? styled.lineStyle : preferences.lineStyle) ?? "solid";
   const fontStyle = styled
     ? (styled.fontStyle ?? "normal")
     : stepActive
@@ -206,14 +207,7 @@ export const AnnotationEditor = forwardRef<
         : effectActive
           ? "redact"
           : "none";
-  const selectedOption =
-    shapeActive || effectActive
-      ? tool
-      : textActive
-        ? (`text-${fontStyle}` as const)
-        : stepActive
-          ? (`step-${stepStyle}` as const)
-          : undefined;
+  const pressedMenu = activeTool === tool ? menu : "none";
 
   const begin = () => {
     if (!session.current) {
@@ -251,6 +245,9 @@ export const AnnotationEditor = forwardRef<
       )
         drawAnnotation(context, operation);
     });
+    const editing = textEditRef.current?.annotation;
+    if (editing?.tool === "step")
+      drawAnnotation(context, { ...editing, text: "" });
     if (draft.current) drawAnnotation(context, draft.current);
     target.dataset.painted = "true";
   }, [image.width, image.height, image.pngBase64.length, source]);
@@ -289,25 +286,63 @@ export const AnnotationEditor = forwardRef<
       setError(String(cause));
     }
   };
-  const finishText = () => {
-    const editing = textEditRef.current;
-    if (!editing) return;
-    textEditRef.current = null;
-    setTextEdit(null);
-    if (!editing.annotation.text.trim()) {
-      schedulePaint();
-      return;
-    }
-    const next = [...currentAnnotations(historyRef.current)];
-    if (editing.index === null) next.push(editing.annotation);
-    else next[editing.index] = editing.annotation;
-    change(next);
-    setSelected(editing.index ?? next.length - 1);
+  const descriptionLayout = (annotation: Annotation) =>
+    stepDescriptionLayout(
+      annotation,
+      canvas.current?.getContext("2d") ?? undefined,
+      image.width,
+    );
+  const openText = (annotation: Annotation, index: number | null = null) => {
+    if (annotation.tool === "step" && !descriptionLayout(annotation).canEdit)
+      return false;
+    const editing = { id: ++textEditId.current, index, annotation };
+    textEditRef.current = editing;
+    setTextEdit(editing);
+    schedulePaint();
+    return true;
   };
   const cancelText = () => {
     textEditRef.current = null;
     setTextEdit(null);
     schedulePaint();
+  };
+  const finishText = (discard = false) => {
+    const editing = textEditRef.current;
+    if (!editing) return;
+    let { annotation } = editing;
+    const next = [...currentAnnotations(historyRef.current)];
+    if (annotation.tool === "step") {
+      if (
+        editing.index !== null &&
+        (discard || next[editing.index] === annotation)
+      ) {
+        cancelText();
+        return;
+      }
+      try {
+        annotation = fitStep({
+          ...annotation,
+          text: discard || !annotation.text.trim() ? "" : annotation.text,
+        });
+      } catch (cause) {
+        setError(String(cause));
+        return;
+      }
+    } else if (discard || !annotation.text.trim()) {
+      cancelText();
+      return;
+    }
+    cancelText();
+    if (
+      annotation.tool === "step" &&
+      editing.index !== null &&
+      JSON.stringify(next[editing.index]) === JSON.stringify(annotation)
+    )
+      return;
+    if (editing.index === null) next.push(annotation);
+    else next[editing.index] = annotation;
+    change(next);
+    setSelected(editing.index ?? next.length - 1);
   };
   const deselect = (restoreDefault = false) => {
     cancelText();
@@ -329,9 +364,9 @@ export const AnnotationEditor = forwardRef<
   const fitStep = (annotation: Annotation): Annotation => {
     const surface = canvas.current;
     const bounds = annotationBounds(
-      annotation,
-      surface?.dataset.painted === "true"
-        ? (surface.getContext("2d") ?? undefined)
+      { ...annotation, text: "" },
+      annotation.text || surface?.dataset.painted === "true"
+        ? (surface?.getContext("2d") ?? undefined)
         : undefined,
     );
     if (bounds.width > image.width || bounds.height > image.height)
@@ -346,7 +381,10 @@ export const AnnotationEditor = forwardRef<
       x: shiftInto(annotation.start.x, bounds.x, bounds.width, image.width),
       y: shiftInto(annotation.start.y, bounds.y, bounds.height, image.height),
     };
-    return { ...annotation, start: point, end: point };
+    const fitted = { ...annotation, start: point, end: point };
+    if (fitted.text.trim() && !descriptionLayout(fitted).canEdit)
+      throw new Error(STEP_DESCRIPTION_SPACE_ERROR);
+    return fitted;
   };
   const operation = (point: ImagePoint, style: NumericStyle): Annotation => {
     const annotation: Annotation = {
@@ -355,6 +393,7 @@ export const AnnotationEditor = forwardRef<
       end: point,
       color,
       lineWidth: style.lineWidth ?? lineWidth,
+      ...(shapeActive && lineStyle === "dashed" ? { lineStyle } : {}),
       fontFamily,
       fontSize: style.fontSize ?? fontSize,
       text: "",
@@ -394,9 +433,21 @@ export const AnnotationEditor = forwardRef<
     preference?: AnnotationPreferencePatch,
   ) => {
     if (textEditRef.current) {
+      let annotation = { ...textEditRef.current.annotation, ...update };
+      if (annotation.tool === "step") {
+        try {
+          annotation = fitStep(annotation);
+          if (!descriptionLayout(annotation).canEdit)
+            throw new Error(STEP_DESCRIPTION_SPACE_ERROR);
+        } catch (cause) {
+          setError(String(cause));
+          return;
+        }
+        schedulePaint();
+      }
       const editing = {
         ...textEditRef.current,
-        annotation: { ...textEditRef.current.annotation, ...update },
+        annotation,
       };
       textEditRef.current = editing;
       setTextEdit(editing);
@@ -486,7 +537,7 @@ export const AnnotationEditor = forwardRef<
     },
     flush: async () => {
       finishText();
-      if (gesture.current)
+      if (gesture.current || textEditRef.current)
         throw new Error("请先完成当前标注，再保存或完成截图。");
       const operations = currentAnnotations(historyRef.current);
       const signature = JSON.stringify(operations);
@@ -562,7 +613,56 @@ export const AnnotationEditor = forwardRef<
     gesture.current = null;
     schedulePaint();
   };
-  const selectionBounds = selection ? annotationBounds(selection) : null;
+  const inlineStep =
+    textEdit?.annotation.tool === "step"
+      ? descriptionLayout(textEdit.annotation)
+      : null;
+  const editInputBounds = (annotation: Annotation) => {
+    if (inlineStep) {
+      const { x, y, align, inputWidth: width } = inlineStep;
+      const height = Math.min(image.height, inlineStep.height + 4);
+      return {
+        x: align === "right" ? x - width : x,
+        y: Math.max(0, Math.min(y, image.height - height)),
+        width,
+        height,
+      };
+    }
+    const context = canvas.current?.getContext("2d") ?? undefined;
+    return {
+      x: annotation.start.x,
+      y: annotation.start.y,
+      width: Math.max(
+        1,
+        Math.min(
+          image.width - annotation.start.x,
+          Math.max(
+            annotation.fontSize * 2 + 2,
+            annotationBounds(annotation, context).width +
+              annotation.fontSize / 2 +
+              2,
+          ),
+        ),
+      ),
+      height: Math.min(
+        image.height - annotation.start.y,
+        Math.max(
+          annotation.fontSize * 1.2 + 4,
+          annotation.text.split("\n").length * annotation.fontSize * 1.2 + 4,
+        ),
+      ),
+    };
+  };
+  const selectionBounds = selection
+    ? annotationBounds(
+        selection,
+        selection.tool === "step" && selection.text
+          ? (canvas.current?.getContext("2d") ?? undefined)
+          : undefined,
+      )
+    : null;
+  const editingStep = textEdit?.annotation.tool === "step";
+  const pendingStep = editingStep && textEdit.index === null;
   const settings = settingsControls ?? controls;
   return (
     <>
@@ -602,6 +702,7 @@ export const AnnotationEditor = forwardRef<
               styleOnFocus.current = null;
             }
             finishText();
+            if (textEditRef.current) return;
             const authorization = begin();
             void authorization.catch((cause: unknown) => {
               if (gesture.current?.authorization === authorization) {
@@ -624,13 +725,7 @@ export const AnnotationEditor = forwardRef<
               };
               draft.current = annotation;
             } else if (tool === "text") {
-              const editing = {
-                id: ++textEditId.current,
-                index: null,
-                annotation: operation(origin, numericStyle),
-              };
-              textEditRef.current = editing;
-              setTextEdit(editing);
+              openText(operation(origin, numericStyle));
               setSelected(null);
             } else {
               const annotation = operation(origin, numericStyle);
@@ -707,7 +802,25 @@ export const AnnotationEditor = forwardRef<
             ) {
               if (current.index === null) {
                 try {
+                  const autoText =
+                    newStep && preferences.stepAutoText !== false;
+                  if (autoText) {
+                    if (
+                      currentAnnotations(historyRef.current).length >=
+                      MAX_ANNOTATIONS
+                    )
+                      throw new Error(
+                        "最多添加 100 项标注，请先撤销部分操作。",
+                      );
+                    if (openText(annotation)) {
+                      draft.current = null;
+                      gesture.current = null;
+                      setError("");
+                      return;
+                    }
+                  }
                   changeHistory(addAnnotation(historyRef.current, annotation));
+                  if (autoText) setError(STEP_DESCRIPTION_SPACE_ERROR);
                 } catch (cause) {
                   draft.current = null;
                   gesture.current = null;
@@ -751,12 +864,11 @@ export const AnnotationEditor = forwardRef<
             select(index);
             const annotation = currentAnnotations(historyRef.current)[index];
             setTool(annotation.tool);
-            if (annotation.tool === "text") {
-              const editing = { id: ++textEditId.current, index, annotation };
-              textEditRef.current = editing;
-              setTextEdit(editing);
-              schedulePaint();
-            }
+            if (
+              (annotation.tool === "text" || annotation.tool === "step") &&
+              !openText(annotation, index)
+            )
+              setError(STEP_DESCRIPTION_SPACE_ERROR);
           } catch (cause) {
             setError(String(cause));
           }
@@ -814,41 +926,19 @@ export const AnnotationEditor = forwardRef<
             })()}
           {textEdit && (
             <foreignObject
-              x={textEdit.annotation.start.x}
-              y={textEdit.annotation.start.y}
-              width={Math.max(
-                1,
-                Math.min(
-                  image.width - textEdit.annotation.start.x,
-                  Math.max(
-                    textEdit.annotation.fontSize * 2 + 2,
-                    annotationBounds(
-                      textEdit.annotation,
-                      canvas.current?.getContext("2d") ?? undefined,
-                    ).width +
-                      textEdit.annotation.fontSize / 2 +
-                      2,
-                  ),
-                ),
-              )}
-              height={Math.min(
-                image.height - textEdit.annotation.start.y,
-                Math.max(
-                  textEdit.annotation.fontSize * 1.2 + 4,
-                  textEdit.annotation.text.split("\n").length *
-                    textEdit.annotation.fontSize *
-                    1.2 +
-                    4,
-                ),
-              )}
+              {...editInputBounds(textEdit.annotation)}
               style={{ pointerEvents: "auto" }}
             >
               <textarea
                 key={textEdit.id}
                 autoFocus
-                title="Enter 换行，Ctrl / Cmd + Enter 完成，Esc 取消"
+                title={
+                  editingStep
+                    ? "Enter 完成，Esc 取消说明"
+                    : "Enter 换行，Ctrl / Cmd + Enter 完成，Esc 取消"
+                }
                 className="annotation-inline-text"
-                aria-label="标注文字"
+                aria-label={editingStep ? "步骤说明" : "标注文字"}
                 wrap="off"
                 maxLength={2000}
                 value={textEdit.annotation.text}
@@ -862,35 +952,42 @@ export const AnnotationEditor = forwardRef<
                   border: "1px solid #1683ff",
                   outline: "none",
                   color: textEdit.annotation.color,
-                  font: annotationFont(textEdit.annotation),
-                  lineHeight: 1.2,
+                  font: annotationFont(textEdit.annotation, 1.2),
+                  textAlign: inlineStep?.align,
                   background: "rgb(255 255 255 / 35%)",
                   borderRadius: 2,
                 }}
                 onPointerDown={(event) => event.stopPropagation()}
                 onDoubleClick={(event) => event.stopPropagation()}
                 onChange={(event) => {
+                  if (textEditRef.current?.id !== textEdit.id) return;
                   const editing = {
-                    ...textEditRef.current!,
+                    ...textEditRef.current,
                     annotation: {
-                      ...textEditRef.current!.annotation,
-                      text: event.target.value,
+                      ...textEditRef.current.annotation,
+                      text: editingStep
+                        ? stepDescription(event.target.value)
+                        : event.target.value,
                     },
                   };
                   textEditRef.current = editing;
                   setTextEdit(editing);
                 }}
-                onBlur={finishText}
+                onBlur={() => finishText()}
                 onKeyDown={(event) => {
                   event.stopPropagation();
+                  if (
+                    event.nativeEvent.isComposing ||
+                    event.nativeEvent.keyCode === 229
+                  )
+                    return;
                   if (event.key === "Escape") {
                     event.preventDefault();
-                    cancelText();
+                    finishText(true);
                     canvas.current?.focus({ preventScroll: true });
                   } else if (
                     event.key === "Enter" &&
-                    (event.ctrlKey || event.metaKey) &&
-                    !event.nativeEvent.isComposing
+                    (editingStep || event.ctrlKey || event.metaKey)
                   ) {
                     event.preventDefault();
                     finishText();
@@ -917,55 +1014,45 @@ export const AnnotationEditor = forwardRef<
                 setSelected(null);
               }}
             />
-            <IconButton
-              {...captureActions.text}
+            <AnnotationMenuButtons
+              expanded={menu}
+              pressed={pressedMenu}
+              shape={shapeActive ? tool : preferences.shape}
               disabled={busy}
-              aria-pressed={activeTool === "text"}
-              aria-expanded={tool === "text"}
-              onClick={() => activate(activeTool === "text" ? "move" : "text")}
-            />
-            <IconButton
-              label={captureActions.shape.label}
-              path={
-                shapeOptions.find(
-                  ([value]) =>
-                    value === (shapeActive ? tool : preferences.shape),
-                )![2]
+              onPick={(category) =>
+                activate(
+                  pressedMenu === category
+                    ? "move"
+                    : category === "redact"
+                      ? effect
+                      : category,
+                )
               }
-              disabled={busy}
-              aria-pressed={shapeArmed}
-              aria-expanded={shapeActive}
-              onClick={() => activate(shapeArmed ? "move" : "shape")}
-            />
-            <IconButton
-              {...captureActions.step}
-              disabled={busy}
-              aria-pressed={activeTool === "step"}
-              aria-expanded={stepActive}
-              onClick={() => activate(activeTool === "step" ? "move" : "step")}
-            />
-            <IconButton
-              {...captureActions.redact}
-              disabled={busy}
-              aria-pressed={effectArmed}
-              aria-expanded={effectActive}
-              onClick={() => activate(effectArmed ? "move" : effect)}
             />
             <IconButton
               label="撤销标注"
               path="M8 4 3 9l5 5 M3 9h10a7 7 0 0 1 0 14"
-              disabled={busy || history.position === 0}
+              disabled={busy || (history.position === 0 && !pendingStep)}
               onClick={() => {
-                cancelText();
+                if (
+                  textEditRef.current?.annotation.tool === "step" &&
+                  textEditRef.current.index === null
+                )
+                  finishText();
+                else cancelText();
+                const current = historyRef.current;
+                if (textEditRef.current || current.position === 0) return;
                 setSelected(null);
-                changeHistory({ ...history, position: history.position - 1 });
+                changeHistory({ ...current, position: current.position - 1 });
               }}
             />
             <IconButton
               label="重做标注"
               path="m16 4 5 5-5 5 M21 9H11a7 7 0 0 0 0 14"
               disabled={
-                busy || history.position === history.snapshots.length - 1
+                busy ||
+                history.position === history.snapshots.length - 1 ||
+                pendingStep
               }
               onClick={() => {
                 cancelText();
@@ -978,97 +1065,85 @@ export const AnnotationEditor = forwardRef<
         )}
       {settings &&
         open &&
-        (tool !== "move" || error) &&
         createPortal(
-          <div
-            className="annotation-controls"
-            role="group"
-            aria-label="标注参数"
-            onPointerDown={(event) => event.stopPropagation()}
-          >
-            <AnnotationMenuOptions
-              menu={menu}
-              className="annotation-tools"
-              disabled={busy}
-              selected={selectedOption}
-              onPick={chooseSubtool}
-            />
-            {menu !== "none" && (
-              <AnnotationStyleControls
-                menu={menu}
-                color={color}
-                lineWidth={lineWidth}
-                fontFamily={fontFamily}
-                fontSize={fontSize}
-                fontStyle={fontStyle}
-                disabled={busy}
-                onChange={(update, preference) => {
-                  if (effectActive) {
-                    if (update.color !== undefined)
-                      setEffectColor(update.color);
-                    if (update.lineWidth !== undefined)
-                      setEffectLineWidth(update.lineWidth);
-                  }
-                  updateStyle(update, preference);
-                }}
-              >
-                {effectActive && (
-                  <>
-                    <div
-                      className="annotation-tools"
-                      role="group"
-                      aria-label="打码选区形状"
-                    >
-                      {shapeOptions
-                        .filter(
-                          ([value]) =>
-                            value === "rectangle" || value === "ellipse",
-                        )
-                        .map(([value, label, path]) => (
-                          <IconButton
-                            key={value}
-                            label={`打码${label}`}
-                            path={path}
-                            disabled={busy}
-                            aria-pressed={effectShape === value}
-                            onClick={() => {
-                              const next = value as "rectangle" | "ellipse";
-                              setEffectShape(next);
-                              updateStyle({ maskShape: next });
-                            }}
-                          />
-                        ))}
-                    </div>
-                    <label title="强度">
-                      <input
-                        type="number"
-                        aria-label={
-                          effect === "blur" ? "模糊半径" : "马赛克块大小"
-                        }
-                        min={2}
-                        max={128}
-                        value={blockSize}
-                        disabled={busy}
-                        onChange={(event) => {
-                          const value = Math.max(
-                            2,
-                            Math.min(128, Number(event.target.value) || 2),
-                          );
-                          setBlockSize(value);
-                          updateStyle({ blockSize: value });
-                        }}
-                      />
-                    </label>
-                  </>
-                )}
-              </AnnotationStyleControls>
-            )}
-            {error && (
-              <p className="annotation-error" role="alert">
-                {error}
-              </p>
-            )}
-          </div>,
+          <AnnotationMenu
+            menu={menu}
+            preferences={preferences}
+            shape={shapeActive ? tool : preferences.shape}
+            effect={effectActive ? tool : effect}
+            style={{
+              color,
+              lineWidth,
+              lineStyle,
+              fontFamily,
+              fontSize,
+              fontStyle,
+              stepStyle,
+            }}
+            disabled={busy}
+            nativeColorPicker
+            onPick={chooseSubtool}
+            onStyleChange={(update, preference) => {
+              if (effectActive) {
+                if (update.color !== undefined) setEffectColor(update.color);
+                if (update.lineWidth !== undefined)
+                  setEffectLineWidth(update.lineWidth);
+              }
+              updateStyle(update, preference);
+            }}
+            extraSettings={
+              effectActive && (
+                <>
+                  <div
+                    className="annotation-tools"
+                    role="group"
+                    aria-label="打码选区形状"
+                  >
+                    {shapeOptions
+                      .filter(
+                        ([value]) =>
+                          value === "rectangle" || value === "ellipse",
+                      )
+                      .map(([value, label, path]) => (
+                        <IconButton
+                          key={value}
+                          label={`打码${label}`}
+                          path={path}
+                          disabled={busy}
+                          aria-pressed={effectShape === value}
+                          onClick={() => {
+                            const next = value as "rectangle" | "ellipse";
+                            setEffectShape(next);
+                            updateStyle({ maskShape: next });
+                          }}
+                        />
+                      ))}
+                  </div>
+                  <label title="强度">
+                    <input
+                      type="number"
+                      aria-label={
+                        effect === "blur" ? "模糊半径" : "马赛克块大小"
+                      }
+                      min={2}
+                      max={128}
+                      value={blockSize}
+                      disabled={busy}
+                      onChange={(event) => {
+                        const value = Math.max(
+                          2,
+                          Math.min(128, Number(event.target.value) || 2),
+                        );
+                        setBlockSize(value);
+                        updateStyle({ blockSize: value });
+                      }}
+                    />
+                  </label>
+                </>
+              )
+            }
+            error={error}
+          />,
           settings,
         )}
     </>

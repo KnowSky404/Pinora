@@ -765,6 +765,78 @@ it("opens step markings for the confirmed selection", async () => {
   );
 });
 
+it.each([
+  ["shape", "形状", "椭圆", "ellipse"],
+  ["text", "文字", "粗体", "text-bold"],
+  ["step", "步骤标记", "A B C", "step-uppercase"],
+  ["redact", "打码", "马赛克", "mosaic"],
+] as const)(
+  "shows the %s menu and hands the selected option to the editor",
+  async (defaultMenu, label, optionLabel, action) => {
+    await mount();
+    await act(async () =>
+      root?.render(
+        createElement(SelectionOverlay, {
+          ...props,
+          annotationPreferences: {
+            ...DEFAULT_ANNOTATION_PREFERENCES,
+            defaultMenu,
+            shape: "ellipse",
+            fontStyle: "bold",
+            stepStyle: "uppercase",
+          },
+        }),
+      ),
+    );
+    await pointer("pointerdown", 30, 20);
+    await pointer("pointerup", 60, 50);
+    const toolbar = container.querySelector(".selection-toolbar")!;
+    const button = toolbar.querySelector(`button[aria-label="${label}"]`)!;
+    const option = toolbar.querySelector<HTMLButtonElement>(
+      `button[aria-label="${optionLabel}"]`,
+    )!;
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect(
+      toolbar.querySelectorAll('button[aria-expanded="true"]'),
+    ).toHaveLength(1);
+    expect(option.getAttribute("aria-pressed")).toBe("true");
+    if (defaultMenu === "shape") {
+      expect(button.querySelector("path")?.getAttribute("d")).toBe(
+        option.querySelector("path")?.getAttribute("d"),
+      );
+    }
+    expect(confirm).not.toHaveBeenCalled();
+    await act(async () => option.click());
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(
+      { x: -7, y: 2 },
+      { x: -4, y: 5 },
+      action,
+    );
+  },
+);
+
+it("keeps the annotation menus collapsed when no default is configured", async () => {
+  await mount();
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        annotationPreferences: {
+          ...DEFAULT_ANNOTATION_PREFERENCES,
+          defaultMenu: "none",
+        },
+      }),
+    ),
+  );
+  await pointer("pointerdown", 30, 20);
+  await pointer("pointerup", 60, 50);
+  const toolbar = container.querySelector(".selection-toolbar")!;
+  expect(toolbar.querySelector(".annotation-controls")).toBeNull();
+  expect(toolbar.querySelector('button[aria-expanded="true"]')).toBeNull();
+  expect(toolbar.querySelector('button[aria-label="完成截图"]')).not.toBeNull();
+});
+
 it("selects the frontmost hovered window with Enter and clips to the desktop", async () => {
   await act(async () =>
     root?.render(

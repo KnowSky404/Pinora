@@ -11,3 +11,6 @@ pub mod recent;
 pub mod selection;
 pub mod shortcut;
 pub mod window;
+fn is_true(value: &bool) -> bool {
+    *value
+}

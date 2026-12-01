@@ -212,6 +212,7 @@ it("keeps a slanted step glyph inside the image when moved to an edge", () => {
     tool: "step",
     start: { x: 20, y: 20 },
     end: { x: 20, y: 20 },
+    text: "",
     fontStyle: "italic",
     stepNumber: 1,
     stepStyle: "uppercase",
@@ -246,12 +247,46 @@ it.each([
       drawAnnotation(context as unknown as CanvasRenderingContext2D, {
         ...rectangle,
         tool: "step",
+        text: "",
         stepStyle,
         stepNumber,
       });
     expect(context.fillText.mock.calls.map(([label]) => label)).toEqual(labels);
   },
 );
+
+it("moves a step by its number and places its description on the available side", () => {
+  const context = {
+    canvas: { width: 100, height: 80 },
+    textAlign: "start",
+    measureText: (label: string) => ({ width: label.length * 10 }),
+    save: vi.fn(),
+    restore: vi.fn(),
+    fillText: vi.fn(),
+  } as unknown as CanvasRenderingContext2D;
+  const step: Annotation = {
+    ...rectangle,
+    tool: "step",
+    fontSize: 20,
+    start: { x: 20, y: 20 },
+    end: { x: 20, y: 20 },
+    text: "确认",
+    stepNumber: 1,
+    stepStyle: "arabic",
+  };
+  const moved = moveAnnotation(step, { x: 100, y: 0 }, 100, 80, context);
+  expect(moved.start).toEqual({ x: 95, y: 20 });
+  expect(hitAnnotation([moved], { x: 75, y: 20 }, context)).toBe(0);
+  drawAnnotation(context, moved);
+  expect(context.fillText).toHaveBeenCalledWith("1", 95, 20);
+  expect(context.fillText).toHaveBeenCalledWith("确认", 85, 20, 20);
+
+  const movedBack = moveAnnotation(moved, { x: -100, y: 0 }, 100, 80, context);
+  expect(movedBack.start).toEqual({ x: 5, y: 20 });
+  expect(hitAnnotation([movedBack], { x: 30, y: 20 }, context)).toBe(0);
+  drawAnnotation(context, movedBack);
+  expect(context.fillText).toHaveBeenCalledWith("确认", 15, 20, 20);
+});
 
 it("blurs pixels in linear passes with alpha-aware color and bounded scratch memory", () => {
   const pixels = new Uint8ClampedArray([
@@ -291,6 +326,39 @@ it("draws and selects a diagonal line without an arrowhead", () => {
   expect(hitAnnotation([line], { x: 5, y: 5 }, undefined, 1)).toBe(0);
   expect(hitAnnotation([line], { x: 0, y: 9 }, undefined, 1)).toBeNull();
 });
+
+it.each(["line", "arrow", "rectangle", "ellipse"] as const)(
+  "applies dashes only to the %s stroke and keeps legacy drawing solid",
+  (tool) => {
+    const context = {
+      canvas: { width: 20, height: 10 },
+      save: vi.fn(),
+      restore: vi.fn(),
+      setLineDash: vi.fn(),
+      strokeRect: vi.fn(),
+      beginPath: vi.fn(),
+      ellipse: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+      closePath: vi.fn(),
+      fill: vi.fn(),
+    };
+    const surface = context as unknown as CanvasRenderingContext2D;
+    drawAnnotation(surface, { ...rectangle, tool });
+    expect(context.setLineDash).not.toHaveBeenCalled();
+    drawAnnotation(surface, { ...rectangle, tool, lineStyle: "dashed" });
+    expect(context.setLineDash).toHaveBeenCalledExactlyOnceWith([12, 9]);
+    const stroke = tool === "rectangle" ? context.strokeRect : context.stroke;
+    const dashOrder = context.setLineDash.mock.invocationCallOrder[0];
+    expect(dashOrder).toBeGreaterThan(context.save.mock.invocationCallOrder[1]);
+    expect(dashOrder).toBeLessThan(stroke.mock.invocationCallOrder[1]);
+    expect(stroke.mock.invocationCallOrder[1]).toBeLessThan(
+      context.restore.mock.invocationCallOrder[1],
+    );
+    expect(context.fill).toHaveBeenCalledTimes(tool === "arrow" ? 2 : 0);
+  },
+);
 
 it("masks both redaction effects to an ellipse and never paints an outline into output", () => {
   for (const tool of ["mosaic", "blur"] as const) {

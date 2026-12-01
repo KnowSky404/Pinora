@@ -87,6 +87,8 @@ pub struct ImageResponse {
     layout: Option<EditorLayout>,
     error: Option<String>,
     border: crate::settings::SelectionBorder,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pin_border: Option<pinora_core::config::PinBorder>,
     annotation_preferences: pinora_core::annotation_preferences::AnnotationPreferences,
     annotation_preference_warning: Option<String>,
     physical_pixels: bool,
@@ -1216,6 +1218,11 @@ pub async fn image_init(
             .unwrap_or_default();
         Ok(Some(ImageResponse {
             border: crate::settings::selection_border(window.app_handle())?,
+            pin_border: if window.label().starts_with("pin-") {
+                Some(crate::settings::pin_border(window.app_handle())?)
+            } else {
+                None
+            },
             annotation_preferences: match preferences {
                 Some(preferences) => preferences,
                 None => crate::settings::annotation_preferences(window.app_handle())?,

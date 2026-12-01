@@ -23,7 +23,7 @@ import type {
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Capture, SelectionBorder } from "./contracts";
+import type { Capture, PinBorder, SelectionBorder } from "./contracts";
 import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
 import { saveTimestamp } from "./output";
 import { UploadResultDetails, type UploadResult } from "./UploadResultWindow";
@@ -41,6 +41,7 @@ type ImageCapture = Capture & {
   error?: null;
   layout?: ImageLayout | null;
   border?: SelectionBorder;
+  pinBorder?: PinBorder;
   physicalPixels?: boolean;
   annotations?: AnnotationDocument;
   annotationPreferences?: AnnotationPreferences;
@@ -1162,6 +1163,16 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             onRequestOpen={pinned ? () => setPinToolbar(true) : undefined}
             open={annotationOpen}
             busy={busy}
+          />
+        )}
+        {pinned && image?.pinBorder && (
+          <span
+            className="pin-border"
+            aria-hidden="true"
+            style={{
+              outline: `${image.pinBorder.width}px ${image.pinBorder.lineStyle} ${image.pinBorder.color}`,
+              outlineOffset: -image.pinBorder.width,
+            }}
           />
         )}
       </div>
