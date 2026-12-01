@@ -30,3 +30,5 @@
 - [v0.4.3 文字、打码与 OCR 操作体验](editor-text-redaction-v043.md)
 
 - [截图识别性能与自动保存降级](capture-responsiveness.md)
+
+- [截图菜单、贴图边框和步骤标记](capture-annotation-pre.md)

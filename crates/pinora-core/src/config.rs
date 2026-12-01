@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    annotation::FontStyle,
+    annotation::{FontStyle, LineStyle},
     annotation_preferences::{valid_hex_color, AnnotationPreferences},
     ocr::OcrEngineKind,
     output::{save_using, OutputFormat},
@@ -17,6 +17,8 @@ use crate::{
 
 const VERSION: u32 = 1;
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
+const DEFAULT_BORDER_COLOR: &str = "#286447";
+const DEFAULT_PIN_BORDER_WIDTH: u8 = 1;
 pub const DEFAULT_RECENT_LIMIT: u16 = 10;
 
 fn enabled() -> bool {
@@ -32,11 +34,37 @@ fn border_width() -> u8 {
 }
 
 fn border_color() -> String {
-    "#286447".into()
+    DEFAULT_BORDER_COLOR.into()
 }
 
 fn recent_limit() -> u16 {
     DEFAULT_RECENT_LIMIT
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PinBorder {
+    pub width: u8,
+    pub color: String,
+    pub line_style: LineStyle,
+}
+
+impl Default for PinBorder {
+    fn default() -> Self {
+        Self {
+            width: DEFAULT_PIN_BORDER_WIDTH,
+            color: border_color(),
+            line_style: LineStyle::default(),
+        }
+    }
+}
+
+impl PinBorder {
+    fn is_default(&self) -> bool {
+        self.width == DEFAULT_PIN_BORDER_WIDTH
+            && self.color == DEFAULT_BORDER_COLOR
+            && self.line_style == LineStyle::default()
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -53,10 +81,14 @@ pub struct Settings {
     pub always_on_top: bool,
     #[serde(default = "enabled")]
     pub copy_on_complete: bool,
+    #[serde(default = "enabled", skip_serializing_if = "crate::is_true")]
+    pub step_auto_text: bool,
     #[serde(default = "border_width")]
     pub selection_border_width: u8,
     #[serde(default = "border_color")]
     pub selection_border_color: String,
+    #[serde(default, skip_serializing_if = "PinBorder::is_default")]
+    pub pin_border: PinBorder,
     #[serde(default = "recent_limit")]
     pub recent_limit: u16,
     #[serde(default)]
@@ -76,8 +108,10 @@ impl Default for Settings {
             default_format: OutputFormat::Png,
             always_on_top: false,
             copy_on_complete: true,
+            step_auto_text: true,
             selection_border_width: border_width(),
             selection_border_color: border_color(),
+            pin_border: PinBorder::default(),
             recent_limit: DEFAULT_RECENT_LIMIT,
             recent_directory: None,
             ocr_engine: OcrEngineKind::Native,
@@ -104,6 +138,9 @@ impl Settings {
             || !valid_hex_color(&self.selection_border_color)
         {
             return Err("Selection border requires a width of 1 to 12 and a hex color");
+        }
+        if !(1..=12).contains(&self.pin_border.width) || !valid_hex_color(&self.pin_border.color) {
+            return Err("Pin border requires a width of 1 to 12 and a hex color");
         }
         if !(1..=100).contains(&self.recent_limit) {
             return Err("Recent image limit must be between 1 and 100");
@@ -862,6 +899,20 @@ mod tests {
     }
 
     #[test]
+    fn step_text_is_enabled_in_legacy_settings_and_persists_when_disabled() {
+        let legacy = serde_json::to_value(Settings::default()).unwrap();
+        assert!(legacy.get("stepAutoText").is_none());
+        let mut settings: Settings = serde_json::from_value(legacy).unwrap();
+        assert!(settings.step_auto_text);
+
+        settings.step_auto_text = false;
+        let saved = serde_json::to_value(settings).unwrap();
+        assert_eq!(saved["stepAutoText"], false);
+        let reloaded: Settings = serde_json::from_value(saved).unwrap();
+        assert!(!reloaded.step_auto_text);
+    }
+
+    #[test]
     fn recent_settings_validate_capacity_and_directory() {
         let mut settings = Settings::default();
         for limit in [0, 101] {
@@ -904,6 +955,38 @@ mod tests {
         }
         settings.selection_border_color = "#12AbEF".into();
         assert!(settings.validate().is_ok());
+    }
+
+    #[test]
+    fn pin_border_defaults_and_round_trips_independently_of_selection_border() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut legacy = serde_json::to_value(Settings::default()).unwrap();
+        assert!(legacy.get("pinBorder").is_none());
+        legacy["selectionBorderWidth"] = 7.into();
+        legacy["selectionBorderColor"] = "#112233".into();
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let (mut store, mut settings) = SettingsStore::load(path.clone()).unwrap();
+        assert_eq!(settings.pin_border.width, 1);
+        assert_eq!(settings.pin_border.color, "#286447");
+        assert_eq!(settings.pin_border.line_style, LineStyle::Solid);
+
+        settings.pin_border.width = 13;
+        assert!(settings.validate().is_err());
+        settings.pin_border.width = 3;
+        settings.pin_border.color = "red".into();
+        assert!(settings.validate().is_err());
+        settings.pin_border.color = "#123456".into();
+        settings.pin_border.line_style = LineStyle::Dashed;
+        store.save(&settings).unwrap();
+        let (_, saved) = SettingsStore::load(path).unwrap();
+        assert_eq!(saved.pin_border, settings.pin_border);
+        assert_eq!(saved.selection_border_width, 7);
+        assert_eq!(saved.selection_border_color, "#112233");
+
+        let mut invalid = serde_json::to_value(&saved).unwrap();
+        invalid["pinBorder"]["lineStyle"] = "double".into();
+        assert!(serde_json::from_value::<Settings>(invalid).is_err());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::annotation::{FontStyle, StepStyle};
+use crate::annotation::{FontStyle, LineStyle, StepStyle};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -26,9 +26,14 @@ pub enum AnnotationShape {
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct AnnotationPreferences {
     pub default_menu: AnnotationMenu,
+    // Populated from Settings for editor IPC. The style store uses the default.
+    #[serde(skip_deserializing, skip_serializing_if = "crate::is_true")]
+    pub step_auto_text: bool,
     shape: AnnotationShape,
     shape_color: String,
     line_width: u8,
+    #[serde(skip_serializing_if = "LineStyle::is_solid")]
+    line_style: LineStyle,
     text_color: String,
     font_family: String,
     font_size: u16,
@@ -50,9 +55,11 @@ impl Default for AnnotationPreferences {
     fn default() -> Self {
         Self {
             default_menu: AnnotationMenu::Shape,
+            step_auto_text: true,
             shape: AnnotationShape::Arrow,
             shape_color: "#ed3434".into(),
             line_width: 3,
+            line_style: LineStyle::default(),
             text_color: "#ed3434".into(),
             font_family: "Microsoft YaHei".into(),
             font_size: 24,
@@ -72,6 +79,7 @@ pub enum AnnotationPreferenceUpdate {
     Shape(AnnotationShape),
     ShapeColor(String),
     LineWidth(u8),
+    LineStyle(LineStyle),
     TextColor(String),
     FontFamily(String),
     FontSize(u16),
@@ -119,6 +127,7 @@ impl AnnotationPreferences {
             AnnotationPreferenceUpdate::Shape(value) => self.shape = value,
             AnnotationPreferenceUpdate::ShapeColor(value) => self.shape_color = value,
             AnnotationPreferenceUpdate::LineWidth(value) => self.line_width = value,
+            AnnotationPreferenceUpdate::LineStyle(value) => self.line_style = value,
             AnnotationPreferenceUpdate::TextColor(value) => self.text_color = value,
             AnnotationPreferenceUpdate::FontFamily(value) => self.font_family = value,
             AnnotationPreferenceUpdate::FontSize(value) => self.font_size = value,
@@ -129,5 +138,32 @@ impl AnnotationPreferences {
             AnnotationPreferenceUpdate::StepFontStyle(value) => self.step_font_style = value,
             AnnotationPreferenceUpdate::StepStyle(value) => self.step_style = value,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, to_value};
+
+    #[test]
+    fn persists_explicit_dashed_lines_and_defaults_legacy_preferences_to_solid() {
+        let mut preferences: AnnotationPreferences = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(preferences.line_style, LineStyle::Solid);
+        assert!(to_value(&preferences).unwrap().get("lineStyle").is_none());
+
+        let dashed = serde_json::from_value(json!({ "lineStyle": "dashed" })).unwrap();
+        preferences.apply(dashed);
+        preferences.validate().unwrap();
+        let persisted = to_value(&preferences).unwrap();
+        assert_eq!(persisted["lineStyle"], "dashed");
+        assert_eq!(
+            serde_json::from_value::<AnnotationPreferences>(persisted).unwrap(),
+            preferences
+        );
+        assert!(serde_json::from_value::<AnnotationPreferenceUpdate>(
+            json!({ "lineStyle": "unknown" })
+        )
+        .is_err());
     }
 }

@@ -4,6 +4,7 @@ import type {
   Annotation,
   AnnotationPreferencePatch,
   FontStyle,
+  LineStyle,
 } from "./annotation";
 
 const FONTS = [
@@ -77,22 +78,24 @@ export function AnnotationStyleControls({
   menu,
   color,
   lineWidth,
+  lineStyle = "solid",
   fontFamily,
   fontSize,
   fontStyle,
   disabled,
-  inlineColor = false,
+  nativeColorPicker = false,
   onChange,
   children,
 }: {
   menu: "shape" | "text" | "step" | "redact";
   color: string;
   lineWidth: number;
+  lineStyle?: LineStyle;
   fontFamily: string;
   fontSize: number;
   fontStyle: FontStyle;
   disabled: boolean;
-  inlineColor?: boolean;
+  nativeColorPicker?: boolean;
   onChange: (
     update: Partial<Annotation>,
     preference?: AnnotationPreferencePatch,
@@ -102,8 +105,7 @@ export function AnnotationStyleControls({
   const step = menu === "step";
   const redact = menu === "redact";
   const [hex, setHex] = useState({ source: color, value: color });
-  if (inlineColor && hex.source !== color)
-    setHex({ source: color, value: color });
+  if (hex.source !== color) setHex({ source: color, value: color });
   const colorLabel = redact ? "选区轮廓颜色" : "标注颜色";
   const changeColor = (value: string) => {
     onChange(
@@ -126,14 +128,34 @@ export function AnnotationStyleControls({
   const normalizeHex = () => setHex({ source: color, value: color });
   return (
     <div className="annotation-settings">
-      {inlineColor ? (
-        // Native color panels can take focus away from the selection window.
+      <div className="annotation-color-control">
+        {nativeColorPicker ? (
+          <label
+            className="annotation-color-swatch"
+            style={{ backgroundColor: color }}
+            title="打开系统取色器"
+          >
+            <input
+              type="color"
+              aria-label={`选择${colorLabel}`}
+              value={color}
+              disabled={disabled}
+              onChange={(event) => changeColor(event.currentTarget.value)}
+            />
+          </label>
+        ) : (
+          // Native color panels can take focus away from the selection window.
+          <span
+            className="annotation-color-swatch"
+            style={{ backgroundColor: color }}
+            aria-hidden="true"
+          />
+        )}
         <label title="颜色（六位十六进制，例如 #286447）">
           <input
             className="annotation-color-hex"
             type="text"
             aria-label={colorLabel}
-            style={{ borderLeftColor: color }}
             value={hex.value}
             maxLength={7}
             spellCheck={false}
@@ -152,17 +174,7 @@ export function AnnotationStyleControls({
             }}
           />
         </label>
-      ) : (
-        <label title={redact ? "选区轮廓颜色（仅框选时显示）" : "颜色"}>
-          <input
-            type="color"
-            aria-label={colorLabel}
-            value={color}
-            disabled={disabled}
-            onChange={(event) => changeColor(event.target.value)}
-          />
-        </label>
-      )}
+      </div>
       {(menu === "shape" || redact) && (
         <label title={redact ? "选区轮廓线宽（仅框选时显示）" : "线宽"}>
           <AnnotationNumberInput
@@ -178,6 +190,22 @@ export function AnnotationStyleControls({
               );
             }}
           />
+        </label>
+      )}
+      {menu === "shape" && (
+        <label title="线型">
+          <select
+            aria-label="标注线型"
+            value={lineStyle}
+            disabled={disabled}
+            onChange={(event) => {
+              const value = event.target.value as LineStyle;
+              onChange({ lineStyle: value }, { lineStyle: value });
+            }}
+          >
+            <option value="solid">实线</option>
+            <option value="dashed">虚线</option>
+          </select>
         </label>
       )}
       {(menu === "text" || step) && (

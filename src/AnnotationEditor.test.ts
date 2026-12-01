@@ -172,6 +172,7 @@ beforeEach(() => {
     drawImage: vi.fn(),
     save: vi.fn(),
     restore: vi.fn(),
+    setLineDash: vi.fn(),
     fillText: vi.fn(),
     strokeRect: vi.fn(),
     beginPath: vi.fn(),
@@ -824,6 +825,48 @@ it("shows the stored shape without authorizing edits and remembers only explicit
   expect(onPreferencesChange).toHaveBeenCalledWith({ shape: "ellipse" });
 });
 
+it("keeps a legacy shape solid when selected and changes its line style through undo and export", async () => {
+  const onPreferencesChange = vi.fn();
+  await render([rectangle], {
+    preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, lineStyle: "dashed" },
+    onPreferencesChange,
+  });
+  const lineStyle = settings.querySelector<HTMLSelectElement>(
+    '[aria-label="标注线型"]',
+  )!;
+  expect(lineStyle.value).toBe("dashed");
+  await pointer("dblclick", 20, 20);
+  expect(lineStyle.value).toBe("solid");
+  await act(async () => {
+    lineStyle.value = "dashed";
+    lineStyle.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(onPreferencesChange).toHaveBeenCalledExactlyOnceWith({
+    lineStyle: "dashed",
+  });
+  expect(currentAnnotations(editor.current!.history())[0].lineStyle).toBe(
+    "dashed",
+  );
+  await act(async () => button("撤销标注").click());
+  expect(
+    currentAnnotations(editor.current!.history())[0].lineStyle,
+  ).toBeUndefined();
+  await act(async () => button("重做标注").click());
+  await act(async () => editor.current!.flush());
+  expect(context.setLineDash).toHaveBeenCalledWith([12, 9]);
+  expect(native.invoke).toHaveBeenLastCalledWith("commit_annotations", {
+    imageId: "1",
+    pngBase64: "cG5n",
+    document: { operations: [{ ...rectangle, lineStyle: "dashed" }] },
+  });
+  await pointer("pointerdown", 80, 40);
+  await pointer("pointerup", 120, 80);
+  expect(currentAnnotations(editor.current!.history())[1]).toMatchObject({
+    tool: "rectangle",
+    lineStyle: "dashed",
+  });
+});
+
 it.each([
   ["shape", "形状", "标注颜色", "标注线宽"],
   ["text", "文字", "标注颜色", "标注字号"],
@@ -911,6 +954,111 @@ it("opens the remembered text style and paints it on the exported image", async 
   expect(context.fillText).toHaveBeenCalledWith("标题", 20, 25);
 });
 
+it("opens a focused step description by default and commits each number and text together", async () => {
+  await render();
+  await act(async () => button("步骤标记").click());
+  await pointer("pointerdown", 30, 30);
+  await pointer("pointerup", 30, 30);
+  await flushFrame();
+  const input = host.querySelector<HTMLTextAreaElement>(
+    '[aria-label="步骤说明"]',
+  )!;
+  expect(input).toBe(document.activeElement);
+  expect(context.fillText).toHaveBeenCalledWith("1", 30, 30);
+  const operations = () => currentAnnotations(editor.current!.history());
+  expect(operations()).toEqual([]);
+
+  await text("打开设置");
+  for (const modifiers of [{ isComposing: true }, { keyCode: 229 }]) {
+    const event = new KeyboardEvent("keydown", {
+      key: "Enter",
+      cancelable: true,
+      bubbles: true,
+      ...modifiers,
+    });
+    await act(async () => input.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(input);
+  }
+  await pointer("pointerdown", 80, 70);
+  await pointer("pointerup", 80, 70);
+  const second = host.querySelector("textarea")!;
+  expect(second).toBe(document.activeElement);
+  expect(second).not.toBe(input);
+  expect(operations()).toMatchObject([{ stepNumber: 1, text: "打开设置" }]);
+
+  await text("保存");
+  await act(async () =>
+    second.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    ),
+  );
+  expect(operations()).toMatchObject([
+    { stepNumber: 1, text: "打开设置" },
+    { stepNumber: 2, text: "保存" },
+  ]);
+  await act(async () => button("撤销标注").click());
+  expect(operations()).toMatchObject([{ stepNumber: 1, text: "打开设置" }]);
+  await act(async () => button("重做标注").click());
+  expect(operations()).toHaveLength(2);
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "commit_annotations",
+    expect.objectContaining({ document: { operations: operations() } }),
+  );
+  expect(context.fillText).toHaveBeenCalledWith("保存", 91, 70, 20);
+});
+
+it("keeps the number when a description is cancelled and lets an existing step be reopened", async () => {
+  await render();
+  await act(async () => button("步骤标记").click());
+  await pointer("pointerdown", 195, 40);
+  await pointer("pointerup", 195, 40);
+  const input = host.querySelector("foreignObject")!;
+  expect(Number(input.getAttribute("x"))).toBeLessThan(195);
+  expect(input.querySelector("textarea")?.style.textAlign).toBe("right");
+  await text("取消这段说明");
+  await act(async () =>
+    input
+      .querySelector("textarea")!
+      .dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      ),
+  );
+  const operations = () => currentAnnotations(editor.current!.history());
+  expect(operations()).toMatchObject([{ stepNumber: 1, text: "" }]);
+  await act(async () => button("移动与选择").click());
+  await pointer("dblclick", 195, 40);
+  const description = "确认下一步操作".repeat(6);
+  await text(description);
+  await act(async () => editor.current!.flush());
+  expect(operations()).toMatchObject([
+    { stepNumber: 1, text: description, start: { x: 195, y: 40 } },
+  ]);
+  expect(context.fillText).toHaveBeenCalledWith("1", 195, 40);
+  expect(context.fillText).toHaveBeenCalledWith(description, 184, 40, 184);
+  await act(async () => button("撤销标注").click());
+  expect(operations()).toMatchObject([{ stepNumber: 1, text: "" }]);
+});
+
+it("retains a number and explains when a narrow crop has no room for its description", async () => {
+  vi.mocked(
+    context.measureText as CanvasRenderingContext2D["measureText"],
+  ).mockReturnValue({ width: 196 } as TextMetrics);
+  await render();
+  await act(async () => button("步骤标记").click());
+  await pointer("pointerdown", 100, 40);
+  await pointer("pointerup", 100, 40);
+  expect(host.querySelector("textarea")).toBeNull();
+  expect(settings.querySelector('[role="alert"]')?.textContent).toContain(
+    "步骤说明放不进当前截图",
+  );
+  const operations = currentAnnotations(editor.current!.history());
+  expect(operations).toMatchObject([{ stepNumber: 1, text: "" }]);
+  await act(async () => editor.current!.flush());
+  expect(context.fillText).toHaveBeenCalledWith("1", 100, 40);
+});
+
 it("activates the default step menu on click and preserves numbering through undo, redo, and export", async () => {
   const onPreferencesChange = vi.fn();
   const preferences: AnnotationPreferences = {
@@ -921,6 +1069,7 @@ it("activates the default step menu on click and preserves numbering through und
     stepFontFamily: "Arial",
     stepFontSize: 20,
     stepFontStyle: "italic",
+    stepAutoText: false,
   };
   await render([], { preferences, onPreferencesChange });
   const circled = button("① ② ③");
@@ -939,6 +1088,7 @@ it("activates the default step menu on click and preserves numbering through und
       ({ stepNumber }) => stepNumber,
     );
   await click(30);
+  expect(host.querySelector("textarea")).toBeNull();
   await click(70);
   expect(numbers()).toEqual([1, 2]);
   await act(async () => button("撤销标注").click());
@@ -1008,6 +1158,7 @@ it("places an uncircled step using the measured ink on both sides", async () => 
       ...DEFAULT_ANNOTATION_PREFERENCES,
       stepStyle: "roman",
       stepFontStyle: "italic",
+      stepAutoText: false,
     },
   });
   await act(async () => button("步骤标记").click());
@@ -1022,6 +1173,7 @@ it("keeps the full circled outline inside the export after placement, movement, 
   const preferences: AnnotationPreferences = {
     ...DEFAULT_ANNOTATION_PREFERENCES,
     stepStyle: "circled",
+    stepAutoText: false,
   };
   delete preferences.stepFontStyle;
   await render([], { preferences });
@@ -1090,7 +1242,11 @@ it("rejects oversized step placements and resizes without discarding valid marks
   const onPreferencesChange = vi.fn();
   await render([], {
     height: 20,
-    preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, stepStyle: "circled" },
+    preferences: {
+      ...DEFAULT_ANNOTATION_PREFERENCES,
+      stepStyle: "circled",
+      stepAutoText: false,
+    },
     onPreferencesChange,
   });
   const operations = () => currentAnnotations(editor.current!.history());
@@ -1133,6 +1289,7 @@ it("refreshes local annotation preferences in place without replacing the editin
   const preferences: AnnotationPreferences = {
     ...DEFAULT_ANNOTATION_PREFERENCES,
     defaultMenu: "step",
+    stepAutoText: false,
   };
   await render([], { preferences });
   await act(async () => button("步骤标记").click());
@@ -1160,7 +1317,9 @@ it("refreshes local annotation preferences in place without replacing the editin
 });
 
 it("uses the size committed by canvas focus for the first step marker", async () => {
-  await render();
+  await render([], {
+    preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, stepAutoText: false },
+  });
   await act(async () => button("步骤标记").click());
   const size = settings.querySelector<HTMLInputElement>(
     '[aria-label="步骤标记大小"]',
@@ -1176,7 +1335,9 @@ it("uses the size committed by canvas focus for the first step marker", async ()
 });
 
 it("commits only on release of the touch that started a step gesture", async () => {
-  await render();
+  await render([], {
+    preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, stepAutoText: false },
+  });
   await act(async () => button("步骤标记").click());
   const canvas = host.querySelector("canvas")!;
   Object.defineProperties(canvas, {

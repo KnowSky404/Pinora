@@ -110,11 +110,17 @@ export function captureAnnotationOption(action: CaptureAction | null) {
 }
 export const CAPTURE_TOOLBAR_LENGTH = 380;
 
-export const captureActionOrder = [
+export const annotationMenuOrder = [
   "text",
   "shape",
   "step",
   "redact",
+] as const satisfies readonly Exclude<
+  AnnotationPreferences["defaultMenu"],
+  "none"
+>[];
+
+export const captureOutputActionOrder = [
   "recognize",
   "upload",
   "save",

@@ -5,7 +5,7 @@ use std::{
 
 use pinora_core::{
     annotation_preferences::{AnnotationMenu, AnnotationPreferenceUpdate, AnnotationPreferences},
-    config::{AnnotationPreferencesStore, Settings, SettingsStore},
+    config::{AnnotationPreferencesStore, PinBorder, Settings, SettingsStore},
     output::OutputFormat,
     shortcut::{change_shortcuts, ShortcutLatch, ShortcutRegistration},
 };
@@ -52,6 +52,12 @@ impl Default for Runtime {
 }
 
 impl Runtime {
+    fn annotation_preferences_for_editor(&self) -> AnnotationPreferences {
+        let mut preferences = self.annotation_preferences.clone();
+        preferences.step_auto_text = self.settings.step_auto_text;
+        preferences
+    }
+
     fn load_annotation_preferences(&mut self, path: PathBuf) {
         match AnnotationPreferencesStore::load(path) {
             Ok((store, preferences)) => {
@@ -112,9 +118,16 @@ pub struct EditableSettings {
     default_format: OutputFormat,
     always_on_top: bool,
     copy_on_complete: bool,
+    #[serde(default = "step_auto_text_default")]
+    step_auto_text: bool,
     selection_border_width: u8,
     selection_border_color: String,
+    pin_border: PinBorder,
     annotation_default_menu: AnnotationMenu,
+}
+
+fn step_auto_text_default() -> bool {
+    true
 }
 
 impl EditableSettings {
@@ -127,8 +140,10 @@ impl EditableSettings {
             default_format: settings.default_format,
             always_on_top: settings.always_on_top,
             copy_on_complete: settings.copy_on_complete,
+            step_auto_text: settings.step_auto_text,
             selection_border_width: settings.selection_border_width,
             selection_border_color: settings.selection_border_color.clone(),
+            pin_border: settings.pin_border.clone(),
             annotation_default_menu,
         }
     }
@@ -565,8 +580,10 @@ pub async fn save_settings(
         candidate.default_format = requested.default_format;
         candidate.always_on_top = requested.always_on_top;
         candidate.copy_on_complete = requested.copy_on_complete;
+        candidate.step_auto_text = requested.step_auto_text;
         candidate.selection_border_width = requested.selection_border_width;
         candidate.selection_border_color = requested.selection_border_color;
+        candidate.pin_border = requested.pin_border;
         candidate.pin_shortcut_enabled = requested.pin_shortcut_enabled;
         candidate.pin_shortcut = requested.pin_shortcut;
         candidate.validate().map_err(str::to_owned)?;
@@ -693,10 +710,16 @@ pub fn selection_border(app: &AppHandle) -> Result<SelectionBorder, String> {
     })
 }
 
+pub fn pin_border(app: &AppHandle) -> Result<PinBorder, String> {
+    let state = app.state::<SettingsState>();
+    let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+    Ok(runtime.settings.pin_border.clone())
+}
+
 pub fn annotation_preferences(app: &AppHandle) -> Result<AnnotationPreferences, String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
-    Ok(runtime.annotation_preferences.clone())
+    Ok(runtime.annotation_preferences_for_editor())
 }
 
 #[tauri::command]
@@ -714,7 +737,7 @@ pub async fn save_annotation_preferences(
     .map_err(|error| error.to_string())?
 }
 
-pub const MAX_ANNOTATION_UPDATES: usize = 12;
+pub const MAX_ANNOTATION_UPDATES: usize = 13;
 
 pub struct AnnotationPreferenceSave {
     pub preferences: AnnotationPreferences,
@@ -739,6 +762,7 @@ pub fn save_annotation_updates(
     }
     preferences.validate()?;
     let stored = runtime.save_annotation_preferences(preferences.clone());
+    preferences.step_auto_text = runtime.settings.step_auto_text;
     Ok(AnnotationPreferenceSave {
         preferences,
         stored,

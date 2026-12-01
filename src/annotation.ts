@@ -9,6 +9,7 @@ export type AnnotationTool =
   | "mosaic"
   | "blur";
 export type AnnotationShape = "line" | "arrow" | "rectangle" | "ellipse";
+export type LineStyle = "solid" | "dashed";
 export type FontStyle = "normal" | "bold" | "italic" | "boldItalic";
 export type StepStyle =
   "arabic" | "roman" | "circled" | "uppercase" | "lowercase";
@@ -17,6 +18,7 @@ export type AnnotationPreferences = {
   shape: AnnotationShape;
   shapeColor: string;
   lineWidth: number;
+  lineStyle?: LineStyle;
   textColor: string;
   fontFamily: string;
   fontSize: number;
@@ -26,12 +28,14 @@ export type AnnotationPreferences = {
   stepFontSize: number;
   stepFontStyle?: FontStyle;
   stepStyle: StepStyle;
+  stepAutoText?: boolean;
 };
 export const DEFAULT_ANNOTATION_PREFERENCES: AnnotationPreferences = {
   defaultMenu: "shape",
   shape: "arrow",
   shapeColor: "#ed3434",
   lineWidth: 3,
+  lineStyle: "solid",
   textColor: "#ed3434",
   fontFamily: "Microsoft YaHei",
   fontSize: 24,
@@ -41,10 +45,11 @@ export const DEFAULT_ANNOTATION_PREFERENCES: AnnotationPreferences = {
   stepFontSize: 24,
   stepFontStyle: "normal",
   stepStyle: "arabic",
+  stepAutoText: true,
 };
 export type AnnotationPreferencePatch = Omit<
   Partial<AnnotationPreferences>,
-  "defaultMenu"
+  "defaultMenu" | "stepAutoText"
 >;
 export type ImagePoint = { x: number; y: number };
 export type Annotation = {
@@ -53,6 +58,7 @@ export type Annotation = {
   end: ImagePoint;
   color: string;
   lineWidth: number;
+  lineStyle?: LineStyle;
   fontFamily: string;
   fontSize: number;
   fontStyle?: FontStyle;
@@ -131,42 +137,105 @@ export function addAnnotation(
   ]);
 }
 
+function stepNumberBounds(
+  annotation: Annotation,
+  context?: CanvasRenderingContext2D,
+) {
+  const label = stepLabel(annotation);
+  const size = annotation.fontSize;
+  let halfAdvance = (label.length * size * 0.65) / 2;
+  let left = halfAdvance;
+  let right = halfAdvance;
+  if (context) {
+    context.font = annotationFont(annotation);
+    const alignment = context.textAlign;
+    context.textAlign = "center";
+    const metrics = context.measureText(label);
+    context.textAlign = alignment;
+    halfAdvance = metrics.width / 2;
+    left = Math.max(0, metrics.actualBoundingBoxLeft ?? halfAdvance);
+    right = Math.max(0, metrics.actualBoundingBoxRight ?? halfAdvance);
+  }
+  const circled = annotation.stepStyle === "circled";
+  const outlineWidth = circled ? stepOutlineWidth(size) : 0;
+  const height = size * (circled ? 1.5 : 1.2) + outlineWidth;
+  if (circled) {
+    const radius = Math.max(
+      height / 2,
+      Math.max(halfAdvance, left, right) + (size * 0.5 + outlineWidth) / 2,
+    );
+    left = radius;
+    right = radius;
+  }
+  return {
+    x: annotation.start.x - left,
+    y: annotation.start.y - height / 2,
+    width: left + right,
+    height,
+  };
+}
+
+export function stepDescription(value: string) {
+  return value.replace(/[\r\n]+/g, " ");
+}
+
+export function stepDescriptionLayout(
+  annotation: Annotation,
+  context?: CanvasRenderingContext2D,
+  imageWidth = context?.canvas?.width ?? Infinity,
+) {
+  const number = stepNumberBounds(annotation, context);
+  const size = annotation.fontSize;
+  const gap = size / 4;
+  const text = stepDescription(annotation.text);
+  let width = text.length * size;
+  if (context && text) {
+    const alignment = context.textAlign;
+    context.textAlign = "left";
+    const metrics = context.measureText(text);
+    context.textAlign = alignment;
+    width = Math.max(metrics.width, metrics.actualBoundingBoxRight ?? 0);
+  }
+  const right = number.x + number.width + gap;
+  const left = number.x - gap;
+  const rightSpace = Math.max(0, imageWidth - right);
+  const leftSpace = Math.max(0, left);
+  const preferredWidth = Math.max(size * 2 + 2, width + size / 2 + 2);
+  const onLeft = rightSpace < preferredWidth && leftSpace > rightSpace;
+  const space = onLeft ? leftSpace : rightSpace;
+  return {
+    number,
+    text,
+    x: onLeft ? left : right,
+    y: annotation.start.y - size * 0.6,
+    width: Math.min(width, space),
+    height: size * 1.2,
+    align: onLeft ? ("right" as const) : ("left" as const),
+    inputWidth: Math.min(preferredWidth, space),
+    canEdit: space >= Math.max(2, size / 2),
+  };
+}
+
 export function annotationBounds(
   annotation: Annotation,
   context?: CanvasRenderingContext2D,
 ) {
   if (annotation.tool === "step") {
-    const label = stepLabel(annotation);
-    const size = annotation.fontSize;
-    let halfAdvance = (label.length * size * 0.65) / 2;
-    let left = halfAdvance;
-    let right = halfAdvance;
-    if (context) {
-      context.font = annotationFont(annotation);
-      const alignment = context.textAlign;
-      context.textAlign = "center";
-      const metrics = context.measureText(label);
-      context.textAlign = alignment;
-      halfAdvance = metrics.width / 2;
-      left = Math.max(0, metrics.actualBoundingBoxLeft ?? halfAdvance);
-      right = Math.max(0, metrics.actualBoundingBoxRight ?? halfAdvance);
-    }
-    const circled = annotation.stepStyle === "circled";
-    const outlineWidth = circled ? stepOutlineWidth(size) : 0;
-    const height = size * (circled ? 1.5 : 1.2) + outlineWidth;
-    if (circled) {
-      const radius = Math.max(
-        height / 2,
-        Math.max(halfAdvance, left, right) + (size * 0.5 + outlineWidth) / 2,
-      );
-      left = radius;
-      right = radius;
-    }
+    if (!annotation.text.trim()) return stepNumberBounds(annotation, context);
+    const description = stepDescriptionLayout(annotation, context);
+    const { number } = description;
+    if (!description.width) return number;
+    const x =
+      description.align === "right"
+        ? description.x - description.width
+        : number.x;
     return {
-      x: annotation.start.x - left,
-      y: annotation.start.y - height / 2,
-      width: left + right,
-      height,
+      ...number,
+      x,
+      width:
+        description.align === "right"
+          ? number.x + number.width - x
+          : description.x + description.width - x,
     };
   }
   if (annotation.tool === "text") {
@@ -246,7 +315,10 @@ export function moveAnnotation(
   height: number,
   context?: CanvasRenderingContext2D,
 ): Annotation {
-  const bounds = annotationBounds(annotation, context);
+  const bounds =
+    annotation.tool === "step"
+      ? stepNumberBounds(annotation, context)
+      : annotationBounds(annotation, context);
   const dx = Math.max(
     Math.min(0, -bounds.x),
     Math.min(Math.max(0, width - bounds.x - bounds.width), delta.x),
@@ -262,7 +334,7 @@ export function moveAnnotation(
   };
 }
 
-export function annotationFont(annotation: Annotation) {
+export function annotationFont(annotation: Annotation, lineHeight?: number) {
   const family = annotation.fontFamily.trim() || "sans-serif";
   const cssFamily = ["sans-serif", "serif", "monospace"].includes(family)
     ? family
@@ -273,7 +345,8 @@ export function annotationFont(annotation: Annotation) {
       : annotation.fontStyle === "bold" || annotation.fontStyle === "italic"
         ? `${annotation.fontStyle} `
         : "";
-  return `${style}${annotation.fontSize}px ${cssFamily}`;
+  const height = lineHeight === undefined ? "" : `/${lineHeight}`;
+  return `${style}${annotation.fontSize}px${height} ${cssFamily}`;
 }
 
 export function imagePoint(
@@ -436,12 +509,14 @@ export function drawAnnotation(
   context.lineWidth = annotation.lineWidth;
   context.lineCap = "round";
   context.lineJoin = "round";
+  if (annotation.lineStyle === "dashed" && tool !== "step" && tool !== "text")
+    context.setLineDash([annotation.lineWidth * 4, annotation.lineWidth * 3]);
   if (tool === "step") {
     context.font = annotationFont(annotation);
     context.textAlign = "center";
     context.textBaseline = "middle";
     if (annotation.stepStyle === "circled") {
-      const bounds = annotationBounds(annotation, context);
+      const bounds = stepNumberBounds(annotation, context);
       const outlineWidth = stepOutlineWidth(annotation.fontSize);
       context.lineWidth = outlineWidth;
       context.beginPath();
@@ -457,6 +532,18 @@ export function drawAnnotation(
       context.stroke();
     }
     context.fillText(stepLabel(annotation), start.x, start.y);
+    if (annotation.text.trim()) {
+      const description = stepDescriptionLayout(annotation, context);
+      if (description.width > 0) {
+        context.textAlign = description.align;
+        context.fillText(
+          description.text,
+          description.x,
+          start.y,
+          description.width,
+        );
+      }
+    }
   } else if (tool === "text") {
     context.font = annotationFont(annotation);
     context.textBaseline = "top";
