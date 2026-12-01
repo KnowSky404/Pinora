@@ -126,3 +126,42 @@ export const captureOutputActionOrder = [
   "save",
   "pin",
 ] as const satisfies readonly (keyof typeof captureActions)[];
+
+export type CaptureOutputAction = (typeof captureOutputActionOrder)[number];
+
+export function captureAnnotationStart(
+  action: CaptureAction | null | undefined,
+  preferences: AnnotationPreferences,
+):
+  | {
+      tool: Exclude<AnnotationTool, "move">;
+      menu: (typeof annotationMenuOrder)[number];
+      preference?: AnnotationPreferencePatch;
+    }
+  | undefined {
+  if (!action) return;
+  const option = captureAnnotationOption(action);
+  if (option) {
+    const tool = option.tool;
+    const menu =
+      tool === "text" || tool === "step"
+        ? tool
+        : tool === "blur" || tool === "mosaic"
+          ? "redact"
+          : "shape";
+    return {
+      tool,
+      menu,
+      preference: "preference" in option ? option.preference : undefined,
+    };
+  }
+  switch (action) {
+    case "shape":
+      return { tool: preferences.shape, menu: action };
+    case "redact":
+      return { tool: "mosaic", menu: action };
+    case "text":
+    case "step":
+      return { tool: action, menu: action };
+  }
+}

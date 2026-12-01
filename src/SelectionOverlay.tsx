@@ -11,16 +11,21 @@ import {
   type AnnotationPreferencePatch,
   type AnnotationPreferences,
 } from "./annotation";
-import type { SelectionBorder } from "./contracts";
+import type { ImageLayout, SelectionBorder } from "./contracts";
 import {
   CAPTURE_TOOLBAR_LENGTH,
   annotationMenuOrder,
+  captureAnnotationStart,
   captureOutputActionOrder,
-  captureActions,
   type CaptureAction,
 } from "./captureActions";
-import { IconButton } from "./IconButton";
-import { AnnotationMenu, AnnotationMenuButtons } from "./AnnotationMenu";
+import { AnnotationMenu } from "./AnnotationMenu";
+import {
+  AnnotationToolbarButtons,
+  CaptureToolbar,
+  nativeToolbarLength,
+  projectToolbarRect,
+} from "./CaptureToolbar";
 
 export interface Point {
   x: number;
@@ -48,6 +53,8 @@ interface Props {
   windows?: DesktopRect[];
   initialCursor: Point;
   detectElements?: (point: Point) => Promise<DesktopRect[]>;
+  getToolbarLayout?: (area: DesktopRect) => Promise<ImageLayout>;
+  toolbarLayoutReady?: boolean;
   onConfirm: (start: Point, end: Point, action?: CaptureAction) => void;
   onCancel: () => void;
   error?: string;
@@ -55,6 +62,7 @@ interface Props {
   annotationPreferences?: AnnotationPreferences;
   onPreferenceChange?: (patch: AnnotationPreferencePatch) => void;
   locked?: boolean;
+  handoffAction?: CaptureAction;
   dimmed?: boolean;
   pixelRatio?: number;
 }
@@ -113,6 +121,58 @@ function sameRect(a: DesktopRect, b: DesktopRect) {
   );
 }
 
+function fallbackToolbarLayout(
+  area: DesktopRect,
+  display: DesktopRect,
+  scale: number,
+  showMenu: boolean,
+  adjusting: boolean,
+): ImageLayout {
+  const width = Math.min(CAPTURE_TOOLBAR_LENGTH, display.width / scale);
+  const buttons =
+    annotationMenuOrder.length + captureOutputActionOrder.length + 4;
+  const buttonsPerRow = Math.max(1, Math.floor((width - 8) / 28));
+  const barHeight = Math.min(
+    (28 * Math.ceil(buttons / buttonsPerRow) + 8) * scale,
+    display.height,
+  );
+  const panelHeight = showMenu
+    ? Math.min(64 * scale, display.height - barHeight)
+    : 0;
+  const totalHeight = barHeight + panelHeight;
+  const gap = 6 * scale;
+  const roomBelow = display.y + display.height - area.y - area.height;
+  const roomAbove = area.y - display.y;
+  const below = roomBelow >= totalHeight + gap;
+  const above = !below && roomAbove >= totalHeight + gap;
+  const inset = adjusting && !below && !above ? resizeEdgeWidth * scale : 0;
+  const barWidth = width * scale;
+  const insetX = Math.min(inset, Math.max(0, (display.width - barWidth) / 2));
+  const barX = Math.max(
+    insetX,
+    Math.min(
+      area.x + area.width - display.x - barWidth - insetX,
+      display.width - barWidth - insetX,
+    ),
+  );
+  const barY = below
+    ? roomAbove + area.height + gap
+    : above
+      ? roomAbove - gap - barHeight
+      : Math.min(Math.max(0, roomAbove) + inset, display.height - totalHeight);
+  return {
+    window: [display.x, display.y, display.width, display.height],
+    image: [area.x - display.x, area.y - display.y, area.width, area.height],
+    toolbar: [barX, barY, barWidth, barHeight],
+    panel: [
+      barX,
+      above ? barY - panelHeight : barY + barHeight,
+      barWidth,
+      panelHeight,
+    ],
+  };
+}
+
 function resizeHitShift(
   start: number,
   size: number,
@@ -133,6 +193,8 @@ export function SelectionOverlay({
   windows = [],
   initialCursor,
   detectElements,
+  getToolbarLayout,
+  toolbarLayoutReady = true,
   onConfirm,
   onCancel,
   error,
@@ -140,6 +202,7 @@ export function SelectionOverlay({
   annotationPreferences = DEFAULT_ANNOTATION_PREFERENCES,
   onPreferenceChange,
   locked = false,
+  handoffAction,
   dimmed = false,
   pixelRatio,
 }: Props) {
@@ -159,6 +222,10 @@ export function SelectionOverlay({
   const [keyboardCursor, setKeyboardCursor] = useState(false);
   const keyboardCursorVisible = keyboardCursor && !locked && !state.adjusting;
   const [skipWindows, setSkipWindows] = useState(false);
+  const [nativeToolbar, setNativeToolbar] = useState<{
+    area: DesktopRect;
+    layout: ImageLayout | null;
+  } | null>(null);
   const [elements, setElements] = useState<{
     point: Point;
     updated: number;
@@ -227,10 +294,39 @@ export function SelectionOverlay({
           }),
         ) ?? displays.find((display) => containsPixels(selection, [display])))
       : undefined;
-  const defaultAnnotationMenu = annotationPreferences.defaultMenu;
-  const toolbarButtonCount =
-    annotationMenuOrder.length + captureOutputActionOrder.length + 3;
   const cssScale = pixelRatio ?? 1;
+  const handoffTool = handoffAction
+    ? captureAnnotationStart(handoffAction, annotationPreferences)
+    : undefined;
+  const menu = handoffTool?.menu ?? annotationPreferences.defaultMenu;
+  const menuPreferences = handoffTool?.preference
+    ? { ...annotationPreferences, ...handoffTool.preference }
+    : annotationPreferences;
+  const matchingToolbar =
+    selection && nativeToolbar && sameRect(selection, nativeToolbar.area)
+      ? nativeToolbar
+      : undefined;
+  const nativeLayout = matchingToolbar?.layout;
+  const canShowToolbar =
+    !getToolbarLayout ||
+    (state.adjusting && !state.dragging && matchingToolbar !== undefined);
+  const toolbarLayout =
+    selection &&
+    toolbarDisplay &&
+    canShowToolbar &&
+    (!locked || handoffAction) &&
+    !dimmed
+      ? (nativeLayout ??
+        fallbackToolbarLayout(
+          selection,
+          toolbarDisplay,
+          cssScale,
+          menu !== "none",
+          state.adjusting,
+        ))
+      : undefined;
+  const layoutStart = state.adjusting && !state.dragging ? state.anchor : null;
+  const layoutEnd = layoutStart ? state.cursor : null;
   const minimumHit = minimumResizeHitSize * cssScale;
   let shiftedHit: Point | undefined;
   if (
@@ -265,54 +361,6 @@ export function SelectionOverlay({
       ) / cssScale;
     if (x || y) shiftedHit = { x, y };
   }
-  // Only the step row needs extra space for an inline hex color field.
-  const preferredToolbarWidth =
-    defaultAnnotationMenu === "step" ? 432 : CAPTURE_TOOLBAR_LENGTH;
-  const toolbarWidth = Math.min(
-    preferredToolbarWidth,
-    (toolbarDisplay?.width ?? desktop.width) / cssScale,
-  );
-  // A row contains 26px buttons with 2px gaps and 10px of horizontal padding/borders.
-  const buttonsPerRow = Math.max(1, Math.floor((toolbarWidth - 8) / 28));
-  const toolbarHeight =
-    28 * Math.ceil(toolbarButtonCount / buttonsPerRow) +
-    8 +
-    (defaultAnnotationMenu !== "none"
-      ? toolbarWidth < preferredToolbarWidth
-        ? 36
-        : 28
-      : 0);
-  const toolbarOffset = toolbarHeight + 6;
-  const tooltipClearance = 34; // The 26px tooltip and its 8px gap.
-  const toolbarBelow =
-    selection &&
-    toolbarDisplay &&
-    toolbarDisplay.y + toolbarDisplay.height - selection.y - selection.height >=
-      toolbarOffset * cssScale;
-  let toolbarInsetX = 0;
-  let toolbarInsetY = 0;
-  if (
-    state.adjusting &&
-    selection &&
-    toolbarDisplay &&
-    !toolbarBelow &&
-    selection.y < toolbarDisplay.y + toolbarHeight * cssScale
-  ) {
-    const visibleWidth =
-      Math.min(
-        selection.x + selection.width,
-        toolbarDisplay.x + toolbarDisplay.width,
-      ) - Math.max(selection.x, toolbarDisplay.x);
-    const visibleHeight =
-      Math.min(
-        selection.y + selection.height,
-        toolbarDisplay.y + toolbarDisplay.height,
-      ) - Math.max(selection.y, toolbarDisplay.y);
-    if (visibleWidth / cssScale >= toolbarWidth + 2 * resizeEdgeWidth)
-      toolbarInsetX = resizeEdgeWidth;
-    if (visibleHeight / cssScale >= toolbarHeight + 2 * resizeEdgeWidth)
-      toolbarInsetY = resizeEdgeWidth;
-  }
   const helpDisplay =
     displays.find(
       (display) =>
@@ -334,6 +382,33 @@ export function SelectionOverlay({
         cancelAnimationFrame(pointerFrame.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (
+      !getToolbarLayout ||
+      !toolbarLayoutReady ||
+      !layoutStart ||
+      !layoutEnd ||
+      !valid
+    )
+      return;
+    let active = true;
+    const area = rect(layoutStart, layoutEnd);
+    void getToolbarLayout(area)
+      .then((layout) => {
+        if (active)
+          setNativeToolbar({
+            area,
+            layout: layout?.window && layout.toolbar ? layout : null,
+          });
+      })
+      .catch(() => {
+        if (active) setNativeToolbar({ area, layout: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, [getToolbarLayout, layoutStart, layoutEnd, toolbarLayoutReady, valid]);
 
   useEffect(() => {
     if (
@@ -874,6 +949,21 @@ export function SelectionOverlay({
             {error}
           </p>
         )}
+        {state.adjusting && !state.dragging && !locked && (
+          <div
+            className="selection-adjustments"
+            role="group"
+            aria-label="调整选区"
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            <button type="button" aria-label="重选" onClick={reselect}>
+              重选
+            </button>
+            <button type="button" aria-label="取消" onClick={cancel}>
+              取消
+            </button>
+          </div>
+        )}
       </div>
       {selection && !locked && (
         <div
@@ -924,101 +1014,99 @@ export function SelectionOverlay({
           )}
         </div>
       )}
-      {selection && toolbarDisplay && !locked && (
+      {toolbarLayout && (
         <div
-          className="selection-toolbar-anchor"
-          style={{
-            left: `${((toolbarDisplay.x - desktop.x) / desktop.width) * 100}%`,
-            top: `${((toolbarDisplay.y - desktop.y) / desktop.height) * 100}%`,
-            width: `${(toolbarDisplay.width / desktop.width) * 100}%`,
-            height: `${(toolbarDisplay.height / desktop.height) * 100}%`,
+          className="selection-toolbar"
+          data-fallback={!nativeLayout}
+          inert={locked}
+          onPointerDown={(event) => event.stopPropagation()}
+          onKeyDownCapture={(event) => {
+            if (
+              event.key !== "Enter" ||
+              event.defaultPrevented ||
+              event.nativeEvent.isComposing ||
+              // WebKit can clear isComposing on the IME confirmation key.
+              event.nativeEvent.keyCode === 229 ||
+              !(event.target instanceof HTMLInputElement)
+            )
+              return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) surface.current?.focus({ preventScroll: true });
           }}
         >
           <div
-            className="selection-toolbar image-toolbar"
-            role="toolbar"
-            aria-label="选区操作栏"
-            data-tooltip-above={
-              !toolbarBelow &&
-              !toolbarInsetY &&
-              selection.y - toolbarDisplay.y >=
-                (toolbarOffset + tooltipClearance) * cssScale
+            className={`image-controls ${toolbarLayout.vertical ? "vertical" : "horizontal"}`}
+            data-side={
+              toolbarLayout.vertical
+                ? toolbarLayout.toolbar[0] < toolbarLayout.image[0]
+                  ? "left"
+                  : "right"
+                : undefined
             }
-            onPointerDown={(event) => event.stopPropagation()}
-            onKeyDownCapture={(event) => {
-              if (
-                event.key !== "Enter" ||
-                event.defaultPrevented ||
-                event.nativeEvent.isComposing ||
-                // WebKit can clear isComposing on the IME confirmation key.
-                event.nativeEvent.keyCode === 229 ||
-                !(event.target instanceof HTMLInputElement)
-              )
-                return;
-              event.preventDefault();
-              event.stopPropagation();
-              if (!event.repeat)
-                surface.current?.focus({ preventScroll: true });
-            }}
-            style={
-              {
-                "--selection-toolbar-width": `min(${toolbarWidth}px, 100%)`,
-                left: `clamp(${toolbarInsetX}px, calc(${((selection.x + selection.width - toolbarDisplay.x) / toolbarDisplay.width) * 100}% - var(--selection-toolbar-width) - ${toolbarInsetX}px), calc(100% - var(--selection-toolbar-width) - ${toolbarInsetX}px))`,
-                top: toolbarInsetY
-                  ? `calc(max(0px, ${((selection.y - toolbarDisplay.y) / toolbarDisplay.height) * 100}%) + ${toolbarInsetY}px)`
-                  : toolbarBelow
-                    ? `calc(${((selection.y + selection.height - toolbarDisplay.y) / toolbarDisplay.height) * 100}% + 6px)`
-                    : `max(0px, calc(${((selection.y - toolbarDisplay.y) / toolbarDisplay.height) * 100}% - ${toolbarOffset}px))`,
-              } as CSSProperties
-            }
+            style={projectToolbarRect(
+              toolbarLayout,
+              toolbarLayout.toolbar,
+              [desktop.x, desktop.y],
+              cssScale,
+            )}
           >
-            <div className="selection-toolbar-row">
-              <AnnotationMenuButtons
-                expanded={defaultAnnotationMenu}
-                shape={annotationPreferences.shape}
+            <CaptureToolbar
+              annotationControls={
+                <div className="annotation-primary">
+                  <AnnotationToolbarButtons
+                    expanded={menu}
+                    pressed={handoffTool?.menu}
+                    shape={menuPreferences.shape}
+                    disabled={state.dragging}
+                    onPick={confirm}
+                    onMove={() => {
+                      surface.current?.focus({ preventScroll: true });
+                    }}
+                  />
+                </div>
+              }
+              availableLength={nativeToolbarLength(toolbarLayout)}
+              onOutput={confirm}
+              onComplete={() => confirm()}
+              disabled={state.dragging}
+            />
+          </div>
+          <div
+            className="image-options"
+            data-placement={
+              toolbarLayout.vertical
+                ? toolbarLayout.panel &&
+                  toolbarLayout.panel[0] < toolbarLayout.toolbar[0]
+                  ? "left"
+                  : "right"
+                : toolbarLayout.panel &&
+                    toolbarLayout.panel[1] < toolbarLayout.toolbar[1]
+                  ? "above"
+                  : "below"
+            }
+            style={projectToolbarRect(
+              toolbarLayout,
+              toolbarLayout.panel,
+              [desktop.x, desktop.y],
+              cssScale,
+            )}
+          >
+            <div className="annotation-settings-host">
+              <AnnotationMenu
+                menu={menu}
+                preferences={menuPreferences}
+                effect={handoffTool?.tool === "blur" ? "blur" : undefined}
                 disabled={state.dragging}
-                onPick={confirm}
-              />
-              {captureOutputActionOrder.map((action) => (
-                <IconButton
-                  key={action}
-                  {...captureActions[action]}
-                  disabled={state.dragging}
-                  onClick={() => confirm(action)}
-                />
-              ))}
-              <IconButton
-                label="完成截图"
-                className="primary"
-                path="m5 12 4 4L19 6"
-                disabled={state.dragging}
-                onClick={() => confirm()}
-              />
-              <IconButton
-                label="重选"
-                path="M9 4H4v5 M15 4h5v5 M20 15v5h-5 M4 15v5h5"
-                disabled={state.dragging}
-                onClick={reselect}
-              />
-              <IconButton
-                label="取消"
-                path="m6 6 12 12M18 6 6 18"
-                disabled={state.dragging}
-                onClick={cancel}
+                onPick={(option) => confirm(option.action)}
+                onStyleChange={
+                  onPreferenceChange &&
+                  ((_, patch) => {
+                    if (patch) onPreferenceChange(patch);
+                  })
+                }
               />
             </div>
-            <AnnotationMenu
-              menu={defaultAnnotationMenu}
-              preferences={annotationPreferences}
-              disabled={state.dragging}
-              onPick={(option) => confirm(option.action)}
-              onStyleChange={
-                onPreferenceChange &&
-                ((_, patch) => {
-                  if (patch) onPreferenceChange(patch);
-                })
-              }
-            />
           </div>
         </div>
       )}

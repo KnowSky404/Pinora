@@ -8,6 +8,15 @@ export interface Capture {
   pngBase64: string;
 }
 
+export interface ImageLayout {
+  window: number[];
+  image: number[];
+  toolbar: number[];
+  panel?: number[];
+  vertical?: boolean;
+  unitsPerPoint?: number;
+}
+
 export interface EditableSettings {
   shortcutEnabled: boolean;
   shortcut: string;

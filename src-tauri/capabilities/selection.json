@@ -1,10 +1,11 @@
 {
   "identifier": "selection",
-  "description": "The local selection window can initialize, inspect element bounds, adjust annotation styles, and complete its active selection.",
+  "description": "The local selection window can initialize, inspect element bounds, preview the editor toolbar layout, adjust annotation styles, and complete its active selection.",
   "windows": ["selection"],
   "permissions": [
     "allow-selection-init",
     "allow-selection-elements",
+    "allow-selection-toolbar-layout",
     "allow-selection-ready",
     "allow-selection-finish",
     "allow-selection-cleared",

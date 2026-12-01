@@ -1006,7 +1006,7 @@ it("opens a focused step description by default and commits each number and text
     "commit_annotations",
     expect.objectContaining({ document: { operations: operations() } }),
   );
-  expect(context.fillText).toHaveBeenCalledWith("保存", 91, 70, 20);
+  expect(context.fillText).toHaveBeenCalledWith("保存", 97, 70, 20);
 });
 
 it("keeps the number when a description is cancelled and lets an existing step be reopened", async () => {
@@ -1017,6 +1017,7 @@ it("keeps the number when a description is cancelled and lets an existing step b
   const input = host.querySelector("foreignObject")!;
   expect(Number(input.getAttribute("x"))).toBeLessThan(195);
   expect(input.querySelector("textarea")?.style.textAlign).toBe("right");
+  expect(host.querySelector("[data-step-connector]")).not.toBeNull();
   await text("取消这段说明");
   await act(async () =>
     input
@@ -1027,6 +1028,7 @@ it("keeps the number when a description is cancelled and lets an existing step b
   );
   const operations = () => currentAnnotations(editor.current!.history());
   expect(operations()).toMatchObject([{ stepNumber: 1, text: "" }]);
+  expect(host.querySelector("[data-step-connector]")).toBeNull();
   await act(async () => button("移动与选择").click());
   await pointer("dblclick", 195, 40);
   const description = "确认下一步操作".repeat(6);
@@ -1036,9 +1038,56 @@ it("keeps the number when a description is cancelled and lets an existing step b
     { stepNumber: 1, text: description, start: { x: 195, y: 40 } },
   ]);
   expect(context.fillText).toHaveBeenCalledWith("1", 195, 40);
-  expect(context.fillText).toHaveBeenCalledWith(description, 184, 40, 184);
+  expect(context.fillText).toHaveBeenCalledWith(description, 178, 40, 178);
   await act(async () => button("撤销标注").click());
   expect(operations()).toMatchObject([{ stepNumber: 1, text: "" }]);
+});
+
+it("places a connector and description below a step when neither horizontal side is wide enough", async () => {
+  vi.mocked(
+    context.measureText as CanvasRenderingContext2D["measureText"],
+  ).mockImplementation(
+    (value) =>
+      ({ width: value === "1" ? 196 : value.length * 10 }) as TextMetrics,
+  );
+  await render();
+  await act(async () => button("步骤标记").click());
+  await pointer("pointerdown", 100, 15);
+  await pointer("pointerup", 100, 15);
+  expect(document.activeElement).toBe(host.querySelector("textarea"));
+  const input = host.querySelector("foreignObject")!;
+  const connector = host.querySelector("[data-step-connector]")!;
+  const startY = Number(connector.getAttribute("y1"));
+  const endY = Number(connector.getAttribute("y2"));
+  const inputY = Number(input.getAttribute("y"));
+  expect(startY).toBeGreaterThan(15);
+  expect(endY).toBeGreaterThan(startY);
+  expect(inputY).toBeGreaterThan(endY);
+  expect(
+    Number(input.getAttribute("x")) + Number(input.getAttribute("width")) / 2,
+  ).toBe(100);
+  await text("确认位置");
+  await act(async () => editor.current!.flush());
+  expect(context.moveTo).toHaveBeenCalledWith(100, startY);
+  expect(context.lineTo).toHaveBeenCalledWith(100, endY);
+  expect(context.fillText).toHaveBeenCalledWith("1", 100, 15);
+  expect(context.fillText).toHaveBeenCalledWith(
+    "确认位置",
+    100,
+    inputY + Number(input.getAttribute("height")) / 2,
+    40,
+  );
+
+  await act(async () => button("移动与选择").click());
+  await pointer("pointerdown", 100, 15);
+  await pointer("pointermove", 100, 50);
+  await pointer("pointerup", 100, 50);
+  expect(currentAnnotations(editor.current!.history())).toMatchObject([
+    { text: "确认位置", start: { x: 100, y: 15 } },
+  ]);
+  expect(settings.querySelector('[role="alert"]')?.textContent).toContain(
+    "步骤说明放不进当前截图",
+  );
 });
 
 it("retains a number and explains when a narrow crop has no room for its description", async () => {
@@ -1047,8 +1096,8 @@ it("retains a number and explains when a narrow crop has no room for its descrip
   ).mockReturnValue({ width: 196 } as TextMetrics);
   await render();
   await act(async () => button("步骤标记").click());
-  await pointer("pointerdown", 100, 40);
-  await pointer("pointerup", 100, 40);
+  await pointer("pointerdown", 100, 50);
+  await pointer("pointerup", 100, 50);
   expect(host.querySelector("textarea")).toBeNull();
   expect(settings.querySelector('[role="alert"]')?.textContent).toContain(
     "步骤说明放不进当前截图",
@@ -1056,7 +1105,7 @@ it("retains a number and explains when a narrow crop has no room for its descrip
   const operations = currentAnnotations(editor.current!.history());
   expect(operations).toMatchObject([{ stepNumber: 1, text: "" }]);
   await act(async () => editor.current!.flush());
-  expect(context.fillText).toHaveBeenCalledWith("1", 100, 40);
+  expect(context.fillText).toHaveBeenCalledWith("1", 100, 50);
 });
 
 it("activates the default step menu on click and preserves numbering through undo, redo, and export", async () => {

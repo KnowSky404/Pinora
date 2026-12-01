@@ -183,36 +183,99 @@ export function stepDescriptionLayout(
   annotation: Annotation,
   context?: CanvasRenderingContext2D,
   imageWidth = context?.canvas?.width ?? Infinity,
+  imageHeight = context?.canvas?.height ?? Infinity,
 ) {
   const number = stepNumberBounds(annotation, context);
   const size = annotation.fontSize;
-  const gap = size / 4;
+  const gap = Math.max(8, size / 2);
+  const inset = gap / 5;
+  const { x: centerX, y: centerY } = annotation.start;
   const text = stepDescription(annotation.text);
-  let width = text.length * size;
+  let textWidth = text.length * size;
   if (context && text) {
     const alignment = context.textAlign;
     context.textAlign = "left";
     const metrics = context.measureText(text);
     context.textAlign = alignment;
-    width = Math.max(metrics.width, metrics.actualBoundingBoxRight ?? 0);
+    textWidth = Math.max(metrics.width, metrics.actualBoundingBoxRight ?? 0);
   }
   const right = number.x + number.width + gap;
   const left = number.x - gap;
   const rightSpace = Math.max(0, imageWidth - right);
   const leftSpace = Math.max(0, left);
-  const preferredWidth = Math.max(size * 2 + 2, width + size / 2 + 2);
+  const comfortableWidth = size * 2 + 2;
+  const preferredWidth = Math.max(comfortableWidth, textWidth + size / 2 + 2);
+  const minWidth = Math.max(2, size / 2);
+  const height = size * 1.2;
+  const inputHeight = Math.min(imageHeight, height + 4);
+  const connectorWidth = stepOutlineWidth(size);
+  const below = number.y + number.height + gap;
+  const above = number.y - gap;
+  const fitsBelow = imageHeight - below >= inputHeight;
+  const fitsAbove = above >= inputHeight;
+  if (
+    Math.max(rightSpace, leftSpace) < Math.min(imageWidth, comfortableWidth) &&
+    imageWidth >= minWidth &&
+    (fitsBelow || fitsAbove)
+  ) {
+    const inputWidth = Math.min(imageWidth, preferredWidth);
+    const inputX = Math.max(
+      0,
+      Math.min(centerX - inputWidth / 2, imageWidth - inputWidth),
+    );
+    const inputY = fitsBelow ? below : above - inputHeight;
+    const x = inputX + inputWidth / 2;
+    return {
+      number,
+      text,
+      x,
+      y: inputY + inputHeight / 2,
+      width: Math.min(textWidth, inputWidth),
+      height,
+      align: "center" as const,
+      input: { x: inputX, y: inputY, width: inputWidth, height: inputHeight },
+      connector: {
+        start: {
+          x: centerX,
+          y: fitsBelow ? number.y + number.height + inset : number.y - inset,
+        },
+        end: { x, y: fitsBelow ? below - inset : above + inset },
+        width: connectorWidth,
+      },
+      canEdit: true,
+    };
+  }
   const onLeft = rightSpace < preferredWidth && leftSpace > rightSpace;
   const space = onLeft ? leftSpace : rightSpace;
+  const x = onLeft ? left : right;
+  const inputWidth = Math.min(preferredWidth, space);
+  const inputY = Math.max(
+    0,
+    Math.min(centerY - inputHeight / 2, imageHeight - inputHeight),
+  );
   return {
     number,
     text,
-    x: onLeft ? left : right,
-    y: annotation.start.y - size * 0.6,
-    width: Math.min(width, space),
-    height: size * 1.2,
+    x,
+    y: inputY + inputHeight / 2,
+    width: Math.min(textWidth, space),
+    height,
     align: onLeft ? ("right" as const) : ("left" as const),
-    inputWidth: Math.min(preferredWidth, space),
-    canEdit: space >= Math.max(2, size / 2),
+    input: {
+      x: onLeft ? x - inputWidth : x,
+      y: inputY,
+      width: inputWidth,
+      height: inputHeight,
+    },
+    connector: {
+      start: {
+        x: onLeft ? number.x - inset : number.x + number.width + inset,
+        y: centerY,
+      },
+      end: { x: onLeft ? x + inset : x - inset, y: centerY },
+      width: connectorWidth,
+    },
+    canEdit: space >= minWidth,
   };
 }
 
@@ -225,17 +288,18 @@ export function annotationBounds(
     const description = stepDescriptionLayout(annotation, context);
     const { number } = description;
     if (!description.width) return number;
-    const x =
-      description.align === "right"
-        ? description.x - description.width
-        : number.x;
+    const textX =
+      description.x -
+      description.width * { left: 0, center: 0.5, right: 1 }[description.align];
+    const textY = description.y - description.height / 2;
+    const x = Math.min(number.x, textX);
+    const y = Math.min(number.y, textY);
     return {
-      ...number,
       x,
-      width:
-        description.align === "right"
-          ? number.x + number.width - x
-          : description.x + description.width - x,
+      y,
+      width: Math.max(number.x + number.width, textX + description.width) - x,
+      height:
+        Math.max(number.y + number.height, textY + description.height) - y,
     };
   }
   if (annotation.tool === "text") {
@@ -535,11 +599,17 @@ export function drawAnnotation(
     if (annotation.text.trim()) {
       const description = stepDescriptionLayout(annotation, context);
       if (description.width > 0) {
+        const { connector } = description;
+        context.lineWidth = connector.width;
+        context.beginPath();
+        context.moveTo(connector.start.x, connector.start.y);
+        context.lineTo(connector.end.x, connector.end.y);
+        context.stroke();
         context.textAlign = description.align;
         context.fillText(
           description.text,
           description.x,
-          start.y,
+          description.y,
           description.width,
         );
       }

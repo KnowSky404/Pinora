@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type {
   Annotation,
   AnnotationPreferences,
@@ -16,6 +15,17 @@ import { IconButton } from "./IconButton";
 
 type Menu = AnnotationPreferences["defaultMenu"];
 type Category = (typeof annotationMenuOrder)[number];
+type RedactionStyle = {
+  maskShape: NonNullable<Annotation["maskShape"]>;
+  blockSize: number;
+};
+export const DEFAULT_REDACTION_STYLE = {
+  maskShape: "rectangle",
+  blockSize: 12,
+  color: "#ed3434",
+  lineWidth: 3,
+} as const;
+
 type Styles = Pick<
   Annotation,
   | "color"
@@ -68,7 +78,7 @@ export function AnnotationMenu({
   nativeColorPicker,
   onPick,
   onStyleChange,
-  extraSettings,
+  redaction,
   error,
 }: {
   menu: Menu;
@@ -80,11 +90,16 @@ export function AnnotationMenu({
   nativeColorPicker?: boolean;
   onPick: (option: CaptureAnnotationOption) => void;
   onStyleChange?: Parameters<typeof AnnotationStyleControls>[0]["onChange"];
-  extraSettings?: ReactNode;
+  redaction?: RedactionStyle & {
+    onChange: (patch: Partial<RedactionStyle>) => void;
+  };
   error?: string;
 }) {
   if (menu === "none" && !error) return null;
   const step = menu === "step";
+  const redact = menu === "redact";
+  const redactionDisabled = disabled || !redaction;
+  const { maskShape, blockSize } = redaction ?? DEFAULT_REDACTION_STYLE;
   const fontStyle =
     style?.fontStyle ??
     (step ? (preferences.stepFontStyle ?? "normal") : preferences.fontStyle);
@@ -124,7 +139,7 @@ export function AnnotationMenu({
           ))}
         </div>
       )}
-      {menu !== "none" && (menu !== "redact" || extraSettings) && (
+      {menu !== "none" && (
         <AnnotationStyleControls
           menu={menu}
           nativeColorPicker={nativeColorPicker}
@@ -134,9 +149,14 @@ export function AnnotationMenu({
               ? preferences.stepColor
               : menu === "text"
                 ? preferences.textColor
-                : preferences.shapeColor)
+                : redact
+                  ? DEFAULT_REDACTION_STYLE.color
+                  : preferences.shapeColor)
           }
-          lineWidth={style?.lineWidth ?? preferences.lineWidth}
+          lineWidth={
+            style?.lineWidth ??
+            (redact ? DEFAULT_REDACTION_STYLE.lineWidth : preferences.lineWidth)
+          }
           lineStyle={style?.lineStyle ?? preferences.lineStyle}
           fontFamily={
             style?.fontFamily ??
@@ -147,10 +167,49 @@ export function AnnotationMenu({
             (step ? preferences.stepFontSize : preferences.fontSize)
           }
           fontStyle={fontStyle}
-          disabled={disabled || !onStyleChange}
+          disabled={disabled || !onStyleChange || (redact && !redaction)}
           onChange={(update, preference) => onStyleChange?.(update, preference)}
         >
-          {extraSettings}
+          {redact && (
+            <>
+              <div
+                className="annotation-tools"
+                role="group"
+                aria-label="打码选区形状"
+              >
+                {shapeOptions.map(([value, label, path]) =>
+                  value === "rectangle" || value === "ellipse" ? (
+                    <IconButton
+                      key={value}
+                      label={`打码${label}`}
+                      path={path}
+                      disabled={redactionDisabled}
+                      aria-pressed={maskShape === value}
+                      onClick={() => redaction?.onChange({ maskShape: value })}
+                    />
+                  ) : null,
+                )}
+              </div>
+              <label title="强度">
+                <input
+                  type="number"
+                  aria-label={effect === "blur" ? "模糊半径" : "马赛克块大小"}
+                  min={2}
+                  max={128}
+                  value={blockSize}
+                  disabled={redactionDisabled}
+                  onChange={(event) =>
+                    redaction?.onChange({
+                      blockSize: Math.max(
+                        2,
+                        Math.min(128, Number(event.target.value) || 2),
+                      ),
+                    })
+                  }
+                />
+              </label>
+            </>
+          )}
         </AnnotationStyleControls>
       )}
       {error && (

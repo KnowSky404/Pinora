@@ -59,6 +59,14 @@ it("queries elements only after native readiness and isolates late responses acr
               { x: 110, y: 110, width: 20, height: 20 },
               desktop,
             ]);
+      if (command === "selection_toolbar_layout")
+        return Promise.resolve({
+          window: [10, 110, 380, 120],
+          image: [100, 0, 20, 20],
+          toolbar: [0, 26, 380, 36],
+          panel: [0, 62, 380, 58],
+          unitsPerPoint: 1,
+        });
       return Promise.resolve();
     },
   );
@@ -103,6 +111,14 @@ it("queries elements only after native readiness and isolates late responses acr
       "selection_finish",
       expect.anything(),
     );
+    expect(native.invoke).toHaveBeenCalledWith("selection_toolbar_layout", {
+      sessionId: 18,
+      area: { x: 110, y: 110, width: 20, height: 20 },
+    });
+    expect(
+      container.querySelector<HTMLElement>(".selection-toolbar .image-controls")
+        ?.style.top,
+    ).toBe("136px");
     await act(async () =>
       container
         .querySelector<HTMLButtonElement>(".selection-toolbar .primary")!
@@ -131,7 +147,7 @@ it.each([
   ["椭圆", "ellipse", "shape", "形状选项"],
   ["粗体", "text-bold", "text", "文字选项"],
   ["A B C", "step-uppercase", "step", "步骤标记选项"],
-  ["完成截图", undefined, "shape", "形状选项"],
+  ["完成", undefined, "shape", "形状选项"],
 ])("submits range once for %s", async (label, action, value, menu) => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     value: true,
@@ -344,9 +360,21 @@ it.each([
   expect(container.querySelector<HTMLElement>(".selection-help")?.hidden).toBe(
     true,
   );
-  expect(container.querySelector(".selection-toolbar")).toBeNull();
   if (action) {
+    expect(container.querySelector(".selection-toolbar[inert]")).not.toBeNull();
+    expect(container.querySelector('[aria-label="完成"]')).toHaveProperty(
+      "disabled",
+      false,
+    );
+    expect(
+      container
+        .querySelector(
+          ".selection-toolbar .annotation-primary [aria-pressed=true]",
+        )
+        ?.getAttribute("aria-expanded"),
+    ).toBe("true");
     await act(async () => publish({ payload: { dim: true } }));
+    expect(container.querySelector(".selection-toolbar")).toBeNull();
     expect(
       container.querySelector(".selection-mask path")?.getAttribute("d"),
     ).toBe("M0 0H4V1H0Z");
@@ -354,6 +382,7 @@ it.each([
       "first",
     );
   } else {
+    expect(container.querySelector(".selection-toolbar")).toBeNull();
     await act(async () =>
       publish({ payload: { clearToken: "31", completing: true } }),
     );
