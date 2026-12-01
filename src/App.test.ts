@@ -615,7 +615,10 @@ describe("about and support", () => {
     await act(async () => root.render(createElement(App)));
     expect(container.textContent).toContain(`本地优先 · ${APP_VERSION}`);
     await act(async () => button("关于").click());
-    expect(container.textContent).toContain(`技术预览 ${APP_VERSION}`);
+    const about = button("打开日志目录").closest("section");
+    expect(about?.querySelector("h2")?.textContent).toBe(
+      `Pinora · ${APP_VERSION.includes("-") ? "技术预览 " : ""}${APP_VERSION}`,
+    );
     await act(async () => button("打开日志目录").click());
     expect(desktop.invoke).toHaveBeenCalledWith("open_logs_directory");
   });
