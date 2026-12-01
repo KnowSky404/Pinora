@@ -1,0 +1,127 @@
+import type { CSSProperties, ReactNode } from "react";
+import { AnnotationMenuButtons } from "./AnnotationMenu";
+import {
+  captureActions,
+  captureOutputActionOrder,
+  type CaptureOutputAction,
+} from "./captureActions";
+import { IconButton } from "./IconButton";
+import type { ImageLayout } from "./contracts";
+
+export function projectToolbarRect(
+  layout: ImageLayout,
+  rect: number[] | undefined,
+  origin: readonly [number, number],
+  scale: number,
+): CSSProperties | undefined {
+  if (!rect) return;
+  const units = layout.unitsPerPoint ?? scale;
+  return {
+    position: "absolute",
+    left: (layout.window[0] + rect[0] - origin[0]) / scale,
+    top: (layout.window[1] + rect[1] - origin[1]) / scale,
+    width: rect[2] / units,
+    height: rect[3] / units,
+    ...(units !== scale && {
+      transform: `scale(${units / scale})`,
+      transformOrigin: "top left",
+    }),
+  };
+}
+
+export function nativeToolbarLength(layout: ImageLayout | null | undefined) {
+  if (layout?.unitsPerPoint)
+    return layout.toolbar[layout.vertical ? 3 : 2] / layout.unitsPerPoint;
+}
+
+export function AnnotationToolbarButtons({
+  onMove,
+  onUndo,
+  onRedo,
+  ...menu
+}: Parameters<typeof AnnotationMenuButtons>[0] & {
+  onMove?: () => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
+}) {
+  return (
+    <>
+      <IconButton
+        label="移动与选择"
+        path="m12 2 3 3h-2v6h6V9l3 3-3 3v-2h-6v6h2l-3 3-3-3h2v-6H5v2l-3-3 3-3v2h6V5H9z"
+        disabled={menu.disabled || !onMove}
+        aria-pressed={!menu.pressed || menu.pressed === "none"}
+        onClick={onMove}
+      />
+      <AnnotationMenuButtons {...menu} />
+      <IconButton
+        label="撤销标注"
+        path="M8 4 3 9l5 5 M3 9h10a7 7 0 0 1 0 14"
+        disabled={menu.disabled || !onUndo}
+        onClick={onUndo}
+      />
+      <IconButton
+        label="重做标注"
+        path="m16 4 5 5-5 5 M21 9H11a7 7 0 0 0 0 14"
+        disabled={menu.disabled || !onRedo}
+        onClick={onRedo}
+      />
+    </>
+  );
+}
+
+export function CaptureToolbar({
+  annotationControls,
+  extraControls,
+  onOutput,
+  onComplete,
+  disabled,
+  outputDisabled = false,
+  availableLength,
+  className,
+}: {
+  annotationControls: ReactNode;
+  extraControls?: ReactNode;
+  onOutput: (action: CaptureOutputAction) => void;
+  onComplete: () => void;
+  disabled: boolean;
+  outputDisabled?: boolean;
+  availableLength?: number;
+  className?: string;
+}) {
+  return (
+    <div
+      className={className ? `image-toolbar ${className}` : "image-toolbar"}
+      role="toolbar"
+      aria-label="截图操作栏"
+      aria-busy={disabled}
+      data-density={
+        availableLength === undefined
+          ? undefined
+          : availableLength <= 333
+            ? "scroll"
+            : availableLength <= 371
+              ? "compact"
+              : "regular"
+      }
+    >
+      {annotationControls}
+      {extraControls}
+      {captureOutputActionOrder.map((action) => (
+        <IconButton
+          key={action}
+          {...captureActions[action]}
+          disabled={disabled || outputDisabled}
+          onClick={() => onOutput(action)}
+        />
+      ))}
+      <IconButton
+        label="完成"
+        className="primary"
+        path="m5 12 4 4L19 6"
+        disabled={disabled}
+        onClick={onComplete}
+      />
+    </div>
+  );
+}

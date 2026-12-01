@@ -72,6 +72,23 @@ pub struct ImageWindows {
     editor_layout: Mutex<Option<EditorLayout>>,
 }
 
+impl ImageWindows {
+    fn pending_editor_action(
+        &self,
+        generation: Option<u64>,
+    ) -> Result<Option<CaptureAction>, String> {
+        if generation.is_none_or(|generation| {
+            generation == 0 || self.editor_pending.load(Ordering::Acquire) != generation
+        }) {
+            return Ok(None);
+        }
+        self.initial_action
+            .lock()
+            .map(|action| *action)
+            .map_err(|_| "Editor action unavailable".into())
+    }
+}
+
 #[derive(Clone)]
 pub struct EditorAnnotationHandoff {
     pub preferences: Option<pinora_core::annotation_preferences::AnnotationPreferences>,
@@ -85,6 +102,8 @@ pub struct ImageResponse {
     image: Option<CaptureResponse>,
     image_id: Option<String>,
     layout: Option<EditorLayout>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    initial_action: Option<CaptureAction>,
     error: Option<String>,
     border: crate::settings::SelectionBorder,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -428,6 +447,43 @@ fn editor_monitor(monitors: &[tauri::Monitor], area: Rect) -> Option<&tauri::Mon
         .map(|(monitor, _)| monitor)
 }
 
+fn placement_monitor(app: &AppHandle, area: Option<Rect>) -> Result<tauri::Monitor, String> {
+    let anchor = app
+        .get_webview_window("main")
+        .ok_or("Main window unavailable")?;
+    if let Some(area) = area {
+        let monitors = anchor
+            .available_monitors()
+            .map_err(|error| error.to_string())?;
+        if let Some(monitor) = editor_monitor(&monitors, area) {
+            return Ok(monitor.clone());
+        }
+    }
+    anchor
+        .current_monitor()
+        .map_err(|error| error.to_string())?
+        .or(anchor
+            .primary_monitor()
+            .map_err(|error| error.to_string())?)
+        .ok_or_else(|| "Monitor unavailable".to_owned())
+}
+
+fn editor_units_per_point(monitor: &tauri::Monitor) -> f64 {
+    if cfg!(target_os = "windows") {
+        monitor.scale_factor()
+    } else {
+        1.0
+    }
+}
+
+pub(crate) fn region_editor_layout(app: &AppHandle, area: Rect) -> Result<EditorLayout, String> {
+    let monitor = placement_monitor(app, Some(area))?;
+    let units = editor_units_per_point(&monitor);
+    let mut layout = editor_layout(area, editor_work_bounds(&monitor), units);
+    layout.units_per_point = Some(units);
+    Ok(layout)
+}
+
 fn place_editor_layout(window: &WebviewWindow, layout: EditorLayout) -> Result<(), String> {
     let [x, y, width, height] = layout.window;
     if cfg!(target_os = "windows") {
@@ -457,43 +513,26 @@ fn place(
     editor: bool,
     bounds: Option<Rect>,
 ) -> Result<(), String> {
-    let anchor = app
-        .get_webview_window("main")
-        .ok_or("Main window unavailable")?;
-    let monitor = anchor
-        .current_monitor()
-        .map_err(|error| error.to_string())?
-        .or(anchor
-            .primary_monitor()
-            .map_err(|error| error.to_string())?)
-        .ok_or("Monitor unavailable")?;
+    if let (true, Some(area)) = (editor, bounds) {
+        let layout = region_editor_layout(app, area)?;
+        return place_editor_layout(window, layout);
+    }
+    let monitor = placement_monitor(app, None)?;
     if editor {
-        let monitors = anchor
-            .available_monitors()
-            .map_err(|error| error.to_string())?;
-        let monitor = bounds
-            .and_then(|area| editor_monitor(&monitors, area))
-            .unwrap_or(&monitor);
-        let work = editor_work_bounds(monitor);
-        let units = if cfg!(target_os = "windows") {
-            monitor.scale_factor()
-        } else {
-            1.0
+        let work = editor_work_bounds(&monitor);
+        let units = editor_units_per_point(&monitor);
+        let size = image_size(
+            [image.width, image.height],
+            [work[2] / units, work[3] / units],
+            monitor.scale_factor(),
+            true,
+        );
+        let area = Rect {
+            x: (work[0] + (work[2] - size[0] * units) / 2.0).round() as i64,
+            y: (work[1] + (work[3] - size[1] * units) / 2.0).round() as i64,
+            width: (size[0] * units).round().max(1.0) as u32,
+            height: ((size[1] - 104.0) * units).round().max(1.0) as u32,
         };
-        let area = bounds.unwrap_or_else(|| {
-            let size = image_size(
-                [image.width, image.height],
-                [work[2] / units, work[3] / units],
-                monitor.scale_factor(),
-                true,
-            );
-            Rect {
-                x: (work[0] + (work[2] - size[0] * units) / 2.0).round() as i64,
-                y: (work[1] + (work[3] - size[1] * units) / 2.0).round() as i64,
-                width: (size[0] * units).round().max(1.0) as u32,
-                height: ((size[1] - 104.0) * units).round().max(1.0) as u32,
-            }
-        });
         return place_editor_layout(window, editor_layout(area, work, units));
     }
     if let Some(area) = bounds {
@@ -987,6 +1026,7 @@ fn image_only_layout(size: [u32; 2], scale: f64) -> EditorLayout {
         toolbar: [0.0; 4],
         panel: [0.0; 4],
         vertical: false,
+        units_per_point: None,
     }
 }
 
@@ -1216,7 +1256,11 @@ pub async fn image_init(
         let (preferences, warning) = handoff
             .map(|handoff| (handoff.preferences, Some(handoff.warning)))
             .unwrap_or_default();
+        // The capture gate keeps the response and its initial action on the same generation.
         Ok(Some(ImageResponse {
+            initial_action: window
+                .state::<ImageWindows>()
+                .pending_editor_action(generation)?,
             border: crate::settings::selection_border(window.app_handle())?,
             pin_border: if window.label().starts_with("pin-") {
                 Some(crate::settings::pin_border(window.app_handle())?)
@@ -1520,8 +1564,28 @@ fn validate_editor_generation(generation: u64, image_id: Option<&str>) -> Result
 mod tests {
     use super::{
         reserve_editor_response, settle_editor_view, validate_editor_generation,
-        watchdog_should_restore, EditorRetirement, ImageWindows, Ordering,
+        watchdog_should_restore, CaptureAction, EditorRetirement, ImageWindows, Ordering,
     };
+
+    #[test]
+    fn initial_action_can_be_read_before_focus_without_consuming_it() {
+        let windows = ImageWindows::default();
+        assert_eq!(windows.pending_editor_action(Some(0)).unwrap(), None);
+        *windows.initial_action.lock().unwrap() = Some(CaptureAction::Step);
+        windows.editor_pending.store(2, Ordering::Release);
+        assert_eq!(windows.pending_editor_action(None).unwrap(), None);
+        assert_eq!(windows.pending_editor_action(Some(1)).unwrap(), None);
+        assert_eq!(
+            windows.pending_editor_action(Some(2)).unwrap(),
+            Some(CaptureAction::Step)
+        );
+        assert_eq!(
+            windows.initial_action.lock().unwrap().take(),
+            Some(CaptureAction::Step)
+        );
+        windows.editor_pending.store(0, Ordering::Release);
+        assert_eq!(windows.pending_editor_action(Some(2)).unwrap(), None);
+    }
 
     #[test]
     fn pending_editor_preserves_peak_until_the_response_is_consumed() {

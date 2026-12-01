@@ -13,7 +13,8 @@ pub struct Point {
     pub y: i64,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Rect {
     pub x: i64,
     pub y: i64,
@@ -31,6 +32,29 @@ impl Rect {
                 .y
                 .checked_sub(self.y)
                 .is_some_and(|y| y >= 0 && y < i64::from(self.height))
+    }
+
+    pub fn contains_rect(self, area: Self) -> bool {
+        if area.width == 0
+            || area.height == 0
+            || !self.contains(Point {
+                x: area.x,
+                y: area.y,
+            })
+        {
+            return false;
+        }
+        let Some((last_x, last_y)) = area
+            .x
+            .checked_add(i64::from(area.width) - 1)
+            .zip(area.y.checked_add(i64::from(area.height) - 1))
+        else {
+            return false;
+        };
+        self.contains(Point {
+            x: last_x,
+            y: last_y,
+        })
     }
 
     pub fn intersection(self, other: Self) -> Option<Self> {
@@ -486,6 +510,51 @@ mod tests {
             element_windows: Vec::new(),
             initial_cursor: Point { x: 0, y: 0 },
         }
+    }
+
+    #[test]
+    fn toolbar_layout_bounds_require_a_live_session_and_a_nonempty_area_inside_it() {
+        let broker = SelectionBroker::default();
+        let (id, _events) = broker.start(info()).unwrap();
+        let desktop = broker.bounds(id).unwrap();
+        assert!(broker.bounds(id.wrapping_add(1)).is_err());
+        assert!(desktop.contains_rect(desktop));
+        assert!(desktop.contains_rect(Rect {
+            x: 0,
+            width: 1,
+            ..desktop
+        }));
+        for invalid in [
+            Rect {
+                x: desktop.x - 1,
+                ..desktop
+            },
+            Rect {
+                width: desktop.width + 1,
+                ..desktop
+            },
+            Rect {
+                height: 0,
+                ..desktop
+            },
+            Rect {
+                x: i64::MAX,
+                ..desktop
+            },
+        ] {
+            assert!(!desktop.contains_rect(invalid));
+        }
+        let at_limit = Rect {
+            x: i64::MAX,
+            width: 1,
+            ..desktop
+        };
+        assert!(!at_limit.contains_rect(Rect {
+            width: 2,
+            ..at_limit
+        }));
+        broker.finish(id, None, None).unwrap();
+        assert!(broker.bounds(id).is_err());
     }
 
     #[test]

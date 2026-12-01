@@ -10,9 +10,13 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { IconButton } from "./IconButton";
-import { shapeOptions, type CaptureAnnotationOption } from "./captureActions";
-import { AnnotationMenu, AnnotationMenuButtons } from "./AnnotationMenu";
+import {
+  captureAnnotationStart,
+  type CaptureAction,
+  type CaptureAnnotationOption,
+} from "./captureActions";
+import { AnnotationMenu, DEFAULT_REDACTION_STYLE } from "./AnnotationMenu";
+import { AnnotationToolbarButtons } from "./CaptureToolbar";
 import {
   addAnnotation,
   annotationBounds,
@@ -87,6 +91,7 @@ export const AnnotationEditor = forwardRef<
     settingsControls?: HTMLElement | null;
     initialDocument?: AnnotationDocument;
     initialHistory?: AnnotationHistory;
+    incomingAction?: CaptureAction;
     preferences?: AnnotationPreferences;
     onPreferencesChange?: (update: AnnotationPreferencePatch) => void;
     onRequestOpen?: () => Promise<void>;
@@ -101,6 +106,7 @@ export const AnnotationEditor = forwardRef<
     settingsControls,
     initialDocument,
     initialHistory,
+    incomingAction,
     preferences: initialPreferences = DEFAULT_ANNOTATION_PREFERENCES,
     onPreferencesChange,
     onRequestOpen,
@@ -121,12 +127,18 @@ export const AnnotationEditor = forwardRef<
     });
   const [effect, setEffect] = useState<"mosaic" | "blur">("mosaic");
   const [effectShape, setEffectShape] = useState<"rectangle" | "ellipse">(
-    "rectangle",
+    DEFAULT_REDACTION_STYLE.maskShape,
   );
   const [effectPreview, setEffectPreview] = useState<Annotation | null>(null);
-  const [effectColor, setEffectColor] = useState("#ed3434");
-  const [effectLineWidth, setEffectLineWidth] = useState(3);
-  const [blockSize, setBlockSize] = useState(12);
+  const [effectColor, setEffectColor] = useState<string>(
+    DEFAULT_REDACTION_STYLE.color,
+  );
+  const [effectLineWidth, setEffectLineWidth] = useState<number>(
+    DEFAULT_REDACTION_STYLE.lineWidth,
+  );
+  const [blockSize, setBlockSize] = useState<number>(
+    DEFAULT_REDACTION_STYLE.blockSize,
+  );
   const [history, setHistory] = useState<AnnotationHistory>(
     () =>
       initialHistory ??
@@ -148,7 +160,13 @@ export const AnnotationEditor = forwardRef<
   const committed = useRef(JSON.stringify(initialDocument?.operations ?? []));
   const session = useRef<Promise<void> | null>(null);
   const operations = currentAnnotations(history);
-  const preferences = preferenceState.value;
+  const incoming = captureAnnotationStart(
+    incomingAction,
+    preferenceState.value,
+  );
+  const preferences = incoming?.preference
+    ? { ...preferenceState.value, ...incoming.preference }
+    : preferenceState.value;
   const defaultTool = {
     shape: preferences.shape,
     text: "text",
@@ -156,7 +174,8 @@ export const AnnotationEditor = forwardRef<
     redact: effect,
     none: "move",
   } as const;
-  const tool = chosenTool ?? defaultTool[preferences.defaultMenu];
+  const tool =
+    chosenTool ?? incoming?.tool ?? defaultTool[preferences.defaultMenu];
   // An expanded default menu leaves native image dragging available.
   const activeTool = open ? (chosenTool ?? "move") : "move";
   const visible = operations.length > 0 || activeTool !== "move";
@@ -207,7 +226,8 @@ export const AnnotationEditor = forwardRef<
         : effectActive
           ? "redact"
           : "none";
-  const pressedMenu = activeTool === tool ? menu : "none";
+  const pressedMenu =
+    (chosenTool ?? incoming?.tool ?? activeTool) === tool ? menu : "none";
 
   const begin = () => {
     if (!session.current) {
@@ -291,7 +311,12 @@ export const AnnotationEditor = forwardRef<
       annotation,
       canvas.current?.getContext("2d") ?? undefined,
       image.width,
+      image.height,
     );
+  const fitsStepDescription = (annotation: Annotation) =>
+    annotation.tool !== "step" ||
+    !annotation.text.trim() ||
+    descriptionLayout(annotation).canEdit;
   const openText = (annotation: Annotation, index: number | null = null) => {
     if (annotation.tool === "step" && !descriptionLayout(annotation).canEdit)
       return false;
@@ -382,7 +407,7 @@ export const AnnotationEditor = forwardRef<
       y: shiftInto(annotation.start.y, bounds.y, bounds.height, image.height),
     };
     const fitted = { ...annotation, start: point, end: point };
-    if (fitted.text.trim() && !descriptionLayout(fitted).canEdit)
+    if (!fitsStepDescription(fitted))
       throw new Error(STEP_DESCRIPTION_SPACE_ERROR);
     return fitted;
   };
@@ -618,16 +643,7 @@ export const AnnotationEditor = forwardRef<
       ? descriptionLayout(textEdit.annotation)
       : null;
   const editInputBounds = (annotation: Annotation) => {
-    if (inlineStep) {
-      const { x, y, align, inputWidth: width } = inlineStep;
-      const height = Math.min(image.height, inlineStep.height + 4);
-      return {
-        x: align === "right" ? x - width : x,
-        y: Math.max(0, Math.min(y, image.height - height)),
-        width,
-        height,
-      };
-    }
+    if (inlineStep) return inlineStep.input;
     const context = canvas.current?.getContext("2d") ?? undefined;
     return {
       x: annotation.start.x,
@@ -755,7 +771,7 @@ export const AnnotationEditor = forwardRef<
             return;
           try {
             const end = point(event);
-            draft.current =
+            const updated =
               current.index === null
                 ? { ...current.original, end }
                 : moveAnnotation(
@@ -765,6 +781,9 @@ export const AnnotationEditor = forwardRef<
                     image.height,
                     canvas.current?.getContext("2d") ?? undefined,
                   );
+            draft.current = fitsStepDescription(updated)
+              ? updated
+              : current.original;
             schedulePaint();
           } catch (cause) {
             setError(String(cause));
@@ -796,6 +815,8 @@ export const AnnotationEditor = forwardRef<
               event.currentTarget.releasePointerCapture(event.pointerId);
             await current.authorization;
             if (gesture.current !== current) return;
+            if (!fitsStepDescription(annotation))
+              throw new Error(STEP_DESCRIPTION_SPACE_ERROR);
             if (
               newStep ||
               Math.hypot(end.x - current.start.x, end.y - current.start.y) >= 1
@@ -924,6 +945,19 @@ export const AnnotationEditor = forwardRef<
                 <rect {...outline} {...bounds} />
               );
             })()}
+          {inlineStep && textEdit && (
+            <line
+              aria-hidden="true"
+              data-step-connector=""
+              x1={inlineStep.connector.start.x}
+              y1={inlineStep.connector.start.y}
+              x2={inlineStep.connector.end.x}
+              y2={inlineStep.connector.end.y}
+              stroke={textEdit.annotation.color}
+              strokeWidth={inlineStep.connector.width}
+              strokeLinecap="round"
+            />
+          )}
           {textEdit && (
             <foreignObject
               {...editInputBounds(textEdit.annotation)}
@@ -1002,65 +1036,57 @@ export const AnnotationEditor = forwardRef<
       {controls &&
         open &&
         createPortal(
-          <>
-            <IconButton
-              label="移动与选择"
-              path="m12 2 3 3h-2v6h6V9l3 3-3 3v-2h-6v6h2l-3 3-3-3h2v-6H5v2l-3-3 3-3v2h6V5H9z"
-              disabled={busy}
-              aria-pressed={activeTool === "move"}
-              onClick={() => {
-                finishText();
-                setTool("move");
-                setSelected(null);
-              }}
-            />
-            <AnnotationMenuButtons
-              expanded={menu}
-              pressed={pressedMenu}
-              shape={shapeActive ? tool : preferences.shape}
-              disabled={busy}
-              onPick={(category) =>
-                activate(
-                  pressedMenu === category
-                    ? "move"
-                    : category === "redact"
-                      ? effect
-                      : category,
-                )
-              }
-            />
-            <IconButton
-              label="撤销标注"
-              path="M8 4 3 9l5 5 M3 9h10a7 7 0 0 1 0 14"
-              disabled={busy || (history.position === 0 && !pendingStep)}
-              onClick={() => {
-                if (
-                  textEditRef.current?.annotation.tool === "step" &&
-                  textEditRef.current.index === null
-                )
-                  finishText();
-                else cancelText();
-                const current = historyRef.current;
-                if (textEditRef.current || current.position === 0) return;
-                setSelected(null);
-                changeHistory({ ...current, position: current.position - 1 });
-              }}
-            />
-            <IconButton
-              label="重做标注"
-              path="m16 4 5 5-5 5 M21 9H11a7 7 0 0 0 0 14"
-              disabled={
-                busy ||
-                history.position === history.snapshots.length - 1 ||
-                pendingStep
-              }
-              onClick={() => {
-                cancelText();
-                setSelected(null);
-                changeHistory({ ...history, position: history.position + 1 });
-              }}
-            />
-          </>,
+          <AnnotationToolbarButtons
+            expanded={menu}
+            pressed={pressedMenu}
+            shape={shapeActive ? tool : preferences.shape}
+            disabled={busy}
+            onMove={() => {
+              finishText();
+              setTool("move");
+              setSelected(null);
+            }}
+            onPick={(category) =>
+              activate(
+                pressedMenu === category
+                  ? "move"
+                  : category === "redact"
+                    ? effect
+                    : category,
+              )
+            }
+            onUndo={
+              history.position > 0 || pendingStep
+                ? () => {
+                    if (
+                      textEditRef.current?.annotation.tool === "step" &&
+                      textEditRef.current.index === null
+                    )
+                      finishText();
+                    else cancelText();
+                    const current = historyRef.current;
+                    if (textEditRef.current || current.position === 0) return;
+                    setSelected(null);
+                    changeHistory({
+                      ...current,
+                      position: current.position - 1,
+                    });
+                  }
+                : undefined
+            }
+            onRedo={
+              history.position < history.snapshots.length - 1 && !pendingStep
+                ? () => {
+                    cancelText();
+                    setSelected(null);
+                    changeHistory({
+                      ...history,
+                      position: history.position + 1,
+                    });
+                  }
+                : undefined
+            }
+          />,
           controls,
         )}
       {settings &&
@@ -1091,56 +1117,20 @@ export const AnnotationEditor = forwardRef<
               }
               updateStyle(update, preference);
             }}
-            extraSettings={
-              effectActive && (
-                <>
-                  <div
-                    className="annotation-tools"
-                    role="group"
-                    aria-label="打码选区形状"
-                  >
-                    {shapeOptions
-                      .filter(
-                        ([value]) =>
-                          value === "rectangle" || value === "ellipse",
-                      )
-                      .map(([value, label, path]) => (
-                        <IconButton
-                          key={value}
-                          label={`打码${label}`}
-                          path={path}
-                          disabled={busy}
-                          aria-pressed={effectShape === value}
-                          onClick={() => {
-                            const next = value as "rectangle" | "ellipse";
-                            setEffectShape(next);
-                            updateStyle({ maskShape: next });
-                          }}
-                        />
-                      ))}
-                  </div>
-                  <label title="强度">
-                    <input
-                      type="number"
-                      aria-label={
-                        effect === "blur" ? "模糊半径" : "马赛克块大小"
-                      }
-                      min={2}
-                      max={128}
-                      value={blockSize}
-                      disabled={busy}
-                      onChange={(event) => {
-                        const value = Math.max(
-                          2,
-                          Math.min(128, Number(event.target.value) || 2),
-                        );
-                        setBlockSize(value);
-                        updateStyle({ blockSize: value });
-                      }}
-                    />
-                  </label>
-                </>
-              )
+            redaction={
+              effectActive
+                ? {
+                    maskShape: effectShape,
+                    blockSize,
+                    onChange: (patch) => {
+                      if (patch.maskShape !== undefined)
+                        setEffectShape(patch.maskShape);
+                      if (patch.blockSize !== undefined)
+                        setBlockSize(patch.blockSize);
+                      updateStyle(patch);
+                    },
+                  }
+                : undefined
             }
             error={error}
           />,

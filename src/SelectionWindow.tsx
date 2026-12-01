@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { SelectionBorder } from "./contracts";
+import type { ImageLayout, SelectionBorder } from "./contracts";
 import {
   DEFAULT_ANNOTATION_PREFERENCES,
   type AnnotationPreferencePatch,
@@ -124,7 +124,7 @@ function SelectionSession({
   dimmed: boolean;
 }) {
   const [error, setError] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+  const [submission, setSubmission] = useState<CaptureAction | "complete">();
   const [selectionReady, setSelectionReady] = useState(false);
   const initialPreferences =
     info.annotationPreferences ?? DEFAULT_ANNOTATION_PREFERENCES;
@@ -135,6 +135,14 @@ function SelectionSession({
       invoke<DesktopRect[]>("selection_elements", {
         sessionId: info.sessionId,
         point,
+      }),
+    [info.sessionId],
+  );
+  const getToolbarLayout = useCallback(
+    (area: DesktopRect) =>
+      invoke<ImageLayout>("selection_toolbar_layout", {
+        sessionId: info.sessionId,
+        area,
       }),
     [info.sessionId],
   );
@@ -151,7 +159,7 @@ function SelectionSession({
   ) {
     if (finished.current) return;
     finished.current = true;
-    setSubmitted(true);
+    setSubmission(selection?.action ?? "complete");
     const updates = (
       Object.keys(
         annotationUpdates.current,
@@ -171,7 +179,7 @@ function SelectionSession({
       failed,
     }).catch((cause: unknown) => {
       finished.current = false;
-      setSubmitted(false);
+      setSubmission(undefined);
       setError(String(cause));
     });
   }
@@ -278,6 +286,8 @@ function SelectionSession({
         detectElements={
           info.elementDetection && selectionReady ? detectElements : undefined
         }
+        getToolbarLayout={getToolbarLayout}
+        toolbarLayoutReady={selectionReady}
         onCancel={() => finish(null)}
         onConfirm={(start, end, action) =>
           finish({ start, end, ...(action && { action }) })
@@ -294,7 +304,8 @@ function SelectionSession({
           };
           setPreferences((current) => ({ ...current, ...patch }));
         }}
-        locked={submitted}
+        locked={submission !== undefined}
+        handoffAction={submission === "complete" ? undefined : submission}
         dimmed={dimmed}
       />
     </>

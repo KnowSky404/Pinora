@@ -263,6 +263,10 @@ it("moves a step by its number and places its description on the available side"
     save: vi.fn(),
     restore: vi.fn(),
     fillText: vi.fn(),
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    stroke: vi.fn(),
   } as unknown as CanvasRenderingContext2D;
   const step: Annotation = {
     ...rectangle,
@@ -279,13 +283,17 @@ it("moves a step by its number and places its description on the available side"
   expect(hitAnnotation([moved], { x: 75, y: 20 }, context)).toBe(0);
   drawAnnotation(context, moved);
   expect(context.fillText).toHaveBeenCalledWith("1", 95, 20);
-  expect(context.fillText).toHaveBeenCalledWith("确认", 85, 20, 20);
+  expect(context.fillText).toHaveBeenCalledWith("确认", 80, 20, 20);
+  expect(context.moveTo).toHaveBeenCalledWith(88, 20);
+  expect(context.lineTo).toHaveBeenCalledWith(82, 20);
 
   const movedBack = moveAnnotation(moved, { x: -100, y: 0 }, 100, 80, context);
   expect(movedBack.start).toEqual({ x: 5, y: 20 });
   expect(hitAnnotation([movedBack], { x: 30, y: 20 }, context)).toBe(0);
   drawAnnotation(context, movedBack);
-  expect(context.fillText).toHaveBeenCalledWith("确认", 15, 20, 20);
+  expect(context.fillText).toHaveBeenCalledWith("确认", 20, 20, 20);
+  expect(context.moveTo).toHaveBeenCalledWith(12, 20);
+  expect(context.lineTo).toHaveBeenCalledWith(18, 20);
 });
 
 it("blurs pixels in linear passes with alpha-aware color and bounded scratch memory", () => {

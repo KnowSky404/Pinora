@@ -16,6 +16,7 @@ use pinora_core::{
         matches_window_bounds, Background, Point, Rect, Selection, SelectionBroker, SelectionEvent,
         SelectionInfo, SelectionReservation,
     },
+    window::EditorLayout,
 };
 use serde::Serialize;
 use tauri::{
@@ -518,6 +519,27 @@ pub async fn selection_elements(
         rectangles.len()
     ));
     Ok(rectangles)
+}
+
+#[tauri::command]
+pub async fn selection_toolbar_layout(
+    window: WebviewWindow,
+    session_id: u32,
+    area: Rect,
+) -> Result<EditorLayout, String> {
+    selection_window(&window)?;
+    let broker = window.state::<CaptureState>().selection.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let desktop = broker.bounds(session_id).map_err(str::to_owned)?;
+        if !desktop.contains_rect(area) {
+            return Err("Selection must be nonempty and inside the desktop bounds".into());
+        }
+        let layout = crate::image_window::region_editor_layout(window.app_handle(), area)?;
+        broker.bounds(session_id).map_err(str::to_owned)?;
+        Ok(layout)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[cfg(target_os = "windows")]
