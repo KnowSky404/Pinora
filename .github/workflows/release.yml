@@ -94,7 +94,6 @@ jobs:
           bash scripts/verify-pr.sh HEAD HEAD
       - name: Select package targets
         id: packages
-        if: github.event_name == 'push'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
