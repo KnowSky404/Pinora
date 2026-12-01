@@ -106,8 +106,7 @@ jobs:
           ' <<'JSON'
           [
             {"runner":"windows-2025","target":"x86_64-pc-windows-msvc","bundle":"nsis","extension":"exe","asset":"windows-x64-setup"},
-            {"runner":"macos-15","target":"aarch64-apple-darwin","bundle":"dmg","extension":"dmg","asset":"macos-arm64"},
-            {"runner":"macos-15-intel","target":"x86_64-apple-darwin","bundle":"dmg","extension":"dmg","asset":"macos-x64"}
+            {"runner":"macos-15","target":"aarch64-apple-darwin","bundle":"dmg","extension":"dmg","asset":"macos-arm64"}
           ]
           JSON
           )

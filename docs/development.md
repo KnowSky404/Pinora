@@ -105,9 +105,8 @@ v0.2.1 新日志确认设备只创建 1 次、复用 13 次，后六轮选区就
 bun run tauri dev
 # Windows x64（MSVC C++ Build Tools + WebView2）
 bun run tauri build --ci --target x86_64-pc-windows-msvc --bundles nsis -- --locked
-# macOS（Xcode Command Line Tools，首次先通过 rustup target add 安装对应目标）
+# macOS Apple Silicon（Xcode Command Line Tools）
 bun run tauri build --ci --target aarch64-apple-darwin --bundles dmg -- --locked
-bun run tauri build --ci --target x86_64-apple-darwin --bundles dmg -- --locked
 ```
 
 Windows 截图目标为 Windows 10 1903+ / 11，需要 Windows Graphics Capture。macOS 部署目标为 12.3 及以上，首次截图可能需要授予屏幕录制权限并重启应用。各平台实测结果见 [验证记录](verification.md)。
@@ -144,9 +143,9 @@ bun run tauri icon src-tauri/icons/icon.svg --output src-tauri/icons
 
 面向 `main` 的 PR 由 GitHub Actions 对合并测试树运行范围检查。本地可以在干净任务 worktree 运行 `bash scripts/verify-pr.sh origin/main HEAD` 复查。分别记录 CI、连接器审查和设备验收。 [研发 Workflow](workflow.md#本地检查与自动验证)
 
-打包使用 GitHub Actions 的 **Desktop packages**。手动运行时留空 `publish_tag`，即可生成 Windows x64 NSIS、macOS Apple Silicon 和 Intel DMG 三份临时产物。勾选 `windows_only` 可将预览限制为 Windows。推送指向 `main` 已集成提交的版本标签（例如 `v0.6.3` 或 `v0.6.3-pre.9`）会构建三份安装包及 SHA-256 清单，并在所有平台成功后创建 GitHub Release 草稿。标签的完整版本号必须与 `package.json` 和 Rust 桌面包一致，Tauri 配置使用对应的 `主版本.次版本.修订号`。固定发布标签，直到草稿发布完成。草稿上传失败时重跑失败的任务，工作流会核对同一草稿中已有附件的摘要并补齐缺失文件。
+打包使用 GitHub Actions 的 **Desktop packages**。当前原生构建目标是 Windows x64 NSIS 和 macOS Apple Silicon DMG。手动运行时留空 `publish_tag` 可生成两份临时产物，勾选 `windows_only` 可将预览限制为 Windows。推送指向 `main` 已集成提交的版本标签（例如 `v0.6.3` 或 `v0.6.3-pre.9`）会构建两份安装包及 SHA-256 清单，并在两个平台成功后创建 GitHub Release 草稿。标签的完整版本号必须与 `package.json` 和 Rust 桌面包一致，Tauri 配置使用对应的 `主版本.次版本.修订号`。固定发布标签，直到草稿发布完成。草稿上传失败时重跑失败的任务，工作流会核对同一草稿中已有附件的摘要并补齐缺失文件。
 
-CI 候选和 Release 附件使用 `Pinora-<完整版本号>-<平台标识>.<扩展名>`。例如正式版的 Windows 包为 `Pinora-0.6.3-windows-x64-setup.exe`，预发布版的 macOS 包为 `Pinora-0.6.3-pre.9-macos-arm64.dmg` 和 `Pinora-0.6.3-pre.9-macos-x64.dmg`。Actions 产物名称与安装包的文件名主体一致。`SHA256SUMS` 列出带完整版本号的文件名。
+CI 候选和 Release 附件使用 `Pinora-<完整版本号>-<平台标识>.<扩展名>`。例如正式版的 Windows 包为 `Pinora-0.6.3-windows-x64-setup.exe`，预发布版的 macOS 包为 `Pinora-0.6.3-pre.9-macos-arm64.dmg`。Actions 产物名称与安装包的文件名主体一致。`SHA256SUMS` 列出带完整版本号的文件名。
 
 核对平台验证、对应源码和第三方许可义务后，在 `main` 手动运行同一工作流并填写 `publish_tag`。发布任务会核对标签和预览状态，并将草稿附件逐字节对照同一标签构建的 Actions 产物。运行期间固定标签及草稿内容，并等任务结束后再编辑草稿。标签构建的产物保留 90 天，请在有效期内完成发布。
 
@@ -259,7 +258,7 @@ v0.4.1 的设备日志确认 CSS viewport 不能直接反推 HWND 物理尺寸�
 
 见 [SPEC](specs/editor-text-redaction-v043.md)。文字初始约两个全角字符，按实际字体测量扩宽并按显式换行扩高；点击另一位置直接继续输入。打码提供矩形/椭圆；轮廓颜色和线宽只提示拖动选区，不进入导出像素。该版调整了 OCR 面板布局。当前结果、重试与复制操作位于[独立文字识别结果窗口](specs/capture-user-flow.md#独立文字识别结果窗口)。
 
-从此版本起，发布默认提供 Windows x64 NSIS，以及 macOS Apple Silicon 和 Intel DMG。当前通过 [CI 与发布](#ci-与发布) 生成安装包。发布记录分别注明签名/公证、构建平台与真机验收结果。
+该版建立了 Windows 和 macOS 的安装包交付流程。当前构建目标和命名见 [CI 与发布](#ci-与发布)。发布记录分别注明签名、公证、构建平台与真机验收结果。
 
 ## Windows UI 元素自动选框
 
