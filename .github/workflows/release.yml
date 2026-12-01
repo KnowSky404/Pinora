@@ -32,7 +32,9 @@ jobs:
     timeout-minutes: 20
     outputs:
       source: ${{ steps.tag.outputs.source }}
+      version: ${{ steps.version.outputs.version }}
       matrix: ${{ steps.packages.outputs.matrix }}
+      assets: ${{ steps.packages.outputs.assets }}
     steps:
       - name: Verify publish branch
         if: inputs.publish_tag
@@ -50,45 +52,58 @@ jobs:
         if: ${{ !inputs.publish_tag }}
         with:
           bun-version-file: .bun-version
-      - name: Verify release tag
-        id: tag
-        if: github.event_name == 'push'
+      - name: Verify package version
+        id: version
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
         run: |
-          git merge-base --is-ancestor HEAD origin/main
-          printf 'source=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          python3 - "$TAG" <<'PY'
+          python3 - "$TAG" "$PUBLISH_TAG" >> "$GITHUB_OUTPUT" <<'PY'
           import json
           import re
           import sys
           import tomllib
           from pathlib import Path
 
-          tag = sys.argv[1]
-          version = json.loads(Path("package.json").read_text())["version"]
-          cargo = tomllib.loads(Path("src-tauri/Cargo.toml").read_text())["package"]["version"]
-          tauri = json.loads(Path("src-tauri/tauri.conf.json").read_text())["version"]
-          if (
-              not re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?", version)
-              or tag != f"v{version}"
-              or cargo != version
-              or tauri != version.split("-", 1)[0]
-          ):
+          tag, publish_tag = sys.argv[1:]
+          if publish_tag:
+              if not publish_tag.startswith("v"):
+                  raise SystemExit("The publish tag must start with v.")
+              version = publish_tag[1:]
+          else:
+              version = json.loads(Path("package.json").read_text())["version"]
+              cargo = tomllib.loads(Path("src-tauri/Cargo.toml").read_text())["package"]["version"]
+              tauri = json.loads(Path("src-tauri/tauri.conf.json").read_text())["version"]
+              if cargo != version or tauri != version.split("-", 1)[0]:
+                  raise SystemExit("The desktop package versions must agree.")
+
+          if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?", version):
+              raise SystemExit("The package version has an invalid format.")
+          if tag and tag != f"v{version}":
               raise SystemExit("The release tag and package versions must agree.")
+          print(f"version={version}")
           PY
+      - name: Verify release source
+        id: tag
+        if: github.event_name == 'push'
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          printf 'source=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Verify the package source
         if: github.event_name != 'pull_request' && !inputs.publish_tag
         run: |
           rustc --version
           bash scripts/verify-pr.sh HEAD HEAD
       - name: Select package targets
-        if: ${{ !inputs.publish_tag }}
         id: packages
         env:
+          VERSION: ${{ steps.version.outputs.version }}
           WINDOWS_ONLY: ${{ inputs.windows_only }}
         run: |
-          matrix=$(jq -c 'if env.WINDOWS_ONLY == "true" then [.[0]] else . end' <<'JSON'
+          targets=$(jq -ce --arg version "$VERSION" '
+            map(.artifact = ("Pinora-" + $version + "-" + .asset) |
+                .filename = (.artifact + "." + .extension))
+          ' <<'JSON'
           [
             {"runner":"windows-2025","target":"x86_64-pc-windows-msvc","bundle":"nsis","extension":"exe","asset":"windows-x64-setup"},
             {"runner":"macos-15","target":"aarch64-apple-darwin","bundle":"dmg","extension":"dmg","asset":"macos-arm64"},
@@ -96,6 +111,9 @@ jobs:
           ]
           JSON
           )
+          assets=$(jq -ce 'map(.filename)' <<< "$targets")
+          matrix=$(jq -ce 'if env.WINDOWS_ONLY == "true" then [.[0]] else . end' <<< "$targets")
+          printf 'assets=%s\n' "$assets" >> "$GITHUB_OUTPUT"
           printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
 
   packages:
@@ -138,6 +156,8 @@ jobs:
         run: ./scripts/desktop-window-smoke.ps1
       - name: Stage installer
         shell: bash
+        env:
+          INSTALLER: ${{ matrix.filename }}
         run: |
           shopt -s nullglob
           files=(target/${{ matrix.target }}/release/bundle/${{ matrix.bundle }}/*.${{ matrix.extension }})
@@ -149,13 +169,15 @@ jobs:
             hdiutil verify "${files[0]}"
           fi
           mkdir release-assets
-          cp -- "${files[0]}" "release-assets/Pinora-${{ matrix.asset }}.${{ matrix.extension }}"
+          cp -- "${files[0]}" "release-assets/$INSTALLER"
       - name: Verify the Windows installer payload
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          INSTALLER: ${{ matrix.filename }}
         run: |
           $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
-          $installer = 'release-assets/Pinora-windows-x64-setup.exe'
+          $installer = Join-Path 'release-assets' $env:INSTALLER
           $extracted = Join-Path $env:RUNNER_TEMP 'pinora-nsis'
           & $sevenZip t $installer
           if ($LASTEXITCODE -ne 0) { throw 'NSIS integrity check failed' }
@@ -173,7 +195,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          ARTIFACT: Pinora-${{ matrix.asset }}
+          ARTIFACT: ${{ matrix.artifact }}
         run: |
           artifacts=$(gh api --paginate "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" |
             jq -sc --arg name "$ARTIFACT" '[.[].artifacts[] | select(.name == $name)]')
@@ -185,8 +207,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.retry.outputs.exists != 'true'
         with:
-          name: Pinora-${{ matrix.asset }}
-          path: release-assets/*
+          name: ${{ matrix.artifact }}
+          path: release-assets/${{ matrix.filename }}
           if-no-files-found: error
           retention-days: ${{ github.event_name == 'push' && 90 || 14 }}
 
@@ -201,7 +223,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: Pinora-*
+          pattern: Pinora-${{ needs.checks.outputs.version }}-*
           merge-multiple: true
           path: release-assets
       - name: Prepare draft with all verified packages
@@ -212,8 +234,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
           SOURCE: ${{ needs.checks.outputs.source }}
+          PACKAGE_ASSETS: ${{ needs.checks.outputs.assets }}
         run: |
-          packages=(Pinora-windows-x64-setup.exe Pinora-macos-arm64.dmg Pinora-macos-x64.dmg)
+          package_names=$(jq -er '.[]' <<< "$PACKAGE_ASSETS")
+          mapfile -t packages <<< "$package_names"
           sha256sum -- "${packages[@]}" > SHA256SUMS
           files=("${packages[@]}" SHA256SUMS)
           current_sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
@@ -280,8 +304,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.publish_tag }}
+          VERSION: ${{ needs.checks.outputs.version }}
+          PACKAGE_ASSETS: ${{ needs.checks.outputs.assets }}
         run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]
           source_sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
           source_line="Source: $GITHUB_SERVER_URL/$GH_REPO/tree/$source_sha"
           prerelease=false
@@ -290,13 +315,10 @@ jobs:
             jq -sc --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]')
           draft=$(jq -ec 'select(length == 1) | .[0]' <<< "$matches")
           release_id=$(jq -r .id <<< "$draft")
-          build_run=$(jq -er --arg tag "$TAG" --arg source "$source_line" --argjson prerelease "$prerelease" '
+          build_run=$(jq -er --arg tag "$TAG" --arg source "$source_line" --argjson prerelease "$prerelease" --argjson packages "$PACKAGE_ASSETS" '
             select(.draft and .tag_name == $tag and .prerelease == $prerelease) |
             select((.body | split("\n") | index($source)) != null) |
-            select(([.assets[].name] | sort) == [
-              "Pinora-macos-arm64.dmg", "Pinora-macos-x64.dmg",
-              "Pinora-windows-x64-setup.exe", "SHA256SUMS"
-            ]) |
+            select(([.assets[].name] | sort) == (($packages + ["SHA256SUMS"]) | sort)) |
             [.body | split("\n")[] | capture("^Build run: (?<id>[0-9]+)$").id] |
             select(length == 1) | .[0]
           ' <<< "$draft")
@@ -308,9 +330,10 @@ jobs:
               (.path | split("@")[0]) == ".github/workflows/release.yml"
             ' >/dev/null
           cd "$RUNNER_TEMP"
-          gh release download "$TAG" --pattern 'Pinora-*' --pattern SHA256SUMS
-          gh run download "$build_run" --pattern 'Pinora-*' --dir verified-packages
-          files=(Pinora-windows-x64-setup.exe Pinora-macos-arm64.dmg Pinora-macos-x64.dmg)
+          gh release download "$TAG" --pattern "Pinora-$VERSION-*" --pattern SHA256SUMS
+          gh run download "$build_run" --pattern "Pinora-$VERSION-*" --dir verified-packages
+          package_names=$(jq -er '.[]' <<< "$PACKAGE_ASSETS")
+          mapfile -t files <<< "$package_names"
           for file in "${files[@]}"; do
             cmp -- "$file" "verified-packages/${file%.*}/$file"
           done
