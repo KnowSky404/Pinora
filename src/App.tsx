@@ -909,7 +909,10 @@ export function App() {
         )}
         {page === "about" && (
           <section>
-            <h2>Pinora · 技术预览 {APP_VERSION}</h2>
+            <h2>
+              Pinora · {APP_VERSION.includes("-") && "技术预览 "}
+              {APP_VERSION}
+            </h2>
             <p>本地优先的截图与贴图工具。</p>
             <p>
               截图后直接使用图片下方的操作栏。贴图可拖动移动、滚轮缩放，Esc
