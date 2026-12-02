@@ -845,7 +845,7 @@ it("lays out the shared toolbar on the target monitor and discards stale geometr
     window: [-850, 100, 900, 700],
     image: [130, 70, 640, 700],
     toolbar: [18, 70, 54, 570],
-    panel: [72, 70, 570, 204],
+    panel: [72, 70, 240, 204],
     unitsPerPoint: 1.5,
     vertical: true,
   };
@@ -864,9 +864,17 @@ it("lays out the shared toolbar on the target monitor and discards stale geometr
       createElement(SelectionOverlay, {
         ...props,
         desktop,
-        displays: [desktop],
+        displays: [
+          { ...desktop, width: 680 },
+          { ...desktop, x: -520, width: 1720 },
+        ],
         pixelRatio: 1.25,
         getToolbarLayout,
+        annotationPreferences: {
+          ...DEFAULT_ANNOTATION_PREFERENCES,
+          defaultMenu: "shape",
+        },
+        onPreferenceChange: vi.fn(),
       }),
     ),
   );
@@ -905,7 +913,7 @@ it("lays out the shared toolbar on the target monitor and discards stale geometr
   expect(controls.style.transform).toBe("scale(1.2)");
   expect(panel.dataset.placement).toBe("right");
   expect(panel.style.left).toBe("337.6px");
-  expect(panel.style.width).toBe("380px");
+  expect(panel.style.width).toBe("160px");
   expect(panel.style.height).toBe("380px");
   expect(panel.dataset.orientation).toBe("vertical");
   const toolbar = controls.querySelector('[aria-label="截图操作栏"]')!;
@@ -935,6 +943,16 @@ it("lays out the shared toolbar on the target monitor and discards stale geometr
   expect(
     container.querySelector('[aria-label="调整选区"] [aria-label="重选"]'),
   ).not.toBeNull();
+  const color = surface.querySelector<HTMLButtonElement>(
+    'button[aria-label="标注颜色"]',
+  )!;
+  color.getBoundingClientRect = () => new DOMRect(350, 150, 39, 26);
+  await act(async () => color.click());
+  // The selection ends on the right monitor, while the native toolbar is on the left.
+  const picker = surface.querySelector<HTMLElement>(
+    ".annotation-color-picker",
+  )!;
+  expect(picker.style.left).toBe("350px");
 });
 
 it("selects the frontmost hovered window with Enter and clips to the desktop", async () => {

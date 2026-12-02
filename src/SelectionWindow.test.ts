@@ -251,9 +251,9 @@ it.each([
       expect(trigger.textContent).toBe("");
       await act(async () => trigger.click());
       expect(
-        document.querySelector('.annotation-color-picker input[type="color"]'),
+        surface.querySelector('.annotation-color-picker input[type="color"]'),
       ).toBeNull();
-      return document.querySelector<HTMLInputElement>(".annotation-color-hex")!;
+      return surface.querySelector<HTMLInputElement>(".annotation-color-hex")!;
     };
     expect(document.querySelector(".annotation-color-hex")).toBeNull();
     const color = await openColor();
