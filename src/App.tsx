@@ -5,6 +5,7 @@ import { ShortcutInput } from "./ShortcutInput";
 import { ImageHostSettings } from "./ImageHostSettings";
 import { LoginStartupSettings } from "./LoginStartupSettings";
 import { RemoteOcrSettings } from "./RemoteOcrSettings";
+import { TranslationSettings } from "./TranslationSettings";
 import { RecentImages } from "./RecentImages";
 import { APP_VERSION } from "./version";
 import { saveTimestamp } from "./output";
@@ -437,6 +438,7 @@ export function App() {
           desktop={desktop}
           visit={page === "remote" ? remoteVisit : undefined}
         />
+        {page === "remote" && <TranslationSettings desktop={desktop} />}
         {settingsOpen && (
           <section aria-labelledby="settings-heading">
             <h2 id="settings-heading" ref={settingsHeading} tabIndex={-1}>

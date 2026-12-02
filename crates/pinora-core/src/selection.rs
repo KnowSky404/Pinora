@@ -179,6 +179,7 @@ pub enum CaptureAction {
     Mosaic,
     Blur,
     Recognize,
+    Translate,
     Upload,
     Save,
     Pin,

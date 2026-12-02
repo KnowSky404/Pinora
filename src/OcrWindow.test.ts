@@ -7,13 +7,15 @@ import { OcrWindow } from "./OcrWindow";
 const native = vi.hoisted(() => ({
   invoke: vi.fn(),
   choices: vi.fn(),
+  translationChoices: vi.fn(),
   closeRequested: undefined as (() => void) | undefined,
 }));
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: (command: string, ...args: unknown[]) =>
-    command === "ocr_choices"
-      ? native.choices()
-      : native.invoke(command, ...args),
+  invoke: (command: string, ...args: unknown[]) => {
+    if (command === "ocr_choices") return native.choices();
+    if (command === "translation_choices") return native.translationChoices();
+    return native.invoke(command, ...args);
+  },
 }));
 vi.mock("@tauri-apps/api/event", () => ({
   listen: async (_name: string, callback: () => void) => {
@@ -41,6 +43,11 @@ beforeEach(() => {
       },
     ],
   });
+  native.translationChoices.mockReset().mockResolvedValue({
+    defaultId: null,
+    profiles: [],
+    local: { model: "", port: 11434 },
+  });
   native.closeRequested = undefined;
   host = document.createElement("div");
   document.body.append(host);
@@ -60,6 +67,21 @@ const click = (text: string) =>
       .click(),
   );
 
+const choose = (select: HTMLSelectElement, value: string) =>
+  act(async () => {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+const typeText = (text: HTMLTextAreaElement, value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )!.set!.call(text, value);
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
 it("recognizes once on mount and copies edited multiline text from the separate window", async () => {
   native.invoke.mockImplementation(async (command: string) =>
     command === "recognize_text" ? "原生文字\n第二行" : undefined,
@@ -67,7 +89,10 @@ it("recognizes once on mount and copies edited multiline text from the separate 
   await act(async () =>
     root.render(createElement(StrictMode, {}, createElement(OcrWindow))),
   );
-  expect(native.invoke).toHaveBeenCalledExactlyOnceWith("recognize_text");
+  expect(native.invoke).toHaveBeenCalledExactlyOnceWith("recognize_text", {
+    choice: { kind: "local" },
+  });
+  expect(native.choices).toHaveBeenCalledTimes(1);
   const text = host.querySelector("textarea")!;
   expect(text.value).toBe("原生文字\n第二行");
   await act(async () => {
@@ -188,15 +213,16 @@ it("sends a remote request only on explicit action and keeps text when canceled 
     .mockResolvedValueOnce("远程识别结果");
   await act(async () => root.render(createElement(OcrWindow)));
   const text = host.querySelector("textarea")!;
-  expect(native.invoke).toHaveBeenCalledExactlyOnceWith("recognize_text");
+  expect(native.invoke).toHaveBeenCalledExactlyOnceWith("recognize_text", {
+    choice: { kind: "local" },
+  });
 
   const select = host.querySelector("select")!;
-  expect(native.choices).not.toHaveBeenCalled();
-  await click("加载远程配置");
-  await act(async () => {
-    select.value = select.options[2].value;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  expect(native.choices).toHaveBeenCalledTimes(1);
+  expect(
+    Array.from(select.options).map((option) => option.textContent),
+  ).toEqual(["本地系统 OCR（默认）", "视觉服务"]);
+  await choose(select, select.options[1].value);
   await click("重新识别");
   expect(native.invoke).toHaveBeenLastCalledWith("recognize_text", {
     choice: {
@@ -250,23 +276,290 @@ it("sends a remote request only on explicit action and keeps text when canceled 
     ],
   });
   await act(async () => window.dispatchEvent(new Event("focus")));
-  expect(select.options[3].textContent).toBe("新服务");
+  expect(select.options[2].textContent).toBe("新服务");
   expect(select.selectedOptions[0].textContent).toContain("请重新选择");
   const invokeCount = native.invoke.mock.calls.length;
   await click("重新识别");
   expect(native.invoke.mock.calls).toHaveLength(invokeCount);
   expect(text.value).toBe("远程识别结果");
 
-  await act(async () => {
-    select.value = "local";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await choose(select, "local");
   native.invoke.mockResolvedValueOnce("本地重试结果");
   await click("重新识别");
   expect(native.invoke).toHaveBeenLastCalledWith("recognize_text", {
     choice: { kind: "local" },
   });
   expect(text.value).toBe("本地重试结果");
+});
+
+it("preselects the saved OCR provider and reruns that exact provider", async () => {
+  const profile = {
+    id: 5,
+    name: "远程视觉",
+    baseUrl: "https://vision.example.test/v1",
+    model: "vision",
+    version: "saved-profile",
+  };
+  native.choices.mockResolvedValue({ defaultId: 5, profiles: [profile] });
+  native.invoke.mockResolvedValue("识别结果");
+  await act(async () => root.render(createElement(OcrWindow)));
+  const select = host.querySelector("select")!;
+  expect(select.selectedOptions[0].textContent).toBe("远程视觉（默认）");
+  const { id, baseUrl, model, version } = profile;
+  expect(native.invoke).toHaveBeenCalledExactlyOnceWith("recognize_text", {
+    choice: { kind: "remote", id, baseUrl, model, version },
+    useDefault: true,
+  });
+
+  await click("重新识别");
+  expect(native.invoke).toHaveBeenLastCalledWith("recognize_text", {
+    choice: { kind: "remote", id, baseUrl, model, version },
+  });
+});
+
+it("waits for OCR metadata and ignores an older default after focus refresh", async () => {
+  const old = {
+    id: 1,
+    name: "旧服务",
+    baseUrl: "https://old.example.test/v1",
+    model: "vision",
+    version: "old-version",
+  };
+  const fresh = {
+    ...old,
+    name: "新服务",
+    baseUrl: "https://fresh.example.test/v1",
+    version: "new-version",
+  };
+  let finishFirst!: (settings: {
+    defaultId: number;
+    profiles: (typeof old)[];
+  }) => void;
+  native.choices
+    .mockImplementationOnce(
+      () => new Promise((resolve) => (finishFirst = resolve)),
+    )
+    .mockResolvedValueOnce({ defaultId: 1, profiles: [fresh] });
+  native.invoke.mockResolvedValue("识别结果");
+  await act(async () => root.render(createElement(OcrWindow)));
+  expect(native.invoke).not.toHaveBeenCalled();
+
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  await act(async () => finishFirst({ defaultId: 1, profiles: [old] }));
+  const { id, baseUrl, model, version } = fresh;
+  expect(native.invoke).toHaveBeenCalledExactlyOnceWith("recognize_text", {
+    choice: { kind: "remote", id, baseUrl, model, version },
+    useDefault: true,
+  });
+  expect(host.querySelector("select")?.selectedOptions[0].textContent).toBe(
+    "新服务（默认）",
+  );
+});
+
+it("uses local OCR when provider metadata cannot be read", async () => {
+  native.choices.mockRejectedValue("无法读取服务");
+  native.invoke.mockResolvedValue("本机识别结果");
+  await act(async () => root.render(createElement(OcrWindow)));
+  expect(native.invoke).toHaveBeenCalledExactlyOnceWith("recognize_text", {
+    choice: { kind: "local" },
+  });
+  expect(host.querySelector("textarea")?.value).toBe("本机识别结果");
+});
+
+it("recognizes locally, translates once by default, and copies independently edited translation", async () => {
+  native.translationChoices.mockResolvedValue({
+    defaultId: null,
+    profiles: [],
+    nativeAvailable: true,
+    local: { model: "local-model", port: 11434 },
+  });
+  native.invoke
+    .mockResolvedValueOnce("This is the original text.")
+    .mockResolvedValueOnce("这是原文。")
+    .mockResolvedValueOnce("Ceci est le texte original.");
+  await act(async () =>
+    root.render(
+      createElement(
+        StrictMode,
+        {},
+        createElement(OcrWindow, { translation: true }),
+      ),
+    ),
+  );
+  expect(native.translationChoices).toHaveBeenCalledTimes(1);
+  expect(native.invoke.mock.calls).toEqual([
+    ["recognize_text", { choice: { kind: "local" } }],
+    [
+      "translate_text",
+      {
+        text: "This is the original text.",
+        targetLanguage: "zh-Hans",
+        choice: { kind: "native" },
+      },
+    ],
+  ]);
+  expect(
+    host.querySelector<HTMLSelectElement>('[aria-label="本次翻译配置"]')?.value,
+  ).toBe("native");
+  const source = host.querySelector<HTMLTextAreaElement>("#ocr-result")!;
+  const result = host.querySelector<HTMLTextAreaElement>(
+    "#translation-result",
+  )!;
+  expect(source.value).toBe("This is the original text.");
+  expect(result.value).toBe("这是原文。");
+
+  await choose(host.querySelector('[aria-label="目标语言"]')!, "fr");
+  expect(result.value).toBe("");
+  expect(native.invoke).toHaveBeenCalledTimes(2);
+  await click("翻译");
+  expect(native.invoke).toHaveBeenLastCalledWith("translate_text", {
+    text: source.value,
+    targetLanguage: "fr",
+    choice: { kind: "native" },
+  });
+  expect(result.value).toBe("Ceci est le texte original.");
+  await typeText(result, "Texte modifié.");
+  await click("复制译文");
+  expect(native.invoke).toHaveBeenLastCalledWith("copy_text", {
+    text: "Texte modifié.",
+  });
+  expect(source.value).toBe("This is the original text.");
+  source.blur();
+  await act(async () =>
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }),
+    ),
+  );
+  expect(native.invoke).toHaveBeenLastCalledWith("copy_text", {
+    text: "Texte modifié.",
+  });
+});
+
+it("binds automatic remote translation to the shown profile, with no fallback on rejection", async () => {
+  const profile = {
+    id: 3,
+    name: "默认远程翻译",
+    baseUrl: "https://translation.example.test/v1",
+    model: "translator",
+    version: "approved-version",
+  };
+  native.translationChoices.mockResolvedValue({
+    defaultId: profile.id,
+    profiles: [profile],
+    nativeAvailable: true,
+  });
+  native.invoke
+    .mockResolvedValueOnce("Original text")
+    .mockRejectedValueOnce("默认配置已变化");
+  await act(async () =>
+    root.render(createElement(OcrWindow, { translation: true })),
+  );
+  const { id, baseUrl, model, version } = profile;
+  expect(native.invoke.mock.calls).toEqual([
+    ["recognize_text", { choice: { kind: "local" } }],
+    [
+      "translate_text",
+      {
+        text: "Original text",
+        targetLanguage: "zh-Hans",
+        choice: { kind: "remote", id, baseUrl, model, version },
+        useDefault: true,
+      },
+    ],
+  ]);
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+    "默认配置已变化",
+  );
+  expect(host.querySelector<HTMLTextAreaElement>("#ocr-result")?.value).toBe(
+    "Original text",
+  );
+});
+
+it("keeps translation editable after OCR failure and uses only explicit text and a confirmed provider choice", async () => {
+  native.translationChoices.mockResolvedValue({
+    defaultId: null,
+    profiles: [
+      {
+        id: 2,
+        name: "翻译服务",
+        baseUrl: "https://translation.example.test/v1",
+        model: "text",
+        version: "translation-profile",
+      },
+    ],
+  });
+  native.invoke.mockRejectedValueOnce("OCR 无法识别");
+  await act(async () =>
+    root.render(createElement(OcrWindow, { translation: true })),
+  );
+  const source = host.querySelector<HTMLTextAreaElement>("#ocr-result")!;
+  expect(source.readOnly).toBe(false);
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+    "OCR 无法识别",
+  );
+  await typeText(source, "Text pasted manually.");
+  expect(host.querySelector('[role="status"]')?.textContent).toContain(
+    "请选择翻译服务",
+  );
+  expect(native.invoke).toHaveBeenCalledExactlyOnceWith("recognize_text", {
+    choice: { kind: "local" },
+  });
+
+  const provider = host.querySelector<HTMLSelectElement>(
+    '[aria-label="本次翻译配置"]',
+  )!;
+  await choose(provider, provider.options[1].value);
+  native.invoke.mockResolvedValueOnce("手动粘贴的文字。");
+  await click("翻译");
+  expect(native.invoke).toHaveBeenLastCalledWith("translate_text", {
+    text: "Text pasted manually.",
+    targetLanguage: "zh-Hans",
+    choice: {
+      kind: "remote",
+      id: 2,
+      baseUrl: "https://translation.example.test/v1",
+      model: "text",
+      version: "translation-profile",
+    },
+  });
+  expect(
+    host.querySelector<HTMLTextAreaElement>("#translation-result")?.value,
+  ).toBe("手动粘贴的文字。");
+});
+
+it("discards translation resolved after a source edit and sends no automatic retry", async () => {
+  let finish!: (value: string) => void;
+  native.translationChoices.mockResolvedValue({
+    defaultId: null,
+    profiles: [],
+    local: { model: "local-model", port: 11434 },
+  });
+  native.invoke
+    .mockResolvedValueOnce("Before editing")
+    .mockImplementationOnce(
+      () => new Promise<string>((resolve) => (finish = resolve)),
+    );
+  await act(async () =>
+    root.render(createElement(OcrWindow, { translation: true })),
+  );
+  expect(native.invoke).toHaveBeenLastCalledWith("translate_text", {
+    text: "Before editing",
+    targetLanguage: "zh-Hans",
+    choice: { kind: "local", model: "local-model", port: 11434 },
+  });
+  await typeText(host.querySelector("#ocr-result")!, "After editing");
+  await act(async () => finish("之前"));
+  expect(
+    host.querySelector<HTMLTextAreaElement>("#translation-result")?.value,
+  ).toBe("");
+  expect(native.invoke).toHaveBeenCalledTimes(2);
+  native.invoke.mockResolvedValueOnce("之后");
+  await click("翻译");
+  expect(native.invoke).toHaveBeenLastCalledWith("translate_text", {
+    text: "After editing",
+    targetLanguage: "zh-Hans",
+    choice: { kind: "local", model: "local-model", port: 11434 },
+  });
 });
 
 it("blocks default clipboard writes while retrying recognition", async () => {

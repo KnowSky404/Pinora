@@ -1,0 +1,6 @@
+{
+  "identifier": "translation",
+  "description": "The active translation result window can read its engine choices and translate its text.",
+  "windows": ["ocr-translation-*"],
+  "permissions": ["allow-translation-choices", "allow-translate-text"]
+}

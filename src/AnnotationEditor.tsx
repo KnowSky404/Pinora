@@ -89,6 +89,7 @@ export const AnnotationEditor = forwardRef<
     source: RefObject<HTMLImageElement | null>;
     controls: HTMLElement | null;
     settingsControls?: HTMLElement | null;
+    settingsSuppressed?: boolean;
     initialDocument?: AnnotationDocument;
     initialHistory?: AnnotationHistory;
     incomingAction?: CaptureAction;
@@ -104,6 +105,7 @@ export const AnnotationEditor = forwardRef<
     source,
     controls,
     settingsControls,
+    settingsSuppressed = false,
     initialDocument,
     initialHistory,
     incomingAction,
@@ -1037,7 +1039,7 @@ export const AnnotationEditor = forwardRef<
         open &&
         createPortal(
           <AnnotationToolbarButtons
-            expanded={menu}
+            expanded={settingsSuppressed ? "none" : menu}
             pressed={pressedMenu}
             shape={shapeActive ? tool : preferences.shape}
             disabled={busy}
@@ -1091,6 +1093,7 @@ export const AnnotationEditor = forwardRef<
         )}
       {settings &&
         open &&
+        !settingsSuppressed &&
         createPortal(
           <AnnotationMenu
             menu={menu}

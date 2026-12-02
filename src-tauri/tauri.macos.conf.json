@@ -1,0 +1,13 @@
+{
+  "build": {
+    "beforeDevCommand": "bash scripts/build-apple-translation.sh && bun run dev",
+    "beforeBuildCommand": "bun run build && bash scripts/build-apple-translation.sh"
+  },
+  "bundle": {
+    "macOS": {
+      "files": {
+        "MacOS/pinora-apple-translation": "binaries/pinora-apple-translation"
+      }
+    }
+  }
+}

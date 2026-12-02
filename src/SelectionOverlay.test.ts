@@ -963,6 +963,45 @@ it("lays out the shared toolbar on the target monitor and discards stale geometr
   expect(picker.style.left).toBe("350px");
 });
 
+it("opens text tools in the selection panel and hands off translation only on choice", async () => {
+  await mount();
+  await pointer("pointerdown", 30, 20);
+  await pointer("pointerup", 60, 50);
+  const trigger = container.querySelector<HTMLButtonElement>(
+    ".text-tools-trigger",
+  )!;
+  const panel = () => container.querySelector(".text-tools-panel");
+  const menuButtons = () => [...panel()!.querySelectorAll("button")];
+  await act(async () => trigger.click());
+  expect(confirm).not.toHaveBeenCalled();
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  expect(menuButtons().map((button) => button.textContent)).toEqual([
+    "OCR",
+    "翻译",
+  ]);
+  expect(document.activeElement).toBe(menuButtons()[0]);
+  const escape = () =>
+    menuButtons()[0].dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  await act(async () => escape());
+  expect(panel()).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(cancel).not.toHaveBeenCalled();
+  await act(async () => trigger.click());
+  await act(async () => menuButtons()[1].click());
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -7, y: 2 },
+    { x: -4, y: 5 },
+    "translate",
+  );
+  expect(panel()).toBeNull();
+});
+
 it("selects the frontmost hovered window with Enter and clips to the desktop", async () => {
   await act(async () =>
     root?.render(

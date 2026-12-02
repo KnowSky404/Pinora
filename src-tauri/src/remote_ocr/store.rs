@@ -26,6 +26,8 @@ pub(super) struct Config {
     pub(super) api_key: String,
     #[serde(default)]
     revision: u64,
+    #[serde(default)]
+    translation_revision: u64,
 }
 
 fn profile_version(config: &Config) -> String {
@@ -34,7 +36,11 @@ fn profile_version(config: &Config) -> String {
     let hasher = VERSION_HASHER.get_or_init(RandomState::new);
     format!(
         "{:016x}",
-        hasher.hash_one((config.revision, config.api_key.as_str()))
+        hasher.hash_one((
+            config.revision,
+            config.translation_revision,
+            config.api_key.as_str(),
+        ))
     )
 }
 
@@ -45,18 +51,46 @@ pub(super) struct Settings {
     name: String,
     pub(super) base_url: String,
     pub(super) model: String,
+    #[serde(default)]
+    translation_enabled: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Purpose {
+    Ocr,
+    Translation,
+}
+
+impl Purpose {
+    fn enabled(self, config: &Config) -> bool {
+        match self {
+            Self::Ocr => true,
+            Self::Translation => config.settings.translation_enabled,
+        }
+    }
+
+    fn changed_message(self) -> &'static str {
+        match self {
+            Self::Ocr => "远程 OCR 配置已更改，请重新选择。",
+            Self::Translation => "远程翻译配置已更改，请重新选择。",
+        }
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 struct Index {
     ids: Vec<u32>,
     default: Option<DefaultProfile>,
+    #[serde(default)]
+    translation_default: Option<DefaultProfile>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 struct DefaultProfile {
     id: u32,
     revision: u64,
+    #[serde(default)]
+    translation_revision: u64,
     base_url: String,
     model: String,
 }
@@ -66,6 +100,7 @@ impl DefaultProfile {
         Self {
             id,
             revision: config.revision,
+            translation_revision: config.translation_revision,
             base_url: config.settings.base_url.clone(),
             model: config.settings.model.clone(),
         }
@@ -78,6 +113,7 @@ impl Default for Index {
         Self {
             ids: vec![0],
             default: None,
+            translation_default: None,
         }
     }
 }
@@ -90,18 +126,80 @@ impl Index {
         read(&profile_entry(id)?, INVALID_PROFILE)
     }
 
-    fn selected(&self, id: u32, config: &Config) -> bool {
-        self.default.as_ref().is_some_and(|approved| {
+    fn default_for(&self, purpose: Purpose) -> &Option<DefaultProfile> {
+        match purpose {
+            Purpose::Ocr => &self.default,
+            Purpose::Translation => &self.translation_default,
+        }
+    }
+
+    fn selected(&self, id: u32, config: &Config, purpose: Purpose) -> bool {
+        self.default_for(purpose).as_ref().is_some_and(|approved| {
             approved.id == id
                 && approved.revision == config.revision
                 && approved.base_url == config.settings.base_url
                 && approved.model == config.settings.model
+                && purpose.enabled(config)
+                && (matches!(purpose, Purpose::Ocr)
+                    || approved.translation_revision == config.translation_revision)
         })
+    }
+
+    fn matches_choice(
+        &self,
+        choice: &OcrChoice,
+        config: &Config,
+        purpose: Purpose,
+        use_default: bool,
+    ) -> bool {
+        let OcrChoice::Remote {
+            id,
+            base_url,
+            model,
+            version,
+        } = choice
+        else {
+            return false;
+        };
+        config.settings.base_url == *base_url
+            && config.settings.model == *model
+            && profile_version(config) == *version
+            && purpose.enabled(config)
+            && (!use_default || self.selected(*id, config, purpose))
+    }
+
+    fn clear_mismatched_defaults(&mut self, id: u32, config: &Config) -> bool {
+        let ocr_mismatch = self.default.as_ref().is_some_and(|item| item.id == id)
+            && !self.selected(id, config, Purpose::Ocr);
+        let translation_mismatch = self
+            .translation_default
+            .as_ref()
+            .is_some_and(|item| item.id == id)
+            && !self.selected(id, config, Purpose::Translation);
+        if ocr_mismatch {
+            self.default = None;
+        }
+        if translation_mismatch {
+            self.translation_default = None;
+        }
+        ocr_mismatch || translation_mismatch
+    }
+
+    fn clear_missing_defaults(&mut self) {
+        for default in [&mut self.default, &mut self.translation_default] {
+            if default
+                .as_ref()
+                .is_some_and(|item| !self.ids.contains(&item.id))
+            {
+                *default = None;
+            }
+        }
     }
 
     fn public(&self) -> OcrSettings {
         let mut result = OcrSettings {
             default_id: None,
+            translation_default_id: None,
             profiles: Vec::new(),
         };
         for &id in &self.ids {
@@ -109,12 +207,19 @@ impl Index {
                 .default
                 .as_ref()
                 .is_some_and(|default| default.id == id);
+            let saved_translation_default = self
+                .translation_default
+                .as_ref()
+                .is_some_and(|default| default.id == id);
             let config = match self.get(id) {
                 Ok(Some(config)) => config,
-                Ok(None) if !saved_default => continue,
+                Ok(None) if !saved_default && !saved_translation_default => continue,
                 Ok(None) | Err(_) => {
                     if saved_default {
                         result.default_id = Some(id);
+                    }
+                    if saved_translation_default {
+                        result.translation_default_id = Some(id);
                     }
                     result.profiles.push(RemoteProfile {
                         id,
@@ -123,18 +228,23 @@ impl Index {
                         model: String::new(),
                         version: None,
                         unreadable: true,
+                        translation_enabled: false,
                     });
                     continue;
                 }
             };
-            if self.selected(id, &config) {
+            if self.selected(id, &config, Purpose::Ocr) {
                 result.default_id = Some(id);
+            }
+            if self.selected(id, &config, Purpose::Translation) {
+                result.translation_default_id = Some(id);
             }
             let version = profile_version(&config);
             let Settings {
                 name,
                 base_url,
                 model,
+                translation_enabled,
             } = config.settings;
             result.profiles.push(RemoteProfile {
                 id,
@@ -143,6 +253,7 @@ impl Index {
                 model,
                 version: Some(version),
                 unreadable: false,
+                translation_enabled,
             });
         }
         result
@@ -214,6 +325,7 @@ fn build_config(previous: Option<&Config>, profile: ProfileInput) -> Result<Conf
         base_url,
         model,
         api_key,
+        translation_enabled,
         ..
     } = profile;
     let name = name.trim();
@@ -256,14 +368,26 @@ fn build_config(previous: Option<&Config>, profile: ProfileInput) -> Result<Conf
         Some(config) => config.revision,
         None => 0,
     };
+    let translation_enabled = translation_enabled
+        .unwrap_or_else(|| previous.is_some_and(|config| config.settings.translation_enabled));
+    let translation_revision = match previous {
+        Some(config) if config.settings.translation_enabled != translation_enabled => config
+            .translation_revision
+            .checked_add(1)
+            .ok_or(INVALID_PROFILE)?,
+        Some(config) => config.translation_revision,
+        None => 0,
+    };
     Ok(Config {
         settings: Settings {
             name: name.into(),
             base_url,
             model: model.into(),
+            translation_enabled,
         },
         api_key,
         revision,
+        translation_revision,
     })
 }
 
@@ -288,6 +412,7 @@ pub(super) fn settings(
         let mut index = Index {
             ids: Vec::new(),
             default: None,
+            translation_default: None,
         };
         for id in 0..=MAX_PROFILES as u32 {
             if credential_exists(&profile_entry(id)?)? {
@@ -321,18 +446,12 @@ pub(super) fn settings(
                 let previous = index.get(id)?.ok_or(MISSING_PROFILE)?;
                 let config = build_config(Some(&previous), profile)?;
                 let entry = profile_entry(id)?;
-                let editing_default = index
-                    .default
-                    .as_ref()
-                    .is_some_and(|approved| approved.id == id);
-                if editing_default && !index.selected(id, &previous) {
+                if index.clear_mismatched_defaults(id, &previous) {
                     // A legacy edit can reset the revision and make a later write reuse an old one.
-                    index.default = None;
                     file.save(&index, INDEX_LOCK)?;
                 }
                 write(&entry, &config)?;
-                if editing_default && index.default.is_some() && !index.selected(id, &config) {
-                    index.default = None;
+                if index.clear_mismatched_defaults(id, &config) {
                     if let Err(error) = file.save(&index, INDEX_LOCK) {
                         write(&entry, &previous)?;
                         return Err(error);
@@ -351,13 +470,7 @@ pub(super) fn settings(
                         }
                     }
                     index.ids = present;
-                    if index
-                        .default
-                        .as_ref()
-                        .is_some_and(|default| !index.ids.contains(&default.id))
-                    {
-                        index.default = None;
-                    }
+                    index.clear_missing_defaults();
                 }
                 if index.ids.len() >= MAX_PROFILES {
                     return Err("最多可保存 32 个远程 OCR 配置。".into());
@@ -384,13 +497,7 @@ pub(super) fn settings(
             let entry = profile_entry(id)?;
             let previous = index.clone();
             index.ids.retain(|stored| *stored != id);
-            if index
-                .default
-                .as_ref()
-                .is_some_and(|default| default.id == id)
-            {
-                index.default = None;
-            }
+            index.clear_missing_defaults();
             file.save(&index, INDEX_LOCK)?;
             if let Err(error) = remove(&entry) {
                 file.save(&previous, INDEX_LOCK)?;
@@ -403,24 +510,30 @@ pub(super) fn settings(
             model,
             version,
         }) => {
-            index.default = match id {
-                Some(id) => {
-                    let mut config = index.get(id)?.ok_or(MISSING_PROFILE)?;
-                    if base_url.as_deref() != Some(config.settings.base_url.as_str())
-                        || model.as_deref() != Some(config.settings.model.as_str())
-                        || version.as_deref() != Some(profile_version(&config).as_str())
-                    {
-                        return Err("远程 OCR 配置已更改，请重新打开设置并确认服务。".into());
-                    }
-                    if id == 0 && config.revision == 0 {
-                        // A previous release would replace this entry without a revision.
-                        config.revision = 1;
-                        write(&profile_entry(id)?, &config)?;
-                    }
-                    Some(DefaultProfile::from_config(id, &config))
-                }
-                None => None,
-            };
+            index.default = approved_default(
+                &index,
+                id,
+                base_url.as_deref(),
+                model.as_deref(),
+                version.as_deref(),
+                Purpose::Ocr,
+            )?;
+            file.save(&index, INDEX_LOCK)?;
+        }
+        Some(RemoteOcrChange::SetTranslationDefault {
+            id,
+            base_url,
+            model,
+            version,
+        }) => {
+            index.translation_default = approved_default(
+                &index,
+                id,
+                base_url.as_deref(),
+                model.as_deref(),
+                version.as_deref(),
+                Purpose::Translation,
+            )?;
             file.save(&index, INDEX_LOCK)?;
         }
         Some(RemoteOcrChange::Recover) => unreachable!("recovery handled before parsing"),
@@ -428,6 +541,33 @@ pub(super) fn settings(
     }
     drop(transaction);
     Ok(index.public())
+}
+
+fn approved_default(
+    index: &Index,
+    id: Option<u32>,
+    base_url: Option<&str>,
+    model: Option<&str>,
+    version: Option<&str>,
+    purpose: Purpose,
+) -> Result<Option<DefaultProfile>, String> {
+    let Some(id) = id else {
+        return Ok(None);
+    };
+    let mut config = index.get(id)?.ok_or(MISSING_PROFILE)?;
+    if base_url != Some(config.settings.base_url.as_str())
+        || model != Some(config.settings.model.as_str())
+        || version != Some(profile_version(&config).as_str())
+        || !purpose.enabled(&config)
+    {
+        return Err(purpose.changed_message().into());
+    }
+    if id == 0 && config.revision == 0 {
+        // A previous release would replace this entry without a revision.
+        config.revision = 1;
+        write(&profile_entry(id)?, &config)?;
+    }
+    Ok(Some(DefaultProfile::from_config(id, &config)))
 }
 
 pub(super) fn test_config(path: &Path, profile: ProfileInput) -> Result<Config, String> {
@@ -442,58 +582,29 @@ pub(super) fn test_config(path: &Path, profile: ProfileInput) -> Result<Config, 
 
 fn resolve_locked(
     path: &Path,
-    choice: Option<&OcrChoice>,
-) -> Result<Option<(u32, Config)>, String> {
+    choice: &OcrChoice,
+    purpose: Purpose,
+    use_default: bool,
+) -> Result<Config, String> {
+    let OcrChoice::Remote { id, .. } = choice else {
+        return Err(purpose.changed_message().into());
+    };
     let index = load_index(path)?;
-    match choice {
-        Some(OcrChoice::Local) => Ok(None),
-        Some(OcrChoice::Remote {
-            id,
-            base_url,
-            model,
-            version,
-        }) => {
-            let config = index.get(*id)?.ok_or(MISSING_PROFILE)?;
-            if config.settings.base_url != *base_url
-                || config.settings.model != *model
-                || profile_version(&config) != *version
-            {
-                return Err("远程 OCR 配置已更改，请重新选择。".into());
-            }
-            Ok(Some((*id, config)))
-        }
-        None => {
-            let Some(approved) = index.default.as_ref() else {
-                return Ok(None);
-            };
-            let config = index.get(approved.id)?;
-            Ok(config
-                .filter(|config| index.selected(approved.id, config))
-                .map(|config| (approved.id, config)))
-        }
+    let config = index.get(*id)?.ok_or(MISSING_PROFILE)?;
+    if !index.matches_choice(choice, &config, purpose, use_default) {
+        return Err(purpose.changed_message().into());
     }
-}
-
-fn resolve_default(path: &Path) -> Option<(u32, Config)> {
-    // A local default must not wait for OS credentials or a profile list already reading them.
-    let index = load_index(path).ok()?;
-    index.default.as_ref()?;
-    let _guard = SETTINGS.lock().ok()?;
-    resolve_locked(path, None).ok().flatten()
+    Ok(config)
 }
 
 pub(super) fn resolve(
     path: &Path,
-    choice: Option<&OcrChoice>,
-) -> Result<Option<(u32, Config)>, String> {
-    match choice {
-        Some(OcrChoice::Local) => Ok(None),
-        Some(OcrChoice::Remote { .. }) => {
-            let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
-            resolve_locked(path, choice)
-        }
-        None => Ok(resolve_default(path)),
-    }
+    choice: &OcrChoice,
+    purpose: Purpose,
+    use_default: bool,
+) -> Result<Config, String> {
+    let _guard = SETTINGS.lock().map_err(|_| STORE_ERROR)?;
+    resolve_locked(path, choice, purpose, use_default)
 }
 
 pub(super) struct DispatchGuard {
@@ -503,17 +614,18 @@ pub(super) struct DispatchGuard {
 
 pub(super) fn authorize_dispatch(
     path: &Path,
-    choice: Option<&OcrChoice>,
-    id: u32,
+    choice: &OcrChoice,
     expected: &Config,
+    purpose: Purpose,
+    use_default: bool,
 ) -> Result<DispatchGuard, String> {
     let guard = DispatchGuard {
         _settings: SETTINGS.lock().map_err(|_| STORE_ERROR)?,
         _credentials: lock_credentials(path)?,
     };
-    let current = resolve_locked(path, choice)?;
-    if !current.is_some_and(|(current_id, current)| current_id == id && current == *expected) {
-        return Err("OCR 配置已更改，请重新识别。".into());
+    let current = resolve_locked(path, choice, purpose, use_default)?;
+    if current != *expected {
+        return Err(purpose.changed_message().into());
     }
     Ok(guard)
 }
@@ -521,27 +633,6 @@ pub(super) fn authorize_dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn local_default_does_not_wait_for_credential_access() {
-        let path = std::env::temp_dir().join(format!(
-            "pinora-test-ocr-no-profile-{}-{}.json",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let guard = SETTINGS.lock().unwrap();
-        let (send, receive) = std::sync::mpsc::channel();
-        let thread = std::thread::spawn(move || {
-            send.send(resolve_default(&path).is_none()).unwrap();
-        });
-        let result = receive.recv_timeout(std::time::Duration::from_secs(2));
-        drop(guard);
-        thread.join().unwrap();
-        assert_eq!(result, Ok(true));
-    }
 
     #[test]
     fn changing_the_key_revises_the_approved_profile() {
@@ -554,6 +645,7 @@ mod tests {
             base_url: previous.settings.base_url.clone(),
             model: previous.settings.model.clone(),
             api_key: api_key.map(str::to_owned),
+            translation_enabled: None,
         };
         for key in [None, Some("original")] {
             assert_eq!(
@@ -576,19 +668,91 @@ mod tests {
         assert!(index.ids.contains(&0));
         assert_eq!(config.revision, 0);
         assert_eq!(config.settings.name, "");
-        assert!(!index.selected(0, &config));
+        assert!(!index.selected(0, &config, Purpose::Ocr));
         index.default = Some(DefaultProfile::from_config(0, &config));
-        assert!(index.selected(0, &config));
-        assert!(!index.selected(1, &config));
+        assert!(index.selected(0, &config, Purpose::Ocr));
+        assert!(!index.selected(0, &config, Purpose::Translation));
+        assert!(!config.settings.translation_enabled);
+        assert!(!index.selected(1, &config, Purpose::Ocr));
         config.revision += 1;
-        assert!(!index.selected(0, &config));
+        assert!(!index.selected(0, &config, Purpose::Ocr));
 
         // An older release may rewrite slot zero without a revision on downgrade.
         config.revision = 0;
         config.settings.model = "other-model".into();
-        assert!(!index.selected(0, &config));
+        assert!(!index.selected(0, &config, Purpose::Ocr));
         config.settings.model = "vision".into();
         config.settings.base_url = "https://other.example.test/v1".into();
-        assert!(!index.selected(0, &config));
+        assert!(!index.selected(0, &config, Purpose::Ocr));
+    }
+
+    #[test]
+    fn translation_opt_in_and_default_are_separate_and_revocation_is_sticky() {
+        let mut index: Index = serde_json::from_str(r#"{"ids":[0],"default":null}"#).unwrap();
+        assert!(index.translation_default.is_none());
+        let config: Config = serde_json::from_str(
+            r#"{"settings":{"baseUrl":"https://example.test/v1","model":"vision"},"api_key":"fixture","revision":1}"#,
+        ).unwrap();
+        index.default = Some(DefaultProfile::from_config(0, &config));
+        let edit = |enabled| ProfileInput {
+            id: Some(0),
+            name: "Provider".into(),
+            base_url: config.settings.base_url.clone(),
+            model: config.settings.model.clone(),
+            api_key: None,
+            translation_enabled: Some(enabled),
+        };
+        let enabled = build_config(Some(&config), edit(true)).unwrap();
+        assert!(index.selected(0, &enabled, Purpose::Ocr));
+        assert!(!index.selected(0, &enabled, Purpose::Translation));
+        index.translation_default = Some(DefaultProfile::from_config(0, &enabled));
+        assert!(index.selected(0, &enabled, Purpose::Translation));
+
+        let disabled = build_config(Some(&enabled), edit(false)).unwrap();
+        let reenabled = build_config(Some(&disabled), edit(true)).unwrap();
+        assert!(!index.selected(0, &disabled, Purpose::Translation));
+        assert!(!index.selected(0, &reenabled, Purpose::Translation));
+        assert_ne!(profile_version(&enabled), profile_version(&reenabled));
+        assert!(index.clear_mismatched_defaults(0, &disabled));
+        assert!(index.translation_default.is_none());
+        assert!(index.selected(0, &reenabled, Purpose::Ocr));
+
+        index.translation_default = Some(DefaultProfile::from_config(0, &reenabled));
+        let key_change = ProfileInput {
+            api_key: Some("replacement".into()),
+            ..edit(true)
+        };
+        let changed = build_config(Some(&reenabled), key_change).unwrap();
+        assert!(index.clear_mismatched_defaults(0, &changed));
+        assert!(index.default.is_none());
+        assert!(index.translation_default.is_none());
+    }
+
+    #[test]
+    fn automatic_dispatch_requires_the_exact_active_default_for_each_purpose() {
+        let mut index = Index::default();
+        let mut config: Config = serde_json::from_str(
+            r#"{"settings":{"baseUrl":"https://example.test/v1","model":"vision","translationEnabled":true},"api_key":"fixture","revision":1}"#,
+        ).unwrap();
+        let choice = OcrChoice::Remote {
+            id: 0,
+            base_url: config.settings.base_url.clone(),
+            model: config.settings.model.clone(),
+            version: profile_version(&config),
+        };
+        assert!(index.matches_choice(&choice, &config, Purpose::Ocr, false));
+        assert!(!index.matches_choice(&choice, &config, Purpose::Ocr, true));
+        index.default = Some(DefaultProfile::from_config(0, &config));
+        assert!(index.matches_choice(&choice, &config, Purpose::Ocr, true));
+        assert!(!index.matches_choice(&choice, &config, Purpose::Translation, true));
+        index.translation_default = Some(DefaultProfile::from_config(0, &config));
+        assert!(index.matches_choice(&choice, &config, Purpose::Translation, true));
+
+        index.default = Some(DefaultProfile::from_config(1, &config));
+        assert!(!index.matches_choice(&choice, &config, Purpose::Ocr, true));
+        assert!(index.matches_choice(&choice, &config, Purpose::Translation, true));
+        config.revision += 1;
+        index.translation_default = Some(DefaultProfile::from_config(0, &config));
+        assert!(!index.matches_choice(&choice, &config, Purpose::Translation, true));
     }
 }

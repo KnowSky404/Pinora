@@ -1,6 +1,6 @@
 use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc, Mutex, Weak,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+    Arc, Mutex, MutexGuard,
 };
 
 use crate::{
@@ -9,6 +9,7 @@ use crate::{
     CaptureState,
 };
 use pinora_core::{capture::CapturedImage, composition::MAX_SESSION_BYTES};
+use serde::Deserialize;
 use tauri::{
     AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
@@ -16,6 +17,40 @@ use tauri::{
 const RECOGNITION_BUSY: &str = "上一次文字识别仍在进行，请稍后重试。";
 const COPY_BUSY: &str = "正在复制识别文字，请稍后重试。";
 const MAX_CLIPBOARD_TEXT_BYTES: usize = 1024 * 1024;
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum TextMode {
+    #[default]
+    Ocr,
+    Translation,
+}
+
+impl TextMode {
+    fn label(self, id: u64) -> String {
+        match self {
+            Self::Ocr => format!("ocr-{id}"),
+            Self::Translation => format!("ocr-translation-{id}"),
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Ocr => "Pinora · 识别文字",
+            Self::Translation => "Pinora · 翻译",
+        }
+    }
+
+    fn recognition_choice(self, choice: Option<OcrChoice>) -> Result<Option<OcrChoice>, String> {
+        match (self, choice) {
+            (Self::Translation, Some(OcrChoice::Remote { .. })) => {
+                Err("翻译窗口仅使用系统 OCR 读取截图。".into())
+            }
+            (Self::Translation, _) => Ok(Some(OcrChoice::Local)),
+            (Self::Ocr, choice) => Ok(choice),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum CopyState {
@@ -62,7 +97,9 @@ struct OcrSession {
     label: String,
     source: String,
     image_id: Option<String>,
-    image: Weak<CapturedImage>,
+    mode: TextMode,
+    snapshot: Arc<OcrSnapshot>,
+    closed: Arc<AtomicBool>,
     starting: bool,
     recognizing_remote: bool,
     copy: CopyState,
@@ -80,21 +117,53 @@ impl OcrSession {
         Ok(())
     }
 
-    fn check_image(&self, image: &Arc<CapturedImage>) -> Result<(), String> {
-        if std::ptr::eq(self.image.as_ptr(), Arc::as_ptr(image)) {
-            Ok(())
-        } else {
-            Err("原图已更新，请从图片重新打开文字识别。".into())
-        }
+    fn is_closing(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+            || self.close_request.is_some()
+            || matches!(self.copy, CopyState::Closing | CopyState::CloseRequested)
     }
 }
 
 #[derive(Default)]
 pub(crate) struct OcrState {
     next: AtomicU64,
+    opening: Mutex<()>,
     session: Mutex<Option<OcrSession>>,
+    snapshot_bytes: Arc<AtomicU64>,
     native_bytes: AtomicU64,
     remote_bytes: AtomicU64,
+}
+
+struct OcrSnapshot {
+    image: Arc<CapturedImage>,
+    bytes: Arc<AtomicU64>,
+}
+
+impl OcrSnapshot {
+    // Reserve while the caller holds the capture gate. The source's current
+    // image may be replaced while the result window or its worker still owns it.
+    fn reserve(
+        image: Arc<CapturedImage>,
+        bytes: &Arc<AtomicU64>,
+        retained: u64,
+    ) -> Result<Arc<Self>, String> {
+        let extra = image.png.capacity() as u64;
+        if retained.saturating_add(extra) > MAX_SESSION_BYTES {
+            return Err("识别内存不足，请关闭部分贴图或缩小区域。".into());
+        }
+        bytes.fetch_add(extra, Ordering::Release);
+        Ok(Arc::new(Self {
+            image,
+            bytes: bytes.clone(),
+        }))
+    }
+}
+
+impl Drop for OcrSnapshot {
+    fn drop(&mut self) {
+        self.bytes
+            .fetch_sub(self.image.png.capacity() as u64, Ordering::Release);
+    }
 }
 
 struct OcrBudget<'a> {
@@ -124,7 +193,9 @@ impl Drop for OcrBudget<'_> {
 
 pub(crate) fn reserved_bytes(app: &AppHandle) -> u64 {
     let ocr = app.state::<OcrState>();
-    ocr.native_bytes.load(Ordering::Acquire) + ocr.remote_bytes.load(Ordering::Acquire)
+    ocr.snapshot_bytes.load(Ordering::Acquire)
+        + ocr.native_bytes.load(Ordering::Acquire)
+        + ocr.remote_bytes.load(Ordering::Acquire)
 }
 
 fn with_session<T>(
@@ -144,6 +215,42 @@ fn with_session<T>(
 
 fn session_for(window: &WebviewWindow) -> Result<OcrSession, String> {
     with_session(window, |session| session.clone())
+}
+
+pub(crate) fn verify_translation_session(window: &WebviewWindow) -> Result<(), String> {
+    drop(authorize_translation_dispatch(window)?);
+    Ok(())
+}
+
+pub(crate) fn authorize_translation_dispatch(
+    window: &WebviewWindow,
+) -> Result<impl Drop + '_, String> {
+    let state = window.state::<OcrState>().inner();
+    lock_translation_session(&state.session, window.label())
+}
+
+fn lock_translation_session<'a>(
+    state: &'a Mutex<Option<OcrSession>>,
+    label: &str,
+) -> Result<MutexGuard<'a, Option<OcrSession>>, String> {
+    let sessions = state.lock().map_err(|_| "识别窗口状态不可用。")?;
+    if !sessions.as_ref().is_some_and(|session| {
+        session.label == label && session.mode == TextMode::Translation && !session.is_closing()
+    }) {
+        return Err("翻译窗口不可用。".into());
+    }
+    // The caller keeps this guard until it hands the request to the HTTP worker.
+    Ok(sessions)
+}
+
+fn restore_session_after_failed_open(
+    active: &mut Option<OcrSession>,
+    label: &str,
+    previous: Option<OcrSession>,
+) {
+    if active.as_ref().is_none_or(|session| session.label == label) {
+        *active = previous.filter(|session| !session.closed.load(Ordering::Acquire));
+    }
 }
 
 struct PendingCopy {
@@ -217,7 +324,7 @@ pub fn close_ocr(window: WebviewWindow, acknowledge: Option<bool>) -> Result<(),
     Ok(())
 }
 
-fn source_for(window: &WebviewWindow, session: &OcrSession) -> Result<WebviewWindow, String> {
+fn check_source(window: &WebviewWindow, session: &OcrSession) -> Result<(), String> {
     let source = window
         .app_handle()
         .get_webview_window(&session.source)
@@ -226,11 +333,16 @@ fn source_for(window: &WebviewWindow, session: &OcrSession) -> Result<WebviewWin
         image_window::check_editor_generation(&source, session.image_id.as_deref())
             .map_err(|_| "原图已关闭或更新，无法重新识别。")?;
     }
-    Ok(source)
+    image_window::image_for(&source).map_err(|_| "原图已关闭，无法重新识别。")?;
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result<(), String> {
+pub(crate) async fn open_ocr(
+    window: WebviewWindow,
+    image_id: Option<String>,
+    mode: Option<TextMode>,
+) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         if window.label() != "editor" && !window.label().starts_with("pin-") {
             return Err("Invalid image window".into());
@@ -238,33 +350,44 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
         let app = window.app_handle();
         let capture = app.state::<CaptureState>();
         let recent = app.state::<crate::recent::RecentState>();
-        let _guard = recent.replacement_gate(&capture.gate)?;
-        if crate::lifecycle::is_quitting(app) {
-            return Err("Pinora 正在退出。".into());
-        }
-        if window.label() == "editor" {
-            image_window::check_editor_generation(&window, image_id.as_deref())?;
-        }
-        let image = image_window::image_for(&window)?;
-        let monitor = window
-            .current_monitor()
-            .map_err(|error| error.to_string())?;
-
         let state = app.state::<OcrState>();
-        if state.native_bytes.load(Ordering::Acquire) != 0 {
-            return Err(RECOGNITION_BUSY.into());
-        }
-        let label = format!("ocr-{}", state.next.fetch_add(1, Ordering::Relaxed));
+        // Serialize OCR starts separately from all editing and capture operations.
+        let _opening = state.opening.try_lock().map_err(|_| RECOGNITION_BUSY)?;
+        let mode = mode.unwrap_or_default();
+        let id = state
+            .next
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .map_err(|_| "识别窗口序号已耗尽，请重新启动 Pinora。")?;
+        let label = mode.label(id);
+        let closed = Arc::new(AtomicBool::new(false));
         let previous = {
+            let _gate = recent.replacement_gate(&capture.gate)?;
+            if crate::lifecycle::is_quitting(app) {
+                return Err("Pinora 正在退出。".into());
+            }
+            if window.label() == "editor" {
+                image_window::check_editor_generation(&window, image_id.as_deref())?;
+            }
+            if state.native_bytes.load(Ordering::Acquire) != 0 {
+                return Err(RECOGNITION_BUSY.into());
+            }
+            let image = image_window::image_for(&window)?;
+            let retained = image_window::retained_bytes(app)?;
             let mut session = state.session.lock().map_err(|_| "识别窗口状态不可用。")?;
             if let Some(previous) = session.as_ref() {
                 previous.check_replaceable()?;
             }
+            let snapshot = match session.as_ref().map(|previous| &previous.snapshot) {
+                Some(snapshot) if Arc::ptr_eq(&snapshot.image, &image) => snapshot.clone(),
+                _ => OcrSnapshot::reserve(image, &state.snapshot_bytes, retained)?,
+            };
             session.replace(OcrSession {
                 label: label.clone(),
                 source: window.label().to_owned(),
                 image_id,
-                image: Arc::downgrade(&image),
+                mode,
+                snapshot,
+                closed: closed.clone(),
                 starting: true,
                 recognizing_remote: false,
                 copy: CopyState::Idle,
@@ -273,6 +396,9 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
         };
 
         let open = || -> Result<(), String> {
+            let monitor = window
+                .current_monitor()
+                .map_err(|error| error.to_string())?;
             let initial_size = if monitor.is_some() {
                 (1.0, 1.0)
             } else {
@@ -280,7 +406,7 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
             };
             let popup =
                 WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
-                    .title("Pinora · 识别文字")
+                    .title(mode.title())
                     .inner_size(initial_size.0, initial_size.1)
                     .zoom_hotkeys_enabled(false)
                     .always_on_top(true)
@@ -289,6 +415,7 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
                     .build()
                     .map_err(|error| error.to_string())?;
             let listener = popup.clone();
+            let closed = closed.clone();
             popup.on_window_event(move |event| match event {
                 WindowEvent::CloseRequested { api, .. } => {
                     if defer_ocr_close(&listener) {
@@ -296,6 +423,7 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
                     }
                 }
                 WindowEvent::Destroyed => {
+                    closed.store(true, Ordering::Release);
                     let state = listener.state::<OcrState>();
                     if let Ok(mut session) = state.session.lock() {
                         if session
@@ -322,7 +450,7 @@ pub async fn open_ocr(window: WebviewWindow, image_id: Option<String>) -> Result
                 let _ = popup.destroy();
             }
             if let Ok(mut session) = state.session.lock() {
-                *session = previous;
+                restore_session_after_failed_open(&mut session, &label, previous);
             }
             return Err(format!("无法打开文字识别窗口：{error}"));
         }
@@ -349,15 +477,19 @@ pub async fn ocr_choices(window: WebviewWindow) -> Result<OcrSettings, String> {
 pub async fn recognize_text(
     window: WebviewWindow,
     choice: Option<OcrChoice>,
+    use_default: Option<bool>,
 ) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = window.app_handle();
         let capture = app.state::<CaptureState>();
         let recent = app.state::<crate::recent::RecentState>();
         let ocr = app.state::<OcrState>();
-        session_for(&window)?;
-        let request = remote_ocr::prepare_request(&window, choice);
-        let (budget, image, request) = {
+        let mode = with_session(&window, |session| session.mode)?;
+        let use_default = mode == TextMode::Ocr && use_default.unwrap_or(false);
+        let request = mode
+            .recognition_choice(choice)
+            .and_then(|choice| remote_ocr::prepare_request(&window, choice, use_default));
+        let (budget, snapshot, request) = {
             let gate = recent.replacement_gate(&capture.gate);
             let session = with_session(&window, |session| {
                 session.starting = false;
@@ -366,9 +498,8 @@ pub async fn recognize_text(
             let _gate = gate?;
             let request = request?;
             let remote = request.is_some();
-            let source = source_for(&window, &session)?;
-            let image = image_window::image_for(&source)?;
-            session.check_image(&image)?;
+            check_source(&window, &session)?;
+            let image = &session.snapshot.image;
             pinora_core::ocr::validate_dimensions(image.width, image.height)?;
             if session.recognizing_remote
                 || ocr.native_bytes.load(Ordering::Acquire) != 0
@@ -377,14 +508,12 @@ pub async fn recognize_text(
                 return Err(RECOGNITION_BUSY.into());
             }
             let retained = image_window::retained_bytes(app)?;
-            // Charge the PNG in case the editor replaces it while OCR holds a reference.
-            let source = (image.png.capacity() as u64).max(1);
+            // The snapshot already accounts for the original PNG. Reserve the
+            // OCR worker separately, including a remote in-flight marker before consent.
             let cost = if remote {
-                source
+                1
             } else {
-                source
-                    + image.png.len() as u64
-                    + u64::from(image.width) * u64::from(image.height) * 16
+                image.png.len() as u64 + u64::from(image.width) * u64::from(image.height) * 16
             };
             // An abandoned remote request keeps its own charge until it returns.
             let budget = OcrBudget {
@@ -399,12 +528,13 @@ pub async fn recognize_text(
             if remote {
                 with_session(&window, |session| session.recognizing_remote = true)?;
             }
-            (budget, image, request)
+            (budget, session.snapshot, request)
         };
+        let image = &snapshot.image;
         let text = if let Some(request) = request {
             request.recognize(
                 &window,
-                &image,
+                image,
                 |extra| {
                     let _gate = recent.replacement_gate(&capture.gate)?;
                     budget.reserve(image_window::retained_bytes(app)?, extra)
@@ -421,15 +551,10 @@ pub async fn recognize_text(
                             .map_err(|_| "截图或输出正在进行，请重新识别。")?
                     };
                     let session = session_for(&window)?;
-                    let source = source_for(&window, &session)?;
-                    let current = image_window::image_for(&source)?;
-                    session.check_image(&current)?;
+                    check_source(&window, &session)?;
                     let sessions = ocr.session.lock().map_err(|_| "识别窗口状态不可用。")?;
                     if !sessions.as_ref().is_some_and(|session| {
-                        session.label == window.label()
-                            && session.close_request.is_none()
-                            && session.copy != CopyState::Closing
-                            && session.copy != CopyState::CloseRequested
+                        session.label == window.label() && !session.is_closing()
                     }) {
                         return Err("识别窗口已关闭。".into());
                     }
@@ -437,7 +562,7 @@ pub async fn recognize_text(
                 },
             )?
         } else {
-            let result = crate::platform::recognize_text(&image)?;
+            let result = crate::platform::recognize_text(image)?;
             result.validate(image.width, image.height)?;
             Some(result.text)
         };
@@ -485,8 +610,32 @@ mod tests {
     use super::*;
     use pinora_core::capture::CaptureSource;
 
+    fn image() -> Arc<CapturedImage> {
+        Arc::new(CapturedImage {
+            source: CaptureSource::Region,
+            width: 1,
+            height: 1,
+            png: vec![1],
+        })
+    }
+
+    fn session(label: &str, starting: bool) -> OcrSession {
+        OcrSession {
+            label: label.into(),
+            source: "editor".into(),
+            image_id: Some("1".into()),
+            mode: TextMode::Ocr,
+            snapshot: OcrSnapshot::reserve(image(), &Arc::default(), 0).unwrap(),
+            closed: Arc::default(),
+            starting,
+            recognizing_remote: false,
+            copy: CopyState::Idle,
+            close_request: None,
+        }
+    }
+
     #[test]
-    fn rejected_upload_reservation_keeps_only_the_source_charge() {
+    fn rejected_upload_reservation_keeps_the_existing_charge() {
         let reserved = AtomicU64::new(12);
         {
             let budget = OcrBudget {
@@ -524,16 +673,7 @@ mod tests {
 
     #[test]
     fn replacement_waits_for_the_first_recognition_request_and_pending_copy() {
-        let mut session = OcrSession {
-            label: "ocr-0".into(),
-            source: "editor".into(),
-            image_id: Some("1".into()),
-            image: Weak::new(),
-            starting: true,
-            recognizing_remote: false,
-            copy: CopyState::Idle,
-            close_request: None,
-        };
+        let mut session = session("ocr-0", true);
         assert_eq!(session.check_replaceable(), Err(RECOGNITION_BUSY));
         session.starting = false;
         session.recognizing_remote = true;
@@ -545,27 +685,86 @@ mod tests {
     }
 
     #[test]
-    fn ocr_retry_requires_the_original_image_even_with_the_same_editor_generation() {
-        let snapshot = || {
-            Arc::new(CapturedImage {
-                source: CaptureSource::Region,
-                width: 1,
-                height: 1,
-                png: vec![1],
-            })
+    fn snapshot_accounts_for_the_original_image_until_the_last_worker_releases_it() {
+        let retained = Arc::new(AtomicU64::new(0));
+        assert!(OcrSnapshot::reserve(image(), &retained, MAX_SESSION_BYTES).is_err());
+        assert_eq!(retained.load(Ordering::Acquire), 0);
+
+        let original = image();
+        let original_ref = Arc::downgrade(&original);
+        let snapshot = OcrSnapshot::reserve(original, &retained, MAX_SESSION_BYTES - 1).unwrap();
+        let job = snapshot.clone();
+        assert_eq!(retained.load(Ordering::Acquire), 1);
+        drop(snapshot);
+        assert_eq!(job.image.png, [1]);
+        assert!(original_ref.upgrade().is_some());
+        assert_eq!(retained.load(Ordering::Acquire), 1);
+        drop(job);
+        assert_eq!(retained.load(Ordering::Acquire), 0);
+        assert!(original_ref.upgrade().is_none());
+    }
+
+    #[test]
+    fn failed_open_does_not_revive_a_closed_window_or_replace_a_newer_session() {
+        let previous = session("ocr-0", false);
+        let mut active = Some(session("ocr-translation-1", true));
+        restore_session_after_failed_open(&mut active, "ocr-translation-1", Some(previous));
+        assert_eq!(active.as_ref().unwrap().label, "ocr-0");
+
+        let closed = active.take().unwrap();
+        closed.closed.store(true, Ordering::Release);
+        restore_session_after_failed_open(&mut active, "ocr-translation-1", Some(closed));
+        assert!(active.is_none());
+
+        let mut active = Some(session("ocr-2", false));
+        restore_session_after_failed_open(
+            &mut active,
+            "ocr-translation-1",
+            Some(session("ocr-0", false)),
+        );
+        assert_eq!(active.as_ref().unwrap().label, "ocr-2");
+    }
+
+    #[test]
+    fn translation_recognizes_locally_and_rejects_remote_ocr_choices() {
+        let remote = || OcrChoice::Remote {
+            id: 1,
+            base_url: "https://example.com".into(),
+            model: "example".into(),
+            version: "1".into(),
         };
-        let original = snapshot();
-        let session = OcrSession {
-            label: "ocr-0".into(),
-            source: "editor".into(),
-            image_id: Some("1".into()),
-            image: Arc::downgrade(&original),
-            starting: false,
-            recognizing_remote: false,
-            copy: CopyState::Idle,
-            close_request: None,
-        };
-        assert!(session.check_image(&original.clone()).is_ok());
-        assert!(session.check_image(&snapshot()).is_err());
+        assert!(matches!(
+            TextMode::Translation.recognition_choice(None),
+            Ok(Some(OcrChoice::Local))
+        ));
+        assert!(TextMode::Translation
+            .recognition_choice(Some(remote()))
+            .is_err());
+        assert!(matches!(TextMode::Ocr.recognition_choice(None), Ok(None)));
+        assert!(matches!(
+            TextMode::Ocr.recognition_choice(Some(remote())),
+            Ok(Some(OcrChoice::Remote { .. }))
+        ));
+    }
+
+    #[test]
+    fn translation_dispatch_keeps_the_matching_session_locked_until_handoff() {
+        let mut active = session("ocr-translation-0", false);
+        active.mode = TextMode::Translation;
+        let state = Mutex::new(Some(active));
+        assert!(lock_translation_session(&state, "ocr-translation-1").is_err());
+        let dispatch = lock_translation_session(&state, "ocr-translation-0").unwrap();
+        assert!(matches!(
+            state.try_lock(),
+            Err(std::sync::TryLockError::WouldBlock)
+        ));
+        drop(dispatch);
+
+        let mut guard = state.try_lock().unwrap();
+        assert!(guard.as_mut().unwrap().copy.claim_close());
+        drop(guard);
+        assert!(lock_translation_session(&state, "ocr-translation-0").is_err());
+        *state.lock().unwrap() = Some(session("ocr-translation-0", false));
+        assert!(lock_translation_session(&state, "ocr-translation-0").is_err());
     }
 }

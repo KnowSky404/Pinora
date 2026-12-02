@@ -36,3 +36,5 @@
 - [截图菜单、贴图边框和步骤标记](capture-annotation-pre.md)
 
 - [滚动截图](scroll-capture.md)
+
+- [截图文字工具与翻译](text-tools.md)

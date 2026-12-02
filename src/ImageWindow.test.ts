@@ -86,6 +86,10 @@ function button(name: string) {
   if (!result) throw new Error(`Missing button ${name}`);
   return result;
 }
+async function openTextTool(label: "OCR" | "翻译") {
+  await act(async () => button("识别文字").click());
+  await act(async () => button(label).click());
+}
 beforeEach(() => {
   Object.defineProperty(HTMLImageElement.prototype, "decode", {
     configurable: true,
@@ -859,14 +863,14 @@ it("keeps the pin toolbar usable when OCR reports a recoverable error", async ()
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     ),
   );
-  await act(async () => button("识别文字").click());
+  await openTextTool("OCR");
   expect(
     container.querySelector(".image-feedback [role='alert']")?.textContent,
   ).toContain("请稍后重试");
   expect(container.querySelector(".pin-error")).toBeNull();
   expect(button("识别文字").disabled).toBe(false);
   ocrReady = true;
-  await act(async () => button("识别文字").click());
+  await openTextTool("OCR");
   expect(native.invoke).toHaveBeenLastCalledWith("open_ocr", { imageId: "1" });
 });
 
@@ -2262,40 +2266,153 @@ it("keeps the native panel side when the viewport rounds down at fractional DPI"
   expect(parseFloat(panel.style.height)).toBeCloseTo(135.8);
 });
 
-it("opens OCR after selection and restores shortcuts when the editor regains focus", async () => {
-  native.invoke.mockImplementation(async (command: string) => {
-    if (command === "image_init") return image;
-    if (command === "image_ready") return "recognize";
+it.each([
+  ["recognize", undefined],
+  ["translate", "translation"],
+] as const)(
+  "opens %s after selection and restores editor shortcuts",
+  async (action, mode) => {
+    native.invoke.mockImplementation(async (command: string) => {
+      if (command === "image_init") return image;
+      if (command === "image_ready") return action;
+    });
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: false })),
+    );
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "open_ocr",
+      expect.anything(),
+    );
+    await act(async () =>
+      container.querySelector("img")?.dispatchEvent(new Event("load")),
+    );
+    expect(native.invoke).toHaveBeenCalledWith("open_ocr", {
+      imageId: "1",
+      ...(mode && { mode }),
+    });
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "close_image",
+      expect.anything(),
+    );
+    expect(container.querySelector("textarea")).toBeNull();
+
+    const editor = container.querySelector<HTMLElement>(".image-window")!;
+    editor.blur();
+    expect(document.activeElement).toBe(document.body);
+    window.dispatchEvent(new Event("focus"));
+    expect(document.activeElement).toBe(editor);
+    await act(async () =>
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "c",
+          ctrlKey: true,
+          bubbles: true,
+        }),
+      ),
+    );
+    expect(native.invoke).toHaveBeenCalledWith("copy_preview", {
+      imageId: "1",
+    });
+
+    button("保存").focus();
+    window.dispatchEvent(new Event("focus"));
+    expect(document.activeElement).toBe(button("保存"));
+  },
+);
+
+it("keeps the source available after flushing annotations, during a pending translation launch", async () => {
+  mockAnnotationCanvas();
+  let settleCommit!: () => void;
+  let settleOpen!: () => void;
+  native.invoke.mockImplementation((command: string) => {
+    if (command === "commit_annotations")
+      return new Promise<void>((resolve) => {
+        settleCommit = resolve;
+      });
+    if (command === "open_ocr")
+      return new Promise<void>((resolve) => {
+        settleOpen = resolve;
+      });
+    return Promise.resolve(command === "image_init" ? image : undefined);
   });
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: false })),
   );
+  await drawRectangle();
+  await act(async () => button("识别文字").click());
+  expect(button("识别文字").getAttribute("aria-expanded")).toBe("true");
   expect(native.invoke).not.toHaveBeenCalledWith("open_ocr", expect.anything());
   await act(async () =>
-    container.querySelector("img")?.dispatchEvent(new Event("load")),
+    button("翻译").dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
   );
-  expect(native.invoke).toHaveBeenCalledWith("open_ocr", { imageId: "1" });
+  expect(document.activeElement).toBe(button("识别文字"));
+  expect(button("识别文字").getAttribute("aria-expanded")).toBe("false");
   expect(native.invoke).not.toHaveBeenCalledWith(
     "close_image",
     expect.anything(),
   );
-  expect(container.querySelector("textarea")).toBeNull();
 
-  const editor = container.querySelector<HTMLElement>(".image-window")!;
-  editor.blur();
-  expect(document.activeElement).toBe(document.body);
-  window.dispatchEvent(new Event("focus"));
-  expect(document.activeElement).toBe(editor);
-  await act(async () =>
-    document.activeElement!.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }),
-    ),
+  await openTextTool("翻译");
+  expect(native.invoke).not.toHaveBeenCalledWith("open_ocr", expect.anything());
+  expect(button("保存").disabled).toBe(true);
+  await act(async () => settleCommit());
+  expect(native.invoke).toHaveBeenCalledWith("open_ocr", {
+    imageId: "1",
+    mode: "translation",
+  });
+  expect(button("识别文字").disabled).toBe(true);
+  expect(button("撤销标注").disabled).toBe(false);
+  expect(button("保存").disabled).toBe(false);
+  await act(async () => button("保存").click());
+  expect(native.invoke).toHaveBeenCalledWith("save_preview", {
+    imageId: "1",
+    timestamp: expect.stringMatching(/^\d{14}$/),
+  });
+  await act(async () => settleOpen());
+  expect(button("识别文字").disabled).toBe(false);
+});
+
+it("keeps a new editor independent of an older pending text result", async () => {
+  let rejectOld!: (message: string) => void;
+  let resolveNew!: () => void;
+  let nextImage = image;
+  native.invoke.mockImplementation(
+    (command: string, args?: { imageId?: string }) => {
+      if (command === "image_init") return Promise.resolve(nextImage);
+      if (command === "open_ocr") {
+        return new Promise<void>((resolve, reject) => {
+          if (args?.imageId === "1") rejectOld = reject;
+          else resolveNew = resolve;
+        });
+      }
+      return Promise.resolve();
+    },
   );
-  expect(native.invoke).toHaveBeenCalledWith("copy_preview", { imageId: "1" });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await openTextTool("OCR");
+  expect(button("识别文字").disabled).toBe(true);
 
-  button("保存").focus();
-  window.dispatchEvent(new Event("focus"));
-  expect(document.activeElement).toBe(button("保存"));
+  nextImage = { ...image, imageId: "2", pngBase64: "second" };
+  await act(async () => events.handlers.get("pinora://preview-changed")?.());
+  expect(button("识别文字").disabled).toBe(false);
+  await openTextTool("翻译");
+  expect(native.invoke).toHaveBeenCalledWith("open_ocr", {
+    imageId: "2",
+    mode: "translation",
+  });
+  await act(async () => rejectOld("旧截图识别失败"));
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(button("识别文字").disabled).toBe(true);
+  await act(async () => resolveNew());
+  expect(button("识别文字").disabled).toBe(false);
 });
 
 it("reports OCR window creation failure on the editor and allows retry", async () => {
@@ -2306,7 +2423,7 @@ it("reports OCR window creation failure on the editor and allows retry", async (
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: false })),
   );
-  await act(async () => button("识别文字").click());
+  await openTextTool("OCR");
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "无法打开窗口",
   );
@@ -2365,7 +2482,7 @@ it("opens OCR from the pin toolbar while the image controls remain usable", asyn
   expect(container.querySelector(".pin-settings")).toBeNull();
   await act(async () => button("贴图设置").click());
   expect(container.querySelector(".pin-settings")).not.toBeNull();
-  await act(async () => button("识别文字").click());
+  await openTextTool("OCR");
   expect(native.invoke).toHaveBeenCalledWith("open_ocr", { imageId: "pin-1" });
   expect(container.querySelector(".pin-settings")).toBeNull();
   await act(async () => button("文字").click());
