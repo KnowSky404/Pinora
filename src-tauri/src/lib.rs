@@ -31,7 +31,7 @@ use pinora_core::{
     window::PreviewWindow,
 };
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, Manager, State};
+use tauri::{Emitter, Manager};
 
 fn profile_config_dir(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
     static MIGRATION: Mutex<()> = Mutex::new(());
