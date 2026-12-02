@@ -97,9 +97,10 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          # The Windows-only PRE uses the same target list for build and publish.
+          # Windows-only PREs use the same target list for build and publish.
           targets=$(jq -ce --arg version "$VERSION" '
-            map(select($version != "0.6.4-pre.3" or .target == "x86_64-pc-windows-msvc") |
+            map(select(($version != "0.6.4-pre.3" and $version != "0.6.4-pre.4") or
+                .target == "x86_64-pc-windows-msvc") |
                 .artifact = ("Pinora-" + $version + "-" + .asset) |
                 .filename = (.artifact + "." + .extension))
           ' <<'JSON'
