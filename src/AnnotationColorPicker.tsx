@@ -41,9 +41,10 @@ export function AnnotationColorPicker({
   bounds?: ColorPickerBounds;
   onChange: (color: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [portalHost, setPortalHost] = useState<Element | null>(null);
+  const open = portalHost !== null;
   const [draft, setDraft] = useState({ source: color, text: color });
-  if (disabled && open) setOpen(false);
+  if (disabled && open) setPortalHost(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -56,7 +57,7 @@ export function AnnotationColorPicker({
     height: boundHeight,
   } = bounds ?? {};
   const close = () => {
-    setOpen(false);
+    setPortalHost(null);
     trigger.current?.focus({ preventScroll: true });
   };
 
@@ -144,7 +145,7 @@ export function AnnotationColorPicker({
         !trigger.current?.contains(event.target) &&
         !popup.current?.contains(event.target)
       )
-        setOpen(false);
+        setPortalHost(null);
     };
     document.addEventListener("pointerdown", outside, true);
     return () => document.removeEventListener("pointerdown", outside, true);
@@ -164,9 +165,15 @@ export function AnnotationColorPicker({
         title={label}
         disabled={disabled}
         onKeyDown={dismissOnEscape}
-        onClick={() => {
+        onClick={(event) => {
           setDraft({ source: color, text: color });
-          setOpen(!open);
+          // Escape the scroll clip while staying in the capture dialog's accessibility tree.
+          setPortalHost(
+            open
+              ? null
+              : (event.currentTarget.closest('[aria-modal="true"]') ??
+                  document.body),
+          );
         }}
       >
         <span
@@ -188,7 +195,7 @@ export function AnnotationColorPicker({
           <path d="m3 4.5 3 3 3-3" />
         </svg>
       </button>
-      {open &&
+      {portalHost &&
         !disabled &&
         createPortal(
           <div
@@ -208,7 +215,7 @@ export function AnnotationColorPicker({
                 !event.currentTarget.contains(next) &&
                 next !== trigger.current
               )
-                setOpen(false);
+                setPortalHost(null);
             }}
           >
             <div className="annotation-color-presets">
@@ -276,8 +283,7 @@ export function AnnotationColorPicker({
               )}
             </div>
           </div>,
-          // Escape the scroll clip while staying in the capture dialog's accessibility tree.
-          trigger.current?.closest('[aria-modal="true"]') ?? document.body,
+          portalHost,
         )}
     </>
   );
