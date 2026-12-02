@@ -97,8 +97,10 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
+          # The Windows-only PRE uses the same target list for build and publish.
           targets=$(jq -ce --arg version "$VERSION" '
-            map(.artifact = ("Pinora-" + $version + "-" + .asset) |
+            map(select($version != "0.6.4-pre.3" or .target == "x86_64-pc-windows-msvc") |
+                .artifact = ("Pinora-" + $version + "-" + .asset) |
                 .filename = (.artifact + "." + .extension))
           ' <<'JSON'
           [
@@ -242,7 +244,7 @@ jobs:
           matches=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
             jq -sc --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]')
           if [[ "$(jq length <<< "$matches")" == 0 ]]; then
-            printf '%s\n%s\n\nThe Windows and macOS installers are unsigned.\n' \
+            printf '%s\n%s\n\nThe installers in this release are unsigned.\n' \
               "$source_line" "$build_line" > "$RUNNER_TEMP/release-notes.md"
             options=()
             if [[ "$TAG" == *-* ]]; then
