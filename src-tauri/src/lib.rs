@@ -671,6 +671,7 @@ pub fn run() {
             selection::selection_cleared,
             scroll_capture::scroll_capture_status,
             scroll_capture::scroll_capture_finish,
+            scroll_capture::scroll_capture_resume,
             lifecycle::runtime_status,
             login_startup::login_startup,
             lifecycle::hide_main,

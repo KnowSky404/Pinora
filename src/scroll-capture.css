@@ -33,18 +33,41 @@
   scrollbar-width: thin;
   overflow-wrap: anywhere;
 }
+.scroll-capture-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  color: #416255;
+  font-size: 11px;
+  line-height: 1.1;
+}
+.scroll-capture-shortcuts span {
+  white-space: nowrap;
+}
+.scroll-capture-shortcuts kbd {
+  font: inherit;
+  font-weight: 600;
+}
 .scroll-capture-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
 }
 .scroll-capture-actions button {
   min-height: 28px;
   padding: 3px 10px;
+  white-space: nowrap;
 }
 @media (max-width: 220px) {
   .scroll-capture-window header {
     display: grid;
     gap: 1px;
+  }
+  .scroll-capture-actions {
+    gap: 4px;
+  }
+  .scroll-capture-actions button {
+    padding-inline: 5px;
   }
 }

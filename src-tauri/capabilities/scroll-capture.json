@@ -1,6 +1,10 @@
 {
   "identifier": "scroll-capture",
-  "description": "The rolling capture control can view its active session and confirm or cancel it.",
+  "description": "The rolling capture control can manage only its active session.",
   "windows": ["scroll-capture-*"],
-  "permissions": ["allow-scroll-capture-status", "allow-scroll-capture-finish"]
+  "permissions": [
+    "allow-scroll-capture-status",
+    "allow-scroll-capture-finish",
+    "allow-scroll-capture-resume"
+  ]
 }

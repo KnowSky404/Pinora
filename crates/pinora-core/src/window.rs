@@ -39,12 +39,7 @@ pub fn scroll_control_bounds(area: Rect, work: Rect, units_per_point: f64) -> Op
     let area_right = area.x.checked_add(i64::from(area.width))?;
     let area_bottom = area.y.checked_add(i64::from(area.height))?;
     let gap = (8.0 * units_per_point).ceil() as i64;
-    for (width, height) in [(320.0, 108.0), (180.0, 132.0)] {
-        let width = (width * units_per_point).round().max(1.0) as u32;
-        let height = (height * units_per_point).round().max(1.0) as u32;
-        if width > work.width || height > work.height {
-            continue;
-        }
+    for (width, height) in scroll_control_sizes(work, units_per_point) {
         let x = area.x.clamp(work.x, right - i64::from(width));
         let y = area.y.clamp(work.y, bottom - i64::from(height));
         for (x, y) in [
@@ -76,6 +71,60 @@ pub fn scroll_control_bounds(area: Rect, work: Rect, units_per_point: f64) -> Op
     None
 }
 
+fn scroll_control_sizes(work: Rect, units_per_point: f64) -> impl Iterator<Item = (u32, u32)> {
+    [(320.0, 108.0), (180.0, 132.0)]
+        .into_iter()
+        .filter(move |_| units_per_point.is_finite() && units_per_point > 0.0)
+        .map(move |(width, height)| {
+            (
+                (width * units_per_point).round().max(1.0) as u32,
+                (height * units_per_point).round().max(1.0) as u32,
+            )
+        })
+        .filter(move |(width, height)| *width <= work.width && *height <= work.height)
+}
+
+fn centered_scroll_controls(work: Rect, units_per_point: f64) -> Option<Rect> {
+    let (width, height) = scroll_control_sizes(work, units_per_point).next()?;
+    let bounds = Rect {
+        x: work.x.checked_add(i64::from((work.width - width) / 2))?,
+        y: work.y.checked_add(i64::from((work.height - height) / 2))?,
+        width,
+        height,
+    };
+    work.contains_rect(bounds).then_some(bounds)
+}
+
+fn scroll_control_disjoint(a: Rect, b: Rect) -> bool {
+    let right = |rect: Rect| i128::from(rect.x) + i128::from(rect.width);
+    let bottom = |rect: Rect| i128::from(rect.y) + i128::from(rect.height);
+    right(a) <= i128::from(b.x)
+        || right(b) <= i128::from(a.x)
+        || bottom(a) <= i128::from(b.y)
+        || bottom(b) <= i128::from(a.y)
+}
+
+/// Return the control geometry and whether showing it must pause live capture.
+pub fn scroll_control_placement(
+    area: Rect,
+    primary: (Rect, f64),
+    alternatives: impl IntoIterator<Item = (Rect, f64)>,
+) -> Option<(Rect, bool)> {
+    let (work, units_per_point) = primary;
+    if let Some(bounds) = scroll_control_bounds(area, work, units_per_point) {
+        return Some((bounds, false));
+    }
+    for (other_work, other_units) in alternatives {
+        if !scroll_control_disjoint(area, other_work) {
+            continue;
+        }
+        if let Some(bounds) = centered_scroll_controls(other_work, other_units) {
+            return Some((bounds, false));
+        }
+    }
+    centered_scroll_controls(work, units_per_point).map(|bounds| (bounds, true))
+}
+
 #[cfg(test)]
 #[test]
 fn scroll_controls_keep_a_gap_on_a_negative_origin_scaled_display() {
@@ -101,6 +150,57 @@ fn scroll_controls_keep_a_gap_on_a_negative_origin_scaled_display() {
         }),
     );
     assert_eq!(scroll_control_bounds(work, work, 1.5), None);
+}
+
+#[cfg(test)]
+#[test]
+fn fullscreen_scroll_controls_use_a_disjoint_display_at_its_own_scale() {
+    let selected = Rect {
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+    };
+    let almost_disjoint = Rect {
+        x: 1919,
+        y: 0,
+        width: 800,
+        height: 600,
+    };
+    let other = Rect {
+        x: -1440,
+        y: -1000,
+        width: 1000,
+        height: 600,
+    };
+    assert_eq!(
+        scroll_control_placement(
+            selected,
+            (selected, 1.0),
+            [(almost_disjoint, 1.0), (other, 1.5)]
+        ),
+        Some((
+            Rect {
+                x: -1180,
+                y: -781,
+                width: 480,
+                height: 162,
+            },
+            false,
+        ))
+    );
+    assert_eq!(
+        scroll_control_placement(selected, (selected, 1.25), []),
+        Some((
+            Rect {
+                x: 760,
+                y: 472,
+                width: 400,
+                height: 135,
+            },
+            true,
+        ))
+    );
 }
 
 pub fn centered_in_work_area(origin: [i32; 2], work: [u32; 2], outer: [u32; 2]) -> [i32; 2] {
