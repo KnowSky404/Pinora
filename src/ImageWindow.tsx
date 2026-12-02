@@ -1060,6 +1060,12 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       aria-busy={handoff}
       inert={handoff}
       onClickCapture={(event) => {
+        // Match the outgoing toolbar's appearance while blocking input during the handoff.
+        if (handoff) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         const target = event.target as Element;
         if (target.closest(".annotation-primary")) setPinSettingsOpen(false);
         if (!target.closest(".text-tools-trigger, .text-tools-panel"))
@@ -1233,6 +1239,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             onRequestOpen={pinned ? () => setPinToolbar(true) : undefined}
             open={annotationOpen}
             busy={busy}
+            toolbarDisabled={operationBusy}
           />
         )}
         {pinned && image?.pinBorder && (
@@ -1287,7 +1294,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                   />
                 )
               }
-              disabled={busy}
+              disabled={operationBusy}
               outputDisabled={!image}
               availableLength={nativeToolbarLength(image?.layout)}
               vertical={image?.layout?.vertical}

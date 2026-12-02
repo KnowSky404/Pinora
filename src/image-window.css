@@ -69,6 +69,22 @@ body:has(.image-window) {
   flex-direction: column;
   height: 100%;
 }
+/* Selection alone has Scroll. Keep shared tools anchored through the handoff. */
+:is(.selection-toolbar, .editor) .image-toolbar {
+  justify-content: flex-start;
+}
+:is(.selection-toolbar, .editor)
+  .image-controls.horizontal
+  .image-toolbar
+  > .primary {
+  margin-inline-start: auto;
+}
+:is(.selection-toolbar, .editor)
+  .image-controls.vertical
+  .image-toolbar
+  > .primary {
+  margin-block-start: auto;
+}
 .image-toolbar button,
 .annotation-tools button {
   position: relative;
