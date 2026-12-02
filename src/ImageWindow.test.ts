@@ -2665,7 +2665,7 @@ it("activates the chosen tool after the editor is ready and only drags in move m
     finishActivation = resolve;
   });
   native.invoke.mockImplementation(async (command: string) => {
-    if (command === "image_init") return { ...image };
+    if (command === "image_init") return { ...image, initialAction: "text" };
     if (command === "image_ready") return handoff;
     if (command === "begin_annotations") return activation;
     if (command === "drag_image")
@@ -2683,7 +2683,14 @@ it("activates the chosen tool after the editor is ready and only drags in move m
   const surface = container.querySelector<HTMLElement>(".image-window")!;
   expect(surface.style.visibility).toBe("");
   expect(surface.hasAttribute("inert")).toBe(true);
-  expect(button("保存").disabled).toBe(true);
+  expect(button("保存").disabled).toBe(false);
+  expect(button("撤销标注").disabled).toBe(true);
+  expect(button("文字").getAttribute("aria-pressed")).toBe("true");
+  await act(async () => button("保存").click());
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "save_preview",
+    expect.anything(),
+  );
   await act(async () => events.handlers.get("pinora://pin-requested")?.());
   expect(native.invoke).not.toHaveBeenCalledWith(
     "pin_preview",
@@ -2693,7 +2700,7 @@ it("activates the chosen tool after the editor is ready and only drags in move m
   expect(surface.hasAttribute("inert")).toBe(true);
   await act(async () => finishHandoff("text"));
   expect(surface.hasAttribute("inert")).toBe(true);
-  expect(button("文字").getAttribute("aria-pressed")).toBe("false");
+  expect(button("文字").getAttribute("aria-pressed")).toBe("true");
   await act(async () => finishActivation());
   expect(surface.hasAttribute("inert")).toBe(false);
   expect(button("文字").getAttribute("aria-pressed")).toBe("true");

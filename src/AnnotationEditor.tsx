@@ -98,6 +98,7 @@ export const AnnotationEditor = forwardRef<
     onRequestOpen?: () => Promise<void>;
     open: boolean;
     busy: boolean;
+    toolbarDisabled?: boolean;
   }
 >(function AnnotationEditor(
   {
@@ -114,6 +115,7 @@ export const AnnotationEditor = forwardRef<
     onRequestOpen,
     open,
     busy,
+    toolbarDisabled = busy,
   },
   ref,
 ) {
@@ -1042,7 +1044,7 @@ export const AnnotationEditor = forwardRef<
             expanded={settingsSuppressed ? "none" : menu}
             pressed={pressedMenu}
             shape={shapeActive ? tool : preferences.shape}
-            disabled={busy}
+            disabled={toolbarDisabled}
             onMove={() => {
               finishText();
               setTool("move");
