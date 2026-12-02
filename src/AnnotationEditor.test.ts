@@ -274,17 +274,25 @@ it("uses the displayed shape style for new strokes without overwriting the saved
     onPreferencesChange,
   });
   await pointer("dblclick", 20, 20);
-  const colorInput = settings.querySelector<HTMLInputElement>(
-    '[aria-label="标注颜色"]',
+  const swatch = settings.querySelector<HTMLElement>(
+    '[aria-label="标注颜色"] .annotation-color-swatch',
   )!;
-  expect(colorInput.value).toBe(color);
+  const expectedSwatch = document.createElement("span");
+  expectedSwatch.style.backgroundColor = color;
+  expect(swatch.style.backgroundColor).toBe(
+    expectedSwatch.style.backgroundColor,
+  );
   await pointer("pointerdown", 100, 50);
   await pointer("pointerup", 130, 80);
   expect(currentAnnotations(editor.current!.history())[1]).toMatchObject({
     color,
     lineWidth: 8,
   });
-  expect(colorInput.value).toBe(DEFAULT_ANNOTATION_PREFERENCES.shapeColor);
+  expectedSwatch.style.backgroundColor =
+    DEFAULT_ANNOTATION_PREFERENCES.shapeColor;
+  expect(swatch.style.backgroundColor).toBe(
+    expectedSwatch.style.backgroundColor,
+  );
   expect(onPreferencesChange).not.toHaveBeenCalled();
 });
 

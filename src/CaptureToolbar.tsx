@@ -29,6 +29,18 @@ export function projectToolbarRect(
   };
 }
 
+export function toolbarPanelRect(layout: ImageLayout | null | undefined) {
+  const panel = layout?.panel;
+  if (!layout?.vertical || !panel) return panel;
+  // The panel's x range and the toolbar's y range already fit the work area.
+  const top = Math.min(panel[1], layout.toolbar[1]);
+  const bottom = Math.max(
+    panel[1] + panel[3],
+    layout.toolbar[1] + layout.toolbar[3],
+  );
+  return [panel[0], top, panel[2], bottom - top];
+}
+
 export function nativeToolbarLength(layout: ImageLayout | null | undefined) {
   if (layout?.unitsPerPoint)
     return layout.toolbar[layout.vertical ? 3 : 2] / layout.unitsPerPoint;
@@ -78,6 +90,7 @@ export function CaptureToolbar({
   disabled,
   outputDisabled = false,
   availableLength,
+  vertical = false,
   className,
 }: {
   annotationControls: ReactNode;
@@ -87,6 +100,7 @@ export function CaptureToolbar({
   disabled: boolean;
   outputDisabled?: boolean;
   availableLength?: number;
+  vertical?: boolean;
   className?: string;
 }) {
   return (
@@ -94,6 +108,7 @@ export function CaptureToolbar({
       className={className ? `image-toolbar ${className}` : "image-toolbar"}
       role="toolbar"
       aria-label="截图操作栏"
+      aria-orientation={vertical ? "vertical" : "horizontal"}
       aria-busy={disabled}
       data-density={
         availableLength === undefined

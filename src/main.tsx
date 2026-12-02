@@ -10,6 +10,12 @@ import { App } from "./App";
 import { SelectionWindow } from "./SelectionWindow";
 import "./styles.css";
 
+const platform = navigator.platform;
+if (platform.startsWith("Win"))
+  document.documentElement.dataset.platform = "windows";
+else if (platform.startsWith("Mac"))
+  document.documentElement.dataset.platform = "macos";
+
 if (isTauri()) preventZoom();
 const label = isTauri() ? getCurrentWindow().label : "main";
 if (label === "selection")

@@ -244,9 +244,19 @@ it.each([
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   if (action === "ellipse") {
-    const color = container.querySelector<HTMLInputElement>(
-      '[aria-label="标注颜色"]',
-    )!;
+    const openColor = async () => {
+      const trigger = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="标注颜色"]',
+      )!;
+      expect(trigger.textContent).toBe("");
+      await act(async () => trigger.click());
+      expect(
+        document.querySelector('.annotation-color-picker input[type="color"]'),
+      ).toBeNull();
+      return document.querySelector<HTMLInputElement>(".annotation-color-hex")!;
+    };
+    expect(document.querySelector(".annotation-color-hex")).toBeNull();
+    const color = await openColor();
     const enterColor = () =>
       act(async () =>
         color.dispatchEvent(
@@ -283,10 +293,18 @@ it.each([
       await pointer("pointerup");
     };
     await adjustSelection();
-    expect(
-      container.querySelector<HTMLInputElement>('[aria-label="标注颜色"]')
-        ?.value,
-    ).toBe("#ffffff");
+    const restoredColor = await openColor();
+    expect(restoredColor.value).toBe("#ffffff");
+    await act(async () =>
+      restoredColor.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+    expect(document.querySelector(".annotation-color-picker")).toBeNull();
     expect(lineWidth().value).toBe("8");
     await act(async () => {
       for (const key of ["ArrowUp", "Enter"])

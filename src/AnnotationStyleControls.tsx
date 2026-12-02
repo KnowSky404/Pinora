@@ -1,5 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { fontStyles } from "./captureActions";
+import {
+  AnnotationColorPicker,
+  type ColorPickerBounds,
+} from "./AnnotationColorPicker";
 import type {
   Annotation,
   AnnotationPreferencePatch,
@@ -8,13 +12,13 @@ import type {
 } from "./annotation";
 
 const FONTS = [
-  "Microsoft YaHei",
-  "Arial",
-  "SimSun",
-  "sans-serif",
-  "serif",
-  "monospace",
-];
+  ["Microsoft YaHei", "微软雅黑"],
+  ["Arial", "Arial"],
+  ["SimSun", "宋体"],
+  ["sans-serif", "无衬线"],
+  ["serif", "衬线"],
+  ["monospace", "等宽"],
+] as const;
 
 function AnnotationNumberInput({
   label,
@@ -84,6 +88,7 @@ export function AnnotationStyleControls({
   fontStyle,
   disabled,
   nativeColorPicker = false,
+  colorPickerBounds,
   onChange,
   children,
 }: {
@@ -96,6 +101,7 @@ export function AnnotationStyleControls({
   fontStyle: FontStyle;
   disabled: boolean;
   nativeColorPicker?: boolean;
+  colorPickerBounds?: ColorPickerBounds;
   onChange: (
     update: Partial<Annotation>,
     preference?: AnnotationPreferencePatch,
@@ -104,8 +110,6 @@ export function AnnotationStyleControls({
 }) {
   const step = menu === "step";
   const redact = menu === "redact";
-  const [hex, setHex] = useState({ source: color, value: color });
-  if (hex.source !== color) setHex({ source: color, value: color });
   const colorLabel = redact ? "选区轮廓颜色" : "标注颜色";
   const changeColor = (value: string) => {
     onChange(
@@ -119,62 +123,16 @@ export function AnnotationStyleControls({
             : { shapeColor: value },
     );
   };
-  const editHex = (text: string) => {
-    const value = `#${text.trim().replace(/^#/, "")}`.toLowerCase();
-    const complete = /^#[\da-f]{6}$/.test(value);
-    setHex({ source: complete ? value : color, value: text });
-    if (complete && value !== color) changeColor(value);
-  };
-  const normalizeHex = () => setHex({ source: color, value: color });
   return (
     <div className="annotation-settings">
-      <div className="annotation-color-control">
-        {nativeColorPicker ? (
-          <label
-            className="annotation-color-swatch"
-            style={{ backgroundColor: color }}
-            title="打开系统取色器"
-          >
-            <input
-              type="color"
-              aria-label={`选择${colorLabel}`}
-              value={color}
-              disabled={disabled}
-              onChange={(event) => changeColor(event.currentTarget.value)}
-            />
-          </label>
-        ) : (
-          // Native color panels can take focus away from the selection window.
-          <span
-            className="annotation-color-swatch"
-            style={{ backgroundColor: color }}
-            aria-hidden="true"
-          />
-        )}
-        <label title="颜色（六位十六进制，例如 #286447）">
-          <input
-            className="annotation-color-hex"
-            type="text"
-            aria-label={colorLabel}
-            value={hex.value}
-            maxLength={7}
-            spellCheck={false}
-            disabled={disabled}
-            onChange={(event) => editHex(event.target.value)}
-            onBlur={normalizeHex}
-            onKeyDown={(event) => {
-              if (
-                event.key === "Enter" &&
-                !event.nativeEvent.isComposing &&
-                event.nativeEvent.keyCode !== 229
-              ) {
-                event.preventDefault();
-                normalizeHex();
-              }
-            }}
-          />
-        </label>
-      </div>
+      <AnnotationColorPicker
+        label={colorLabel}
+        color={color}
+        disabled={disabled}
+        nativeColorPicker={nativeColorPicker}
+        bounds={colorPickerBounds}
+        onChange={changeColor}
+      />
       {(menu === "shape" || redact) && (
         <label title={redact ? "选区轮廓线宽（仅框选时显示）" : "线宽"}>
           <AnnotationNumberInput
@@ -223,8 +181,10 @@ export function AnnotationStyleControls({
                 );
               }}
             >
-              {FONTS.map((font) => (
-                <option key={font}>{font}</option>
+              {FONTS.map(([font, label]) => (
+                <option key={font} value={font}>
+                  {label}
+                </option>
               ))}
             </select>
           </label>
