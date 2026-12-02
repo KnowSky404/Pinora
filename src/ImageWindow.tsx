@@ -12,6 +12,7 @@ import {
   CaptureToolbar,
   nativeToolbarLength,
   projectToolbarRect,
+  toolbarPanelRect,
 } from "./CaptureToolbar";
 import {
   CAPTURE_TOOLBAR_LENGTH,
@@ -36,6 +37,7 @@ import type {
 import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
 import { saveTimestamp } from "./output";
 import { UploadResultDetails, type UploadResult } from "./UploadResultWindow";
+import { revealToolbarControl, scrollToolbarStrip } from "./scrollToolbarStrip";
 import "./image-window.css";
 
 type ImageCapture = Capture & {
@@ -83,7 +85,7 @@ function toolbarStyle(
   panel = false,
 ): CSSProperties | undefined {
   if (!layout) return;
-  const rect = panel ? layout.panel : layout.toolbar;
+  const rect = panel ? toolbarPanelRect(layout) : layout.toolbar;
   if (!rect) return;
   if (layout.unitsPerPoint)
     return projectToolbarRect(
@@ -129,8 +131,8 @@ function toolbarStyle(
       ? Math.min(CAPTURE_TOOLBAR_LENGTH, rect[2] / pixelRatio, available)
       : barWidth;
     height = Math.min(
-      136,
       rect[3] / pixelRatio,
+      vertical ? barHeight : 136,
       vertical ? window.innerHeight : available,
     );
     if (vertical) {
@@ -1233,6 +1235,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               disabled={busy}
               outputDisabled={!image}
               availableLength={nativeToolbarLength(image?.layout)}
+              vertical={image?.layout?.vertical}
               onOutput={(action) =>
                 ({ recognize, upload, save, pin })[action]()
               }
@@ -1241,6 +1244,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           </div>
           <div
             className="image-options"
+            data-orientation={
+              image?.layout?.vertical ? "vertical" : "horizontal"
+            }
             data-placement={
               image?.layout?.vertical
                 ? image.layout.panel &&
@@ -1260,7 +1266,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             )}
           >
             {pinned && pinSettingsOpen && (
-              <div className="pin-settings">
+              <div
+                className="pin-settings"
+                role="group"
+                aria-label="贴图参数"
+                onWheel={scrollToolbarStrip}
+                onFocus={revealToolbarControl}
+              >
                 <label title="透明度（Ctrl+滚轮）">
                   <span aria-hidden="true">◐</span>{" "}
                   <input

@@ -3,6 +3,7 @@ import type {
   AnnotationPreferences,
   AnnotationShape,
 } from "./annotation";
+import type { ColorPickerBounds } from "./AnnotationColorPicker";
 import { AnnotationStyleControls } from "./AnnotationStyleControls";
 import {
   annotationMenuOrder,
@@ -12,6 +13,7 @@ import {
   type CaptureAnnotationOption,
 } from "./captureActions";
 import { IconButton } from "./IconButton";
+import { revealToolbarControl, scrollToolbarStrip } from "./scrollToolbarStrip";
 
 type Menu = AnnotationPreferences["defaultMenu"];
 type Category = (typeof annotationMenuOrder)[number];
@@ -76,6 +78,7 @@ export function AnnotationMenu({
   style,
   disabled,
   nativeColorPicker,
+  colorPickerBounds,
   onPick,
   onStyleChange,
   redaction,
@@ -88,6 +91,7 @@ export function AnnotationMenu({
   style?: Styles;
   disabled: boolean;
   nativeColorPicker?: boolean;
+  colorPickerBounds?: ColorPickerBounds;
   onPick: (option: CaptureAnnotationOption) => void;
   onStyleChange?: Parameters<typeof AnnotationStyleControls>[0]["onChange"];
   redaction?: RedactionStyle & {
@@ -121,96 +125,108 @@ export function AnnotationMenu({
     >
       {menu !== "none" && (
         <div
-          className="annotation-tools"
-          role="group"
-          aria-label={captureActions[menu].label + "选项"}
+          className="annotation-strip"
+          onWheel={scrollToolbarStrip}
+          onFocus={revealToolbarControl}
         >
-          {captureAnnotationMenus[menu].map((option) => (
-            <IconButton
-              key={option.action}
-              label={option.label}
-              {...("path" in option
-                ? { path: option.path }
-                : { glyph: option.glyph })}
-              disabled={disabled}
-              aria-pressed={selected === option.action}
-              onClick={() => onPick(option)}
-            />
-          ))}
+          <div
+            className="annotation-tools"
+            role="group"
+            aria-label={captureActions[menu].label + "选项"}
+          >
+            {captureAnnotationMenus[menu].map((option) => (
+              <IconButton
+                key={option.action}
+                label={option.label}
+                {...("path" in option
+                  ? { path: option.path }
+                  : { glyph: option.glyph })}
+                disabled={disabled}
+                aria-pressed={selected === option.action}
+                onClick={() => onPick(option)}
+              />
+            ))}
+          </div>
+          <AnnotationStyleControls
+            key={menu}
+            menu={menu}
+            nativeColorPicker={nativeColorPicker}
+            colorPickerBounds={colorPickerBounds}
+            color={
+              style?.color ??
+              (step
+                ? preferences.stepColor
+                : menu === "text"
+                  ? preferences.textColor
+                  : redact
+                    ? DEFAULT_REDACTION_STYLE.color
+                    : preferences.shapeColor)
+            }
+            lineWidth={
+              style?.lineWidth ??
+              (redact
+                ? DEFAULT_REDACTION_STYLE.lineWidth
+                : preferences.lineWidth)
+            }
+            lineStyle={style?.lineStyle ?? preferences.lineStyle}
+            fontFamily={
+              style?.fontFamily ??
+              (step ? preferences.stepFontFamily : preferences.fontFamily)
+            }
+            fontSize={
+              style?.fontSize ??
+              (step ? preferences.stepFontSize : preferences.fontSize)
+            }
+            fontStyle={fontStyle}
+            disabled={disabled || !onStyleChange || (redact && !redaction)}
+            onChange={(update, preference) =>
+              onStyleChange?.(update, preference)
+            }
+          >
+            {redact && (
+              <>
+                <div
+                  className="annotation-tools"
+                  role="group"
+                  aria-label="打码选区形状"
+                >
+                  {shapeOptions.map(([value, label, path]) =>
+                    value === "rectangle" || value === "ellipse" ? (
+                      <IconButton
+                        key={value}
+                        label={`打码${label}`}
+                        path={path}
+                        disabled={redactionDisabled}
+                        aria-pressed={maskShape === value}
+                        onClick={() =>
+                          redaction?.onChange({ maskShape: value })
+                        }
+                      />
+                    ) : null,
+                  )}
+                </div>
+                <label title="强度">
+                  <input
+                    type="number"
+                    aria-label={effect === "blur" ? "模糊半径" : "马赛克块大小"}
+                    min={2}
+                    max={128}
+                    value={blockSize}
+                    disabled={redactionDisabled}
+                    onChange={(event) =>
+                      redaction?.onChange({
+                        blockSize: Math.max(
+                          2,
+                          Math.min(128, Number(event.target.value) || 2),
+                        ),
+                      })
+                    }
+                  />
+                </label>
+              </>
+            )}
+          </AnnotationStyleControls>
         </div>
-      )}
-      {menu !== "none" && (
-        <AnnotationStyleControls
-          menu={menu}
-          nativeColorPicker={nativeColorPicker}
-          color={
-            style?.color ??
-            (step
-              ? preferences.stepColor
-              : menu === "text"
-                ? preferences.textColor
-                : redact
-                  ? DEFAULT_REDACTION_STYLE.color
-                  : preferences.shapeColor)
-          }
-          lineWidth={
-            style?.lineWidth ??
-            (redact ? DEFAULT_REDACTION_STYLE.lineWidth : preferences.lineWidth)
-          }
-          lineStyle={style?.lineStyle ?? preferences.lineStyle}
-          fontFamily={
-            style?.fontFamily ??
-            (step ? preferences.stepFontFamily : preferences.fontFamily)
-          }
-          fontSize={
-            style?.fontSize ??
-            (step ? preferences.stepFontSize : preferences.fontSize)
-          }
-          fontStyle={fontStyle}
-          disabled={disabled || !onStyleChange || (redact && !redaction)}
-          onChange={(update, preference) => onStyleChange?.(update, preference)}
-        >
-          {redact && (
-            <>
-              <div
-                className="annotation-tools"
-                role="group"
-                aria-label="打码选区形状"
-              >
-                {shapeOptions.map(([value, label, path]) =>
-                  value === "rectangle" || value === "ellipse" ? (
-                    <IconButton
-                      key={value}
-                      label={`打码${label}`}
-                      path={path}
-                      disabled={redactionDisabled}
-                      aria-pressed={maskShape === value}
-                      onClick={() => redaction?.onChange({ maskShape: value })}
-                    />
-                  ) : null,
-                )}
-              </div>
-              <label title="强度">
-                <input
-                  type="number"
-                  aria-label={effect === "blur" ? "模糊半径" : "马赛克块大小"}
-                  min={2}
-                  max={128}
-                  value={blockSize}
-                  disabled={redactionDisabled}
-                  onChange={(event) =>
-                    redaction?.onChange({
-                      blockSize: Math.max(
-                        2,
-                        Math.min(128, Number(event.target.value) || 2),
-                      ),
-                    })
-                  }
-                />
-              </label>
-            </>
-          )}
-        </AnnotationStyleControls>
       )}
       {error && (
         <p className="annotation-error" role="alert">

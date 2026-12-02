@@ -119,9 +119,6 @@
 .selection-toolbar[data-fallback="true"] .image-toolbar {
   flex-wrap: wrap;
 }
-.selection-toolbar[data-fallback="true"] .annotation-settings-host {
-  overflow: auto;
-}
 .selection-adjustments {
   display: flex;
   flex-wrap: wrap;

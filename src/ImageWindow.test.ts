@@ -254,18 +254,22 @@ it("renders the selected annotation state before the native editor is shown", as
   });
 });
 
-it("keeps both color inputs in sync while editor shortcuts stay out of the hex field", async () => {
+it("keeps the editor color picker in sync while color edits stay out of image shortcuts", async () => {
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: false })),
   );
   await act(async () =>
     container.querySelector("img")?.dispatchEvent(new Event("load")),
   );
-  const picker = container.querySelector<HTMLInputElement>(
+  const trigger = button("标注颜色");
+  expect(trigger.textContent).toBe("");
+  expect(document.querySelector(".annotation-color-hex")).toBeNull();
+  await act(async () => trigger.click());
+  const picker = document.querySelector<HTMLInputElement>(
     '[aria-label="选择标注颜色"]',
   )!;
-  const hex = container.querySelector<HTMLInputElement>(
-    '[aria-label="标注颜色"]',
+  const hex = document.querySelector<HTMLInputElement>(
+    ".annotation-color-hex",
   )!;
   const setValue = (input: HTMLInputElement, value: string) =>
     act(async () => {
@@ -296,6 +300,17 @@ it("keeps both color inputs in sync while editor shortcuts stay out of the hex f
   });
   expect(hex.value).toBe("#117733");
   expect(document.activeElement).toBe(hex);
+  await act(async () =>
+    hex.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  expect(document.querySelector(".annotation-color-picker")).toBeNull();
+  expect(document.activeElement).toBe(trigger);
   expect(native.invoke).not.toHaveBeenCalledWith(
     "copy_preview",
     expect.anything(),
@@ -2073,10 +2088,16 @@ it("renders side toolbars as a column with a separate parameter panel", async ()
     root.render(createElement(ImageWindow, { pinned: false })),
   );
   expect(container.querySelector(".image-controls.vertical")).not.toBeNull();
-  expect(button("保存").querySelector("svg")?.getAttribute("width")).toBe("16");
   expect(
-    container.querySelector<HTMLElement>(".image-options")?.style.left,
-  ).toBe("50.4%");
+    container
+      .querySelector('[role="toolbar"]')
+      ?.getAttribute("aria-orientation"),
+  ).toBe("vertical");
+  expect(button("保存").querySelector("svg")?.getAttribute("width")).toBe("16");
+  const panel = container.querySelector<HTMLElement>(".image-options");
+  expect(panel?.dataset.orientation).toBe("vertical");
+  expect(panel?.style.left).toBe("50.4%");
+  expect(panel?.style.height).toBe("44%");
 });
 
 it("does not restore a stale zoom hint after reopening the toolbar or cancelling a wheel burst", async () => {

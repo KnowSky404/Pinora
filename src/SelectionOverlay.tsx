@@ -25,6 +25,7 @@ import {
   CaptureToolbar,
   nativeToolbarLength,
   projectToolbarRect,
+  toolbarPanelRect,
 } from "./CaptureToolbar";
 
 export interface Point {
@@ -1027,7 +1028,8 @@ export function SelectionOverlay({
               event.nativeEvent.isComposing ||
               // WebKit can clear isComposing on the IME confirmation key.
               event.nativeEvent.keyCode === 229 ||
-              !(event.target instanceof HTMLInputElement)
+              !(event.target instanceof HTMLInputElement) ||
+              event.target.closest(".annotation-color-picker")
             )
               return;
             event.preventDefault();
@@ -1067,6 +1069,7 @@ export function SelectionOverlay({
                 </div>
               }
               availableLength={nativeToolbarLength(toolbarLayout)}
+              vertical={toolbarLayout.vertical}
               onOutput={confirm}
               onComplete={() => confirm()}
               disabled={state.dragging}
@@ -1074,6 +1077,9 @@ export function SelectionOverlay({
           </div>
           <div
             className="image-options"
+            data-orientation={
+              toolbarLayout.vertical ? "vertical" : "horizontal"
+            }
             data-placement={
               toolbarLayout.vertical
                 ? toolbarLayout.panel &&
@@ -1087,7 +1093,7 @@ export function SelectionOverlay({
             }
             style={projectToolbarRect(
               toolbarLayout,
-              toolbarLayout.panel,
+              toolbarPanelRect(toolbarLayout),
               [desktop.x, desktop.y],
               cssScale,
             )}
@@ -1098,6 +1104,14 @@ export function SelectionOverlay({
                 preferences={menuPreferences}
                 effect={handoffTool?.tool === "blur" ? "blur" : undefined}
                 disabled={state.dragging}
+                colorPickerBounds={
+                  toolbarDisplay && {
+                    left: (toolbarDisplay.x - desktop.x) / cssScale,
+                    top: (toolbarDisplay.y - desktop.y) / cssScale,
+                    width: toolbarDisplay.width / cssScale,
+                    height: toolbarDisplay.height / cssScale,
+                  }
+                }
                 onPick={(option) => confirm(option.action)}
                 onStyleChange={
                   onPreferenceChange &&

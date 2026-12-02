@@ -906,7 +906,8 @@ it("lays out the shared toolbar on the target monitor and discards stale geometr
   expect(panel.dataset.placement).toBe("right");
   expect(panel.style.left).toBe("337.6px");
   expect(panel.style.width).toBe("380px");
-  expect(panel.style.height).toBe("136px");
+  expect(panel.style.height).toBe("380px");
+  expect(panel.dataset.orientation).toBe("vertical");
   const toolbar = controls.querySelector('[aria-label="截图操作栏"]')!;
   expect(
     Array.from(toolbar.querySelectorAll("button"), (item) =>
