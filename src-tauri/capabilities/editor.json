@@ -1,10 +1,11 @@
 {
   "identifier": "editor",
-  "description": "Only the screenshot result window may pin the current preview.",
+  "description": "Only the screenshot result window may pin the current preview or start a new scrolling capture.",
   "windows": ["editor"],
   "permissions": [
     "allow-pin-preview",
     "allow-recent-feedback",
-    "allow-replacement-ready"
+    "allow-replacement-ready",
+    "allow-start-scroll-capture"
   ]
 }

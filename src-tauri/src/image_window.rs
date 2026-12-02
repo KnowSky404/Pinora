@@ -61,6 +61,7 @@ pub struct ImageWindows {
     editor_idle_changed: Condvar,
     resetting_editor: AtomicBool,
     editor_suspended: AtomicU64,
+    suspended_editing: AtomicBool,
     suspended_archive: Mutex<Option<crate::recent::ArchiveReceipt>>,
     suspension_id: AtomicU64,
     restore_requested: AtomicU64,
@@ -73,6 +74,13 @@ pub struct ImageWindows {
 }
 
 impl ImageWindows {
+    fn suspension_matches(&self, expected: Option<u64>) -> bool {
+        let generation = self.editor_generation.load(Ordering::Acquire);
+        generation != 0
+            && self.editor_suspended.load(Ordering::Acquire) == generation
+            && expected.is_none_or(|id| self.suspension_id.load(Ordering::Acquire) == id)
+    }
+
     fn pending_editor_action(
         &self,
         generation: Option<u64>,
@@ -1582,6 +1590,23 @@ mod tests {
     };
 
     #[test]
+    fn same_generation_does_not_authorize_another_suspension() {
+        let windows = ImageWindows::default();
+        windows.editor_generation.store(7, Ordering::Release);
+        windows.suspension_id.store(1, Ordering::Release);
+        windows.editor_suspended.store(7, Ordering::Release);
+        assert!(windows.suspension_matches(Some(1)));
+        windows.editor_suspended.store(0, Ordering::Release);
+        assert!(!windows.suspension_matches(Some(1)));
+        windows.suspension_id.store(2, Ordering::Release);
+        windows.editor_suspended.store(7, Ordering::Release);
+        assert!(!windows.suspension_matches(Some(1)));
+        assert!(windows.suspension_matches(Some(2)));
+        windows.editor_generation.store(8, Ordering::Release);
+        assert!(!windows.suspension_matches(Some(2)));
+    }
+
+    #[test]
     fn initial_action_can_be_read_before_focus_without_consuming_it() {
         let windows = ImageWindows::default();
         assert_eq!(windows.pending_editor_action(Some(0)).unwrap(), None);
@@ -1711,8 +1736,15 @@ pub(crate) fn suspend_editor(
         .suspended_archive
         .lock()
         .map_err(|_| "截图状态不可用。")?;
+    let was_editing = window
+        .state::<CaptureState>()
+        .annotations_editing
+        .load(Ordering::Acquire);
     hide_editor(window, false)?;
     *archive = receipt;
+    windows
+        .suspended_editing
+        .store(was_editing, Ordering::Release);
     windows.suspension_id.store(id, Ordering::Release);
     windows.editor_suspended.store(
         windows.editor_generation.load(Ordering::Acquire),
@@ -1722,9 +1754,11 @@ pub(crate) fn suspend_editor(
 }
 
 fn editor_is_suspended(app: &AppHandle) -> bool {
-    let windows = app.state::<ImageWindows>();
-    let generation = windows.editor_generation.load(Ordering::Acquire);
-    generation != 0 && windows.editor_suspended.load(Ordering::Acquire) == generation
+    app.state::<ImageWindows>().suspension_matches(None)
+}
+
+pub(crate) fn editor_suspension_matches(app: &AppHandle, id: u64) -> bool {
+    app.state::<ImageWindows>().suspension_matches(Some(id))
 }
 
 pub(crate) fn check_suspended_archive(app: &AppHandle) -> Result<(), String> {
@@ -1779,6 +1813,13 @@ pub(crate) fn queue_suspended_editor_restore(app: &AppHandle) {
     }
     let windows = app.state::<ImageWindows>();
     let id = windows.suspension_id.load(Ordering::Acquire);
+    if app
+        .state::<CaptureState>()
+        .check_editor_scroll_idle()
+        .is_err()
+    {
+        return;
+    }
     if windows.restore_requested.swap(id, Ordering::AcqRel) != 0 {
         return;
     }
@@ -1830,9 +1871,10 @@ pub(crate) fn resume_suspended_editor(app: &AppHandle) -> Result<bool, String> {
         .lock()
         .map_err(|_| "截图状态不可用。")?;
     window.show().map_err(|error| error.to_string())?;
-    app.state::<CaptureState>()
-        .annotations_editing
-        .store(true, Ordering::Release);
+    app.state::<CaptureState>().annotations_editing.store(
+        windows.suspended_editing.load(Ordering::Acquire),
+        Ordering::Release,
+    );
     windows.editor_suspended.store(0, Ordering::Release);
     *archive = None;
     window.set_focus().map_err(|error| error.to_string())?;
@@ -1842,17 +1884,34 @@ pub(crate) fn resume_suspended_editor(app: &AppHandle) -> Result<bool, String> {
 pub(crate) struct RestoreSuspendedEditor<'a> {
     app: &'a AppHandle,
     _gate: MutexGuard<'a, ()>,
+    suspension: Option<u64>,
 }
 
 impl<'a> RestoreSuspendedEditor<'a> {
-    pub(crate) fn new(app: &'a AppHandle, gate: MutexGuard<'a, ()>) -> Self {
-        Self { app, _gate: gate }
+    pub(crate) fn new(
+        app: &'a AppHandle,
+        gate: MutexGuard<'a, ()>,
+        suspension: Option<u64>,
+    ) -> Self {
+        Self {
+            app,
+            _gate: gate,
+            suspension,
+        }
     }
 }
 
 impl Drop for RestoreSuspendedEditor<'_> {
     fn drop(&mut self) {
-        if !crate::lifecycle::is_quitting(self.app) {
+        let owns_editor = match self.suspension {
+            Some(id) => editor_suspension_matches(self.app, id),
+            None => self
+                .app
+                .state::<CaptureState>()
+                .check_editor_scroll_idle()
+                .is_ok(),
+        };
+        if owns_editor && !crate::lifecycle::is_quitting(self.app) {
             if let Err(error) = resume_suspended_editor(self.app) {
                 crate::diagnostics::record(&format!("editor.restore.failed error={error}"));
             }
@@ -1890,6 +1949,7 @@ pub async fn close_image(
             .gate
             .try_lock()
             .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+        state.check_editor_scroll_idle()?;
         if !window.is_visible().map_err(|error| error.to_string())? {
             return Err("截图窗口已关闭。".into());
         }
@@ -2286,6 +2346,7 @@ pub async fn pin_preview(
         if crate::lifecycle::is_quitting(&app) {
             return Err("The application is exiting".into());
         }
+        window.state::<CaptureState>().check_editor_scroll_idle()?;
         if window.label() == "editor" {
             check_editor_generation(&window, image_id.as_deref())?;
             if !window.is_visible().map_err(|error| error.to_string())? {
@@ -2441,6 +2502,7 @@ fn clipboard_pin(app: &AppHandle, from_shortcut: bool) -> Result<(), String> {
         .gate
         .try_lock()
         .map_err(|_| "A capture or output is already running")?;
+    state.check_editor_scroll_idle()?;
     if crate::lifecycle::is_quitting(app) {
         return Err("The application is exiting".into());
     }
@@ -2485,6 +2547,13 @@ pub fn request_clipboard_pin(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         if let Err(error) = clipboard_pin(&app, true) {
+            if app
+                .state::<CaptureState>()
+                .check_editor_scroll_idle()
+                .is_err()
+            {
+                return;
+            }
             app.dialog()
                 .message(error)
                 .title("无法贴图")
@@ -2502,6 +2571,7 @@ pub async fn open_preview(app: AppHandle) -> Result<(), String> {
             .gate
             .try_lock()
             .map_err(|_| "A capture or output is already running")?;
+        state.check_editor_scroll_idle()?;
         if resume_suspended_editor(&app)? {
             return Ok(());
         }

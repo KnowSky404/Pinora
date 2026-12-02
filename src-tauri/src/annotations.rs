@@ -104,6 +104,7 @@ struct Replacement {
     deadline: Instant,
     image_id: String,
     preview_overhead: u64,
+    editor_scroll: bool,
     reply: SyncSender<Result<String, String>>,
 }
 
@@ -114,7 +115,8 @@ pub fn flush_editor_for_replacement(
     editor: &WebviewWindow,
     image_id: String,
     preview_overhead: u64,
-) -> Result<String, String> {
+    editor_scroll: bool,
+) -> Result<(String, u64), String> {
     let id = NEXT_REPLACEMENT.fetch_add(1, Ordering::Relaxed);
     let timeout = Duration::from_secs(30);
     let (reply, result) = sync_channel(1);
@@ -128,6 +130,7 @@ pub fn flush_editor_for_replacement(
             deadline: Instant::now() + timeout,
             image_id: image_id.clone(),
             preview_overhead,
+            editor_scroll,
             reply,
         });
     }
@@ -144,14 +147,15 @@ pub fn flush_editor_for_replacement(
     if pending.as_ref().is_some_and(|pending| pending.id == id) {
         pending.take();
     }
-    match response {
+    let revision = match response {
         Err(error) => Err(error),
         Ok(Ok(reply)) => reply,
         // The worker can win the final hide-and-reply decision while this caller is waking up.
         Ok(Err(_)) => result
             .try_recv()
             .map_err(|_| "等待上一张截图提交标注超时。".to_owned())?,
-    }
+    }?;
+    Ok((revision, id))
 }
 
 #[tauri::command]
@@ -168,15 +172,16 @@ pub async fn replacement_ready(
         let request_id = request_id
             .parse::<u64>()
             .map_err(|_| "Invalid replacement request")?;
-        {
+        let editor_scroll = {
             let pending = REPLACEMENT.lock().map_err(|_| "截图状态不可用。")?;
-            if !pending
+            let Some(request) = pending
                 .as_ref()
-                .is_some_and(|request| request.id == request_id && request.image_id == image_id)
-            {
+                .filter(|request| request.id == request_id && request.image_id == image_id)
+            else {
                 return Ok(());
-            }
-        }
+            };
+            request.editor_scroll
+        };
         let state = window.state::<CaptureState>();
         let history = window.state::<recent::RecentState>();
         let prepared = (|| {
@@ -184,6 +189,9 @@ pub async fn replacement_ready(
                 return Err(error);
             }
             let gate = history.replacement_gate(&state.gate)?;
+            if !editor_scroll {
+                state.check_editor_scroll_idle()?;
+            }
             image_window::validate_annotation_window(&window, &image_id)?;
             if state.saved.load(Ordering::Acquire)
                 || !image_window::has_editor_annotations(&window)?
@@ -196,6 +204,9 @@ pub async fn replacement_ready(
             let receipt = recent::wait_for_archive(window.app_handle(), &image)?;
             recent::verify_archived_image(window.app_handle(), &image, &receipt)?;
             let gate = history.replacement_gate(&state.gate)?;
+            if !editor_scroll {
+                state.check_editor_scroll_idle()?;
+            }
             image_window::validate_annotation_window(&window, &image_id)?;
             if state.revision.load(Ordering::Acquire) != revision {
                 return Err("当前截图已变化，请重试。".into());

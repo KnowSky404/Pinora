@@ -305,6 +305,7 @@ pub async fn save_preview(
     tauri::async_runtime::spawn_blocking(move || {
         let recent = window.state::<crate::recent::RecentState>();
         let _guard = recent.replacement_gate(&gate)?;
+        window.state::<CaptureState>().check_editor_scroll_idle()?;
         if window.label() == "editor" {
             crate::image_window::check_editor_generation(&window, image_id.as_deref())?;
         }

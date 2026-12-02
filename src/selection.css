@@ -132,3 +132,29 @@
   padding: 2px 8px;
   font-size: 12px;
 }
+
+.selection-scroll-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--toolbar-outline);
+  border-radius: var(--toolbar-radius);
+  background: var(--toolbar-surface);
+  box-shadow: var(--toolbar-shadow);
+  z-index: 3;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+  cursor: auto;
+}
+.selection-scroll-controls button {
+  flex: none;
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.selection-scroll-controls button:focus-visible {
+  outline-width: 2px;
+  outline-offset: -2px;
+}

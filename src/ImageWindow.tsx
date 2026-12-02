@@ -18,6 +18,7 @@ import {
 import {
   CAPTURE_TOOLBAR_LENGTH,
   captureAnnotationOption,
+  captureActions,
   type CaptureAction,
   type CaptureTextAction,
 } from "./captureActions";
@@ -206,7 +207,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     null,
   );
   const [operationBusy, setBusy] = useState(false);
-  const busy = handoff || operationBusy;
+  const [scrollCapturePending, setScrollCapturePending] = useState(false);
+  const scrollCaptureInFlight = useRef(false);
+  const inputLocked = handoff || scrollCapturePending;
+  const toolbarBusy = operationBusy || scrollCapturePending;
+  const busy = inputLocked || operationBusy;
   const [canSkipCopy, setCanSkipCopy] = useState(false);
   const [retry, setRetry] = useState(0);
   const [imageId, setImageId] = useState<string | null>(null);
@@ -301,6 +306,35 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     if (!mounted.current || currentId.current !== requested)
       throw new Error("截图已更新，请等待新图片加载后重试。");
   }, []);
+
+  function startScrollCapture() {
+    const imageId = currentId.current;
+    if (
+      pinned ||
+      !imageId ||
+      working.current ||
+      readyInFlight.current.size ||
+      scrollCaptureInFlight.current
+    )
+      return;
+    // The replacement event still needs to run its annotation flush while this command waits.
+    scrollCaptureInFlight.current = true;
+    setScrollCapturePending(true);
+    setError("");
+    setMessage("");
+    void invoke("start_scroll_capture", { imageId })
+      .catch((cause: unknown) => {
+        if (mounted.current && currentId.current === imageId)
+          setError(String(cause));
+      })
+      .finally(() => {
+        scrollCaptureInFlight.current = false;
+        if (!mounted.current) return;
+        flushSync(() => setScrollCapturePending(false));
+        if (currentId.current === imageId)
+          surface.current?.focus({ preventScroll: true });
+      });
+  }
 
   const saveAnnotationPreferences = useCallback(
     (patch: AnnotationPreferencePatch) => {
@@ -940,7 +974,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         queuedPinClose.current = close;
         return;
       }
-      if (pinned || !readyInFlight.current.size) close();
+      if (
+        pinned ||
+        (!readyInFlight.current.size && !scrollCaptureInFlight.current)
+      )
+        close();
     });
     const unlistenReplacement = pinned
       ? undefined
@@ -993,7 +1031,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     const unlistenPin = pinned
       ? undefined
       : listen("pinora://pin-requested", () => {
-          if (!readyInFlight.current.size) pin();
+          if (!readyInFlight.current.size && !scrollCaptureInFlight.current)
+            pin();
         });
     const unlistenRecent = pinned
       ? undefined
@@ -1057,11 +1096,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           ? "贴图，拖动移动，滚轮缩放，双击空白或 Esc 关闭，右键打开操作栏，双击标注编辑"
           : "截图操作"
       }
-      aria-busy={handoff}
-      inert={handoff}
+      aria-busy={inputLocked}
+      inert={inputLocked}
       onClickCapture={(event) => {
         // Match the outgoing toolbar's appearance while blocking input during the handoff.
-        if (handoff) {
+        if (inputLocked) {
           event.preventDefault();
           event.stopPropagation();
           return;
@@ -1072,7 +1111,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           setTextToolsOpen(false);
       }}
       onKeyDown={(event) => {
-        if (handoff || event.defaultPrevented) return;
+        if (inputLocked || event.defaultPrevented) return;
         if (
           event.key === "Escape" &&
           textToolsOpen &&
@@ -1159,7 +1198,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         onPointerDown={(event) => {
           if (
             event.button === 0 &&
-            !handoff &&
+            !inputLocked &&
             !working.current &&
             image &&
             (pinned || shownImage.current?.imageId === image.imageId)
@@ -1239,7 +1278,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             onRequestOpen={pinned ? () => setPinToolbar(true) : undefined}
             open={annotationOpen}
             busy={busy}
-            toolbarDisabled={operationBusy}
+            toolbarDisabled={toolbarBusy}
           />
         )}
         {pinned && image?.pinBorder && (
@@ -1294,7 +1333,17 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                   />
                 )
               }
-              disabled={operationBusy}
+              extraOutputControls={
+                !pinned && (
+                  <IconButton
+                    {...captureActions.scroll}
+                    title="滚动截图（重新框选）"
+                    disabled={toolbarBusy || !imageId}
+                    onClick={startScrollCapture}
+                  />
+                )
+              }
+              disabled={toolbarBusy}
               outputDisabled={!image}
               availableLength={nativeToolbarLength(image?.layout)}
               vertical={image?.layout?.vertical}

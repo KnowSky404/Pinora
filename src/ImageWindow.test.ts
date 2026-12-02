@@ -151,7 +151,7 @@ it("offers output beside the image and reports save cancellation and failure acc
     container.querySelector("img")?.dispatchEvent(new Event("load")),
   );
   expect(native.invoke).toHaveBeenCalledWith("image_ready", { imageId: "1" });
-  expect(container.querySelector('[aria-label="滚动截图"]')).toBeNull();
+  expect(button("滚动截图").nextElementSibling).toBe(button("完成"));
   expect(container.querySelector('[aria-label="复制"]')).toBeNull();
   expect(container.querySelector('[aria-label="标注工具"]')).toBeNull();
   expect(container.querySelectorAll('[aria-label="保存"]')).toHaveLength(1);
@@ -397,6 +397,7 @@ it("closes a pin on Escape when its upload fallback is hidden", async () => {
       }),
     );
   await act(async () => toggleToolbar());
+  expect(container.querySelector('[aria-label="滚动截图"]')).toBeNull();
   await act(async () => button("上传到图床").click());
   expect(
     container.querySelector('[aria-label="已上传的图片链接"]'),
@@ -2684,6 +2685,7 @@ it("activates the chosen tool after the editor is ready and only drags in move m
   expect(surface.style.visibility).toBe("");
   expect(surface.hasAttribute("inert")).toBe(true);
   expect(button("保存").disabled).toBe(false);
+  expect(button("滚动截图").disabled).toBe(false);
   expect(button("撤销标注").disabled).toBe(true);
   expect(button("文字").getAttribute("aria-pressed")).toBe("true");
   await act(async () => button("保存").click());
@@ -2813,4 +2815,76 @@ it("flushes the matching editor for background replacement", async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("starts one scroll capture from the editor and allows its replacement handshake", async () => {
+  mockAnnotationCanvas();
+  let cancel!: () => void;
+  const capture = new Promise<null>((resolve) => {
+    cancel = () => resolve(null);
+  });
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") return image;
+    if (command === "start_scroll_capture") return capture;
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  const photo = container.querySelector("img")!;
+  await act(async () => photo.dispatchEvent(new Event("load")));
+  await drawRectangle();
+  const scroll = button("滚动截图");
+  await act(async () => {
+    scroll.click();
+    scroll.click();
+  });
+  expect(
+    native.invoke.mock.calls.filter(
+      ([command]) => command === "start_scroll_capture",
+    ),
+  ).toEqual([["start_scroll_capture", { imageId: "1" }]]);
+  expect(container.querySelector(".image-window")?.hasAttribute("inert")).toBe(
+    true,
+  );
+
+  const replace = events.handlers.get("pinora://replacement-requested") as
+    ((event: { payload: [string, string] }) => void) | undefined;
+  await act(async () => replace?.({ payload: ["scroll", "1"] }));
+  expect(native.invoke).toHaveBeenCalledWith("commit_annotations", {
+    imageId: "1",
+    pngBase64: "cG5n",
+    document: { operations: [expect.objectContaining({ tool: "rectangle" })] },
+  });
+  expect(native.invoke).toHaveBeenCalledWith("replacement_ready", {
+    requestId: "scroll",
+    imageId: "1",
+    error: undefined,
+  });
+  expect(scroll.disabled).toBe(true);
+  await act(async () => cancel());
+  expect(scroll.disabled).toBe(false);
+  expect(container.querySelector("img")).toBe(photo);
+  expect(button("撤销标注").disabled).toBe(false);
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "copy_preview",
+    expect.anything(),
+  );
+});
+
+it("keeps the source editor available if starting scroll capture fails", async () => {
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") return image;
+    if (command === "start_scroll_capture") throw new Error("无法开始滚动截图");
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  const photo = container.querySelector("img")!;
+  await act(async () => photo.dispatchEvent(new Event("load")));
+  await act(async () => button("滚动截图").click());
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "无法开始滚动截图",
+  );
+  expect(container.querySelector("img")).toBe(photo);
+  expect(button("滚动截图").disabled).toBe(false);
 });

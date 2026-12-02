@@ -31,7 +31,7 @@ use pinora_core::{
     window::PreviewWindow,
 };
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, Manager, State};
+use tauri::{Emitter, Manager};
 
 fn profile_config_dir(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
     static MIGRATION: Mutex<()> = Mutex::new(());
@@ -73,11 +73,57 @@ struct CaptureState {
     preview: Arc<Mutex<Option<Arc<CapturedImage>>>>,
     selection: Arc<SelectionBroker>,
     saved: Arc<AtomicBool>,
+    editor_scroll_reserved: AtomicBool,
     annotations_editing: AtomicBool,
     copied_editor_text: AtomicU64,
     revision: Arc<AtomicU64>,
     failed_copy: Mutex<Option<(u64, Weak<CapturedImage>)>>,
     selection_bytes: AtomicU64,
+}
+
+impl CaptureState {
+    fn check_editor_scroll_idle(&self) -> Result<(), String> {
+        if self.editor_scroll_reserved.load(Ordering::Acquire) {
+            return Err("截图编辑器正在启动滚动截图，请稍后重试。".into());
+        }
+        Ok(())
+    }
+}
+
+struct EditorScrollRequest {
+    app: tauri::AppHandle,
+    suspension: Option<u64>,
+}
+
+impl Drop for EditorScrollRequest {
+    fn drop(&mut self) {
+        if !lifecycle::is_quitting(&self.app) {
+            if let Some(id) = self
+                .suspension
+                .filter(|&id| image_window::editor_suspension_matches(&self.app, id))
+            {
+                let app = self.app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let state = app.state::<CaptureState>();
+                    let gate = state.gate.lock();
+                    if gate.is_ok()
+                        && !lifecycle::is_quitting(&app)
+                        && image_window::editor_suspension_matches(&app, id)
+                    {
+                        if let Err(error) = image_window::resume_suspended_editor(&app) {
+                            diagnostics::record(&format!("editor.restore.failed error={error}"));
+                        }
+                    }
+                    state.editor_scroll_reserved.store(false, Ordering::Release);
+                });
+                return;
+            }
+        }
+        self.app
+            .state::<CaptureState>()
+            .editor_scroll_reserved
+            .store(false, Ordering::Release);
+    }
 }
 
 #[derive(Deserialize)]
@@ -101,9 +147,61 @@ async fn capture_region(
     entry: Option<CaptureEntry>,
     preflight_ms: Option<u32>,
     window: tauri::WebviewWindow,
-    state: State<'_, CaptureState>,
+) -> Result<Option<bool>, String> {
+    run_capture_region(preview_revision, entry, preflight_ms, window, None).await
+}
+
+#[tauri::command]
+async fn start_scroll_capture(
+    window: tauri::WebviewWindow,
+    image_id: String,
+) -> Result<Option<bool>, String> {
+    if window.label() != "editor" {
+        return Err("请从截图编辑器启动滚动截图。".into());
+    }
+    let started = std::time::Instant::now();
+    let editor = window.clone();
+    let (revision, request) = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
+        let app = editor.app_handle();
+        if lifecycle::is_quitting(app) {
+            return Err("Pinora 正在退出。".into());
+        }
+        let capture = app.state::<CaptureState>();
+        let recent = app.state::<recent::RecentState>();
+        let gate = recent
+            .capture_gate(&capture.gate)?
+            .ok_or("截图或输出正在进行。")?;
+        capture.check_editor_scroll_idle()?;
+        image_window::validate_annotation_window(&editor, &image_id)?;
+        capture
+            .editor_scroll_reserved
+            .store(true, Ordering::Release);
+        let mut request = EditorScrollRequest {
+            app: app.clone(),
+            suspension: None,
+        };
+        // The editor must commit and archive any pending edits before it is hidden.
+        drop(gate);
+        let (revision, suspension) =
+            annotations::flush_editor_for_replacement(&editor, image_id, 0, true)?;
+        request.suspension = Some(suspension);
+        Ok((revision, request))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let preflight_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+    run_capture_region(revision, None, Some(preflight_ms), window, Some(request)).await
+}
+
+async fn run_capture_region(
+    preview_revision: String,
+    entry: Option<CaptureEntry>,
+    preflight_ms: Option<u32>,
+    window: tauri::WebviewWindow,
+    editor_scroll: Option<EditorScrollRequest>,
 ) -> Result<Option<bool>, String> {
     let requested = std::time::Instant::now();
+    let state = window.state::<CaptureState>();
     let lock = state.gate.clone();
     let preview = state.preview.clone();
     let selection = state.selection.clone();
@@ -113,14 +211,22 @@ async fn capture_region(
         let worker_started = std::time::Instant::now();
         let queue_us = worker_started.duration_since(requested).as_micros();
         let app = window.app_handle().clone();
+        let scroll_only = editor_scroll.is_some();
+        let suspension = editor_scroll
+            .as_ref()
+            .and_then(|request| request.suspension);
+        let capture_state = app.state::<CaptureState>();
         let recent_state = app.state::<recent::RecentState>();
         let gate_started = std::time::Instant::now();
-        let _guard = image_window::RestoreSuspendedEditor::new(
-            &app,
-            recent_state.replacement_gate(&lock).inspect_err(|_| {
+        let gate = recent_state.replacement_gate(&lock).inspect_err(|_| {
+            if !scroll_only {
                 image_window::queue_suspended_editor_restore(&app);
-            })?,
-        );
+            }
+        })?;
+        if !scroll_only {
+            capture_state.check_editor_scroll_idle()?;
+        }
+        let _guard = image_window::RestoreSuspendedEditor::new(&app, gate, suspension);
         let gate_us = gate_started.elapsed().as_micros();
         let mut trace = diagnostics::CaptureTrace::begin(requested);
         diagnostics::record(&format!(
@@ -129,32 +235,45 @@ async fn capture_region(
         let timing = preflight_ms
             .map(|ms| format!(" preflight_ms={ms}"))
             .unwrap_or_default();
-        diagnostics::record(&format!(
-            "capture.entry source={}{timing}",
+        let source = if scroll_only {
+            "editor_scroll"
+        } else {
             capture_entry_label(entry)
-        ));
+        };
+        diagnostics::record(&format!("capture.entry source={source}{timing}"));
         if lifecycle::is_quitting(&app) {
             return Err("The application is exiting".into());
         }
-        let capture_state = app.state::<CaptureState>();
         let _transition = recent_state.lock_capture_transition()?;
         if lifecycle::is_quitting(&app) {
             return Err("The application is exiting".into());
         }
         recent::authorize_locked(&capture_state, &preview_revision, false)?;
+        if scroll_only
+            && !suspension.is_some_and(|id| image_window::editor_suspension_matches(&app, id))
+        {
+            return Err("截图编辑器已恢复，请重新开始滚动截图。".into());
+        }
         image_window::check_suspended_archive(&app)?;
         diagnostics::record("capture.authorized");
         selection::dismiss(&app)?;
         selection::wait_for_clear(&app)?;
         diagnostics::record("capture.previous_overlay.cleared");
         image_window::release_closed_editor(&app)?;
+        #[cfg(target_os = "windows")]
+        if scroll_only {
+            platform::wait_for_hidden_window(
+                std::time::Instant::now() + std::time::Duration::from_secs(2),
+            )?;
+        }
         let retained = image_window::retained_bytes(&app)?;
         diagnostics::record("capture.snapshot.begin");
         // Snapshot the visible desktop before creating or changing any Pinora window.
         let (displays, snapshots, session_token) =
             capture_snapshots_checked(&platform::NativeCapture, None, retained)?;
         diagnostics::record("capture.snapshot.end");
-        let (info, background_bytes) = selection::prepare(&displays, &snapshots, retained)?;
+        let (info, background_bytes) =
+            selection::prepare(&displays, &snapshots, retained, scroll_only)?;
         diagnostics::record("capture.background.end");
         let Some(mut chosen) = selection::choose(&app, &selection, info, background_bytes)? else {
             trace.finish("capture.cancelled");
@@ -352,6 +471,9 @@ async fn capture_region(
             let _ = app.emit_to("main", "pinora://window-error", warning);
         }
         recent::captured(&app, image);
+        if scroll_only {
+            let _ = app.emit_to("main", "pinora://preview-edited", ());
+        }
         trace.finish("capture.completed");
         Ok(Some(true))
     })
@@ -375,6 +497,7 @@ async fn clear_preview(
         let _guard = recent
             .capture_gate(&state.gate)?
             .ok_or("A capture is already running")?;
+        state.check_editor_scroll_idle()?;
         let _transition = recent.lock_transition();
         if lifecycle::is_quitting(&app) {
             return Err("The application is exiting".into());
@@ -532,6 +655,7 @@ pub fn run() {
             image_window::pin_clipboard,
             image_window::open_preview,
             capture_region,
+            start_scroll_capture,
             set_preview_on_top,
             clear_preview,
             support::open_logs_directory,

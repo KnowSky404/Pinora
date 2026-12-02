@@ -30,6 +30,7 @@ fn main() {
             "begin_annotations",
             "commit_annotations",
             "capture_region",
+            "start_scroll_capture",
             "set_preview_on_top",
             "clear_preview",
             "copy_preview",

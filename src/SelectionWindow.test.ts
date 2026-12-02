@@ -810,74 +810,90 @@ it("reports image decode and physical viewport wait separately in whole millisec
   }
 });
 
-it("starts scrolling capture once with the selected range through selection_finish", async () => {
-  const desktop = { x: 0, y: 0, width: 640, height: 480 };
-  native.invoke.mockReset();
-  native.listen.mockResolvedValue(() => {});
-  native.invoke.mockImplementation((command: string) =>
-    Promise.resolve(
-      command === "selection_init"
-        ? {
-            sessionId: 42,
-            desktop,
-            displays: [{ ...desktop, pngBase64: "snapshot" }],
-            initialCursor: { x: 80, y: 90 },
-            border: { width: 2, color: "#ffffff" },
-          }
-        : null,
-    ),
-  );
-  HTMLImageElement.prototype.decode = () => Promise.resolve();
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  try {
-    await act(async () => root.render(createElement(SelectionWindow)));
-    const surface = container.querySelector<HTMLDivElement>('[role="dialog"]')!;
-    surface.setPointerCapture = () => {};
-    surface.getBoundingClientRect = () => new DOMRect(0, 0, 640, 480);
-    await act(async () => {
-      for (const [type, x, y] of [
-        ["pointerdown", 80, 90],
-        ["pointerup", 260, 280],
-      ] as const)
-        surface.dispatchEvent(
-          new MouseEvent(type, {
-            button: 0,
-            clientX: x,
-            clientY: y,
-            bubbles: true,
-          }),
-        );
-    });
-    const scroll = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="滚动截图"]',
-    )!;
-    expect(scroll.disabled).toBe(false);
-    await act(async () => {
-      scroll.click();
-      scroll.click();
-    });
-    expect(
-      native.invoke.mock.calls.filter(
-        ([command]) => command === "selection_finish",
+it.each([false, true])(
+  "starts scrolling capture once with the selected range (scroll only = %s)",
+  async (scrollOnly) => {
+    const desktop = { x: 0, y: 0, width: 640, height: 480 };
+    native.invoke.mockReset();
+    native.listen.mockResolvedValue(() => {});
+    native.invoke.mockImplementation((command: string) =>
+      Promise.resolve(
+        command === "selection_init"
+          ? {
+              sessionId: 42,
+              scrollOnly,
+              desktop,
+              displays: [{ ...desktop, pngBase64: "snapshot" }],
+              initialCursor: { x: 80, y: 90 },
+              border: { width: 2, color: "#ffffff" },
+            }
+          : null,
       ),
-    ).toEqual([
-      [
-        "selection_finish",
-        {
-          sessionId: 42,
-          selection: {
-            start: { x: 80, y: 90 },
-            end: { x: 260, y: 280 },
-            action: "scroll",
+    );
+    HTMLImageElement.prototype.decode = () => Promise.resolve();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(createElement(SelectionWindow)));
+      const surface =
+        container.querySelector<HTMLDivElement>('[role="dialog"]')!;
+      surface.setPointerCapture = () => {};
+      surface.getBoundingClientRect = () => new DOMRect(0, 0, 640, 480);
+      await act(async () => {
+        for (const [type, x, y] of [
+          ["pointerdown", 80, 90],
+          ["pointerup", 260, 280],
+        ] as const)
+          surface.dispatchEvent(
+            new MouseEvent(type, {
+              button: 0,
+              clientX: x,
+              clientY: y,
+              bubbles: true,
+            }),
+          );
+      });
+      const scroll = container.querySelector<HTMLButtonElement>(
+        scrollOnly
+          ? ".selection-scroll-controls .primary"
+          : 'button[aria-label="滚动截图"]',
+      )!;
+      expect(scroll.disabled).toBe(false);
+      if (scrollOnly) {
+        expect(surface.getAttribute("aria-label")).toBe("滚动截图区域选择");
+        expect(scroll.textContent).toBe("开始滚动截图");
+        expect(container.querySelector('[role="toolbar"]')).toBeNull();
+        expect(native.invoke).not.toHaveBeenCalledWith(
+          "selection_toolbar_layout",
+          expect.anything(),
+        );
+      }
+      await act(async () => {
+        scroll.click();
+        scroll.click();
+      });
+      expect(
+        native.invoke.mock.calls.filter(
+          ([command]) => command === "selection_finish",
+        ),
+      ).toEqual([
+        [
+          "selection_finish",
+          {
+            sessionId: 42,
+            selection: {
+              start: { x: 80, y: 90 },
+              end: { x: 260, y: 280 },
+              action: "scroll",
+            },
+            failed: false,
           },
-          failed: false,
-        },
-      ],
-    ]);
-  } finally {
-    await act(async () => root.unmount());
-    container.remove();
-  }
-});
+        ],
+      ]);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  },
+);
