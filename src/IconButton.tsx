@@ -4,6 +4,7 @@ export function IconButton({
   label,
   path,
   glyph,
+  title = label,
   onPointerDown,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string } & (
@@ -14,7 +15,7 @@ export function IconButton({
       type="button"
       {...props}
       aria-label={label}
-      title={label}
+      title={title}
       onPointerDown={(event) => {
         event.stopPropagation();
         onPointerDown?.(event);
@@ -38,7 +39,7 @@ export function IconButton({
         <span aria-hidden="true">{glyph}</span>
       )}
       <span className="icon-tooltip" aria-hidden="true">
-        {label}
+        {title}
       </span>
     </button>
   );

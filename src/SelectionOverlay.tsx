@@ -17,9 +17,11 @@ import {
   annotationMenuOrder,
   captureAnnotationStart,
   captureOutputActionOrder,
+  captureActions,
   type CaptureAction,
 } from "./captureActions";
 import { AnnotationMenu } from "./AnnotationMenu";
+import { IconButton } from "./IconButton";
 import {
   AnnotationToolbarButtons,
   CaptureToolbar,
@@ -131,7 +133,7 @@ function fallbackToolbarLayout(
 ): ImageLayout {
   const width = Math.min(CAPTURE_TOOLBAR_LENGTH, display.width / scale);
   const buttons =
-    annotationMenuOrder.length + captureOutputActionOrder.length + 4;
+    annotationMenuOrder.length + captureOutputActionOrder.length + 5;
   const buttonsPerRow = Math.max(1, Math.floor((width - 8) / 28));
   const barHeight = Math.min(
     (28 * Math.ceil(buttons / buttonsPerRow) + 8) * scale,
@@ -294,6 +296,22 @@ export function SelectionOverlay({
             y: selection.y + selection.height - 1,
           }),
         ) ?? displays.find((display) => containsPixels(selection, [display])))
+      : undefined;
+  const withinOneDisplay =
+    selection &&
+    displays.some(
+      (display) =>
+        contains(display, selection) &&
+        contains(display, {
+          x: selection.x + selection.width - 1,
+          y: selection.y + selection.height - 1,
+        }),
+    );
+  // Windows selections are in device pixels. macOS crop height is checked by the capture backend.
+  const scrollCaptureUnavailable = !withinOneDisplay
+    ? "请在同一块屏幕内框选"
+    : pixelRatio !== undefined && selection.height < 32
+      ? "选区高度至少为 32 个物理像素"
       : undefined;
   const cssScale = pixelRatio ?? 1;
   const handoffTool = handoffAction
@@ -1082,6 +1100,15 @@ export function SelectionOverlay({
                     }}
                   />
                 </div>
+              }
+              extraOutputControls={
+                <IconButton
+                  {...captureActions.scroll}
+                  disabled={state.dragging || !!scrollCaptureUnavailable}
+                  aria-description={scrollCaptureUnavailable}
+                  title={scrollCaptureUnavailable}
+                  onClick={() => confirm("scroll")}
+                />
               }
               availableLength={nativeToolbarLength(toolbarLayout)}
               vertical={toolbarLayout.vertical}

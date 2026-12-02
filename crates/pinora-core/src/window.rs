@@ -28,6 +28,81 @@ impl EditorLayout {
     }
 }
 
+/// Place the live scroll controls entirely in the selected display's work area,
+/// with a gap that keeps the window and its border outside the captured pixels.
+pub fn scroll_control_bounds(area: Rect, work: Rect, units_per_point: f64) -> Option<Rect> {
+    if !units_per_point.is_finite() || units_per_point <= 0.0 {
+        return None;
+    }
+    let right = work.x.checked_add(i64::from(work.width))?;
+    let bottom = work.y.checked_add(i64::from(work.height))?;
+    let area_right = area.x.checked_add(i64::from(area.width))?;
+    let area_bottom = area.y.checked_add(i64::from(area.height))?;
+    let gap = (8.0 * units_per_point).ceil() as i64;
+    for (width, height) in [(320.0, 108.0), (180.0, 132.0)] {
+        let width = (width * units_per_point).round().max(1.0) as u32;
+        let height = (height * units_per_point).round().max(1.0) as u32;
+        if width > work.width || height > work.height {
+            continue;
+        }
+        let x = area.x.clamp(work.x, right - i64::from(width));
+        let y = area.y.clamp(work.y, bottom - i64::from(height));
+        for (x, y) in [
+            area_bottom.checked_add(gap).map(|y| (x, y)),
+            area.y
+                .checked_sub(gap)
+                .and_then(|top| top.checked_sub(i64::from(height)))
+                .map(|y| (x, y)),
+            area_right.checked_add(gap).map(|x| (x, y)),
+            area.x
+                .checked_sub(gap)
+                .and_then(|left| left.checked_sub(i64::from(width)))
+                .map(|x| (x, y)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let controls = Rect {
+                x,
+                y,
+                width,
+                height,
+            };
+            if work.contains_rect(controls) {
+                return Some(controls);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+#[test]
+fn scroll_controls_keep_a_gap_on_a_negative_origin_scaled_display() {
+    let work = Rect {
+        x: -1200,
+        y: 0,
+        width: 1200,
+        height: 900,
+    };
+    let area = Rect {
+        x: -1200,
+        y: 0,
+        width: 900,
+        height: 900,
+    };
+    assert_eq!(
+        scroll_control_bounds(area, work, 1.5),
+        Some(Rect {
+            x: -288,
+            y: 0,
+            width: 270,
+            height: 198
+        }),
+    );
+    assert_eq!(scroll_control_bounds(work, work, 1.5), None);
+}
+
 pub fn centered_in_work_area(origin: [i32; 2], work: [u32; 2], outer: [u32; 2]) -> [i32; 2] {
     std::array::from_fn(|axis| {
         origin[axis].saturating_add((work[axis].saturating_sub(outer[axis]) / 2) as i32)

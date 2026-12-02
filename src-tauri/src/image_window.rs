@@ -476,6 +476,20 @@ fn editor_units_per_point(monitor: &tauri::Monitor) -> f64 {
     }
 }
 
+pub(crate) fn scroll_capture_controls(app: &AppHandle, area: Rect) -> Result<Rect, String> {
+    let monitor = placement_monitor(app, Some(area))?;
+    let [x, y, width, height] = editor_work_bounds(&monitor);
+    let bounds = pinora_core::selection::window_selection_rect([
+        x.ceil(),
+        y.ceil(),
+        (x + width).floor() - x.ceil(),
+        (y + height).floor() - y.ceil(),
+    ])
+    .ok_or("无法确定滚动截图控制窗的位置。")?;
+    pinora_core::window::scroll_control_bounds(area, bounds, editor_units_per_point(&monitor))
+        .ok_or_else(|| "选区外没有足够空间显示滚动截图控制窗，请缩小选区后重试。".into())
+}
+
 pub(crate) fn region_editor_layout(app: &AppHandle, area: Rect) -> Result<EditorLayout, String> {
     let monitor = placement_monitor(app, Some(area))?;
     let units = editor_units_per_point(&monitor);

@@ -1,0 +1,50 @@
+.scroll-capture-window {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 5px;
+  height: 100dvh;
+  padding: 8px;
+  background: var(--toolbar-surface);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.scroll-capture-window header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px;
+}
+.scroll-capture-window h1 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.scroll-capture-window p {
+  margin: 0;
+}
+.scroll-capture-size {
+  color: #416255;
+  font-variant-numeric: tabular-nums;
+}
+.scroll-capture-feedback {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+}
+.scroll-capture-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.scroll-capture-actions button {
+  min-height: 28px;
+  padding: 3px 10px;
+}
+@media (max-width: 220px) {
+  .scroll-capture-window header {
+    display: grid;
+    gap: 1px;
+  }
+}

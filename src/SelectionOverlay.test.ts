@@ -933,8 +933,16 @@ it("lays out the shared toolbar on the target monitor and discards stale geometr
     "上传到图床",
     "保存",
     "贴图",
+    "滚动截图",
     "完成",
   ]);
+  const scroll = toolbar.querySelector<HTMLButtonElement>(
+    '[aria-label="滚动截图"]',
+  )!;
+  expect(scroll.disabled).toBe(true);
+  expect(scroll.getAttribute("aria-description")).toBe("请在同一块屏幕内框选");
+  await act(async () => scroll.click());
+  expect(confirm).not.toHaveBeenCalled();
   expect(toolbar.querySelector('[aria-label="撤销标注"]')).toHaveProperty(
     "disabled",
     true,

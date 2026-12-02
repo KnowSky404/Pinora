@@ -147,6 +147,7 @@ it("offers output beside the image and reports save cancellation and failure acc
     container.querySelector("img")?.dispatchEvent(new Event("load")),
   );
   expect(native.invoke).toHaveBeenCalledWith("image_ready", { imageId: "1" });
+  expect(container.querySelector('[aria-label="滚动截图"]')).toBeNull();
   expect(container.querySelector('[aria-label="复制"]')).toBeNull();
   expect(container.querySelector('[aria-label="标注工具"]')).toBeNull();
   expect(container.querySelectorAll('[aria-label="保存"]')).toHaveLength(1);
