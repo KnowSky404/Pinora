@@ -414,6 +414,12 @@ button.annotation-color-trigger {
   height: 14px;
   border: 1px solid rgb(20 40 30 / 26%);
   border-radius: 50%;
+  forced-color-adjust: none;
+}
+@media (forced-colors: active) {
+  .annotation-color-swatch {
+    border-color: CanvasText;
+  }
 }
 .annotation-color-picker {
   position: fixed;
