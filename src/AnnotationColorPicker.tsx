@@ -276,7 +276,8 @@ export function AnnotationColorPicker({
               )}
             </div>
           </div>,
-          document.body,
+          // Escape the scroll clip while staying in the capture dialog's accessibility tree.
+          trigger.current?.closest('[aria-modal="true"]') ?? document.body,
         )}
     </>
   );

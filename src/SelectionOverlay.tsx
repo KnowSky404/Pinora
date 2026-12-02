@@ -326,6 +326,21 @@ export function SelectionOverlay({
           state.adjusting,
         ))
       : undefined;
+  const pickerDisplay =
+    toolbarLayout &&
+    (displays.find((display) =>
+      contains(display, {
+        x:
+          toolbarLayout.window[0] +
+          toolbarLayout.toolbar[0] +
+          toolbarLayout.toolbar[2] / 2,
+        y:
+          toolbarLayout.window[1] +
+          toolbarLayout.toolbar[1] +
+          toolbarLayout.toolbar[3] / 2,
+      }),
+    ) ??
+      toolbarDisplay);
   const layoutStart = state.adjusting && !state.dragging ? state.anchor : null;
   const layoutEnd = layoutStart ? state.cursor : null;
   const minimumHit = minimumResizeHitSize * cssScale;
@@ -1105,11 +1120,11 @@ export function SelectionOverlay({
                 effect={handoffTool?.tool === "blur" ? "blur" : undefined}
                 disabled={state.dragging}
                 colorPickerBounds={
-                  toolbarDisplay && {
-                    left: (toolbarDisplay.x - desktop.x) / cssScale,
-                    top: (toolbarDisplay.y - desktop.y) / cssScale,
-                    width: toolbarDisplay.width / cssScale,
-                    height: toolbarDisplay.height / cssScale,
+                  pickerDisplay && {
+                    left: (pickerDisplay.x - desktop.x) / cssScale,
+                    top: (pickerDisplay.y - desktop.y) / cssScale,
+                    width: pickerDisplay.width / cssScale,
+                    height: pickerDisplay.height / cssScale,
                   }
                 }
                 onPick={(option) => confirm(option.action)}
