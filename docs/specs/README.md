@@ -34,3 +34,5 @@
 - [操作栏设计规范](design.md)
 
 - [截图菜单、贴图边框和步骤标记](capture-annotation-pre.md)
+
+- [滚动截图](scroll-capture.md)

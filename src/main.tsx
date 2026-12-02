@@ -4,6 +4,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ImageWindow } from "./ImageWindow";
 import { OcrWindow } from "./OcrWindow";
+import { ScrollCaptureWindow } from "./ScrollCaptureWindow";
 import { UploadResultWindow } from "./UploadResultWindow";
 import { preventZoom } from "./zoom";
 import { App } from "./App";
@@ -28,6 +29,8 @@ createRoot(document.getElementById("root")!).render(
       <ImageWindow pinned={label.startsWith("pin-")} />
     ) : label.startsWith("ocr-") ? (
       <OcrWindow />
+    ) : label.startsWith("scroll-capture-") ? (
+      <ScrollCaptureWindow />
     ) : label.startsWith("upload-result-") ? (
       <UploadResultWindow />
     ) : (

@@ -13,8 +13,10 @@ mod window_bounds;
 pub use window_bounds::visible_windows;
 mod ui_elements;
 pub use ui_elements::element_rects;
+mod scroll_target;
 mod session;
 pub use cursor::{cursor_position, pointer_is_down};
+pub(crate) use scroll_target::{scroll_target, ScrollTarget};
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod desktop;

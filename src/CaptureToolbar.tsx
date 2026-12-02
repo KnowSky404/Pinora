@@ -85,6 +85,7 @@ export function AnnotationToolbarButtons({
 export function CaptureToolbar({
   annotationControls,
   extraControls,
+  extraOutputControls,
   onOutput,
   onComplete,
   disabled,
@@ -95,6 +96,7 @@ export function CaptureToolbar({
 }: {
   annotationControls: ReactNode;
   extraControls?: ReactNode;
+  extraOutputControls?: ReactNode;
   onOutput: (action: CaptureOutputAction) => void;
   onComplete: () => void;
   disabled: boolean;
@@ -130,6 +132,7 @@ export function CaptureToolbar({
           onClick={() => onOutput(action)}
         />
       ))}
+      {extraOutputControls}
       <IconButton
         label="完成"
         className="primary"

@@ -10,6 +10,7 @@ mod output;
 mod platform;
 mod recent;
 mod remote_ocr;
+mod scroll_capture;
 mod selection;
 mod settings;
 mod single_instance;
@@ -25,7 +26,7 @@ use pinora_core::{
     capture::{capture_snapshots_checked, verify_display_layout, CaptureSource, CapturedImage},
     composition::compose_snapshots,
     output::{encode_capture_png, encode_preview_png},
-    selection::{Rect, SelectionBroker},
+    selection::{CaptureAction, Rect, SelectionBroker},
     window::PreviewWindow,
 };
 use serde::{Deserialize, Serialize};
@@ -160,7 +161,55 @@ async fn capture_region(
         };
         diagnostics::record("capture.selection.finished");
         let area = &mut chosen.selection;
-        let action = area.action;
+        let scrolling = area.action == Some(CaptureAction::Scroll);
+        let action = area.action.filter(|_| !scrolling);
+        let open_editor = scrolling || action.is_some();
+        let (bounds, width, height, rgba, reserved) = if scrolling {
+            let bounds = Rect {
+                x: area.start.x.min(area.end.x),
+                y: area.start.y.min(area.end.y),
+                width: u32::try_from(area.start.x.abs_diff(area.end.x))
+                    .map_err(|_| "选区宽度无效。")?,
+                height: u32::try_from(area.start.y.abs_diff(area.end.y))
+                    .map_err(|_| "选区高度无效。")?,
+            };
+            drop(snapshots);
+            let Some(image) = scroll_capture::run(&app, bounds, &displays, session_token)? else {
+                trace.finish("capture.scroll.cancelled");
+                return Ok(None);
+            };
+            let reserved = image_window::retained_bytes(&app)?;
+            (
+                None,
+                image.width(),
+                image.height(),
+                image.into_rgba(),
+                reserved,
+            )
+        } else {
+            verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
+            let reserved = retained
+                .checked_add(background_bytes)
+                .ok_or("Capture memory budget exceeded")?;
+            let (plan, rgba) = compose_snapshots(
+                &displays,
+                snapshots,
+                [area.start.x, area.start.y],
+                [area.end.x, area.end.y],
+                reserved,
+            )?;
+            let bounds = Rect {
+                x: plan.left,
+                y: plan.top,
+                width: u32::try_from(plan.right - plan.left)
+                    .map_err(|_| "Invalid capture width")?,
+                height: u32::try_from(plan.bottom - plan.top)
+                    .map_err(|_| "Invalid capture height")?,
+            };
+            verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
+            (Some(bounds), plan.width, plan.height, rgba, reserved)
+        };
+        diagnostics::record("capture.result.composed");
         let updates = std::mem::take(&mut area.annotation_updates);
         let annotation_handoff = if updates.is_empty() {
             None
@@ -171,7 +220,7 @@ async fn capture_region(
                         None,
                         warning.map(|warning| format!("标注偏好已保存：{warning}")),
                     ),
-                    Err(error) if action.is_some() => (
+                    Err(error) if open_editor => (
                         Some(saved.preferences),
                         Some(format!("本次编辑仍使用所选样式。无法保存标注偏好：{error}")),
                     ),
@@ -184,39 +233,20 @@ async fn capture_region(
                 warning,
             })
         };
-        let copy_on_complete = action.is_none() && settings::copy_on_complete(&app)?;
-        verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
-        let reserved = retained
-            .checked_add(background_bytes)
-            .ok_or("Capture memory budget exceeded")?;
-        let (plan, rgba) = compose_snapshots(
-            &displays,
-            snapshots,
-            [area.start.x, area.start.y],
-            [area.end.x, area.end.y],
-            reserved,
-        )?;
-        diagnostics::record("capture.result.composed");
-        let bounds = Rect {
-            x: plan.left,
-            y: plan.top,
-            width: u32::try_from(plan.right - plan.left).map_err(|_| "Invalid capture width")?,
-            height: u32::try_from(plan.bottom - plan.top).map_err(|_| "Invalid capture height")?,
-        };
-        verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
+        let copy_on_complete = !open_editor && settings::copy_on_complete(&app)?;
         let encoding_reserved = reserved
             .checked_add(rgba.capacity().saturating_sub(rgba.len()) as u64)
             .ok_or("Capture memory budget exceeded")?;
-        let png = if action.is_some() {
-            encode_preview_png(&rgba, plan.width, plan.height, encoding_reserved)?
+        let png = if open_editor {
+            encode_preview_png(&rgba, width, height, encoding_reserved)?
         } else {
-            encode_capture_png(&rgba, plan.width, plan.height, encoding_reserved)?
+            encode_capture_png(&rgba, width, height, encoding_reserved)?
         };
         let clipboard_pixels = copy_on_complete.then_some(rgba);
         let image = CapturedImage {
             source: CaptureSource::Region,
-            width: plan.width,
-            height: plan.height,
+            width,
+            height,
             png,
         };
         if reserved.saturating_add(image.png.capacity() as u64)
@@ -226,7 +256,9 @@ async fn capture_region(
         }
         diagnostics::record("capture.result.encoded");
         image_window::verify_suspended_archive(&app)?;
-        verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
+        if !scrolling {
+            verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
+        }
         let image = Arc::new(image);
         let revision = capture_state
             .revision
@@ -238,20 +270,21 @@ async fn capture_region(
             .map_err(|_| "Preview state unavailable")?
             .replace(image.clone());
         let mut preference_warning = None;
-        let prepared = match action {
-            Some(action) => image_window::prepare_editor(
+        let prepared = if open_editor {
+            image_window::prepare_editor(
                 &app,
                 &image,
                 previous.as_ref(),
-                Some(bounds),
-                Some(action),
+                bounds,
+                action,
                 annotation_handoff,
             )
-            .map(|()| None),
-            None => {
-                preference_warning = annotation_handoff.map(|handoff| handoff.warning);
-                image_window::finish_region_capture(&app, bounds).map(Some)
-            }
+            .map(|()| None)
+        } else if let Some(bounds) = bounds {
+            preference_warning = annotation_handoff.map(|handoff| handoff.warning);
+            image_window::finish_region_capture(&app, bounds).map(Some)
+        } else {
+            Err("截图区域不可用。".into())
         };
         let idle_generation = match prepared {
             Ok(generation) => generation,
@@ -288,7 +321,7 @@ async fn capture_region(
         });
         if action.is_some() {
             chosen.keep();
-        } else {
+        } else if !scrolling {
             drop(chosen);
             let _ = lifecycle::restore_without_tray(&app);
         }
@@ -307,7 +340,7 @@ async fn capture_region(
         if copy_failed {
             let _ = app.emit_to("main", "pinora://capture-copy-failed", revision.to_string());
         }
-        if action.is_none() && image_window::editor_load_peak(&image).is_err() {
+        if !open_editor && image_window::editor_load_peak(&image).is_err() {
             let message = "截图过大，无法在编辑器中打开。可在主窗口选择「保存截图为 PNG」。";
             preference_warning = Some(match preference_warning {
                 Some(warning) => format!("{warning}\n{message}"),
@@ -408,6 +441,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(CaptureState::default())
+        .manage(scroll_capture::ScrollControl::default())
         .manage(ocr::OcrState::default())
         .manage(image_window::ImageWindows::default())
         .manage(lifecycle::Lifecycle::default())
@@ -507,6 +541,8 @@ pub fn run() {
             selection::selection_ready,
             selection::selection_finish,
             selection::selection_cleared,
+            scroll_capture::scroll_capture_status,
+            scroll_capture::scroll_capture_finish,
             lifecycle::runtime_status,
             login_startup::login_startup,
             lifecycle::hide_main,

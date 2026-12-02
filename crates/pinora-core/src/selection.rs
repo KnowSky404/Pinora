@@ -182,6 +182,7 @@ pub enum CaptureAction {
     Upload,
     Save,
     Pin,
+    Scroll,
 }
 
 #[derive(Debug, Deserialize)]

@@ -24,6 +24,10 @@ export const captureActions = {
     path: "M7 18H6a4 4 0 0 1-.7-7.9 6.5 6.5 0 0 1 12.5-1.7A5 5 0 0 1 19 18h-2 M12 21V12m-4 4 4-4 4 4",
   },
   save: { label: "保存", path: "M5 3h12l3 3v15H4V3z M8 3v6h8V3 M8 21v-7h8v7" },
+  scroll: {
+    label: "滚动截图",
+    path: "M9 4H5v4m10-4h4v4M5 16v4h4m6 0h4v-4M12 7v10m-3-3 3 3 3-3",
+  },
   pin: { label: "贴图", path: "m9 3 6 0 -1 6 4 4v2H6v-2l4-4z M12 15v7" },
 } as const;
 

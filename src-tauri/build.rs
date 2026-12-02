@@ -37,6 +37,8 @@ fn main() {
             "selection_ready",
             "selection_finish",
             "selection_cleared",
+            "scroll_capture_status",
+            "scroll_capture_finish",
             "runtime_status",
             "login_startup",
             "hide_main",
