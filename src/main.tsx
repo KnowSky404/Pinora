@@ -28,7 +28,7 @@ createRoot(document.getElementById("root")!).render(
     ) : label === "editor" || label.startsWith("pin-") ? (
       <ImageWindow pinned={label.startsWith("pin-")} />
     ) : label.startsWith("ocr-") ? (
-      <OcrWindow />
+      <OcrWindow translation={label.startsWith("ocr-translation-")} />
     ) : label.startsWith("scroll-capture-") ? (
       <ScrollCaptureWindow />
     ) : label.startsWith("upload-result-") ? (

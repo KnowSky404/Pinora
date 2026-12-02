@@ -10,6 +10,7 @@ import { flushSync } from "react-dom";
 import { IconButton } from "./IconButton";
 import {
   CaptureToolbar,
+  TextToolsPanel,
   nativeToolbarLength,
   projectToolbarRect,
   toolbarPanelRect,
@@ -18,6 +19,7 @@ import {
   CAPTURE_TOOLBAR_LENGTH,
   captureAnnotationOption,
   type CaptureAction,
+  type CaptureTextAction,
 } from "./captureActions";
 import type {
   AnnotationDocument,
@@ -155,6 +157,7 @@ function toolbarStyle(
 
 type ImageInit =
   ImageCapture | { imageId: string | null; error: string } | null;
+type TextOpening = { imageId: string | null };
 type RecentFeedback = {
   pending: boolean;
   retryable: boolean;
@@ -190,6 +193,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [error, setError] = useState("");
   const [opacity, setOpacity] = useState(100);
   const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
+  const [textToolsOpen, setTextToolsOpen] = useState(false);
+  const [textOpening, setTextOpening] = useState<TextOpening>();
+  const textRequest = useRef<TextOpening | undefined>(undefined);
   const [feedbackKind, setFeedbackKind] = useState<"zoom" | "opacity">("zoom");
   const [snap, setSnap] = useState(true);
   const [zoomError, setZoomError] = useState("");
@@ -325,15 +331,44 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     [],
   );
 
-  const recognize = useCallback(
-    () =>
-      void run(async () => {
-        const requested = currentId.current;
-        setPinSettingsOpen(false);
-        await flushAnnotations();
-        annotations.current?.deselect(true);
-        await invoke("open_ocr", { imageId: requested });
-      }),
+  const openTextResult = useCallback(
+    (action: CaptureTextAction) => {
+      const imageId = currentId.current;
+      if (working.current || textRequest.current?.imageId === imageId) return;
+      const request = { imageId };
+      textRequest.current = request;
+      setTextOpening(request);
+      setTextToolsOpen(false);
+      setPinSettingsOpen(false);
+      const current = () =>
+        mounted.current &&
+        currentId.current === imageId &&
+        textRequest.current === request;
+      const report = (cause: unknown) => {
+        if (current()) setError(String(cause));
+      };
+      void (async () => {
+        try {
+          let opening: Promise<unknown> | undefined;
+          await run(async () => {
+            await flushAnnotations();
+            annotations.current?.deselect(true);
+            if (current())
+              opening = invoke("open_ocr", {
+                imageId,
+                ...(action === "translate" && { mode: "translation" }),
+              }).catch(report);
+          }, report);
+          // Only annotation commit needs to hold the editor operation lock.
+          await opening;
+        } finally {
+          if (textRequest.current === request) {
+            textRequest.current = undefined;
+            if (mounted.current) setTextOpening(undefined);
+          }
+        }
+      })();
+    },
     [flushAnnotations, run],
   );
 
@@ -420,6 +455,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           },
       );
       setAnnotationOpen(open);
+      setTextToolsOpen(false);
       setZoomVisible(false);
       if (!open) {
         annotations.current?.deselect(true);
@@ -684,7 +720,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               await annotations.current?.activate("mosaic");
               break;
             case "recognize":
-              recognize();
+            case "translate":
+              openTextResult(action);
               break;
             case "upload":
               upload();
@@ -699,7 +736,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         }
         if (!mounted.current || currentId.current !== imageId) return;
         flushSync(() => setHandoff(false));
-        if (action !== "recognize")
+        if (action !== "recognize" && action !== "translate")
           surface.current?.focus({ preventScroll: true });
       })()
         .catch((cause: unknown) => {
@@ -729,7 +766,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           acknowledgeIdle();
         });
     },
-    [acknowledgeIdle, pin, recognize, save, upload],
+    [acknowledgeIdle, openTextResult, pin, save, upload],
   );
 
   const refreshRecent = useCallback(
@@ -820,6 +857,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             return;
           if (!pinned) setPreparing(true);
           setHandoff(false);
+          setTextToolsOpen(false);
           if (result === null) {
             shownImage.current = undefined;
             setImageId(null);
@@ -873,6 +911,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         if (active && current === sequence) {
           setImageId(null);
           setImage(undefined);
+          setTextToolsOpen(false);
           setUploadFallback(null);
           setError(String(cause));
           setCanSkipCopy(false);
@@ -1021,11 +1060,26 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       aria-busy={handoff}
       inert={handoff}
       onClickCapture={(event) => {
-        if ((event.target as HTMLElement).closest(".annotation-primary"))
-          setPinSettingsOpen(false);
+        const target = event.target as Element;
+        if (target.closest(".annotation-primary")) setPinSettingsOpen(false);
+        if (!target.closest(".text-tools-trigger, .text-tools-panel"))
+          setTextToolsOpen(false);
       }}
       onKeyDown={(event) => {
-        if (handoff) return;
+        if (handoff || event.defaultPrevented) return;
+        if (
+          event.key === "Escape" &&
+          textToolsOpen &&
+          !event.nativeEvent.isComposing &&
+          event.nativeEvent.keyCode !== 229
+        ) {
+          event.preventDefault();
+          setTextToolsOpen(false);
+          surface.current
+            ?.querySelector<HTMLButtonElement>(".text-tools-trigger")
+            ?.focus({ preventScroll: true });
+          return;
+        }
         if (
           event.key === "Escape" &&
           uploadFallback &&
@@ -1168,6 +1222,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             source={picture}
             controls={annotationControls}
             settingsControls={settingsControls}
+            settingsSuppressed={pinSettingsOpen || textToolsOpen}
             initialDocument={image.annotations}
             initialHistory={image.restoredHistory}
             incomingAction={
@@ -1236,9 +1291,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               outputDisabled={!image}
               availableLength={nativeToolbarLength(image?.layout)}
               vertical={image?.layout?.vertical}
-              onOutput={(action) =>
-                ({ recognize, upload, save, pin })[action]()
-              }
+              onOutput={(action) => ({ upload, save, pin })[action]()}
+              onToggleTextTools={() => {
+                setPinSettingsOpen(false);
+                setTextToolsOpen((open) => !open);
+              }}
+              textToolsOpen={textToolsOpen}
+              textToolsPending={textOpening?.imageId === imageId}
               onComplete={() => close()}
             />
           </div>
@@ -1265,6 +1324,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               true,
             )}
           >
+            {textToolsOpen && (
+              <TextToolsPanel disabled={busy} onPick={openTextResult} />
+            )}
             {pinned && pinSettingsOpen && (
               <div
                 className="pin-settings"
@@ -1305,7 +1367,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               </div>
             )}
             <div
-              hidden={pinSettingsOpen}
+              hidden={pinSettingsOpen || textToolsOpen}
               className="annotation-settings-host"
               ref={setSettingsControls}
             />

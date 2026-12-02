@@ -280,12 +280,13 @@ it("reads and changes login startup independently of saved settings", async () =
   );
 });
 
-it("tests and saves separate remote OCR profiles and selects the default", async () => {
+it("sets independent OCR and translation defaults on saved providers", async () => {
   const first = {
     id: 0,
     name: "旧配置",
     baseUrl: "https://api.example.test/v1",
     model: "vision",
+    translationEnabled: false,
   };
   const second = {
     id: 1,
@@ -293,6 +294,7 @@ it("tests and saves separate remote OCR profiles and selects the default", async
     baseUrl: "https://other.example.test/v1",
     model: "vision2",
     version: "saved-profile",
+    translationEnabled: true,
   };
   const inputProfile = {
     id: null,
@@ -301,7 +303,11 @@ it("tests and saves separate remote OCR profiles and selects the default", async
     model: second.model,
     apiKey: "fixture-key",
   };
-  let settings = { defaultId: null as number | null, profiles: [first] };
+  let settings = {
+    defaultId: null as number | null,
+    translationDefaultId: null as number | null,
+    profiles: [first],
+  };
   let failTest = true;
   desktop.invoke.mockImplementation(
     async (
@@ -319,8 +325,18 @@ it("tests and saves separate remote OCR profiles and selects the default", async
         case "setDefault":
           settings = { ...settings, defaultId: args.change.id ?? null };
           break;
+        case "setTranslationDefault":
+          settings = {
+            ...settings,
+            translationDefaultId: args.change.id ?? null,
+          };
+          break;
         case "remove":
-          settings = { defaultId: null, profiles: [first] };
+          settings = {
+            defaultId: null,
+            translationDefaultId: null,
+            profiles: [first],
+          };
           break;
       }
       return settings;
@@ -331,6 +347,8 @@ it("tests and saves separate remote OCR profiles and selects the default", async
   await act(async () => button("远程服务").click());
   const select = () =>
     container.querySelector<HTMLSelectElement>("#ocr-default-profile")!;
+  const translationSelect = () =>
+    container.querySelector<HTMLSelectElement>("#translation-default-profile")!;
   const input = (name: string) =>
     container.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
   expect(select().value).toBe("");
@@ -340,6 +358,7 @@ it("tests and saves separate remote OCR profiles and selects the default", async
   input("baseUrl").value = second.baseUrl;
   input("model").value = second.model;
   input("apiKey").value = inputProfile.apiKey;
+  await act(async () => input("translationEnabled").click());
   expect(input("apiKey").type).toBe("password");
 
   await act(async () => button("测试模型").click());
@@ -369,12 +388,16 @@ it("tests and saves separate remote OCR profiles and selects the default", async
 
   await act(async () => button("保存远程 OCR").click());
   expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
-    change: { action: "save", profile: inputProfile },
+    change: {
+      action: "save",
+      profile: { ...inputProfile, translationEnabled: true },
+    },
   });
   expect(container.querySelector("dialog")).toBeNull();
   await act(async () => button("编辑 备用服务").click());
   expect(input("baseUrl").value).toBe(second.baseUrl);
   expect(input("apiKey").value).toBe("");
+  expect(input("translationEnabled").checked).toBe(true);
   await act(async () => button("取消").click());
 
   await act(async () => {
@@ -403,10 +426,31 @@ it("tests and saves separate remote OCR profiles and selects the default", async
   expect(select().value).toBe("1");
   expect(select().selectedOptions[0].textContent).toContain(second.baseUrl);
   expect(select().selectedOptions[0].textContent).toContain(second.model);
+  expect(
+    [...translationSelect().options].map((option) => option.value),
+  ).toEqual(["", "1"]);
+  await act(async () => {
+    translationSelect().value = "1";
+    translationSelect().dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => button("应用默认翻译").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("remote_ocr_settings", {
+    change: {
+      action: "setTranslationDefault",
+      id: 1,
+      baseUrl: second.baseUrl,
+      model: second.model,
+      version: second.version,
+    },
+  });
+  expect(select().value).toBe("1");
 
   await act(async () => button("删除 备用服务").click());
   expect(container.querySelector("dialog")?.textContent).toContain(
     "默认识别将切回本地系统 OCR",
+  );
+  expect(container.querySelector("dialog")?.textContent).toContain(
+    "默认翻译将切回本机优先",
   );
   await act(async () => button("取消").click());
   expect(desktop.invoke).not.toHaveBeenCalledWith("remote_ocr_settings", {
@@ -418,9 +462,56 @@ it("tests and saves separate remote OCR profiles and selects the default", async
     change: { action: "remove", id: 1 },
   });
   expect(select().value).toBe("");
+  expect(translationSelect().value).toBe("");
   expect(container.querySelector(".service-list")?.textContent).not.toContain(
     second.name,
   );
+});
+
+it("configures and clears an optional loopback translation model", async () => {
+  let settings = { model: "", port: 11434, nativeAvailable: true };
+  desktop.invoke.mockImplementation(
+    async (
+      command: string,
+      args?: { change: { model: string; port: number } },
+    ) => {
+      if (command !== "translation_settings") return undefined;
+      if (args?.change) settings = { ...settings, ...args.change };
+      return settings;
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  expect(desktop.invoke).not.toHaveBeenCalledWith("translation_settings");
+  await act(async () => button("远程服务").click());
+  const model = container.querySelector<HTMLInputElement>(
+    'input[name="localTranslationModel"]',
+  )!;
+  const port = container.querySelector<HTMLInputElement>(
+    'input[name="localTranslationPort"]',
+  )!;
+  expect(port.value).toBe("11434");
+  expect(container.textContent).toContain("当前系统支持苹果翻译");
+  const edit = (element: HTMLInputElement, value: string) => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(element, value);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(async () => {
+    edit(model, " fixture-model ");
+    edit(port, "8081");
+  });
+  await act(async () => button("保存本机翻译").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("translation_settings", {
+    change: { model: "fixture-model", port: 8081 },
+  });
+  expect(model.value).toBe("fixture-model");
+  await act(async () => edit(model, ""));
+  await act(async () => button("保存本机翻译").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("translation_settings", {
+    change: { model: "", port: 8081 },
+  });
 });
 
 it("allows removal of an unreadable profile without enabling it for OCR", async () => {

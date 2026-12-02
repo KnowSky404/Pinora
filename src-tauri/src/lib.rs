@@ -15,6 +15,7 @@ mod selection;
 mod settings;
 mod single_instance;
 mod support;
+mod translation;
 mod window;
 
 use std::sync::{
@@ -514,6 +515,9 @@ pub fn run() {
             ocr::close_ocr,
             ocr::recognize_text,
             ocr::ocr_choices,
+            translation::translation_choices,
+            translation::translate_text,
+            translation::translation_settings,
             remote_ocr::remote_ocr_settings,
             image_host::image_host_settings,
             image_host::upload_image,

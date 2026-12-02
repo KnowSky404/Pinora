@@ -12,6 +12,27 @@ import "./ocr-window.css";
 
 const MAX_CLIPBOARD_TEXT_BYTES = 1024 * 1024;
 const TEXT_LIMIT_MESSAGE = "文字超过 1 MiB 上限，请缩短内容后重试。";
+const NO_DEFAULT_TRANSLATION_MESSAGE =
+  "请选择翻译服务，或在文字服务设置中配置本机模型。";
+const TARGET_LANGUAGES = [
+  ["zh-Hans", "简体中文"],
+  ["zh-Hant", "繁體中文"],
+  ["en", "English"],
+  ["ja", "日本語"],
+  ["ko", "한국어"],
+  ["fr", "Français"],
+  ["de", "Deutsch"],
+  ["es", "Español"],
+  ["ru", "Русский"],
+] as const;
+
+type TargetLanguage = (typeof TARGET_LANGUAGES)[number][0];
+const DEFAULT_TARGET_LANGUAGE: TargetLanguage = "zh-Hans";
+type ProviderSettings = OcrSettings & {
+  nativeAvailable?: boolean;
+  local?: { model: string; port: number };
+};
+type Profile = OcrSettings["profiles"][number];
 
 function exceedsTextLimit(value: string): boolean {
   return (
@@ -21,34 +42,137 @@ function exceedsTextLimit(value: string): boolean {
   );
 }
 
-function profileChoice({
-  id,
-  baseUrl,
-  model,
-  version,
-}: OcrSettings["profiles"][number]) {
+function profileChoice({ id, baseUrl, model, version }: Profile) {
   return JSON.stringify([id, baseUrl, model, version]);
 }
 
-export function OcrWindow() {
+function savedDefault(settings: ProviderSettings | undefined) {
+  return settings?.profiles.find(
+    (profile) =>
+      profile.id === settings.defaultId &&
+      !profile.unreadable &&
+      !!profile.version,
+  );
+}
+
+function requestChoice(
+  profile: Profile | undefined,
+  local: "local" | "native" = "local",
+) {
+  if (!profile) return { kind: local };
+  const { id, baseUrl, model, version } = profile;
+  return { kind: "remote", id, baseUrl, model, version };
+}
+
+function translationRequestChoice(
+  profile: Profile | undefined,
+  native: boolean | undefined,
+  local: ProviderSettings["local"],
+) {
+  if (profile || native)
+    return requestChoice(profile, native ? "native" : "local");
+  if (!local?.model.trim()) return;
+  return { kind: "local", model: local.model, port: local.port };
+}
+
+export function OcrWindow({ translation = false }: { translation?: boolean }) {
   const [text, setText] = useState("");
+  const [translated, setTranslated] = useState("");
+  const [targetLanguage, setTargetLanguage] = useState<TargetLanguage>(
+    DEFAULT_TARGET_LANGUAGE,
+  );
+  const [translating, setTranslating] = useState(false);
   const [status, setStatus] = useState("正在识别…");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
-  const [profiles, setProfiles] = useState<OcrSettings["profiles"]>();
-  const [choice, setChoice] = useState("");
-  const [choosingProfile, setChoosingProfile] = useState(false);
+  const [settings, setSettings] = useState<ProviderSettings>();
+  const [refreshing, setRefreshing] = useState(true);
+  const [settingsError, setSettingsError] = useState("");
+  const [choice, setChoice] = useState<string>();
+  const profiles = settings?.profiles;
+  const defaultProfile = savedDefault(settings);
+  const localModel = settings?.local?.model.trim();
+  const localChoice = !translation
+    ? "local"
+    : localModel && settings?.local
+      ? JSON.stringify(["local", settings.local.port, localModel])
+      : "";
+  const nativeChoice = translation && settings?.nativeAvailable ? "native" : "";
+  const defaultChoice = defaultProfile
+    ? profileChoice(defaultProfile)
+    : nativeChoice || localChoice;
+  const effectiveChoice = choice ?? defaultChoice;
   const selectedProfile = profiles?.find(
-    (profile) => profileChoice(profile) === choice,
+    (profile) => profileChoice(profile) === effectiveChoice,
+  );
+  const selectedTranslation = translationRequestChoice(
+    selectedProfile,
+    effectiveChoice === "native",
+    effectiveChoice === localChoice ? settings?.local : undefined,
   );
   const needsNewChoice =
-    choice !== "" && choice !== "local" && !selectedProfile;
+    !!effectiveChoice &&
+    effectiveChoice !== localChoice &&
+    effectiveChoice !== nativeChoice &&
+    !selectedProfile;
   const initialRecognition = useRef<Promise<string | null> | undefined>(
     undefined,
   );
+  const initialSettings = useRef<Promise<ProviderSettings> | undefined>(
+    undefined,
+  );
   const mounted = useRef(false);
+  const closing = useRef(false);
   const copying = useRef(false);
   const closeAfterCopy = useRef(false);
+  const autoTranslate = useRef(true);
+  const translationRevision = useRef(0);
+  const activeTranslation = useRef(false);
+
+  const startTranslation = useCallback(
+    async (
+      source: string,
+      target: TargetLanguage,
+      provider: NonNullable<ReturnType<typeof translationRequestChoice>>,
+      useDefault = false,
+    ) => {
+      if (activeTranslation.current || closing.current) return;
+      activeTranslation.current = true;
+      const revision = ++translationRevision.current;
+      const current = () =>
+        mounted.current &&
+        !closing.current &&
+        revision === translationRevision.current;
+      setTranslating(true);
+      setError("");
+      setStatus("正在翻译…");
+      try {
+        const result = await invoke<string | null>("translate_text", {
+          text: source,
+          targetLanguage: target,
+          choice: provider,
+          ...(useDefault ? { useDefault: true } : {}),
+        });
+        if (!current()) return;
+        if (result !== null) setTranslated(result);
+        setStatus(
+          result === null
+            ? "已取消远程翻译。"
+            : result
+              ? ""
+              : "服务未返回译文，请重试。",
+        );
+      } catch (cause) {
+        if (!current()) return;
+        setStatus("");
+        setError(String(cause));
+      } finally {
+        activeTranslation.current = false;
+        if (mounted.current) setTranslating(false);
+      }
+    },
+    [],
+  );
 
   const applyRecognition = useCallback(
     async (task: Promise<string | null>, active: () => boolean) => {
@@ -59,6 +183,8 @@ export function OcrWindow() {
           setStatus("已取消远程识别。");
           return;
         }
+        translationRevision.current += 1;
+        setTranslated("");
         setText(result);
         setStatus(result ? "" : "未识别到文字，可放大原始内容后重新截图。");
       } catch (cause) {
@@ -73,76 +199,126 @@ export function OcrWindow() {
   );
 
   useEffect(() => {
+    const command = translation ? "translation_choices" : "ocr_choices";
     let active = true;
-    mounted.current = true;
-    initialRecognition.current ??= invoke<string | null>("recognize_text");
-    void applyRecognition(initialRecognition.current, () => active);
-    return () => {
-      active = false;
-      mounted.current = false;
-    };
-  }, [applyRecognition]);
-
-  useEffect(() => {
-    if (!choosingProfile) return;
     let sequence = 0;
-    const refreshChoices = () => {
+    let recognizing = false;
+    mounted.current = true;
+    const beginRecognition = (profile?: Profile) => {
+      if (recognizing || closing.current) return;
+      recognizing = true;
+      initialRecognition.current ??= invoke<string | null>("recognize_text", {
+        choice: requestChoice(profile),
+        ...(profile ? { useDefault: true } : {}),
+      });
+      void applyRecognition(initialRecognition.current, () => active);
+    };
+    if (translation) beginRecognition();
+    const refreshChoices = (task: Promise<ProviderSettings>) => {
       const request = ++sequence;
-      void invoke<OcrSettings>("ocr_choices")
+      void task
         .then((settings) => {
           if (request !== sequence) return;
-          const profiles = settings.profiles.filter(
-            ({ unreadable }) => !unreadable,
-          );
-          setProfiles(profiles);
+          const readable = {
+            ...settings,
+            profiles: settings.profiles.filter(
+              ({ unreadable, version }) => !unreadable && !!version,
+            ),
+          };
+          setSettings(readable);
+          setSettingsError("");
+          if (!translation) {
+            beginRecognition(savedDefault(readable));
+          } else {
+            void initialRecognition.current?.then(
+              (source) => {
+                if (
+                  request !== sequence ||
+                  !autoTranslate.current ||
+                  closing.current
+                )
+                  return;
+                autoTranslate.current = false;
+                const profile = savedDefault(readable);
+                const provider = translationRequestChoice(
+                  profile,
+                  readable.nativeAvailable,
+                  readable.local,
+                );
+                if (source?.trim() && provider)
+                  void startTranslation(
+                    source,
+                    DEFAULT_TARGET_LANGUAGE,
+                    provider,
+                    !!profile,
+                  );
+              },
+              () => {},
+            );
+          }
         })
         .catch((cause: unknown) => {
           if (request !== sequence) return;
-          setError(String(cause));
-          setProfiles(undefined);
-          setChoosingProfile(false);
+          setSettingsError(String(cause));
+          if (!translation) beginRecognition();
+        })
+        .finally(() => {
+          if (request === sequence) setRefreshing(false);
         });
     };
-    refreshChoices();
-    window.addEventListener("focus", refreshChoices);
-    return () => {
-      sequence += 1;
-      window.removeEventListener("focus", refreshChoices);
+    initialSettings.current ??= invoke<ProviderSettings>(command);
+    refreshChoices(initialSettings.current);
+    const onFocus = () => {
+      setRefreshing(true);
+      refreshChoices(invoke<ProviderSettings>(command));
     };
-  }, [choosingProfile]);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      active = false;
+      mounted.current = false;
+      sequence += 1;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [applyRecognition, translation, startTranslation]);
+
+  function invalidateTranslation() {
+    autoTranslate.current = false;
+    translationRevision.current += 1;
+    setTranslated("");
+    setStatus("");
+  }
 
   function recognize() {
+    if (busy || closing.current) return;
+    if (translation) invalidateTranslation();
     setBusy(true);
     setStatus("正在识别…");
     setError("");
-    const request = selectedProfile
-      ? {
-          kind: "remote",
-          id: selectedProfile.id,
-          baseUrl: selectedProfile.baseUrl,
-          model: selectedProfile.model,
-          version: selectedProfile.version,
-        }
-      : choice === ""
-        ? undefined
-        : { kind: "local" };
-    const task = request
-      ? invoke<string | null>("recognize_text", { choice: request })
-      : invoke<string | null>("recognize_text");
+    const task = invoke<string | null>("recognize_text", {
+      choice: requestChoice(translation ? undefined : selectedProfile),
+    });
     void applyRecognition(task, () => mounted.current);
   }
 
-  function edit(value: string) {
+  function edit(value: string, update: (text: string) => void) {
     if (exceedsTextLimit(value)) {
       setError(TEXT_LIMIT_MESSAGE);
       return;
     }
+    if (translation) {
+      if (update === setText) invalidateTranslation();
+      else {
+        autoTranslate.current = false;
+        translationRevision.current += 1;
+        setStatus("");
+      }
+    }
     setError("");
-    setText(value);
+    update(value);
   }
 
   async function copy(value = text, onCopied?: () => void) {
-    if (busy || copying.current || !value) return;
+    if (busy || copying.current || closing.current || !value) return;
     if (exceedsTextLimit(value)) {
       setError(TEXT_LIMIT_MESSAGE);
       return;
@@ -173,7 +349,14 @@ export function OcrWindow() {
       closeAfterCopy.current = true;
       return;
     }
-    void invoke("close_ocr").catch((cause: unknown) => setError(String(cause)));
+    if (closing.current) return;
+    closing.current = true;
+    autoTranslate.current = false;
+    translationRevision.current += 1;
+    void invoke("close_ocr").catch((cause: unknown) => {
+      closing.current = false;
+      setError(String(cause));
+    });
   }
 
   const onNativeClose = useEffectEvent(() => {
@@ -203,7 +386,7 @@ export function OcrWindow() {
       !(event.target instanceof HTMLTextAreaElement)
     ) {
       event.preventDefault();
-      void copy();
+      void copy(translation && translated ? translated : text);
     }
   });
   useEffect(() => {
@@ -212,87 +395,181 @@ export function OcrWindow() {
     return () => window.removeEventListener("keydown", handleShortcut);
   }, []);
 
+  function textField(
+    id: string,
+    label: string,
+    value: string,
+    update: (value: string) => void,
+    autoFocus = false,
+  ) {
+    return (
+      <div className="ocr-field">
+        <label htmlFor={id}>{label}</label>
+        <textarea
+          id={id}
+          autoFocus={autoFocus}
+          readOnly={busy}
+          value={value}
+          onChange={(event) => edit(event.target.value, update)}
+          onCopy={(event) => {
+            event.preventDefault();
+            const { selectionStart, selectionEnd } = event.currentTarget;
+            void copy(value.slice(selectionStart, selectionEnd));
+          }}
+          onCut={(event) => {
+            event.preventDefault();
+            const { selectionStart, selectionEnd } = event.currentTarget;
+            void copy(value.slice(selectionStart, selectionEnd), () =>
+              edit(
+                value.slice(0, selectionStart) + value.slice(selectionEnd),
+                update,
+              ),
+            );
+          }}
+        />
+      </div>
+    );
+  }
+
+  const providerUnavailable = refreshing || !!settingsError || needsNewChoice;
+  const feedback = error || settingsError;
   return (
     <main className="ocr-window">
-      <label htmlFor="ocr-result">识别文字结果</label>
-      <textarea
-        id="ocr-result"
-        autoFocus
-        readOnly={busy}
-        value={text}
-        onChange={(event) => edit(event.target.value)}
-        onCopy={(event) => {
-          event.preventDefault();
-          const { selectionStart, selectionEnd } = event.currentTarget;
-          void copy(text.slice(selectionStart, selectionEnd));
-        }}
-        onCut={(event) => {
-          event.preventDefault();
-          const { selectionStart, selectionEnd } = event.currentTarget;
-          void copy(text.slice(selectionStart, selectionEnd), () =>
-            setText(text.slice(0, selectionStart) + text.slice(selectionEnd)),
-          );
-        }}
-      />
+      <div
+        className={translation ? "ocr-fields translation-fields" : "ocr-fields"}
+      >
+        {textField(
+          "ocr-result",
+          translation ? "原文" : "识别文字结果",
+          text,
+          setText,
+          true,
+        )}
+        {translation &&
+          textField("translation-result", "译文", translated, setTranslated)}
+      </div>
       <div className="ocr-feedback">
-        {error ? (
+        {feedback ? (
           <span className="error" role="alert">
-            {error}
+            {feedback}
           </span>
         ) : (
-          <span role="status">{status}</span>
+          <span role="status">
+            {status ||
+              (translation &&
+                settings &&
+                !effectiveChoice &&
+                NO_DEFAULT_TRANSLATION_MESSAGE)}
+          </span>
         )}
       </div>
       <div className="toolbar ocr-actions">
+        {translation && (
+          <select
+            aria-label="目标语言"
+            title="自动检测原文语言"
+            value={targetLanguage}
+            disabled={busy}
+            onChange={(event) => {
+              invalidateTranslation();
+              setError("");
+              setTargetLanguage(event.currentTarget.value as TargetLanguage);
+            }}
+          >
+            {TARGET_LANGUAGES.map(([code, name]) => (
+              <option key={code} value={code}>
+                {name}
+              </option>
+            ))}
+          </select>
+        )}
         <select
-          aria-label="本次识别配置"
-          value={choice}
-          disabled={busy}
+          aria-label={translation ? "本次翻译配置" : "本次识别配置"}
+          value={effectiveChoice}
+          disabled={busy || refreshing || !!settingsError}
           onChange={(event) => {
+            if (translation) invalidateTranslation();
             setChoice(event.currentTarget.value);
             setError("");
           }}
         >
-          <option value="">默认 OCR</option>
-          <option value="local">本地系统 OCR</option>
+          {translation && !effectiveChoice && (
+            <option value="" disabled>
+              选择翻译服务
+            </option>
+          )}
+          {nativeChoice && (
+            <option value={nativeChoice}>
+              Apple 翻译（本机）
+              {defaultChoice === nativeChoice && "（默认）"}
+            </option>
+          )}
+          {localChoice && (
+            <option value={localChoice}>
+              {translation ? `本机模型服务 · ${localModel}` : "本地系统 OCR"}
+              {settings && defaultChoice === localChoice ? "（默认）" : ""}
+            </option>
+          )}
           {needsNewChoice && (
-            <option value={choice} disabled>
+            <option value={effectiveChoice} disabled>
               原配置已变更或不可用，请重新选择
             </option>
           )}
           {profiles?.map((profile) => (
             <option key={profile.id} value={profileChoice(profile)}>
               {profile.name}
+              {profile.id === defaultProfile?.id ? "（默认）" : ""}
             </option>
           ))}
         </select>
-        {!profiles && (
+        {translation && (
           <button
             type="button"
-            disabled={busy || choosingProfile}
+            disabled={
+              busy ||
+              translating ||
+              providerUnavailable ||
+              !selectedTranslation ||
+              !text.trim()
+            }
             onClick={() => {
-              setError("");
-              setChoosingProfile(true);
+              autoTranslate.current = false;
+              if (selectedTranslation)
+                void startTranslation(
+                  text,
+                  targetLanguage,
+                  selectedTranslation,
+                );
             }}
           >
-            {choosingProfile ? "正在加载远程配置…" : "加载远程配置"}
+            {translating ? "正在翻译…" : "翻译"}
           </button>
         )}
         <button
           type="button"
-          disabled={busy || needsNewChoice}
+          disabled={busy || (!translation && providerUnavailable)}
           onClick={recognize}
         >
           重新识别
         </button>
         <button
           type="button"
-          className="primary"
+          className={translation ? undefined : "primary"}
           disabled={busy || !text}
           onClick={() => void copy()}
         >
-          复制文字
+          {translation ? "复制原文" : "复制文字"}
         </button>
+        {translation && (
+          <button
+            type="button"
+            className="primary"
+            disabled={busy || !translated}
+            onClick={() => void copy(translated)}
+          >
+            复制译文
+          </button>
+        )}
         <button type="button" onClick={close}>
           关闭
         </button>

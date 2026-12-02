@@ -285,6 +285,23 @@ body:has(.image-window) {
 .annotation-strip {
   padding: 4px;
 }
+.text-tools-strip > button {
+  flex: none;
+  min-height: 26px;
+  padding: 2px 8px;
+  border-color: transparent;
+  border-radius: 6px;
+  white-space: nowrap;
+  background: transparent;
+  box-shadow: none;
+}
+.text-tools-strip > button:hover:enabled {
+  background: var(--toolbar-hover);
+}
+.text-tools-strip > button:focus-visible {
+  outline: 2px solid var(--toolbar-accent);
+  outline-offset: -2px;
+}
 :is(.annotation-strip, .pin-settings) :is(button, input, select) {
   scroll-margin: 4px;
 }

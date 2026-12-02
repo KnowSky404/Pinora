@@ -4,9 +4,13 @@ import {
   captureActions,
   captureOutputActionOrder,
   type CaptureOutputAction,
+  type CaptureTextAction,
 } from "./captureActions";
 import { IconButton } from "./IconButton";
 import type { ImageLayout } from "./contracts";
+import { revealToolbarControl, scrollToolbarStrip } from "./scrollToolbarStrip";
+
+const textToolsId = "capture-text-tools";
 
 export function projectToolbarRect(
   layout: ImageLayout,
@@ -82,12 +86,58 @@ export function AnnotationToolbarButtons({
   );
 }
 
+export function TextToolsPanel({
+  onPick,
+  disabled = false,
+}: {
+  onPick: (action: CaptureTextAction) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="annotation-settings-host text-tools-panel" id={textToolsId}>
+      <div
+        className="annotation-controls"
+        role="group"
+        aria-label="识别文字选项"
+      >
+        <div
+          className="annotation-strip text-tools-strip"
+          onWheel={scrollToolbarStrip}
+          onFocus={revealToolbarControl}
+          onKeyDown={(event) => {
+            if (event.key.startsWith("Arrow")) event.stopPropagation();
+          }}
+        >
+          <button
+            type="button"
+            autoFocus
+            disabled={disabled}
+            onClick={() => onPick("recognize")}
+          >
+            OCR
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onPick("translate")}
+          >
+            翻译
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function CaptureToolbar({
   annotationControls,
   extraControls,
   extraOutputControls,
   onOutput,
   onComplete,
+  onToggleTextTools,
+  textToolsOpen,
+  textToolsPending = false,
   disabled,
   outputDisabled = false,
   availableLength,
@@ -99,6 +149,9 @@ export function CaptureToolbar({
   extraOutputControls?: ReactNode;
   onOutput: (action: CaptureOutputAction) => void;
   onComplete: () => void;
+  onToggleTextTools: () => void;
+  textToolsOpen: boolean;
+  textToolsPending?: boolean;
   disabled: boolean;
   outputDisabled?: boolean;
   availableLength?: number;
@@ -124,6 +177,15 @@ export function CaptureToolbar({
     >
       {annotationControls}
       {extraControls}
+      <IconButton
+        {...captureActions.recognize}
+        className="text-tools-trigger"
+        aria-expanded={textToolsOpen}
+        aria-controls={textToolsOpen ? textToolsId : undefined}
+        aria-busy={textToolsPending || undefined}
+        disabled={disabled || outputDisabled || textToolsPending}
+        onClick={onToggleTextTools}
+      />
       {captureOutputActionOrder.map((action) => (
         <IconButton
           key={action}

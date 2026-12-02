@@ -105,7 +105,8 @@ export const captureAnnotationMenus = {
 export type CaptureAnnotationOption =
   (typeof captureAnnotationMenus)[keyof typeof captureAnnotationMenus][number];
 export type CaptureAction =
-  keyof typeof captureActions | CaptureAnnotationOption["action"];
+  keyof typeof captureActions | CaptureAnnotationOption["action"] | "translate";
+export type CaptureTextAction = "recognize" | "translate";
 
 export function captureAnnotationOption(action: CaptureAction | null) {
   return Object.values(captureAnnotationMenus)
@@ -125,7 +126,6 @@ export const annotationMenuOrder = [
 >[];
 
 export const captureOutputActionOrder = [
-  "recognize",
   "upload",
   "save",
   "pin",

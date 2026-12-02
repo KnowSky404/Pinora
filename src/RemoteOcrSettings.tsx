@@ -4,6 +4,7 @@ import { ServiceDialog } from "./ServiceDialog";
 
 export interface OcrSettings {
   defaultId: number | null;
+  translationDefaultId: number | null;
   profiles: OcrProfile[];
 }
 
@@ -14,11 +15,16 @@ interface OcrProfile {
   model: string;
   version?: string | null;
   unreadable?: boolean;
+  translationEnabled: boolean;
 }
 
-type ProfileInput = Omit<OcrProfile, "id" | "unreadable" | "version"> & {
+type ProfileInput = Omit<
+  OcrProfile,
+  "id" | "unreadable" | "version" | "translationEnabled"
+> & {
   id: number | null;
   apiKey: string | null;
+  translationEnabled?: boolean;
 };
 
 type Change =
@@ -26,7 +32,7 @@ type Change =
   | { action: "remove"; id: number }
   | { action: "recover" }
   | {
-      action: "setDefault";
+      action: "setDefault" | "setTranslationDefault";
       id: number | null;
       baseUrl?: string;
       model?: string;
@@ -57,6 +63,7 @@ export function RemoteOcrSettings({
   const [refreshRevision, setRefreshRevision] = useState(0);
   const [dialog, setDialog] = useState<Dialog>();
   const [defaultDraft, setDefaultDraft] = useState<number | null>();
+  const [translationDraft, setTranslationDraft] = useState<number | null>();
   const [pending, setPending] = useState<Change["action"]>();
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -75,6 +82,16 @@ export function RemoteOcrSettings({
   const selectedProfile = settings?.profiles.find(
     ({ id, unreadable }) => id === selectedDefault && !unreadable,
   );
+  const savedTranslation = settings?.translationDefaultId ?? null;
+  const selectedTranslation =
+    translationDraft === undefined ? savedTranslation : translationDraft;
+  const translationProfile = settings?.profiles.find(
+    ({ id, unreadable, translationEnabled, version }) =>
+      id === selectedTranslation &&
+      translationEnabled &&
+      !unreadable &&
+      version,
+  );
 
   useEffect(() => {
     if (!desktop || visit === undefined) return;
@@ -85,6 +102,7 @@ export function RemoteOcrSettings({
           setSettings(settings);
           setLoadedVisit(visit);
           setDefaultDraft(undefined);
+          setTranslationDraft(undefined);
           setRecovery(undefined);
           setStatus("");
           setError("");
@@ -115,14 +133,24 @@ export function RemoteOcrSettings({
         return;
       }
       setSettings(result);
-      setDefaultDraft(undefined);
+      if (request.action !== "setTranslationDefault")
+        setDefaultDraft(undefined);
+      if (request.action !== "setDefault") setTranslationDraft(undefined);
       switch (request.action) {
         case "save":
           setDialog(undefined);
           setStatus(
-            settings?.defaultId != null && result.defaultId === null
-              ? "已保存。连接信息已变更，默认 OCR 已切回本地。"
-              : "已保存远程 OCR。",
+            [
+              "已保存远程 OCR。",
+              settings?.defaultId != null &&
+                result.defaultId === null &&
+                "默认 OCR 已切回本地。",
+              settings?.translationDefaultId != null &&
+                result.translationDefaultId === null &&
+                "默认翻译已切回本机优先。",
+            ]
+              .filter(Boolean)
+              .join(""),
           );
           break;
         case "remove":
@@ -131,6 +159,9 @@ export function RemoteOcrSettings({
           break;
         case "setDefault":
           setStatus("已更新默认 OCR。");
+          break;
+        case "setTranslationDefault":
+          setStatus("已更新默认翻译。");
           break;
         case "recover":
           setRecovery(undefined);
@@ -177,6 +208,9 @@ export function RemoteOcrSettings({
           baseUrl: String(fields.get("baseUrl") ?? ""),
           model: String(fields.get("model") ?? ""),
           apiKey: String(fields.get("apiKey") ?? "").trim() || null,
+          ...(action === "save" && {
+            translationEnabled: fields.has("translationEnabled"),
+          }),
         },
       },
       form,
@@ -184,7 +218,7 @@ export function RemoteOcrSettings({
   }
 
   const pendingMessage =
-    pending === "test" ? "正在测试模型…" : pending ? "正在更新 OCR 设置…" : "";
+    pending === "test" ? "正在测试模型…" : pending ? "正在更新远程服务…" : "";
   const feedback = error ? (
     <p className="error" role="alert">
       {error}
@@ -219,7 +253,7 @@ export function RemoteOcrSettings({
             从系统凭据恢复配置
           </button>
           <span className="hint">
-            保留已有凭据并重建列表，默认切回本地 OCR。
+            保留已有凭据并重建列表，识别和翻译默认切回本机。
           </span>
         </div>
       )}
@@ -274,6 +308,71 @@ export function RemoteOcrSettings({
         {desktop
           ? "默认使用本地系统 OCR。设为远程默认后，识别时会直接发送当前图片到该服务，可能产生费用。"
           : "请在桌面应用中配置远程 OCR。"}
+      </p>
+      <div className="setting-row">
+        <label htmlFor="translation-default-profile">默认翻译</label>
+        <select
+          id="translation-default-profile"
+          aria-describedby="remote-translation-settings-hint"
+          style={{ minWidth: 0, maxWidth: "100%" }}
+          disabled={disabled}
+          value={selectedTranslation ?? ""}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            setTranslationDraft(value ? Number(value) : null);
+            setStatus("");
+            setError("");
+          }}
+        >
+          <option value="">本机优先</option>
+          {settings?.profiles
+            .filter(
+              ({ id, translationEnabled }) =>
+                translationEnabled || id === savedTranslation,
+            )
+            .map(
+              ({
+                id,
+                name,
+                model,
+                unreadable,
+                translationEnabled,
+                version,
+              }) => (
+                <option
+                  key={id}
+                  value={id}
+                  disabled={unreadable || !translationEnabled || !version}
+                >
+                  {unreadable ? name : `${name} · ${model}`}
+                </option>
+              ),
+            )}
+        </select>
+        <button
+          type="button"
+          disabled={
+            disabled ||
+            selectedTranslation === savedTranslation ||
+            (selectedTranslation !== null && !translationProfile)
+          }
+          onClick={() =>
+            void change({
+              action: "setTranslationDefault",
+              id: selectedTranslation,
+              ...(translationProfile && {
+                baseUrl: translationProfile.baseUrl,
+                model: translationProfile.model,
+                version: translationProfile.version ?? undefined,
+              }),
+            })
+          }
+        >
+          应用默认翻译
+        </button>
+      </div>
+      <p className="hint" id="remote-translation-settings-hint">
+        启用配置的翻译选项后可将其设为远程默认。设为默认后，翻译会向该服务发送待译文字。
       </p>
       {desktop && (
         <>
@@ -378,6 +477,14 @@ export function RemoteOcrSettings({
                   required
                 />
               </label>
+              <label className="setting-row">
+                用于远程翻译
+                <input
+                  name="translationEnabled"
+                  type="checkbox"
+                  defaultChecked={profile?.translationEnabled}
+                />
+              </label>
               <label>
                 API Key
                 <input
@@ -428,6 +535,7 @@ export function RemoteOcrSettings({
           <p>
             将从本机删除此配置和 API 密钥。
             {savedDefault === profile.id && "默认识别将切回本地系统 OCR。"}
+            {savedTranslation === profile.id && "默认翻译将切回本机优先。"}
           </p>
           {feedback}
           <div className="dialog-actions">

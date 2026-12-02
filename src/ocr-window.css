@@ -1,9 +1,30 @@
 .ocr-window {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(0, 1fr) auto auto;
   gap: 12px;
   height: 100dvh;
   padding: 16px;
+}
+.ocr-fields {
+  display: grid;
+  gap: 12px;
+  min-height: 0;
+}
+.translation-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ocr-field {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  min-height: 0;
+  min-width: 0;
+}
+@media (max-width: 500px) {
+  .translation-fields {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
 }
 .ocr-window label {
   font-weight: 600;

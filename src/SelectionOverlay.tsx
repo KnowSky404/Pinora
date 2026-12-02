@@ -25,6 +25,7 @@ import { IconButton } from "./IconButton";
 import {
   AnnotationToolbarButtons,
   CaptureToolbar,
+  TextToolsPanel,
   nativeToolbarLength,
   projectToolbarRect,
   toolbarPanelRect,
@@ -133,7 +134,7 @@ function fallbackToolbarLayout(
 ): ImageLayout {
   const width = Math.min(CAPTURE_TOOLBAR_LENGTH, display.width / scale);
   const buttons =
-    annotationMenuOrder.length + captureOutputActionOrder.length + 5;
+    annotationMenuOrder.length + captureOutputActionOrder.length + 6;
   const buttonsPerRow = Math.max(1, Math.floor((width - 8) / 28));
   const barHeight = Math.min(
     (28 * Math.ceil(buttons / buttonsPerRow) + 8) * scale,
@@ -210,6 +211,7 @@ export function SelectionOverlay({
   pixelRatio,
 }: Props) {
   const surface = useRef<HTMLDivElement>(null);
+  const [textToolsOpen, setTextToolsOpen] = useState(false);
   const [state, setState] = useState(() => ({
     cursor: clamp(initialCursor, desktop),
     anchor: null as Point | null,
@@ -318,6 +320,7 @@ export function SelectionOverlay({
     ? captureAnnotationStart(handoffAction, annotationPreferences)
     : undefined;
   const menu = handoffTool?.menu ?? annotationPreferences.defaultMenu;
+  const showTextTools = textToolsOpen && !locked && !state.dragging;
   const menuPreferences = handoffTool?.preference
     ? { ...annotationPreferences, ...handoffTool.preference }
     : annotationPreferences;
@@ -340,7 +343,7 @@ export function SelectionOverlay({
           selection,
           toolbarDisplay,
           cssScale,
-          menu !== "none",
+          menu !== "none" || state.adjusting,
           state.adjusting,
         ))
       : undefined;
@@ -677,6 +680,7 @@ export function SelectionOverlay({
   function confirm(action?: CaptureAction) {
     const { anchor, cursor, adjusting, dragging } = current.current;
     if (!locked && adjusting && !dragging && anchor) {
+      setTextToolsOpen(false);
       surface.current?.focus();
       if (action) onConfirm(anchor, cursor, action);
       else onConfirm(anchor, cursor);
@@ -684,6 +688,7 @@ export function SelectionOverlay({
   }
 
   function reselect() {
+    setTextToolsOpen(false);
     adjustment.current = null;
     keyboardAnchor.current = false;
     setKeyboardCursor(false);
@@ -727,6 +732,7 @@ export function SelectionOverlay({
       }
       onPointerDown={(event) => {
         if (locked || event.button !== 0 || current.current.dragging) return;
+        setTextToolsOpen(false);
         event.currentTarget.focus({ preventScroll: true });
         keyboardAnchor.current = false;
         setKeyboardCursor(false);
@@ -920,7 +926,12 @@ export function SelectionOverlay({
           update({ ...current.current, anchor: current.current.cursor });
         } else if (event.key === "Escape") {
           event.preventDefault();
-          cancel();
+          if (showTextTools) {
+            setTextToolsOpen(false);
+            surface.current
+              ?.querySelector<HTMLButtonElement>(".text-tools-trigger")
+              ?.focus({ preventScroll: true });
+          } else cancel();
         } else if (event.key === "Enter" && current.current.adjusting) {
           event.preventDefault();
           confirm();
@@ -1090,12 +1101,13 @@ export function SelectionOverlay({
               annotationControls={
                 <div className="annotation-primary">
                   <AnnotationToolbarButtons
-                    expanded={menu}
+                    expanded={showTextTools ? "none" : menu}
                     pressed={handoffTool?.menu}
                     shape={menuPreferences.shape}
                     disabled={state.dragging}
                     onPick={confirm}
                     onMove={() => {
+                      setTextToolsOpen(false);
                       surface.current?.focus({ preventScroll: true });
                     }}
                   />
@@ -1113,6 +1125,8 @@ export function SelectionOverlay({
               availableLength={nativeToolbarLength(toolbarLayout)}
               vertical={toolbarLayout.vertical}
               onOutput={confirm}
+              onToggleTextTools={() => setTextToolsOpen((open) => !open)}
+              textToolsOpen={showTextTools}
               onComplete={() => confirm()}
               disabled={state.dragging}
             />
@@ -1140,29 +1154,33 @@ export function SelectionOverlay({
               cssScale,
             )}
           >
-            <div className="annotation-settings-host">
-              <AnnotationMenu
-                menu={menu}
-                preferences={menuPreferences}
-                effect={handoffTool?.tool === "blur" ? "blur" : undefined}
-                disabled={state.dragging}
-                colorPickerBounds={
-                  pickerDisplay && {
-                    left: (pickerDisplay.x - desktop.x) / cssScale,
-                    top: (pickerDisplay.y - desktop.y) / cssScale,
-                    width: pickerDisplay.width / cssScale,
-                    height: pickerDisplay.height / cssScale,
+            {showTextTools ? (
+              <TextToolsPanel onPick={confirm} />
+            ) : (
+              <div className="annotation-settings-host">
+                <AnnotationMenu
+                  menu={menu}
+                  preferences={menuPreferences}
+                  effect={handoffTool?.tool === "blur" ? "blur" : undefined}
+                  disabled={state.dragging}
+                  colorPickerBounds={
+                    pickerDisplay && {
+                      left: (pickerDisplay.x - desktop.x) / cssScale,
+                      top: (pickerDisplay.y - desktop.y) / cssScale,
+                      width: pickerDisplay.width / cssScale,
+                      height: pickerDisplay.height / cssScale,
+                    }
                   }
-                }
-                onPick={(option) => confirm(option.action)}
-                onStyleChange={
-                  onPreferenceChange &&
-                  ((_, patch) => {
-                    if (patch) onPreferenceChange(patch);
-                  })
-                }
-              />
-            </div>
+                  onPick={(option) => confirm(option.action)}
+                  onStyleChange={
+                    onPreferenceChange &&
+                    ((_, patch) => {
+                      if (patch) onPreferenceChange(patch);
+                    })
+                  }
+                />
+              </div>
+            )}
           </div>
         </div>
       )}
