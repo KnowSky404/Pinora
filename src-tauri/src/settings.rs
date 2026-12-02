@@ -423,6 +423,19 @@ fn finish_initialization(app: AppHandle, result: Result<(), String>) {
     }
 }
 
+/// Serialize temporary shortcut operations with configured shortcut updates.
+pub(crate) fn with_shortcut_registry<T>(
+    app: &AppHandle,
+    operation: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let state = app.state::<SettingsState>();
+    let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+    if !runtime.plugin_ready {
+        return Err("全局快捷键不可用。".into());
+    }
+    operation()
+}
+
 struct Registry<'a> {
     app: &'a AppHandle,
     registered: &'a mut Vec<Shortcut>,
@@ -443,13 +456,17 @@ fn registration_error(shortcut: &Shortcut, reason: &str) -> String {
 impl ShortcutRegistration<Shortcut> for Registry<'_> {
     fn register(&mut self, shortcut: &Shortcut) -> Result<(), String> {
         crate::diagnostics::record("shortcut.register.begin");
-        self.app
-            .global_shortcut()
-            .register(*shortcut)
-            .map_err(|error| {
-                crate::diagnostics::record("shortcut.register.failed");
-                registration_error(shortcut, &error.to_string())
-            })?;
+        let registry = self.app.global_shortcut();
+        if registry.is_registered(*shortcut) {
+            return Err(registration_error(
+                shortcut,
+                "HotKey already registered: Pinora",
+            ));
+        }
+        registry.register(*shortcut).map_err(|error| {
+            crate::diagnostics::record("shortcut.register.failed");
+            registration_error(shortcut, &error.to_string())
+        })?;
         self.registered.push(*shortcut);
         crate::diagnostics::record("shortcut.register.ok");
         Ok(())
