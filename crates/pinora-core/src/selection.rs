@@ -139,6 +139,8 @@ pub struct Background {
 #[serde(rename_all = "camelCase")]
 pub struct SelectionInfo {
     pub session_id: u32,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub scroll_only: bool,
     pub desktop: Rect,
     pub displays: Vec<Background>,
     pub initial_cursor: Point,
@@ -281,6 +283,7 @@ struct Pending {
     data: Option<SelectionInfo>,
     desktop: Rect,
     displays: Vec<Rect>,
+    scroll_only: bool,
     element_windows: Vec<ElementWindow>,
     sender: SyncSender<SelectionEvent>,
     ready: bool,
@@ -310,12 +313,14 @@ impl SelectionBroker {
         data.session_id = id;
         let desktop = data.desktop;
         let displays = data.displays.iter().map(|display| display.bounds).collect();
+        let scroll_only = data.scroll_only;
         let element_windows = std::mem::take(&mut data.element_windows);
         *pending = Some(Pending {
             id,
             data: Some(data),
             desktop,
             displays,
+            scroll_only,
             element_windows,
             sender,
             ready: false,
@@ -407,6 +412,13 @@ impl SelectionBroker {
         let event = if let Some(reason) = failure {
             SelectionEvent::Failed(reason)
         } else {
+            if pending.scroll_only
+                && selection
+                    .as_ref()
+                    .is_some_and(|chosen| chosen.action != Some(CaptureAction::Scroll))
+            {
+                return Err("请确认滚动截图选区。");
+            }
             SelectionEvent::Finished(selection)
         };
         pending
@@ -501,6 +513,7 @@ mod tests {
     fn info() -> SelectionInfo {
         SelectionInfo {
             session_id: 0,
+            scroll_only: false,
             desktop: Rect {
                 x: -2,
                 y: 0,
@@ -512,6 +525,37 @@ mod tests {
             element_windows: Vec::new(),
             initial_cursor: Point { x: 0, y: 0 },
         }
+    }
+
+    #[test]
+    fn scroll_only_selection_rejects_other_actions_without_ending_the_session() {
+        let broker = SelectionBroker::default();
+        let mut data = info();
+        data.scroll_only = true;
+        let (id, events) = broker.start(data).unwrap();
+        assert!(broker.take_info().unwrap().unwrap().scroll_only);
+        broker.ready(id).unwrap();
+        assert!(matches!(events.recv().unwrap(), SelectionEvent::Ready));
+        let selection = |action| Selection {
+            start: Point { x: -2, y: 0 },
+            end: Point { x: -1, y: 1 },
+            action,
+            annotation_updates: Vec::new(),
+        };
+        for action in [None, Some(CaptureAction::Save)] {
+            assert!(broker.finish(id, Some(selection(action)), None).is_err());
+        }
+        assert!(events.try_recv().is_err());
+        broker
+            .finish(id, Some(selection(Some(CaptureAction::Scroll))), None)
+            .unwrap();
+        assert!(matches!(
+            events.recv().unwrap(),
+            SelectionEvent::Finished(Some(Selection {
+                action: Some(CaptureAction::Scroll),
+                ..
+            }))
+        ));
     }
 
     #[test]

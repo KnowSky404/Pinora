@@ -33,6 +33,7 @@ pub fn prepare(
     displays: &[Display],
     snapshots: &[Snapshot],
     retained: u64,
+    scroll_only: bool,
 ) -> Result<(SelectionInfo, u64), String> {
     if displays.is_empty() || displays.len() != snapshots.len() {
         return Err("Snapshot count does not match its layout".into());
@@ -97,6 +98,7 @@ pub fn prepare(
     Ok((
         SelectionInfo {
             session_id: 0,
+            scroll_only,
             desktop: Rect {
                 x: bounds[0],
                 y: bounds[1],

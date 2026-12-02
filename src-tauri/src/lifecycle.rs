@@ -179,7 +179,7 @@ pub fn request_capture(app: &AppHandle) {
                 return;
             }
         };
-        if is_quitting(&app) {
+        if is_quitting(&app) || capture.check_editor_scroll_idle().is_err() {
             return;
         }
         let Some(window) = app.get_webview_window("main") else {
@@ -304,6 +304,13 @@ pub async fn external_capture_failed(
     }
     let can_hide = state.tray_available.load(Ordering::Acquire);
     tauri::async_runtime::spawn_blocking(move || {
+        if app
+            .state::<CaptureState>()
+            .check_editor_scroll_idle()
+            .is_err()
+        {
+            return Ok(());
+        }
         let _ = window.show().and_then(|()| window.set_focus());
         let _ = app
             .dialog()

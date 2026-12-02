@@ -24,6 +24,7 @@ interface SelectionInfo {
   annotationPreferences?: AnnotationPreferences;
   physicalPixels?: boolean;
   elementDetection?: boolean;
+  scrollOnly?: boolean;
 }
 
 interface ClearSelection {
@@ -281,12 +282,15 @@ function SelectionSession({
         desktop={desktop}
         pixelRatio={info.physicalPixels ? pixelRatio : undefined}
         displays={info.displays}
+        scrollOnly={info.scrollOnly}
         initialCursor={info.initialCursor}
         windows={info.windows}
         detectElements={
-          info.elementDetection && selectionReady ? detectElements : undefined
+          !info.scrollOnly && info.elementDetection && selectionReady
+            ? detectElements
+            : undefined
         }
-        getToolbarLayout={getToolbarLayout}
+        getToolbarLayout={info.scrollOnly ? undefined : getToolbarLayout}
         toolbarLayoutReady={selectionReady}
         onCancel={() => finish(null)}
         onConfirm={(start, end, action) =>
