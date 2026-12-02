@@ -59,6 +59,7 @@ interface Props {
   detectElements?: (point: Point) => Promise<DesktopRect[]>;
   getToolbarLayout?: (area: DesktopRect) => Promise<ImageLayout>;
   toolbarLayoutReady?: boolean;
+  scrollOnly?: boolean;
   onConfirm: (start: Point, end: Point, action?: CaptureAction) => void;
   onCancel: () => void;
   error?: string;
@@ -119,6 +120,29 @@ function contains(bounds: DesktopRect, point: Point) {
   );
 }
 
+function scrollSelectionUnavailable(
+  area: DesktopRect | null,
+  displays: DesktopRect[],
+  physicalPixels: boolean,
+) {
+  if (
+    !area ||
+    area.width <= 0 ||
+    area.height <= 0 ||
+    !displays.some(
+      (display) =>
+        contains(display, area) &&
+        contains(display, {
+          x: area.x + area.width - 1,
+          y: area.y + area.height - 1,
+        }),
+    )
+  )
+    return "请在同一块屏幕内框选";
+  // Windows uses device pixels here. The backend checks physical crop height on macOS.
+  if (physicalPixels && area.height < 32) return "选区高度至少为 32 个物理像素";
+}
+
 function sameRect(a: DesktopRect, b: DesktopRect) {
   return (
     a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
@@ -129,15 +153,21 @@ function fallbackToolbarLayout(
   area: DesktopRect,
   display: DesktopRect,
   scale: number,
-  showMenu: boolean,
-  adjusting: boolean,
+  {
+    showMenu,
+    adjusting,
+    scrollOnly = false,
+  }: { showMenu?: boolean; adjusting: boolean; scrollOnly?: boolean },
 ): ImageLayout {
-  const width = Math.min(CAPTURE_TOOLBAR_LENGTH, display.width / scale);
+  const width = Math.min(
+    scrollOnly ? 196 : CAPTURE_TOOLBAR_LENGTH,
+    display.width / scale,
+  );
   const buttons =
     annotationMenuOrder.length + captureOutputActionOrder.length + 6;
   const buttonsPerRow = Math.max(1, Math.floor((width - 8) / 28));
   const barHeight = Math.min(
-    (28 * Math.ceil(buttons / buttonsPerRow) + 8) * scale,
+    (scrollOnly ? 36 : 28 * Math.ceil(buttons / buttonsPerRow) + 8) * scale,
     display.height,
   );
   const panelHeight = showMenu
@@ -199,6 +229,7 @@ export function SelectionOverlay({
   detectElements,
   getToolbarLayout,
   toolbarLayoutReady = true,
+  scrollOnly = false,
   onConfirm,
   onCancel,
   error,
@@ -256,6 +287,7 @@ export function SelectionOverlay({
     !!currentWindow &&
     !sameRect(currentElements.rectangles[0], currentWindow);
   function candidateAt(point: Point) {
+    if (scrollOnly) return;
     const target = windowAt(point);
     const candidates =
       elements?.window === target && elements?.rectangles.length
@@ -299,22 +331,11 @@ export function SelectionOverlay({
           }),
         ) ?? displays.find((display) => containsPixels(selection, [display])))
       : undefined;
-  const withinOneDisplay =
-    selection &&
-    displays.some(
-      (display) =>
-        contains(display, selection) &&
-        contains(display, {
-          x: selection.x + selection.width - 1,
-          y: selection.y + selection.height - 1,
-        }),
-    );
-  // Windows selections are in device pixels. macOS crop height is checked by the capture backend.
-  const scrollCaptureUnavailable = !withinOneDisplay
-    ? "请在同一块屏幕内框选"
-    : pixelRatio !== undefined && selection.height < 32
-      ? "选区高度至少为 32 个物理像素"
-      : undefined;
+  const scrollCaptureUnavailable = scrollSelectionUnavailable(
+    selection,
+    displays,
+    pixelRatio !== undefined,
+  );
   const cssScale = pixelRatio ?? 1;
   const handoffTool = handoffAction
     ? captureAnnotationStart(handoffAction, annotationPreferences)
@@ -333,19 +354,30 @@ export function SelectionOverlay({
     !getToolbarLayout ||
     (state.adjusting && !state.dragging && matchingToolbar !== undefined);
   const toolbarLayout =
+    !scrollOnly &&
     selection &&
     toolbarDisplay &&
     canShowToolbar &&
     (!locked || handoffAction) &&
     !dimmed
       ? (nativeLayout ??
-        fallbackToolbarLayout(
-          selection,
-          toolbarDisplay,
-          cssScale,
-          menu !== "none" || state.adjusting,
-          state.adjusting,
-        ))
+        fallbackToolbarLayout(selection, toolbarDisplay, cssScale, {
+          showMenu: menu !== "none" || state.adjusting,
+          adjusting: state.adjusting,
+        }))
+      : undefined;
+  const scrollControlsLayout =
+    scrollOnly &&
+    toolbarLayoutReady &&
+    selection &&
+    toolbarDisplay &&
+    state.adjusting &&
+    !locked &&
+    !dimmed
+      ? fallbackToolbarLayout(selection, toolbarDisplay, cssScale, {
+          adjusting: true,
+          scrollOnly: true,
+        })
       : undefined;
   const pickerDisplay =
     toolbarLayout &&
@@ -422,6 +454,7 @@ export function SelectionOverlay({
 
   useEffect(() => {
     if (
+      scrollOnly ||
       !getToolbarLayout ||
       !toolbarLayoutReady ||
       !layoutStart ||
@@ -445,10 +478,18 @@ export function SelectionOverlay({
     return () => {
       active = false;
     };
-  }, [getToolbarLayout, layoutStart, layoutEnd, toolbarLayoutReady, valid]);
+  }, [
+    getToolbarLayout,
+    layoutStart,
+    layoutEnd,
+    scrollOnly,
+    toolbarLayoutReady,
+    valid,
+  ]);
 
   useEffect(() => {
     if (
+      scrollOnly ||
       !detectElements ||
       locked ||
       skipWindows ||
@@ -515,6 +556,7 @@ export function SelectionOverlay({
     };
   }, [
     detectElements,
+    scrollOnly,
     displays,
     locked,
     skipWindows,
@@ -680,9 +722,20 @@ export function SelectionOverlay({
   function confirm(action?: CaptureAction) {
     const { anchor, cursor, adjusting, dragging } = current.current;
     if (!locked && adjusting && !dragging && anchor) {
+      if (
+        scrollOnly &&
+        (!toolbarLayoutReady ||
+          scrollSelectionUnavailable(
+            rect(anchor, cursor),
+            displays,
+            pixelRatio !== undefined,
+          ))
+      )
+        return;
       setTextToolsOpen(false);
       surface.current?.focus();
-      if (action) onConfirm(anchor, cursor, action);
+      if (scrollOnly || action)
+        onConfirm(anchor, cursor, scrollOnly ? "scroll" : action);
       else onConfirm(anchor, cursor);
     }
   }
@@ -717,7 +770,7 @@ export function SelectionOverlay({
       tabIndex={0}
       role="dialog"
       aria-modal="true"
-      aria-label="截图区域选择"
+      aria-label={scrollOnly ? "滚动截图区域选择" : "截图区域选择"}
       aria-describedby="selection-help"
       aria-busy={locked}
       data-adjusting={state.adjusting}
@@ -852,6 +905,7 @@ export function SelectionOverlay({
       }}
       onWheel={(event) => {
         if (
+          !scrollOnly &&
           !event.ctrlKey &&
           !event.metaKey &&
           !event.altKey &&
@@ -937,6 +991,7 @@ export function SelectionOverlay({
           confirm();
         } else if (
           event.key === "Enter" &&
+          !scrollOnly &&
           !current.current.anchor &&
           !skipWindows &&
           !event.altKey
@@ -984,31 +1039,42 @@ export function SelectionOverlay({
           maxWidth: `calc(${(helpDisplay.width / desktop.width) * 100}% - 32px)`,
         }}
       >
-        {state.adjusting
-          ? "拖动边缘或四角调整大小，拖动框内或用方向键移动选区，拖动框外重选。Enter 完成截图，Esc 取消。"
-          : detectElements
-            ? "拖动框选，或单击选中元素/窗口。滚轮或 1/2 切换层级，Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"
-            : "拖动框选，或单击选中窗口。Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"}
+        {scrollOnly
+          ? state.adjusting
+            ? "拖动边缘调整大小，拖动框内或按方向键移动选区。Enter 开始滚动截图，Esc 取消。"
+            : "在同一块屏幕内拖动框选要滚动的内容。也可用方向键定位，按空格设起点，再按 Enter 确认选区。Esc 取消。"
+          : state.adjusting
+            ? "拖动边缘或四角调整大小，拖动框内或用方向键移动选区，拖动框外重选。Enter 完成截图，Esc 取消。"
+            : detectElements
+              ? "拖动框选，或单击选中元素/窗口。滚轮或 1/2 切换层级，Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"
+              : "拖动框选，或单击选中窗口。Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"}
+        {scrollOnly && state.adjusting && scrollCaptureUnavailable && (
+          <p className="selection-error">{scrollCaptureUnavailable}</p>
+        )}
         {error && (
           <p className="selection-error" role="alert">
             {error}
           </p>
         )}
-        {state.adjusting && !state.dragging && !locked && (
-          <div
-            className="selection-adjustments"
-            role="group"
-            aria-label="调整选区"
-            onPointerDown={(event) => event.stopPropagation()}
-          >
-            <button type="button" aria-label="重选" onClick={reselect}>
-              重选
-            </button>
-            <button type="button" aria-label="取消" onClick={cancel}>
-              取消
-            </button>
-          </div>
-        )}
+        {!state.dragging &&
+          !locked &&
+          (scrollOnly ? !scrollControlsLayout : state.adjusting) && (
+            <div
+              className="selection-adjustments"
+              role="group"
+              aria-label="调整选区"
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              {(state.adjusting || !scrollOnly) && (
+                <button type="button" aria-label="重选" onClick={reselect}>
+                  重选
+                </button>
+              )}
+              <button type="button" aria-label="取消" onClick={cancel}>
+                取消
+              </button>
+            </div>
+          )}
       </div>
       {selection && !locked && (
         <div
@@ -1057,6 +1123,36 @@ export function SelectionOverlay({
               }}
             />
           )}
+        </div>
+      )}
+      {scrollControlsLayout && (
+        <div
+          className="selection-scroll-controls"
+          role="group"
+          aria-label="滚动截图选区操作"
+          style={projectToolbarRect(
+            scrollControlsLayout,
+            scrollControlsLayout.toolbar,
+            [desktop.x, desktop.y],
+            cssScale,
+          )}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <button
+            type="button"
+            className="primary"
+            disabled={!!scrollCaptureUnavailable}
+            aria-description={scrollCaptureUnavailable}
+            onClick={() => confirm()}
+          >
+            开始滚动截图
+          </button>
+          <button type="button" onClick={reselect}>
+            重选
+          </button>
+          <button type="button" onClick={cancel}>
+            取消
+          </button>
         </div>
       )}
       {toolbarLayout && (

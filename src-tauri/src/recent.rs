@@ -852,6 +852,7 @@ fn prepare_replacement_locked(
     guard: MutexGuard<'_, ()>,
     preview_overhead: u64,
 ) -> Result<String, String> {
+    capture.check_editor_scroll_idle()?;
     let check = check_locked(capture);
     if !check.required {
         return Ok(check.revision);
@@ -859,7 +860,8 @@ fn prepare_replacement_locked(
     let editor = app.get_webview_window("editor").ok_or("截图窗口不可用。")?;
     let image_id = image_window::editor_image_id(&editor);
     drop(guard);
-    crate::annotations::flush_editor_for_replacement(&editor, image_id, preview_overhead)
+    crate::annotations::flush_editor_for_replacement(&editor, image_id, preview_overhead, false)
+        .map(|(revision, _)| revision)
 }
 
 #[tauri::command]
@@ -1046,6 +1048,7 @@ pub async fn recent_open(app: AppHandle, window: WebviewWindow, id: String) -> R
         let gate = recent
             .capture_gate(&capture.gate)?
             .ok_or("截图或输出正在进行。")?;
+        capture.check_editor_scroll_idle()?;
         let transition = recent.lock_capture_transition()?;
         if lifecycle::is_quitting(&app) {
             return Err("Pinora 正在退出。".into());
@@ -1075,19 +1078,18 @@ pub async fn recent_open(app: AppHandle, window: WebviewWindow, id: String) -> R
         let (_gate, _transition) = if was_editing {
             drop(transition);
             let revision = prepare_replacement_locked(&app, &capture, gate, 0)?;
-            let gate = image_window::RestoreSuspendedEditor::new(
-                &app,
-                recent.replacement_gate(&capture.gate).inspect_err(|_| {
-                    image_window::queue_suspended_editor_restore(&app);
-                })?,
-            );
+            let gate = recent.replacement_gate(&capture.gate).inspect_err(|_| {
+                image_window::queue_suspended_editor_restore(&app);
+            })?;
+            capture.check_editor_scroll_idle()?;
+            let gate = image_window::RestoreSuspendedEditor::new(&app, gate, None);
             let transition = recent.lock_capture_transition()?;
             authorize_locked(&capture, &revision, false)?;
             image_window::check_suspended_archive(&app)?;
             (gate, transition)
         } else {
             (
-                image_window::RestoreSuspendedEditor::new(&app, gate),
+                image_window::RestoreSuspendedEditor::new(&app, gate, None),
                 transition,
             )
         };

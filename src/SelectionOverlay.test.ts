@@ -963,6 +963,93 @@ it("lays out the shared toolbar on the target monitor and discards stale geometr
   expect(picker.style.left).toBe("350px");
 });
 
+it("requires an explicitly selected single-screen area before starting dedicated scroll capture", async () => {
+  const desktop = { x: 0, y: 0, width: 800, height: 400 };
+  const getToolbarLayout = vi.fn();
+  const detectElements = vi.fn();
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        desktop,
+        displays: [
+          { ...desktop, width: 400 },
+          { ...desktop, x: 400, width: 400 },
+        ],
+        windows: [desktop],
+        initialCursor: { x: 100, y: 90 },
+        scrollOnly: true,
+        pixelRatio: 1,
+        getToolbarLayout,
+        detectElements,
+      }),
+    ),
+  );
+  surface = container.querySelector<HTMLDivElement>(
+    '[aria-label="滚动截图区域选择"]',
+  )!;
+  surface.setPointerCapture = () => {};
+  surface.getBoundingClientRect = () => new DOMRect(0, 0, 800, 400);
+  const primary = () =>
+    container.querySelector<HTMLButtonElement>(
+      ".selection-scroll-controls .primary",
+    );
+
+  await key("Enter");
+  await pointer("pointerdown", 100, 90);
+  await pointer("pointerup", 100, 90);
+  expect(primary()).toBeNull();
+  expect(container.querySelector(".selection-box")).toBeNull();
+
+  await pointer("pointerdown", 300, 100);
+  await pointer("pointerup", 500, 210);
+  expect(primary()?.disabled).toBe(true);
+  expect(primary()?.getAttribute("aria-description")).toBe(
+    "请在同一块屏幕内框选",
+  );
+  await key("Enter");
+  expect(confirm).not.toHaveBeenCalled();
+  const reselect = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "重选",
+  )!;
+  await act(async () => reselect.click());
+  expect(primary()).toBeNull();
+
+  await pointer("pointerdown", 100, 90);
+  await pointer("pointerup", 280, 110);
+  expect(primary()?.disabled).toBe(true);
+  expect(primary()?.getAttribute("aria-description")).toBe(
+    "选区高度至少为 32 个物理像素",
+  );
+  await key("Enter");
+  expect(confirm).not.toHaveBeenCalled();
+
+  await act(async () =>
+    [...container.querySelectorAll("button")]
+      .find((button) => button.textContent === "重选")!
+      .click(),
+  );
+  await key(" ");
+  await key("ArrowRight", true);
+  for (let step = 0; step < 4; step++) await key("ArrowDown", true);
+  await key("Enter");
+  expect(primary()?.disabled).toBe(false);
+  expect(container.querySelector('[role="toolbar"]')).toBeNull();
+  expect(getToolbarLayout).not.toHaveBeenCalled();
+  expect(detectElements).not.toHaveBeenCalled();
+  expect(confirm).not.toHaveBeenCalled();
+  await key("Enter", false, true);
+  expect(confirm).not.toHaveBeenCalled();
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: 280, y: 110 },
+    { x: 290, y: 150 },
+    "scroll",
+  );
+  await key("Escape");
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
 it("opens text tools in the selection panel and hands off translation only on choice", async () => {
   await mount();
   await pointer("pointerdown", 30, 20);
