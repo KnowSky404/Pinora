@@ -11,7 +11,8 @@ cleanup() {
   if $attached; then
     hdiutil detach "$mount" || hdiutil detach -force "$mount" || return
   fi
-  rmdir "$mount" "$directory"
+  if [[ -d "$mount" ]]; then rmdir "$mount"; fi
+  rmdir "$directory"
 }
 trap cleanup EXIT
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
