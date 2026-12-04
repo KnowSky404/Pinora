@@ -4,7 +4,7 @@
 
 从 v0.6.2 起，安装包使用 `com.knowsky404.pinora` 作为应用标识。Windows 安装器沿用 Pinora 的安装记录和自定义安装目录。从 v0.6.3-pre.5 起，设置、默认近期图片和 Windows 启动日志使用新标识的数据目录。首次启动会迁移旧目录中对应的文件，自定义近期图片路径和系统凭据继续沿用。若目标已存在，保留新旧两份数据，使用新目录中的数据。Windows 默认近期图片路径为 `%APPDATA%\com.knowsky404.pinora\recent`。安装前请从系统托盘退出旧版。macOS 之后安装新标识的版本时，系统可能要求重新授予屏幕录制权限。
 
-「常规设置 → 开机启动」为当前用户登记登录启动项。Pinora 在登录后后台运行，可从托盘打开主窗口。macOS 从旧版升级后打开 Pinora 一次即可更新原有启动项。Windows 使用项目的 NSIS 安装器安装。macOS 请将 Pinora 放入系统或当前用户的「应用程序」目录。移动 Pinora 后，开关会提示已有启动项与当前安装不一致，可关闭以移除旧启动项。Windows 重新开启前须通过 NSIS 安装器登记新安装路径，卸载时会清理启动项。开发版不管理系统启动项。系统启动项权限仍由系统管理。macOS 用户可在移除应用前关闭此项，系统的「重新登录时重新打开窗口」可单独恢复应用和窗口。
+「常规设置 → 开机启动」为当前用户登记登录启动项。Pinora 在登录后后台运行，可从托盘打开主窗口。macOS 从旧版升级后打开 Pinora 一次即可更新原有启动项。Windows 支持 NSIS 和使用 `current` junction 的 Scoop 安装版。macOS 请将 Pinora 放入系统或当前用户的「应用程序」目录。迁移渠道或移动安装前先关闭原安装的启动项。各渠道开机启动、升级和卸载的归属见[分发契约](distribution.md)。开发版不管理系统启动项。系统启动项权限仍由系统管理。macOS 用户可在移除应用前关闭此项，系统的「重新登录时重新打开窗口」可单独恢复应用和窗口。
 
 ## 远程 OCR
 
@@ -37,6 +37,8 @@ cargo test -p pinora-core --locked
 ## VPS 公共开发
 
 Linux VPS 可以执行上述公共检查。`cargo test --locked` 默认只检查公共 crate；明确用 `-p pinora` 才会编译 GUI runtime，并需要当前 OS 的 Tauri 系统依赖。无图形 Linux 不执行截图/原生窗口测试：替代证据是公共几何/配置单测、浏览器 UI 验证、原生 CI 构建以及手工设备验收，四者分别记录。
+
+分发契约的本地检查需要 Python 3.11 及以上。在 Linux 上测试模拟发布 API 时还需要 Bash、jq 与 GNU coreutils。
 
 包管理、脚本执行和 JavaScript CLI 统一使用 Bun。`bunfig.toml` 的 `run.bun = true` 覆盖 CLI 的 Node shebang，子进程中的 `node` 兼容入口也指向 Bun，不依赖系统 Node。保留 Vite、Vitest、TypeScript、ESLint 和 Prettier；测试使用 `bun run test`，不要用 `bun test` 替代现有 Vitest 配置。临时执行未安装的 CLI 使用 `bunx --bun <cli>`。`@types/node` 仅为构建工具提供兼容 API 类型，不安装或启动 Node runtime。
 
@@ -143,11 +145,11 @@ bun run tauri icon src-tauri/icons/icon.svg --output src-tauri/icons
 
 普通 PR、PR 更新和分支推送不触发 GitHub Actions。在干净任务 worktree 运行 `bash scripts/verify-pr.sh origin/main HEAD`，按范围添加本地验证并记录适用的审查结果。 [研发 Workflow](workflow.md#本地检查与自动验证)
 
-GitHub Actions 的 **Desktop packages** 仅处理正式和预发布 Release。推送指向 `main` 已集成提交的版本标签（例如 `v0.6.3` 或 `v0.6.3-pre.9`）时，工作流运行全量验证，默认构建 Windows x64 NSIS 和 macOS Apple Silicon DMG。`v0.6.4-pre.3` 和 `v0.6.4-pre.4` 仅构建 Windows x64 NSIS。所选目标均成功后，工作流将安装包与 SHA-256 清单上传到 GitHub Release 草稿。标签的完整版本号必须与 `package.json` 和 Rust 桌面包一致，Tauri 配置使用对应的 `主版本.次版本.修订号`。固定发布标签，直到草稿发布完成。草稿上传失败时重跑失败的任务，工作流会核对同一草稿中已有附件的摘要并补齐缺失文件。
+GitHub Actions 的 **Desktop packages** 仅处理正式和预发布 Release。推送指向 `main` 已集成提交的版本标签时，工作流运行全量验证。默认选择 Windows x64 和 macOS Apple Silicon，保留对 `v0.6.4-pre.3` 和 `v0.6.4-pre.4` 的仅 Windows 策略。标签的完整版本号必须与 `package.json` 和 Rust 桌面包一致，Tauri 基础配置使用对应的三段数字版本。历史标签仍按其原资产契约验证。
 
-CI 候选和 Release 附件使用 `Pinora-<完整版本号>-<平台标识>.<扩展名>`。例如正式版的 Windows 包为 `Pinora-0.6.3-windows-x64-setup.exe`，预发布版的 macOS 包为 `Pinora-0.6.3-pre.9-macos-arm64.dmg`。Actions 产物名称与安装包的文件名主体一致。`SHA256SUMS` 列出带完整版本号的文件名。
+Windows 从一个 Tauri 构建生成 NSIS EXE 和 Portable ZIP。ZIP 的完整性、资源和主程序摘要经验证后，从解压目录运行启动测试。两个文件作为同一个 Actions Artifact 上传。macOS runner 只读挂载 DMG 并核对应用结构、元数据和架构。发布流程以同一份清单验证 Actions Artifact、Release 草稿资产和 `SHA256SUMS`。文件名和验证方法见[分发契约](distribution.md)。
 
-核对平台验证、对应源码和第三方许可义务后，在 `main` 手动运行同一工作流，必填 `publish_tag`。发布任务会核对标签和预览状态，并将草稿附件逐字节对照同一标签构建的 Actions 产物。运行期间固定标签及草稿内容，任务结束后再编辑。标签构建的产物保留 90 天，请在有效期内完成发布。
+草稿上传失败时可重跑失败的任务。当草稿绑定同一来源和构建时，工作流核对已有附件的大小及摘要并补齐缺件。附件完整并核对平台验证、对应源码和第三方许可义务后，在 `main` 手动运行同一工作流，必填 `publish_tag`。工作流交叉比对同一标签的成功构建、Actions Artifact、草稿附件和 GitHub Release Asset Digest。运行期间固定标签和草稿内容。标签构建的产物保留 90 天，请在有效期内完成发布。
 
 只复用现有系统登录或授权凭据。不提交 `.env`、证书、密钥、私人截图及配置。签名、发布和上传分别按授权执行并记录结果。签名凭据与本地自动验证隔离，仅进入已授权的受保护发布环境。默认构建无签名、公证或自动更新，系统可能提示 SmartScreen 或 Gatekeeper。
 

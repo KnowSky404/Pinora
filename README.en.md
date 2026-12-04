@@ -6,7 +6,9 @@ Pinora is a local screenshot tool for Windows and macOS with region capture, ann
 
 ## Downloads
 
-See [GitHub Releases](https://github.com/KnowSky404/Pinora/releases) for available installers, supported platforms, and preview status.
+See [GitHub Releases](https://github.com/KnowSky404/Pinora/releases) for available packages, supported platforms, and preview status.
+
+The new release workflow produces an NSIS installer and a portable ZIP for Windows x64, a DMG for Apple Silicon, and a SHA-256 manifest. See the [distribution contract](docs/distribution.md) for system requirements, checksum verification, and the planned Scoop and Homebrew integrations.
 
 ## Screenshots and privacy
 

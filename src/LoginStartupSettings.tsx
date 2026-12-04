@@ -6,11 +6,14 @@ type Registration =
   | "registered"
   | "stale"
   | "legacy_path_too_long"
+  | "other_installation"
   | "blocked"
   | "approval_unknown";
 
 const registrationHints: Partial<Record<Registration, string>> = {
-  stale: "现有启动项与当前安装不一致。取消勾选可移除。",
+  stale: "现有启动项需要更新。取消勾选后可重新开启。",
+  other_installation:
+    "另一安装或路径已占用启动项。请从原安装中关闭开机启动，再在这里开启。",
   legacy_path_too_long:
     "安装路径太长，原有启动项仍会打开主窗口。可取消勾选，安装到较短的路径后再开启后台启动。",
   blocked:
@@ -72,14 +75,15 @@ export function LoginStartupSettings({
   const current = result?.visit === visit ? result : undefined;
   const registration = current?.registration;
   const supported = desktop && registration !== null;
+  const editable = supported && registration !== "other_installation";
   return (
     <section>
       <div className="setting-row">
         <label>
           <input
             type="checkbox"
-            checked={!!registration && registration !== "disabled"}
-            disabled={!supported || registration === undefined || pending}
+            checked={editable && !!registration && registration !== "disabled"}
+            disabled={!editable || registration === undefined || pending}
             aria-describedby="login-startup-hint"
             onChange={(event) => void change(event.target.checked, visit)}
           />
@@ -90,7 +94,7 @@ export function LoginStartupSettings({
         {supported
           ? ((registration && registrationHints[registration]) ??
             "登录后在后台运行。可从系统托盘打开主窗口。")
-          : "仅在 Windows 和 macOS 安装版可用。"}
+          : "可用于 Windows NSIS、使用 current 链接的 Scoop 安装版及 macOS 安装版。"}
       </p>
       {current?.error && (
         <p className="error" role="alert">
