@@ -11,7 +11,7 @@ type Registration =
   | "approval_unknown";
 
 const registrationHints: Partial<Record<Registration, string>> = {
-  stale: "现有启动项需要更新。取消勾选后可重新开启。",
+  stale: "现有启动项与当前安装不一致。取消勾选可移除。",
   other_installation:
     "另一安装或路径已占用启动项。请从原安装中关闭开机启动，再在这里开启。",
   legacy_path_too_long:

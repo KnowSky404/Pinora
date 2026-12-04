@@ -167,7 +167,9 @@ it("edits, confirms removal, and adds MicroBin under remote services", async () 
 });
 
 it("reads and changes login startup independently of saved settings", async () => {
-  let registered: "disabled" | "registered" | "stale" | "blocked" = "disabled";
+  let registered:
+    "disabled" | "registered" | "stale" | "blocked" | "other_installation" =
+    "disabled";
   desktop.invoke.mockImplementation(
     (command: string, args?: { enabled: boolean }) => {
       if (command !== "login_startup") return Promise.resolve();
@@ -278,6 +280,19 @@ it("reads and changes login startup independently of saved settings", async () =
   expect(container.textContent).toContain(
     "Windows 已在「启动应用」中禁用 Pinora",
   );
+
+  registered = "other_installation";
+  await act(async () => button("截图").click());
+  await act(async () => button("常规设置").click());
+  const otherInstallation = container.querySelector<HTMLInputElement>(
+    'input[aria-describedby="login-startup-hint"]',
+  )!;
+  expect(otherInstallation.checked).toBe(false);
+  expect(otherInstallation.disabled).toBe(true);
+  expect(container.textContent).toContain("另一安装或路径已占用启动项");
+  desktop.invoke.mockClear();
+  await act(async () => otherInstallation.click());
+  expect(desktop.invoke).not.toHaveBeenCalled();
 });
 
 it("sets independent OCR and translation defaults on saved providers", async () => {
