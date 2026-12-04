@@ -9,7 +9,8 @@ use std::{
 };
 
 use winreg::{
-    enums::{HKEY_CURRENT_USER, KEY_SET_VALUE, REG_BINARY},
+    enums::{HKEY_CURRENT_USER, KEY_SET_VALUE, REG_BINARY, REG_SZ},
+    types::FromRegValue,
     RegKey,
 };
 
@@ -23,7 +24,6 @@ const NSIS: &str = "Pinora";
 const SCOOP: &str = "Pinora.Scoop";
 const EXE: &str = "pinora.exe";
 
-#[cfg_attr(test, derive(Clone))]
 struct Installation {
     name: &'static str,
     other_name: &'static str,
@@ -88,7 +88,6 @@ fn manage_registration(
     };
     let registered = entry(installation.name)?;
     if let Some(value) = &registered {
-        use winreg::{enums::REG_SZ, types::FromRegValue};
         let owned = value.vtype == REG_SZ
             && OsString::from_reg_value(value).is_ok_and(|command| installation.matches(&command));
         if !owned {
@@ -140,7 +139,6 @@ fn manage_registration(
         if command.is_none() {
             return Ok(Registration::LegacyPathTooLong);
         }
-        use winreg::types::FromRegValue;
         if enabled.is_none()
             && registered.is_some_and(|value| {
                 OsString::from_reg_value(&value)
@@ -331,7 +329,7 @@ mod tests {
         };
         let second_root = Installation {
             executable: OsString::from(r#""D:\scoop\apps\pinora\current\pinora.exe""#),
-            ..scoop.clone()
+            ..scoop
         };
         let nsis = Installation {
             name: NSIS,

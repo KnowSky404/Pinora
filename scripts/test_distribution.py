@@ -139,6 +139,7 @@ class DistributionTests(unittest.TestCase):
         artifacts, assets = self.stage(matrix)
         distribution.verify_assets(matrix, artifacts, assets, prepare=False)
 
+    @unittest.skipIf(os.name == "nt", "DMG fixture uses a POSIX symlink")
     def test_mac_metadata_and_bundle_resources(self):
         (self.root / "Applications").symlink_to("/Applications")
         contents = self.root / "Pinora.app/Contents"
