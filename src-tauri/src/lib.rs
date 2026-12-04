@@ -558,6 +558,25 @@ pub fn run() {
             return;
         }
     };
+    #[cfg(target_os = "windows")]
+    if !tauri::webview_version().is_ok_and(|version| !version.is_empty()) {
+        use windows::{
+            core::w,
+            Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK},
+        };
+
+        diagnostics::record("webview.runtime.unavailable");
+        // SAFETY: the strings are static UTF-16 and the dialog has no parent window.
+        unsafe {
+            MessageBoxW(
+                None,
+                w!("缺少或无法加载 Microsoft Edge WebView2 Runtime。请安装或修复 Evergreen Runtime 后重新打开 Pinora。\n\nMicrosoft Edge WebView2 Runtime is required. Install or repair the Evergreen Runtime and reopen Pinora.\n\nhttps://developer.microsoft.com/microsoft-edge/webview2/"),
+                w!("Pinora — WebView2"),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+        std::process::exit(1);
+    }
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.activate_ignoring_other_apps(!background);

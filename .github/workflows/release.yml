@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
-      source: ${{ steps.tag.outputs.source }}
+      source: ${{ steps.packages.outputs.source }}
       version: ${{ steps.version.outputs.version }}
       matrix: ${{ steps.packages.outputs.matrix }}
       assets: ${{ steps.packages.outputs.assets }}
@@ -42,7 +42,6 @@ jobs:
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'push'
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -81,38 +80,28 @@ jobs:
               raise SystemExit("The release tag and package versions must agree.")
           print(f"version={version}")
           PY
-      - name: Verify release source
-        id: tag
-        if: github.event_name == 'push'
+      - name: Verify release source and select package targets
+        id: packages
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          git merge-base --is-ancestor HEAD origin/main
-          printf 'source=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          source=$(git rev-parse --verify "refs/tags/v$VERSION^{commit}")
+          git merge-base --is-ancestor "$source" origin/main
+          options=()
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$source" = "$(git rev-parse HEAD)"
+          elif ! git cat-file -e "$source:scripts/distribution.py"; then
+            # A draft built before this contract still uses its original artifact names.
+            options+=(--legacy)
+          fi
+          targets=$(python3 scripts/distribution.py plan "$VERSION" "${options[@]}")
+          assets=$(jq -ce '[.[].files[]]' <<< "$targets")
+          printf 'source=%s\nassets=%s\nmatrix=%s\n' "$source" "$assets" "$targets" >> "$GITHUB_OUTPUT"
       - name: Verify the package source
         if: github.event_name == 'push'
         run: |
           rustc --version
           bash scripts/verify-pr.sh HEAD HEAD
-      - name: Select package targets
-        id: packages
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          # Windows-only PREs use the same target list for build and publish.
-          targets=$(jq -ce --arg version "$VERSION" '
-            map(select(($version != "0.6.4-pre.3" and $version != "0.6.4-pre.4") or
-                .target == "x86_64-pc-windows-msvc") |
-                .artifact = ("Pinora-" + $version + "-" + .asset) |
-                .filename = (.artifact + "." + .extension))
-          ' <<'JSON'
-          [
-            {"runner":"windows-2025","target":"x86_64-pc-windows-msvc","bundle":"nsis","extension":"exe","asset":"windows-x64-setup"},
-            {"runner":"macos-15","target":"aarch64-apple-darwin","bundle":"dmg","extension":"dmg","asset":"macos-arm64"}
-          ]
-          JSON
-          )
-          assets=$(jq -ce 'map(.filename)' <<< "$targets")
-          printf 'assets=%s\n' "$assets" >> "$GITHUB_OUTPUT"
-          printf 'matrix=%s\n' "$targets" >> "$GITHUB_OUTPUT"
 
   packages:
     name: ${{ matrix.target }}
@@ -148,14 +137,11 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Build the native installer
         run: bun run tauri build --ci --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} ${{ runner.os == 'Windows' && '--no-binary-patching' || '' }} -- --locked
-      - name: Verify Windows main window starts
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/desktop-window-smoke.ps1
       - name: Stage installer
         shell: bash
         env:
           INSTALLER: ${{ matrix.filename }}
+          VERSION: ${{ needs.checks.outputs.version }}
         run: |
           shopt -s nullglob
           files=(target/${{ matrix.target }}/release/bundle/${{ matrix.bundle }}/*.${{ matrix.extension }})
@@ -164,7 +150,7 @@ jobs:
             exit 1
           fi
           if [[ "$RUNNER_OS" == macOS ]]; then
-            hdiutil verify "${files[0]}"
+            bash scripts/verify-distribution-dmg.sh "${files[0]}" "$VERSION"
           fi
           mkdir release-assets
           cp -- "${files[0]}" "release-assets/$INSTALLER"
@@ -186,6 +172,21 @@ jobs:
           if ((Get-FileHash $packaged).Hash -ne (Get-FileHash $smokeTested).Hash) {
             throw 'The Windows installer contains an unexpected executable'
           }
+      - name: Build and smoke-test the extracted Windows Portable ZIP
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PORTABLE: ${{ matrix.portable }}
+        run: |
+          $executable = Join-Path $env:CARGO_TARGET_DIR 'x86_64-pc-windows-msvc/release/pinora.exe'
+          $archive = Join-Path 'release-assets' $env:PORTABLE
+          $extracted = Join-Path $env:RUNNER_TEMP 'Pinora portable smoke'
+          python scripts/distribution.py portable $executable $archive $extracted
+          if ($LASTEXITCODE -ne 0) { throw 'Portable package verification failed' }
+          ./scripts/desktop-window-smoke.ps1 -Executable (Join-Path $extracted 'pinora.exe')
+      - name: Verify Windows login startup behavior
+        if: runner.os == 'Windows'
+        run: cargo test -p pinora --release --locked --target x86_64-pc-windows-msvc --features tauri/custom-protocol --lib login_startup::windows::tests
       - name: Reuse a finalized artifact on retry
         if: github.run_attempt > 1
         id: retry
@@ -206,7 +207,7 @@ jobs:
         if: steps.retry.outputs.exists != 'true'
         with:
           name: ${{ matrix.artifact }}
-          path: release-assets/${{ matrix.filename }}
+          path: release-assets/*
           if-no-files-found: error
           retention-days: 90
 
@@ -218,73 +219,30 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      SOURCE: ${{ needs.checks.outputs.source }}
+      MATRIX: ${{ needs.checks.outputs.matrix }}
+      PACKAGE_ASSETS: ${{ needs.checks.outputs.assets }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the Actions artifact list and digests
+        run: bash scripts/github-release.sh artifacts "$TAG" "$SOURCE" "$PACKAGE_ASSETS"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: Pinora-${{ needs.checks.outputs.version }}-*
-          merge-multiple: true
-          path: release-assets
+          path: verified-packages
+          digest-mismatch: error
       - name: Prepare draft with all verified packages
-        working-directory: release-assets
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-          SOURCE: ${{ needs.checks.outputs.source }}
-          PACKAGE_ASSETS: ${{ needs.checks.outputs.assets }}
         run: |
-          package_names=$(jq -er '.[]' <<< "$PACKAGE_ASSETS")
-          mapfile -t packages <<< "$package_names"
-          sha256sum -- "${packages[@]}" > SHA256SUMS
-          files=("${packages[@]}" SHA256SUMS)
-          current_sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
-          test "$current_sha" = "$SOURCE"
-          source_line="Source: $GITHUB_SERVER_URL/$GH_REPO/tree/$SOURCE"
-          build_line="Build run: $GITHUB_RUN_ID"
-          matches=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
-            jq -sc --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]')
-          if [[ "$(jq length <<< "$matches")" == 0 ]]; then
-            printf '%s\n%s\n\nThe installers in this release are unsigned.\n' \
-              "$source_line" "$build_line" > "$RUNNER_TEMP/release-notes.md"
-            options=()
-            if [[ "$TAG" == *-* ]]; then
-              options+=(--prerelease)
-            fi
-            gh release create "$TAG" "${files[@]}" --verify-tag --draft \
-              --title "Pinora $TAG" --notes-file "$RUNNER_TEMP/release-notes.md" "${options[@]}"
-            exit 0
-          fi
-
-          expected=$(printf '%s\n' "${files[@]}" | jq -Rsc 'split("\n")[:-1]')
-          jq -e --arg source "$source_line" --arg build "$build_line" --argjson expected "$expected" '
-            length == 1 and .[0].draft and
-            ((.[0].body | split("\n") | index($source)) != null) and
-            ((.[0].body | split("\n") | index($build)) != null) and
-            (([.[0].assets[].name] - $expected) | length == 0)
-          ' <<< "$matches" >/dev/null
-          release_id=$(jq -r '.[0].id' <<< "$matches")
-          printf 'Resume uploads to verified draft %s\n' "$release_id"
-          pending=()
-          for file in "${files[@]}"; do
-            asset=$(jq -c --arg file "$file" '.[0].assets[] | select(.name == $file)' <<< "$matches")
-            if [[ -z "$asset" ]]; then
-              pending+=("$file")
-              continue
-            fi
-            if jq -e '.state == "starter" and .size == 0' <<< "$asset" >/dev/null; then
-              asset_id=$(jq -r .id <<< "$asset")
-              gh api --method DELETE "repos/$GH_REPO/releases/assets/$asset_id"
-              pending+=("$file")
-              continue
-            fi
-            expected_digest="sha256:$(sha256sum -- "$file" | cut -d ' ' -f 1)"
-            test "$(jq -r .digest <<< "$asset")" = "$expected_digest"
-          done
-          if (( ${#pending[@]} )); then
-            test "$(gh api "repos/$GH_REPO/releases/$release_id" --jq .draft)" = true
-            gh release upload "$TAG" "${pending[@]}"
-          fi
+          python3 scripts/distribution.py assets "$MATRIX" verified-packages release-assets --prepare
+          bash scripts/github-release.sh draft "$TAG" "$SOURCE" "$PACKAGE_ASSETS" release-assets
 
   publish:
     name: Publish verified draft
@@ -295,60 +253,31 @@ jobs:
     permissions:
       contents: write
       actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.publish_tag }}
+      SOURCE: ${{ needs.checks.outputs.source }}
+      VERSION: ${{ needs.checks.outputs.version }}
+      MATRIX: ${{ needs.checks.outputs.matrix }}
+      PACKAGE_ASSETS: ${{ needs.checks.outputs.assets }}
     steps:
-      - name: Check the tag, source and draft assets
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the draft and the source build run
+        id: draft
+        run: bash scripts/github-release.sh inspect "$TAG" "$SOURCE" "$PACKAGE_ASSETS"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: Pinora-${{ needs.checks.outputs.version }}-*
+          path: verified-packages
+          digest-mismatch: error
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.draft.outputs.build_run }}
+      - name: Verify draft bytes against the build and publish
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ inputs.publish_tag }}
-          VERSION: ${{ needs.checks.outputs.version }}
-          PACKAGE_ASSETS: ${{ needs.checks.outputs.assets }}
         run: |
-          source_sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
-          source_line="Source: $GITHUB_SERVER_URL/$GH_REPO/tree/$source_sha"
-          prerelease=false
-          if [[ "$TAG" == *-* ]]; then prerelease=true; fi
-          matches=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
-            jq -sc --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]')
-          draft=$(jq -ec 'select(length == 1) | .[0]' <<< "$matches")
-          release_id=$(jq -r .id <<< "$draft")
-          build_run=$(jq -er --arg tag "$TAG" --arg source "$source_line" --argjson prerelease "$prerelease" --argjson packages "$PACKAGE_ASSETS" '
-            select(.draft and .tag_name == $tag and .prerelease == $prerelease) |
-            select((.body | split("\n") | index($source)) != null) |
-            select(([.assets[].name] | sort) == (($packages + ["SHA256SUMS"]) | sort)) |
-            [.body | split("\n")[] | capture("^Build run: (?<id>[0-9]+)$").id] |
-            select(length == 1) | .[0]
-          ' <<< "$draft")
-          gh api "repos/$GH_REPO/actions/runs/$build_run" |
-            jq -e --arg repo "$GH_REPO" --arg tag "$TAG" --arg sha "$source_sha" '
-              .conclusion == "success" and .event == "push" and
-              .head_branch == $tag and .head_sha == $sha and
-              .head_repository.full_name == $repo and
-              (.path | split("@")[0]) == ".github/workflows/release.yml"
-            ' >/dev/null
-          cd "$RUNNER_TEMP"
-          gh release download "$TAG" --pattern "Pinora-$VERSION-*" --pattern SHA256SUMS
-          gh run download "$build_run" --pattern "Pinora-$VERSION-*" --dir verified-packages
-          package_names=$(jq -er '.[]' <<< "$PACKAGE_ASSETS")
-          mapfile -t files <<< "$package_names"
-          for file in "${files[@]}"; do
-            cmp -- "$file" "verified-packages/${file%.*}/$file"
-          done
-          sha256sum -- "${files[@]}" > actual-checksums
-          cmp SHA256SUMS actual-checksums
-          for file in "${files[@]}" SHA256SUMS; do
-            digest="sha256:$(sha256sum -- "$file" | cut -d ' ' -f 1)"
-            jq -e --arg file "$file" --arg digest "$digest" '
-              any(.assets[]; .name == $file and .state == "uploaded" and .digest == $digest)
-            ' <<< "$draft" >/dev/null
-          done
-          test "$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)" = "$source_sha"
-          live=$(gh api "repos/$GH_REPO/releases/$release_id")
-          snapshot='{tag_name, draft, prerelease, body, assets: ([.assets[] | {id,name,digest,state}] | sort_by(.name))}'
-          test "$(jq -c "$snapshot" <<< "$live")" = "$(jq -c "$snapshot" <<< "$draft")"
-          gh api --method PATCH "repos/$GH_REPO/releases/$release_id" \
-            -f "tag_name=$TAG" -F "prerelease=$prerelease" -F draft=false |
-            jq -er --arg tag "$TAG" --argjson prerelease "$prerelease" '
-              select(.tag_name == $tag and .draft == false and .prerelease == $prerelease) | .html_url
-            '
+          gh release download "$TAG" --pattern "Pinora-$VERSION-*" --pattern SHA256SUMS --dir release-assets
+          python3 scripts/distribution.py assets "$MATRIX" verified-packages release-assets
+          bash scripts/github-release.sh publish "$TAG" "$SOURCE" "$PACKAGE_ASSETS" release-assets
