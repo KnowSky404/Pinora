@@ -32,12 +32,14 @@ import {
 import { SelectionGeometryDialog } from "./SelectionGeometryDialog";
 import {
   SelectionMagnifier,
+  defaultMagnifierGridSize,
   formatColor,
-  magnifierTileSize,
+  magnifierGridSizes,
   moveFrozenProbe,
   readFrozenPixel,
   type ColorFormat,
   type FrozenImage,
+  type MagnifierGridSize,
   type PixelColor,
 } from "./SelectionMagnifier";
 import {
@@ -287,6 +289,10 @@ export function SelectionOverlay({
     display: DesktopRect;
   }>();
   const [magnifying, setMagnifying] = useState(false);
+  const [magnifierGridSize, setMagnifierGridSize] = useState<MagnifierGridSize>(
+    defaultMagnifierGridSize,
+  );
+  const magnifierGridControl = useRef<HTMLSelectElement>(null);
   const [guides, setGuides] = useState(false);
   const [colorFormat, setColorFormat] = useState<ColorFormat>("hex");
   const [colorFeedback, setColorFeedback] = useState("");
@@ -736,8 +742,8 @@ export function SelectionOverlay({
     if (!source) return;
     if (!clipboardCanvas.current) {
       clipboardCanvas.current = document.createElement("canvas");
-      clipboardCanvas.current.width = magnifierTileSize;
-      clipboardCanvas.current.height = magnifierTileSize;
+      clipboardCanvas.current.width = defaultMagnifierGridSize;
+      clipboardCanvas.current.height = defaultMagnifierGridSize;
     }
     const color = readFrozenPixel(clipboardCanvas.current, source, point);
     if (!color) return;
@@ -1142,10 +1148,21 @@ export function SelectionOverlay({
           (current.current.dragging && event.key !== "Escape")
         )
           return;
+        const plain = !event.altKey && !event.ctrlKey && !event.metaKey;
+        const key = event.key.toLowerCase();
+        const magnifierColorShortcut =
+          magnifying &&
+          plain &&
+          !event.shiftKey &&
+          (key === "h" || key === "c");
         if (
           event.key !== "Escape" &&
           (event.target instanceof HTMLSelectElement ||
-            event.target instanceof HTMLInputElement)
+            event.target instanceof HTMLInputElement) &&
+          !(
+            magnifierColorShortcut &&
+            event.target === magnifierGridControl.current
+          )
         )
           return;
         if (event.key === "Enter" && event.repeat) {
@@ -1159,8 +1176,6 @@ export function SelectionOverlay({
           return;
         skipDetection(event.altKey);
         const command = (event.ctrlKey || event.metaKey) && !event.altKey;
-        const plain = !event.altKey && !event.ctrlKey && !event.metaKey;
-        const key = event.key.toLowerCase();
         const step = event.shiftKey ? 10 : 1;
         const delta: Record<string, Point> = {
           ArrowLeft: { x: -step, y: 0 },
@@ -1204,15 +1219,15 @@ export function SelectionOverlay({
             setGuides((visible) => !visible);
             update(current.current);
           }
-        } else if (plain && !event.shiftKey && key === "h" && magnifying) {
+        } else if (magnifierColorShortcut) {
           event.preventDefault();
-          if (!event.repeat) {
+          if (event.repeat) return;
+          if (key === "h") {
             setColorFormat((format) => (format === "hex" ? "rgb" : "hex"));
             setColorFeedback("");
+          } else {
+            void copyColor();
           }
-        } else if (plain && !event.shiftKey && key === "c" && magnifying) {
-          event.preventDefault();
-          if (!event.repeat) void copyColor();
         } else if (
           (event.key === "1" || event.key === "2") &&
           !event.altKey &&
@@ -1423,6 +1438,31 @@ export function SelectionOverlay({
                 >
                   像素放大镜
                 </button>
+              )}
+              {frozenImageAt && magnifying && (
+                <label
+                  className="selection-magnifier-grid"
+                  onPointerMove={(event) => event.stopPropagation()}
+                  onWheel={(event) => event.stopPropagation()}
+                >
+                  放大镜网格
+                  <select
+                    ref={magnifierGridControl}
+                    value={magnifierGridSize}
+                    onChange={(event) => {
+                      const size = magnifierGridSizes.find(
+                        (preset) => preset === Number(event.target.value),
+                      );
+                      if (size !== undefined) setMagnifierGridSize(size);
+                    }}
+                  >
+                    {magnifierGridSizes.map((size) => (
+                      <option key={size} value={size}>
+                        {size} × {size}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               )}
               {state.adjusting && (
                 <button type="button" aria-label="重选" onClick={reselect}>
@@ -1664,6 +1704,7 @@ export function SelectionOverlay({
           desktop={desktop}
           point={state.probe}
           format={colorFormat}
+          gridSize={magnifierGridSize}
           copyFeedback={colorFeedback}
         />
       )}
