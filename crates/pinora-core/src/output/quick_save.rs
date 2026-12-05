@@ -25,7 +25,7 @@ pub fn quick_save(
         OutputFormat::Png => file
             .write_all(&image.png)
             .map_err(|error| error.to_string()),
-        OutputFormat::Jpeg => {
+        OutputFormat::Jpeg | OutputFormat::Webp => {
             let rgba =
                 decode_captured_pixels_reserved(&image.png, image.width, image.height, retained)?;
             encode(&rgba, image.width, image.height, format, retained, file)
@@ -222,9 +222,16 @@ mod tests {
             image::guess_format(&jpeg).unwrap(),
             image::ImageFormat::Jpeg
         );
+        let webp = save(OutputFormat::Webp);
+        assert_eq!(
+            webp.extension().and_then(|value| value.to_str()),
+            Some("webp")
+        );
+        let webp = image::open(webp).unwrap().into_rgba8();
+        assert_eq!(webp.as_raw(), &[1, 2, 3, 4]);
         assert_eq!(
             fs::read_dir(downloads.path().join(FOLDER)).unwrap().count(),
-            3
+            4
         );
     }
 

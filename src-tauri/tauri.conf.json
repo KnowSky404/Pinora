@@ -36,6 +36,7 @@
     "resources": {
       "../LICENSE": "LICENSE",
       "../COPYRIGHT": "COPYRIGHT",
+      "../licenses/image-webp-MIT.txt": "licenses/image-webp-MIT.txt",
       "../licenses/rxing-APACHE-2.0.txt": "licenses/rxing-APACHE-2.0.txt",
       "../licenses/xcap-APACHE-2.0.txt": "licenses/xcap-APACHE-2.0.txt",
       "windows/LICENSE-tauri-nsis": "licenses/LICENSE-tauri-nsis"

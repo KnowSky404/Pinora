@@ -4,6 +4,7 @@ Pinora's own source code is licensed under the GNU Affero General Public
 License, version 3 (AGPL-3.0-only). See LICENSE.
 
 xcap is licensed under Apache-2.0. See licenses/xcap-APACHE-2.0.txt.
+image-webp is used under the MIT license. See licenses/image-webp-MIT.txt.
 rxing is licensed under Apache-2.0. See licenses/rxing-APACHE-2.0.txt.
 The adapted Tauri NSIS installer is MIT licensed. See
 src-tauri/windows/LICENSE-tauri-nsis (licenses/LICENSE-tauri-nsis in packages).

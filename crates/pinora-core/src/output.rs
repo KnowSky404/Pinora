@@ -9,7 +9,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use image::{codecs::jpeg::JpegEncoder, GenericImageView, ImageFormat, ImageReader, Rgb};
+use image::{
+    codecs::{jpeg::JpegEncoder, webp::WebPEncoder},
+    ExtendedColorType, GenericImageView, ImageFormat, ImageReader, Rgb,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -25,6 +28,17 @@ use crate::{
 pub enum OutputFormat {
     Png,
     Jpeg,
+    Webp,
+}
+
+impl OutputFormat {
+    pub fn extensions(self) -> &'static [&'static str] {
+        match self {
+            Self::Png => &["png"],
+            Self::Jpeg => &["jpg", "jpeg"],
+            Self::Webp => &["webp"],
+        }
+    }
 }
 
 /// The UI supplies local wall-clock digits, never a path or an extension.
@@ -32,10 +46,7 @@ pub fn suggested_name(timestamp: &str, format: OutputFormat) -> Result<String, &
     if timestamp.len() != 14 || !timestamp.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err("Invalid save timestamp");
     }
-    let extension = match format {
-        OutputFormat::Png => "png",
-        OutputFormat::Jpeg => "jpg",
-    };
+    let extension = format.extensions()[0];
     Ok(format!("Pinora_{timestamp}.{extension}"))
 }
 
@@ -125,16 +136,13 @@ pub fn output_path(path: &Path, format: OutputFormat) -> Result<PathBuf, &'stati
     };
     if extension.is_empty() {
         let mut result = path.to_path_buf();
-        result.set_extension(if format == OutputFormat::Png {
-            "png"
-        } else {
-            "jpg"
-        });
+        result.set_extension(format.extensions()[0]);
         return Ok(result);
     }
-    if (format == OutputFormat::Png && extension.eq_ignore_ascii_case("png"))
-        || (format == OutputFormat::Jpeg
-            && (extension.eq_ignore_ascii_case("jpg") || extension.eq_ignore_ascii_case("jpeg")))
+    if format
+        .extensions()
+        .iter()
+        .any(|expected| extension.eq_ignore_ascii_case(expected))
     {
         Ok(path.to_path_buf())
     } else {
@@ -183,10 +191,21 @@ pub fn encode(
         return Err("Image data does not match its dimensions".into());
     }
     // shortcut: reserve compressor workspace for the locked codecs; remeasure on upgrades.
-    let scratch = if format == OutputFormat::Png {
-        u64::from(width) * 4 * 3 + 8 * 1024 * 1024
-    } else {
-        1024 * 1024
+    let scratch = match format {
+        OutputFormat::Png => u64::from(width) * 4 * 3 + 8 * 1024 * 1024,
+        OutputFormat::Jpeg => 1024 * 1024,
+        OutputFormat::Webp => {
+            if width > 16_384 || height > 16_384 {
+                return Err("WebP 图像的宽高均不能超过 16384 像素。".into());
+            }
+            // image-webp 0.2.5 clones the RGBA raster and grows a frame Vec by writing
+            // eight-byte blocks. A literal uses at most four 15-bit Huffman codes, and
+            // a run uses fewer bits per pixel. The fixed headers fit in one KiB.
+            let frame_bytes = ((expected / 4) * 60).div_ceil(8) + 1024;
+            let frame_capacity = frame_bytes.next_power_of_two();
+            // Reallocating the frame may temporarily retain its previous capacity.
+            expected + frame_capacity + frame_capacity / 2 + 8 * 1024 * 1024
+        }
     };
     let total = expected
         .checked_add(scratch)
@@ -216,6 +235,9 @@ pub fn encode(
                 width,
                 height,
             })
+            .map_err(|error| error.to_string()),
+        OutputFormat::Webp => WebPEncoder::new_lossless(writer)
+            .encode(rgba, width, height, ExtendedColorType::Rgba8)
             .map_err(|error| error.to_string()),
     }
 }
@@ -480,6 +502,10 @@ mod tests {
             suggested_name("20261113090405", OutputFormat::Jpeg).unwrap(),
             "Pinora_20261113090405.jpg"
         );
+        assert_eq!(
+            suggested_name("20261113090405", OutputFormat::Webp).unwrap(),
+            "Pinora_20261113090405.webp"
+        );
         for invalid in [
             "../test",
             "2026111309040",
@@ -644,6 +670,60 @@ mod tests {
     }
 
     #[test]
+    fn lossless_webp_keeps_alpha_and_requires_overwrite_for_the_final_path() {
+        let directory = tempfile::tempdir().unwrap();
+        let stem = directory.path().join("capture");
+        let format = OutputFormat::Webp;
+        let rgba = [255, 0, 0, 255, 15, 20, 30, 64, 42, 43, 44, 0];
+        let path = save(&stem, format, &rgba, 3, 1, 0, false).unwrap();
+        assert_eq!(path, stem.with_extension("webp"));
+        let bytes = fs::read(&path).unwrap();
+        assert_eq!(&bytes[8..16], b"WEBPVP8L");
+        let decoded = image::load_from_memory_with_format(&bytes, ImageFormat::WebP)
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(decoded.dimensions(), (3, 1));
+        assert_eq!(decoded.as_raw(), &rgba);
+        assert!(save(&path, format, &[0, 0, 0, 0], 1, 1, 0, false).is_err());
+        assert!(save(&stem, format, &[0, 0, 0, 0], 1, 1, 0, true).is_err());
+        assert!(save(&path, format, &rgba, 3, 1, MAX_SESSION_BYTES, true).is_err());
+        assert_eq!(fs::read(path).unwrap(), bytes);
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+        assert!(output_path(&stem.with_extension("WEBP"), format).is_ok());
+        assert!(output_path(&stem.with_extension("png"), format).is_err());
+        assert!(
+            encode(&vec![0; 16_385 * 4], 16_385, 1, format, 0, Vec::new())
+                .unwrap_err()
+                .contains("16384")
+        );
+    }
+
+    #[test]
+    fn webp_budget_allows_the_frame_buffer_to_move_when_growing() {
+        let width = 2048;
+        let height = 2048;
+        let rgba = vec![0; (width * height * 4) as usize];
+        // 16 MiB input, 16 MiB encoder copy, 32 MiB new frame, 16 MiB old frame,
+        // and 8 MiB of workspace headroom.
+        let available = MAX_SESSION_BYTES - 88 * 1024 * 1024;
+        let encode_with = |retained| {
+            encode(
+                &rgba,
+                width,
+                height,
+                OutputFormat::Webp,
+                retained,
+                std::io::sink(),
+            )
+        };
+        assert_eq!(
+            encode_with(available + 1).unwrap_err(),
+            "Capture memory budget exceeded"
+        );
+        assert!(encode_with(available).is_ok());
+    }
+
+    #[test]
     fn propagates_writer_errors() {
         struct Broken;
         impl Write for Broken {
@@ -654,7 +734,7 @@ mod tests {
                 Ok(())
             }
         }
-        for format in [OutputFormat::Png, OutputFormat::Jpeg] {
+        for format in [OutputFormat::Png, OutputFormat::Jpeg, OutputFormat::Webp] {
             assert!(encode(&[0, 0, 0, 255], 1, 1, format, 0, Broken)
                 .unwrap_err()
                 .contains("disk full"));

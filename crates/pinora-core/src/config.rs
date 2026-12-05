@@ -1012,6 +1012,12 @@ mod tests {
         settings.always_on_top = true;
         store.save(&settings).unwrap();
         assert_eq!(SettingsStore::load(path.clone()).unwrap().1, settings);
+        settings.default_format = OutputFormat::Webp;
+        store.save(&settings).unwrap();
+        assert_eq!(SettingsStore::load(path.clone()).unwrap().1, settings);
+        assert!(fs::read_to_string(&path)
+            .unwrap()
+            .contains("\"defaultFormat\": \"webp\""));
         fs::write(&path, b"corrupt").unwrap();
         assert!(store.save(&Settings::default()).is_err());
         assert!(SettingsStore::load(path.clone()).is_err());

@@ -323,16 +323,12 @@ pub async fn save_preview(
             None => crate::settings::default_format(&app)?,
         };
         let name = suggested_name(&timestamp, format)?;
-        let extensions = match format {
-            OutputFormat::Png => &["png"][..],
-            OutputFormat::Jpeg => &["jpg", "jpeg"][..],
-        };
         let Some(chosen) = app
             .dialog()
             .file()
             .set_parent(&window)
             .set_file_name(name)
-            .add_filter("Image", extensions)
+            .add_filter("Image", format.extensions())
             .blocking_save_file()
         else {
             return Ok(false);

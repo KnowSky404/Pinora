@@ -819,6 +819,7 @@ export function App() {
                         >
                           <option value="png">PNG</option>
                           <option value="jpeg">JPG</option>
+                          <option value="webp">WebP（无损）</option>
                         </select>
                       </label>
                       <button

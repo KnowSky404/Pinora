@@ -7,7 +7,7 @@ publish = false
 license = "AGPL-3.0-only"
 
 [dependencies]
-image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "bmp"] }
+image = { version = "=0.25.10", default-features = false, features = ["bmp", "jpeg", "png", "webp"] }
 png = "=0.18.1"
 rxing = { version = "=0.9.4", default-features = false, features = ["decoders", "encoding_rs", "multi_barcode_readers", "oned", "qrcode"] }
 serde = { version = "=1.0.228", features = ["derive"] }
