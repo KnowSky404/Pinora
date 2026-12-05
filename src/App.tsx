@@ -27,7 +27,6 @@ type CaptureRequest = {
 };
 type RecentRequest = { kind: "recent"; id: string };
 type PreviewRequest = CaptureRequest | RecentRequest;
-const CAPTURE_DELAYS = [0, 3, 5, 10];
 const DEFAULT_JPEG_QUALITY = 90;
 
 export function App() {
