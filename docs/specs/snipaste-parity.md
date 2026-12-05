@@ -4,6 +4,8 @@
 
 ## 目标与平台
 
+实现批次、PR 顺序和验证进度见 [功能对齐计划](snipaste-parity-plan.md)。
+
 在 Pinora 的主要入口完成截图、标注、输出和贴图工作流，覆盖 Snipaste 免费版及专业版中适用于 Pinora 目标平台的能力。新增操作继续使用 Pinora 的工具栏、设置与原生窗口。对标版本的专业版标识用于追溯功能范围，Pinora 的菜单与权限以本规格和仓库约定为准。[Snipaste 功能介绍](https://www.snipaste.com/) · [免费版与专业版功能差异](https://github.com/Snipaste/feedback/wiki/PRO#snipaste-2-pro-vs-free-version)
 
 Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另有 Windows x86、Windows ARM64、macOS Universal 和 Linux x86_64 构建。Pinora 现有 Linux 公共代码检查属于开发验证，新增发行目标需独立验证捕获、窗口管理、快捷键和打包。Windows 原生共享、Listary 交互及向其他应用模拟粘贴是平台专属对标项。Pinora 已有滚动截图、翻译和可选图床，继续保留这些入口。Snipaste 将滚动长截图列入需求跟踪，GIF 播放贴图属于其已发布功能，GIF 录制列为无计划。[Pinora 分发契约](../distribution.md) · [Snipaste 下载](https://www.snipaste.com/download.html) · [Snipaste 命令行选项](https://github.com/Snipaste/feedback/wiki/Command-Line-Options) · [Snipaste 功能需求跟踪](https://github.com/Snipaste/feedback/issues/282)
@@ -31,7 +33,9 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 
 对标清单来自官方操作指南、内置快捷键和版本差异说明。F1/F3 是 Snipaste 的默认入口，macOS 文档将组合键中的 Ctrl 对应为 Cmd。Pinora 现有全局绑定继续读取用户配置，本地新增键应避开输入框、标注编辑和 IME 的事件。[基础操作](https://github.com/Snipaste/feedback/wiki/Getting-Started) · [内置快捷键](https://github.com/Snipaste/feedback/wiki/Key-Bindings) · [免费版与专业版功能差异](https://github.com/Snipaste/feedback/wiki/PRO#snipaste-2-pro-vs-free-version)
 
-## 本轮实现与剩余差距
+## 首轮草稿 PR 的实现与剩余差距
+
+以下实现对应草稿 PR [#18](https://github.com/KnowSky404/Pinora/pull/18)，合并与设备验收进度以 [分批计划](snipaste-parity-plan.md) 为准。
 
 | 编号         | 已接入的入口与行为                                                                                                                                                                                                                                                                                                                                                               | 仍待实现                                                                                                              |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |

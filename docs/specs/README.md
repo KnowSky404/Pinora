@@ -1,6 +1,6 @@
 # 当前 SPEC 与功能总表
 
-当前功能对齐范围与设备验收见 [Snipaste 功能对齐规格](snipaste-parity.md)。
+当前功能对齐范围与设备验收见 [Snipaste 功能对齐规格](snipaste-parity.md)。PR 顺序、依赖和进度见 [Snipaste 功能对齐计划](snipaste-parity-plan.md)。
 
 最新补齐约定见 [v0.4.0](feature-completion-v040.md)。**代码已实现不等于所有平台已验收**，设备清单与证据分别见 [风险与验收](../risks-and-acceptance.md)、[验证记录](../verification.md)。较新的 SPEC 覆盖较旧的交互，不把历史文本当成互相独立的新需求。
 
