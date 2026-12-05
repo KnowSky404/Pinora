@@ -16,6 +16,8 @@ import {
 } from "./contracts";
 import "./remote-services.css";
 
+const CAPTURE_DELAYS = [0, 3, 5, 10];
+
 type CaptureRequest = {
   kind: "region";
   entry?: "button" | "external";
@@ -30,7 +32,10 @@ export function App() {
   const desktop = isTauri();
   const [hasCapture, setHasCapture] = useState(false);
   const [working, setWorking] = useState(false);
-  const busy = working;
+  const [captureDelay, setCaptureDelay] = useState(0);
+  const [countdown, setCountdown] = useState<number>();
+  const countdownTimer = useRef<number>(undefined);
+  const busy = working || countdown !== undefined;
   const busyRef = useRef(false);
   const [error, setError] = useState("");
   const [loginStartupError, setLoginStartupError] = useState("");
@@ -64,8 +69,18 @@ export function App() {
     }
   }, [settingsOpen]);
 
+  useEffect(() => () => window.clearTimeout(countdownTimer.current), []);
+
+  function cancelCountdown() {
+    if (countdownTimer.current === undefined) return;
+    window.clearTimeout(countdownTimer.current);
+    countdownTimer.current = undefined;
+    setCountdown(undefined);
+  }
+
   async function run(action: () => Promise<void>) {
     if (busyRef.current) return;
+    cancelCountdown();
     busyRef.current = true;
     setWorking(true);
     setError("");
@@ -123,6 +138,32 @@ export function App() {
         }
       }
     });
+  }
+
+  function startCapture() {
+    if (busyRef.current || countdownTimer.current !== undefined) return;
+    const request = { kind: "region", entry: "button" } as const;
+    if (captureDelay === 0) {
+      requestCapture(request);
+      return;
+    }
+    setError("");
+    setMessage("");
+    const deadline = performance.now() + captureDelay * 1000;
+    function tick() {
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) {
+        requestCapture(request);
+        return;
+      }
+      const seconds = Math.ceil(remaining / 1000);
+      setCountdown(seconds);
+      countdownTimer.current = window.setTimeout(
+        tick,
+        Math.ceil(remaining - (seconds - 1) * 1000),
+      );
+    }
+    tick();
   }
 
   async function refreshSettings(resetDraft: boolean) {
@@ -342,6 +383,16 @@ export function App() {
           </>
         )}
         {message && <p role="status">{message}</p>}
+        <div className={countdown !== undefined ? "toolbar notice" : undefined}>
+          <span role="status">
+            {countdown !== undefined && `${countdown} 秒后开始截图`}
+          </span>
+          {countdown !== undefined && (
+            <button type="button" onClick={cancelCountdown}>
+              取消延时截图
+            </button>
+          )}
+        </div>
         <section aria-labelledby="capture-heading" hidden={page !== "capture"}>
           <h2 id="capture-heading">屏幕截图</h2>
           <p>
@@ -377,12 +428,30 @@ export function App() {
             <button
               className="primary"
               disabled={!desktop || busy}
-              onClick={() =>
-                void requestCapture({ kind: "region", entry: "button" })
-              }
+              onClick={startCapture}
             >
-              {busy ? "处理中…" : "开始截图"}
+              {countdown !== undefined
+                ? "等待截图…"
+                : working
+                  ? "处理中…"
+                  : "开始截图"}
             </button>
+            <label>
+              截图延时
+              <select
+                value={captureDelay}
+                disabled={!desktop || busy}
+                onChange={(event) =>
+                  setCaptureDelay(Number(event.target.value))
+                }
+              >
+                {CAPTURE_DELAYS.map((seconds) => (
+                  <option key={seconds} value={seconds}>
+                    {seconds === 0 ? "立即" : `${seconds} 秒`}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               disabled={!desktop || busy}
               onClick={() => void run(() => invoke("pin_clipboard"))}
