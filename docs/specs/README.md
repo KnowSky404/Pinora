@@ -40,3 +40,5 @@
 - [滚动截图](scroll-capture.md)
 
 - [截图文字工具与翻译](text-tools.md)
+
+- [画笔、形状与文字外观](snipaste-text-appearance.md)
