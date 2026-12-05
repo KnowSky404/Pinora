@@ -31,6 +31,7 @@ interface SelectionInfo {
   elementDetection?: boolean;
   scrollOnly?: boolean;
   previousRegion?: DesktopRect;
+  activeWindow?: DesktopRect;
 }
 
 interface ClearSelection {
@@ -357,6 +358,7 @@ function SelectionSession({
         displays={info.displays}
         scrollOnly={info.scrollOnly}
         previousRegion={info.previousRegion}
+        activeWindow={info.activeWindow}
         frozenImageAt={selectionReady ? frozenImageAt : undefined}
         onCopyColor={copyColor}
         initialCursor={info.initialCursor}

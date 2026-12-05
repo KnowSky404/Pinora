@@ -88,6 +88,14 @@ pub struct ElementWindow {
     pub bounds: Rect,
 }
 
+/// A native window's frozen bounds can only be reused while its identity and geometry agree.
+pub fn stable_foreground_window(
+    before: ElementWindow,
+    after: Option<ElementWindow>,
+) -> Option<ElementWindow> {
+    after.filter(|after| *after == before)
+}
+
 /// Window-server bounds may be fractional; expand outwards without accepting invalid coordinates.
 pub fn window_selection_rect(bounds: [f64; 4]) -> Option<Rect> {
     if !bounds.iter().all(|n| n.is_finite()) || bounds[2] <= 1.0 || bounds[3] <= 1.0 {
@@ -146,6 +154,8 @@ pub struct SelectionInfo {
     pub initial_cursor: Point,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_region: Option<Rect>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_window: Option<Rect>,
     pub windows: Vec<Rect>,
     #[serde(skip)]
     pub element_windows: Vec<ElementWindow>,
@@ -551,7 +561,59 @@ mod tests {
             element_windows: Vec::new(),
             initial_cursor: Point { x: 0, y: 0 },
             previous_region: None,
+            active_window: None,
         }
+    }
+
+    #[test]
+    fn selection_info_exposes_active_geometry_without_native_window_ids() {
+        let mut selection = info();
+        let fallback = serde_json::to_value(&selection).unwrap();
+        assert!(fallback.get("activeWindow").is_none());
+
+        let bounds = Rect {
+            x: -8,
+            y: 10,
+            width: 30,
+            height: 20,
+        };
+        selection.active_window = Some(bounds);
+        selection.element_windows.push(ElementWindow {
+            id: 34123,
+            pid: 12312,
+            bounds,
+        });
+        let payload = serde_json::to_value(&selection).unwrap();
+        assert_eq!(payload["activeWindow"], serde_json::json!(bounds));
+        assert!(payload.get("elementWindows").is_none());
+    }
+
+    #[test]
+    fn foreground_selection_requires_the_same_native_window_and_bounds() {
+        let before = ElementWindow {
+            id: 1,
+            pid: 2,
+            bounds: Rect {
+                x: -8,
+                y: 10,
+                width: 30,
+                height: 20,
+            },
+        };
+        let mut moved = before;
+        moved.bounds.x += 1;
+        let mut resized = before;
+        resized.bounds.width += 1;
+        for changed in [
+            None,
+            Some(ElementWindow { id: 3, ..before }),
+            Some(ElementWindow { pid: 4, ..before }),
+            Some(moved),
+            Some(resized),
+        ] {
+            assert!(stable_foreground_window(before, changed).is_none());
+        }
+        assert_eq!(stable_foreground_window(before, Some(before)), Some(before));
     }
 
     #[test]
