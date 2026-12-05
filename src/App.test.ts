@@ -1394,6 +1394,67 @@ describe("capture preview", () => {
   });
 });
 
+it("saves JPEG quality and restores its default without changing the output format", async () => {
+  const defaults = {
+    shortcutEnabled: true,
+    shortcut: "F1",
+    pinShortcutEnabled: true,
+    pinShortcut: "F2",
+    defaultFormat: "png",
+    jpegQuality: 90,
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    stepAutoText: true,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#ffffff",
+    pinBorder: defaultPinBorder,
+    annotationDefaultMenu: "shape",
+  };
+  const current = { ...defaults, defaultFormat: "jpeg" };
+  desktop.invoke.mockImplementation(
+    (command: string, args?: { requested: typeof defaults }) => {
+      if (command === "get_settings" || command === "save_settings")
+        return Promise.resolve({
+          settings: args?.requested ?? current,
+          defaults,
+          configError: null,
+          initializing: false,
+        });
+      return Promise.resolve();
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("截图与输出").click());
+
+  const input = container.querySelector<HTMLInputElement>(
+    'input[type="range"]',
+  )!;
+  expect([input.min, input.max, input.value]).toEqual(["1", "100", "90"]);
+  expect(input.closest("label")?.textContent).toContain("默认 90");
+  const setInputValue = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )!.set!;
+  await act(async () => {
+    setInputValue.call(input, "42");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("保存设置").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: { ...current, jpegQuality: 42 },
+  });
+
+  const reset = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="恢复 JPG 画质默认设置"]',
+  )!;
+  await act(async () => reset.click());
+  expect(input.value).toBe("90");
+  await act(async () => button("保存设置").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: current,
+  });
+});
+
 it("saves the complete-copy opt-out and restores its default without discarding other settings", async () => {
   const defaults = {
     shortcutEnabled: true,
