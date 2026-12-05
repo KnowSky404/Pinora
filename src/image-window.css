@@ -47,6 +47,9 @@ body:has(.image-window) {
   left: 50%;
   top: 50%;
 }
+.image-content > :is(img, .annotation-canvas) {
+  filter: var(--pin-color-filter, none);
+}
 .pin-border {
   position: absolute;
   inset: 0;
@@ -324,6 +327,10 @@ body:has(.image-window) {
 .text-tools-strip > button:hover:enabled,
 .pin-settings > .pin-transform:hover:enabled {
   background: var(--toolbar-hover);
+}
+.pin-settings > .pin-transform[aria-pressed="true"] {
+  border-color: var(--toolbar-accent);
+  background: var(--toolbar-selected);
 }
 .text-tools-strip > button:focus-visible,
 .pin-settings > .pin-transform:focus-visible {

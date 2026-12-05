@@ -51,6 +51,7 @@ type ImageCapture = Capture & {
   border?: SelectionBorder;
   pinBorder?: PinBorder;
   orientation?: ImageOrientation;
+  colorFilters?: ImageColorFilters;
   alwaysOnTop?: boolean;
   physicalPixels?: boolean;
   annotations?: AnnotationDocument;
@@ -61,18 +62,22 @@ type ImageCapture = Capture & {
 };
 
 type ImageOrientation = { quarterTurns: 0 | 1 | 2 | 3; mirrored: boolean };
+type ImageColorFilters = { grayscale: boolean; inverted: boolean };
 type PinTransform =
   | "rotateClockwise"
   | "rotateCounterclockwise"
   | "flipHorizontal"
   | "flipVertical"
-  | "reset";
+  | "reset"
+  | "toggleGrayscale"
+  | "toggleInvert";
 type PinWindowAction = "hide" | "clickThrough" | "toggleAlwaysOnTop";
 
 const pinTransforms: {
   action: PinTransform;
   label: string;
   shortcut?: string;
+  filter?: keyof ImageColorFilters;
 }[] = [
   { action: "rotateClockwise", label: "顺时针旋转", shortcut: "R" },
   {
@@ -83,6 +88,13 @@ const pinTransforms: {
   { action: "flipHorizontal", label: "水平翻转", shortcut: "H" },
   { action: "flipVertical", label: "垂直翻转", shortcut: "V" },
   { action: "reset", label: "恢复原方向" },
+  {
+    action: "toggleGrayscale",
+    label: "灰度",
+    shortcut: "5",
+    filter: "grayscale",
+  },
+  { action: "toggleInvert", label: "反色", shortcut: "6", filter: "inverted" },
 ];
 
 function annotationPoint(
@@ -366,6 +378,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       await flushAnnotations();
       const result = await invoke<{
         orientation: ImageOrientation;
+        colorFilters: ImageColorFilters;
         layout: ImageLayout | null;
       }>("transform_pin", { action });
       appliedRatio.current = window.devicePixelRatio;
@@ -375,6 +388,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           current && {
             ...current,
             orientation: result.orientation,
+            colorFilters: result.colorFilters,
             layout: result.layout ?? current.layout,
           },
       );
@@ -1193,6 +1207,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const orientation = image?.orientation;
   const transformed =
     orientation && (orientation.mirrored || orientation.quarterTurns !== 0);
+  const colorFilters = image?.colorFilters;
+  const colorFilter = [
+    colorFilters?.grayscale && "grayscale(1)",
+    colorFilters?.inverted && "invert(1)",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const viewWidth = image?.layout?.image[2] ?? imageWidth ?? 1;
   const viewHeight = image?.layout?.image[3] ?? imageHeight ?? 1;
 
@@ -1394,15 +1415,14 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         <div
           className={`image-content${transformed ? " transformed" : ""}`}
           style={
-            transformed
-              ? {
-                  width: turned ? `${(viewHeight / viewWidth) * 100}%` : "100%",
-                  height: turned
-                    ? `${(viewWidth / viewHeight) * 100}%`
-                    : "100%",
-                  transform: `translate(-50%, -50%) rotate(${orientation.quarterTurns * 90}deg) scaleX(${orientation.mirrored ? -1 : 1})`,
-                }
-              : undefined
+            {
+              ...(transformed && {
+                width: turned ? `${(viewHeight / viewWidth) * 100}%` : "100%",
+                height: turned ? `${(viewWidth / viewHeight) * 100}%` : "100%",
+                transform: `translate(-50%, -50%) rotate(${orientation.quarterTurns * 90}deg) scaleX(${orientation.mirrored ? -1 : 1})`,
+              }),
+              "--pin-color-filter": colorFilter || undefined,
+            } as CSSProperties
           }
         >
           {image && (
@@ -1621,12 +1641,15 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 >
                   点击穿透
                 </button>
-                {pinTransforms.map(({ action, label, shortcut }) => (
+                {pinTransforms.map(({ action, label, shortcut, filter }) => (
                   <button
                     key={action}
                     className="pin-transform"
                     type="button"
                     title={shortcut ? `${label}（${shortcut}）` : label}
+                    aria-pressed={
+                      filter ? Boolean(colorFilters?.[filter]) : undefined
+                    }
                     disabled={
                       busy || !image || (action === "reset" && !transformed)
                     }
