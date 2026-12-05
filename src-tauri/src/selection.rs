@@ -98,6 +98,7 @@ pub fn prepare(
                 width: display.width,
                 height: display.height,
             },
+            scale_factor: display.scale_factor,
             png_base64: STANDARD.encode(&png),
         });
     }

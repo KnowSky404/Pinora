@@ -140,6 +140,7 @@ pub fn matches_window_bounds(rect: Rect, position: [i32; 2], size: [u32; 2], sca
 pub struct Background {
     #[serde(flatten)]
     pub bounds: Rect,
+    pub scale_factor: f32,
     pub png_base64: String,
 }
 
@@ -741,6 +742,7 @@ mod tests {
                     width: 120,
                     ..bounds
                 },
+                scale_factor: 1.25,
                 png_base64: String::new(),
             },
             Background {
@@ -749,12 +751,15 @@ mod tests {
                     width: 160,
                     ..bounds
                 },
+                scale_factor: 1.5,
                 png_base64: String::new(),
             },
         ];
         data.windows = vec![front.bounds, behind.bounds];
         data.element_windows = vec![front, behind];
         let serialized = serde_json::to_string(&data).unwrap();
+        assert!(serialized.contains(r#""scaleFactor":1.25"#));
+        assert!(serialized.contains(r#""scaleFactor":1.5"#));
         assert!(
             !serialized.contains("element_windows")
                 && !serialized.contains("1234")

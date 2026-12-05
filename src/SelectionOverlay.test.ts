@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement } from "react";
+import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DEFAULT_ANNOTATION_PREFERENCES } from "./annotation";
@@ -60,9 +60,18 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function mount(initialCursor = props.initialCursor) {
+async function mount(
+  initialCursor = props.initialCursor,
+  overrides: Partial<ComponentProps<typeof SelectionOverlay>> = {},
+) {
   await act(async () =>
-    root?.render(createElement(SelectionOverlay, { ...props, initialCursor })),
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        initialCursor,
+        ...overrides,
+      }),
+    ),
   );
   surface = container.querySelector<HTMLDivElement>(
     '[aria-label="截图区域选择"]',
@@ -107,6 +116,50 @@ async function shortcut(name: string, modifiers: KeyboardEventInit) {
     ),
   );
 }
+
+it("switches Windows readout units while keeping the capture's native coordinates", async () => {
+  await mount(props.initialCursor, {
+    pixelRatio: 2,
+    displays: props.displays.map((display, index) => ({
+      ...display,
+      scaleFactor: index === 0 ? 1.25 : 1.5,
+    })),
+  });
+  const select = container.querySelector<HTMLSelectElement>(
+    ".selection-measurement-unit select",
+  )!;
+  const readout = () =>
+    container.querySelector(".selection-status")?.textContent;
+  expect(select.value).toBe("px");
+  expect(select.labels?.[0]?.textContent).toContain("选区尺寸单位");
+  await shortcut("a", { ctrlKey: true });
+  expect(readout()).toBe("选区 -10, 0；8 × 10 px");
+  await act(async () => {
+    select.focus();
+    select.value = "logical";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(readout()).toBe("选区 -10, 0 px；6.4 × 8 DIP");
+  const arrow = new KeyboardEvent("keydown", {
+    key: "ArrowDown",
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => select.dispatchEvent(arrow));
+  expect(document.activeElement).toBe(select);
+  expect(arrow.defaultPrevented).toBe(false);
+  expect(readout()).toBe("选区 -10, 0 px；6.4 × 8 DIP");
+  surface.focus();
+  await shortcut("a", { ctrlKey: true });
+  expect(readout()).toBe(
+    "选区 -10, 0；20 × 10 px（跨不同缩放屏幕，DIP 不可用）",
+  );
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -10, y: 0 },
+    { x: 10, y: 10 },
+  );
+});
 
 async function pointer(
   type: string,

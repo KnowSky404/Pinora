@@ -18,11 +18,15 @@ import {
   type DesktopRect,
   type Point,
 } from "./SelectionOverlay";
+import {
+  selectionOverlaps,
+  type SelectionDisplay,
+} from "./selectionMeasurement";
 
 interface SelectionInfo {
   sessionId: number;
   desktop: DesktopRect;
-  displays: (DesktopRect & { pngBase64: string })[];
+  displays: (SelectionDisplay & { pngBase64: string })[];
   initialCursor: Point;
   windows?: DesktopRect[];
   border: SelectionBorder;
@@ -190,13 +194,7 @@ function SelectionSession({
       const images = background.current?.querySelectorAll("img");
       let scale = 0;
       for (const [index, display] of info.displays.entries()) {
-        if (
-          area.x >= display.x + display.width ||
-          area.x + area.width <= display.x ||
-          area.y >= display.y + display.height ||
-          area.y + area.height <= display.y
-        )
-          continue;
+        if (!selectionOverlaps(area, display)) continue;
         const image = images?.[index];
         if (!image?.naturalWidth || !image.naturalHeight) return;
         // Match the compositor: use the densest snapshot intersecting the selection.

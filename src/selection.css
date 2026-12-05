@@ -218,6 +218,7 @@
 }
 
 .selection-aspect,
+.selection-measurement-unit,
 .selection-magnifier-grid {
   display: flex;
   align-items: center;
@@ -226,6 +227,7 @@
 }
 
 .selection-aspect select,
+.selection-measurement-unit select,
 .selection-magnifier-grid select {
   min-height: 26px;
   font: inherit;
