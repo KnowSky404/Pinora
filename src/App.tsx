@@ -17,6 +17,8 @@ import {
 } from "./contracts";
 import "./remote-services.css";
 
+const CAPTURE_DELAYS = [0, 3, 5, 10];
+
 type CaptureRequest = {
   kind: "region";
   entry?: "button" | "external";
@@ -384,14 +386,16 @@ export function App() {
           </>
         )}
         {message && <p role="status">{message}</p>}
-        {countdown !== undefined && (
-          <p className="toolbar notice">
-            <span role="status">{countdown} 秒后开始截图</span>
+        <div className={countdown !== undefined ? "toolbar notice" : undefined}>
+          <span role="status">
+            {countdown !== undefined && `${countdown} 秒后开始截图`}
+          </span>
+          {countdown !== undefined && (
             <button type="button" onClick={cancelCountdown}>
               取消延时截图
             </button>
-          </p>
-        )}
+          )}
+        </div>
         <section aria-labelledby="capture-heading" hidden={page !== "capture"}>
           <h2 id="capture-heading">屏幕截图</h2>
           <p>

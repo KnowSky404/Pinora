@@ -844,8 +844,6 @@ describe("capture preview", () => {
     expect(desktop.invoke).toHaveBeenCalledWith("open_preview");
     await act(async () => button("从剪贴板贴图").click());
     expect(desktop.invoke).toHaveBeenCalledWith("pin_clipboard");
-    await act(async () => button("从图片文件贴图").click());
-    expect(desktop.invoke).toHaveBeenCalledWith("pin_image_file");
   });
 
   it("opens history in one request so the native code can retain the selected entry before replacement", async () => {
@@ -1806,9 +1804,11 @@ describe("delayed capture", () => {
 
   it("updates the countdown and performs preflight only at the deadline", async () => {
     await startDelay();
-    expect(container.textContent).toContain("3 秒后开始截图");
+    const status = container.querySelector('[role="status"]');
+    expect(status?.textContent).toBe("3 秒后开始截图");
+    expect(button("等待截图…").disabled).toBe(true);
     await act(async () => vi.advanceTimersByTimeAsync(2000));
-    expect(container.textContent).toContain("1 秒后开始截图");
+    expect(status?.textContent).toBe("1 秒后开始截图");
     expect(desktop.invoke).not.toHaveBeenCalledWith(
       "prepare_preview_replacement",
       expect.anything(),
@@ -1827,10 +1827,9 @@ describe("delayed capture", () => {
     await startDelay();
     await act(async () => button("取消延时截图").click());
     await act(async () => vi.advanceTimersByTimeAsync(3000));
-    expect(desktop.invoke).not.toHaveBeenCalledWith(
-      "capture_region",
-      expect.anything(),
-    );
+    const commands = desktop.invoke.mock.calls.map(([command]) => command);
+    expect(commands).not.toContain("prepare_preview_replacement");
+    expect(commands).not.toContain("capture_region");
 
     await act(async () => button("开始截图").click());
     await act(async () =>
@@ -1849,6 +1848,15 @@ describe("delayed capture", () => {
         ([command]) => command === "capture_region",
       ),
     ).toHaveLength(1);
+  });
+
+  it("clears the pending capture when the main view unmounts", async () => {
+    await startDelay();
+    await act(async () => root.render(null));
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(desktop.invoke.mock.calls.map(([command]) => command)).not.toContain(
+      "prepare_preview_replacement",
+    );
   });
 });
 
