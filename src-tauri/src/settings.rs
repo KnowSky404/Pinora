@@ -6,7 +6,7 @@ use std::{
 use pinora_core::{
     annotation_preferences::{AnnotationMenu, AnnotationPreferenceUpdate, AnnotationPreferences},
     config::{AnnotationPreferencesStore, PinBorder, Settings, SettingsStore},
-    output::OutputFormat,
+    output::{JpegQuality, OutputEncoding, OutputFormat},
     shortcut::{change_shortcuts, ShortcutLatch, ShortcutRegistration},
 };
 use serde::{Deserialize, Serialize};
@@ -116,6 +116,8 @@ pub struct EditableSettings {
     pin_shortcut_enabled: bool,
     pin_shortcut: String,
     default_format: OutputFormat,
+    #[serde(default)]
+    jpeg_quality: Option<JpegQuality>,
     always_on_top: bool,
     copy_on_complete: bool,
     #[serde(default = "step_auto_text_default")]
@@ -138,6 +140,7 @@ impl EditableSettings {
             pin_shortcut_enabled: settings.pin_shortcut_enabled,
             pin_shortcut: settings.pin_shortcut.clone(),
             default_format: settings.default_format,
+            jpeg_quality: Some(settings.jpeg_quality),
             always_on_top: settings.always_on_top,
             copy_on_complete: settings.copy_on_complete,
             step_auto_text: settings.step_auto_text,
@@ -595,6 +598,9 @@ pub async fn save_settings(
         candidate.shortcut_enabled = requested.shortcut_enabled;
         candidate.shortcut = requested.shortcut;
         candidate.default_format = requested.default_format;
+        if let Some(quality) = requested.jpeg_quality {
+            candidate.jpeg_quality = quality;
+        }
         candidate.always_on_top = requested.always_on_top;
         candidate.copy_on_complete = requested.copy_on_complete;
         candidate.step_auto_text = requested.step_auto_text;
@@ -706,10 +712,16 @@ pub struct SelectionBorder {
     color: String,
 }
 
-pub fn default_format(app: &AppHandle) -> Result<OutputFormat, String> {
+pub fn output_encoding(
+    app: &AppHandle,
+    format: Option<OutputFormat>,
+) -> Result<OutputEncoding, String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
-    Ok(runtime.settings.default_format)
+    Ok(OutputEncoding {
+        format: format.unwrap_or(runtime.settings.default_format),
+        jpeg_quality: runtime.settings.jpeg_quality,
+    })
 }
 
 pub fn copy_on_complete(app: &AppHandle) -> Result<bool, String> {

@@ -4,7 +4,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{decode_captured_pixels_reserved, encode, suggested_name, CapturedImage, OutputFormat};
+use super::{
+    decode_captured_pixels_reserved, encode, suggested_name, CapturedImage, OutputEncoding,
+    OutputFormat,
+};
 
 const FOLDER: &str = "Pinora";
 const MAX_NAMES: usize = 1000;
@@ -12,23 +15,23 @@ const MAX_NAMES: usize = 1000;
 pub fn quick_save(
     downloads: &Path,
     timestamp: &str,
-    format: OutputFormat,
+    encoding: OutputEncoding,
     image: &CapturedImage,
     retained: u64,
 ) -> Result<PathBuf, String> {
-    let name = suggested_name(timestamp, format)?;
+    let name = suggested_name(timestamp, encoding.format)?;
     let (stem, extension) = name.split_once('.').ok_or("保存文件名无效。")?;
     let names = std::iter::once(name.clone())
         .chain((1..MAX_NAMES).map(|index| format!("{stem}-{index}.{extension}")));
     let root = fs::canonicalize(downloads).map_err(|error| error.to_string())?;
-    let name = save_exclusive(&root, names, |file| match format {
+    let name = save_exclusive(&root, names, |file| match encoding.format {
         OutputFormat::Png => file
             .write_all(&image.png)
             .map_err(|error| error.to_string()),
         OutputFormat::Jpeg | OutputFormat::Webp => {
             let rgba =
                 decode_captured_pixels_reserved(&image.png, image.width, image.height, retained)?;
-            encode(&rgba, image.width, image.height, format, retained, file)
+            encode(&rgba, image.width, image.height, encoding, retained, file)
         }
     })?;
     Ok(downloads.join(FOLDER).join(name))
@@ -203,8 +206,9 @@ mod tests {
     fn quick_save_preserves_pixels_and_uses_unique_names() {
         let downloads = tempfile::tempdir().unwrap();
         let image = encode_preview(CaptureSource::Desktop, 1, 1, vec![1, 2, 3, 4], 0).unwrap();
-        let save =
-            |format| quick_save(downloads.path(), "20261205100102", format, &image, 0).unwrap();
+        let save = |format: OutputFormat| {
+            quick_save(downloads.path(), "20261205100102", format.into(), &image, 0).unwrap()
+        };
         let first = save(OutputFormat::Png);
         let second = save(OutputFormat::Png);
         assert_eq!(
@@ -235,6 +239,22 @@ mod tests {
         );
     }
 
+    #[test]
+    fn quick_save_applies_preferred_jpeg_quality() {
+        let downloads = tempfile::tempdir().unwrap();
+        let rgba = [40, 90, 210, 255, 240, 120, 40, 255].repeat(32);
+        let image = encode_preview(CaptureSource::Desktop, 8, 8, rgba, 0).unwrap();
+        let save = |quality| {
+            let encoding = OutputEncoding {
+                format: OutputFormat::Jpeg,
+                jpeg_quality: super::super::JpegQuality::try_from(quality).unwrap(),
+            };
+            fs::read(quick_save(downloads.path(), "20261205100102", encoding, &image, 0).unwrap())
+                .unwrap()
+        };
+        assert_ne!(save(15), save(95));
+    }
+
     #[cfg(unix)]
     #[test]
     fn quick_save_refuses_a_symlink_at_the_output_directory() {
@@ -245,7 +265,7 @@ mod tests {
         assert!(quick_save(
             downloads.path(),
             "20261205100102",
-            OutputFormat::Png,
+            OutputFormat::Png.into(),
             &image,
             0
         )

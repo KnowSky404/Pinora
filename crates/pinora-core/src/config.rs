@@ -11,7 +11,7 @@ use crate::{
     annotation::{FontStyle, LineStyle},
     annotation_preferences::{valid_hex_color, AnnotationPreferences},
     ocr::OcrEngineKind,
-    output::{save_using, OutputFormat},
+    output::{save_using, JpegQuality, OutputFormat},
     recent::{open_lock, verify_lock},
 };
 
@@ -78,6 +78,8 @@ pub struct Settings {
     #[serde(default = "pin_shortcut")]
     pub pin_shortcut: String,
     pub default_format: OutputFormat,
+    #[serde(default, skip_serializing_if = "JpegQuality::is_default")]
+    pub jpeg_quality: JpegQuality,
     pub always_on_top: bool,
     #[serde(default = "enabled")]
     pub copy_on_complete: bool,
@@ -106,6 +108,7 @@ impl Default for Settings {
             pin_shortcut_enabled: true,
             pin_shortcut: pin_shortcut(),
             default_format: OutputFormat::Png,
+            jpeg_quality: JpegQuality::default(),
             always_on_top: false,
             copy_on_complete: true,
             step_auto_text: true,
@@ -493,6 +496,38 @@ impl SettingsFile {
 mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};
+
+    #[test]
+    fn jpeg_quality_defaults_for_legacy_files_and_persists_valid_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let legacy = serde_json::to_value(Settings::default()).unwrap();
+        assert!(legacy.get("jpegQuality").is_none());
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+
+        let (mut store, mut settings) = SettingsStore::load(path.clone()).unwrap();
+        assert_eq!(u8::from(settings.jpeg_quality), 90);
+        settings.jpeg_quality = JpegQuality::try_from(47).unwrap();
+        store.save(&settings).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["jpegQuality"], 47);
+        assert_eq!(SettingsStore::load(path.clone()).unwrap().1, settings);
+
+        for invalid in [
+            serde_json::json!(0),
+            serde_json::json!(101),
+            serde_json::json!(-10),
+            serde_json::json!(47.5),
+            serde_json::json!("47"),
+        ] {
+            let mut rejected = legacy.clone();
+            rejected["jpegQuality"] = invalid;
+            let bytes = serde_json::to_vec(&rejected).unwrap();
+            fs::write(&path, &bytes).unwrap();
+            assert!(SettingsStore::load(path.clone()).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+    }
 
     fn wait_for_signal(path: &Path) {
         for _ in 0..500 {

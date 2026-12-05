@@ -318,10 +318,8 @@ pub async fn save_preview(
             return Err("当前截图仍在标注，请从截图操作栏保存。".into());
         }
         let image = crate::image_window::image_for(&window)?;
-        let format = match format {
-            Some(format) => format,
-            None => crate::settings::default_format(&app)?,
-        };
+        let encoding = crate::settings::output_encoding(&app, format)?;
+        let format = encoding.format;
         let name = suggested_name(&timestamp, format)?;
         let Some(chosen) = app
             .dialog()
@@ -360,7 +358,7 @@ pub async fn save_preview(
                 decode_captured_pixels_reserved(&image.png, image.width, image.height, retained)?;
             save(
                 &path,
-                format,
+                encoding,
                 &rgba,
                 image.width,
                 image.height,
@@ -400,7 +398,7 @@ pub async fn quick_save_preview(
             return Err("只有截图编辑器和贴图支持快速保存。".into());
         }
         let image = crate::image_window::image_for(&window)?;
-        let format = crate::settings::default_format(app)?;
+        let encoding = crate::settings::output_encoding(app, None)?;
         let downloads = app
             .path()
             .download_dir()
@@ -408,7 +406,7 @@ pub async fn quick_save_preview(
         let path = quick_save(
             &downloads,
             &timestamp,
-            format,
+            encoding,
             &image,
             crate::image_window::retained_bytes(app)?,
         )

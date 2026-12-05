@@ -41,6 +41,54 @@ impl OutputFormat {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(try_from = "u8", into = "u8")]
+pub struct JpegQuality(u8);
+
+impl Default for JpegQuality {
+    fn default() -> Self {
+        Self(90)
+    }
+}
+
+impl JpegQuality {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl TryFrom<u8> for JpegQuality {
+    type Error = &'static str;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        if (1..=100).contains(&value) {
+            return Ok(Self(value));
+        }
+        Err("JPEG quality must be between 1 and 100")
+    }
+}
+
+impl From<JpegQuality> for u8 {
+    fn from(quality: JpegQuality) -> Self {
+        quality.0
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct OutputEncoding {
+    pub format: OutputFormat,
+    pub jpeg_quality: JpegQuality,
+}
+
+impl From<OutputFormat> for OutputEncoding {
+    fn from(format: OutputFormat) -> Self {
+        Self {
+            format,
+            jpeg_quality: JpegQuality::default(),
+        }
+    }
+}
+
 /// The UI supplies local wall-clock digits, never a path or an extension.
 pub fn suggested_name(timestamp: &str, format: OutputFormat) -> Result<String, &'static str> {
     if timestamp.len() != 14 || !timestamp.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -182,10 +230,14 @@ pub fn encode(
     rgba: &[u8],
     width: u32,
     height: u32,
-    format: OutputFormat,
+    encoding: impl Into<OutputEncoding>,
     reserved_bytes: u64,
     writer: impl Write,
 ) -> Result<(), String> {
+    let OutputEncoding {
+        format,
+        jpeg_quality,
+    } = encoding.into();
     let expected = pixels(width, height).map_err(str::to_owned)? * 4;
     if rgba.len() as u64 != expected {
         return Err("Image data does not match its dimensions".into());
@@ -229,7 +281,7 @@ pub fn encode(
             }
             output.finish().map_err(|error| error.to_string())
         }
-        OutputFormat::Jpeg => JpegEncoder::new_with_quality(writer, 90)
+        OutputFormat::Jpeg => JpegEncoder::new_with_quality(writer, jpeg_quality.into())
             .encode_image(&OnWhite {
                 rgba,
                 width,
@@ -474,17 +526,18 @@ pub(crate) fn save_using(
 /// Overwrite confirmation must refer to the final path returned by `output_path`.
 pub fn save(
     path: &Path,
-    format: OutputFormat,
+    encoding: impl Into<OutputEncoding>,
     rgba: &[u8],
     width: u32,
     height: u32,
     reserved_bytes: u64,
     overwrite_confirmed: bool,
 ) -> Result<PathBuf, String> {
-    let resolved = output_path(path, format).map_err(str::to_owned)?;
+    let encoding = encoding.into();
+    let resolved = output_path(path, encoding.format).map_err(str::to_owned)?;
     let confirmed_for_resolved_path = overwrite_confirmed && resolved == path;
     save_using(&resolved, confirmed_for_resolved_path, |file| {
-        encode(rgba, width, height, format, reserved_bytes, file)
+        encode(rgba, width, height, encoding, reserved_bytes, file)
     })?;
     Ok(resolved)
 }
@@ -809,5 +862,59 @@ mod tests {
         assert_eq!(created, dir.path().join("new.jpg"));
         assert_eq!(image::open(created).unwrap().dimensions(), (1, 1));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn jpeg_save_uses_configured_quality_and_png_output_is_independent() {
+        const SIZE: u32 = 64;
+        let rgba: Vec<_> = (0..SIZE * SIZE)
+            .flat_map(|pixel| {
+                let x = pixel % SIZE;
+                let y = pixel / SIZE;
+                let channel = ((17 * x + 13 * y + x * y) % 256) as u8;
+                [channel, channel, channel, 255]
+            })
+            .collect();
+        let dir = tempfile::tempdir().unwrap();
+        let export = |path, format, quality| {
+            let encoding = OutputEncoding {
+                format,
+                jpeg_quality: JpegQuality::try_from(quality).unwrap(),
+            };
+            let path = save(
+                &dir.path().join(path),
+                encoding,
+                &rgba,
+                SIZE,
+                SIZE,
+                0,
+                false,
+            )
+            .unwrap();
+            fs::read(path).unwrap()
+        };
+        let low = export("low.jpg", OutputFormat::Jpeg, 1);
+        let high = export("high.jpg", OutputFormat::Jpeg, 100);
+        let distortion = |jpeg: &[u8]| {
+            let decoded = image::load_from_memory_with_format(jpeg, ImageFormat::Jpeg)
+                .unwrap()
+                .into_rgba8();
+            assert_eq!(decoded.dimensions(), (SIZE, SIZE));
+            rgba.iter()
+                .zip(decoded.as_raw())
+                .map(|(&a, &b)| u64::from(a.abs_diff(b)))
+                .sum::<u64>()
+        };
+        assert!(high.len() > low.len());
+        assert!(distortion(&high) < distortion(&low));
+
+        let explicit_default = export("default.jpg", OutputFormat::Jpeg, 90);
+        let mut legacy = Vec::new();
+        encode(&rgba, SIZE, SIZE, OutputFormat::Jpeg, 0, &mut legacy).unwrap();
+        assert_eq!(explicit_default, legacy);
+        assert_eq!(
+            export("low.png", OutputFormat::Png, 1),
+            export("high.png", OutputFormat::Png, 100)
+        );
     }
 }
