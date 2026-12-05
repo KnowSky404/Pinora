@@ -195,6 +195,23 @@ it("changes the visible grid without moving the original-pixel sample or changin
     expect(container.querySelector(".selection-status")?.textContent).toContain(
       "2 × 1 pt；输出 4 × 2 px",
     );
+    const units = container.querySelector<HTMLSelectElement>(
+      ".selection-measurement-unit select",
+    )!;
+    expect(units.value).toBe("logical");
+    await act(async () => {
+      units.value = "px";
+      units.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.querySelector(".selection-status")?.textContent).toBe(
+      "选区 -20, 0 pt；输出 4 × 2 px",
+    );
+    await key("Enter");
+    expect(native.invoke).toHaveBeenCalledWith("selection_finish", {
+      sessionId: 23,
+      selection: { start: { x: -20, y: 0 }, end: { x: -18, y: 1 } },
+      failed: false,
+    });
   } finally {
     await act(async () => root.unmount());
     container.remove();

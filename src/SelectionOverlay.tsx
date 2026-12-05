@@ -31,6 +31,12 @@ import {
 } from "./selectionAspect";
 import { SelectionGeometryDialog } from "./SelectionGeometryDialog";
 import {
+  selectionMeasurement,
+  selectionOverlaps,
+  type SelectionDisplay,
+  type SelectionMeasurementUnit,
+} from "./selectionMeasurement";
+import {
   SelectionMagnifier,
   defaultMagnifierGridSize,
   formatColor,
@@ -73,7 +79,7 @@ interface Adjustment {
 
 interface Props {
   desktop: DesktopRect;
-  displays: DesktopRect[];
+  displays: SelectionDisplay[];
   windows?: DesktopRect[];
   initialCursor: Point;
   previousRegion?: DesktopRect;
@@ -130,13 +136,7 @@ function containsPixels(
   return (
     selection.width > 0 &&
     selection.height > 0 &&
-    displays.some(
-      (display) =>
-        Math.max(selection.x, display.x) <
-          Math.min(selection.x + selection.width, display.x + display.width) &&
-        Math.max(selection.y, display.y) <
-          Math.min(selection.y + selection.height, display.y + display.height),
-    )
+    displays.some((display) => selectionOverlaps(selection, display))
   );
 }
 
@@ -278,6 +278,10 @@ export function SelectionOverlay({
   pixelRatio,
 }: Props) {
   const surface = useRef<HTMLDivElement>(null);
+  const physicalPixels = pixelRatio !== undefined;
+  const nativeMeasurementUnit = physicalPixels ? "px" : "logical";
+  const [measurementUnit, setMeasurementUnit] =
+    useState<SelectionMeasurementUnit>(nativeMeasurementUnit);
   const [textToolsOpen, setTextToolsOpen] = useState(false);
   const [aspectPreset, setAspectPreset] = useState(initialAspect);
   const aspect = scrollOnly ? undefined : validAspect(aspectPreset, desktop);
@@ -380,9 +384,17 @@ export function SelectionOverlay({
       : null;
   const valid = selection !== null && containsPixels(selection, displays);
   const outputSize =
-    selection && valid && !scrollOnly && pixelRatio === undefined
+    selection && valid && !scrollOnly && !physicalPixels
       ? getOutputSize?.(selection)
       : undefined;
+  const selectionReadout =
+    selection &&
+    selectionMeasurement(selection, {
+      physicalPixels,
+      unit: valid ? measurementUnit : nativeMeasurementUnit,
+      displays,
+      outputSize,
+    });
   const toolbarVisible =
     valid &&
     state.anchor &&
@@ -1418,6 +1430,28 @@ export function SelectionOverlay({
                   </select>
                 </label>
               )}
+              {!scrollOnly && (
+                <label
+                  className="selection-measurement-unit"
+                  onPointerMove={(event) => event.stopPropagation()}
+                  onWheel={(event) => event.stopPropagation()}
+                >
+                  选区尺寸单位
+                  <select
+                    value={measurementUnit}
+                    onChange={(event) =>
+                      setMeasurementUnit(
+                        event.target.value === "px" ? "px" : "logical",
+                      )
+                    }
+                  >
+                    <option value="px">px（像素）</option>
+                    <option value="logical">
+                      {physicalPixels ? "DIP（逻辑像素）" : "pt（逻辑点）"}
+                    </option>
+                  </select>
+                </label>
+              )}
               {!scrollOnly && activeWindow && (
                 <button
                   type="button"
@@ -1718,8 +1752,8 @@ export function SelectionOverlay({
           bottom: `calc(${helpBottom} + 16px)`,
         }}
       >
-        {selection
-          ? `选区 ${selection.x}, ${selection.y}；${selection.width} × ${selection.height} ${pixelRatio !== undefined ? "px" : "pt"}${outputSize ? `；输出 ${outputSize.width} × ${outputSize.height} px` : ""}${valid ? "" : "，无法确认"}`
+        {selectionReadout
+          ? `${selectionReadout}${valid ? "" : "，无法确认"}`
           : `光标 ${state.cursor.x}, ${state.cursor.y}`}
         {!state.anchor &&
         !skipWindows &&
@@ -1737,7 +1771,7 @@ export function SelectionOverlay({
         <SelectionGeometryDialog
           {...geometry}
           desktop={desktop}
-          physicalPixels={pixelRatio !== undefined}
+          physicalPixels={physicalPixels}
           onApply={(area) => {
             if (!selectCandidate(area)) return false;
             setGeometry(undefined);
