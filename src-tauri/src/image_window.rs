@@ -9,7 +9,7 @@ use std::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
     capture::{preview_memory, CaptureSource, CapturedImage},
-    image_transform::{ImageOrientation, ImageTransform},
+    image_transform::{ImageAppearance, ImageTransform},
     selection::{CaptureAction, Rect},
     window::{
         editor_area_covered, editor_can_show, editor_drop_area, editor_layout, image_size,
@@ -29,8 +29,8 @@ struct Pin {
     visibility: PinVisibility,
     click_through: bool,
     image: Arc<CapturedImage>,
-    orientation: ImageOrientation,
-    oriented: Option<Arc<CapturedImage>>,
+    appearance: ImageAppearance,
+    transformed: Option<Arc<CapturedImage>>,
     zoom: PinZoom,
     layout: Option<EditorLayout>,
     close_request: Option<Arc<AtomicBool>>,
@@ -146,8 +146,8 @@ pub struct ImageResponse {
     border: crate::settings::SelectionBorder,
     #[serde(skip_serializing_if = "Option::is_none")]
     pin_border: Option<pinora_core::config::PinBorder>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    orientation: Option<ImageOrientation>,
+    #[serde(flatten)]
+    appearance: Option<ImageAppearance>,
     #[serde(skip_serializing_if = "Option::is_none")]
     always_on_top: Option<bool>,
     annotation_preferences: pinora_core::annotation_preferences::AnnotationPreferences,
@@ -279,7 +279,7 @@ fn retained_image_bytes(
         )?)
         .and_then(|bytes| {
             bytes.checked_add(
-                pin.oriented
+                pin.transformed
                     .as_ref()
                     .map_or(0, |image| image.png.capacity() as u64),
             )
@@ -317,7 +317,7 @@ fn retained_image_bytes(
 }
 
 pub fn image_for(window: &WebviewWindow) -> Result<Arc<CapturedImage>, String> {
-    find_image(window, |pin| pin.oriented.as_ref().unwrap_or(&pin.image))
+    find_image(window, |pin| pin.transformed.as_ref().unwrap_or(&pin.image))
 }
 
 pub(crate) fn annotation_image_for(window: &WebviewWindow) -> Result<Arc<CapturedImage>, String> {
@@ -1364,14 +1364,14 @@ pub async fn image_init(
             } else {
                 None
             },
-            orientation: if window.label().starts_with("pin-") {
+            appearance: if window.label().starts_with("pin-") {
                 window
                     .state::<ImageWindows>()
                     .pins
                     .lock()
                     .map_err(|_| "Pin state unavailable")?
                     .get(window.label())
-                    .map(|pin| pin.orientation)
+                    .map(|pin| pin.appearance)
             } else {
                 None
             },
@@ -2361,8 +2361,8 @@ fn pin(
                 visibility: PinVisibility::default(),
                 click_through: false,
                 image: image.clone(),
-                orientation: ImageOrientation::default(),
-                oriented: None,
+                appearance: ImageAppearance::default(),
+                transformed: None,
                 layout: None,
                 close_request: None,
                 zoom: PinZoom::new(
@@ -2854,7 +2854,8 @@ fn place_pin_area(
 
 #[derive(Serialize)]
 pub struct PinTransformResponse {
-    orientation: ImageOrientation,
+    #[serde(flatten)]
+    appearance: ImageAppearance,
     layout: Option<EditorLayout>,
 }
 
@@ -3029,23 +3030,23 @@ pub async fn transform_pin(
         let (old, image, layout) = {
             let pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
             let pin = pins.get(window.label()).ok_or("贴图已经关闭。")?;
-            (pin.orientation, pin.image.clone(), pin.layout)
+            (pin.appearance, pin.image.clone(), pin.layout)
         };
-        let orientation = old.transformed(action);
-        if old == orientation {
+        let appearance = old.transformed(action);
+        if old == appearance {
             return Ok(PinTransformResponse {
-                orientation,
+                appearance,
                 layout: None,
             });
         }
-        let oriented = if orientation == ImageOrientation::default() {
+        let transformed = if appearance == ImageAppearance::default() {
             None
         } else {
-            Some(Arc::new(orientation.apply(&image, retained_bytes(app)?)?))
+            Some(Arc::new(appearance.apply(&image, retained_bytes(app)?)?))
         };
         let image_size = [image.width, image.height];
-        let dimensions = orientation.dimensions(image_size);
-        let axes_changed = old.swaps_axes() != orientation.swaps_axes();
+        let dimensions = appearance.orientation.dimensions(image_size);
+        let axes_changed = old.orientation.swaps_axes() != appearance.orientation.swaps_axes();
         let geometry = if axes_changed {
             let monitor = window
                 .current_monitor()
@@ -3117,17 +3118,14 @@ pub async fn transform_pin(
         };
         let mut pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
         let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
-        pin.orientation = orientation;
-        pin.oriented = oriented;
+        pin.appearance = appearance;
+        pin.transformed = transformed;
         let layout = geometry.map(|(layout, view, zoom)| {
             pin.layout = layout;
             pin.zoom = zoom;
             view
         });
-        Ok(PinTransformResponse {
-            orientation,
-            layout,
-        })
+        Ok(PinTransformResponse { appearance, layout })
     })
     .await
     .map_err(|error| error.to_string())?
@@ -3230,21 +3228,21 @@ pub(crate) fn replace_annotated_image(
     document: pinora_core::annotation::AnnotationDocument,
 ) -> Result<(), String> {
     let windows = window.state::<ImageWindows>();
-    let oriented = if window.label().starts_with("pin-") {
-        let orientation = windows
+    let transformed = if window.label().starts_with("pin-") {
+        let appearance = windows
             .pins
             .lock()
             .map_err(|_| "Pin state unavailable")?
             .get(window.label())
             .ok_or("贴图已经关闭。")?
-            .orientation;
-        if orientation == ImageOrientation::default() {
+            .appearance;
+        if appearance == ImageAppearance::default() {
             None
         } else {
             let retained = retained_bytes(window.app_handle())?
                 .saturating_add(edited.png.capacity() as u64)
                 .saturating_add(document.memory_bytes());
-            Some(Arc::new(orientation.apply(&edited, retained)?))
+            Some(Arc::new(appearance.apply(&edited, retained)?))
         }
     } else {
         None
@@ -3302,7 +3300,7 @@ pub(crate) fn replace_annotated_image(
             },
         );
         pin.image = edited;
-        pin.oriented = oriented;
+        pin.transformed = transformed;
     }
     Ok(())
 }

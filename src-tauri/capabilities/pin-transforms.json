@@ -1,6 +1,6 @@
 {
   "identifier": "pin-transforms",
-  "description": "Pin windows can change the orientation and interaction of their own image.",
+  "description": "Pin windows can change the appearance and interaction of their own image.",
   "windows": ["pin-*"],
   "permissions": ["allow-transform-pin", "allow-set-pin-behavior"]
 }

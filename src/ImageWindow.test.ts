@@ -208,6 +208,72 @@ it("rotates from the keyboard and restores direction from pin settings without r
   ).toHaveLength(1);
 });
 
+it("toggles pin color filters independently and keeps the source editor mounted", async () => {
+  let grayscale = false;
+  let inverted = false;
+  native.invoke.mockImplementation(
+    (command: string, options?: { action?: string }) => {
+      if (command === "image_init") return Promise.resolve(image);
+      if (command === "transform_pin") {
+        if (options?.action === "toggleGrayscale") grayscale = !grayscale;
+        if (options?.action === "toggleInvert") inverted = !inverted;
+        return Promise.resolve({
+          orientation: { quarterTurns: 0, mirrored: false },
+          colorFilters: { grayscale, inverted },
+          layout: null,
+        });
+      }
+      return Promise.resolve();
+    },
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const picture = container.querySelector("img")!;
+  const canvas = container.querySelector("canvas");
+  const content = container.querySelector<HTMLElement>(".image-content")!;
+  const filter = () => content.style.getPropertyValue("--pin-color-filter");
+  const key = (key: string, ctrlKey = false) =>
+    act(async () =>
+      picture.dispatchEvent(
+        new KeyboardEvent("keydown", { key, ctrlKey, bubbles: true }),
+      ),
+    );
+  await act(async () => picture.dispatchEvent(new Event("load")));
+  await key("5");
+  expect(native.invoke).toHaveBeenCalledWith("transform_pin", {
+    action: "toggleGrayscale",
+  });
+  expect(filter()).toBe("grayscale(1)");
+
+  await act(async () =>
+    picture.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })),
+  );
+  await act(async () => button("贴图设置").click());
+  expect(button("灰度").getAttribute("aria-pressed")).toBe("true");
+  await act(async () => button("反色").click());
+  expect(native.invoke).toHaveBeenCalledWith("transform_pin", {
+    action: "toggleInvert",
+  });
+  expect(button("反色").getAttribute("aria-pressed")).toBe("true");
+  expect(filter()).toBe("grayscale(1) invert(1)");
+  expect(content.style.transform).toBe("");
+  expect(button("恢复原方向").disabled).toBe(true);
+
+  await key("c", true);
+  expect(native.invoke).toHaveBeenCalledWith("copy_preview", { imageId: "1" });
+  await act(async () => button("灰度").click());
+  expect(button("灰度").getAttribute("aria-pressed")).toBe("false");
+  expect(filter()).toBe("invert(1)");
+  await key("6");
+  expect(filter()).toBe("");
+  expect(container.querySelector("img")).toBe(picture);
+  expect(container.querySelector("canvas")).toBe(canvas);
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "image_init"),
+  ).toHaveLength(1);
+});
+
 it("sets per-pin stacking, passthrough and visibility from pin settings", async () => {
   native.invoke.mockImplementation(
     (command: string, options?: { action?: string }) => {
