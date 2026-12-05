@@ -1779,3 +1779,83 @@ it("restores controls after a failed preview check and permits a retry", async (
     expect.objectContaining({ previewRevision: "8", entry: "button" }),
   );
 });
+
+describe("delayed capture", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    desktop.invoke.mockImplementation((command: string) =>
+      Promise.resolve(command === "prepare_preview_replacement" ? "7" : null),
+    );
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  async function startDelay() {
+    await act(async () => root.render(createElement(App)));
+    await act(async () => {
+      const select = container.querySelector<HTMLSelectElement>(
+        '[aria-labelledby="capture-heading"] select',
+      )!;
+      select.value = "3";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => button("开始截图").click());
+  }
+
+  it("updates the countdown and performs preflight only at the deadline", async () => {
+    await startDelay();
+    const status = container.querySelector('[role="status"]');
+    expect(status?.textContent).toBe("3 秒后开始截图");
+    expect(button("等待截图…").disabled).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(status?.textContent).toBe("1 秒后开始截图");
+    expect(desktop.invoke).not.toHaveBeenCalledWith(
+      "prepare_preview_replacement",
+      expect.anything(),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {
+      previewRevision: "7",
+      entry: "button",
+      preflightMs: expect.any(Number),
+    });
+    expect(button("开始截图").disabled).toBe(false);
+    expect(container.textContent).not.toContain("取消延时截图");
+  });
+
+  it("cancels the countdown and lets the global shortcut run immediately", async () => {
+    await startDelay();
+    await act(async () => button("取消延时截图").click());
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    const commands = desktop.invoke.mock.calls.map(([command]) => command);
+    expect(commands).not.toContain("prepare_preview_replacement");
+    expect(commands).not.toContain("capture_region");
+
+    await act(async () => button("开始截图").click());
+    await act(async () =>
+      events.listeners.get("pinora://capture")?.({
+        payload: { kind: "region", previewRevision: "8" },
+      }),
+    );
+    expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {
+      previewRevision: "8",
+      entry: "external",
+      preflightMs: expect.any(Number),
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(
+      desktop.invoke.mock.calls.filter(
+        ([command]) => command === "capture_region",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("clears the pending capture when the main view unmounts", async () => {
+    await startDelay();
+    await act(async () => root.render(null));
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(desktop.invoke.mock.calls.map(([command]) => command)).not.toContain(
+      "prepare_preview_replacement",
+    );
+  });
+});
