@@ -46,7 +46,7 @@ objc2-core-foundation = { version = "=0.3.2", default-features = false, features
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSData", "NSDictionary", "NSError", "NSString", "NSURL"] }
 objc2-vision = { version = "=0.3.2", default-features = false, features = ["std", "VNRecognizeTextRequest", "VNRequest", "VNRequestHandler", "VNObservation", "VNError", "VNTypes", "objc2-core-graphics", "objc2-core-foundation"] }
 xcap = "=0.9.8"
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSWindow"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSWindow", "NSWorkspace"] }
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "CGWindow", "CGDirectDisplay", "CGImage", "CGDataProvider", "CGEvent", "CGEventTypes", "CGEventSource", "CGGeometry"] }
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]

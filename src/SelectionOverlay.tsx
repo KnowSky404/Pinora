@@ -75,6 +75,7 @@ interface Props {
   windows?: DesktopRect[];
   initialCursor: Point;
   previousRegion?: DesktopRect;
+  activeWindow?: DesktopRect;
   frozenImageAt?: (point: Point) => FrozenImage | undefined;
   onCopyColor?: (color: PixelColor, format: ColorFormat) => Promise<void>;
   detectElements?: (point: Point) => Promise<DesktopRect[]>;
@@ -253,6 +254,7 @@ export function SelectionOverlay({
   windows = [],
   initialCursor,
   previousRegion,
+  activeWindow,
   frozenImageAt,
   onCopyColor,
   detectElements,
@@ -682,6 +684,12 @@ export function SelectionOverlay({
       adjusting: true,
     });
     return true;
+  }
+
+  function selectActiveWindow() {
+    if (!selectCandidate(activeWindow)) return;
+    setTextToolsOpen(false);
+    surface.current?.focus({ preventScroll: true });
   }
 
   function resizeArea(area: DesktopRect, direction: Point, shrink: boolean) {
@@ -1164,6 +1172,15 @@ export function SelectionOverlay({
         if (!scrollOnly && command && key === "a" && !event.shiftKey) {
           event.preventDefault();
           if (!event.repeat) selectFullScreen();
+        } else if (
+          !scrollOnly &&
+          plain &&
+          key === "w" &&
+          !event.shiftKey &&
+          activeWindow
+        ) {
+          event.preventDefault();
+          if (!event.repeat) selectActiveWindow();
         } else if (!scrollOnly && plain && key === "r" && previousRegion) {
           event.preventDefault();
           if (!event.repeat) selectCandidate(previousRegion);
@@ -1385,6 +1402,16 @@ export function SelectionOverlay({
                     </option>
                   </select>
                 </label>
+              )}
+              {!scrollOnly && activeWindow && (
+                <button
+                  type="button"
+                  onClick={selectActiveWindow}
+                  aria-keyshortcuts="W"
+                  title="W"
+                >
+                  活动窗口
+                </button>
               )}
               {frozenImageAt && (
                 <button

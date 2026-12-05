@@ -280,11 +280,12 @@ async fn run_capture_region(
         let retained = image_window::retained_bytes(&app)?;
         diagnostics::record("capture.snapshot.begin");
         // Snapshot the visible desktop before creating or changing any Pinora window.
+        let active = (!scroll_only).then(platform::foreground_window).flatten();
         let (displays, snapshots, session_token) =
             capture_snapshots_checked(&platform::NativeCapture, None, retained)?;
         diagnostics::record("capture.snapshot.end");
         let (mut info, background_bytes) =
-            selection::prepare(&displays, &snapshots, retained, scroll_only)?;
+            selection::prepare(&displays, &snapshots, retained, scroll_only, active)?;
         if !scroll_only {
             if let Ok(previous) = capture_state.previous_region.lock() {
                 info.previous_region = previous

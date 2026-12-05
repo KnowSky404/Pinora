@@ -34,6 +34,7 @@ pub fn prepare(
     snapshots: &[Snapshot],
     retained: u64,
     scroll_only: bool,
+    active: Option<platform::ForegroundWindow>,
 ) -> Result<(SelectionInfo, u64), String> {
     if displays.is_empty() || displays.len() != snapshots.len() {
         return Err("Snapshot count does not match its layout".into());
@@ -41,6 +42,13 @@ pub fn prepare(
     let bounds = desktop_bounds(displays)?;
     let width = u32::try_from(bounds[2] - bounds[0]).map_err(|_| "Desktop is too wide")?;
     let height = u32::try_from(bounds[3] - bounds[1]).map_err(|_| "Desktop is too tall")?;
+    let desktop = Rect {
+        x: bounds[0],
+        y: bounds[1],
+        width,
+        height,
+    };
+    let window_bounds = platform::visible_windows(active).unwrap_or_default();
     let frame_bytes = snapshots
         .iter()
         .try_fold(0_u64, |total, snapshot| {
@@ -94,22 +102,25 @@ pub fn prepare(
         });
     }
     let [x, y] = platform::cursor_position()?;
-    let (windows, element_windows) = platform::visible_windows().unwrap_or_default();
+    let active_window = window_bounds
+        .active_window
+        .and_then(|bounds| bounds.intersection(desktop))
+        .filter(|bounds| {
+            backgrounds
+                .iter()
+                .any(|screen| screen.bounds.intersection(*bounds).is_some())
+        });
     Ok((
         SelectionInfo {
             session_id: 0,
             scroll_only,
-            desktop: Rect {
-                x: bounds[0],
-                y: bounds[1],
-                width,
-                height,
-            },
+            desktop,
             displays: backgrounds,
             initial_cursor: Point { x, y },
             previous_region: None,
-            windows,
-            element_windows,
+            active_window,
+            windows: window_bounds.windows,
+            element_windows: window_bounds.element_windows,
         },
         reserved - retained - frame_bytes,
     ))

@@ -634,6 +634,62 @@ it("selects the active then combined desktop, recalls geometry and adjusts each 
   );
 });
 
+it("uses the frozen foreground window rather than the window under the cursor", async () => {
+  await mount();
+  const activeWindow = { x: -12, y: 2, width: 8, height: 5 };
+  const hoveredWindow = { x: 2, y: 1, width: 4, height: 4 };
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        activeWindow,
+        windows: [hoveredWindow],
+      }),
+    ),
+  );
+  await pointer("pointermove", 140, 30);
+  await flushPointerFrame();
+  await key("w");
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "-10, 2；6 × 5",
+  );
+  await key("ArrowRight");
+  const button = container.querySelector<HTMLButtonElement>(
+    '[aria-keyshortcuts="W"]',
+  )!;
+  await act(async () => {
+    button.focus();
+    button.click();
+  });
+  expect(document.activeElement).toBe(surface);
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -10, y: 2 },
+    { x: -4, y: 7 },
+  );
+});
+
+it("does not offer foreground selection when unavailable or in scroll-only mode", async () => {
+  await mount();
+  const button = () => container.querySelector('[aria-keyshortcuts="W"]');
+  expect(button()).toBeNull();
+  await key("w");
+  expect(surface.dataset.adjusting).toBe("false");
+
+  await act(async () =>
+    root?.render(
+      createElement(SelectionOverlay, {
+        ...props,
+        scrollOnly: true,
+        activeWindow: { x: 2, y: 1, width: 4, height: 4 },
+      }),
+    ),
+  );
+  expect(button()).toBeNull();
+  await key("w");
+  expect(surface.dataset.adjusting).toBe("false");
+});
+
 it("right click clears a confirmed area before it cancels the capture", async () => {
   await mount();
   await shortcut("a", { ctrlKey: true });
