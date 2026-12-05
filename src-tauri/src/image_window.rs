@@ -26,7 +26,7 @@ use crate::{CaptureResponse, CaptureState};
 
 struct Pin {
     snap: bool,
-    hidden: bool,
+    visibility: PinVisibility,
     click_through: bool,
     image: Arc<CapturedImage>,
     orientation: ImageOrientation,
@@ -34,6 +34,33 @@ struct Pin {
     zoom: PinZoom,
     layout: Option<EditorLayout>,
     close_request: Option<Arc<AtomicBool>>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct PinVisibility {
+    hidden: bool,
+    ready: bool,
+}
+
+impl PinVisibility {
+    fn mark_ready(&mut self) -> bool {
+        self.ready = true;
+        !self.hidden
+    }
+
+    fn set_hidden<E>(
+        &mut self,
+        hide: bool,
+        apply: impl FnOnce(bool) -> Result<(), E>,
+    ) -> Result<(), E> {
+        // A pending pin can already have revealed its transparent shell. Hide it,
+        // but leave a restored pin to finish its handshake before showing content.
+        if hide || self.ready {
+            apply(hide)?;
+        }
+        self.hidden = hide;
+        Ok(())
+    }
 }
 
 #[derive(Clone)]
@@ -1411,8 +1438,13 @@ pub async fn image_ready(
         if window.label() != "editor" && !window.label().starts_with("pin-") {
             return Err("Invalid image window".into());
         }
-        if window.label().starts_with("pin-") && pin_is_hidden(&window)? {
-            return Ok(None);
+        if window.label().starts_with("pin-") {
+            let windows = window.state::<ImageWindows>();
+            let mut pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
+            let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
+            if !pin.visibility.mark_ready() {
+                return Ok(None);
+            }
         }
         if window.label() == "editor" {
             let windows = window.state::<ImageWindows>();
@@ -1654,7 +1686,31 @@ mod tests {
     use super::{
         reserve_editor_response, settle_editor_view, validate_editor_generation,
         watchdog_should_restore, CaptureAction, EditorRetirement, ImageWindows, Ordering,
+        PinVisibility,
     };
+
+    #[test]
+    fn hide_all_suppresses_pending_pins_until_they_are_restored_and_ready() {
+        let mut pin = PinVisibility::default();
+        let mut effects = Vec::new();
+        let mut apply = |hidden| {
+            effects.push(hidden);
+            Ok::<(), ()>(())
+        };
+
+        pin.set_hidden(true, &mut apply).unwrap();
+        assert!(!pin.mark_ready());
+        pin.set_hidden(false, &mut apply).unwrap();
+        assert_eq!(effects, vec![true, false]);
+
+        let mut pin = PinVisibility::default();
+        pin.set_hidden(true, |_| Ok::<(), ()>(())).unwrap();
+        pin.set_hidden(false, |_| -> Result<(), ()> {
+            panic!("pending pin may only be shown after it is ready")
+        })
+        .unwrap();
+        assert!(pin.mark_ready());
+    }
 
     #[test]
     fn same_generation_does_not_authorize_another_suspension() {
@@ -2302,7 +2358,7 @@ fn pin(
             label.clone(),
             Pin {
                 snap: true,
-                hidden: false,
+                visibility: PinVisibility::default(),
                 click_through: false,
                 image: image.clone(),
                 orientation: ImageOrientation::default(),
@@ -2677,11 +2733,10 @@ pub async fn image_prepare(window: WebviewWindow, image_id: String) -> Result<()
         }
         let windows = window.state::<ImageWindows>();
         if window.label().starts_with("pin-") {
-            if pin_is_hidden(&window)? {
-                return Ok(());
-            }
             window.set_zoom(1.0).map_err(|error| error.to_string())?;
-            window.show().map_err(|error| error.to_string())?;
+            if !pin_is_hidden(&window)? {
+                window.show().map_err(|error| error.to_string())?;
+            }
             let zoom = windows
                 .pins
                 .lock()
@@ -2810,7 +2865,7 @@ fn pin_is_hidden(window: &WebviewWindow) -> Result<bool, String> {
         .lock()
         .map_err(|_| "Pin state unavailable")?
         .get(window.label())
-        .map(|pin| pin.hidden)
+        .map(|pin| pin.visibility.hidden)
         .ok_or_else(|| "贴图已经关闭。".into())
 }
 
@@ -2858,7 +2913,7 @@ pub async fn set_pin_behavior(
         let windows = window.state::<ImageWindows>();
         let mut pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
         let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
-        pin.hidden |= matches!(action, PinWindowAction::Hide);
+        pin.visibility.hidden |= matches!(action, PinWindowAction::Hide);
         pin.click_through |= matches!(action, PinWindowAction::ClickThrough);
         Ok(None)
     })
@@ -2884,40 +2939,41 @@ pub(crate) fn set_all_pins_hidden(app: &AppHandle, hide: bool) -> Result<usize, 
         .iter()
         .filter(|(_, pin)| {
             if hide {
-                !pin.hidden
+                !pin.visibility.hidden
             } else {
-                pin.hidden || pin.click_through
+                pin.visibility.hidden || pin.click_through
             }
         })
-        .map(|(label, pin)| (label.clone(), pin.hidden, pin.click_through))
+        .map(|(label, pin)| (label.clone(), pin.visibility, pin.click_through))
         .collect::<Vec<_>>();
     let mut changed = 0;
     let mut failure = None;
-    for (label, hidden, click_through) in targets {
+    for (label, mut pin_visibility, click_through) in targets {
         let Some(window) = app.get_webview_window(&label) else {
             continue;
         };
-        let (visibility, clicks) = if hide {
-            match window.is_visible() {
-                Ok(false) => continue,
-                Ok(true) => (window.hide(), Ok(())),
-                Err(error) => (Err(error), Ok(())),
-            }
-        } else {
-            (
-                if hidden { window.show() } else { Ok(()) },
-                if click_through {
-                    window.set_ignore_cursor_events(false)
-                } else {
-                    Ok(())
+        let visibility = if hide || pin_visibility.hidden {
+            pin_visibility.set_hidden(
+                hide,
+                |hidden| {
+                    if hidden {
+                        window.hide()
+                    } else {
+                        window.show()
+                    }
                 },
             )
+        } else {
+            Ok(())
+        };
+        let clicks = if !hide && click_through {
+            window.set_ignore_cursor_events(false)
+        } else {
+            Ok(())
         };
         let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
         if let Some(pin) = pins.get_mut(&label) {
-            if visibility.is_ok() {
-                pin.hidden = hide;
-            }
+            pin.visibility = pin_visibility;
             if !hide && clicks.is_ok() {
                 pin.click_through = false;
             }
