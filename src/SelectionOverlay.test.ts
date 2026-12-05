@@ -126,6 +126,136 @@ async function pointer(
   await act(async () => target.dispatchEvent(event));
 }
 
+async function chooseAspect(value: string) {
+  const select = container.querySelector<HTMLSelectElement>(
+    ".selection-aspect select",
+  )!;
+  await act(async () => {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+it("locks a negative-origin drag and both pointer and keyboard resizes to the chosen ratio", async () => {
+  await mount();
+  await chooseAspect("1:1");
+  await pointer("pointerdown", 10, 10);
+  await pointer("pointermove", 50, 80);
+  await act(async () => {
+    for (const callback of [...frames.values()]) callback(0);
+    frames.clear();
+  });
+  expect(container.querySelector(".selection-status")?.textContent).toContain(
+    "选区 -9, 1；6 × 6 pt",
+  );
+  await pointer("pointerup", 50, 80);
+  expect(container.querySelector(".selection-status")?.textContent).toContain(
+    "选区 -9, 1；6 × 6 pt",
+  );
+
+  const west = container.querySelector<HTMLDivElement>(
+    '[data-resize-edge="w"]',
+  )!;
+  await pointer("pointerdown", 10, 40, 0, 1, west);
+  await pointer("pointerup", 0, 40);
+  expect(container.querySelector(".selection-status")?.textContent).toContain(
+    "选区 -10, 1；7 × 7 pt",
+  );
+  await shortcut("ArrowDown", { ctrlKey: true, shiftKey: true });
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -10, y: 1 },
+    { x: -4, y: 7 },
+  );
+});
+
+it("keeps keyboard anchors responsive under a ratio and leaves whole-screen selections exact", async () => {
+  await mount();
+  await chooseAspect("4:3");
+  await key(" ");
+  for (let step = 0; step < 6; step++) await key("ArrowRight");
+  for (let step = 0; step < 5; step++) await key("ArrowDown");
+  await key("Enter");
+  expect(container.querySelector(".selection-status")?.textContent).toContain(
+    "选区 -5, 1；6 × 5 pt",
+  );
+  await shortcut("a", { ctrlKey: true });
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -10, y: 0 },
+    { x: -2, y: 10 },
+  );
+});
+
+it("retains a custom ratio taken from the current selection when redrawing", async () => {
+  await mount();
+  await pointer("pointerdown", 20, 10);
+  await pointer("pointerup", 80, 60);
+  await chooseAspect("current");
+  expect(
+    container.querySelector<HTMLSelectElement>(".selection-aspect select")
+      ?.value,
+  ).toBe("6:5");
+  await pointer("pointerdown", 0, 0);
+  await pointer("pointerup", 80, 30);
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -10, y: 0 },
+    { x: -4, y: 5 },
+  );
+});
+
+it("resizes a coprime custom ratio along the dragged edge and keyboard axis", async () => {
+  await mount();
+  await pointer("pointerdown", 10, 10);
+  await pointer("pointerup", 120, 80);
+  await chooseAspect("current");
+  const east = container.querySelector<HTMLDivElement>(
+    '[data-resize-edge="e"]',
+  )!;
+  await pointer("pointerdown", 120, 40, 0, 1, east);
+  await pointer("pointerup", 130, 40);
+  expect(container.querySelector(".selection-status")?.textContent).toContain(
+    "选区 -9, 0；12 × 8 pt",
+  );
+  await shortcut("ArrowRight", { ctrlKey: true });
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -9, y: 0 },
+    { x: 4, y: 8 },
+  );
+});
+
+it("keeps the perpendicular center stable when a keyboard resize is reversed", async () => {
+  await mount();
+  await chooseAspect("1:1");
+  await pointer("pointerdown", 10, 10);
+  await pointer("pointerup", 70, 70);
+  await shortcut("ArrowRight", { ctrlKey: true });
+  await shortcut("ArrowRight", { ctrlKey: true, shiftKey: true });
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -9, y: 1 },
+    { x: -3, y: 7 },
+  );
+});
+
+it("preserves exact window sizes when a pointer moves along a locked edge", async () => {
+  await mount();
+  await chooseAspect("4:3");
+  await shortcut("a", { ctrlKey: true });
+  const north = container.querySelector<HTMLDivElement>(
+    '[data-resize-edge="n"]',
+  )!;
+  await pointer("pointerdown", 40, 0, 0, 1, north);
+  await pointer("pointerup", 50, 0);
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -10, y: 0 },
+    { x: -2, y: 10 },
+  );
+});
+
 const elementRectangles = [
   { x: -7, y: 0, width: 4, height: 3 },
   { x: -9, y: 0, width: 8, height: 8 },
@@ -169,7 +299,7 @@ it("keeps immediate window fallback then selects nested elements and parent leve
   await advanceQuery(0);
   expect(detect).toHaveBeenCalledExactlyOnceWith(props.initialCursor);
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
-    "4 × 3；层级 1/3",
+    "4 × 3 pt；层级 1/3",
   );
   await key("1");
   await act(async () =>
@@ -182,7 +312,7 @@ it("keeps immediate window fallback then selects nested elements and parent leve
   );
   await key("2");
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
-    "8 × 8；层级 2/3",
+    "8 × 8 pt；层级 2/3",
   );
   for (let i = 0; i < 2; i++)
     await act(async () =>
@@ -191,7 +321,7 @@ it("keeps immediate window fallback then selects nested elements and parent leve
       ),
     );
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
-    "20 × 10；层级 3/3",
+    "20 × 10 pt；层级 3/3",
   );
   await act(async () =>
     surface.dispatchEvent(
@@ -269,7 +399,7 @@ it("briefly reuses the control and preserves the selected parent on re-query", a
   await advanceQuery(130);
   expect(detect).toHaveBeenCalledTimes(2);
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
-    "8 × 8；层级 2/3",
+    "8 × 8 pt；层级 2/3",
   );
   await pointer("pointermove", 130, 10);
   await flushPointerFrame();
@@ -296,7 +426,7 @@ it("expires a containing panel cache to discover a nested control even after mot
   expect(detect).toHaveBeenCalledTimes(2);
   // A changed leaf resets the parent level instead of retaining an accidental coarse selection.
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
-    "4 × 3；层级 1/3",
+    "4 × 3 pt；层级 1/3",
   );
 });
 
@@ -345,7 +475,7 @@ it("serializes hover queries and discards old positions while eventually queryin
   await advanceQuery();
   expect(detect).toHaveBeenLastCalledWith({ x: -4, y: 1 });
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
-    "3 × 4；层级 1/2",
+    "3 × 4 pt；层级 1/2",
   );
 });
 
