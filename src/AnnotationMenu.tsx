@@ -1,7 +1,8 @@
-import type {
-  Annotation,
-  AnnotationPreferences,
-  AnnotationShape,
+import {
+  acceptsLineStyle,
+  type Annotation,
+  type AnnotationPreferences,
+  type ShapeTool,
 } from "./annotation";
 import type { ColorPickerBounds } from "./AnnotationColorPicker";
 import { AnnotationStyleControls } from "./AnnotationStyleControls";
@@ -37,6 +38,7 @@ type Styles = Pick<
   | "fontSize"
   | "fontStyle"
   | "stepStyle"
+  | "textAppearance"
 >;
 
 export function AnnotationMenuButtons({
@@ -48,7 +50,7 @@ export function AnnotationMenuButtons({
 }: {
   expanded: Menu;
   pressed?: Menu;
-  shape: AnnotationShape;
+  shape: ShapeTool;
   disabled: boolean;
   onPick: (menu: Category) => void;
 }) {
@@ -58,8 +60,8 @@ export function AnnotationMenuButtons({
       label={captureActions[menu].label}
       path={
         menu === "shape"
-          ? (shapeOptions.find(([value]) => value === shape)?.[2] ??
-            captureActions.shape.path)
+          ? (captureAnnotationMenus.shape.find(({ tool }) => tool === shape)
+              ?.path ?? captureActions.shape.path)
           : captureActions[menu].path
       }
       disabled={disabled}
@@ -86,7 +88,7 @@ export function AnnotationMenu({
 }: {
   menu: Menu;
   preferences: AnnotationPreferences;
-  shape?: AnnotationShape;
+  shape?: ShapeTool;
   effect?: "mosaic" | "blur";
   style?: Styles;
   disabled: boolean;
@@ -178,7 +180,13 @@ export function AnnotationMenu({
               (step ? preferences.stepFontSize : preferences.fontSize)
             }
             fontStyle={fontStyle}
+            textAppearance={
+              style ? style.textAppearance : preferences.textAppearance
+            }
             disabled={disabled || !onStyleChange || (redact && !redaction)}
+            eraser={menu === "shape" && shape === "eraser"}
+            showLineStyle={menu === "shape" && acceptsLineStyle(shape)}
+            widthPreference={shape !== "eraser" && shape !== "highlighter"}
             onChange={(update, preference) =>
               onStyleChange?.(update, preference)
             }
@@ -226,6 +234,9 @@ export function AnnotationMenu({
               </>
             )}
           </AnnotationStyleControls>
+          {menu === "shape" && shape === "polyline" && (
+            <span>点击添加折点，按 Enter 或右键完成</span>
+          )}
         </div>
       )}
       {error && (

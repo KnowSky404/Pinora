@@ -434,6 +434,9 @@ button.annotation-color-trigger {
   border-radius: 5px;
   box-shadow: none;
 }
+.annotation-text-appearance button.annotation-color-trigger {
+  width: auto;
+}
 .annotation-color-trigger:focus-visible {
   outline: 2px solid var(--toolbar-accent);
   outline-offset: -2px;

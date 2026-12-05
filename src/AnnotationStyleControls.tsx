@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { fontStyles } from "./captureActions";
+import { IconButton } from "./IconButton";
 import {
   AnnotationColorPicker,
   type ColorPickerBounds,
@@ -9,6 +10,7 @@ import type {
   AnnotationPreferencePatch,
   FontStyle,
   LineStyle,
+  TextAppearance,
 } from "./annotation";
 
 const FONTS = [
@@ -86,9 +88,13 @@ export function AnnotationStyleControls({
   fontFamily,
   fontSize,
   fontStyle,
+  textAppearance = {},
   disabled,
   nativeColorPicker = false,
   colorPickerBounds,
+  eraser = false,
+  showLineStyle = menu === "shape",
+  widthPreference = true,
   onChange,
   children,
 }: {
@@ -99,9 +105,13 @@ export function AnnotationStyleControls({
   fontFamily: string;
   fontSize: number;
   fontStyle: FontStyle;
+  textAppearance?: TextAppearance;
   disabled: boolean;
   nativeColorPicker?: boolean;
   colorPickerBounds?: ColorPickerBounds;
+  eraser?: boolean;
+  showLineStyle?: boolean;
+  widthPreference?: boolean;
   onChange: (
     update: Partial<Annotation>,
     preference?: AnnotationPreferencePatch,
@@ -110,6 +120,9 @@ export function AnnotationStyleControls({
 }) {
   const step = menu === "step";
   const redact = menu === "redact";
+  const { background, outline } = textAppearance;
+  const changeTextAppearance = (value: TextAppearance) =>
+    onChange({ textAppearance: value }, { textAppearance: value });
   const colorLabel = redact ? "选区轮廓颜色" : "标注颜色";
   const changeColor = (value: string) => {
     onChange(
@@ -125,18 +138,20 @@ export function AnnotationStyleControls({
   };
   return (
     <div className="annotation-settings">
-      <AnnotationColorPicker
-        label={colorLabel}
-        color={color}
-        disabled={disabled}
-        nativeColorPicker={nativeColorPicker}
-        bounds={colorPickerBounds}
-        onChange={changeColor}
-      />
+      {!eraser && (
+        <AnnotationColorPicker
+          label={colorLabel}
+          color={color}
+          disabled={disabled}
+          nativeColorPicker={nativeColorPicker}
+          bounds={colorPickerBounds}
+          onChange={changeColor}
+        />
+      )}
       {(menu === "shape" || redact) && (
         <label title={redact ? "选区轮廓线宽（仅框选时显示）" : "线宽"}>
           <AnnotationNumberInput
-            label={redact ? "选区轮廓线宽" : "标注线宽"}
+            label={eraser ? "橡皮擦宽度" : redact ? "选区轮廓线宽" : "标注线宽"}
             min={1}
             max={64}
             value={lineWidth}
@@ -144,13 +159,13 @@ export function AnnotationStyleControls({
             onChange={(value) => {
               onChange(
                 { lineWidth: value },
-                redact ? undefined : { lineWidth: value },
+                redact || !widthPreference ? undefined : { lineWidth: value },
               );
             }}
           />
         </label>
       )}
-      {menu === "shape" && (
+      {showLineStyle && (
         <label title="线型">
           <select
             aria-label="标注线型"
@@ -224,6 +239,85 @@ export function AnnotationStyleControls({
             </label>
           )}
         </>
+      )}
+      {menu === "text" && (
+        <div
+          className="annotation-tools annotation-text-appearance"
+          data-annotation-text-appearance
+          role="group"
+          aria-label="文字外观"
+        >
+          <IconButton
+            label="文字底色"
+            glyph="底"
+            aria-pressed={Boolean(background)}
+            disabled={disabled}
+            onClick={() =>
+              changeTextAppearance({
+                ...textAppearance,
+                background: background ? undefined : "#ffffff",
+              })
+            }
+          />
+          {background && (
+            <AnnotationColorPicker
+              label="文字背景颜色"
+              color={background}
+              disabled={disabled}
+              nativeColorPicker={nativeColorPicker}
+              withinTextAppearance
+              bounds={colorPickerBounds}
+              onChange={(value) =>
+                changeTextAppearance({ ...textAppearance, background: value })
+              }
+            />
+          )}
+          <IconButton
+            label="文字描边"
+            glyph="描"
+            aria-pressed={Boolean(outline)}
+            disabled={disabled}
+            onClick={() =>
+              changeTextAppearance({
+                ...textAppearance,
+                outline: outline ? undefined : { color: "#000000", width: 2 },
+              })
+            }
+          />
+          {outline && (
+            <>
+              <AnnotationColorPicker
+                label="文字描边颜色"
+                color={outline.color}
+                disabled={disabled}
+                nativeColorPicker={nativeColorPicker}
+                withinTextAppearance
+                bounds={colorPickerBounds}
+                onChange={(value) =>
+                  changeTextAppearance({
+                    ...textAppearance,
+                    outline: { ...outline, color: value },
+                  })
+                }
+              />
+              <label title="文字描边宽度（像素）">
+                <AnnotationNumberInput
+                  label="文字描边宽度"
+                  value={outline.width}
+                  min={1}
+                  max={12}
+                  disabled={disabled}
+                  onChange={(value) =>
+                    changeTextAppearance({
+                      ...textAppearance,
+                      outline: { ...outline, width: value },
+                    })
+                  }
+                />
+              </label>
+            </>
+          )}
+        </div>
       )}
       {children}
     </div>

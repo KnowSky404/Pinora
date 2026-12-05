@@ -174,12 +174,16 @@ beforeEach(() => {
     restore: vi.fn(),
     setLineDash: vi.fn(),
     fillText: vi.fn(),
+    strokeText: vi.fn(),
+    fillRect: vi.fn(),
     strokeRect: vi.fn(),
     beginPath: vi.fn(),
     ellipse: vi.fn(),
     moveTo: vi.fn(),
     lineTo: vi.fn(),
     closePath: vi.fn(),
+    arc: vi.fn(),
+    clip: vi.fn(),
     fill: vi.fn(),
     stroke: vi.fn(),
     measureText: vi.fn((value: string) => ({ width: value.length * 10 })),
@@ -193,6 +197,107 @@ beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(
     (callback) => callback(new Blob(["png"], { type: "image/png" })),
   );
+});
+
+it("keeps pencil and eraser strokes editable and exports the same vectors at source resolution", async () => {
+  await render([rectangle]);
+  await act(async () => button("铅笔").click());
+  await pointer("pointerdown", 20, 20);
+  await pointer("pointermove", 80, 40);
+  await pointer("pointermove", 60, 65);
+  await pointer("pointerup", 20, 22);
+  await act(async () => button("荧光笔").click());
+  await pointer("pointerdown", 110, 20);
+  await pointer("pointerup", 110, 20);
+  await act(async () => button("橡皮擦").click());
+  expect(settings.querySelector('[aria-label="标注颜色"]')).toBeNull();
+  expect(settings.querySelector('[aria-label="橡皮擦宽度"]')).not.toBeNull();
+  await pointer("pointerdown", 40, 15);
+  await pointer("pointermove", 40, 45);
+  await pointer("pointerup", 40, 45);
+  await flushFrame();
+  expect(context.clip).toHaveBeenCalled();
+  expect(context.arc).toHaveBeenCalledWith(110, 20, 9, 0, Math.PI * 2);
+  const current = () => currentAnnotations(editor.current!.history());
+  expect(current().map(({ tool }) => tool)).toEqual([
+    "rectangle",
+    "pencil",
+    "highlighter",
+    "eraser",
+  ]);
+  expect(current()[1].points).toEqual([
+    { x: 20, y: 20 },
+    { x: 80, y: 40 },
+    { x: 60, y: 65 },
+    { x: 20, y: 22 },
+  ]);
+  await act(async () =>
+    host.querySelector("canvas")!.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "z",
+        bubbles: true,
+        ctrlKey: true,
+      }),
+    ),
+  );
+  expect(current().at(-1)?.tool).toBe("highlighter");
+  await act(async () =>
+    host.querySelector("canvas")!.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "z",
+        bubbles: true,
+        metaKey: true,
+        shiftKey: true,
+      }),
+    ),
+  );
+  expect(current().at(-1)?.tool).toBe("eraser");
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith("commit_annotations", {
+    imageId: "1",
+    pngBase64: "cG5n",
+    document: { operations: current() },
+  });
+});
+
+it("commits only clicked polyline vertices, supports cancellation, and flushes pending geometry for output", async () => {
+  await render();
+  await act(async () => button("折线").click());
+  const click = async (x: number, y: number) => {
+    await pointer("pointerdown", x, y);
+    await pointer("pointerup", x, y);
+  };
+  const press = (key: string) =>
+    act(async () => {
+      host
+        .querySelector("canvas")!
+        .dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    });
+  const current = () => currentAnnotations(editor.current!.history());
+  await click(15, 15);
+  await click(70, 15);
+  await press("Escape");
+  expect(current()).toHaveLength(0);
+  await click(30, 20);
+  await click(90, 20);
+  await pointer("pointermove", 130, 40);
+  await press("Enter");
+  expect(current()[0].points).toEqual([
+    { x: 30, y: 20 },
+    { x: 90, y: 20 },
+  ]);
+  await click(20, 60);
+  await click(60, 90);
+  await act(async () => editor.current!.flush());
+  expect(current()[1].points).toEqual([
+    { x: 20, y: 60 },
+    { x: 60, y: 90 },
+  ]);
+  expect(native.invoke).toHaveBeenLastCalledWith("commit_annotations", {
+    imageId: "1",
+    pngBase64: "cG5n",
+    document: { operations: current() },
+  });
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -960,6 +1065,87 @@ it("opens the remembered text style and paints it on the exported image", async 
   expect(context.font).toBe("italic bold 32px serif");
   expect(context.fillStyle).toBe("#224466");
   expect(context.fillText).toHaveBeenCalledWith("标题", 20, 25);
+});
+
+it("edits text appearance on an existing annotation and exports independently of text defaults", async () => {
+  const original: Annotation = {
+    ...rectangle,
+    tool: "text",
+    start: { x: 20, y: 25 },
+    end: { x: 20, y: 25 },
+    text: "标题",
+  };
+  const untouched: Annotation = {
+    ...original,
+    start: { x: 80, y: 25 },
+    end: { x: 80, y: 25 },
+    text: "正文",
+  };
+  const onPreferencesChange = vi.fn();
+  await render([original, untouched], {
+    preferences: {
+      ...DEFAULT_ANNOTATION_PREFERENCES,
+      textAppearance: { background: "#ffff00" },
+    },
+    onPreferencesChange,
+  });
+  await act(async () =>
+    host
+      .querySelector("canvas")!
+      .dispatchEvent(
+        new MouseEvent("dblclick", { bubbles: true, clientX: 25, clientY: 30 }),
+      ),
+  );
+  const input = host.querySelector("textarea")!;
+  expect(input.value).toBe("标题");
+  expect(button("文字底色").getAttribute("aria-pressed")).toBe("false");
+  await act(async () => button("文字底色").focus());
+  await act(async () => button("文字底色").click());
+  await act(async () => button("文字描边").click());
+  expect(host.querySelector("textarea")).toBe(input);
+  expect(input.style.background).toBe("rgb(255, 255, 255)");
+  await act(async () => input.focus());
+  // Some platforms leave the textarea focused when clicking the picker trigger.
+  await act(async () => button("文字背景颜色").click());
+  const picker = document.querySelector(
+    '[role="dialog"][aria-label="文字背景颜色"]',
+  )!;
+  expect(settings.contains(picker)).toBe(false);
+  expect(picker.contains(document.activeElement)).toBe(true);
+  expect(host.querySelector("textarea")).toBe(input);
+  await act(async () => button("黄色").click());
+  expect(input.style.background).toBe("rgb(255, 204, 0)");
+  const width = settings.querySelector<HTMLInputElement>(
+    '[aria-label="文字描边宽度"]',
+  )!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(width, "5");
+    width.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await confirmText();
+  await act(async () => editor.current!.flush());
+
+  const [changed, second] = currentAnnotations(editor.current!.history());
+  expect(changed.textAppearance).toEqual({
+    background: "#ffcc00",
+    outline: { color: "#000000", width: 5 },
+  });
+  expect(second).toEqual(untouched);
+  expect(onPreferencesChange).not.toHaveBeenCalled();
+  expect(context.fillRect).toHaveBeenCalled();
+  expect(context.strokeText).toHaveBeenCalledWith("标题", 20, 25);
+  expect(native.invoke).toHaveBeenCalledWith(
+    "commit_annotations",
+    expect.objectContaining({ document: { operations: [changed, untouched] } }),
+  );
+  await act(async () => button("撤销标注").click());
+  expect(currentAnnotations(editor.current!.history())).toEqual([
+    original,
+    untouched,
+  ]);
 });
 
 it("opens a focused step description by default and commits each number and text together", async () => {

@@ -1,5 +1,8 @@
 //! Validate full-resolution annotation output before replacing the current preview.
-use crate::{capture::CapturedImage, output::decode_preview_reserved};
+use crate::{
+    annotation_preferences::valid_hex_color, capture::CapturedImage,
+    output::decode_preview_reserved,
+};
 
 pub trait AnnotationEngine {
     fn render(&self, original: &CapturedImage) -> Result<CapturedImage, String>;
@@ -93,6 +96,8 @@ pub struct Annotation {
     font_size: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     font_style: Option<FontStyle>,
+    #[serde(default, skip_serializing_if = "TextAppearance::is_empty")]
+    text_appearance: TextAppearance,
     text: String,
     block_size: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -101,6 +106,45 @@ pub struct Annotation {
     step_number: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     step_style: Option<StepStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    points: Option<Vec<AnnotationPoint>>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextAppearance {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    background: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outline: Option<TextOutline>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct TextOutline {
+    color: String,
+    width: u8,
+}
+
+impl TextAppearance {
+    pub fn is_empty(&self) -> bool {
+        self.background.is_none() && self.outline.is_none()
+    }
+
+    pub fn valid(&self) -> bool {
+        self.background.as_deref().is_none_or(valid_hex_color)
+            && self.outline.as_ref().is_none_or(|outline| {
+                valid_hex_color(&outline.color) && (1..=12).contains(&outline.width)
+            })
+    }
+
+    fn color_capacity(&self) -> usize {
+        self.background.as_ref().map_or(0, String::capacity)
+            + self
+                .outline
+                .as_ref()
+                .map_or(0, |value| value.color.capacity())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -145,12 +189,14 @@ enum MaskShape {
     Ellipse,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct AnnotationPoint {
     x: f64,
     y: f64,
 }
+
+const MAX_STROKE_POINTS: usize = 256;
 
 impl AnnotationDocument {
     pub fn memory_bytes(&self) -> u64 {
@@ -162,7 +208,11 @@ impl AnnotationDocument {
                     (op.tool.capacity()
                         + op.color.capacity()
                         + op.font_family.capacity()
-                        + op.text.capacity()) as u64
+                        + op.text.capacity()
+                        + op.text_appearance.color_capacity()
+                        + op.points.as_ref().map_or(0, |points| {
+                            points.capacity() * std::mem::size_of::<AnnotationPoint>()
+                        })) as u64
                 })
                 .sum::<u64>()
     }
@@ -170,37 +220,70 @@ impl AnnotationDocument {
     pub fn validate(&self, width: u32, height: u32) -> Result<(), String> {
         let bounded =
             |number: f64, min: f64, max: f64| number.is_finite() && number >= min && number <= max;
+        let valid_point = |point: &AnnotationPoint| {
+            bounded(point.x, 0.0, f64::from(width)) && bounded(point.y, 0.0, f64::from(height))
+        };
         if self.operations.len() > 100 || self.memory_bytes() > 512 * 1024 {
             return Err("标注文档超出限制。".into());
         }
         for operation in &self.operations {
-            let valid_step = if operation.tool == "step" {
+            let tool = operation.tool.as_str();
+            let valid_step = if tool == "step" {
                 matches!(operation.step_number, Some(1..=3999)) && operation.step_style.is_some()
             } else {
                 operation.step_number.is_none() && operation.step_style.is_none()
             };
+            let valid_path = if matches!(tool, "pencil" | "highlighter" | "polyline" | "eraser") {
+                let min = if tool == "polyline" { 2 } else { 1 };
+                operation.points.as_ref().is_some_and(|points| {
+                    (min..=MAX_STROKE_POINTS).contains(&points.len())
+                        && points.first() == Some(&operation.start)
+                        && points.last() == Some(&operation.end)
+                        && points.iter().all(valid_point)
+                })
+            } else {
+                operation.points.is_none()
+            };
             if !matches!(
-                operation.tool.as_str(),
-                "text" | "step" | "line" | "arrow" | "rectangle" | "ellipse" | "mosaic" | "blur"
-            ) || [&operation.start, &operation.end].iter().any(|point| {
-                !bounded(point.x, 0.0, f64::from(width))
-                    || !bounded(point.y, 0.0, f64::from(height))
-            }) || !bounded(operation.line_width, 1.0, 64.0)
+                tool,
+                "text"
+                    | "step"
+                    | "line"
+                    | "arrow"
+                    | "doubleArrow"
+                    | "rectangle"
+                    | "roundedRectangle"
+                    | "ellipse"
+                    | "mosaic"
+                    | "blur"
+                    | "pencil"
+                    | "highlighter"
+                    | "polyline"
+                    | "eraser"
+            ) || !valid_point(&operation.start)
+                || !valid_point(&operation.end)
+                || !bounded(operation.line_width, 1.0, 64.0)
                 || !bounded(operation.font_size, 8.0, 256.0)
                 || !bounded(operation.block_size, 2.0, 128.0)
                 || operation.font_family.chars().count() > 80
                 || operation.text.chars().count() > 2000
+                || !operation.text_appearance.valid()
+                || (tool != "text" && !operation.text_appearance.is_empty())
                 || !valid_step
+                || !valid_path
                 || (!operation.line_style.is_solid()
                     && !matches!(
-                        operation.tool.as_str(),
-                        "line" | "arrow" | "rectangle" | "ellipse"
+                        tool,
+                        "line"
+                            | "arrow"
+                            | "doubleArrow"
+                            | "rectangle"
+                            | "roundedRectangle"
+                            | "ellipse"
+                            | "pencil"
+                            | "polyline"
                     ))
-                || operation.color.len() != 7
-                || !operation.color.starts_with('#')
-                || !operation.color[1..]
-                    .bytes()
-                    .all(|byte| byte.is_ascii_hexdigit())
+                || !valid_hex_color(&operation.color)
             {
                 return Err("标注文档参数无效。".into());
             }
@@ -217,6 +300,81 @@ mod document_tests {
     }
 
     #[test]
+    fn text_appearance_is_optional_and_limited_to_valid_text_operations() {
+        let mut document = serde_json::to_value(document()).unwrap();
+        assert!(document["operations"][0].get("textAppearance").is_none());
+        document["operations"][0]["textAppearance"] = serde_json::json!({
+            "background": "#ffffff",
+            "outline": { "color": "#222222", "width": 3 },
+        });
+        let parsed: AnnotationDocument = serde_json::from_value(document.clone()).unwrap();
+        assert!(parsed.validate(200, 100).is_ok());
+        assert_eq!(serde_json::to_value(parsed).unwrap(), document);
+
+        for (field, invalid) in [
+            ("tool", serde_json::json!("rectangle")),
+            (
+                "textAppearance",
+                serde_json::json!({ "background": "url(https://example.com)" }),
+            ),
+            (
+                "textAppearance",
+                serde_json::json!({ "outline": { "color": "#222222", "width": 13 } }),
+            ),
+        ] {
+            let mut rejected = document.clone();
+            rejected["operations"][0][field] = invalid;
+            let parsed: AnnotationDocument = serde_json::from_value(rejected).unwrap();
+            assert!(parsed.validate(200, 100).is_err());
+        }
+    }
+
+    #[test]
+    fn validates_bounded_source_paths_and_preserves_legacy_documents() {
+        let legacy = serde_json::to_value(document()).unwrap();
+        assert!(legacy["operations"][0].get("points").is_none());
+        let mut json = legacy.clone();
+        let operation = &mut json["operations"][0];
+        operation["tool"] = "pencil".into();
+        operation["points"] = serde_json::json!([
+            { "x": 2.0, "y": 3.0 },
+            { "x": 20.0, "y": 10.0 },
+            { "x": 2.0, "y": 3.0 }
+        ]);
+        let mut valid: AnnotationDocument = serde_json::from_value(json.clone()).unwrap();
+        let with_points = valid.memory_bytes();
+        let points = valid.operations[0].points.take().unwrap();
+        assert_eq!(
+            with_points - valid.memory_bytes(),
+            (points.capacity() * std::mem::size_of::<AnnotationPoint>()) as u64
+        );
+        valid.operations[0].points = Some(points);
+        valid.validate(200, 100).unwrap();
+        assert_eq!(serde_json::to_value(valid).unwrap(), json);
+
+        for tool in ["pencil", "highlighter", "eraser", "polyline", "text"] {
+            json["operations"][0]["tool"] = tool.into();
+            let valid: AnnotationDocument = serde_json::from_value(json.clone()).unwrap();
+            assert_eq!(valid.validate(200, 100).is_ok(), tool != "text");
+        }
+        json["operations"][0]["tool"] = "polyline".into();
+        let mut invalid: AnnotationDocument = serde_json::from_value(json).unwrap();
+        let points = invalid.operations[0].points.as_mut().unwrap();
+        points[1].x = 201.0;
+        assert!(invalid.validate(200, 100).is_err());
+        let points = invalid.operations[0].points.as_mut().unwrap();
+        points[1].x = 20.0;
+        points[2].x = 3.0;
+        assert!(invalid.validate(200, 100).is_err());
+        let points = invalid.operations[0].points.as_mut().unwrap();
+        points.truncate(1);
+        assert!(invalid.validate(200, 100).is_err());
+        let points = invalid.operations[0].points.as_mut().unwrap();
+        points.resize(MAX_STROKE_POINTS + 1, AnnotationPoint { x: 2.0, y: 3.0 });
+        assert!(invalid.validate(200, 100).is_err());
+    }
+
+    #[test]
     fn validates_dashes_only_for_shape_annotations() {
         let mut json = serde_json::to_value(document()).unwrap();
         json["operations"][0]["tool"] = "line".into();
@@ -226,7 +384,16 @@ mod document_tests {
         assert_eq!(serde_json::to_value(legacy).unwrap(), json);
 
         json["operations"][0]["lineStyle"] = "dashed".into();
-        for tool in ["line", "arrow", "rectangle", "ellipse", "text", "mosaic"] {
+        for tool in [
+            "line",
+            "arrow",
+            "doubleArrow",
+            "rectangle",
+            "roundedRectangle",
+            "ellipse",
+            "text",
+            "mosaic",
+        ] {
             json["operations"][0]["tool"] = tool.into();
             let document: AnnotationDocument = serde_json::from_value(json.clone()).unwrap();
             assert_eq!(

@@ -32,6 +32,7 @@ export function AnnotationColorPicker({
   disabled,
   nativeColorPicker,
   bounds,
+  withinTextAppearance = false,
   onChange,
 }: {
   label: string;
@@ -39,6 +40,7 @@ export function AnnotationColorPicker({
   disabled: boolean;
   nativeColorPicker: boolean;
   bounds?: ColorPickerBounds;
+  withinTextAppearance?: boolean;
   onChange: (color: string) => void;
 }) {
   const [portalHost, setPortalHost] = useState<Element | null>(null);
@@ -200,6 +202,9 @@ export function AnnotationColorPicker({
         createPortal(
           <div
             className="annotation-color-picker"
+            data-annotation-text-appearance={
+              withinTextAppearance ? "" : undefined
+            }
             id={id}
             ref={popup}
             role="dialog"

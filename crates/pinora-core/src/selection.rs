@@ -156,8 +156,14 @@ pub enum CaptureAction {
     Shape,
     Line,
     Arrow,
+    DoubleArrow,
     Rectangle,
+    RoundedRectangle,
     Ellipse,
+    Pencil,
+    Highlighter,
+    Polyline,
+    Eraser,
     #[serde(rename = "text-normal")]
     TextNormal,
     #[serde(rename = "text-bold")]
