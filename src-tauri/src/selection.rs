@@ -18,7 +18,7 @@ use pinora_core::{
     },
     window::EditorLayout,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     WindowEvent,
@@ -107,6 +107,7 @@ pub fn prepare(
             },
             displays: backgrounds,
             initial_cursor: Point { x, y },
+            previous_region: None,
             windows,
             element_windows,
         },
@@ -445,6 +446,38 @@ fn selection_window(window: &WebviewWindow) -> Result<(), String> {
     } else {
         Err("Selection window required".into())
     }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SelectionColorFormat {
+    Hex,
+    Rgb,
+}
+
+#[tauri::command]
+pub async fn selection_copy_color(
+    window: WebviewWindow,
+    session_id: u32,
+    rgb: [u8; 3],
+    format: SelectionColorFormat,
+) -> Result<(), String> {
+    selection_window(&window)?;
+    let app = window.app_handle().clone();
+    let broker = window.state::<CaptureState>().selection.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let [red, green, blue] = rgb;
+        let text = match format {
+            SelectionColorFormat::Hex => format!("#{red:02X}{green:02X}{blue:02X}"),
+            SelectionColorFormat::Rgb => format!("rgb({red}, {green}, {blue})"),
+        };
+        // Selection completion cannot interleave with a verified clipboard write.
+        broker.with_ready_session(session_id, || {
+            crate::output::copy_output_text(&app, None, &text)
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[derive(Serialize)]

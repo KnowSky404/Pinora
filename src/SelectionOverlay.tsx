@@ -22,6 +22,17 @@ import {
 } from "./captureActions";
 import { AnnotationMenu } from "./AnnotationMenu";
 import { IconButton } from "./IconButton";
+import { SelectionGeometryDialog } from "./SelectionGeometryDialog";
+import {
+  SelectionMagnifier,
+  formatColor,
+  magnifierTileSize,
+  moveFrozenProbe,
+  readFrozenPixel,
+  type ColorFormat,
+  type FrozenImage,
+  type PixelColor,
+} from "./SelectionMagnifier";
 import {
   AnnotationToolbarButtons,
   CaptureToolbar,
@@ -56,6 +67,9 @@ interface Props {
   displays: DesktopRect[];
   windows?: DesktopRect[];
   initialCursor: Point;
+  previousRegion?: DesktopRect;
+  frozenImageAt?: (point: Point) => FrozenImage | undefined;
+  onCopyColor?: (color: PixelColor, format: ColorFormat) => Promise<void>;
   detectElements?: (point: Point) => Promise<DesktopRect[]>;
   getToolbarLayout?: (area: DesktopRect) => Promise<ImageLayout>;
   toolbarLayoutReady?: boolean;
@@ -226,6 +240,9 @@ export function SelectionOverlay({
   displays,
   windows = [],
   initialCursor,
+  previousRegion,
+  frozenImageAt,
+  onCopyColor,
   detectElements,
   getToolbarLayout,
   toolbarLayoutReady = true,
@@ -243,8 +260,19 @@ export function SelectionOverlay({
 }: Props) {
   const surface = useRef<HTMLDivElement>(null);
   const [textToolsOpen, setTextToolsOpen] = useState(false);
+  const [geometry, setGeometry] = useState<{
+    initial: DesktopRect;
+    display: DesktopRect;
+  }>();
+  const [magnifying, setMagnifying] = useState(false);
+  const [guides, setGuides] = useState(false);
+  const [colorFormat, setColorFormat] = useState<ColorFormat>("hex");
+  const [colorFeedback, setColorFeedback] = useState("");
+  const copyPending = useRef(false);
+  const clipboardCanvas = useRef<HTMLCanvasElement | null>(null);
   const [state, setState] = useState(() => ({
     cursor: clamp(initialCursor, desktop),
+    probe: initialCursor,
     anchor: null as Point | null,
     dragging: false,
     adjusting: false,
@@ -337,6 +365,8 @@ export function SelectionOverlay({
     pixelRatio !== undefined,
   );
   const cssScale = pixelRatio ?? 1;
+  const magnifiedImage =
+    magnifying && !locked && !dimmed ? frozenImageAt?.(state.probe) : undefined;
   const handoffTool = handoffAction
     ? captureAnnotationStart(handoffAction, annotationPreferences)
     : undefined;
@@ -615,8 +645,54 @@ export function SelectionOverlay({
       desktop,
     );
     if (!containsPixels(rect(start, end), displays)) return false;
-    update({ anchor: start, cursor: end, dragging: false, adjusting: true });
+    update({
+      ...current.current,
+      anchor: start,
+      cursor: end,
+      dragging: false,
+      adjusting: true,
+    });
     return true;
+  }
+
+  function resizeArea(area: DesktopRect, direction: Point, shrink: boolean) {
+    const axis = direction.x ? "x" : "y";
+    const size = direction.x ? "width" : "height";
+    const nearEdge = direction[axis] < 0;
+    const delta = shrink ? -1 : 1;
+    const resized = { ...area, [size]: area[size] + delta };
+    if (nearEdge) resized[axis] -= delta;
+    if (
+      resized.x >= desktop.x &&
+      resized.y >= desktop.y &&
+      resized.x + resized.width <= desktop.x + desktop.width &&
+      resized.y + resized.height <= desktop.y + desktop.height &&
+      containsPixels(resized, displays)
+    )
+      selectCandidate(resized);
+  }
+
+  async function copyColor() {
+    if (!onCopyColor || copyPending.current) return;
+    const point = current.current.probe;
+    const source = frozenImageAt?.(point);
+    if (!source) return;
+    if (!clipboardCanvas.current) {
+      clipboardCanvas.current = document.createElement("canvas");
+      clipboardCanvas.current.width = magnifierTileSize;
+      clipboardCanvas.current.height = magnifierTileSize;
+    }
+    const color = readFrozenPixel(clipboardCanvas.current, source, point);
+    if (!color) return;
+    copyPending.current = true;
+    try {
+      await onCopyColor(color, colorFormat);
+      setColorFeedback(`已复制 ${formatColor(color, colorFormat)}`);
+    } catch (cause) {
+      setColorFeedback(String(cause));
+    } finally {
+      copyPending.current = false;
+    }
   }
 
   function moveArea(area: DesktopRect, delta: Point, keyboard = false) {
@@ -740,6 +816,43 @@ export function SelectionOverlay({
     }
   }
 
+  function selectedArea() {
+    const { adjusting, anchor, cursor } = current.current;
+    return adjusting && anchor ? rect(anchor, cursor) : undefined;
+  }
+
+  function probeDisplay() {
+    return (
+      displays
+        .slice()
+        .reverse()
+        .find((bounds) => contains(bounds, current.current.probe)) ??
+      helpDisplay
+    );
+  }
+
+  function selectFullScreen() {
+    const display = probeDisplay();
+    const selected = selectedArea();
+    selectCandidate(
+      selected && sameRect(selected, display) ? desktop : display,
+    );
+  }
+
+  function openGeometry() {
+    const display = probeDisplay();
+    setTextToolsOpen(false);
+    surface.current?.focus({ preventScroll: true });
+    setGeometry({ initial: selectedArea() ?? display, display });
+  }
+
+  function toggleMagnifier() {
+    setMagnifying((open) => !open);
+    setColorFeedback("");
+    update(current.current);
+    surface.current?.focus({ preventScroll: true });
+  }
+
   function reselect() {
     setTextToolsOpen(false);
     adjustment.current = null;
@@ -763,7 +876,7 @@ export function SelectionOverlay({
     };
   }
 
-  return (
+  const overlay = (
     <div
       ref={surface}
       className="selection-overlay"
@@ -806,7 +919,7 @@ export function SelectionOverlay({
             target?.matches(".selection-tiny-move")
           ) {
             adjustment.current = { pointer: point, area, edge };
-            update({ ...active, dragging: true });
+            update({ ...active, probe: rawPoint, dragging: true });
             return;
           }
         }
@@ -814,7 +927,9 @@ export function SelectionOverlay({
           event.altKey || skipWindows ? undefined : candidateAt(point);
         setElements(null);
         update({
+          ...active,
           cursor: point,
+          probe: rawPoint,
           anchor: point,
           dragging: true,
           adjusting: false,
@@ -828,18 +943,21 @@ export function SelectionOverlay({
         )
           return;
         if (keyboardCursorVisible) setKeyboardCursor(false);
-        if (
+        const rawPoint = fromPointer(event);
+        const preserveSelection =
           !active.dragging &&
           active.anchor &&
-          (active.adjusting || !keyboardAnchor.current)
-        )
-          return;
-        skipDetection(event.altKey);
-        const point = clamp(fromPointer(event), desktop);
+          (active.adjusting || !keyboardAnchor.current);
+        if (!preserveSelection) skipDetection(event.altKey);
+        const point = clamp(rawPoint, desktop);
         const origin = adjustment.current;
-        current.current = origin
+        const next = origin
           ? adjustArea(origin, point)
-          : { ...active, cursor: point };
+          : preserveSelection
+            ? active
+            : { ...active, cursor: point };
+        current.current = { ...next, probe: rawPoint };
+        if (preserveSelection && !magnifying && !guides) return;
         if (pointerFrame.current === undefined) {
           pointerFrame.current = requestAnimationFrame(() => {
             pointerFrame.current = undefined;
@@ -856,11 +974,16 @@ export function SelectionOverlay({
         )
           return;
         dragPointer.current = null;
-        const end = clamp(fromPointer(event), desktop);
+        const rawPoint = fromPointer(event);
+        const end = clamp(rawPoint, desktop);
         const origin = adjustment.current;
         adjustment.current = null;
         if (origin) {
-          update({ ...adjustArea(origin, end), dragging: false });
+          update({
+            ...adjustArea(origin, end),
+            probe: rawPoint,
+            dragging: false,
+          });
           return;
         }
         const start = current.current.anchor!;
@@ -873,7 +996,9 @@ export function SelectionOverlay({
           return;
         const adjusting = containsPixels(rect(start, end), displays);
         update({
+          ...current.current,
           cursor: end,
+          probe: rawPoint,
           anchor: clicked || (redrawing.current && !adjusting) ? null : start,
           dragging: false,
           adjusting,
@@ -913,10 +1038,25 @@ export function SelectionOverlay({
         )
           changeLevel(event.deltaY < 0 ? 1 : -1);
       }}
+      onContextMenu={(event) => {
+        if (
+          locked ||
+          event.defaultPrevented ||
+          (event.target instanceof Element &&
+            event.target.closest(
+              ".selection-toolbar, .selection-scroll-controls, .selection-adjustments",
+            ))
+        )
+          return;
+        event.preventDefault();
+        if (current.current.adjusting && !current.current.dragging) reselect();
+        else cancel();
+      }}
       onKeyUp={(event) => skipDetection(event.altKey)}
       onKeyDown={(event) => {
         if (
           event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
           locked ||
           (current.current.dragging && event.key !== "Escape")
         )
@@ -937,6 +1077,9 @@ export function SelectionOverlay({
         )
           return;
         skipDetection(event.altKey);
+        const command = (event.ctrlKey || event.metaKey) && !event.altKey;
+        const plain = !event.altKey && !event.ctrlKey && !event.metaKey;
+        const key = event.key.toLowerCase();
         const step = event.shiftKey ? 10 : 1;
         const delta: Record<string, Point> = {
           ArrowLeft: { x: -step, y: 0 },
@@ -945,7 +1088,42 @@ export function SelectionOverlay({
           ArrowDown: { x: 0, y: step },
         };
         const move = delta[event.key];
-        if (
+        if (!scrollOnly && command && key === "a" && !event.shiftKey) {
+          event.preventDefault();
+          if (!event.repeat) selectFullScreen();
+        } else if (!scrollOnly && plain && key === "r" && previousRegion) {
+          event.preventDefault();
+          if (!event.repeat) selectCandidate(previousRegion);
+        } else if (!scrollOnly && plain && key === "d" && !event.shiftKey) {
+          event.preventDefault();
+          if (!event.repeat) openGeometry();
+        } else if (
+          !scrollOnly &&
+          command &&
+          !event.shiftKey &&
+          (key === "t" || key === "s")
+        ) {
+          event.preventDefault();
+          if (!event.repeat) confirm(key === "t" ? "pin" : "save");
+        } else if (plain && !event.shiftKey && key === "m" && frozenImageAt) {
+          event.preventDefault();
+          if (!event.repeat) toggleMagnifier();
+        } else if (plain && !event.shiftKey && key === "g") {
+          event.preventDefault();
+          if (!event.repeat) {
+            setGuides((visible) => !visible);
+            update(current.current);
+          }
+        } else if (plain && !event.shiftKey && key === "h" && magnifying) {
+          event.preventDefault();
+          if (!event.repeat) {
+            setColorFormat((format) => (format === "hex" ? "rgb" : "hex"));
+            setColorFeedback("");
+          }
+        } else if (plain && !event.shiftKey && key === "c" && magnifying) {
+          event.preventDefault();
+          if (!event.repeat) void copyColor();
+        } else if (
           (event.key === "1" || event.key === "2") &&
           !event.altKey &&
           !event.ctrlKey &&
@@ -958,20 +1136,37 @@ export function SelectionOverlay({
         } else if (move) {
           event.preventDefault();
           const active = current.current;
+          if (magnifying && event.altKey && !event.ctrlKey && !event.metaKey) {
+            const image = frozenImageAt?.(active.probe);
+            if (image) {
+              update({
+                ...active,
+                probe: moveFrozenProbe(image, active.probe, {
+                  x: Math.sign(move.x),
+                  y: Math.sign(move.y),
+                }),
+              });
+            }
+            return;
+          }
           if (active.adjusting && active.anchor) {
-            update(moveArea(rect(active.anchor, active.cursor), move, true));
+            const area = rect(active.anchor, active.cursor);
+            if (command) resizeArea(area, move, event.shiftKey);
+            else update(moveArea(area, move, true));
             return;
           }
           setKeyboardCursor(true);
+          const cursor = clamp(
+            {
+              x: active.cursor.x + move.x,
+              y: active.cursor.y + move.y,
+            },
+            desktop,
+          );
           update({
             ...active,
-            cursor: clamp(
-              {
-                x: current.current.cursor.x + move.x,
-                y: current.current.cursor.y + move.y,
-              },
-              desktop,
-            ),
+            cursor,
+            probe: cursor,
           });
         } else if (event.key === " " && !current.current.anchor) {
           event.preventDefault();
@@ -1029,6 +1224,18 @@ export function SelectionOverlay({
           }
         />
       </svg>
+      {guides && !locked && !dimmed && (
+        <div
+          className="selection-guides"
+          aria-hidden="true"
+          style={
+            {
+              "--guide-x": `${((state.probe.x - desktop.x) / desktop.width) * 100}%`,
+              "--guide-y": `${((state.probe.y - desktop.y) / desktop.height) * 100}%`,
+            } as CSSProperties
+          }
+        />
+      )}
       <div
         id="selection-help"
         hidden={locked}
@@ -1051,6 +1258,18 @@ export function SelectionOverlay({
         {scrollOnly && state.adjusting && scrollCaptureUnavailable && (
           <p className="selection-error">{scrollCaptureUnavailable}</p>
         )}
+        {!scrollOnly && !state.adjusting && (
+          <div>
+            Ctrl/⌘+A 选屏 · D 精确选区{previousRegion && " · R 上次选区"}· G
+            参考线
+          </div>
+        )}
+        {!scrollOnly && state.adjusting && (
+          <div>
+            Ctrl/⌘+方向键扩边；加 Shift 缩边。Ctrl/⌘+S 保存 · Ctrl/⌘+T 贴图
+            {" · G 参考线"}
+          </div>
+        )}
         {error && (
           <p className="selection-error" role="alert">
             {error}
@@ -1058,21 +1277,39 @@ export function SelectionOverlay({
         )}
         {!state.dragging &&
           !locked &&
-          (scrollOnly ? !scrollControlsLayout : state.adjusting) && (
+          (!scrollOnly || !scrollControlsLayout) && (
             <div
               className="selection-adjustments"
               role="group"
               aria-label="调整选区"
               onPointerDown={(event) => event.stopPropagation()}
             >
-              {(state.adjusting || !scrollOnly) && (
+              {!scrollOnly && (
+                <button type="button" onClick={openGeometry} title="D">
+                  精确选区
+                </button>
+              )}
+              {frozenImageAt && (
+                <button
+                  type="button"
+                  onClick={toggleMagnifier}
+                  aria-pressed={magnifying}
+                  aria-keyshortcuts="M"
+                  title="M"
+                >
+                  像素放大镜
+                </button>
+              )}
+              {state.adjusting && (
                 <button type="button" aria-label="重选" onClick={reselect}>
                   重选
                 </button>
               )}
-              <button type="button" aria-label="取消" onClick={cancel}>
-                取消
-              </button>
+              {(state.adjusting || scrollOnly) && (
+                <button type="button" aria-label="取消" onClick={cancel}>
+                  取消
+                </button>
+              )}
             </div>
           )}
       </div>
@@ -1257,6 +1494,11 @@ export function SelectionOverlay({
                 <AnnotationMenu
                   menu={menu}
                   preferences={menuPreferences}
+                  shape={
+                    handoffTool?.tool === "eraser"
+                      ? "eraser"
+                      : menuPreferences.shape
+                  }
                   effect={handoffTool?.tool === "blur" ? "blur" : undefined}
                   disabled={state.dragging}
                   colorPickerBounds={
@@ -1292,6 +1534,15 @@ export function SelectionOverlay({
           +
         </div>
       )}
+      {magnifiedImage && (
+        <SelectionMagnifier
+          image={magnifiedImage}
+          desktop={desktop}
+          point={state.probe}
+          format={colorFormat}
+          copyFeedback={colorFeedback}
+        />
+      )}
       <div
         className="selection-status"
         hidden={locked}
@@ -1313,5 +1564,23 @@ export function SelectionOverlay({
           : ""}
       </div>
     </div>
+  );
+  return (
+    <>
+      {overlay}
+      {geometry && !locked && !dimmed && (
+        <SelectionGeometryDialog
+          {...geometry}
+          desktop={desktop}
+          physicalPixels={pixelRatio !== undefined}
+          onApply={(area) => {
+            if (!selectCandidate(area)) return false;
+            setGeometry(undefined);
+            return true;
+          }}
+          onDismiss={() => setGeometry(undefined)}
+        />
+      )}
+    </>
   );
 }

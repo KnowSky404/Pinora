@@ -4,6 +4,7 @@
   "windows": ["selection"],
   "permissions": [
     "allow-selection-init",
+    "allow-selection-copy-color",
     "allow-selection-elements",
     "allow-selection-toolbar-layout",
     "allow-selection-ready",
