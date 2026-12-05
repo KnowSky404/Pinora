@@ -2,6 +2,7 @@ mod annotations;
 mod app_profile;
 mod diagnostics;
 mod image_host;
+mod image_import;
 mod image_window;
 mod lifecycle;
 mod login_startup;
@@ -24,7 +25,10 @@ use std::sync::{
 };
 
 use pinora_core::{
-    capture::{capture_snapshots_checked, verify_display_layout, CaptureSource, CapturedImage},
+    capture::{
+        capture_snapshots_checked, same_display_layout, verify_display_layout, CaptureSource,
+        CapturedImage, Display,
+    },
     composition::compose_snapshots,
     output::{encode_capture_png, encode_preview_png},
     selection::{CaptureAction, Rect, SelectionBroker},
@@ -79,6 +83,13 @@ struct CaptureState {
     revision: Arc<AtomicU64>,
     failed_copy: Mutex<Option<(u64, Weak<CapturedImage>)>>,
     selection_bytes: AtomicU64,
+    previous_region: Mutex<Option<PreviousRegion>>,
+}
+
+struct PreviousRegion {
+    session_token: u64,
+    displays: Vec<Display>,
+    bounds: Rect,
 }
 
 impl CaptureState {
@@ -272,8 +283,19 @@ async fn run_capture_region(
         let (displays, snapshots, session_token) =
             capture_snapshots_checked(&platform::NativeCapture, None, retained)?;
         diagnostics::record("capture.snapshot.end");
-        let (info, background_bytes) =
+        let (mut info, background_bytes) =
             selection::prepare(&displays, &snapshots, retained, scroll_only)?;
+        if !scroll_only {
+            if let Ok(previous) = capture_state.previous_region.lock() {
+                info.previous_region = previous
+                    .as_ref()
+                    .filter(|region| {
+                        region.session_token == session_token
+                            && same_display_layout(&region.displays, &displays)
+                    })
+                    .map(|region| region.bounds);
+            }
+        }
         diagnostics::record("capture.background.end");
         let Some(mut chosen) = selection::choose(&app, &selection, info, background_bytes)? else {
             trace.finish("capture.cancelled");
@@ -413,6 +435,15 @@ async fn run_capture_region(
                 return Err(error);
             }
         };
+        if let Some(bounds) = bounds {
+            if let Ok(mut previous) = capture_state.previous_region.lock() {
+                *previous = Some(PreviousRegion {
+                    session_token,
+                    displays,
+                    bounds,
+                });
+            }
+        }
         drop(previous);
         capture_state
             .annotations_editing
@@ -627,6 +658,11 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
+                if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) =
+                    event
+                {
+                    image_import::pin_dropped_files(window.app_handle(), paths.clone());
+                }
                 if let tauri::WindowEvent::Focused(focused) = event {
                     if let Err(error) = lifecycle::main_focus_changed(window, *focused) {
                         let _ = window.emit("pinora://window-error", error);
@@ -656,6 +692,7 @@ pub fn run() {
             ocr::open_ocr,
             ocr::close_ocr,
             ocr::recognize_text,
+            ocr::scan_codes,
             ocr::ocr_choices,
             translation::translation_choices,
             translation::translate_text,
@@ -672,6 +709,10 @@ pub fn run() {
             image_window::set_image_toolbar,
             image_window::pin_preview,
             image_window::pin_clipboard,
+            image_import::pin_image_file,
+            image_window::transform_pin,
+            image_window::set_pin_behavior,
+            image_window::restore_pins,
             image_window::open_preview,
             capture_region,
             start_scroll_capture,
@@ -682,7 +723,9 @@ pub fn run() {
             annotations::commit_annotations,
             output::copy_preview,
             output::save_preview,
+            output::quick_save_preview,
             selection::selection_init,
+            selection::selection_copy_color,
             selection::selection_elements,
             selection::selection_toolbar_layout,
             selection::selection_ready,
@@ -708,6 +751,7 @@ pub fn run() {
             recent::recent_retry,
             recent::recent_thumbnail,
             recent::recent_open,
+            recent::open_whiteboard,
             recent::recent_set_limit,
             recent::recent_remove,
             recent::recent_choose_directory,
