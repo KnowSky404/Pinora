@@ -1,5 +1,14 @@
 # 验证记录
 
+## Snipaste 功能对齐首轮（2026-12-05）
+
+基线 `afcd2a9102faa37df58f7c4e07a0138ae32c8460`。功能范围、回退方法和设备流程见 [对齐规格](specs/snipaste-parity.md)。
+
+- 固定 Bun 1.4.3 和 Rust 1.93.0。前端 Vitest 使用 Node 运行 esbuild，在任务目录外临时覆盖 Bun 的脚本执行配置。Linux Rust 公共逻辑、前端交互、样图识别及分发资源检查涵盖本轮改动。
+- Windows x64 与 macOS Apple Silicon 使用 LLVM 19 在 Linux 上执行锁定依赖的 `cargo check -p pinora --all-targets`。桌面包严格 Clippy 单独报告 `image_host.rs` 中两处基线警告，分别为 `derivable_impls` 和 `needless_return`。
+- 独立复核了文件导入、原生拖放和剪贴板读取。文件在打开的句柄上校验，Unix 使用 `O_NOFOLLOW` 和 `O_NONBLOCK`，Windows 检查最终路径的重解析点属性，避免特殊文件或路径替换误入解码。剪贴板按应用内锁串行读取。
+- Windows/macOS 的真实截图权限、混合缩放、原生对话框、拖放、系统剪贴板和透传恢复仍待设备验收。交叉检查覆盖 Rust 桌面代码及测试目标，尚未生成本轮安装包。
+
 ## v0.5.1 发布准备（2026-11-16）
 
 本次仅同步 package.json、Cargo.toml、tauri.conf.json 和 Cargo.lock 的应用版本为 0.5.1，打包 [PR #20](https://github.com/KnowSky404/Pinora/pull/20) 已合并的识别性能、阶段日志与自动保存降级修复。发布从版本准备合并后的精确源码构建；本地 Windows x64 NSIS 安装器、校验文件、构建报告及 GitHub 下载回读证据保存到独立 artifacts 目录并随 Release 交付。版本一致性、相关前端测试与生产构建在本轮执行；不重新声称 Windows/macOS 真机性能或外部供应方已验收。
