@@ -1859,3 +1859,41 @@ describe("delayed capture", () => {
     );
   });
 });
+
+it("creates an editable transparent whiteboard with explicit dimensions", async () => {
+  desktop.invoke.mockResolvedValue(undefined);
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("新建白板").click());
+  const dialog = container.querySelector<HTMLDialogElement>("dialog[open]")!;
+  dialog.querySelector<HTMLInputElement>('input[name="width"]')!.value = "640";
+  dialog.querySelector<HTMLSelectElement>('select[name="background"]')!.value =
+    "transparent";
+  await act(async () => button("创建并编辑").click());
+  expect(desktop.invoke).toHaveBeenCalledWith("open_whiteboard", {
+    width: 640,
+    height: 600,
+    transparent: true,
+  });
+  expect(container.querySelector("dialog")).toBeNull();
+  expect(button("打开截图操作栏").disabled).toBe(false);
+  expect(desktop.invoke).not.toHaveBeenCalledWith(
+    "capture_region",
+    expect.anything(),
+  );
+  expect(desktop.invoke).not.toHaveBeenCalledWith(
+    "copy_preview",
+    expect.anything(),
+  );
+});
+
+it("opens the native image picker and recovers pins without the tray", async () => {
+  desktop.invoke.mockImplementation((command: string) =>
+    Promise.resolve(command === "restore_pins" ? 2 : undefined),
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("从图片文件贴图").click());
+  expect(desktop.invoke).toHaveBeenCalledWith("pin_image_file");
+  await act(async () => button("恢复贴图").click());
+  expect(desktop.invoke).toHaveBeenCalledWith("restore_pins");
+  expect(container.textContent).toContain("已恢复 2 张贴图。");
+});

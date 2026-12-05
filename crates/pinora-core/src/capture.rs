@@ -214,8 +214,16 @@ pub fn verify_display_layout(
     verify_session(engine, token)?;
     let after = layout(engine)?;
     verify_session(engine, token)?;
-    let unchanged = before.len() == after.len()
-        && before.iter().zip(&after).all(|(a, b)| {
+    if !same_display_layout(before, &after) {
+        return Err("Display layout changed during capture; refresh displays and retry".into());
+    }
+    Ok(())
+}
+
+/// Compares the ordered layouts returned by the capture engine.
+pub fn same_display_layout(before: &[Display], after: &[Display]) -> bool {
+    before.len() == after.len()
+        && before.iter().zip(after).all(|(a, b)| {
             a.id == b.id
                 && a.x == b.x
                 && a.y == b.y
@@ -225,11 +233,7 @@ pub fn verify_display_layout(
                 && a.rotation == b.rotation
                 && a.primary == b.primary
                 && a.coordinate_space == b.coordinate_space
-        });
-    if !unchanged {
-        return Err("Display layout changed during capture; refresh displays and retry".into());
-    }
-    Ok(())
+        })
 }
 
 pub fn validate_image_size(width: u32, height: u32) -> Result<(), &'static str> {

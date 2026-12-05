@@ -82,6 +82,36 @@ const typeText = (text: HTMLTextAreaElement, value: string) =>
     text.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
+it("scans offline without reading OCR profiles and copies literal code text", async () => {
+  const payload = "https://example.test/a?query=%3Ctag%3E";
+  native.invoke
+    .mockResolvedValueOnce(payload)
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValueOnce("");
+  await act(async () =>
+    root.render(
+      createElement(
+        StrictMode,
+        {},
+        createElement(OcrWindow, { barcode: true }),
+      ),
+    ),
+  );
+  expect(native.invoke).toHaveBeenCalledExactlyOnceWith("scan_codes");
+  expect(native.choices).not.toHaveBeenCalled();
+  expect(native.translationChoices).not.toHaveBeenCalled();
+  expect(host.querySelector("select, a")).toBeNull();
+  expect(host.querySelector("textarea")?.value).toBe(payload);
+  await click("复制文字");
+  expect(native.invoke).toHaveBeenLastCalledWith("copy_text", {
+    text: payload,
+  });
+  await click("重新扫描");
+  expect(host.querySelector('[role="status"]')?.textContent).toContain(
+    "未扫描到",
+  );
+});
+
 it("recognizes once on mount and copies edited multiline text from the separate window", async () => {
   native.invoke.mockImplementation(async (command: string) =>
     command === "recognize_text" ? "原生文字\n第二行" : undefined,

@@ -75,6 +75,90 @@
   pointer-events: none;
 }
 
+.selection-magnifier-display {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 4;
+}
+.selection-magnifier {
+  --magnifier-width: min(146px, 100%);
+  --magnifier-height: min(144px, 100%);
+  position: absolute;
+  box-sizing: border-box;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 3px;
+  width: var(--magnifier-width);
+  height: var(--magnifier-height);
+  padding: 6px;
+  overflow: hidden;
+  background: #151719;
+  color: #fff;
+  border: 1px solid #666;
+  border-radius: 7px;
+  box-shadow: 0 2px 8px #0008;
+  font: 12px monospace;
+  white-space: nowrap;
+}
+.selection-magnifier-tile {
+  position: relative;
+  width: 81px;
+  height: 81px;
+  background: #353535;
+}
+.selection-magnifier-tile canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.selection-magnifier-tile::after {
+  content: "";
+  position: absolute;
+  inset: 36px;
+  outline: 1px solid white;
+  box-shadow: 0 0 0 2px black;
+}
+.selection-magnifier-color {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.selection-magnifier-swatch {
+  width: 10px;
+  height: 10px;
+  border: 1px solid #bbb;
+  border-radius: 2px;
+}
+.selection-magnifier-feedback {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.selection-guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.selection-guides::before,
+.selection-guides::after {
+  content: "";
+  position: absolute;
+  filter: drop-shadow(0 0 1px black);
+}
+.selection-guides::before {
+  left: var(--guide-x);
+  inset-block: 0;
+  border-left: 1px dashed rgb(255 255 255 / 85%);
+}
+.selection-guides::after {
+  top: var(--guide-y);
+  inset-inline: 0;
+  border-top: 1px dashed rgb(255 255 255 / 85%);
+}
+
 .selection-mask {
   position: absolute;
   inset: 0;

@@ -95,6 +95,19 @@ async function key(name: string, shiftKey = false, repeat = false) {
   );
 }
 
+async function shortcut(name: string, modifiers: KeyboardEventInit) {
+  await act(async () =>
+    surface.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: name,
+        ...modifiers,
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+}
+
 async function pointer(
   type: string,
   x: number,
@@ -462,6 +475,60 @@ it("keeps keyboard selection across screens and negative coordinates", async () 
   expect(confirm).toHaveBeenCalledExactlyOnceWith(
     { x: -5, y: 1 },
     { x: 5, y: 2 },
+  );
+});
+
+it("selects the active then combined desktop, recalls geometry and adjusts each edge", async () => {
+  await mount();
+  const previousRegion = { x: -8, y: 2, width: 4, height: 4 };
+  await act(async () =>
+    root?.render(createElement(SelectionOverlay, { ...props, previousRegion })),
+  );
+  const status = () => container.querySelector('[role="status"]')?.textContent;
+
+  await shortcut("a", { metaKey: true });
+  expect(status()).toContain("-10, 0；8 × 10");
+  await shortcut("a", { metaKey: true });
+  expect(status()).toContain("-10, 0；20 × 10");
+  await key("r");
+  expect(status()).toContain("-8, 2；4 × 4");
+  await shortcut("ArrowLeft", { ctrlKey: true });
+  await shortcut("ArrowDown", { ctrlKey: true });
+  await shortcut("ArrowUp", { ctrlKey: true, shiftKey: true });
+  expect(status()).toContain("-9, 3；5 × 4");
+  await shortcut("t", { ctrlKey: true });
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -9, y: 3 },
+    { x: -4, y: 7 },
+    "pin",
+  );
+});
+
+it("right click clears a confirmed area before it cancels the capture", async () => {
+  await mount();
+  await shortcut("a", { ctrlKey: true });
+  await pointer("contextmenu", 20, 30, 2);
+  expect(surface.dataset.adjusting).toBe("false");
+  expect(cancel).not.toHaveBeenCalled();
+  await pointer("contextmenu", 20, 30, 2);
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+it("keeps reference lines on the pointer without changing a completed selection", async () => {
+  await mount();
+  await shortcut("a", { ctrlKey: true });
+  await key("g");
+  await pointer("pointermove", 140, 60);
+  await flushPointerFrame();
+  const guides = container.querySelector<HTMLElement>(".selection-guides");
+  expect(guides?.style.getPropertyValue("--guide-x")).toBe("70%");
+  expect(guides?.style.getPropertyValue("--guide-y")).toBe("60%");
+  await key("g");
+  expect(container.querySelector(".selection-guides")).toBeNull();
+  await key("Enter");
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    { x: -10, y: 0 },
+    { x: -2, y: 10 },
   );
 });
 

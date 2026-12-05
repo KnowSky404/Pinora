@@ -7,6 +7,7 @@ import { LoginStartupSettings } from "./LoginStartupSettings";
 import { RemoteOcrSettings } from "./RemoteOcrSettings";
 import { TranslationSettings } from "./TranslationSettings";
 import { RecentImages } from "./RecentImages";
+import { ServiceDialog } from "./ServiceDialog";
 import { APP_VERSION } from "./version";
 import { saveTimestamp } from "./output";
 import {
@@ -34,6 +35,7 @@ export function App() {
   const [working, setWorking] = useState(false);
   const [captureDelay, setCaptureDelay] = useState(0);
   const [countdown, setCountdown] = useState<number>();
+  const [whiteboardOpen, setWhiteboardOpen] = useState(false);
   const countdownTimer = useRef<number>(undefined);
   const busy = working || countdown !== undefined;
   const busyRef = useRef(false);
@@ -458,6 +460,32 @@ export function App() {
             >
               从剪贴板贴图
             </button>
+            <button
+              disabled={!desktop || busy}
+              title="也可将单张图片文件拖入 Pinora 主窗口"
+              onClick={() => void run(() => invoke("pin_image_file"))}
+            >
+              从图片文件贴图
+            </button>
+            <button
+              disabled={!desktop || busy}
+              onClick={() =>
+                void run(async () => {
+                  const count = await invoke<number>("restore_pins");
+                  setMessage(
+                    count ? `已恢复 ${count} 张贴图。` : "没有需要恢复的贴图。",
+                  );
+                })
+              }
+            >
+              恢复贴图
+            </button>
+            <button
+              disabled={!desktop || busy}
+              onClick={() => setWhiteboardOpen(true)}
+            >
+              新建白板
+            </button>
             {hasCapture && (
               <>
                 <button
@@ -490,6 +518,70 @@ export function App() {
             首次使用需要屏幕录制权限。
           </p>
         </section>
+        {whiteboardOpen && (
+          <ServiceDialog
+            title="新建白板"
+            onDismiss={() => setWhiteboardOpen(false)}
+          >
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (busyRef.current) return;
+                const values = new FormData(event.currentTarget);
+                setWhiteboardOpen(false);
+                void run(async () => {
+                  await invoke("open_whiteboard", {
+                    width: Number(values.get("width")),
+                    height: Number(values.get("height")),
+                    transparent: values.get("background") === "transparent",
+                  });
+                  setCopyRetry(undefined);
+                  setHasCapture(true);
+                });
+              }}
+            >
+              <div className="service-fields">
+                <label>
+                  宽度（px）
+                  <input
+                    name="width"
+                    type="number"
+                    min={1}
+                    max={8192}
+                    defaultValue={800}
+                    required
+                  />
+                </label>
+                <label>
+                  高度（px）
+                  <input
+                    name="height"
+                    type="number"
+                    min={1}
+                    max={8192}
+                    defaultValue={600}
+                    required
+                  />
+                </label>
+                <label>
+                  背景
+                  <select name="background" defaultValue="white">
+                    <option value="white">白色</option>
+                    <option value="transparent">透明</option>
+                  </select>
+                </label>
+              </div>
+              <div className="dialog-actions">
+                <button type="button" onClick={() => setWhiteboardOpen(false)}>
+                  取消
+                </button>
+                <button type="submit" className="primary" disabled={busy}>
+                  创建并编辑
+                </button>
+              </div>
+            </form>
+          </ServiceDialog>
+        )}
         {page === "recent" && (
           <RecentImages
             desktop={desktop}

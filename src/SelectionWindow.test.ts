@@ -9,6 +9,110 @@ const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => native);
 vi.mock("@tauri-apps/api/event", () => native);
 
+it("samples the bounded original-pixel tile and copies its chosen notation for the current session", async () => {
+  Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
+    value: true,
+    configurable: true,
+  });
+  HTMLImageElement.prototype.decode = () => Promise.resolve();
+  const originalWidth = vi
+    .spyOn(HTMLImageElement.prototype, "naturalWidth", "get")
+    .mockReturnValue(40);
+  const originalHeight = vi
+    .spyOn(HTMLImageElement.prototype, "naturalHeight", "get")
+    .mockReturnValue(20);
+  const drawImage = vi.fn();
+  const getImageData = vi.fn().mockReturnValue({
+    data: Uint8ClampedArray.of(18, 52, 86, 255),
+  });
+  const context = vi
+    .spyOn(HTMLCanvasElement.prototype, "getContext")
+    .mockReturnValue({
+      clearRect: vi.fn(),
+      drawImage,
+      getImageData,
+    } as unknown as CanvasRenderingContext2D);
+  native.listen.mockResolvedValue(() => {});
+  native.invoke.mockReset();
+  native.invoke.mockImplementation((command: string) => {
+    const desktop = { x: -20, y: 0, width: 20, height: 10 };
+    return Promise.resolve(
+      command === "selection_init"
+        ? {
+            sessionId: 23,
+            desktop,
+            initialCursor: { x: -20, y: 0 },
+            displays: [{ ...desktop, pngBase64: "snapshot" }],
+          }
+        : undefined,
+    );
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(SelectionWindow)));
+    const surface = container.querySelector('[role="dialog"]')!;
+    async function key(value: string, altKey = false) {
+      await act(async () =>
+        surface.dispatchEvent(
+          new KeyboardEvent("keydown", { key: value, altKey, bubbles: true }),
+        ),
+      );
+    }
+    expect(context).not.toHaveBeenCalled();
+    await key("m");
+    expect(
+      container.querySelector('[aria-label="像素放大镜"]')?.textContent,
+    ).toContain("#123456");
+    expect(drawImage).toHaveBeenLastCalledWith(
+      container.querySelector("img"),
+      0,
+      0,
+      5,
+      5,
+      4,
+      4,
+      5,
+      5,
+    );
+    await key("ArrowRight", true);
+    expect(drawImage).toHaveBeenLastCalledWith(
+      container.querySelector("img"),
+      0,
+      0,
+      6,
+      5,
+      3,
+      4,
+      6,
+      5,
+    );
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      "光标 -20, 0",
+    );
+    await key("h");
+    await key("c");
+    expect(native.invoke).toHaveBeenCalledWith("selection_copy_color", {
+      sessionId: 23,
+      rgb: [18, 52, 86],
+      format: "rgb",
+    });
+    expect(getImageData).toHaveBeenCalledWith(4, 4, 1, 1);
+    expect(
+      container.querySelector(".selection-magnifier-feedback")?.textContent,
+    ).toBe("已复制 rgb(18, 52, 86)");
+    await key("m");
+    expect(container.querySelector('[aria-label="像素放大镜"]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    originalWidth.mockRestore();
+    originalHeight.mockRestore();
+    context.mockRestore();
+  }
+});
+
 it("queries elements only after native readiness and isolates late responses across selection sessions", async () => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     value: true,

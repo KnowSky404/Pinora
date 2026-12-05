@@ -14,8 +14,9 @@ use pinora_core::{
     capture::CapturedImage,
     composition::MAX_SESSION_BYTES,
     config::DEFAULT_RECENT_LIMIT,
-    output::decode_captured_pixels,
+    output::{decode_captured_pixels, encode_whiteboard},
     recent::{RecentEntry, RecentStore, RecentTicket},
+    selection::CaptureAction,
 };
 use serde::Serialize;
 use tauri::{App, AppHandle, Emitter, Manager, WebviewWindow};
@@ -1034,6 +1035,82 @@ pub async fn recent_thumbnail(
             .write_to(&mut png, ImageFormat::Png)
             .map_err(|error| error.to_string())?;
         Ok(STANDARD.encode(png.into_inner()))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn open_whiteboard(
+    window: WebviewWindow,
+    width: u32,
+    height: u32,
+    transparent: bool,
+) -> Result<(), String> {
+    main_only(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = window.app_handle();
+        let capture = app.state::<CaptureState>();
+        let recent = app.state::<RecentState>();
+        let gate = recent
+            .capture_gate(&capture.gate)?
+            .ok_or("截图或输出正在进行。")?;
+        if lifecycle::is_quitting(app) {
+            return Err("Pinora 正在退出。".into());
+        }
+        let preview_revision = prepare_replacement_locked(app, &capture, gate, 0)?;
+        let gate = recent.replacement_gate(&capture.gate).inspect_err(|_| {
+            image_window::queue_suspended_editor_restore(app);
+        })?;
+        let _guard = image_window::RestoreSuspendedEditor::new(app, gate, None);
+        capture.check_editor_scroll_idle()?;
+        let _transition = recent.lock_capture_transition()?;
+        if lifecycle::is_quitting(app) {
+            return Err("Pinora 正在退出。".into());
+        }
+        authorize_locked(&capture, &preview_revision, false)?;
+        image_window::check_suspended_archive(app)?;
+        crate::selection::dismiss(app)?;
+        crate::selection::wait_for_clear(app)?;
+        image_window::release_closed_editor(app)?;
+        let image = Arc::new(encode_whiteboard(
+            width,
+            height,
+            transparent,
+            image_window::retained_bytes(app)?,
+        )?);
+        image_window::verify_suspended_archive(app)?;
+        let revision = capture
+            .revision
+            .load(Ordering::Acquire)
+            .checked_add(1)
+            .ok_or("截图序号已耗尽。")?;
+        let previous = capture
+            .preview
+            .lock()
+            .map_err(|_| "Preview state unavailable")?
+            .replace(image.clone());
+        if let Err(error) = image_window::prepare_editor(
+            app,
+            &image,
+            previous.as_ref(),
+            None,
+            Some(CaptureAction::Pencil),
+            None,
+        ) {
+            *capture
+                .preview
+                .lock()
+                .map_err(|_| "Preview state unavailable")? = previous;
+            return Err(error);
+        }
+        drop(previous);
+        capture.annotations_editing.store(false, Ordering::Release);
+        capture.revision.store(revision, Ordering::Release);
+        capture.saved.store(false, Ordering::Release);
+        cleared(app);
+        let _ = app.emit_to("editor", "pinora://preview-changed", ());
+        Ok(())
     })
     .await
     .map_err(|error| error.to_string())?

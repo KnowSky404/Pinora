@@ -113,12 +113,25 @@ fn create_tray(app: &App) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     let open = MenuItem::with_id(app, "pinora-open", "打开主窗口", true, None::<&str>)
         .map_err(|error| error.to_string())?;
+    let hide_pins = MenuItem::with_id(app, "pinora-hide-pins", "隐藏全部贴图", true, None::<&str>)
+        .map_err(|error| error.to_string())?;
+    let restore_pins = MenuItem::with_id(
+        app,
+        "pinora-restore-pins",
+        "恢复贴图显示与交互",
+        true,
+        None::<&str>,
+    )
+    .map_err(|error| error.to_string())?;
     let settings = MenuItem::with_id(app, "pinora-settings", "设置", true, None::<&str>)
         .map_err(|error| error.to_string())?;
     let quit = MenuItem::with_id(app, "pinora-quit", "退出", true, None::<&str>)
         .map_err(|error| error.to_string())?;
-    let menu = Menu::with_items(app, &[&region, &open, &settings, &quit])
-        .map_err(|error| error.to_string())?;
+    let menu = Menu::with_items(
+        app,
+        &[&region, &hide_pins, &restore_pins, &open, &settings, &quit],
+    )
+    .map_err(|error| error.to_string())?;
     let icon = app
         .default_window_icon()
         .cloned()
@@ -129,6 +142,16 @@ fn create_tray(app: &App) -> Result<(), String> {
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "pinora-region" => request_capture(app),
+            "pinora-hide-pins" | "pinora-restore-pins" => {
+                let hide = event.id().as_ref() == "pinora-hide-pins";
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    if let Err(error) = crate::image_window::set_all_pins_hidden(&app, hide) {
+                        let _ = app.emit_to("main", "pinora://window-error", error);
+                        show_main(&app, false);
+                    }
+                });
+            }
             "pinora-open" => show_main(app, false),
             "pinora-settings" => show_main(app, true),
             "pinora-quit" => request_exit(app),

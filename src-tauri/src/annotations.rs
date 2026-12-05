@@ -63,7 +63,7 @@ pub async fn commit_annotations(
         if !window.is_visible().map_err(|error| error.to_string())? {
             return Err("截图窗口已关闭。".into());
         }
-        let original = image_window::image_for(&window)?;
+        let original = image_window::annotation_image_for(&window)?;
         document.validate(original.width, original.height)?;
         // Keep the original, the full-resolution editing canvas and IPC copies within the budget.
         let retained = image_window::retained_bytes(app)?
@@ -90,6 +90,7 @@ pub async fn commit_annotations(
         let decoded = STANDARD
             .decode_slice(&png_base64, &mut png)
             .map_err(|_| "标注 PNG 编码无效。")?;
+        drop(png_base64);
         png.truncate(decoded);
         let edited = Arc::new(validated_png(&original, png, retained)?);
         image_window::replace_annotated_image(&window, edited, document)?;

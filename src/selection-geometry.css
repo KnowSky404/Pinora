@@ -1,0 +1,21 @@
+.selection-geometry-dialog {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  width: 340px;
+  margin: 0;
+  overflow: auto;
+  transform: translate(-50%, -50%);
+}
+
+.selection-geometry-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0 16px;
+}
+
+.selection-geometry-fields label {
+  display: grid;
+  gap: 4px;
+}

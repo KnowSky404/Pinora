@@ -91,6 +91,7 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(executable.read_bytes(), (extracted / "pinora.exe").read_bytes())
         expected = {"pinora.exe", "LICENSE", "COPYRIGHT",
                     "licenses/image-webp-MIT.txt",
+                    "licenses/rxing-APACHE-2.0.txt",
                     "licenses/xcap-APACHE-2.0.txt", "licenses/LICENSE-tauri-nsis"}
         with zipfile.ZipFile(archive) as package:
             self.assertEqual(set(package.namelist()), expected)

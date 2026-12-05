@@ -1,4 +1,8 @@
 //! Image encoding rules; dialogs and destination writes belong to the desktop layer.
+mod quick_save;
+
+pub use quick_save::quick_save;
+
 use std::{
     fs::{self, File},
     io::{Cursor, ErrorKind, Write},
@@ -112,6 +116,26 @@ pub fn encode_preview(
         height,
         png,
     })
+}
+
+/// Create an editor canvas without capturing a display or reading the clipboard.
+pub fn encode_whiteboard(
+    width: u32,
+    height: u32,
+    transparent: bool,
+    retained_bytes: u64,
+) -> Result<CapturedImage, String> {
+    if width > 8192 || height > 8192 {
+        return Err("白板的宽度和高度最多为 8192 像素。".into());
+    }
+    preview_budget(width, height, retained_bytes)?;
+    let len =
+        usize::try_from(u64::from(width) * u64::from(height) * 4).map_err(|_| "白板尺寸无效。")?;
+    let mut rgba = Vec::new();
+    rgba.try_reserve_exact(len)
+        .map_err(|_| "无法分配白板内存。")?;
+    rgba.resize(len, if transparent { 0 } else { 255 });
+    encode_preview(CaptureSource::Desktop, width, height, rgba, retained_bytes)
 }
 
 /// Encode a preview from borrowed pixels; retained bytes exclude the borrowed slice.
@@ -584,6 +608,20 @@ mod tests {
     }
 
     use image::ImageFormat;
+
+    #[test]
+    fn whiteboard_preserves_opaque_white_or_full_transparency() {
+        for (transparent, channel) in [(false, 255), (true, 0)] {
+            let image = encode_whiteboard(3, 2, transparent, 0).unwrap();
+            assert_eq!(
+                decode_captured_pixels(&image.png, 3, 2).unwrap(),
+                [channel; 24]
+            );
+        }
+        assert!(encode_whiteboard(0, 1, false, 0).is_err());
+        assert!(encode_whiteboard(8193, 1, false, 0).is_err());
+        assert!(encode_whiteboard(3, 2, true, MAX_SESSION_BYTES).is_err());
+    }
 
     #[test]
     fn png_keeps_alpha_and_jpeg_flattens_on_white() {

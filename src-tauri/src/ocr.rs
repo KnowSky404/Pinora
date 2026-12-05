@@ -24,6 +24,7 @@ pub(crate) enum TextMode {
     #[default]
     Ocr,
     Translation,
+    Barcode,
 }
 
 impl TextMode {
@@ -31,6 +32,7 @@ impl TextMode {
         match self {
             Self::Ocr => format!("ocr-{id}"),
             Self::Translation => format!("ocr-translation-{id}"),
+            Self::Barcode => format!("barcode-{id}"),
         }
     }
 
@@ -38,6 +40,7 @@ impl TextMode {
         match self {
             Self::Ocr => "Pinora · 识别文字",
             Self::Translation => "Pinora · 翻译",
+            Self::Barcode => "Pinora · 扫描二维码或条码",
         }
     }
 
@@ -48,6 +51,7 @@ impl TextMode {
             }
             (Self::Translation, _) => Ok(Some(OcrChoice::Local)),
             (Self::Ocr, choice) => Ok(choice),
+            (Self::Barcode, _) => Err("请使用本地扫码。".into()),
         }
     }
 }
@@ -600,6 +604,47 @@ pub async fn copy_text(window: WebviewWindow, text: String) -> Result<(), String
         )?;
         pending.copied = true;
         Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn scan_codes(window: WebviewWindow) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = window.app_handle();
+        let capture = app.state::<CaptureState>();
+        let recent = app.state::<crate::recent::RecentState>();
+        let ocr = app.state::<OcrState>();
+        let (_budget, snapshot) = {
+            let gate = recent.replacement_gate(&capture.gate);
+            let session = with_session(&window, |session| {
+                if session.mode != TextMode::Barcode || session.is_closing() {
+                    return Err("扫码窗口不可用。".to_owned());
+                }
+                session.starting = false;
+                Ok(session.clone())
+            })??;
+            let _gate = gate?;
+            check_source(&window, &session)?;
+            if ocr.native_bytes.load(Ordering::Acquire) != 0 {
+                return Err(RECOGNITION_BUSY.into());
+            }
+            let budget = OcrBudget {
+                bytes: &ocr.native_bytes,
+                remote_window: None,
+            };
+            budget.reserve(
+                image_window::retained_bytes(app)?,
+                pinora_core::barcode::working_bytes(&session.snapshot.image)?,
+            )?;
+            (budget, session.snapshot)
+        };
+        let text = pinora_core::barcode::scan(&snapshot.image)?;
+        if session_for(&window)?.is_closing() {
+            return Err("扫码窗口已关闭。".into());
+        }
+        Ok(text)
     })
     .await
     .map_err(|error| error.to_string())?

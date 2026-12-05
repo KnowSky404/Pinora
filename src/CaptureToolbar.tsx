@@ -88,9 +88,11 @@ export function AnnotationToolbarButtons({
 
 export function TextToolsPanel({
   onPick,
+  onScanCodes,
   disabled = false,
 }: {
   onPick: (action: CaptureTextAction) => void;
+  onScanCodes?: () => void;
   disabled?: boolean;
 }) {
   return (
@@ -123,6 +125,11 @@ export function TextToolsPanel({
           >
             翻译
           </button>
+          {onScanCodes && (
+            <button type="button" disabled={disabled} onClick={onScanCodes}>
+              扫描二维码或条码
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -134,6 +141,7 @@ export function CaptureToolbar({
   extraControls,
   extraOutputControls,
   onOutput,
+  onQuickSave,
   onComplete,
   onToggleTextTools,
   textToolsOpen,
@@ -148,6 +156,7 @@ export function CaptureToolbar({
   extraControls?: ReactNode;
   extraOutputControls?: ReactNode;
   onOutput: (action: CaptureOutputAction) => void;
+  onQuickSave?: () => void;
   onComplete: () => void;
   onToggleTextTools: () => void;
   textToolsOpen: boolean;
@@ -190,8 +199,17 @@ export function CaptureToolbar({
         <IconButton
           key={action}
           {...captureActions[action]}
+          {...(action === "save" &&
+            onQuickSave && {
+              title: "保存（Shift+点击快速保存，Ctrl/⌘+Shift+S）",
+              "aria-keyshortcuts": "Control+Shift+S Meta+Shift+S",
+            })}
           disabled={disabled || outputDisabled}
-          onClick={() => onOutput(action)}
+          onClick={(event) => {
+            if (action === "save" && event.shiftKey && onQuickSave)
+              onQuickSave();
+            else onOutput(action);
+          }}
         />
       ))}
       {extraOutputControls}

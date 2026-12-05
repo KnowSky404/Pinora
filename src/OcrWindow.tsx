@@ -75,7 +75,13 @@ function translationRequestChoice(
   return { kind: "local", model: local.model, port: local.port };
 }
 
-export function OcrWindow({ translation = false }: { translation?: boolean }) {
+export function OcrWindow({
+  translation = false,
+  barcode = false,
+}: {
+  translation?: boolean;
+  barcode?: boolean;
+}) {
   const [text, setText] = useState("");
   const [translated, setTranslated] = useState("");
   const [targetLanguage, setTargetLanguage] = useState<TargetLanguage>(
@@ -186,7 +192,13 @@ export function OcrWindow({ translation = false }: { translation?: boolean }) {
         translationRevision.current += 1;
         setTranslated("");
         setText(result);
-        setStatus(result ? "" : "未识别到文字，可放大原始内容后重新截图。");
+        setStatus(
+          result
+            ? ""
+            : barcode
+              ? "未扫描到可识别的二维码或条码。"
+              : "未识别到文字，可放大原始内容后重新截图。",
+        );
       } catch (cause) {
         if (!active()) return;
         setStatus("");
@@ -195,7 +207,7 @@ export function OcrWindow({ translation = false }: { translation?: boolean }) {
         if (active()) setBusy(false);
       }
     },
-    [],
+    [barcode],
   );
 
   useEffect(() => {
@@ -204,6 +216,14 @@ export function OcrWindow({ translation = false }: { translation?: boolean }) {
     let sequence = 0;
     let recognizing = false;
     mounted.current = true;
+    if (barcode) {
+      initialRecognition.current ??= invoke<string>("scan_codes");
+      void applyRecognition(initialRecognition.current, () => active);
+      return () => {
+        active = false;
+        mounted.current = false;
+      };
+    }
     const beginRecognition = (profile?: Profile) => {
       if (recognizing || closing.current) return;
       recognizing = true;
@@ -279,7 +299,7 @@ export function OcrWindow({ translation = false }: { translation?: boolean }) {
       sequence += 1;
       window.removeEventListener("focus", onFocus);
     };
-  }, [applyRecognition, translation, startTranslation]);
+  }, [applyRecognition, barcode, translation, startTranslation]);
 
   function invalidateTranslation() {
     autoTranslate.current = false;
@@ -294,9 +314,11 @@ export function OcrWindow({ translation = false }: { translation?: boolean }) {
     setBusy(true);
     setStatus("正在识别…");
     setError("");
-    const task = invoke<string | null>("recognize_text", {
-      choice: requestChoice(translation ? undefined : selectedProfile),
-    });
+    const task = barcode
+      ? invoke<string>("scan_codes")
+      : invoke<string | null>("recognize_text", {
+          choice: requestChoice(translation ? undefined : selectedProfile),
+        });
     void applyRecognition(task, () => mounted.current);
   }
 
@@ -431,7 +453,8 @@ export function OcrWindow({ translation = false }: { translation?: boolean }) {
     );
   }
 
-  const providerUnavailable = refreshing || !!settingsError || needsNewChoice;
+  const providerUnavailable =
+    !barcode && (refreshing || !!settingsError || needsNewChoice);
   const feedback = error || settingsError;
   return (
     <main className="ocr-window">
@@ -440,7 +463,7 @@ export function OcrWindow({ translation = false }: { translation?: boolean }) {
       >
         {textField(
           "ocr-result",
-          translation ? "原文" : "识别文字结果",
+          translation ? "原文" : barcode ? "扫码结果" : "识别文字结果",
           text,
           setText,
           true,
@@ -483,45 +506,47 @@ export function OcrWindow({ translation = false }: { translation?: boolean }) {
             ))}
           </select>
         )}
-        <select
-          aria-label={translation ? "本次翻译配置" : "本次识别配置"}
-          value={effectiveChoice}
-          disabled={busy || refreshing || !!settingsError}
-          onChange={(event) => {
-            if (translation) invalidateTranslation();
-            setChoice(event.currentTarget.value);
-            setError("");
-          }}
-        >
-          {translation && !effectiveChoice && (
-            <option value="" disabled>
-              选择翻译服务
-            </option>
-          )}
-          {nativeChoice && (
-            <option value={nativeChoice}>
-              Apple 翻译（本机）
-              {defaultChoice === nativeChoice && "（默认）"}
-            </option>
-          )}
-          {localChoice && (
-            <option value={localChoice}>
-              {translation ? `本机模型服务 · ${localModel}` : "本地系统 OCR"}
-              {settings && defaultChoice === localChoice ? "（默认）" : ""}
-            </option>
-          )}
-          {needsNewChoice && (
-            <option value={effectiveChoice} disabled>
-              原配置已变更或不可用，请重新选择
-            </option>
-          )}
-          {profiles?.map((profile) => (
-            <option key={profile.id} value={profileChoice(profile)}>
-              {profile.name}
-              {profile.id === defaultProfile?.id ? "（默认）" : ""}
-            </option>
-          ))}
-        </select>
+        {!barcode && (
+          <select
+            aria-label={translation ? "本次翻译配置" : "本次识别配置"}
+            value={effectiveChoice}
+            disabled={busy || refreshing || !!settingsError}
+            onChange={(event) => {
+              if (translation) invalidateTranslation();
+              setChoice(event.currentTarget.value);
+              setError("");
+            }}
+          >
+            {translation && !effectiveChoice && (
+              <option value="" disabled>
+                选择翻译服务
+              </option>
+            )}
+            {nativeChoice && (
+              <option value={nativeChoice}>
+                Apple 翻译（本机）
+                {defaultChoice === nativeChoice && "（默认）"}
+              </option>
+            )}
+            {localChoice && (
+              <option value={localChoice}>
+                {translation ? `本机模型服务 · ${localModel}` : "本地系统 OCR"}
+                {settings && defaultChoice === localChoice ? "（默认）" : ""}
+              </option>
+            )}
+            {needsNewChoice && (
+              <option value={effectiveChoice} disabled>
+                原配置已变更或不可用，请重新选择
+              </option>
+            )}
+            {profiles?.map((profile) => (
+              <option key={profile.id} value={profileChoice(profile)}>
+                {profile.name}
+                {profile.id === defaultProfile?.id ? "（默认）" : ""}
+              </option>
+            ))}
+          </select>
+        )}
         {translation && (
           <button
             type="button"
@@ -550,7 +575,7 @@ export function OcrWindow({ translation = false }: { translation?: boolean }) {
           disabled={busy || (!translation && providerUnavailable)}
           onClick={recognize}
         >
-          重新识别
+          {barcode ? "重新扫描" : "重新识别"}
         </button>
         <button
           type="button"
