@@ -24,6 +24,7 @@ type CaptureRequest = {
 };
 type RecentRequest = { kind: "recent"; id: string };
 type PreviewRequest = CaptureRequest | RecentRequest;
+const DEFAULT_JPEG_QUALITY = 90;
 
 export function App() {
   const desktop = isTauri();
@@ -51,6 +52,7 @@ export function App() {
   const settingsOpen = page === "shortcuts" || page === "output";
   const [settingsStatus, setSettingsStatus] = useState<SettingsStatus>();
   const [settingsDraft, setSettingsDraft] = useState<EditableSettings>();
+  const jpegQuality = settingsDraft?.jpegQuality ?? DEFAULT_JPEG_QUALITY;
   const [settingsError, setSettingsError] = useState("");
   const [settingsMessage, setSettingsMessage] = useState("");
   const settingsSequence = useRef(0);
@@ -676,6 +678,35 @@ export function App() {
                     </div>
                     <div className="setting-row">
                       <label>
+                        JPG 画质（默认 {DEFAULT_JPEG_QUALITY}）
+                        <input
+                          type="range"
+                          min={1}
+                          max={100}
+                          step={1}
+                          value={jpegQuality}
+                          disabled={busy}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              jpegQuality: event.currentTarget.valueAsNumber,
+                            })
+                          }
+                        />
+                        <span aria-hidden="true">{jpegQuality}</span>
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复 JPG 画质默认设置"
+                        title="恢复 JPG 画质默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["jpegQuality"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <div className="setting-row">
+                      <label>
                         <input
                           type="checkbox"
                           checked={settingsDraft.copyOnComplete}
@@ -885,6 +916,7 @@ export function App() {
                               "annotationDefaultMenu",
                               "stepAutoText",
                               "defaultFormat",
+                              "jpegQuality",
                               "alwaysOnTop",
                               "copyOnComplete",
                               "selectionBorderWidth",

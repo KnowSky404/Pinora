@@ -23,6 +23,7 @@ export interface EditableSettings {
   pinShortcutEnabled: boolean;
   pinShortcut: string;
   defaultFormat: "png" | "jpeg" | "webp";
+  jpegQuality?: number;
   alwaysOnTop: boolean;
   copyOnComplete: boolean;
   stepAutoText: boolean;
