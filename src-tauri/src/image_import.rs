@@ -10,6 +10,9 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::{image_window, lifecycle, CaptureState};
 
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+mod clipboard_fallback;
+
 #[tauri::command]
 pub async fn pin_image_file(window: WebviewWindow) -> Result<(), String> {
     if window.label() != "main" {
@@ -62,12 +65,14 @@ pub fn pin_dropped_files(app: &AppHandle, paths: Vec<PathBuf>) {
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub fn clipboard_image(_: &AppHandle, retained: u64) -> Result<CapturedImage, String> {
+    use clipboard_fallback::ClipboardFallback;
     use pinora_core::image_import::import_color_text;
+
+    const UNSUPPORTED: &str = "剪贴板中没有可贴图的位图、图片文件或 HEX/RGB 色值。";
 
     enum Input {
         Bitmap(arboard::ImageData<'static>),
-        File(PathBuf),
-        Text(String),
+        Fallback(Option<ClipboardFallback>),
     }
     let input = {
         let _guard = crate::output::lock_clipboard()?;
@@ -80,27 +85,7 @@ pub fn clipboard_image(_: &AppHandle, retained: u64) -> Result<CapturedImage, St
         };
         match clipboard.get_image() {
             Ok(image) => Input::Bitmap(image),
-            Err(error) if unavailable(&error) => match clipboard.get().file_list() {
-                Ok(paths) if !paths.is_empty() => {
-                    let [path] = paths.as_slice() else {
-                        return Err("每次可从剪贴板导入一个图片文件。".into());
-                    };
-                    if !clipboard_image_path(path) {
-                        return Err(
-                            "请复制一个 PNG、JPEG 或 BMP 图片文件，或使用打开图片贴图。".into()
-                        );
-                    }
-                    Input::File(path.clone())
-                }
-                Err(error) if !unavailable(&error) => {
-                    return Err("无法读取系统剪贴板，请重试。".into())
-                }
-                _ => match clipboard.get_text() {
-                    Ok(text) => Input::Text(text),
-                    Err(error) if unavailable(&error) => Input::Text(String::new()),
-                    Err(_) => return Err("无法读取系统剪贴板，请重试。".into()),
-                },
-            },
+            Err(error) if unavailable(&error) => Input::Fallback(clipboard_fallback::read()?),
             Err(_) => return Err("无法读取系统剪贴板，请重试。".into()),
         }
     };
@@ -117,9 +102,16 @@ pub fn clipboard_image(_: &AppHandle, retained: u64) -> Result<CapturedImage, St
                 .map_err(|_| "无效的剪贴板图片尺寸。")?,
             retained,
         ),
-        Input::File(path) => import_image_file(&path, retained),
-        Input::Text(text) => import_color_text(&text, retained)?
-            .ok_or_else(|| "剪贴板中没有可贴图的位图、图片文件或 HEX/RGB 色值。".into()),
+        Input::Fallback(Some(ClipboardFallback::File(path))) => {
+            if !clipboard_image_path(&path) {
+                return Err("请复制一个 PNG、JPEG 或 BMP 图片文件，或使用打开图片贴图。".into());
+            }
+            import_image_file(&path, retained)
+        }
+        Input::Fallback(Some(ClipboardFallback::Text(text))) => {
+            import_color_text(&text, retained)?.ok_or_else(|| UNSUPPORTED.into())
+        }
+        Input::Fallback(None) => Err(UNSUPPORTED.into()),
     }
 }
 
