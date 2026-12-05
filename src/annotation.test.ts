@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import {
   addAnnotation,
   addPathPoint,
+  annotationBounds,
   drawAnnotation,
   currentAnnotations,
   changeAnnotations,
@@ -27,6 +28,64 @@ const rectangle: Annotation = {
   text: "test",
   blockSize: 3,
 };
+
+it("renders the text backing and outline before the foreground at source pixel positions", () => {
+  const context = {
+    canvas: { width: 200, height: 100 },
+    save: vi.fn(),
+    restore: vi.fn(),
+    fillRect: vi.fn(),
+    strokeText: vi.fn(),
+    fillText: vi.fn(),
+    measureText: vi.fn((line: string) => ({ width: line.length * 10 })),
+  };
+  const canvas = context as unknown as CanvasRenderingContext2D;
+  const legacy: Annotation = {
+    ...rectangle,
+    tool: "text",
+    start: { x: 20, y: 25 },
+    fontSize: 20,
+    text: "abc\nd",
+  };
+  drawAnnotation(canvas, legacy);
+  expect(context.fillRect).not.toHaveBeenCalled();
+  expect(context.strokeText).not.toHaveBeenCalled();
+  expect(context.fillText.mock.calls).toEqual([
+    ["abc", 20, 25],
+    ["d", 20, 49],
+  ]);
+  context.fillText.mockClear();
+
+  const styled: Annotation = {
+    ...legacy,
+    textAppearance: {
+      background: "#ffffff",
+      outline: { color: "#000000", width: 4 },
+    },
+  };
+  drawAnnotation(canvas, styled);
+  expect(annotationBounds(styled, canvas)).toEqual({
+    x: 15,
+    y: 20,
+    width: 40,
+    height: 58,
+  });
+  expect(hitAnnotation([styled], { x: 16, y: 21 }, canvas, 0)).toBe(0);
+  expect(context.fillRect).toHaveBeenCalledExactlyOnceWith(15, 20, 40, 58);
+  expect(context.strokeText.mock.calls).toEqual([
+    ["abc", 20, 25],
+    ["d", 20, 49],
+  ]);
+  expect(context.strokeText.mock.invocationCallOrder[0]).toBeGreaterThan(
+    context.fillRect.mock.invocationCallOrder[0],
+  );
+  expect(context.fillText.mock.invocationCallOrder[0]).toBeGreaterThan(
+    context.strokeText.mock.invocationCallOrder[0],
+  );
+  expect(canvas.strokeStyle).toBe("#000000");
+  expect(canvas.lineWidth).toBe(4);
+  expect(canvas.fillStyle).toBe(legacy.color);
+});
 
 it("hits and moves actual path segments while capping long freehand strokes", () => {
   const start = { x: 10, y: 10 };

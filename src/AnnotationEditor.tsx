@@ -235,6 +235,9 @@ export const AnnotationEditor = forwardRef<
     : stepActive
       ? (preferences.stepFontStyle ?? "normal")
       : preferences.fontStyle;
+  const textAppearance = styled
+    ? styled.textAppearance
+    : preferences.textAppearance;
   const stepStyle = styled?.stepStyle ?? preferences.stepStyle;
   const menu = shapeActive
     ? "shape"
@@ -502,6 +505,9 @@ export const AnnotationEditor = forwardRef<
       ...((textActive || stepActive) && fontStyle !== "normal"
         ? { fontStyle }
         : {}),
+      ...(textActive && preferences.textAppearance
+        ? { textAppearance: preferences.textAppearance }
+        : {}),
     };
     if (stepActive) {
       annotation.stepNumber =
@@ -748,16 +754,20 @@ export const AnnotationEditor = forwardRef<
     textEdit?.annotation.tool === "step"
       ? descriptionLayout(textEdit.annotation)
       : null;
+  const editingAppearance = textEdit?.annotation.textAppearance;
+  const outlineInset = Math.ceil((editingAppearance?.outline?.width ?? 0) / 2);
   const editInputBounds = (annotation: Annotation) => {
     if (inlineStep) return inlineStep.input;
     const context = canvas.current?.getContext("2d") ?? undefined;
+    const x = Math.max(0, annotation.start.x - outlineInset);
+    const y = Math.max(0, annotation.start.y - outlineInset);
     return {
-      x: annotation.start.x,
-      y: annotation.start.y,
+      x,
+      y,
       width: Math.max(
         1,
         Math.min(
-          image.width - annotation.start.x,
+          image.width - x,
           Math.max(
             annotation.fontSize * 2 + 2,
             annotationBounds(annotation, context).width +
@@ -767,23 +777,26 @@ export const AnnotationEditor = forwardRef<
         ),
       ),
       height: Math.min(
-        image.height - annotation.start.y,
+        image.height - y,
         Math.max(
           annotation.fontSize * 1.2 + 4,
           annotation.text.split("\n").length * annotation.fontSize * 1.2 + 4,
-        ),
+        ) +
+          outlineInset * 2,
       ),
     };
   };
   const selectionBounds = selection
     ? annotationBounds(
         selection,
-        selection.tool === "step" && selection.text
+        (selection.tool === "step" || selection.textAppearance) &&
+          selection.text
           ? (canvas.current?.getContext("2d") ?? undefined)
           : undefined,
       )
     : null;
   const editingStep = textEdit?.annotation.tool === "step";
+  const inlineInput = textEdit && editInputBounds(textEdit.annotation);
   const pendingStep = editingStep && textEdit.index === null;
   const settings = settingsControls ?? controls;
   return (
@@ -1144,11 +1157,8 @@ export const AnnotationEditor = forwardRef<
               strokeLinecap="round"
             />
           )}
-          {textEdit && (
-            <foreignObject
-              {...editInputBounds(textEdit.annotation)}
-              style={{ pointerEvents: "auto" }}
-            >
+          {textEdit && inlineInput && (
+            <foreignObject {...inlineInput} style={{ pointerEvents: "auto" }}>
               <textarea
                 key={textEdit.id}
                 autoFocus
@@ -1168,13 +1178,22 @@ export const AnnotationEditor = forwardRef<
                   height: "100%",
                   resize: "none",
                   margin: 0,
-                  padding: 0,
+                  padding: outlineInset
+                    ? `${textEdit.annotation.start.y - inlineInput.y}px ${outlineInset}px ${outlineInset}px ${textEdit.annotation.start.x - inlineInput.x}px`
+                    : 0,
                   border: "1px solid #1683ff",
                   outline: "none",
                   color: textEdit.annotation.color,
                   font: annotationFont(textEdit.annotation, 1.2),
                   textAlign: inlineStep?.align,
-                  background: "rgb(255 255 255 / 35%)",
+                  background:
+                    editingAppearance?.background ?? "rgb(255 255 255 / 35%)",
+                  WebkitTextStroke:
+                    editingAppearance?.outline &&
+                    `${editingAppearance.outline.width}px ${editingAppearance.outline.color}`,
+                  paintOrder: editingAppearance?.outline
+                    ? "stroke fill"
+                    : undefined,
                   borderRadius: 2,
                 }}
                 onPointerDown={(event) => event.stopPropagation()}
@@ -1193,7 +1212,16 @@ export const AnnotationEditor = forwardRef<
                   textEditRef.current = editing;
                   setTextEdit(editing);
                 }}
-                onBlur={() => finishText()}
+                onBlur={(event) => {
+                  if (
+                    !editingStep &&
+                    event.relatedTarget?.closest(
+                      "[data-annotation-text-appearance]",
+                    )
+                  )
+                    return;
+                  finishText();
+                }}
                 onKeyDown={(event) => {
                   event.stopPropagation();
                   if (
@@ -1271,6 +1299,7 @@ export const AnnotationEditor = forwardRef<
               fontSize,
               fontStyle,
               stepStyle,
+              textAppearance,
             }}
             disabled={busy}
             nativeColorPicker
@@ -1288,7 +1317,10 @@ export const AnnotationEditor = forwardRef<
                 const width = update.lineWidth;
                 setPathWidths((current) => ({ ...current, [tool]: width }));
               }
-              updateStyle(update, preference);
+              updateStyle(
+                update,
+                preference?.textAppearance && styled ? undefined : preference,
+              );
             }}
             redaction={
               effectActive

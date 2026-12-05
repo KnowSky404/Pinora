@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::annotation::{FontStyle, LineStyle, StepStyle};
+use crate::annotation::{FontStyle, LineStyle, StepStyle, TextAppearance};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -43,6 +43,8 @@ pub struct AnnotationPreferences {
     font_family: String,
     font_size: u16,
     font_style: FontStyle,
+    #[serde(skip_serializing_if = "TextAppearance::is_empty")]
+    text_appearance: TextAppearance,
     step_color: String,
     step_font_family: String,
     step_font_size: u16,
@@ -69,6 +71,7 @@ impl Default for AnnotationPreferences {
             font_family: "Microsoft YaHei".into(),
             font_size: 24,
             font_style: FontStyle::default(),
+            text_appearance: TextAppearance::default(),
             step_color: "#ed3434".into(),
             step_font_family: "Microsoft YaHei".into(),
             step_font_size: 24,
@@ -89,6 +92,7 @@ pub enum AnnotationPreferenceUpdate {
     FontFamily(String),
     FontSize(u16),
     FontStyle(FontStyle),
+    TextAppearance(TextAppearance),
     StepColor(String),
     StepFontFamily(String),
     StepFontSize(u16),
@@ -116,6 +120,9 @@ impl AnnotationPreferences {
         {
             return Err("标注线宽必须为 1–64，字号必须为 8–256。");
         }
+        if !self.text_appearance.valid() {
+            return Err("标注文字底色、描边颜色或描边宽度无效。");
+        }
         for font in [&self.font_family, &self.step_font_family] {
             if !matches!(
                 font.as_str(),
@@ -137,6 +144,7 @@ impl AnnotationPreferences {
             AnnotationPreferenceUpdate::FontFamily(value) => self.font_family = value,
             AnnotationPreferenceUpdate::FontSize(value) => self.font_size = value,
             AnnotationPreferenceUpdate::FontStyle(value) => self.font_style = value,
+            AnnotationPreferenceUpdate::TextAppearance(value) => self.text_appearance = value,
             AnnotationPreferenceUpdate::StepColor(value) => self.step_color = value,
             AnnotationPreferenceUpdate::StepFontFamily(value) => self.step_font_family = value,
             AnnotationPreferenceUpdate::StepFontSize(value) => self.step_font_size = value,
@@ -150,6 +158,31 @@ impl AnnotationPreferences {
 mod tests {
     use super::*;
     use serde_json::{json, to_value};
+
+    #[test]
+    fn text_appearance_can_be_saved_and_cleared_without_changing_legacy_defaults() {
+        let mut preferences: AnnotationPreferences = serde_json::from_value(json!({})).unwrap();
+        assert!(to_value(&preferences)
+            .unwrap()
+            .get("textAppearance")
+            .is_none());
+        let appearance = json!({ "outline": { "color": "#000000", "width": 12 } });
+        preferences.apply(serde_json::from_value(json!({ "textAppearance": appearance })).unwrap());
+        preferences.validate().unwrap();
+        let persisted = to_value(&preferences).unwrap();
+        assert_eq!(persisted["textAppearance"], appearance);
+        assert_eq!(
+            serde_json::from_value::<AnnotationPreferences>(persisted).unwrap(),
+            preferences
+        );
+
+        preferences.apply(serde_json::from_value(json!({ "textAppearance": {} })).unwrap());
+        assert!(preferences.text_appearance.is_empty());
+        assert!(to_value(&preferences)
+            .unwrap()
+            .get("textAppearance")
+            .is_none());
+    }
 
     #[test]
     fn persists_explicit_dashed_lines_and_defaults_legacy_preferences_to_solid() {

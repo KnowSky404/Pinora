@@ -174,6 +174,8 @@ beforeEach(() => {
     restore: vi.fn(),
     setLineDash: vi.fn(),
     fillText: vi.fn(),
+    strokeText: vi.fn(),
+    fillRect: vi.fn(),
     strokeRect: vi.fn(),
     beginPath: vi.fn(),
     ellipse: vi.fn(),
@@ -1063,6 +1065,87 @@ it("opens the remembered text style and paints it on the exported image", async 
   expect(context.font).toBe("italic bold 32px serif");
   expect(context.fillStyle).toBe("#224466");
   expect(context.fillText).toHaveBeenCalledWith("标题", 20, 25);
+});
+
+it("edits text appearance on an existing annotation and exports independently of text defaults", async () => {
+  const original: Annotation = {
+    ...rectangle,
+    tool: "text",
+    start: { x: 20, y: 25 },
+    end: { x: 20, y: 25 },
+    text: "标题",
+  };
+  const untouched: Annotation = {
+    ...original,
+    start: { x: 80, y: 25 },
+    end: { x: 80, y: 25 },
+    text: "正文",
+  };
+  const onPreferencesChange = vi.fn();
+  await render([original, untouched], {
+    preferences: {
+      ...DEFAULT_ANNOTATION_PREFERENCES,
+      textAppearance: { background: "#ffff00" },
+    },
+    onPreferencesChange,
+  });
+  await act(async () =>
+    host
+      .querySelector("canvas")!
+      .dispatchEvent(
+        new MouseEvent("dblclick", { bubbles: true, clientX: 25, clientY: 30 }),
+      ),
+  );
+  const input = host.querySelector("textarea")!;
+  expect(input.value).toBe("标题");
+  expect(button("文字底色").getAttribute("aria-pressed")).toBe("false");
+  await act(async () => button("文字底色").focus());
+  await act(async () => button("文字底色").click());
+  await act(async () => button("文字描边").click());
+  expect(host.querySelector("textarea")).toBe(input);
+  expect(input.style.background).toBe("rgb(255, 255, 255)");
+  await act(async () => input.focus());
+  // Some platforms leave the textarea focused when clicking the picker trigger.
+  await act(async () => button("文字背景颜色").click());
+  const picker = document.querySelector(
+    '[role="dialog"][aria-label="文字背景颜色"]',
+  )!;
+  expect(settings.contains(picker)).toBe(false);
+  expect(picker.contains(document.activeElement)).toBe(true);
+  expect(host.querySelector("textarea")).toBe(input);
+  await act(async () => button("黄色").click());
+  expect(input.style.background).toBe("rgb(255, 204, 0)");
+  const width = settings.querySelector<HTMLInputElement>(
+    '[aria-label="文字描边宽度"]',
+  )!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(width, "5");
+    width.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await confirmText();
+  await act(async () => editor.current!.flush());
+
+  const [changed, second] = currentAnnotations(editor.current!.history());
+  expect(changed.textAppearance).toEqual({
+    background: "#ffcc00",
+    outline: { color: "#000000", width: 5 },
+  });
+  expect(second).toEqual(untouched);
+  expect(onPreferencesChange).not.toHaveBeenCalled();
+  expect(context.fillRect).toHaveBeenCalled();
+  expect(context.strokeText).toHaveBeenCalledWith("标题", 20, 25);
+  expect(native.invoke).toHaveBeenCalledWith(
+    "commit_annotations",
+    expect.objectContaining({ document: { operations: [changed, untouched] } }),
+  );
+  await act(async () => button("撤销标注").click());
+  expect(currentAnnotations(editor.current!.history())).toEqual([
+    original,
+    untouched,
+  ]);
 });
 
 it("opens a focused step description by default and commits each number and text together", async () => {

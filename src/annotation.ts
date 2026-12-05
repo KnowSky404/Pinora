@@ -27,6 +27,10 @@ export type AnnotationShape =
 export type ShapeTool = AnnotationShape | "eraser";
 export type LineStyle = "solid" | "dashed";
 export type FontStyle = "normal" | "bold" | "italic" | "boldItalic";
+export type TextAppearance = {
+  background?: string;
+  outline?: { color: string; width: number };
+};
 export type StepStyle =
   "arabic" | "roman" | "circled" | "uppercase" | "lowercase";
 export type AnnotationPreferences = {
@@ -39,6 +43,7 @@ export type AnnotationPreferences = {
   fontFamily: string;
   fontSize: number;
   fontStyle: FontStyle;
+  textAppearance?: TextAppearance;
   stepColor: string;
   stepFontFamily: string;
   stepFontSize: number;
@@ -78,6 +83,7 @@ export type Annotation = {
   fontFamily: string;
   fontSize: number;
   fontStyle?: FontStyle;
+  textAppearance?: TextAppearance;
   text: string;
   blockSize: number;
   maskShape?: "rectangle" | "ellipse";
@@ -358,23 +364,7 @@ export function annotationBounds(
         Math.max(number.y + number.height, textY + description.height) - y,
     };
   }
-  if (annotation.tool === "text") {
-    if (context) context.font = annotationFont(annotation);
-    const lines = annotation.text.split("\n");
-    return {
-      x: annotation.start.x,
-      y: annotation.start.y,
-      width: Math.max(
-        1,
-        ...lines.map(
-          (line) =>
-            context?.measureText(line).width ??
-            line.length * annotation.fontSize,
-        ),
-      ),
-      height: Math.max(1, lines.length) * annotation.fontSize * 1.2,
-    };
-  }
+  if (annotation.tool === "text") return textBounds(annotation, context);
   if (annotation.points?.length) {
     const { points } = annotation;
     const x = Math.min(...points.map((point) => point.x));
@@ -494,6 +484,57 @@ export function annotationFont(annotation: Annotation, lineHeight?: number) {
         : "";
   const height = lineHeight === undefined ? "" : `/${lineHeight}`;
   return `${style}${annotation.fontSize}px${height} ${cssFamily}`;
+}
+
+function textBounds(
+  annotation: Annotation,
+  context?: CanvasRenderingContext2D,
+) {
+  const lines = annotation.text.split("\n");
+  const lineHeight = annotation.fontSize * 1.2;
+  const { background, outline } = annotation.textAppearance ?? {};
+  const styled = Boolean(background || outline);
+  let left = 0;
+  let top = 0;
+  let right = 1;
+  let bottom = lines.length * lineHeight;
+  if (context) {
+    if (styled) {
+      context.save();
+      context.textAlign = "left";
+      context.textBaseline = "top";
+    }
+    context.font = annotationFont(annotation);
+  }
+  lines.forEach((line, index) => {
+    const metrics = context?.measureText(line);
+    right = Math.max(
+      right,
+      metrics?.width ?? line.length * annotation.fontSize,
+    );
+    if (styled && metrics) {
+      left = Math.min(left, -(metrics.actualBoundingBoxLeft ?? 0));
+      top = Math.min(
+        top,
+        index * lineHeight - (metrics.actualBoundingBoxAscent ?? 0),
+      );
+      right = Math.max(right, metrics.actualBoundingBoxRight ?? 0);
+      bottom = Math.max(
+        bottom,
+        index * lineHeight + (metrics.actualBoundingBoxDescent ?? 0),
+      );
+    }
+  });
+  if (styled) context?.restore();
+  const margin =
+    (outline?.width ?? 0) / 2 +
+    (background ? Math.max(2, Math.ceil(annotation.fontSize / 8)) : 0);
+  return {
+    x: annotation.start.x + left - margin,
+    y: annotation.start.y + top - margin,
+    width: right - left + margin * 2,
+    height: bottom - top + margin * 2,
+  };
 }
 
 export function imagePoint(
@@ -786,13 +827,24 @@ export function drawAnnotation(
   } else if (tool === "text") {
     context.font = annotationFont(annotation);
     context.textBaseline = "top";
-    annotation.text.split("\n").forEach((line, index) => {
-      context.fillText(
-        line,
-        start.x,
-        start.y + index * annotation.fontSize * 1.2,
+    const lines = annotation.text.split("\n");
+    const y = (index: number) => start.y + index * annotation.fontSize * 1.2;
+    const { background, outline } = annotation.textAppearance ?? {};
+    if (background || outline) context.textAlign = "left";
+    if (background) {
+      const { x, y, width, height } = textBounds(annotation, context);
+      context.fillStyle = background;
+      context.fillRect(x, y, width, height);
+      context.fillStyle = annotation.color;
+    }
+    if (outline) {
+      context.lineWidth = outline.width;
+      context.strokeStyle = outline.color;
+      lines.forEach((line, index) =>
+        context.strokeText(line, start.x, y(index)),
       );
-    });
+    }
+    lines.forEach((line, index) => context.fillText(line, start.x, y(index)));
   } else if (tool === "rectangle") {
     context.strokeRect(left, top, width, height);
   } else if (tool === "roundedRectangle") {

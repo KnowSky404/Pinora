@@ -1,5 +1,8 @@
 //! Validate full-resolution annotation output before replacing the current preview.
-use crate::{capture::CapturedImage, output::decode_preview_reserved};
+use crate::{
+    annotation_preferences::valid_hex_color, capture::CapturedImage,
+    output::decode_preview_reserved,
+};
 
 pub trait AnnotationEngine {
     fn render(&self, original: &CapturedImage) -> Result<CapturedImage, String>;
@@ -93,6 +96,8 @@ pub struct Annotation {
     font_size: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     font_style: Option<FontStyle>,
+    #[serde(default, skip_serializing_if = "TextAppearance::is_empty")]
+    text_appearance: TextAppearance,
     text: String,
     block_size: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -103,6 +108,43 @@ pub struct Annotation {
     step_style: Option<StepStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     points: Option<Vec<AnnotationPoint>>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextAppearance {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    background: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outline: Option<TextOutline>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct TextOutline {
+    color: String,
+    width: u8,
+}
+
+impl TextAppearance {
+    pub fn is_empty(&self) -> bool {
+        self.background.is_none() && self.outline.is_none()
+    }
+
+    pub fn valid(&self) -> bool {
+        self.background.as_deref().is_none_or(valid_hex_color)
+            && self.outline.as_ref().is_none_or(|outline| {
+                valid_hex_color(&outline.color) && (1..=12).contains(&outline.width)
+            })
+    }
+
+    fn color_capacity(&self) -> usize {
+        self.background.as_ref().map_or(0, String::capacity)
+            + self
+                .outline
+                .as_ref()
+                .map_or(0, |value| value.color.capacity())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -167,6 +209,7 @@ impl AnnotationDocument {
                         + op.color.capacity()
                         + op.font_family.capacity()
                         + op.text.capacity()
+                        + op.text_appearance.color_capacity()
                         + op.points.as_ref().map_or(0, |points| {
                             points.capacity() * std::mem::size_of::<AnnotationPoint>()
                         })) as u64
@@ -224,6 +267,8 @@ impl AnnotationDocument {
                 || !bounded(operation.block_size, 2.0, 128.0)
                 || operation.font_family.chars().count() > 80
                 || operation.text.chars().count() > 2000
+                || !operation.text_appearance.valid()
+                || (tool != "text" && !operation.text_appearance.is_empty())
                 || !valid_step
                 || !valid_path
                 || (!operation.line_style.is_solid()
@@ -238,11 +283,7 @@ impl AnnotationDocument {
                             | "pencil"
                             | "polyline"
                     ))
-                || operation.color.len() != 7
-                || !operation.color.starts_with('#')
-                || !operation.color[1..]
-                    .bytes()
-                    .all(|byte| byte.is_ascii_hexdigit())
+                || !valid_hex_color(&operation.color)
             {
                 return Err("标注文档参数无效。".into());
             }
@@ -256,6 +297,36 @@ mod document_tests {
     use super::*;
     fn document() -> AnnotationDocument {
         serde_json::from_str(r##"{"operations":[{"tool":"text","start":{"x":2,"y":3},"end":{"x":2,"y":3},"color":"#ed3434","lineWidth":3,"fontFamily":"Arial","fontSize":24,"text":"原位文字","blockSize":12}]}"##).unwrap()
+    }
+
+    #[test]
+    fn text_appearance_is_optional_and_limited_to_valid_text_operations() {
+        let mut document = serde_json::to_value(document()).unwrap();
+        assert!(document["operations"][0].get("textAppearance").is_none());
+        document["operations"][0]["textAppearance"] = serde_json::json!({
+            "background": "#ffffff",
+            "outline": { "color": "#222222", "width": 3 },
+        });
+        let parsed: AnnotationDocument = serde_json::from_value(document.clone()).unwrap();
+        assert!(parsed.validate(200, 100).is_ok());
+        assert_eq!(serde_json::to_value(parsed).unwrap(), document);
+
+        for (field, invalid) in [
+            ("tool", serde_json::json!("rectangle")),
+            (
+                "textAppearance",
+                serde_json::json!({ "background": "url(https://example.com)" }),
+            ),
+            (
+                "textAppearance",
+                serde_json::json!({ "outline": { "color": "#222222", "width": 13 } }),
+            ),
+        ] {
+            let mut rejected = document.clone();
+            rejected["operations"][0][field] = invalid;
+            let parsed: AnnotationDocument = serde_json::from_value(rejected).unwrap();
+            assert!(parsed.validate(200, 100).is_err());
+        }
     }
 
     #[test]
