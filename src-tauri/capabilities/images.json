@@ -19,6 +19,7 @@
     "allow-save-annotation-preferences",
     "allow-copy-preview",
     "allow-save-preview",
+    "allow-quick-save-preview",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

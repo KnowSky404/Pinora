@@ -9,7 +9,7 @@ use std::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
     capture::{preview_memory, CaptureSource, CapturedImage},
-    output::encode_preview_png,
+    image_transform::{ImageOrientation, ImageTransform},
     selection::{CaptureAction, Rect},
     window::{
         editor_area_covered, editor_can_show, editor_drop_area, editor_layout, image_size,
@@ -20,14 +20,17 @@ use serde::Serialize;
 use tauri::{
     App, AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
-use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use crate::{CaptureResponse, CaptureState};
 
 struct Pin {
     snap: bool,
+    hidden: bool,
+    click_through: bool,
     image: Arc<CapturedImage>,
+    orientation: ImageOrientation,
+    oriented: Option<Arc<CapturedImage>>,
     zoom: PinZoom,
     layout: Option<EditorLayout>,
     close_request: Option<Arc<AtomicBool>>,
@@ -116,6 +119,10 @@ pub struct ImageResponse {
     border: crate::settings::SelectionBorder,
     #[serde(skip_serializing_if = "Option::is_none")]
     pin_border: Option<pinora_core::config::PinBorder>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    orientation: Option<ImageOrientation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    always_on_top: Option<bool>,
     annotation_preferences: pinora_core::annotation_preferences::AnnotationPreferences,
     annotation_preference_warning: Option<String>,
     physical_pixels: bool,
@@ -235,18 +242,23 @@ fn retained_image_bytes(
             .checked_add(image.png.capacity() as u64)
             .ok_or("Capture memory budget exceeded")?;
     }
-    let retained = pins
-        .values()
-        .map(|pin| &pin.image)
-        .try_fold(retained, |sum, image| {
-            sum.checked_add(preview_memory(
-                image.width,
-                image.height,
-                image.png.len(),
-                image.png.capacity(),
-            )?)
-            .ok_or_else(|| "Capture memory budget exceeded".to_string())
-        })?;
+    let retained = pins.values().try_fold(retained, |sum, pin| {
+        let image = &pin.image;
+        sum.checked_add(preview_memory(
+            image.width,
+            image.height,
+            image.png.len(),
+            image.png.capacity(),
+        )?)
+        .and_then(|bytes| {
+            bytes.checked_add(
+                pin.oriented
+                    .as_ref()
+                    .map_or(0, |image| image.png.capacity() as u64),
+            )
+        })
+        .ok_or_else(|| "Capture memory budget exceeded".to_string())
+    })?;
     drop(pins);
     let current_preview = projected_preview.cloned();
     drop(preview);
@@ -278,6 +290,17 @@ fn retained_image_bytes(
 }
 
 pub fn image_for(window: &WebviewWindow) -> Result<Arc<CapturedImage>, String> {
+    find_image(window, |pin| pin.oriented.as_ref().unwrap_or(&pin.image))
+}
+
+pub(crate) fn annotation_image_for(window: &WebviewWindow) -> Result<Arc<CapturedImage>, String> {
+    find_image(window, |pin| &pin.image)
+}
+
+fn find_image(
+    window: &WebviewWindow,
+    image_for_pin: impl FnOnce(&Pin) -> &Arc<CapturedImage>,
+) -> Result<Arc<CapturedImage>, String> {
     if window.label().starts_with("pin-") {
         return window
             .state::<ImageWindows>()
@@ -285,7 +308,7 @@ pub fn image_for(window: &WebviewWindow) -> Result<Arc<CapturedImage>, String> {
             .lock()
             .map_err(|_| "Pin state unavailable")?
             .get(window.label())
-            .map(|pin| pin.image.clone())
+            .map(|pin| image_for_pin(pin).clone())
             .ok_or_else(|| "贴图已经关闭。".into());
     }
     if !matches!(window.label(), "main" | "editor") {
@@ -1250,7 +1273,7 @@ pub async fn image_init(
         let (image, error) = match editing
             .map(|editing| editing.source)
             .map(Ok)
-            .unwrap_or_else(|| image_for(&window))
+            .unwrap_or_else(|| annotation_image_for(&window))
         {
             Ok(image) => {
                 if let Some(generation) = generation {
@@ -1314,6 +1337,22 @@ pub async fn image_init(
             } else {
                 None
             },
+            orientation: if window.label().starts_with("pin-") {
+                window
+                    .state::<ImageWindows>()
+                    .pins
+                    .lock()
+                    .map_err(|_| "Pin state unavailable")?
+                    .get(window.label())
+                    .map(|pin| pin.orientation)
+            } else {
+                None
+            },
+            always_on_top: if window.label().starts_with("pin-") {
+                window.is_always_on_top().ok()
+            } else {
+                None
+            },
             annotation_preferences: match preferences {
                 Some(preferences) => preferences,
                 None => crate::settings::annotation_preferences(window.app_handle())?,
@@ -1371,6 +1410,9 @@ pub async fn image_ready(
         };
         if window.label() != "editor" && !window.label().starts_with("pin-") {
             return Err("Invalid image window".into());
+        }
+        if window.label().starts_with("pin-") && pin_is_hidden(&window)? {
+            return Ok(None);
         }
         if window.label() == "editor" {
             let windows = window.state::<ImageWindows>();
@@ -2215,6 +2257,10 @@ fn snap_pin(window: &WebviewWindow) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+pub(crate) fn pin_imported(app: &AppHandle, image: CapturedImage) -> Result<(), String> {
+    pin(app, Arc::new(image), None, None)
+}
+
 fn pin(
     app: &AppHandle,
     image: Arc<CapturedImage>,
@@ -2256,7 +2302,11 @@ fn pin(
             label.clone(),
             Pin {
                 snap: true,
+                hidden: false,
+                click_through: false,
                 image: image.clone(),
+                orientation: ImageOrientation::default(),
+                oriented: None,
                 layout: None,
                 close_request: None,
                 zoom: PinZoom::new(
@@ -2540,25 +2590,8 @@ fn clipboard_pin(app: &AppHandle, from_shortcut: bool) -> Result<(), String> {
             }
         }
     }
-    let retained = retained_bytes(app)?;
-    let image = {
-        let _clipboard = crate::output::lock_clipboard()?;
-        app.clipboard()
-            .read_image()
-            .map_err(|error| format!("剪贴板中没有可读取的图片：{error}"))?
-    };
-    let png = encode_preview_png(image.rgba(), image.width(), image.height(), retained)?;
-    pin(
-        app,
-        Arc::new(CapturedImage {
-            source: CaptureSource::Desktop,
-            width: image.width(),
-            height: image.height(),
-            png,
-        }),
-        None,
-        None,
-    )
+    let image = crate::image_import::clipboard_image(app, retained_bytes(app)?)?;
+    pin_imported(app, image)
 }
 
 #[tauri::command]
@@ -2644,6 +2677,9 @@ pub async fn image_prepare(window: WebviewWindow, image_id: String) -> Result<()
         }
         let windows = window.state::<ImageWindows>();
         if window.label().starts_with("pin-") {
+            if pin_is_hidden(&window)? {
+                return Ok(());
+            }
             window.set_zoom(1.0).map_err(|error| error.to_string())?;
             window.show().map_err(|error| error.to_string())?;
             let zoom = windows
@@ -2716,6 +2752,331 @@ pub struct PinToolbarResponse {
     annotation_preferences: Option<pinora_core::annotation_preferences::AnnotationPreferences>,
 }
 
+fn pin_area(
+    window: &WebviewWindow,
+    layout: Option<EditorLayout>,
+    divisor: f64,
+) -> Result<Rect, String> {
+    let position = window.inner_position().map_err(|error| error.to_string())?;
+    let size = window.inner_size().map_err(|error| error.to_string())?;
+    Ok(Rect {
+        x: (f64::from(position.x) + layout.map_or(0.0, |layout| layout.image[0] * divisor)).round()
+            as i64,
+        y: (f64::from(position.y) + layout.map_or(0.0, |layout| layout.image[1] * divisor)).round()
+            as i64,
+        width: layout
+            .map_or(f64::from(size.width), |layout| layout.image[2] * divisor)
+            .round()
+            .max(1.0) as u32,
+        height: layout
+            .map_or(f64::from(size.height), |layout| layout.image[3] * divisor)
+            .round()
+            .max(1.0) as u32,
+    })
+}
+
+fn place_pin_area(
+    window: &WebviewWindow,
+    area: Rect,
+    layout: Option<EditorLayout>,
+    divisor: f64,
+) -> Result<(), String> {
+    let bounds = layout.map_or(
+        [
+            area.x as f64,
+            area.y as f64,
+            f64::from(area.width),
+            f64::from(area.height),
+        ],
+        |layout| layout.window.map(|value| value * divisor),
+    );
+    place_physical_window(
+        window,
+        [bounds[0].round() as i32, bounds[1].round() as i32],
+        [bounds[2].round() as u32, bounds[3].round() as u32],
+    )
+}
+
+#[derive(Serialize)]
+pub struct PinTransformResponse {
+    orientation: ImageOrientation,
+    layout: Option<EditorLayout>,
+}
+
+fn pin_is_hidden(window: &WebviewWindow) -> Result<bool, String> {
+    window
+        .state::<ImageWindows>()
+        .pins
+        .lock()
+        .map_err(|_| "Pin state unavailable")?
+        .get(window.label())
+        .map(|pin| pin.hidden)
+        .ok_or_else(|| "贴图已经关闭。".into())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PinWindowAction {
+    Hide,
+    ClickThrough,
+    ToggleAlwaysOnTop,
+}
+
+#[tauri::command]
+pub async fn set_pin_behavior(
+    window: WebviewWindow,
+    action: PinWindowAction,
+) -> Result<Option<bool>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if !window.label().starts_with("pin-") {
+            return Err("Pin window required".into());
+        }
+        let capture = window.state::<CaptureState>();
+        let _gate = capture
+            .gate
+            .try_lock()
+            .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+        capture.check_editor_scroll_idle()?;
+        if crate::lifecycle::is_quitting(window.app_handle()) || pin_is_hidden(&window)? {
+            return Err("贴图窗口不可用。".into());
+        }
+        match action {
+            PinWindowAction::Hide => window.hide().map_err(|error| error.to_string())?,
+            PinWindowAction::ClickThrough => window
+                .set_ignore_cursor_events(true)
+                .map_err(|error| error.to_string())?,
+            PinWindowAction::ToggleAlwaysOnTop => {
+                let enabled = !window
+                    .is_always_on_top()
+                    .map_err(|error| error.to_string())?;
+                window
+                    .set_always_on_top(enabled)
+                    .map_err(|error| error.to_string())?;
+                return Ok(Some(enabled));
+            }
+        }
+        let windows = window.state::<ImageWindows>();
+        let mut pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
+        let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
+        pin.hidden |= matches!(action, PinWindowAction::Hide);
+        pin.click_through |= matches!(action, PinWindowAction::ClickThrough);
+        Ok(None)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+pub(crate) fn set_all_pins_hidden(app: &AppHandle, hide: bool) -> Result<usize, String> {
+    let capture = app.state::<CaptureState>();
+    let _gate = capture
+        .gate
+        .try_lock()
+        .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+    capture.check_editor_scroll_idle()?;
+    if crate::lifecycle::is_quitting(app) {
+        return Err("Pinora 正在退出。".into());
+    }
+    let state = app.state::<ImageWindows>();
+    let targets = state
+        .pins
+        .lock()
+        .map_err(|_| "Pin state unavailable")?
+        .iter()
+        .filter(|(_, pin)| {
+            if hide {
+                !pin.hidden
+            } else {
+                pin.hidden || pin.click_through
+            }
+        })
+        .map(|(label, pin)| (label.clone(), pin.hidden, pin.click_through))
+        .collect::<Vec<_>>();
+    let mut changed = 0;
+    let mut failure = None;
+    for (label, hidden, click_through) in targets {
+        let Some(window) = app.get_webview_window(&label) else {
+            continue;
+        };
+        let (visibility, clicks) = if hide {
+            match window.is_visible() {
+                Ok(false) => continue,
+                Ok(true) => (window.hide(), Ok(())),
+                Err(error) => (Err(error), Ok(())),
+            }
+        } else {
+            (
+                if hidden { window.show() } else { Ok(()) },
+                if click_through {
+                    window.set_ignore_cursor_events(false)
+                } else {
+                    Ok(())
+                },
+            )
+        };
+        let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
+        if let Some(pin) = pins.get_mut(&label) {
+            if visibility.is_ok() {
+                pin.hidden = hide;
+            }
+            if !hide && clicks.is_ok() {
+                pin.click_through = false;
+            }
+            if let Err(error) = visibility.and(clicks) {
+                failure.get_or_insert(error);
+            } else {
+                changed += 1;
+            }
+        }
+    }
+    match failure {
+        Some(error) => {
+            let action = if hide { "隐藏" } else { "恢复" };
+            Err(format!(
+                "已{action} {changed} 张贴图。部分贴图{action}失败：{error}"
+            ))
+        }
+        None => Ok(changed),
+    }
+}
+
+#[tauri::command]
+pub async fn restore_pins(window: WebviewWindow) -> Result<usize, String> {
+    if window.label() != "main" {
+        return Err("Main window required".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || set_all_pins_hidden(window.app_handle(), false))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn transform_pin(
+    window: WebviewWindow,
+    action: ImageTransform,
+) -> Result<PinTransformResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if !window.label().starts_with("pin-") {
+            return Err("Pin window required".into());
+        }
+        let app = window.app_handle();
+        let capture = window.state::<CaptureState>();
+        let _gate = capture
+            .gate
+            .try_lock()
+            .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+        if crate::lifecycle::is_quitting(app)
+            || !window.is_visible().map_err(|error| error.to_string())?
+        {
+            return Err("贴图窗口不可用。".into());
+        }
+        let windows = window.state::<ImageWindows>();
+        let (old, image, layout) = {
+            let pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
+            let pin = pins.get(window.label()).ok_or("贴图已经关闭。")?;
+            (pin.orientation, pin.image.clone(), pin.layout)
+        };
+        let orientation = old.transformed(action);
+        if old == orientation {
+            return Ok(PinTransformResponse {
+                orientation,
+                layout: None,
+            });
+        }
+        let oriented = if orientation == ImageOrientation::default() {
+            None
+        } else {
+            Some(Arc::new(orientation.apply(&image, retained_bytes(app)?)?))
+        };
+        let image_size = [image.width, image.height];
+        let dimensions = orientation.dimensions(image_size);
+        let axes_changed = old.swaps_axes() != orientation.swaps_axes();
+        let geometry = if axes_changed {
+            let monitor = window
+                .current_monitor()
+                .map_err(|error| error.to_string())?
+                .ok_or("Monitor unavailable")?;
+            let scale = window.scale_factor().map_err(|error| error.to_string())?;
+            let divisor = if cfg!(target_os = "windows") {
+                1.0
+            } else {
+                scale
+            };
+            let previous = pin_area(&window, layout, divisor)?;
+            let work = monitor.work_area();
+            let fit = (f64::from(work.size.width) / f64::from(previous.height))
+                .min(f64::from(work.size.height) / f64::from(previous.width))
+                .min(1.0);
+            let width = (f64::from(previous.height) * fit).round().max(1.0) as u32;
+            let height = (f64::from(previous.width) * fit).round().max(1.0) as u32;
+            let centered =
+                |start: i64, old_size: u32, new_size: u32, work_start: i32, work_size: u32| {
+                    (start + (i64::from(old_size) - i64::from(new_size)) / 2).clamp(
+                        i64::from(work_start),
+                        i64::from(work_start) + i64::from(work_size.saturating_sub(new_size)),
+                    )
+                };
+            let area = Rect {
+                x: centered(
+                    previous.x,
+                    previous.width,
+                    width,
+                    work.position.x,
+                    work.size.width,
+                ),
+                y: centered(
+                    previous.y,
+                    previous.height,
+                    height,
+                    work.position.y,
+                    work.size.height,
+                ),
+                width,
+                height,
+            };
+            let next_layout = layout.map(|_| {
+                pin_toolbar_layout(
+                    area,
+                    [
+                        f64::from(work.position.x),
+                        f64::from(work.position.y),
+                        f64::from(work.size.width),
+                        f64::from(work.size.height),
+                    ],
+                    scale,
+                    cfg!(target_os = "windows"),
+                )
+            });
+            let zoom = PinZoom::new([area.x as i32, area.y as i32], [width, height], dimensions)?;
+            if let Err(error) = place_pin_area(&window, area, next_layout, divisor) {
+                let _ = place_pin_area(&window, previous, layout, divisor);
+                return Err(error);
+            }
+            Some((
+                next_layout,
+                next_layout.unwrap_or_else(|| image_only_layout([width, height], divisor)),
+                zoom,
+            ))
+        } else {
+            None
+        };
+        let mut pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
+        let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
+        pin.orientation = orientation;
+        pin.oriented = oriented;
+        let layout = geometry.map(|(layout, view, zoom)| {
+            pin.layout = layout;
+            pin.zoom = zoom;
+            view
+        });
+        Ok(PinTransformResponse {
+            orientation,
+            layout,
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 pub async fn set_image_toolbar(
     window: WebviewWindow,
@@ -2753,22 +3114,7 @@ pub async fn set_image_toolbar(
         } else {
             scale
         };
-        let position = window.inner_position().map_err(|error| error.to_string())?;
-        let size = window.inner_size().map_err(|error| error.to_string())?;
-        let area = Rect {
-            x: (f64::from(position.x) + old.map_or(0.0, |layout| layout.image[0] * divisor)).round()
-                as i64,
-            y: (f64::from(position.y) + old.map_or(0.0, |layout| layout.image[1] * divisor)).round()
-                as i64,
-            width: old
-                .map_or(f64::from(size.width), |layout| layout.image[2] * divisor)
-                .round()
-                .max(1.0) as u32,
-            height: old
-                .map_or(f64::from(size.height), |layout| layout.image[3] * divisor)
-                .round()
-                .max(1.0) as u32,
-        };
+        let area = pin_area(&window, old, divisor)?;
         let layout = if open {
             let monitor = window
                 .current_monitor()
@@ -2789,20 +3135,7 @@ pub async fn set_image_toolbar(
         } else {
             None
         };
-        let bounds = layout.map_or(
-            [
-                area.x as f64,
-                area.y as f64,
-                f64::from(area.width),
-                f64::from(area.height),
-            ],
-            |layout| layout.window.map(|value| value * divisor),
-        );
-        place_physical_window(
-            &window,
-            [bounds[0].round() as i32, bounds[1].round() as i32],
-            [bounds[2].round() as u32, bounds[3].round() as u32],
-        )?;
+        place_pin_area(&window, area, layout, divisor)?;
         windows
             .pins
             .lock()
@@ -2841,6 +3174,25 @@ pub(crate) fn replace_annotated_image(
     document: pinora_core::annotation::AnnotationDocument,
 ) -> Result<(), String> {
     let windows = window.state::<ImageWindows>();
+    let oriented = if window.label().starts_with("pin-") {
+        let orientation = windows
+            .pins
+            .lock()
+            .map_err(|_| "Pin state unavailable")?
+            .get(window.label())
+            .ok_or("贴图已经关闭。")?
+            .orientation;
+        if orientation == ImageOrientation::default() {
+            None
+        } else {
+            let retained = retained_bytes(window.app_handle())?
+                .saturating_add(edited.png.capacity() as u64)
+                .saturating_add(document.memory_bytes());
+            Some(Arc::new(orientation.apply(&edited, retained)?))
+        }
+    } else {
+        None
+    };
     let mut documents = windows
         .documents
         .lock()
@@ -2894,6 +3246,7 @@ pub(crate) fn replace_annotated_image(
             },
         );
         pin.image = edited;
+        pin.oriented = oriented;
     }
     Ok(())
 }

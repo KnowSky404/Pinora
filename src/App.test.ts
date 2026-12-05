@@ -844,6 +844,8 @@ describe("capture preview", () => {
     expect(desktop.invoke).toHaveBeenCalledWith("open_preview");
     await act(async () => button("从剪贴板贴图").click());
     expect(desktop.invoke).toHaveBeenCalledWith("pin_clipboard");
+    await act(async () => button("从图片文件贴图").click());
+    expect(desktop.invoke).toHaveBeenCalledWith("pin_image_file");
   });
 
   it("opens history in one request so the native code can retain the selected entry before replacement", async () => {
@@ -1717,4 +1719,112 @@ it("restores controls after a failed preview check and permits a retry", async (
     "capture_region",
     expect.objectContaining({ previewRevision: "8", entry: "button" }),
   );
+});
+
+describe("delayed capture", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    desktop.invoke.mockImplementation((command: string) =>
+      Promise.resolve(command === "prepare_preview_replacement" ? "7" : null),
+    );
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  async function startDelay() {
+    await act(async () => root.render(createElement(App)));
+    await act(async () => {
+      const select = container.querySelector<HTMLSelectElement>(
+        '[aria-labelledby="capture-heading"] select',
+      )!;
+      select.value = "3";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => button("开始截图").click());
+  }
+
+  it("updates the countdown and performs preflight only at the deadline", async () => {
+    await startDelay();
+    expect(container.textContent).toContain("3 秒后开始截图");
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(container.textContent).toContain("1 秒后开始截图");
+    expect(desktop.invoke).not.toHaveBeenCalledWith(
+      "prepare_preview_replacement",
+      expect.anything(),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {
+      previewRevision: "7",
+      entry: "button",
+      preflightMs: expect.any(Number),
+    });
+    expect(button("开始截图").disabled).toBe(false);
+    expect(container.textContent).not.toContain("取消延时截图");
+  });
+
+  it("cancels the countdown and lets the global shortcut run immediately", async () => {
+    await startDelay();
+    await act(async () => button("取消延时截图").click());
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(desktop.invoke).not.toHaveBeenCalledWith(
+      "capture_region",
+      expect.anything(),
+    );
+
+    await act(async () => button("开始截图").click());
+    await act(async () =>
+      events.listeners.get("pinora://capture")?.({
+        payload: { kind: "region", previewRevision: "8" },
+      }),
+    );
+    expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {
+      previewRevision: "8",
+      entry: "external",
+      preflightMs: expect.any(Number),
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(
+      desktop.invoke.mock.calls.filter(
+        ([command]) => command === "capture_region",
+      ),
+    ).toHaveLength(1);
+  });
+});
+
+it("creates an editable transparent whiteboard with explicit dimensions", async () => {
+  desktop.invoke.mockResolvedValue(undefined);
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("新建白板").click());
+  const dialog = container.querySelector<HTMLDialogElement>("dialog[open]")!;
+  dialog.querySelector<HTMLInputElement>('input[name="width"]')!.value = "640";
+  dialog.querySelector<HTMLSelectElement>('select[name="background"]')!.value =
+    "transparent";
+  await act(async () => button("创建并编辑").click());
+  expect(desktop.invoke).toHaveBeenCalledWith("open_whiteboard", {
+    width: 640,
+    height: 600,
+    transparent: true,
+  });
+  expect(container.querySelector("dialog")).toBeNull();
+  expect(button("打开截图操作栏").disabled).toBe(false);
+  expect(desktop.invoke).not.toHaveBeenCalledWith(
+    "capture_region",
+    expect.anything(),
+  );
+  expect(desktop.invoke).not.toHaveBeenCalledWith(
+    "copy_preview",
+    expect.anything(),
+  );
+});
+
+it("opens the native image picker and recovers pins without the tray", async () => {
+  desktop.invoke.mockImplementation((command: string) =>
+    Promise.resolve(command === "restore_pins" ? 2 : undefined),
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("从图片文件贴图").click());
+  expect(desktop.invoke).toHaveBeenCalledWith("pin_image_file");
+  await act(async () => button("恢复贴图").click());
+  expect(desktop.invoke).toHaveBeenCalledWith("restore_pins");
+  expect(container.textContent).toContain("已恢复 2 张贴图。");
 });

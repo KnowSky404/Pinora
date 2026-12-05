@@ -22,6 +22,7 @@
     "allow-recent-retry",
     "allow-recent-thumbnail",
     "allow-recent-open",
+    "allow-open-whiteboard",
     "allow-recent-set-limit",
     "allow-recent-remove",
     "allow-recent-choose-directory",
@@ -34,6 +35,8 @@
     "allow-save-preview",
     "allow-pin-preview",
     "allow-pin-clipboard",
+    "allow-pin-image-file",
+    "allow-restore-pins",
     "allow-open-preview"
   ]
 }

@@ -27,6 +27,7 @@ import type {
   AnnotationHistory,
   AnnotationPreferencePatch,
   AnnotationPreferences,
+  ImagePoint,
 } from "./annotation";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -49,6 +50,8 @@ type ImageCapture = Capture & {
   layout?: ImageLayout | null;
   border?: SelectionBorder;
   pinBorder?: PinBorder;
+  orientation?: ImageOrientation;
+  alwaysOnTop?: boolean;
   physicalPixels?: boolean;
   annotations?: AnnotationDocument;
   annotationPreferences?: AnnotationPreferences;
@@ -56,6 +59,54 @@ type ImageCapture = Capture & {
   restoredHistory?: AnnotationHistory;
   initialAction?: CaptureAction;
 };
+
+type ImageOrientation = { quarterTurns: 0 | 1 | 2 | 3; mirrored: boolean };
+type PinTransform =
+  | "rotateClockwise"
+  | "rotateCounterclockwise"
+  | "flipHorizontal"
+  | "flipVertical"
+  | "reset";
+type PinWindowAction = "hide" | "clickThrough" | "toggleAlwaysOnTop";
+
+const pinTransforms: {
+  action: PinTransform;
+  label: string;
+  shortcut?: string;
+}[] = [
+  { action: "rotateClockwise", label: "顺时针旋转", shortcut: "R" },
+  {
+    action: "rotateCounterclockwise",
+    label: "逆时针旋转",
+    shortcut: "Shift+R",
+  },
+  { action: "flipHorizontal", label: "水平翻转", shortcut: "H" },
+  { action: "flipVertical", label: "垂直翻转", shortcut: "V" },
+  { action: "reset", label: "恢复原方向" },
+];
+
+function annotationPoint(
+  orientation: ImageOrientation,
+  point: ImagePoint,
+  rect: DOMRect,
+  width: number,
+  height: number,
+): ImagePoint {
+  const x = (point.x - rect.left) / rect.width;
+  const y = (point.y - rect.top) / rect.height;
+  const coordinates = [
+    [x, y],
+    [y, 1 - x],
+    [1 - x, 1 - y],
+    [1 - y, x],
+  ];
+  const [sourceX, sourceY] = coordinates[orientation.quarterTurns];
+  const clamp = (value: number) => Math.max(0, Math.min(1, value));
+  return {
+    x: clamp(orientation.mirrored ? 1 - sourceX : sourceX) * width,
+    y: clamp(sourceY) * height,
+  };
+}
 
 function layoutStyle(
   layout: ImageLayout | null | undefined,
@@ -203,6 +254,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [zoomPercent, setZoomPercent] = useState<number>();
   const [zoomVisible, setZoomVisible] = useState(false);
   const [message, setMessage] = useState("");
+  const [quickSavedPath, setQuickSavedPath] = useState<string>();
   const [uploadFallback, setUploadFallback] = useState<UploadResult | null>(
     null,
   );
@@ -278,6 +330,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       setBusy(true);
       setError("");
       setMessage("");
+      setQuickSavedPath(undefined);
       try {
         await action();
       } catch (cause) {
@@ -306,6 +359,43 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     if (!mounted.current || currentId.current !== requested)
       throw new Error("截图已更新，请等待新图片加载后重试。");
   }, []);
+
+  function transformPin(action: PinTransform) {
+    if (!pinned || !image || preparing) return;
+    void run(async () => {
+      await flushAnnotations();
+      const result = await invoke<{
+        orientation: ImageOrientation;
+        layout: ImageLayout | null;
+      }>("transform_pin", { action });
+      appliedRatio.current = window.devicePixelRatio;
+      setPixelRatio(window.devicePixelRatio);
+      setImage(
+        (current) =>
+          current && {
+            ...current,
+            orientation: result.orientation,
+            layout: result.layout ?? current.layout,
+          },
+      );
+      setZoomVisible(false);
+    });
+  }
+
+  function updatePinBehavior(action: PinWindowAction) {
+    if (!pinned || !image || preparing) return;
+    void run(async () => {
+      await flushAnnotations();
+      const alwaysOnTop = await invoke<boolean | null>("set_pin_behavior", {
+        action,
+      });
+      if (alwaysOnTop !== null) {
+        setImage((current) => current && { ...current, alwaysOnTop });
+      } else {
+        setPinSettingsOpen(false);
+      }
+    });
+  }
 
   function startScrollCapture() {
     const imageId = currentId.current;
@@ -366,7 +456,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   );
 
   const openTextResult = useCallback(
-    (action: CaptureTextAction) => {
+    (action: CaptureTextAction | "barcode") => {
       const imageId = currentId.current;
       if (working.current || textRequest.current?.imageId === imageId) return;
       const request = { imageId };
@@ -391,6 +481,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               opening = invoke("open_ocr", {
                 imageId,
                 ...(action === "translate" && { mode: "translation" }),
+                ...(action === "barcode" && { mode: "barcode" }),
               }).catch(report);
           }, report);
           // Only annotation commit needs to hold the editor operation lock.
@@ -440,6 +531,26 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }),
     [flushAnnotations, pinned, run],
   );
+
+  const quickSave = useCallback(() => {
+    if (!currentImage.current) return;
+    const imageId = currentId.current;
+    void run(async () => {
+      await flushAnnotations();
+      const path = await invoke<string>("quick_save_preview", {
+        imageId,
+        timestamp: saveTimestamp(),
+      });
+      if (mounted.current && currentId.current === imageId)
+        setQuickSavedPath(path);
+    });
+  }, [flushAnnotations, run]);
+
+  useEffect(() => {
+    if (!pinned || annotationOpen || !quickSavedPath) return;
+    const timer = setTimeout(() => setQuickSavedPath(undefined), 4000);
+    return () => clearTimeout(timer);
+  }, [annotationOpen, pinned, quickSavedPath]);
 
   const close = useCallback(
     (skipCopy = false) =>
@@ -579,8 +690,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     };
   }, [pinned, annotationOpen]);
 
-  const imageWidth = image?.width;
-  const imageHeight = image?.height;
+  const turned = (image?.orientation?.quarterTurns ?? 0) % 2 === 1;
+  const imageWidth = turned ? image?.height : image?.width;
+  const imageHeight = turned ? image?.width : image?.height;
   const loadedImageId = image?.imageId;
   useEffect(() => {
     if (!pinned || !imageWidth || !imageHeight) return;
@@ -1078,11 +1190,17 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     flushAnnotations,
   ]);
 
+  const orientation = image?.orientation;
+  const transformed =
+    orientation && (orientation.mirrored || orientation.quarterTurns !== 0);
+  const viewWidth = image?.layout?.image[2] ?? imageWidth ?? 1;
+  const viewHeight = image?.layout?.image[3] ?? imageHeight ?? 1;
+
   return (
     <div
       ref={surface}
       tabIndex={0}
-      className={`image-window ${pinned ? "pinned" : "editor"} ${image?.physicalPixels && image.layout?.image[2] === image.width && image.layout.image[3] === image.height ? "source-pixels" : ""}`}
+      className={`image-window ${pinned ? "pinned" : "editor"} ${image?.physicalPixels && image.layout?.image[2] === imageWidth && image.layout?.image[3] === imageHeight ? "source-pixels" : ""}`}
       style={
         {
           ...(preparing && { visibility: "hidden" }),
@@ -1143,6 +1261,36 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           )
         )
           return;
+        if (
+          (event.ctrlKey || event.metaKey) &&
+          event.shiftKey &&
+          !event.altKey &&
+          !event.nativeEvent.isComposing &&
+          event.nativeEvent.keyCode !== 229 &&
+          event.key.toLowerCase() === "s"
+        ) {
+          event.preventDefault();
+          if (!event.repeat) quickSave();
+          return;
+        }
+        if (
+          pinned &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          !event.nativeEvent.isComposing &&
+          !event.repeat
+        ) {
+          const shortcut = `${event.shiftKey ? "Shift+" : ""}${event.key.toUpperCase()}`;
+          const transform = pinTransforms.find(
+            (item) => item.shortcut === shortcut,
+          );
+          if (transform) {
+            event.preventDefault();
+            transformPin(transform.action);
+            return;
+          }
+        }
         if (event.key === "Escape" && !working.current) {
           event.preventDefault();
           close();
@@ -1243,44 +1391,65 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           dragOrigin.current = null;
         }}
       >
-        {image && (
-          <img
-            key={image.imageId ?? "pin"}
-            ref={picture}
-            draggable={false}
-            src={`data:image/png;base64,${image.pngBase64}`}
-            alt={pinned ? "置顶图片" : "截图结果"}
-            onLoad={() => ready(image.imageId)}
-            onError={() => {
-              if (currentId.current !== image.imageId) return;
-              setError("图片无法显示，请关闭后重试。");
-              setCanSkipCopy(true);
-              ready(image.imageId, true);
-            }}
-          />
-        )}
-        {image && (
-          <AnnotationEditor
-            key={`annotations-${image.imageId ?? "editor"}`}
-            ref={annotations}
-            image={image}
-            source={picture}
-            controls={annotationControls}
-            settingsControls={settingsControls}
-            settingsSuppressed={pinSettingsOpen || textToolsOpen}
-            initialDocument={image.annotations}
-            initialHistory={image.restoredHistory}
-            incomingAction={
-              preparing || handoff ? image.initialAction : undefined
-            }
-            preferences={image.annotationPreferences}
-            onPreferencesChange={saveAnnotationPreferences}
-            onRequestOpen={pinned ? () => setPinToolbar(true) : undefined}
-            open={annotationOpen}
-            busy={busy}
-            toolbarDisabled={toolbarBusy}
-          />
-        )}
+        <div
+          className={`image-content${transformed ? " transformed" : ""}`}
+          style={
+            transformed
+              ? {
+                  width: turned ? `${(viewHeight / viewWidth) * 100}%` : "100%",
+                  height: turned
+                    ? `${(viewWidth / viewHeight) * 100}%`
+                    : "100%",
+                  transform: `translate(-50%, -50%) rotate(${orientation.quarterTurns * 90}deg) scaleX(${orientation.mirrored ? -1 : 1})`,
+                }
+              : undefined
+          }
+        >
+          {image && (
+            <img
+              key={image.imageId ?? "pin"}
+              ref={picture}
+              draggable={false}
+              src={`data:image/png;base64,${image.pngBase64}`}
+              alt={pinned ? "置顶图片" : "截图结果"}
+              onLoad={() => ready(image.imageId)}
+              onError={() => {
+                if (currentId.current !== image.imageId) return;
+                setError("图片无法显示，请关闭后重试。");
+                setCanSkipCopy(true);
+                ready(image.imageId, true);
+              }}
+            />
+          )}
+          {image && (
+            <AnnotationEditor
+              key={`annotations-${image.imageId ?? "editor"}`}
+              ref={annotations}
+              image={image}
+              source={picture}
+              pointFromClient={
+                transformed
+                  ? (point, rect, width, height) =>
+                      annotationPoint(orientation, point, rect, width, height)
+                  : undefined
+              }
+              controls={annotationControls}
+              settingsControls={settingsControls}
+              settingsSuppressed={pinSettingsOpen || textToolsOpen}
+              initialDocument={image.annotations}
+              initialHistory={image.restoredHistory}
+              incomingAction={
+                preparing || handoff ? image.initialAction : undefined
+              }
+              preferences={image.annotationPreferences}
+              onPreferencesChange={saveAnnotationPreferences}
+              onRequestOpen={pinned ? () => setPinToolbar(true) : undefined}
+              open={annotationOpen}
+              busy={busy}
+              toolbarDisabled={toolbarBusy}
+            />
+          )}
+        </div>
         {pinned && image?.pinBorder && (
           <span
             className="pin-border"
@@ -1348,6 +1517,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               availableLength={nativeToolbarLength(image?.layout)}
               vertical={image?.layout?.vertical}
               onOutput={(action) => ({ upload, save, pin })[action]()}
+              onQuickSave={quickSave}
               onToggleTextTools={() => {
                 setPinSettingsOpen(false);
                 setTextToolsOpen((open) => !open);
@@ -1381,7 +1551,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             )}
           >
             {textToolsOpen && (
-              <TextToolsPanel disabled={busy} onPick={openTextResult} />
+              <TextToolsPanel
+                disabled={busy}
+                onPick={openTextResult}
+                onScanCodes={() => openTextResult("barcode")}
+              />
             )}
             {pinned && pinSettingsOpen && (
               <div
@@ -1420,6 +1594,47 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                   />
                   边缘吸附
                 </label>
+                <button
+                  type="button"
+                  className="pin-transform"
+                  disabled={busy || !image}
+                  aria-pressed={image?.alwaysOnTop ?? true}
+                  onClick={() => updatePinBehavior("toggleAlwaysOnTop")}
+                >
+                  置顶
+                </button>
+                <button
+                  type="button"
+                  className="pin-transform"
+                  disabled={busy || !image}
+                  title="从系统托盘或 Pinora 主窗口恢复显示"
+                  onClick={() => updatePinBehavior("hide")}
+                >
+                  隐藏贴图
+                </button>
+                <button
+                  type="button"
+                  className="pin-transform"
+                  disabled={busy || !image}
+                  title="从系统托盘或 Pinora 主窗口恢复点击"
+                  onClick={() => updatePinBehavior("clickThrough")}
+                >
+                  点击穿透
+                </button>
+                {pinTransforms.map(({ action, label, shortcut }) => (
+                  <button
+                    key={action}
+                    className="pin-transform"
+                    type="button"
+                    title={shortcut ? `${label}（${shortcut}）` : label}
+                    disabled={
+                      busy || !image || (action === "reset" && !transformed)
+                    }
+                    onClick={() => transformPin(action)}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             )}
             <div
@@ -1428,7 +1643,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               ref={setSettingsControls}
             />
             <div
-              className={`image-feedback ${error || message || image?.annotationPreferenceWarning || uploadFallback || recent?.pending || recent?.retryable || recent?.warning ? "has-feedback" : ""}`}
+              className={`image-feedback ${error || message || quickSavedPath || image?.annotationPreferenceWarning || uploadFallback || recent?.pending || recent?.retryable || recent?.warning ? "has-feedback" : ""}`}
               aria-live="polite"
             >
               {error ? (
@@ -1437,7 +1652,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 </span>
               ) : (
                 <span role="status">
-                  {message || (!image ? "正在读取截图…" : "")}
+                  {quickSavedPath
+                    ? `已快速保存到 ${quickSavedPath}`
+                    : message || (!image ? "正在读取截图…" : "")}
                   {recent?.pending
                     ? " · 正在暂存截图…"
                     : recent?.retryable
@@ -1509,6 +1726,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             </div>
           </div>
         </>
+      )}
+      {pinned && !annotationOpen && quickSavedPath && (
+        <output className="pin-zoom pin-quick-save">
+          已快速保存到 {quickSavedPath}
+        </output>
       )}
       {pinned &&
         zoomVisible &&

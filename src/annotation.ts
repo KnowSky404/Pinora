@@ -4,11 +4,27 @@ export type AnnotationTool =
   | "step"
   | "line"
   | "arrow"
+  | "doubleArrow"
   | "rectangle"
+  | "roundedRectangle"
   | "ellipse"
+  | "pencil"
+  | "highlighter"
+  | "polyline"
+  | "eraser"
   | "mosaic"
   | "blur";
-export type AnnotationShape = "line" | "arrow" | "rectangle" | "ellipse";
+export type AnnotationShape =
+  | "line"
+  | "arrow"
+  | "doubleArrow"
+  | "rectangle"
+  | "roundedRectangle"
+  | "ellipse"
+  | "pencil"
+  | "highlighter"
+  | "polyline";
+export type ShapeTool = AnnotationShape | "eraser";
 export type LineStyle = "solid" | "dashed";
 export type FontStyle = "normal" | "bold" | "italic" | "boldItalic";
 export type StepStyle =
@@ -67,6 +83,7 @@ export type Annotation = {
   maskShape?: "rectangle" | "ellipse";
   stepNumber?: number;
   stepStyle?: StepStyle;
+  points?: ImagePoint[];
 };
 export type AnnotationDocument = { operations: Annotation[] };
 export type AnnotationHistory = { snapshots: Annotation[][]; position: number };
@@ -76,7 +93,46 @@ export const EMPTY_HISTORY: AnnotationHistory = {
 };
 export const MAX_ANNOTATIONS = 100;
 export const MAX_STEP_NUMBER = 3999;
+export const MAX_STROKE_POINTS = 256;
 const MAX_HISTORY = 100;
+
+export function acceptsLineStyle(tool: AnnotationTool) {
+  return (
+    tool === "line" ||
+    tool === "arrow" ||
+    tool === "doubleArrow" ||
+    tool === "rectangle" ||
+    tool === "roundedRectangle" ||
+    tool === "ellipse" ||
+    tool === "pencil" ||
+    tool === "polyline"
+  );
+}
+
+export function isPathTool(tool: AnnotationTool) {
+  return (
+    tool === "pencil" ||
+    tool === "highlighter" ||
+    tool === "polyline" ||
+    tool === "eraser"
+  );
+}
+
+export function addPathPoint(
+  annotation: Annotation,
+  point: ImagePoint,
+): Annotation {
+  if (Math.hypot(point.x - annotation.end.x, point.y - annotation.end.y) < 0.75)
+    return annotation;
+  let points = annotation.points ?? [annotation.start];
+  if (points.length === MAX_STROKE_POINTS) {
+    if (annotation.tool === "polyline") return annotation;
+    points = points.filter(
+      (_, index) => index % 2 === 0 || index === points.length - 1,
+    );
+  }
+  return { ...annotation, points: [...points, point], end: point };
+}
 
 const ROMAN_DIGITS = [
   ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"],
@@ -319,12 +375,45 @@ export function annotationBounds(
       height: Math.max(1, lines.length) * annotation.fontSize * 1.2,
     };
   }
+  if (annotation.points?.length) {
+    const { points } = annotation;
+    const x = Math.min(...points.map((point) => point.x));
+    const y = Math.min(...points.map((point) => point.y));
+    const radius = annotation.lineWidth / 2;
+    return {
+      x: x - radius,
+      y: y - radius,
+      width: Math.max(...points.map((point) => point.x)) - x + radius * 2,
+      height: Math.max(...points.map((point) => point.y)) - y + radius * 2,
+    };
+  }
   return {
     x: Math.min(annotation.start.x, annotation.end.x),
     y: Math.min(annotation.start.y, annotation.end.y),
     width: Math.abs(annotation.end.x - annotation.start.x),
     height: Math.abs(annotation.end.y - annotation.start.y),
   };
+}
+
+function distanceToSegment(
+  point: ImagePoint,
+  start: ImagePoint,
+  end: ImagePoint,
+) {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const length = dx * dx + dy * dy;
+  const t =
+    length === 0
+      ? 0
+      : Math.max(
+          0,
+          Math.min(
+            1,
+            ((point.x - start.x) * dx + (point.y - start.y) * dy) / length,
+          ),
+        );
+  return Math.hypot(point.x - start.x - t * dx, point.y - start.y - t * dy);
 }
 
 export function hitAnnotation(
@@ -335,27 +424,19 @@ export function hitAnnotation(
 ): number | null {
   for (let index = operations.length - 1; index >= 0; index--) {
     const annotation = operations[index];
-    if (annotation.tool === "arrow" || annotation.tool === "line") {
-      const dx = annotation.end.x - annotation.start.x;
-      const dy = annotation.end.y - annotation.start.y;
-      const length = dx * dx + dy * dy;
-      const t =
-        length === 0
-          ? 0
-          : Math.max(
-              0,
-              Math.min(
-                1,
-                ((point.x - annotation.start.x) * dx +
-                  (point.y - annotation.start.y) * dy) /
-                  length,
-              ),
-            );
+    if (
+      annotation.points ||
+      annotation.tool === "arrow" ||
+      annotation.tool === "doubleArrow" ||
+      annotation.tool === "line"
+    ) {
+      const points = annotation.points ?? [annotation.start, annotation.end];
       if (
-        Math.hypot(
-          point.x - annotation.start.x - t * dx,
-          point.y - annotation.start.y - t * dy,
-        ) <= Math.max(tolerance, annotation.lineWidth / 2)
+        points.some(
+          (end, offset) =>
+            distanceToSegment(point, points[Math.max(0, offset - 1)], end) <=
+            Math.max(tolerance, annotation.lineWidth / 2),
+        )
       )
         return index;
       continue;
@@ -391,10 +472,12 @@ export function moveAnnotation(
     Math.min(0, -bounds.y),
     Math.min(Math.max(0, height - bounds.y - bounds.height), delta.y),
   );
+  const translate = ({ x, y }: ImagePoint) => ({ x: x + dx, y: y + dy });
   return {
     ...annotation,
-    start: { x: annotation.start.x + dx, y: annotation.start.y + dy },
-    end: { x: annotation.end.x + dx, y: annotation.end.y + dy },
+    start: translate(annotation.start),
+    end: translate(annotation.end),
+    ...(annotation.points && { points: annotation.points.map(translate) }),
   };
 }
 
@@ -520,11 +603,97 @@ export function blurPixels(
   }
 }
 
+function drawPath(
+  context: CanvasRenderingContext2D,
+  annotation: Annotation,
+  original?: CanvasImageSource,
+) {
+  const {
+    tool,
+    color,
+    lineStyle,
+    lineWidth,
+    points = [annotation.start],
+  } = annotation;
+  if (tool === "eraser" && !original) throw new Error("原始截图尚未加载。");
+  const radius = lineWidth / 2;
+  context.save();
+  context.beginPath();
+  if (tool === "eraser") {
+    // The clip is the union of circular joints and rectangles between them.
+    // A single copy operation restores source alpha inside that clip.
+    points.forEach((point, index) => {
+      context.moveTo(point.x + radius, point.y);
+      context.arc(point.x, point.y, radius, 0, Math.PI * 2);
+      const previous = points[index - 1];
+      if (!previous) return;
+      const dx = point.x - previous.x;
+      const dy = point.y - previous.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance === 0) return;
+      const x = (-dy * radius) / distance;
+      const y = (dx * radius) / distance;
+      context.moveTo(previous.x - x, previous.y - y);
+      context.lineTo(point.x - x, point.y - y);
+      context.lineTo(point.x + x, point.y + y);
+      context.lineTo(previous.x + x, previous.y + y);
+      context.closePath();
+    });
+    context.clip();
+    context.globalCompositeOperation = "copy";
+    context.drawImage(original!, 0, 0);
+  } else {
+    if (tool === "highlighter") context.globalAlpha = 0.35;
+    const [start, ...rest] = points;
+    if (rest.length === 0) {
+      context.fillStyle = color;
+      context.arc(start.x, start.y, radius, 0, Math.PI * 2);
+      context.fill();
+    } else {
+      context.strokeStyle = color;
+      context.lineWidth = lineWidth;
+      context.lineCap = "round";
+      context.lineJoin = "round";
+      if (lineStyle === "dashed")
+        context.setLineDash([lineWidth * 4, lineWidth * 3]);
+      context.moveTo(start.x, start.y);
+      rest.forEach((point) => context.lineTo(point.x, point.y));
+      context.stroke();
+    }
+  }
+  context.restore();
+}
+
+function drawArrowHead(
+  context: CanvasRenderingContext2D,
+  tip: ImagePoint,
+  angle: number,
+  length: number,
+) {
+  context.beginPath();
+  context.moveTo(tip.x, tip.y);
+  context.lineTo(
+    tip.x - length * Math.cos(angle - Math.PI / 6),
+    tip.y - length * Math.sin(angle - Math.PI / 6),
+  );
+  context.lineTo(
+    tip.x - length * Math.cos(angle + Math.PI / 6),
+    tip.y - length * Math.sin(angle + Math.PI / 6),
+  );
+  context.closePath();
+  context.fill();
+}
+
 export function drawAnnotation(
   context: CanvasRenderingContext2D,
   annotation: Annotation,
+  original?: CanvasImageSource,
 ) {
   const { start, end, tool } = annotation;
+  if (isPathTool(tool)) {
+    drawPath(context, annotation, original);
+    return;
+  }
   const left = Math.max(0, Math.floor(Math.min(start.x, end.x)));
   const top = Math.max(0, Math.floor(Math.min(start.y, end.y)));
   const width = Math.min(
@@ -626,6 +795,20 @@ export function drawAnnotation(
     });
   } else if (tool === "rectangle") {
     context.strokeRect(left, top, width, height);
+  } else if (tool === "roundedRectangle") {
+    if (width > 0 && height > 0) {
+      const right = left + width;
+      const bottom = top + height;
+      const radius = Math.min(24, Math.min(width, height) / 5);
+      context.beginPath();
+      context.moveTo(left + radius, top);
+      context.arcTo(right, top, right, bottom, radius);
+      context.arcTo(right, bottom, left, bottom, radius);
+      context.arcTo(left, bottom, left, top, radius);
+      context.arcTo(left, top, right, top, radius);
+      context.closePath();
+      context.stroke();
+    }
   } else if (tool === "ellipse") {
     context.beginPath();
     context.ellipse(
@@ -646,22 +829,9 @@ export function drawAnnotation(
     context.moveTo(start.x, start.y);
     context.lineTo(end.x, end.y);
     context.stroke();
-    if (tool === "line") {
-      context.restore();
-      return;
-    }
-    context.beginPath();
-    context.moveTo(end.x, end.y);
-    context.lineTo(
-      end.x - head * Math.cos(angle - Math.PI / 6),
-      end.y - head * Math.sin(angle - Math.PI / 6),
-    );
-    context.lineTo(
-      end.x - head * Math.cos(angle + Math.PI / 6),
-      end.y - head * Math.sin(angle + Math.PI / 6),
-    );
-    context.closePath();
-    context.fill();
+    if (tool !== "line") drawArrowHead(context, end, angle, head);
+    if (tool === "doubleArrow")
+      drawArrowHead(context, start, angle + Math.PI, head);
   }
   context.restore();
 }

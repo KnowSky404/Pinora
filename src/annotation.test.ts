@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import {
   addAnnotation,
+  addPathPoint,
   drawAnnotation,
   currentAnnotations,
   changeAnnotations,
@@ -9,6 +10,7 @@ import {
   EMPTY_HISTORY,
   imagePoint,
   MAX_ANNOTATIONS,
+  MAX_STROKE_POINTS,
   mosaicPixels,
   blurPixels,
   type Annotation,
@@ -25,6 +27,70 @@ const rectangle: Annotation = {
   text: "test",
   blockSize: 3,
 };
+
+it("hits and moves actual path segments while capping long freehand strokes", () => {
+  const start = { x: 10, y: 10 };
+  const original: Annotation = {
+    ...rectangle,
+    tool: "pencil",
+    start,
+    end: start,
+    points: [start],
+  };
+  const angle = addPathPoint(addPathPoint(original, { x: 70, y: 10 }), {
+    x: 70,
+    y: 60,
+  });
+  expect(hitAnnotation([angle], { x: 70, y: 42 })).toBe(0);
+  expect(hitAnnotation([angle], { x: 40, y: 40 })).toBeNull();
+  const moved = moveAnnotation(angle, { x: -100, y: 5 }, 100, 100);
+  expect(moved.points).toEqual([
+    { x: 1.5, y: 15 },
+    { x: 61.5, y: 15 },
+    { x: 61.5, y: 65 },
+  ]);
+  expect(moved.start).toEqual(moved.points?.[0]);
+  expect(moved.end).toEqual(moved.points?.at(-1));
+  let long = original;
+  for (let index = 0; index < 3000; index++)
+    long = addPathPoint(long, { x: index + 20, y: 15 });
+  expect(long.points?.length).toBeLessThanOrEqual(MAX_STROKE_POINTS);
+  expect(long.points?.[0]).toEqual(start);
+  expect(long.points?.at(-1)).toEqual({ x: 3019, y: 15 });
+});
+
+it("draws rounded geometry and two solid arrowheads on a dashed shaft", () => {
+  const context = {
+    canvas: { width: 40, height: 40 },
+    save: vi.fn(),
+    restore: vi.fn(),
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    arcTo: vi.fn(),
+    closePath: vi.fn(),
+    stroke: vi.fn(),
+    fill: vi.fn(),
+    setLineDash: vi.fn(),
+  };
+  const canvas = context as unknown as CanvasRenderingContext2D;
+  drawAnnotation(canvas, { ...rectangle, tool: "roundedRectangle" });
+  expect(context.arcTo).toHaveBeenCalledTimes(4);
+  expect(context.arcTo).toHaveBeenNthCalledWith(1, 8, 1, 8, 5, 0.8);
+  context.moveTo.mockClear();
+  drawAnnotation(canvas, {
+    ...rectangle,
+    tool: "doubleArrow",
+    lineStyle: "dashed",
+  });
+  expect(context.setLineDash).toHaveBeenCalledExactlyOnceWith([12, 9]);
+  expect(context.moveTo.mock.calls).toEqual([
+    [2, 1],
+    [8, 5],
+    [2, 1],
+  ]);
+  expect(context.fill).toHaveBeenCalledTimes(2);
+});
 
 it("maps a scaled or letterboxed preview to original pixels and clips to image bounds", () => {
   expect(

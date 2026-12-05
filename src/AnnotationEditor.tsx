@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
   captureAnnotationStart,
+  isShapeTool,
   type CaptureAction,
   type CaptureAnnotationOption,
 } from "./captureActions";
@@ -19,6 +20,8 @@ import { AnnotationMenu, DEFAULT_REDACTION_STYLE } from "./AnnotationMenu";
 import { AnnotationToolbarButtons } from "./CaptureToolbar";
 import {
   addAnnotation,
+  acceptsLineStyle,
+  addPathPoint,
   annotationBounds,
   annotationFont,
   changeAnnotations,
@@ -27,12 +30,14 @@ import {
   EMPTY_HISTORY,
   hitAnnotation,
   imagePoint,
+  isPathTool,
   moveAnnotation,
   stepDescription,
   stepDescriptionLayout,
   DEFAULT_ANNOTATION_PREFERENCES,
   MAX_ANNOTATIONS,
   MAX_STEP_NUMBER,
+  MAX_STROKE_POINTS,
   type Annotation,
   type AnnotationDocument,
   type AnnotationHistory,
@@ -96,6 +101,12 @@ export const AnnotationEditor = forwardRef<
     preferences?: AnnotationPreferences;
     onPreferencesChange?: (update: AnnotationPreferencePatch) => void;
     onRequestOpen?: () => Promise<void>;
+    pointFromClient?: (
+      point: ImagePoint,
+      rect: DOMRect,
+      width: number,
+      height: number,
+    ) => ImagePoint;
     open: boolean;
     busy: boolean;
     toolbarDisabled?: boolean;
@@ -113,6 +124,7 @@ export const AnnotationEditor = forwardRef<
     preferences: initialPreferences = DEFAULT_ANNOTATION_PREFERENCES,
     onPreferencesChange,
     onRequestOpen,
+    pointFromClient = imagePoint,
     open,
     busy,
     toolbarDisabled = busy,
@@ -143,6 +155,8 @@ export const AnnotationEditor = forwardRef<
   const [blockSize, setBlockSize] = useState<number>(
     DEFAULT_REDACTION_STYLE.blockSize,
   );
+  const [pathWidths, setPathWidths] = useState({ highlighter: 18, eraser: 20 });
+  const [polylinePending, setPolylinePending] = useState(false);
   const [history, setHistory] = useState<AnnotationHistory>(
     () =>
       initialHistory ??
@@ -159,6 +173,7 @@ export const AnnotationEditor = forwardRef<
   const canvas = useRef<HTMLCanvasElement>(null);
   const styleOnFocus = useRef<NumericStyle | null>(null);
   const draft = useRef<Annotation | null>(null);
+  const polyline = useRef<Annotation | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const frame = useRef(0);
   const committed = useRef(JSON.stringify(initialDocument?.operations ?? []));
@@ -183,11 +198,7 @@ export const AnnotationEditor = forwardRef<
   // An expanded default menu leaves native image dragging available.
   const activeTool = open ? (chosenTool ?? "move") : "move";
   const visible = operations.length > 0 || activeTool !== "move";
-  const shapeActive =
-    tool === "line" ||
-    tool === "arrow" ||
-    tool === "rectangle" ||
-    tool === "ellipse";
+  const shapeActive = isShapeTool(tool);
   const effectActive = tool === "mosaic" || tool === "blur";
   const stepActive = tool === "step";
   const textActive = tool === "text";
@@ -212,7 +223,11 @@ export const AnnotationEditor = forwardRef<
     (stepActive ? preferences.stepFontSize : preferences.fontSize);
   const lineWidth =
     styled?.lineWidth ??
-    (effectActive ? effectLineWidth : preferences.lineWidth);
+    (effectActive
+      ? effectLineWidth
+      : tool === "highlighter" || tool === "eraser"
+        ? pathWidths[tool]
+        : preferences.lineWidth);
   const lineStyle =
     (styled ? styled.lineStyle : preferences.lineStyle) ?? "solid";
   const fontStyle = styled
@@ -263,16 +278,16 @@ export const AnnotationEditor = forwardRef<
     context.imageSmoothingEnabled = false;
     context.drawImage(original, 0, 0);
     currentAnnotations(historyRef.current).forEach((operation, index) => {
-      if (
-        index !== textEditRef.current?.index &&
-        index !== gesture.current?.index
-      )
-        drawAnnotation(context, operation);
+      if (index === textEditRef.current?.index) return;
+      const current =
+        index === gesture.current?.index ? draft.current : operation;
+      if (current) drawAnnotation(context, current, original);
     });
     const editing = textEditRef.current?.annotation;
     if (editing?.tool === "step")
       drawAnnotation(context, { ...editing, text: "" });
-    if (draft.current) drawAnnotation(context, draft.current);
+    if (draft.current && gesture.current?.index == null)
+      drawAnnotation(context, draft.current, original);
     target.dataset.painted = "true";
   }, [image.width, image.height, image.pngBase64.length, source]);
 
@@ -299,6 +314,23 @@ export const AnnotationEditor = forwardRef<
     gesture.current = null;
     setError("");
     schedulePaint();
+  };
+  const clearPolyline = () => {
+    polyline.current = null;
+    draft.current = null;
+    setPolylinePending(false);
+    schedulePaint();
+  };
+  const finishPolyline = () => {
+    const operation = polyline.current;
+    if (!operation) return;
+    if (gesture.current) throw new Error("请先完成当前折点。");
+    if (operation.points!.length < 2) {
+      clearPolyline();
+      return;
+    }
+    changeHistory(addAnnotation(historyRef.current, operation));
+    clearPolyline();
   };
   const change = (next: Annotation[]) => {
     try {
@@ -373,16 +405,52 @@ export const AnnotationEditor = forwardRef<
     change(next);
     setSelected(editing.index ?? next.length - 1);
   };
+  const undo = () => {
+    if (polyline.current) {
+      gesture.current = null;
+      clearPolyline();
+      return true;
+    }
+    if (
+      textEditRef.current?.annotation.tool === "step" &&
+      textEditRef.current.index === null
+    )
+      finishText();
+    else cancelText();
+    const current = historyRef.current;
+    if (textEditRef.current || current.position === 0) return false;
+    setSelected(null);
+    changeHistory({ ...current, position: current.position - 1 });
+    return true;
+  };
+  const redo = () => {
+    const current = historyRef.current;
+    if (
+      polyline.current ||
+      current.position >= current.snapshots.length - 1 ||
+      (textEditRef.current?.annotation.tool === "step" &&
+        textEditRef.current.index === null)
+    )
+      return false;
+    cancelText();
+    setSelected(null);
+    changeHistory({ ...current, position: current.position + 1 });
+    return true;
+  };
   const deselect = (restoreDefault = false) => {
     cancelText();
-    draft.current = null;
+    clearPolyline();
     gesture.current = null;
     setSelected(null);
     setTool(restoreDefault ? null : "move");
   };
   const activate = (next: AnnotationTool | "shape") => {
-    finishText();
-    return begin()
+    return Promise.resolve()
+      .then(() => {
+        finishPolyline();
+        finishText();
+        return next === "move" ? undefined : begin();
+      })
       .then(() => {
         setTool(next === "shape" ? preferences.shape : next);
         setSelected(null);
@@ -422,11 +490,14 @@ export const AnnotationEditor = forwardRef<
       end: point,
       color,
       lineWidth: style.lineWidth ?? lineWidth,
-      ...(shapeActive && lineStyle === "dashed" ? { lineStyle } : {}),
+      ...(acceptsLineStyle(tool) && lineStyle === "dashed"
+        ? { lineStyle }
+        : {}),
       fontFamily,
       fontSize: style.fontSize ?? fontSize,
       text: "",
       blockSize,
+      ...(isPathTool(tool) ? { points: [point] } : {}),
       ...(effectActive ? { maskShape: effectShape } : {}),
       ...((textActive || stepActive) && fontStyle !== "normal"
         ? { fontStyle }
@@ -460,6 +531,7 @@ export const AnnotationEditor = forwardRef<
   const updateStyle = (
     update: Partial<Annotation>,
     preference?: AnnotationPreferencePatch,
+    updateSelection = true,
   ) => {
     if (textEditRef.current) {
       let annotation = { ...textEditRef.current.annotation, ...update };
@@ -480,7 +552,7 @@ export const AnnotationEditor = forwardRef<
       };
       textEditRef.current = editing;
       setTextEdit(editing);
-    } else if (selected !== null && styled) {
+    } else if (updateSelection && selected !== null && styled) {
       const next = [...currentAnnotations(historyRef.current)];
       if (next[selected]) {
         try {
@@ -492,6 +564,11 @@ export const AnnotationEditor = forwardRef<
           return;
         }
       }
+    }
+    if (polyline.current) {
+      polyline.current = { ...polyline.current, ...update };
+      draft.current = polyline.current;
+      schedulePaint();
     }
     if (preference) {
       setPreferenceState((current) => ({
@@ -510,15 +587,26 @@ export const AnnotationEditor = forwardRef<
   const chooseSubtool = async (option: CaptureAnnotationOption) => {
     const next = option.tool;
     const preference = "preference" in option ? option.preference : undefined;
-    if (activeTool === "move") {
-      try {
-        await begin();
-      } catch (cause) {
-        setError(String(cause));
-        return;
+    const canEditSelection =
+      activeTool !== "move" &&
+      (next === tool ||
+        (isShapeTool(next) &&
+          isShapeTool(tool) &&
+          !isPathTool(next) &&
+          !isPathTool(tool)) ||
+        ((next === "mosaic" || next === "blur") && effectActive));
+    try {
+      if (next !== tool) {
+        finishPolyline();
+        finishText();
+        if (textEditRef.current) return;
       }
-      setSelected(null);
+      if (activeTool === "move") await begin();
+    } catch (cause) {
+      setError(String(cause));
+      return;
     }
+    if (!canEditSelection) setSelected(null);
     if (next === "mosaic" || next === "blur") setEffect(next);
     setTool(next);
     setError("");
@@ -531,6 +619,7 @@ export const AnnotationEditor = forwardRef<
           "stepStyle" in preference && { stepStyle: preference.stepStyle }),
       },
       preference,
+      canEditSelection,
     );
   };
 
@@ -566,6 +655,7 @@ export const AnnotationEditor = forwardRef<
     },
     flush: async () => {
       finishText();
+      finishPolyline();
       if (gesture.current || textEditRef.current)
         throw new Error("请先完成当前标注，再保存或完成截图。");
       const operations = currentAnnotations(historyRef.current);
@@ -593,19 +683,31 @@ export const AnnotationEditor = forwardRef<
   }));
 
   useEffect(() => {
-    if (!open || busy || selected === null) return;
-    const remove = (event: KeyboardEvent) => {
-      if (event.key !== "Backspace" && event.key !== "Delete") return;
+    if (!open || toolbarDisabled) return;
+    const editByKey = (event: KeyboardEvent) => {
       if (
+        event.defaultPrevented ||
         event.isComposing ||
-        event.ctrlKey ||
-        event.metaKey ||
+        event.keyCode === 229 ||
         event.altKey ||
         gesture.current ||
-        textEditRef.current ||
-        (event.target as HTMLElement).closest(
-          "input,textarea,select,[contenteditable=true]",
+        (event.target instanceof Element &&
+          event.target.closest("input,textarea,select,[contenteditable=true]"))
+      )
+        return;
+      if (event.ctrlKey || event.metaKey) {
+        const key = event.key.toLowerCase();
+        if (
+          (key === "z" && (event.shiftKey ? redo() : undo())) ||
+          (key === "y" && !event.shiftKey && redo())
         )
+          event.preventDefault();
+        return;
+      }
+      if (
+        selected === null ||
+        textEditRef.current ||
+        (event.key !== "Backspace" && event.key !== "Delete")
       )
         return;
       event.preventDefault();
@@ -616,12 +718,12 @@ export const AnnotationEditor = forwardRef<
       setSelected(null);
       canvas.current?.focus({ preventScroll: true });
     };
-    document.addEventListener("keydown", remove);
-    return () => document.removeEventListener("keydown", remove);
+    document.addEventListener("keydown", editByKey);
+    return () => document.removeEventListener("keydown", editByKey);
   });
 
   const point = (event: { clientX: number; clientY: number }) =>
-    imagePoint(
+    pointFromClient(
       { x: event.clientX, y: event.clientY },
       canvas.current!.getBoundingClientRect(),
       image.width,
@@ -638,7 +740,7 @@ export const AnnotationEditor = forwardRef<
     if (!current) return;
     event.stopPropagation();
     if (current.pointerId !== event.pointerId) return;
-    draft.current = null;
+    draft.current = polyline.current;
     gesture.current = null;
     schedulePaint();
   };
@@ -698,6 +800,39 @@ export const AnnotationEditor = forwardRef<
           cursor: activeTool === "move" ? "move" : "crosshair",
         }}
         aria-label="截图标注画布"
+        onContextMenu={(event) => {
+          if (!polyline.current) return;
+          event.preventDefault();
+          event.stopPropagation();
+          try {
+            finishPolyline();
+          } catch (cause) {
+            setError(String(cause));
+          }
+        }}
+        onKeyDown={(event) => {
+          if (
+            !polyline.current ||
+            event.nativeEvent.isComposing ||
+            (event.key !== "Enter" && event.key !== "Escape")
+          )
+            return;
+          event.preventDefault();
+          event.stopPropagation();
+          try {
+            if (event.key === "Escape") {
+              if (gesture.current) gesture.current = null;
+              clearPolyline();
+            } else finishPolyline();
+          } catch (cause) {
+            setError(String(cause));
+          }
+        }}
+        onPointerLeave={() => {
+          if (!polyline.current || gesture.current) return;
+          draft.current = polyline.current;
+          schedulePaint();
+        }}
         onPointerDown={(event) => {
           if (busy || event.button !== 0) return;
           if (gesture.current) {
@@ -727,7 +862,7 @@ export const AnnotationEditor = forwardRef<
             void authorization.catch((cause: unknown) => {
               if (gesture.current?.authorization === authorization) {
                 gesture.current = null;
-                draft.current = null;
+                draft.current = polyline.current;
                 setSelected(null);
                 schedulePaint();
               }
@@ -748,7 +883,10 @@ export const AnnotationEditor = forwardRef<
               openText(operation(origin, numericStyle));
               setSelected(null);
             } else {
-              const annotation = operation(origin, numericStyle);
+              const annotation =
+                tool === "polyline" && polyline.current
+                  ? polyline.current
+                  : operation(origin, numericStyle);
               gesture.current = {
                 pointerId: event.pointerId,
                 start: origin,
@@ -768,7 +906,16 @@ export const AnnotationEditor = forwardRef<
         }}
         onPointerMove={(event) => {
           const current = gesture.current;
-          if (!current) return;
+          if (!current) {
+            if (!polyline.current) return;
+            try {
+              draft.current = addPathPoint(polyline.current, point(event));
+              schedulePaint();
+            } catch (cause) {
+              setError(String(cause));
+            }
+            return;
+          }
           event.stopPropagation();
           if (current.pointerId !== event.pointerId) return;
           if (current.index === null && current.original.tool === "step")
@@ -777,7 +924,14 @@ export const AnnotationEditor = forwardRef<
             const end = point(event);
             const updated =
               current.index === null
-                ? { ...current.original, end }
+                ? isPathTool(current.original.tool)
+                  ? addPathPoint(
+                      current.original.tool === "polyline"
+                        ? current.original
+                        : (draft.current ?? current.original),
+                      end,
+                    )
+                  : { ...current.original, end }
                 : moveAnnotation(
                     current.original,
                     { x: end.x - current.start.x, y: end.y - current.start.y },
@@ -802,11 +956,19 @@ export const AnnotationEditor = forwardRef<
             const end = point(event);
             const newStep =
               current.index === null && current.original.tool === "step";
+            const newPath =
+              current.index === null && isPathTool(current.original.tool);
+            const newPolyline = newPath && current.original.tool === "polyline";
             const annotation =
               current.index === null
                 ? newStep
                   ? current.original
-                  : { ...current.original, end }
+                  : newPath
+                    ? addPathPoint(
+                        newPolyline ? current.original : draft.current,
+                        end,
+                      )
+                    : { ...current.original, end }
                 : moveAnnotation(
                     current.original,
                     { x: end.x - current.start.x, y: end.y - current.start.y },
@@ -819,10 +981,30 @@ export const AnnotationEditor = forwardRef<
               event.currentTarget.releasePointerCapture(event.pointerId);
             await current.authorization;
             if (gesture.current !== current) return;
+            if (newPolyline) {
+              if (annotation.points!.length >= MAX_STROKE_POINTS) {
+                changeHistory(addAnnotation(historyRef.current, annotation));
+                clearPolyline();
+              } else {
+                if (
+                  currentAnnotations(historyRef.current).length >=
+                  MAX_ANNOTATIONS
+                )
+                  throw new Error("最多添加 100 项标注，请先撤销部分操作。");
+                polyline.current = annotation;
+                gesture.current = null;
+                draft.current = annotation;
+                setPolylinePending(true);
+                setError("");
+                schedulePaint();
+              }
+              return;
+            }
             if (!fitsStepDescription(annotation))
               throw new Error(STEP_DESCRIPTION_SPACE_ERROR);
             if (
               newStep ||
+              newPath ||
               Math.hypot(end.x - current.start.x, end.y - current.start.y) >= 1
             ) {
               if (current.index === null) {
@@ -863,7 +1045,7 @@ export const AnnotationEditor = forwardRef<
               schedulePaint();
             }
           } catch (cause) {
-            draft.current = null;
+            draft.current = polyline.current;
             gesture.current = null;
             schedulePaint();
             setError(String(cause));
@@ -873,7 +1055,7 @@ export const AnnotationEditor = forwardRef<
         onLostPointerCapture={cancelGesture}
         onDoubleClick={async (event) => {
           if (busy) return;
-          if (activeTool === "step") {
+          if (activeTool === "step" || isPathTool(activeTool)) {
             event.stopPropagation();
             return;
           }
@@ -1046,9 +1228,7 @@ export const AnnotationEditor = forwardRef<
             shape={shapeActive ? tool : preferences.shape}
             disabled={toolbarDisabled}
             onMove={() => {
-              finishText();
-              setTool("move");
-              setSelected(null);
+              void activate("move");
             }}
             onPick={(category) =>
               activate(
@@ -1060,34 +1240,15 @@ export const AnnotationEditor = forwardRef<
               )
             }
             onUndo={
-              history.position > 0 || pendingStep
-                ? () => {
-                    if (
-                      textEditRef.current?.annotation.tool === "step" &&
-                      textEditRef.current.index === null
-                    )
-                      finishText();
-                    else cancelText();
-                    const current = historyRef.current;
-                    if (textEditRef.current || current.position === 0) return;
-                    setSelected(null);
-                    changeHistory({
-                      ...current,
-                      position: current.position - 1,
-                    });
-                  }
+              history.position > 0 || pendingStep || polylinePending
+                ? undo
                 : undefined
             }
             onRedo={
-              history.position < history.snapshots.length - 1 && !pendingStep
-                ? () => {
-                    cancelText();
-                    setSelected(null);
-                    changeHistory({
-                      ...history,
-                      position: history.position + 1,
-                    });
-                  }
+              history.position < history.snapshots.length - 1 &&
+              !pendingStep &&
+              !polylinePending
+                ? redo
                 : undefined
             }
           />,
@@ -1119,6 +1280,13 @@ export const AnnotationEditor = forwardRef<
                 if (update.color !== undefined) setEffectColor(update.color);
                 if (update.lineWidth !== undefined)
                   setEffectLineWidth(update.lineWidth);
+              }
+              if (
+                (tool === "eraser" || tool === "highlighter") &&
+                update.lineWidth !== undefined
+              ) {
+                const width = update.lineWidth;
+                setPathWidths((current) => ({ ...current, [tool]: width }));
               }
               updateStyle(update, preference);
             }}

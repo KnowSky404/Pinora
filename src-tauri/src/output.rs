@@ -7,7 +7,7 @@ use pinora_core::{
     capture::CapturedImage,
     output::{
         check_capture_clipboard_budget, decode_captured_pixels, decode_captured_pixels_reserved,
-        output_path, save, save_captured_png, suggested_name, OutputFormat,
+        output_path, quick_save, save, save_captured_png, suggested_name, OutputFormat,
     },
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -381,6 +381,47 @@ pub async fn save_preview(
                 .map_err(|error| format!("图片已保存，截图窗口关闭失败（{error}）。"))?;
         }
         Ok(true)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn quick_save_preview(
+    window: WebviewWindow,
+    timestamp: String,
+    image_id: Option<String>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = window.app_handle();
+        let state = app.state::<CaptureState>();
+        let recent = app.state::<crate::recent::RecentState>();
+        let _guard = recent.replacement_gate(&state.gate)?;
+        state.check_editor_scroll_idle()?;
+        if window.label() == "editor" {
+            crate::image_window::check_editor_generation(&window, image_id.as_deref())?;
+        } else if !window.label().starts_with("pin-") {
+            return Err("只有截图编辑器和贴图支持快速保存。".into());
+        }
+        let image = crate::image_window::image_for(&window)?;
+        let format = crate::settings::default_format(app)?;
+        let downloads = app
+            .path()
+            .download_dir()
+            .map_err(|error| format!("无法找到下载文件夹：{error}"))?;
+        let path = quick_save(
+            &downloads,
+            &timestamp,
+            format,
+            &image,
+            crate::image_window::retained_bytes(app)?,
+        )
+        .map_err(|error| format!("快速保存失败：{error}"))?;
+        if window.label() == "editor" {
+            state.saved.store(true, Ordering::Release);
+            let _ = app.emit_to("main", "pinora://preview-saved", ());
+        }
+        Ok(path.to_string_lossy().into_owned())
     })
     .await
     .map_err(|error| error.to_string())?

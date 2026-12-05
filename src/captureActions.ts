@@ -2,6 +2,7 @@ import type {
   AnnotationPreferencePatch,
   AnnotationPreferences,
   AnnotationTool,
+  ShapeTool,
 } from "./annotation";
 
 export const captureActions = {
@@ -36,7 +37,23 @@ export const shapeOptions = [
   ["arrow", "箭头", captureActions.shape.path],
   ["rectangle", "方框", "M4 5h16v14H4z"],
   ["ellipse", "椭圆", "M12 4a10 8 0 1 0 0 16 10 8 0 1 0 0-16"],
+  [
+    "roundedRectangle",
+    "圆角矩形",
+    "M8 5h8a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z",
+  ],
+  ["doubleArrow", "双向箭头", "M4 20 20 4M12 4h8v8M4 12v8h8"],
+  ["pencil", "铅笔", "m4 16 10-10 4 4L8 20H4v-4Zm10-10 2-2 4 4-2 2"],
+  ["highlighter", "荧光笔", "m4 15 8-8 5 5-8 8H4v-5Zm8-8 4-4 5 5-4 4M4 21h9"],
+  ["polyline", "折线", "M3 16 9 5l6 14 6-8"],
 ] as const;
+
+const eraserOption = {
+  action: "eraser",
+  tool: "eraser",
+  label: "橡皮擦",
+  path: "m4 14 9-10 7 7-9 10H8z m4-4 7 7M11 21h9",
+} as const;
 
 export const fontStyles = [
   ["normal", "常规"],
@@ -54,13 +71,16 @@ const stepStyles = [
 ] as const;
 
 export const captureAnnotationMenus = {
-  shape: shapeOptions.map(([tool, label, path]) => ({
-    action: tool,
-    tool,
-    label,
-    path,
-    preference: { shape: tool },
-  })),
+  shape: [
+    ...shapeOptions.map(([tool, label, path]) => ({
+      action: tool,
+      tool,
+      label,
+      path,
+      preference: { shape: tool },
+    })),
+    eraserOption,
+  ],
   text: fontStyles.map(([fontStyle, label]) => ({
     action: `text-${fontStyle}` as const,
     tool: "text",
@@ -112,6 +132,10 @@ export function captureAnnotationOption(action: CaptureAction | null) {
   return Object.values(captureAnnotationMenus)
     .flat()
     .find((option) => option.action === action);
+}
+
+export function isShapeTool(tool: AnnotationTool): tool is ShapeTool {
+  return captureAnnotationMenus.shape.some((option) => option.tool === tool);
 }
 export const CAPTURE_TOOLBAR_LENGTH = 380;
 

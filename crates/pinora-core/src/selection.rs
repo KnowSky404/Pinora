@@ -144,6 +144,8 @@ pub struct SelectionInfo {
     pub desktop: Rect,
     pub displays: Vec<Background>,
     pub initial_cursor: Point,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_region: Option<Rect>,
     pub windows: Vec<Rect>,
     #[serde(skip)]
     pub element_windows: Vec<ElementWindow>,
@@ -156,8 +158,14 @@ pub enum CaptureAction {
     Shape,
     Line,
     Arrow,
+    DoubleArrow,
     Rectangle,
+    RoundedRectangle,
     Ellipse,
+    Pencil,
+    Highlighter,
+    Polyline,
+    Eraser,
     #[serde(rename = "text-normal")]
     TextNormal,
     #[serde(rename = "text-bold")]
@@ -349,6 +357,24 @@ impl SelectionBroker {
             .ok_or("Selection session unavailable")
     }
 
+    pub fn with_ready_session<T>(
+        &self,
+        id: u32,
+        action: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        let pending = self
+            .pending
+            .lock()
+            .map_err(|_| "Selection state unavailable")?;
+        if !pending
+            .as_ref()
+            .is_some_and(|pending| pending.id == id && pending.ready && !pending.finished)
+        {
+            return Err("Selection session unavailable".into());
+        }
+        action()
+    }
+
     pub fn element_target(
         &self,
         id: u32,
@@ -524,7 +550,25 @@ mod tests {
             windows: Vec::new(),
             element_windows: Vec::new(),
             initial_cursor: Point { x: 0, y: 0 },
+            previous_region: None,
         }
+    }
+
+    #[test]
+    fn clipboard_actions_require_the_current_ready_selection() {
+        let broker = SelectionBroker::default();
+        let (id, events) = broker.start(info()).unwrap();
+        let verify = || Ok::<_, String>(true);
+        assert!(broker.with_ready_session(id, verify).is_err());
+        broker.take_info().unwrap();
+        broker.ready(id).unwrap();
+        assert!(matches!(events.recv().unwrap(), SelectionEvent::Ready));
+        assert!(broker
+            .with_ready_session(id.wrapping_add(1), verify)
+            .is_err());
+        assert!(broker.with_ready_session(id, verify).unwrap());
+        broker.finish(id, None, None).unwrap();
+        assert!(broker.with_ready_session(id, verify).is_err());
     }
 
     #[test]

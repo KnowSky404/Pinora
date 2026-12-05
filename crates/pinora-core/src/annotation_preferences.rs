@@ -18,8 +18,13 @@ pub enum AnnotationMenu {
 pub enum AnnotationShape {
     Line,
     Arrow,
+    DoubleArrow,
     Rectangle,
+    RoundedRectangle,
     Ellipse,
+    Pencil,
+    Highlighter,
+    Polyline,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]

@@ -142,6 +142,118 @@ afterEach(async () => {
     );
 });
 
+it("rotates from the keyboard and restores direction from pin settings without reloading annotations", async () => {
+  const collapsed = {
+    window: [0, 0, 100, 200],
+    image: [0, 0, 100, 200],
+    toolbar: [0, 0, 0, 0],
+  };
+  const expanded = {
+    window: [0, 0, 330, 270],
+    image: [0, 0, 100, 200],
+    toolbar: [0, 201, 330, 34],
+    panel: [0, 236, 330, 34],
+  };
+  native.invoke.mockImplementation(
+    (command: string, options?: { action?: string }) => {
+      if (command === "image_init") return Promise.resolve(image);
+      if (command === "set_image_toolbar") return Promise.resolve(expanded);
+      if (command === "transform_pin") {
+        if (options?.action === "reset") {
+          return Promise.resolve({
+            orientation: { quarterTurns: 0, mirrored: false },
+            layout: { ...expanded, image: [0, 0, 200, 100] },
+          });
+        }
+        return Promise.resolve({
+          orientation: { quarterTurns: 1, mirrored: false },
+          layout: collapsed,
+        });
+      }
+      return Promise.resolve();
+    },
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const picture = container.querySelector("img");
+  const canvas = container.querySelector("canvas");
+  await act(async () => picture?.dispatchEvent(new Event("load")));
+  await act(async () => {
+    picture?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "r", bubbles: true }),
+    );
+  });
+  expect(native.invoke).toHaveBeenCalledWith("transform_pin", {
+    action: "rotateClockwise",
+  });
+  const content = container.querySelector<HTMLElement>(".image-content");
+  expect(content?.style.transform).toContain("rotate(90deg)");
+  expect(content?.style.width).toBe("200%");
+  expect(content?.style.height).toBe("50%");
+
+  await act(async () =>
+    picture?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })),
+  );
+  await act(async () => button("贴图设置").click());
+  await act(async () => button("恢复原方向").click());
+  expect(native.invoke).toHaveBeenCalledWith("transform_pin", {
+    action: "reset",
+  });
+  expect(content?.classList.contains("transformed")).toBe(false);
+  expect(container.querySelector("img")).toBe(picture);
+  expect(container.querySelector("canvas")).toBe(canvas);
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "image_init"),
+  ).toHaveLength(1);
+});
+
+it("sets per-pin stacking, passthrough and visibility from pin settings", async () => {
+  native.invoke.mockImplementation(
+    (command: string, options?: { action?: string }) => {
+      if (command === "image_init")
+        return Promise.resolve({ ...image, alwaysOnTop: true });
+      if (command === "set_pin_behavior") {
+        return Promise.resolve(
+          options?.action === "toggleAlwaysOnTop" ? false : null,
+        );
+      }
+      return Promise.resolve();
+    },
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const picture = container.querySelector("img");
+  await act(async () => picture?.dispatchEvent(new Event("load")));
+  await act(async () =>
+    picture?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })),
+  );
+  await act(async () => button("贴图设置").click());
+  const onTop = button("置顶");
+  expect(onTop.getAttribute("aria-pressed")).toBe("true");
+  await act(async () => onTop.click());
+  expect(native.invoke).toHaveBeenCalledWith("set_pin_behavior", {
+    action: "toggleAlwaysOnTop",
+  });
+  expect(onTop.getAttribute("aria-pressed")).toBe("false");
+  const passthrough = button("点击穿透");
+  expect(passthrough.title).toContain("恢复点击");
+  await act(async () => passthrough.click());
+  expect(native.invoke).toHaveBeenCalledWith("set_pin_behavior", {
+    action: "clickThrough",
+  });
+  await act(async () => button("贴图设置").click());
+  await act(async () => button("隐藏贴图").click());
+  expect(native.invoke).toHaveBeenCalledWith("set_pin_behavior", {
+    action: "hide",
+  });
+  expect(
+    native.invoke.mock.calls.some(([command]) => command === "close_image"),
+  ).toBe(false);
+  expect(container.querySelector("img")).toBe(picture);
+});
+
 it("offers output beside the image and reports save cancellation and failure accurately", async () => {
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: false })),
@@ -175,6 +287,82 @@ it("offers output beside the image and reports save cancellation and failure acc
   );
   expect(container.textContent).not.toContain("图片已保存");
   expect(container.querySelector("img")).not.toBeNull();
+});
+
+it.each([false, true])(
+  "quick saves on the local shortcut while retaining the image when pinned=%s",
+  async (pinned) => {
+    const path = "/home/test/Downloads/Pinora/Pinora_20261205100102.png";
+    native.invoke.mockImplementation((command: string) =>
+      Promise.resolve(
+        command === "image_init"
+          ? image
+          : command === "quick_save_preview"
+            ? path
+            : undefined,
+      ),
+    );
+    await act(async () => root.render(createElement(ImageWindow, { pinned })));
+    const preview = container.querySelector("img");
+    await act(async () => preview?.dispatchEvent(new Event("load")));
+    await act(async () => {
+      for (const repeat of [false, true]) {
+        preview?.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "S",
+            metaKey: true,
+            shiftKey: true,
+            repeat,
+            bubbles: true,
+          }),
+        );
+      }
+    });
+    expect(native.invoke).toHaveBeenCalledWith("quick_save_preview", {
+      imageId: "1",
+      timestamp: expect.stringMatching(/^\d{14}$/),
+    });
+    expect(
+      native.invoke.mock.calls.filter(
+        ([command]) => command === "quick_save_preview",
+      ),
+    ).toHaveLength(1);
+    expect(
+      container.querySelector('output, [role="status"]')?.textContent,
+    ).toContain(path);
+    expect(container.querySelector("img")).toBe(preview);
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "close_image",
+      expect.anything(),
+    );
+    if (!pinned) {
+      await act(async () =>
+        button("保存").dispatchEvent(
+          new MouseEvent("click", { bubbles: true, shiftKey: true }),
+        ),
+      );
+      expect(
+        native.invoke.mock.calls.filter(
+          ([command]) => command === "quick_save_preview",
+        ),
+      ).toHaveLength(2);
+    }
+  },
+);
+
+it("opens the offline scan mode from the image text tools", async () => {
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await act(async () =>
+    container.querySelector("img")?.dispatchEvent(new Event("load")),
+  );
+  await act(async () => button("识别文字").click());
+  await act(async () => button("扫描二维码或条码").click());
+  expect(native.invoke).toHaveBeenCalledWith("open_ocr", {
+    imageId: "1",
+    mode: "barcode",
+  });
 });
 
 it("clears a saved screenshot when native retires its editor", async () => {
@@ -1048,7 +1236,9 @@ it("uses the native image and floating toolbar bounds and labels every icon", as
     "完成",
   ]) {
     expect(button(name).querySelector("svg")).not.toBeNull();
-    expect(button(name).title).toBe(name);
+    expect(button(name).title).toBe(
+      name === "保存" ? "保存（Shift+点击快速保存，Ctrl/⌘+Shift+S）" : name,
+    );
   }
 });
 
@@ -2741,7 +2931,7 @@ it("activates the chosen tool after the editor is ready and only drags in move m
   expect(
     native.invoke.mock.calls.filter(([command]) => command === "drag_image"),
   ).toEqual([["drag_image", { imageId: "1" }]]);
-  expect(photo.parentElement?.style.width).toBe("50%");
+  expect(photo.closest<HTMLElement>(".image-surface")?.style.width).toBe("50%");
   await act(async () => photo.dispatchEvent(new Event("load")));
   expect(button("文字").getAttribute("aria-pressed")).toBe("false");
 });

@@ -8,6 +8,11 @@ import {
   type AnnotationPreferences,
 } from "./annotation";
 import type { CaptureAction } from "./captureActions";
+import type {
+  ColorFormat,
+  FrozenImage,
+  PixelColor,
+} from "./SelectionMagnifier";
 import {
   SelectionOverlay,
   type DesktopRect,
@@ -25,6 +30,7 @@ interface SelectionInfo {
   physicalPixels?: boolean;
   elementDetection?: boolean;
   scrollOnly?: boolean;
+  previousRegion?: DesktopRect;
 }
 
 interface ClearSelection {
@@ -149,6 +155,33 @@ function SelectionSession({
   );
   const [pixelRatio, setPixelRatio] = useState(window.devicePixelRatio);
   const background = useRef<HTMLDivElement>(null);
+  const frozenImageAt = useCallback(
+    (point: Point): FrozenImage | undefined => {
+      const images = background.current?.querySelectorAll("img");
+      for (let index = info.displays.length - 1; index >= 0; index--) {
+        const bounds = info.displays[index];
+        const image = images?.[index];
+        if (
+          image?.naturalWidth &&
+          point.x >= bounds.x &&
+          point.x < bounds.x + bounds.width &&
+          point.y >= bounds.y &&
+          point.y < bounds.y + bounds.height
+        )
+          return { bounds, image };
+      }
+    },
+    [info.displays],
+  );
+  const copyColor = useCallback(
+    (rgb: PixelColor, format: ColorFormat) =>
+      invoke<void>("selection_copy_color", {
+        sessionId: info.sessionId,
+        rgb,
+        format,
+      }),
+    [info.sessionId],
+  );
   const ready = useRef(false);
   const timings = useRef<{ decodeMs: number; viewportStarted: number } | null>(
     null,
@@ -283,6 +316,9 @@ function SelectionSession({
         pixelRatio={info.physicalPixels ? pixelRatio : undefined}
         displays={info.displays}
         scrollOnly={info.scrollOnly}
+        previousRegion={info.previousRegion}
+        frozenImageAt={selectionReady ? frozenImageAt : undefined}
+        onCopyColor={copyColor}
         initialCursor={info.initialCursor}
         windows={info.windows}
         detectElements={

@@ -38,6 +38,15 @@ body:has(.image-window) {
   object-fit: contain;
   display: block;
 }
+.image-content {
+  display: contents;
+}
+.image-content.transformed {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+}
 .pin-border {
   position: absolute;
   inset: 0;
@@ -301,7 +310,8 @@ body:has(.image-window) {
 .annotation-strip {
   padding: 4px;
 }
-.text-tools-strip > button {
+.text-tools-strip > button,
+.pin-settings > .pin-transform {
   flex: none;
   min-height: 26px;
   padding: 2px 8px;
@@ -311,10 +321,12 @@ body:has(.image-window) {
   background: transparent;
   box-shadow: none;
 }
-.text-tools-strip > button:hover:enabled {
+.text-tools-strip > button:hover:enabled,
+.pin-settings > .pin-transform:hover:enabled {
   background: var(--toolbar-hover);
 }
-.text-tools-strip > button:focus-visible {
+.text-tools-strip > button:focus-visible,
+.pin-settings > .pin-transform:focus-visible {
   outline: 2px solid var(--toolbar-accent);
   outline-offset: -2px;
 }
@@ -533,6 +545,7 @@ button.annotation-color-preset[aria-pressed="true"] {
   user-select: text;
 }
 .image-surface:has(.annotation-canvas[data-painted="true"]:not([hidden]))
+  .image-content
   > img {
   visibility: hidden;
 }
@@ -619,6 +632,10 @@ button.annotation-color-preset[aria-pressed="true"] {
   height: 26px;
   min-height: 26px;
   padding: 0;
+}
+.pin-quick-save {
+  width: max-content;
+  overflow-wrap: anywhere;
 }
 /* The region toolbar uses its own native extent in either WebView. */
 .image-toolbar:is([data-density="compact"], [data-density="scroll"]) {

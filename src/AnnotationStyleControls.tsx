@@ -89,6 +89,9 @@ export function AnnotationStyleControls({
   disabled,
   nativeColorPicker = false,
   colorPickerBounds,
+  eraser = false,
+  showLineStyle = menu === "shape",
+  widthPreference = true,
   onChange,
   children,
 }: {
@@ -102,6 +105,9 @@ export function AnnotationStyleControls({
   disabled: boolean;
   nativeColorPicker?: boolean;
   colorPickerBounds?: ColorPickerBounds;
+  eraser?: boolean;
+  showLineStyle?: boolean;
+  widthPreference?: boolean;
   onChange: (
     update: Partial<Annotation>,
     preference?: AnnotationPreferencePatch,
@@ -125,18 +131,20 @@ export function AnnotationStyleControls({
   };
   return (
     <div className="annotation-settings">
-      <AnnotationColorPicker
-        label={colorLabel}
-        color={color}
-        disabled={disabled}
-        nativeColorPicker={nativeColorPicker}
-        bounds={colorPickerBounds}
-        onChange={changeColor}
-      />
+      {!eraser && (
+        <AnnotationColorPicker
+          label={colorLabel}
+          color={color}
+          disabled={disabled}
+          nativeColorPicker={nativeColorPicker}
+          bounds={colorPickerBounds}
+          onChange={changeColor}
+        />
+      )}
       {(menu === "shape" || redact) && (
         <label title={redact ? "选区轮廓线宽（仅框选时显示）" : "线宽"}>
           <AnnotationNumberInput
-            label={redact ? "选区轮廓线宽" : "标注线宽"}
+            label={eraser ? "橡皮擦宽度" : redact ? "选区轮廓线宽" : "标注线宽"}
             min={1}
             max={64}
             value={lineWidth}
@@ -144,13 +152,13 @@ export function AnnotationStyleControls({
             onChange={(value) => {
               onChange(
                 { lineWidth: value },
-                redact ? undefined : { lineWidth: value },
+                redact || !widthPreference ? undefined : { lineWidth: value },
               );
             }}
           />
         </label>
       )}
-      {menu === "shape" && (
+      {showLineStyle && (
         <label title="线型">
           <select
             aria-label="标注线型"
