@@ -49,6 +49,7 @@ pinora.exe
 COPYRIGHT
 LICENSE
 licenses/LICENSE-tauri-nsis
+licenses/image-webp-MIT.txt
 licenses/xcap-APACHE-2.0.txt
 ```
 

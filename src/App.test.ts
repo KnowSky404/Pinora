@@ -1309,7 +1309,7 @@ describe("capture preview", () => {
     );
   });
 
-  it("applies a saved default format and disabled shortcut", async () => {
+  it.each(["jpeg", "webp"])("persists %s", async (defaultFormat) => {
     const initial = {
       shortcutEnabled: true,
       shortcut: "CommandOrControl+Shift+Digit9",
@@ -1355,19 +1355,19 @@ describe("capture preview", () => {
       (element) => element.value === "png",
     )!;
     await act(async () => {
-      format.value = "jpeg";
+      format.value = defaultFormat;
       format.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await act(async () => button("保存设置").click());
     expect(desktop.invoke).toHaveBeenCalledWith("save_settings", {
-      requested: { ...initial, shortcutEnabled: false, defaultFormat: "jpeg" },
+      requested: { ...initial, shortcutEnabled: false, defaultFormat },
     });
     expect(container.textContent).toContain("设置已保存。");
     await act(async () => button("开始截图").click());
     await act(async () => button("截图与输出").click());
     expect(
       [...container.querySelectorAll("select")].find(
-        (element) => element.value === "jpeg",
+        (element) => element.value === defaultFormat,
       ),
     ).toBeDefined();
   });
