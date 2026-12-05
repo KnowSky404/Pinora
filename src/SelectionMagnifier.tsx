@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import type { DesktopRect, Point } from "./SelectionOverlay";
 
-export const magnifierTileSize = 9;
-const center = (magnifierTileSize - 1) / 2;
+export const magnifierGridSizes = [5, 9, 15] as const;
+export const defaultMagnifierGridSize = 9;
+export type MagnifierGridSize = (typeof magnifierGridSizes)[number];
 
 export type PixelColor = [number, number, number];
 export type ColorFormat = "hex" | "rgb";
@@ -55,11 +56,13 @@ export function readFrozenPixel(
   const { x, y } = sourcePixel(frozen, point);
   if (x < 0 || x >= image.naturalWidth || y < 0 || y >= image.naturalHeight)
     return;
+  const tileSize = canvas.width;
+  const center = (tileSize - 1) / 2;
   const left = Math.max(0, x - center);
   const top = Math.max(0, y - center);
   const width = Math.min(image.naturalWidth, x + center + 1) - left;
   const height = Math.min(image.naturalHeight, y + center + 1) - top;
-  context.clearRect(0, 0, magnifierTileSize, magnifierTileSize);
+  context.clearRect(0, 0, tileSize, tileSize);
   context.drawImage(
     image,
     left,
@@ -85,12 +88,14 @@ export function SelectionMagnifier({
   desktop,
   point,
   format,
+  gridSize,
   copyFeedback,
 }: {
   image: FrozenImage;
   desktop: DesktopRect;
   point: Point;
   format: ColorFormat;
+  gridSize: MagnifierGridSize;
   copyFeedback: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -110,7 +115,7 @@ export function SelectionMagnifier({
     swatch.current.style.backgroundColor = color
       ? formatColor(color, "rgb")
       : "transparent";
-  }, [image, point, format]);
+  }, [image, point, format, gridSize]);
 
   return (
     <div
@@ -137,12 +142,12 @@ export function SelectionMagnifier({
               : `max(0px, calc(${y}% - var(--magnifier-height) - 16px))`,
         }}
       >
-        <div className="selection-magnifier-tile" aria-hidden="true">
-          <canvas
-            ref={canvas}
-            width={magnifierTileSize}
-            height={magnifierTileSize}
-          />
+        <div
+          className="selection-magnifier-tile"
+          style={{ "--magnifier-grid-size": gridSize } as CSSProperties}
+          aria-hidden="true"
+        >
+          <canvas ref={canvas} width={gridSize} height={gridSize} />
         </div>
         <div className="selection-magnifier-color">
           <span ref={swatch} className="selection-magnifier-swatch" />

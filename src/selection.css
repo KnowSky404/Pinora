@@ -117,7 +117,7 @@
 .selection-magnifier-tile::after {
   content: "";
   position: absolute;
-  inset: 36px;
+  inset: calc(50% - 50% / var(--magnifier-grid-size));
   outline: 1px solid white;
   box-shadow: 0 0 0 2px black;
 }
@@ -217,14 +217,16 @@
   font-size: 12px;
 }
 
-.selection-aspect {
+.selection-aspect,
+.selection-magnifier-grid {
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: 12px;
 }
 
-.selection-aspect select {
+.selection-aspect select,
+.selection-magnifier-grid select {
   min-height: 26px;
   font: inherit;
 }

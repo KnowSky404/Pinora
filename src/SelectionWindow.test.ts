@@ -9,7 +9,7 @@ const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => native);
 vi.mock("@tauri-apps/api/event", () => native);
 
-it("samples the bounded original-pixel tile and copies its chosen notation for the current session", async () => {
+it("changes the visible grid without moving the original-pixel sample or changing clipboard output", async () => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     value: true,
     configurable: true,
@@ -52,16 +52,57 @@ it("samples the bounded original-pixel tile and copies its chosen notation for t
   const root = createRoot(container);
   try {
     await act(async () => root.render(createElement(SelectionWindow)));
-    const surface = container.querySelector('[role="dialog"]')!;
-    async function key(value: string, altKey = false) {
+    const surface = container.querySelector<HTMLDivElement>('[role="dialog"]')!;
+    const gridControl = () =>
+      container.querySelector<HTMLSelectElement>(
+        ".selection-magnifier-grid select",
+      );
+    const visibleCanvas = () =>
+      container.querySelector<HTMLCanvasElement>(".selection-magnifier canvas");
+    async function chooseGrid(size: number) {
+      const picker = gridControl()!;
+      await act(async () => {
+        picker.focus();
+        picker.value = String(size);
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(document.activeElement).toBe(picker);
+      expect(visibleCanvas()).toMatchObject({ width: size, height: size });
+      expect(
+        visibleCanvas()?.parentElement?.style.getPropertyValue(
+          "--magnifier-grid-size",
+        ),
+      ).toBe(String(size));
+      expect(getImageData).toHaveBeenLastCalledWith(
+        (size - 1) / 2,
+        (size - 1) / 2,
+        1,
+        1,
+      );
+    }
+    async function key(
+      value: string,
+      altKey = false,
+      target: HTMLElement = surface,
+    ) {
       await act(async () =>
-        surface.dispatchEvent(
+        target.dispatchEvent(
           new KeyboardEvent("keydown", { key: value, altKey, bubbles: true }),
         ),
       );
     }
     expect(context).not.toHaveBeenCalled();
+    expect(gridControl()).toBeNull();
     await key("m");
+    const picker = gridControl()!;
+    expect(picker.labels?.[0]?.textContent).toContain("放大镜网格");
+    expect([...picker.options].map((option) => option.textContent)).toEqual([
+      "5 × 5",
+      "9 × 9",
+      "15 × 15",
+    ]);
+    expect(picker.value).toBe("9");
+    expect(visibleCanvas()).toMatchObject({ width: 9, height: 9 });
     expect(
       container.querySelector('[aria-label="像素放大镜"]')?.textContent,
     ).toContain("#123456");
@@ -76,8 +117,60 @@ it("samples the bounded original-pixel tile and copies its chosen notation for t
       5,
       5,
     );
+    await chooseGrid(5);
+    expect(drawImage).toHaveBeenLastCalledWith(
+      container.querySelector("img"),
+      0,
+      0,
+      3,
+      3,
+      2,
+      2,
+      3,
+      3,
+    );
+    await chooseGrid(15);
+    expect(drawImage).toHaveBeenLastCalledWith(
+      container.querySelector("img"),
+      0,
+      0,
+      8,
+      8,
+      7,
+      7,
+      8,
+      8,
+    );
+    surface.focus();
     await key("ArrowRight", true);
     expect(drawImage).toHaveBeenLastCalledWith(
+      container.querySelector("img"),
+      0,
+      0,
+      9,
+      8,
+      6,
+      7,
+      9,
+      8,
+    );
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      "光标 -20, 0",
+    );
+    picker.focus();
+    await key("h", false, picker);
+    getImageData.mockClear();
+    drawImage.mockClear();
+    await key("c", false, picker);
+    expect(native.invoke).toHaveBeenCalledWith("selection_copy_color", {
+      sessionId: 23,
+      rgb: [18, 52, 86],
+      format: "rgb",
+    });
+    expect(document.activeElement).toBe(picker);
+    expect(getImageData).toHaveBeenNthCalledWith(1, 4, 4, 1, 1);
+    expect(drawImage).toHaveBeenNthCalledWith(
+      1,
       container.querySelector("img"),
       0,
       0,
@@ -88,22 +181,12 @@ it("samples the bounded original-pixel tile and copies its chosen notation for t
       6,
       5,
     );
-    expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      "光标 -20, 0",
-    );
-    await key("h");
-    await key("c");
-    expect(native.invoke).toHaveBeenCalledWith("selection_copy_color", {
-      sessionId: 23,
-      rgb: [18, 52, 86],
-      format: "rgb",
-    });
-    expect(getImageData).toHaveBeenCalledWith(4, 4, 1, 1);
     expect(
       container.querySelector(".selection-magnifier-feedback")?.textContent,
     ).toBe("已复制 rgb(18, 52, 86)");
     await key("m");
     expect(container.querySelector('[aria-label="像素放大镜"]')).toBeNull();
+    expect(gridControl()).toBeNull();
     await key(" ");
     await key("ArrowRight");
     await key("ArrowRight");
