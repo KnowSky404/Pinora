@@ -217,6 +217,18 @@
   font-size: 12px;
 }
 
+.selection-aspect {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.selection-aspect select {
+  min-height: 26px;
+  font: inherit;
+}
+
 .selection-scroll-controls {
   display: flex;
   align-items: center;

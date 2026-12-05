@@ -104,6 +104,14 @@ it("samples the bounded original-pixel tile and copies its chosen notation for t
     ).toBe("已复制 rgb(18, 52, 86)");
     await key("m");
     expect(container.querySelector('[aria-label="像素放大镜"]')).toBeNull();
+    await key(" ");
+    await key("ArrowRight");
+    await key("ArrowRight");
+    await key("ArrowDown");
+    await key("Enter");
+    expect(container.querySelector(".selection-status")?.textContent).toContain(
+      "2 × 1 pt；输出 4 × 2 px",
+    );
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -191,9 +199,17 @@ it("queries elements only after native readiness and isolates late responses acr
       sessionId: 17,
       point: { x: 100, y: 100 },
     });
+    const ratio = () =>
+      container.querySelector<HTMLSelectElement>(".selection-aspect select")!;
+    await act(async () => {
+      const select = ratio();
+      select.value = "16:9";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     sessionId = 18;
     await act(async () => listener({ payload: sessionId }));
     await act(async () => vi.advanceTimersByTimeAsync(80));
+    expect(ratio().value).toBe("16:9");
     expect(native.invoke).toHaveBeenCalledWith("selection_elements", {
       sessionId: 18,
       point: { x: 120, y: 120 },

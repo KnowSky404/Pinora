@@ -44,6 +44,7 @@ export function SelectionWindow() {
   const [clear, setClear] = useState<ClearSelection>();
   const clearToken = clear?.clearToken;
   const [dimmed, setDimmed] = useState(false);
+  const [aspectPreset, setAspectPreset] = useState("");
   useEffect(() => {
     if (!info && clearToken) {
       // Effects run after React has removed the previous session's image elements.
@@ -111,7 +112,13 @@ export function SelectionWindow() {
     };
   }, []);
   return info ? (
-    <SelectionSession key={info.sessionId} info={info} dimmed={dimmed} />
+    <SelectionSession
+      key={info.sessionId}
+      info={info}
+      dimmed={dimmed}
+      initialAspect={aspectPreset}
+      onAspectChange={setAspectPreset}
+    />
   ) : clear?.completing ? (
     <div className="selection-overlay selection-completing">
       <p className="selection-help" role="status">
@@ -126,9 +133,13 @@ export function SelectionWindow() {
 function SelectionSession({
   info,
   dimmed,
+  initialAspect,
+  onAspectChange,
 }: {
   info: SelectionInfo;
   dimmed: boolean;
+  initialAspect: string;
+  onAspectChange: (value: string) => void;
 }) {
   const [error, setError] = useState("");
   const [submission, setSubmission] = useState<CaptureAction | "complete">();
@@ -170,6 +181,35 @@ function SelectionSession({
         )
           return { bounds, image };
       }
+    },
+    [info.displays],
+  );
+  const getOutputSize = useCallback(
+    (area: DesktopRect) => {
+      const images = background.current?.querySelectorAll("img");
+      let scale = 0;
+      for (const [index, display] of info.displays.entries()) {
+        if (
+          area.x >= display.x + display.width ||
+          area.x + area.width <= display.x ||
+          area.y >= display.y + display.height ||
+          area.y + area.height <= display.y
+        )
+          continue;
+        const image = images?.[index];
+        if (!image?.naturalWidth || !image.naturalHeight) return;
+        // Match the compositor: use the densest snapshot intersecting the selection.
+        scale = Math.max(
+          scale,
+          image.naturalWidth / display.width,
+          image.naturalHeight / display.height,
+        );
+      }
+      if (scale)
+        return {
+          width: Math.round(area.width * scale),
+          height: Math.round(area.height * scale),
+        };
     },
     [info.displays],
   );
@@ -327,6 +367,9 @@ function SelectionSession({
             : undefined
         }
         getToolbarLayout={info.scrollOnly ? undefined : getToolbarLayout}
+        getOutputSize={selectionReady ? getOutputSize : undefined}
+        initialAspect={initialAspect}
+        onAspectChange={onAspectChange}
         toolbarLayoutReady={selectionReady}
         onCancel={() => finish(null)}
         onConfirm={(start, end, action) =>

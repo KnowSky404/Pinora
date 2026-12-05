@@ -22,6 +22,13 @@ import {
 } from "./captureActions";
 import { AnnotationMenu } from "./AnnotationMenu";
 import { IconButton } from "./IconButton";
+import {
+  aspectSelectionEnd,
+  reducedAspect,
+  resizeAspectSelection,
+  selectionAspectPresets,
+  validAspect,
+} from "./selectionAspect";
 import { SelectionGeometryDialog } from "./SelectionGeometryDialog";
 import {
   SelectionMagnifier,
@@ -72,6 +79,11 @@ interface Props {
   onCopyColor?: (color: PixelColor, format: ColorFormat) => Promise<void>;
   detectElements?: (point: Point) => Promise<DesktopRect[]>;
   getToolbarLayout?: (area: DesktopRect) => Promise<ImageLayout>;
+  getOutputSize?: (
+    area: DesktopRect,
+  ) => { width: number; height: number } | undefined;
+  initialAspect?: string;
+  onAspectChange?: (value: string) => void;
   toolbarLayoutReady?: boolean;
   scrollOnly?: boolean;
   onConfirm: (start: Point, end: Point, action?: CaptureAction) => void;
@@ -245,6 +257,9 @@ export function SelectionOverlay({
   onCopyColor,
   detectElements,
   getToolbarLayout,
+  getOutputSize,
+  initialAspect = "",
+  onAspectChange,
   toolbarLayoutReady = true,
   scrollOnly = false,
   onConfirm,
@@ -260,6 +275,11 @@ export function SelectionOverlay({
 }: Props) {
   const surface = useRef<HTMLDivElement>(null);
   const [textToolsOpen, setTextToolsOpen] = useState(false);
+  const [aspectPreset, setAspectPreset] = useState(initialAspect);
+  const aspect = scrollOnly ? undefined : validAspect(aspectPreset, desktop);
+  const customAspect =
+    aspect &&
+    !selectionAspectPresets.some((ratio) => ratio.join(":") === aspectPreset);
   const [geometry, setGeometry] = useState<{
     initial: DesktopRect;
     display: DesktopRect;
@@ -331,8 +351,13 @@ export function SelectionOverlay({
   }
   const hovered =
     !skipWindows && !state.anchor ? candidateAt(state.cursor) : undefined;
+  const fixedEnd = (start: Point, end: Point) =>
+    aspect ? aspectSelectionEnd(start, end, desktop, aspect) : end;
   const selection = state.anchor
-    ? rect(state.anchor, state.cursor)
+    ? rect(
+        state.anchor,
+        state.adjusting ? state.cursor : fixedEnd(state.anchor, state.cursor),
+      )
     : hovered
       ? {
           x: Math.max(desktop.x, hovered.x),
@@ -346,6 +371,10 @@ export function SelectionOverlay({
         }
       : null;
   const valid = selection !== null && containsPixels(selection, displays);
+  const outputSize =
+    selection && valid && !scrollOnly && pixelRatio === undefined
+      ? getOutputSize?.(selection)
+      : undefined;
   const toolbarVisible =
     valid &&
     state.anchor &&
@@ -656,6 +685,26 @@ export function SelectionOverlay({
   }
 
   function resizeArea(area: DesktopRect, direction: Point, shrink: boolean) {
+    if (aspect) {
+      const edge = direction.x
+        ? direction.x < 0
+          ? "w"
+          : "e"
+        : direction.y < 0
+          ? "n"
+          : "s";
+      selectCandidate(
+        resizeAspectSelection(
+          area,
+          area,
+          desktop,
+          edge,
+          aspect,
+          shrink ? -1 : 1,
+        ),
+      );
+      return;
+    }
     const axis = direction.x ? "x" : "y";
     const size = direction.x ? "width" : "height";
     const nearEdge = direction[axis] < 0;
@@ -790,8 +839,21 @@ export function SelectionOverlay({
       },
       desktop,
     );
-    return containsPixels(rect(start, end), displays)
-      ? { ...current.current, anchor: start, cursor: end }
+    const proposed = rect(start, end);
+    const resized = aspect
+      ? sameRect(area, proposed)
+        ? area
+        : resizeAspectSelection(area, proposed, desktop, edge, aspect)
+      : proposed;
+    return resized && containsPixels(resized, displays)
+      ? {
+          ...current.current,
+          anchor: { x: resized.x, y: resized.y },
+          cursor: {
+            x: resized.x + resized.width,
+            y: resized.y + resized.height,
+          },
+        }
       : current.current;
   }
 
@@ -819,6 +881,16 @@ export function SelectionOverlay({
   function selectedArea() {
     const { adjusting, anchor, cursor } = current.current;
     return adjusting && anchor ? rect(anchor, cursor) : undefined;
+  }
+
+  function chooseAspect(value: string) {
+    const area = selectedArea();
+    const next =
+      value === "current" && area
+        ? reducedAspect(area.width, area.height)
+        : value;
+    setAspectPreset(next);
+    onAspectChange?.(next);
   }
 
   function probeDisplay() {
@@ -994,10 +1066,11 @@ export function SelectionOverlay({
           selectCandidate(pressedCandidate.current)
         )
           return;
-        const adjusting = containsPixels(rect(start, end), displays);
+        const cursor = fixedEnd(start, end);
+        const adjusting = containsPixels(rect(start, cursor), displays);
         update({
           ...current.current,
-          cursor: end,
+          cursor,
           probe: rawPoint,
           anchor: clicked || (redrawing.current && !adjusting) ? null : start,
           dragging: false,
@@ -1195,13 +1268,11 @@ export function SelectionOverlay({
           selectCandidate(candidateAt(current.current.cursor));
         } else if (event.key === "Enter" && current.current.anchor) {
           event.preventDefault();
-          if (
-            containsPixels(
-              rect(current.current.anchor, current.current.cursor),
-              displays,
-            )
-          ) {
-            update({ ...current.current, adjusting: true, dragging: false });
+          const active = current.current;
+          const start = active.anchor!;
+          const cursor = fixedEnd(start, active.cursor);
+          if (containsPixels(rect(start, cursor), displays)) {
+            update({ ...active, cursor, adjusting: true, dragging: false });
           }
         }
       }}
@@ -1288,6 +1359,32 @@ export function SelectionOverlay({
                 <button type="button" onClick={openGeometry} title="D">
                   精确选区
                 </button>
+              )}
+              {!scrollOnly && (
+                <label className="selection-aspect">
+                  框选比例
+                  <select
+                    value={aspect ? aspectPreset : ""}
+                    onChange={(event) => chooseAspect(event.target.value)}
+                    title="用于手动框选及调整大小，按像素或逻辑点取整。窗口、整屏和精确坐标沿用指定尺寸。"
+                  >
+                    <option value="">自由</option>
+                    {customAspect && <option>{aspectPreset}</option>}
+                    {selectionAspectPresets.map((ratio) => (
+                      <option
+                        key={ratio.join(":")}
+                        disabled={
+                          ratio[0] > desktop.width || ratio[1] > desktop.height
+                        }
+                      >
+                        {ratio.join(":")}
+                      </option>
+                    ))}
+                    <option value="current" disabled={!state.adjusting}>
+                      锁定当前选区
+                    </option>
+                  </select>
+                </label>
               )}
               {frozenImageAt && (
                 <button
@@ -1554,7 +1651,7 @@ export function SelectionOverlay({
         }}
       >
         {selection
-          ? `选区 ${selection.x}, ${selection.y}；${selection.width} × ${selection.height}${valid ? "" : "，无法确认"}`
+          ? `选区 ${selection.x}, ${selection.y}；${selection.width} × ${selection.height} ${pixelRatio !== undefined ? "px" : "pt"}${outputSize ? `；输出 ${outputSize.width} × ${outputSize.height} px` : ""}${valid ? "" : "，无法确认"}`
           : `光标 ${state.cursor.x}, ${state.cursor.y}`}
         {!state.anchor &&
         !skipWindows &&
