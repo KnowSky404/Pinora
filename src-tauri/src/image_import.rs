@@ -1,4 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use pinora_core::{
     capture::{CaptureSource, CapturedImage},
@@ -15,16 +18,43 @@ mod clipboard_fallback;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod text_pin;
 
-pub struct ClipboardImage {
-    pub image: CapturedImage,
-    pub color_card: Option<[u8; 3]>,
+pub(crate) enum ClipboardSource {
+    Image,
+    ColorCard([u8; 3]),
+    PlainText(Arc<str>),
+}
+
+impl ClipboardSource {
+    pub(crate) fn color_card(&self) -> Option<[u8; 3]> {
+        match self {
+            Self::ColorCard(rgb) => Some(*rgb),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn retained_text_bytes(&self) -> u64 {
+        match self {
+            Self::PlainText(text) => source_text_memory(text),
+            _ => 0,
+        }
+    }
+}
+
+fn source_text_memory(text: &str) -> u64 {
+    // The string bytes and reference counts share an Arc allocation.
+    text.len() as u64 + std::mem::size_of::<[usize; 2]>() as u64
+}
+
+pub(crate) struct ClipboardImage {
+    pub(crate) image: CapturedImage,
+    pub(crate) source: ClipboardSource,
 }
 
 impl From<CapturedImage> for ClipboardImage {
     fn from(image: CapturedImage) -> Self {
         Self {
             image,
-            color_card: None,
+            source: ClipboardSource::Image,
         }
     }
 }
@@ -80,7 +110,7 @@ pub fn pin_dropped_files(app: &AppHandle, paths: Vec<PathBuf>) {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-pub fn clipboard_image(_: &AppHandle, retained: u64) -> Result<ClipboardImage, String> {
+pub(crate) fn clipboard_image(_: &AppHandle, retained: u64) -> Result<ClipboardImage, String> {
     use clipboard_fallback::ClipboardFallback;
 
     const UNSUPPORTED: &str = "剪贴板中没有可贴图的位图、图片文件、色值或纯文本。";
@@ -124,13 +154,13 @@ pub fn clipboard_image(_: &AppHandle, retained: u64) -> Result<ClipboardImage, S
             }
             import_image_file(&path, retained).map(ClipboardImage::from)
         }
-        Input::Fallback(Some(ClipboardFallback::Text(text))) => clipboard_text(&text, retained),
+        Input::Fallback(Some(ClipboardFallback::Text(text))) => clipboard_text(text, retained),
         Input::Fallback(None) => Err(UNSUPPORTED.into()),
     }
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-fn clipboard_text(text: &str, retained: u64) -> Result<ClipboardImage, String> {
+fn clipboard_text(text: String, retained: u64) -> Result<ClipboardImage, String> {
     use pinora_core::image_import::import_color_card;
 
     let normalized_rgb = text
@@ -139,14 +169,20 @@ fn clipboard_text(text: &str, retained: u64) -> Result<ClipboardImage, String> {
         .filter(|(prefix, _)| *prefix != "rgb(" && prefix.eq_ignore_ascii_case("rgb("))
         .map(|(_, rest)| format!("rgb({rest}"));
     if let Some((rgb, image)) =
-        import_color_card(normalized_rgb.as_deref().unwrap_or(text), retained)?
+        import_color_card(normalized_rgb.as_deref().unwrap_or(&text), retained)?
     {
         return Ok(ClipboardImage {
             image,
-            color_card: Some(rgb),
+            source: ClipboardSource::ColorCard(rgb),
         });
     }
-    text_pin::render(text, retained).map(ClipboardImage::from)
+    drop(normalized_rgb);
+    let text = Arc::<str>::from(text);
+    let image = text_pin::render(&text, retained.saturating_add(source_text_memory(&text)))?;
+    Ok(ClipboardImage {
+        image,
+        source: ClipboardSource::PlainText(text),
+    })
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -174,7 +210,7 @@ fn clipboard_image_path(path: &Path) -> bool {
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-pub fn clipboard_image(app: &AppHandle, retained: u64) -> Result<ClipboardImage, String> {
+pub(crate) fn clipboard_image(app: &AppHandle, retained: u64) -> Result<ClipboardImage, String> {
     use tauri_plugin_clipboard_manager::ClipboardExt;
 
     let image = {
@@ -194,4 +230,24 @@ fn bitmap(bytes: &[u8], width: u32, height: u32, retained: u64) -> Result<Captur
         height,
         png,
     })
+}
+
+#[cfg(all(test, any(target_os = "windows", target_os = "macos")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_rendered_plain_text_keeps_the_exact_original_clipboard_text() {
+        let original = " \r\n Original text 中文 😀\r\n  ";
+        let clipboard = clipboard_text(original.to_owned(), 0).unwrap();
+        assert!(matches!(clipboard.source, ClipboardSource::PlainText(text) if &*text == original));
+
+        let clipboard = clipboard_text(" \t RGB(18, 52, 86) \r\n".to_owned(), 0).unwrap();
+        assert_eq!(clipboard.source.color_card(), Some([18, 52, 86]));
+        assert_eq!(clipboard.source.retained_text_bytes(), 0);
+
+        let clipboard = ClipboardImage::from(bitmap(&[1, 2, 3, 255], 1, 1, 0).unwrap());
+        assert!(matches!(clipboard.source, ClipboardSource::Image));
+        assert_eq!(clipboard.source.retained_text_bytes(), 0);
+    }
 }

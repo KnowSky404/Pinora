@@ -72,6 +72,7 @@ type ImageCapture = Capture & {
   physicalPixels?: boolean;
   annotations?: AnnotationDocument;
   colorCard?: ColorCardRgb;
+  canCopySourceText?: true;
   annotationPreferences?: AnnotationPreferences;
   annotationPreferenceWarning?: string | null;
   restoredHistory?: AnnotationHistory;
@@ -392,6 +393,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const thumbnailRegion = pinned ? image?.thumbnailRegion : undefined;
   const regionThumbnailActive = thumbnailRegion !== undefined;
   const croppedPin = pinned && image?.croppedPin === true;
+  const canCopySourceText =
+    pinned && !!image?.imageId && image.canCopySourceText === true;
   const isThumbnail =
     pinned && (image?.thumbnail === true || regionThumbnailActive);
   const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
@@ -402,7 +405,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [pinColor, setPinColor] = useState<PinColorState>();
   const [colorCardError, setColorCardError] = useState("");
   const [magnifier, setMagnifier] = useState<PinMagnifierPoint>();
-  const [magnifierFeedback, setMagnifierFeedback] = useState<{
+  const [clipboardFeedback, setClipboardFeedback] = useState<{
     message: string;
     failed?: boolean;
   }>();
@@ -509,13 +512,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     magnifierCursor.current = undefined;
   }, [image?.orientation, image?.layout]);
   useEffect(() => {
-    if (!magnifierFeedback) return;
+    if (!clipboardFeedback) return;
     const timeout = window.setTimeout(
-      () => setMagnifierFeedback(undefined),
+      () => setClipboardFeedback(undefined),
       2400,
     );
     return () => window.clearTimeout(timeout);
-  }, [magnifierFeedback]);
+  }, [clipboardFeedback]);
   useEffect(() => {
     if (!pinned) return;
     window.addEventListener("blur", resetMagnifier);
@@ -714,7 +717,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         source = next;
         replacedPinSource.current = { ...source, kind: "recolor" };
         resetMagnifier();
-        setMagnifierFeedback(undefined);
+        setClipboardFeedback(undefined);
         flushSync(() => setImage(next));
         const original = picture.current;
         try {
@@ -910,6 +913,43 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         setQuickSavedPath(path);
     });
   }, [flushAnnotations, run]);
+
+  function copySourceText() {
+    const source = currentImage.current;
+    if (
+      !pinned ||
+      !source?.imageId ||
+      source.canCopySourceText !== true ||
+      preparing ||
+      busy ||
+      working.current ||
+      pinModeActive ||
+      dragOrigin.current ||
+      rightRegionGesture.current
+    )
+      return false;
+    const { imageId } = source;
+    const report = (message: string, failed = false) => {
+      if (
+        !mounted.current ||
+        !sameImageSource(currentImage.current, source) ||
+        currentImage.current?.canCopySourceText !== true
+      )
+        return;
+      if (!pinToolbarOpen.current) setClipboardFeedback({ message, failed });
+      else if (failed) setError(message);
+      else setMessage(message);
+    };
+    setClipboardFeedback(undefined);
+    void run(
+      async () => {
+        await invoke<void>("copy_preview", { imageId, sourceText: true });
+        report("已复制原文。");
+      },
+      (error) => report(error, true),
+    );
+    return true;
+  }
 
   useEffect(() => {
     if (!pinned || annotationOpen || !quickSavedPath) return;
@@ -1497,8 +1537,15 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             loaded &&
             loaded.imageId === result.imageId &&
             loaded.pngBase64 === result.pngBase64
-          )
+          ) {
+            if (loaded.canCopySourceText !== result.canCopySourceText)
+              setImage((current) =>
+                current && sameImageSource(current, result)
+                  ? { ...current, canCopySourceText: result.canCopySourceText }
+                  : current,
+              );
             return;
+          }
           if (!pinned) setPreparing(true);
           replacedPinSource.current = undefined;
           setColorCardError("");
@@ -1507,7 +1554,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           setThumbnailCropConfirmation(undefined);
           setPinColor(undefined);
           resetMagnifier();
-          setMagnifierFeedback(undefined);
+          setClipboardFeedback(undefined);
           cropGesture.current = undefined;
           releaseRightRegionGesture(true);
           setHandoff(false);
@@ -1583,7 +1630,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           setThumbnailCropConfirmation(undefined);
           setPinColor(undefined);
           resetMagnifier();
-          setMagnifierFeedback(undefined);
+          setClipboardFeedback(undefined);
           cropGesture.current = undefined;
           releaseRightRegionGesture(true);
           setTextToolsOpen(false);
@@ -1953,6 +2000,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             thumbnailRegion: undefined,
             croppedPin: true,
             colorCard: undefined,
+            canCopySourceText: undefined,
             annotations: undefined,
             restoredHistory: undefined,
             initialAction: undefined,
@@ -1964,7 +2012,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           };
           shownImage.current = undefined;
           resetMagnifier();
-          setMagnifierFeedback(undefined);
+          setClipboardFeedback(undefined);
           setColorCardError("");
           setThumbnailError("");
           setZoomError("");
@@ -2029,7 +2077,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     )
       return;
     resetMagnifier();
-    setMagnifierFeedback(undefined);
+    setClipboardFeedback(undefined);
     void run(async () => {
       pinResizeInFlight.current = true;
       try {
@@ -2200,7 +2248,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       currentImage.current?.pngBase64 === sourcePng;
     const format = picker?.format ?? "hex";
     if (picker) updatePicker({ error: undefined });
-    else setMagnifierFeedback(undefined);
+    else setClipboardFeedback(undefined);
     void run(
       async () => {
         await flushAnnotations();
@@ -2211,13 +2259,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         });
         if (sameSource()) {
           if (picker) updatePicker({ copied: { point, value, format } });
-          else setMagnifierFeedback({ message: `已复制颜色 ${value}` });
+          else setClipboardFeedback({ message: `已复制颜色 ${value}` });
         }
       },
       (error) => {
         if (sameSource()) {
           if (picker) updatePicker({ error });
-          else setMagnifierFeedback({ message: error, failed: true });
+          else setClipboardFeedback({ message: error, failed: true });
         }
       },
     );
@@ -2563,7 +2611,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           pickerShiftTap.current = false;
           if (!event.repeat) {
             magnifierHeld.current = true;
-            setMagnifierFeedback(undefined);
+            setClipboardFeedback(undefined);
             if (magnifierCursor.current)
               pointMagnifier(magnifierCursor.current);
           }
@@ -2731,8 +2779,24 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           (event.ctrlKey || event.metaKey) &&
           event.key.toLowerCase() === "c"
         ) {
+          if (canCopySourceText && event.shiftKey) {
+            if (
+              event.altKey ||
+              (event.ctrlKey && event.metaKey) ||
+              event.getModifierState("AltGraph") ||
+              composing ||
+              event.repeat ||
+              visibleMagnifier ||
+              document.getSelection()?.isCollapsed === false ||
+              !copySourceText()
+            )
+              return;
+            event.preventDefault();
+            return;
+          }
           event.preventDefault();
           void run(async () => {
+            setClipboardFeedback(undefined);
             await flushAnnotations();
             await invoke("copy_preview", { imageId: currentId.current });
             setMessage(
@@ -3131,12 +3195,12 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           filter={colorFilter || undefined}
         />
       )}
-      {magnifierFeedback && (
+      {clipboardFeedback && (
         <output
           className="pin-color-magnifier-feedback"
-          role={magnifierFeedback.failed ? "alert" : "status"}
+          role={clipboardFeedback.failed ? "alert" : "status"}
         >
-          {magnifierFeedback.message}
+          {clipboardFeedback.message}
         </output>
       )}
       {isThumbnail && !annotationOpen && (
@@ -3191,6 +3255,16 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                         });
                       }}
                     />
+                    {canCopySourceText && (
+                      <IconButton
+                        label="复制原文"
+                        title="复制原文（Ctrl/⌘+Shift+C）"
+                        aria-keyshortcuts="Control+Shift+C Meta+Shift+C"
+                        path="M8 8h12v12H8zM4 16V4h12m-5 8h6m-6 4h4"
+                        disabled={toolbarBusy || preparing}
+                        onClick={copySourceText}
+                      />
+                    )}
                     {(!isThumbnail || regionThumbnailActive) && (
                       <IconButton
                         label={

@@ -27,14 +27,14 @@ use tauri::{
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
-use crate::{CaptureResponse, CaptureState};
+use crate::{image_import::ClipboardSource, CaptureResponse, CaptureState};
 
 struct Pin {
     snap: bool,
     visibility: PinVisibility,
     click_through: bool,
     image: Arc<CapturedImage>,
-    color_card: Option<[u8; 3]>,
+    source: ClipboardSource,
     background: PinBackground,
     appearance: ImageAppearance,
     transformed: Option<Arc<CapturedImage>>,
@@ -76,6 +76,14 @@ impl Pin {
         Ok(())
     }
 
+    fn copyable_source_text(&self) -> Result<Arc<str>, String> {
+        self.require_interactive()?;
+        match &self.source {
+            ClipboardSource::PlainText(text) => Ok(text.clone()),
+            _ => Err("此贴图没有可复制的原文。".into()),
+        }
+    }
+
     fn region_for_in_place_crop(&self) -> Result<PixelRect, String> {
         self.require_interactive()?;
         self.thumbnail_region()
@@ -99,7 +107,7 @@ impl Pin {
             .ok_or("贴图裁剪次数已耗尽。")?;
         self.image = cropped;
         self.transformed = None;
-        self.color_card = None;
+        self.source = ClipboardSource::Image;
         self.appearance = ImageAppearance::default();
         self.thumbnail = None;
         self.zoom = zoom;
@@ -278,6 +286,8 @@ pub struct ImageResponse {
     cropped_pin: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     color_card: Option<[u8; 3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    can_copy_source_text: Option<bool>,
     #[serde(flatten)]
     appearance: Option<ImageAppearance>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -409,6 +419,7 @@ fn retained_image_bytes(
             image.png.len(),
             image.png.capacity(),
         )?)
+        .and_then(|bytes| bytes.checked_add(pin.source.retained_text_bytes()))
         .and_then(|bytes| {
             bytes.checked_add(
                 pin.transformed
@@ -1485,28 +1496,36 @@ pub async fn image_init(
         let (preferences, warning) = handoff
             .map(|handoff| (handoff.preferences, Some(handoff.warning)))
             .unwrap_or_default();
-        let (appearance, pin_background, thumbnail, thumbnail_region, cropped_pin, color_card) =
-            if window.label().starts_with("pin-") {
-                window
-                    .state::<ImageWindows>()
-                    .pins
-                    .lock()
-                    .map_err(|_| "Pin state unavailable")?
-                    .get(window.label())
-                    .map(|pin| {
-                        (
-                            Some(pin.appearance),
-                            Some(pin.background),
-                            Some(pin.thumbnail.is_some()),
-                            pin.thumbnail_region(),
-                            pin.is_cropped().then_some(true),
-                            pin.color_card,
-                        )
-                    })
-                    .unwrap_or_default()
-            } else {
-                (None, None, None, None, None, None)
-            };
+        let (
+            appearance,
+            pin_background,
+            thumbnail,
+            thumbnail_region,
+            cropped_pin,
+            color_card,
+            can_copy_source_text,
+        ) = if window.label().starts_with("pin-") {
+            window
+                .state::<ImageWindows>()
+                .pins
+                .lock()
+                .map_err(|_| "Pin state unavailable")?
+                .get(window.label())
+                .map(|pin| {
+                    (
+                        Some(pin.appearance),
+                        Some(pin.background),
+                        Some(pin.thumbnail.is_some()),
+                        pin.thumbnail_region(),
+                        pin.is_cropped().then_some(true),
+                        pin.source.color_card(),
+                        matches!(&pin.source, ClipboardSource::PlainText(_)).then_some(true),
+                    )
+                })
+                .unwrap_or_default()
+        } else {
+            (None, None, None, None, None, None, None)
+        };
         // The capture gate keeps the response and its initial action on the same generation.
         Ok(Some(ImageResponse {
             initial_action: window
@@ -1523,6 +1542,7 @@ pub async fn image_init(
             thumbnail_region,
             cropped_pin,
             color_card,
+            can_copy_source_text,
             appearance,
             always_on_top: if window.label().starts_with("pin-") {
                 window.is_always_on_top().ok()
@@ -1843,15 +1863,16 @@ fn validate_editor_generation(generation: u64, image_id: Option<&str>) -> Result
 #[cfg(test)]
 mod tests {
     use super::{
-        check_color_card_annotations, crop_captured_image, cropped_pin_zoom,
-        decode_annotated_color_card, encode_color_card, encode_pin_crop_replacement,
-        image_only_layout, parse_pin_transform_request, parse_pin_zoom_request,
-        reserve_editor_response, settle_editor_view, thumbnail_pixel_limit, thumbnail_zoom_percent,
-        validate_editor_generation, watchdog_should_restore, Arc, CaptureAction, CaptureSource,
-        EditorRetirement, ImageAppearance, ImageTransform, ImageWindows, Ordering, Pin,
-        PinBackground, PinColorCardRequest, PinColorCardResponse, PinThumbnail,
-        PinTransformRequest, PinTransformResponse, PinVisibility, PinZoomRequest, PixelRect,
-        RegionPinThumbnail, ThumbnailRequest, WholePinThumbnail, STANDARD,
+        check_color_card_annotations, check_pin_source_text_identity, crop_captured_image,
+        cropped_pin_zoom, decode_annotated_color_card, encode_color_card,
+        encode_pin_crop_replacement, image_only_layout, parse_pin_transform_request,
+        parse_pin_zoom_request, reserve_editor_response, settle_editor_view, thumbnail_pixel_limit,
+        thumbnail_zoom_percent, validate_editor_generation, watchdog_should_restore, Arc,
+        CaptureAction, CaptureSource, ClipboardSource, EditorRetirement, ImageAppearance,
+        ImageTransform, ImageWindows, Ordering, Pin, PinBackground, PinColorCardRequest,
+        PinColorCardResponse, PinThumbnail, PinTransformRequest, PinTransformResponse,
+        PinVisibility, PinZoomRequest, PixelRect, RegionPinThumbnail, ThumbnailRequest,
+        WholePinThumbnail, STANDARD,
     };
     use base64::Engine;
     use pinora_core::config::{
@@ -2064,6 +2085,16 @@ mod tests {
     }
 
     #[test]
+    fn copy_source_text_requires_exact_calling_pin_identity() {
+        assert!(check_pin_source_text_identity("pin-7", Some("pin-7")).is_ok());
+        assert!(check_pin_source_text_identity("pin-7", Some("pin-8")).is_err());
+        assert!(check_pin_source_text_identity("pin-7", None).is_err());
+        for label in ["main", "editor", "selection"] {
+            assert!(check_pin_source_text_identity(label, Some(label)).is_err());
+        }
+    }
+
+    #[test]
     fn in_place_crop_keeps_composed_roi_pixels_and_live_view_state() {
         use pinora_core::{
             composition::MAX_SESSION_BYTES,
@@ -2087,6 +2118,7 @@ mod tests {
         let display = cropped_pin_zoom([-36, 10], [24, 18], Some(layout), 1.25, [1, 2]).unwrap();
         assert!(cropped_pin_zoom([-36, 10], [13, 18], Some(layout), 1.25, [1, 2]).is_err());
         assert!(cropped_pin_zoom([-36, 10], [0, 18], None, 1.25, [1, 2]).is_err());
+        let original_text = Arc::<str>::from("  原文\r\n文字 😀  ");
         let mut pin = Pin {
             snap: true,
             visibility: PinVisibility {
@@ -2095,7 +2127,7 @@ mod tests {
             },
             click_through: false,
             image: image.clone(),
-            color_card: Some([3, 4, 5]),
+            source: ClipboardSource::PlainText(original_text.clone()),
             background: PinBackground::CheckerboardDark,
             appearance,
             transformed: Some(source.clone()),
@@ -2109,12 +2141,24 @@ mod tests {
             close_request: None,
         };
         assert!(pin.region_for_in_place_crop().is_err());
+        assert!(Arc::ptr_eq(
+            &original_text,
+            &pin.copyable_source_text().unwrap()
+        ));
+        assert!(pin.source.retained_text_bytes() >= original_text.len() as u64);
         pin.thumbnail = Some(PinThumbnail::Region(RegionPinThumbnail {
             region,
             full_size: [10, 15],
             thumbnail_size: [5, 10],
             region_offset: [5, 5],
         }));
+        assert!(Arc::ptr_eq(
+            &original_text,
+            &pin.copyable_source_text().unwrap()
+        ));
+        pin.click_through = true;
+        assert!(pin.copyable_source_text().is_err());
+        pin.click_through = false;
         let cropped = Arc::new(crop_captured_image(pin.rendered_image(), region, 0).unwrap());
         assert!(encode_pin_crop_replacement(&cropped, MAX_SESSION_BYTES).is_err());
         let replacement = encode_pin_crop_replacement(&cropped, 0).unwrap();
@@ -2130,6 +2174,7 @@ mod tests {
             .commit_cropped_thumbnail(&image, region, cropped.clone(), display)
             .is_err());
         pin.visibility.hidden = true;
+        assert!(pin.copyable_source_text().is_err());
         assert!(pin
             .commit_cropped_thumbnail(&source, region, cropped.clone(), display)
             .is_err());
@@ -2137,12 +2182,19 @@ mod tests {
         assert!(Arc::ptr_eq(pin.rendered_image(), &source));
         assert_eq!(pin.crop_revision, 0);
         pin.visibility.hidden = false;
+        assert!(Arc::ptr_eq(
+            &original_text,
+            &pin.copyable_source_text().unwrap()
+        ));
         pin.commit_cropped_thumbnail(&source, region, cropped.clone(), display)
             .unwrap();
         assert!(Arc::ptr_eq(pin.rendered_image(), &cropped));
         assert_eq!(pin.crop_revision, 1);
         assert_eq!(pin.appearance, ImageAppearance::default());
-        assert!(pin.thumbnail.is_none() && pin.transformed.is_none() && pin.color_card.is_none());
+        assert!(pin.thumbnail.is_none() && pin.transformed.is_none());
+        assert!(matches!(&pin.source, ClipboardSource::Image));
+        assert!(pin.copyable_source_text().is_err());
+        assert_eq!(pin.source.retained_text_bytes(), 0);
         assert_eq!(pin.zoom.position, [-23, 14]);
         assert_eq!(pin.zoom.size, [5, 10]);
         assert_eq!(pin.layout.unwrap().image, layout.image);
@@ -2905,7 +2957,7 @@ fn snap_pin(window: &WebviewWindow) -> Result<(), String> {
 }
 
 pub(crate) fn pin_imported(app: &AppHandle, image: CapturedImage) -> Result<(), String> {
-    pin(app, Arc::new(image), None, None, None)
+    pin(app, Arc::new(image), None, None, ClipboardSource::Image)
 }
 
 fn pin(
@@ -2913,7 +2965,7 @@ fn pin(
     image: Arc<CapturedImage>,
     bounds: Option<Rect>,
     editing: Option<EditingImage>,
-    color_card: Option<[u8; 3]>,
+    source: ClipboardSource,
 ) -> Result<(), String> {
     let cost = preview_memory(
         image.width,
@@ -2921,21 +2973,23 @@ fn pin(
         image.png.len(),
         image.png.capacity(),
     )?;
-    let cost = cost.saturating_add(
-        editing
-            .as_ref()
-            .map(|editing| {
-                preview_memory(
-                    editing.source.width,
-                    editing.source.height,
-                    editing.source.png.len(),
-                    editing.source.png.capacity(),
-                )
-                .unwrap_or(u64::MAX)
-                .saturating_add(editing.document.memory_bytes())
-            })
-            .unwrap_or(0),
-    );
+    let cost = cost
+        .saturating_add(source.retained_text_bytes())
+        .saturating_add(
+            editing
+                .as_ref()
+                .map(|editing| {
+                    preview_memory(
+                        editing.source.width,
+                        editing.source.height,
+                        editing.source.png.len(),
+                        editing.source.png.capacity(),
+                    )
+                    .unwrap_or(u64::MAX)
+                    .saturating_add(editing.document.memory_bytes())
+                })
+                .unwrap_or(0),
+        );
     if retained_bytes(app)?.saturating_add(cost) > pinora_core::composition::MAX_SESSION_BYTES {
         return Err("Capture memory budget exceeded".into());
     }
@@ -2954,7 +3008,7 @@ fn pin(
                 visibility: PinVisibility::default(),
                 click_through: false,
                 image: image.clone(),
-                color_card,
+                source,
                 background,
                 appearance: ImageAppearance::default(),
                 transformed: None,
@@ -3049,7 +3103,13 @@ fn pin_current_editor(app: &AppHandle, editor: &WebviewWindow) -> Result<(), Str
         .map_err(|_| "Annotation state unavailable")?
         .get("editor")
         .cloned();
-    pin(app, image_for(editor)?, Some(area), editing, None)?;
+    pin(
+        app,
+        image_for(editor)?,
+        Some(area),
+        editing,
+        ClipboardSource::Image,
+    )?;
     crate::selection::dismiss(app)?;
     editor.hide().map_err(|error| error.to_string())?;
     app.state::<CaptureState>()
@@ -3082,7 +3142,13 @@ pub async fn pin_preview(
             }
             return pin_current_editor(&app, &window);
         }
-        pin(&app, image_for(&window)?, None, None, None)
+        pin(
+            &app,
+            image_for(&window)?,
+            None,
+            None,
+            ClipboardSource::Image,
+        )
     })
     .await
     .map_err(|error| error.to_string())?
@@ -3473,13 +3539,7 @@ fn clipboard_pin(app: &AppHandle, from_shortcut: bool) -> Result<(), String> {
         }
     }
     let clipboard = crate::image_import::clipboard_image(app, retained_bytes(app)?)?;
-    pin(
-        app,
-        Arc::new(clipboard.image),
-        None,
-        None,
-        clipboard.color_card,
-    )
+    pin(app, Arc::new(clipboard.image), None, None, clipboard.source)
 }
 
 #[tauri::command]
@@ -4008,6 +4068,29 @@ pub(crate) fn check_interactive_pin(window: &WebviewWindow) -> Result<(), String
     pin.require_full_view()
 }
 
+fn check_pin_source_text_identity(label: &str, image_id: Option<&str>) -> Result<(), &'static str> {
+    if !label.starts_with("pin-") || image_id != Some(label) {
+        return Err("复制原文的贴图身份无效。");
+    }
+    Ok(())
+}
+
+pub(crate) fn pin_source_text(
+    window: &WebviewWindow,
+    image_id: Option<&str>,
+) -> Result<Arc<str>, String> {
+    check_pin_source_text_identity(window.label(), image_id)?;
+    check_pin_window_available(window)?;
+    window
+        .state::<ImageWindows>()
+        .pins
+        .lock()
+        .map_err(|_| "Pin state unavailable")?
+        .get(window.label())
+        .ok_or("贴图已经关闭。")?
+        .copyable_source_text()
+}
+
 // The caller keeps the capture gate while reading and creating the new pin.
 fn crop_pin_region(window: &WebviewWindow, region: PixelRect) -> Result<(), String> {
     check_interactive_pin(window)?;
@@ -4171,7 +4254,7 @@ fn recolor_pin_card(
             .map_err(|_| "Annotation state unavailable")?;
         let pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
         let pin = pins.get(window.label()).ok_or("贴图已经关闭。")?;
-        if pin.color_card.is_none() {
+        if pin.source.color_card().is_none() {
             return Err("此贴图不是剪贴板颜色贴图。".into());
         }
         let has_annotations = documents
@@ -4240,7 +4323,7 @@ fn recolor_pin_card(
     }
     pin.image = rendered;
     pin.transformed = transformed;
-    pin.color_card = Some(rgb);
+    pin.source = ClipboardSource::ColorCard(rgb);
     Ok(PinTransformResponse {
         appearance,
         layout: None,

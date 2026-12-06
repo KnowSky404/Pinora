@@ -1411,6 +1411,208 @@ it("keeps ordinary pin settings free of color-card controls", async () => {
   expect(colorCardInput()).toBeNull();
 });
 
+it.each([
+  { mode: "ordinary", preview: {} },
+  { mode: "whole thumbnail", preview: { thumbnail: true } },
+  {
+    mode: "region thumbnail",
+    preview: {
+      thumbnail: true,
+      thumbnailRegion: { x: 8, y: 4, width: 20, height: 40 },
+    },
+  },
+])(
+  "copies original text only by its explicit shortcuts and toolbar action in a $mode pin",
+  async ({ preview }) => {
+    native.invoke.mockImplementation(async (command: string) => {
+      if (command === "image_init")
+        return { ...image, ...preview, canCopySourceText: true };
+    });
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    await act(async () =>
+      container.querySelector("img")!.dispatchEvent(new Event("load")),
+    );
+    const pin = container.querySelector(".image-window")!;
+    const key = (options: KeyboardEventInit) =>
+      pinMagnifierKey(pin, "c", options);
+    expect((await key({ ctrlKey: true })).defaultPrevented).toBe(true);
+    expect(
+      (await key({ metaKey: true, shiftKey: true })).defaultPrevented,
+    ).toBe(true);
+    expect(
+      container.querySelector('.pin-color-magnifier-feedback[role="status"]')
+        ?.textContent,
+    ).toBe("已复制原文。");
+    expect(
+      (await key({ ctrlKey: true, shiftKey: true })).defaultPrevented,
+    ).toBe(true);
+    await act(async () =>
+      pin.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      ),
+    );
+    const copy = button("复制原文");
+    expect(copy.getAttribute("aria-keyshortcuts")).toBe(
+      "Control+Shift+C Meta+Shift+C",
+    );
+    await act(async () => copy.click());
+    expect(
+      container.querySelector(".image-feedback [role='status']")?.textContent,
+    ).toBe("已复制原文。");
+    expect(
+      native.invoke.mock.calls.filter(
+        ([command]) => command === "copy_preview",
+      ),
+    ).toEqual([
+      ["copy_preview", { imageId: "1" }],
+      ["copy_preview", { imageId: "1", sourceText: true }],
+      ["copy_preview", { imageId: "1", sourceText: true }],
+      ["copy_preview", { imageId: "1", sourceText: true }],
+    ]);
+  },
+);
+
+it("keeps legacy image copying and refreshes source-copy capability from native metadata", async () => {
+  let enabled: true | undefined;
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return { ...image, ...(enabled && { canCopySourceText: enabled }) };
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await openPinZoom();
+  const pin = container.querySelector<HTMLDivElement>(".image-window")!;
+  const shortcut = () =>
+    pinMagnifierKey(pin, "C", { ctrlKey: true, shiftKey: true });
+  const copy = () => container.querySelector('[aria-label="复制原文"]');
+  const refresh = () =>
+    act(async () => events.handlers.get("pinora://preview-changed")?.());
+  expect(copy()).toBeNull();
+  await shortcut();
+  enabled = true;
+  await refresh();
+  expect(copy()).not.toBeNull();
+  await shortcut();
+  enabled = undefined;
+  await refresh();
+  expect(copy()).toBeNull();
+  await shortcut();
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "copy_preview"),
+  ).toEqual([
+    ["copy_preview", { imageId: "1" }],
+    ["copy_preview", { imageId: "1", sourceText: true }],
+    ["copy_preview", { imageId: "1" }],
+  ]);
+});
+
+it("leaves text editing, selected text and active picking or cropping in charge of their keyboard events", async () => {
+  mockAnnotationCanvas();
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") return { ...image, canCopySourceText: true };
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const zoom = await openPinZoom();
+  const pin = container.querySelector<HTMLDivElement>(".image-window")!;
+  const shortcut = (target: Element = pin, modifiers: KeyboardEventInit = {}) =>
+    pinMagnifierKey(target, "C", {
+      ctrlKey: true,
+      shiftKey: true,
+      ...modifiers,
+    });
+  const input = zoom.querySelector("input")!;
+  await act(async () => input.focus());
+  expect((await shortcut(input)).defaultPrevented).toBe(false);
+  expect((await shortcut(pin, { isComposing: true })).defaultPrevented).toBe(
+    false,
+  );
+  expect((await shortcut(pin, { repeat: true })).defaultPrevented).toBe(false);
+  expect((await shortcut(pin, { altKey: true })).defaultPrevented).toBe(false);
+
+  const selection = document.getSelection()!;
+  const range = document.createRange();
+  selection.removeAllRanges();
+  range.selectNodeContents(button("复制原文"));
+  selection.addRange(range);
+  try {
+    expect(selection.isCollapsed).toBe(false);
+    expect((await shortcut()).defaultPrevented).toBe(false);
+  } finally {
+    selection.removeAllRanges();
+  }
+
+  const bounds = new DOMRect(0, 0, 200, 100);
+  const picture = container.querySelector("img")!;
+  vi.spyOn(picture, "getBoundingClientRect").mockReturnValue(bounds);
+  vi.spyOn(picture, "complete", "get").mockReturnValue(true);
+  await act(async () => pin.focus());
+  await pinMagnifierPointer(picture, "pointermove", 10, 10);
+  await pinMagnifierKey(pin, "Alt", { altKey: true });
+  expect(pinMagnifierCanvas()).not.toBeNull();
+  expect((await shortcut()).defaultPrevented).toBe(false);
+  const color = await openPinColor(bounds);
+  expect((await shortcut(color)).defaultPrevented).toBe(false);
+  await pinMagnifierKey(color, "Escape");
+  const crop = await openPinCrop(bounds);
+  expect((await shortcut(crop)).defaultPrevented).toBe(false);
+  await pinMagnifierKey(crop, "Escape");
+  expect(
+    native.invoke.mock.calls.some(([command]) => command === "copy_preview"),
+  ).toBe(false);
+  expect((await shortcut()).defaultPrevented).toBe(true);
+  expect(native.invoke).toHaveBeenCalledWith("copy_preview", {
+    imageId: "1",
+    sourceText: true,
+  });
+});
+
+it("reports a failed source text copy on a compact pin and allows a retry", async () => {
+  let rejectCopy!: (error: Error) => void;
+  const pending = new Promise<never>((_, reject) => {
+    rejectCopy = reject;
+  });
+  let fail = true;
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return { ...image, thumbnail: true, canCopySourceText: true };
+    if (command === "copy_preview" && fail) return pending;
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await act(async () =>
+    container.querySelector("img")!.dispatchEvent(new Event("load")),
+  );
+  const pin = container.querySelector(".image-window")!;
+  const shortcut = () =>
+    pinMagnifierKey(pin, "C", { ctrlKey: true, shiftKey: true });
+  expect((await shortcut()).defaultPrevented).toBe(true);
+  expect((await shortcut()).defaultPrevented).toBe(false);
+  await act(async () => rejectCopy(new Error("剪贴板暂时无法写入")));
+  expect(
+    container.querySelector('.pin-color-magnifier-feedback[role="alert"]')
+      ?.textContent,
+  ).toContain("剪贴板暂时无法写入");
+  expect(container.querySelector(".pin-error")).toBeNull();
+  fail = false;
+  expect((await shortcut()).defaultPrevented).toBe(true);
+  expect(
+    container.querySelector('.pin-color-magnifier-feedback[role="status"]')
+      ?.textContent,
+  ).toBe("已复制原文。");
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "copy_preview"),
+  ).toEqual([
+    ["copy_preview", { imageId: "1", sourceText: true }],
+    ["copy_preview", { imageId: "1", sourceText: true }],
+  ]);
+});
+
 it("updates the same color card without another readiness handshake or a stale metadata reload", async () => {
   vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(
     colorCardImage.width,
@@ -2883,6 +3085,67 @@ it("crops the stored region in place after explicit confirmation, resets history
       ([command]) => command === "commit_annotations",
     ),
   ).toBe(false);
+});
+
+it("clears original text copy when an in-place crop replaces the pin source", async () => {
+  const thumbnailRegion = {
+    x: 0,
+    y: 1,
+    width: image.width,
+    height: image.height - 1,
+  };
+  const layout = {
+    window: [0, 0, 400, 210],
+    image: [0, 0, thumbnailRegion.width, thumbnailRegion.height],
+    toolbar: [0, 100, 360, 36],
+    panel: [0, 140, 360, 50],
+  };
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return {
+        ...image,
+        thumbnail: true,
+        thumbnailRegion,
+        layout,
+        canCopySourceText: true,
+      };
+    if (command === "transform_pin")
+      return {
+        orientation: { quarterTurns: 0, mirrored: false },
+        colorFilters: { grayscale: false, inverted: false },
+        layout,
+        replacement: {
+          width: thumbnailRegion.width,
+          height: thumbnailRegion.height,
+          pngBase64: "cropped",
+        },
+      };
+  });
+  Object.defineProperty(HTMLImageElement.prototype, "naturalHeight", {
+    configurable: true,
+    get(this: HTMLImageElement) {
+      return this.src.endsWith(",cropped")
+        ? thumbnailRegion.height
+        : image.height;
+    },
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await act(async () =>
+    container.querySelector("img")!.dispatchEvent(new Event("load")),
+  );
+  expect(button("复制原文")).not.toBeNull();
+  for (let step = 0; step < 2; step += 1)
+    await act(async () => button("裁剪此贴图").click());
+  expect(container.querySelector('[aria-label="复制原文"]')).toBeNull();
+  await pinMagnifierKey(container.querySelector(".image-window")!, "C", {
+    ctrlKey: true,
+    shiftKey: true,
+  });
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "copy_preview"),
+  ).toEqual([["copy_preview", { imageId: "1" }]]);
 });
 
 it("samples the full painted viewport when a cropped pin is loaded at a rounded aspect ratio", async () => {
