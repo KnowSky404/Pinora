@@ -997,8 +997,20 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     async (
       action: () => Promise<void>,
       reportError: (message: string) => void = setError,
+      allowTemporaryPinClose = false,
     ) => {
-      if (working.current || suspendedPin.current) return;
+      const { closed, groupInactive, temporarilyHidden } =
+        pinSuspension.current;
+      const mayCloseTemporarilyHidden =
+        allowTemporaryPinClose &&
+        temporarilyHidden &&
+        !closed &&
+        !groupInactive;
+      if (
+        working.current ||
+        (suspendedPin.current && !mayCloseTemporarilyHidden)
+      )
+        return;
       working.current = true;
       setBusy(true);
       setError("");
@@ -1664,47 +1676,57 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     ({
       skipCopy = false,
       discard = false,
+      nativeCloseImageId,
     }: {
       skipCopy?: boolean;
       discard?: boolean;
-    } = {}) =>
-      void run(async () => {
-        const requestedId = currentId.current;
-        const preferenceFailure = await preferenceSaves.current;
-        // Another pin may temporarily hide this one while the close is waiting.
-        if (
-          !mounted.current ||
-          currentId.current !== requestedId ||
-          pinSuspension.current.closed ||
-          pinSuspension.current.groupInactive
-        )
-          return;
-        if (preferenceFailure)
-          throw new Error(`${preferenceFailure}。再次完成可关闭窗口。`);
-        try {
-          if (!pinned && !skipCopy) await flushAnnotations();
-          if (pinned) {
-            if (discard) await invoke("close_image", { discard: true });
-            else {
-              parkingPin.current = true;
-              rememberPinFocus();
-              try {
-                await invoke("close_image");
-              } finally {
-                parkingPin.current = false;
+      nativeCloseImageId?: string | null;
+    } = {}) => {
+      const requestedId = currentId.current;
+      const fromNativeClose = nativeCloseImageId !== undefined;
+      if (fromNativeClose && (!pinned || nativeCloseImageId !== requestedId))
+        return;
+      void run(
+        async () => {
+          const preferenceFailure = await preferenceSaves.current;
+          // Another pin may temporarily hide this one while the close is waiting.
+          if (
+            !mounted.current ||
+            currentId.current !== requestedId ||
+            pinSuspension.current.closed ||
+            pinSuspension.current.groupInactive
+          )
+            return;
+          if (preferenceFailure)
+            throw new Error(`${preferenceFailure}。再次完成可关闭窗口。`);
+          try {
+            if (!pinned && !skipCopy) await flushAnnotations();
+            if (pinned) {
+              if (discard) await invoke("close_image", { discard: true });
+              else {
+                parkingPin.current = true;
+                rememberPinFocus();
+                try {
+                  await invoke("close_image");
+                } finally {
+                  parkingPin.current = false;
+                }
               }
-            }
-          } else
-            await invoke("close_image", {
-              imageId: requestedId,
-              skipCopy,
-            });
-        } catch (cause) {
-          if (!pinned && currentId.current !== requestedId) return;
-          if (!pinned && requestedId !== null) setCanSkipCopy(true);
-          throw cause;
-        }
-      }),
+            } else
+              await invoke("close_image", {
+                imageId: requestedId,
+                skipCopy,
+              });
+          } catch (cause) {
+            if (!pinned && currentId.current !== requestedId) return;
+            if (!pinned && requestedId !== null) setCanSkipCopy(true);
+            throw cause;
+          }
+        },
+        undefined,
+        fromNativeClose,
+      );
+    },
     [pinned, run, flushAnnotations, rememberPinFocus],
   );
 
@@ -2543,22 +2565,25 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       "pinora://close-requested",
       (event) => {
         if (!active || (pinned && event?.payload?.label !== ownLabel)) return;
-        if (pinned && movingPinGroup.current) {
-          // Native movement revalidates any pending close before committing.
-          deferredPinGroupClose.current = true;
-          return;
-        }
-        if (pinned)
+        if (pinned) {
+          if (movingPinGroup.current) {
+            // Native movement revalidates any pending close before committing.
+            deferredPinGroupClose.current = true;
+            return;
+          }
+          const nativeCloseImageId = currentId.current;
           void invoke("close_image", { acknowledge: true }).catch(() => {});
-        if (suspendedPin.current) return;
-        if (pinned && working.current) {
-          queuedPinClose.current = close;
+          if (
+            pinSuspension.current.closed ||
+            pinSuspension.current.groupInactive
+          )
+            return;
+          const closePin = () => close({ nativeCloseImageId });
+          if (working.current) queuedPinClose.current = closePin;
+          else closePin();
           return;
         }
-        if (
-          pinned ||
-          (!readyInFlight.current.size && !scrollCaptureInFlight.current)
-        )
+        if (!readyInFlight.current.size && !scrollCaptureInFlight.current)
           close();
       },
       target,

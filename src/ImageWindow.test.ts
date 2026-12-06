@@ -2860,6 +2860,75 @@ it("completes an already requested close when temporary hiding arrives during a 
   expect(native.invoke).toHaveBeenCalledWith("close_image");
 });
 
+it.each(["temporary", "inactive", "closed"] as const)(
+  "completes a queued native close after busy work only when the pin is %s",
+  async (reason) => {
+    let finishCopy!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finishCopy = resolve;
+    });
+    native.invoke.mockImplementation(async (command: string) => {
+      if (command === "image_init") return image;
+      if (command === "copy_preview") return pending;
+    });
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    const pin = container.querySelector(".image-window")!;
+    await act(async () =>
+      container.querySelector("img")!.dispatchEvent(new Event("load")),
+    );
+    await pinMagnifierKey(pin, "c", { ctrlKey: true });
+    expect(native.invoke).toHaveBeenCalledWith("copy_preview", {
+      imageId: "1",
+    });
+    await act(async () => emitPinEvent("close-requested"));
+    const closeCalls = () =>
+      native.invoke.mock.calls.filter(([command]) => command === "close_image");
+    const acknowledged = ["close_image", { acknowledge: true }];
+    expect(closeCalls()).toEqual([acknowledged]);
+
+    await act(async () => {
+      emitTemporaryPinEvent(true);
+      if (reason === "inactive") emitPinGroupEvent(true);
+      if (reason === "closed") emitPinEvent("pin-closed");
+    });
+    expect(pin.hasAttribute("inert")).toBe(true);
+    await act(async () => finishCopy());
+    await pinMagnifierKey(pin, "c", { ctrlKey: true });
+    expect(
+      native.invoke.mock.calls.filter(
+        ([command]) => command === "copy_preview",
+      ),
+    ).toHaveLength(1);
+    expect(closeCalls()).toEqual(
+      reason === "temporary" ? [acknowledged, ["close_image"]] : [acknowledged],
+    );
+  },
+);
+
+it("accepts an own native close that arrives after temporary hiding", async () => {
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const pin = container.querySelector(".image-window")!;
+  await act(async () =>
+    container.querySelector("img")!.dispatchEvent(new Event("load")),
+  );
+  await act(async () => emitTemporaryPinEvent(true));
+  expect(pin.hasAttribute("inert")).toBe(true);
+  const closeCalls = () =>
+    native.invoke.mock.calls.filter(([command]) => command === "close_image");
+  await pinMagnifierKey(pin, "Escape");
+  await act(async () => emitPinEvent("close-requested", "pin-other"));
+  expect(closeCalls()).toEqual([]);
+  await act(async () => emitPinEvent("close-requested"));
+  expect(closeCalls()).toEqual([
+    ["close_image", { acknowledge: true }],
+    ["close_image"],
+  ]);
+});
+
 it("retains distinct shape color deltas during a pending preference save", async () => {
   const saves: (() => void)[] = [];
   native.invoke.mockImplementation((command: string) => {
