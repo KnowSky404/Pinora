@@ -24,6 +24,8 @@ pub struct GifAnimation {
     pub repeat: Option<u16>,
     /// Subsequent frames. The imported pin holds the first frame separately.
     pub frames: Vec<GifAnimationFrame>,
+    /// Original bytes through the decoded GIF trailer.
+    pub original_gif: Vec<u8>,
 }
 
 pub struct GifAnimationFrame {
@@ -33,11 +35,11 @@ pub struct GifAnimationFrame {
 
 impl GifAnimation {
     pub fn retained_bytes(&self) -> u64 {
-        self.frames
-            .iter()
-            .fold(frame_table_bytes(self.frames.capacity()), |bytes, frame| {
-                bytes.saturating_add(FRAME_ALLOCATION + frame.image.png.capacity() as u64)
-            })
+        let table_and_original = frame_table_bytes(self.frames.capacity())
+            .saturating_add(self.original_gif.capacity() as u64);
+        self.frames.iter().fold(table_and_original, |bytes, frame| {
+            bytes.saturating_add(FRAME_ALLOCATION + frame.image.png.capacity() as u64)
+        })
     }
 }
 
@@ -214,14 +216,18 @@ fn fill_canvas(pixels: &mut [u8], color: [u8; 4]) {
 }
 
 pub(super) fn decode_animation(
-    bytes: &[u8],
+    mut bytes: Vec<u8>,
     retained: u64,
     first: &CapturedImage,
 ) -> Result<Option<GifAnimation>, &'static str> {
+    // The input budget accounts for the file length. Also charge unused allocation capacity.
+    let retained = retained
+        .checked_add((bytes.capacity() - bytes.len()) as u64)
+        .ok_or(IMPORT_MEMORY_ERROR)?;
     let available = MAX_SESSION_BYTES
         .saturating_sub(retained)
         .saturating_sub(first.png.capacity() as u64);
-    let mut gif = open(bytes, available)?;
+    let mut gif = open(&bytes, available)?;
     let (width, height) = (gif.width, gif.height);
     if (width, height) != (first.width, first.height) {
         return Err(INVALID_GIF);
@@ -234,6 +240,7 @@ pub(super) fn decode_animation(
             Repeat::Infinite => None,
         },
         frames: Vec::new(),
+        original_gif: Vec::new(),
     };
     let canvas_pixels = u64::from(width) * u64::from(height);
     let canvas_bytes = canvas_pixels * 4;
@@ -321,7 +328,22 @@ pub(super) fn decode_animation(
         frame = next;
         frame_count += 1;
     }
-    Ok((!animation.frames.is_empty()).then_some(animation))
+    if animation.frames.is_empty() {
+        return Ok(None);
+    }
+
+    // A clean frame iteration ends at the trailer. Buffered reads can already contain suffix bytes.
+    let unread = {
+        let reader = gif.decoder.into_inner();
+        reader.buffer().len() + reader.get_ref().len()
+    };
+    let end = bytes.len().checked_sub(unread).ok_or(INVALID_GIF)?;
+    if bytes.get(..end).and_then(|prefix| prefix.last()) != Some(&0x3b) {
+        return Err(INVALID_GIF);
+    }
+    bytes.truncate(end);
+    animation.original_gif = bytes;
+    Ok(Some(animation))
 }
 
 fn encode_animation_png(
@@ -566,7 +588,10 @@ mod tests {
             decode_captured_pixels(&first.png, 3, 1).unwrap(),
             [red; 3].concat()
         );
-        let animation = decode_animation(&bytes, 0, &first).unwrap().unwrap();
+        let original_allocation = bytes.as_ptr();
+        let original_capacity = bytes.capacity();
+        let animation = decode_animation(bytes, 0, &first).unwrap().unwrap();
+        assert_eq!(animation.original_gif.as_ptr(), original_allocation);
         assert_eq!((animation.first_delay_ms, animation.repeat), (40, Some(2)));
         assert_eq!(animation.frames.len(), 6);
         assert_eq!(animation.frames[1].delay_ms, 130);
@@ -591,7 +616,7 @@ mod tests {
             .sum::<u64>();
         assert_eq!(
             animation.retained_bytes(),
-            stored + frame_table_bytes(animation.frames.capacity())
+            stored + frame_table_bytes(animation.frames.capacity()) + original_capacity as u64
         );
     }
 
@@ -608,7 +633,7 @@ mod tests {
         encoder.write_frame(&frame).unwrap();
         encoder.into_inner().unwrap();
         let first = poster(&bytes);
-        assert!(decode_animation(&bytes, 0, &first).unwrap().is_none());
+        assert!(decode_animation(bytes, 0, &first).unwrap().is_none());
 
         let mut bytes = Vec::new();
         let mut encoder = Encoder::new(&mut bytes, 1, 1, &[255, 0, 0, 0, 255, 0]).unwrap();
@@ -618,7 +643,7 @@ mod tests {
         }
         encoder.into_inner().unwrap();
         assert_eq!(
-            decode_animation(&bytes, 0, &first).err(),
+            decode_animation(bytes, 0, &first).err(),
             Some(IMPORT_MEMORY_ERROR)
         );
         assert_eq!(
