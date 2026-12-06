@@ -128,6 +128,8 @@ pub struct EditableSettings {
     output_border: Option<OutputBorder>,
     #[serde(default)]
     output_shadow: Option<OutputShadow>,
+    #[serde(default)]
+    export_background_color: Option<String>,
     always_on_top: bool,
     copy_on_complete: bool,
     #[serde(default = "step_auto_text_default")]
@@ -165,6 +167,9 @@ impl EditableSettings {
             output_corner_radius: Some(settings.output_corner_radius),
             output_border: Some(settings.output_border.clone()),
             output_shadow: Some(settings.output_shadow.clone()),
+            export_background_color: Some(
+                settings.export_background_color.clone().unwrap_or_default(),
+            ),
             always_on_top: settings.always_on_top,
             copy_on_complete: settings.copy_on_complete,
             step_auto_text: settings.step_auto_text,
@@ -641,6 +646,9 @@ pub async fn save_settings(
         if let Some(shadow) = requested.output_shadow {
             candidate.output_shadow = shadow;
         }
+        if let Some(color) = requested.export_background_color {
+            candidate.export_background_color = (!color.is_empty()).then_some(color);
+        }
         candidate.always_on_top = requested.always_on_top;
         candidate.copy_on_complete = requested.copy_on_complete;
         candidate.step_auto_text = requested.step_auto_text;
@@ -755,6 +763,15 @@ pub struct SelectionBorder {
     color: String,
 }
 
+fn export_style(settings: &Settings) -> Result<ExportStyle, &'static str> {
+    Ok(ExportStyle {
+        corner_radius: settings.output_corner_radius,
+        border: settings.output_border.clone(),
+        shadow: settings.output_shadow.clone(),
+        background: settings.export_background()?,
+    })
+}
+
 pub fn save_dialog_options(
     app: &AppHandle,
     format: Option<OutputFormat>,
@@ -768,11 +785,7 @@ pub fn save_dialog_options(
             jpeg_quality: settings.jpeg_quality,
         },
         settings.output_name_template.clone(),
-        ExportStyle {
-            corner_radius: settings.output_corner_radius,
-            border: settings.output_border.clone(),
-            shadow: settings.output_shadow.clone(),
-        },
+        export_style(settings)?,
     ))
 }
 
@@ -792,11 +805,7 @@ pub fn quick_save_options(
         },
         settings.quick_save_directory.clone(),
         settings.output_name_template.clone(),
-        ExportStyle {
-            corner_radius: settings.output_corner_radius,
-            border: settings.output_border.clone(),
-            shadow: settings.output_shadow.clone(),
-        },
+        export_style(settings)?,
     ))
 }
 
@@ -1093,6 +1102,36 @@ mod tests {
         requested.as_object_mut().unwrap().remove("outputShadow");
         let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
         assert_eq!(legacy.output_shadow, None);
+    }
+
+    #[test]
+    fn editable_export_background_distinguishes_legacy_updates_and_clear() {
+        let settings = Settings {
+            export_background_color: Some("#aB12cD".into()),
+            ..Settings::default()
+        };
+        let mut requested =
+            serde_json::to_value(EditableSettings::new(&settings, AnnotationMenu::default()))
+                .unwrap();
+        assert_eq!(requested["exportBackgroundColor"], "#aB12cD");
+        let configured: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(
+            configured.export_background_color.as_deref(),
+            Some("#aB12cD")
+        );
+
+        requested["exportBackgroundColor"] = "".into();
+        let clear: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(clear.export_background_color.as_deref(), Some(""));
+        let defaults = EditableSettings::new(&Settings::default(), AnnotationMenu::default());
+        assert_eq!(defaults.export_background_color.as_deref(), Some(""));
+
+        requested
+            .as_object_mut()
+            .unwrap()
+            .remove("exportBackgroundColor");
+        let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
+        assert_eq!(legacy.export_background_color, None);
     }
 
     #[test]

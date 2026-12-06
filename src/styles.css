@@ -221,7 +221,7 @@ section {
   display: block;
   width: 44px;
   height: 28px;
-  background: #47966b;
+  background: linear-gradient(135deg, #47966b 74%, transparent 74%);
 }
 .settings-fields input[type="color"] {
   width: 46px;

@@ -12,7 +12,8 @@ use crate::{
     annotation_preferences::{valid_hex_color, AnnotationPreferences},
     ocr::OcrEngineKind,
     output::{
-        save_using, JpegQuality, OutputBorder, OutputFormat, OutputNameTemplate, OutputShadow,
+        save_using, ExportBackground, JpegQuality, OutputBorder, OutputFormat, OutputNameTemplate,
+        OutputShadow,
     },
     recent::{open_lock, verify_lock},
 };
@@ -30,6 +31,10 @@ fn valid_directory_path(path: &Path) -> bool {
 
 fn no_output_corner_radius(radius: &u16) -> bool {
     *radius == 0
+}
+
+fn no_export_background_color(color: &Option<String>) -> bool {
+    color.as_deref().is_none_or(str::is_empty)
 }
 
 fn enabled() -> bool {
@@ -124,6 +129,8 @@ pub struct Settings {
     pub output_border: OutputBorder,
     #[serde(default, skip_serializing_if = "OutputShadow::is_default")]
     pub output_shadow: OutputShadow,
+    #[serde(default, skip_serializing_if = "no_export_background_color")]
+    pub export_background_color: Option<String>,
     pub always_on_top: bool,
     #[serde(default = "enabled")]
     pub copy_on_complete: bool,
@@ -160,6 +167,7 @@ impl Default for Settings {
             output_corner_radius: 0,
             output_border: OutputBorder::default(),
             output_shadow: OutputShadow::default(),
+            export_background_color: None,
             always_on_top: false,
             copy_on_complete: true,
             step_auto_text: true,
@@ -176,6 +184,26 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub fn export_background(&self) -> Result<Option<ExportBackground>, &'static str> {
+        const INVALID_COLOR: &str = "导出背景颜色必须使用 #RRGGBB 格式。";
+        let Some(color) = self
+            .export_background_color
+            .as_deref()
+            .filter(|color| !color.is_empty())
+        else {
+            return Ok(None);
+        };
+        if !valid_hex_color(color) {
+            return Err(INVALID_COLOR);
+        }
+        let [_, red, green, blue] = u32::from_str_radix(&color[1..], 16)
+            .map_err(|_| INVALID_COLOR)?
+            .to_be_bytes();
+        Ok(Some(ExportBackground {
+            color: [red, green, blue],
+        }))
+    }
+
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.version != VERSION {
             return Err("Unsupported settings version");
@@ -222,6 +250,7 @@ impl Settings {
         }
         self.output_border.validate()?;
         self.output_shadow.validate()?;
+        self.export_background()?;
         if self.ocr_engine == OcrEngineKind::Remote && !self.remote_ocr_enabled {
             return Err("Remote OCR requires explicit user opt-in");
         }
@@ -1507,6 +1536,82 @@ mod tests {
         let mut external = serde_json::to_value(valid).unwrap();
         external["outputShadow"] =
             serde_json::json!({"width": 4, "color": "#000000", "opacity": -1});
+        let invalid_bytes = serde_json::to_vec(&external).unwrap();
+        fs::write(&path, &invalid_bytes).unwrap();
+        assert!(SettingsStore::load_existing(path.clone()).is_err());
+        assert_eq!(fs::read(path).unwrap(), invalid_bytes);
+    }
+
+    #[test]
+    fn export_background_color_round_trips_and_omits_the_disabled_default() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let legacy = Settings {
+            output_corner_radius: 18,
+            output_shadow: OutputShadow {
+                width: 12,
+                ..OutputShadow::default()
+            },
+            ..Settings::default()
+        };
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let (mut store, mut settings) = SettingsStore::load_existing(path.clone()).unwrap();
+        assert!(settings.export_background().unwrap().is_none());
+
+        settings.export_background_color = Some("#aB12cD".into());
+        store.save(&settings).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["exportBackgroundColor"], "#aB12cD");
+        let (_, reloaded) = SettingsStore::load_existing(path.clone()).unwrap();
+        assert_eq!(reloaded, settings);
+        assert_eq!(
+            reloaded.export_background().unwrap().unwrap().color,
+            [171, 18, 205]
+        );
+
+        settings.export_background_color = None;
+        store.save(&settings).unwrap();
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(json.get("exportBackgroundColor").is_none());
+        assert_eq!(
+            SettingsStore::load_existing(path.clone()).unwrap().1,
+            legacy
+        );
+
+        json["exportBackgroundColor"] = "".into();
+        fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+        let (mut store, empty) = SettingsStore::load_existing(path.clone()).unwrap();
+        assert!(empty.export_background().unwrap().is_none());
+        store.save(&empty).unwrap();
+        let reread: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(reread.get("exportBackgroundColor").is_none());
+        assert_eq!(SettingsStore::load_existing(path).unwrap().1, legacy);
+    }
+
+    #[test]
+    fn invalid_export_background_color_does_not_change_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let valid = Settings {
+            export_background_color: Some("#123abc".into()),
+            ..Settings::default()
+        };
+        let (mut store, _) = SettingsStore::load(path.clone()).unwrap();
+        store.save(&valid).unwrap();
+        let bytes = fs::read(&path).unwrap();
+
+        for color in [" ", "red", "#abc", "#123abcd1", "#12xyz0"] {
+            let invalid = Settings {
+                export_background_color: Some(color.into()),
+                ..valid.clone()
+            };
+            assert!(store.save(&invalid).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+
+        let mut external = serde_json::to_value(valid).unwrap();
+        external["exportBackgroundColor"] = serde_json::json!([26, 82, 20]);
         let invalid_bytes = serde_json::to_vec(&external).unwrap();
         fs::write(&path, &invalid_bytes).unwrap();
         assert!(SettingsStore::load_existing(path.clone()).is_err());

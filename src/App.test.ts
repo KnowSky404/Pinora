@@ -1642,8 +1642,8 @@ it("saves and resets the file export border independently from the corner radius
   expect(saved.outputBorder?.width).toBe(0);
 
   await change(width, "8");
-  expect(ring.style.padding).toBe("6px");
-  expect(ring.style.backgroundColor).toBe("rgb(17, 34, 51)");
+  expect(ring.style.borderWidth).toBe("6px");
+  expect(ring.style.borderColor).toBe("rgb(17, 34, 51)");
   expect(ring.style.borderRadius).toBe("18px");
   expect(image.style.borderRadius).toBe("12px");
   await save();
@@ -1826,6 +1826,96 @@ it("validates and saves the export shadow separately from the border and corners
     color: "#000000",
     opacity: 50,
   });
+});
+
+it("composites the sample on a chosen export background and disables it without changing the other styles", async () => {
+  const legacy: EditableSettings = {
+    shortcutEnabled: true,
+    shortcut: "F1",
+    pinShortcutEnabled: true,
+    pinShortcut: "F2",
+    defaultFormat: "webp",
+    outputCornerRadius: 9,
+    outputBorder: { width: 5, color: "#c0d0e0" },
+    outputShadow: { width: 6, color: "#000000", opacity: 50 },
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    stepAutoText: true,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#ffffff",
+    pinBorder: { ...defaultPinBorder, lineStyle: "solid" },
+    annotationDefaultMenu: "shape",
+  };
+  let saved = legacy;
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { requested: EditableSettings }) => {
+      if (command === "save_settings" && args) saved = args.requested;
+      if (command === "get_settings" || command === "save_settings")
+        return {
+          settings: saved,
+          defaults: legacy,
+          configError: null,
+          initializing: false,
+        };
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("截图与输出").click());
+  const enabled = container.querySelector<HTMLInputElement>(
+    "#export-background-enabled",
+  )!;
+  const color = container.querySelector<HTMLInputElement>(
+    "#export-background-color",
+  )!;
+  const sample = container.querySelector<HTMLElement>(".output-corner-sample")!;
+  const ring = sample.querySelector("span")!;
+  const toggle = () => act(async () => enabled.click());
+  const choose = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(color, value);
+      color.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const save = () => act(async () => button("保存设置").click());
+  expect(enabled.checked).toBe(false);
+  expect(color.disabled).toBe(true);
+  expect(sample.style.backgroundColor).toBe("");
+  await save();
+  expect(saved).not.toHaveProperty("exportBackgroundColor");
+
+  await toggle();
+  expect(color.disabled).toBe(false);
+  expect(color.value).toBe("#ffffff");
+  await choose("#224466");
+  expect(sample.style.backgroundColor).toBe("rgb(34, 68, 102)");
+  expect(ring.style.borderRadius).toBe("14px");
+  expect(ring.style.borderWidth).toBe("5px");
+  expect(ring.style.boxShadow).toContain("0 0 6px");
+  expect(saved).not.toHaveProperty("exportBackgroundColor");
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: { ...legacy, exportBackgroundColor: "#224466" },
+  });
+
+  await toggle();
+  expect(color.disabled).toBe(true);
+  expect(sample.style.backgroundColor).toBe("");
+  expect(saved.exportBackgroundColor).toBe("#224466");
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: { ...legacy, exportBackgroundColor: "" },
+  });
+
+  await toggle();
+  await act(async () => button("恢复导出背景默认设置").click());
+  expect(enabled.checked).toBe(false);
+  await toggle();
+  await act(async () => button("恢复本页默认设置").click());
+  expect(enabled.checked).toBe(false);
+  await save();
+  expect(saved.exportBackgroundColor).toBe("");
 });
 
 it("preserves a quick save directory, reports native validation, and restores the default", async () => {

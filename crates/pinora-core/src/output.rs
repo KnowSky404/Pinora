@@ -11,7 +11,9 @@ pub use quick_save::{
     quick_save, quick_save_export, quick_save_named, quick_save_styled, quick_save_to_directory,
     QuickSaveDirectory,
 };
-pub use style::{prepare_export_pixels, ExportPixels, ExportStyle, OutputBorder, OutputShadow};
+pub use style::{
+    prepare_export_pixels, ExportBackground, ExportPixels, ExportStyle, OutputBorder, OutputShadow,
+};
 
 use std::{
     fs::{self, File},
@@ -223,16 +225,20 @@ impl GenericImageView for OnWhite<'_> {
 
     fn get_pixel(&self, x: u32, y: u32) -> Self::Pixel {
         let offset = (y as usize * self.width as usize + x as usize) * 4;
-        let pixel = &self.rgba[offset..offset + 4];
-        let alpha = u32::from(pixel[3]);
-        let composite =
-            |channel: u8| ((u32::from(channel) * alpha + 255 * (255 - alpha) + 127) / 255) as u8;
-        Rgb([
-            composite(pixel[0]),
-            composite(pixel[1]),
-            composite(pixel[2]),
-        ])
+        Rgb(opaque_rgb(&self.rgba[offset..offset + 4], [255; 3]))
     }
+}
+
+fn opaque_rgb(pixel: &[u8], [red, green, blue]: [u8; 3]) -> [u8; 3] {
+    let alpha = u32::from(pixel[3]);
+    let blend = |source: u8, background: u8| {
+        ((u32::from(source) * alpha + u32::from(background) * (255 - alpha) + 127) / 255) as u8
+    };
+    [
+        blend(pixel[0], red),
+        blend(pixel[1], green),
+        blend(pixel[2], blue),
+    ]
 }
 
 /// The caller reserves memory retained by previews, snapshots, and the output writer.

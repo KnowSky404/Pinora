@@ -679,6 +679,56 @@ mod tests {
     }
 
     #[test]
+    fn quick_save_uses_optional_opaque_background_in_each_codec() {
+        use crate::output::ExportBackground;
+
+        let directory = tempfile::tempdir().unwrap();
+        let original = [250, 100, 50, 0].repeat(32 * 32);
+        let image = encode_preview(CaptureSource::Desktop, 32, 32, original.clone(), 0).unwrap();
+        let save = |format: OutputFormat, style: &ExportStyle| {
+            quick_save_export(
+                QuickSaveDirectory::Configured(directory.path()),
+                "20261205100102",
+                format.into(),
+                &image,
+                image.png.capacity() as u64,
+                None,
+                style,
+            )
+            .unwrap()
+        };
+        let raw = save(OutputFormat::Png, &ExportStyle::default());
+        assert_eq!(fs::read(raw).unwrap(), image.png);
+        let color = [24, 87, 162];
+        let style = ExportStyle {
+            background: Some(ExportBackground { color }),
+            ..ExportStyle::default()
+        };
+        let png = image::open(save(OutputFormat::Png, &style))
+            .unwrap()
+            .to_rgba8();
+        let webp = image::open(save(OutputFormat::Webp, &style))
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(png.dimensions(), (32, 32));
+        assert_eq!(png, webp);
+        assert!(png.pixels().all(|pixel| pixel.0 == [24, 87, 162, 255]));
+        let jpeg = image::open(save(OutputFormat::Jpeg, &style))
+            .unwrap()
+            .to_rgb8();
+        assert_eq!(jpeg.dimensions(), png.dimensions());
+        assert!(jpeg.pixels().all(|pixel| pixel
+            .0
+            .into_iter()
+            .zip(color)
+            .all(|(actual, target)| actual.abs_diff(target) <= 3)));
+        assert_eq!(
+            crate::output::decode_captured_pixels(&image.png, 32, 32).unwrap(),
+            original
+        );
+    }
+
+    #[test]
     fn custom_directory_preserves_existing_names_and_saves_directly() {
         let parent = tempfile::tempdir().unwrap();
         let directory = parent.path().join("截图 保存");
