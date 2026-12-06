@@ -151,6 +151,8 @@ pub struct Settings {
     pub selection_border_width: u8,
     #[serde(default = "border_color")]
     pub selection_border_color: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub picker_lowercase_hex: bool,
     #[serde(default, skip_serializing_if = "PinBorder::is_default")]
     pub pin_border: PinBorder,
     #[serde(default, skip_serializing_if = "PinBackground::is_default")]
@@ -189,6 +191,7 @@ impl Default for Settings {
             step_auto_text: true,
             selection_border_width: border_width(),
             selection_border_color: border_color(),
+            picker_lowercase_hex: false,
             pin_border: PinBorder::default(),
             pin_background: PinBackground::default(),
             pin_thumbnail_size: DEFAULT_PIN_THUMBNAIL_SIZE,
@@ -614,6 +617,34 @@ impl SettingsFile {
 mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};
+
+    #[test]
+    fn picker_hex_case_defaults_to_uppercase_and_only_persists_lowercase() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let legacy = serde_json::to_value(Settings::default()).unwrap();
+        assert!(legacy.get("pickerLowercaseHex").is_none());
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+
+        let (mut store, mut settings) = SettingsStore::load(path.clone()).unwrap();
+        assert!(!settings.picker_lowercase_hex);
+        settings.picker_lowercase_hex = true;
+        store.save(&settings).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["pickerLowercaseHex"], true);
+        assert!(
+            SettingsStore::load(path.clone())
+                .unwrap()
+                .1
+                .picker_lowercase_hex
+        );
+
+        settings.picker_lowercase_hex = false;
+        store.save(&settings).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(saved.get("pickerLowercaseHex").is_none());
+        assert!(!SettingsStore::load(path).unwrap().1.picker_lowercase_hex);
+    }
 
     #[test]
     fn jpeg_quality_defaults_for_legacy_files_and_persists_valid_overrides() {

@@ -1182,6 +1182,7 @@ it("uses frozen source pixels for the magnifier and exact geometry inputs", asyn
             sessionId: 23,
             desktop,
             initialCursor: { x: -20, y: 0 },
+            pickerLowercaseHex: true,
             displays: [{ ...desktop, pngBase64: "snapshot" }],
           }
         : undefined,
@@ -1403,6 +1404,7 @@ it("uses frozen source pixels for the magnifier and exact geometry inputs", asyn
       "HEX",
       "RGB",
       "HSV",
+      "HSL",
       "HSI",
     ]);
     const readout = () =>
@@ -1485,9 +1487,35 @@ it("uses frozen source pixels for the magnifier and exact geometry inputs", asyn
     expect(
       container.querySelector(".selection-magnifier-feedback")?.textContent,
     ).toBe("已复制 hsi(210°, 65.4%, 20.4%)");
+    await chooseFormat("hsl");
+    expect(readout()).toBe("hsl(210deg, 65.4%, 20.4%)");
+    await act(async () => copy.click());
+    expect(native.invoke).toHaveBeenLastCalledWith("selection_copy_color", {
+      sessionId: 23,
+      rgb: [18, 52, 86],
+      format: "hsl",
+    });
+    expect(
+      container.querySelector(".selection-magnifier-feedback")?.textContent,
+    ).toBe("已复制 hsl(210deg, 65.4%, 20.4%)");
+    getImageData.mockReturnValueOnce({
+      data: Uint8ClampedArray.of(171, 205, 239, 255),
+    });
     await key("h");
     expect(format.value).toBe("hex");
-    expect(readout()).toBe("#123456");
+    expect(readout()).toBe("#abcdef");
+    getImageData.mockReturnValueOnce({
+      data: Uint8ClampedArray.of(171, 205, 239, 255),
+    });
+    await key("c");
+    expect(native.invoke).toHaveBeenLastCalledWith("selection_copy_color", {
+      sessionId: 23,
+      rgb: [171, 205, 239],
+      format: "hexLowercase",
+    });
+    expect(
+      container.querySelector(".selection-magnifier-feedback")?.textContent,
+    ).toBe("已复制 #abcdef");
     await key("m");
     expect(container.querySelector('[aria-label="像素放大镜"]')).toBeNull();
     expect(container.querySelector(".selection-magnifier-controls")).toBeNull();

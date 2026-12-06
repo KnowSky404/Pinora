@@ -68,7 +68,9 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 - 自定义和重复选区须与当前屏幕布局相交。保留跨屏空隙的透明像素。坐标在原生几何与截图像素之间转换，输入非法尺寸、选区完全离屏、显示器变化和捕获被拒绝时报告具体错误并允许重试。历史位置与历史图片分别提供重用当前屏幕位置和打开原图片的能力。
 - 冻结选择上的放大镜从当前显示器原始像素取样。显示坐标、色值和当前选区尺寸，复制颜色时只写入文本。选择还原、屏幕刷新、切换历史、白板和关闭覆盖层需要清理或更新相应的快照和状态。
 - 截图放大镜可在当前截图内切换 5×5、9×9 或 15×15 个源图像素的取样范围。默认 9×9，切换范围保持探针中心、色值复制和逐源像素微调的行为。靠屏幕边缘的网格空位保留为透明。
-- 截图放大镜设置可选 HEX、RGB、HSV 和 HSI。选中的格式用于显示中心像素及复制色值，默认 HEX。点击「复制颜色」或在截图画面按 `C` 将该像素复制为文本。在截图画面用 `H` 可在 HEX 与 RGB 间快速切换，从 HSV 或 HSI 按一次会回到 HEX。HSV 和 HSI 文本分别使用 `hsv(241.3°, 95.2%, 98.8%)` 和 `hsi(241°, 87.2%, 36.7%)` 格式，度数和百分比至多保留一位小数。 [Snipaste v2.10.4 取色器](https://github.com/Snipaste/feedback/wiki/Changelog#v2104)
+- 截图放大镜设置可选 HEX、RGB、HSV、HSL 和 HSI。选中的格式用于显示中心像素及复制色值，默认 HEX。点击「复制颜色」或在截图画面按 `C` 将该像素复制为文本。在截图画面用 `H` 可在 HEX 与 RGB 间快速切换，从 HSV、HSL 或 HSI 按一次会回到 HEX。度数和百分比至多保留一位小数。示例为 `hsv(241.3°, 95.2%, 98.8%)`、可直接用作 CSS 颜色的 `hsl(241.3deg, 97.6%, 51.8%)` 和 `hsi(241°, 87.2%, 36.7%)`。 [Snipaste v2.10.4 取色器](https://github.com/Snipaste/feedback/wiki/Changelog#v2104) · [Snipaste 色值范围](https://github.com/Snipaste/feedback/wiki/Changelog#v113)
+- 主窗口「截图与输出」可保存取色 HEX 的字母大小写，默认大写。新截图以开始时读取的设置显示和复制 HEX，已打开的贴图在下次复制 HEX 时使用已保存的设置。恢复默认并保存会回到大写。 [Snipaste HEX 设置](https://github.com/Snipaste/feedback/wiki/Advanced-Configs#misc)
+- macOS 取色器可选色彩空间及宽色域样本校验随捕获平台集成继续跟踪。 [Snipaste v2.10.6 取色色彩空间](https://github.com/Snipaste/feedback/wiki/Changelog#v2106)
 - 放大镜默认使用标准大小、中心方框和隐藏网格线。Pinora 提供紧凑、标准和大三档大小，中心标记可切换方框、十字或隐藏，也可显示原始像素网格。外观选项只在当前截图内生效。放大镜保持在采样屏幕内，空间不足时适当缩小图块。可独立切换显示用法提示或采样位置的桌面 X/Y。Windows 用物理像素，macOS 用逻辑点。标准和大尺寸默认显示提示，紧凑模式默认隐藏，狭小屏幕会自动收起提示。自定义大小可为每个源像素选择 4 到 18 个 CSS 像素，必要时整体缩小图块。自动显示放大镜及跨会话保存外观设置仍待对齐。 [Pinora #39](https://github.com/KnowSky404/Pinora/pull/39) · [Snipaste 专业版](https://github.com/Snipaste/feedback/wiki/PRO#b-higher-freedom-of-customization) · [放大镜选项](https://github.com/Snipaste/translations/blob/master/it_ch.ts#L3690-L3724)
 - macOS 的窗口几何与 AX 元素权限分开处理。屏幕录制被拒绝时给出系统设置入口说明，辅助功能被拒绝时保留窗口和手动框选。元素范围优先依实际可见交集裁剪，浏览器是否暴露无障碍元素会影响可选目标。[Snipaste 平台故障排除](https://github.com/Snipaste/feedback/wiki/troubleshooting#macos)
 
@@ -97,9 +99,9 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 - 「贴图设置」提供整图缩略显示，按住 `Shift` 双击贴图也可切换。当前贴图按比例缩到已保存的长边上限，较小的贴图保留当前尺寸。通过恢复按钮或双击缩略图，围绕当前贴图中心恢复启用时的物理像素尺寸。贴图旋转 90° 后恢复时交换宽高。缩略期间可移动或暂时缩放，复制和保存使用原有合成分辨率。区域缩略待实现。 [Pinora #55](https://github.com/KnowSky404/Pinora/pull/55) · [Snipaste 固定尺寸缩略](https://github.com/Snipaste/feedback/wiki/PRO#snipaste-2-pro-vs-free-version) · [Snipaste 缩略操作](https://github.com/Snipaste/feedback/wiki/Getting-Started#thumbnail-mode) · [Snipaste v1.8 更新记录](https://github.com/Snipaste/feedback/wiki/Changelog#v18)
 - 主窗口可保存整图缩略的长边上限，范围为 32 到 1024 个逻辑像素，默认 160。上限在进入缩略模式时读取，并按所在屏幕的缩放比例换算成物理像素。修改设置后，可先恢复已经缩略的贴图，再用新上限重新缩略。恢复默认并保存可清除该设置的自定义值。 [Pinora #56](https://github.com/KnowSky404/Pinora/pull/56) · [Snipaste 缩略尺寸设置](https://github.com/Snipaste/feedback/wiki/Changelog#v18)
 - 贴图设置中的「裁剪区域」可框选当前显示图像，确认后以选区源像素生成新贴图。裁剪使用当前方向、滤镜与标注合成图，保留选区内的透明度。原贴图继续保留原始图像和可编辑标注。Esc 取消，生成失败可保留选区重试。原窗裁剪和仅改变缩略显示范围分别跟踪。 [Pinora #57](https://github.com/KnowSky404/Pinora/pull/57) · [Snipaste 专业版图像裁剪](https://github.com/Snipaste/feedback/wiki/PRO#paste-1)
-- 贴图设置中的「取色」定位当前合成图的源像素。选择 HEX、RGB、HSV 或 HSI 后，点击图面或按 `C` 复制该点的色值并显示结果。轻按 `Shift` 可在 HEX 与 RGB 间快速切换，从 HSV 或 HSI 轻按一次会回到 HEX。Esc 退出。取色使用当前标注、旋转、镜像与滤镜后的 RGB 值，跳过图像以外的留白。窗口透明度和背景外观只影响显示。[Snipaste 贴图取色](https://github.com/Snipaste/feedback/wiki/Getting-Started#paste) · [Snipaste 通用快捷键](https://github.com/Snipaste/feedback/wiki/Key-Bindings#common)
+- 贴图设置中的「取色」定位当前合成图的源像素。选择 HEX、RGB、HSV、HSL 或 HSI 后，点击图面或按 `C` 复制该点的色值并显示结果。轻按 `Shift` 可在 HEX 与 RGB 间快速切换，从 HSV、HSL 或 HSI 轻按一次会回到 HEX。Esc 退出。取色使用当前标注、旋转、镜像与滤镜后的 RGB 值，跳过图像以外的留白。窗口透明度和背景外观只影响显示。[Snipaste 贴图取色](https://github.com/Snipaste/feedback/wiki/Getting-Started#paste) · [Snipaste 通用快捷键](https://github.com/Snipaste/feedback/wiki/Key-Bindings#common)
 - 从剪贴板中将 HEX 或 RGB 色值贴出后，可在「贴图设置」编辑色卡的源颜色。新颜色在同一张贴图内生效，继续使用当前的几何、镜像、旋转和滤镜。原有标注重新合成在新底色上，保留编辑和撤销记录。复制与文件保存采用更新后的合成图。普通位图、图片文件和裁剪结果仍使用图片编辑入口。 [Snipaste 专业版可编辑色卡](https://github.com/Snipaste/feedback/wiki/PRO#paste)
-- 色卡设置显示最后一次应用的源颜色的 RGB、HSV 和 HSI。色调以度显示，饱和度、亮度和强度按百分比显示，至多保留一位小数。灰度的色调与饱和度显示为 0。只读读数可选中后用系统快捷键复制文本，图面上的普通复制继续使用当前贴图。 [Snipaste 色卡的 HSV 和 HSI](https://github.com/Snipaste/feedback/wiki/Changelog#v1105)
+- 色卡设置显示最后一次应用的源颜色的 RGB、HSV、HSL 和 HSI。色调以度显示，饱和度、明度、亮度和强度按百分比显示，至多保留一位小数。灰度的色调与饱和度显示为 0。只读读数可选中后用系统快捷键复制文本，图面上的普通复制继续使用当前贴图。 [Snipaste 色卡读数](https://github.com/Snipaste/feedback/issues/418)
 - 指针位于活动贴图的图像上时，按住 `Alt`（macOS 为 `Option`）可临时放大指针像素及其周围的像素。在「取色」模式内也可使用。放大图跟随贴图方向、滤镜和当前合成标注，中心格对应已定位的源像素。松开 `Alt`、移出图像或失去焦点时隐藏。在放大镜可见时按 `C` 可复制中心像素的色值，采用现有原生像素读取与复制流程。普通贴图的临时放大镜以 HEX 复制，进入「取色」后使用所选格式。 [Snipaste 贴图放大镜](https://github.com/Snipaste/feedback/wiki/Getting-Started#the-magnifier-1)
 - 「贴图设置」的背景模式对当前贴图即时生效。深色与浅色棋盘格只在图像区域内显示。打开或收起操作栏时保留该贴图的选择。背景属于贴图视图，复制、保存和识别使用图像与标注的合成结果。待对齐项包括完全透明的像素不接收点击的原生透明模式、透明区域仍可点击的伪透明模式。 [Pinora #41](https://github.com/KnowSky404/Pinora/pull/41) · [Snipaste 专业版的贴图背景模式](https://github.com/Snipaste/feedback/wiki/PRO#a-new-features)
 - 主窗口可保存新贴图的默认背景，选项为透明外观、深色棋盘格和浅色棋盘格。设置重新载入后使用已保存的值。恢复默认并保存后，以及读取缺少此项的旧设置时，新贴图默认使用透明外观。已打开的贴图分别保有各自的背景模式。 [Pinora #42](https://github.com/KnowSky404/Pinora/pull/42)
@@ -124,7 +126,7 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 - 整图缩略覆盖横图、竖图、小图、不同缩放密度、移动后恢复、旋转后交换宽高和失败重试。对比缩略前后的复制与保存像素，确认回归普通贴图双击关闭。
 - 自定义缩略尺寸验证缺少字段的旧配置、整数范围、保存与恢复默认，以及修改设置后正在缩略的窗口和下次缩略的尺寸。
 - 贴图裁剪验收覆盖缩放、方向、留白边界及正反向拖绘，验证裁剪 PNG 的尺寸和 RGBA。退出裁剪、越界坐标、内存预算、贴图数量上限及失败重试均回归原贴图与标注。
-- 截图和贴图取色核对 HEX、RGB、HSV、HSI 的显示和剪贴板文本，覆盖有色、灰度、色调跨过 0°、半位舍入、窄窗口、按键重复及失败重试。贴图还需验证半透明像素 RGB、旋转及镜像、边缘和留白位置，退出取色后回归 Ctrl/⌘+C 的常规图片复制。
+- 截图和贴图取色核对 HEX、RGB、HSV、HSL、HSI 的显示和剪贴板文本，覆盖有色、灰度、色调跨过 0°、半位舍入、窄窗口、按键重复及失败重试。验证复制的 HSL 可作为有效 CSS 色值，HEX 大小写对截图显示和剪贴板一致生效，并覆盖旧设置与恢复默认。贴图还需验证半透明像素 RGB、旋转及镜像、边缘和留白位置，退出取色后回归 Ctrl/⌘+C 的常规图片复制。
 - 色卡编辑验收 HEX/RGB 剪贴板来源、相同尺寸普通图片、合法与非法值、变换及滤镜、已有标注与撤销、同一贴图重新载入界面和失败重试。比对底色、相对底色合成的标注以及复制与保存的像素。
 - 色卡读数核对红绿蓝、灰度和各色调象限，并验证滤镜及试填期间的已应用源颜色、改色后的刷新、窄工具栏、只读字段复制和回车焦点。
 - 贴图取色放大镜验证 Alt 键释放、窗口失焦、图像边界、缩小窗口、旋转镜像后的 9×9 像素、合成标注、色值复制及原有图片快捷键。

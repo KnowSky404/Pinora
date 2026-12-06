@@ -23,26 +23,28 @@ pub enum ImageTransform {
 #[serde(rename_all = "camelCase")]
 pub enum ColorTextFormat {
     Hex,
+    HexLowercase,
     Rgb,
     Hsv,
     Hsi,
+    Hsl,
 }
 
 impl ColorTextFormat {
     pub fn format(self, [red, green, blue]: [u8; 3]) -> String {
         match self {
             Self::Hex => format!("#{red:02X}{green:02X}{blue:02X}"),
+            Self::HexLowercase => format!("#{red:02x}{green:02x}{blue:02x}"),
             Self::Rgb => format!("rgb({red}, {green}, {blue})"),
             Self::Hsv => format_hsv([red, green, blue].map(f64::from)),
             Self::Hsi => format_hsi([red, green, blue].map(f64::from)),
+            Self::Hsl => format_hsl([red, green, blue].map(f64::from)),
         }
     }
 }
 
-fn format_hsv([red, green, blue]: [f64; 3]) -> String {
-    let maximum = red.max(green).max(blue);
-    let chroma = maximum - red.min(green).min(blue);
-    let hue = if chroma == 0.0 {
+fn hsv_hue([red, green, blue]: [f64; 3], maximum: f64, chroma: f64) -> f64 {
+    if chroma == 0.0 {
         0.0
     } else if maximum == red {
         60.0 * (green - blue) / chroma
@@ -50,13 +52,24 @@ fn format_hsv([red, green, blue]: [f64; 3]) -> String {
         60.0 * (2.0 + (blue - red) / chroma)
     } else {
         60.0 * (4.0 + (red - green) / chroma)
-    };
+    }
+}
+
+fn format_hsv(rgb @ [red, green, blue]: [f64; 3]) -> String {
+    let maximum = red.max(green).max(blue);
+    let chroma = maximum - red.min(green).min(blue);
     let saturation = if maximum == 0.0 {
         0.0
     } else {
         chroma / maximum
     };
-    format_color_model("hsv", hue, saturation, maximum / 255.0)
+    format_color_model(
+        "hsv",
+        "°",
+        hsv_hue(rgb, maximum, chroma),
+        saturation,
+        maximum / 255.0,
+    )
 }
 
 fn format_hsi([red, green, blue]: [f64; 3]) -> String {
@@ -73,7 +86,26 @@ fn format_hsi([red, green, blue]: [f64; 3]) -> String {
     } else {
         (sum - 3.0 * minimum) / sum
     };
-    format_color_model("hsi", hue, saturation, sum / (3.0 * 255.0))
+    format_color_model("hsi", "°", hue, saturation, sum / (3.0 * 255.0))
+}
+
+fn format_hsl(rgb @ [red, green, blue]: [f64; 3]) -> String {
+    let maximum = red.max(green).max(blue);
+    let minimum = red.min(green).min(blue);
+    let chroma = maximum - minimum;
+    let sum = maximum + minimum;
+    let saturation = if chroma == 0.0 {
+        0.0
+    } else {
+        chroma / sum.min(510.0 - sum)
+    };
+    format_color_model(
+        "hsl",
+        "deg",
+        hsv_hue(rgb, maximum, chroma),
+        saturation,
+        sum / 510.0,
+    )
 }
 
 fn round_color_tenth(value: f64) -> f64 {
@@ -82,11 +114,17 @@ fn round_color_tenth(value: f64) -> f64 {
     (scaled + 4.0 * f64::EPSILON * scaled.abs()).round() / 10.0
 }
 
-fn format_color_model(model: &str, hue: f64, saturation: f64, level: f64) -> String {
+fn format_color_model(
+    model: &str,
+    hue_unit: &str,
+    hue: f64,
+    saturation: f64,
+    level: f64,
+) -> String {
     let degrees = round_color_tenth(if hue < 0.0 { hue + 360.0 } else { hue }) % 360.0;
     let saturation = round_color_tenth(saturation * 100.0);
     let level = round_color_tenth(level * 100.0);
-    format!("{model}({degrees}°, {saturation}%, {level}%)")
+    format!("{model}({degrees}{hue_unit}, {saturation}%, {level}%)")
 }
 
 /// An optional horizontal mirror followed by clockwise quarter-turns.
@@ -544,6 +582,7 @@ mod tests {
     fn color_text_formats_keep_existing_clipboard_strings_and_wire_values() {
         for (format, wire, expected) in [
             (ColorTextFormat::Hex, "hex", "#00ABFF"),
+            (ColorTextFormat::HexLowercase, "hexLowercase", "#00abff"),
             (ColorTextFormat::Rgb, "rgb", "rgb(0, 171, 255)"),
         ] {
             let encoded = serde_json::json!(wire);
@@ -554,7 +593,9 @@ mod tests {
             );
             assert_eq!(format.format([0, 171, 255]), expected);
         }
-        assert!(serde_json::from_value::<ColorTextFormat>(serde_json::json!("hsl")).is_err());
+        assert!(
+            serde_json::from_value::<ColorTextFormat>(serde_json::json!("hex_lowercase")).is_err()
+        );
     }
 
     #[test]
@@ -618,12 +659,41 @@ mod tests {
             assert_eq!(ColorTextFormat::Hsi.format(rgb), hsi);
         }
         assert_eq!(
-            format_color_model("hsv", -0.05, 0.0, 1.0),
+            format_color_model("hsv", "°", -0.05, 0.0, 1.0),
             "hsv(0°, 0%, 100%)"
         );
         assert_eq!(
-            format_color_model("hsi", 359.95, 0.0, 1.0),
+            format_color_model("hsi", "°", 359.95, 0.0, 1.0),
             "hsi(0°, 0%, 100%)"
+        );
+    }
+
+    #[test]
+    fn hsl_formats_css_hues_saturation_and_lightness() {
+        let wire = serde_json::json!("hsl");
+        assert_eq!(serde_json::to_value(ColorTextFormat::Hsl).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<ColorTextFormat>(wire).unwrap(),
+            ColorTextFormat::Hsl
+        );
+        for (rgb, css) in [
+            ([0, 0, 0], "hsl(0deg, 0%, 0%)"),
+            ([128, 128, 128], "hsl(0deg, 0%, 50.2%)"),
+            ([255, 255, 255], "hsl(0deg, 0%, 100%)"),
+            ([1, 0, 0], "hsl(0deg, 100%, 0.2%)"),
+            ([254, 255, 255], "hsl(180deg, 100%, 99.8%)"),
+            ([255, 0, 1], "hsl(359.8deg, 100%, 50%)"),
+            ([17, 12, 252], "hsl(241.3deg, 97.6%, 51.8%)"),
+            ([191, 240, 171], "hsl(102.6deg, 69.7%, 80.6%)"),
+            ([84, 107, 49], "hsl(83.8deg, 37.2%, 30.6%)"),
+            ([81, 80, 79], "hsl(30deg, 1.3%, 31.4%)"),
+            ([176, 175, 174], "hsl(30deg, 1.3%, 68.6%)"),
+        ] {
+            assert_eq!(ColorTextFormat::Hsl.format(rgb), css, "{rgb:?}");
+        }
+        assert_eq!(
+            format_color_model("hsl", "deg", -0.05, 0.0, 1.0),
+            "hsl(0deg, 0%, 100%)"
         );
     }
 }

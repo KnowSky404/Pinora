@@ -136,6 +136,8 @@ pub struct EditableSettings {
     step_auto_text: bool,
     selection_border_width: u8,
     selection_border_color: String,
+    #[serde(default)]
+    picker_lowercase_hex: Option<bool>,
     pin_border: PinBorder,
     #[serde(default)]
     pin_background: Option<PinBackground>,
@@ -177,6 +179,7 @@ impl EditableSettings {
             step_auto_text: settings.step_auto_text,
             selection_border_width: settings.selection_border_width,
             selection_border_color: settings.selection_border_color.clone(),
+            picker_lowercase_hex: Some(settings.picker_lowercase_hex),
             pin_border: settings.pin_border.clone(),
             pin_background: Some(settings.pin_background),
             pin_thumbnail_size: Some(settings.pin_thumbnail_size),
@@ -657,6 +660,9 @@ pub async fn save_settings(
         candidate.step_auto_text = requested.step_auto_text;
         candidate.selection_border_width = requested.selection_border_width;
         candidate.selection_border_color = requested.selection_border_color;
+        if let Some(lowercase) = requested.picker_lowercase_hex {
+            candidate.picker_lowercase_hex = lowercase;
+        }
         candidate.pin_border = requested.pin_border;
         if let Some(background) = requested.pin_background {
             candidate.pin_background = background;
@@ -830,6 +836,12 @@ pub fn selection_border(app: &AppHandle) -> Result<SelectionBorder, String> {
     })
 }
 
+pub(crate) fn picker_lowercase_hex(app: &AppHandle) -> Result<bool, String> {
+    let state = app.state::<SettingsState>();
+    let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+    Ok(runtime.settings.picker_lowercase_hex)
+}
+
 pub fn pin_border(app: &AppHandle) -> Result<PinBorder, String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
@@ -942,6 +954,36 @@ pub fn save_recent_settings(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editable_picker_hex_case_distinguishes_legacy_updates_and_reset() {
+        let settings = Settings {
+            picker_lowercase_hex: true,
+            ..Settings::default()
+        };
+        let mut requested =
+            serde_json::to_value(EditableSettings::new(&settings, AnnotationMenu::default()))
+                .unwrap();
+        assert_eq!(requested["pickerLowercaseHex"], true);
+        let configured: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(configured.picker_lowercase_hex, Some(true));
+
+        requested["pickerLowercaseHex"] = false.into();
+        let reset: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(reset.picker_lowercase_hex, Some(false));
+        let defaults = EditableSettings::new(&Settings::default(), AnnotationMenu::default());
+        assert_eq!(
+            serde_json::to_value(defaults).unwrap()["pickerLowercaseHex"],
+            false
+        );
+
+        requested
+            .as_object_mut()
+            .unwrap()
+            .remove("pickerLowercaseHex");
+        let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
+        assert_eq!(legacy.picker_lowercase_hex, None);
+    }
 
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     #[test]

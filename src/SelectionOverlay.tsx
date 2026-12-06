@@ -54,6 +54,7 @@ import {
   moveFrozenProbe,
   readFrozenPixel,
   type ColorFormat,
+  type ColorTextFormat,
   type FrozenImage,
   type MagnifierDisplaySize,
   type MagnifierGridSize,
@@ -103,7 +104,8 @@ interface Props {
   historyFailed?: boolean;
   activeWindow?: DesktopRect;
   frozenImageAt?: (point: Point) => FrozenImage | undefined;
-  onCopyColor?: (color: PixelColor, format: ColorFormat) => Promise<void>;
+  pickerLowercaseHex?: boolean;
+  onCopyColor?: (color: PixelColor, format: ColorTextFormat) => Promise<void>;
   detectElements?: (point: Point) => Promise<DesktopRect[]>;
   getToolbarLayout?: (area: DesktopRect) => Promise<ImageLayout>;
   snapshotScales?: (number | undefined)[];
@@ -294,6 +296,7 @@ export function SelectionOverlay({
   historyFailed = false,
   activeWindow,
   frozenImageAt,
+  pickerLowercaseHex = false,
   onCopyColor,
   detectElements,
   getToolbarLayout,
@@ -348,9 +351,11 @@ export function SelectionOverlay({
   const magnifierControls = useRef<HTMLDivElement>(null);
   const [guides, setGuides] = useState(false);
   const [colorFormat, setColorFormat] = useState<ColorFormat>("hex");
+  const colorTextFormat: ColorTextFormat =
+    colorFormat === "hex" && pickerLowercaseHex ? "hexLowercase" : colorFormat;
   const [colorFeedback, setColorFeedback] = useState<{
     text: string;
-    format?: ColorFormat;
+    format?: ColorTextFormat;
   }>();
   const [copyingColor, setCopyingColor] = useState(false);
   const copyPending = useRef(false);
@@ -890,10 +895,10 @@ export function SelectionOverlay({
     copyPending.current = true;
     setCopyingColor(true);
     try {
-      await onCopyColor(color, colorFormat);
+      await onCopyColor(color, colorTextFormat);
       setColorFeedback({
-        text: `已复制 ${formatColor(color, colorFormat)}`,
-        format: colorFormat,
+        text: `已复制 ${formatColor(color, colorTextFormat)}`,
+        format: colorTextFormat,
       });
     } catch (cause) {
       setColorFeedback({ text: String(cause) });
@@ -2086,7 +2091,7 @@ export function SelectionOverlay({
           image={magnifiedImage}
           desktop={desktop}
           point={state.probe}
-          format={colorFormat}
+          format={colorTextFormat}
           gridSize={magnifierGridSize}
           displaySize={
             magnifierSize === "custom"

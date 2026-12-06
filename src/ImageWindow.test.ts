@@ -1440,10 +1440,33 @@ it("updates the same color card without another readiness handshake or a stale m
   await openPinZoom();
   const picture = container.querySelector("img")!;
   expect(colorCardInput()?.value).toBe("#123456");
+  const hsl = container.querySelector<HTMLInputElement>(
+    '[aria-label="色卡 HSL"]',
+  )!;
+  expect(hsl.readOnly).toBe(true);
+  expect(hsl.value).toBe("210° · 65.4% · 20.4%");
   const transformed = picture.parentElement?.style.transform;
   expect(transformed).toContain("rotate(90deg)");
   await act(async () => events.handlers.get("pinora://preview-changed")?.());
   await enterColorCard("#123");
+  expect(hsl.value).toBe("210° · 65.4% · 20.4%");
+  const enter = new KeyboardEvent("keydown", {
+    key: "Enter",
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => {
+    hsl.focus();
+    hsl.dispatchEvent(enter);
+    hsl.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }),
+    );
+  });
+  expect(enter.defaultPrevented).toBe(true);
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "transform_pin",
+    expect.anything(),
+  );
   await act(async () => button("应用色卡颜色").click());
   expect(native.invoke).toHaveBeenCalledWith("transform_pin", {
     imageId: "1",
@@ -1451,6 +1474,7 @@ it("updates the same color card without another readiness handshake or a stale m
   });
   await act(async () => resolveOldInit(originalImage));
   expect(colorCardInput()?.value).toBe("#112233");
+  expect(hsl.value).toBe("210° · 50% · 13.3%");
   expect(container.querySelector("img")).toBe(picture);
   expect(picture.src).toBe("data:image/png;base64,recolored");
   expect(picture.parentElement?.style.transform).toBe(transformed);
@@ -1803,9 +1827,10 @@ it("keeps the transient lens out of gutters, drags and inactive pins after wheel
 
 it("samples actual oriented pixels on click or C and leaves hover and gutters free of IPC", async () => {
   const copiedColors = {
-    hex: "#123ABC",
+    hex: "#123abc",
     rgb: "rgb(18, 58, 188)",
     hsv: "hsv(225.9°, 90.4%, 73.7%)",
+    hsl: "hsl(225.9deg, 82.5%, 40.4%)",
     hsi: "hsi(227°, 79.5%, 34.5%)",
   };
   let finishHueCopy!: () => void;
@@ -1855,6 +1880,7 @@ it("samples actual oriented pixels on click or C and leaves hover and gutters fr
     "hex",
     "rgb",
     "hsv",
+    "hsl",
     "hsi",
   ]);
   const copies = () =>
@@ -1900,7 +1926,7 @@ it("samples actual oriented pixels on click or C and leaves hover and gutters fr
     "copy_preview",
     { imageId: "1", colorSample: { x: 50, y: 95, format: "hex" } },
   ]);
-  expect(readout.textContent).toContain("已复制 #123ABC");
+  expect(readout.textContent).toContain("已复制 #123abc");
   expect(
     container.querySelector<HTMLElement>(".pin-color-swatch")?.style
       .backgroundColor,
@@ -1926,7 +1952,7 @@ it("samples actual oriented pixels on click or C and leaves hover and gutters fr
   ]);
   expect(readout.textContent).toContain("已复制 rgb(18, 58, 188)");
 
-  for (const model of ["hsv", "hsi"] as const) {
+  for (const model of ["hsv", "hsl", "hsi"] as const) {
     const before = copies().length;
     await act(async () => {
       format.focus();
@@ -1952,7 +1978,10 @@ it("samples actual oriented pixels on click or C and leaves hover and gutters fr
       await act(async () => finishHueCopy());
     }
     expect(readout.textContent).toContain(`已复制 ${copiedColors[model]}`);
-    expect(readout.querySelector(".pin-color-swatch")).toBeNull();
+    const swatch = readout.querySelector<HTMLElement>(".pin-color-swatch");
+    if (model === "hsl")
+      expect(swatch?.style.backgroundColor).toBe("rgb(18, 58, 188)");
+    else expect(swatch).toBeNull();
     await key("Shift", format);
     await releaseShift(format);
     expect(format.value).toBe("hex");
@@ -1984,7 +2013,7 @@ it("samples actual oriented pixels on click or C and leaves hover and gutters fr
     );
   });
   await key("c");
-  expect(copies()).toHaveLength(4);
+  expect(copies()).toHaveLength(5);
   expect(
     native.invoke.mock.calls.some(([command]) =>
       [
@@ -2002,7 +2031,7 @@ it("samples actual oriented pixels on click or C and leaves hover and gutters fr
   await key("Escape", picture, { repeat: true });
   expect(native.invoke).not.toHaveBeenCalledWith("close_image");
   await key("c", picture, { ctrlKey: true });
-  expect(copies()[4]).toEqual(["copy_preview", { imageId: "1" }]);
+  expect(copies()[5]).toEqual(["copy_preview", { imageId: "1" }]);
   expect(container.querySelector("img")).toBe(picture);
 });
 

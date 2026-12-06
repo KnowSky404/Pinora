@@ -2689,7 +2689,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                   {picker.copied && (
                     <output>
                       {(picker.copied.format === "hex" ||
-                        picker.copied.format === "rgb") && (
+                        picker.copied.format === "rgb" ||
+                        picker.copied.format === "hsl") && (
                         <span
                           className="pin-color-swatch"
                           style={{ backgroundColor: picker.copied.value }}

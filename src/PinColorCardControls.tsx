@@ -5,7 +5,7 @@ import {
   type ColorCardRgb,
 } from "./colorCard";
 
-const readoutFormats = ["rgb", "hsv", "hsi"] as const;
+const readoutFormats = ["rgb", "hsv", "hsl", "hsi"] as const;
 
 function normalizeHexColor(text: string) {
   const hex = text.trim().replace(/^#/, "");

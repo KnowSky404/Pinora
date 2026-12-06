@@ -1013,6 +1013,7 @@ pub struct SelectionResponse {
     annotation_preferences: pinora_core::annotation_preferences::AnnotationPreferences,
     physical_pixels: bool,
     element_detection: bool,
+    picker_lowercase_hex: bool,
 }
 
 #[tauri::command]
@@ -1026,6 +1027,7 @@ pub async fn selection_init(
     tauri::async_runtime::spawn_blocking(move || {
         let border = crate::settings::selection_border(window.app_handle())?;
         let annotation_preferences = crate::settings::annotation_preferences(window.app_handle())?;
+        let picker_lowercase_hex = crate::settings::picker_lowercase_hex(window.app_handle())?;
         Ok(broker
             .take_info()
             .map_err(str::to_owned)?
@@ -1035,6 +1037,7 @@ pub async fn selection_init(
                 border,
                 annotation_preferences,
                 physical_pixels: cfg!(target_os = "windows"),
+                picker_lowercase_hex,
             }))
     })
     .await
