@@ -46,6 +46,7 @@ export interface EditableSettings {
   pinShortcut: string;
   defaultFormat: "png" | "jpeg" | "webp";
   quickSaveDirectory?: string;
+  quickSaveDirectoryPattern?: string;
   outputNameTemplate?: string;
   outputCornerRadius?: number;
   outputBorder?: { width: number; color: string };

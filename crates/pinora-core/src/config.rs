@@ -12,8 +12,8 @@ use crate::{
     annotation_preferences::{valid_hex_color, AnnotationPreferences},
     ocr::OcrEngineKind,
     output::{
-        save_using, ExportBackground, JpegQuality, OutputBorder, OutputFormat, OutputNameTemplate,
-        OutputShadow,
+        save_using, validate_quick_save_directory_pattern, ExportBackground, JpegQuality,
+        OutputBorder, OutputFormat, OutputNameTemplate, OutputShadow,
     },
     recent::{open_lock, verify_lock},
 };
@@ -214,6 +214,8 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quick_save_directory: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick_save_directory_pattern: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_name_template: Option<String>,
     #[serde(default, skip_serializing_if = "no_output_corner_radius")]
     pub output_corner_radius: u16,
@@ -264,6 +266,7 @@ impl Default for Settings {
             default_format: OutputFormat::Png,
             jpeg_quality: JpegQuality::default(),
             quick_save_directory: None,
+            quick_save_directory_pattern: None,
             output_name_template: None,
             output_corner_radius: 0,
             output_border: OutputBorder::default(),
@@ -349,6 +352,10 @@ impl Settings {
             .is_some_and(|path| !valid_directory_path(path))
         {
             return Err("快速保存目录必须是有效的绝对路径。");
+        }
+        if let Some(pattern) = self.quick_save_directory_pattern.as_deref() {
+            validate_quick_save_directory_pattern(pattern)
+                .map_err(|_| "快速保存路径模板语法无效。")?;
         }
         if let Some(template) = self.output_name_template.as_deref() {
             OutputNameTemplate::parse(template)?;
@@ -1480,6 +1487,67 @@ mod tests {
             };
             assert!(settings.validate().is_err());
         }
+    }
+
+    #[test]
+    fn quick_save_directory_pattern_round_trips_without_expanding_or_changing_literal_path() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let literal = directory.path().join("截图-$9");
+        let legacy = Settings {
+            quick_save_directory: Some(literal.clone()),
+            ..Settings::default()
+        };
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let (mut store, mut settings) = SettingsStore::load_existing(path.clone()).unwrap();
+        assert_eq!(settings, legacy);
+        assert_eq!(settings.quick_save_directory_pattern, None);
+
+        let pattern = "${PINORA_TEST_UNDEFINED_VARIABLE}/截图";
+        settings.quick_save_directory_pattern = Some(pattern.into());
+        store.save(&settings).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["quickSaveDirectory"], literal.to_str().unwrap());
+        assert_eq!(json["quickSaveDirectoryPattern"], pattern);
+        assert_eq!(
+            SettingsStore::load_existing(path.clone()).unwrap().1,
+            settings
+        );
+        assert!(!literal.exists());
+
+        settings.quick_save_directory_pattern = None;
+        store.save(&settings).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(json.get("quickSaveDirectoryPattern").is_none());
+        assert_eq!(SettingsStore::load_existing(path).unwrap().1, legacy);
+    }
+
+    #[test]
+    fn invalid_quick_save_directory_pattern_does_not_change_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let (mut store, mut settings) = SettingsStore::load(path.clone()).unwrap();
+        settings.quick_save_directory_pattern = Some("${HOME}/截图".into());
+        store.save(&settings).unwrap();
+        let bytes = fs::read(&path).unwrap();
+
+        for pattern in ["", "%UNTERMINATED", "${9}", "截图\0目录"] {
+            let invalid = Settings {
+                quick_save_directory_pattern: Some(pattern.into()),
+                ..settings.clone()
+            };
+            assert!(store.save(&invalid).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+
+        let invalid = Settings {
+            quick_save_directory_pattern: Some("${UNTERMINATED".into()),
+            ..settings.clone()
+        };
+        let invalid_bytes = serde_json::to_vec(&invalid).unwrap();
+        fs::write(&path, &invalid_bytes).unwrap();
+        assert!(SettingsStore::load_existing(path.clone()).is_err());
+        assert_eq!(fs::read(path).unwrap(), invalid_bytes);
     }
 
     #[test]

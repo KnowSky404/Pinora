@@ -1,7 +1,8 @@
 use std::{
+    ffi::OsString,
     fs::{self, File},
     io::{ErrorKind, Write},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 use super::{
@@ -11,6 +12,96 @@ use super::{
 
 const FOLDER: &str = "Pinora";
 const MAX_NAMES: usize = 1000;
+
+enum DirectoryPart<'a> {
+    Literal(&'a str),
+    Variable(&'a str),
+}
+
+fn variable_start(byte: u8) -> bool {
+    byte.is_ascii_alphabetic() || byte == b'_'
+}
+
+fn variable_byte(byte: u8) -> bool {
+    variable_start(byte) || byte.is_ascii_digit()
+}
+
+fn visit_directory_pattern(
+    pattern: &str,
+    mut visit: impl FnMut(DirectoryPart<'_>) -> Result<(), String>,
+) -> Result<(), String> {
+    if pattern.is_empty() || pattern.contains('\0') {
+        return Err("快速保存路径模板不能为空或包含空字符。".into());
+    }
+    let mut rest = pattern;
+    while let Some(offset) = rest.find(['%', '$']) {
+        visit(DirectoryPart::Literal(&rest[..offset]))?;
+        let marker = &rest[offset..offset + 1];
+        rest = &rest[offset + 1..];
+        if let Some(after_escape) = rest.strip_prefix(marker) {
+            visit(DirectoryPart::Literal(marker))?;
+            rest = after_escape;
+            continue;
+        }
+        let (name, after_variable) = if marker == "%" {
+            rest.split_once('%')
+                .ok_or("快速保存路径模板中的 % 变量未闭合。")?
+        } else if let Some(braced) = rest.strip_prefix('{') {
+            braced
+                .split_once('}')
+                .ok_or("快速保存路径模板中的 ${} 变量未闭合。")?
+        } else {
+            let length = rest.bytes().take_while(|&byte| variable_byte(byte)).count();
+            rest.split_at(length)
+        };
+        let mut bytes = name.bytes();
+        if !bytes.next().is_some_and(variable_start) || !bytes.all(variable_byte) {
+            return Err("快速保存路径模板中的环境变量名称无效。".into());
+        }
+        visit(DirectoryPart::Variable(name))?;
+        rest = after_variable;
+    }
+    visit(DirectoryPart::Literal(rest))
+}
+
+/// Check directory template syntax without reading environment values or the filesystem.
+pub fn validate_quick_save_directory_pattern(pattern: &str) -> Result<(), String> {
+    visit_directory_pattern(pattern, |_| Ok(()))
+}
+
+/// Expand only the named variables; their values are inserted verbatim.
+pub fn expand_quick_save_directory_pattern(
+    pattern: &str,
+    mut lookup: impl FnMut(&str) -> Option<OsString>,
+) -> Result<PathBuf, String> {
+    let mut expanded = String::new();
+    visit_directory_pattern(pattern, |part| {
+        match part {
+            DirectoryPart::Literal(literal) => expanded.push_str(literal),
+            DirectoryPart::Variable(name) => {
+                let value = lookup(name).ok_or_else(|| format!("未设置环境变量 {name}。"))?;
+                let value = value
+                    .into_string()
+                    .map_err(|_| format!("环境变量 {name} 不是有效的 Unicode 文本。"))?;
+                if value.is_empty() {
+                    return Err(format!("环境变量 {name} 的值为空。"));
+                }
+                if value.contains('\0') {
+                    return Err(format!("环境变量 {name} 的值包含空字符。"));
+                }
+                expanded.push_str(&value);
+            }
+        }
+        Ok(())
+    })?;
+    let path = PathBuf::from(expanded);
+    if !path.is_absolute()
+        && (path.has_root() || matches!(path.components().next(), Some(Component::Prefix(_))))
+    {
+        return Err("快速保存目录必须是完整的绝对路径或相对路径。".into());
+    }
+    Ok(path)
+}
 
 pub enum QuickSaveDirectory<'a> {
     Downloads(&'a Path),
@@ -822,5 +913,180 @@ mod tests {
         )
         .is_err());
         assert_eq!(fs::read_dir(unrelated.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn directory_pattern_expands_mixed_variables_and_preserves_literals() {
+        let mut names = Vec::new();
+        let expanded = expand_quick_save_directory_pattern(
+            " 周报/%YEAR%${_WEEK}/$USER名/100%%-$$ 末尾 ",
+            |name| {
+                names.push(name.to_owned());
+                match name {
+                    "YEAR" => Some("2026".into()),
+                    "_WEEK" => Some("-32".into()),
+                    "USER" => Some("开发者".into()),
+                    _ => None,
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(names, ["YEAR", "_WEEK", "USER"]);
+        assert_eq!(
+            expanded,
+            PathBuf::from(" 周报/2026-32/开发者名/100%-$ 末尾 ")
+        );
+        assert!(!expanded.is_absolute());
+
+        assert_eq!(
+            expand_quick_save_directory_pattern("%A%%B%/$$$C", |name| match name {
+                "A" => Some("one".into()),
+                "B" => Some("two".into()),
+                "C" => Some("three".into()),
+                _ => None,
+            })
+            .unwrap(),
+            PathBuf::from("onetwo/$three"),
+        );
+
+        let literal = expand_quick_save_directory_pattern("$ROOT/$$HOME/~/[*]", |name| {
+            assert_eq!(name, "ROOT");
+            Some("%NO_EXPANSION%/${ALSO_LITERAL}".into())
+        })
+        .unwrap();
+        assert_eq!(
+            literal,
+            PathBuf::from("%NO_EXPANSION%/${ALSO_LITERAL}/$HOME/~/[*]")
+        );
+        assert_eq!(
+            expand_quick_save_directory_pattern(" without variables ", |_| unreachable!()).unwrap(),
+            PathBuf::from(" without variables "),
+        );
+    }
+
+    #[test]
+    fn malformed_directory_patterns_fail_before_producing_paths() {
+        for invalid in [
+            "",
+            "ab\0cd",
+            "%",
+            "%VAR",
+            "%bad-name%",
+            "%9ENV%",
+            "%é%",
+            "$",
+            "$9",
+            "$é",
+            "${HOME",
+            "${}",
+            "${ HOME}",
+            "${HOME:-back}",
+            "%%$.",
+            "%A%%",
+        ] {
+            assert!(
+                validate_quick_save_directory_pattern(invalid).is_err(),
+                "{invalid:?}"
+            );
+            assert!(
+                expand_quick_save_directory_pattern(invalid, |_| Some("value".into())).is_err(),
+                "{invalid:?}"
+            );
+        }
+        for valid in [
+            "%%",
+            "$$",
+            " ",
+            "%MISSING%",
+            "$MISSING",
+            "${MISSING}",
+            "${_A2}",
+        ] {
+            assert!(
+                validate_quick_save_directory_pattern(valid).is_ok(),
+                "{valid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn directory_pattern_variable_errors_name_the_variable_without_its_contents() {
+        for (value, expected) in [
+            (None, "未设置环境变量 FOLDER。"),
+            (Some(OsString::new()), "环境变量 FOLDER 的值为空。"),
+            (
+                Some(OsString::from("secret\0value")),
+                "环境变量 FOLDER 的值包含空字符。",
+            ),
+        ] {
+            assert_eq!(
+                expand_quick_save_directory_pattern("${FOLDER}", |_| value.clone()).unwrap_err(),
+                expected,
+            );
+        }
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn directory_pattern_rejects_non_unicode_environment_values() {
+        #[cfg(unix)]
+        let value = {
+            use std::os::unix::ffi::OsStringExt;
+            OsString::from_vec(vec![0xff])
+        };
+        #[cfg(windows)]
+        let value = {
+            use std::os::windows::ffi::OsStringExt;
+            OsString::from_wide(&[0xd800])
+        };
+        assert_eq!(
+            expand_quick_save_directory_pattern("%FOLDER%", |_| Some(value.clone())).unwrap_err(),
+            "环境变量 FOLDER 不是有效的 Unicode 文本。",
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn directory_pattern_rejects_windows_partial_roots_after_expansion() {
+        for partial in [r"C:Screens", "C:", r"\Screens", "/Screens"] {
+            assert!(
+                expand_quick_save_directory_pattern("%FOLDER%", |_| Some(partial.into())).is_err()
+            );
+        }
+        for absolute in [r"C:\Screens", r"\\server\share\Screens"] {
+            assert!(
+                expand_quick_save_directory_pattern("%FOLDER%", |_| Some(absolute.into()))
+                    .unwrap()
+                    .is_absolute()
+            );
+        }
+        assert_eq!(
+            expand_quick_save_directory_pattern(r"${DRIVE}:\Screens", |_| Some("C".into()))
+                .unwrap(),
+            PathBuf::from(r"C:\Screens"),
+        );
+    }
+
+    #[test]
+    fn expanded_directory_uses_the_existing_quick_save_writer() {
+        let parent = tempfile::tempdir().unwrap();
+        let directory = parent.path().join("照片 100%$");
+        fs::create_dir(&directory).unwrap();
+        let path = expand_quick_save_directory_pattern("$ROOT/照片 100%%$$", |name| {
+            assert_eq!(name, "ROOT");
+            Some(parent.path().as_os_str().to_owned())
+        })
+        .unwrap();
+        assert_eq!(path, directory);
+        let image = encode_preview(CaptureSource::Desktop, 1, 1, vec![1, 2, 3, 4], 0).unwrap();
+        let existing = directory.join("Pinora_20261205100102.png");
+        fs::write(&existing, b"previous capture").unwrap();
+        let saved =
+            quick_save_to_directory(&path, "20261205100102", OutputFormat::Png.into(), &image, 0)
+                .unwrap();
+        assert_eq!(saved, directory.join("Pinora_20261205100102-1.png"));
+        assert_eq!(fs::read(saved).unwrap(), image.png);
+        assert_eq!(fs::read(existing).unwrap(), b"previous capture");
+        assert!(!parent.path().join(FOLDER).exists());
     }
 }

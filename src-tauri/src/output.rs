@@ -1,5 +1,7 @@
 use std::{
+    ffi::OsString,
     io::ErrorKind,
+    path::PathBuf,
     sync::{atomic::Ordering, Mutex, MutexGuard},
 };
 
@@ -7,9 +9,10 @@ use pinora_core::{
     capture::CapturedImage,
     image_transform::{sample_captured_rgb, ColorTextFormat},
     output::{
-        check_capture_clipboard_budget, decode_captured_pixels, output_path, prepare_export_pixels,
-        quick_save_export, save, save_captured_png, suggested_name, OutputFormat,
-        OutputNameTemplate, QuickSaveDirectory,
+        check_capture_clipboard_budget, decode_captured_pixels,
+        expand_quick_save_directory_pattern, output_path, prepare_export_pixels, quick_save_export,
+        save, save_captured_png, suggested_name, OutputFormat, OutputNameTemplate,
+        QuickSaveDirectory,
     },
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -493,6 +496,22 @@ pub async fn save_preview(
     .map_err(|error| error.to_string())?
 }
 
+fn pattern_save_directory(
+    pattern: &str,
+    lookup: impl FnMut(&str) -> Option<OsString>,
+    download_dir: impl FnOnce() -> Result<PathBuf, String>,
+) -> Result<PathBuf, String> {
+    let directory = expand_quick_save_directory_pattern(pattern, lookup)?;
+    if directory.is_absolute() {
+        return Ok(directory);
+    }
+    let downloads = download_dir()?;
+    if !downloads.is_absolute() {
+        return Err("下载文件夹必须是绝对路径。".into());
+    }
+    Ok(downloads.join(directory))
+}
+
 #[tauri::command]
 pub async fn quick_save_preview(
     window: WebviewWindow,
@@ -511,27 +530,36 @@ pub async fn quick_save_preview(
             return Err("只有截图编辑器和贴图支持快速保存。".into());
         }
         let image = crate::image_window::image_for(&window)?;
-        let (encoding, directory, template, style) = crate::settings::quick_save_options(app)?;
+        let options = crate::settings::quick_save_options(app)?;
         let retained = crate::image_window::retained_bytes(app)?;
+        let download_dir = || {
+            app.path()
+                .download_dir()
+                .map_err(|error| format!("无法找到下载文件夹：{error}"))
+        };
+        let directory = match options.directory_pattern.as_deref() {
+            Some(pattern) => Some(
+                pattern_save_directory(pattern, |name| std::env::var_os(name), download_dir)
+                    .map_err(|error| format!("快速保存失败：{error}"))?,
+            ),
+            None => options.directory,
+        };
         let downloads;
         let destination = match directory.as_deref() {
             Some(directory) => QuickSaveDirectory::Configured(directory),
             None => {
-                downloads = app
-                    .path()
-                    .download_dir()
-                    .map_err(|error| format!("无法找到下载文件夹：{error}"))?;
+                downloads = download_dir()?;
                 QuickSaveDirectory::Downloads(&downloads)
             }
         };
         let path = quick_save_export(
             destination,
             &timestamp,
-            encoding,
+            options.encoding,
             &image,
             retained,
-            template.as_deref(),
-            &style,
+            options.name_template.as_deref(),
+            &options.style,
         )
         .map_err(|error| format!("快速保存失败：{error}"))?;
         if window.label() == "editor" {
@@ -542,4 +570,47 @@ pub async fn quick_save_preview(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[cfg(test)]
+mod quick_save_directory_tests {
+    use super::*;
+
+    #[test]
+    fn pattern_resolves_relative_but_does_not_look_up_downloads_for_absolute() {
+        let absolute = PathBuf::from(if cfg!(windows) {
+            r"C:\Exports"
+        } else {
+            "/Exports"
+        });
+        assert_eq!(
+            pattern_save_directory(
+                "${CAPTURE_DIRECTORY}",
+                |_| Some(absolute.clone().into_os_string()),
+                || panic!("An absolute pattern needs no downloads directory"),
+            )
+            .unwrap(),
+            absolute,
+        );
+        assert_eq!(
+            pattern_save_directory("Screenshots", |_| None, || Ok(absolute.clone())).unwrap(),
+            absolute.join("Screenshots"),
+        );
+    }
+
+    #[test]
+    fn unresolved_pattern_or_relative_downloads_cannot_select_a_destination() {
+        assert!(pattern_save_directory(
+            "${MISSING}",
+            |_| None,
+            || { panic!("An invalid pattern must fail before looking up downloads") }
+        )
+        .is_err());
+        assert!(pattern_save_directory(
+            "Screenshots",
+            |_| None,
+            || { Ok(PathBuf::from("relative-downloads")) }
+        )
+        .is_err());
+    }
 }
