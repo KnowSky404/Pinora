@@ -5,7 +5,7 @@ use std::{
 
 use pinora_core::{
     annotation_preferences::{AnnotationMenu, AnnotationPreferenceUpdate, AnnotationPreferences},
-    config::{AnnotationPreferencesStore, PinBorder, Settings, SettingsStore},
+    config::{AnnotationPreferencesStore, PinBackground, PinBorder, Settings, SettingsStore},
     output::{JpegQuality, OutputEncoding, OutputFormat},
     shortcut::{change_shortcuts, ShortcutLatch, ShortcutRegistration},
 };
@@ -125,6 +125,8 @@ pub struct EditableSettings {
     selection_border_width: u8,
     selection_border_color: String,
     pin_border: PinBorder,
+    #[serde(default)]
+    pin_background: Option<PinBackground>,
     annotation_default_menu: AnnotationMenu,
 }
 
@@ -147,6 +149,7 @@ impl EditableSettings {
             selection_border_width: settings.selection_border_width,
             selection_border_color: settings.selection_border_color.clone(),
             pin_border: settings.pin_border.clone(),
+            pin_background: Some(settings.pin_background),
             annotation_default_menu,
         }
     }
@@ -607,6 +610,9 @@ pub async fn save_settings(
         candidate.selection_border_width = requested.selection_border_width;
         candidate.selection_border_color = requested.selection_border_color;
         candidate.pin_border = requested.pin_border;
+        if let Some(background) = requested.pin_background {
+            candidate.pin_background = background;
+        }
         candidate.pin_shortcut_enabled = requested.pin_shortcut_enabled;
         candidate.pin_shortcut = requested.pin_shortcut;
         candidate.validate().map_err(str::to_owned)?;
@@ -745,6 +751,12 @@ pub fn pin_border(app: &AppHandle) -> Result<PinBorder, String> {
     Ok(runtime.settings.pin_border.clone())
 }
 
+pub fn pin_background(app: &AppHandle) -> Result<PinBackground, String> {
+    let state = app.state::<SettingsState>();
+    let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+    Ok(runtime.settings.pin_background)
+}
+
 pub fn annotation_preferences(app: &AppHandle) -> Result<AnnotationPreferences, String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
@@ -838,6 +850,30 @@ pub fn save_recent_settings(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[test]
+    fn editable_pin_background_is_explicit_on_read_and_optional_on_legacy_save() {
+        let encode = |pin_background| {
+            let settings = Settings {
+                pin_background,
+                ..Settings::default()
+            };
+            serde_json::to_value(EditableSettings::new(&settings, AnnotationMenu::default()))
+                .unwrap()
+        };
+        assert_eq!(
+            encode(PinBackground::Transparent)["pinBackground"],
+            "transparent"
+        );
+        let mut configured = encode(PinBackground::CheckerboardDark);
+        assert_eq!(configured["pinBackground"], "checkerboard-dark");
+        let parsed: EditableSettings = serde_json::from_value(configured.clone()).unwrap();
+        assert_eq!(parsed.pin_background, Some(PinBackground::CheckerboardDark));
+        configured.as_object_mut().unwrap().remove("pinBackground");
+        let legacy: EditableSettings = serde_json::from_value(configured).unwrap();
+        assert_eq!(legacy.pin_background, None);
+    }
 
     #[test]
     fn registration_errors_identify_the_key_and_only_label_known_conflicts() {

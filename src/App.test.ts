@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import type { EditableSettings, PinBackground } from "./contracts";
 import { APP_VERSION } from "./version";
 
 const desktop = vi.hoisted(() => ({ invoke: vi.fn(), isTauri: vi.fn() }));
@@ -1453,6 +1454,88 @@ it("saves JPEG quality and restores its default without changing the output form
   expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
     requested: current,
   });
+});
+
+it("saves, reloads and resets the default background for new pins", async () => {
+  const initial: EditableSettings = {
+    shortcutEnabled: true,
+    shortcut: "F1",
+    pinShortcutEnabled: true,
+    pinShortcut: "F2",
+    defaultFormat: "png",
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    stepAutoText: true,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#ffffff",
+    pinBorder: { ...defaultPinBorder, lineStyle: "solid" },
+    annotationDefaultMenu: "shape",
+  };
+  const defaults = { ...initial, pinBackground: "transparent" };
+  const repaired = {
+    ...initial,
+    defaultFormat: "webp",
+    pinBackground: "checkerboard-light",
+  };
+  const status = {
+    settings: initial,
+    defaults,
+    configError: null,
+    initializing: false,
+  };
+  let needsReload = false;
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { requested: EditableSettings }) => {
+      if (command === "get_settings")
+        return needsReload
+          ? { ...status, configError: "配置损坏", canReloadConfig: true }
+          : status;
+      if (command === "save_settings")
+        return { ...status, settings: args?.requested };
+      if (command === "reload_settings") {
+        needsReload = false;
+        return { ...status, settings: repaired };
+      }
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("截图与输出").click());
+  const select = container.querySelector<HTMLSelectElement>(
+    'select[aria-label="新贴图默认背景"]',
+  )!;
+  const choose = (value: PinBackground) =>
+    act(async () => {
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  expect(select.value).toBe("transparent");
+  await choose("checkerboard-dark");
+  expect(desktop.invoke).not.toHaveBeenCalledWith(
+    "save_settings",
+    expect.anything(),
+  );
+  await act(async () => button("保存设置").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: { ...initial, pinBackground: "checkerboard-dark" },
+  });
+
+  needsReload = true;
+  await act(async () =>
+    events.listeners.get("pinora://settings-changed")?.({ payload: null }),
+  );
+  expect(select.value).toBe("checkerboard-dark");
+  await act(async () => button("修复文件后重新读取设置").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("reload_settings");
+  expect(select.value).toBe("checkerboard-light");
+  await act(async () => button("恢复新贴图背景默认设置").click());
+  expect(select.value).toBe("transparent");
+  await act(async () => button("保存设置").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: { ...repaired, pinBackground: "transparent" },
+  });
+  await choose("checkerboard-light");
+  await act(async () => button("恢复本页默认设置").click());
+  expect(select.value).toBe("transparent");
 });
 
 it("saves the complete-copy opt-out and restores its default without discarding other settings", async () => {

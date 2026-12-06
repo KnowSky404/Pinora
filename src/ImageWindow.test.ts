@@ -358,6 +358,48 @@ it("does not offer or render a pin background in the capture editor", async () =
   expect(container.querySelector('[aria-label="贴图设置"]')).toBeNull();
 });
 
+it("starts each new pin with its supplied default and keeps local background changes in that pin", async () => {
+  let defaultBackground = "checkerboard-dark";
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(
+      command === "image_init"
+        ? { ...image, pinBackground: defaultBackground }
+        : undefined,
+    ),
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { key: "first", pinned: true })),
+  );
+  const activeBackground = () =>
+    container
+      .querySelector(".image-surface")
+      ?.getAttribute("data-pin-background");
+  expect(activeBackground()).toBe("checkerboard-dark");
+  const picture = container.querySelector("img")!;
+  await act(async () => picture.dispatchEvent(new Event("load")));
+  await act(async () =>
+    picture.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    ),
+  );
+  await act(async () => button("贴图设置").click());
+  const select = container.querySelector<HTMLSelectElement>(
+    'select[aria-label="透明区域背景"]',
+  )!;
+  expect(select.value).toBe("checkerboard-dark");
+  await act(async () => {
+    select.value = "transparent";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(activeBackground()).toBe("transparent");
+
+  defaultBackground = "checkerboard-light";
+  await act(async () =>
+    root.render(createElement(ImageWindow, { key: "second", pinned: true })),
+  );
+  expect(activeBackground()).toBe("checkerboard-light");
+});
+
 it("sets per-pin stacking, passthrough and visibility from pin settings", async () => {
   native.invoke.mockImplementation(
     (command: string, options?: { action?: string }) => {

@@ -9,6 +9,7 @@ use std::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
     capture::{preview_memory, CaptureSource, CapturedImage},
+    config::PinBackground,
     image_transform::{ImageAppearance, ImageTransform},
     selection::{CaptureAction, Rect},
     window::{
@@ -29,6 +30,7 @@ struct Pin {
     visibility: PinVisibility,
     click_through: bool,
     image: Arc<CapturedImage>,
+    background: PinBackground,
     appearance: ImageAppearance,
     transformed: Option<Arc<CapturedImage>>,
     zoom: PinZoom,
@@ -146,6 +148,8 @@ pub struct ImageResponse {
     border: crate::settings::SelectionBorder,
     #[serde(skip_serializing_if = "Option::is_none")]
     pin_border: Option<pinora_core::config::PinBorder>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pin_background: Option<PinBackground>,
     #[serde(flatten)]
     appearance: Option<ImageAppearance>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1353,6 +1357,18 @@ pub async fn image_init(
         let (preferences, warning) = handoff
             .map(|handoff| (handoff.preferences, Some(handoff.warning)))
             .unwrap_or_default();
+        let (appearance, pin_background) = if window.label().starts_with("pin-") {
+            window
+                .state::<ImageWindows>()
+                .pins
+                .lock()
+                .map_err(|_| "Pin state unavailable")?
+                .get(window.label())
+                .map(|pin| (pin.appearance, pin.background))
+                .unzip()
+        } else {
+            (None, None)
+        };
         // The capture gate keeps the response and its initial action on the same generation.
         Ok(Some(ImageResponse {
             initial_action: window
@@ -1364,17 +1380,8 @@ pub async fn image_init(
             } else {
                 None
             },
-            appearance: if window.label().starts_with("pin-") {
-                window
-                    .state::<ImageWindows>()
-                    .pins
-                    .lock()
-                    .map_err(|_| "Pin state unavailable")?
-                    .get(window.label())
-                    .map(|pin| pin.appearance)
-            } else {
-                None
-            },
+            pin_background,
+            appearance,
             always_on_top: if window.label().starts_with("pin-") {
                 window.is_always_on_top().ok()
             } else {
@@ -2347,6 +2354,7 @@ fn pin(
     if retained_bytes(app)?.saturating_add(cost) > pinora_core::composition::MAX_SESSION_BYTES {
         return Err("Capture memory budget exceeded".into());
     }
+    let background = crate::settings::pin_background(app)?;
     let state = app.state::<ImageWindows>();
     let label = format!("pin-{}", state.next.fetch_add(1, Ordering::Relaxed));
     {
@@ -2361,6 +2369,7 @@ fn pin(
                 visibility: PinVisibility::default(),
                 click_through: false,
                 image: image.clone(),
+                background,
                 appearance: ImageAppearance::default(),
                 transformed: None,
                 layout: None,

@@ -67,6 +67,21 @@ impl PinBorder {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum PinBackground {
+    #[default]
+    Transparent,
+    CheckerboardDark,
+    CheckerboardLight,
+}
+
+impl PinBackground {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
@@ -91,6 +106,8 @@ pub struct Settings {
     pub selection_border_color: String,
     #[serde(default, skip_serializing_if = "PinBorder::is_default")]
     pub pin_border: PinBorder,
+    #[serde(default, skip_serializing_if = "PinBackground::is_default")]
+    pub pin_background: PinBackground,
     #[serde(default = "recent_limit")]
     pub recent_limit: u16,
     #[serde(default)]
@@ -115,6 +132,7 @@ impl Default for Settings {
             selection_border_width: border_width(),
             selection_border_color: border_color(),
             pin_border: PinBorder::default(),
+            pin_background: PinBackground::default(),
             recent_limit: DEFAULT_RECENT_LIMIT,
             recent_directory: None,
             ocr_engine: OcrEngineKind::Native,
@@ -1022,6 +1040,59 @@ mod tests {
         let mut invalid = serde_json::to_value(&saved).unwrap();
         invalid["pinBorder"]["lineStyle"] = "double".into();
         assert!(serde_json::from_value::<Settings>(invalid).is_err());
+    }
+
+    #[test]
+    fn pin_background_loads_legacy_settings_and_omits_the_transparent_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(
+            &path,
+            br#"{"version":1,"shortcutEnabled":false,"shortcut":"F1","defaultFormat":"png","alwaysOnTop":true,"ocrEngine":"native","remoteOcrEnabled":false}"#,
+        )
+        .unwrap();
+        let (mut store, mut settings) = SettingsStore::load(path.clone()).unwrap();
+        assert_eq!(settings.pin_background, PinBackground::Transparent);
+        for (background, wire) in [
+            (PinBackground::CheckerboardDark, "checkerboard-dark"),
+            (PinBackground::CheckerboardLight, "checkerboard-light"),
+        ] {
+            settings.pin_background = background;
+            store.save(&settings).unwrap();
+            let json: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(json["pinBackground"], wire);
+            let (_, saved) = SettingsStore::load_existing(path.clone()).unwrap();
+            assert_eq!(saved.pin_background, background);
+            assert!(saved.always_on_top);
+            assert_eq!(saved.shortcut, "F1");
+        }
+
+        settings.pin_background = PinBackground::Transparent;
+        store.save(&settings).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert!(json.get("pinBackground").is_none());
+        assert_eq!(json["alwaysOnTop"], true);
+        assert_eq!(json["shortcut"], "F1");
+        assert_eq!(json["shortcutEnabled"], false);
+    }
+
+    #[test]
+    fn invalid_pin_background_values_are_rejected_without_rewriting_the_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut invalid = serde_json::to_value(Settings::default()).unwrap();
+        for value in [
+            "checkerboardDark".into(),
+            "white".into(),
+            serde_json::Value::Null,
+        ] {
+            invalid["pinBackground"] = value;
+            let bytes = serde_json::to_vec(&invalid).unwrap();
+            fs::write(&path, &bytes).unwrap();
+            assert!(SettingsStore::load_existing(path.clone()).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
     }
 
     #[test]
