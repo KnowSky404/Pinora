@@ -301,6 +301,7 @@ export function App() {
         else if (field === "outputShadow") value = DEFAULT_OUTPUT_SHADOW;
         else if (field === "pinThumbnailSize")
           value = DEFAULT_PIN_THUMBNAIL_SIZE;
+        else if (field === "pickerLowercaseHex") value = false;
         else if (
           field === "quickSaveDirectory" ||
           field === "outputNameTemplate" ||
@@ -1444,6 +1445,39 @@ export function App() {
                     <p className="hint">截图边框用于选区和截图编辑器。</p>
                     <div className="setting-row">
                       <label>
+                        取色 HEX 字母大小写
+                        <select
+                          id="picker-hex-case"
+                          value={
+                            settingsDraft.pickerLowercaseHex
+                              ? "lowercase"
+                              : "uppercase"
+                          }
+                          disabled={busy}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              pickerLowercaseHex:
+                                event.currentTarget.value === "lowercase",
+                            })
+                          }
+                        >
+                          <option value="uppercase">大写</option>
+                          <option value="lowercase">小写</option>
+                        </select>
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复取色 HEX 大小写默认设置"
+                        title="恢复取色 HEX 大小写默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["pickerLowercaseHex"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <div className="setting-row">
+                      <label>
                         贴图边框宽度
                         <input
                           type="number"
@@ -1688,6 +1722,7 @@ export function App() {
                               "copyOnComplete",
                               "selectionBorderWidth",
                               "selectionBorderColor",
+                              "pickerLowercaseHex",
                               "pinBorder",
                               "pinBackground",
                               "pinThumbnailSize",

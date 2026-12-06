@@ -3,11 +3,12 @@ import {
   formatSampledColor as formatColor,
   type ColorCardRgb,
   type ColorFormat,
+  type ColorTextFormat,
 } from "./colorCard";
 import type { DesktopRect, Point } from "./SelectionOverlay";
 
 export { formatColor };
-export type { ColorFormat };
+export type { ColorFormat, ColorTextFormat };
 
 export const magnifierGridSizes = [5, 9, 15] as const;
 export const defaultMagnifierGridSize = 9;
@@ -38,6 +39,10 @@ export type MagnifierMarker = (typeof magnifierMarkers)[number][0];
 
 export type PixelColor = ColorCardRgb;
 export type FrozenImage = { bounds: DesktopRect; image: HTMLImageElement };
+
+function isHueFormat(format: ColorTextFormat | undefined) {
+  return format === "hsv" || format === "hsl" || format === "hsi";
+}
 
 function sourcePixel({ bounds, image }: FrozenImage, point: Point) {
   return {
@@ -120,7 +125,7 @@ export function SelectionMagnifier({
   image: FrozenImage;
   desktop: DesktopRect;
   point: Point;
-  format: ColorFormat;
+  format: ColorTextFormat;
   gridSize: MagnifierGridSize;
   displaySize: MagnifierSize;
   marker: MagnifierMarker;
@@ -130,7 +135,7 @@ export function SelectionMagnifier({
   physicalPixels?: boolean;
   displayScale: number;
   copyFeedback: string;
-  copyFeedbackFormat?: ColorFormat;
+  copyFeedbackFormat?: ColorTextFormat;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const description = useRef<HTMLSpanElement>(null);
@@ -161,21 +166,18 @@ export function SelectionMagnifier({
     ].map((value) =>
       physicalPixels ? Math.floor(value) : Number(value.toFixed(2)),
     );
-  const colorTextSpace =
-    format === "hsv" || format === "hsi"
+  const colorTextSpace = isHueFormat(format)
+    ? panelWidth < 90
+      ? 42
+      : panelWidth < 123
+        ? 28
+        : 14
+    : format === "rgb" && panelWidth < 164
       ? panelWidth < 90
-        ? 42
-        : panelWidth < 123
-          ? 28
-          : 14
-      : format === "rgb" && panelWidth < 164
-        ? panelWidth < 90
-          ? 30
-          : 15
-        : 0;
-  const copiedHue =
-    copyFeedbackFormat === "hsv" || copyFeedbackFormat === "hsi";
-  const feedbackTextSpace = copiedHue
+        ? 30
+        : 15
+      : 0;
+  const feedbackTextSpace = isHueFormat(copyFeedbackFormat)
     ? panelWidth < 90
       ? 42
       : panelWidth < 140

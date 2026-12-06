@@ -12,7 +12,7 @@ import {
 } from "./annotation";
 import type { CaptureAction } from "./captureActions";
 import type {
-  ColorFormat,
+  ColorTextFormat,
   FrozenImage,
   PixelColor,
 } from "./SelectionMagnifier";
@@ -39,6 +39,7 @@ interface SelectionInfo {
   annotationPreferences?: AnnotationPreferences;
   physicalPixels?: boolean;
   elementDetection?: boolean;
+  pickerLowercaseHex?: boolean;
   scrollOnly?: boolean;
   previousRegion?: DesktopRect;
   initialRegion?: DesktopRect;
@@ -265,7 +266,7 @@ function SelectionSession({
     [info.displays],
   );
   const copyColor = useCallback(
-    (rgb: PixelColor, format: ColorFormat) =>
+    (rgb: PixelColor, format: ColorTextFormat) =>
       invoke<void>("selection_copy_color", {
         sessionId: info.sessionId,
         rgb,
@@ -492,6 +493,7 @@ function SelectionSession({
           historyFailed={info.historyFailed}
           activeWindow={info.activeWindow}
           frozenImageAt={selectionReady ? frozenImageAt : undefined}
+          pickerLowercaseHex={info.pickerLowercaseHex}
           onCopyColor={copyColor}
           initialCursor={info.initialCursor}
           windows={info.windows}

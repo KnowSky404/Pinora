@@ -1,6 +1,7 @@
 export type ColorCardRgb = readonly [number, number, number];
-export const colorFormats = ["hex", "rgb", "hsv", "hsi"] as const;
+export const colorFormats = ["hex", "rgb", "hsv", "hsl", "hsi"] as const;
 export type ColorFormat = (typeof colorFormats)[number];
+export type ColorTextFormat = ColorFormat | "hexLowercase";
 
 export function colorCardHex(rgb: ColorCardRgb) {
   return `#${rgb
@@ -26,16 +27,25 @@ function roundTenth(value: number) {
   return Math.round(scaled + 4 * Number.EPSILON * Math.abs(scaled)) / 10;
 }
 
-function formatColorModel(hue: number, saturation: number, level: number) {
+function formatColorModel(
+  hue: number,
+  saturation: number,
+  level: number,
+  hueUnit: "°" | "deg" = "°",
+) {
   const degrees = roundTenth(hue < 0 ? hue + 360 : hue) % 360;
   return [
-    `${degrees}°`,
+    `${degrees}${hueUnit}`,
     `${roundTenth(saturation * 100)}%`,
     `${roundTenth(level * 100)}%`,
   ];
 }
 
-function colorModelComponents(rgb: ColorCardRgb, format: "hsv" | "hsi") {
+function colorModelComponents(
+  rgb: ColorCardRgb,
+  format: "hsv" | "hsl" | "hsi",
+  hslHueUnit: "°" | "deg" = "°",
+) {
   const maximum = Math.max(...rgb);
   const minimum = Math.min(...rgb);
   const chroma = maximum - minimum;
@@ -45,6 +55,15 @@ function colorModelComponents(rgb: ColorCardRgb, format: "hsv" | "hsi") {
       maximum === 0 ? 0 : chroma / maximum,
       maximum / 255,
     );
+  if (format === "hsl") {
+    const total = maximum + minimum;
+    return formatColorModel(
+      hsvHue(rgb, maximum, chroma),
+      chroma === 0 ? 0 : chroma / Math.min(total, 510 - total),
+      total / 510,
+      hslHueUnit,
+    );
+  }
   const [red, green, blue] = rgb;
   const sum = red + green + blue;
   const hsiHue =
@@ -60,16 +79,18 @@ function colorModelComponents(rgb: ColorCardRgb, format: "hsv" | "hsi") {
   );
 }
 
-export function formatSampledColor(rgb: ColorCardRgb, format: ColorFormat) {
+export function formatSampledColor(rgb: ColorCardRgb, format: ColorTextFormat) {
   if (format === "hex") return colorCardHex(rgb);
+  if (format === "hexLowercase") return colorCardHex(rgb).toLowerCase();
   if (format === "rgb") return `rgb(${rgb.join(", ")})`;
-  return `${format}(${colorModelComponents(rgb, format).join(", ")})`;
+  return `${format}(${colorModelComponents(rgb, format, "deg").join(", ")})`;
 }
 
 export function colorCardReadouts(rgb: ColorCardRgb) {
   return {
     rgb: formatSampledColor(rgb, "rgb"),
     hsv: colorModelComponents(rgb, "hsv").join(" · "),
+    hsl: colorModelComponents(rgb, "hsl").join(" · "),
     hsi: colorModelComponents(rgb, "hsi").join(" · "),
   };
 }

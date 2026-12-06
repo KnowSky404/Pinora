@@ -71,6 +71,9 @@ it("preserves standard panel dimensions and reserves space for full RGB on compa
     "144px",
   );
   expect(panel.style.getPropertyValue("--magnifier-tile-size")).toBe("81px");
+  expect(panel.querySelector(".selection-magnifier-color")?.textContent).toBe(
+    "#FFFFFF",
+  );
 
   await act(async () =>
     root.render(
@@ -128,6 +131,7 @@ it("reports the sampled native desktop position across physical and Retina coord
 
 it.each([
   ["hsv", "hsv(210°, 79.1%, 33.7%)"],
+  ["hsl", "hsl(210deg, 65.4%, 20.4%)"],
   ["hsi", "hsi(210°, 65.4%, 20.4%)"],
 ] as const)(
   "reserves narrow %s readout and feedback space and keeps the RGB swatch",

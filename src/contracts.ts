@@ -35,6 +35,7 @@ export interface EditableSettings {
   stepAutoText: boolean;
   selectionBorderWidth: number;
   selectionBorderColor: string;
+  pickerLowercaseHex?: boolean;
   pinBorder: PinBorder;
   pinBackground?: PinBackground;
   pinThumbnailSize?: number;

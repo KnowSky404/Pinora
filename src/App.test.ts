@@ -2106,6 +2106,68 @@ it("saves the exact filename template and clears a rejected draft through either
   expect(saved.outputNameTemplate).toBe("");
 });
 
+it("saves the picker HEX case and restores uppercase per setting or page", async () => {
+  const legacy: EditableSettings = {
+    shortcutEnabled: true,
+    shortcut: "F1",
+    pinShortcutEnabled: true,
+    pinShortcut: "F2",
+    defaultFormat: "png",
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    stepAutoText: true,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#ffffff",
+    pinBorder: { ...defaultPinBorder, lineStyle: "solid" },
+    annotationDefaultMenu: "shape",
+  };
+  let saved = legacy;
+  const defaults = { ...legacy, pickerLowercaseHex: false };
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { requested: EditableSettings }) => {
+      if (command === "save_settings" && args) saved = args.requested;
+      if (command === "get_settings" || command === "save_settings")
+        return {
+          settings: saved,
+          defaults,
+          configError: null,
+          initializing: false,
+        };
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("截图与输出").click());
+  const select =
+    container.querySelector<HTMLSelectElement>("#picker-hex-case")!;
+  const chooseLowercase = () =>
+    act(async () => {
+      select.value = "lowercase";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  const save = () => act(async () => button("保存设置").click());
+
+  expect(select.value).toBe("uppercase");
+  await save();
+  expect(saved).not.toHaveProperty("pickerLowercaseHex");
+  await chooseLowercase();
+  expect(saved.pickerLowercaseHex).toBeUndefined();
+  await save();
+  expect(saved.pickerLowercaseHex).toBe(true);
+
+  await act(async () => button("恢复取色 HEX 大小写默认设置").click());
+  expect(select.value).toBe("uppercase");
+  expect(saved.pickerLowercaseHex).toBe(true);
+  await save();
+  expect(saved.pickerLowercaseHex).toBe(false);
+
+  await chooseLowercase();
+  await save();
+  await act(async () => button("恢复本页默认设置").click());
+  expect(select.value).toBe("uppercase");
+  await save();
+  expect(saved.pickerLowercaseHex).toBe(false);
+});
+
 it("saves the pin thumbnail size in logical pixels and restores its default", async () => {
   const legacy: EditableSettings = {
     shortcutEnabled: true,

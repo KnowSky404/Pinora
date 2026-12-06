@@ -286,7 +286,17 @@ fn copy_pin_color(
     let source = crate::image_window::image_for(window)?;
     let rgb = sample_captured_rgb(&source, sample.x, sample.y, retained)?;
     drop(source);
-    let text = sample.format.format(rgb);
+    let format = match sample.format {
+        ColorTextFormat::Hex | ColorTextFormat::HexLowercase => {
+            if crate::settings::picker_lowercase_hex(app)? {
+                ColorTextFormat::HexLowercase
+            } else {
+                ColorTextFormat::Hex
+            }
+        }
+        format => format,
+    };
+    let text = format.format(rgb);
     // The window can close even while the capture gate is held.
     crate::image_window::check_interactive_pin(window)?;
     copy_output_text(app, None, &text)?;
@@ -366,8 +376,13 @@ mod pin_color_tests {
     }
 
     #[test]
-    fn color_sample_decodes_integer_pixels_and_existing_color_formats() {
-        for (format, expected) in [("hex", "#A2100F"), ("rgb", "rgb(162, 16, 15)")] {
+    fn color_sample_decodes_integer_pixels_and_supported_color_formats() {
+        for (format, expected) in [
+            ("hex", "#A2100F"),
+            ("hexLowercase", "#a2100f"),
+            ("rgb", "rgb(162, 16, 15)"),
+            ("hsl", "hsl(0.4deg, 83.1%, 34.7%)"),
+        ] {
             let sample: PinColorSample =
                 from_value(json!({"x": 0, "y": 43, "format": format})).unwrap();
             assert_eq!([sample.x, sample.y], [0, 43]);
@@ -376,7 +391,7 @@ mod pin_color_tests {
         for invalid in [
             json!({"x": -1, "y": 0, "format": "hex"}),
             json!({"x": 0, "y": 1.5, "format": "hex"}),
-            json!({"x": 0, "y": 0, "format": "hsl"}),
+            json!({"x": 0, "y": 0, "format": "hsla"}),
             json!({"x": 0, "y": 0, "format": "hex", "imageId": "pin-8"}),
         ] {
             assert!(from_value::<PinColorSample>(invalid).is_err());
