@@ -709,6 +709,239 @@ it("waits for the scoped group subscription and keeps an inactive pin mounted", 
   expect(container.querySelector("img")).toBe(poster);
 });
 
+it("moves the current pin only after choosing a destination and retains the draft and choice on rollback", async () => {
+  mockAnnotationCanvas();
+  let rejectMove!: (message: string) => void;
+  const failedMove = new Promise<never>((_, reject) => {
+    rejectMove = reject;
+  });
+  let moves = 0;
+  native.invoke.mockImplementation(
+    async (command: string, args?: { request: { action: string } }) => {
+      if (command === "image_init") return { ...image, layout: gifLayout };
+      if (command === "set_image_toolbar") return gifLayout;
+      if (command === "pin_group_membership") {
+        if (args?.request.action === "list")
+          return {
+            currentId: 7,
+            groups: [
+              { id: 7, title: "当前" },
+              { id: 0, title: "默认" },
+              { id: 3, title: "工作" },
+            ],
+          };
+        if (++moves === 1) return failedMove;
+        emitPinGroupEvent(true);
+      }
+    },
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const original = container.querySelector("img")!;
+  await act(async () => original.dispatchEvent(new Event("load")));
+  const canvas = await drawRectangle();
+  await act(async () => button("文字").click());
+  await act(async () =>
+    canvas.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        clientX: 10,
+        clientY: 10,
+      }),
+    ),
+  );
+  const draft = container.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="标注文字"]',
+  )!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set?.call(draft, "继续编辑");
+    draft.dispatchEvent(new Event("input", { bubbles: true }));
+    draft.focus();
+  });
+  const opener = button("移动到分组");
+  await act(async () => {
+    opener.dispatchEvent(
+      new MouseEvent("pointerdown", { bubbles: true, button: 0 }),
+    );
+    opener.click();
+  });
+  const choose = () =>
+    container.querySelector<HTMLSelectElement>('[aria-label="目标分组"]')!;
+  expect(Array.from(choose().options, ({ value }) => value)).toEqual([
+    "",
+    "0",
+    "3",
+  ]);
+  expect(button("确认移动").disabled).toBe(true);
+  expect(container.querySelector("textarea")).toBe(draft);
+  await act(async () => {
+    choose().value = "0";
+    choose().dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => button("确认移动").click());
+  await act(async () => original.click());
+  await pinMagnifierKey(container.querySelector(".image-window")!, "Escape");
+  expect(choose().value).toBe("0");
+  await act(async () => emitPinGroupEvent(true));
+  expect(choose()).toBeNull();
+  await act(async () => {
+    emitPinGroupEvent(false);
+    rejectMove("暂时无法移动");
+  });
+  expect(choose().value).toBe("0");
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+    "暂时无法移动",
+  );
+  expect(container.querySelector("textarea")).toBe(draft);
+  expect(draft.value).toBe("继续编辑");
+
+  await act(async () => button("确认移动").click());
+  expect(choose()).toBeNull();
+  expect(opener.disabled).toBe(true);
+  await act(async () => emitPinGroupEvent(false));
+  expect(choose()).toBeNull();
+  expect(container.querySelector("textarea")).toBe(draft);
+  expect(container.querySelector("img")).toBe(original);
+  expect(button("撤销标注").disabled).toBe(false);
+  expect(
+    native.invoke.mock.calls.filter(
+      ([command]) => command === "pin_group_membership",
+    ),
+  ).toEqual([
+    ["pin_group_membership", { request: { action: "list" } }],
+    ["pin_group_membership", { request: { action: "move", id: 0 } }],
+    ["pin_group_membership", { request: { action: "move", id: 0 } }],
+  ]);
+  expect(native.invoke.mock.calls.map(([command]) => command)).not.toContain(
+    "commit_annotations",
+  );
+});
+
+it("offers group movement on an animated pin, retries listing, and dismisses on Escape without closing the pin", async () => {
+  let lists = 0;
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return {
+        ...image,
+        layout: gifLayout,
+        gifAnimation: { frameCount: 2, repeat: null, firstDelayMs: 60000 },
+      };
+    if (command === "set_image_toolbar") return gifLayout;
+    if (command === "pin_group_membership") {
+      if (++lists === 1) throw "无法读取分组";
+      return {
+        currentId: 0,
+        groups: [
+          { id: 0, title: "默认" },
+          { id: 1, title: "工作" },
+        ],
+      };
+    }
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const picture = container.querySelector("img")!;
+  await act(async () => picture.dispatchEvent(new Event("load")));
+  await act(async () => button("移动到分组").click());
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+    "无法读取分组",
+  );
+  await act(async () => button("重试读取分组").click());
+  const select = container.querySelector<HTMLSelectElement>(
+    '[aria-label="目标分组"]',
+  )!;
+  expect(document.activeElement).toBe(select);
+  await pinMagnifierKey(select, "Escape");
+  expect(container.querySelector('[aria-label="目标分组"]')).toBeNull();
+  const opener = button("移动到分组");
+  await act(async () => opener.click());
+  await pinMagnifierKey(container.querySelector(".image-window")!, "Escape");
+  expect(container.querySelector('[aria-label="目标分组"]')).toBeNull();
+  expect(button("暂停播放")).not.toBeNull();
+  expect(native.invoke.mock.calls.map(([command]) => command)).not.toContain(
+    "close_image",
+  );
+  await pinMagnifierKey(opener, "Escape");
+  expect(native.invoke).toHaveBeenCalledWith("close_image");
+});
+
+it("omits the group move control on the screenshot editor", async () => {
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  expect(container.querySelector('[aria-label="移动到分组"]')).toBeNull();
+  expect(native.invoke.mock.calls.map(([command]) => command)).not.toContain(
+    "pin_group_membership",
+  );
+});
+
+it.each([true, false])(
+  "defers native close during a move (rolled back: %s)",
+  async (rolledBack) => {
+    let settleMove!: () => void;
+    const move = new Promise<void>((resolve, reject) => {
+      settleMove = () => {
+        if (rolledBack) reject("移动取消");
+        else resolve();
+      };
+    });
+    native.invoke.mockImplementation(
+      async (command: string, args?: { request: { action: string } }) => {
+        if (command === "image_init") return { ...image, layout: gifLayout };
+        if (command === "pin_group_membership") {
+          if (args?.request.action === "list")
+            return {
+              currentId: 0,
+              groups: [
+                { id: 0, title: "默认" },
+                { id: 1, title: "工作" },
+              ],
+            };
+          emitPinGroupEvent(true);
+          return move;
+        }
+      },
+    );
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    await act(async () =>
+      container.querySelector("img")?.dispatchEvent(new Event("load")),
+    );
+    await act(async () => button("移动到分组").click());
+    const select = container.querySelector<HTMLSelectElement>(
+      '[aria-label="目标分组"]',
+    )!;
+    await act(async () => {
+      select.value = "1";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => button("确认移动").click());
+    await act(async () => {
+      emitPinEvent("close-requested");
+      emitPinEvent("close-requested");
+    });
+    const closeCalls = () =>
+      native.invoke.mock.calls.filter(([command]) => command === "close_image");
+    expect(closeCalls()).toEqual([]);
+    await act(async () => settleMove());
+    const acknowledged = [["close_image", { acknowledge: true }]];
+    expect(closeCalls()).toEqual(rolledBack ? [] : acknowledged);
+    await act(async () => emitPinGroupEvent(false));
+    expect(closeCalls()).toEqual(
+      rolledBack
+        ? [["close_image", { acknowledge: true }], ["close_image"]]
+        : acknowledged,
+    );
+  },
+);
+
 it("loads a parked GIF without starting playback and restricts close and restore to its own window", async () => {
   vi.useFakeTimers();
   vi.spyOn(document, "hidden", "get").mockReturnValue(false);
