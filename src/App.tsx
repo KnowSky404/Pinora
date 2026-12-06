@@ -1861,8 +1861,8 @@ export function App() {
                       </button>
                     </div>
                     <p className="hint" id="paste-file-paths-as-text-hint">
-                      PNG、JPEG、BMP、ICO、TGA 和 TIFF
-                      文件首次贴出图片。开启后，同一次复制的图片文件再次贴出时会显示完整路径，非图片文件直接贴出完整路径。
+                      PNG、JPEG、BMP、ICO、TGA 和 TIFF 文件首次贴出图片，GIF
+                      首帧贴为静态图片。开启后，同一次复制的图片文件再次贴出时会显示完整路径，非图片文件直接贴出完整路径。
                     </p>
                   </div>
                 </div>

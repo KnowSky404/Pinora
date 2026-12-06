@@ -15,12 +15,14 @@ use crate::{
     output::encode_preview,
 };
 
+mod gif;
 mod ico;
 mod tga;
 mod tiff;
 
-pub const IMAGE_FILE_EXTENSIONS: &[&str] =
-    &["png", "jpg", "jpeg", "bmp", "ico", "tga", "tif", "tiff"];
+pub const IMAGE_FILE_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "bmp", "ico", "tga", "tif", "tiff", "gif",
+];
 pub const COLOR_CARD_SIZE: [u32; 2] = [160, 100];
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 const DECODER_OVERHEAD: u64 = 8 * 1024 * 1024;
@@ -104,6 +106,16 @@ fn import_image(
         ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Bmp | ImageFormat::Tga => {
             (format, Cow::Borrowed(bytes), None)
         }
+        ImageFormat::Gif => {
+            let frame = gif::decode_first(bytes, available)?;
+            return encode_preview(
+                CaptureSource::Desktop,
+                frame.width,
+                frame.height,
+                frame.rgba,
+                retained + file_bytes,
+            );
+        }
         ImageFormat::Tiff => return import_tiff(bytes, retained, available - file_budget),
         ImageFormat::Ico => {
             let icon = ico::select_icon(bytes)?;
@@ -119,7 +131,7 @@ fn import_image(
             };
             (decode_format, image_bytes, Some(icon.dimensions))
         }
-        _ => return Err("支持导入 PNG、JPEG、BMP、ICO、TGA 和 TIFF 图片。".into()),
+        _ => return Err("支持导入 PNG、JPEG、BMP、ICO、TGA、TIFF 和 GIF 图片。".into()),
     };
     let wrapper_bytes = match &image_bytes {
         Cow::Owned(bytes) => bytes.capacity() as u64,
@@ -363,6 +375,68 @@ mod tests {
         assert_eq!(decode_captured_pixels(&image.png, 2, 1).unwrap(), rgba);
     }
 
+    #[test]
+    fn imports_gif87a_by_signature() {
+        let input = b"GIF87a\x02\0\x01\0\x80\0\0\
+                      \x11\x22\x33\x0a\x14\x1e\
+                      \x2c\0\0\0\0\x02\0\x01\0\0\
+                      \x02\x02\x44\x0a\0\x3b";
+        let file = tempfile::NamedTempFile::new().unwrap();
+        fs::write(file.path(), input).unwrap();
+
+        let image = import_image_file(file.path(), 0).unwrap();
+        assert_eq!((image.width, image.height), (2, 1));
+        assert_eq!(
+            decode_captured_pixels(&image.png, 2, 1).unwrap(),
+            [17, 34, 51, 255, 10, 20, 30, 255]
+        );
+    }
+
+    #[test]
+    fn imports_first_gif89a_frame_on_the_logical_canvas() {
+        let mut input = Vec::new();
+        let mut encoder = ::gif::Encoder::new(&mut input, 4, 3, &[10, 20, 30, 40, 50, 60]).unwrap();
+        encoder
+            .write_frame(&::gif::Frame {
+                left: 1,
+                top: 1,
+                width: 2,
+                height: 1,
+                transparent: Some(0),
+                palette: Some(vec![90, 100, 110, 120, 130, 140]),
+                buffer: Cow::Borrowed(&[0, 1]),
+                ..::gif::Frame::default()
+            })
+            .unwrap();
+        encoder
+            .write_frame(&::gif::Frame {
+                width: 4,
+                height: 3,
+                buffer: Cow::Borrowed(&[1; 12]),
+                ..::gif::Frame::default()
+            })
+            .unwrap();
+        encoder.into_inner().unwrap();
+        assert!(input.starts_with(b"GIF89a"));
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("animated.GIF");
+        fs::write(&path, &input).unwrap();
+        let image = import_image_file(&path, 0).unwrap();
+        let mut expected = [0; 4 * 3 * 4];
+        expected[24..28].copy_from_slice(&[120, 130, 140, 255]);
+        assert_eq!((image.width, image.height), (4, 3));
+        assert_eq!(decode_captured_pixels(&image.png, 4, 3).unwrap(), expected);
+
+        let budget = input.len() as u64 * 4 + DECODER_OVERHEAD + expected.len() as u64 + 2;
+        assert_eq!(
+            import_image_file(&path, MAX_SESSION_BYTES - budget + 1)
+                .err()
+                .as_deref(),
+            Some(IMPORT_MEMORY_ERROR)
+        );
+    }
+
     fn append_tiff_directory(
         bytes: &mut Vec<u8>,
         entries: &[(u16, u16, u32, u32)],
@@ -516,10 +590,10 @@ mod tests {
         let image = import_image_file(&path, 0).unwrap();
         assert_eq!(decode_captured_pixels(&image.png, 1, 1).unwrap(), rgba);
 
-        fs::write(&path, b"GIF89a").unwrap();
+        fs::write(&path, b"RIFF\x04\0\0\0WEBP").unwrap();
         assert_eq!(
             import_image_file(&path, 0).err().as_deref(),
-            Some("支持导入 PNG、JPEG、BMP、ICO、TGA 和 TIFF 图片。")
+            Some("支持导入 PNG、JPEG、BMP、ICO、TGA、TIFF 和 GIF 图片。")
         );
     }
 
