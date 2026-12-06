@@ -2859,6 +2859,7 @@ it("crops the stored region in place after explicit confirmation, resets history
   expect(box.hasAttribute("data-thumbnail-region")).toBe(false);
   expect(confirmation()).toBeNull();
   expect(box.hasAttribute("data-cropped-pin")).toBe(true);
+  expect(box.hasAttribute("data-tiny-cropped-pin")).toBe(false);
   expect(button("撤销标注").disabled).toBe(true);
   expect(
     container.querySelector(".pin-thumbnail-feedback")?.textContent,
@@ -2899,7 +2900,9 @@ it("samples the full painted viewport when a cropped pin is loaded at a rounded 
   );
   await openPinZoom();
   expect(
-    container.querySelector(".image-surface[data-cropped-pin]"),
+    container.querySelector(
+      ".image-surface[data-cropped-pin][data-tiny-cropped-pin]",
+    ),
   ).not.toBeNull();
   expect(
     container.querySelector(".image-surface[data-thumbnail-region]"),

@@ -56,8 +56,14 @@ body:has(.image-window) {
   object-fit: contain;
   display: block;
 }
-.image-surface[data-thumbnail-region] {
+.image-surface:is([data-thumbnail-region], [data-tiny-cropped-pin]) {
   overflow: hidden;
+}
+/* Preserve edge alpha at fractional DPI when a crop is only a pixel or two across. */
+.image-surface[data-tiny-cropped-pin]
+  .image-content
+  > :is(img, .annotation-canvas) {
+  will-change: transform;
 }
 .pin-thumbnail-source {
   display: contents;

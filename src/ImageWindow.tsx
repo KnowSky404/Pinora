@@ -2816,6 +2816,12 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         data-pin-background={pinned ? pinBackground : undefined}
         data-thumbnail-region={regionThumbnailActive || undefined}
         data-cropped-pin={croppedPin || undefined}
+        data-tiny-cropped-pin={
+          (croppedPin &&
+            !regionThumbnailActive &&
+            Math.min(sourceWidth, sourceHeight) <= 2) ||
+          undefined
+        }
         style={{
           opacity: pinned ? opacity / 100 : 1,
           ...layoutStyle(
