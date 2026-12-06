@@ -18,10 +18,7 @@ import {
   type DesktopRect,
   type Point,
 } from "./SelectionOverlay";
-import {
-  selectionOverlaps,
-  type SelectionDisplay,
-} from "./selectionMeasurement";
+import type { SelectionDisplay } from "./selectionMeasurement";
 
 interface SelectionInfo {
   sessionId: number;
@@ -148,7 +145,9 @@ function SelectionSession({
 }) {
   const [error, setError] = useState("");
   const [submission, setSubmission] = useState<CaptureAction | "complete">();
-  const [selectionReady, setSelectionReady] = useState(false);
+  const [snapshotScales, setSnapshotScales] =
+    useState<(number | undefined)[]>();
+  const selectionReady = snapshotScales !== undefined;
   const initialPreferences =
     info.annotationPreferences ?? DEFAULT_ANNOTATION_PREFERENCES;
   const [preferences, setPreferences] = useState(initialPreferences);
@@ -186,29 +185,6 @@ function SelectionSession({
         )
           return { bounds, image };
       }
-    },
-    [info.displays],
-  );
-  const getOutputSize = useCallback(
-    (area: DesktopRect) => {
-      const images = background.current?.querySelectorAll("img");
-      let scale = 0;
-      for (const [index, display] of info.displays.entries()) {
-        if (!selectionOverlaps(area, display)) continue;
-        const image = images?.[index];
-        if (!image?.naturalWidth || !image.naturalHeight) return;
-        // Match the compositor: use the densest snapshot intersecting the selection.
-        scale = Math.max(
-          scale,
-          image.naturalWidth / display.width,
-          image.naturalHeight / display.height,
-        );
-      }
-      if (scale)
-        return {
-          width: Math.round(area.width * scale),
-          height: Math.round(area.height * scale),
-        };
     },
     [info.displays],
   );
@@ -301,7 +277,18 @@ function SelectionSession({
             decodeMs: timing.decodeMs,
             viewportMs: Math.round(performance.now() - timing.viewportStarted),
           });
-          if (active) setSelectionReady(true);
+          if (active) {
+            setSnapshotScales(
+              info.displays.map((display, index) => {
+                const image = images[index];
+                if (!image?.naturalWidth || !image.naturalHeight) return;
+                return Math.max(
+                  image.naturalWidth / display.width,
+                  image.naturalHeight / display.height,
+                );
+              }),
+            );
+          }
         }
       })
       .catch((cause: unknown) => {
@@ -367,7 +354,7 @@ function SelectionSession({
             : undefined
         }
         getToolbarLayout={info.scrollOnly ? undefined : getToolbarLayout}
-        getOutputSize={selectionReady ? getOutputSize : undefined}
+        snapshotScales={snapshotScales}
         initialAspect={initialAspect}
         onAspectChange={onAspectChange}
         toolbarLayoutReady={selectionReady}

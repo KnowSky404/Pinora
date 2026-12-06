@@ -33,6 +33,8 @@ import { SelectionGeometryDialog } from "./SelectionGeometryDialog";
 import {
   selectionMeasurement,
   selectionOverlaps,
+  selectionRasterScale,
+  selectionRasterSize,
   type SelectionDisplay,
   type SelectionMeasurementUnit,
 } from "./selectionMeasurement";
@@ -88,9 +90,7 @@ interface Props {
   onCopyColor?: (color: PixelColor, format: ColorFormat) => Promise<void>;
   detectElements?: (point: Point) => Promise<DesktopRect[]>;
   getToolbarLayout?: (area: DesktopRect) => Promise<ImageLayout>;
-  getOutputSize?: (
-    area: DesktopRect,
-  ) => { width: number; height: number } | undefined;
+  snapshotScales?: (number | undefined)[];
   initialAspect?: string;
   onAspectChange?: (value: string) => void;
   toolbarLayoutReady?: boolean;
@@ -261,7 +261,7 @@ export function SelectionOverlay({
   onCopyColor,
   detectElements,
   getToolbarLayout,
-  getOutputSize,
+  snapshotScales,
   initialAspect = "",
   onAspectChange,
   toolbarLayoutReady = true,
@@ -383,9 +383,13 @@ export function SelectionOverlay({
         }
       : null;
   const valid = selection !== null && containsPixels(selection, displays);
+  const outputScale =
+    selection && valid && !scrollOnly && !physicalPixels && snapshotScales
+      ? selectionRasterScale(selection, displays, snapshotScales)
+      : undefined;
   const outputSize =
-    selection && valid && !scrollOnly && !physicalPixels
-      ? getOutputSize?.(selection)
+    selection && outputScale
+      ? selectionRasterSize(selection, outputScale)
       : undefined;
   const selectionReadout =
     selection &&
@@ -1772,6 +1776,8 @@ export function SelectionOverlay({
           {...geometry}
           desktop={desktop}
           physicalPixels={physicalPixels}
+          displays={displays}
+          snapshotScales={snapshotScales}
           onApply={(area) => {
             if (!selectCandidate(area)) return false;
             setGeometry(undefined);

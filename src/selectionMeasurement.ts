@@ -14,7 +14,7 @@ export function selectionOverlaps(area: DesktopRect, display: DesktopRect) {
   );
 }
 
-function commonScale(
+export function commonSelectionScale(
   area: DesktopRect,
   displays: SelectionDisplay[],
 ): number | "mixed" | undefined {
@@ -27,6 +27,29 @@ function commonScale(
     scale = factor;
   }
   return scale;
+}
+
+export function selectionRasterScale(
+  area: DesktopRect,
+  displays: SelectionDisplay[],
+  snapshotScales: (number | undefined)[],
+) {
+  let scale = 0;
+  for (const [index, display] of displays.entries()) {
+    if (!selectionOverlaps(area, display)) continue;
+    const density = snapshotScales[index];
+    if (density === undefined || !Number.isFinite(density) || density <= 0)
+      return;
+    scale = Math.max(scale, density);
+  }
+  return scale || undefined;
+}
+
+export function selectionRasterSize(area: Size, scale: number): Size {
+  return {
+    width: Math.round(area.width * scale),
+    height: Math.round(area.height * scale),
+  };
 }
 
 export function selectionMeasurement(
@@ -47,7 +70,7 @@ export function selectionMeasurement(
   const dimensions = `${area.width} × ${area.height}`;
   if (physicalPixels) {
     if (unit === "px") return `${position}；${dimensions} px`;
-    const scale = commonScale(area, displays);
+    const scale = commonSelectionScale(area, displays);
     if (scale === "mixed")
       return `${position}；${dimensions} px（跨不同缩放屏幕，DIP 不可用）`;
     if (scale === undefined)
