@@ -177,6 +177,10 @@ section {
   min-width: 0;
   max-width: 100%;
 }
+#quick-save-directory {
+  flex: 1 1 18ch;
+  min-width: 0;
+}
 .setting-row {
   display: flex;
   align-items: center;

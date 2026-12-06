@@ -1456,6 +1456,103 @@ it("saves JPEG quality and restores its default without changing the output form
   });
 });
 
+it("preserves a quick save directory, reports native validation, and restores the default", async () => {
+  const legacy: EditableSettings = {
+    shortcutEnabled: true,
+    shortcut: "F1",
+    pinShortcutEnabled: true,
+    pinShortcut: "F2",
+    defaultFormat: "png",
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    stepAutoText: true,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#ffffff",
+    pinBorder: { ...defaultPinBorder, lineStyle: "solid" },
+    annotationDefaultMenu: "shape",
+  };
+  const customDirectory = "/tmp/示例 项目/截图 ";
+  const repairedDirectory = "C:\\示例 项目\\截图";
+  let saved = legacy;
+  let needsReload = false;
+  const status = () => ({
+    settings: saved,
+    defaults: legacy,
+    configError: needsReload ? "配置损坏" : null,
+    canReloadConfig: needsReload,
+    initializing: false,
+  });
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { requested: EditableSettings }) => {
+      if (command === "get_settings") return status();
+      if (command === "save_settings") {
+        if (args?.requested.quickSaveDirectory === "relative/截图")
+          throw new Error("快速保存目录必须为绝对路径。");
+        saved = args!.requested;
+        return status();
+      }
+      if (command === "reload_settings") {
+        saved = { ...saved, quickSaveDirectory: repairedDirectory };
+        needsReload = false;
+        return status();
+      }
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("截图与输出").click());
+  const path = container.querySelector<HTMLInputElement>(
+    "#quick-save-directory",
+  )!;
+  const inputPath = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(path, value);
+      path.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const save = () => act(async () => button("保存设置").click());
+  expect(path.value).toBe("");
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: legacy,
+  });
+  expect(saved).not.toHaveProperty("quickSaveDirectory");
+
+  await inputPath("relative/截图");
+  await save();
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "快速保存目录必须为绝对路径。",
+  );
+  expect(path.value).toBe("relative/截图");
+  expect(saved).not.toHaveProperty("quickSaveDirectory");
+
+  await inputPath(customDirectory);
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: { ...legacy, quickSaveDirectory: customDirectory },
+  });
+  expect(path.value).toBe(customDirectory);
+
+  needsReload = true;
+  await act(async () =>
+    events.listeners.get("pinora://settings-changed")?.({ payload: null }),
+  );
+  await act(async () => button("修复文件后重新读取设置").click());
+  expect(path.value).toBe(repairedDirectory);
+  await act(async () => button("恢复快速保存目录默认设置").click());
+  expect(path.value).toBe("");
+  expect(saved.quickSaveDirectory).toBe(repairedDirectory);
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: { ...legacy, quickSaveDirectory: "" },
+  });
+
+  await inputPath(customDirectory);
+  await act(async () => button("恢复本页默认设置").click());
+  expect(path.value).toBe("");
+});
+
 it("saves, reloads and resets the default background for new pins", async () => {
   const initial: EditableSettings = {
     shortcutEnabled: true,

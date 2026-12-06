@@ -7,7 +7,8 @@ use pinora_core::{
     capture::CapturedImage,
     output::{
         check_capture_clipboard_budget, decode_captured_pixels, decode_captured_pixels_reserved,
-        output_path, quick_save, save, save_captured_png, suggested_name, OutputFormat,
+        output_path, quick_save, quick_save_to_directory, save, save_captured_png, suggested_name,
+        OutputFormat,
     },
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -398,18 +399,17 @@ pub async fn quick_save_preview(
             return Err("只有截图编辑器和贴图支持快速保存。".into());
         }
         let image = crate::image_window::image_for(&window)?;
-        let encoding = crate::settings::output_encoding(app, None)?;
-        let downloads = app
-            .path()
-            .download_dir()
-            .map_err(|error| format!("无法找到下载文件夹：{error}"))?;
-        let path = quick_save(
-            &downloads,
-            &timestamp,
-            encoding,
-            &image,
-            crate::image_window::retained_bytes(app)?,
-        )
+        let (encoding, directory) = crate::settings::quick_save_options(app)?;
+        let retained = crate::image_window::retained_bytes(app)?;
+        let path = if let Some(directory) = directory {
+            quick_save_to_directory(&directory, &timestamp, encoding, &image, retained)
+        } else {
+            let downloads = app
+                .path()
+                .download_dir()
+                .map_err(|error| format!("无法找到下载文件夹：{error}"))?;
+            quick_save(&downloads, &timestamp, encoding, &image, retained)
+        }
         .map_err(|error| format!("快速保存失败：{error}"))?;
         if window.label() == "editor" {
             state.saved.store(true, Ordering::Release);

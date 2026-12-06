@@ -21,6 +21,10 @@ const DEFAULT_BORDER_COLOR: &str = "#286447";
 const DEFAULT_PIN_BORDER_WIDTH: u8 = 1;
 pub const DEFAULT_RECENT_LIMIT: u16 = 10;
 
+fn valid_directory_path(path: &Path) -> bool {
+    path.is_absolute() && path.to_str().is_some_and(|value| !value.contains('\0'))
+}
+
 fn enabled() -> bool {
     true
 }
@@ -103,6 +107,8 @@ pub struct Settings {
     pub default_format: OutputFormat,
     #[serde(default, skip_serializing_if = "JpegQuality::is_default")]
     pub jpeg_quality: JpegQuality,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick_save_directory: Option<PathBuf>,
     pub always_on_top: bool,
     #[serde(default = "enabled")]
     pub copy_on_complete: bool,
@@ -134,6 +140,7 @@ impl Default for Settings {
             pin_shortcut: pin_shortcut(),
             default_format: OutputFormat::Png,
             jpeg_quality: JpegQuality::default(),
+            quick_save_directory: None,
             always_on_top: false,
             copy_on_complete: true,
             step_auto_text: true,
@@ -174,10 +181,19 @@ impl Settings {
         if !(1..=100).contains(&self.recent_limit) {
             return Err("Recent image limit must be between 1 and 100");
         }
-        if self.recent_directory.as_ref().is_some_and(|path| {
-            !path.is_absolute() || path.to_str().is_none_or(|value| value.contains('\0'))
-        }) {
+        if self
+            .recent_directory
+            .as_deref()
+            .is_some_and(|path| !valid_directory_path(path))
+        {
             return Err("Invalid recent image directory");
+        }
+        if self
+            .quick_save_directory
+            .as_deref()
+            .is_some_and(|path| !valid_directory_path(path))
+        {
+            return Err("快速保存目录必须是有效的绝对路径。");
         }
         if self.ocr_engine == OcrEngineKind::Remote && !self.remote_ocr_enabled {
             return Err("Remote OCR requires explicit user opt-in");
@@ -1113,6 +1129,67 @@ mod tests {
         assert_eq!(json["alwaysOnTop"], true);
         assert_eq!(json["shortcut"], "F1");
         assert_eq!(json["shortcutEnabled"], false);
+    }
+
+    #[test]
+    fn quick_save_directory_loads_legacy_settings_and_resets_to_an_omitted_field() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        fs::write(
+            &path,
+            br#"{"version":1,"shortcutEnabled":false,"shortcut":"F1","defaultFormat":"png","alwaysOnTop":true,"ocrEngine":"native","remoteOcrEnabled":false}"#,
+        )
+        .unwrap();
+        let (mut store, mut settings) = SettingsStore::load_existing(path.clone()).unwrap();
+        assert_eq!(settings.quick_save_directory, None);
+
+        let custom = directory.path().join("自选  导出目录");
+        settings.quick_save_directory = Some(custom.clone());
+        store.save(&settings).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["quickSaveDirectory"], custom.to_str().unwrap());
+        let (_, reloaded) = SettingsStore::load_existing(path.clone()).unwrap();
+        assert_eq!(reloaded, settings);
+        assert!(!custom.exists());
+
+        settings.quick_save_directory = None;
+        store.save(&settings).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(json.get("quickSaveDirectory").is_none());
+        assert_eq!(json["alwaysOnTop"], true);
+        assert_eq!(json["shortcut"], "F1");
+        assert_eq!(SettingsStore::load_existing(path).unwrap().1, settings);
+    }
+
+    #[test]
+    fn invalid_quick_save_directory_is_rejected_without_touching_the_settings_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let mut invalid = serde_json::to_value(Settings::default()).unwrap();
+        for value in [
+            "relative/目录".into(),
+            "".into(),
+            format!("{}\0", directory.path().display()).into(),
+            serde_json::json!(["/directory"]),
+        ] {
+            invalid["quickSaveDirectory"] = value;
+            let bytes = serde_json::to_vec(&invalid).unwrap();
+            fs::write(&path, &bytes).unwrap();
+            assert!(SettingsStore::load_existing(path.clone()).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let settings = Settings {
+                quick_save_directory: Some(PathBuf::from(std::ffi::OsString::from_vec(vec![
+                    b'/', 0xff,
+                ]))),
+                ..Settings::default()
+            };
+            assert!(settings.validate().is_err());
+        }
     }
 
     #[test]

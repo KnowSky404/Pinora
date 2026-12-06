@@ -19,27 +19,63 @@ pub fn quick_save(
     image: &CapturedImage,
     retained: u64,
 ) -> Result<PathBuf, String> {
+    let root = fs::canonicalize(downloads).map_err(|error| error.to_string())?;
+    let name = save_image(&root, true, timestamp, encoding, image, retained)?;
+    Ok(downloads.join(FOLDER).join(name))
+}
+
+/// Save directly to an existing absolute directory selected by the user.
+pub fn quick_save_to_directory(
+    directory: &Path,
+    timestamp: &str,
+    encoding: OutputEncoding,
+    image: &CapturedImage,
+    retained: u64,
+) -> Result<PathBuf, String> {
+    if !directory.is_absolute() {
+        return Err("快速保存目录必须是绝对路径。".into());
+    }
+    // Remove trailing separators and `.` before opening so the directory itself
+    // is checked for symlinks or reparse points on both platforms.
+    let directory: PathBuf = directory.components().collect();
+    let name = save_image(&directory, false, timestamp, encoding, image, retained)?;
+    Ok(directory.join(name))
+}
+
+fn save_image(
+    root: &Path,
+    create_pinora_folder: bool,
+    timestamp: &str,
+    encoding: OutputEncoding,
+    image: &CapturedImage,
+    retained: u64,
+) -> Result<String, String> {
     let name = suggested_name(timestamp, encoding.format)?;
     let (stem, extension) = name.split_once('.').ok_or("保存文件名无效。")?;
     let names = std::iter::once(name.clone())
         .chain((1..MAX_NAMES).map(|index| format!("{stem}-{index}.{extension}")));
-    let root = fs::canonicalize(downloads).map_err(|error| error.to_string())?;
-    let name = save_exclusive(&root, names, |file| match encoding.format {
-        OutputFormat::Png => file
-            .write_all(&image.png)
-            .map_err(|error| error.to_string()),
-        OutputFormat::Jpeg | OutputFormat::Webp => {
-            let rgba =
-                decode_captured_pixels_reserved(&image.png, image.width, image.height, retained)?;
-            encode(&rgba, image.width, image.height, encoding, retained, file)
+    save_exclusive(root, create_pinora_folder, names, |file| {
+        match encoding.format {
+            OutputFormat::Png => file
+                .write_all(&image.png)
+                .map_err(|error| error.to_string()),
+            OutputFormat::Jpeg | OutputFormat::Webp => {
+                let rgba = decode_captured_pixels_reserved(
+                    &image.png,
+                    image.width,
+                    image.height,
+                    retained,
+                )?;
+                encode(&rgba, image.width, image.height, encoding, retained, file)
+            }
         }
-    })?;
-    Ok(downloads.join(FOLDER).join(name))
+    })
 }
 
 #[cfg(unix)]
 fn save_exclusive(
     root: &Path,
+    create_pinora_folder: bool,
     names: impl Iterator<Item = String>,
     write: impl FnOnce(&mut File) -> Result<(), String>,
 ) -> Result<String, String> {
@@ -80,17 +116,21 @@ fn save_exclusive(
         .read(true)
         .custom_flags(directory_flags)
         .open(root)
-        .map_err(|error| error.to_string())?;
-    let folder = CString::new(FOLDER).expect("output folder is a fixed component");
-    // Relative operations keep writes inside the directory even if its path is moved.
-    if unsafe { libc::mkdirat(root.as_raw_fd(), folder.as_ptr(), 0o700) } != 0 {
-        let error = io::Error::last_os_error();
-        if error.kind() != ErrorKind::AlreadyExists {
-            return Err(error.to_string());
-        }
-    }
-    let directory = open_at(&root, &folder, directory_flags, 0)
         .map_err(|error| format!("无法打开快速保存目录：{error}"))?;
+    // Relative operations keep writes inside the directory even if its path is moved.
+    let directory = if create_pinora_folder {
+        let folder = CString::new(FOLDER).expect("output folder is a fixed component");
+        if unsafe { libc::mkdirat(root.as_raw_fd(), folder.as_ptr(), 0o700) } != 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != ErrorKind::AlreadyExists {
+                return Err(error.to_string());
+            }
+        }
+        open_at(&root, &folder, directory_flags, 0)
+            .map_err(|error| format!("无法打开快速保存目录：{error}"))?
+    } else {
+        root
+    };
     let temporary = CString::new(format!(".pinora-{}", uuid::Uuid::new_v4()))
         .expect("UUID contains no null byte");
     let mut file = open_at(
@@ -132,16 +172,24 @@ fn save_exclusive(
 #[cfg(windows)]
 fn save_exclusive(
     root: &Path,
+    create_pinora_folder: bool,
     names: impl Iterator<Item = String>,
     write: impl FnOnce(&mut File) -> Result<(), String>,
 ) -> Result<String, String> {
     use std::{
+        ffi::OsString,
         fs::OpenOptions,
-        os::windows::fs::{MetadataExt, OpenOptionsExt},
+        io,
+        os::windows::{
+            ffi::OsStringExt,
+            fs::{MetadataExt, OpenOptionsExt},
+            io::AsRawHandle,
+        },
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
-        FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        GetFinalPathNameByHandleW, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, VOLUME_NAME_DOS,
     };
 
     fn lock_directory(path: &Path) -> Result<File, String> {
@@ -150,7 +198,7 @@ fn save_exclusive(
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
             .open(path)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("无法打开快速保存目录：{error}"))?;
         let attributes = directory
             .metadata()
             .map_err(|error| error.to_string())?
@@ -163,15 +211,47 @@ fn save_exclusive(
         Ok(directory)
     }
 
-    // With delete sharing disabled, the directories cannot be replaced during the operation.
-    let _root = lock_directory(root)?;
-    let directory = root.join(FOLDER);
-    if let Err(error) = fs::create_dir(&directory) {
-        if error.kind() != ErrorKind::AlreadyExists {
-            return Err(error.to_string());
+    fn resolved_path(directory: &File) -> Result<PathBuf, String> {
+        let handle = directory.as_raw_handle();
+        let flags = FILE_NAME_NORMALIZED | VOLUME_NAME_DOS;
+        // The lookup uses the checked, held directory handle, so a junction in
+        // the originally selected path cannot redirect subsequent writes.
+        let capacity = unsafe { GetFinalPathNameByHandleW(handle, std::ptr::null_mut(), 0, flags) };
+        if capacity == 0 {
+            return Err(format!(
+                "无法解析快速保存目录：{}",
+                io::Error::last_os_error()
+            ));
         }
+        let mut path = vec![0_u16; capacity as usize];
+        let length =
+            unsafe { GetFinalPathNameByHandleW(handle, path.as_mut_ptr(), capacity, flags) };
+        if length == 0 {
+            return Err(format!(
+                "无法解析快速保存目录：{}",
+                io::Error::last_os_error()
+            ));
+        }
+        if length >= capacity {
+            return Err("快速保存目录已变化，请重试。".into());
+        }
+        Ok(OsString::from_wide(&path[..length as usize]).into())
     }
-    let _directory = lock_directory(&directory)?;
+
+    // With delete sharing disabled, the directories cannot be replaced during the operation.
+    let root_handle = lock_directory(root)?;
+    let (directory, _subfolder_handle) = if create_pinora_folder {
+        let directory = root.join(FOLDER);
+        if let Err(error) = fs::create_dir(&directory) {
+            if error.kind() != ErrorKind::AlreadyExists {
+                return Err(error.to_string());
+            }
+        }
+        let handle = lock_directory(&directory)?;
+        (directory, Some(handle))
+    } else {
+        (resolved_path(&root_handle)?, None)
+    };
     let mut temporary = tempfile::Builder::new()
         .prefix(".pinora-")
         .tempfile_in(&directory)
@@ -253,6 +333,84 @@ mod tests {
                 .unwrap()
         };
         assert_ne!(save(15), save(95));
+    }
+
+    #[test]
+    fn custom_directory_preserves_existing_names_and_saves_directly() {
+        let parent = tempfile::tempdir().unwrap();
+        let directory = parent.path().join("截图 保存");
+        fs::create_dir(&directory).unwrap();
+        let existing = directory.join("Pinora_20261205100102.png");
+        fs::write(&existing, b"keep this file").unwrap();
+        let image = encode_preview(CaptureSource::Desktop, 1, 1, vec![1, 2, 3, 4], 0).unwrap();
+        let save = || {
+            quick_save_to_directory(
+                &directory,
+                "20261205100102",
+                OutputFormat::Png.into(),
+                &image,
+                0,
+            )
+            .unwrap()
+        };
+        let first = save();
+        let second = save();
+        assert_eq!(first, directory.join("Pinora_20261205100102-1.png"));
+        assert_eq!(second, directory.join("Pinora_20261205100102-2.png"));
+        assert_eq!(fs::read(existing).unwrap(), b"keep this file");
+        assert_eq!(fs::read(first).unwrap(), image.png);
+        assert_eq!(fs::read(second).unwrap(), image.png);
+        assert_eq!(fs::read_dir(directory).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn custom_directory_requires_an_existing_absolute_directory() {
+        let parent = tempfile::tempdir().unwrap();
+        let missing = parent.path().join("missing");
+        let blocked = parent.path().join("ordinary file");
+        fs::write(&blocked, b"keep this file").unwrap();
+        let image = encode_preview(CaptureSource::Desktop, 1, 1, vec![1, 2, 3, 4], 0).unwrap();
+        for path in [&missing, &blocked, Path::new("relative")] {
+            assert!(quick_save_to_directory(
+                path,
+                "20261205100102",
+                OutputFormat::Png.into(),
+                &image,
+                0,
+            )
+            .is_err());
+        }
+        assert!(!missing.exists());
+        assert_eq!(fs::read(blocked).unwrap(), b"keep this file");
+        assert_eq!(fs::read_dir(parent.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn custom_directory_refuses_terminal_symlinks_with_or_without_separators() {
+        let parent = tempfile::tempdir().unwrap();
+        let real = parent.path().join("real");
+        fs::create_dir(&real).unwrap();
+        let alias = parent.path().join("alias");
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        let image = encode_preview(CaptureSource::Desktop, 1, 1, vec![1, 2, 3, 4], 0).unwrap();
+        let save = |path: &Path| {
+            quick_save_to_directory(path, "20261205100102", OutputFormat::Png.into(), &image, 0)
+        };
+        for suffix in ["", "/", "/.", "/.//"] {
+            let mut path = alias.clone().into_os_string();
+            path.push(suffix);
+            assert!(save(Path::new(&path)).is_err());
+        }
+        assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
+
+        let nested = real.join("nested");
+        fs::create_dir(&nested).unwrap();
+        assert_eq!(
+            fs::read(save(&alias.join("nested")).unwrap()).unwrap(),
+            image.png
+        );
+        assert_eq!(fs::read_dir(nested).unwrap().count(), 1);
     }
 
     #[cfg(unix)]
