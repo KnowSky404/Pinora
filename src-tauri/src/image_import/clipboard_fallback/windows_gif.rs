@@ -5,48 +5,56 @@ use windows::Win32::{
     System::Memory::{GlobalLock, GlobalSize, GlobalUnlock},
 };
 
-pub(super) fn read_gif(limit: usize) -> Option<Vec<u8>> {
-    const HEADER_LEN: usize = 6;
+use super::{GifClipboardInput, GIF_REJECTED, READ_FAILED};
+
+pub(super) fn read_gif(limit: usize) -> Result<GifClipboardInput, &'static str> {
+    const HEADER_LEN: usize = 13;
     let limit = limit.min(isize::MAX as usize);
-    if limit < HEADER_LEN {
-        return None;
+
+    let format = raw::register_format("image/gif").ok_or(READ_FAILED)?.get();
+    if !raw::is_format_avail(format) {
+        return Ok(GifClipboardInput::Missing);
+    }
+    let _clipboard = Clipboard::new_attempts(10).map_err(|_| READ_FAILED)?;
+    if !raw::is_format_avail(format) {
+        return Ok(GifClipboardInput::Missing);
     }
 
-    let format = raw::register_format("image/gif")?.get();
-    if !raw::is_format_avail(format) {
-        return None;
-    }
-    let _clipboard = Clipboard::new_attempts(10).ok()?;
-    if !raw::is_format_avail(format) {
-        return None;
-    }
-
-    let memory = HGLOBAL(raw::get_clipboard_data(format).ok()?.as_ptr());
+    let memory = HGLOBAL(
+        raw::get_clipboard_data(format)
+            .map_err(|_| READ_FAILED)?
+            .as_ptr(),
+    );
     // SAFETY: the clipboard remains open and owns the returned global memory handle.
     let len = unsafe { GlobalSize(memory) };
-    if !(HEADER_LEN..=limit).contains(&len) {
-        return None;
+    if len < HEADER_LEN {
+        return Err(GIF_REJECTED);
     }
     // SAFETY: we check for failure and keep the handle locked until the copy completes.
     let pointer = unsafe { GlobalLock(memory) }.cast::<u8>();
     if pointer.is_null() {
-        return None;
+        return Err(READ_FAILED);
     }
     let _lock = guard(memory, |memory| {
         // SAFETY: release only the successful lock above; the clipboard owns the handle.
         let _ = unsafe { GlobalUnlock(memory) };
     });
-    // SAFETY: the locked allocation contains len bytes as reported by GlobalSize.
-    let payload = unsafe { std::slice::from_raw_parts(pointer, len) };
-    if !payload.starts_with(b"GIF87a") && !payload.starts_with(b"GIF89a") {
-        return None;
+    // SAFETY: the locked allocation is at least HEADER_LEN bytes.
+    let magic = unsafe { std::slice::from_raw_parts(pointer, 6) };
+    if !matches!(magic, b"GIF87a" | b"GIF89a") {
+        return Err(GIF_REJECTED);
+    }
+    if len > limit {
+        return Ok(GifClipboardInput::OverBudget);
     }
 
     let mut bytes = Vec::new();
-    bytes.try_reserve_exact(len).ok()?;
+    bytes.try_reserve_exact(len).map_err(|_| GIF_REJECTED)?;
     if bytes.capacity() > limit {
-        return None;
+        return Ok(GifClipboardInput::OverBudget);
     }
+    // SAFETY: GlobalSize reported len bytes and the checked limit is at most isize::MAX.
+    let payload = unsafe { std::slice::from_raw_parts(pointer, len) };
     bytes.extend_from_slice(payload);
-    Some(bytes)
+    Ok(GifClipboardInput::Encoded(bytes))
 }
