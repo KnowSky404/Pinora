@@ -222,7 +222,7 @@ fn clipboard_file_path(
         });
     }
     if !paste_paths_as_text()? {
-        return Err("请复制一个 PNG、JPEG 或 BMP 图片文件，或使用打开图片贴图。".into());
+        return Err("请复制一个 PNG、JPEG、BMP 或 ICO 图片文件，或使用打开图片贴图。".into());
     }
     render_plain_text_pin(Arc::from(clipboard_path_text(path)?), retained)
 }
@@ -335,20 +335,23 @@ mod tests {
             skip_setting
         )
         .is_err());
-        let missing_png = if cfg!(target_os = "windows") {
-            Path::new(r"C:\Pinora-clipboard-test-absent\missing.PnG")
+        let missing_dir = if cfg!(target_os = "windows") {
+            Path::new(r"C:\Pinora-clipboard-test-absent")
         } else {
-            Path::new("/Pinora-clipboard-test-absent/missing.PnG")
+            Path::new("/Pinora-clipboard-test-absent")
         };
-        assert!(clipboard_local_path(missing_png));
-        assert!(clipboard_image_extension(missing_png));
-        let expected = import_image_file(missing_png, 0).err().unwrap();
-        assert_eq!(
-            clipboard_file_path(missing_png, 0, None, None, skip_setting)
-                .err()
-                .unwrap(),
-            expected
-        );
+        for name in ["missing.PnG", "missing.IcO"] {
+            let path = missing_dir.join(name);
+            assert!(clipboard_local_path(&path));
+            assert!(clipboard_image_extension(&path));
+            let expected = import_image_file(&path, 0).err().unwrap();
+            assert_eq!(
+                clipboard_file_path(&path, 0, None, None, skip_setting)
+                    .err()
+                    .unwrap(),
+                expected
+            );
+        }
 
         #[cfg(target_os = "windows")]
         for rejected in [

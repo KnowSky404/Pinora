@@ -1,10 +1,11 @@
 use std::{
+    borrow::Cow,
     fs::{File, OpenOptions},
     io::{Cursor, Read},
     path::Path,
 };
 
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
+use image::{ColorType, DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 
 use crate::{
     capture::{validate_image_size, CaptureSource, CapturedImage},
@@ -12,10 +13,15 @@ use crate::{
     output::encode_preview,
 };
 
-pub const IMAGE_FILE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "bmp"];
+mod ico;
+
+pub const IMAGE_FILE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "bmp", "ico"];
 pub const COLOR_CARD_SIZE: [u32; 2] = [160, 100];
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 const DECODER_OVERHEAD: u64 = 8 * 1024 * 1024;
+const IMPORT_MEMORY_ERROR: &str = "图片超出当前会话内存预算。";
+const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+const SINGLE_ICO_HEADER_BYTES: usize = 22;
 
 pub fn import_image_file(path: &Path, retained: u64) -> Result<CapturedImage, String> {
     let error = |error: std::io::Error| format!("无法读取图片文件（{}）。", error.kind());
@@ -26,7 +32,7 @@ pub fn import_image_file(path: &Path, retained: u64) -> Result<CapturedImage, St
         return Err("请选择一个不超过 32 MiB 的非空图片文件。".into());
     }
     if retained.saturating_add(size * 3 + DECODER_OVERHEAD) > MAX_SESSION_BYTES {
-        return Err("图片超出当前会话内存预算。".into());
+        return Err(IMPORT_MEMORY_ERROR.into());
     }
     let mut bytes = Vec::new();
     bytes
@@ -68,40 +74,107 @@ fn open_image_file(path: &Path) -> std::io::Result<File> {
 
 fn import_image(bytes: &[u8], retained: u64) -> Result<CapturedImage, String> {
     let format = image::guess_format(bytes).map_err(|_| "无法识别图片文件格式。")?;
-    if !matches!(
-        format,
-        ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Bmp
-    ) {
-        return Err("支持导入 PNG、JPEG 和 BMP 图片。".into());
+    let file_bytes = bytes.len() as u64;
+    let available = MAX_SESSION_BYTES.saturating_sub(retained);
+    let file_budget = file_bytes.saturating_mul(3);
+    if available < file_budget.saturating_add(DECODER_OVERHEAD) {
+        return Err(IMPORT_MEMORY_ERROR.into());
     }
+    let (decode_format, image_bytes, icon_dimensions) = match format {
+        ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Bmp => {
+            (format, Cow::Borrowed(bytes), None)
+        }
+        ImageFormat::Ico => {
+            let icon = ico::select_icon(bytes)?;
+            let (decode_format, image_bytes) = if icon.payload.starts_with(PNG_SIGNATURE) {
+                // The standalone PNG decoder receives limits before it reads any image metadata.
+                (ImageFormat::Png, Cow::Borrowed(icon.payload))
+            } else {
+                let bitmap_budget = available - file_budget - DECODER_OVERHEAD;
+                (
+                    format,
+                    Cow::Owned(isolated_ico_bitmap(&icon, bitmap_budget)?),
+                )
+            };
+            (decode_format, image_bytes, Some(icon.dimensions))
+        }
+        _ => return Err("支持导入 PNG、JPEG、BMP 和 ICO 图片。".into()),
+    };
+    let wrapper_bytes = match &image_bytes {
+        Cow::Owned(bytes) => bytes.capacity() as u64,
+        Cow::Borrowed(_) => 0,
+    };
+    let input_budget = file_budget.saturating_add(wrapper_bytes);
     let invalid = |_| "图片文件损坏或超出解码限制。".to_string();
-    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    let mut reader = ImageReader::with_format(Cursor::new(image_bytes.as_ref()), decode_format);
     let mut limits = image::Limits::default();
-    limits.max_image_width = Some(64_000_000);
-    limits.max_image_height = Some(64_000_000);
-    let input_budget = (bytes.len() as u64).saturating_mul(3);
-    limits.max_alloc =
-        Some(MAX_SESSION_BYTES.saturating_sub(retained.saturating_add(input_budget)));
+    let [max_width, max_height] = icon_dimensions.unwrap_or([64_000_000; 2]);
+    limits.max_image_width = Some(max_width);
+    limits.max_image_height = Some(max_height);
+    let remaining = available.saturating_sub(input_budget);
+    limits.max_alloc = Some(if let Some([width, height]) = icon_dimensions {
+        remaining
+            .checked_sub(u64::from(width) * u64::from(height) * 16 + DECODER_OVERHEAD)
+            .ok_or(IMPORT_MEMORY_ERROR)?
+    } else {
+        remaining
+    });
     reader.limits(limits);
     let mut decoder = reader.into_decoder().map_err(invalid)?;
     let (width, height) = decoder.dimensions();
+    if let Some(expected) = icon_dimensions {
+        let color = decoder.color_type();
+        let supported_color = color == ColorType::Rgba8
+            || (decode_format == ImageFormat::Png && color == ColorType::Rgb8);
+        if [width, height] != expected || !supported_color {
+            return Err("ICO 图像尺寸或颜色格式无效。".into());
+        }
+    }
     validate_image_size(width, height).map_err(str::to_owned)?;
     // Allow working space for progressive JPEG, 16-bit PNG and RGBA conversion.
     let pixel_budget = u64::from(width) * u64::from(height) * 16;
-    if retained.saturating_add(pixel_budget + input_budget + DECODER_OVERHEAD) > MAX_SESSION_BYTES {
-        return Err("图片超出当前会话内存预算。".into());
+    if available
+        < pixel_budget
+            .saturating_add(input_budget)
+            .saturating_add(DECODER_OVERHEAD)
+    {
+        return Err(IMPORT_MEMORY_ERROR.into());
     }
-    let orientation = decoder.orientation().map_err(invalid)?;
+    let orientation = icon_dimensions
+        .is_none()
+        .then(|| decoder.orientation().map_err(invalid))
+        .transpose()?;
     let mut decoded = DynamicImage::from_decoder(decoder).map_err(invalid)?;
-    decoded.apply_orientation(orientation);
+    drop(image_bytes);
+    if let Some(orientation) = orientation {
+        decoded.apply_orientation(orientation);
+    }
     let rgba = decoded.into_rgba8();
     encode_preview(
         CaptureSource::Desktop,
         rgba.width(),
         rgba.height(),
         rgba.into_raw(),
-        retained + bytes.len() as u64,
+        retained + file_bytes,
     )
+}
+
+fn isolated_ico_bitmap(icon: &ico::IconEntry<'_>, available: u64) -> Result<Vec<u8>, String> {
+    let size = SINGLE_ICO_HEADER_BYTES + icon.payload.len();
+    if size as u64 > available {
+        return Err(IMPORT_MEMORY_ERROR.into());
+    }
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(size)
+        .map_err(|_| "无法分配图片文件缓冲区。")?;
+    // Keep the pinned decoder's DIB alpha mask behavior on just the selected entry.
+    bytes.extend_from_slice(&[0, 0, 1, 0, 1, 0]);
+    bytes.extend_from_slice(icon.directory);
+    bytes[SINGLE_ICO_HEADER_BYTES - 4..]
+        .copy_from_slice(&(SINGLE_ICO_HEADER_BYTES as u32).to_le_bytes());
+    bytes.extend_from_slice(icon.payload);
+    Ok(bytes)
 }
 
 /// Map a clipboard color to an opaque swatch while leaving the clipboard untouched.
@@ -160,6 +233,11 @@ fn parse_rgb(text: &str) -> Option<[u8; 3]> {
 mod tests {
     use std::fs;
 
+    use image::{
+        codecs::ico::{IcoEncoder, IcoFrame},
+        ExtendedColorType,
+    };
+
     use super::*;
     use crate::output::decode_captured_pixels;
 
@@ -172,6 +250,62 @@ mod tests {
         let image = import_image_file(file.path(), 0).unwrap();
         assert_eq!((image.width, image.height), (2, 1));
         assert_eq!(decode_captured_pixels(&image.png, 2, 1).unwrap(), rgba);
+    }
+
+    #[test]
+    fn imports_one_ico_frame_using_the_best_available_entry_and_preserves_alpha() {
+        let rgba = [255, 127, 0, 48, 0, 15, 255, 255];
+        let smaller = IcoFrame::as_png(&[9, 8, 7, 255], 1, 1, ExtendedColorType::Rgba8).unwrap();
+        let larger = IcoFrame::as_png(&rgba, 2, 1, ExtendedColorType::Rgba8).unwrap();
+        let mut input = Vec::new();
+        IcoEncoder::new(&mut input)
+            .encode_images(&[larger, smaller])
+            .unwrap();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        fs::write(file.path(), &input).unwrap();
+
+        let image = import_image_file(file.path(), 0).unwrap();
+        assert_eq!((image.width, image.height), (2, 1));
+        assert_eq!(decode_captured_pixels(&image.png, 2, 1).unwrap(), rgba);
+
+        // Even the unselected image needs to point within the container.
+        input[34..38].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(import_image(&input, 0).is_err());
+    }
+
+    #[test]
+    fn imports_an_ico_bitmap_entry_and_applies_its_alpha_mask() {
+        let mut dib = vec![0; 52];
+        dib[0..4].copy_from_slice(&40_u32.to_le_bytes()); // BITMAPINFOHEADER size
+        dib[4..8].copy_from_slice(&2_u32.to_le_bytes()); // Width
+        dib[8..12].copy_from_slice(&2_u32.to_le_bytes()); // Height including mask
+        dib[12..14].copy_from_slice(&1_u16.to_le_bytes()); // Color planes
+        dib[14..16].copy_from_slice(&32_u16.to_le_bytes()); // Bits per pixel
+        dib[40..48].copy_from_slice(&[0, 0, 255, 255, 255, 0, 0, 255]); // BGRA pixels
+        dib[48] = 0b1000_0000; // First pixel is transparent.
+        let frame = IcoFrame::with_encoded(dib, 2, 1, ExtendedColorType::Rgba8).unwrap();
+        let mut input = Vec::new();
+        IcoEncoder::new(&mut input).encode_images(&[frame]).unwrap();
+
+        let image = import_image(&input, 0).unwrap();
+        assert_eq!((image.width, image.height), (2, 1));
+        assert_eq!(
+            decode_captured_pixels(&image.png, 2, 1).unwrap(),
+            [255, 0, 0, 0, 0, 0, 255, 255]
+        );
+    }
+
+    #[test]
+    fn imports_opaque_png_bundled_in_ico() {
+        let frame = IcoFrame::as_png(&[255, 127, 0], 1, 1, ExtendedColorType::Rgb8).unwrap();
+        let mut input = Vec::new();
+        IcoEncoder::new(&mut input).encode_images(&[frame]).unwrap();
+
+        let image = import_image(&input, 0).unwrap();
+        assert_eq!(
+            decode_captured_pixels(&image.png, 1, 1).unwrap(),
+            [255, 127, 0, 255]
+        );
     }
 
     #[test]
