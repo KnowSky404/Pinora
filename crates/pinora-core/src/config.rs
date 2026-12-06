@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    annotation::{FontStyle, LineStyle},
+    annotation::FontStyle,
     annotation_preferences::{valid_hex_color, AnnotationPreferences},
     ocr::OcrEngineKind,
     output::{save_using, JpegQuality, OutputFormat},
@@ -41,12 +41,20 @@ fn recent_limit() -> u16 {
     DEFAULT_RECENT_LIMIT
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PinBorderLineStyle {
+    #[default]
+    Solid,
+    Dashed,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PinBorder {
     pub width: u8,
     pub color: String,
-    pub line_style: LineStyle,
+    pub line_style: PinBorderLineStyle,
 }
 
 impl Default for PinBorder {
@@ -54,7 +62,7 @@ impl Default for PinBorder {
         Self {
             width: DEFAULT_PIN_BORDER_WIDTH,
             color: border_color(),
-            line_style: LineStyle::default(),
+            line_style: PinBorderLineStyle::default(),
         }
     }
 }
@@ -63,7 +71,7 @@ impl PinBorder {
     fn is_default(&self) -> bool {
         self.width == DEFAULT_PIN_BORDER_WIDTH
             && self.color == DEFAULT_BORDER_COLOR
-            && self.line_style == LineStyle::default()
+            && self.line_style == PinBorderLineStyle::default()
     }
 }
 
@@ -1022,7 +1030,7 @@ mod tests {
         let (mut store, mut settings) = SettingsStore::load(path.clone()).unwrap();
         assert_eq!(settings.pin_border.width, 1);
         assert_eq!(settings.pin_border.color, "#286447");
-        assert_eq!(settings.pin_border.line_style, LineStyle::Solid);
+        assert_eq!(settings.pin_border.line_style, PinBorderLineStyle::Solid);
 
         settings.pin_border.width = 13;
         assert!(settings.validate().is_err());
@@ -1030,16 +1038,46 @@ mod tests {
         settings.pin_border.color = "red".into();
         assert!(settings.validate().is_err());
         settings.pin_border.color = "#123456".into();
-        settings.pin_border.line_style = LineStyle::Dashed;
+        settings.pin_border.line_style = PinBorderLineStyle::Dashed;
         store.save(&settings).unwrap();
-        let (_, saved) = SettingsStore::load(path).unwrap();
+        let (_, saved) = SettingsStore::load(path.clone()).unwrap();
         assert_eq!(saved.pin_border, settings.pin_border);
         assert_eq!(saved.selection_border_width, 7);
         assert_eq!(saved.selection_border_color, "#112233");
 
-        let mut invalid = serde_json::to_value(&saved).unwrap();
-        invalid["pinBorder"]["lineStyle"] = "double".into();
-        assert!(serde_json::from_value::<Settings>(invalid).is_err());
+        let mut style = serde_json::to_value(&saved).unwrap();
+        assert_eq!(style["pinBorder"]["lineStyle"], "dashed");
+        for invalid in ["double", "dotted"] {
+            style["pinBorder"]["lineStyle"] = invalid.into();
+            assert!(serde_json::from_value::<PinBorder>(style["pinBorder"].clone()).is_err());
+            let bytes = serde_json::to_vec(&style).unwrap();
+            fs::write(&path, &bytes).unwrap();
+            assert!(SettingsStore::load_existing(path.clone()).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn dotted_annotation_preferences_can_return_to_the_legacy_solid_format() {
+        use crate::{annotation::LineStyle, annotation_preferences::AnnotationPreferenceUpdate};
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("annotation-preferences.json");
+        fs::write(&path, br#"{"shape":"pencil","lineWidth":9}"#).unwrap();
+        let (mut store, mut preferences) = AnnotationPreferencesStore::load(path.clone()).unwrap();
+        preferences.apply(AnnotationPreferenceUpdate::LineStyle(LineStyle::Dotted));
+        store.save(&preferences).unwrap();
+        let (_, saved) = AnnotationPreferencesStore::load(path.clone()).unwrap();
+        assert_eq!(saved, preferences);
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["lineStyle"], "dotted");
+
+        preferences.apply(AnnotationPreferenceUpdate::LineStyle(LineStyle::Solid));
+        store.save(&preferences).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert!(json.get("lineStyle").is_none());
+        assert_eq!(json["shape"], "pencil");
+        assert_eq!(json["lineWidth"], 9);
     }
 
     #[test]

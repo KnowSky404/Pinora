@@ -178,6 +178,7 @@ export function AnnotationStyleControls({
           >
             <option value="solid">实线</option>
             <option value="dashed">虚线</option>
+            <option value="dotted">点线</option>
           </select>
         </label>
       )}

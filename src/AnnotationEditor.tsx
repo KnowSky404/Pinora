@@ -493,9 +493,7 @@ export const AnnotationEditor = forwardRef<
       end: point,
       color,
       lineWidth: style.lineWidth ?? lineWidth,
-      ...(acceptsLineStyle(tool) && lineStyle === "dashed"
-        ? { lineStyle }
-        : {}),
+      ...(acceptsLineStyle(tool) && lineStyle !== "solid" ? { lineStyle } : {}),
       fontFamily,
       fontSize: style.fontSize ?? fontSize,
       text: "",

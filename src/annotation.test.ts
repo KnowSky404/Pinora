@@ -493,6 +493,48 @@ it.each(["line", "arrow", "rectangle", "ellipse"] as const)(
   },
 );
 
+it.each(["pencil", "polyline", "line"] as const)(
+  "strokes the dotted %s path once with rounded dots and restores the canvas state",
+  (tool) => {
+    const context = {
+      canvas: { width: 20, height: 10 },
+      lineCap: "butt",
+      save: vi.fn(),
+      restore: vi.fn(),
+      setLineDash: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+    };
+    const middle = { x: 4, y: 3 };
+    drawAnnotation(context as unknown as CanvasRenderingContext2D, {
+      ...rectangle,
+      tool,
+      lineStyle: "dotted",
+      ...(tool !== "line" && {
+        points: [rectangle.start, middle, rectangle.end],
+      }),
+    });
+    expect(context.lineCap).toBe("round");
+    expect(context.setLineDash).toHaveBeenCalledExactlyOnceWith([0.06, 6]);
+    expect(context.moveTo).toHaveBeenCalledExactlyOnceWith(2, 1);
+    expect(context.lineTo.mock.calls).toEqual(
+      tool === "line"
+        ? [[8, 5]]
+        : [
+            [4, 3],
+            [8, 5],
+          ],
+    );
+    expect(context.stroke).toHaveBeenCalledOnce();
+    expect(context.restore).toHaveBeenCalledOnce();
+    expect(context.stroke.mock.invocationCallOrder[0]).toBeLessThan(
+      context.restore.mock.invocationCallOrder[0],
+    );
+  },
+);
+
 it("masks both redaction effects to an ellipse and never paints an outline into output", () => {
   for (const tool of ["mosaic", "blur"] as const) {
     const original = new Uint8ClampedArray(8 * 6 * 4);
