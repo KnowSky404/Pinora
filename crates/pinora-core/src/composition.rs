@@ -72,6 +72,27 @@ pub fn plan(
     end: [i64; 2],
     reserved_bytes: u64,
 ) -> Result<CompositionPlan, &'static str> {
+    let (plan, input_bytes) = plan_geometry(screens, start, end)?;
+    let total = input_bytes
+        .checked_add(pixels(plan.width, plan.height)? * 4)
+        .and_then(|bytes| bytes.checked_add(reserved_bytes))
+        .and_then(|bytes| {
+            bytes.checked_add(
+                (screens.len() as u64).checked_mul(std::mem::size_of::<usize>() as u64)?,
+            )
+        })
+        .ok_or("Capture memory budget exceeded")?;
+    if total > MAX_SESSION_BYTES {
+        return Err("Capture memory budget exceeded");
+    }
+    Ok(plan)
+}
+
+fn plan_geometry(
+    screens: &[SnapshotSize],
+    start: [i64; 2],
+    end: [i64; 2],
+) -> Result<(CompositionPlan, u64), &'static str> {
     let first = screens.first().ok_or("No display snapshots")?;
     let mut desktop = bounds(&first.display);
     let mut input_bytes = 0_u64;
@@ -153,27 +174,18 @@ pub fn plan(
     }) {
         return Err("Selection contains no display pixels");
     }
-    let total = input_bytes
-        .checked_add(pixels(width, height)? * 4)
-        .and_then(|bytes| bytes.checked_add(reserved_bytes))
-        .and_then(|bytes| {
-            bytes.checked_add(
-                (screens.len() as u64).checked_mul(std::mem::size_of::<usize>() as u64)?,
-            )
-        })
-        .ok_or("Capture memory budget exceeded")?;
-    if total > MAX_SESSION_BYTES {
-        return Err("Capture memory budget exceeded");
-    }
-    Ok(CompositionPlan {
-        left: selection[0],
-        top: selection[1],
-        right: selection[2],
-        bottom: selection[3],
-        width,
-        height,
-        scale,
-    })
+    Ok((
+        CompositionPlan {
+            left: selection[0],
+            top: selection[1],
+            right: selection[2],
+            bottom: selection[3],
+            width,
+            height,
+            scale,
+        },
+        input_bytes,
+    ))
 }
 
 pub fn compose(
@@ -270,6 +282,38 @@ pub fn compose_desktop(
     )
 }
 
+fn snapshot_size(display: &Display, snapshot: &Snapshot) -> Result<SnapshotSize, &'static str> {
+    if display.id != snapshot.display_id {
+        return Err("Snapshot does not match its display");
+    }
+    Ok(SnapshotSize {
+        display: display.clone(),
+        width: snapshot.width,
+        height: snapshot.height,
+    })
+}
+
+/// Match a screenshot's placement and raster size for a blank canvas. The canvas encoder
+/// enforces its own pixel and memory limits after the caller releases the source frames.
+pub fn plan_blank_selection(
+    displays: &[Display],
+    snapshots: &[Snapshot],
+    start: [i64; 2],
+    end: [i64; 2],
+) -> Result<CompositionPlan, &'static str> {
+    if displays.is_empty() || displays.len() != snapshots.len() {
+        return Err("Snapshot count does not match its layout");
+    }
+    let mut screens = Vec::new();
+    screens
+        .try_reserve_exact(displays.len())
+        .map_err(|_| "Could not allocate display metadata")?;
+    for (display, snapshot) in displays.iter().zip(snapshots) {
+        screens.push(snapshot_size(display, snapshot)?);
+    }
+    plan_geometry(&screens, start, end).map(|(plan, _)| plan)
+}
+
 /// Compose an area from the same frozen snapshots used by the selection UI.
 pub fn compose_snapshots(
     displays: &[Display],
@@ -299,14 +343,7 @@ pub fn compose_snapshots(
         .and_then(|bytes| reserved_bytes.checked_add(bytes))
         .ok_or("Capture memory budget exceeded")?;
     for (display, snapshot) in displays.iter().zip(snapshots) {
-        if display.id != snapshot.display_id {
-            return Err("Snapshot does not match its display");
-        }
-        screens.push(SnapshotSize {
-            display: display.clone(),
-            width: snapshot.width,
-            height: snapshot.height,
-        });
+        screens.push(snapshot_size(display, &snapshot)?);
         frames.push(snapshot.rgba);
     }
     compose(&screens, &frames, start, end, metadata)
@@ -506,5 +543,44 @@ mod tests {
         let (plan, image) = compose_snapshots(&displays, snapshots, [2, 1], [-1, 0], 0).unwrap();
         assert_eq!((plan.left, plan.width, plan.height), (-1, 3, 1));
         assert_eq!(image, [255, 0, 0, 255, 0, 0, 0, 0, 0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn selected_whiteboards_match_mixed_scale_screenshots_without_copying_pixels() {
+        use crate::output::{decode_captured_pixels, encode_whiteboard};
+
+        let displays = [
+            size(1, -2, 2, 1, [4, 2], CoordinateSpace::LogicalPoints).display,
+            size(2, 1, 2, 1, [2, 1], CoordinateSpace::LogicalPoints).display,
+        ];
+        let snapshots = vec![
+            Snapshot {
+                display_id: 1,
+                width: 4,
+                height: 2,
+                rgba: [255, 0, 0, 255].repeat(8),
+            },
+            Snapshot {
+                display_id: 2,
+                width: 2,
+                height: 1,
+                rgba: [0, 255, 0, 255].repeat(2),
+            },
+        ];
+        assert!(plan_blank_selection(&displays, &snapshots, [0, 0], [1, 1]).is_err());
+        let board = plan_blank_selection(&displays, &snapshots, [2, 1], [-1, 0]).unwrap();
+        let (screenshot, _) = compose_snapshots(&displays, snapshots, [-1, 0], [2, 1], 0).unwrap();
+        assert_eq!(board, screenshot);
+        assert_eq!(
+            (board.left, board.top, board.width, board.height),
+            (-1, 0, 6, 2)
+        );
+        for (transparent, channel) in [(false, 255), (true, 0)] {
+            let image = encode_whiteboard(board.width, board.height, transparent, 0).unwrap();
+            assert_eq!(
+                decode_captured_pixels(&image.png, image.width, image.height).unwrap(),
+                [channel; 48],
+            );
+        }
     }
 }

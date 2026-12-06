@@ -29,8 +29,8 @@ use pinora_core::{
         capture_snapshots_checked, same_display_layout, verify_display_layout, CaptureSource,
         CapturedImage, Display,
     },
-    composition::compose_snapshots,
-    output::{encode_capture_png, encode_preview_png},
+    composition::{compose_snapshots, plan_blank_selection},
+    output::{encode_capture_png, encode_preview_png, encode_whiteboard},
     selection::{CaptureAction, Rect, SelectionBroker},
     window::PreviewWindow,
 };
@@ -356,9 +356,22 @@ async fn run_capture_region(
         diagnostics::record("capture.selection.finished");
         let area = &mut chosen.selection;
         let scrolling = area.action == Some(CaptureAction::Scroll);
-        let action = area.action.filter(|_| !scrolling);
+        let whiteboard = match area.action {
+            Some(CaptureAction::Whiteboard) => Some(false),
+            Some(CaptureAction::TransparentWhiteboard) => Some(true),
+            _ => None,
+        };
+        let action = if whiteboard.is_some() {
+            Some(CaptureAction::Pencil)
+        } else {
+            area.action.filter(|_| !scrolling)
+        };
         let open_editor = scrolling || action.is_some();
-        let (bounds, width, height, rgba, reserved) = if scrolling {
+        enum SelectionPixels {
+            Captured(Vec<u8>),
+            Whiteboard { transparent: bool },
+        }
+        let (bounds, width, height, pixels, reserved) = if scrolling {
             let bounds = Rect {
                 x: area.start.x.min(area.end.x),
                 y: area.start.y.min(area.end.y),
@@ -377,7 +390,7 @@ async fn run_capture_region(
                 None,
                 image.width(),
                 image.height(),
-                image.into_rgba(),
+                SelectionPixels::Captured(image.into_rgba()),
                 reserved,
             )
         } else {
@@ -385,13 +398,16 @@ async fn run_capture_region(
             let reserved = retained
                 .checked_add(background_bytes)
                 .ok_or("Capture memory budget exceeded")?;
-            let (plan, rgba) = compose_snapshots(
-                &displays,
-                snapshots,
-                [area.start.x, area.start.y],
-                [area.end.x, area.end.y],
-                reserved,
-            )?;
+            let start = [area.start.x, area.start.y];
+            let end = [area.end.x, area.end.y];
+            let (plan, pixels) = if let Some(transparent) = whiteboard {
+                let plan = plan_blank_selection(&displays, &snapshots, start, end)?;
+                drop(snapshots);
+                (plan, SelectionPixels::Whiteboard { transparent })
+            } else {
+                let (plan, rgba) = compose_snapshots(&displays, snapshots, start, end, reserved)?;
+                (plan, SelectionPixels::Captured(rgba))
+            };
             let bounds = Rect {
                 x: plan.left,
                 y: plan.top,
@@ -401,7 +417,7 @@ async fn run_capture_region(
                     .map_err(|_| "Invalid capture height")?,
             };
             verify_display_layout(&platform::NativeCapture, &displays, session_token)?;
-            (Some(bounds), plan.width, plan.height, rgba, reserved)
+            (Some(bounds), plan.width, plan.height, pixels, reserved)
         };
         diagnostics::record("capture.result.composed");
         let updates = std::mem::take(&mut area.annotation_updates);
@@ -427,21 +443,31 @@ async fn run_capture_region(
                 warning,
             })
         };
-        let copy_on_complete = !open_editor && settings::copy_on_complete(&app)?;
-        let encoding_reserved = reserved
-            .checked_add(rgba.capacity().saturating_sub(rgba.len()) as u64)
-            .ok_or("Capture memory budget exceeded")?;
-        let png = if open_editor {
-            encode_preview_png(&rgba, width, height, encoding_reserved)?
-        } else {
-            encode_capture_png(&rgba, width, height, encoding_reserved)?
-        };
-        let clipboard_pixels = copy_on_complete.then_some(rgba);
-        let image = CapturedImage {
-            source: CaptureSource::Region,
-            width,
-            height,
-            png,
+        let (image, clipboard_pixels) = match pixels {
+            SelectionPixels::Whiteboard { transparent } => (
+                encode_whiteboard(width, height, transparent, reserved)?,
+                None,
+            ),
+            SelectionPixels::Captured(rgba) => {
+                let copy_on_complete = !open_editor && settings::copy_on_complete(&app)?;
+                let encoding_reserved = reserved
+                    .checked_add(rgba.capacity().saturating_sub(rgba.len()) as u64)
+                    .ok_or("Capture memory budget exceeded")?;
+                let png = if open_editor {
+                    encode_preview_png(&rgba, width, height, encoding_reserved)?
+                } else {
+                    encode_capture_png(&rgba, width, height, encoding_reserved)?
+                };
+                (
+                    CapturedImage {
+                        source: CaptureSource::Region,
+                        width,
+                        height,
+                        png,
+                    },
+                    copy_on_complete.then_some(rgba),
+                )
+            }
         };
         if reserved.saturating_add(image.png.capacity() as u64)
             > pinora_core::composition::MAX_SESSION_BYTES
@@ -487,7 +513,7 @@ async fn run_capture_region(
                 return Err(error);
             }
         };
-        if let Some(bounds) = bounds {
+        if let Some(bounds) = bounds.filter(|_| whiteboard.is_none()) {
             if let Ok(mut previous) = capture_state.previous_region.lock() {
                 *previous = Some(PreviousRegion {
                     session_token,
@@ -555,7 +581,11 @@ async fn run_capture_region(
         if let Some(warning) = preference_warning {
             let _ = app.emit_to("main", "pinora://window-error", warning);
         }
-        recent::captured(&app, image);
+        if whiteboard.is_some() {
+            recent::cleared(&app);
+        } else {
+            recent::captured(&app, image);
+        }
         if scroll_only {
             let _ = app.emit_to("main", "pinora://preview-edited", ());
         }
