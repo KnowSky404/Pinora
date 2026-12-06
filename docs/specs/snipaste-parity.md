@@ -98,6 +98,7 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 - 贴图设置中的「裁剪区域」可框选当前显示图像，确认后以选区源像素生成新贴图。裁剪使用当前方向、滤镜与标注合成图，保留选区内的透明度。原贴图继续保留原始图像和可编辑标注。Esc 取消，生成失败可保留选区重试。原窗裁剪和仅改变缩略显示范围分别跟踪。 [Pinora #57](https://github.com/KnowSky404/Pinora/pull/57) · [Snipaste 专业版图像裁剪](https://github.com/Snipaste/feedback/wiki/PRO#paste-1)
 - 贴图设置中的「取色」定位当前合成图的源像素。点击图面或按 `C` 复制该点的 HEX 或 RGB，按 `Shift` 切换格式，Esc 退出。取色使用当前标注、旋转、镜像与滤镜后的 RGB 值，跳过图像以外的留白。窗口透明度和背景外观只影响显示。[Snipaste 贴图取色](https://github.com/Snipaste/feedback/wiki/Getting-Started#paste) · [Snipaste 通用快捷键](https://github.com/Snipaste/feedback/wiki/Key-Bindings#common)
 - 从剪贴板中将 HEX 或 RGB 色值贴出后，可在「贴图设置」编辑色卡的源颜色。新颜色在同一张贴图内生效，继续使用当前的几何、镜像、旋转和滤镜。原有标注重新合成在新底色上，保留编辑和撤销记录。复制与文件保存采用更新后的合成图。普通位图、图片文件和裁剪结果仍使用图片编辑入口。 [Snipaste 专业版可编辑色卡](https://github.com/Snipaste/feedback/wiki/PRO#paste)
+- 色卡设置显示最后一次应用的源颜色的 RGB、HSV 和 HSI。色调以度显示，饱和度、亮度和强度按百分比显示，至多保留一位小数。灰度的色调与饱和度显示为 0。只读读数可选中后用系统快捷键复制文本，图面上的普通复制继续使用当前贴图。 [Snipaste 色卡的 HSV 和 HSI](https://github.com/Snipaste/feedback/wiki/Changelog#v1105)
 - 指针位于活动贴图的图像上时，按住 `Alt`（macOS 为 `Option`）可临时放大指针像素及其周围的像素。在「取色」模式内也可使用。放大图跟随贴图方向、滤镜和当前合成标注，中心格对应已定位的源像素。松开 `Alt`、移出图像或失去焦点时隐藏。在放大镜可见时按 `C` 可复制中心像素的色值，采用现有原生像素读取与复制流程。临时放大镜以 HEX 复制，「取色」模式可选择 HEX 或 RGB。 [Snipaste 贴图放大镜](https://github.com/Snipaste/feedback/wiki/Getting-Started#the-magnifier-1)
 - 「贴图设置」的背景模式对当前贴图即时生效。深色与浅色棋盘格只在图像区域内显示。打开或收起操作栏时保留该贴图的选择。背景属于贴图视图，复制、保存和识别使用图像与标注的合成结果。待对齐项包括完全透明的像素不接收点击的原生透明模式、透明区域仍可点击的伪透明模式。 [Pinora #41](https://github.com/KnowSky404/Pinora/pull/41) · [Snipaste 专业版的贴图背景模式](https://github.com/Snipaste/feedback/wiki/PRO#a-new-features)
 - 主窗口可保存新贴图的默认背景，选项为透明外观、深色棋盘格和浅色棋盘格。设置重新载入后使用已保存的值。恢复默认并保存后，以及读取缺少此项的旧设置时，新贴图默认使用透明外观。已打开的贴图分别保有各自的背景模式。 [Pinora #42](https://github.com/KnowSky404/Pinora/pull/42)
@@ -124,6 +125,7 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 - 贴图裁剪验收覆盖缩放、方向、留白边界及正反向拖绘，验证裁剪 PNG 的尺寸和 RGBA。退出裁剪、越界坐标、内存预算、贴图数量上限及失败重试均回归原贴图与标注。
 - 贴图取色验证半透明像素 RGB、旋转及镜像、边缘和留白位置、HEX/RGB、失败重试与按键重复；退出取色后回归 Ctrl/⌘+C 的常规图片复制。
 - 色卡编辑验收 HEX/RGB 剪贴板来源、相同尺寸普通图片、合法与非法值、变换及滤镜、已有标注与撤销、同一贴图重新载入界面和失败重试。比对底色、相对底色合成的标注以及复制与保存的像素。
+- 色卡读数核对红绿蓝、灰度和各色调象限，并验证滤镜及试填期间的已应用源颜色、改色后的刷新、窄工具栏、只读字段复制和回车焦点。
 - 贴图取色放大镜验证 Alt 键释放、窗口失焦、图像边界、缩小窗口、旋转镜像后的 9×9 像素、合成标注、色值复制及原有图片快捷键。
 - 点线覆盖截图和贴图中的新建标注、已有对象改线型、撤销与重做，以及预览与 PNG 中的圆点间距和边界。
 - 验证反向箭头的端点、自由笔刷、区域选择、`Shift` 等宽高约束，以及撤销与重做。用半透明图核对区域擦除的边缘与原图透明度，并比对预览和导出的 PNG。

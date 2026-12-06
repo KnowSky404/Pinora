@@ -1,0 +1,55 @@
+import { expect, it } from "vitest";
+import { colorCardHex, colorCardReadouts } from "./colorCard";
+
+it("formats the exact source RGB bytes and a padded uppercase HEX value", () => {
+  expect(colorCardReadouts([0, 10, 255]).rgb).toBe("rgb(0, 10, 255)");
+  expect(colorCardHex([0, 10, 255])).toBe("#000AFF");
+});
+
+it.each([
+  [[0, 0, 0], "0° · 0% · 0%"],
+  [[128, 128, 128], "0° · 0% · 50.2%"],
+  [[255, 255, 255], "0° · 0% · 100%"],
+] as const)(
+  "uses zero hue and saturation for achromatic %j",
+  (rgb, expected) => {
+    expect(colorCardReadouts(rgb)).toMatchObject({
+      hsv: expected,
+      hsi: expected,
+    });
+  },
+);
+
+it.each([
+  [[17, 12, 252], "241.3° · 95.2% · 98.8%", "241° · 87.2% · 36.7%"],
+  [[191, 240, 171], "102.6° · 28.8% · 94.1%", "103.6° · 14.8% · 78.7%"],
+  [[84, 107, 49], "83.8° · 54.2% · 42%", "83.2° · 38.8% · 31.4%"],
+] as const)("rounds exact decimal midpoints upward for %j", (rgb, hsv, hsi) => {
+  expect(colorCardReadouts(rgb)).toMatchObject({ hsv, hsi });
+});
+
+it.each([
+  [[255, 0, 0], 0, 33.3],
+  [[255, 255, 0], 60, 66.7],
+  [[0, 255, 0], 120, 33.3],
+  [[0, 255, 255], 180, 66.7],
+  [[0, 0, 255], 240, 33.3],
+  [[255, 0, 255], 300, 66.7],
+] as const)("formats the fully saturated hue for %j", (rgb, hue, intensity) => {
+  expect(colorCardReadouts(rgb)).toMatchObject({
+    hsv: `${hue}° · 100% · 100%`,
+    hsi: `${hue}° · 100% · ${intensity}%`,
+  });
+});
+
+it.each([
+  [[200, 51, 19], "10.6° · 90.5% · 78.4%", "9.5° · 78.9% · 35.3%"],
+  [[12, 150, 82], "150.4° · 92% · 58.8%", "150.5° · 85.2% · 31.9%"],
+  [[12, 51, 255], "230.4° · 95.3% · 100%", "231.4° · 88.7% · 41.6%"],
+  [[255, 0, 1], "359.8° · 100% · 100%", "359.8° · 100% · 33.5%"],
+] as const)(
+  "computes separate HSV and HSI coordinates for %j",
+  (rgb, hsv, hsi) => {
+    expect(colorCardReadouts(rgb)).toMatchObject({ hsv, hsi });
+  },
+);
