@@ -111,15 +111,27 @@ export const DEFAULT_MAGNIFICATION: Magnification = 2;
 const MAX_HISTORY = 100;
 const HIGHLIGHT_ALPHA = 0.35;
 
+type RotatableShape = "rectangle" | "roundedRectangle" | "ellipse";
+
+function isRotatableShape(tool: AnnotationTool): tool is RotatableShape {
+  return (
+    tool === "rectangle" || tool === "roundedRectangle" || tool === "ellipse"
+  );
+}
+
+export function supportsRotation(
+  tool: AnnotationTool,
+): tool is "text" | RotatableShape {
+  return tool === "text" || isRotatableShape(tool);
+}
+
 export function acceptsLineStyle(tool: AnnotationTool) {
   return (
     tool === "line" ||
     tool === "arrow" ||
     tool === "reverseArrow" ||
     tool === "doubleArrow" ||
-    tool === "rectangle" ||
-    tool === "roundedRectangle" ||
-    tool === "ellipse" ||
+    isRotatableShape(tool) ||
     tool === "pencil" ||
     tool === "polyline"
   );
@@ -364,12 +376,32 @@ export function stepDescriptionLayout(
   };
 }
 
-function rotateAround(point: ImagePoint, pivot: ImagePoint, degrees: number) {
+export function annotationRotationPivot(annotation: Annotation): ImagePoint {
+  const { tool, start, end } = annotation;
+  return tool === "text"
+    ? start
+    : {
+        x: (start.x + end.x) / 2,
+        y: (start.y + end.y) / 2,
+      };
+}
+
+function rotationComponents(degrees: number) {
   const angle = (degrees * Math.PI) / 180;
   // Keep axis-aligned quarter turns exact for edge hit tests and dragging.
   const quarterTurn = degrees % 90 === 0;
-  const sine = quarterTurn ? Math.round(Math.sin(angle)) : Math.sin(angle);
-  const cosine = quarterTurn ? Math.round(Math.cos(angle)) : Math.cos(angle);
+  const sine = Math.sin(angle);
+  const cosine = Math.cos(angle);
+  return quarterTurn
+    ? { sine: Math.round(sine), cosine: Math.round(cosine) }
+    : { sine, cosine };
+}
+
+function rotateAround(
+  point: ImagePoint,
+  pivot: ImagePoint,
+  { sine, cosine }: ReturnType<typeof rotationComponents>,
+) {
   const x = point.x - pivot.x;
   const y = point.y - pivot.y;
   return {
@@ -378,7 +410,7 @@ function rotateAround(point: ImagePoint, pivot: ImagePoint, degrees: number) {
   };
 }
 
-export function annotationBounds(
+export function unrotatedAnnotationBounds(
   annotation: Annotation,
   context?: CanvasRenderingContext2D,
 ) {
@@ -401,26 +433,7 @@ export function annotationBounds(
         Math.max(number.y + number.height, textY + description.height) - y,
     };
   }
-  if (annotation.tool === "text") {
-    const bounds = textBounds(annotation, context);
-    const { rotation, start } = annotation;
-    if (!rotation) return bounds;
-    const { x, y, width, height } = bounds;
-    const corners = [
-      { x, y },
-      { x: x + width, y },
-      { x, y: y + height },
-      { x: x + width, y: y + height },
-    ].map((point) => rotateAround(point, start, rotation));
-    const minX = Math.min(...corners.map((point) => point.x));
-    const minY = Math.min(...corners.map((point) => point.y));
-    return {
-      x: minX,
-      y: minY,
-      width: Math.max(...corners.map((point) => point.x)) - minX,
-      height: Math.max(...corners.map((point) => point.y)) - minY,
-    };
-  }
+  if (annotation.tool === "text") return textBounds(annotation, context);
   if (annotation.points?.length) {
     const { points } = annotation;
     const x = Math.min(...points.map((point) => point.x));
@@ -438,6 +451,46 @@ export function annotationBounds(
     y: Math.min(annotation.start.y, annotation.end.y),
     width: Math.abs(annotation.end.x - annotation.start.x),
     height: Math.abs(annotation.end.y - annotation.start.y),
+  };
+}
+
+function roundedRectangleRadius(width: number, height: number) {
+  return Math.min(24, Math.min(width, height) / 5);
+}
+
+export function annotationBounds(
+  annotation: Annotation,
+  context?: CanvasRenderingContext2D,
+) {
+  const bounds = unrotatedAnnotationBounds(annotation, context);
+  const { tool, rotation } = annotation;
+  if (!rotation || !supportsRotation(tool)) return bounds;
+  const { x, y, width, height } = bounds;
+  const halfWidth = width / 2;
+  const halfHeight = height / 2;
+  const components = rotationComponents(rotation);
+  const center = rotateAround(
+    { x: x + halfWidth, y: y + halfHeight },
+    annotationRotationPivot(annotation),
+    components,
+  );
+  const cosine = Math.abs(components.cosine);
+  const sine = Math.abs(components.sine);
+  const radius =
+    tool === "roundedRectangle" ? roundedRectangleRadius(width, height) : 0;
+  const extentX =
+    tool === "ellipse"
+      ? Math.hypot(halfWidth * cosine, halfHeight * sine)
+      : (halfWidth - radius) * cosine + (halfHeight - radius) * sine + radius;
+  const extentY =
+    tool === "ellipse"
+      ? Math.hypot(halfWidth * sine, halfHeight * cosine)
+      : (halfWidth - radius) * sine + (halfHeight - radius) * cosine + radius;
+  return {
+    x: center.x - extentX,
+    y: center.y - extentY,
+    width: extentX * 2,
+    height: extentY * 2,
   };
 }
 
@@ -488,36 +541,57 @@ export function hitAnnotation(
         return index;
       continue;
     }
-    const rotation = annotation.tool === "text" ? annotation.rotation : 0;
-    const bounds = rotation
-      ? textBounds(annotation, context)
-      : annotationBounds(annotation, context);
-    if (
-      annotation.tool === "magnify" ||
-      (supportsBrushShape(annotation.tool) &&
-        annotation.maskShape === "ellipse")
-    ) {
-      const radiusX = bounds.width / 2;
-      const radiusY = bounds.height / 2;
-      const dx = point.x - bounds.x - radiusX;
-      const dy = point.y - bounds.y - radiusY;
-      const padding = annotation.tool === "magnify" ? 0 : tolerance;
-      if (radiusX + padding <= 0 || radiusY + padding <= 0) continue;
+    const { tool } = annotation;
+    const rotation = supportsRotation(tool) ? annotation.rotation : 0;
+    const bounds = unrotatedAnnotationBounds(annotation, context);
+    const hitPoint = rotation
+      ? rotateAround(
+          point,
+          annotationRotationPivot(annotation),
+          rotationComponents(-rotation),
+        )
+      : point;
+    const padding =
+      rotation && isRotatableShape(tool)
+        ? Math.max(tolerance, annotation.lineWidth / 2)
+        : tolerance;
+    const radiusX = bounds.width / 2;
+    const radiusY = bounds.height / 2;
+    const dx = hitPoint.x - bounds.x - radiusX;
+    const dy = hitPoint.y - bounds.y - radiusY;
+    if (rotation && tool === "roundedRectangle") {
+      const radius = roundedRectangleRadius(bounds.width, bounds.height);
       if (
-        (dx / (radiusX + padding)) ** 2 + (dy / (radiusY + padding)) ** 2 <=
+        Math.hypot(
+          Math.max(0, Math.abs(dx) - radiusX + radius),
+          Math.max(0, Math.abs(dy) - radiusY + radius),
+        ) <=
+        radius + padding
+      )
+        return index;
+      continue;
+    }
+    if (
+      tool === "magnify" ||
+      (rotation && tool === "ellipse" && radiusX > 0 && radiusY > 0) ||
+      (supportsBrushShape(tool) && annotation.maskShape === "ellipse")
+    ) {
+      const ellipsePadding = tool === "magnify" ? 0 : padding;
+      if (radiusX + ellipsePadding <= 0 || radiusY + ellipsePadding <= 0)
+        continue;
+      if (
+        (dx / (radiusX + ellipsePadding)) ** 2 +
+          (dy / (radiusY + ellipsePadding)) ** 2 <=
         1
       )
         return index;
       continue;
     }
-    const hitPoint = rotation
-      ? rotateAround(point, annotation.start, -rotation)
-      : point;
     if (
-      hitPoint.x >= bounds.x - tolerance &&
-      hitPoint.x <= bounds.x + bounds.width + tolerance &&
-      hitPoint.y >= bounds.y - tolerance &&
-      hitPoint.y <= bounds.y + bounds.height + tolerance
+      hitPoint.x >= bounds.x - padding &&
+      hitPoint.x <= bounds.x + bounds.width + padding &&
+      hitPoint.y >= bounds.y - padding &&
+      hitPoint.y <= bounds.y + bounds.height + padding
     )
       return index;
   }
@@ -535,14 +609,21 @@ export function moveAnnotation(
     annotation.tool === "step"
       ? stepNumberBounds(annotation, context)
       : annotationBounds(annotation, context);
-  const dx = Math.max(
-    Math.min(0, -bounds.x),
-    Math.min(Math.max(0, width - bounds.x - bounds.width), delta.x),
-  );
-  const dy = Math.max(
-    Math.min(0, -bounds.y),
-    Math.min(Math.max(0, height - bounds.y - bounds.height), delta.y),
-  );
+  let minX = -bounds.x;
+  let minY = -bounds.y;
+  let maxX = width - bounds.x - bounds.width;
+  let maxY = height - bounds.y - bounds.height;
+  if (annotation.rotation && isRotatableShape(annotation.tool)) {
+    const stroke = annotation.lineWidth / 2;
+    const { start, end } = annotation;
+    // The rotated outline and the serialized source endpoints both need to fit.
+    minX = Math.max(minX + stroke, -start.x, -end.x);
+    minY = Math.max(minY + stroke, -start.y, -end.y);
+    maxX = Math.min(maxX - stroke, width - start.x, width - end.x);
+    maxY = Math.min(maxY - stroke, height - start.y, height - end.y);
+  }
+  const dx = Math.max(Math.min(0, minX), Math.min(Math.max(0, maxX), delta.x));
+  const dy = Math.max(Math.min(0, minY), Math.min(Math.max(0, maxY), delta.y));
   const translate = ({ x, y }: ImagePoint) => ({ x: x + dx, y: y + dy });
   return {
     ...annotation,
@@ -893,16 +974,82 @@ function drawArrowHead(
   context.fill();
 }
 
+function rotateCanvas(
+  context: CanvasRenderingContext2D,
+  pivot: ImagePoint,
+  rotation: number,
+) {
+  context.translate(pivot.x, pivot.y);
+  context.rotate((rotation * Math.PI) / 180);
+  context.translate(-pivot.x, -pivot.y);
+}
+
+function applyAnnotationStyle(
+  context: CanvasRenderingContext2D,
+  annotation: Annotation,
+) {
+  context.strokeStyle = annotation.color;
+  context.fillStyle = annotation.color;
+  context.lineWidth = annotation.lineWidth;
+  context.lineCap = "round";
+  context.lineJoin = "round";
+  if (acceptsLineStyle(annotation.tool))
+    setStrokePattern(context, annotation.lineStyle, annotation.lineWidth);
+}
+
+function drawShape(
+  context: CanvasRenderingContext2D,
+  annotation: Annotation,
+  { x, y, width, height }: ReturnType<typeof unrotatedAnnotationBounds>,
+) {
+  context.save();
+  try {
+    if (annotation.rotation)
+      rotateCanvas(
+        context,
+        annotationRotationPivot(annotation),
+        annotation.rotation,
+      );
+    applyAnnotationStyle(context, annotation);
+    if (annotation.tool === "rectangle") {
+      context.strokeRect(x, y, width, height);
+    } else if (annotation.tool === "roundedRectangle") {
+      if (width <= 0 || height <= 0) return;
+      const right = x + width;
+      const bottom = y + height;
+      const radius = roundedRectangleRadius(width, height);
+      context.beginPath();
+      context.moveTo(x + radius, y);
+      context.arcTo(right, y, right, bottom, radius);
+      context.arcTo(right, bottom, x, bottom, radius);
+      context.arcTo(x, bottom, x, y, radius);
+      context.arcTo(x, y, right, y, radius);
+      context.closePath();
+      context.stroke();
+    } else {
+      context.beginPath();
+      context.ellipse(
+        x + width / 2,
+        y + height / 2,
+        width / 2,
+        height / 2,
+        0,
+        0,
+        Math.PI * 2,
+      );
+      context.stroke();
+    }
+  } finally {
+    context.restore();
+  }
+}
+
 function drawText(context: CanvasRenderingContext2D, annotation: Annotation) {
   const { start, rotation, color, text, fontSize, textAppearance } = annotation;
   const { background, outline } = textAppearance ?? {};
   context.save();
   try {
-    if (rotation) {
-      context.translate(start.x, start.y);
-      context.rotate((rotation * Math.PI) / 180);
-      context.translate(-start.x, -start.y);
-    }
+    if (rotation) rotateCanvas(context, start, rotation);
     context.font = annotationFont(annotation);
     context.textBaseline = "top";
     context.fillStyle = color;
@@ -962,6 +1109,13 @@ export function drawAnnotation(
     context.canvas.height - top,
     Math.ceil(Math.max(start.y, end.y)) - top,
   );
+  if (isRotatableShape(tool)) {
+    const bounds = annotation.rotation
+      ? unrotatedAnnotationBounds(annotation)
+      : { x: left, y: top, width, height };
+    drawShape(context, annotation, bounds);
+    return;
+  }
   if (tool === "mosaic" || tool === "blur") {
     if (width <= 0 || height <= 0) return;
     if (tool === "blur" && width * height * 4 > 64 * 1024 * 1024)
@@ -995,13 +1149,7 @@ export function drawAnnotation(
     return;
   }
   context.save();
-  context.strokeStyle = annotation.color;
-  context.fillStyle = annotation.color;
-  context.lineWidth = annotation.lineWidth;
-  context.lineCap = "round";
-  context.lineJoin = "round";
-  if (acceptsLineStyle(tool))
-    setStrokePattern(context, annotation.lineStyle, annotation.lineWidth);
+  applyAnnotationStyle(context, annotation);
   if (tool === "step") {
     context.font = annotationFont(annotation);
     context.textAlign = "center";
@@ -1041,34 +1189,6 @@ export function drawAnnotation(
         );
       }
     }
-  } else if (tool === "rectangle") {
-    context.strokeRect(left, top, width, height);
-  } else if (tool === "roundedRectangle") {
-    if (width > 0 && height > 0) {
-      const right = left + width;
-      const bottom = top + height;
-      const radius = Math.min(24, Math.min(width, height) / 5);
-      context.beginPath();
-      context.moveTo(left + radius, top);
-      context.arcTo(right, top, right, bottom, radius);
-      context.arcTo(right, bottom, left, bottom, radius);
-      context.arcTo(left, bottom, left, top, radius);
-      context.arcTo(left, top, right, top, radius);
-      context.closePath();
-      context.stroke();
-    }
-  } else if (tool === "ellipse") {
-    context.beginPath();
-    context.ellipse(
-      left + width / 2,
-      top + height / 2,
-      width / 2,
-      height / 2,
-      0,
-      0,
-      Math.PI * 2,
-    );
-    context.stroke();
   } else {
     const angle = Math.atan2(end.y - start.y, end.x - start.x);
     const length = Math.hypot(end.x - start.x, end.y - start.y);

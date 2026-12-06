@@ -140,6 +140,22 @@ export function AnnotationStyleControls({
             : { shapeColor: value },
     );
   };
+  const rotationInput = rotation !== undefined && (
+    <label
+      className="annotation-rotation"
+      title="旋转角度（度）。输入 0 恢复原方向"
+    >
+      <AnnotationNumberInput
+        label="旋转角度"
+        value={rotation}
+        min={-180}
+        max={180}
+        disabled={disabled}
+        onChange={(value) => onChange({ rotation: value })}
+      />
+      <span aria-hidden="true">°</span>
+    </label>
+  );
   return (
     <div className="annotation-settings">
       {!eraser && (
@@ -186,6 +202,7 @@ export function AnnotationStyleControls({
           </select>
         </label>
       )}
+      {menu === "shape" && rotationInput}
       {(menu === "text" || step) && (
         <>
           <label title="字体">
@@ -322,22 +339,7 @@ export function AnnotationStyleControls({
               </label>
             </>
           )}
-          {rotation !== undefined && (
-            <label
-              className="annotation-rotation"
-              title="旋转角度（度）。输入 0 恢复原方向"
-            >
-              <AnnotationNumberInput
-                label="旋转角度"
-                value={rotation}
-                min={-180}
-                max={180}
-                disabled={disabled}
-                onChange={(value) => onChange({ rotation: value })}
-              />
-              <span aria-hidden="true">°</span>
-            </label>
-          )}
+          {rotationInput}
         </div>
       )}
       {children}
