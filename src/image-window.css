@@ -73,7 +73,7 @@ body:has(.image-window) {
   inset: 0;
   pointer-events: none;
 }
-.pin-crop-overlay {
+:is(.pin-crop-overlay, .pin-color-overlay) {
   position: absolute;
   z-index: 1;
   overflow: hidden;
@@ -81,7 +81,7 @@ body:has(.image-window) {
   touch-action: none;
   user-select: none;
 }
-.pin-crop-overlay:focus-visible {
+:is(.pin-crop-overlay, .pin-color-overlay):focus-visible {
   outline: 1px solid var(--toolbar-accent);
   outline-offset: -1px;
 }
@@ -373,6 +373,7 @@ button.pin-thumbnail-restore:focus-visible {
 .annotation-controls,
 .pin-settings,
 .pin-crop-controls,
+.pin-color-controls,
 .image-feedback.has-feedback {
   width: 100%;
   min-width: 0;
@@ -388,11 +389,15 @@ button.pin-thumbnail-restore:focus-visible {
 }
 .annotation-controls,
 .pin-settings,
-.pin-crop-controls {
+.pin-crop-controls,
+.pin-color-controls {
   box-shadow: var(--toolbar-shadow);
 }
 .pin-crop-controls,
-.pin-crop-actions {
+.pin-crop-actions,
+.pin-color-controls,
+.pin-color-reading,
+.pin-color-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -400,7 +405,7 @@ button.pin-thumbnail-restore:focus-visible {
   min-width: 0;
   max-width: 100%;
 }
-.pin-crop-controls {
+:is(.pin-crop-controls, .pin-color-controls) {
   min-height: 0;
   max-height: 100%;
   overflow: auto;
@@ -408,19 +413,28 @@ button.pin-thumbnail-restore:focus-visible {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.pin-crop-actions > button {
+.pin-color-actions > label {
+  max-width: 100%;
+}
+.pin-crop-actions > button,
+.pin-color-actions :is(button, select) {
   max-width: 100%;
   min-height: 26px;
   padding: 2px 6px;
   border-radius: 6px;
   scroll-margin: 4px;
 }
-.pin-crop-actions > button:focus-visible {
+.pin-crop-actions > button:focus-visible,
+.pin-color-actions :is(button, select):focus-visible {
   outline-width: 2px;
   outline-offset: -2px;
 }
-.pin-crop-actions > button.primary:focus-visible {
+:is(.pin-crop-actions, .pin-color-actions) > button.primary:focus-visible {
   outline-color: #fff;
+}
+.pin-color-error {
+  flex-basis: 100%;
+  color: #9a2828;
 }
 .annotation-controls {
   position: relative;
@@ -501,17 +515,32 @@ button.pin-thumbnail-restore:focus-visible {
   width: 24px;
 }
 .image-options
-  :is(.annotation-settings-host, .pin-settings, .pin-crop-controls) {
+  :is(
+    .annotation-settings-host,
+    .pin-settings,
+    .pin-crop-controls,
+    .pin-color-controls
+  ) {
   width: max-content;
   max-width: 100%;
   align-self: center;
 }
 .image-options[data-orientation="vertical"]
-  :is(.annotation-settings-host, .pin-settings, .pin-crop-controls) {
+  :is(
+    .annotation-settings-host,
+    .pin-settings,
+    .pin-crop-controls,
+    .pin-color-controls
+  ) {
   align-self: flex-start;
 }
 .image-options[data-orientation="vertical"][data-placement="left"]
-  :is(.annotation-settings-host, .pin-settings, .pin-crop-controls) {
+  :is(
+    .annotation-settings-host,
+    .pin-settings,
+    .pin-crop-controls,
+    .pin-color-controls
+  ) {
   align-self: flex-end;
 }
 .image-options[data-orientation="vertical"]
@@ -637,15 +666,19 @@ button.annotation-color-trigger {
   background: var(--toolbar-selected, #e4f2e9);
   border-color: var(--toolbar-accent, #286447);
 }
-.annotation-color-swatch {
+.annotation-color-swatch,
+.pin-color-swatch {
   width: 14px;
   height: 14px;
   border: 1px solid rgb(20 40 30 / 26%);
   border-radius: 50%;
   forced-color-adjust: none;
 }
+.pin-color-swatch {
+  flex: none;
+}
 @media (forced-colors: active) {
-  .annotation-color-swatch {
+  :is(.annotation-color-swatch, .pin-color-swatch) {
     border-color: CanvasText;
   }
 }

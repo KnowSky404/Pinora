@@ -19,6 +19,22 @@ pub enum ImageTransform {
     ToggleInvert,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ColorTextFormat {
+    Hex,
+    Rgb,
+}
+
+impl ColorTextFormat {
+    pub fn format(self, [red, green, blue]: [u8; 3]) -> String {
+        match self {
+            Self::Hex => format!("#{red:02X}{green:02X}{blue:02X}"),
+            Self::Rgb => format!("rgb({red}, {green}, {blue})"),
+        }
+    }
+}
+
 /// An optional horizontal mirror followed by clockwise quarter-turns.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -176,6 +192,22 @@ pub fn crop_captured_image(
     }
     drop(original);
     encode_preview(image.source, region.width, region.height, cropped, retained)
+}
+
+/// Read image-local stored RGB, including the color of transparent pixels.
+/// `retained` includes the source PNG and other allocations held by the caller.
+pub fn sample_captured_rgb(
+    image: &CapturedImage,
+    x: u32,
+    y: u32,
+    retained: u64,
+) -> Result<[u8; 3], String> {
+    if x >= image.width || y >= image.height {
+        return Err("取色坐标必须位于贴图内。".into());
+    }
+    let rgba = decode_captured_pixels_reserved(&image.png, image.width, image.height, retained)?;
+    let index = (y as usize * image.width as usize + x as usize) * 4;
+    Ok([rgba[index], rgba[index + 1], rgba[index + 2]])
 }
 
 #[cfg(test)]
@@ -389,5 +421,85 @@ mod tests {
             crop_captured_image(&image, pixel, 0).err().unwrap(),
             "Image is empty or exceeds 64 megapixels"
         );
+    }
+
+    #[test]
+    fn samples_exact_stored_rgb_from_current_rotated_and_filtered_raster() {
+        let source = vec![
+            3, 4, 5, 255, 6, 7, 8, 128, 9, 10, 11, 255, 12, 13, 14, 1, 15, 16, 17, 0, 18, 19, 20,
+            255,
+        ];
+        let image = encode_preview(CaptureSource::Region, 2, 3, source.clone(), 0).unwrap();
+        let image_retained = image.png.capacity() as u64;
+        assert_eq!(
+            sample_captured_rgb(&image, 0, 2, image_retained).unwrap(),
+            [15, 16, 17]
+        );
+        let current = ImageAppearance::default()
+            .transformed(RotateClockwise)
+            .transformed(ToggleInvert)
+            .apply(&image, image_retained)
+            .unwrap();
+        let retained = image_retained + current.png.capacity() as u64;
+        assert_eq!([current.width, current.height], [3, 2]);
+        assert_eq!(
+            sample_captured_rgb(&current, 0, 0, retained).unwrap(),
+            [240, 239, 238]
+        );
+        assert_eq!(
+            sample_captured_rgb(&current, 1, 1, retained).unwrap(),
+            [243, 242, 241]
+        );
+        assert_eq!(
+            sample_captured_rgb(&current, 2, 1, retained).unwrap(),
+            [249, 248, 247]
+        );
+        assert_eq!(
+            decode_captured_pixels_reserved(&image.png, 2, 3, retained).unwrap(),
+            source
+        );
+    }
+
+    #[test]
+    fn sampling_rejects_outside_coordinates_before_decode_and_checks_decode_budget() {
+        let mut image = CapturedImage {
+            source: CaptureSource::Region,
+            width: 2,
+            height: 3,
+            png: vec![1, 2, 3],
+        };
+        for [x, y] in [[2, 0], [0, 3], [u32::MAX, u32::MAX]] {
+            assert_eq!(
+                sample_captured_rgb(&image, x, y, 0).unwrap_err(),
+                "取色坐标必须位于贴图内。"
+            );
+        }
+        assert!(sample_captured_rgb(&image, 0, 0, 0).is_err());
+        assert_eq!(
+            sample_captured_rgb(&image, 0, 0, MAX_SESSION_BYTES).unwrap_err(),
+            "Capture memory budget exceeded"
+        );
+        image.width = 0;
+        assert_eq!(
+            sample_captured_rgb(&image, 0, 0, 0).unwrap_err(),
+            "取色坐标必须位于贴图内。"
+        );
+    }
+
+    #[test]
+    fn color_text_formats_keep_existing_clipboard_strings_and_wire_values() {
+        for (format, wire, expected) in [
+            (ColorTextFormat::Hex, "hex", "#00ABFF"),
+            (ColorTextFormat::Rgb, "rgb", "rgb(0, 171, 255)"),
+        ] {
+            let encoded = serde_json::json!(wire);
+            assert_eq!(serde_json::to_value(format).unwrap(), encoded);
+            assert_eq!(
+                serde_json::from_value::<ColorTextFormat>(encoded).unwrap(),
+                format
+            );
+            assert_eq!(format.format([0, 171, 255]), expected);
+        }
+        assert!(serde_json::from_value::<ColorTextFormat>(serde_json::json!("hsl")).is_err());
     }
 }

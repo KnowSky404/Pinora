@@ -41,6 +41,7 @@ import {
   type SelectionBorder,
 } from "./contracts";
 import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
+import type { ColorFormat } from "./SelectionMagnifier";
 import { saveTimestamp } from "./output";
 import { UploadResultDetails, type UploadResult } from "./UploadResultWindow";
 import { revealToolbarControl, scrollToolbarStrip } from "./scrollToolbarStrip";
@@ -82,6 +83,13 @@ type PinCropState = {
   imageId: string;
   area?: PinCropRect;
   dragging?: boolean;
+  error?: string;
+};
+type PinColorState = {
+  imageId: string;
+  format: ColorFormat;
+  point?: ImagePoint;
+  copied?: { point: ImagePoint; value: string };
   error?: string;
 };
 const maximumPinZoom = 800;
@@ -311,8 +319,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const isThumbnail = pinned && image?.thumbnail === true;
   const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
   const [pinCrop, setPinCrop] = useState<PinCropState>();
+  const [pinColor, setPinColor] = useState<PinColorState>();
   const [cropFrame, setCropFrame] = useState<PinCropRect>();
   const cropOverlay = useRef<HTMLDivElement>(null);
+  const colorOverlay = useRef<HTMLDivElement>(null);
+  const pickerShiftTap = useRef(false);
   const cropGesture = useRef<{
     pointerId: number;
     start: ImagePoint;
@@ -350,7 +361,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [imageId, setImageId] = useState<string | null>(null);
   const crop = pinCrop?.imageId === imageId ? pinCrop : undefined;
   const cropActive = crop !== undefined;
-  const toolbarBusy = operationBusy || scrollCapturePending || cropActive;
+  const picker = pinColor?.imageId === imageId ? pinColor : undefined;
+  const colorActive = picker !== undefined;
+  const pinModeActive = cropActive || colorActive;
+  const toolbarBusy = operationBusy || scrollCapturePending || pinModeActive;
   const [failedReady, setFailedReady] = useState<{ imageId: string | null }>();
   const [recent, setRecent] = useState<RecentFeedback>();
   const working = useRef(false);
@@ -745,10 +759,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     }
     function wheel(event: WheelEvent) {
       if (!Number.isFinite(event.deltaY) || event.deltaY === 0) return;
-      if (cropActive) {
+      if (pinModeActive) {
         if (
           (event.target as HTMLElement).closest(
-            ".pin-crop-overlay, .image-surface",
+            ".pin-crop-overlay, .pin-color-overlay, .image-surface",
           )
         )
           event.preventDefault();
@@ -805,12 +819,12 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       clearTimeout(hideTimer);
       element?.removeEventListener("wheel", wheel);
     };
-  }, [pinned, annotationOpen, cropActive]);
+  }, [pinned, annotationOpen, pinModeActive]);
 
   const turned = (image?.orientation?.quarterTurns ?? 0) % 2 === 1;
   const imageWidth = turned ? image?.height : image?.width;
   const imageHeight = turned ? image?.width : image?.height;
-  const cropViewport = useCallback(() => {
+  const pinImageViewport = useCallback(() => {
     if (!imageWidth || !imageHeight || !picture.current) return;
     return containedPinImage(
       picture.current.getBoundingClientRect(),
@@ -819,7 +833,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     );
   }, [imageWidth, imageHeight]);
   const refreshCropFrame = useCallback(
-    (viewport = cropViewport()) => {
+    (viewport = pinImageViewport()) => {
       const overlay = cropOverlay.current?.getBoundingClientRect();
       if (!viewport || !overlay || overlay.width <= 0 || overlay.height <= 0)
         return;
@@ -830,7 +844,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         height: viewport.height / overlay.height,
       });
     },
-    [cropViewport],
+    [pinImageViewport],
   );
   useLayoutEffect(() => {
     if (!cropActive || !cropOverlay.current) return;
@@ -850,6 +864,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       window.removeEventListener("resize", refresh);
     };
   }, [cropActive, refreshCropFrame]);
+  useLayoutEffect(() => {
+    if (!colorActive) return;
+    colorOverlay.current?.focus({ preventScroll: true });
+    return () => {
+      pickerShiftTap.current = false;
+    };
+  }, [colorActive]);
   const loadedImageId = image?.imageId;
   useEffect(() => {
     if (!pinned || !imageWidth || !imageHeight) return;
@@ -1161,6 +1182,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           if (!pinned) setPreparing(true);
           setThumbnailError("");
           setPinCrop(undefined);
+          setPinColor(undefined);
           cropGesture.current = undefined;
           setHandoff(false);
           setTextToolsOpen(false);
@@ -1225,6 +1247,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           setImage(undefined);
           setThumbnailError("");
           setPinCrop(undefined);
+          setPinColor(undefined);
           cropGesture.current = undefined;
           setTextToolsOpen(false);
           setUploadFallback(null);
@@ -1499,7 +1522,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     );
   }
 
-  function openCrop() {
+  function openPinSelection(start: (sourceId: string) => void) {
     if (!pinned || !imageId || preparing || inputLocked || working.current)
       return;
     void run(async () => {
@@ -1508,12 +1531,99 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         await settleWheelZoom.current?.();
         if (!mounted.current || currentId.current !== imageId) return;
         dragOrigin.current = null;
-        setCropFrame(undefined);
-        setPinCrop({ imageId });
+        start(imageId);
       } finally {
         pinResizeInFlight.current = false;
       }
     });
+  }
+
+  function openCrop() {
+    openPinSelection((imageId) => {
+      setCropFrame(undefined);
+      setPinCrop({ imageId });
+    });
+  }
+
+  function openColorPicker() {
+    openPinSelection((imageId) => setPinColor({ imageId, format: "hex" }));
+  }
+
+  function exitColorPicker() {
+    setPinColor(undefined);
+    surface.current?.focus({ preventScroll: true });
+  }
+
+  function updatePicker(change: Omit<Partial<PinColorState>, "imageId">) {
+    setPinColor((current) => current && { ...current, ...change });
+  }
+
+  function setPickerFormat(format: ColorFormat) {
+    if (working.current) return;
+    updatePicker({ format, copied: undefined, error: undefined });
+  }
+
+  function pinColorPixel(event: { clientX: number; clientY: number }) {
+    const viewport = pinImageViewport();
+    if (
+      !viewport ||
+      !imageWidth ||
+      !imageHeight ||
+      !(
+        event.clientX >= viewport.x &&
+        event.clientX < viewport.x + viewport.width &&
+        event.clientY >= viewport.y &&
+        event.clientY < viewport.y + viewport.height
+      )
+    )
+      return;
+    return {
+      x: Math.min(
+        imageWidth - 1,
+        Math.floor(
+          ((event.clientX - viewport.x) * imageWidth) / viewport.width,
+        ),
+      ),
+      y: Math.min(
+        imageHeight - 1,
+        Math.floor(
+          ((event.clientY - viewport.y) * imageHeight) / viewport.height,
+        ),
+      ),
+    };
+  }
+
+  function updateColorPoint(point?: ImagePoint) {
+    setPinColor((current) => {
+      if (
+        !current ||
+        (current.point?.x === point?.x && current.point?.y === point?.y)
+      )
+        return current;
+      return { ...current, point };
+    });
+  }
+
+  function copyPinColor(point: ImagePoint | undefined = picker?.point) {
+    if (!picker || !point || inputLocked || working.current) return;
+    const { imageId: sourceId, format } = picker;
+    updatePicker({ error: undefined });
+    void run(
+      async () => {
+        await flushAnnotations();
+        if (!mounted.current || currentId.current !== sourceId) return;
+        const value = await invoke<string>("copy_preview", {
+          imageId: sourceId,
+          colorSample: { ...point, format },
+        });
+        if (mounted.current && currentId.current === sourceId)
+          updatePicker({ copied: { point, value } });
+      },
+      (error) => {
+        if (mounted.current && currentId.current === sourceId)
+          updatePicker({ error });
+      },
+    );
   }
 
   function updateCrop(change: Omit<Partial<PinCropState>, "imageId">) {
@@ -1551,7 +1661,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     );
   }
 
-  function sourceCropPoint(
+  function orientedPinPoint(
     event: { clientX: number; clientY: number },
     viewport: PinCropRect,
   ): ImagePoint {
@@ -1607,13 +1717,15 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         } as CSSProperties
       }
       aria-label={
-        cropActive
-          ? "裁剪贴图，拖动框选，Enter 创建新贴图，Esc 取消"
-          : pinned
-            ? isThumbnail
-              ? "缩略贴图，拖动移动，滚轮缩放，双击恢复贴图尺寸，Esc 关闭，右键打开操作栏"
-              : "贴图，拖动移动，滚轮缩放，Shift+双击缩略显示，双击空白或 Esc 关闭，右键打开操作栏，双击标注编辑"
-            : "截图操作"
+        colorActive
+          ? "贴图取色，点击或按 C 复制颜色，Shift 切换格式，Esc 退出"
+          : cropActive
+            ? "裁剪贴图，拖动框选，Enter 创建新贴图，Esc 取消"
+            : pinned
+              ? isThumbnail
+                ? "缩略贴图，拖动移动，滚轮缩放，双击恢复贴图尺寸，Esc 关闭，右键打开操作栏"
+                : "贴图，拖动移动，滚轮缩放，Shift+双击缩略显示，双击空白或 Esc 关闭，右键打开操作栏，双击标注编辑"
+              : "截图操作"
       }
       aria-busy={inputLocked}
       inert={inputLocked}
@@ -1624,7 +1736,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           event.stopPropagation();
           return;
         }
-        if (cropActive) return;
+        if (pinModeActive) {
+          pickerShiftTap.current = false;
+          return;
+        }
         const target = event.target as Element;
         if (target.closest(".annotation-primary")) setPinSettingsOpen(false);
         if (!target.closest(".text-tools-trigger, .text-tools-panel"))
@@ -1632,6 +1747,30 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }}
       onKeyDown={(event) => {
         if (inputLocked || event.defaultPrevented) return;
+        if (picker) {
+          const plain = !event.altKey && !event.ctrlKey && !event.metaKey;
+          if (event.key !== "Shift" || !plain) pickerShiftTap.current = false;
+          if (
+            event.nativeEvent.isComposing ||
+            event.nativeEvent.keyCode === 229
+          )
+            return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            if (!working.current && !event.repeat) exitColorPicker();
+          } else if (plain && event.key === "Shift") {
+            if (!event.repeat && !working.current)
+              pickerShiftTap.current = true;
+          } else if (
+            plain &&
+            !event.shiftKey &&
+            event.key.toLowerCase() === "c"
+          ) {
+            event.preventDefault();
+            if (!event.repeat) copyPinColor();
+          }
+          return;
+        }
         if (cropActive) {
           if (
             event.nativeEvent.isComposing ||
@@ -1727,8 +1866,28 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           });
         }
       }}
+      onKeyUp={(event) => {
+        if (event.key !== "Shift") return;
+        const tap = pickerShiftTap.current;
+        pickerShiftTap.current = false;
+        if (
+          tap &&
+          picker &&
+          !inputLocked &&
+          !working.current &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.nativeEvent.isComposing
+        )
+          setPickerFormat(picker.format === "hex" ? "rgb" : "hex");
+      }}
+      onBlur={(event) => {
+        if (picker && !event.currentTarget.contains(event.relatedTarget))
+          pickerShiftTap.current = false;
+      }}
       onDoubleClickCapture={(event) => {
-        if (cropActive) {
+        if (pinModeActive) {
           event.preventDefault();
           event.stopPropagation();
           return;
@@ -1752,7 +1911,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }}
       onContextMenu={(event) => {
         event.preventDefault();
-        if (pinned && !handoff && !cropActive)
+        if (pinned && !handoff && !pinModeActive)
           void run(async () => {
             const open = !annotationOpen;
             if (!open) await flushAnnotations();
@@ -1781,7 +1940,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           if (
             event.button === 0 &&
             !inputLocked &&
-            !cropActive &&
+            !pinModeActive &&
             !working.current &&
             image &&
             (pinned || shownImage.current?.imageId === image.imageId)
@@ -1879,7 +2038,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               onPreferencesChange={saveAnnotationPreferences}
               onRequestOpen={pinned ? () => setPinToolbar(true) : undefined}
               open={annotationOpen}
-              busy={busy || cropActive || (isThumbnail && !annotationOpen)}
+              busy={busy || pinModeActive || (isThumbnail && !annotationOpen)}
               toolbarDisabled={toolbarBusy}
             />
           )}
@@ -1913,7 +2072,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           onPointerDown={(event) => {
             if (event.button !== 0 || working.current || cropGesture.current)
               return;
-            const viewport = cropViewport();
+            const viewport = pinImageViewport();
             if (
               !viewport ||
               event.clientX < viewport.x ||
@@ -1926,7 +2085,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             event.currentTarget.focus({ preventScroll: true });
             cropGesture.current = {
               pointerId: event.pointerId,
-              start: sourceCropPoint(event, viewport),
+              start: orientedPinPoint(event, viewport),
               previous: crop.area,
             };
             event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -1936,22 +2095,25 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           onPointerMove={(event) => {
             const gesture = cropGesture.current;
             if (!gesture || gesture.pointerId !== event.pointerId) return;
-            const viewport = cropViewport();
+            const viewport = pinImageViewport();
             if (viewport)
               updateCrop({
                 area: pinCropSelection(
                   gesture.start,
-                  sourceCropPoint(event, viewport),
+                  orientedPinPoint(event, viewport),
                 ),
               });
           }}
           onPointerUp={(event) => {
             const gesture = cropGesture.current;
             if (!gesture || gesture.pointerId !== event.pointerId) return;
-            const viewport = cropViewport();
+            const viewport = pinImageViewport();
             const area =
               viewport &&
-              pinCropSelection(gesture.start, sourceCropPoint(event, viewport));
+              pinCropSelection(
+                gesture.start,
+                orientedPinPoint(event, viewport),
+              );
             cropGesture.current = undefined;
             if (event.currentTarget.hasPointerCapture?.(event.pointerId))
               event.currentTarget.releasePointerCapture(event.pointerId);
@@ -1971,6 +2133,30 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           )}
         </div>
       )}
+      {picker && (
+        <div
+          ref={colorOverlay}
+          className="pin-color-overlay"
+          tabIndex={0}
+          role="group"
+          aria-label="贴图取色区域"
+          style={
+            layoutStyle(
+              image?.layout,
+              image?.layout?.image,
+              image?.physicalPixels,
+              pixelRatio,
+            ) ?? { inset: 0 }
+          }
+          onPointerMove={(event) => updateColorPoint(pinColorPixel(event))}
+          onPointerLeave={() => updateColorPoint(undefined)}
+          onClick={(event) => {
+            const point = pinColorPixel(event);
+            updateColorPoint(point);
+            if (point) copyPinColor(point);
+          }}
+        />
+      )}
       {isThumbnail && !annotationOpen && (
         <IconButton
           label="恢复贴图尺寸"
@@ -1985,7 +2171,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         <>
           <div
             className={`image-controls ${image?.layout?.vertical ? "vertical" : "horizontal"}`}
-            inert={cropActive}
+            inert={pinModeActive}
             data-side={
               image?.layout?.vertical
                 ? image.layout.toolbar[0] < image.layout.image[0]
@@ -2112,7 +2298,66 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 </div>
               </div>
             )}
-            {pinned && pinSettingsOpen && !crop && (
+            {picker && (
+              <div
+                className="pin-color-controls"
+                role="group"
+                aria-label="贴图取色操作"
+                onWheel={scrollToolbarStrip}
+                onFocus={revealToolbarControl}
+              >
+                <div className="pin-color-reading">
+                  <span>
+                    {picker.point
+                      ? `像素 ${picker.point.x}, ${picker.point.y}`
+                      : "指向图像像素，点击或按 C 复制颜色。"}
+                  </span>
+                  {picker.copied && (
+                    <output>
+                      <span
+                        className="pin-color-swatch"
+                        style={{ backgroundColor: picker.copied.value }}
+                        aria-hidden="true"
+                      />
+                      已复制 {picker.copied.value}（{picker.copied.point.x},{" "}
+                      {picker.copied.point.y}）
+                    </output>
+                  )}
+                </div>
+                {picker.error && (
+                  <span className="pin-color-error error" role="alert">
+                    {picker.error}
+                  </span>
+                )}
+                <div className="pin-color-actions">
+                  <label>
+                    格式
+                    <select
+                      aria-label="取色格式"
+                      aria-keyshortcuts="Shift"
+                      value={picker.format}
+                      disabled={busy}
+                      onChange={(event) =>
+                        setPickerFormat(
+                          event.currentTarget.value === "rgb" ? "rgb" : "hex",
+                        )
+                      }
+                    >
+                      <option value="hex">HEX</option>
+                      <option value="rgb">RGB</option>
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={exitColorPicker}
+                  >
+                    退出取色
+                  </button>
+                </div>
+              </div>
+            )}
+            {pinned && pinSettingsOpen && !pinModeActive && (
               <div
                 className="pin-settings"
                 role="group"
@@ -2199,6 +2444,14 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                   onClick={openCrop}
                 >
                   裁剪区域
+                </button>
+                <button
+                  type="button"
+                  className="pin-transform"
+                  disabled={busy || !imageId || preparing}
+                  onClick={openColorPicker}
+                >
+                  取色
                 </button>
                 <button
                   type="button"
