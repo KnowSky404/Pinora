@@ -515,6 +515,38 @@ function distanceToSegment(
   return Math.hypot(point.x - start.x - t * dx, point.y - start.y - t * dy);
 }
 
+function hitsEllipse(
+  dx: number,
+  dy: number,
+  radiusX: number,
+  radiusY: number,
+  padding: number,
+) {
+  const x = Math.abs(dx);
+  const y = Math.abs(dy);
+  if (x > radiusX + padding || y > radiusY + padding) return false;
+  if ((x / radiusX) ** 2 + (y / radiusY) ** 2 <= 1) return true;
+
+  // Project the outside point onto the ellipse. The normalized length
+  // decreases monotonically with the projection parameter.
+  const squaredX = radiusX ** 2;
+  const squaredY = radiusY ** 2;
+  const weightedX = radiusX * x;
+  const weightedY = radiusY * y;
+  let low = 0;
+  let high = Math.hypot(weightedX, weightedY);
+  for (let iteration = 0; iteration < 48; iteration++) {
+    const t = (low + high) / 2;
+    if (Math.hypot(weightedX / (squaredX + t), weightedY / (squaredY + t)) > 1)
+      low = t;
+    else high = t;
+  }
+  const t = (low + high) / 2;
+  return (
+    Math.hypot((x * t) / (squaredX + t), (y * t) / (squaredY + t)) <= padding
+  );
+}
+
 export function hitAnnotation(
   operations: Annotation[],
   point: ImagePoint,
@@ -571,9 +603,12 @@ export function hitAnnotation(
         return index;
       continue;
     }
+    if (rotation && tool === "ellipse" && radiusX > 0 && radiusY > 0) {
+      if (hitsEllipse(dx, dy, radiusX, radiusY, padding)) return index;
+      continue;
+    }
     if (
       tool === "magnify" ||
-      (rotation && tool === "ellipse" && radiusX > 0 && radiusY > 0) ||
       (supportsBrushShape(tool) && annotation.maskShape === "ellipse")
     ) {
       const ellipsePadding = tool === "magnify" ? 0 : padding;
