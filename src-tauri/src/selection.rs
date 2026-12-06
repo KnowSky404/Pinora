@@ -821,6 +821,7 @@ fn choose_history(
         }
         frozen.retained = crate::image_window::retained_bytes(app)?;
 
+        let mut replay_ready = false;
         let replay = (|| {
             let (info, bytes) = frozen.prepare_history(app, live.desktop, index)?;
             if broker.was_closed_since(close_generation) {
@@ -831,7 +832,9 @@ fn choose_history(
             history.verify_available(app)?;
             choose(app, broker, info, bytes, Some(close_generation), || {
                 frozen.verify_live(app)?;
-                history.verify_available(app)
+                history.verify_available(app)?;
+                replay_ready = true;
+                Ok(())
             })
         })();
         let navigation = match replay {
@@ -847,6 +850,8 @@ fn choose_history(
             }
             Ok(Some(_)) => break true,
             Err(_) if broker.was_closed_since(close_generation) => return Ok((None, 0)),
+            // A shown replay can lose focus when the user switches apps. Do not steal it back.
+            Err(error) if replay_ready => return Err(error),
             Err(_) => {
                 // Discard only this session's reference to a replay that could not be presented.
                 if index < frozen.history.len() {

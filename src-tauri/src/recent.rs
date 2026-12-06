@@ -1633,8 +1633,37 @@ mod tests {
         recent::{RecentEntry, RecentStore, RecentTicket},
         selection::Rect,
     };
-    use std::sync::{atomic::Ordering, Arc, Mutex};
-    use std::time::{Duration, Instant};
+    use std::path::PathBuf;
+    use std::sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    };
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    struct ReplayTestDirectory(PathBuf);
+
+    impl ReplayTestDirectory {
+        fn new() -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "pinora-replay-{}-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos(),
+                NEXT.fetch_add(1, Ordering::Relaxed),
+            ));
+            std::fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for ReplayTestDirectory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
 
     fn image() -> Arc<CapturedImage> {
         Arc::new(CapturedImage {
@@ -1700,9 +1729,8 @@ mod tests {
 
     #[test]
     fn archive_replays_are_scope_and_layout_bound_and_newest_first() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store =
-            RecentStore::open(dir.path().join("recent"), dir.path().join("recent.lock")).unwrap();
+        let dir = ReplayTestDirectory::new();
+        let mut store = RecentStore::open(dir.0.join("recent"), dir.0.join("recent.lock")).unwrap();
         let mut view = View::default();
         let mut image = region_pixels();
         let first = replay_metadata(3, 7);
@@ -1757,7 +1785,7 @@ mod tests {
 
         let old_directory = store.directory().to_path_buf();
         let entries = store.list().unwrap();
-        let target = dir.path().join("migrated");
+        let target = dir.0.join("migrated");
         assert!(store
             .migrate(target.clone(), |_| Err("settings changed".into()))
             .is_err());
@@ -1773,9 +1801,8 @@ mod tests {
 
     #[test]
     fn archive_replay_load_checks_budget_digest_and_current_entries() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store =
-            RecentStore::open(dir.path().join("recent"), dir.path().join("recent.lock")).unwrap();
+        let dir = ReplayTestDirectory::new();
+        let mut store = RecentStore::open(dir.0.join("recent"), dir.0.join("recent.lock")).unwrap();
         let mut view = View::default();
         let image = region_pixels();
         let first = replay_metadata(1, 7);
