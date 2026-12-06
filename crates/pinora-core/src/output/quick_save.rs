@@ -12,6 +12,8 @@ use super::{
 
 const FOLDER: &str = "Pinora";
 const MAX_NAMES: usize = 1000;
+const MAX_EXPANDED_DIRECTORY_BYTES: usize = 128 * 1024;
+const INVALID_VARIABLE_NAME: &str = "快速保存路径模板中的环境变量名称无效。";
 
 enum DirectoryPart<'a> {
     Literal(&'a str),
@@ -51,12 +53,14 @@ fn visit_directory_pattern(
                 .split_once('}')
                 .ok_or("快速保存路径模板中的 ${} 变量未闭合。")?
         } else {
+            if !rest.as_bytes().first().copied().is_some_and(variable_start) {
+                return Err(INVALID_VARIABLE_NAME.into());
+            }
             let length = rest.bytes().take_while(|&byte| variable_byte(byte)).count();
             rest.split_at(length)
         };
-        let mut bytes = name.bytes();
-        if !bytes.next().is_some_and(variable_start) || !bytes.all(variable_byte) {
-            return Err("快速保存路径模板中的环境变量名称无效。".into());
+        if name.is_empty() || name.contains('=') {
+            return Err(INVALID_VARIABLE_NAME.into());
         }
         visit(DirectoryPart::Variable(name))?;
         rest = after_variable;
@@ -69,30 +73,40 @@ pub fn validate_quick_save_directory_pattern(pattern: &str) -> Result<(), String
     visit_directory_pattern(pattern, |_| Ok(()))
 }
 
+fn append_directory_part(expanded: &mut String, part: &str) -> Result<(), String> {
+    if expanded
+        .len()
+        .checked_add(part.len())
+        .is_none_or(|length| length > MAX_EXPANDED_DIRECTORY_BYTES)
+    {
+        return Err("展开后的快速保存路径过长。".into());
+    }
+    expanded.push_str(part);
+    Ok(())
+}
+
 /// Expand only the named variables; their values are inserted verbatim.
 pub fn expand_quick_save_directory_pattern(
     pattern: &str,
     mut lookup: impl FnMut(&str) -> Option<OsString>,
 ) -> Result<PathBuf, String> {
     let mut expanded = String::new();
-    visit_directory_pattern(pattern, |part| {
-        match part {
-            DirectoryPart::Literal(literal) => expanded.push_str(literal),
-            DirectoryPart::Variable(name) => {
-                let value = lookup(name).ok_or_else(|| format!("未设置环境变量 {name}。"))?;
-                let value = value
-                    .into_string()
-                    .map_err(|_| format!("环境变量 {name} 不是有效的 Unicode 文本。"))?;
-                if value.is_empty() {
-                    return Err(format!("环境变量 {name} 的值为空。"));
-                }
-                if value.contains('\0') {
-                    return Err(format!("环境变量 {name} 的值包含空字符。"));
-                }
-                expanded.push_str(&value);
+    visit_directory_pattern(pattern, |part| match part {
+        DirectoryPart::Literal(literal) => append_directory_part(&mut expanded, literal),
+        DirectoryPart::Variable(name) => {
+            let shown_name = name.escape_debug();
+            let value = lookup(name).ok_or_else(|| format!("未设置环境变量 {shown_name}。"))?;
+            let value = value
+                .into_string()
+                .map_err(|_| format!("环境变量 {shown_name} 不是有效的 Unicode 文本。"))?;
+            if value.is_empty() {
+                return Err(format!("环境变量 {shown_name} 的值为空。"));
             }
+            if value.contains('\0') {
+                return Err(format!("环境变量 {shown_name} 的值包含空字符。"));
+            }
+            append_directory_part(&mut expanded, &value)
         }
-        Ok(())
     })?;
     let path = PathBuf::from(expanded);
     if !path.is_absolute()
@@ -106,6 +120,8 @@ pub fn expand_quick_save_directory_pattern(
 pub enum QuickSaveDirectory<'a> {
     Downloads(&'a Path),
     Configured(&'a Path),
+    /// An existing directory resolved from a saved user template.
+    ResolvedPattern(&'a Path),
 }
 
 pub fn quick_save(
@@ -188,13 +204,15 @@ pub fn quick_save_export(
 ) -> Result<PathBuf, String> {
     style.border.validate()?;
     style.shadow.validate()?;
+    let redact_directory = matches!(directory, QuickSaveDirectory::ResolvedPattern(_));
     let (root, output_directory, create_pinora_folder) = match directory {
         QuickSaveDirectory::Downloads(downloads) => (
             fs::canonicalize(downloads).map_err(|error| error.to_string())?,
             downloads.join(FOLDER),
             true,
         ),
-        QuickSaveDirectory::Configured(directory) => {
+        QuickSaveDirectory::Configured(directory)
+        | QuickSaveDirectory::ResolvedPattern(directory) => {
             if !directory.is_absolute() {
                 return Err("快速保存目录必须是绝对路径。".into());
             }
@@ -218,22 +236,28 @@ pub fn quick_save_export(
         };
         Ok(name)
     });
-    let name = save_exclusive(&root, create_pinora_folder, names, |file| {
-        if style.is_identity() && encoding.format == OutputFormat::Png {
-            return file
-                .write_all(&image.png)
-                .map_err(|error| error.to_string());
-        }
-        let output = prepare_export_pixels(image, retained, style)?;
-        encode(
-            &output.rgba,
-            output.width,
-            output.height,
-            encoding,
-            output.encoding_reserved,
-            file,
-        )
-    })?;
+    let name = save_exclusive(
+        &root,
+        create_pinora_folder,
+        redact_directory,
+        names,
+        |file| {
+            if style.is_identity() && encoding.format == OutputFormat::Png {
+                return file
+                    .write_all(&image.png)
+                    .map_err(|error| error.to_string());
+            }
+            let output = prepare_export_pixels(image, retained, style)?;
+            encode(
+                &output.rgba,
+                output.width,
+                output.height,
+                encoding,
+                output.encoding_reserved,
+                file,
+            )
+        },
+    )?;
     Ok(output_directory.join(name))
 }
 
@@ -241,6 +265,7 @@ pub fn quick_save_export(
 fn save_exclusive(
     root: &Path,
     create_pinora_folder: bool,
+    _redact_directory: bool,
     names: impl Iterator<Item = Result<String, &'static str>>,
     write: impl FnOnce(&mut File) -> Result<(), String>,
 ) -> Result<String, String> {
@@ -339,6 +364,7 @@ fn save_exclusive(
 fn save_exclusive(
     root: &Path,
     create_pinora_folder: bool,
+    redact_directory: bool,
     names: impl Iterator<Item = Result<String, &'static str>>,
     write: impl FnOnce(&mut File) -> Result<(), String>,
 ) -> Result<String, String> {
@@ -421,7 +447,7 @@ fn save_exclusive(
     let mut temporary = tempfile::Builder::new()
         .prefix(".pinora-")
         .tempfile_in(&directory)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| tempfile_error("创建快速保存临时文件失败", &error, redact_directory))?;
     write(temporary.as_file_mut())?;
     temporary
         .as_file()
@@ -438,10 +464,25 @@ fn save_exclusive(
         match temporary.persist_noclobber(&target) {
             Ok(_) => return Ok(name),
             Err(error) if error.error.kind() == ErrorKind::AlreadyExists => temporary = error.file,
-            Err(error) => return Err(error.error.to_string()),
+            Err(error) => {
+                return Err(tempfile_error(
+                    "发布快速保存文件失败",
+                    &error.error,
+                    redact_directory,
+                ))
+            }
         }
     }
     Err("快速保存文件名已用尽，请稍后重试。".into())
+}
+
+#[cfg(any(windows, test))]
+fn tempfile_error(action: &str, error: &std::io::Error, redact_directory: bool) -> String {
+    if redact_directory {
+        format!("{action}（{}）。", std::io::Error::from(error.kind()))
+    } else {
+        error.to_string()
+    }
 }
 
 #[cfg(test)]
@@ -965,22 +1006,42 @@ mod tests {
     }
 
     #[test]
+    fn directory_pattern_accepts_delimited_os_variable_names_verbatim() {
+        let template = "%ProgramFiles(x86)%/${发布 目录-01}/%9ENV%/${HOME:-fallback}";
+        let resolved = expand_quick_save_directory_pattern(template, |name| match name {
+            "ProgramFiles(x86)" => Some("Program Files (x86)".into()),
+            "发布 目录-01" => Some("照片".into()),
+            "9ENV" => Some("9".into()),
+            "HOME:-fallback" => Some("literal key".into()),
+            _ => panic!("unexpected lookup"),
+        })
+        .unwrap();
+        assert_eq!(
+            resolved,
+            PathBuf::from("Program Files (x86)/照片/9/literal key")
+        );
+        assert!(validate_quick_save_directory_pattern(template).is_ok());
+        assert_eq!(
+            expand_quick_save_directory_pattern("${KEY\nNEWLINE}", |_| None).unwrap_err(),
+            r"未设置环境变量 KEY\nNEWLINE。",
+        );
+    }
+
+    #[test]
     fn malformed_directory_patterns_fail_before_producing_paths() {
         for invalid in [
             "",
             "ab\0cd",
             "%",
             "%VAR",
-            "%bad-name%",
-            "%9ENV%",
-            "%é%",
+            "%BAD=NAME%",
             "$",
             "$9",
             "$é",
             "${HOME",
             "${}",
-            "${ HOME}",
-            "${HOME:-back}",
+            "${BAD=NAME}",
+            "${=C:}",
             "%%$.",
             "%A%%",
         ] {
@@ -1024,6 +1085,44 @@ mod tests {
                 expected,
             );
         }
+    }
+
+    #[test]
+    fn directory_pattern_caps_expanded_bytes_before_each_append() {
+        let base = "界".repeat(MAX_EXPANDED_DIRECTORY_BYTES / 6);
+        let value = OsString::from(&base);
+        let result =
+            expand_quick_save_directory_pattern("a${PART}${PART}b", |_| Some(value.clone()))
+                .unwrap();
+        assert_eq!(result.to_str().unwrap().len(), MAX_EXPANDED_DIRECTORY_BYTES);
+        for pattern in ["a${PART}${PART}bc", "${PART}${PART}${PART}"] {
+            assert_eq!(
+                expand_quick_save_directory_pattern(pattern, |_| Some(value.clone())).unwrap_err(),
+                "展开后的快速保存路径过长。",
+            );
+        }
+        let large = "a".repeat(MAX_EXPANDED_DIRECTORY_BYTES + 1);
+        assert!(validate_quick_save_directory_pattern(&large).is_ok());
+        assert_eq!(
+            expand_quick_save_directory_pattern(&large, |_| unreachable!()).unwrap_err(),
+            "展开后的快速保存路径过长。",
+        );
+        assert_eq!(
+            expand_quick_save_directory_pattern("%PART%", |_| Some(OsString::from(&large)))
+                .unwrap_err(),
+            "展开后的快速保存路径过长。",
+        );
+    }
+
+    #[test]
+    fn pattern_tempfile_errors_keep_error_kind_without_the_directory() {
+        let error = std::io::Error::new(ErrorKind::PermissionDenied, "secret directory/path");
+        let action = "创建快速保存临时文件失败";
+        let redacted = tempfile_error(action, &error, true);
+        assert!(redacted.contains(action));
+        assert!(redacted.contains(&std::io::Error::from(ErrorKind::PermissionDenied).to_string()));
+        assert!(!redacted.contains("secret directory/path"));
+        assert_eq!(tempfile_error(action, &error, false), error.to_string());
     }
 
     #[cfg(any(unix, windows))]
@@ -1081,9 +1180,15 @@ mod tests {
         let image = encode_preview(CaptureSource::Desktop, 1, 1, vec![1, 2, 3, 4], 0).unwrap();
         let existing = directory.join("Pinora_20261205100102.png");
         fs::write(&existing, b"previous capture").unwrap();
-        let saved =
-            quick_save_to_directory(&path, "20261205100102", OutputFormat::Png.into(), &image, 0)
-                .unwrap();
+        let saved = quick_save_named(
+            QuickSaveDirectory::ResolvedPattern(&path),
+            "20261205100102",
+            OutputFormat::Png.into(),
+            &image,
+            0,
+            None,
+        )
+        .unwrap();
         assert_eq!(saved, directory.join("Pinora_20261205100102-1.png"));
         assert_eq!(fs::read(saved).unwrap(), image.png);
         assert_eq!(fs::read(existing).unwrap(), b"previous capture");

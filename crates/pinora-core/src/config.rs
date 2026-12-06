@@ -637,6 +637,9 @@ impl SettingsFile {
     fn encode(value: &impl Serialize) -> Result<Vec<u8>, String> {
         let mut bytes = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
         bytes.push(b'\n');
+        if bytes.len() as u64 > MAX_CONFIG_BYTES {
+            return Err(format!("设置文件不能超过 {MAX_CONFIG_BYTES} 字节。"));
+        }
         Ok(bytes)
     }
 
@@ -1548,6 +1551,43 @@ mod tests {
         fs::write(&path, &invalid_bytes).unwrap();
         assert!(SettingsStore::load_existing(path.clone()).is_err());
         assert_eq!(fs::read(path).unwrap(), invalid_bytes);
+    }
+
+    #[test]
+    fn oversized_quick_save_directory_pattern_preserves_the_readable_settings_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let legacy = Settings {
+            shortcut: "F1".into(),
+            ..Settings::default()
+        };
+        let bytes = serde_json::to_vec(&legacy).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let (mut store, _) = SettingsStore::load_existing(path.clone()).unwrap();
+
+        let mut candidate = Settings {
+            quick_save_directory_pattern: Some(String::new()),
+            ..legacy.clone()
+        };
+        let json_overhead = serde_json::to_vec_pretty(&candidate).unwrap().len() + 1;
+        let pattern_at_limit = "x".repeat(MAX_CONFIG_BYTES as usize - json_overhead);
+        candidate.quick_save_directory_pattern = Some(format!("{pattern_at_limit}x"));
+        assert!(candidate.validate().is_ok());
+        assert_eq!(
+            store.save(&candidate).unwrap_err(),
+            format!("设置文件不能超过 {MAX_CONFIG_BYTES} 字节。")
+        );
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert!(!directory.path().join(".pinora-settings.lock").exists());
+        assert_eq!(
+            SettingsStore::load_existing(path.clone()).unwrap().1,
+            legacy
+        );
+
+        candidate.quick_save_directory_pattern = Some(pattern_at_limit);
+        store.save(&candidate).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().len(), MAX_CONFIG_BYTES);
+        assert_eq!(SettingsStore::load_existing(path).unwrap().1, candidate);
     }
 
     #[test]
