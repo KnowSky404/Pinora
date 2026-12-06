@@ -810,8 +810,15 @@ button.annotation-color-preset[data-drop-target="true"] {
   max-width: 94px;
 }
 .annotation-step-series > :is(label, button),
-.annotation-step-series label > select {
+.annotation-step-series label > :is(input, select) {
   max-width: 100%;
+}
+.annotation-step-series label > input {
+  width: 54px;
+}
+.image-options[data-orientation="vertical"] label.annotation-step-number {
+  flex-direction: column;
+  align-items: stretch;
 }
 .annotation-step-series > button {
   min-height: 26px;

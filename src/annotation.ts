@@ -107,6 +107,7 @@ export const EMPTY_HISTORY: AnnotationHistory = {
   position: 0,
 };
 export const MAX_ANNOTATIONS = 100;
+export const MIN_STEP_NUMBER = 1;
 export const MAX_STEP_NUMBER = 3999;
 export const DEFAULT_STEP_SERIES = 1;
 export const MAX_STROKE_POINTS = 256;
@@ -189,8 +190,9 @@ export function stepSeriesOptions(
   operations: readonly Annotation[],
   active: number,
   draftSeries?: number,
+  configured: Iterable<number> = [],
 ) {
-  const series = new Set([DEFAULT_STEP_SERIES, active]);
+  const series = new Set([DEFAULT_STEP_SERIES, active, ...configured]);
   if (draftSeries !== undefined) series.add(draftSeries);
   for (const operation of operations) {
     if (operation.tool === "step")
@@ -207,22 +209,21 @@ export function stepSeriesOptions(
 export function nextStepNumber(
   operations: readonly Annotation[],
   series: number,
+  start = MIN_STEP_NUMBER,
 ) {
-  return (
-    1 +
-    operations.reduce(
-      (last, operation) =>
-        operation.tool === "step" &&
-        (operation.stepSeries ?? DEFAULT_STEP_SERIES) === series
-          ? Math.max(last, operation.stepNumber ?? 0)
-          : last,
-      0,
-    )
+  const lastNumber = operations.reduce(
+    (last, operation) =>
+      operation.tool === "step" &&
+      (operation.stepSeries ?? DEFAULT_STEP_SERIES) === series
+        ? Math.max(last, operation.stepNumber ?? MIN_STEP_NUMBER)
+        : last,
+    0,
   );
+  return lastNumber === 0 ? start : lastNumber + 1;
 }
 
 function stepLabel(annotation: Annotation) {
-  const number = annotation.stepNumber ?? 1;
+  const number = annotation.stepNumber ?? MIN_STEP_NUMBER;
   if (
     annotation.stepStyle === "uppercase" ||
     annotation.stepStyle === "lowercase"
