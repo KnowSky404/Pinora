@@ -28,6 +28,7 @@ import {
   addPathPoint,
   annotationBounds,
   annotationFont,
+  annotationRotationPivot,
   changeAnnotations,
   currentAnnotations,
   drawAnnotation,
@@ -39,7 +40,9 @@ import {
   stepDescription,
   stepDescriptionLayout,
   supportsBrushShape,
+  supportsRotation,
   textBounds,
+  unrotatedAnnotationBounds,
   usesPathPoints,
   DEFAULT_ANNOTATION_PREFERENCES,
   DEFAULT_MAGNIFICATION,
@@ -83,9 +86,9 @@ function requiresAreaDrag(annotation: Annotation) {
   );
 }
 
-function textRotation(annotation?: Annotation) {
-  if (annotation?.tool !== "text" || !annotation.rotation) return;
-  const { x, y } = annotation.start;
+function rotationTransform(annotation?: Annotation) {
+  if (!annotation?.rotation || !supportsRotation(annotation.tool)) return;
+  const { x, y } = annotationRotationPivot(annotation);
   return `rotate(${annotation.rotation} ${x} ${y})`;
 }
 
@@ -275,7 +278,10 @@ export const AnnotationEditor = forwardRef<
   const textAppearance = styled
     ? styled.textAppearance
     : preferences.textAppearance;
-  const rotation = styled?.tool === "text" ? (styled.rotation ?? 0) : undefined;
+  const rotation =
+    styled && supportsRotation(styled.tool)
+      ? (styled.rotation ?? 0)
+      : undefined;
   const stepStyle = styled?.stepStyle ?? preferences.stepStyle;
   const menu = shapeActive
     ? "shape"
@@ -587,14 +593,17 @@ export const AnnotationEditor = forwardRef<
     preference?: AnnotationPreferencePatch,
     updateSelection = true,
   ) => {
-    if (
-      update.rotation !== undefined &&
-      (textEditRef.current?.annotation ?? styled)?.tool !== "text"
-    )
-      return;
+    if (update.rotation !== undefined) {
+      const target = textEditRef.current?.annotation ?? styled;
+      if (!target || !supportsRotation(target.tool)) return;
+    }
     const applyUpdate = (annotation: Annotation) => {
       const updated = { ...annotation, ...update };
-      if (update.rotation === 0) delete updated.rotation;
+      if (
+        updated.rotation !== undefined &&
+        (updated.rotation === 0 || !supportsRotation(updated.tool))
+      )
+        delete updated.rotation;
       return updated;
     };
     if (textEditRef.current) {
@@ -868,17 +877,17 @@ export const AnnotationEditor = forwardRef<
       ),
     };
   };
-  const selectionRotation = textRotation(selection);
+  const selectionRotation = rotationTransform(selection);
   const selectionBounds = selection
-    ? selectionRotation
-      ? textBounds(selection, canvas.current?.getContext("2d") ?? undefined)
-      : annotationBounds(
-          selection,
-          (selection.tool === "step" || selection.textAppearance) &&
-            selection.text
-            ? (canvas.current?.getContext("2d") ?? undefined)
-            : undefined,
-        )
+    ? unrotatedAnnotationBounds(
+        selection,
+        (selectionRotation ||
+          selection.tool === "step" ||
+          selection.textAppearance) &&
+          selection.text
+          ? (canvas.current?.getContext("2d") ?? undefined)
+          : undefined,
+      )
     : null;
   const editingStep = textEdit?.annotation.tool === "step";
   const inlineInput = textEdit && editInputBounds(textEdit.annotation);
@@ -1255,7 +1264,7 @@ export const AnnotationEditor = forwardRef<
           {textEdit && inlineInput && (
             <foreignObject
               {...inlineInput}
-              transform={textRotation(textEdit.annotation)}
+              transform={rotationTransform(textEdit.annotation)}
               style={{ pointerEvents: "auto" }}
             >
               <textarea

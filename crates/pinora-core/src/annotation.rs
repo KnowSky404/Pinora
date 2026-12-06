@@ -254,9 +254,10 @@ impl AnnotationDocument {
             } else {
                 operation.step_number.is_none() && operation.step_style.is_none()
             };
-            let valid_rotation = operation
-                .rotation
-                .is_none_or(|degrees| tool == "text" && (-180..=180).contains(&degrees));
+            let valid_rotation = operation.rotation.is_none_or(|degrees| {
+                matches!(tool, "text" | "rectangle" | "roundedRectangle" | "ellipse")
+                    && (-180..=180).contains(&degrees)
+            });
             let valid_magnification = if tool == "magnify" {
                 operation
                     .magnification
@@ -634,7 +635,36 @@ mod document_tests {
     }
 
     #[test]
-    fn text_rotation_rejects_invalid_angles_and_fails_on_any_non_text_angle() {
+    fn shape_rotation_preserves_legacy_geometry_and_line_patterns() {
+        for tool in ["rectangle", "roundedRectangle", "ellipse"] {
+            let mut fixture = serde_json::to_value(document()).unwrap();
+            fixture["operations"][0]["tool"] = tool.into();
+            let legacy: AnnotationDocument = serde_json::from_value(fixture.clone()).unwrap();
+            legacy.validate(200, 100).unwrap();
+            assert_eq!(legacy.operations[0].start, legacy.operations[0].end);
+            assert!(legacy.operations[0].rotation.is_none());
+            assert_eq!(serde_json::to_value(legacy).unwrap(), fixture);
+
+            fixture["operations"][0]["end"] = serde_json::json!({"x": 80.5, "y": 39.25});
+            for pattern in [None, Some("dashed"), Some("dotted")] {
+                let mut styled = fixture.clone();
+                if let Some(pattern) = pattern {
+                    styled["operations"][0]["lineStyle"] = pattern.into();
+                }
+                for degrees in [-180, -45, 0, 45, 180] {
+                    styled["operations"][0]["rotation"] = degrees.into();
+                    let rotated: AnnotationDocument =
+                        serde_json::from_value(styled.clone()).unwrap();
+                    rotated.validate(200, 100).unwrap();
+                    assert_eq!(rotated.operations[0].rotation, Some(degrees));
+                    assert_eq!(serde_json::to_value(rotated).unwrap(), styled);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rotation_rejects_invalid_values_and_angles_on_unsupported_tools() {
         let mut fixture = serde_json::to_value(document()).unwrap();
         for degrees in [-32768, -181, 181, 32767] {
             fixture["operations"][0]["rotation"] = degrees.into();
@@ -656,7 +686,7 @@ mod document_tests {
 
         let mut valid = document();
         valid.operations[0].end = AnnotationPoint { x: 50.0, y: 30.0 };
-        for tool in ["line", "rectangle", "mosaic", "magnify"] {
+        for tool in ["line", "arrow", "mosaic", "magnify"] {
             valid.operations[0].tool = tool.into();
             valid.operations[0].rotation = None;
             valid.validate(200, 100).unwrap();

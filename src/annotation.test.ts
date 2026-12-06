@@ -3,12 +3,15 @@ import {
   addAnnotation,
   addPathPoint,
   annotationBounds,
+  annotationRotationPivot,
   drawAnnotation,
   currentAnnotations,
   changeAnnotations,
   hitAnnotation,
   moveAnnotation,
   textBounds,
+  supportsRotation,
+  unrotatedAnnotationBounds,
   EMPTY_HISTORY,
   imagePoint,
   MAX_ANNOTATIONS,
@@ -231,6 +234,150 @@ it("includes unbacked italic glyph overhang for rotated picking while preserving
     height: 33,
   });
   expect(hitAnnotation([rotated], { x: 20, y: 22 }, context, 0)).toBe(0);
+});
+
+it.each(["rectangle", "roundedRectangle", "ellipse"] as const)(
+  "rotates a fractional %s about its source midpoint and preserves the legacy snapped zero-angle drawing",
+  (tool) => {
+    const context = {
+      canvas: { width: 200, height: 150 },
+      save: vi.fn(),
+      restore: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      arcTo: vi.fn(),
+      ellipse: vi.fn(),
+      closePath: vi.fn(),
+      stroke: vi.fn(),
+      strokeRect: vi.fn(),
+      setLineDash: vi.fn(),
+    };
+    const canvas = context as unknown as CanvasRenderingContext2D;
+    const shape: Annotation = {
+      ...rectangle,
+      tool,
+      start: { x: 30.5, y: 12.25 },
+      end: { x: 10.5, y: 4.25 },
+      lineStyle: "dashed",
+      rotation: 90,
+    };
+    expect(supportsRotation(tool)).toBe(true);
+    expect(annotationRotationPivot(shape)).toEqual({ x: 20.5, y: 8.25 });
+    drawAnnotation(canvas, shape);
+    drawAnnotation(canvas, { ...shape, rotation: 0 });
+    expect(context.translate.mock.calls).toEqual([
+      [20.5, 8.25],
+      [-20.5, -8.25],
+    ]);
+    expect(context.rotate).toHaveBeenCalledExactlyOnceWith(Math.PI / 2);
+    expect(context.restore).toHaveBeenCalledTimes(2);
+    expect(context.setLineDash.mock.calls).toEqual([[[12, 9]], [[12, 9]]]);
+    if (tool === "rectangle") {
+      expect(context.strokeRect.mock.calls).toEqual([
+        [10.5, 4.25, 20, 8],
+        [10, 4, 21, 9],
+      ]);
+    } else if (tool === "roundedRectangle") {
+      expect(context.arcTo).toHaveBeenNthCalledWith(
+        1,
+        30.5,
+        4.25,
+        30.5,
+        12.25,
+        1.6,
+      );
+      expect(context.arcTo).toHaveBeenNthCalledWith(5, 31, 4, 31, 13, 1.8);
+    } else {
+      expect(context.ellipse.mock.calls).toEqual([
+        [20.5, 8.25, 10, 4, 0, 0, Math.PI * 2],
+        [20.5, 8.5, 10.5, 4.5, 0, 0, Math.PI * 2],
+      ]);
+    }
+  },
+);
+
+it("uses the real ellipse and rounded corner extents and picks a visibly wide rotated stroke", () => {
+  const shape: Annotation = {
+    ...rectangle,
+    start: { x: 40, y: 50 },
+    end: { x: 100, y: 70 },
+    rotation: 45,
+  };
+  expect(supportsRotation("text")).toBe(true);
+  for (const tool of ["line", "arrow", "mosaic", "magnify"] as const)
+    expect(supportsRotation(tool)).toBe(false);
+  const ellipseExtent = Math.sqrt(500);
+  expect(annotationBounds({ ...shape, tool: "ellipse" }).width).toBeCloseTo(
+    2 * ellipseExtent,
+  );
+  const roundedExtent = 32 * Math.SQRT1_2 + 4;
+  expect(
+    annotationBounds({ ...shape, tool: "roundedRectangle" }).height,
+  ).toBeCloseTo(2 * roundedExtent);
+  expect(annotationBounds(shape).width).toBeCloseTo(80 * Math.SQRT1_2);
+  const turned = { ...shape, rotation: 90 };
+  const corner = { x: 80, y: 30 };
+  expect(hitAnnotation([turned], corner, undefined, 0)).toBe(0);
+  expect(
+    hitAnnotation(
+      [{ ...turned, tool: "roundedRectangle" }],
+      corner,
+      undefined,
+      0,
+    ),
+  ).toBeNull();
+  expect(
+    hitAnnotation([{ ...turned, tool: "ellipse" }], corner, undefined, 0),
+  ).toBeNull();
+  const ellipse: Annotation = { ...turned, tool: "ellipse", lineWidth: 64 };
+  expect(hitAnnotation([ellipse], { x: 105, y: 60 })).toBe(0);
+  expect(hitAnnotation([ellipse], { x: 113, y: 60 })).toBeNull();
+  const flat: Annotation = {
+    ...turned,
+    tool: "ellipse",
+    end: { x: turned.start.x, y: turned.end.y },
+  };
+  expect(annotationBounds(flat)).toEqual({
+    x: 30,
+    y: 60,
+    width: 20,
+    height: 0,
+  });
+  expect(hitAnnotation([flat], { x: 40, y: 60 }, undefined, 0)).toBe(0);
+});
+
+it("clamps a turned shape to both painted edges and raw source coordinates needed by export", () => {
+  const shape: Annotation = {
+    ...rectangle,
+    start: { x: 50, y: 65 },
+    end: { x: 150, y: 85 },
+    rotation: 90,
+  };
+  expect(annotationBounds(shape)).toEqual({
+    x: 90,
+    y: 25,
+    width: 20,
+    height: 100,
+  });
+  const moved = moveAnnotation(shape, { x: -200, y: 200 }, 200, 160);
+  expect(moved.start).toEqual({ x: 0, y: 98.5 });
+  expect(moved.end).toEqual({ x: 100, y: 118.5 });
+  const oriented = annotationBounds(moved);
+  expect(oriented.y + oriented.height + moved.lineWidth / 2).toBe(160);
+  const reset = { ...moved, rotation: 0 };
+  expect(annotationBounds(reset)).toEqual(unrotatedAnnotationBounds(moved));
+  expect(annotationBounds(reset)).toEqual({
+    x: 0,
+    y: 98.5,
+    width: 100,
+    height: 20,
+  });
+  expect(moveAnnotation(reset, { x: -30, y: 200 }, 200, 160).end).toEqual({
+    x: 100,
+    y: 160,
+  });
 });
 
 it("hits and moves actual path segments while capping long freehand strokes", () => {

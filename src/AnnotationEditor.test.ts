@@ -609,6 +609,108 @@ it("moves existing shapes, changes their parameters on double click, and undoes 
   );
 });
 
+it("rotates selected shapes and clears their angle in the same edit when converting to an arrow", async () => {
+  const onPreferencesChange = vi.fn();
+  await render([rectangle], { onPreferencesChange });
+  const angle = () =>
+    settings.querySelector<HTMLInputElement>('[aria-label="旋转角度"]')!;
+  const operations = () => currentAnnotations(editor.current!.history());
+  const outline = () => host.querySelector(".annotation-overlay rect")!;
+  const setAngle = (value: string) =>
+    act(async () => {
+      const input = angle();
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+  expect(angle()).toBeNull();
+  await pointer("dblclick", 20, 20);
+  expect(angle().value).toBe("0");
+  await setAngle("90");
+  expect(operations()[0]).toEqual({ ...rectangle, rotation: 90 });
+  expect(outline().getAttribute("transform")).toBe("rotate(90 35 25)");
+  expect(outline().getAttribute("width")).toBe("54");
+  expect(onPreferencesChange).not.toHaveBeenCalled();
+
+  await act(async () => button("圆角矩形").click());
+  expect(operations()[0]).toMatchObject({
+    tool: "roundedRectangle",
+    rotation: 90,
+  });
+  expect(angle().value).toBe("90");
+  await act(async () => button("椭圆").click());
+  expect(operations()[0]).toMatchObject({ tool: "ellipse", rotation: 90 });
+  expect(angle().value).toBe("90");
+
+  await act(async () => button("移动与选择").click());
+  await pointer("pointerdown", 35, 47);
+  await pointer("pointermove", 47, 52);
+  await pointer("pointerup", 47, 52);
+  expect(operations()[0]).toMatchObject({
+    start: { x: 22, y: 15 },
+    end: { x: 72, y: 45 },
+    rotation: 90,
+  });
+  await pointer("pointerdown", 47, 52);
+  await pointer("pointermove", 1, 52);
+  await pointer("pointerup", 1, 52);
+  const moved = operations()[0];
+  expect(moved).toMatchObject({
+    tool: "ellipse",
+    start: { x: 0, y: 15 },
+    end: { x: 50, y: 45 },
+    rotation: 90,
+  });
+  await pointer("dblclick", 25, 52);
+  expect(angle().value).toBe("90");
+  expect(outline().getAttribute("transform")).toBe("rotate(90 25 30)");
+
+  const beforeConversion = editor.current!.history().position;
+  await act(async () => button("箭头").click());
+  expect(editor.current!.history().position).toBe(beforeConversion + 1);
+  expect(operations()[0].tool).toBe("arrow");
+  expect(operations()[0]).not.toHaveProperty("rotation");
+  expect(angle()).toBeNull();
+  expect(outline().hasAttribute("transform")).toBe(false);
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith("commit_annotations", {
+    imageId: "1",
+    pngBase64: "cG5n",
+    document: { operations: operations() },
+  });
+
+  await act(async () => button("撤销标注").click());
+  expect(operations()[0]).toEqual(moved);
+  await act(async () => editor.current!.flush());
+  expect(context.translate).toHaveBeenCalledWith(25, 30);
+  expect(context.rotate).toHaveBeenCalledWith(Math.PI / 2);
+  expect(native.invoke).toHaveBeenLastCalledWith("commit_annotations", {
+    imageId: "1",
+    pngBase64: "cG5n",
+    document: { operations: [moved] },
+  });
+
+  await pointer("dblclick", 25, 52);
+  expect(angle().value).toBe("90");
+  await setAngle("0");
+  expect(operations()[0]).not.toHaveProperty("rotation");
+  expect(outline().hasAttribute("transform")).toBe(false);
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith("commit_annotations", {
+    imageId: "1",
+    pngBase64: "cG5n",
+    document: { operations: operations() },
+  });
+  expect(onPreferencesChange.mock.calls.map(([patch]) => patch)).toEqual([
+    { shape: "roundedRectangle" },
+    { shape: "ellipse" },
+    { shape: "arrow" },
+  ]);
+});
+
 it("uses the displayed shape style for new strokes without overwriting the saved default", async () => {
   const onPreferencesChange = vi.fn();
   const color = "#2266ff";
