@@ -9,6 +9,7 @@ pub use window_focus::has_owned_dialog;
 mod window_motion;
 pub use window_motion::disable_window_animations;
 mod cursor;
+pub(crate) mod pin_stacking;
 mod window_bounds;
 pub use window_bounds::{foreground_window, visible_windows, ForegroundWindow, WindowBounds};
 mod ui_elements;
