@@ -2,7 +2,11 @@ use crate::composition::pixels;
 
 const SAMPLES_PER_AXIS: u64 = 8;
 const SAMPLE_GRID: u64 = SAMPLES_PER_AXIS * 2;
-const SAMPLES_PER_PIXEL: u32 = (SAMPLES_PER_AXIS * SAMPLES_PER_AXIS) as u32;
+pub(super) const SAMPLES_PER_PIXEL: u32 = (SAMPLES_PER_AXIS * SAMPLES_PER_AXIS) as u32;
+
+pub(super) fn effective_radius(width: u32, height: u32, radius: u16) -> usize {
+    usize::from(radius).min((width.min(height) / 2) as usize)
+}
 
 /// Apply a symmetric, anti-aliased export mask to the four corner squares in place.
 pub fn apply_rounded_corners(
@@ -14,18 +18,12 @@ pub fn apply_rounded_corners(
     if rgba.len() as u64 != pixels(width, height)? * 4 {
         return Err("Image data does not match its dimensions".into());
     }
+    let radius = effective_radius(width, height, radius);
     let (width, height) = (width as usize, height as usize);
-    let radius = usize::from(radius).min(width.min(height) / 2);
-    let scaled_radius = radius as u64 * SAMPLE_GRID;
-    let radius_squared = scaled_radius * scaled_radius;
+    let arc = CornerArc::new(radius);
     for y in 0..radius {
-        let dy = (radius - y) as u64 * SAMPLE_GRID;
         for x in 0..radius {
-            let dx = (radius - x) as u64 * SAMPLE_GRID;
-            if squared_distance(dx, dy) <= radius_squared {
-                continue;
-            }
-            let coverage = corner_coverage(dx, dy, radius_squared);
+            let coverage = arc.coverage(radius - x, radius - y);
             if coverage == SAMPLES_PER_PIXEL {
                 continue;
             }
@@ -52,18 +50,37 @@ fn squared_distance(x: u64, y: u64) -> u64 {
     x * x + y * y
 }
 
-fn corner_coverage(dx: u64, dy: u64, radius_squared: u64) -> u32 {
-    if squared_distance(dx - SAMPLE_GRID, dy - SAMPLE_GRID) >= radius_squared {
-        return 0;
-    }
-    let mut coverage = 0;
-    // Sample at evenly spaced subpixel centers only where the arc crosses the pixel.
-    for y in (1..SAMPLE_GRID).step_by(2) {
-        for x in (1..SAMPLE_GRID).step_by(2) {
-            coverage += u32::from(squared_distance(dx - x, dy - y) <= radius_squared);
+pub(super) struct CornerArc {
+    radius_squared: u64,
+}
+
+impl CornerArc {
+    pub(super) fn new(radius: usize) -> Self {
+        let scaled_radius = radius as u64 * SAMPLE_GRID;
+        Self {
+            radius_squared: scaled_radius * scaled_radius,
         }
     }
-    coverage
+
+    // Distances count whole pixels from the far edge of the pixel to the circle center.
+    pub(super) fn coverage(&self, x_distance: usize, y_distance: usize) -> u32 {
+        let dx = x_distance as u64 * SAMPLE_GRID;
+        let dy = y_distance as u64 * SAMPLE_GRID;
+        if squared_distance(dx, dy) <= self.radius_squared {
+            return SAMPLES_PER_PIXEL;
+        }
+        if squared_distance(dx - SAMPLE_GRID, dy - SAMPLE_GRID) >= self.radius_squared {
+            return 0;
+        }
+        let mut coverage = 0;
+        // Sample at evenly spaced subpixel centers only where the arc crosses the pixel.
+        for y in (1..SAMPLE_GRID).step_by(2) {
+            for x in (1..SAMPLE_GRID).step_by(2) {
+                coverage += u32::from(squared_distance(dx - x, dy - y) <= self.radius_squared);
+            }
+        }
+        coverage
+    }
 }
 
 #[cfg(test)]

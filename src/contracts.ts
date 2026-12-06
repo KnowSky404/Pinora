@@ -26,6 +26,7 @@ export interface EditableSettings {
   quickSaveDirectory?: string;
   outputNameTemplate?: string;
   outputCornerRadius?: number;
+  outputBorder?: { width: number; color: string };
   jpegQuality?: number;
   alwaysOnTop: boolean;
   copyOnComplete: boolean;

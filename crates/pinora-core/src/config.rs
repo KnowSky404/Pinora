@@ -11,7 +11,7 @@ use crate::{
     annotation::FontStyle,
     annotation_preferences::{valid_hex_color, AnnotationPreferences},
     ocr::OcrEngineKind,
-    output::{save_using, JpegQuality, OutputFormat, OutputNameTemplate},
+    output::{save_using, JpegQuality, OutputBorder, OutputFormat, OutputNameTemplate},
     recent::{open_lock, verify_lock},
 };
 
@@ -118,6 +118,8 @@ pub struct Settings {
     pub output_name_template: Option<String>,
     #[serde(default, skip_serializing_if = "no_output_corner_radius")]
     pub output_corner_radius: u16,
+    #[serde(default, skip_serializing_if = "OutputBorder::is_default")]
+    pub output_border: OutputBorder,
     pub always_on_top: bool,
     #[serde(default = "enabled")]
     pub copy_on_complete: bool,
@@ -152,6 +154,7 @@ impl Default for Settings {
             quick_save_directory: None,
             output_name_template: None,
             output_corner_radius: 0,
+            output_border: OutputBorder::default(),
             always_on_top: false,
             copy_on_complete: true,
             step_auto_text: true,
@@ -212,6 +215,7 @@ impl Settings {
         if self.output_corner_radius > MAX_OUTPUT_CORNER_RADIUS {
             return Err("导出圆角半径必须在 0 到 8192 像素之间。");
         }
+        self.output_border.validate()?;
         if self.ocr_engine == OcrEngineKind::Remote && !self.remote_ocr_enabled {
             return Err("Remote OCR requires explicit user opt-in");
         }
@@ -1334,6 +1338,84 @@ mod tests {
             assert!(SettingsStore::load_existing(path.clone()).is_err());
             assert_eq!(fs::read(&path).unwrap(), invalid_bytes);
         }
+    }
+
+    #[test]
+    fn output_border_loads_legacy_settings_and_restores_legacy_shape_on_reset() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let legacy = Settings {
+            output_corner_radius: 18,
+            pin_border: PinBorder {
+                width: 3,
+                color: "#abcdef".into(),
+                ..PinBorder::default()
+            },
+            ..Settings::default()
+        };
+        let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
+        fs::write(&path, legacy_bytes).unwrap();
+        let (mut store, mut settings) = SettingsStore::load_existing(path.clone()).unwrap();
+        assert_eq!(settings.output_border, OutputBorder::default());
+
+        for width in [1024, 0] {
+            settings.output_border = OutputBorder {
+                width,
+                color: "#aB12cD".into(),
+            };
+            store.save(&settings).unwrap();
+            let json: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(
+                json["outputBorder"],
+                serde_json::json!({"width": width, "color": "#aB12cD"})
+            );
+            assert_eq!(
+                SettingsStore::load_existing(path.clone()).unwrap().1,
+                settings
+            );
+        }
+
+        settings.output_border = OutputBorder::default();
+        store.save(&settings).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(json.get("outputBorder").is_none());
+        assert_eq!(SettingsStore::load_existing(path).unwrap().1, legacy);
+    }
+
+    #[test]
+    fn invalid_output_border_does_not_modify_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let valid = Settings {
+            output_border: OutputBorder {
+                width: 4,
+                color: "#abcdef".into(),
+            },
+            ..Settings::default()
+        };
+        let (mut store, _) = SettingsStore::load(path.clone()).unwrap();
+        store.save(&valid).unwrap();
+        let bytes = fs::read(&path).unwrap();
+
+        for (width, color) in [(1025, "#abcdef"), (4, "#fff"), (0, "#aabbcc00")] {
+            let invalid = Settings {
+                output_border: OutputBorder {
+                    width,
+                    color: color.into(),
+                },
+                ..valid.clone()
+            };
+            assert!(store.save(&invalid).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+
+        let mut external = serde_json::to_value(valid).unwrap();
+        external["outputBorder"] = serde_json::json!({"width": 4, "color": "red"});
+        let invalid_bytes = serde_json::to_vec(&external).unwrap();
+        fs::write(&path, &invalid_bytes).unwrap();
+        assert!(SettingsStore::load_existing(path.clone()).is_err());
+        assert_eq!(fs::read(path).unwrap(), invalid_bytes);
     }
 
     #[test]

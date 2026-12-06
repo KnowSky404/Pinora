@@ -5,8 +5,8 @@ use std::{
 };
 
 use super::{
-    apply_rounded_corners, decode_captured_pixels_reserved, encode, CapturedImage, OutputEncoding,
-    OutputFormat, OutputNameTemplate, DEFAULT_NAME_TEMPLATE,
+    encode, prepare_export_pixels, CapturedImage, ExportStyle, OutputEncoding, OutputFormat,
+    OutputNameTemplate, DEFAULT_NAME_TEMPLATE,
 };
 
 const FOLDER: &str = "Pinora";
@@ -72,6 +72,30 @@ pub fn quick_save_styled(
     template: Option<&str>,
     corner_radius: u16,
 ) -> Result<PathBuf, String> {
+    quick_save_export(
+        directory,
+        timestamp,
+        encoding,
+        image,
+        retained,
+        template,
+        &ExportStyle {
+            corner_radius,
+            ..ExportStyle::default()
+        },
+    )
+}
+
+pub fn quick_save_export(
+    directory: QuickSaveDirectory<'_>,
+    timestamp: &str,
+    encoding: OutputEncoding,
+    image: &CapturedImage,
+    retained: u64,
+    template: Option<&str>,
+    style: &ExportStyle,
+) -> Result<PathBuf, String> {
+    style.border.validate()?;
     let (root, output_directory, create_pinora_folder) = match directory {
         QuickSaveDirectory::Downloads(downloads) => (
             fs::canonicalize(downloads).map_err(|error| error.to_string())?,
@@ -103,18 +127,20 @@ pub fn quick_save_styled(
         Ok(name)
     });
     let name = save_exclusive(&root, create_pinora_folder, names, |file| {
-        if corner_radius == 0 && encoding.format == OutputFormat::Png {
+        if style.is_identity() && encoding.format == OutputFormat::Png {
             return file
                 .write_all(&image.png)
                 .map_err(|error| error.to_string());
         }
-        let mut rgba =
-            decode_captured_pixels_reserved(&image.png, image.width, image.height, retained)?;
-        apply_rounded_corners(&mut rgba, image.width, image.height, corner_radius)?;
-        let reserved = retained
-            .checked_add(rgba.capacity().saturating_sub(rgba.len()) as u64)
-            .ok_or("Capture memory budget exceeded")?;
-        encode(&rgba, image.width, image.height, encoding, reserved, file)
+        let output = prepare_export_pixels(image, retained, style)?;
+        encode(
+            &output.rgba,
+            output.width,
+            output.height,
+            encoding,
+            output.encoding_reserved,
+            file,
+        )
     })?;
     Ok(output_directory.join(name))
 }
@@ -485,6 +511,82 @@ mod tests {
             8,
         );
         assert!(result.is_err());
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn bordered_quick_save_preserves_format_behavior_and_growth() {
+        use crate::output::OutputBorder;
+
+        let directory = tempfile::tempdir().unwrap();
+        let original = [9, 24, 38, 255].repeat(32 * 32);
+        let image = encode_preview(CaptureSource::Desktop, 32, 32, original.clone(), 0).unwrap();
+        let style = ExportStyle {
+            corner_radius: 8,
+            border: OutputBorder {
+                width: 8,
+                color: "#14af23".into(),
+            },
+        };
+        let save = |format: OutputFormat| {
+            quick_save_export(
+                QuickSaveDirectory::Configured(directory.path()),
+                "20261205100102",
+                format.into(),
+                &image,
+                image.png.capacity() as u64,
+                Some("边框.$seq$"),
+                &style,
+            )
+            .unwrap()
+        };
+        let png_path = save(OutputFormat::Png);
+        assert_eq!(png_path, directory.path().join("边框.001.png"));
+        let png = image::open(png_path).unwrap().to_rgba8();
+        let webp = image::open(save(OutputFormat::Webp)).unwrap().to_rgba8();
+        assert_eq!(png, webp);
+        assert_eq!(png.dimensions(), (48, 48));
+        assert_eq!(png.get_pixel(0, 0).0, [0; 4]);
+        assert_eq!(png.get_pixel(24, 0).0, [20, 175, 35, 255]);
+        assert_eq!(png.get_pixel(24, 24).0, [9, 24, 38, 255]);
+
+        let jpeg = image::open(save(OutputFormat::Jpeg)).unwrap().to_rgb8();
+        assert_eq!(jpeg.dimensions(), (48, 48));
+        assert!(jpeg.get_pixel(0, 0).0.iter().all(|&channel| channel > 230));
+        let [red, green, blue] = jpeg.get_pixel(24, 1).0;
+        assert!(red < 45 && green > 150 && blue < 65);
+        assert_eq!(
+            crate::output::decode_captured_pixels(&image.png, 32, 32).unwrap(),
+            original
+        );
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn bordered_quick_save_leaves_no_partial_file_on_invalid_style_or_expansion() {
+        let directory = tempfile::tempdir().unwrap();
+        let image = encode_preview(CaptureSource::Desktop, 1, 1, vec![1, 2, 3, 4], 0).unwrap();
+        let save = |style: &ExportStyle, retained| {
+            quick_save_export(
+                QuickSaveDirectory::Configured(directory.path()),
+                "20261205100102",
+                OutputFormat::Png.into(),
+                &image,
+                retained,
+                None,
+                style,
+            )
+        };
+        let mut style = ExportStyle::default();
+        style.border.color = "bad".into();
+        assert!(save(&style, 0).is_err());
+        style.border.color = "#123456".into();
+        style.border.width = 1024;
+        assert!(save(
+            &style,
+            crate::composition::MAX_SESSION_BYTES - 9 * 1024 * 1024
+        )
+        .is_err());
         assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
     }
 
