@@ -1158,6 +1158,201 @@ it("keeps the editor open to show a style save failure during Done", async () =>
   });
 });
 
+async function openPinZoom() {
+  await act(async () =>
+    container.querySelector("img")!.dispatchEvent(new Event("load")),
+  );
+  await act(async () =>
+    container
+      .querySelector(".image-window")!
+      .dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      ),
+  );
+  await act(async () => button("贴图设置").click());
+  return container.querySelector<HTMLFormElement>(".pin-precise-zoom")!;
+}
+
+async function enterPinZoom(form: HTMLFormElement, value: string) {
+  const input = form.querySelector("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  return input;
+}
+
+it("applies a decimal pin zoom after collapsing and reads back an immediate native resize", async () => {
+  const layout = (width: number, height: number) => ({
+    window: [0, 0, width, height],
+    image: [0, 0, width, height],
+    toolbar: [0, 0, 200, 36],
+    panel: [0, 36, 200, 36],
+    vertical: false,
+  });
+  let height = 65;
+  let width = 130;
+  native.invoke.mockImplementation((command: string) => {
+    if (command === "image_init")
+      return Promise.resolve({ ...image, physicalPixels: true });
+    if (command === "set_image_toolbar")
+      return Promise.resolve(layout(width, height));
+    if (command === "image_zoom") {
+      width = 133;
+      height = 67;
+      windowEvents.get("resize")?.({ width, height });
+      return Promise.resolve(66.5);
+    }
+    return Promise.resolve();
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const form = await openPinZoom();
+  expect(form.querySelector("input")?.value).toBe("65");
+  expect(button("应用缩放").disabled).toBe(true);
+  await enterPinZoom(form, "65.00");
+  expect(button("应用缩放").disabled).toBe(true);
+  await act(async () =>
+    form.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    ),
+  );
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "image_zoom",
+    expect.anything(),
+  );
+  await enterPinZoom(form, "66.25");
+  expect(button("应用缩放").disabled).toBe(false);
+  await act(async () => button("应用缩放").click());
+  expect(
+    native.invoke.mock.calls.filter(
+      ([command]) =>
+        command === "set_image_toolbar" || command === "image_zoom",
+    ),
+  ).toEqual([
+    ["set_image_toolbar", { open: true }],
+    ["set_image_toolbar", { open: false }],
+    ["image_zoom", { percent: 66.25 }],
+  ]);
+  expect(container.querySelector(".pin-settings")).toBeNull();
+  expect(
+    container.querySelector<HTMLElement>(".image-surface")?.style.width,
+  ).toBe("133px");
+  expect(container.querySelector(".pin-zoom")?.textContent).toBe("66.5%");
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "image_init"),
+  ).toHaveLength(1);
+  expect(container.querySelector("img")?.getAttribute("src")).toContain(
+    "first",
+  );
+});
+
+it("applies physical width to the rotated source, and restores the draft when zoom fails", async () => {
+  const layout = {
+    window: [0, 0, 200, 400],
+    image: [0, 0, 100, 200],
+    toolbar: [100, 0, 36, 400],
+    panel: [136, 0, 64, 400],
+    vertical: true,
+  };
+  native.invoke.mockImplementation((command: string) => {
+    if (command === "image_init")
+      return Promise.resolve({
+        ...image,
+        orientation: { quarterTurns: 1, mirrored: false },
+      });
+    if (command === "set_image_toolbar") return Promise.resolve(layout);
+    if (command === "image_zoom") return Promise.reject("缩放暂不可用");
+    return Promise.resolve();
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const form = await openPinZoom();
+  const mode = form.querySelector("select")!;
+  await act(async () => {
+    mode.value = "width";
+    mode.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(form.querySelector("input")?.value).toBe("100");
+  await enterPinZoom(form, "801");
+  await act(async () => button("应用缩放").click());
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "800%",
+  );
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "image_zoom",
+    expect.anything(),
+  );
+  await enterPinZoom(form, "150");
+  await act(async () => button("应用缩放").click());
+  expect(
+    native.invoke.mock.calls.filter(
+      ([command]) =>
+        command === "set_image_toolbar" || command === "image_zoom",
+    ),
+  ).toEqual([
+    ["set_image_toolbar", { open: true }],
+    ["set_image_toolbar", { open: false }],
+    ["image_zoom", { percent: 150 }],
+    ["set_image_toolbar", { open: true }],
+  ]);
+  const reopened =
+    container.querySelector<HTMLFormElement>(".pin-precise-zoom")!;
+  expect(reopened).not.toBeNull();
+  expect(reopened.querySelector("select")?.value).toBe("width");
+  expect(reopened.querySelector("input")?.value).toBe("150");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "缩放暂不可用",
+  );
+  const escape = new KeyboardEvent("keydown", {
+    key: "Escape",
+    cancelable: true,
+    bubbles: true,
+  });
+  await act(async () => reopened.querySelector("input")!.dispatchEvent(escape));
+  expect(escape.defaultPrevented).toBe(true);
+  expect(reopened.querySelector("input")?.value).toBe("100");
+  expect(native.invoke).not.toHaveBeenCalledWith("close_image");
+});
+
+it("keeps the panel open when a precise height would exceed the other physical axis cap", async () => {
+  const source = { ...image, width: 6000, height: 5000 };
+  Object.defineProperties(HTMLImageElement.prototype, {
+    naturalWidth: { configurable: true, get: () => source.width },
+    naturalHeight: { configurable: true, get: () => source.height },
+  });
+  native.invoke.mockImplementation((command: string) =>
+    Promise.resolve(command === "image_init" ? source : undefined),
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const form = await openPinZoom();
+  const mode = form.querySelector("select")!;
+  await act(async () => {
+    mode.value = "height";
+    mode.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await enterPinZoom(form, "30000");
+  await act(async () => button("应用缩放").click());
+  expect(form.querySelector("input")?.value).toBe("30000");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "27307 px",
+  );
+  expect(native.invoke).not.toHaveBeenCalledWith("set_image_toolbar", {
+    open: false,
+  });
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "image_zoom",
+    expect.anything(),
+  );
+});
+
 it("zooms only pins and coalesces wheel movement while native resizing is pending", async () => {
   await act(async () =>
     root.render(createElement(ImageWindow, { pinned: true })),

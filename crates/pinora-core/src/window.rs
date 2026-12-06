@@ -574,20 +574,40 @@ impl PinZoom {
         image: [u32; 2],
         factor: f64,
     ) -> Result<Self, String> {
-        let mut next = if size != self.size {
+        let mut next = self.rebased(position, size, image)?;
+        (next.position, next.size, next.scale) =
+            zoom_bounds(next.center, image, next.scale, factor)?;
+        Ok(next)
+    }
+
+    pub fn zoomed_to_percent(
+        self,
+        position: [i32; 2],
+        size: [u32; 2],
+        image: [u32; 2],
+        percent: f64,
+    ) -> Result<Self, String> {
+        if !percent.is_finite() || percent <= 0.0 || percent > 800.0 {
+            return Err("缩放比例必须大于 0% 且不超过 800%。".into());
+        }
+        let mut next = self.rebased(position, size, image)?;
+        (next.position, next.size, next.scale) =
+            scaled_zoom_bounds(next.center, image, percent / 100.0)?;
+        Ok(next)
+    }
+
+    fn rebased(self, position: [i32; 2], size: [u32; 2], image: [u32; 2]) -> Result<Self, String> {
+        if size != self.size {
             // Native DPI resizing changes the displayed scale independently of wheel input.
-            Self::new(position, size, image)?
+            Self::new(position, size, image)
         } else {
-            Self {
+            Ok(Self {
                 center: std::array::from_fn(|axis| {
                     self.center[axis] + f64::from(position[axis]) - f64::from(self.position[axis])
                 }),
                 ..self
-            }
-        };
-        (next.position, next.size, next.scale) =
-            zoom_bounds(next.center, image, next.scale, factor)?;
-        Ok(next)
+            })
+        }
     }
 }
 
@@ -598,18 +618,23 @@ fn zoom_bounds(
     current_scale: f64,
     factor: f64,
 ) -> Result<([i32; 2], [u32; 2], f64), String> {
-    if !factor.is_finite()
-        || factor <= 0.0
-        || !current_scale.is_finite()
-        || current_scale <= 0.0
-        || center.iter().any(|value| !value.is_finite())
-        || image.contains(&0)
-    {
+    if !factor.is_finite() || factor <= 0.0 || !current_scale.is_finite() || current_scale <= 0.0 {
+        return Err("Invalid image zoom".into());
+    }
+    scaled_zoom_bounds(center, image, current_scale * factor)
+}
+
+fn scaled_zoom_bounds(
+    center: [f64; 2],
+    image: [u32; 2],
+    requested_scale: f64,
+) -> Result<([i32; 2], [u32; 2], f64), String> {
+    if center.iter().any(|value| !value.is_finite()) || image.contains(&0) {
         return Err("Invalid image zoom".into());
     }
     let maximum = 8.0_f64.min(32768.0 / f64::from(image[0].max(image[1])));
     let minimum = 1.0 / f64::from(image[0].max(image[1]));
-    let scale = (current_scale * factor).clamp(minimum, maximum);
+    let scale = requested_scale.clamp(minimum, maximum);
     let target = image.map(|dimension| (f64::from(dimension) * scale).round().max(1.0) as u32);
     let origin = std::array::from_fn(|axis| {
         (center[axis] - f64::from(target[axis]) / 2.0)
@@ -1326,6 +1351,54 @@ mod tests {
         let dragged = zoom.zoomed([100, 200], image, image, 2.0).unwrap();
         assert_eq!(dragged.size, [1200, 800]);
         assert_eq!(dragged.position, [-200, 0]);
+    }
+
+    #[test]
+    fn precise_pin_zoom_uses_oriented_dimensions_and_rebases_after_wheel_or_dpi_changes() {
+        use crate::image_transform::{ImageAppearance, ImageTransform};
+
+        let source = [600, 400];
+        let image = ImageAppearance::default()
+            .transformed(ImageTransform::RotateClockwise)
+            .orientation
+            .dimensions(source);
+        let origin = [-1500, -200];
+        let start = PinZoom::new(origin, image, image).unwrap();
+        let wheel = start.zoomed(origin, image, image, 0.5).unwrap();
+        let exact = wheel
+            .zoomed_to_percent(wheel.position, wheel.size, image, 125.0)
+            .unwrap();
+        assert_eq!(exact.size, [500, 750]);
+        assert_eq!(exact.center, start.center);
+        assert_eq!(exact.position, [-1550, -275]);
+
+        let rebased = exact
+            .zoomed_to_percent([-2000, 200], [800, 1200], image, 100.0)
+            .unwrap();
+        assert_eq!(rebased.center, [-1600.0, 800.0]);
+        assert_eq!(rebased.position, [-1800, 500]);
+        assert_eq!(rebased.size, image);
+        assert_eq!(source, [600, 400]);
+        assert_eq!(
+            rebased
+                .zoomed(rebased.position, rebased.size, image, 1.5)
+                .unwrap()
+                .size,
+            [600, 900]
+        );
+    }
+
+    #[test]
+    fn precise_pin_zoom_rejects_invalid_percentages_and_limits_rounded_dimensions() {
+        let image = [10000, 1];
+        let zoom = PinZoom::new([0, 0], image, image).unwrap();
+        let apply = |percent| zoom.zoomed_to_percent(zoom.position, zoom.size, image, percent);
+        for percent in [f64::NAN, f64::INFINITY, 0.0, -1.0, 800.01] {
+            assert!(apply(percent).is_err());
+        }
+        assert_eq!(apply(800.0).unwrap().size, [32768, 3]);
+        assert_eq!(apply(f64::from_bits(1)).unwrap().size, [1, 1]);
+        assert_eq!(apply(12.345).unwrap().size, [1235, 1]);
     }
 
     #[test]
