@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type PointerEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
 
@@ -30,7 +30,7 @@ type PaletteDrag = {
   moved: boolean;
 };
 
-function movedFarEnough(drag: PaletteDrag, point: PointerEvent) {
+function movedFarEnough(drag: PaletteDrag, point: ReactPointerEvent) {
   return (
     drag.moved ||
     Math.hypot(point.clientX - drag.startX, point.clientY - drag.startY) >=
@@ -121,7 +121,7 @@ export function AnnotationColorPicker({
     [next[from], next[to]] = [next[to], next[from]];
     changeOrder(next, next[to]);
   };
-  const stockAtPointer = (event: PointerEvent) => {
+  const stockAtPointer = (event: ReactPointerEvent) => {
     const button = document
       .elementFromPoint(event.clientX, event.clientY)
       ?.closest<HTMLButtonElement>("button[data-stock-color]");
@@ -129,7 +129,7 @@ export function AnnotationColorPicker({
       ? Number(button.dataset.stockColor)
       : null;
   };
-  const movePaletteDrag = (event: PointerEvent) => {
+  const movePaletteDrag = (event: ReactPointerEvent) => {
     const drag = paletteDrag.current;
     if (
       !drag ||
@@ -141,7 +141,7 @@ export function AnnotationColorPicker({
     const target = stockAtPointer(event);
     setDropTarget(target === drag.stock ? null : target);
   };
-  const finishPaletteDrag = (event: PointerEvent) => {
+  const finishPaletteDrag = (event: ReactPointerEvent) => {
     const drag = paletteDrag.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     const completed = event.type === "pointerup";
