@@ -650,8 +650,10 @@ function setStrokePattern(
   width: number,
 ) {
   if (style === "dashed") context.setLineDash([width * 4, width * 3]);
-  // A short positive dash with a round cap forms a dot without a zero-length segment.
-  if (style === "dotted") context.setLineDash([width * 0.02, width * 2]);
+  if (style === "dotted") {
+    // Keep the round caps visible and thin dots separated after pixel rounding.
+    context.setLineDash([width * 0.02, Math.max(3, width * 2)]);
+  }
 }
 
 function drawPath(

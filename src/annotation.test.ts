@@ -493,9 +493,14 @@ it.each(["line", "arrow", "rectangle", "ellipse"] as const)(
   },
 );
 
-it.each(["pencil", "polyline", "line"] as const)(
-  "strokes the dotted %s path once with rounded dots and restores the canvas state",
-  (tool) => {
+it.each([
+  ["pencil", 3, [0.06, 6]],
+  ["polyline", 3, [0.06, 6]],
+  ["line", 3, [0.06, 6]],
+  ["pencil", 1, [0.02, 3]],
+] as const)(
+  "strokes the dotted %s path at width %d with rounded dots and restores the canvas state",
+  (tool, lineWidth, pattern) => {
     const context = {
       canvas: { width: 20, height: 10 },
       lineCap: "butt",
@@ -511,13 +516,14 @@ it.each(["pencil", "polyline", "line"] as const)(
     drawAnnotation(context as unknown as CanvasRenderingContext2D, {
       ...rectangle,
       tool,
+      lineWidth,
       lineStyle: "dotted",
       ...(tool !== "line" && {
         points: [rectangle.start, middle, rectangle.end],
       }),
     });
     expect(context.lineCap).toBe("round");
-    expect(context.setLineDash).toHaveBeenCalledExactlyOnceWith([0.06, 6]);
+    expect(context.setLineDash).toHaveBeenCalledExactlyOnceWith(pattern);
     expect(context.moveTo).toHaveBeenCalledExactlyOnceWith(2, 1);
     expect(context.lineTo.mock.calls).toEqual(
       tool === "line"
