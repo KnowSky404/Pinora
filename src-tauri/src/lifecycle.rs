@@ -211,6 +211,14 @@ fn create_tray(app: &App) -> Result<(), String> {
         None::<&str>,
     )
     .map_err(|error| error.to_string())?;
+    let restore_temporarily_hidden_pins = MenuItem::with_id(
+        app,
+        "pinora-restore-temporarily-hidden-pins",
+        "显示临时隐藏贴图",
+        true,
+        None::<&str>,
+    )
+    .map_err(|error| error.to_string())?;
     let restore_offscreen_pins = MenuItem::with_id(
         app,
         "pinora-restore-offscreen-pins",
@@ -243,6 +251,7 @@ fn create_tray(app: &App) -> Result<(), String> {
             &region,
             &hide_pins,
             &restore_pins,
+            &restore_temporarily_hidden_pins,
             &restore_offscreen_pins,
             &restore_closed_pin,
             &pin_groups,
@@ -264,10 +273,14 @@ fn create_tray(app: &App) -> Result<(), String> {
             "pinora-region" => request_capture(app),
             id @ ("pinora-hide-pins"
             | "pinora-restore-pins"
+            | "pinora-restore-temporarily-hidden-pins"
             | "pinora-restore-offscreen-pins"
             | "pinora-restore-closed-pin") => {
                 let operation: fn(&AppHandle) -> Result<usize, String> = match id {
                     "pinora-hide-pins" => |app| crate::image_window::set_all_pins_hidden(app, true),
+                    "pinora-restore-temporarily-hidden-pins" => {
+                        crate::image_window::restore_temporarily_hidden_pins
+                    }
                     "pinora-restore-closed-pin" => crate::image_window::restore_recently_closed_pin,
                     "pinora-restore-offscreen-pins" => crate::image_window::restore_offscreen_pins,
                     _ => |app| crate::image_window::set_all_pins_hidden(app, false),
