@@ -3322,7 +3322,7 @@ fn parse_pin_transform_request(
     }
 }
 
-fn check_crop_pin_available(window: &WebviewWindow) -> Result<(), String> {
+pub(crate) fn check_interactive_pin(window: &WebviewWindow) -> Result<(), String> {
     if crate::lifecycle::is_quitting(window.app_handle())
         || !window.is_visible().map_err(|error| error.to_string())?
     {
@@ -3339,14 +3339,14 @@ fn check_crop_pin_available(window: &WebviewWindow) -> Result<(), String> {
 
 // The caller keeps the capture gate while reading and creating the new pin.
 fn crop_pin_region(window: &WebviewWindow, region: PixelRect) -> Result<(), String> {
-    check_crop_pin_available(window)?;
+    check_interactive_pin(window)?;
     let app = window.app_handle();
     let retained = retained_bytes(app)?;
     let source = image_for(window)?;
     let cropped = crop_captured_image(&source, region, retained)?;
     drop(source);
     // Native close requests may arrive while the image encoder is running.
-    check_crop_pin_available(window)?;
+    check_interactive_pin(window)?;
     pin_imported(app, cropped)
 }
 

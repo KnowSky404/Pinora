@@ -15,6 +15,7 @@ use pinora_core::{
         verify_display_layout, CapturedImage, Display, Snapshot,
     },
     composition::{desktop_bounds, MAX_SESSION_BYTES},
+    image_transform::ColorTextFormat,
     output::encode_preview_png,
     selection::{
         matches_window_bounds, Background, Point, Rect, Selection, SelectionBroker, SelectionEvent,
@@ -23,7 +24,7 @@ use pinora_core::{
     },
     window::EditorLayout,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tauri::{
     AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     WindowEvent,
@@ -982,29 +983,18 @@ fn selection_window(window: &WebviewWindow) -> Result<(), String> {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SelectionColorFormat {
-    Hex,
-    Rgb,
-}
-
 #[tauri::command]
 pub async fn selection_copy_color(
     window: WebviewWindow,
     session_id: u32,
     rgb: [u8; 3],
-    format: SelectionColorFormat,
+    format: ColorTextFormat,
 ) -> Result<(), String> {
     selection_window(&window)?;
     let app = window.app_handle().clone();
     let broker = window.state::<CaptureState>().selection.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let [red, green, blue] = rgb;
-        let text = match format {
-            SelectionColorFormat::Hex => format!("#{red:02X}{green:02X}{blue:02X}"),
-            SelectionColorFormat::Rgb => format!("rgb({red}, {green}, {blue})"),
-        };
+        let text = format.format(rgb);
         // Selection completion cannot interleave with a verified clipboard write.
         broker.with_ready_session(session_id, || {
             crate::output::copy_output_text(&app, None, &text)

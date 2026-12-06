@@ -5,6 +5,7 @@ use std::{
 
 use pinora_core::{
     capture::CapturedImage,
+    image_transform::{sample_captured_rgb, ColorTextFormat},
     output::{
         check_capture_clipboard_budget, decode_captured_pixels, output_path, prepare_export_pixels,
         quick_save_export, save, save_captured_png, suggested_name, OutputFormat,
@@ -248,19 +249,73 @@ fn write_clipboard(
     })
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PinColorSample {
+    x: u32,
+    y: u32,
+    format: ColorTextFormat,
+}
+
+fn check_pin_color_identity(
+    label: &str,
+    image_id: Option<&str>,
+    copy_retry_id: Option<&str>,
+) -> Result<(), &'static str> {
+    if copy_retry_id.is_some() {
+        return Err("贴图取色不能用于复制重试。");
+    }
+    if !label.starts_with("pin-") || image_id != Some(label) {
+        return Err("取色贴图的图像身份无效。");
+    }
+    Ok(())
+}
+
+// The caller holds the capture gate, so the current image cannot be replaced.
+fn copy_pin_color(
+    window: &WebviewWindow,
+    image_id: Option<&str>,
+    copy_retry_id: Option<&str>,
+    sample: PinColorSample,
+) -> Result<String, String> {
+    check_pin_color_identity(window.label(), image_id, copy_retry_id)?;
+    window.state::<CaptureState>().check_editor_scroll_idle()?;
+    crate::image_window::check_interactive_pin(window)?;
+    let app = window.app_handle();
+    let retained = crate::image_window::retained_bytes(app)?;
+    let source = crate::image_window::image_for(window)?;
+    let rgb = sample_captured_rgb(&source, sample.x, sample.y, retained)?;
+    drop(source);
+    let text = sample.format.format(rgb);
+    // The window can close even while the capture gate is held.
+    crate::image_window::check_interactive_pin(window)?;
+    copy_output_text(app, None, &text)?;
+    Ok(text)
+}
+
 #[tauri::command]
 pub async fn copy_preview(
     app: AppHandle,
     window: WebviewWindow,
     image_id: Option<String>,
     copy_retry_id: Option<String>,
+    color_sample: Option<PinColorSample>,
     state: State<'_, CaptureState>,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let gate = state.gate.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = gate
             .try_lock()
             .map_err(|_| "A capture is already running")?;
+        if let Some(sample) = color_sample {
+            return copy_pin_color(
+                &window,
+                image_id.as_deref(),
+                copy_retry_id.as_deref(),
+                sample,
+            )
+            .map(Some);
+        }
         if window.label() == "editor" {
             crate::image_window::check_editor_generation(&window, image_id.as_deref())?;
         }
@@ -286,10 +341,47 @@ pub async fn copy_preview(
         } else {
             ImageCopy::Standard
         };
-        copy_image(&window, &image, mode)
+        copy_image(&window, &image, mode)?;
+        Ok(None)
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[cfg(test)]
+mod pin_color_tests {
+    use super::{check_pin_color_identity, PinColorSample};
+    use serde_json::{from_value, json};
+
+    #[test]
+    fn color_copy_requires_the_current_pin_id_and_excludes_copy_retry() {
+        assert!(check_pin_color_identity("pin-7", Some("pin-7"), None).is_ok());
+        for label in ["main", "editor", "selection"] {
+            assert!(check_pin_color_identity(label, Some(label), None).is_err());
+        }
+        for image_id in [None, Some("pin-8"), Some("editor")] {
+            assert!(check_pin_color_identity("pin-7", image_id, None).is_err());
+        }
+        assert!(check_pin_color_identity("pin-7", Some("pin-7"), Some("1")).is_err());
+    }
+
+    #[test]
+    fn color_sample_decodes_integer_pixels_and_existing_color_formats() {
+        for (format, expected) in [("hex", "#A2100F"), ("rgb", "rgb(162, 16, 15)")] {
+            let sample: PinColorSample =
+                from_value(json!({"x": 0, "y": 43, "format": format})).unwrap();
+            assert_eq!([sample.x, sample.y], [0, 43]);
+            assert_eq!(sample.format.format([162, 16, 15]), expected);
+        }
+        for invalid in [
+            json!({"x": -1, "y": 0, "format": "hex"}),
+            json!({"x": 0, "y": 1.5, "format": "hex"}),
+            json!({"x": 0, "y": 0, "format": "hsl"}),
+            json!({"x": 0, "y": 0, "format": "hex", "imageId": "pin-8"}),
+        ] {
+            assert!(from_value::<PinColorSample>(invalid).is_err());
+        }
+    }
 }
 
 #[tauri::command]

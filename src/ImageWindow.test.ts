@@ -1315,6 +1315,293 @@ function thumbnailRestoreButton() {
   return container.querySelector<HTMLButtonElement>(".pin-thumbnail-restore");
 }
 
+async function openPinColor(bounds: DOMRect) {
+  const picture = container.querySelector("img")!;
+  vi.spyOn(picture, "getBoundingClientRect").mockReturnValue(bounds);
+  await act(async () => button("取色").click());
+  return container.querySelector<HTMLDivElement>(".pin-color-overlay")!;
+}
+
+it("samples actual oriented pixels on click or C and leaves hover and gutters free of IPC", async () => {
+  native.invoke.mockImplementation(
+    async (command: string, args?: { colorSample?: { format: string } }) => {
+      if (command === "image_init")
+        return {
+          ...image,
+          orientation: { quarterTurns: 1, mirrored: true },
+          layout: {
+            window: [0, 0, 500, 500],
+            image: [0, 0, 300, 420],
+            toolbar: [0, 420, 380, 36],
+            panel: [0, 456, 380, 44],
+          },
+        };
+      if (command === "copy_preview" && args?.colorSample)
+        return args.colorSample.format === "rgb"
+          ? "rgb(18, 58, 188)"
+          : "#123ABC";
+    },
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const picture = container.querySelector("img")!;
+  await act(async () => picture.dispatchEvent(new Event("load")));
+  await act(async () => button("贴图设置").click());
+  const overlay = await openPinColor({
+    left: 300,
+    top: 50,
+    width: 300,
+    height: 420,
+  } as DOMRect);
+  expect(document.activeElement).toBe(overlay);
+  const readout = container.querySelector(".pin-color-reading")!;
+  const format = container.querySelector<HTMLSelectElement>(
+    '[aria-label="取色格式"]',
+  )!;
+  const copies = () =>
+    native.invoke.mock.calls.filter(([command]) => command === "copy_preview");
+  const point = (type: string, x: number, y: number) =>
+    act(async () =>
+      overlay.dispatchEvent(
+        new PointerEvent(type, {
+          clientX: x,
+          clientY: y,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+  const key = (
+    key: string,
+    target: EventTarget = overlay,
+    extra?: KeyboardEventInit,
+  ) =>
+    act(async () =>
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key,
+          bubbles: true,
+          cancelable: true,
+          ...extra,
+        }),
+      ),
+    );
+
+  await point("pointermove", 345, 50);
+  expect(readout.textContent).toContain("像素 0, 0");
+  await point("click", 341, 100);
+  await point("pointermove", 555, 200);
+  await key("c");
+  await point("pointermove", 450.6, 250.6);
+  expect(readout.textContent).toContain("像素 50, 95");
+  expect(copies()).toHaveLength(0);
+
+  await point("click", 450.6, 250.6);
+  expect(copies()[0]).toEqual([
+    "copy_preview",
+    { imageId: "1", colorSample: { x: 50, y: 95, format: "hex" } },
+  ]);
+  expect(readout.textContent).toContain("已复制 #123ABC");
+  expect(
+    container.querySelector<HTMLElement>(".pin-color-swatch")?.style
+      .backgroundColor,
+  ).toBe("rgb(18, 58, 188)");
+  await key("Shift");
+  await key("Tab", overlay, { shiftKey: true });
+  const releaseShift = () =>
+    act(async () =>
+      overlay.dispatchEvent(
+        new KeyboardEvent("keyup", { key: "Shift", bubbles: true }),
+      ),
+    );
+  await releaseShift();
+  expect(format.value).toBe("hex");
+  await key("Shift");
+  await releaseShift();
+  expect(format.value).toBe("rgb");
+  expect(copies()).toHaveLength(1);
+  await key("c");
+  expect(copies()[1]).toEqual([
+    "copy_preview",
+    { imageId: "1", colorSample: { x: 50, y: 95, format: "rgb" } },
+  ]);
+  expect(readout.textContent).toContain("已复制 rgb(18, 58, 188)");
+
+  await key("r");
+  await key("c", overlay, { ctrlKey: true });
+  await act(async () => {
+    overlay.dispatchEvent(
+      new WheelEvent("wheel", {
+        deltaY: -50,
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    overlay.dispatchEvent(
+      new MouseEvent("dblclick", {
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    overlay.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    overlay.dispatchEvent(
+      new PointerEvent("pointerout", { relatedTarget: picture, bubbles: true }),
+    );
+  });
+  await key("c");
+  expect(copies()).toHaveLength(2);
+  expect(
+    native.invoke.mock.calls.some(([command]) =>
+      [
+        "transform_pin",
+        "drag_image",
+        "close_image",
+        "set_image_toolbar",
+        "image_zoom",
+      ].includes(command),
+    ),
+  ).toBe(false);
+
+  await key("Escape");
+  expect(container.querySelector(".pin-color-overlay")).toBeNull();
+  await key("Escape", picture, { repeat: true });
+  expect(native.invoke).not.toHaveBeenCalledWith("close_image");
+  await key("c", picture, { ctrlKey: true });
+  expect(copies()[2]).toEqual(["copy_preview", { imageId: "1" }]);
+  expect(container.querySelector("img")).toBe(picture);
+});
+
+it("samples exact integer pixel edges at the native 1:1 display size", async () => {
+  vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(
+    49,
+  );
+  vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(
+    49,
+  );
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") return { ...image, width: 49, height: 49 };
+    if (command === "copy_preview") return "#000000";
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await openPinZoom();
+  const overlay = await openPinColor({
+    left: 0,
+    top: 0,
+    width: 49,
+    height: 49,
+  } as DOMRect);
+  await act(async () =>
+    overlay.dispatchEvent(
+      new MouseEvent("click", { clientX: 1, clientY: 1, bubbles: true }),
+    ),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("copy_preview", {
+    imageId: "1",
+    colorSample: { x: 1, y: 1, format: "hex" },
+  });
+});
+
+it("flushes edited annotations only for a color copy and keeps the sampled pixel ready to retry", async () => {
+  mockAnnotationCanvas();
+  const annotation = {
+    tool: "rectangle",
+    start: { x: 20, y: 10 },
+    end: { x: 60, y: 40 },
+    color: "#ed3434",
+    lineWidth: 3,
+    fontFamily: "Arial",
+    fontSize: 24,
+    text: "",
+    blockSize: 12,
+  };
+  let fail = true;
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return { ...image, annotations: { operations: [annotation] } };
+    if (command === "copy_preview") {
+      if (fail) throw new Error("暂时无法复制颜色");
+      return "#FFFFFF";
+    }
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await openPinZoom();
+  const canvas = container.querySelector("canvas")!;
+  const bounds = { left: 0, top: 0, width: 200, height: 100 } as DOMRect;
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(bounds);
+  await pickPinCrop(canvas, 30, 20, 40, 30);
+  const overlay = await openPinColor(bounds);
+  await act(async () =>
+    overlay.dispatchEvent(
+      new PointerEvent("pointermove", {
+        clientX: 40.5,
+        clientY: 25.5,
+        bubbles: true,
+      }),
+    ),
+  );
+  const outputCalls = () =>
+    native.invoke.mock.calls.filter(
+      ([command]) =>
+        command === "commit_annotations" || command === "copy_preview",
+    );
+  expect(outputCalls()).toHaveLength(0);
+
+  await act(async () =>
+    overlay.dispatchEvent(
+      new MouseEvent("click", { clientX: 40.5, clientY: 25.5, bubbles: true }),
+    ),
+  );
+  const request = {
+    imageId: "1",
+    colorSample: { x: 40, y: 25, format: "hex" },
+  };
+  expect(outputCalls()).toEqual([
+    [
+      "commit_annotations",
+      {
+        imageId: "1",
+        pngBase64: "cG5n",
+        document: {
+          operations: [
+            { ...annotation, start: { x: 30, y: 20 }, end: { x: 70, y: 50 } },
+          ],
+        },
+      },
+    ],
+    ["copy_preview", request],
+  ]);
+  expect(
+    container.querySelector('.pin-color-error[role="alert"]')?.textContent,
+  ).toContain("暂时无法复制颜色");
+  expect(container.querySelector(".pin-error")).toBeNull();
+  fail = false;
+  await act(async () =>
+    overlay.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "c",
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  expect(outputCalls()[2]).toEqual(["copy_preview", request]);
+  expect(container.querySelector(".pin-color-error")).toBeNull();
+  expect(container.querySelector(".pin-color-reading")?.textContent).toContain(
+    "已复制 #FFFFFF",
+  );
+  expect(container.querySelector(".pin-color-overlay")).toBe(overlay);
+  expect(container.querySelector("canvas")).toBe(canvas);
+});
+
 async function openPinCrop(bounds: DOMRect) {
   await act(async () => button("裁剪区域").click());
   const overlay = container.querySelector<HTMLDivElement>(".pin-crop-overlay")!;
