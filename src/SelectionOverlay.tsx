@@ -2005,6 +2005,10 @@ export function SelectionOverlay({
                     onPreferenceChange &&
                     ((paletteOrder) => onPreferenceChange({ paletteOrder }))
                   }
+                  onPenWidthsChange={
+                    onPreferenceChange &&
+                    ((penWidths) => onPreferenceChange({ penWidths }))
+                  }
                   onStyleChange={
                     onPreferenceChange &&
                     ((_, patch) => {

@@ -1563,6 +1563,7 @@ export const AnnotationEditor = forwardRef<
             onPaletteOrderChange={(paletteOrder) =>
               updatePreferences({ paletteOrder })
             }
+            onPenWidthsChange={(penWidths) => updatePreferences({ penWidths })}
             onStyleChange={(update, preference) => {
               if (update.magnification !== undefined)
                 setMagnification(update.magnification);

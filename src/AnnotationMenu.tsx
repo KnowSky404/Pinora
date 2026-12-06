@@ -95,6 +95,7 @@ export function AnnotationMenu({
   onPick,
   onStyleChange,
   onPaletteOrderChange,
+  onPenWidthsChange,
   stepSeries,
   stepNumbers,
   brush,
@@ -112,6 +113,7 @@ export function AnnotationMenu({
   onPick: (option: CaptureAnnotationOption) => void;
   onStyleChange?: Parameters<typeof AnnotationStyleControls>[0]["onChange"];
   onPaletteOrderChange?: (order: number[]) => void;
+  onPenWidthsChange?: (widths: number[]) => void;
   stepSeries?: {
     active: number;
     options: number[];
@@ -132,6 +134,7 @@ export function AnnotationMenu({
   if (menu === "none" && !selectedNumber && !error) return null;
   const redact = menu === "redact";
   const magnify = menu === "shape" && shape === "magnify";
+  const widthPreference = shape !== "eraser" && shape !== "highlighter";
   const redactionDisabled = disabled || !redaction;
   const { maskShape, blockSize } = redaction ?? DEFAULT_REDACTION_STYLE;
   const fontStyle =
@@ -292,6 +295,10 @@ export function AnnotationMenu({
               colorPickerBounds={colorPickerBounds}
               paletteOrder={preferences.paletteOrder}
               onPaletteOrderChange={onPaletteOrderChange}
+              penWidths={preferences.penWidths}
+              onPenWidthsChange={
+                widthPreference || style ? onPenWidthsChange : undefined
+              }
               shapeColorTool={
                 menu === "shape" && supportsShapeColor(shape)
                   ? shape
@@ -331,7 +338,7 @@ export function AnnotationMenu({
               eraser={menu === "shape" && shape === "eraser"}
               showLineStyle={menu === "shape" && acceptsLineStyle(shape)}
               showLineWidth={!brush || brush.shape === "freehand"}
-              widthPreference={shape !== "eraser" && shape !== "highlighter"}
+              widthPreference={widthPreference}
               onChange={(update, preference) =>
                 onStyleChange?.(update, preference)
               }

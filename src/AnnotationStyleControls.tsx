@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { fontStyles } from "./captureActions";
 import { IconButton } from "./IconButton";
+import { PenWidthPresets } from "./PenWidthPresets";
 import {
   AnnotationColorPicker,
   type ColorPickerBounds,
 } from "./AnnotationColorPicker";
+import { MAX_PEN_WIDTH, MIN_PEN_WIDTH } from "./annotation";
 import type {
   Annotation,
   AnnotationPreferencePatch,
@@ -98,6 +100,8 @@ export function AnnotationStyleControls({
   colorPickerBounds,
   paletteOrder,
   onPaletteOrderChange,
+  penWidths,
+  onPenWidthsChange,
   eraser = false,
   showLineStyle = menu === "shape",
   showLineWidth = true,
@@ -120,6 +124,8 @@ export function AnnotationStyleControls({
   colorPickerBounds?: ColorPickerBounds;
   paletteOrder?: number[];
   onPaletteOrderChange?: (order: number[]) => void;
+  penWidths?: number[];
+  onPenWidthsChange?: (widths: number[]) => void;
   eraser?: boolean;
   showLineStyle?: boolean;
   showLineWidth?: boolean;
@@ -149,6 +155,11 @@ export function AnnotationStyleControls({
             : undefined,
     );
   };
+  const changeLineWidth = (lineWidth: number) =>
+    onChange(
+      { lineWidth },
+      redact || !widthPreference ? undefined : { lineWidth },
+    );
   const rotationInput = rotation !== undefined && (
     <label
       className="annotation-rotation"
@@ -182,19 +193,26 @@ export function AnnotationStyleControls({
         <label title={redact ? "选区轮廓线宽（仅框选时显示）" : "线宽"}>
           <AnnotationNumberInput
             label={eraser ? "橡皮擦宽度" : redact ? "选区轮廓线宽" : "标注线宽"}
-            min={1}
-            max={64}
+            min={MIN_PEN_WIDTH}
+            max={MAX_PEN_WIDTH}
             value={lineWidth}
             disabled={disabled}
-            onChange={(value) => {
-              onChange(
-                { lineWidth: value },
-                redact || !widthPreference ? undefined : { lineWidth: value },
-              );
-            }}
+            onChange={changeLineWidth}
           />
         </label>
       )}
+      {menu === "shape" &&
+        shapeColorTool &&
+        showLineWidth &&
+        onPenWidthsChange && (
+          <PenWidthPresets
+            widths={penWidths}
+            lineWidth={lineWidth}
+            disabled={disabled}
+            onApply={changeLineWidth}
+            onChange={onPenWidthsChange}
+          />
+        )}
       {showLineStyle && (
         <label title="线型">
           <select

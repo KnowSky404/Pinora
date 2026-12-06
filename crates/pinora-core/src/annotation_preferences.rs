@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::RangeInclusive};
 
 use serde::{Deserialize, Serialize};
 
@@ -99,6 +99,34 @@ impl TryFrom<[u8; STOCK_PALETTE_SIZE]> for AnnotationPaletteOrder {
     }
 }
 
+const MAX_PEN_WIDTHS: usize = 5;
+const ANNOTATION_LINE_WIDTHS: RangeInclusive<u8> = 1..=64;
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(try_from = "Vec<u8>")]
+pub struct AnnotationPenWidths(Vec<u8>);
+
+impl AnnotationPenWidths {
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl TryFrom<Vec<u8>> for AnnotationPenWidths {
+    type Error = &'static str;
+
+    fn try_from(widths: Vec<u8>) -> Result<Self, Self::Error> {
+        if widths.len() > MAX_PEN_WIDTHS
+            || !widths
+                .iter()
+                .all(|width| ANNOTATION_LINE_WIDTHS.contains(width))
+        {
+            return Err("常用线宽最多设置 5 个，每个为 1–64 的整数。");
+        }
+        Ok(Self(widths))
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct AnnotationPreferences {
@@ -113,6 +141,8 @@ pub struct AnnotationPreferences {
     #[serde(skip_serializing_if = "AnnotationPaletteOrder::is_default")]
     palette_order: AnnotationPaletteOrder,
     line_width: u8,
+    #[serde(skip_serializing_if = "AnnotationPenWidths::is_empty")]
+    pen_widths: AnnotationPenWidths,
     #[serde(skip_serializing_if = "LineStyle::is_solid")]
     line_style: LineStyle,
     text_color: String,
@@ -144,6 +174,7 @@ impl Default for AnnotationPreferences {
             shape_colors: AnnotationShapeColors::default(),
             palette_order: AnnotationPaletteOrder::default(),
             line_width: 3,
+            pen_widths: AnnotationPenWidths::default(),
             line_style: LineStyle::default(),
             text_color: "#ed3434".into(),
             font_family: "Microsoft YaHei".into(),
@@ -167,6 +198,7 @@ pub enum AnnotationPreferenceUpdate {
     ShapeColors(AnnotationShapeColors),
     PaletteOrder(AnnotationPaletteOrder),
     LineWidth(u8),
+    PenWidths(AnnotationPenWidths),
     LineStyle(LineStyle),
     TextColor(String),
     FontFamily(String),
@@ -194,7 +226,7 @@ impl AnnotationPreferences {
         {
             return Err("标注颜色必须使用六位十六进制色值。");
         }
-        if !(1..=64).contains(&self.line_width)
+        if !ANNOTATION_LINE_WIDTHS.contains(&self.line_width)
             || !(8..=256).contains(&self.font_size)
             || !(8..=256).contains(&self.step_font_size)
         {
@@ -221,6 +253,7 @@ impl AnnotationPreferences {
             AnnotationPreferenceUpdate::ShapeColors(value) => self.shape_colors.0.extend(value.0),
             AnnotationPreferenceUpdate::PaletteOrder(value) => self.palette_order = value,
             AnnotationPreferenceUpdate::LineWidth(value) => self.line_width = value,
+            AnnotationPreferenceUpdate::PenWidths(value) => self.pen_widths = value,
             AnnotationPreferenceUpdate::LineStyle(value) => self.line_style = value,
             AnnotationPreferenceUpdate::TextColor(value) => self.text_color = value,
             AnnotationPreferenceUpdate::FontFamily(value) => self.font_family = value,
@@ -419,10 +452,81 @@ mod tests {
     }
 
     #[test]
+    fn pen_widths_replace_the_list_and_omit_empty_preferences() {
+        use crate::config::AnnotationPreferencesStore;
+        use std::fs;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("annotation-preferences.json");
+        fs::write(
+            &path,
+            br##"{"shape":"ellipse","lineWidth":9,"shapeColor":"#28163a"}"##,
+        )
+        .unwrap();
+        let (mut store, mut preferences) = AnnotationPreferencesStore::load(path.clone()).unwrap();
+        let legacy = preferences.clone();
+        let values = to_value(&legacy).unwrap();
+        assert!(values.get("penWidths").is_none());
+
+        for widths in [json!([64, 3, 1, 3, 12]), json!([9, 5]), json!([])] {
+            preferences.apply(serde_json::from_value(json!({"penWidths": widths})).unwrap());
+            store.save(&preferences).unwrap();
+            let (_, saved) = AnnotationPreferencesStore::load(path.clone()).unwrap();
+            assert_eq!(saved, preferences);
+            let mut expected = values.clone();
+            if widths != json!([]) {
+                expected["penWidths"] = widths;
+            }
+            let encoded: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(encoded, expected);
+        }
+        assert_eq!(preferences, legacy);
+
+        let mut explicit_empty = values;
+        explicit_empty["penWidths"] = json!([]);
+        assert_eq!(
+            serde_json::from_value::<AnnotationPreferences>(explicit_empty).unwrap(),
+            legacy
+        );
+    }
+
+    #[test]
+    fn malformed_pen_widths_are_rejected_in_updates_and_saved_files() {
+        use crate::config::AnnotationPreferencesStore;
+        use std::fs;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("annotation-preferences.json");
+        for widths in [
+            json!([1, 2, 3, 4, 5, 6]),
+            json!([0]),
+            json!([65]),
+            json!([256]),
+            json!([-1]),
+            json!([3.5]),
+            json!(["3"]),
+            json!([true]),
+            json!([null]),
+            json!({"1": 3}),
+            json!(3),
+            serde_json::Value::Null,
+        ] {
+            let invalid = json!({"penWidths": widths});
+            assert!(serde_json::from_value::<AnnotationPreferenceUpdate>(invalid.clone()).is_err());
+            let bytes = serde_json::to_vec(&invalid).unwrap();
+            fs::write(&path, &bytes).unwrap();
+            assert!(AnnotationPreferencesStore::load(path.clone()).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+    }
+
+    #[test]
     fn selection_handoff_preserves_validated_annotation_patches() {
         use crate::selection::{Selection, SelectionHistory, SelectionRefresh};
 
         let order = [4, 5, 6, 7, 0, 1, 2, 3];
+        let widths = [64, 1, 6, 3, 6];
         let colors = json!({
             "line": "#000001",
             "arrow": "#000002",
@@ -441,6 +545,7 @@ mod tests {
             {"shapeColors": colors},
             {"paletteOrder": order},
             {"lineWidth": 4},
+            {"penWidths": widths},
             {"lineStyle": "dotted"},
             {"textColor": "#405060"},
             {"fontFamily": "Arial"},
@@ -474,7 +579,7 @@ mod tests {
             refresh.annotation_updates,
             history.annotation_updates,
         ] {
-            assert_eq!(updates.len(), 16);
+            assert_eq!(updates.len(), 17);
             let mut preferences = AnnotationPreferences::default();
             for update in updates {
                 preferences.apply(update);
@@ -484,6 +589,8 @@ mod tests {
             assert_eq!(encoded["paletteOrder"], json!(order));
             assert_eq!(encoded["shape"], "ellipse");
             assert_eq!(encoded["shapeColors"], colors);
+            assert_eq!(encoded["penWidths"], json!(widths));
+            assert_eq!(encoded["lineWidth"], 4);
             assert_eq!(encoded["stepFontStyle"], "italic");
         }
         assert!(serde_json::from_value::<Selection>(json!({

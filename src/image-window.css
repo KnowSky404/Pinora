@@ -560,6 +560,9 @@ button.pin-thumbnail-restore:focus-visible {
 .annotation-controls .annotation-tools button {
   width: 24px;
 }
+.annotation-pen-widths > button {
+  font-variant-numeric: tabular-nums;
+}
 .image-options
   :is(
     .annotation-settings-host,
