@@ -72,6 +72,7 @@ type PinTransform =
   | "toggleGrayscale"
   | "toggleInvert";
 type PinWindowAction = "hide" | "clickThrough" | "toggleAlwaysOnTop";
+type PinBackground = "transparent" | "checkerboard-dark" | "checkerboard-light";
 type PinZoomMode = "percent" | "width" | "height";
 const maximumPinZoom = 800;
 const maximumPinSide = 32_768;
@@ -259,6 +260,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   >(undefined);
   const [error, setError] = useState("");
   const [opacity, setOpacity] = useState(100);
+  const [pinBackground, setPinBackground] =
+    useState<PinBackground>("transparent");
   const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
   const [textToolsOpen, setTextToolsOpen] = useState(false);
   const [textOpening, setTextOpening] = useState<TextOpening>();
@@ -1469,6 +1472,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     >
       <div
         className="image-surface"
+        data-pin-background={pinned ? pinBackground : undefined}
         style={{
           opacity: pinned ? opacity / 100 : 1,
           ...layoutStyle(
@@ -1777,6 +1781,26 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                     应用缩放
                   </button>
                 </form>
+                <select
+                  className="pin-background-select"
+                  aria-label="透明区域背景"
+                  disabled={busy || !image}
+                  value={pinBackground}
+                  onChange={(event) => {
+                    const background = event.currentTarget.value;
+                    if (
+                      background === "transparent" ||
+                      background === "checkerboard-dark" ||
+                      background === "checkerboard-light"
+                    ) {
+                      setPinBackground(background);
+                    }
+                  }}
+                >
+                  <option value="transparent">透明背景</option>
+                  <option value="checkerboard-dark">深色棋盘格</option>
+                  <option value="checkerboard-light">浅色棋盘格</option>
+                </select>
                 <label title="透明度（Ctrl+滚轮）">
                   <span aria-hidden="true">◐</span>{" "}
                   <input
