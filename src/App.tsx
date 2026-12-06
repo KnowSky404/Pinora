@@ -37,6 +37,7 @@ const MAX_OUTPUT_BORDER_WIDTH = 1024;
 const MAX_OUTPUT_SHADOW_WIDTH = 1024;
 const DEFAULT_OUTPUT_BORDER = { width: 0, color: "#ffffff" };
 const DEFAULT_OUTPUT_SHADOW = { width: 0, color: "#000000", opacity: 50 };
+const DEFAULT_EXPORT_BACKGROUND_COLOR = "#ffffff";
 type SettingsDraft = Omit<
   EditableSettings,
   "outputCornerRadius" | "outputBorder" | "outputShadow"
@@ -114,10 +115,15 @@ export function App() {
   );
   const validOutputShadowColor = /^#[0-9a-f]{6}$/i.test(outputShadowColor);
   const validOutputShadowOpacity = validWholeNumber(outputShadowOpacity, 100);
+  const exportBackgroundColor = settingsDraft?.exportBackgroundColor ?? "";
+  const exportBackgroundEnabled = exportBackgroundColor !== "";
+  const validExportBackgroundColor =
+    !exportBackgroundEnabled || /^#[0-9a-f]{6}$/i.test(exportBackgroundColor);
   const sampleRadius = validCornerRadius ? Math.min(14, cornerRadius) : 0;
-  const sampleBorder = validOutputBorderWidth
-    ? Math.min(6, outputBorderWidth)
-    : 0;
+  const sampleBorder =
+    validOutputBorderWidth && validOutputBorderColor
+      ? Math.min(6, outputBorderWidth)
+      : 0;
   let sampleShadowWidth = 0;
   let sampleShadowStyle: string | undefined;
   if (
@@ -286,7 +292,8 @@ export function App() {
         else if (field === "outputShadow") value = DEFAULT_OUTPUT_SHADOW;
         else if (
           field === "quickSaveDirectory" ||
-          field === "outputNameTemplate"
+          field === "outputNameTemplate" ||
+          field === "exportBackgroundColor"
         )
           value = "";
       }
@@ -1005,7 +1012,14 @@ export function App() {
                         <span
                           className="output-corner-sample"
                           data-format={settingsDraft.defaultFormat}
-                          style={{ padding: sampleShadowWidth }}
+                          style={{
+                            padding: sampleShadowWidth,
+                            background:
+                              exportBackgroundEnabled &&
+                              validExportBackgroundColor
+                                ? exportBackgroundColor
+                                : undefined,
+                          }}
                           aria-hidden="true"
                         >
                           <span
@@ -1013,11 +1027,9 @@ export function App() {
                               borderRadius: sampleRadius
                                 ? sampleRadius + sampleBorder
                                 : 0,
-                              padding: sampleBorder,
-                              backgroundColor:
-                                sampleBorder && validOutputBorderColor
-                                  ? outputBorderColor
-                                  : undefined,
+                              border: sampleBorder
+                                ? `${sampleBorder}px solid ${outputBorderColor}`
+                                : undefined,
                               boxShadow: sampleShadowStyle,
                             }}
                           >
@@ -1036,8 +1048,7 @@ export function App() {
                       </button>
                     </div>
                     <p className="hint" id="output-corner-radius-hint">
-                      以原图像素计，0 保留直角。示意图的棋盘格代表透明，JPEG
-                      圆角外侧填白。
+                      以原图像素计，0 保留直角。棋盘格代表透明，JPEG 默认填白。
                     </p>
                     <div className="setting-row">
                       <label>
@@ -1189,6 +1200,64 @@ export function App() {
                     <p className="hint" id="output-shadow-hint">
                       宽度或不透明度为 0
                       时关闭阴影。启用阴影后，导出的宽和高各增加两倍阴影宽度，以原图像素计。
+                    </p>
+                    <div
+                      className="setting-row"
+                      role="group"
+                      aria-label="导出背景"
+                    >
+                      <label className="toggle">
+                        <input
+                          id="export-background-enabled"
+                          type="checkbox"
+                          aria-describedby="export-background-hint"
+                          checked={exportBackgroundEnabled}
+                          disabled={busy}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              exportBackgroundColor: event.currentTarget.checked
+                                ? DEFAULT_EXPORT_BACKGROUND_COLOR
+                                : "",
+                            })
+                          }
+                        />
+                        填充导出背景
+                      </label>
+                      <label>
+                        背景颜色
+                        <input
+                          id="export-background-color"
+                          type="color"
+                          aria-label="导出背景颜色"
+                          aria-invalid={!validExportBackgroundColor}
+                          value={
+                            exportBackgroundEnabled &&
+                            validExportBackgroundColor
+                              ? exportBackgroundColor
+                              : DEFAULT_EXPORT_BACKGROUND_COLOR
+                          }
+                          disabled={busy || !exportBackgroundEnabled}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              exportBackgroundColor: event.currentTarget.value,
+                            })
+                          }
+                        />
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复导出背景默认设置"
+                        title="恢复导出背景默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["exportBackgroundColor"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <p className="hint" id="export-background-hint">
+                      纯色填充导出文件的透明区域。上方示意图展示所选导出样式。
                     </p>
                     <div className="setting-row">
                       <label>
@@ -1480,6 +1549,8 @@ export function App() {
                             "请选择有效的导出阴影颜色。",
                           !validOutputShadowOpacity &&
                             "请输入 0 到 100 的整数阴影不透明度。",
+                          !validExportBackgroundColor &&
+                            "请选择有效的导出背景颜色。",
                         ].find(Boolean);
                         if (invalidOutput) {
                           setPage("output");
@@ -1554,6 +1625,7 @@ export function App() {
                               "outputCornerRadius",
                               "outputBorder",
                               "outputShadow",
+                              "exportBackgroundColor",
                               "quickSaveDirectory",
                               "outputNameTemplate",
                               "alwaysOnTop",

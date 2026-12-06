@@ -5,7 +5,7 @@ use crate::composition::{pixels, MAX_SESSION_BYTES};
 use super::{
     apply_rounded_corners,
     corners::{effective_radius, CornerArc, SAMPLES_PER_PIXEL},
-    decode_captured_pixels_reserved, shadow, CapturedImage,
+    decode_captured_pixels_reserved, opaque_rgb, shadow, CapturedImage,
 };
 
 const MAX_BORDER_WIDTH: u16 = 1024;
@@ -109,11 +109,20 @@ pub struct ExportStyle {
     pub corner_radius: u16,
     pub border: OutputBorder,
     pub shadow: OutputShadow,
+    pub background: Option<ExportBackground>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExportBackground {
+    pub color: [u8; 3],
 }
 
 impl ExportStyle {
     pub fn is_identity(&self) -> bool {
-        self.corner_radius == 0 && self.border.width == 0 && self.shadow.effective_width() == 0
+        self.corner_radius == 0
+            && self.border.width == 0
+            && self.shadow.effective_width() == 0
+            && self.background.is_none()
     }
 }
 
@@ -189,6 +198,15 @@ pub fn prepare_export_pixels(
             style.shadow.opacity,
             retained.saturating_add(rgba.capacity() as u64),
         )?;
+    }
+    if let Some(background) = style.background {
+        for pixel in rgba.chunks_exact_mut(4) {
+            if pixel[3] != 255 {
+                let rgb = opaque_rgb(pixel, background.color);
+                pixel[..3].copy_from_slice(&rgb);
+                pixel[3] = 255;
+            }
+        }
     }
     let encoding_reserved = retained
         .checked_add(rgba.capacity().saturating_sub(rgba.len()) as u64)
@@ -536,5 +554,72 @@ mod tests {
                 .unwrap(),
             BUDGET_EXCEEDED
         );
+    }
+
+    #[test]
+    fn background_composites_straight_alpha_with_nearest_byte_rounding() {
+        let source = [0, 1, 127, 128, 254, 255]
+            .into_iter()
+            .flat_map(|alpha| [255, 0, 183, alpha])
+            .collect();
+        let image = encode_preview(CaptureSource::Desktop, 6, 1, source, 0).unwrap();
+        let style = ExportStyle {
+            background: Some(ExportBackground {
+                color: [0, 255, 73],
+            }),
+            ..ExportStyle::default()
+        };
+        assert!(!style.is_identity());
+        let output = prepare_export_pixels(&image, image.png.capacity() as u64, &style).unwrap();
+        assert_eq!((output.width, output.height), (6, 1));
+        let expected = [
+            [0, 255, 73, 255],
+            [1, 254, 73, 255],
+            [127, 128, 128, 255],
+            [128, 127, 128, 255],
+            [254, 1, 183, 255],
+            [255, 0, 183, 255],
+        ];
+        assert_eq!(output.rgba, expected.concat());
+    }
+
+    #[test]
+    fn background_fills_final_rounded_border_and_shadow_without_expanding_it() {
+        let content = [200, 20, 50, 255];
+        let image = encode_preview(CaptureSource::Desktop, 8, 8, content.repeat(64), 0).unwrap();
+        let mut style = ExportStyle {
+            corner_radius: 3,
+            border: OutputBorder {
+                width: 2,
+                color: "#286450".into(),
+            },
+            shadow: OutputShadow {
+                width: 2,
+                opacity: 50,
+                color: "#323c46".into(),
+            },
+            background: None,
+        };
+        let retained = image.png.capacity() as u64;
+        let masked = prepare_export_pixels(&image, retained, &style).unwrap();
+        let background = [110, 170, 230];
+        style.background = Some(ExportBackground { color: background });
+        let output = prepare_export_pixels(&image, retained, &style).unwrap();
+        assert_eq!((output.width, output.height), (16, 16));
+        assert_eq!((output.width, output.height), (masked.width, masked.height));
+        assert_eq!(output.encoding_reserved, masked.encoding_reserved);
+        assert_eq!(pixel(&masked.rgba, 16, 0, 0), [0; 4]);
+        assert_eq!(pixel(&output.rgba, 16, 0, 0), [110, 170, 230, 255]);
+        assert_eq!(pixel(&output.rgba, 16, 8, 8), content);
+        assert_eq!(pixel(&output.rgba, 16, 8, 2), [40, 100, 80, 255]);
+        for (before, after) in masked.rgba.chunks_exact(4).zip(output.rgba.chunks_exact(4)) {
+            assert_eq!(after[3], 255);
+            let alpha = f64::from(before[3]) / 255.0;
+            for channel in 0..3 {
+                let expected = f64::from(before[channel]) * alpha
+                    + f64::from(background[channel]) * (1.0 - alpha);
+                assert_eq!(after[channel], expected.round() as u8);
+            }
+        }
     }
 }
