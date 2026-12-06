@@ -269,9 +269,6 @@ it("plays finite GIF loops, acknowledges frames and freezes the selected frame i
     const pin = container.querySelector(".image-window")!;
     expect(container.querySelector("canvas")).toBeNull();
     expect(container.querySelector('[aria-label="保存"]')).toBeNull();
-    expect(
-      (await pinMagnifierKey(pin, "c", { ctrlKey: true })).defaultPrevented,
-    ).toBe(false);
     expect(position()).toBe("1 / 2");
     await tick(39);
     expect(requests).toEqual([]);
@@ -325,6 +322,131 @@ it("plays finite GIF loops, acknowledges frames and freezes the selected frame i
     expect(native.invoke).toHaveBeenCalledWith("copy_preview", {
       imageId: "1",
     });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("copies the original during GIF playback without interrupting frame delivery, speed or repeats", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  let resolveFrame!: (result: ReturnType<typeof gifResponse>) => void;
+  const pendingFrame = new Promise<ReturnType<typeof gifResponse>>(
+    (resolve) => {
+      resolveFrame = resolve;
+    },
+  );
+  let resolveCopy!: () => void;
+  const pendingCopy = new Promise<void>((resolve) => {
+    resolveCopy = resolve;
+  });
+  const response = (index: number, token: number) => {
+    const result = gifResponse(index, token);
+    result.gifFrame.delayMs = 80;
+    return result;
+  };
+  const requests: GifRequest[] = [];
+  let frameCount = 0;
+  let originalCopies = 0;
+  native.invoke.mockImplementation(
+    async (
+      command: string,
+      args?: { animation?: GifRequest; copyGif?: true },
+    ) => {
+      if (command === "image_init")
+        return {
+          ...image,
+          layout: gifLayout,
+          gifAnimation: { frameCount: 2, repeat: 1, firstDelayMs: 80 },
+        };
+      if (command === "transform_pin" && args?.animation) {
+        requests.push(args.animation);
+        if (args.animation.type === "frame") {
+          if (++frameCount === 1) return pendingFrame;
+          return response(args.animation.index, frameCount);
+        }
+      }
+      if (command === "copy_preview" && args?.copyGif && ++originalCopies === 1)
+        return pendingCopy;
+    },
+  );
+  const tick = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+  const copyCalls = () =>
+    native.invoke.mock.calls.filter(([command]) => command === "copy_preview");
+  const position = () =>
+    container.querySelector(".pin-animation-position")?.textContent;
+  try {
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    await act(async () =>
+      container.querySelector("img")!.dispatchEvent(new Event("load")),
+    );
+    const pin = container.querySelector(".image-window")!;
+    const speed = container.querySelector<HTMLSelectElement>(
+      ".pin-animation-speed",
+    )!;
+    const originalCopy = ["copy_preview", { imageId: "1", copyGif: true }];
+    await pinMagnifierKey(pin, "+", { shiftKey: true });
+    expect(speed.value).toBe("1.25");
+    await tick(64);
+    expect(requests).toEqual([{ type: "frame", index: 1 }]);
+
+    const ignored: KeyboardEventInit[] = [
+      { ctrlKey: true, shiftKey: true },
+      { ctrlKey: true, altKey: true },
+      { ctrlKey: true, metaKey: true },
+      { metaKey: true, isComposing: true },
+      { metaKey: true, repeat: true },
+    ];
+    for (const modifiers of ignored)
+      expect(
+        (await pinMagnifierKey(pin, "c", modifiers)).defaultPrevented,
+      ).toBe(false);
+    expect(
+      (await pinMagnifierKey(speed, "c", { ctrlKey: true })).defaultPrevented,
+    ).toBe(false);
+    expect(copyCalls()).toEqual([]);
+    expect(
+      (await pinMagnifierKey(pin, "c", { metaKey: true })).defaultPrevented,
+    ).toBe(true);
+    expect(copyCalls()).toEqual([originalCopy]);
+    expect(button("复制 GIF 动画").getAttribute("aria-disabled")).toBe("true");
+    await act(async () => button("复制 GIF 动画").click());
+    expect(copyCalls()).toEqual([originalCopy]);
+
+    await act(async () => resolveFrame(response(1, 1)));
+    expect(position()).toBe("2 / 2");
+    await tick(64);
+    expect(position()).toBe("1 / 2");
+    expect(speed.value).toBe("1.25");
+    expect(button("暂停播放")).not.toBeNull();
+    await act(async () => resolveCopy());
+    expect(container.textContent).toContain("已复制 GIF 动画。");
+    await act(async () => button("复制 GIF 动画").click());
+    expect(copyCalls()).toEqual([originalCopy, originalCopy]);
+
+    await tick(64);
+    expect(position()).toBe("2 / 2");
+    await tick(64);
+    expect(button("播放 GIF")).not.toBeNull();
+    expect(container.querySelector('[aria-label="复制 GIF 动画"]')).toBeNull();
+    expect(
+      (await pinMagnifierKey(pin, "c", { ctrlKey: true })).defaultPrevented,
+    ).toBe(true);
+    expect(copyCalls()).toEqual([
+      originalCopy,
+      originalCopy,
+      ["copy_preview", { imageId: "1", gifFrameIndex: 1 }],
+    ]);
+    expect(requests).toEqual([
+      { type: "frame", index: 1 },
+      { type: "ack", token: 1 },
+      { type: "frame", index: 0 },
+      { type: "ack", token: 2 },
+      { type: "frame", index: 1 },
+      { type: "ack", token: 3 },
+    ]);
   } finally {
     vi.useRealTimers();
   }

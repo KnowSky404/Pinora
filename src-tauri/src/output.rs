@@ -23,6 +23,9 @@ use crate::CaptureState;
 
 static CLIPBOARD_IO: Mutex<()> = Mutex::new(());
 
+#[cfg(target_os = "macos")]
+mod macos_gif;
+
 pub(crate) fn lock_clipboard() -> Result<MutexGuard<'static, ()>, String> {
     CLIPBOARD_IO.lock().map_err(|_| "剪贴板状态不可用。".into())
 }
@@ -152,7 +155,7 @@ pub(crate) fn copy_captured_pixels(
 ) -> Result<(), String> {
     check_copy_budget(image, rgba.len(), rgba.capacity(), retained)?;
     #[cfg(target_os = "windows")]
-    let written = write_windows_capture(app, image, &rgba, mode)?;
+    let written = write_windows_capture(app, image, &rgba, mode, None)?;
     #[cfg(not(target_os = "windows"))]
     let written = write_clipboard(app, image, rgba, mode)?;
     if !written {
@@ -185,6 +188,7 @@ fn write_windows_capture(
     image: &CapturedImage,
     rgba: &[u8],
     mode: ImageCopy<'_>,
+    animation: Option<&[u8]>,
 ) -> Result<bool, String> {
     use clipboard_win::{formats::CF_DIBV5, raw, Clipboard};
     use scopeguard::{guard, ScopeGuard};
@@ -222,6 +226,12 @@ fn write_windows_capture(
     let png = raw::register_format("PNG").ok_or("Could not register clipboard PNG")?;
     let png_memory = clipboard_memory(&image.png)?;
     let dib_memory = clipboard_memory(&dib)?;
+    let animation_memory = if let Some(bytes) = animation {
+        let format = raw::register_format("image/gif").ok_or("Could not register clipboard GIF")?;
+        Some((format, clipboard_memory(bytes)?))
+    } else {
+        None
+    };
     let owner = app
         .get_webview_window("main")
         .ok_or("Main window unavailable")?;
@@ -230,14 +240,24 @@ fn write_windows_capture(
         let _clipboard =
             Clipboard::new_attempts_for(hwnd.0, 10).map_err(|error| error.to_string())?;
         raw::empty().map_err(|error| error.to_string())?;
-        // The clipboard is open and both unlocked buffers were allocated with GHND.
+        // Offer animation first. Still publish the static formats if GIF publication fails.
+        let animation_error = animation_memory.and_then(|(format, memory)| {
+            match unsafe { SetClipboardData(format.get(), Some(HANDLE(memory.0))) } {
+                Ok(_) => {
+                    let _ = ScopeGuard::into_inner(memory);
+                    None
+                }
+                Err(error) => Some(error),
+            }
+        });
+        // The clipboard is open and the unlocked buffers were allocated with GHND.
         unsafe { SetClipboardData(png.get(), Some(HANDLE(png_memory.0))) }
             .map_err(|error| error.to_string())?;
         let _ = ScopeGuard::into_inner(png_memory);
         unsafe { SetClipboardData(CF_DIBV5, Some(HANDLE(dib_memory.0))) }
             .map_err(|error| error.to_string())?;
         let _ = ScopeGuard::into_inner(dib_memory);
-        Ok(())
+        animation_error.map_or(Ok(()), |error| Err(error.to_string()))
     })
 }
 
@@ -254,6 +274,42 @@ fn write_clipboard(
             .write_image(&clipboard_image)
             .map_err(|error| error.to_string())
     })
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn copy_gif_animation(window: &WebviewWindow, image_id: Option<&str>) -> Result<(), String> {
+    let app = window.app_handle();
+    let (animation, poster) = crate::image_window::gif_clipboard_source(window, image_id)?;
+    let retained = crate::image_window::retained_bytes(app)?;
+    crate::image_window::check_interactive_pin(window)?;
+    let original = animation.original_gif.as_slice();
+    let rgba_len = poster.width as usize * poster.height as usize * 4;
+    #[cfg(target_os = "windows")]
+    let copy_retained = retained.saturating_add(original.len() as u64);
+    #[cfg(target_os = "macos")]
+    let copy_retained = retained;
+    check_copy_budget(&poster, rgba_len, rgba_len, copy_retained)?;
+    let rgba = decode_captured_pixels(&poster.png, poster.width, poster.height)?;
+    check_copy_budget(&poster, rgba.len(), rgba.capacity(), copy_retained)?;
+    crate::image_window::check_interactive_pin(window)?;
+    #[cfg(target_os = "windows")]
+    write_windows_capture(app, &poster, &rgba, ImageCopy::Standard, Some(original))?;
+    #[cfg(target_os = "macos")]
+    ImageCopy::Standard.write(app, || {
+        macos_gif::write_animation(
+            original,
+            &rgba,
+            poster.width,
+            poster.height,
+            retained.saturating_add((rgba.capacity() - rgba.len()) as u64),
+        )
+    })?;
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn copy_gif_animation(_window: &WebviewWindow, _image_id: Option<&str>) -> Result<(), String> {
+    Err("此平台暂不支持复制 GIF 动画。".into())
 }
 
 #[derive(serde::Deserialize)]
@@ -327,6 +383,25 @@ fn copy_source_text_requested(
     Ok(requested)
 }
 
+fn copy_gif_requested(
+    requested: Option<bool>,
+    source_text: Option<bool>,
+    copy_retry_id: Option<&str>,
+    color_sample: Option<&PinColorSample>,
+    gif_frame_index: Option<u16>,
+) -> Result<bool, &'static str> {
+    let requested = requested.unwrap_or(false);
+    if requested
+        && (source_text == Some(true)
+            || copy_retry_id.is_some()
+            || color_sample.is_some()
+            || gif_frame_index.is_some())
+    {
+        return Err("复制 GIF 动画时不能同时请求其他复制操作。");
+    }
+    Ok(requested)
+}
+
 #[tauri::command]
 pub async fn copy_preview(
     app: AppHandle,
@@ -336,6 +411,7 @@ pub async fn copy_preview(
     color_sample: Option<PinColorSample>,
     source_text: Option<bool>,
     gif_frame_index: Option<u16>,
+    copy_gif: Option<bool>,
     state: State<'_, CaptureState>,
 ) -> Result<Option<String>, String> {
     let gate = state.gate.clone();
@@ -343,6 +419,17 @@ pub async fn copy_preview(
         let _guard = gate
             .try_lock()
             .map_err(|_| "A capture is already running")?;
+        if copy_gif_requested(
+            copy_gif,
+            source_text,
+            copy_retry_id.as_deref(),
+            color_sample.as_ref(),
+            gif_frame_index,
+        )? {
+            window.state::<CaptureState>().check_editor_scroll_idle()?;
+            copy_gif_animation(&window, image_id.as_deref())?;
+            return Ok(None);
+        }
         if copy_source_text_requested(
             source_text,
             copy_retry_id.as_deref(),
@@ -403,7 +490,9 @@ pub async fn copy_preview(
 
 #[cfg(test)]
 mod pin_copy_tests {
-    use super::{check_pin_color_identity, copy_source_text_requested, PinColorSample};
+    use super::{
+        check_pin_color_identity, copy_gif_requested, copy_source_text_requested, PinColorSample,
+    };
     use serde_json::{from_value, json};
 
     #[test]
@@ -448,6 +537,27 @@ mod pin_copy_tests {
             assert!(copy_source_text_requested(None, Some("1"), None, frame).is_err());
             assert!(copy_source_text_requested(None, None, Some(&sample), frame).is_err());
         }
+    }
+
+    #[test]
+    fn gif_animation_copy_is_explicit_and_excludes_other_modes() {
+        let sample = from_value(json!({"x": 0, "y": 0, "format": "hex"})).unwrap();
+        assert_eq!(
+            copy_gif_requested(Some(true), None, None, None, None),
+            Ok(true)
+        );
+        assert_eq!(
+            copy_gif_requested(Some(false), None, None, None, Some(0)),
+            Ok(false)
+        );
+        assert_eq!(
+            copy_gif_requested(None, Some(true), None, None, None),
+            Ok(false)
+        );
+        assert!(copy_gif_requested(Some(true), Some(true), None, None, None).is_err());
+        assert!(copy_gif_requested(Some(true), None, Some("1"), None, None).is_err());
+        assert!(copy_gif_requested(Some(true), None, None, Some(&sample), None).is_err());
+        assert!(copy_gif_requested(Some(true), None, None, None, Some(0)).is_err());
     }
 
     #[test]

@@ -58,7 +58,7 @@ pub fn import_image_file_with_animation(
     )?;
     let animation = if matches!(image::guess_format(&bytes), Ok(ImageFormat::Gif)) {
         // A valid first frame remains usable if a later frame fails or exceeds its budget.
-        gif::decode_animation(&bytes, retained, &image).unwrap_or(None)
+        gif::decode_animation(bytes, retained, &image).unwrap_or(None)
     } else {
         None
     };
@@ -508,8 +508,24 @@ mod tests {
             decode_captured_pixels(&second.image.png, 1, 1).unwrap(),
             [40, 50, 60, 255]
         );
+        assert_eq!(animation.original_gif, input);
+
+        let mut padded = input.clone();
+        // Carry suffix bytes in the decoder's read buffer and beyond it.
+        padded.extend([b';'; 16 * 1024]);
+        fs::write(&path, &padded).unwrap();
+        let imported = import_image_file_with_animation(&path, 0).unwrap();
+        let animation = imported.animation.unwrap();
+        assert_eq!(animation.original_gif, input);
+        assert!(animation.original_gif.capacity() >= padded.len());
+        assert_eq!(imported.image.png, poster.png);
 
         fs::write(&path, &input[..second_start + 1]).unwrap();
+        let fallback = import_image_file_with_animation(&path, 0).unwrap();
+        assert!(fallback.animation.is_none());
+        assert_eq!(fallback.image.png, poster.png);
+
+        fs::write(&path, &input[..input.len() - 1]).unwrap();
         let fallback = import_image_file_with_animation(&path, 0).unwrap();
         assert!(fallback.animation.is_none());
         assert_eq!(fallback.image.png, poster.png);

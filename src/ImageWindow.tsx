@@ -446,6 +446,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [gifSpeed, setGifSpeed] = useState<GifSpeed>(1);
   const [gifSpeedHint, setGifSpeedHint] = useState(0);
   const [gifOutputOpen, setGifOutputOpen] = useState(false);
+  const [gifCopyPending, setGifCopyPending] = useState(false);
+  const gifCopyInFlight = useRef(false);
   const [gifFramePending, setGifFramePending] = useState(false);
   const [gifHidden, setGifHidden] = useState(document.hidden);
   const gifRequest = useRef<Promise<void>>(undefined);
@@ -537,7 +539,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const inputLocked = handoff || scrollCapturePending;
   const busy = inputLocked || operationBusy;
   const [canSkipCopy, setCanSkipCopy] = useState(false);
-  const gifOutputDisabled = busy || preparing || gifFramePending || canSkipCopy;
+  const gifCopyDisabled = busy || preparing || canSkipCopy || gifCopyPending;
+  const gifOutputDisabled = gifCopyDisabled || gifFramePending;
   const [retry, setRetry] = useState(0);
   const [imageId, setImageId] = useState<string | null>(null);
   const crop = pinCrop?.imageId === imageId ? pinCrop : undefined;
@@ -996,6 +999,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       !source.gifAnimation ||
       busy ||
       working.current ||
+      gifCopyInFlight.current ||
       preparing
     )
       return;
@@ -1333,6 +1337,54 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     });
   }, [flushAnnotations, run]);
 
+  function reportGifOutput(
+    source: ImageCapture,
+    message: string,
+    failed = false,
+  ) {
+    if (!isCurrentGif(source)) return;
+    if (!pinToolbarOpen.current) setClipboardFeedback({ message, failed });
+    else if (failed) setError(message);
+    else setMessage(message);
+  }
+
+  function copyGifAnimation() {
+    const source = currentImage.current;
+    if (
+      !source?.imageId ||
+      !gifAnimation ||
+      source.gifAnimation !== gifAnimation ||
+      !sameImageSource(source, shownImage.current) ||
+      !gifPlaying ||
+      gifCopyDisabled ||
+      gifCopyInFlight.current ||
+      working.current ||
+      dragOrigin.current ||
+      document.hidden
+    )
+      return false;
+
+    const { imageId } = source;
+    gifCopyInFlight.current = true;
+    setGifCopyPending(true);
+    setClipboardFeedback(undefined);
+    setQuickSavedPath(undefined);
+    setError("");
+    setMessage("");
+    void (async () => {
+      try {
+        await invoke<void>("copy_preview", { imageId, copyGif: true });
+        reportGifOutput(source, "已复制 GIF 动画。");
+      } catch (cause) {
+        reportGifOutput(source, String(cause), true);
+      } finally {
+        gifCopyInFlight.current = false;
+        if (mounted.current) setGifCopyPending(false);
+      }
+    })();
+    return true;
+  }
+
   function outputGifFrame(command: GifFrameOutput) {
     const source = currentImage.current;
     if (
@@ -1344,6 +1396,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       gifPlaying ||
       gifOutputDisabled ||
       working.current ||
+      gifCopyInFlight.current ||
       gifRequest.current ||
       gifQueuedEpoch.current === gifEpoch.current ||
       pendingPinReplacement.current ||
@@ -1353,30 +1406,24 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       return false;
 
     const args = { imageId: source.imageId, gifFrameIndex };
-    const report = (message: string, failed = false) => {
-      if (!isCurrentGif(source)) return;
-      if (!pinToolbarOpen.current) setClipboardFeedback({ message, failed });
-      else if (failed) setError(message);
-      else setMessage(message);
-    };
     setClipboardFeedback(undefined);
     void run(
       async () => {
         if (command === "copy_preview") {
           await invoke<void>(command, args);
-          report("已复制当前帧。");
+          reportGifOutput(source, "已复制当前帧。");
           return;
         }
         const saveArgs = { ...args, timestamp: saveTimestamp() };
         if (command === "save_preview") {
           if (await invoke<boolean>(command, saveArgs))
-            report("已保存当前帧。");
+            reportGifOutput(source, "已保存当前帧。");
         } else {
           const path = await invoke<string>(command, saveArgs);
           if (isCurrentGif(source)) setQuickSavedPath(path);
         }
       },
-      (error) => report(error, true),
+      (error) => reportGifOutput(source, error, true),
     );
     return true;
   }
@@ -3108,6 +3155,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           if (event.ctrlKey || event.metaKey) {
             if (event.ctrlKey === event.metaKey || event.repeat) return;
             const key = event.key.toLowerCase();
+            if (gifPlaying && key === "c" && !event.shiftKey) {
+              if (copyGifAnimation()) event.preventDefault();
+              return;
+            }
             const command =
               key === "c" && !event.shiftKey
                 ? "copy_preview"
@@ -3837,7 +3888,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 aria-orientation={
                   image?.layout?.vertical ? "vertical" : "horizontal"
                 }
-                aria-busy={busy || gifFramePending}
+                aria-busy={busy || gifFramePending || gifCopyPending}
               >
                 <IconButton
                   label="上一帧"
@@ -3885,7 +3936,16 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                     </option>
                   ))}
                 </select>
-                {!gifPlaying && (
+                {gifPlaying ? (
+                  <IconButton
+                    label="复制 GIF 动画"
+                    title="复制 GIF 动画（Ctrl/⌘+C）"
+                    aria-keyshortcuts="Control+C Meta+C"
+                    path="M8 8h12v12H8zM4 16V4h12"
+                    aria-disabled={gifCopyDisabled || undefined}
+                    onClick={copyGifAnimation}
+                  />
+                ) : (
                   <IconButton
                     label="输出当前帧"
                     path="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5"
@@ -3903,7 +3963,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 <IconButton
                   label="固定当前帧"
                   path="M5 5h14v14H5zM9 12l2 2 4-4"
-                  disabled={busy || preparing}
+                  disabled={busy || preparing || gifCopyPending}
                   onClick={freezeGifFrame}
                 />
                 <IconButton

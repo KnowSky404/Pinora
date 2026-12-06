@@ -8,6 +8,8 @@ use std::{
 };
 
 use base64::{engine::general_purpose::STANDARD, Engine};
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+use pinora_core::image_import::GifAnimation;
 use pinora_core::{
     annotation::validated_png,
     capture::{preview_budget, preview_memory, CaptureSource, CapturedImage},
@@ -532,6 +534,26 @@ pub(crate) fn pin_output_image(
         .get(window.label())
         .ok_or("贴图已经关闭。")?
         .gif_output_frame(index)
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub(crate) fn gif_clipboard_source(
+    window: &WebviewWindow,
+    image_id: Option<&str>,
+) -> Result<(Arc<GifAnimation>, Arc<CapturedImage>), String> {
+    check_gif_pin_identity(window.label(), image_id)?;
+    check_pin_window_available(window)?;
+    let windows = window.state::<ImageWindows>();
+    let pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
+    let pin = pins.get(window.label()).ok_or("贴图已经关闭。")?;
+    pin.require_interactive()?;
+    let ClipboardSource::AnimatedGif(animation) = &pin.source else {
+        return Err("此贴图没有可复制的 GIF 动画。".into());
+    };
+    if animation.original_gif.is_empty() {
+        return Err("GIF 动画原始数据不可用。".into());
+    }
+    Ok((animation.clone(), pin.image.clone()))
 }
 
 pub(crate) fn annotation_image_for(window: &WebviewWindow) -> Result<Arc<CapturedImage>, String> {
@@ -2002,6 +2024,7 @@ mod tests {
                     image: second.clone(),
                     delay_ms: 80,
                 }],
+                original_gif: Vec::new(),
             })),
             background: PinBackground::CheckerboardDark,
             appearance: ImageAppearance::default(),
