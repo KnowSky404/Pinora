@@ -11,7 +11,9 @@ use crate::{
     annotation::FontStyle,
     annotation_preferences::{valid_hex_color, AnnotationPreferences},
     ocr::OcrEngineKind,
-    output::{save_using, JpegQuality, OutputBorder, OutputFormat, OutputNameTemplate},
+    output::{
+        save_using, JpegQuality, OutputBorder, OutputFormat, OutputNameTemplate, OutputShadow,
+    },
     recent::{open_lock, verify_lock},
 };
 
@@ -120,6 +122,8 @@ pub struct Settings {
     pub output_corner_radius: u16,
     #[serde(default, skip_serializing_if = "OutputBorder::is_default")]
     pub output_border: OutputBorder,
+    #[serde(default, skip_serializing_if = "OutputShadow::is_default")]
+    pub output_shadow: OutputShadow,
     pub always_on_top: bool,
     #[serde(default = "enabled")]
     pub copy_on_complete: bool,
@@ -155,6 +159,7 @@ impl Default for Settings {
             output_name_template: None,
             output_corner_radius: 0,
             output_border: OutputBorder::default(),
+            output_shadow: OutputShadow::default(),
             always_on_top: false,
             copy_on_complete: true,
             step_auto_text: true,
@@ -216,6 +221,7 @@ impl Settings {
             return Err("导出圆角半径必须在 0 到 8192 像素之间。");
         }
         self.output_border.validate()?;
+        self.output_shadow.validate()?;
         if self.ocr_engine == OcrEngineKind::Remote && !self.remote_ocr_enabled {
             return Err("Remote OCR requires explicit user opt-in");
         }
@@ -1412,6 +1418,95 @@ mod tests {
 
         let mut external = serde_json::to_value(valid).unwrap();
         external["outputBorder"] = serde_json::json!({"width": 4, "color": "red"});
+        let invalid_bytes = serde_json::to_vec(&external).unwrap();
+        fs::write(&path, &invalid_bytes).unwrap();
+        assert!(SettingsStore::load_existing(path.clone()).is_err());
+        assert_eq!(fs::read(path).unwrap(), invalid_bytes);
+    }
+
+    #[test]
+    fn output_shadow_loads_legacy_settings_and_resets_without_changing_other_effects() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let legacy = Settings {
+            output_corner_radius: 18,
+            output_border: OutputBorder {
+                width: 7,
+                color: "#abcdef".into(),
+            },
+            ..Settings::default()
+        };
+        let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
+        fs::write(&path, legacy_bytes).unwrap();
+        let (mut store, mut settings) = SettingsStore::load_existing(path.clone()).unwrap();
+        assert_eq!(
+            settings.output_shadow,
+            OutputShadow {
+                width: 0,
+                color: "#000000".into(),
+                opacity: 50,
+            }
+        );
+
+        for (width, opacity) in [(1024, 100), (8, 0), (0, 50)] {
+            settings.output_shadow = OutputShadow {
+                width,
+                color: "#aB12cD".into(),
+                opacity,
+            };
+            store.save(&settings).unwrap();
+            let json: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(
+                json["outputShadow"],
+                serde_json::json!({"width": width, "color": "#aB12cD", "opacity": opacity})
+            );
+            assert_eq!(
+                SettingsStore::load_existing(path.clone()).unwrap().1,
+                settings
+            );
+        }
+
+        settings.output_shadow = OutputShadow::default();
+        store.save(&settings).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(json.get("outputShadow").is_none());
+        assert_eq!(SettingsStore::load_existing(path).unwrap().1, legacy);
+    }
+
+    #[test]
+    fn invalid_output_shadow_does_not_modify_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let valid = Settings {
+            output_shadow: OutputShadow {
+                width: 8,
+                color: "#abcdef".into(),
+                opacity: 50,
+            },
+            ..Settings::default()
+        };
+        let (mut store, _) = SettingsStore::load(path.clone()).unwrap();
+        store.save(&valid).unwrap();
+        let bytes = fs::read(&path).unwrap();
+
+        for (width, color, opacity) in [(1025, "#abcdef", 50), (4, "#fff", 50), (0, "#000000", 101)]
+        {
+            let invalid = Settings {
+                output_shadow: OutputShadow {
+                    width,
+                    color: color.into(),
+                    opacity,
+                },
+                ..valid.clone()
+            };
+            assert!(store.save(&invalid).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+
+        let mut external = serde_json::to_value(valid).unwrap();
+        external["outputShadow"] =
+            serde_json::json!({"width": 4, "color": "#000000", "opacity": -1});
         let invalid_bytes = serde_json::to_vec(&external).unwrap();
         fs::write(&path, &invalid_bytes).unwrap();
         assert!(SettingsStore::load_existing(path.clone()).is_err());

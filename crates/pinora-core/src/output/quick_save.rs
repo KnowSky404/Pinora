@@ -96,6 +96,7 @@ pub fn quick_save_export(
     style: &ExportStyle,
 ) -> Result<PathBuf, String> {
     style.border.validate()?;
+    style.shadow.validate()?;
     let (root, output_directory, create_pinora_folder) = match directory {
         QuickSaveDirectory::Downloads(downloads) => (
             fs::canonicalize(downloads).map_err(|error| error.to_string())?,
@@ -527,6 +528,7 @@ mod tests {
                 width: 8,
                 color: "#14af23".into(),
             },
+            ..ExportStyle::default()
         };
         let save = |format: OutputFormat| {
             quick_save_export(
@@ -585,6 +587,92 @@ mod tests {
         assert!(save(
             &style,
             crate::composition::MAX_SESSION_BYTES - 9 * 1024 * 1024
+        )
+        .is_err());
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn shadowed_quick_save_outputs_halo_and_keeps_disabled_png_exact() {
+        use crate::output::OutputShadow;
+
+        let directory = tempfile::tempdir().unwrap();
+        let original = [180, 90, 10, 255].repeat(32 * 32);
+        let image = encode_preview(CaptureSource::Desktop, 32, 32, original.clone(), 0).unwrap();
+        let save = |format: OutputFormat, style: &ExportStyle| {
+            quick_save_export(
+                QuickSaveDirectory::Configured(directory.path()),
+                "20261205100102",
+                format.into(),
+                &image,
+                image.png.capacity() as u64,
+                Some("阴影.$seq$"),
+                style,
+            )
+            .unwrap()
+        };
+        let mut style = ExportStyle {
+            shadow: OutputShadow {
+                width: 6,
+                opacity: 0,
+                color: "#193b77".into(),
+            },
+            ..ExportStyle::default()
+        };
+        assert_eq!(
+            fs::read(save(OutputFormat::Png, &style)).unwrap(),
+            image.png
+        );
+        style.shadow.opacity = 100;
+        style.corner_radius = 8;
+        let png_path = save(OutputFormat::Png, &style);
+        assert_eq!(png_path, directory.path().join("阴影.002.png"));
+        let png = image::open(png_path).unwrap().to_rgba8();
+        let webp = image::open(save(OutputFormat::Webp, &style))
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(png.dimensions(), (44, 44));
+        assert_eq!(png, webp);
+        assert_eq!(png.get_pixel(0, 0).0, [0; 4]);
+        assert_eq!(png.get_pixel(22, 22).0, [180, 90, 10, 255]);
+        let halo = png.get_pixel(5, 22).0;
+        assert_eq!(halo[..3], [25, 59, 119]);
+        assert!((1..255).contains(&halo[3]));
+        let jpeg = image::open(save(OutputFormat::Jpeg, &style))
+            .unwrap()
+            .to_rgb8();
+        assert_eq!(jpeg.dimensions(), (44, 44));
+        assert!(jpeg.get_pixel(0, 0).0.iter().all(|&channel| channel > 240));
+        assert!(jpeg.get_pixel(5, 22).0[0] < 225);
+        assert_eq!(
+            crate::output::decode_captured_pixels(&image.png, 32, 32).unwrap(),
+            original
+        );
+    }
+
+    #[test]
+    fn shadowed_quick_save_cleans_output_on_budget_or_validation_failure() {
+        let directory = tempfile::tempdir().unwrap();
+        let image = encode_preview(CaptureSource::Desktop, 1, 1, vec![1, 2, 3, 4], 0).unwrap();
+        let save = |style: &ExportStyle, retained| {
+            quick_save_export(
+                QuickSaveDirectory::Configured(directory.path()),
+                "20261205100102",
+                OutputFormat::Png.into(),
+                &image,
+                retained,
+                None,
+                style,
+            )
+        };
+        let mut style = ExportStyle::default();
+        style.shadow.opacity = 101;
+        assert!(save(&style, 0).is_err());
+        style.shadow.opacity = 50;
+        style.shadow.width = 1024;
+        assert!(save(
+            &style,
+            crate::composition::MAX_SESSION_BYTES - 18 * 1024 * 1024
         )
         .is_err());
         assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);

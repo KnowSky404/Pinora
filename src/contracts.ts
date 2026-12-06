@@ -27,6 +27,7 @@ export interface EditableSettings {
   outputNameTemplate?: string;
   outputCornerRadius?: number;
   outputBorder?: { width: number; color: string };
+  outputShadow?: { width: number; color: string; opacity: number };
   jpegQuality?: number;
   alwaysOnTop: boolean;
   copyOnComplete: boolean;

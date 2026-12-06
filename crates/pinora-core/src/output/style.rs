@@ -5,12 +5,15 @@ use crate::composition::{pixels, MAX_SESSION_BYTES};
 use super::{
     apply_rounded_corners,
     corners::{effective_radius, CornerArc, SAMPLES_PER_PIXEL},
-    decode_captured_pixels_reserved, CapturedImage,
+    decode_captured_pixels_reserved, shadow, CapturedImage,
 };
 
 const MAX_BORDER_WIDTH: u16 = 1024;
 const DEFAULT_BORDER_COLOR: &str = "#ffffff";
-const BUDGET_EXCEEDED: &str = "Capture memory budget exceeded";
+const MAX_SHADOW_WIDTH: u16 = 1024;
+const DEFAULT_SHADOW_COLOR: &str = "#000000";
+const DEFAULT_SHADOW_OPACITY: u8 = 50;
+pub(super) const BUDGET_EXCEEDED: &str = "Capture memory budget exceeded";
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -41,29 +44,76 @@ impl OutputBorder {
         if self.width > MAX_BORDER_WIDTH {
             return Err("导出边框宽度须在 0 到 1024 像素之间。");
         }
-        let digits = self
-            .color
-            .strip_prefix('#')
-            .filter(|digits| {
-                digits.len() == 6 && digits.bytes().all(|digit| digit.is_ascii_hexdigit())
-            })
-            .ok_or("导出边框颜色必须使用 #RRGGBB 格式。")?;
-        let [_, red, green, blue] = u32::from_str_radix(digits, 16)
-            .map_err(|_| "导出边框颜色必须使用 #RRGGBB 格式。")?
-            .to_be_bytes();
-        Ok([red, green, blue])
+        parse_rgb(&self.color).ok_or("导出边框颜色必须使用 #RRGGBB 格式。")
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct OutputShadow {
+    pub width: u16,
+    pub color: String,
+    pub opacity: u8,
+}
+
+impl Default for OutputShadow {
+    fn default() -> Self {
+        Self {
+            width: 0,
+            color: DEFAULT_SHADOW_COLOR.into(),
+            opacity: DEFAULT_SHADOW_OPACITY,
+        }
+    }
+}
+
+impl OutputShadow {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        self.validated_color().map(|_| ())
+    }
+
+    pub fn is_default(&self) -> bool {
+        self.width == 0
+            && self.color == DEFAULT_SHADOW_COLOR
+            && self.opacity == DEFAULT_SHADOW_OPACITY
+    }
+
+    fn effective_width(&self) -> u16 {
+        if self.opacity == 0 {
+            0
+        } else {
+            self.width
+        }
+    }
+
+    fn validated_color(&self) -> Result<[u8; 3], &'static str> {
+        if self.width > MAX_SHADOW_WIDTH {
+            return Err("导出阴影宽度须在 0 到 1024 像素之间。");
+        }
+        if self.opacity > 100 {
+            return Err("导出阴影不透明度须在 0 到 100 之间。");
+        }
+        parse_rgb(&self.color).ok_or("导出阴影颜色必须使用 #RRGGBB 格式。")
+    }
+}
+
+fn parse_rgb(color: &str) -> Option<[u8; 3]> {
+    let digits = color.strip_prefix('#').filter(|digits| {
+        digits.len() == 6 && digits.bytes().all(|digit| digit.is_ascii_hexdigit())
+    })?;
+    let [_, red, green, blue] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+    Some([red, green, blue])
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExportStyle {
     pub corner_radius: u16,
     pub border: OutputBorder,
+    pub shadow: OutputShadow,
 }
 
 impl ExportStyle {
     pub fn is_identity(&self) -> bool {
-        self.corner_radius == 0 && self.border.width == 0
+        self.corner_radius == 0 && self.border.width == 0 && self.shadow.effective_width() == 0
     }
 }
 
@@ -80,19 +130,22 @@ pub fn prepare_export_pixels(
     retained: u64,
     style: &ExportStyle,
 ) -> Result<ExportPixels, String> {
-    let color = style.border.validated_color()?;
-    let padding = u32::from(style.border.width);
-    let width = image
-        .width
-        .checked_add(padding * 2)
-        .ok_or("Invalid output dimensions")?;
-    let height = image
-        .height
-        .checked_add(padding * 2)
-        .ok_or("Invalid output dimensions")?;
+    let border_color = style.border.validated_color()?;
+    let shadow_color = style.shadow.validated_color()?;
+    let padding = style.border.width;
+    let shadow_width = style.shadow.effective_width();
+    let [width, height] = expanded_dimensions([image.width, image.height], padding)?;
+    let output_dimensions = expanded_dimensions([width, height], shadow_width)?;
     let source_bytes = pixels(image.width, image.height)? * 4;
-    let output_bytes = pixels(width, height)? * 4;
-    if padding != 0 && retained.saturating_add(source_bytes + output_bytes) > MAX_SESSION_BYTES {
+    let bordered_bytes = pixels(width, height)? * 4;
+    let output_pixels = pixels(output_dimensions[0], output_dimensions[1])?;
+    if padding != 0 && retained.saturating_add(source_bytes + bordered_bytes) > MAX_SESSION_BYTES {
+        return Err(BUDGET_EXCEEDED.into());
+    }
+    // Shadow generation keeps the styled source and one mask with the final RGBA buffer.
+    if shadow_width != 0
+        && retained.saturating_add(bordered_bytes + output_pixels * 5) > MAX_SESSION_BYTES
+    {
         return Err(BUDGET_EXCEEDED.into());
     }
     let mut rgba =
@@ -101,18 +154,18 @@ pub fn prepare_export_pixels(
         apply_rounded_corners(&mut rgba, width, height, style.corner_radius)?;
     } else {
         let source_retained = retained.saturating_add(rgba.capacity() as u64);
-        if source_retained.saturating_add(output_bytes) > MAX_SESSION_BYTES {
+        if source_retained.saturating_add(bordered_bytes) > MAX_SESSION_BYTES {
             return Err(BUDGET_EXCEEDED.into());
         }
         let mut expanded = Vec::new();
         expanded
-            .try_reserve_exact(output_bytes as usize)
+            .try_reserve_exact(bordered_bytes as usize)
             .map_err(|_| "无法分配导出图像内存。")?;
         if source_retained.saturating_add(expanded.capacity() as u64) > MAX_SESSION_BYTES {
             return Err(BUDGET_EXCEEDED.into());
         }
         let padding = padding as usize;
-        fill_bordered_raster(&mut expanded, &rgba, width as usize, padding, color);
+        fill_bordered_raster(&mut expanded, &rgba, width as usize, padding, border_color);
         rgba = expanded;
         let radius = effective_radius(image.width, image.height, style.corner_radius);
         if radius > 0 {
@@ -122,19 +175,42 @@ pub fn prepare_export_pixels(
                 height as usize,
                 padding,
                 radius,
-                color,
+                border_color,
             );
         }
+    }
+    if shadow_width != 0 {
+        rgba = shadow::render(
+            &rgba,
+            [width, height],
+            output_dimensions,
+            shadow_width,
+            shadow_color,
+            style.shadow.opacity,
+            retained.saturating_add(rgba.capacity() as u64),
+        )?;
     }
     let encoding_reserved = retained
         .checked_add(rgba.capacity().saturating_sub(rgba.len()) as u64)
         .ok_or(BUDGET_EXCEEDED)?;
     Ok(ExportPixels {
         rgba,
-        width,
-        height,
+        width: output_dimensions[0],
+        height: output_dimensions[1],
         encoding_reserved,
     })
+}
+
+fn expanded_dimensions([width, height]: [u32; 2], padding: u16) -> Result<[u32; 2], &'static str> {
+    let extra = u32::from(padding) * 2;
+    Ok([
+        width
+            .checked_add(extra)
+            .ok_or("Invalid output dimensions")?,
+        height
+            .checked_add(extra)
+            .ok_or("Invalid output dimensions")?,
+    ])
 }
 
 fn fill_bordered_raster(
@@ -260,6 +336,7 @@ mod tests {
                 width: 2,
                 color: "#ABCDeF".into(),
             },
+            ..ExportStyle::default()
         };
         let output = prepare_export_pixels(&image, image.png.capacity() as u64, &style).unwrap();
         assert_eq!((output.width, output.height), (7, 5));
@@ -288,6 +365,7 @@ mod tests {
                 width: 2,
                 color: "#0a5ad2".into(),
             },
+            ..ExportStyle::default()
         };
         let output = prepare_export_pixels(&image, image.png.capacity() as u64, &style).unwrap();
         let at = |x, y| pixel(&output.rgba, 16, x, y);
@@ -322,6 +400,136 @@ mod tests {
         let retained = MAX_SESSION_BYTES - 9 * 1024 * 1024;
         assert!(prepare_export_pixels(&tiny, retained, &ExportStyle::default()).is_ok());
         style.border.width = 1024;
+        assert_eq!(
+            prepare_export_pixels(&tiny, retained, &style)
+                .err()
+                .unwrap(),
+            BUDGET_EXCEEDED
+        );
+    }
+
+    #[test]
+    fn validates_strict_shadow_settings_and_disabled_styles() {
+        assert_eq!(
+            serde_json::from_str::<OutputShadow>("{}").unwrap(),
+            OutputShadow::default()
+        );
+        assert!(OutputShadow::default().is_default());
+        assert!(serde_json::from_str::<OutputShadow>(r#"{"opacity":30,"extra":12}"#).is_err());
+        for (width, opacity, color) in [
+            (1025, 50, "#000000"),
+            (0, 101, "#000000"),
+            (0, 50, "#none00"),
+        ] {
+            assert!(OutputShadow {
+                width,
+                opacity,
+                color: color.into()
+            }
+            .validate()
+            .is_err());
+        }
+        let original = [7, 11, 13, 0];
+        let image = encode_preview(CaptureSource::Desktop, 1, 1, original.to_vec(), 0).unwrap();
+        for (width, opacity) in [(1024, 0), (0, 100)] {
+            let style = ExportStyle {
+                shadow: OutputShadow {
+                    width,
+                    opacity,
+                    color: "#aAbBcc".into(),
+                },
+                ..ExportStyle::default()
+            };
+            assert!(style.is_identity());
+            assert!(!style.shadow.is_default());
+            let output =
+                prepare_export_pixels(&image, image.png.capacity() as u64, &style).unwrap();
+            assert_eq!((output.width, output.height), (1, 1));
+            assert_eq!(output.rgba, original);
+        }
+    }
+
+    #[test]
+    fn shadow_is_symmetric_and_keeps_opaque_source_pixels_exact() {
+        let color = [70, 12, 90, 255];
+        let image = encode_preview(CaptureSource::Desktop, 3, 3, color.repeat(9), 0).unwrap();
+        let style = ExportStyle {
+            shadow: OutputShadow {
+                width: 2,
+                opacity: 50,
+                color: "#0355ab".into(),
+            },
+            ..ExportStyle::default()
+        };
+        let output = prepare_export_pixels(&image, image.png.capacity() as u64, &style).unwrap();
+        assert_eq!((output.width, output.height), (7, 7));
+        let at = |x, y| pixel(&output.rgba, 7, x, y);
+        let near = at(1, 3);
+        let far = at(0, 3);
+        assert_eq!(near[..3], [3, 85, 171]);
+        assert!((1..near[3]).contains(&far[3]));
+        assert!(near[3] <= 128);
+        for y in 0..7 {
+            for x in 0..7 {
+                assert_eq!(at(x, y), at(6 - x, y));
+                assert_eq!(at(x, y), at(x, 6 - y));
+                if (2..5).contains(&x) && (2..5).contains(&y) {
+                    assert_eq!(at(x, y), color);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shadow_uses_styled_alpha_and_composites_behind_translucent_source() {
+        let mut style = ExportStyle {
+            shadow: OutputShadow {
+                width: 1,
+                opacity: 100,
+                color: "#0000ff".into(),
+            },
+            ..ExportStyle::default()
+        };
+        let image = encode_preview(CaptureSource::Desktop, 1, 1, vec![255, 0, 0, 128], 0).unwrap();
+        let output = prepare_export_pixels(&image, 0, &style).unwrap();
+        assert_eq!(pixel(&output.rgba, 3, 0, 0), [0, 0, 255, 14]);
+        assert_eq!(pixel(&output.rgba, 3, 1, 1), [242, 0, 13, 135]);
+
+        let hidden = [4, 9, 12, 0];
+        let transparent =
+            encode_preview(CaptureSource::Desktop, 8, 8, hidden.repeat(64), 0).unwrap();
+        let no_border = prepare_export_pixels(&transparent, 0, &style).unwrap();
+        assert_eq!(pixel(&no_border.rgba, 10, 0, 3), [0; 4]);
+        assert_eq!(pixel(&no_border.rgba, 10, 2, 2), hidden);
+        style.corner_radius = 2;
+        style.border.width = 2;
+        let bordered = prepare_export_pixels(&transparent, 0, &style).unwrap();
+        assert_eq!((bordered.width, bordered.height), (14, 14));
+        assert_eq!(pixel(&bordered.rgba, 14, 0, 0), [0; 4]);
+        let halo = pixel(&bordered.rgba, 14, 0, 7);
+        assert_eq!(halo[..3], [0, 0, 255]);
+        assert!(halo[3] > 0);
+        assert_eq!(pixel(&bordered.rgba, 14, 7, 7), hidden);
+    }
+
+    #[test]
+    fn preflights_shadow_expansion_and_unreleased_mask_memory() {
+        let huge = CapturedImage {
+            source: CaptureSource::Desktop,
+            width: 8000,
+            height: 8000,
+            png: Vec::new(),
+        };
+        let mut style = ExportStyle::default();
+        style.shadow.width = 1;
+        assert_eq!(
+            prepare_export_pixels(&huge, 0, &style).err().unwrap(),
+            "Image is empty or exceeds 64 megapixels"
+        );
+        let tiny = encode_preview(CaptureSource::Desktop, 1, 1, vec![1; 4], 0).unwrap();
+        let retained = MAX_SESSION_BYTES - 18 * 1024 * 1024;
+        assert!(prepare_export_pixels(&tiny, retained, &ExportStyle::default()).is_ok());
+        style.shadow.width = 1024;
         assert_eq!(
             prepare_export_pixels(&tiny, retained, &style)
                 .err()
