@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    num::NonZeroU64,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Condvar, Mutex, MutexGuard, TryLockError,
@@ -212,6 +213,7 @@ pub struct ImageWindows {
     pins: Mutex<HashMap<String, Pin>>,
     documents: Mutex<HashMap<String, EditingImage>>,
     next: AtomicU64,
+    clipboard_file_generation: AtomicU64,
     editor_generation: AtomicU64,
     editor_pending: AtomicU64,
     editor_view_bytes: AtomicU64,
@@ -1863,21 +1865,39 @@ fn validate_editor_generation(generation: u64, image_id: Option<&str>) -> Result
 #[cfg(test)]
 mod tests {
     use super::{
-        check_color_card_annotations, check_pin_source_text_identity, crop_captured_image,
-        cropped_pin_zoom, decode_annotated_color_card, encode_color_card,
+        check_color_card_annotations, check_pin_source_text_identity, complete_clipboard_pin,
+        crop_captured_image, cropped_pin_zoom, decode_annotated_color_card, encode_color_card,
         encode_pin_crop_replacement, image_only_layout, parse_pin_transform_request,
         parse_pin_zoom_request, reserve_editor_response, settle_editor_view, thumbnail_pixel_limit,
         thumbnail_zoom_percent, validate_editor_generation, watchdog_should_restore, Arc,
         CaptureAction, CaptureSource, ClipboardSource, EditorRetirement, ImageAppearance,
-        ImageTransform, ImageWindows, Ordering, Pin, PinBackground, PinColorCardRequest,
-        PinColorCardResponse, PinThumbnail, PinTransformRequest, PinTransformResponse,
-        PinVisibility, PinZoomRequest, PixelRect, RegionPinThumbnail, ThumbnailRequest,
-        WholePinThumbnail, STANDARD,
+        ImageTransform, ImageWindows, NonZeroU64, Ordering, Pin, PinBackground,
+        PinColorCardRequest, PinColorCardResponse, PinThumbnail, PinTransformRequest,
+        PinTransformResponse, PinVisibility, PinZoomRequest, PixelRect, RegionPinThumbnail,
+        ThumbnailRequest, WholePinThumbnail, STANDARD,
     };
     use base64::Engine;
     use pinora_core::config::{
         DEFAULT_PIN_THUMBNAIL_SIZE, MAX_PIN_THUMBNAIL_SIZE, MIN_PIN_THUMBNAIL_SIZE,
     };
+
+    #[test]
+    fn clipboard_only_remembers_successful_stamped_file_pins() {
+        let windows = ImageWindows::default();
+        let generation = &windows.clipboard_file_generation;
+        assert_eq!(generation.load(Ordering::Relaxed), 0);
+        complete_clipboard_pin(generation, NonZeroU64::new(7), Err("pin failed".into()))
+            .unwrap_err();
+        assert_eq!(generation.load(Ordering::Relaxed), 0);
+        complete_clipboard_pin(generation, NonZeroU64::new(7), Ok(())).unwrap();
+        assert_eq!(generation.load(Ordering::Relaxed), 7);
+        complete_clipboard_pin(generation, None, Ok(())).unwrap();
+        complete_clipboard_pin(generation, NonZeroU64::new(9), Err("pin failed".into()))
+            .unwrap_err();
+        assert_eq!(generation.load(Ordering::Relaxed), 7);
+        complete_clipboard_pin(generation, NonZeroU64::new(9), Ok(())).unwrap();
+        assert_eq!(generation.load(Ordering::Relaxed), 9);
+    }
 
     #[test]
     fn thumbnail_saved_size_follows_current_orientation_axes() {
@@ -3519,6 +3539,18 @@ pub async fn image_zoom(
     .map_err(|error| error.to_string())?
 }
 
+fn complete_clipboard_pin(
+    generation: &AtomicU64,
+    file_generation: Option<NonZeroU64>,
+    pin_result: Result<(), String>,
+) -> Result<(), String> {
+    pin_result?;
+    if let Some(file_generation) = file_generation {
+        generation.store(file_generation.get(), Ordering::Relaxed);
+    }
+    Ok(())
+}
+
 fn clipboard_pin(app: &AppHandle, from_shortcut: bool) -> Result<(), String> {
     let state = app.state::<CaptureState>();
     let _guard = state
@@ -3538,8 +3570,13 @@ fn clipboard_pin(app: &AppHandle, from_shortcut: bool) -> Result<(), String> {
             }
         }
     }
-    let clipboard = crate::image_import::clipboard_image(app, retained_bytes(app)?)?;
-    pin(app, Arc::new(clipboard.image), None, None, clipboard.source)
+    let windows = app.state::<ImageWindows>();
+    let generation = &windows.clipboard_file_generation;
+    let last_file_generation = NonZeroU64::new(generation.load(Ordering::Relaxed));
+    let clipboard =
+        crate::image_import::clipboard_image(app, retained_bytes(app)?, last_file_generation)?;
+    let pin_result = pin(app, Arc::new(clipboard.image), None, None, clipboard.source);
+    complete_clipboard_pin(generation, clipboard.file_generation, pin_result)
 }
 
 #[tauri::command]

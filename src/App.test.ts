@@ -2425,10 +2425,12 @@ it("defaults copied file paths to text and restores the saved preference through
   const save = () => act(async () => button("保存设置").click());
   expect(checkbox.checked).toBe(true);
   expect(checkbox.labels?.[0].textContent).toBe("文件路径贴为文字");
-  expect(
-    container.querySelector(`#${checkbox.getAttribute("aria-describedby")}`)
-      ?.textContent,
-  ).toContain("PNG、JPEG 和 BMP 文件可贴出图片");
+  const hint = container.querySelector(
+    `#${checkbox.getAttribute("aria-describedby")}`,
+  )?.textContent;
+  expect(hint).toContain("PNG、JPEG 和 BMP 文件首次贴出图片");
+  expect(hint).toContain("同一次复制的图片文件再次贴出时会显示完整路径");
+  expect(hint).toContain("非图片文件直接贴出完整路径");
   await save();
   expect(saved).not.toHaveProperty("pasteFilePathsAsText");
 

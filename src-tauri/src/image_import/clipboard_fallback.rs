@@ -1,9 +1,12 @@
-use std::path::PathBuf;
+use std::{num::NonZeroU64, path::PathBuf};
 
 use super::text_pin::MAX_TEXT_UNITS;
 
 pub(super) enum ClipboardFallback {
-    File(PathBuf),
+    File {
+        path: PathBuf,
+        generation: Option<NonZeroU64>,
+    },
     Text(String),
 }
 
@@ -48,7 +51,10 @@ pub(super) fn read() -> Result<Option<ClipboardFallback>, String> {
     use scopeguard::guard;
     use windows::Win32::{
         Foundation::HGLOBAL,
-        System::Memory::{GlobalLock, GlobalSize, GlobalUnlock},
+        System::{
+            DataExchange::GetClipboardSequenceNumber,
+            Memory::{GlobalLock, GlobalSize, GlobalUnlock},
+        },
         UI::Shell::{DragQueryFileW, DROPFILES, HDROP},
     };
 
@@ -85,9 +91,10 @@ pub(super) fn read() -> Result<Option<ClipboardFallback>, String> {
             if copied != length || path[length] != 0 {
                 return Err(READ_FAILED.into());
             }
-            return Ok(Some(ClipboardFallback::File(
-                OsString::from_wide(&path[..length]).into(),
-            )));
+            let path = OsString::from_wide(&path[..length]).into();
+            // Read the sequence while the clipboard is still open, after any delayed rendering.
+            let generation = NonZeroU64::new(u64::from(unsafe { GetClipboardSequenceNumber() }));
+            return Ok(Some(ClipboardFallback::File { path, generation }));
         }
     }
     if !raw::is_format_avail(formats::CF_UNICODETEXT) {
@@ -178,8 +185,10 @@ pub(super) fn read() -> Result<Option<ClipboardFallback>, String> {
             if units.contains(&0) {
                 return Err(INVALID_FILE_PATH.into());
             }
-            let path = String::from_utf16(&units).map_err(|_| INVALID_FILE_PATH)?;
-            return Ok(Some(ClipboardFallback::File(PathBuf::from(path))));
+            let path = PathBuf::from(String::from_utf16(&units).map_err(|_| INVALID_FILE_PATH)?);
+            check_generation()?;
+            let generation = u64::try_from(generation).ok().and_then(NonZeroU64::new);
+            return Ok(Some(ClipboardFallback::File { path, generation }));
         }
         // The board-level string API can concatenate items and resolve every provider.
         let text = items
