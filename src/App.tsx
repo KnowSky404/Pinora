@@ -1068,9 +1068,9 @@ export function App() {
                         }
                       />
                       <p className="hint">
-                        贴图默认
-                        Ctrl/Command+Shift+0。截图操作栏打开时在原位贴图，否则从剪贴板读取位图、图片文件、HEX/RGB
-                        色值或纯文本。快捷键格式同上。
+                        贴图快捷键默认 Ctrl/Command+Shift+0，可设为 F3。
+                        截图操作栏打开时贴出当前截图，其余情况下优先贴出新复制的内容。
+                        剪贴板为空或同一次复制已贴出时，可恢复最近关闭的贴图。
                         {settingsStatus.pinShortcutActive
                           ? `贴图快捷键已注册：${settingsStatus.settings.pinShortcut}。`
                           : settingsStatus.settings.pinShortcutEnabled
