@@ -56,6 +56,21 @@ body:has(.image-window) {
   object-fit: contain;
   display: block;
 }
+.image-surface[data-thumbnail-region] {
+  overflow: hidden;
+}
+.pin-thumbnail-source {
+  display: contents;
+}
+.pin-thumbnail-source[data-visible-part] {
+  display: block;
+  position: absolute;
+}
+.pin-thumbnail-source[data-visible-part]
+  > .image-content
+  > :is(img, .annotation-canvas) {
+  object-fit: fill;
+}
 .image-content {
   display: contents;
 }
@@ -84,6 +99,9 @@ body:has(.image-window) {
 :is(.pin-crop-overlay, .pin-color-overlay):focus-visible {
   outline: 1px solid var(--toolbar-accent);
   outline-offset: -1px;
+}
+.pin-crop-overlay[data-right-drag] {
+  pointer-events: none;
 }
 .pin-color-magnifier {
   position: fixed;

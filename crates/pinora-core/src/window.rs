@@ -1,4 +1,5 @@
 use crate::capture::CapturedImage;
+use crate::geometry::PixelRect;
 use crate::selection::Rect;
 use serde::Serialize;
 
@@ -628,6 +629,74 @@ impl PinZoom {
     ) -> Result<Self, String> {
         self.rebased(position, size, image)?
             .with_exact_size(image, target)
+    }
+
+    /// Project an oriented source region into the measured physical window.
+    pub fn region_thumbnail(
+        position: [i32; 2],
+        size: [u32; 2],
+        image: [u32; 2],
+        region: PixelRect,
+    ) -> Result<Self, String> {
+        let start = [region.x, region.y];
+        let extent = [region.width, region.height];
+        if size.contains(&0) || !region.fits(image[0], image[1]) {
+            return Err("缩略区域必须在贴图范围内且至少包含一个像素。".into());
+        }
+        if start == [0, 0] && extent == image {
+            return Self::new(position, size, image);
+        }
+
+        // Represent the contained image scale exactly to round physical boundaries once.
+        let scale_axis = usize::from(
+            u64::from(size[0]) * u64::from(image[1]) > u64::from(size[1]) * u64::from(image[0]),
+        );
+        let numerator = u128::from(size[scale_axis]);
+        let denominator = u128::from(image[scale_axis]);
+        let mut origin = [0; 2];
+        let mut target = [0; 2];
+        for axis in 0..2 {
+            let padding =
+                u128::from(size[axis]) * denominator - u128::from(image[axis]) * numerator;
+            let project = |point| {
+                ((padding + 2 * u128::from(point) * numerator + denominator) / (2 * denominator))
+                    as u32
+            };
+            let image_end = project(image[axis]).max(1);
+            // At deep zoom a region can round to zero width, including at the far edge.
+            let lower = project(start[axis]).min(image_end - 1);
+            let upper = project(start[axis] + extent[axis]).max(lower + 1);
+            origin[axis] = i32::try_from(i64::from(position[axis]) + i64::from(lower))
+                .map_err(|_| "贴图位置超出可用范围。")?;
+            target[axis] = upper - lower;
+        }
+        Self::new(origin, target, extent)
+    }
+
+    /// Restore the original physical dimensions and offset at the current region position.
+    pub fn restored_region(
+        position: [i32; 2],
+        image: [u32; 2],
+        full_size: [u32; 2],
+        thumbnail_size: [u32; 2],
+        region_offset: [u32; 2],
+    ) -> Result<Self, String> {
+        if thumbnail_size.contains(&0) || image.contains(&0) {
+            return Err("无效的贴图缩略尺寸。".into());
+        }
+        let mut origin = [0; 2];
+        for axis in 0..2 {
+            if region_offset[axis]
+                .checked_add(thumbnail_size[axis])
+                .is_none_or(|boundary| boundary > full_size[axis])
+            {
+                return Err("无效的贴图缩略位置。".into());
+            }
+            origin[axis] =
+                i32::try_from(i64::from(position[axis]) - i64::from(region_offset[axis]))
+                    .map_err(|_| "贴图位置超出可用范围。")?;
+        }
+        Self::new(origin, full_size, image)
     }
 
     fn with_exact_size(self, image: [u32; 2], target: [u32; 2]) -> Result<Self, String> {
@@ -1560,6 +1629,118 @@ mod tests {
         assert!(zoom
             .restored_size([i32::MIN, 0], [100, 90], image, image)
             .is_err());
+    }
+
+    #[test]
+    fn region_thumbnail_uses_contained_window_bounds_and_rounds_each_edge() {
+        let origin = [-1919, -201];
+        let size = [125, 100];
+        let image = [100, 40];
+        let full = PinZoom::region_thumbnail(
+            origin,
+            size,
+            image,
+            PixelRect {
+                x: 0,
+                y: 0,
+                width: image[0],
+                height: image[1],
+            },
+        )
+        .unwrap();
+        assert_eq!((full.position, full.size), (origin, size));
+
+        let thumbnail = PinZoom::region_thumbnail(
+            origin,
+            size,
+            image,
+            PixelRect {
+                x: 1,
+                y: 1,
+                width: 1,
+                height: 2,
+            },
+        )
+        .unwrap();
+        assert_eq!(thumbnail.position, [-1918, -175]);
+        assert_eq!(thumbnail.size, [2, 3]);
+    }
+
+    #[test]
+    fn downscaled_single_pixel_region_keeps_an_anchor_at_the_far_edge() {
+        let thumbnail = PinZoom::region_thumbnail(
+            [-1920, -200],
+            [3, 2],
+            [1000, 500],
+            PixelRect {
+                x: 999,
+                y: 499,
+                width: 1,
+                height: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(thumbnail.position, [-1918, -199]);
+        assert_eq!(thumbnail.size, [1, 1]);
+    }
+
+    #[test]
+    fn region_restore_preserves_original_physical_size_and_offset_after_a_move() {
+        let image = [100, 60];
+        let size = [200, 200];
+        let origin = [-1919, -201];
+        let thumbnail = PinZoom::region_thumbnail(
+            origin,
+            size,
+            image,
+            PixelRect {
+                x: 10,
+                y: 7,
+                width: 21,
+                height: 13,
+            },
+        )
+        .unwrap();
+        let offset = [20, 54];
+        assert_eq!(thumbnail.position, [-1899, -147]);
+        assert_eq!(thumbnail.size, [42, 26]);
+
+        for (position, expected) in [(thumbnail.position, origin), ([30, -156], [10, -210])] {
+            let restored =
+                PinZoom::restored_region(position, image, size, thumbnail.size, offset).unwrap();
+            assert_eq!(restored.position, expected);
+            assert_eq!(restored.size, size);
+        }
+    }
+
+    #[test]
+    fn region_geometry_rejects_invalid_bounds_zero_sizes_and_overflow() {
+        let region = PixelRect {
+            x: 1,
+            y: 2,
+            width: 10,
+            height: 10,
+        };
+        let image = [100, 100];
+        for region in [
+            PixelRect { width: 0, ..region },
+            PixelRect { x: 91, ..region },
+            PixelRect {
+                x: u32::MAX,
+                ..region
+            },
+        ] {
+            assert!(PinZoom::region_thumbnail([0, 0], image, image, region).is_err());
+        }
+        assert!(PinZoom::region_thumbnail([0, 0], [0, 100], image, region).is_err());
+        assert!(PinZoom::region_thumbnail([i32::MAX, 0], image, image, region).is_err());
+        assert!(PinZoom::restored_region([0, 0], image, image, [0, 1], [0, 0]).is_err());
+        assert!(
+            PinZoom::restored_region([0, 0], image, [u32::MAX, 100], [1, 1], [u32::MAX, 0],)
+                .is_err()
+        );
+        assert!(PinZoom::restored_region([0, 0], image, image, [10, 10], [91, 0]).is_err());
+        assert!(PinZoom::restored_region([i32::MIN, 0], image, image, [1, 1], [1, 0]).is_err());
     }
 
     #[test]

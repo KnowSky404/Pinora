@@ -218,6 +218,9 @@ mod native {
         let (png, reservation) = {
             let _gate = recent.replacement_gate(&capture.gate)?;
             check_image(window, image_id)?;
+            if window.label().starts_with("pin-") {
+                image_window::require_full_pin_view(window)?;
+            }
             let image = image_window::image_for(window)?;
             if image.png.len() > client::MAX_PNG_BYTES {
                 return Err("图片超过图床上传的 16 MiB 上限。".into());

@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type PointerEvent,
 } from "react";
 import { flushSync } from "react-dom";
 import { IconButton } from "./IconButton";
@@ -63,6 +64,7 @@ type ImageCapture = Capture & {
   pinBorder?: PinBorder;
   pinBackground?: PinBackground;
   thumbnail?: boolean;
+  thumbnailRegion?: PinCropRect;
   orientation?: ImageOrientation;
   colorFilters?: ImageColorFilters;
   alwaysOnTop?: boolean;
@@ -89,10 +91,16 @@ type PinTransform =
 type PinWindowAction = "hide" | "clickThrough" | "toggleAlwaysOnTop";
 type PinZoomMode = "percent" | "width" | "height";
 type PinCropRect = ImagePoint & { width: number; height: number };
+type PinResize =
+  | { percent: number }
+  | { thumbnail: boolean }
+  | { thumbnailRegion: PinCropRect; imageId: string };
 type PinCropState = {
   imageId: string;
+  purpose: "crop" | "thumbnail";
   area?: PinCropRect;
   dragging?: boolean;
+  rightDrag?: boolean;
   error?: string;
 };
 type PinColorState = {
@@ -103,6 +111,15 @@ type PinColorState = {
   error?: string;
 };
 type ClientPoint = { clientX: number; clientY: number };
+type RightRegionGesture = {
+  pointerId: number;
+  imageId: string;
+  target: Element;
+  cursor: ClientPoint;
+  start: ImagePoint;
+  dragged: boolean;
+  contextMenuPending: boolean;
+};
 type PinMagnifierPoint = {
   cursor: ClientPoint;
   pixel: ImagePoint;
@@ -113,6 +130,11 @@ type PinMagnifierPoint = {
 const editablePinControl = "input,textarea,select,[contenteditable=true]";
 const maximumPinZoom = 800;
 const maximumPinSide = 32_768;
+const rightRegionDragThreshold = 4;
+
+function isPinFilter(action: PinTransform) {
+  return action === "toggleGrayscale" || action === "toggleInvert";
+}
 
 function sameImageSource(
   left?: ImageSourceVersion,
@@ -348,7 +370,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     useState<PinBackground>();
   const pinBackground =
     pinBackgroundOverride ?? image?.pinBackground ?? "transparent";
-  const isThumbnail = pinned && image?.thumbnail === true;
+  const thumbnailRegion = pinned ? image?.thumbnailRegion : undefined;
+  const regionThumbnailActive = thumbnailRegion !== undefined;
+  const isThumbnail =
+    pinned && (image?.thumbnail === true || regionThumbnailActive);
   const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
   const [pinCrop, setPinCrop] = useState<PinCropState>();
   const [pinColor, setPinColor] = useState<PinColorState>();
@@ -361,6 +386,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const magnifierHeld = useRef(false);
   const magnifierCursor = useRef<ClientPoint>(undefined);
   const [cropFrame, setCropFrame] = useState<PinCropRect>();
+  const imageSurface = useRef<HTMLDivElement>(null);
+  const [regionViewportAspect, setRegionViewportAspect] = useState<number>();
   const cropOverlay = useRef<HTMLDivElement>(null);
   const colorOverlay = useRef<HTMLDivElement>(null);
   const pickerShiftTap = useRef(false);
@@ -369,6 +396,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     start: ImagePoint;
     previous?: PinCropRect;
   }>(undefined);
+  const rightRegionGesture = useRef<RightRegionGesture>(undefined);
+  const suppressRightContext = useRef(false);
   const [textToolsOpen, setTextToolsOpen] = useState(false);
   const [textOpening, setTextOpening] = useState<TextOpening>();
   const textRequest = useRef<TextOpening | undefined>(undefined);
@@ -416,6 +445,19 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const picture = useRef<HTMLImageElement>(null);
   const dragOrigin = useRef<{ x: number; y: number } | null>(null);
 
+  const releaseRightRegionGesture = useCallback((cancelled = false) => {
+    const gesture = rightRegionGesture.current;
+    if (!gesture) return;
+    rightRegionGesture.current = undefined;
+    if (cancelled) {
+      suppressRightContext.current = true;
+      setPinCrop((current) => (current?.rightDrag ? undefined : current));
+    }
+    if (gesture.target.hasPointerCapture?.(gesture.pointerId))
+      gesture.target.releasePointerCapture(gesture.pointerId);
+    return gesture;
+  }, []);
+
   const hideMagnifier = useCallback(() => {
     magnifierCursor.current = undefined;
     setMagnifier(undefined);
@@ -443,14 +485,24 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   useEffect(() => {
     if (!pinned) return;
     window.addEventListener("blur", resetMagnifier);
+    const cancelRightRegion = () => releaseRightRegionGesture(true);
+    window.addEventListener("blur", cancelRightRegion);
     window.addEventListener("resize", resetMagnifier);
+    window.addEventListener("resize", cancelRightRegion);
     document.addEventListener("visibilitychange", resetMagnifier);
+    const cancelHiddenRegion = () => {
+      if (document.hidden) cancelRightRegion();
+    };
+    document.addEventListener("visibilitychange", cancelHiddenRegion);
     return () => {
       window.removeEventListener("blur", resetMagnifier);
+      window.removeEventListener("blur", cancelRightRegion);
       window.removeEventListener("resize", resetMagnifier);
+      window.removeEventListener("resize", cancelRightRegion);
       document.removeEventListener("visibilitychange", resetMagnifier);
+      document.removeEventListener("visibilitychange", cancelHiddenRegion);
     };
-  }, [pinned, resetMagnifier]);
+  }, [pinned, releaseRightRegionGesture, resetMagnifier]);
 
   useEffect(() => {
     mounted.current = true;
@@ -535,7 +587,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   }, []);
 
   function transformPin(action: PinTransform) {
-    if (!pinned || !image || preparing) return;
+    if (
+      !pinned ||
+      !image ||
+      preparing ||
+      (regionThumbnailActive && !isPinFilter(action))
+    )
+      return;
     void run(async () => {
       await flushAnnotations();
       const result = await invoke<{
@@ -567,6 +625,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       preparing ||
       inputLocked ||
       pinModeActive ||
+      regionThumbnailActive ||
       !(
         sameImageSource(image, shownImage.current) ||
         sameImageSource(image, recoloredSource.current)
@@ -915,7 +974,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     }
     function wheel(event: WheelEvent) {
       if (!Number.isFinite(event.deltaY) || event.deltaY === 0) return;
-      if (pinModeActive) {
+      if (pinModeActive || rightRegionGesture.current) {
         if (
           (event.target as HTMLElement).closest(
             ".pin-crop-overlay, .pin-color-overlay, .image-surface",
@@ -927,6 +986,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       const overImage = (event.target as HTMLElement).closest(".image-surface");
       if (!overImage || (!event.ctrlKey && annotationOpen)) return;
       event.preventDefault();
+      if (regionThumbnailActive && !event.ctrlKey) return;
       if (pinResizeInFlight.current) return;
       setPreciseZoomFeedback(undefined);
       clearTimeout(hideTimer);
@@ -975,19 +1035,25 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       clearTimeout(hideTimer);
       element?.removeEventListener("wheel", wheel);
     };
-  }, [pinned, annotationOpen, pinModeActive]);
+  }, [pinned, annotationOpen, pinModeActive, regionThumbnailActive]);
 
   const turned = (image?.orientation?.quarterTurns ?? 0) % 2 === 1;
   const imageWidth = turned ? image?.height : image?.width;
   const imageHeight = turned ? image?.width : image?.height;
   const pinImageViewport = useCallback(() => {
-    if (!imageWidth || !imageHeight || !picture.current) return;
+    if (
+      regionThumbnailActive ||
+      !imageWidth ||
+      !imageHeight ||
+      !picture.current
+    )
+      return;
     return containedPinImage(
       picture.current.getBoundingClientRect(),
       imageWidth,
       imageHeight,
     );
-  }, [imageWidth, imageHeight]);
+  }, [imageWidth, imageHeight, regionThumbnailActive]);
   const refreshCropFrame = useCallback(
     (viewport = pinImageViewport()) => {
       const overlay = cropOverlay.current?.getBoundingClientRect();
@@ -1007,7 +1073,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     const overlay = cropOverlay.current;
     const refresh = () => refreshCropFrame();
     refresh();
-    overlay.focus({ preventScroll: true });
+    if (!crop?.rightDrag) overlay.focus({ preventScroll: true });
     const observer =
       typeof ResizeObserver === "undefined"
         ? undefined
@@ -1019,7 +1085,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       observer?.disconnect();
       window.removeEventListener("resize", refresh);
     };
-  }, [cropActive, refreshCropFrame]);
+  }, [cropActive, crop?.rightDrag, refreshCropFrame]);
   useLayoutEffect(() => {
     if (!colorActive) return;
     colorOverlay.current?.focus({ preventScroll: true });
@@ -1027,6 +1093,25 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       pickerShiftTap.current = false;
     };
   }, [colorActive]);
+  useLayoutEffect(() => {
+    const viewport = imageSurface.current;
+    if (!regionThumbnailActive || !viewport) return;
+    const measure = () => {
+      const { width, height } = viewport.getBoundingClientRect();
+      if (width > 0 && height > 0) setRegionViewportAspect(height / width);
+    };
+    measure();
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(measure);
+    observer?.observe(viewport);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [regionThumbnailActive]);
   const loadedImageId = image?.imageId;
   useEffect(() => {
     if (!pinned || !imageWidth || !imageHeight) return;
@@ -1158,7 +1243,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 flushSync(() => setPixelRatio(ratio));
                 appliedRatio.current = ratio;
               }
-              const bounds = original.getBoundingClientRect();
+              const viewport = expected.thumbnailRegion
+                ? (original.closest(".image-surface") ?? original)
+                : original;
+              const bounds = viewport.getBoundingClientRect();
               // image_prepare verifies native window/WebView bounds; CSS viewport rounding is not physical geometry.
               const tolerance = 1;
               if (
@@ -1359,6 +1447,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           resetMagnifier();
           setMagnifierFeedback(undefined);
           cropGesture.current = undefined;
+          releaseRightRegionGesture(true);
           setHandoff(false);
           setTextToolsOpen(false);
           if (result === null) {
@@ -1428,6 +1517,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           resetMagnifier();
           setMagnifierFeedback(undefined);
           cropGesture.current = undefined;
+          releaseRightRegionGesture(true);
           setTextToolsOpen(false);
           setUploadFallback(null);
           setError(String(cause));
@@ -1556,6 +1646,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     pinned,
     ready,
     refreshRecent,
+    releaseRightRegionGesture,
     resetMagnifier,
     retry,
     run,
@@ -1598,7 +1689,14 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const changedZoom = Number(preciseZoomValue) !== Number(preciseZoomSeed);
 
   function applyPreciseZoom() {
-    if (!pinned || !image || preparing || !changedZoom || working.current)
+    if (
+      !pinned ||
+      !image ||
+      preparing ||
+      regionThumbnailActive ||
+      !changedZoom ||
+      working.current
+    )
       return;
     const input = Number(preciseZoomValue);
     const sizeInput = preciseZoomMode !== "percent";
@@ -1642,13 +1740,17 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     resizePin({ thumbnail: !isThumbnail });
   }
 
-  function resizePin(change: { percent: number } | { thumbnail: boolean }) {
-    const thumbnailResize = "thumbnail" in change;
+  function resizePin(change: PinResize, onError?: (message: string) => void) {
+    const thumbnailResize = !("percent" in change);
     if (thumbnailResize) setThumbnailError("");
     void run(
       async () => {
         if (!currentImage.current) return;
         const requestedId = currentId.current;
+        const regionResize =
+          "thumbnailRegion" in change ||
+          ("thumbnail" in change &&
+            currentImage.current.thumbnailRegion !== undefined);
         const isCurrent = () =>
           mounted.current && currentId.current === requestedId;
         let collapsed = false;
@@ -1670,12 +1772,22 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           setZoomPercent(actual);
           setPreciseZoomFeedback(actual);
           setPreciseZoomDraft(undefined);
-          if ("thumbnail" in change) {
+          if (thumbnailResize) {
             setImage((current) =>
               current && current.imageId === requestedId
-                ? { ...current, thumbnail: change.thumbnail }
+                ? {
+                    ...current,
+                    thumbnail: "thumbnail" in change ? change.thumbnail : true,
+                    thumbnailRegion:
+                      "thumbnailRegion" in change
+                        ? change.thumbnailRegion
+                        : undefined,
+                    // The collapsed region and restored pin fill the new native client area.
+                    layout: regionResize ? null : current.layout,
+                  }
                 : current,
             );
+            if ("thumbnailRegion" in change) setPinCrop(undefined);
             surface.current?.focus({ preventScroll: true });
           }
         } catch (cause) {
@@ -1698,12 +1810,19 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           pinResizeInFlight.current = false;
         }
       },
-      thumbnailResize ? setThumbnailError : setError,
+      onError ?? (thumbnailResize ? setThumbnailError : setError),
     );
   }
 
   function openPinSelection(start: (sourceId: string) => void) {
-    if (!pinned || !imageId || preparing || inputLocked || working.current)
+    if (
+      !pinned ||
+      !imageId ||
+      preparing ||
+      inputLocked ||
+      working.current ||
+      regionThumbnailActive
+    )
       return;
     resetMagnifier();
     setMagnifierFeedback(undefined);
@@ -1720,10 +1839,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     });
   }
 
-  function openCrop() {
+  function openCrop(purpose: PinCropState["purpose"]) {
     openPinSelection((imageId) => {
       setCropFrame(undefined);
-      setPinCrop({ imageId });
+      setPinCrop({ imageId, purpose });
     });
   }
 
@@ -1782,6 +1901,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     !preparing &&
     !busy &&
     !cropActive &&
+    !regionThumbnailActive &&
     !textToolsOpen &&
     !uploadFallback &&
     failedReady?.imageId !== imageId;
@@ -1920,6 +2040,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       return;
     const { imageId: sourceId, area } = crop;
     updateCrop({ error: undefined });
+    if (crop.purpose === "thumbnail") {
+      submitRegionThumbnail(area, sourceId, (error) => updateCrop({ error }));
+      return;
+    }
     void run(
       async () => {
         await flushAnnotations();
@@ -1938,18 +2062,141 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     event: { clientX: number; clientY: number },
     viewport: PinCropRect,
   ): ImagePoint {
+    const width = imageWidth ?? 0;
+    const height = imageHeight ?? 0;
     return {
-      x:
-        Math.max(
-          0,
-          Math.min(1, (event.clientX - viewport.x) / viewport.width),
-        ) * (imageWidth ?? 0),
-      y:
-        Math.max(
-          0,
-          Math.min(1, (event.clientY - viewport.y) / viewport.height),
-        ) * (imageHeight ?? 0),
+      x: Math.max(
+        0,
+        Math.min(
+          width,
+          ((event.clientX - viewport.x) * width) / viewport.width,
+        ),
+      ),
+      y: Math.max(
+        0,
+        Math.min(
+          height,
+          ((event.clientY - viewport.y) * height) / viewport.height,
+        ),
+      ),
     };
+  }
+
+  function submitRegionThumbnail(
+    area: PinCropRect,
+    sourceId: string,
+    reportError: (message: string) => void = setThumbnailError,
+  ) {
+    if (area.width === imageWidth && area.height === imageHeight) {
+      reportError("请选择小于整张贴图的区域。");
+      return;
+    }
+    resizePin({ thumbnailRegion: area, imageId: sourceId }, reportError);
+  }
+
+  function togglePinContextToolbar() {
+    if (!pinned || inputLocked || pinModeActive) return;
+    void run(async () => {
+      const open = !annotationOpen;
+      if (!open) await flushAnnotations();
+      await setPinToolbar(open);
+    });
+  }
+
+  function beginRightRegionGesture(event: PointerEvent<HTMLDivElement>) {
+    suppressRightContext.current = false;
+    if (
+      event.button !== 2 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      !pinned ||
+      !imageId ||
+      isThumbnail ||
+      preparing ||
+      inputLocked ||
+      pinModeActive ||
+      working.current ||
+      dragOrigin.current ||
+      pendingWheelZoom.current ||
+      rightRegionGesture.current ||
+      !(event.target instanceof Element) ||
+      !isImageGestureTarget(event.target)
+    )
+      return;
+    const viewport = pinImageViewport();
+    const { clientX, clientY } = event;
+    if (
+      !viewport ||
+      clientX < viewport.x ||
+      clientX >= viewport.x + viewport.width ||
+      clientY < viewport.y ||
+      clientY >= viewport.y + viewport.height
+    )
+      return;
+    void settleWheelZoom.current?.();
+    rightRegionGesture.current = {
+      pointerId: event.pointerId,
+      imageId,
+      target: event.target,
+      cursor: { clientX, clientY },
+      start: orientedPinPoint(event, viewport),
+      dragged: false,
+      contextMenuPending: false,
+    };
+    event.target.setPointerCapture?.(event.pointerId);
+  }
+
+  function rightRegionMoved(event: ClientPoint, gesture: RightRegionGesture) {
+    return (
+      Math.hypot(
+        event.clientX - gesture.cursor.clientX,
+        event.clientY - gesture.cursor.clientY,
+      ) >= rightRegionDragThreshold
+    );
+  }
+
+  function updateRightRegionGesture(event: PointerEvent<HTMLDivElement>) {
+    const gesture = rightRegionGesture.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    if (!gesture.dragged && !rightRegionMoved(event, gesture)) return;
+    const viewport = pinImageViewport();
+    if (!viewport) return;
+    if (!gesture.dragged) {
+      gesture.dragged = true;
+      setThumbnailError("");
+      setCropFrame(undefined);
+    }
+    setPinCrop({
+      imageId: gesture.imageId,
+      purpose: "thumbnail",
+      area: pinCropSelection(gesture.start, orientedPinPoint(event, viewport)),
+      dragging: true,
+      rightDrag: true,
+    });
+  }
+
+  function finishRightRegionGesture(event: PointerEvent<HTMLDivElement>) {
+    const gesture = rightRegionGesture.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    releaseRightRegionGesture();
+    if (!gesture.dragged && !rightRegionMoved(event, gesture)) {
+      if (gesture.contextMenuPending) {
+        suppressRightContext.current = true;
+        togglePinContextToolbar();
+      }
+      return;
+    }
+    event.preventDefault();
+    suppressRightContext.current = true;
+    setPinCrop((current) => (current?.rightDrag ? undefined : current));
+    if (working.current || currentId.current !== gesture.imageId) return;
+    const viewport = pinImageViewport();
+    const area =
+      viewport &&
+      pinCropSelection(gesture.start, orientedPinPoint(event, viewport));
+    if (area) submitRegionThumbnail(area, gesture.imageId);
   }
 
   function cancelCropGesture(pointerId: number) {
@@ -1960,6 +2207,19 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   }
 
   const cropArea = crop?.area;
+  const thumbnailSelection = crop?.purpose === "thumbnail";
+  const displayedAspect = thumbnailRegion
+    ? ((regionViewportAspect ??
+        thumbnailRegion.height / thumbnailRegion.width) *
+        (sourceHeight / thumbnailRegion.height)) /
+      (sourceWidth / thumbnailRegion.width)
+    : viewHeight / viewWidth;
+  const thumbnailSourceStyle: CSSProperties | undefined = thumbnailRegion && {
+    left: `${(-thumbnailRegion.x / thumbnailRegion.width) * 100}%`,
+    top: `${(-thumbnailRegion.y / thumbnailRegion.height) * 100}%`,
+    width: `${(sourceWidth / thumbnailRegion.width) * 100}%`,
+    height: `${(sourceHeight / thumbnailRegion.height) * 100}%`,
+  };
   const cropFrameStyle = cropFrame && {
     left: `${cropFrame.x * 100}%`,
     top: `${cropFrame.y * 100}%`,
@@ -1980,7 +2240,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     <div
       ref={surface}
       tabIndex={0}
-      className={`image-window ${pinned ? "pinned" : "editor"} ${image?.physicalPixels && image.layout?.image[2] === imageWidth && image.layout?.image[3] === imageHeight ? "source-pixels" : ""}`}
+      className={`image-window ${pinned ? "pinned" : "editor"} ${!regionThumbnailActive && image?.physicalPixels && image.layout?.image[2] === imageWidth && image.layout?.image[3] === imageHeight ? "source-pixels" : ""}`}
       style={
         {
           ...(preparing && { visibility: "hidden" }),
@@ -1993,20 +2253,41 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         colorActive
           ? "贴图取色，按住 Alt 放大像素，点击或按 C 复制颜色，Shift 切换格式，Esc 退出"
           : cropActive
-            ? "裁剪贴图，拖动框选，Enter 创建新贴图，Esc 取消"
+            ? thumbnailSelection
+              ? "区域缩略图，拖动框选，Enter 确认，Esc 取消"
+              : "裁剪贴图，拖动框选，Enter 创建新贴图，Esc 取消"
             : pinned
-              ? isThumbnail
-                ? "缩略贴图，按住 Alt 放大像素，拖动移动，滚轮缩放，双击恢复贴图尺寸，Esc 关闭，右键打开操作栏"
-                : "贴图，按住 Alt 放大像素，拖动移动，滚轮缩放，Shift+双击缩略显示，双击空白或 Esc 关闭，右键打开操作栏，双击标注编辑"
+              ? regionThumbnailActive
+                ? "区域缩略贴图，拖动移动，双击或 Enter 恢复，Esc 关闭，右键打开操作栏。复制和保存使用完整贴图。"
+                : isThumbnail
+                  ? "缩略贴图，按住 Alt 放大像素，拖动移动，滚轮缩放，双击恢复贴图尺寸，Esc 关闭，右键打开操作栏"
+                  : "贴图，按住 Alt 放大像素，拖动移动，右键拖动创建区域缩略图，滚轮缩放，Shift+双击缩略显示，双击空白或 Esc 关闭，右键打开操作栏，双击标注编辑"
               : "截图操作"
       }
       aria-busy={inputLocked}
       inert={inputLocked}
       onPointerOver={trackMagnifier}
-      onPointerMoveCapture={trackMagnifier}
-      onPointerDownCapture={resetMagnifier}
-      onPointerUpCapture={(event) => trackMagnifier(event, true)}
-      onPointerCancel={resetMagnifier}
+      onPointerMoveCapture={(event) => {
+        if (rightRegionGesture.current) updateRightRegionGesture(event);
+        else trackMagnifier(event);
+      }}
+      onPointerDownCapture={(event) => {
+        resetMagnifier();
+        beginRightRegionGesture(event);
+      }}
+      onPointerUpCapture={(event) => {
+        if (rightRegionGesture.current) finishRightRegionGesture(event);
+        else trackMagnifier(event, true);
+      }}
+      onPointerCancel={(event) => {
+        if (rightRegionGesture.current?.pointerId === event.pointerId)
+          releaseRightRegionGesture(true);
+        resetMagnifier();
+      }}
+      onLostPointerCapture={(event) => {
+        if (rightRegionGesture.current?.pointerId === event.pointerId)
+          releaseRightRegionGesture(true);
+      }}
       onPointerLeave={hideMagnifier}
       onWheelCapture={resetMagnifier}
       onFocusCapture={(event) => {
@@ -2035,6 +2316,18 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           !!event.target.closest(editablePinControl);
         const composing =
           event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+        if (rightRegionGesture.current) {
+          if (!composing && event.key === "Escape") {
+            event.preventDefault();
+            if (!event.repeat) releaseRightRegionGesture(true);
+          }
+          return;
+        }
+        if (
+          event.key === "ContextMenu" ||
+          (event.shiftKey && event.key === "F10")
+        )
+          suppressRightContext.current = false;
         const altKey =
           event.key === "Alt" ||
           event.code === "AltLeft" ||
@@ -2156,6 +2449,31 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         }
         if (editable) return;
         if (
+          regionThumbnailActive &&
+          !composing &&
+          !event.shiftKey &&
+          !event.altKey
+        ) {
+          if (
+            event.key === "Enter" &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            event.target === event.currentTarget
+          ) {
+            event.preventDefault();
+            if (!event.repeat) toggleThumbnail();
+            return;
+          }
+          if (
+            (event.ctrlKey || event.metaKey) &&
+            event.key.toLowerCase() === "s"
+          ) {
+            event.preventDefault();
+            if (!event.repeat) save();
+            return;
+          }
+        }
+        if (
           (event.ctrlKey || event.metaKey) &&
           event.shiftKey &&
           !event.altKey &&
@@ -2197,7 +2515,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           void run(async () => {
             await flushAnnotations();
             await invoke("copy_preview", { imageId: currentId.current });
-            setMessage("已复制图片。");
+            setMessage(
+              regionThumbnailActive ? "已复制完整贴图。" : "已复制图片。",
+            );
           });
         }
       }}
@@ -2227,6 +2547,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         if (!event.currentTarget.contains(event.relatedTarget)) {
           pickerShiftTap.current = false;
           resetMagnifier();
+          releaseRightRegionGesture(true);
         }
       }}
       onDoubleClickCapture={(event) => {
@@ -2252,19 +2573,28 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       onDoubleClick={(event) => {
         if (pinned && isImageGestureTarget(event.target)) close();
       }}
+      onContextMenuCapture={(event) => {
+        if (
+          !suppressRightContext.current &&
+          !rightRegionGesture.current?.dragged
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        suppressRightContext.current = false;
+      }}
       onContextMenu={(event) => {
         event.preventDefault();
-        if (pinned && !handoff && !pinModeActive)
-          void run(async () => {
-            const open = !annotationOpen;
-            if (!open) await flushAnnotations();
-            await setPinToolbar(open);
-          });
+        const gesture = rightRegionGesture.current;
+        if (gesture) gesture.contextMenuPending = true;
+        else togglePinContextToolbar();
       }}
     >
       <div
+        ref={imageSurface}
         className="image-surface"
         data-pin-background={pinned ? pinBackground : undefined}
+        data-thumbnail-region={regionThumbnailActive || undefined}
         style={{
           opacity: pinned ? opacity / 100 : 1,
           ...layoutStyle(
@@ -2284,6 +2614,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             event.button === 0 &&
             !inputLocked &&
             !pinModeActive &&
+            !rightRegionGesture.current &&
             !working.current &&
             image &&
             (pinned || shownImage.current?.imageId === image.imageId)
@@ -2304,6 +2635,12 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             event.currentTarget.releasePointerCapture(event.pointerId);
           void run(async () => {
             if (pinned) {
+              if (
+                regionThumbnailActive &&
+                image?.physicalPixels &&
+                pinToolbarOpen.current
+              )
+                await setPinToolbar(false);
               await invoke("drag_image");
               return;
             }
@@ -2330,66 +2667,81 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         }}
       >
         <div
-          className={`image-content${transformed ? " transformed" : ""}`}
-          style={
-            {
-              ...(transformed && {
-                width: turned ? `${(viewHeight / viewWidth) * 100}%` : "100%",
-                height: turned ? `${(viewWidth / viewHeight) * 100}%` : "100%",
-                transform: `translate(-50%, -50%) rotate(${orientation.quarterTurns * 90}deg) scaleX(${orientation.mirrored ? -1 : 1})`,
-              }),
-              "--pin-color-filter": colorFilter || undefined,
-            } as CSSProperties
-          }
+          className="pin-thumbnail-source"
+          data-visible-part={regionThumbnailActive || undefined}
+          style={thumbnailSourceStyle}
         >
-          {image && (
-            <img
-              key={image.imageId ?? "pin"}
-              ref={picture}
-              draggable={false}
-              src={`data:image/png;base64,${image.pngBase64}`}
-              alt={pinned ? "置顶图片" : "截图结果"}
-              onLoad={() => ready(image.imageId)}
-              onError={() => {
-                if (!sameImageSource(currentImage.current, image)) return;
-                if (sameImageSource(image, recoloredSource.current)) {
-                  setColorCardError("色卡已更新，但无法显示新预览。");
-                  return;
+          <div
+            className={`image-content${transformed ? " transformed" : ""}`}
+            style={
+              {
+                ...(transformed && {
+                  width: turned ? `${displayedAspect * 100}%` : "100%",
+                  height: turned ? `${100 / displayedAspect}%` : "100%",
+                  transform: `translate(-50%, -50%) rotate(${orientation.quarterTurns * 90}deg) scaleX(${orientation.mirrored ? -1 : 1})`,
+                }),
+                "--pin-color-filter": colorFilter || undefined,
+              } as CSSProperties
+            }
+          >
+            {image && (
+              <img
+                key={image.imageId ?? "pin"}
+                ref={picture}
+                draggable={false}
+                src={`data:image/png;base64,${image.pngBase64}`}
+                alt={pinned ? "置顶图片" : "截图结果"}
+                onLoad={() => ready(image.imageId)}
+                onError={() => {
+                  if (!sameImageSource(currentImage.current, image)) return;
+                  if (sameImageSource(image, recoloredSource.current)) {
+                    setColorCardError("色卡已更新，但无法显示新预览。");
+                    return;
+                  }
+                  setError("图片无法显示，请关闭后重试。");
+                  setCanSkipCopy(true);
+                  ready(image.imageId, true);
+                }}
+              />
+            )}
+            {image && (
+              <AnnotationEditor
+                key={`annotations-${image.imageId ?? "editor"}`}
+                ref={annotations}
+                image={image}
+                source={picture}
+                pointFromClient={
+                  transformed
+                    ? (point, rect, width, height) =>
+                        annotationPoint(orientation, point, rect, width, height)
+                    : undefined
                 }
-                setError("图片无法显示，请关闭后重试。");
-                setCanSkipCopy(true);
-                ready(image.imageId, true);
-              }}
-            />
-          )}
-          {image && (
-            <AnnotationEditor
-              key={`annotations-${image.imageId ?? "editor"}`}
-              ref={annotations}
-              image={image}
-              source={picture}
-              pointFromClient={
-                transformed
-                  ? (point, rect, width, height) =>
-                      annotationPoint(orientation, point, rect, width, height)
-                  : undefined
-              }
-              controls={annotationControls}
-              settingsControls={settingsControls}
-              settingsSuppressed={pinSettingsOpen || textToolsOpen}
-              initialDocument={image.annotations}
-              initialHistory={image.restoredHistory}
-              incomingAction={
-                preparing || handoff ? image.initialAction : undefined
-              }
-              preferences={image.annotationPreferences}
-              onPreferencesChange={saveAnnotationPreferences}
-              onRequestOpen={pinned ? () => setPinToolbar(true) : undefined}
-              open={annotationOpen}
-              busy={busy || pinModeActive || (isThumbnail && !annotationOpen)}
-              toolbarDisabled={toolbarBusy}
-            />
-          )}
+                controls={annotationControls}
+                settingsControls={settingsControls}
+                settingsSuppressed={pinSettingsOpen || textToolsOpen}
+                initialDocument={image.annotations}
+                initialHistory={image.restoredHistory}
+                incomingAction={
+                  preparing || handoff ? image.initialAction : undefined
+                }
+                preferences={image.annotationPreferences}
+                onPreferencesChange={saveAnnotationPreferences}
+                onRequestOpen={
+                  pinned && !regionThumbnailActive
+                    ? () => setPinToolbar(true)
+                    : undefined
+                }
+                open={annotationOpen && !regionThumbnailActive}
+                busy={
+                  busy ||
+                  pinModeActive ||
+                  regionThumbnailActive ||
+                  (isThumbnail && !annotationOpen)
+                }
+                toolbarDisabled={toolbarBusy}
+              />
+            )}
+          </div>
         </div>
         {pinned && image?.pinBorder && (
           <span
@@ -2406,9 +2758,12 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         <div
           ref={cropOverlay}
           className="pin-crop-overlay"
-          tabIndex={0}
+          tabIndex={crop.rightDrag ? -1 : 0}
+          data-right-drag={crop.rightDrag || undefined}
           role="group"
-          aria-label="贴图裁剪选区"
+          aria-label={
+            thumbnailSelection ? "贴图区域缩略图选区" : "贴图裁剪选区"
+          }
           style={
             layoutStyle(
               image?.layout,
@@ -2418,7 +2773,12 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             ) ?? { inset: 0 }
           }
           onPointerDown={(event) => {
-            if (event.button !== 0 || working.current || cropGesture.current)
+            if (
+              crop.rightDrag ||
+              event.button !== 0 ||
+              working.current ||
+              cropGesture.current
+            )
               return;
             const viewport = pinImageViewport();
             if (
@@ -2568,20 +2928,40 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               }
               extraControls={
                 pinned && (
-                  <IconButton
-                    label="贴图设置"
-                    path="M12 3v18 M3 8h18 M3 16h18 M8 5v6 M16 13v6"
-                    disabled={busy}
-                    aria-expanded={pinSettingsOpen}
-                    onClick={() => {
-                      void run(async () => {
-                        await flushAnnotations();
-                        annotations.current?.deselect();
-                        if (!pinSettingsOpen) setPreciseZoomDraft(undefined);
-                        setPinSettingsOpen((value) => !value);
-                      });
-                    }}
-                  />
+                  <>
+                    <IconButton
+                      label="贴图设置"
+                      path="M12 3v18 M3 8h18 M3 16h18 M8 5v6 M16 13v6"
+                      disabled={busy}
+                      aria-expanded={pinSettingsOpen}
+                      onClick={() => {
+                        void run(async () => {
+                          await flushAnnotations();
+                          annotations.current?.deselect();
+                          if (!pinSettingsOpen) setPreciseZoomDraft(undefined);
+                          setPinSettingsOpen((value) => !value);
+                        });
+                      }}
+                    />
+                    {(!isThumbnail || regionThumbnailActive) && (
+                      <IconButton
+                        label={
+                          regionThumbnailActive ? "恢复贴图尺寸" : "区域缩略图"
+                        }
+                        path={
+                          regionThumbnailActive
+                            ? "M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"
+                            : "M4 4h6m4 0h6v6m0 4v6h-6M4 10V4m0 10v6h6m-2-7h5v4H8z"
+                        }
+                        disabled={busy || !imageId || preparing}
+                        onClick={
+                          regionThumbnailActive
+                            ? toggleThumbnail
+                            : () => openCrop("thumbnail")
+                        }
+                      />
+                    )}
+                  </>
                 )
               }
               extraOutputControls={
@@ -2596,6 +2976,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               }
               disabled={toolbarBusy}
               outputDisabled={!image}
+              fullImageOutput={regionThumbnailActive}
               availableLength={nativeToolbarLength(image?.layout)}
               vertical={image?.layout?.vertical}
               onOutput={(action) => ({ upload, save, pin })[action]()}
@@ -2639,18 +3020,20 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 onScanCodes={() => openTextResult("barcode")}
               />
             )}
-            {crop && (
+            {crop && !crop.rightDrag && (
               <div
                 className="pin-crop-controls"
                 role="group"
-                aria-label="裁剪操作"
+                aria-label={thumbnailSelection ? "区域缩略图操作" : "裁剪操作"}
                 onWheel={scrollToolbarStrip}
                 onFocus={revealToolbarControl}
               >
                 <output>
                   {cropArea
                     ? `${cropArea.width} × ${cropArea.height} px`
-                    : "拖动框选裁剪区域"}
+                    : thumbnailSelection
+                      ? "拖动框选要显示的区域"
+                      : "拖动框选裁剪区域"}
                 </output>
                 {crop.error && (
                   <span className="error" role="alert">
@@ -2667,7 +3050,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                     disabled={busy || !cropArea || crop.dragging}
                     onClick={confirmCrop}
                   >
-                    裁剪为新贴图
+                    {thumbnailSelection ? "应用区域缩略图" : "裁剪为新贴图"}
                   </button>
                 </div>
               </div>
@@ -2748,6 +3131,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 onWheel={scrollToolbarStrip}
                 onFocus={revealToolbarControl}
               >
+                {regionThumbnailActive && <span>复制和保存使用完整贴图</span>}
                 <form
                   className="pin-precise-zoom"
                   noValidate
@@ -2776,7 +3160,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 >
                   <select
                     aria-label="贴图缩放输入方式"
-                    disabled={busy || !image}
+                    disabled={busy || !image || regionThumbnailActive}
                     value={preciseZoomMode}
                     onChange={(event) => {
                       const mode = event.target.value;
@@ -2805,7 +3189,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                           : "贴图高度（像素）"
                     }
                     step={preciseZoomMode === "percent" ? "any" : 1}
-                    disabled={busy || !image}
+                    disabled={busy || !image || regionThumbnailActive}
                     value={preciseZoomValue}
                     onInput={(event) => {
                       setPreciseZoomDraft(event.currentTarget.value);
@@ -2815,7 +3199,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                   <button
                     type="submit"
                     className="pin-transform"
-                    disabled={busy || !image || !changedZoom}
+                    disabled={
+                      busy || !image || !changedZoom || regionThumbnailActive
+                    }
                   >
                     应用缩放
                   </button>
@@ -2823,7 +3209,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 {image?.colorCard && (
                   <PinColorCardControls
                     rgb={image.colorCard}
-                    disabled={busy || !imageId || preparing}
+                    disabled={
+                      busy || !imageId || preparing || regionThumbnailActive
+                    }
                     onApply={recolorPin}
                     error={colorCardError}
                   />
@@ -2831,28 +3219,34 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 <button
                   type="button"
                   className="pin-transform"
-                  disabled={busy || !imageId || preparing}
-                  onClick={openCrop}
+                  disabled={
+                    busy || !imageId || preparing || regionThumbnailActive
+                  }
+                  onClick={() => openCrop("crop")}
                 >
                   裁剪区域
                 </button>
                 <button
                   type="button"
                   className="pin-transform"
-                  disabled={busy || !imageId || preparing}
+                  disabled={
+                    busy || !imageId || preparing || regionThumbnailActive
+                  }
                   onClick={openColorPicker}
                 >
                   取色
                 </button>
-                <button
-                  type="button"
-                  className="pin-transform"
-                  disabled={busy || !image || preparing}
-                  aria-pressed={isThumbnail}
-                  onClick={toggleThumbnail}
-                >
-                  {isThumbnail ? "恢复贴图尺寸" : "缩略显示"}
-                </button>
+                {!regionThumbnailActive && (
+                  <button
+                    type="button"
+                    className="pin-transform"
+                    disabled={busy || !image || preparing}
+                    aria-pressed={isThumbnail}
+                    onClick={toggleThumbnail}
+                  >
+                    {isThumbnail ? "恢复贴图尺寸" : "缩略显示"}
+                  </button>
+                )}
                 <select
                   className="pin-background-select"
                   aria-label="透明区域背景"
@@ -2938,7 +3332,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                       filter ? Boolean(colorFilters?.[filter]) : undefined
                     }
                     disabled={
-                      busy || !image || (action === "reset" && !transformed)
+                      busy ||
+                      !image ||
+                      (regionThumbnailActive && !isPinFilter(action)) ||
+                      (action === "reset" && !transformed)
                     }
                     onClick={() => transformPin(action)}
                   >

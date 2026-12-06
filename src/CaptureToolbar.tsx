@@ -148,6 +148,7 @@ export function CaptureToolbar({
   textToolsPending = false,
   disabled,
   outputDisabled = false,
+  fullImageOutput = false,
   availableLength,
   vertical = false,
   className,
@@ -163,6 +164,7 @@ export function CaptureToolbar({
   textToolsPending?: boolean;
   disabled: boolean;
   outputDisabled?: boolean;
+  fullImageOutput?: boolean;
   availableLength?: number;
   vertical?: boolean;
   className?: string;
@@ -188,6 +190,10 @@ export function CaptureToolbar({
       {extraControls}
       <IconButton
         {...captureActions.recognize}
+        {...(fullImageOutput && {
+          label: "识别完整贴图",
+          title: "识别完整贴图的文字",
+        })}
         className="text-tools-trigger"
         aria-expanded={textToolsOpen}
         aria-controls={textToolsOpen ? textToolsId : undefined}
@@ -195,23 +201,32 @@ export function CaptureToolbar({
         disabled={disabled || outputDisabled || textToolsPending}
         onClick={onToggleTextTools}
       />
-      {captureOutputActionOrder.map((action) => (
-        <IconButton
-          key={action}
-          {...captureActions[action]}
-          {...(action === "save" &&
-            onQuickSave && {
-              title: "保存（Shift+点击快速保存，Ctrl/⌘+Shift+S）",
-              "aria-keyshortcuts": "Control+Shift+S Meta+Shift+S",
-            })}
-          disabled={disabled || outputDisabled}
-          onClick={(event) => {
-            if (action === "save" && event.shiftKey && onQuickSave)
-              onQuickSave();
-            else onOutput(action);
-          }}
-        />
-      ))}
+      {captureOutputActionOrder
+        .filter((action) => !fullImageOutput || action !== "upload")
+        .map((action) => (
+          <IconButton
+            key={action}
+            {...captureActions[action]}
+            {...(action === "save" &&
+              fullImageOutput && {
+                label: "保存完整贴图",
+                title: "保存完整贴图",
+              })}
+            {...(action === "save" &&
+              onQuickSave && {
+                title: fullImageOutput
+                  ? "保存完整贴图（Shift+点击快速保存，Ctrl/⌘+Shift+S）"
+                  : "保存（Shift+点击快速保存，Ctrl/⌘+Shift+S）",
+                "aria-keyshortcuts": "Control+Shift+S Meta+Shift+S",
+              })}
+            disabled={disabled || outputDisabled}
+            onClick={(event) => {
+              if (action === "save" && event.shiftKey && onQuickSave)
+                onQuickSave();
+              else onOutput(action);
+            }}
+          />
+        ))}
       {extraOutputControls}
       <IconButton
         label="完成"

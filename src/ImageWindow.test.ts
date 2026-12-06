@@ -2180,10 +2180,16 @@ async function openPinCrop(bounds: DOMRect) {
   return overlay;
 }
 
-function cropPointer(overlay: HTMLElement, type: string, x: number, y: number) {
+function cropPointer(
+  overlay: HTMLElement,
+  type: string,
+  x: number,
+  y: number,
+  button = 0,
+) {
   overlay.dispatchEvent(
     new PointerEvent(type, {
-      button: 0,
+      button,
       clientX: x,
       clientY: y,
       pointerId: 1,
@@ -2404,6 +2410,251 @@ it("cancels a pin crop with Escape and leaves the source alone during key repeat
   );
   await escape(picture);
   expect(native.invoke).toHaveBeenCalledWith("close_image");
+});
+
+it("applies a strict oriented region thumbnail without changing its source or output", async () => {
+  const orientation = { quarterTurns: 1, mirrored: true };
+  let fail = true;
+  native.invoke.mockImplementation(
+    async (command: string, args?: { thumbnailRegion?: unknown }) => {
+      if (command === "image_init") return { ...image, orientation };
+      if (command === "image_zoom") {
+        if (args?.thumbnailRegion && fail) throw new Error("无法调整窗口");
+        return 100;
+      }
+    },
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await openPinZoom();
+  const surface = container.querySelector<HTMLDivElement>(".image-window")!;
+  const picture = container.querySelector("img")!;
+  const canvas = container.querySelector("canvas")!;
+  const originalSource = picture.src;
+  const content = picture.parentElement!;
+  const originalTransform = content.style.transform;
+  const zoomCalls = () =>
+    native.invoke.mock.calls.filter(([command]) => command === "image_zoom");
+  vi.spyOn(picture, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(30, 40, 200, 300),
+  );
+  await act(async () => button("区域缩略图").click());
+  const overlay = container.querySelector<HTMLDivElement>(
+    '[aria-label="贴图区域缩略图选区"]',
+  )!;
+  expect(document.activeElement).toBe(overlay);
+  await pickPinCrop(overlay, 55, 40, 205, 340);
+  await act(async () => button("应用区域缩略图").click());
+  expect(zoomCalls()).toHaveLength(0);
+  expect(overlay.parentElement?.textContent).toContain(
+    "请选择小于整张贴图的区域",
+  );
+
+  await pickPinCrop(overlay, 70, 70, 130, 100);
+  await act(async () => button("应用区域缩略图").click());
+  const crop = {
+    imageId: "1",
+    thumbnailRegion: { x: 10, y: 20, width: 40, height: 20 },
+  };
+  expect(zoomCalls()).toEqual([["image_zoom", crop]]);
+  expect(container.querySelector(".pin-crop-overlay")).toBe(overlay);
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "无法调整窗口",
+  );
+  expect(thumbnailRestoreButton()).toBeNull();
+
+  fail = false;
+  await act(async () => button("应用区域缩略图").click());
+  expect(zoomCalls()).toEqual([
+    ["image_zoom", crop],
+    ["image_zoom", crop],
+  ]);
+  expect(container.querySelector(".pin-crop-overlay")).toBeNull();
+  const full = container.querySelector<HTMLElement>(
+    ".pin-thumbnail-source[data-visible-part]",
+  )!;
+  expect(full.style.left).toBe("-25%");
+  expect(full.style.top).toBe("-100%");
+  expect(full.style.width).toBe("250%");
+  expect(full.style.height).toBe("1000%");
+  expect(full.querySelector("img")).toBe(picture);
+  expect(full.querySelector("canvas")).toBe(canvas);
+  expect(picture.src).toBe(originalSource);
+  expect(content.style.transform).toBe(originalTransform);
+
+  const key = (value: string, modifiers: KeyboardEventInit = {}) =>
+    act(async () =>
+      surface.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: value,
+          ...modifiers,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+  await key("r");
+  await key("c", { ctrlKey: true });
+  await key("s", { ctrlKey: true });
+  await act(async () =>
+    picture.dispatchEvent(
+      new WheelEvent("wheel", {
+        deltaY: -60,
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  await flushFrame();
+  expect(native.invoke).toHaveBeenCalledWith("copy_preview", { imageId: "1" });
+  expect(native.invoke).toHaveBeenCalledWith("save_preview", {
+    imageId: "1",
+    timestamp: expect.any(String),
+  });
+  expect(
+    native.invoke.mock.calls.some(([command]) => command === "transform_pin"),
+  ).toBe(false);
+  expect(zoomCalls()).toHaveLength(2);
+  await key("Enter");
+  expect(zoomCalls()[2]).toEqual(["image_zoom", { thumbnail: false }]);
+  expect(thumbnailRestoreButton()).toBeNull();
+  expect(container.querySelector("[data-visible-part]")).toBeNull();
+  expect(container.querySelector("img")).toBe(picture);
+  expect(container.querySelector("canvas")).toBe(canvas);
+  expect(content.style.transform).toBe(originalTransform);
+});
+
+it("preserves ordinary early context clicks and submits only completed right-drags", async () => {
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") return image;
+    if (command === "image_zoom") return 100;
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const picture = container.querySelector("img")!;
+  vi.spyOn(picture, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 200, 100),
+  );
+  await act(async () => picture.dispatchEvent(new Event("load")));
+  const send = (type: string, x: number, y: number) =>
+    act(async () => cropPointer(picture, type, x, y, 2));
+  const context = () =>
+    act(async () =>
+      picture.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+  const toolbarCalls = () =>
+    native.invoke.mock.calls.filter(
+      ([command]) => command === "set_image_toolbar",
+    );
+  const zoomCalls = () =>
+    native.invoke.mock.calls.filter(([command]) => command === "image_zoom");
+  await send("pointerdown", 10, 10);
+  await context();
+  expect(toolbarCalls()).toHaveLength(0);
+  await send("pointerup", 12, 11);
+  await context();
+  expect(toolbarCalls()).toEqual([["set_image_toolbar", { open: true }]]);
+  expect(zoomCalls()).toHaveLength(0);
+
+  await send("pointerdown", 10, 10);
+  await send("pointermove", 100, 60);
+  expect(
+    container.querySelector(".pin-crop-overlay[data-right-drag]"),
+  ).not.toBeNull();
+  await send("pointercancel", 100, 60);
+  await context();
+  expect(container.querySelector(".pin-crop-overlay")).toBeNull();
+  expect(toolbarCalls()).toHaveLength(1);
+  expect(zoomCalls()).toHaveLength(0);
+
+  await send("pointerdown", 10, 10);
+  await context();
+  await send("pointermove", 180, 50);
+  expect(zoomCalls()).toHaveLength(0);
+  await send("pointerup", 210, 70);
+  await context();
+  expect(toolbarCalls()).toEqual([
+    ["set_image_toolbar", { open: true }],
+    ["set_image_toolbar", { open: false }],
+  ]);
+  expect(zoomCalls()).toEqual([
+    [
+      "image_zoom",
+      {
+        imageId: "1",
+        thumbnailRegion: { x: 10, y: 10, width: 190, height: 60 },
+      },
+    ],
+  ]);
+  expect(container.querySelector(".pin-crop-overlay")).toBeNull();
+  expect(thumbnailRestoreButton()).not.toBeNull();
+});
+
+it("loads a physical region against the clipped viewport and collapses its toolbar before dragging", async () => {
+  const region = { x: 70, y: 30, width: 100, height: 50 };
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return {
+        ...image,
+        physicalPixels: true,
+        thumbnail: true,
+        thumbnailRegion: region,
+        layout: {
+          window: [0, 0, 400, 200],
+          image: [0, 0, 200, 100],
+          toolbar: [0, 105, 360, 36],
+          panel: [0, 146, 360, 44],
+        },
+      };
+    if (command === "image_zoom") return 100;
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const surface = container.querySelector<HTMLDivElement>(".image-surface")!;
+  const picture = container.querySelector<HTMLImageElement>("img")!;
+  vi.spyOn(surface, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 200, 100),
+  );
+  vi.spyOn(picture, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(-140, -60, 400, 200),
+  );
+  await act(async () => picture.dispatchEvent(new Event("load")));
+  expect(container.querySelector(".source-pixels")).toBeNull();
+  expect(native.invoke).toHaveBeenCalledWith("image_ready", { imageId: "1" });
+  await act(async () => button("贴图设置").click());
+  expect(button("裁剪区域").disabled).toBe(true);
+  expect(button("取色").disabled).toBe(true);
+  expect(button("应用缩放").disabled).toBe(true);
+  expect(button("识别完整贴图").disabled).toBe(false);
+  expect(button("保存完整贴图").disabled).toBe(false);
+  expect(container.querySelector('[aria-label="上传到图床"]')).toBeNull();
+  expect(container.querySelector(".pin-settings")?.textContent).toContain(
+    "复制和保存使用完整贴图",
+  );
+  await act(async () => {
+    cropPointer(surface, "pointerdown", 50, 60);
+    cropPointer(surface, "pointermove", 80, 70);
+  });
+  expect(native.invoke.mock.calls.slice(-2)).toEqual([
+    ["set_image_toolbar", { open: false }],
+    ["drag_image"],
+  ]);
+  await act(async () => thumbnailRestoreButton()?.click());
+  expect(native.invoke).toHaveBeenCalledWith("image_zoom", {
+    thumbnail: false,
+  });
+  expect(
+    container.querySelector(".image-surface[data-thumbnail-region]"),
+  ).toBeNull();
 });
 
 it("flushes annotations before entering thumbnail mode, then keeps exact zoom and source output available", async () => {
