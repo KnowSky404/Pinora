@@ -126,6 +126,7 @@ pub(super) fn read() -> Result<Option<ClipboardFallback>, String> {
 
     const MAX_ITEMS: usize = 64;
     const MAX_FILE_URL_UNITS: usize = 8 * 1024;
+    const INVALID_FILE_PATH: &str = "剪贴板中的文件路径无效。";
 
     autoreleasepool(|_| {
         let board = NSPasteboard::generalPasteboard();
@@ -156,7 +157,7 @@ pub(super) fn read() -> Result<Option<ClipboardFallback>, String> {
             check_generation()?;
             let raw_url = raw_url.ok_or(READ_FAILED)?;
             if raw_url.length() > MAX_FILE_URL_UNITS {
-                return Err("剪贴板中的文件路径无效。".into());
+                return Err(INVALID_FILE_PATH.into());
             }
             let url = NSURL::URLWithString(&raw_url)
                 .filter(|url| url.isFileURL())
@@ -166,7 +167,18 @@ pub(super) fn read() -> Result<Option<ClipboardFallback>, String> {
             }) {
                 return Err("请复制本机图片文件。".into());
             }
-            let path = url.path().ok_or(READ_FAILED)?.to_string();
+            let path = url.path().ok_or(READ_FAILED)?;
+            let length = path.length();
+            if length > MAX_FILE_URL_UNITS {
+                return Err(INVALID_FILE_PATH.into());
+            }
+            let units: Vec<_> = (0..length)
+                .map(|index| path.characterAtIndex(index))
+                .collect();
+            if units.contains(&0) {
+                return Err(INVALID_FILE_PATH.into());
+            }
+            let path = String::from_utf16(&units).map_err(|_| INVALID_FILE_PATH)?;
             return Ok(Some(ClipboardFallback::File(PathBuf::from(path))));
         }
         // The board-level string API can concatenate items and resolve every provider.

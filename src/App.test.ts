@@ -2379,6 +2379,89 @@ it("saves screenshot magnifier defaults and restores the group or page", async (
   expect(saved.magnifierPreferences).toEqual(DEFAULT_MAGNIFIER_PREFERENCES);
 });
 
+it("defaults copied file paths to text and restores the saved preference through reload and reset", async () => {
+  const legacy: EditableSettings = {
+    shortcutEnabled: true,
+    shortcut: "F1",
+    pinShortcutEnabled: true,
+    pinShortcut: "F2",
+    defaultFormat: "png",
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    stepAutoText: true,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#ffffff",
+    pinBorder: { ...defaultPinBorder, lineStyle: "solid" },
+    annotationDefaultMenu: "shape",
+  };
+  let saved = legacy;
+  let needsReload = false;
+  const status = () => ({
+    settings: saved,
+    defaults: legacy,
+    configError: needsReload ? "配置损坏" : null,
+    canReloadConfig: needsReload,
+    initializing: false,
+  });
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { requested: EditableSettings }) => {
+      if (command === "get_settings") return status();
+      if (command === "save_settings" && args) {
+        saved = args.requested;
+        return status();
+      }
+      if (command === "reload_settings") {
+        needsReload = false;
+        return status();
+      }
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("截图与输出").click());
+  const checkbox = container.querySelector<HTMLInputElement>(
+    "#paste-file-paths-as-text",
+  )!;
+  const toggle = () => act(async () => checkbox.click());
+  const save = () => act(async () => button("保存设置").click());
+  expect(checkbox.checked).toBe(true);
+  expect(checkbox.labels?.[0].textContent).toBe("文件路径贴为文字");
+  expect(
+    container.querySelector(`#${checkbox.getAttribute("aria-describedby")}`)
+      ?.textContent,
+  ).toContain("PNG、JPEG 和 BMP 文件可贴出图片");
+  await save();
+  expect(saved).not.toHaveProperty("pasteFilePathsAsText");
+
+  await toggle();
+  expect(checkbox.checked).toBe(false);
+  expect(saved).not.toHaveProperty("pasteFilePathsAsText");
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: { ...legacy, pasteFilePathsAsText: false },
+  });
+
+  await toggle();
+  expect(checkbox.checked).toBe(true);
+  needsReload = true;
+  await act(async () =>
+    events.listeners.get("pinora://settings-changed")?.({ payload: null }),
+  );
+  await act(async () => button("修复文件后重新读取设置").click());
+  expect(desktop.invoke).toHaveBeenLastCalledWith("reload_settings");
+  expect(checkbox.checked).toBe(false);
+  await act(async () => button("恢复文件路径贴为文字默认设置").click());
+  expect(checkbox.checked).toBe(true);
+  expect(saved.pasteFilePathsAsText).toBe(false);
+  await save();
+  expect(saved.pasteFilePathsAsText).toBe(true);
+
+  await toggle();
+  await act(async () => button("恢复本页默认设置").click());
+  expect(checkbox.checked).toBe(true);
+  await save();
+  expect(saved.pasteFilePathsAsText).toBe(true);
+});
+
 it("saves the pin thumbnail size in logical pixels and restores its default", async () => {
   const legacy: EditableSettings = {
     shortcutEnabled: true,
