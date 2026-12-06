@@ -231,6 +231,10 @@ const MAX_ANNOTATIONS: usize = 100;
 const MAX_STROKE_POINTS: usize = 256;
 
 impl AnnotationDocument {
+    pub fn is_empty(&self) -> bool {
+        self.operations.is_empty()
+    }
+
     pub fn memory_bytes(&self) -> u64 {
         (self.operations.capacity() * std::mem::size_of::<Annotation>()) as u64
             + self

@@ -640,6 +640,49 @@ button.pin-thumbnail-restore:focus-visible {
   :is(input, select) {
   max-width: 100%;
 }
+.pin-color-card-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.pin-color-card-controls > label,
+.pin-color-card-controls :is(button, input) {
+  max-width: 100%;
+}
+.pin-color-card-controls :is(button, input) {
+  min-height: 26px;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+.pin-color-card-controls input {
+  width: 76px;
+  font-family: ui-monospace, monospace;
+}
+.pin-color-card-controls input[aria-disabled="true"] {
+  opacity: 0.7;
+}
+.pin-color-card-controls :is(button, input):focus-visible {
+  outline-width: 2px;
+  outline-offset: -2px;
+}
+.pin-color-card-controls button.primary:focus-visible {
+  outline-color: #fff;
+}
+.pin-color-card-error {
+  max-width: 14em;
+  color: #9a2828;
+  overflow-wrap: anywhere;
+}
+.image-options[data-orientation="vertical"] .pin-color-card-controls {
+  align-items: stretch;
+  flex-direction: column;
+  max-width: 100%;
+}
+.image-options[data-orientation="vertical"] .pin-color-card-controls > label {
+  flex-wrap: wrap;
+}
 .image-options[data-orientation="vertical"] .annotation-controls .icon-tooltip {
   top: 50%;
   left: calc(100% + 8px);
@@ -716,18 +759,19 @@ button.annotation-color-trigger {
   border-color: var(--toolbar-accent, #286447);
 }
 .annotation-color-swatch,
-.pin-color-swatch {
+.pin-color-swatch,
+.pin-color-card-swatch {
   width: 14px;
   height: 14px;
   border: 1px solid rgb(20 40 30 / 26%);
   border-radius: 50%;
   forced-color-adjust: none;
 }
-.pin-color-swatch {
+:is(.pin-color-swatch, .pin-color-card-swatch) {
   flex: none;
 }
 @media (forced-colors: active) {
-  :is(.annotation-color-swatch, .pin-color-swatch) {
+  :is(.annotation-color-swatch, .pin-color-swatch, .pin-color-card-swatch) {
     border-color: CanvasText;
   }
 }

@@ -69,6 +69,8 @@ export type AnnotationHandle = {
   flush: () => Promise<void>;
   history: () => AnnotationHistory;
   prepare: () => void;
+  composeColorCard: (color: string) => Promise<string | undefined>;
+  discardPaint: () => void;
   pixelSource: () => HTMLCanvasElement | HTMLImageElement | undefined;
   deselect: (restoreDefault?: boolean) => void;
   activateOption: (option: CaptureAnnotationOption) => Promise<void>;
@@ -822,6 +824,33 @@ export const AnnotationEditor = forwardRef<
         activeTool !== "move"
       )
         paint();
+    },
+    composeColorCard: async (color) => {
+      const operations = currentAnnotations(historyRef.current);
+      if (!operations.length) return;
+      if (image.width !== 160 || image.height !== 100)
+        throw new Error("色卡图片尺寸不正确。");
+
+      const background = document.createElement("canvas");
+      const target = document.createElement("canvas");
+      background.width = target.width = image.width;
+      background.height = target.height = image.height;
+      const fill = background.getContext("2d");
+      const context = target.getContext("2d", { willReadFrequently: true });
+      if (!fill || !context) throw new Error("无法绘制色卡标注。");
+      fill.fillStyle = color;
+      fill.fillRect(0, 0, image.width, image.height);
+      context.imageSmoothingEnabled = false;
+      context.drawImage(background, 0, 0);
+      for (const operation of operations)
+        drawAnnotation(context, operation, background);
+      return pngFromCanvas(target);
+    },
+    discardPaint: () => {
+      const target = canvas.current;
+      if (target?.dataset.painted !== "true") return;
+      target.getContext("2d")?.clearRect(0, 0, target.width, target.height);
+      delete target.dataset.painted;
     },
     flush: async () => {
       finishText();

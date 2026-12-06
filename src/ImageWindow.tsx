@@ -42,6 +42,7 @@ import {
   type SelectionBorder,
 } from "./contracts";
 import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
+import { PinColorCardControls } from "./PinColorCardControls";
 import { PinColorMagnifier } from "./PinColorMagnifier";
 import type { ColorFormat } from "./SelectionMagnifier";
 import { saveTimestamp } from "./output";
@@ -62,6 +63,7 @@ type ImageCapture = Capture & {
   alwaysOnTop?: boolean;
   physicalPixels?: boolean;
   annotations?: AnnotationDocument;
+  colorCard?: ColorCardRgb;
   annotationPreferences?: AnnotationPreferences;
   annotationPreferenceWarning?: string | null;
   restoredHistory?: AnnotationHistory;
@@ -70,6 +72,8 @@ type ImageCapture = Capture & {
 
 type ImageOrientation = { quarterTurns: 0 | 1 | 2 | 3; mirrored: boolean };
 type ImageColorFilters = { grayscale: boolean; inverted: boolean };
+type ColorCardRgb = [number, number, number];
+type ImageSourceVersion = Pick<ImageCapture, "imageId" | "pngBase64">;
 type PinTransform =
   | "rotateClockwise"
   | "rotateCounterclockwise"
@@ -105,6 +109,25 @@ type PinMagnifierPoint = {
 const editablePinControl = "input,textarea,select,[contenteditable=true]";
 const maximumPinZoom = 800;
 const maximumPinSide = 32_768;
+
+function sameImageSource(
+  left?: ImageSourceVersion,
+  right?: ImageSourceVersion,
+) {
+  return (
+    left &&
+    right &&
+    left.imageId === right.imageId &&
+    left.pngBase64 === right.pngBase64
+  );
+}
+
+function colorCardHex(rgb: ColorCardRgb) {
+  return `#${rgb
+    .map((value) => value.toString(16).padStart(2, "0"))
+    .join("")
+    .toUpperCase()}`;
+}
 
 function isImageGestureTarget(target: EventTarget) {
   return (
@@ -315,6 +338,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const currentImage = useRef<ImageCapture | undefined>(undefined);
   const readyInFlight = useRef(new Set<ImageCapture>());
   const shownImage = useRef<ImageCapture | undefined>(undefined);
+  const recoloredSource = useRef<ImageSourceVersion>(undefined);
   const retiringView = useRef<
     { generation: string; images: Set<ImageCapture> } | undefined
   >(undefined);
@@ -331,6 +355,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
   const [pinCrop, setPinCrop] = useState<PinCropState>();
   const [pinColor, setPinColor] = useState<PinColorState>();
+  const [colorCardError, setColorCardError] = useState("");
   const [magnifier, setMagnifier] = useState<PinMagnifierPoint>();
   const [magnifierFeedback, setMagnifierFeedback] = useState<{
     message: string;
@@ -535,6 +560,77 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       setZoomVisible(false);
       setPreciseZoomFeedback(undefined);
     });
+  }
+
+  function recolorPin(color: string) {
+    if (
+      !pinned ||
+      !image?.colorCard ||
+      !image.imageId ||
+      preparing ||
+      inputLocked ||
+      pinModeActive ||
+      !(
+        sameImageSource(image, shownImage.current) ||
+        sameImageSource(image, recoloredSource.current)
+      ) ||
+      !/^#[0-9a-f]{6}$/i.test(color) ||
+      color.toUpperCase() === colorCardHex(image.colorCard)
+    )
+      return;
+    const { imageId } = image;
+    const value = Number.parseInt(color.slice(1), 16);
+    const rgb: ColorCardRgb = [value >> 16, (value >> 8) & 255, value & 255];
+    let source: ImageSourceVersion = image;
+    const isCurrent = () =>
+      mounted.current && sameImageSource(currentImage.current, source);
+    void run(
+      async () => {
+        setColorCardError("");
+        await flushAnnotations();
+        if (!isCurrent()) return;
+        const editor = annotations.current;
+        if (!editor) throw new Error("色卡尚未完成加载。");
+        const annotatedPngBase64 = await editor.composeColorCard(color);
+        if (!isCurrent()) return;
+        const result = await invoke<{
+          colorCard: { rgb: ColorCardRgb; pngBase64: string };
+        }>("transform_pin", {
+          imageId,
+          colorCard: { rgb, ...(annotatedPngBase64 && { annotatedPngBase64 }) },
+        });
+        if (!isCurrent() || !currentImage.current) return;
+        const { pngBase64, rgb: colorCard } = result.colorCard;
+        const next = { ...currentImage.current, pngBase64, colorCard };
+        recoloredSource.current = source = next;
+        resetMagnifier();
+        setMagnifierFeedback(undefined);
+        flushSync(() => setImage(next));
+        const original = picture.current;
+        try {
+          if (!original) throw new Error("色卡预览不可用。");
+          await original.decode().catch((cause: unknown) => {
+            if (!isCurrent() || picture.current !== original) throw cause;
+            return original.decode();
+          });
+          if (!isCurrent() || picture.current !== original) return;
+          if (
+            original.naturalWidth !== next.width ||
+            original.naturalHeight !== next.height
+          )
+            throw new Error("色卡预览尺寸不正确。");
+          annotations.current?.prepare();
+          shownImage.current = next;
+        } catch (cause) {
+          if (!isCurrent()) return;
+          annotations.current?.discardPaint();
+          throw cause;
+        }
+      },
+      (error) => {
+        if (isCurrent()) setColorCardError(error);
+      },
+    );
   }
 
   function updatePinBehavior(action: PinWindowAction) {
@@ -1022,6 +1118,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     (imageId: string | null, failed = false) => {
       const expected = currentImage.current;
       if (
+        expected?.imageId === imageId &&
+        sameImageSource(expected, recoloredSource.current)
+      )
+        return;
+      if (
         !failed &&
         expected &&
         ((shownImage.current?.imageId === expected.imageId &&
@@ -1207,6 +1308,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     const feedbackRequests = recentSequence;
     async function load(idleGeneration?: string) {
       const current = ++sequence;
+      const previousRecolor = recoloredSource.current;
+      const recoloredWhileLoading = () =>
+        pinned &&
+        previousRecolor !== recoloredSource.current &&
+        sameImageSource(currentImage.current, recoloredSource.current);
       let release: (() => void) | undefined;
       let consumedGeneration: string | undefined;
       try {
@@ -1232,6 +1338,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           consumedGeneration = result.imageId ?? undefined;
         if (active && current === sequence) {
           const loaded = currentImage.current;
+          if (
+            recoloredWhileLoading() &&
+            (!result || result.imageId === loaded?.imageId)
+          )
+            return;
           // A load can be superseded before native sends the retirement token.
           if (!pinned && loaded && result === null && !idleGeneration) return;
           if (
@@ -1243,6 +1354,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           )
             return;
           if (!pinned) setPreparing(true);
+          recoloredSource.current = undefined;
+          setColorCardError("");
           setThumbnailError("");
           setPinCrop(undefined);
           setPinColor(undefined);
@@ -1307,7 +1420,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           setRecent(undefined);
         }
       } catch (cause) {
-        if (active && current === sequence) {
+        if (active && current === sequence && !recoloredWhileLoading()) {
+          recoloredSource.current = undefined;
+          setColorCardError("");
           setImageId(null);
           setImage(undefined);
           setThumbnailError("");
@@ -2239,7 +2354,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               alt={pinned ? "置顶图片" : "截图结果"}
               onLoad={() => ready(image.imageId)}
               onError={() => {
-                if (currentId.current !== image.imageId) return;
+                if (!sameImageSource(currentImage.current, image)) return;
+                if (sameImageSource(image, recoloredSource.current)) {
+                  setColorCardError("色卡已更新，但无法显示新预览。");
+                  return;
+                }
                 setError("图片无法显示，请关闭后重试。");
                 setCanSkipCopy(true);
                 ready(image.imageId, true);
@@ -2695,6 +2814,14 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                     应用缩放
                   </button>
                 </form>
+                {image?.colorCard && (
+                  <PinColorCardControls
+                    color={colorCardHex(image.colorCard)}
+                    disabled={busy || !imageId || preparing}
+                    onApply={recolorPin}
+                    error={colorCardError}
+                  />
+                )}
                 <button
                   type="button"
                   className="pin-transform"

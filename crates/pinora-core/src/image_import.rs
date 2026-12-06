@@ -13,6 +13,7 @@ use crate::{
 };
 
 pub const IMAGE_FILE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "bmp"];
+pub const COLOR_CARD_SIZE: [u32; 2] = [160, 100];
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 const DECODER_OVERHEAD: u64 = 8 * 1024 * 1024;
 
@@ -105,6 +106,14 @@ fn import_image(bytes: &[u8], retained: u64) -> Result<CapturedImage, String> {
 
 /// Map a clipboard color to an opaque swatch while leaving the clipboard untouched.
 pub fn import_color_text(text: &str, retained: u64) -> Result<Option<CapturedImage>, String> {
+    Ok(import_color_card(text, retained)?.map(|(_, image)| image))
+}
+
+/// Keep the parsed color alongside the swatch so callers can identify true color cards.
+pub fn import_color_card(
+    text: &str,
+    retained: u64,
+) -> Result<Option<([u8; 3], CapturedImage)>, String> {
     let text = text.trim();
     if text.len() > 32 {
         return Ok(None);
@@ -112,8 +121,16 @@ pub fn import_color_text(text: &str, retained: u64) -> Result<Option<CapturedIma
     let Some(rgb) = parse_rgb(text) else {
         return Ok(None);
     };
-    let rgba = [rgb[0], rgb[1], rgb[2], 255].repeat(160 * 100);
-    encode_preview(CaptureSource::Desktop, 160, 100, rgba, retained).map(Some)
+    Ok(Some((rgb, encode_color_card(rgb, retained)?)))
+}
+
+pub fn encode_color_card(
+    [red, green, blue]: [u8; 3],
+    retained: u64,
+) -> Result<CapturedImage, String> {
+    let [width, height] = COLOR_CARD_SIZE;
+    let rgba = [red, green, blue, 255].repeat((width * height) as usize);
+    encode_preview(CaptureSource::Desktop, width, height, rgba, retained)
 }
 
 fn parse_rgb(text: &str) -> Option<[u8; 3]> {
@@ -186,6 +203,22 @@ mod tests {
         let pixels = decode_captured_pixels(&image.png, image.width, image.height).unwrap();
         assert_eq!(&pixels[..4], &[17, 34, 51, 255]);
         assert_eq!(&pixels[pixels.len() - 4..], &[17, 34, 51, 255]);
+    }
+
+    #[test]
+    fn editable_card_keeps_parsed_rgb_and_encodes_a_new_opaque_swatch() {
+        let (rgb, original) = import_color_card(" rgb(10, 36, 254) ", 0).unwrap().unwrap();
+        assert_eq!(rgb, [10, 36, 254]);
+        let edited = encode_color_card([255, 0, 127], 0).unwrap();
+        assert_eq!([original.width, original.height], COLOR_CARD_SIZE);
+        assert_eq!([edited.width, edited.height], COLOR_CARD_SIZE);
+        let pixels = decode_captured_pixels(&edited.png, edited.width, edited.height).unwrap();
+        assert_eq!(
+            pixels,
+            [255, 0, 127, 255].repeat((edited.width * edited.height) as usize)
+        );
+        assert!(import_color_card("not a color", 0).unwrap().is_none());
+        assert!(encode_color_card([1, 2, 3], MAX_SESSION_BYTES).is_err());
     }
 
     #[cfg(unix)]
