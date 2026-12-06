@@ -25,7 +25,11 @@ import {
   type DesktopRect,
   type Point,
 } from "./SelectionOverlay";
-import { SelectionHistoryReplay } from "./SelectionHistoryReplay";
+import {
+  SelectionHistoryReplay,
+  type HistoryPosition,
+  type ReplayAction,
+} from "./SelectionHistoryReplay";
 import type { SelectionDisplay } from "./selectionMeasurement";
 import {
   geometryPresetLayout,
@@ -54,6 +58,7 @@ interface SelectionInfo {
   refreshAnnotationUpdates?: AnnotationPreferencePatch[];
   historyAvailable?: boolean;
   historyReplay?: boolean;
+  historyPosition?: HistoryPosition;
   historyFailed?: boolean;
   historyScreen?: DesktopRect;
   activeWindow?: DesktopRect;
@@ -61,7 +66,8 @@ interface SelectionInfo {
 
 type FrameTransition =
   | { type: "refresh"; region: DesktopRect | null }
-  | { type: "history"; action: "show" | "return"; region: DesktopRect | null };
+  | { type: "history"; action: "show"; region: DesktopRect | null }
+  | { type: "history"; action: ReplayAction; region: null };
 
 interface ClearSelection {
   clearToken: string;
@@ -215,8 +221,10 @@ function SelectionSession({
 }) {
   const [error, setError] = useState("");
   const [submission, setSubmission] = useState<
-    CaptureAction | "complete" | FrameTransition["type"]
+    CaptureAction | "complete" | FrameTransition
   >();
+  const frameSubmission =
+    typeof submission === "object" ? submission : undefined;
   const [snapshotScales, setSnapshotScales] =
     useState<(number | undefined)[]>();
   const selectionReady = snapshotScales !== undefined;
@@ -294,13 +302,15 @@ function SelectionSession({
       return;
     if (
       transition?.type === "history" &&
-      (transition.action === "return"
-        ? !info.historyReplay
-        : info.historyReplay || !info.historyAvailable)
+      (transition.action === "show"
+        ? info.historyReplay || !info.historyAvailable
+        : !info.historyReplay ||
+          (transition.action !== "return" && !info.historyPosition))
     )
       return;
     finished.current = true;
-    setSubmission(transition?.type ?? selection?.action ?? "complete");
+    if (info.historyReplay) setError("");
+    setSubmission(transition ?? selection?.action ?? "complete");
     const updates = (
       Object.keys(
         annotationUpdates.current,
@@ -347,7 +357,7 @@ function SelectionSession({
         history: {
           action: transition.action,
           region: transition.region,
-          annotationUpdates: transition.action === "return" ? [] : updates,
+          annotationUpdates: transition.action === "show" ? updates : [],
         },
       }),
     }).catch((cause: unknown) => {
@@ -475,11 +485,17 @@ function SelectionSession({
           desktop={desktop}
           display={info.historyScreen ?? desktop}
           ready={selectionReady}
-          locked={submission !== undefined}
-          returning={submission === "history"}
+          locked={submission !== undefined || dimmed}
+          position={info.historyPosition}
+          pending={
+            frameSubmission?.type === "history" &&
+            frameSubmission.action !== "show"
+              ? frameSubmission.action
+              : undefined
+          }
           error={error}
-          onReturn={() =>
-            finish(null, { type: "history", action: "return", region: null })
+          onNavigate={(action) =>
+            finish(null, { type: "history", action, region: null })
           }
           onCancel={() => finish(null)}
         />
@@ -493,8 +509,8 @@ function SelectionSession({
           initialRegion={info.initialRegion}
           initialRegionUnavailable={info.initialRegionUnavailable}
           refreshFailed={info.refreshFailed}
-          refreshing={submission === "refresh"}
-          historyPending={submission === "history"}
+          refreshing={frameSubmission?.type === "refresh"}
+          historyPending={frameSubmission?.type === "history"}
           historyFailed={info.historyFailed}
           activeWindow={info.activeWindow}
           frozenImageAt={selectionReady ? frozenImageAt : undefined}
@@ -558,11 +574,9 @@ function SelectionSession({
           }}
           locked={submission !== undefined}
           handoffAction={
-            submission === "complete" ||
-            submission === "refresh" ||
-            submission === "history"
-              ? undefined
-              : submission
+            typeof submission === "string" && submission !== "complete"
+              ? submission
+              : undefined
           }
           dimmed={dimmed}
         />

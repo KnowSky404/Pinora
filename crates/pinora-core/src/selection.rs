@@ -151,6 +151,14 @@ pub struct Background {
     pub png_base64: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectionHistoryPosition {
+    /// Zero-based index in newest-first replay order.
+    pub index: usize,
+    pub total: usize,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SelectionInfo {
@@ -176,6 +184,8 @@ pub struct SelectionInfo {
     pub history_replay: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history_screen: Option<Rect>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history_position: Option<SelectionHistoryPosition>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub history_failed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -288,6 +298,8 @@ pub struct SelectionRefresh {
 #[serde(rename_all = "camelCase")]
 pub enum SelectionHistoryAction {
     Show,
+    Older,
+    Newer,
     Return,
 }
 
@@ -397,6 +409,7 @@ struct Pending {
     scroll_only: bool,
     history_available: bool,
     history_replay: bool,
+    history_position: Option<SelectionHistoryPosition>,
     element_windows: Vec<ElementWindow>,
     sender: SyncSender<SelectionEvent>,
     showing: bool,
@@ -447,6 +460,10 @@ impl SelectionBroker {
         let scroll_only = data.scroll_only;
         let history_available = data.history_available;
         let history_replay = data.history_replay;
+        data.history_position = data
+            .history_position
+            .filter(|position| history_replay && !scroll_only && position.index < position.total);
+        let history_position = data.history_position;
         let element_windows = std::mem::take(&mut data.element_windows);
         *pending = Some(Pending {
             id,
@@ -456,6 +473,7 @@ impl SelectionBroker {
             scroll_only,
             history_available,
             history_replay,
+            history_position,
             element_windows,
             sender,
             showing: false,
@@ -645,12 +663,25 @@ impl SelectionBroker {
                     return Err("回看前的选区超出当前屏幕范围。");
                 }
             }
-            SelectionHistoryAction::Return if pending.history_replay => {
+            action => {
+                let allowed = pending.history_replay
+                    && match action {
+                        SelectionHistoryAction::Older => pending
+                            .history_position
+                            .is_some_and(|position| position.index + 1 < position.total),
+                        SelectionHistoryAction::Newer => pending
+                            .history_position
+                            .is_some_and(|position| position.index > 0),
+                        SelectionHistoryAction::Return => true,
+                        SelectionHistoryAction::Show => false,
+                    };
+                if !allowed {
+                    return Err("当前选区不支持此历史截图操作。");
+                }
                 if request.region.is_some() || !request.annotation_updates.is_empty() {
-                    return Err("返回当前截图时不能修改历史选区或样式。");
+                    return Err("回放历史截图时不能修改选区或样式。");
                 }
             }
-            _ => return Err("当前选区不支持此历史截图操作。"),
         }
         pending.send_terminal(SelectionEvent::History {
             request,
@@ -765,6 +796,7 @@ mod tests {
             history_available: false,
             history_replay: false,
             history_screen: None,
+            history_position: None,
             history_failed: false,
             previous_region: None,
             active_window: None,
@@ -933,7 +965,12 @@ mod tests {
     fn history_preview_flags_are_optional_and_use_the_camel_case_wire_contract() {
         let mut data = info();
         let ordinary = serde_json::to_value(&data).unwrap();
-        for field in ["historyAvailable", "historyReplay", "historyFailed"] {
+        for field in [
+            "historyAvailable",
+            "historyReplay",
+            "historyFailed",
+            "historyPosition",
+        ] {
             assert!(ordinary.get(field).is_none());
         }
         data.history_available = true;
@@ -943,8 +980,15 @@ mod tests {
         );
         data.history_available = false;
         data.history_replay = true;
-        assert_eq!(serde_json::to_value(&data).unwrap()["historyReplay"], true);
+        data.history_position = Some(SelectionHistoryPosition { index: 0, total: 3 });
+        let replay = serde_json::to_value(&data).unwrap();
+        assert_eq!(replay["historyReplay"], true);
+        assert_eq!(
+            replay["historyPosition"],
+            serde_json::json!({"index":0,"total":3})
+        );
         data.history_replay = false;
+        data.history_position = None;
         data.history_failed = true;
         assert_eq!(serde_json::to_value(&data).unwrap()["historyFailed"], true);
     }
@@ -1075,6 +1119,125 @@ mod tests {
             SelectionEvent::Finished(None)
         ));
         assert!(broker.history(next, returned).is_err());
+    }
+
+    #[test]
+    fn replay_navigation_uses_only_the_current_native_position() {
+        let broker = SelectionBroker::default();
+        let request = |action: &str| {
+            serde_json::from_value::<SelectionHistory>(serde_json::json!({"action":action}))
+                .unwrap()
+        };
+        for (index, action, allowed) in [
+            (0, "older", true),
+            (0, "newer", false),
+            (1, "older", true),
+            (1, "newer", true),
+            (2, "older", false),
+            (2, "newer", true),
+        ] {
+            let mut data = info();
+            data.history_replay = true;
+            data.history_position = Some(SelectionHistoryPosition { index, total: 3 });
+            let (id, events) = broker.start(data).unwrap();
+            assert!(broker.history(id, request(action)).is_err());
+            broker.take_info().unwrap();
+            broker.ready(id).unwrap();
+            assert!(matches!(events.recv().unwrap(), SelectionEvent::Ready));
+            assert!(broker.history(id + 1, request(action)).is_err());
+
+            for fields in [
+                serde_json::json!({"region":{"x":-2,"y":0,"width":1,"height":1}}),
+                serde_json::json!({"annotationUpdates":[{"shapeColor":"#ffffff"}]}),
+            ] {
+                let mut forged = fields;
+                forged["action"] = action.into();
+                let forged = serde_json::from_value(forged).unwrap();
+                assert!(broker.history(id, forged).is_err());
+            }
+            assert!(events.try_recv().is_err());
+            let expected = request(action).action;
+            assert_eq!(broker.history(id, request(action)).is_ok(), allowed);
+            if allowed {
+                assert!(matches!(
+                    events.recv().unwrap(),
+                    SelectionEvent::History { request, .. } if request.action == expected
+                ));
+                assert!(broker.history(id, request(action)).is_err());
+            } else {
+                assert!(events.try_recv().is_err());
+            }
+            broker.clear(id);
+        }
+
+        for request in [
+            r#"{"action":"older","index":1}"#,
+            r#"{"action":"newer","entryId":"untrusted"}"#,
+            r#"{"action":"older","historyPosition":{"index":0,"total":2}}"#,
+            r#"{"action":"Older"}"#,
+        ] {
+            assert!(serde_json::from_str::<SelectionHistory>(request).is_err());
+        }
+    }
+
+    #[test]
+    fn missing_or_invalid_replay_positions_allow_return_without_navigation() {
+        let broker = SelectionBroker::default();
+        let request = |action| SelectionHistory {
+            action,
+            region: None,
+            annotation_updates: Vec::new(),
+        };
+        for (replay, scroll_only, position) in [
+            (true, false, None),
+            (
+                true,
+                false,
+                Some(SelectionHistoryPosition { index: 0, total: 0 }),
+            ),
+            (
+                true,
+                false,
+                Some(SelectionHistoryPosition {
+                    index: usize::MAX,
+                    total: usize::MAX,
+                }),
+            ),
+            (
+                false,
+                false,
+                Some(SelectionHistoryPosition { index: 1, total: 3 }),
+            ),
+            (
+                true,
+                true,
+                Some(SelectionHistoryPosition { index: 1, total: 3 }),
+            ),
+        ] {
+            let mut data = info();
+            data.history_replay = replay;
+            data.scroll_only = scroll_only;
+            data.history_position = position;
+            let (id, events) = broker.start(data).unwrap();
+            assert!(broker
+                .take_info()
+                .unwrap()
+                .unwrap()
+                .history_position
+                .is_none());
+            broker.ready(id).unwrap();
+            assert!(matches!(events.recv().unwrap(), SelectionEvent::Ready));
+            assert!(broker
+                .history(id, request(SelectionHistoryAction::Older))
+                .is_err());
+            assert!(broker
+                .history(id, request(SelectionHistoryAction::Newer))
+                .is_err());
+            assert!(events.try_recv().is_err());
+            let returned = broker.history(id, request(SelectionHistoryAction::Return));
+            assert_eq!(returned.is_ok(), replay && !scroll_only);
+            broker.clear(id);
+        }
     }
 
     #[test]

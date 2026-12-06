@@ -1,26 +1,41 @@
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useId, useRef } from "react";
 import type { DesktopRect } from "./SelectionOverlay";
+
+export type HistoryPosition = { index: number; total: number };
+export type ReplayAction = "older" | "newer" | "return";
 
 export function SelectionHistoryReplay({
   desktop,
   display,
   ready,
   locked,
-  returning,
+  position,
+  pending,
   error,
-  onReturn,
+  onNavigate,
   onCancel,
 }: {
   desktop: DesktopRect;
   display: DesktopRect;
   ready: boolean;
   locked: boolean;
-  returning: boolean;
+  position?: HistoryPosition;
+  pending?: ReplayAction;
   error: string;
-  onReturn: () => void;
+  onNavigate: (action: ReplayAction) => void;
   onCancel: () => void;
 }) {
   const surface = useRef<HTMLDivElement>(null);
+  const positionId = useId();
+  const canGoOlder =
+    position !== undefined && position.index + 1 < position.total;
+  const canGoNewer = position !== undefined && position.index > 0;
+  const navigate = (action: ReplayAction) => {
+    if (!ready || locked) return;
+    if (action === "older" && !canGoOlder) return;
+    if (action === "newer" && !canGoNewer) return;
+    onNavigate(action);
+  };
   const onReplayKey = useEffectEvent((event: KeyboardEvent) => {
     if (
       (event.ctrlKey || event.metaKey) &&
@@ -29,19 +44,24 @@ export function SelectionHistoryReplay({
       event.preventDefault();
       return;
     }
-    if (event.defaultPrevented || event.isComposing) return;
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229)
+      return;
+    if (
+      (event.key === "Enter" || event.key === " ") &&
+      event.target instanceof HTMLButtonElement
+    ) {
+      if (event.repeat || locked) event.preventDefault();
+      return;
+    }
     const plain =
       !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
-    const back =
-      plain &&
-      (event.key === "." ||
-        (event.key === "Enter" &&
-          !(event.target instanceof HTMLButtonElement)));
-    if (event.key !== "Escape" && !back) return;
+    const navigationKey = plain && [",", ".", "Enter"].includes(event.key);
+    if (event.key !== "Escape" && !navigationKey) return;
     event.preventDefault();
     if (event.repeat || locked) return;
     if (event.key === "Escape") onCancel();
-    else if (ready) onReturn();
+    else if (event.key === ",") navigate("older");
+    else navigate(event.key === "." && canGoNewer ? "newer" : "return");
   });
   useEffect(() => {
     surface.current?.focus();
@@ -49,13 +69,26 @@ export function SelectionHistoryReplay({
     window.addEventListener("keydown", handleKey, true);
     return () => window.removeEventListener("keydown", handleKey, true);
   }, []);
+  const label = position ? "截图回放" : "上次截图回放";
+  const status = pending
+    ? {
+        older: "正在载入较旧的截图…",
+        newer: "正在载入较新的截图…",
+        return: "正在返回当前画面…",
+      }[pending]
+    : ready
+      ? canGoNewer
+        ? "Enter 返回当前画面"
+        : "Enter 或 . 返回当前画面"
+      : "正在载入截图回放…";
   return (
     <div
       className="selection-overlay selection-replay"
       ref={surface}
       role="dialog"
       aria-modal="true"
-      aria-label="上次截图回放"
+      aria-label={label}
+      aria-describedby={position ? positionId : undefined}
       aria-busy={!ready || locked}
       tabIndex={0}
       onContextMenu={(event) => event.preventDefault()}
@@ -70,25 +103,49 @@ export function SelectionHistoryReplay({
           maxHeight: `calc(${(display.height / desktop.height) * 100}% - 32px)`,
         }}
       >
-        <strong>上次截图回放 · 只读</strong>
-        <div role="status">
-          {returning
-            ? "正在返回当前画面…"
-            : ready
-              ? "Enter 或 . 返回当前画面"
-              : "正在载入上次截图…"}
-        </div>
+        <strong>{label} · 只读</strong>
+        {position && (
+          <div id={positionId}>
+            第 {position.index + 1} 张，共 {position.total} 张
+          </div>
+        )}
+        <div role="status">{status}</div>
         {error && (
           <p className="selection-error" role="alert">
             {error}
           </p>
         )}
         <div className="selection-adjustments">
+          {position && (
+            <>
+              <button
+                type="button"
+                disabled={!ready || !canGoOlder}
+                aria-disabled={locked || undefined}
+                onClick={() => navigate("older")}
+                aria-keyshortcuts=","
+                title=","
+              >
+                较旧的截图
+              </button>
+              <button
+                type="button"
+                disabled={!ready || !canGoNewer}
+                aria-disabled={locked || undefined}
+                onClick={() => navigate("newer")}
+                aria-keyshortcuts="."
+                title="."
+              >
+                较新的截图
+              </button>
+            </>
+          )}
           <button
             type="button"
-            disabled={!ready || locked}
-            onClick={onReturn}
-            aria-keyshortcuts="Enter ."
+            disabled={!ready}
+            aria-disabled={locked || undefined}
+            onClick={() => navigate("return")}
+            aria-keyshortcuts={canGoNewer ? "Enter" : "Enter ."}
           >
             返回当前画面
           </button>
