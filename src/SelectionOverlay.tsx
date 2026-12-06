@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -93,6 +94,8 @@ interface Props {
   previousRegion?: DesktopRect;
   initialRegion?: DesktopRect;
   initialRegionUnavailable?: boolean;
+  refreshFailed?: boolean;
+  refreshing?: boolean;
   activeWindow?: DesktopRect;
   frozenImageAt?: (point: Point) => FrozenImage | undefined;
   onCopyColor?: (color: PixelColor, format: ColorFormat) => Promise<void>;
@@ -105,6 +108,7 @@ interface Props {
   toolbarLayoutReady?: boolean;
   scrollOnly?: boolean;
   onConfirm: (start: Point, end: Point, action?: CaptureAction) => void;
+  onRefresh?: (area: DesktopRect | null) => void;
   onCancel: () => void;
   error?: string;
   border?: SelectionBorder;
@@ -267,6 +271,8 @@ export function SelectionOverlay({
   previousRegion,
   initialRegion,
   initialRegionUnavailable = false,
+  refreshFailed = false,
+  refreshing = false,
   activeWindow,
   frozenImageAt,
   onCopyColor,
@@ -279,6 +285,7 @@ export function SelectionOverlay({
   toolbarLayoutReady = true,
   scrollOnly = false,
   onConfirm,
+  onRefresh,
   onCancel,
   error,
   border,
@@ -347,6 +354,29 @@ export function SelectionOverlay({
     adjusting: seededRegion !== undefined,
   }));
   const current = useRef(state);
+  const canRefresh = onRefresh && !locked && !dimmed && !geometry;
+  const requestRefresh = useCallback(() => {
+    const { anchor, cursor, adjusting, dragging } = current.current;
+    if (!canRefresh || dragging || (anchor && !adjusting)) return;
+    onRefresh(adjusting && anchor ? rect(anchor, cursor) : null);
+  }, [canRefresh, onRefresh]);
+  useEffect(() => {
+    if (!onRefresh) return;
+    function onRefreshKey(event: KeyboardEvent) {
+      if (
+        event.key === "F5" &&
+        !event.repeat &&
+        !event.isComposing &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey
+      )
+        requestRefresh();
+    }
+    window.addEventListener("keydown", onRefreshKey, true);
+    return () => window.removeEventListener("keydown", onRefreshKey, true);
+  }, [onRefresh, requestRefresh]);
   const keyboardAnchor = useRef(false);
   const dragPointer = useRef<number | null>(null);
   const redrawing = useRef(false);
@@ -1437,6 +1467,11 @@ export function SelectionOverlay({
               自定义选区不适用于当前屏幕布局，请重新框选。
             </p>
           )}
+        {refreshFailed && (
+          <p className="selection-error" role="alert">
+            未能刷新冻结画面，已保留上次画面。
+          </p>
+        )}
         {!state.dragging &&
           !locked &&
           (!scrollOnly || !scrollControlsLayout) && (
@@ -1449,6 +1484,17 @@ export function SelectionOverlay({
               {!scrollOnly && (
                 <button type="button" onClick={openGeometry} title="D">
                   精确选区
+                </button>
+              )}
+              {onRefresh && (
+                <button
+                  type="button"
+                  onClick={requestRefresh}
+                  disabled={!canRefresh || (!!state.anchor && !state.adjusting)}
+                  aria-keyshortcuts="F5"
+                  title="F5"
+                >
+                  刷新画面
                 </button>
               )}
               {!scrollOnly && (
@@ -1845,7 +1891,7 @@ export function SelectionOverlay({
       )}
       <div
         className="selection-status"
-        hidden={locked}
+        hidden={locked && !refreshing}
         role="status"
         aria-live="polite"
         style={{
@@ -1853,10 +1899,13 @@ export function SelectionOverlay({
           bottom: `calc(${helpBottom} + 16px)`,
         }}
       >
-        {selectionReadout
-          ? `${selectionReadout}${valid ? "" : "，无法确认"}`
-          : `光标 ${state.cursor.x}, ${state.cursor.y}`}
-        {!state.anchor &&
+        {refreshing
+          ? "正在刷新冻结画面…"
+          : selectionReadout
+            ? `${selectionReadout}${valid ? "" : "，无法确认"}`
+            : `光标 ${state.cursor.x}, ${state.cursor.y}`}
+        {!refreshing &&
+        !state.anchor &&
         !skipWindows &&
         currentElements &&
         currentElements.rectangles.length > 1

@@ -3377,6 +3377,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-global-shortcut",
  "tempfile",
+ "webview2-com",
  "windows",
  "windows-core",
  "winreg",

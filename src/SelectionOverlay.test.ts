@@ -179,6 +179,36 @@ async function pointer(
   await act(async () => target.dispatchEvent(event));
 }
 
+it("refreshes an unselected frame from the button and ignores an unfinished pointer or keyboard range", async () => {
+  const refresh = vi.fn();
+  await mount(props.initialCursor, {
+    windows: [props.desktop],
+    onRefresh: refresh,
+  });
+  const button = container.querySelector<HTMLButtonElement>(
+    '[aria-keyshortcuts="F5"]',
+  )!;
+  await act(async () => button.click());
+  expect(refresh).toHaveBeenCalledExactlyOnceWith(null);
+  refresh.mockClear();
+  await pointer("pointerdown", 10, 10);
+  await key("F5");
+  expect(refresh).not.toHaveBeenCalled();
+  await pointer("pointerup", 70, 40);
+  await key("F5");
+  expect(refresh).toHaveBeenCalledExactlyOnceWith({
+    x: -9,
+    y: 1,
+    width: 6,
+    height: 3,
+  });
+  refresh.mockClear();
+  await pointer("contextmenu", 10, 10, 2);
+  await key(" ");
+  await key("F5");
+  expect(refresh).not.toHaveBeenCalled();
+});
+
 async function chooseAspect(value: string) {
   const select = container.querySelector<HTMLSelectElement>(
     ".selection-aspect select",

@@ -81,7 +81,7 @@ impl Default for AnnotationPreferences {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AnnotationPreferenceUpdate {
     Shape(AnnotationShape),

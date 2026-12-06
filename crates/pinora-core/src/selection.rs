@@ -7,6 +7,8 @@ use std::sync::{
 
 use serde::{Deserialize, Serialize};
 
+use crate::annotation_preferences::AnnotationPreferenceUpdate;
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Point {
     pub x: i64,
@@ -163,6 +165,12 @@ pub struct SelectionInfo {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub initial_region_unavailable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub refresh_from: Option<u32>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub refresh_failed: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub refresh_annotation_updates: Vec<AnnotationPreferenceUpdate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_region: Option<Rect>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_window: Option<Rect>,
@@ -176,14 +184,30 @@ impl SelectionInfo {
     pub fn set_initial_region(&mut self, requested: Option<Rect>) {
         let requested = requested.filter(|_| !self.scroll_only);
         self.initial_region = requested.filter(|&region| {
-            self.desktop.contains_rect(region)
-                && self
-                    .displays
-                    .iter()
-                    .any(|display| display.bounds.nonempty_intersection(region).is_some())
+            selectable_region(
+                self.desktop,
+                self.displays.iter().map(|display| display.bounds),
+                region,
+            )
         });
         self.initial_region_unavailable = requested.is_some() && self.initial_region.is_none();
     }
+
+    pub fn set_refresh(&mut self, from: u32, request: SelectionRefresh, failed: bool) {
+        self.set_initial_region(request.region);
+        self.refresh_from = Some(from);
+        self.refresh_failed = failed;
+        self.refresh_annotation_updates = request.annotation_updates;
+    }
+}
+
+fn selectable_region(
+    desktop: Rect,
+    mut displays: impl Iterator<Item = Rect>,
+    region: Rect,
+) -> bool {
+    desktop.contains_rect(region)
+        && displays.any(|display| display.nonempty_intersection(region).is_some())
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -237,12 +261,24 @@ pub struct Selection {
     pub end: Point,
     pub action: Option<CaptureAction>,
     #[serde(default, rename = "annotationUpdates")]
-    pub annotation_updates: Vec<crate::annotation_preferences::AnnotationPreferenceUpdate>,
+    pub annotation_updates: Vec<AnnotationPreferenceUpdate>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SelectionRefresh {
+    pub region: Option<Rect>,
+    #[serde(default)]
+    pub annotation_updates: Vec<AnnotationPreferenceUpdate>,
 }
 
 pub enum SelectionEvent {
     Ready,
     Finished(Option<Selection>),
+    Refresh {
+        request: SelectionRefresh,
+        close_generation: u32,
+    },
     Failed(String),
 }
 
@@ -329,6 +365,7 @@ struct Pending {
     scroll_only: bool,
     element_windows: Vec<ElementWindow>,
     sender: SyncSender<SelectionEvent>,
+    showing: bool,
     ready: bool,
     finished: bool,
 }
@@ -336,6 +373,7 @@ struct Pending {
 #[derive(Default)]
 pub struct SelectionBroker {
     next_id: AtomicU32,
+    close_generation: AtomicU32,
     pending: Mutex<Option<Pending>>,
 }
 
@@ -366,6 +404,7 @@ impl SelectionBroker {
             scroll_only,
             element_windows,
             sender,
+            showing: false,
             ready: false,
             finished: false,
         });
@@ -435,6 +474,26 @@ impl SelectionBroker {
             .copied())
     }
 
+    /// Reserve the native show/focus step before it can affect the window.
+    pub fn begin_show(&self, id: u32) -> Result<(), &'static str> {
+        let mut pending = self
+            .pending
+            .lock()
+            .map_err(|_| "Selection state unavailable")?;
+        let pending = pending
+            .as_mut()
+            .filter(|pending| {
+                pending.id == id
+                    && pending.data.is_none()
+                    && !pending.showing
+                    && !pending.ready
+                    && !pending.finished
+            })
+            .ok_or("Selection session unavailable")?;
+        pending.showing = true;
+        Ok(())
+    }
+
     pub fn ready(&self, id: u32) -> Result<(), &'static str> {
         let mut pending = self
             .pending
@@ -490,6 +549,33 @@ impl SelectionBroker {
         Ok(())
     }
 
+    pub fn refresh(&self, id: u32, request: SelectionRefresh) -> Result<(), &'static str> {
+        let mut pending = self
+            .pending
+            .lock()
+            .map_err(|_| "Selection state unavailable")?;
+        let pending = pending
+            .as_mut()
+            .filter(|pending| {
+                pending.id == id && pending.ready && !pending.scroll_only && !pending.finished
+            })
+            .ok_or("Selection session unavailable")?;
+        if request.region.is_some_and(|region| {
+            !selectable_region(pending.desktop, pending.displays.iter().copied(), region)
+        }) {
+            return Err("刷新选区超出当前屏幕范围。");
+        }
+        pending
+            .sender
+            .try_send(SelectionEvent::Refresh {
+                request,
+                close_generation: self.close_generation.load(Ordering::Relaxed),
+            })
+            .map_err(|_| "Selection session unavailable")?;
+        pending.finished = true;
+        Ok(())
+    }
+
     pub fn clear(&self, id: u32) {
         if let Ok(mut pending) = self.pending.lock() {
             if pending.as_ref().is_some_and(|pending| pending.id == id) {
@@ -500,14 +586,30 @@ impl SelectionBroker {
 
     pub fn cancel_active(&self) {
         if let Ok(mut pending) = self.pending.lock() {
-            if let Some(pending) = pending.as_mut().filter(|pending| !pending.finished) {
-                if pending
-                    .sender
-                    .try_send(SelectionEvent::Finished(None))
-                    .is_ok()
-                {
-                    pending.finished = true;
-                }
+            Self::cancel_pending(&mut pending);
+        }
+    }
+
+    /// A user close also cancels a refresh between its old and new pending sessions.
+    pub fn close_active(&self) {
+        if let Ok(mut pending) = self.pending.lock() {
+            self.close_generation.fetch_add(1, Ordering::Release);
+            Self::cancel_pending(&mut pending);
+        }
+    }
+
+    pub fn was_closed_since(&self, generation: u32) -> bool {
+        self.close_generation.load(Ordering::Acquire) != generation
+    }
+
+    fn cancel_pending(pending: &mut Option<Pending>) {
+        if let Some(pending) = pending.as_mut().filter(|pending| !pending.finished) {
+            if pending
+                .sender
+                .try_send(SelectionEvent::Finished(None))
+                .is_ok()
+            {
+                pending.finished = true;
             }
         }
     }
@@ -587,13 +689,15 @@ mod tests {
             initial_cursor: Point { x: 0, y: 0 },
             initial_region: None,
             initial_region_unavailable: false,
+            refresh_from: None,
+            refresh_failed: false,
+            refresh_annotation_updates: Vec::new(),
             previous_region: None,
             active_window: None,
         }
     }
 
-    #[test]
-    fn initial_region_uses_frozen_display_pixels_without_clipping() {
+    fn multiscreen_info() -> SelectionInfo {
         let mut selection = info();
         selection.desktop = Rect {
             x: -100,
@@ -613,6 +717,12 @@ mod tests {
                 png_base64: String::new(),
             })
             .collect();
+        selection
+    }
+
+    #[test]
+    fn initial_region_uses_frozen_display_pixels_without_clipping() {
+        let mut selection = multiscreen_info();
         let region = Rect {
             x: -11,
             y: 1,
@@ -659,6 +769,226 @@ mod tests {
         let scroll = serde_json::to_value(&selection).unwrap();
         assert!(scroll.get("initialRegion").is_none());
         assert!(scroll.get("initialRegionUnavailable").is_none());
+    }
+
+    #[test]
+    fn native_show_is_reserved_once_per_loaded_session() {
+        let broker = SelectionBroker::default();
+        let (id, receiver) = broker.start(info()).unwrap();
+        assert!(broker.begin_show(id).is_err());
+        broker.take_info().unwrap().unwrap();
+        assert!(broker.begin_show(id.wrapping_add(1)).is_err());
+        broker.begin_show(id).unwrap();
+        assert!(broker.begin_show(id).is_err());
+        broker.ready(id).unwrap();
+        assert!(matches!(receiver.try_recv(), Ok(SelectionEvent::Ready)));
+        assert!(broker.begin_show(id).is_err());
+        broker
+            .refresh(
+                id,
+                SelectionRefresh {
+                    region: None,
+                    annotation_updates: Vec::new(),
+                },
+            )
+            .unwrap();
+        assert!(broker.begin_show(id).is_err());
+        broker.clear(id);
+        let (next, _receiver) = broker.start(info()).unwrap();
+        broker.take_info().unwrap().unwrap();
+        assert!(broker.begin_show(id).is_err());
+        assert!(broker.begin_show(next).is_ok());
+    }
+
+    #[test]
+    fn refreshed_info_carries_the_exact_region_origin_and_transient_preferences() {
+        let mut selection = multiscreen_info();
+        let ordinary = serde_json::to_value(&selection).unwrap();
+        assert!(ordinary.get("refreshFrom").is_none());
+        assert!(ordinary.get("refreshFailed").is_none());
+        assert!(ordinary.get("refreshAnnotationUpdates").is_none());
+
+        let region = Rect {
+            x: -11,
+            y: 1,
+            width: 3,
+            height: 1,
+        };
+        let request: SelectionRefresh = serde_json::from_value(serde_json::json!({
+            "region": region,
+            "annotationUpdates": [{"shapeColor": "#ffffff"}]
+        }))
+        .unwrap();
+        selection.set_refresh(42, request.clone(), false);
+        let fresh = serde_json::to_value(&selection).unwrap();
+        assert_eq!(fresh["refreshFrom"], 42);
+        assert!(fresh.get("refreshFailed").is_none());
+        assert_eq!(fresh["initialRegion"], serde_json::json!(region));
+        assert_eq!(
+            fresh["refreshAnnotationUpdates"],
+            serde_json::json!([{"shapeColor": "#ffffff"}])
+        );
+
+        selection.set_refresh(43, request, true);
+        let fallback = serde_json::to_value(&selection).unwrap();
+        assert_eq!(fallback["refreshFrom"], 43);
+        assert_eq!(fallback["refreshFailed"], true);
+        assert_eq!(fallback["initialRegion"], serde_json::json!(region));
+
+        let no_region: SelectionRefresh = serde_json::from_str("{}").unwrap();
+        selection.set_refresh(44, no_region, false);
+        let without_region = serde_json::to_value(&selection).unwrap();
+        assert!(without_region.get("initialRegion").is_none());
+        assert!(without_region.get("initialRegionUnavailable").is_none());
+        assert!(without_region.get("refreshFailed").is_none());
+        assert!(without_region.get("refreshAnnotationUpdates").is_none());
+    }
+
+    #[test]
+    fn refresh_requires_a_current_ready_non_scroll_session_and_exact_visible_region() {
+        let broker = SelectionBroker::default();
+        let request = |region| SelectionRefresh {
+            region,
+            annotation_updates: Vec::new(),
+        };
+        let (id, events) = broker.start(multiscreen_info()).unwrap();
+        assert!(broker.refresh(id, request(None)).is_err());
+        broker.take_info().unwrap();
+        broker.ready(id).unwrap();
+        assert!(matches!(events.recv().unwrap(), SelectionEvent::Ready));
+        assert!(broker.refresh(id.wrapping_add(1), request(None)).is_err());
+
+        let area = Rect {
+            x: -11,
+            y: 1,
+            width: 3,
+            height: 1,
+        };
+        for invalid in [
+            Rect { x: -10, ..area },
+            Rect { x: -101, ..area },
+            Rect {
+                x: i64::MAX,
+                ..area
+            },
+            Rect { width: 0, ..area },
+        ] {
+            assert!(broker.refresh(id, request(Some(invalid))).is_err());
+        }
+        assert!(events.try_recv().is_err());
+        broker.refresh(id, request(Some(area))).unwrap();
+        assert!(matches!(
+            events.recv().unwrap(),
+            SelectionEvent::Refresh {
+                request: SelectionRefresh { region: Some(region), .. }, ..
+            } if region == area
+        ));
+        assert!(broker.refresh(id, request(None)).is_err());
+        assert!(broker.finish(id, None, None).is_err());
+        broker.clear(id);
+
+        let mut scroll = info();
+        scroll.scroll_only = true;
+        let (scroll_id, events) = broker.start(scroll).unwrap();
+        broker.take_info().unwrap();
+        broker.ready(scroll_id).unwrap();
+        assert!(matches!(events.recv().unwrap(), SelectionEvent::Ready));
+        assert!(broker.refresh(id, request(None)).is_err());
+        assert!(broker.refresh(scroll_id, request(None)).is_err());
+        assert!(broker.bounds(scroll_id).is_ok());
+        broker.clear(scroll_id);
+
+        let (regionless_id, events) = broker.start(info()).unwrap();
+        broker.take_info().unwrap();
+        broker.ready(regionless_id).unwrap();
+        assert!(matches!(events.recv().unwrap(), SelectionEvent::Ready));
+        broker.refresh(regionless_id, request(None)).unwrap();
+        assert!(matches!(
+            events.recv().unwrap(),
+            SelectionEvent::Refresh {
+                request: SelectionRefresh { region: None, .. },
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn refresh_without_region_and_finish_are_mutually_exclusive() {
+        use std::sync::Barrier;
+
+        let broker = SelectionBroker::default();
+        let (id, events) = broker.start(info()).unwrap();
+        broker.take_info().unwrap();
+        broker.ready(id).unwrap();
+        assert!(matches!(events.recv().unwrap(), SelectionEvent::Ready));
+        let barrier = Barrier::new(2);
+        let (refreshed, finished) = std::thread::scope(|scope| {
+            let refresh = scope.spawn(|| {
+                barrier.wait();
+                broker.refresh(id, serde_json::from_str("{}").unwrap())
+            });
+            barrier.wait();
+            let finished = broker.finish(id, None, None);
+            (refresh.join().unwrap(), finished)
+        });
+        assert_ne!(refreshed.is_ok(), finished.is_ok());
+        let event = events.recv().unwrap();
+        if refreshed.is_ok() {
+            assert!(matches!(
+                event,
+                SelectionEvent::Refresh {
+                    request: SelectionRefresh { region: None, .. },
+                    ..
+                }
+            ));
+        } else {
+            assert!(matches!(event, SelectionEvent::Finished(None)));
+        }
+        assert!(events.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_refresh_only_finishes_the_session_after_the_event_was_queued() {
+        let broker = SelectionBroker::default();
+        let (id, events) = broker.start(info()).unwrap();
+        broker.take_info().unwrap();
+        broker.ready(id).unwrap();
+        drop(events);
+        assert!(broker
+            .refresh(id, serde_json::from_str("{}").unwrap())
+            .is_err());
+        assert!(broker.bounds(id).is_ok());
+    }
+
+    #[test]
+    fn native_close_invalidates_a_refresh_even_between_sessions() {
+        let broker = SelectionBroker::default();
+        let (id, events) = broker.start(info()).unwrap();
+        broker.take_info().unwrap();
+        broker.ready(id).unwrap();
+        assert!(matches!(events.recv().unwrap(), SelectionEvent::Ready));
+        broker
+            .refresh(id, serde_json::from_str("{}").unwrap())
+            .unwrap();
+        let SelectionEvent::Refresh {
+            close_generation, ..
+        } = events.recv().unwrap()
+        else {
+            panic!("expected a queued refresh");
+        };
+        broker.clear(id);
+        broker.cancel_active();
+        assert!(!broker.was_closed_since(close_generation));
+        broker.close_active();
+        assert!(broker.was_closed_since(close_generation));
+
+        let (next, events) = broker.start(info()).unwrap();
+        broker.close_active();
+        assert!(matches!(
+            events.recv().unwrap(),
+            SelectionEvent::Finished(None)
+        ));
+        assert!(broker.ready(next).is_err());
     }
 
     #[test]

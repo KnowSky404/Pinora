@@ -9,12 +9,16 @@ use std::{
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
-    capture::{preview_memory, Display, Snapshot},
+    annotation_preferences::AnnotationPreferences,
+    capture::{
+        capture_snapshots_checked, preview_memory, same_display_layout, verify_display_layout,
+        Display, Snapshot,
+    },
     composition::{desktop_bounds, MAX_SESSION_BYTES},
     output::encode_preview_png,
     selection::{
         matches_window_bounds, Background, Point, Rect, Selection, SelectionBroker, SelectionEvent,
-        SelectionInfo, SelectionReservation,
+        SelectionInfo, SelectionRefresh, SelectionReservation,
     },
     window::EditorLayout,
 };
@@ -36,6 +40,31 @@ pub fn prepare(
     scroll_only: bool,
     active: Option<platform::ForegroundWindow>,
 ) -> Result<(SelectionInfo, u64), String> {
+    prepare_with_windows(
+        displays,
+        snapshots,
+        retained,
+        scroll_only,
+        platform::visible_windows(active).unwrap_or_default(),
+    )
+}
+
+fn snapshot_bytes(snapshots: &[Snapshot]) -> Result<u64, String> {
+    snapshots
+        .iter()
+        .try_fold(0_u64, |total, snapshot| {
+            total.checked_add(snapshot.rgba.capacity() as u64)
+        })
+        .ok_or_else(|| "Capture memory budget exceeded".into())
+}
+
+fn prepare_with_windows(
+    displays: &[Display],
+    snapshots: &[Snapshot],
+    retained: u64,
+    scroll_only: bool,
+    window_bounds: platform::WindowBounds,
+) -> Result<(SelectionInfo, u64), String> {
     if displays.is_empty() || displays.len() != snapshots.len() {
         return Err("Snapshot count does not match its layout".into());
     }
@@ -48,13 +77,7 @@ pub fn prepare(
         width,
         height,
     };
-    let window_bounds = platform::visible_windows(active).unwrap_or_default();
-    let frame_bytes = snapshots
-        .iter()
-        .try_fold(0_u64, |total, snapshot| {
-            total.checked_add(snapshot.rgba.capacity() as u64)
-        })
-        .ok_or("Capture memory budget exceeded")?;
+    let frame_bytes = snapshot_bytes(snapshots)?;
     let mut reserved = retained
         .checked_add(frame_bytes)
         .ok_or("Capture memory budget exceeded")?;
@@ -120,6 +143,9 @@ pub fn prepare(
             initial_cursor: Point { x, y },
             initial_region: None,
             initial_region_unavailable: false,
+            refresh_from: None,
+            refresh_failed: false,
+            refresh_annotation_updates: Vec::new(),
             previous_region: None,
             active_window,
             windows: window_bounds.windows,
@@ -297,6 +323,31 @@ impl Drop for ChosenRegion {
 static WINDOW_CREATION: Mutex<()> = Mutex::new(());
 static WINDOW_INSTANCE: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(target_os = "windows")]
+fn disable_selection_browser_accelerators(window: &WebviewWindow) -> Result<(), String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
+    use windows::core::Interface;
+
+    let (sender, receiver) = sync_channel(1);
+    window
+        .with_webview(move |webview| {
+            // Tauri invokes the callback on the controller's native thread.
+            let result = unsafe {
+                webview
+                    .controller()
+                    .CoreWebView2()
+                    .and_then(|view| view.Settings())
+                    .and_then(|settings| settings.cast::<ICoreWebView2Settings3>())
+                    .and_then(|settings| settings.SetAreBrowserAcceleratorKeysEnabled(false))
+            };
+            let _ = sender.send(result.map_err(|error| error.to_string()));
+        })
+        .map_err(|error| error.to_string())?;
+    receiver
+        .recv_timeout(Duration::from_secs(2))
+        .map_err(|_| "Selection browser accelerator setup timed out".to_owned())?
+}
+
 fn selection_surface(app: &AppHandle) -> Result<(WebviewWindow, u64), String> {
     let _guard = WINDOW_CREATION
         .lock()
@@ -325,6 +376,10 @@ fn selection_surface(app: &AppHandle) -> Result<(WebviewWindow, u64), String> {
         let _ = window.destroy();
         return Err(error);
     }
+    #[cfg(target_os = "windows")]
+    if disable_selection_browser_accelerators(&window).is_err() {
+        crate::diagnostics::record("selection.browser_accelerators.unavailable");
+    }
     let handle = app.clone();
     window.on_window_event(move |event| {
         let capture = handle.state::<CaptureState>();
@@ -333,7 +388,7 @@ fn selection_surface(app: &AppHandle) -> Result<(WebviewWindow, u64), String> {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 if current {
-                    capture.selection.cancel_active();
+                    capture.selection.close_active();
                 }
             }
             WindowEvent::Destroyed => {
@@ -366,12 +421,27 @@ pub fn warm_up(app: &AppHandle) {
     });
 }
 
-pub fn choose(
+enum SelectionChoice {
+    Confirmed(ChosenRegion),
+    Refresh {
+        from: u32,
+        request: SelectionRefresh,
+        close_generation: u32,
+        window: WebviewWindow,
+    },
+}
+
+fn choose(
     app: &AppHandle,
     broker: &Arc<SelectionBroker>,
     info: SelectionInfo,
     background_bytes: u64,
-) -> Result<Option<ChosenRegion>, String> {
+    close_generation: Option<u32>,
+    on_ready: impl FnOnce() -> Result<(), String>,
+) -> Result<Option<SelectionChoice>, String> {
+    if crate::lifecycle::is_quitting(app) {
+        return Err("The application is exiting".into());
+    }
     dismiss(app)?;
     let x = i32::try_from(info.desktop.x).map_err(|_| "Invalid desktop origin")?;
     let y = i32::try_from(info.desktop.y).map_err(|_| "Invalid desktop origin")?;
@@ -411,6 +481,10 @@ pub fn choose(
         id,
         keep_window: false,
     };
+    // With a new pending session installed, later native close requests cancel it directly.
+    if close_generation.is_some_and(|generation| broker.was_closed_since(generation)) {
+        return Ok(None);
+    }
     {
         let mut reservation = RESERVATION
             .0
@@ -426,9 +500,12 @@ pub fn choose(
         .map_err(|error| error.to_string())?;
     crate::diagnostics::record("capture.overlay.requested");
     let event = match receiver.recv_timeout(Duration::from_secs(15)) {
-        Ok(SelectionEvent::Ready) => receiver
-            .recv()
-            .map_err(|_| "Selection window closed unexpectedly")?,
+        Ok(SelectionEvent::Ready) => {
+            on_ready()?;
+            receiver
+                .recv()
+                .map_err(|_| "Selection window closed unexpectedly")?
+        }
         Ok(event) => event,
         Err(RecvTimeoutError::Timeout) => return Err("Selection window did not load; retry".into()),
         Err(RecvTimeoutError::Disconnected) => {
@@ -442,16 +519,193 @@ pub fn choose(
                 .set_focusable(false)
                 .map_err(|error| error.to_string())?;
             cleanup.keep_window = true;
-            Ok(Some(ChosenRegion {
+            Ok(Some(SelectionChoice::Confirmed(ChosenRegion {
                 selection,
                 app: app.clone(),
                 keep_window: false,
+            })))
+        }
+        SelectionEvent::Refresh {
+            request,
+            close_generation,
+        } => {
+            // The worker must obtain the compositor identity before hiding this window.
+            cleanup.keep_window = true;
+            Ok(Some(SelectionChoice::Refresh {
+                from: id,
+                request,
+                close_generation,
+                window,
             }))
         }
         SelectionEvent::Finished(None) => Ok(None),
         SelectionEvent::Failed(reason) => Err(reason),
         SelectionEvent::Ready => Err("Invalid selection state; retry".into()),
     }
+}
+
+pub struct FrozenCapture<'a> {
+    pub displays: &'a [Display],
+    pub snapshots: Vec<Snapshot>,
+    pub session_token: u64,
+    pub retained: u64,
+}
+
+impl FrozenCapture<'_> {
+    fn verify_live(&self, app: &AppHandle) -> Result<(), String> {
+        if crate::lifecycle::is_quitting(app) {
+            return Err("The application is exiting".into());
+        }
+        verify_display_layout(&platform::NativeCapture, self.displays, self.session_token)
+    }
+
+    fn prepare_refresh(
+        &self,
+        app: &AppHandle,
+        visibility: platform::SelectionVisibility,
+        was_closed: impl Fn() -> bool,
+    ) -> Result<(Vec<Snapshot>, SelectionInfo, u64), String> {
+        visibility.wait_until_hidden(Instant::now() + Duration::from_secs(2))?;
+        self.verify_live(app)?;
+        let retained = self
+            .retained
+            .checked_add(snapshot_bytes(&self.snapshots)?)
+            .ok_or("Capture memory budget exceeded")?;
+        let active = platform::foreground_window();
+        if was_closed() {
+            return Err("Selection window closed during refresh".into());
+        }
+        let (displays, snapshots, token) =
+            capture_snapshots_checked(&platform::NativeCapture, None, retained)?;
+        if was_closed() {
+            return Err("Selection window closed during refresh".into());
+        }
+        visibility.wait_until_hidden(Instant::now())?;
+        if token != self.session_token
+            || !same_display_layout(self.displays, &displays)
+            || self
+                .snapshots
+                .iter()
+                .zip(&snapshots)
+                .any(|(old, new)| (old.width, old.height) != (new.width, new.height))
+        {
+            return Err("Display layout changed during refresh; retry capture".into());
+        }
+        let (info, bytes) = prepare(self.displays, &snapshots, retained, false, active)?;
+        self.verify_live(app)?;
+        Ok((snapshots, info, bytes))
+    }
+}
+
+pub struct CaptureChoice {
+    pub region: ChosenRegion,
+    pub snapshots: Vec<Snapshot>,
+    pub background_bytes: u64,
+    pub retained: u64,
+}
+
+pub fn choose_capture(
+    app: &AppHandle,
+    broker: &Arc<SelectionBroker>,
+    mut frozen: FrozenCapture<'_>,
+    info: SelectionInfo,
+    mut background_bytes: u64,
+) -> Result<Option<CaptureChoice>, String> {
+    let previous_region = info.previous_region;
+    let mut choice = choose(app, broker, info, background_bytes, None, || Ok(()))?;
+    while let Some(result) = choice {
+        let (from, request, close_generation, window) = match result {
+            SelectionChoice::Confirmed(region) => {
+                return Ok(Some(CaptureChoice {
+                    region,
+                    snapshots: frozen.snapshots,
+                    background_bytes,
+                    retained: frozen.retained,
+                }))
+            }
+            SelectionChoice::Refresh {
+                from,
+                request,
+                close_generation,
+                window,
+            } => (from, request, close_generation, window),
+        };
+        let was_closed = || broker.was_closed_since(close_generation);
+        let visibility = platform::SelectionVisibility::observe(&window);
+        let dismissed = dismiss(app);
+        let cleared = wait_for_clear(app);
+        if was_closed() {
+            return Ok(None);
+        }
+        cleared?;
+        frozen.retained = crate::image_window::retained_bytes(app)?;
+
+        crate::diagnostics::record("capture.refresh.begin");
+        let candidate = dismissed
+            .and(visibility)
+            .and_then(|visibility| frozen.prepare_refresh(app, visibility, was_closed));
+        if was_closed() {
+            return Ok(None);
+        }
+        if let Ok((snapshots, mut info, bytes)) = candidate {
+            info.previous_region = previous_region;
+            info.set_refresh(from, request.clone(), false);
+            let mut accepted = false;
+            let candidate_choice = choose(app, broker, info, bytes, Some(close_generation), || {
+                frozen.verify_live(app)?;
+                // The replacement WebView has decoded and shown these exact pixels.
+                frozen.snapshots = snapshots;
+                background_bytes = bytes;
+                accepted = true;
+                crate::diagnostics::record("capture.refresh.ready");
+                Ok(())
+            });
+            match candidate_choice {
+                Ok(result) => {
+                    choice = result;
+                    continue;
+                }
+                Err(_) if was_closed() => return Ok(None),
+                Err(error) if accepted => return Err(error),
+                Err(_) => {
+                    let cleared = wait_for_clear(app);
+                    if was_closed() {
+                        return Ok(None);
+                    }
+                    cleared?;
+                    frozen.retained = crate::image_window::retained_bytes(app)?;
+                }
+            }
+        }
+
+        if was_closed() {
+            return Ok(None);
+        }
+        let restored = (|| {
+            frozen.verify_live(app)?;
+            // A restored frozen image has no matching live window target enumeration.
+            let (mut info, bytes) = prepare_with_windows(
+                frozen.displays,
+                &frozen.snapshots,
+                frozen.retained,
+                false,
+                platform::WindowBounds::default(),
+            )?;
+            frozen.verify_live(app)?;
+            info.previous_region = previous_region;
+            info.set_refresh(from, request, true);
+            crate::diagnostics::record("capture.refresh.restored");
+            background_bytes = bytes;
+            choose(app, broker, info, bytes, Some(close_generation), || {
+                frozen.verify_live(app)
+            })
+        })();
+        choice = match restored {
+            Err(_) if was_closed() => return Ok(None),
+            result => result?,
+        };
+    }
+    Ok(None)
 }
 
 fn selection_window(window: &WebviewWindow) -> Result<(), String> {
@@ -680,6 +934,9 @@ fn show_selection_window(
                     if !matches(selection.bounds(session_id)?)? {
                         return Ok(false);
                     }
+                    if crate::lifecycle::is_quitting(target.app_handle()) {
+                        return Err("The application is exiting".into());
+                    }
                     crate::diagnostics::record("capture.overlay.bounds.ready");
                     crate::diagnostics::record("capture.overlay.show.begin");
                     target.show().map_err(|error| error.to_string())?;
@@ -720,6 +977,7 @@ pub async fn selection_ready(
     selection_window(&window)?;
     let broker = state.selection.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        broker.begin_show(session_id).map_err(str::to_owned)?;
         let result = (|| -> Result<(), String> {
             #[cfg(not(target_os = "windows"))]
             let bounds = broker.bounds(session_id)?;
@@ -734,6 +992,9 @@ pub async fn selection_ready(
             #[cfg(not(target_os = "windows"))]
             {
                 verify_window_bounds(&window, bounds)?;
+                if crate::lifecycle::is_quitting(window.app_handle()) {
+                    return Err("The application is exiting".into());
+                }
                 crate::diagnostics::record("capture.overlay.bounds.ready");
                 crate::diagnostics::record("capture.overlay.show.begin");
                 window.show().map_err(|error| error.to_string())?;
@@ -770,6 +1031,9 @@ pub async fn selection_ready(
                 retry_wait.as_micros()
             ));
             crate::diagnostics::record("capture.overlay.focus.ready");
+            if crate::lifecycle::is_quitting(window.app_handle()) {
+                return Err("The application is exiting".into());
+            }
             broker.ready(session_id)?;
             crate::diagnostics::record("capture.overlay.shown");
             if !window.is_focused().map_err(|error| error.to_string())? {
@@ -792,9 +1056,32 @@ pub fn selection_finish(
     session_id: u32,
     selection: Option<Selection>,
     failed: bool,
+    refresh: Option<SelectionRefresh>,
     state: State<'_, CaptureState>,
 ) -> Result<(), String> {
     selection_window(&window)?;
+    if let Some(request) = refresh {
+        if selection.is_some() || failed {
+            return Err("Selection refresh cannot also confirm or fail the selection".into());
+        }
+        if request.annotation_updates.len() > crate::settings::MAX_ANNOTATION_UPDATES {
+            return Err("Invalid annotation preference updates".into());
+        }
+        let mut preferences = AnnotationPreferences::default();
+        for update in &request.annotation_updates {
+            preferences.apply(update.clone());
+            preferences.validate()?;
+        }
+        if crate::lifecycle::is_quitting(window.app_handle())
+            || !window.is_focused().map_err(|error| error.to_string())?
+        {
+            return Err("Selection window is not active".into());
+        }
+        return state
+            .selection
+            .refresh(session_id, request)
+            .map_err(str::to_owned);
+    }
     if selection.as_ref().is_some_and(|selection| {
         selection.annotation_updates.len() > crate::settings::MAX_ANNOTATION_UPDATES
     }) {
