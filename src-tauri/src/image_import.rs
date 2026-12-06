@@ -1,4 +1,5 @@
 use std::{
+    num::NonZeroU64,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -48,6 +49,7 @@ fn source_text_memory(text: &str) -> u64 {
 pub(crate) struct ClipboardImage {
     pub(crate) image: CapturedImage,
     pub(crate) source: ClipboardSource,
+    pub(crate) file_generation: Option<NonZeroU64>,
 }
 
 impl From<CapturedImage> for ClipboardImage {
@@ -55,6 +57,7 @@ impl From<CapturedImage> for ClipboardImage {
         Self {
             image,
             source: ClipboardSource::Image,
+            file_generation: None,
         }
     }
 }
@@ -110,7 +113,11 @@ pub fn pin_dropped_files(app: &AppHandle, paths: Vec<PathBuf>) {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-pub(crate) fn clipboard_image(app: &AppHandle, retained: u64) -> Result<ClipboardImage, String> {
+pub(crate) fn clipboard_image(
+    app: &AppHandle,
+    retained: u64,
+    last_file_generation: Option<NonZeroU64>,
+) -> Result<ClipboardImage, String> {
     use clipboard_fallback::ClipboardFallback;
 
     const UNSUPPORTED: &str = "剪贴板中没有可贴图的位图、图片文件、色值或纯文本。";
@@ -148,8 +155,8 @@ pub(crate) fn clipboard_image(app: &AppHandle, retained: u64) -> Result<Clipboar
             retained,
         )
         .map(ClipboardImage::from),
-        Input::Fallback(Some(ClipboardFallback::File(path))) => {
-            clipboard_file_path(&path, retained, || {
+        Input::Fallback(Some(ClipboardFallback::File { path, generation })) => {
+            clipboard_file_path(&path, retained, generation, last_file_generation, || {
                 crate::settings::paste_file_paths_as_text(app)
             })
         }
@@ -173,6 +180,7 @@ fn clipboard_text(text: String, retained: u64) -> Result<ClipboardImage, String>
         return Ok(ClipboardImage {
             image,
             source: ClipboardSource::ColorCard(rgb),
+            file_generation: None,
         });
     }
     drop(normalized_rgb);
@@ -185,6 +193,7 @@ fn render_plain_text_pin(text: Arc<str>, retained: u64) -> Result<ClipboardImage
     Ok(ClipboardImage {
         image,
         source: ClipboardSource::PlainText(text),
+        file_generation: None,
     })
 }
 
@@ -192,13 +201,25 @@ fn render_plain_text_pin(text: Arc<str>, retained: u64) -> Result<ClipboardImage
 fn clipboard_file_path(
     path: &Path,
     retained: u64,
+    generation: Option<NonZeroU64>,
+    last_file_generation: Option<NonZeroU64>,
     paste_paths_as_text: impl FnOnce() -> Result<bool, String>,
 ) -> Result<ClipboardImage, String> {
     if !clipboard_local_path(path) {
         return Err("请复制一个本机文件。".into());
     }
     if clipboard_image_extension(path) {
-        return import_image_file(path, retained).map(ClipboardImage::from);
+        if generation.is_some()
+            && generation == last_file_generation
+            && matches!(paste_paths_as_text(), Ok(true))
+        {
+            return render_plain_text_pin(Arc::from(clipboard_path_text(path)?), retained);
+        }
+        return Ok(ClipboardImage {
+            image: import_image_file(path, retained)?,
+            source: ClipboardSource::Image,
+            file_generation: generation,
+        });
     }
     if !paste_paths_as_text()? {
         return Err("请复制一个 PNG、JPEG 或 BMP 图片文件，或使用打开图片贴图。".into());
@@ -252,7 +273,11 @@ fn clipboard_path_text(path: &Path) -> Result<&str, &'static str> {
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-pub(crate) fn clipboard_image(app: &AppHandle, retained: u64) -> Result<ClipboardImage, String> {
+pub(crate) fn clipboard_image(
+    app: &AppHandle,
+    retained: u64,
+    _: Option<NonZeroU64>,
+) -> Result<ClipboardImage, String> {
     use tauri_plugin_clipboard_manager::ClipboardExt;
 
     let image = {
@@ -283,24 +308,33 @@ mod tests {
         let original = " \r\n Original text 中文 😀\r\n  ";
         let clipboard = clipboard_text(original.to_owned(), 0).unwrap();
         assert!(matches!(clipboard.source, ClipboardSource::PlainText(text) if &*text == original));
+        assert_eq!(clipboard.file_generation, None);
 
         let clipboard = clipboard_text(" \t RGB(18, 52, 86) \r\n".to_owned(), 0).unwrap();
         assert_eq!(clipboard.source.color_card(), Some([18, 52, 86]));
         assert_eq!(clipboard.source.retained_text_bytes(), 0);
+        assert_eq!(clipboard.file_generation, None);
 
         let clipboard = ClipboardImage::from(bitmap(&[1, 2, 3, 255], 1, 1, 0).unwrap());
         assert!(matches!(clipboard.source, ClipboardSource::Image));
         assert_eq!(clipboard.source.retained_text_bytes(), 0);
+        assert_eq!(clipboard.file_generation, None);
     }
 
     #[test]
     fn typed_images_keep_loader_precedence_and_nonlocal_paths_are_rejected() {
         let skip_setting = || panic!("image or rejected path must not consult the setting");
-        assert!(clipboard_file_path(Path::new("relative.txt"), 0, skip_setting).is_err());
         assert!(
-            clipboard_file_path(Path::new("file://server/share/note.txt"), 0, skip_setting)
-                .is_err()
+            clipboard_file_path(Path::new("relative.txt"), 0, None, None, skip_setting).is_err()
         );
+        assert!(clipboard_file_path(
+            Path::new("file://server/share/note.txt"),
+            0,
+            None,
+            None,
+            skip_setting
+        )
+        .is_err());
         let missing_png = if cfg!(target_os = "windows") {
             Path::new(r"C:\Pinora-clipboard-test-absent\missing.PnG")
         } else {
@@ -310,7 +344,7 @@ mod tests {
         assert!(clipboard_image_extension(missing_png));
         let expected = import_image_file(missing_png, 0).err().unwrap();
         assert_eq!(
-            clipboard_file_path(missing_png, 0, skip_setting)
+            clipboard_file_path(missing_png, 0, None, None, skip_setting)
                 .err()
                 .unwrap(),
             expected
@@ -323,8 +357,37 @@ mod tests {
             r"\\.\PhysicalDrive0",
             r"C:drive-relative.png",
         ] {
-            assert!(clipboard_file_path(Path::new(rejected), 0, skip_setting).is_err());
+            assert!(clipboard_file_path(Path::new(rejected), 0, None, None, skip_setting).is_err());
         }
+    }
+
+    #[test]
+    fn only_the_same_opted_in_file_generation_becomes_path_text() {
+        let literal = if cfg!(target_os = "windows") {
+            r"C:\Pinora-clipboard-test-absent\repeated.PNG"
+        } else {
+            "/Pinora-clipboard-test-absent/repeated.PNG"
+        };
+        let path = Path::new(literal);
+        let generation = NonZeroU64::new(7);
+        let expected = import_image_file(path, 0).err().unwrap();
+        for (current, last) in [
+            (None, generation),
+            (generation, None),
+            (NonZeroU64::new(8), generation),
+        ] {
+            let error = clipboard_file_path(path, 0, current, last, || {
+                panic!("a new or unknown generation must use the image loader")
+            });
+            assert_eq!(error.err().unwrap(), expected);
+        }
+        for setting in [Ok(false), Err("settings unavailable".into())] {
+            let error = clipboard_file_path(path, 0, generation, generation, || setting);
+            assert_eq!(error.err().unwrap(), expected);
+        }
+        let clipboard = clipboard_file_path(path, 0, generation, generation, || Ok(true)).unwrap();
+        assert!(matches!(clipboard.source, ClipboardSource::PlainText(text) if &*text == literal));
+        assert_eq!(clipboard.file_generation, None);
     }
 
     #[test]
@@ -335,9 +398,11 @@ mod tests {
             "/Pinora-clipboard-test-absent/../文档 #1.log"
         };
         let path = Path::new(literal);
-        assert!(clipboard_file_path(path, 0, || Ok(false)).is_err());
-        let clipboard = clipboard_file_path(path, 0, || Ok(true)).unwrap();
+        let generation = NonZeroU64::new(7);
+        assert!(clipboard_file_path(path, 0, generation, generation, || Ok(false)).is_err());
+        let clipboard = clipboard_file_path(path, 0, generation, None, || Ok(true)).unwrap();
         assert!(matches!(clipboard.source, ClipboardSource::PlainText(text) if &*text == literal));
+        assert_eq!(clipboard.file_generation, None);
 
         let literal = "file:///Pinora-clipboard-test-absent/image.png";
         let clipboard = clipboard_text(literal.to_owned(), 0).unwrap();
