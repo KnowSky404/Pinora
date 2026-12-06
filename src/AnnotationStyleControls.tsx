@@ -10,6 +10,7 @@ import type {
   AnnotationPreferencePatch,
   FontStyle,
   LineStyle,
+  ShapeColorTool,
   TextAppearance,
 } from "./annotation";
 
@@ -84,6 +85,7 @@ export function AnnotationNumberInput({
 export function AnnotationStyleControls({
   menu,
   color,
+  shapeColorTool,
   lineWidth,
   lineStyle = "solid",
   fontFamily,
@@ -105,6 +107,7 @@ export function AnnotationStyleControls({
 }: {
   menu: "shape" | "text" | "step" | "redact";
   color: string;
+  shapeColorTool?: ShapeColorTool;
   lineWidth: number;
   lineStyle?: LineStyle;
   fontFamily: string;
@@ -137,13 +140,13 @@ export function AnnotationStyleControls({
   const changeColor = (value: string) => {
     onChange(
       { color: value },
-      redact
-        ? undefined
-        : menu === "text"
-          ? { textColor: value }
-          : step
-            ? { stepColor: value }
-            : { shapeColor: value },
+      menu === "text"
+        ? { textColor: value }
+        : step
+          ? { stepColor: value }
+          : menu === "shape" && shapeColorTool
+            ? { shapeColors: { [shapeColorTool]: value } }
+            : undefined,
     );
   };
   const rotationInput = rotation !== undefined && (

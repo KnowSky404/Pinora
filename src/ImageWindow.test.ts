@@ -667,7 +667,7 @@ it("keeps the editor color picker in sync while color edits stay out of image sh
   await setValue(picker, "#117733");
   expect(hex.value).toBe("#117733");
   expect(native.invoke).toHaveBeenCalledWith("save_annotation_preferences", {
-    updates: [{ shapeColor: "#117733" }],
+    updates: [{ shapeColors: { arrow: "#117733" } }],
   });
   await act(async () => hex.focus());
   await setValue(hex, "#bad");
@@ -1227,6 +1227,65 @@ it("coalesces pending style changes and waits for them when closing a busy pin f
   expect(native.invoke).not.toHaveBeenCalledWith("close_image");
   await act(async () => saves[1]());
   expect(native.invoke).toHaveBeenCalledWith("close_image");
+});
+
+it("retains distinct shape color deltas during a pending preference save", async () => {
+  const saves: (() => void)[] = [];
+  native.invoke.mockImplementation((command: string) => {
+    if (command === "save_annotation_preferences")
+      return new Promise<void>((resolve) => saves.push(resolve));
+    if (command === "image_init")
+      return Promise.resolve({
+        ...image,
+        annotationPreferences: {
+          ...DEFAULT_ANNOTATION_PREFERENCES,
+          shapeColors: { line: "#226644" },
+        },
+      });
+    return Promise.resolve(undefined);
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  await act(async () =>
+    container.querySelector("img")?.dispatchEvent(new Event("load")),
+  );
+  const pick = async (label: string) => {
+    await act(async () => button("标注颜色").click());
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!
+        .click(),
+    );
+  };
+  await act(async () => button("方框").click());
+  expect(saves).toHaveLength(1);
+  await pick("紫色");
+  await act(async () => button("椭圆").click());
+  await pick("蓝色");
+  await act(async () => button("方框").click());
+  await pick("黄色");
+  expect(saves).toHaveLength(1);
+  await act(async () => saves[0]());
+  expect(saves).toHaveLength(2);
+  const updates = native.invoke.mock.calls
+    .filter(([command]) => command === "save_annotation_preferences")
+    .map(([, payload]) => payload.updates);
+  expect(updates[0]).toEqual([{ shape: "rectangle" }]);
+  expect(updates[1]).toHaveLength(2);
+  expect(updates[1]).toEqual(
+    expect.arrayContaining([
+      { shape: "rectangle" },
+      { shapeColors: { rectangle: "#ffcc00", ellipse: "#007aff" } },
+    ]),
+  );
+  await act(async () => saves[1]());
+  await act(async () => button("直线").click());
+  const swatch = button("标注颜色").querySelector<HTMLElement>(
+    ".annotation-color-swatch",
+  )!;
+  expect(swatch.style.backgroundColor).toBe("rgb(34, 102, 68)");
+  await act(async () => saves[2]());
 });
 
 it("keeps the pin toolbar usable when OCR reports a recoverable error", async () => {

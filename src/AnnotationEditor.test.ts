@@ -786,6 +786,48 @@ it("uses the displayed shape style for new strokes without overwriting the saved
   expect(onPreferencesChange).not.toHaveBeenCalled();
 });
 
+it("retains sibling ink defaults and falls back to the legacy color after switching tools", async () => {
+  const mark = { ...rectangle, color: "#2266ff" };
+  const onPreferencesChange = vi.fn();
+  await render([mark], {
+    preferences: {
+      ...DEFAULT_ANNOTATION_PREFERENCES,
+      shapeColor: "#225544",
+      shapeColors: { ellipse: "#111188" },
+    },
+    onPreferencesChange,
+  });
+  const swatch = () =>
+    settings.querySelector<HTMLElement>(
+      '[aria-label="标注颜色"] .annotation-color-swatch',
+    )!.style.backgroundColor;
+  await pointer("dblclick", 20, 20);
+  expect(swatch()).toBe("rgb(34, 102, 255)");
+  await act(async () => button("标注颜色").click());
+  await act(async () => button("紫色").click());
+  expect(onPreferencesChange).toHaveBeenCalledExactlyOnceWith({
+    shapeColors: { rectangle: "#af52de" },
+  });
+  const operations = () => currentAnnotations(editor.current!.history());
+  expect(operations()).toEqual([{ ...mark, color: "#af52de" }]);
+  await act(async () => button("撤销标注").click());
+  expect(operations()).toEqual([mark]);
+  expect(swatch()).toBe("rgb(175, 82, 222)");
+
+  for (const [label, expected] of [
+    ["椭圆", "rgb(17, 17, 136)"],
+    ["方框", "rgb(175, 82, 222)"],
+    ["直线", "rgb(34, 85, 68)"],
+  ]) {
+    await act(async () => button(label).click());
+    expect(swatch()).toBe(expected);
+    expect(operations()).toEqual([mark]);
+  }
+  await pointer("pointerdown", 100, 50);
+  await pointer("pointerup", 130, 80);
+  expect(operations()[1]).toMatchObject({ tool: "line", color: "#225544" });
+});
+
 it("arms a new shape from the passive menu without changing an arrow selected for movement", async () => {
   const onPreferencesChange = vi.fn();
   await render([{ ...rectangle, tool: "arrow" }], { onPreferencesChange });

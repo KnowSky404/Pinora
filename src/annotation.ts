@@ -1,34 +1,20 @@
-export type AnnotationTool =
-  | "move"
-  | "text"
-  | "step"
-  | "line"
-  | "arrow"
-  | "reverseArrow"
-  | "doubleArrow"
-  | "rectangle"
-  | "roundedRectangle"
-  | "ellipse"
-  | "magnify"
-  | "pencil"
-  | "highlighter"
-  | "polyline"
-  | "eraser"
-  | "mosaic"
-  | "blur";
-export type AnnotationShape =
-  | "line"
-  | "arrow"
-  | "reverseArrow"
-  | "doubleArrow"
-  | "rectangle"
-  | "roundedRectangle"
-  | "ellipse"
-  | "magnify"
-  | "pencil"
-  | "highlighter"
-  | "polyline";
+const shapeColorTools = [
+  "line",
+  "arrow",
+  "reverseArrow",
+  "doubleArrow",
+  "rectangle",
+  "roundedRectangle",
+  "ellipse",
+  "pencil",
+  "highlighter",
+  "polyline",
+] as const;
+export type ShapeColorTool = (typeof shapeColorTools)[number];
+export type AnnotationShape = ShapeColorTool | "magnify";
 export type ShapeTool = AnnotationShape | "eraser";
+export type AnnotationTool =
+  "move" | "text" | "step" | ShapeTool | "mosaic" | "blur";
 export type LineStyle = "solid" | "dashed" | "dotted";
 export type Magnification = 2 | 3 | 4;
 export type FontStyle = "normal" | "bold" | "italic" | "boldItalic";
@@ -42,6 +28,7 @@ export type AnnotationPreferences = {
   defaultMenu: "shape" | "text" | "step" | "redact" | "none";
   shape: AnnotationShape;
   shapeColor: string;
+  shapeColors?: Partial<Record<ShapeColorTool, string>>;
   paletteOrder?: number[];
   lineWidth: number;
   lineStyle?: LineStyle;
@@ -78,6 +65,44 @@ export type AnnotationPreferencePatch = Omit<
   Partial<AnnotationPreferences>,
   "defaultMenu" | "stepAutoText"
 >;
+
+export function supportsShapeColor(
+  tool: AnnotationTool,
+): tool is ShapeColorTool {
+  return shapeColorTools.some((shape) => shape === tool);
+}
+
+export function shapeColorForTool(
+  preferences: Pick<AnnotationPreferences, "shapeColor" | "shapeColors">,
+  tool: AnnotationTool,
+): string {
+  return (
+    (supportsShapeColor(tool) ? preferences.shapeColors?.[tool] : undefined) ??
+    preferences.shapeColor
+  );
+}
+
+export function mergeAnnotationPreferencePatch(
+  current: AnnotationPreferences,
+  patch: AnnotationPreferencePatch,
+): AnnotationPreferences;
+export function mergeAnnotationPreferencePatch(
+  current: AnnotationPreferencePatch,
+  patch: AnnotationPreferencePatch,
+): AnnotationPreferencePatch;
+export function mergeAnnotationPreferencePatch(
+  current: AnnotationPreferencePatch,
+  { shapeColors, ...patch }: AnnotationPreferencePatch,
+): AnnotationPreferencePatch {
+  return {
+    ...current,
+    ...patch,
+    ...(shapeColors && {
+      shapeColors: { ...current.shapeColors, ...shapeColors },
+    }),
+  };
+}
+
 export type ImagePoint = { x: number; y: number };
 export type Annotation = {
   tool: Exclude<AnnotationTool, "move">;

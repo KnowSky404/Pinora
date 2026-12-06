@@ -870,7 +870,7 @@ pub async fn save_annotation_preferences(
 }
 
 // One update for each distinct editable annotation preference.
-pub const MAX_ANNOTATION_UPDATES: usize = 15;
+pub const MAX_ANNOTATION_UPDATES: usize = 16;
 
 pub struct AnnotationPreferenceSave {
     pub preferences: AnnotationPreferences,

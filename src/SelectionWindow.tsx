@@ -4,8 +4,11 @@ import { listen } from "@tauri-apps/api/event";
 import type { ImageLayout, SelectionBorder } from "./contracts";
 import {
   DEFAULT_ANNOTATION_PREFERENCES,
+  mergeAnnotationPreferencePatch,
+  shapeColorForTool,
   type AnnotationPreferencePatch,
   type AnnotationPreferences,
+  type ShapeColorTool,
 } from "./annotation";
 import type { CaptureAction } from "./captureActions";
 import type {
@@ -213,12 +216,14 @@ function SelectionSession({
   const [carriedUpdates] = useState<AnnotationPreferencePatch>(() =>
     info.refreshFrom === undefined
       ? {}
-      : Object.assign({}, ...(info.refreshAnnotationUpdates ?? [])),
+      : (info.refreshAnnotationUpdates ?? []).reduce(
+          mergeAnnotationPreferencePatch,
+          {},
+        ),
   );
-  const [preferences, setPreferences] = useState(() => ({
-    ...initialPreferences,
-    ...carriedUpdates,
-  }));
+  const [preferences, setPreferences] = useState(() =>
+    mergeAnnotationPreferencePatch(initialPreferences, carriedUpdates),
+  );
   const annotationUpdates = useRef(carriedUpdates);
   const detectElements = useCallback(
     (point: Point) =>
@@ -291,16 +296,29 @@ function SelectionSession({
       Object.keys(
         annotationUpdates.current,
       ) as (keyof AnnotationPreferencePatch)[]
-    )
-      .filter((field) =>
+    ).flatMap<AnnotationPreferencePatch>((field) => {
+      if (field === "shapeColors") {
+        const shapeColors = Object.fromEntries(
+          Object.entries(annotationUpdates.current.shapeColors ?? {}).filter(
+            ([tool, color]) =>
+              color.toLowerCase() !==
+              shapeColorForTool(
+                initialPreferences,
+                tool as ShapeColorTool,
+              ).toLowerCase(),
+          ),
+        );
+        return Object.keys(shapeColors).length ? [{ shapeColors }] : [];
+      }
+      const changed =
         field === "paletteOrder"
           ? !samePaletteOrder(
               annotationUpdates.current.paletteOrder,
               initialPreferences.paletteOrder,
             )
-          : annotationUpdates.current[field] !== initialPreferences[field],
-      )
-      .map((field) => ({ [field]: annotationUpdates.current[field] }));
+          : annotationUpdates.current[field] !== initialPreferences[field];
+      return changed ? [{ [field]: annotationUpdates.current[field] }] : [];
+    });
     void invoke("selection_finish", {
       sessionId: info.sessionId,
       selection: selection && {
@@ -514,11 +532,13 @@ function SelectionSession({
           onPreferenceChange={(patch) => {
             if (finished.current) return;
             setError("");
-            annotationUpdates.current = {
-              ...annotationUpdates.current,
-              ...patch,
-            };
-            setPreferences((current) => ({ ...current, ...patch }));
+            annotationUpdates.current = mergeAnnotationPreferencePatch(
+              annotationUpdates.current,
+              patch,
+            );
+            setPreferences((current) =>
+              mergeAnnotationPreferencePatch(current, patch),
+            );
           }}
           locked={submission !== undefined}
           handoffAction={
