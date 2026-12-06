@@ -723,7 +723,13 @@ impl PinZoom {
         })
     }
 
-    fn rebased(self, position: [i32; 2], size: [u32; 2], image: [u32; 2]) -> Result<Self, String> {
+    /// Update the stored zoom from measured native geometry after a move or DPI change.
+    pub fn rebased(
+        self,
+        position: [i32; 2],
+        size: [u32; 2],
+        image: [u32; 2],
+    ) -> Result<Self, String> {
         if size.contains(&0) || image.contains(&0) {
             return Err("Invalid image zoom".into());
         }
@@ -805,6 +811,81 @@ pub fn pin_snap_rect(
         local[2],
         local[3],
     ])
+}
+
+/// Return a new client origin for an unreachable pin, in shared desktop units.
+/// `image` and `target_image` are local to the measured and proposed clients, respectively.
+/// `None` uses the whole corresponding client.
+pub fn offscreen_pin_position(
+    shell: [f64; 4],
+    image: Option<[f64; 4]>,
+    target_size: [f64; 2],
+    target_image: Option<[f64; 4]>,
+    displays: &[[f64; 4]],
+    work_area: [f64; 4],
+) -> Result<Option<[f64; 2]>, String> {
+    let invalid = || "贴图或显示器范围无效。".to_owned();
+    let edges = |[x, y, width, height]: [f64; 4]| {
+        let start = [x, y];
+        let end = [x + width, y + height];
+        (0..2)
+            .all(|axis| start[axis].is_finite() && end[axis].is_finite() && end[axis] > start[axis])
+            .then_some((start, end))
+            .ok_or_else(invalid)
+    };
+    let (origin, _) = edges(shell)?;
+    let (work_start, work_end) = edges(work_area)?;
+    edges([0.0, 0.0, target_size[0], target_size[1]])?;
+    if displays.is_empty() {
+        return Err("没有可用于恢复贴图的显示器。".into());
+    }
+    let current_edges = image.map(edges).transpose()?;
+    let target_edges = target_image.map(edges).transpose()?;
+    let clip = |image_edges: Option<([f64; 2], [f64; 2])>, size: [f64; 2]| {
+        let (start, end) = image_edges.unwrap_or(([0.0; 2], size));
+        (
+            std::array::from_fn::<_, 2, _>(|axis| start[axis].clamp(0.0, size[axis])),
+            std::array::from_fn::<_, 2, _>(|axis| end[axis].clamp(0.0, size[axis])),
+        )
+    };
+    let (image_start, image_end) = clip(current_edges, [shell[2], shell[3]]);
+    let mut reachable = false;
+    for &display in displays {
+        let (display_start, display_end) = edges(display)?;
+        reachable |= (0..2).all(|axis| {
+            (origin[axis] + image_start[axis]).max(display_start[axis])
+                < (origin[axis] + image_end[axis]).min(display_end[axis])
+        });
+    }
+    if reachable {
+        return Ok(None);
+    }
+
+    let (image_start, image_end) = clip(target_edges, target_size);
+    let mut position = origin;
+    for axis in 0..2 {
+        if image_start[axis] >= image_end[axis] {
+            return Err(invalid());
+        }
+        let (start, end) = if target_size[axis] <= work_area[axis + 2] {
+            (
+                work_start[axis],
+                work_start[axis] + (work_area[axis + 2] - target_size[axis]),
+            )
+        } else {
+            // Fit the image itself if possible. A larger image can cover the work area.
+            (
+                work_start[axis] - image_start[axis],
+                work_end[axis] - image_end[axis],
+            )
+        };
+        if !start.is_finite() || !end.is_finite() {
+            return Err(invalid());
+        }
+        position[axis] = origin[axis].clamp(start.min(end), start.max(end));
+    }
+    edges([position[0], position[1], target_size[0], target_size[1]])?;
+    Ok(Some(position))
 }
 
 /// Snap in shared desktop units: physical pixels on Windows, logical points on macOS.
@@ -1908,7 +1989,205 @@ mod tests {
 
 #[cfg(test)]
 mod snap_tests {
-    use super::snap_position;
+    use super::{offscreen_pin_position, snap_position};
+
+    #[test]
+    fn offscreen_pins_move_from_actual_monitor_gaps_and_past_touched_edges() {
+        let displays = [[-1920.0, 0.0, 1000.0, 900.0], [0.0, -160.0, 1920.0, 1080.0]];
+        let work = [0.0, -120.0, 1920.0, 1040.0];
+        assert_eq!(
+            offscreen_pin_position(
+                [-700.0, -200.0, 180.0, 200.0],
+                None,
+                [180.0, 200.0],
+                None,
+                &displays,
+                work
+            )
+            .unwrap(),
+            Some([0.0, -120.0]),
+        );
+        assert_eq!(
+            offscreen_pin_position(
+                [-920.0, 0.0, 180.0, 200.0],
+                None,
+                [180.0, 200.0],
+                None,
+                &displays,
+                work
+            )
+            .unwrap(),
+            Some([0.0, 0.0]),
+        );
+        assert_eq!(
+            offscreen_pin_position(
+                [-920.25, 10.0, 0.5, 0.5],
+                None,
+                [0.5, 0.5],
+                None,
+                &displays,
+                work
+            )
+            .unwrap(),
+            None,
+        );
+        assert_eq!(
+            offscreen_pin_position(
+                [0.0, 990.0, 0.5, 0.5],
+                None,
+                [0.5, 0.5],
+                None,
+                &displays,
+                [-1920.0, 22.0, 1000.0, 878.0]
+            )
+            .unwrap(),
+            Some([-920.5, 899.5]),
+        );
+    }
+
+    #[test]
+    fn offscreen_detection_uses_only_the_image_within_the_measured_shell() {
+        let work = [0.0, 0.0, 750.0, 500.0];
+        let displays = [work];
+        assert_eq!(
+            offscreen_pin_position(
+                [-650.0, 100.0, 700.0, 200.0],
+                Some([10.0, 0.0, 500.0, 200.0]),
+                [700.0, 200.0],
+                Some([10.0, 0.0, 500.0, 200.0]),
+                &displays,
+                work
+            )
+            .unwrap(),
+            Some([0.0, 100.0]),
+        );
+        assert_eq!(
+            offscreen_pin_position(
+                [-300.0, 100.0, 100.0, 100.0],
+                Some([280.0, 10.0, 100.0, 50.0]),
+                [380.0, 100.0],
+                Some([280.0, 10.0, 100.0, 50.0]),
+                &displays,
+                work
+            )
+            .unwrap(),
+            Some([0.0, 100.0]),
+        );
+        // The already positioned shell only needs its actual size repaired.
+        assert_eq!(
+            offscreen_pin_position(
+                [100.0, 100.0, 100.0, 100.0],
+                Some([120.0, 10.0, 50.0, 50.0]),
+                [170.0, 100.0],
+                Some([120.0, 10.0, 50.0, 50.0]),
+                &displays,
+                work
+            )
+            .unwrap(),
+            Some([100.0, 100.0]),
+        );
+    }
+
+    #[test]
+    fn offscreen_recovery_distinguishes_current_projection_from_target_layout() {
+        let work = [0.0, 0.0, 200.0, 200.0];
+        let target_image = Some([280.0, 10.0, 100.0, 50.0]);
+        let ratio = 100.0 / 380.0;
+        let current_image = Some([280.0 * ratio, 10.0, 100.0 * ratio, 50.0]);
+        let target_size = [380.0, 100.0];
+        assert_eq!(
+            offscreen_pin_position(
+                [-90.0, 10.0, 100.0, 100.0],
+                current_image,
+                target_size,
+                target_image,
+                &[work],
+                work,
+            )
+            .unwrap(),
+            None,
+        );
+        assert_eq!(
+            offscreen_pin_position(
+                [-120.0, 10.0, 100.0, 100.0],
+                current_image,
+                target_size,
+                target_image,
+                &[work],
+                work,
+            )
+            .unwrap(),
+            Some([-180.0, 10.0]),
+        );
+    }
+
+    #[test]
+    fn oversized_offscreen_pins_recover_a_reachable_image_without_resizing() {
+        let work = [20.0, 30.0, 499.0, 399.0];
+        assert_eq!(
+            offscreen_pin_position(
+                [-1300.0, -800.0, 1000.0, 900.0],
+                Some([650.0, 500.0, 250.0, 300.0]),
+                [1000.0, 900.0],
+                Some([650.0, 500.0, 250.0, 300.0]),
+                &[work],
+                work
+            )
+            .unwrap(),
+            Some([-630.0, -470.0]),
+        );
+        let tiny = [5.0, 3.0, 0.5, 0.75];
+        assert_eq!(
+            offscreen_pin_position(
+                [-500.0, 600.0, 200.0, 140.0],
+                None,
+                [200.0, 140.0],
+                None,
+                &[tiny],
+                tiny
+            )
+            .unwrap(),
+            Some([-194.5, 3.0]),
+        );
+    }
+
+    #[test]
+    fn offscreen_geometry_rejects_invalid_or_unrecoverable_geometry() {
+        let shell = [-190.0, -125.0, 90.0, 60.0];
+        let size = [90.0, 60.0];
+        let work = [20.0, 30.0, 499.0, 399.0];
+        assert!(offscreen_pin_position(
+            [f64::NAN, 0.0, 15.0, 15.0],
+            None,
+            size,
+            None,
+            &[work],
+            work
+        )
+        .is_err());
+        assert!(offscreen_pin_position(shell, None, [0.0, 60.0], None, &[work], work).is_err());
+        assert!(offscreen_pin_position(shell, None, size, None, &[], work).is_err());
+        assert!(offscreen_pin_position(shell, None, size, None, &[[0.0; 4]], work).is_err());
+        assert!(offscreen_pin_position(
+            shell,
+            None,
+            size,
+            None,
+            &[work],
+            [f64::MAX, 0.0, f64::MAX, 1.0]
+        )
+        .is_err());
+        assert!(offscreen_pin_position(
+            shell,
+            Some([350.0, 20.0, 60.0, 50.0]),
+            size,
+            Some([350.0, 20.0, 60.0, 50.0]),
+            &[work],
+            work
+        )
+        .is_err());
+    }
+
     #[test]
     fn snaps_only_near_edges_and_overlapping_pins_without_resizing() {
         let work = [-1920.0, 0.0, 1920.0, 1040.0];

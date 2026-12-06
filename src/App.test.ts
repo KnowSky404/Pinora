@@ -3221,3 +3221,35 @@ it.each([
     expect(container.textContent).toContain(message);
   },
 );
+
+it("restores off-screen pins separately and reports the native result", async () => {
+  const restore = vi
+    .fn<() => Promise<number>>()
+    .mockResolvedValueOnce(0)
+    .mockResolvedValueOnce(3)
+    .mockRejectedValueOnce("无法读取显示器布局。");
+  desktop.invoke.mockImplementation(async (command: string) => {
+    if (command === "restore_pins") return restore();
+  });
+  await act(async () => root.render(createElement(App)));
+  const recover = () => act(async () => button("恢复离屏贴图").click());
+  await recover();
+  expect(container.textContent).toContain("没有离屏贴图可恢复。");
+
+  await recover();
+  expect(container.textContent).toContain("已恢复 3 张离屏贴图。");
+
+  await recover();
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "无法读取显示器布局。",
+  );
+  expect(container.textContent).not.toContain("已恢复 3 张离屏贴图。");
+  expect(button("恢复离屏贴图").disabled).toBe(false);
+  expect(
+    desktop.invoke.mock.calls.filter(([command]) => command === "restore_pins"),
+  ).toEqual([
+    ["restore_pins", { offScreen: true }],
+    ["restore_pins", { offScreen: true }],
+    ["restore_pins", { offScreen: true }],
+  ]);
+});
