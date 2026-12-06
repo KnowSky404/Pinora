@@ -9,6 +9,108 @@ const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => native);
 vi.mock("@tauri-apps/api/event", () => native);
 
+it("opens an authorized custom region as an editable draft and recovers when a later layout invalidates the region", async () => {
+  Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
+    value: true,
+    configurable: true,
+  });
+  HTMLImageElement.prototype.decode = () => Promise.resolve();
+  let publish!: (event: { payload: number }) => void;
+  native.listen.mockImplementation(
+    async (_name: string, listener: typeof publish) => {
+      publish = listener;
+      return () => {};
+    },
+  );
+  let ready!: () => void;
+  const firstReady = new Promise<void>((done) => {
+    ready = done;
+  });
+  const desktop = { x: -200, y: -50, width: 400, height: 200 };
+  const initialRegion = { x: -25, y: -30, width: 10, height: 12 };
+  let sessionId = 31;
+  native.invoke.mockReset().mockImplementation((command: string) => {
+    if (command === "selection_init")
+      return Promise.resolve({
+        sessionId,
+        desktop,
+        displays: [{ ...desktop, pngBase64: "capture" }],
+        initialCursor: { x: 120, y: 100 },
+        windows: [desktop],
+        ...(sessionId === 31
+          ? { initialRegion }
+          : { initialRegionUnavailable: true }),
+      });
+    if (command === "selection_ready" && sessionId === 31) return firstReady;
+    if (command === "selection_toolbar_layout")
+      return Promise.resolve({
+        window: [-200, -50, 400, 200],
+        image: [175, 20, 10, 12],
+        toolbar: [12, 38, 380, 36],
+        panel: [12, 76, 380, 58],
+        unitsPerPoint: 1,
+      });
+    return Promise.resolve();
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const surface = () =>
+    container.querySelector<HTMLDivElement>(".selection-overlay")!;
+  const key = async (value: string) =>
+    act(async () =>
+      surface().dispatchEvent(
+        new KeyboardEvent("keydown", { key: value, bubbles: true }),
+      ),
+    );
+  try {
+    await act(async () => root.render(createElement(SelectionWindow)));
+    expect(surface().dataset.adjusting).toBe("true");
+    expect(container.querySelector(".selection-status")?.textContent).toContain(
+      "-25, -30；10 × 12",
+    );
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "selection_toolbar_layout",
+      expect.anything(),
+    );
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "selection_finish",
+      expect.anything(),
+    );
+    await act(async () => ready());
+    expect(native.invoke).toHaveBeenCalledWith("selection_toolbar_layout", {
+      sessionId: 31,
+      area: initialRegion,
+    });
+    expect(container.querySelector(".selection-toolbar")).not.toBeNull();
+    await key("ArrowRight");
+    await key("Enter");
+    expect(native.invoke).toHaveBeenCalledWith("selection_finish", {
+      sessionId: 31,
+      selection: { start: { x: -24, y: -30 }, end: { x: -14, y: -18 } },
+      failed: false,
+    });
+
+    sessionId = 32;
+    await act(async () => publish({ payload: sessionId }));
+    expect(surface().dataset.adjusting).toBe("false");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "请重新框选",
+    );
+    await key("Enter");
+    expect(surface().dataset.adjusting).toBe("true");
+    await key("Escape");
+    expect(native.invoke).toHaveBeenCalledWith("selection_finish", {
+      sessionId: 32,
+      selection: null,
+      failed: false,
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("keeps named geometry across capture sessions and rejects loading it on a changed layout", async () => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     value: true,

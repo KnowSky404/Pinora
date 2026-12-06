@@ -1802,6 +1802,116 @@ describe("delayed capture", () => {
     await act(async () => button("开始截图").click());
   }
 
+  async function openCustomCapture(delay: string) {
+    await act(async () => button("自定义截图").click());
+    const dialog = container.querySelector<HTMLDialogElement>("dialog[open]")!;
+    expect(dialog.querySelector("h2")?.textContent).toBe("自定义截图");
+    for (const [key, value] of Object.entries({
+      x: "-35",
+      y: "-20",
+      width: "100",
+      height: "60",
+      delay,
+    }))
+      dialog.querySelector<HTMLInputElement>(`input[name="${key}"]`)!.value =
+        value;
+    return dialog;
+  }
+
+  it("keeps invalid custom geometry editable and closes an immediate request before authorized capture", async () => {
+    await act(async () => root.render(createElement(App)));
+    const standardDelay = container.querySelector<HTMLSelectElement>(
+      '[aria-labelledby="capture-heading"] select',
+    )!;
+    await act(async () => {
+      standardDelay.value = "10";
+      standardDelay.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const dialog = await openCustomCapture("0");
+    const width = dialog.querySelector<HTMLInputElement>(
+      'input[name="width"]',
+    )!;
+    width.value = "4294967296";
+    await act(async () => button("开始自定义截图").click());
+    expect(dialog.open).toBe(true);
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
+      "正整数宽高",
+    );
+    expect(desktop.invoke).not.toHaveBeenCalledWith(
+      "prepare_preview_replacement",
+      expect.anything(),
+    );
+    let authorize!: (revision: string) => void;
+    desktop.invoke.mockImplementation((command: string) => {
+      if (command === "prepare_preview_replacement")
+        return new Promise((done) => {
+          authorize = done;
+        });
+      if (command === "capture_region")
+        expect(container.querySelector("dialog[open]")).toBeNull();
+      return Promise.resolve(null);
+    });
+    width.value = "100";
+    await act(async () => button("开始自定义截图").click());
+    expect(container.querySelector("dialog")).toBeNull();
+    await act(async () => authorize("12"));
+    expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {
+      previewRevision: "12",
+      entry: "button",
+      preflightMs: expect.any(Number),
+      initialRegion: { x: -35, y: -20, width: 100, height: 60 },
+    });
+    expect(standardDelay.value).toBe("10");
+  });
+
+  it("cancels a one-shot delay before preflight and starts a fractional retry at its deadline", async () => {
+    await act(async () => root.render(createElement(App)));
+    await openCustomCapture("1.5");
+    await act(async () => button("开始自定义截图").click());
+    expect(container.textContent).toContain("2 秒后开始截图");
+    await act(async () => button("取消延时截图").click());
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(desktop.invoke).not.toHaveBeenCalledWith(
+      "prepare_preview_replacement",
+      expect.anything(),
+    );
+    await openCustomCapture("1.5");
+    await act(async () => button("开始自定义截图").click());
+    await act(async () => vi.advanceTimersByTimeAsync(1499));
+    expect(desktop.invoke).not.toHaveBeenCalledWith(
+      "prepare_preview_replacement",
+      expect.anything(),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {
+      previewRevision: "7",
+      entry: "button",
+      preflightMs: expect.any(Number),
+      initialRegion: { x: -35, y: -20, width: 100, height: 60 },
+    });
+    expect(
+      desktop.invoke.mock.calls.filter(
+        ([command]) => command === "capture_region",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("dismisses an open custom draft for an external capture without sending its geometry", async () => {
+    await act(async () => root.render(createElement(App)));
+    await openCustomCapture("10");
+    await act(async () =>
+      events.listeners.get("pinora://capture")?.({
+        payload: { kind: "region", previewRevision: "8" },
+      }),
+    );
+    expect(container.querySelector("dialog")).toBeNull();
+    expect(desktop.invoke).toHaveBeenCalledWith("capture_region", {
+      previewRevision: "8",
+      entry: "external",
+      preflightMs: expect.any(Number),
+    });
+  });
+
   it("updates the countdown and performs preflight only at the deadline", async () => {
     await startDelay();
     const status = container.querySelector('[role="status"]');

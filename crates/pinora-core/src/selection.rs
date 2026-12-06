@@ -58,6 +58,11 @@ impl Rect {
     }
 
     pub fn intersection(self, other: Self) -> Option<Self> {
+        self.nonempty_intersection(other)
+            .filter(|overlap| overlap.width > 1 && overlap.height > 1)
+    }
+
+    fn nonempty_intersection(self, other: Self) -> Option<Self> {
         let x = self.x.max(other.x);
         let y = self.y.max(other.y);
         let right = self
@@ -73,10 +78,10 @@ impl Rect {
             y,
             width: u32::try_from(right.checked_sub(x)?)
                 .ok()
-                .filter(|n| *n > 1)?,
+                .filter(|n| *n > 0)?,
             height: u32::try_from(bottom.checked_sub(y)?)
                 .ok()
-                .filter(|n| *n > 1)?,
+                .filter(|n| *n > 0)?,
         })
     }
 }
@@ -154,12 +159,31 @@ pub struct SelectionInfo {
     pub displays: Vec<Background>,
     pub initial_cursor: Point,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub initial_region: Option<Rect>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub initial_region_unavailable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_region: Option<Rect>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_window: Option<Rect>,
     pub windows: Vec<Rect>,
     #[serde(skip)]
     pub element_windows: Vec<ElementWindow>,
+}
+
+impl SelectionInfo {
+    /// Preselect exactly the requested bounds against the frozen layout.
+    pub fn set_initial_region(&mut self, requested: Option<Rect>) {
+        let requested = requested.filter(|_| !self.scroll_only);
+        self.initial_region = requested.filter(|&region| {
+            self.desktop.contains_rect(region)
+                && self
+                    .displays
+                    .iter()
+                    .any(|display| display.bounds.nonempty_intersection(region).is_some())
+        });
+        self.initial_region_unavailable = requested.is_some() && self.initial_region.is_none();
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -561,9 +585,80 @@ mod tests {
             windows: Vec::new(),
             element_windows: Vec::new(),
             initial_cursor: Point { x: 0, y: 0 },
+            initial_region: None,
+            initial_region_unavailable: false,
             previous_region: None,
             active_window: None,
         }
+    }
+
+    #[test]
+    fn initial_region_uses_frozen_display_pixels_without_clipping() {
+        let mut selection = info();
+        selection.desktop = Rect {
+            x: -100,
+            y: -50,
+            width: 200,
+            height: 100,
+        };
+        selection.displays = [-100, 10]
+            .into_iter()
+            .map(|x| Background {
+                bounds: Rect {
+                    x,
+                    width: 90,
+                    ..selection.desktop
+                },
+                scale_factor: 1.0,
+                png_base64: String::new(),
+            })
+            .collect();
+        let region = Rect {
+            x: -11,
+            y: 1,
+            width: 1,
+            height: 1,
+        };
+        let crossing_gap = Rect { width: 3, ..region };
+        for expected in [region, crossing_gap, selection.desktop] {
+            selection.set_initial_region(Some(expected));
+            let serialized = serde_json::to_value(&selection).unwrap();
+            assert_eq!(serialized["initialRegion"], serde_json::json!(expected));
+            assert!(serialized.get("initialRegionUnavailable").is_none());
+        }
+        for unavailable in [
+            Rect {
+                x: -10,
+                width: 20,
+                ..region
+            },
+            Rect {
+                x: -101,
+                width: 2,
+                ..region
+            },
+            Rect { width: 0, ..region },
+            Rect {
+                x: i64::MAX,
+                ..region
+            },
+        ] {
+            selection.set_initial_region(Some(unavailable));
+            let serialized = serde_json::to_value(&selection).unwrap();
+            assert!(serialized.get("initialRegion").is_none());
+            assert_eq!(serialized["initialRegionUnavailable"], true);
+        }
+
+        selection.set_initial_region(None);
+        let ordinary = serde_json::to_value(&selection).unwrap();
+        assert!(ordinary.get("initialRegion").is_none());
+        assert!(ordinary.get("initialRegionUnavailable").is_none());
+
+        selection.scroll_only = true;
+        selection.set_initial_region(Some(region));
+        let scroll = serde_json::to_value(&selection).unwrap();
+        assert!(scroll.get("initialRegion").is_none());
+        assert!(scroll.get("initialRegionUnavailable").is_none());
     }
 
     #[test]

@@ -157,9 +157,18 @@ async fn capture_region(
     preview_revision: String,
     entry: Option<CaptureEntry>,
     preflight_ms: Option<u32>,
+    initial_region: Option<Rect>,
     window: tauri::WebviewWindow,
 ) -> Result<Option<bool>, String> {
-    run_capture_region(preview_revision, entry, preflight_ms, window, None).await
+    run_capture_region(
+        preview_revision,
+        entry,
+        preflight_ms,
+        initial_region,
+        window,
+        None,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -201,13 +210,22 @@ async fn start_scroll_capture(
     .await
     .map_err(|error| error.to_string())??;
     let preflight_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
-    run_capture_region(revision, None, Some(preflight_ms), window, Some(request)).await
+    run_capture_region(
+        revision,
+        None,
+        Some(preflight_ms),
+        None,
+        window,
+        Some(request),
+    )
+    .await
 }
 
 async fn run_capture_region(
     preview_revision: String,
     entry: Option<CaptureEntry>,
     preflight_ms: Option<u32>,
+    initial_region: Option<Rect>,
     window: tauri::WebviewWindow,
     editor_scroll: Option<EditorScrollRequest>,
 ) -> Result<Option<bool>, String> {
@@ -286,6 +304,7 @@ async fn run_capture_region(
         diagnostics::record("capture.snapshot.end");
         let (mut info, background_bytes) =
             selection::prepare(&displays, &snapshots, retained, scroll_only, active)?;
+        info.set_initial_region(initial_region);
         if !scroll_only {
             if let Ok(previous) = capture_state.previous_region.lock() {
                 info.previous_region = previous

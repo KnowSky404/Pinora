@@ -118,6 +118,8 @@ pub fn prepare(
             desktop,
             displays: backgrounds,
             initial_cursor: Point { x, y },
+            initial_region: None,
+            initial_region_unavailable: false,
             previous_region: None,
             active_window,
             windows: window_bounds.windows,
