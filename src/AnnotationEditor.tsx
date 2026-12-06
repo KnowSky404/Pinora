@@ -37,8 +37,10 @@ import {
   imagePoint,
   isPathTool,
   moveAnnotation,
+  nextStepNumber,
   stepDescription,
   stepDescriptionLayout,
+  stepSeriesOptions,
   supportsBrushShape,
   supportsRotation,
   textBounds,
@@ -46,6 +48,7 @@ import {
   usesPathPoints,
   DEFAULT_ANNOTATION_PREFERENCES,
   DEFAULT_MAGNIFICATION,
+  DEFAULT_STEP_SERIES,
   MAX_ANNOTATIONS,
   MAX_STEP_NUMBER,
   MAX_STROKE_POINTS,
@@ -188,6 +191,7 @@ export const AnnotationEditor = forwardRef<
   const [preferredMagnification, setMagnification] = useState<Magnification>(
     DEFAULT_MAGNIFICATION,
   );
+  const [activeStepSeries, setActiveStepSeries] = useState(DEFAULT_STEP_SERIES);
   const [polylinePending, setPolylinePending] = useState(false);
   const [history, setHistory] = useState<AnnotationHistory>(
     () =>
@@ -284,6 +288,15 @@ export const AnnotationEditor = forwardRef<
       ? (styled.rotation ?? 0)
       : undefined;
   const stepStyle = styled?.stepStyle ?? preferences.stepStyle;
+  const stepSeries = stepActive
+    ? stepSeriesOptions(
+        operations,
+        activeStepSeries,
+        textEdit?.annotation.tool === "step"
+          ? textEdit.annotation.stepSeries
+          : undefined,
+      )
+    : undefined;
   const menu = shapeActive
     ? "shape"
     : textActive
@@ -558,14 +571,14 @@ export const AnnotationEditor = forwardRef<
         : {}),
     };
     if (stepActive) {
-      annotation.stepNumber =
-        1 +
-        currentAnnotations(historyRef.current).reduce(
-          (last, operation) => Math.max(last, operation.stepNumber ?? 0),
-          0,
-        );
+      annotation.stepNumber = nextStepNumber(
+        currentAnnotations(historyRef.current),
+        activeStepSeries,
+      );
       if (annotation.stepNumber > MAX_STEP_NUMBER)
         throw new Error(`步骤编号最多可到 ${MAX_STEP_NUMBER}。`);
+      if (activeStepSeries !== DEFAULT_STEP_SERIES)
+        annotation.stepSeries = activeStepSeries;
       annotation.stepStyle = stepStyle;
       return fitStep(annotation);
     }
@@ -1337,9 +1350,10 @@ export const AnnotationEditor = forwardRef<
                 }}
                 onBlur={(event) => {
                   if (
-                    !editingStep &&
                     event.relatedTarget?.closest(
-                      "[data-annotation-text-appearance]",
+                      editingStep
+                        ? "[data-annotation-step-series]"
+                        : "[data-annotation-text-appearance]",
                     )
                   )
                     return;
@@ -1428,6 +1442,18 @@ export const AnnotationEditor = forwardRef<
             }}
             disabled={busy}
             nativeColorPicker
+            stepSeries={
+              stepSeries && {
+                active: activeStepSeries,
+                options: stepSeries.options,
+                onChange: setActiveStepSeries,
+                onCreate: () => {
+                  if (!gesture.current && stepSeries.available !== undefined)
+                    setActiveStepSeries(stepSeries.available);
+                },
+                canCreate: stepSeries.available !== undefined,
+              }
+            }
             onPick={chooseSubtool}
             onPaletteOrderChange={(paletteOrder) =>
               updatePreferences({ paletteOrder })

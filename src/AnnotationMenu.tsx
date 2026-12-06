@@ -88,6 +88,7 @@ export function AnnotationMenu({
   onPick,
   onStyleChange,
   onPaletteOrderChange,
+  stepSeries,
   brush,
   redaction,
   error,
@@ -103,6 +104,13 @@ export function AnnotationMenu({
   onPick: (option: CaptureAnnotationOption) => void;
   onStyleChange?: Parameters<typeof AnnotationStyleControls>[0]["onChange"];
   onPaletteOrderChange?: (order: number[]) => void;
+  stepSeries?: {
+    active: number;
+    options: number[];
+    onChange: (id: number) => void;
+    onCreate: () => void;
+    canCreate: boolean;
+  };
   brush?: { shape: BrushShape; onChange: (shape: BrushShape) => void };
   redaction?: RedactionStyle & {
     onChange: (patch: Partial<RedactionStyle>) => void;
@@ -158,6 +166,46 @@ export function AnnotationMenu({
               />
             ))}
           </div>
+          {step && stepSeries && (
+            <div
+              className="annotation-settings annotation-step-series"
+              data-annotation-step-series
+            >
+              <label title="下一枚步骤标记使用的编号序列">
+                <select
+                  aria-label="步骤编号序列"
+                  value={stepSeries.active}
+                  disabled={disabled}
+                  onPointerDown={(event) => {
+                    if (event.button === 0)
+                      event.currentTarget.focus({ preventScroll: true });
+                  }}
+                  onChange={(event) => {
+                    const id = Number(event.currentTarget.value);
+                    if (stepSeries.options.includes(id))
+                      stepSeries.onChange(id);
+                  }}
+                >
+                  {stepSeries.options.map((id) => (
+                    <option key={id} value={id}>
+                      序列 {id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                disabled={disabled || !stepSeries.canCreate}
+                onMouseDown={(event) => {
+                  // WebKit clicks can blur a textarea without focusing the button.
+                  if (event.button === 0) event.preventDefault();
+                }}
+                onClick={stepSeries.onCreate}
+              >
+                新编号序列
+              </button>
+            </div>
+          )}
           {magnify ? (
             style &&
             onStyleChange && (

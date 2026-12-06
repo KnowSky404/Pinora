@@ -809,6 +809,15 @@ button.annotation-color-preset[data-drop-target="true"] {
 .annotation-settings select {
   max-width: 94px;
 }
+.annotation-step-series > :is(label, button),
+.annotation-step-series label > select {
+  max-width: 100%;
+}
+.annotation-step-series > button {
+  min-height: 26px;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
 .annotation-settings .annotation-font-style {
   max-width: 64px;
 }

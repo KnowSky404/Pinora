@@ -95,6 +95,7 @@ export type Annotation = {
   blockSize: number;
   maskShape?: "rectangle" | "ellipse";
   stepNumber?: number;
+  stepSeries?: number;
   stepStyle?: StepStyle;
   points?: ImagePoint[];
   magnification?: Magnification;
@@ -107,6 +108,7 @@ export const EMPTY_HISTORY: AnnotationHistory = {
 };
 export const MAX_ANNOTATIONS = 100;
 export const MAX_STEP_NUMBER = 3999;
+export const DEFAULT_STEP_SERIES = 1;
 export const MAX_STROKE_POINTS = 256;
 export const DEFAULT_MAGNIFICATION: Magnification = 2;
 const MAX_HISTORY = 100;
@@ -182,6 +184,42 @@ const ROMAN_DIGITS = [
   ["", "C", "CC", "CCC", "CD", "D", "DC", "DCC", "DCCC", "CM"],
   ["", "M", "MM", "MMM"],
 ];
+
+export function stepSeriesOptions(
+  operations: readonly Annotation[],
+  active: number,
+  draftSeries?: number,
+) {
+  const series = new Set([DEFAULT_STEP_SERIES, active]);
+  if (draftSeries !== undefined) series.add(draftSeries);
+  for (const operation of operations) {
+    if (operation.tool === "step")
+      series.add(operation.stepSeries ?? DEFAULT_STEP_SERIES);
+  }
+  let available = DEFAULT_STEP_SERIES;
+  while (series.has(available)) available++;
+  return {
+    options: [...series].sort((a, b) => a - b),
+    available: available <= MAX_ANNOTATIONS ? available : undefined,
+  };
+}
+
+export function nextStepNumber(
+  operations: readonly Annotation[],
+  series: number,
+) {
+  return (
+    1 +
+    operations.reduce(
+      (last, operation) =>
+        operation.tool === "step" &&
+        (operation.stepSeries ?? DEFAULT_STEP_SERIES) === series
+          ? Math.max(last, operation.stepNumber ?? 0)
+          : last,
+      0,
+    )
+  );
+}
 
 function stepLabel(annotation: Annotation) {
   const number = annotation.stepNumber ?? 1;

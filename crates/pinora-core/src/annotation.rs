@@ -116,6 +116,12 @@ pub struct Annotation {
     magnification: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     step_number: Option<u16>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present",
+        skip_serializing_if = "is_default_step_series"
+    )]
+    step_series: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     step_style: Option<StepStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -128,6 +134,10 @@ where
     T: serde::Deserialize<'de>,
 {
     T::deserialize(deserializer).map(Some)
+}
+
+fn is_default_step_series(series: &Option<u8>) -> bool {
+    series.is_none_or(|series| series == 1)
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -217,6 +227,7 @@ struct AnnotationPoint {
     y: f64,
 }
 
+const MAX_ANNOTATIONS: usize = 100;
 const MAX_STROKE_POINTS: usize = 256;
 
 impl AnnotationDocument {
@@ -244,15 +255,21 @@ impl AnnotationDocument {
         let valid_point = |point: &AnnotationPoint| {
             bounded(point.x, 0.0, f64::from(width)) && bounded(point.y, 0.0, f64::from(height))
         };
-        if self.operations.len() > 100 || self.memory_bytes() > 512 * 1024 {
+        if self.operations.len() > MAX_ANNOTATIONS || self.memory_bytes() > 512 * 1024 {
             return Err("标注文档超出限制。".into());
         }
         for operation in &self.operations {
             let tool = operation.tool.as_str();
             let valid_step = if tool == "step" {
-                matches!(operation.step_number, Some(1..=3999)) && operation.step_style.is_some()
+                matches!(operation.step_number, Some(1..=3999))
+                    && operation.step_style.is_some()
+                    && operation
+                        .step_series
+                        .is_none_or(|series| (1..=MAX_ANNOTATIONS).contains(&usize::from(series)))
             } else {
-                operation.step_number.is_none() && operation.step_style.is_none()
+                operation.step_number.is_none()
+                    && operation.step_series.is_none()
+                    && operation.step_style.is_none()
             };
             let valid_rotation = operation.rotation.is_none_or(|degrees| {
                 matches!(tool, "text" | "rectangle" | "roundedRectangle" | "ellipse")
@@ -717,6 +734,74 @@ mod document_tests {
         }
         json["operations"][0]["stepStyle"] = "other".into();
         assert!(serde_json::from_value::<AnnotationDocument>(json).is_err());
+    }
+
+    #[test]
+    fn step_series_omits_the_legacy_default_and_roundtrips_independent_numbers() {
+        let mut fixture = document();
+        let step = &mut fixture.operations[0];
+        step.tool = "step".into();
+        step.step_number = Some(1);
+        step.step_style = Some(StepStyle::Circled);
+        let legacy = serde_json::to_value(&fixture).unwrap();
+        let parsed: AnnotationDocument = serde_json::from_value(legacy.clone()).unwrap();
+        parsed.validate(200, 100).unwrap();
+        assert!(parsed.operations[0].step_series.is_none());
+        assert!(legacy["operations"][0].get("stepSeries").is_none());
+        assert_eq!(serde_json::to_value(parsed).unwrap(), legacy);
+
+        let mut explicit_default = legacy.clone();
+        explicit_default["operations"][0]["stepSeries"] = 1.into();
+        let parsed: AnnotationDocument = serde_json::from_value(explicit_default.clone()).unwrap();
+        parsed.validate(200, 100).unwrap();
+        assert_eq!(parsed.operations[0].step_series, Some(1));
+        assert_eq!(serde_json::to_value(parsed).unwrap(), legacy);
+
+        let mut other_series = legacy["operations"][0].clone();
+        other_series["stepSeries"] = 2.into();
+        let mut last_series = other_series.clone();
+        last_series["stepSeries"] = MAX_ANNOTATIONS.into();
+        explicit_default["operations"]
+            .as_array_mut()
+            .unwrap()
+            .extend([other_series.clone(), last_series.clone()]);
+        let parsed: AnnotationDocument = serde_json::from_value(explicit_default).unwrap();
+        parsed.validate(200, 100).unwrap();
+        assert_eq!(
+            serde_json::to_value(parsed).unwrap()["operations"],
+            serde_json::json!([legacy["operations"][0], other_series, last_series]),
+        );
+    }
+
+    #[test]
+    fn step_series_rejects_invalid_values_and_non_step_operations() {
+        let mut fixture = serde_json::to_value(document()).unwrap();
+        for series in [1, 2] {
+            fixture["operations"][0]["stepSeries"] = series.into();
+            let invalid: AnnotationDocument = serde_json::from_value(fixture.clone()).unwrap();
+            assert!(invalid.validate(200, 100).is_err());
+        }
+
+        let step = &mut fixture["operations"][0];
+        step["tool"] = "step".into();
+        step["stepNumber"] = 1.into();
+        step["stepStyle"] = "circled".into();
+        for series in [0, MAX_ANNOTATIONS + 1, 255] {
+            fixture["operations"][0]["stepSeries"] = series.into();
+            let invalid: AnnotationDocument = serde_json::from_value(fixture.clone()).unwrap();
+            assert!(invalid.validate(200, 100).is_err());
+        }
+        for series in [
+            serde_json::json!(-1),
+            serde_json::json!(256),
+            serde_json::json!(1.5),
+            serde_json::json!("1"),
+            serde_json::json!(true),
+            serde_json::Value::Null,
+        ] {
+            fixture["operations"][0]["stepSeries"] = series;
+            assert!(serde_json::from_value::<AnnotationDocument>(fixture.clone()).is_err());
+        }
     }
 
     #[test]
