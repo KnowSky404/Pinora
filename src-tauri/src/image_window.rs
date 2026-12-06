@@ -1,10 +1,11 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     num::NonZeroU64,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Condvar, Mutex, MutexGuard, TryLockError,
     },
+    time::{Duration, Instant},
 };
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -14,7 +15,7 @@ use pinora_core::{
     annotation::validated_png,
     capture::{preview_budget, preview_memory, CaptureSource, CapturedImage},
     composition::MAX_SESSION_BYTES,
-    config::PinBackground,
+    config::{PinBackground, MAX_RECOVERABLE_CLOSED_PINS},
     geometry::PixelRect,
     image_import::encode_color_card,
     image_transform::{crop_captured_image, ImageAppearance, ImageTransform},
@@ -262,10 +263,22 @@ struct EditorRetirement {
 }
 
 #[derive(Default)]
+struct ClosedPins {
+    recoverable: VecDeque<String>,
+    // The pin registry holds the bytes until native destruction has completed.
+    pending_destroy: Vec<RetiredPin>,
+}
+
+struct RetiredPin {
+    label: String,
+    requested_at: Option<Instant>,
+}
+
+#[derive(Default)]
 pub struct ImageWindows {
     pins: Mutex<HashMap<String, Pin>>,
-    // Serializes native visibility changes and stores the single recoverable close.
-    recently_closed: Mutex<Option<String>>,
+    // Serializes native visibility changes and the ordered close records.
+    recently_closed: Mutex<ClosedPins>,
     documents: Mutex<HashMap<String, EditingImage>>,
     next: AtomicU64,
     clipboard_file_generation: AtomicU64,
@@ -677,6 +690,64 @@ fn active_pin_count(pins: &HashMap<String, Pin>) -> usize {
     pins.values().filter(|pin| !pin.closed).count()
 }
 
+fn apply_closed_pin_limit(
+    app: &AppHandle,
+    state: &ImageWindows,
+    closed: &mut ClosedPins,
+    limit: usize,
+) -> Result<(), String> {
+    {
+        let pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
+        let is_closed = |label: &String| pins.get(label).is_some_and(|pin| pin.closed);
+        closed.recoverable.retain(is_closed);
+        closed.pending_destroy.retain(|pin| is_closed(&pin.label));
+    }
+    let excess = closed.recoverable.len().saturating_sub(limit);
+    closed
+        .pending_destroy
+        .extend(closed.recoverable.drain(..excess).map(|label| RetiredPin {
+            label,
+            requested_at: None,
+        }));
+    closed.pending_destroy.retain_mut(|pin| {
+        let Some(window) = app.get_webview_window(&pin.label) else {
+            return false;
+        };
+        // Destroy queues an OS event. Retry accepted requests only if that event stalls.
+        if pin
+            .requested_at
+            .is_some_and(|time| time.elapsed() < Duration::from_secs(2))
+        {
+            return true;
+        }
+        if let Err(error) = window.destroy() {
+            crate::diagnostics::record(&format!(
+                "pin.close.retire.failed window={} error={error}",
+                pin.label
+            ));
+        } else {
+            pin.requested_at = Some(Instant::now());
+        }
+        true
+    });
+    Ok(())
+}
+
+pub(crate) fn reconcile_closed_pins(app: &AppHandle) {
+    let state = app.state::<ImageWindows>();
+    let result = state
+        .recently_closed
+        .lock()
+        .map_err(|_| "贴图关闭记录不可用。".to_owned())
+        .and_then(|mut closed| {
+            let limit = crate::settings::recoverable_closed_pin_limit(app);
+            apply_closed_pin_limit(app, &state, &mut closed, limit)
+        });
+    if let Err(error) = result {
+        crate::diagnostics::record(&format!("pin.close.reconcile.failed error={error}"));
+    }
+}
+
 #[derive(Clone, Serialize)]
 struct PinLifecycleEvent<'a> {
     label: &'a str,
@@ -692,13 +763,20 @@ fn close_recoverable_pin(window: &WebviewWindow) -> Result<(), String> {
         .recently_closed
         .lock()
         .map_err(|_| "贴图关闭记录不可用。")?;
+    let limit = crate::settings::recoverable_closed_pin_limit(app);
+    apply_closed_pin_limit(app, &state, &mut recently_closed, limit)?;
+    let oldest = if recently_closed.recoverable.len() >= limit {
+        recently_closed.recoverable.front().cloned()
+    } else {
+        None
+    };
     let previous = {
         let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
         let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
         if pin.closed {
             return Ok(());
         }
-        if !pin.visibility.can_recover() {
+        if limit == 0 || !pin.visibility.can_recover() {
             drop(pins);
             return window.destroy().map_err(|error| error.to_string());
         }
@@ -713,9 +791,8 @@ fn close_recoverable_pin(window: &WebviewWindow) -> Result<(), String> {
     // Destroyed callbacks take the pins lock, so do not hold it across native window operations.
     let closed = (|| {
         window.hide()?;
-        if let Some(previous_window) = recently_closed
+        if let Some(previous_window) = oldest
             .as_deref()
-            .filter(|label| *label != window.label())
             .and_then(|label| app.get_webview_window(label))
         {
             previous_window.destroy()?;
@@ -741,7 +818,14 @@ fn close_recoverable_pin(window: &WebviewWindow) -> Result<(), String> {
         });
     }
     let label = window.label();
-    *recently_closed = Some(label.to_owned());
+    if let Some(label) = oldest {
+        recently_closed.recoverable.pop_front();
+        recently_closed.pending_destroy.push(RetiredPin {
+            label,
+            requested_at: Some(Instant::now()),
+        });
+    }
+    recently_closed.recoverable.push_back(label.to_owned());
     let _ = window.emit_to(label, "pinora://pin-closed", PinLifecycleEvent { label });
     Ok(())
 }
@@ -3436,13 +3520,18 @@ fn pin(
     let state = app.state::<ImageWindows>();
     let label = format!("pin-{}", state.next.fetch_add(1, Ordering::Relaxed));
     {
-        let _close = state
+        let mut closed = state
             .recently_closed
             .lock()
             .map_err(|_| "贴图关闭记录不可用。")?;
+        let limit = crate::settings::recoverable_closed_pin_limit(app);
+        apply_closed_pin_limit(app, &state, &mut closed, limit)?;
         let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
         if active_pin_count(&pins) >= MAX_ACTIVE_PINS {
             return Err("最多同时显示 8 张贴图，请先关闭一张。".into());
+        }
+        if pins.len() >= MAX_ACTIVE_PINS + usize::from(MAX_RECOVERABLE_CLOSED_PINS) {
+            return Err("贴图窗口达到上限。窗口释放后可重试。".into());
         }
         pins.insert(
             label.clone(),
@@ -4934,28 +5023,31 @@ fn restore_recently_closed_pin_with_capture_gate(app: &AppHandle) -> Result<usiz
         .recently_closed
         .lock()
         .map_err(|_| "贴图关闭记录不可用。")?;
-    let Some(label) = recently_closed.clone() else {
-        return Ok(0);
-    };
-    let Some(window) = app.get_webview_window(&label) else {
-        *recently_closed = None;
-        return Ok(0);
-    };
-    {
+    let limit = crate::settings::recoverable_closed_pin_limit(app);
+    apply_closed_pin_limit(app, &state, &mut recently_closed, limit)?;
+    let (label, window) = loop {
+        let Some(label) = recently_closed.recoverable.back().cloned() else {
+            return Ok(0);
+        };
+        let Some(window) = app.get_webview_window(&label) else {
+            recently_closed.recoverable.pop_back();
+            continue;
+        };
         let pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
         if !pins.get(&label).is_some_and(|pin| pin.closed) {
-            *recently_closed = None;
-            return Ok(0);
+            recently_closed.recoverable.pop_back();
+            continue;
         }
         if active_pin_count(&pins) >= MAX_ACTIVE_PINS {
             return Err("最多同时打开 8 张贴图。可按 Shift+Esc 销毁一张活动贴图后重试。".into());
         }
-    }
+        break (label, window);
+    };
     window.show().map_err(|error| error.to_string())?;
     let click_through = {
         let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
         let Some(pin) = pins.get_mut(&label) else {
-            *recently_closed = None;
+            recently_closed.recoverable.pop_back();
             return Ok(0);
         };
         pin.closed = false;
@@ -4980,7 +5072,7 @@ fn restore_recently_closed_pin_with_capture_gate(app: &AppHandle) -> Result<usiz
             Err(hide_error) => format!("无法恢复贴图（{error}），重新隐藏失败（{hide_error}）。"),
         });
     }
-    *recently_closed = None;
+    recently_closed.recoverable.pop_back();
     if !click_through {
         let _ = window.set_focus();
     }

@@ -1,13 +1,16 @@
 use std::{
     path::PathBuf,
-    sync::{atomic::Ordering, Mutex},
+    sync::{
+        atomic::{AtomicU8, Ordering},
+        Mutex,
+    },
 };
 
 use pinora_core::{
     annotation_preferences::{AnnotationMenu, AnnotationPreferenceUpdate, AnnotationPreferences},
     config::{
         AnnotationPreferencesStore, MagnifierPreferences, PinBackground, PinBorder, Settings,
-        SettingsStore,
+        SettingsStore, DEFAULT_RECOVERABLE_CLOSED_PINS,
     },
     output::{ExportStyle, JpegQuality, OutputBorder, OutputEncoding, OutputFormat, OutputShadow},
     shortcut::{change_shortcuts, ShortcutLatch, ShortcutRegistration},
@@ -103,12 +106,26 @@ impl Runtime {
     }
 }
 
-#[derive(Default)]
 pub struct SettingsState {
     recording: std::sync::atomic::AtomicBool,
+    settings_changes: Mutex<()>,
     runtime: Mutex<Runtime>,
     latch: ShortcutLatch,
     pin_latch: ShortcutLatch,
+    recoverable_closed_pins: AtomicU8,
+}
+
+impl Default for SettingsState {
+    fn default() -> Self {
+        Self {
+            recording: Default::default(),
+            settings_changes: Default::default(),
+            runtime: Default::default(),
+            latch: Default::default(),
+            pin_latch: Default::default(),
+            recoverable_closed_pins: AtomicU8::new(DEFAULT_RECOVERABLE_CLOSED_PINS),
+        }
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -154,6 +171,8 @@ pub struct EditableSettings {
     pin_background: Option<PinBackground>,
     #[serde(default)]
     pin_thumbnail_size: Option<u16>,
+    #[serde(default)]
+    recoverable_closed_pins: Option<u8>,
     #[serde(default)]
     paste_file_paths_as_text: Option<bool>,
     annotation_default_menu: AnnotationMenu,
@@ -214,6 +233,7 @@ impl EditableSettings {
             pin_border: settings.pin_border.clone(),
             pin_background: Some(settings.pin_background),
             pin_thumbnail_size: Some(settings.pin_thumbnail_size),
+            recoverable_closed_pins: Some(settings.recoverable_closed_pins),
             paste_file_paths_as_text: Some(settings.paste_file_paths_as_text),
             annotation_default_menu,
         }
@@ -344,6 +364,9 @@ fn startup_keys(
 }
 
 fn update_latches(state: &SettingsState, runtime: &Runtime) {
+    state
+        .recoverable_closed_pins
+        .store(runtime.settings.recoverable_closed_pins, Ordering::Release);
     let active = |enabled: bool, value: &str| {
         active_key(enabled, value, &runtime.active).map(|key| key.id())
     };
@@ -427,6 +450,7 @@ pub fn setup(app: &App) {
             runtime.warning = Some(format!("无法应用窗口置顶设置：{error}"));
         }
     }
+    update_latches(&state, &runtime);
     drop(runtime);
     let handle = app.handle().clone();
     let callback = handle.clone();
@@ -577,15 +601,19 @@ pub async fn reload_settings(
         return Err("Main window required".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<SettingsState>();
+        let _change = state
+            .settings_changes
+            .lock()
+            .map_err(|_| "Settings unavailable")?;
         if lifecycle::is_quitting(&app) {
             return Err("The application is exiting".into());
         }
         let capture = app.state::<crate::CaptureState>();
-        let _guard = capture
+        let capture_guard = capture
             .gate
             .try_lock()
             .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
-        let state = app.state::<SettingsState>();
         let mut runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
         if !can_reload_config(&runtime) {
             return Err("当前设置状态不能直接重读，请检查文件并重启应用。".into());
@@ -624,6 +652,8 @@ pub async fn reload_settings(
                 }
             };
         }
+        let closed_pin_limit_changed =
+            runtime.settings.recoverable_closed_pins != settings.recoverable_closed_pins;
         runtime.settings = settings;
         runtime.store = Some(store);
         runtime.config_error = None;
@@ -638,6 +668,10 @@ pub async fn reload_settings(
         drop(runtime);
         changed(&app);
         crate::recent::settings_recovered(&app);
+        drop(capture_guard);
+        if closed_pin_limit_changed {
+            crate::image_window::reconcile_closed_pins(&app);
+        }
         Ok(result)
     })
     .await
@@ -651,10 +685,14 @@ pub async fn save_settings(
     requested: EditableSettings,
 ) -> Result<SettingsStatus, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<SettingsState>();
+        let _change = state
+            .settings_changes
+            .lock()
+            .map_err(|_| "Settings unavailable")?;
         if lifecycle::is_quitting(&app) {
             return Err("The application is exiting".into());
         }
-        let state = app.state::<SettingsState>();
         let mut runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
         if runtime.initializing {
             return Err("快捷键仍在初始化，请稍后重试。".into());
@@ -708,6 +746,9 @@ pub async fn save_settings(
         if let Some(size) = requested.pin_thumbnail_size {
             candidate.pin_thumbnail_size = size;
         }
+        if let Some(count) = requested.recoverable_closed_pins {
+            candidate.recoverable_closed_pins = count;
+        }
         if let Some(paste_file_paths_as_text) = requested.paste_file_paths_as_text {
             candidate.paste_file_paths_as_text = paste_file_paths_as_text;
         }
@@ -747,6 +788,8 @@ pub async fn save_settings(
                 store.save(if new { &candidate } else { &previous })
             })
         };
+        let closed_pin_limit_changed =
+            change.use_new && previous.recoverable_closed_pins != candidate.recoverable_closed_pins;
         if change.use_new {
             runtime.settings = candidate;
             runtime.active = next;
@@ -789,7 +832,12 @@ pub async fn save_settings(
                 runtime.add_warning(format!("设置已保存，但无法应用窗口置顶：{error}"));
             }
         }
-        Ok(status(&runtime, &window))
+        let result = status(&runtime, &window);
+        drop(runtime);
+        if closed_pin_limit_changed {
+            crate::image_window::reconcile_closed_pins(&app);
+        }
+        Ok(result)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -917,6 +965,14 @@ pub fn pin_thumbnail_size(app: &AppHandle) -> Result<u16, String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
     Ok(runtime.settings.pin_thumbnail_size)
+}
+
+pub(crate) fn recoverable_closed_pin_limit(app: &AppHandle) -> usize {
+    usize::from(
+        app.state::<SettingsState>()
+            .recoverable_closed_pins
+            .load(Ordering::Acquire),
+    )
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -1374,6 +1430,62 @@ mod tests {
             .remove("pinThumbnailSize");
         let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
         assert_eq!(legacy.pin_thumbnail_size, None);
+    }
+
+    #[test]
+    fn editable_closed_pin_limit_distinguishes_zero_default_and_omission() {
+        use pinora_core::config::MAX_RECOVERABLE_CLOSED_PINS;
+
+        let defaults = Settings::default();
+        let mut requested =
+            serde_json::to_value(EditableSettings::new(&defaults, AnnotationMenu::default()))
+                .unwrap();
+        assert_eq!(
+            requested["recoverableClosedPins"],
+            DEFAULT_RECOVERABLE_CLOSED_PINS
+        );
+        for count in [
+            0,
+            DEFAULT_RECOVERABLE_CLOSED_PINS,
+            MAX_RECOVERABLE_CLOSED_PINS,
+        ] {
+            requested["recoverableClosedPins"] = count.into();
+            let parsed: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+            assert_eq!(parsed.recoverable_closed_pins, Some(count));
+        }
+
+        requested
+            .as_object_mut()
+            .unwrap()
+            .remove("recoverableClosedPins");
+        let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
+        assert_eq!(legacy.recoverable_closed_pins, None);
+    }
+
+    #[test]
+    fn closed_pin_limit_latch_tracks_published_settings() {
+        use pinora_core::config::MAX_RECOVERABLE_CLOSED_PINS;
+
+        let state = SettingsState::default();
+        let mut runtime = Runtime {
+            settings: Settings {
+                recoverable_closed_pins: 0,
+                ..Settings::default()
+            },
+            ..Runtime::default()
+        };
+        assert_eq!(
+            state.recoverable_closed_pins.load(Ordering::Acquire),
+            DEFAULT_RECOVERABLE_CLOSED_PINS
+        );
+        update_latches(&state, &runtime);
+        assert_eq!(state.recoverable_closed_pins.load(Ordering::Acquire), 0);
+        runtime.settings.recoverable_closed_pins = MAX_RECOVERABLE_CLOSED_PINS;
+        update_latches(&state, &runtime);
+        assert_eq!(
+            state.recoverable_closed_pins.load(Ordering::Acquire),
+            MAX_RECOVERABLE_CLOSED_PINS
+        );
     }
 
     #[test]
