@@ -209,7 +209,14 @@ export function App() {
     if (!settingsStatus || !settingsDraft) return;
     const defaults = settingsStatus.defaults;
     let next = { ...settingsDraft };
-    for (const field of fields) next = { ...next, [field]: defaults[field] };
+    for (const field of fields) {
+      if (
+        field === "quickSaveDirectory" &&
+        next.quickSaveDirectory !== undefined
+      )
+        next.quickSaveDirectory = defaults.quickSaveDirectory ?? "";
+      else next = { ...next, [field]: defaults[field] };
+    }
     setSettingsDraft(next);
     setSettingsError("");
     setSettingsMessage("已恢复默认值，保存设置后生效。");
@@ -898,6 +905,38 @@ export function App() {
                     </div>
                     <div className="setting-row">
                       <label>
+                        快速保存目录
+                        <input
+                          id="quick-save-directory"
+                          type="text"
+                          aria-describedby="quick-save-directory-hint"
+                          autoComplete="off"
+                          spellCheck={false}
+                          value={settingsDraft.quickSaveDirectory ?? ""}
+                          disabled={busy}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              quickSaveDirectory: event.currentTarget.value,
+                            })
+                          }
+                        />
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复快速保存目录默认设置"
+                        title="恢复快速保存目录默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["quickSaveDirectory"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <p className="hint" id="quick-save-directory-hint">
+                      请输入绝对路径。留空时，快速保存使用「下载/Pinora」。
+                    </p>
+                    <div className="setting-row">
+                      <label>
                         <input
                           type="checkbox"
                           checked={settingsDraft.copyOnComplete}
@@ -1142,6 +1181,7 @@ export function App() {
                               "stepAutoText",
                               "defaultFormat",
                               "jpegQuality",
+                              "quickSaveDirectory",
                               "alwaysOnTop",
                               "copyOnComplete",
                               "selectionBorderWidth",

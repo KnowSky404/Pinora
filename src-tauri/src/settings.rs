@@ -118,6 +118,8 @@ pub struct EditableSettings {
     default_format: OutputFormat,
     #[serde(default)]
     jpeg_quality: Option<JpegQuality>,
+    #[serde(default)]
+    quick_save_directory: Option<String>,
     always_on_top: bool,
     copy_on_complete: bool,
     #[serde(default = "step_auto_text_default")]
@@ -143,6 +145,14 @@ impl EditableSettings {
             pin_shortcut: settings.pin_shortcut.clone(),
             default_format: settings.default_format,
             jpeg_quality: Some(settings.jpeg_quality),
+            quick_save_directory: Some(
+                settings
+                    .quick_save_directory
+                    .as_ref()
+                    .and_then(|path| path.to_str())
+                    .unwrap_or_default()
+                    .to_owned(),
+            ),
             always_on_top: settings.always_on_top,
             copy_on_complete: settings.copy_on_complete,
             step_auto_text: settings.step_auto_text,
@@ -604,6 +614,9 @@ pub async fn save_settings(
         if let Some(quality) = requested.jpeg_quality {
             candidate.jpeg_quality = quality;
         }
+        if let Some(path) = requested.quick_save_directory {
+            candidate.quick_save_directory = (!path.is_empty()).then(|| PathBuf::from(path));
+        }
         candidate.always_on_top = requested.always_on_top;
         candidate.copy_on_complete = requested.copy_on_complete;
         candidate.step_auto_text = requested.step_auto_text;
@@ -728,6 +741,22 @@ pub fn output_encoding(
         format: format.unwrap_or(runtime.settings.default_format),
         jpeg_quality: runtime.settings.jpeg_quality,
     })
+}
+
+pub fn quick_save_options(app: &AppHandle) -> Result<(OutputEncoding, Option<PathBuf>), String> {
+    let state = app.state::<SettingsState>();
+    let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+    if let Some(error) = &runtime.config_error {
+        return Err(error.clone());
+    }
+    let settings = &runtime.settings;
+    Ok((
+        OutputEncoding {
+            format: settings.default_format,
+            jpeg_quality: settings.jpeg_quality,
+        },
+        settings.quick_save_directory.clone(),
+    ))
 }
 
 pub fn copy_on_complete(app: &AppHandle) -> Result<bool, String> {
@@ -873,6 +902,38 @@ mod tests {
         configured.as_object_mut().unwrap().remove("pinBackground");
         let legacy: EditableSettings = serde_json::from_value(configured).unwrap();
         assert_eq!(legacy.pin_background, None);
+    }
+
+    #[test]
+    fn editable_quick_save_directory_distinguishes_legacy_updates_and_reset() {
+        let directory = tempfile::tempdir().unwrap();
+        let custom = directory.path().join("自选  导出目录");
+        let settings = Settings {
+            quick_save_directory: Some(custom.clone()),
+            ..Settings::default()
+        };
+        let mut requested =
+            serde_json::to_value(EditableSettings::new(&settings, AnnotationMenu::default()))
+                .unwrap();
+        assert_eq!(requested["quickSaveDirectory"], custom.to_str().unwrap());
+        let custom: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(
+            custom.quick_save_directory.as_deref(),
+            requested["quickSaveDirectory"].as_str()
+        );
+
+        requested["quickSaveDirectory"] = "".into();
+        let reset: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(reset.quick_save_directory.as_deref(), Some(""));
+        let defaults = EditableSettings::new(&Settings::default(), AnnotationMenu::default());
+        assert_eq!(defaults.quick_save_directory.as_deref(), Some(""));
+
+        requested
+            .as_object_mut()
+            .unwrap()
+            .remove("quickSaveDirectory");
+        let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
+        assert_eq!(legacy.quick_save_directory, None);
     }
 
     #[test]
