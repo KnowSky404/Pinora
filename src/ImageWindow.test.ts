@@ -401,6 +401,176 @@ it("acks a stale GIF frame after pausing and reconciles static init after a lost
   }
 });
 
+it("rescales the running GIF frame remainder and waits for the current frame acknowledgement", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  let resolveFrame!: (result: ReturnType<typeof gifResponse>) => void;
+  const frame = new Promise<ReturnType<typeof gifResponse>>((resolve) => {
+    resolveFrame = resolve;
+  });
+  let resolveAck!: () => void;
+  const ack = new Promise<void>((resolve) => {
+    resolveAck = resolve;
+  });
+  const requests: GifRequest[] = [];
+  native.invoke.mockImplementation(
+    async (command: string, args?: { animation: GifRequest }) => {
+      if (command === "image_init")
+        return {
+          ...image,
+          layout: gifLayout,
+          gifAnimation: { frameCount: 3, repeat: null, firstDelayMs: 200 },
+        };
+      if (command === "transform_pin" && args?.animation) {
+        requests.push(args.animation);
+        if (args.animation.type === "frame")
+          return args.animation.index === 1
+            ? frame
+            : gifResponse(args.animation.index, 22);
+        if (args.animation.type === "ack" && args.animation.token === 21)
+          return ack;
+      }
+    },
+  );
+  const tick = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+  const rate = () =>
+    container.querySelector<HTMLSelectElement>('[aria-label="播放速度"]')!;
+  const choose = (value: string) =>
+    act(async () => {
+      rate().value = value;
+      rate().dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  try {
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    await act(async () =>
+      container.querySelector("img")!.dispatchEvent(new Event("load")),
+    );
+    expect(rate().value).toBe("1");
+    await tick(100);
+    await choose("2");
+    await tick(49);
+    expect(requests).toEqual([]);
+    await tick(1);
+    expect(requests).toEqual([{ type: "frame", index: 1 }]);
+
+    await choose("0.5");
+    await tick(500);
+    expect(requests).toHaveLength(1);
+    const decoded = gifResponse(1, 21);
+    decoded.gifFrame.delayMs = 120;
+    await act(async () => resolveFrame(decoded));
+    expect(
+      container.querySelector(".pin-animation-position")?.textContent,
+    ).toBe("2 / 3");
+    await tick(300);
+    expect(requests).toEqual([
+      { type: "frame", index: 1 },
+      { type: "ack", token: 21 },
+    ]);
+    await act(async () => resolveAck());
+    await tick(239);
+    expect(requests).toHaveLength(2);
+    await tick(1);
+    expect(requests.slice(2)).toEqual([
+      { type: "frame", index: 2 },
+      { type: "ack", token: 22 },
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("changes paused GIF speed by keyboard and wheel while keeping opacity and collapsed shift zoom", async () => {
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return {
+        ...image,
+        layout: gifLayout,
+        gifAnimation: { frameCount: 2, repeat: null, firstDelayMs: 1000 },
+      };
+    if (command === "image_zoom") return 108;
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await act(async () =>
+    container.querySelector("img")!.dispatchEvent(new Event("load")),
+  );
+  const pin = container.querySelector(".image-window")!;
+  const surface = container.querySelector<HTMLElement>(".image-surface")!;
+  const rate = () =>
+    container.querySelector<HTMLSelectElement>('[aria-label="播放速度"]')!;
+  async function wheel(options: WheelEventInit) {
+    const event = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      ...options,
+    });
+    await act(async () => surface.dispatchEvent(event));
+    return event;
+  }
+  const zoomCalls = () =>
+    native.invoke.mock.calls.filter(([command]) => command === "image_zoom");
+  await act(async () => button("暂停播放").click());
+  expect([...rate().options].map((option) => option.value)).toEqual([
+    "0.25",
+    "0.5",
+    "0.75",
+    "1",
+    "1.25",
+    "1.5",
+    "2",
+    "3",
+    "4",
+  ]);
+  await pinMagnifierKey(pin, "+", { shiftKey: true });
+  expect(rate().value).toBe("1.25");
+  await pinMagnifierKey(pin, "+", { code: "NumpadAdd" });
+  expect(rate().value).toBe("1.5");
+  await pinMagnifierKey(pin, "-", { code: "NumpadSubtract" });
+  await pinMagnifierKey(pin, "+", { repeat: true });
+  expect((await pinMagnifierKey(rate(), "+")).defaultPrevented).toBe(false);
+  expect(
+    (await pinMagnifierKey(pin, "+", { isComposing: true })).defaultPrevented,
+  ).toBe(false);
+  expect(rate().value).toBe("1.25");
+
+  for (let part = 0; part < 4; part += 1)
+    expect((await wheel({ deltaY: -10 })).defaultPrevented).toBe(true);
+  expect(rate().value).toBe("1.5");
+  await wheel({ deltaY: 80, ctrlKey: true });
+  expect(surface.style.opacity).toBe("0.95");
+  expect(rate().value).toBe("1.5");
+  expect((await wheel({ deltaY: -80, shiftKey: true })).defaultPrevented).toBe(
+    false,
+  );
+  await flushFrame();
+  expect(zoomCalls()).toHaveLength(0);
+  expect(button("播放 GIF")).not.toBeNull();
+
+  await act(async () =>
+    pin.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    ),
+  );
+  expect(rate()).toBeNull();
+  await pinMagnifierKey(pin, "+");
+  expect(container.querySelector(".pin-zoom")?.textContent).toBe("播放速度 2×");
+  expect((await wheel({ deltaX: -80, shiftKey: true })).defaultPrevented).toBe(
+    true,
+  );
+  await flushFrame();
+  expect(zoomCalls()).toHaveLength(1);
+  expect(
+    container.querySelector('[aria-label="贴图缩放比例"]')?.textContent,
+  ).toBe("108%");
+  expect(
+    native.invoke.mock.calls.some(([command]) => command === "transform_pin"),
+  ).toBe(false);
+});
+
 it("toggles pin color filters independently and keeps the source editor mounted", async () => {
   let grayscale = false;
   let inverted = false;

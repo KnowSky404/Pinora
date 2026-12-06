@@ -105,6 +105,11 @@ type GifPlayback = {
   finished?: boolean;
   error?: string;
 };
+type GifFrameClock = {
+  animation: GifAnimation;
+  frame: GifFrame | undefined;
+  elapsedFraction: number;
+};
 type PinTransformResult = {
   orientation: ImageOrientation;
   colorFilters: ImageColorFilters;
@@ -164,6 +169,9 @@ type PinMagnifierPoint = {
   orientation?: ImageOrientation;
 };
 const editablePinControl = "input,textarea,select,[contenteditable=true]";
+const gifSpeeds = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const;
+type GifSpeed = (typeof gifSpeeds)[number];
+const gifWheelThreshold = 40;
 const maximumPinZoom = 800;
 const maximumPinSide = 32_768;
 const rightRegionDragThreshold = 4;
@@ -190,10 +198,11 @@ function sameImageSource(
   );
 }
 
-function gifDelay(delayMs: number) {
-  return Number.isFinite(delayMs)
-    ? Math.max(40, Math.min(delayMs, 60_000))
+function gifDelay(delayMs: number, speed: GifSpeed) {
+  const duration = Number.isFinite(delayMs)
+    ? Math.min(60_000, Math.max(40, delayMs))
     : 100;
+  return Math.max(40, duration / speed);
 }
 
 function sameGifAnimation(left?: GifAnimation, right?: GifAnimation) {
@@ -433,10 +442,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const pendingPinReplacement = useRef<ImageSourceVersion>(undefined);
   const reloadPinImage = useRef<() => Promise<void>>(undefined);
   const [gifPlayback, setGifPlayback] = useState<GifPlayback>();
+  const [gifSpeed, setGifSpeed] = useState<GifSpeed>(1);
+  const [gifSpeedHint, setGifSpeedHint] = useState(0);
   const [gifFramePending, setGifFramePending] = useState(false);
   const [gifHidden, setGifHidden] = useState(document.hidden);
   const gifRequest = useRef<Promise<void>>(undefined);
   const gifEpoch = useRef(0);
+  const gifFrameClock = useRef<GifFrameClock>(undefined);
   const retiringView = useRef<
     { generation: string; images: Set<ImageCapture> } | undefined
   >(undefined);
@@ -547,6 +559,28 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const picture = useRef<HTMLImageElement>(null);
   const dragOrigin = useRef<{ x: number; y: number } | null>(null);
 
+  const stepGifSpeed = useCallback((direction: -1 | 1) => {
+    if (working.current || !currentImage.current?.gifAnimation) return;
+    setGifSpeed((current) => {
+      const index = Math.max(
+        0,
+        Math.min(gifSpeeds.length - 1, gifSpeeds.indexOf(current) + direction),
+      );
+      return gifSpeeds[index];
+    });
+    if (!pinToolbarOpen.current) {
+      setGifSpeedHint((current) => current + 1);
+      setZoomVisible(false);
+      setPreciseZoomFeedback(undefined);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!gifSpeedHint) return;
+    const timeout = window.setTimeout(() => setGifSpeedHint(0), 1200);
+    return () => window.clearTimeout(timeout);
+  }, [gifSpeedHint]);
+
   const changeGifPlayback = useCallback(
     (
       source: ImageSourceVersion,
@@ -650,8 +684,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       gifFramePending ||
       preparing ||
       busy
-    )
+    ) {
+      gifFrameClock.current = undefined;
       return;
+    }
     const source = currentImage.current;
     if (
       !source?.imageId ||
@@ -661,8 +697,22 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       return;
     const epoch = gifEpoch.current;
     const completedRepeats = gifState?.completedRepeats ?? 0;
+    const previous = gifFrameClock.current;
+    const elapsedFraction =
+      previous?.animation === gifAnimation && previous.frame === gifFrame
+        ? previous.elapsedFraction
+        : 0;
+    const clock = { animation: gifAnimation, frame: gifFrame, elapsedFraction };
+    gifFrameClock.current = clock;
+    const startedAt = performance.now();
+    const duration = gifDelay(
+      gifFrame?.delayMs ?? gifAnimation.firstDelayMs,
+      gifSpeed,
+    );
     const timeout = window.setTimeout(
       () => {
+        if (gifFrameClock.current !== clock) return;
+        gifFrameClock.current = undefined;
         if (!isCurrentGif(source, epoch) || working.current || document.hidden)
           return;
         const next = gifFrameIndex + 1;
@@ -677,18 +727,27 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           changeGifPlayback(source, { playing: false, finished: true });
         }
       },
-      gifDelay(gifFrame?.delayMs ?? gifAnimation.firstDelayMs),
+      Math.ceil(duration * (1 - elapsedFraction)),
     );
-    return () => window.clearTimeout(timeout);
+    return () => {
+      window.clearTimeout(timeout);
+      if (gifFrameClock.current === clock) {
+        clock.elapsedFraction = Math.min(
+          1,
+          elapsedFraction + (performance.now() - startedAt) / duration,
+        );
+      }
+    };
   }, [
     busy,
     changeGifPlayback,
     gifAnimation,
-    gifFrame?.delayMs,
+    gifFrame,
     gifFrameIndex,
     gifFramePending,
     gifHidden,
     gifPlaying,
+    gifSpeed,
     gifState?.completedRepeats,
     isCurrentGif,
     preparing,
@@ -964,6 +1023,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           setThumbnailError("");
           flushSync(() => {
             setGifPlayback(undefined);
+            setGifSpeed(1);
+            setGifSpeedHint(0);
             setImage(next);
             setSourceGeneration((previous) => previous + 1);
           });
@@ -1362,6 +1423,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       setTextToolsOpen(false);
       setZoomVisible(false);
       setPreciseZoomFeedback(undefined);
+      setGifSpeedHint(0);
       if (!open) {
         annotations.current?.deselect(true);
         surface.current?.focus({ preventScroll: true });
@@ -1378,6 +1440,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     let zooming = false;
     let frame = 0;
     let hideTimer: ReturnType<typeof setTimeout> | undefined;
+    let gifWheelDelta = 0;
+    let lastGifWheel = 0;
     function schedule() {
       if (active && !zooming && !frame && delta !== 0)
         frame = requestAnimationFrame(() => {
@@ -1414,7 +1478,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }
     }
     function wheel(event: WheelEvent) {
-      if (!Number.isFinite(event.deltaY) || event.deltaY === 0) return;
+      const wheelDelta =
+        gifAnimation && event.shiftKey && !event.ctrlKey && event.deltaY === 0
+          ? event.deltaX
+          : event.deltaY;
+      if (!Number.isFinite(wheelDelta) || wheelDelta === 0) return;
       if (pinModeActive || rightRegionGesture.current) {
         if (
           (event.target as HTMLElement).closest(
@@ -1425,10 +1493,36 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         return;
       }
       const overImage = (event.target as HTMLElement).closest(".image-surface");
-      if (!overImage || (!event.ctrlKey && annotationOpen)) return;
+      if (!overImage) return;
+      if (gifAnimation && !event.ctrlKey) {
+        if (event.altKey || event.metaKey) return;
+        if (!event.shiftKey) {
+          if (preparing || inputLocked || working.current) return;
+          event.preventDefault();
+          const now = performance.now();
+          const direction = Math.sign(wheelDelta);
+          const unit = event.deltaMode === 0 ? 1 : gifWheelThreshold;
+          if (
+            now - lastGifWheel > 160 ||
+            Math.sign(gifWheelDelta) !== direction
+          )
+            gifWheelDelta = 0;
+          lastGifWheel = now;
+          gifWheelDelta +=
+            direction *
+            Math.min(gifWheelThreshold, Math.abs(wheelDelta) * unit);
+          if (Math.abs(gifWheelDelta) >= gifWheelThreshold) {
+            gifWheelDelta -= direction * gifWheelThreshold;
+            stepGifSpeed(direction < 0 ? 1 : -1);
+          }
+          return;
+        }
+      }
+      if (!event.ctrlKey && annotationOpen) return;
       event.preventDefault();
       if (regionThumbnailActive && !event.ctrlKey) return;
       if (pinResizeInFlight.current) return;
+      setGifSpeedHint(0);
       setPreciseZoomFeedback(undefined);
       clearTimeout(hideTimer);
       setZoomVisible(true);
@@ -1451,7 +1545,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         -10000,
         Math.min(
           10000,
-          delta + Math.max(-100, Math.min(100, event.deltaY * unit)),
+          delta + Math.max(-100, Math.min(100, wheelDelta * unit)),
         ),
       );
       if (delta === 0 && !zooming) {
@@ -1476,7 +1570,16 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       clearTimeout(hideTimer);
       element?.removeEventListener("wheel", wheel);
     };
-  }, [pinned, annotationOpen, pinModeActive, regionThumbnailActive]);
+  }, [
+    pinned,
+    annotationOpen,
+    gifAnimation,
+    inputLocked,
+    pinModeActive,
+    preparing,
+    regionThumbnailActive,
+    stepGifSpeed,
+  ]);
 
   const turned = (image?.orientation?.quarterTurns ?? 0) % 2 === 1;
   const imageWidth = turned ? image?.height : image?.width;
@@ -1897,6 +2000,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           if (!pinned) setPreparing(true);
           ++gifEpoch.current;
           setGifPlayback(undefined);
+          setGifSpeed(1);
+          setGifSpeedHint(0);
           if (
             loaded?.gifAnimation &&
             result &&
@@ -1987,6 +2092,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         ) {
           ++gifEpoch.current;
           setGifPlayback(undefined);
+          setGifSpeed(1);
+          setGifSpeedHint(0);
           replacedPinSource.current = undefined;
           setColorCardError("");
           setImageId(null);
@@ -2861,7 +2968,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }
       aria-label={
         gifAnimation
-          ? "GIF 贴图，空格播放或暂停，1 上一帧，2 下一帧，右键打开操作栏"
+          ? "GIF 贴图，空格播放或暂停，1 上一帧，2 下一帧，滚轮或加减键调速，右键打开操作栏"
           : colorActive
             ? "贴图取色，按住 Alt 放大像素，点击或按 C 复制颜色，Shift 切换格式，Esc 退出"
             : cropActive
@@ -2935,10 +3042,22 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             event.ctrlKey ||
             event.metaKey ||
             event.altKey ||
-            event.shiftKey ||
             event.getModifierState("AltGraph")
           )
             return;
+          const speedDirection =
+            event.key === "+" || event.code === "NumpadAdd"
+              ? 1
+              : event.key === "-" || event.code === "NumpadSubtract"
+                ? -1
+                : 0;
+          if (speedDirection && (!event.shiftKey || event.key === "+")) {
+            if (preparing || working.current) return;
+            event.preventDefault();
+            if (!event.repeat) stepGifSpeed(speedDirection);
+            return;
+          }
+          if (event.shiftKey) return;
           if (event.key === "Escape" && !working.current) {
             event.preventDefault();
             if (!event.repeat) close();
@@ -3673,6 +3792,25 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 <span className="pin-animation-position">
                   {gifFrameIndex + 1} / {gifAnimation.frameCount}
                 </span>
+                <select
+                  className="pin-animation-speed"
+                  aria-label="播放速度"
+                  title="播放速度（滚轮或加减键）"
+                  value={gifSpeed}
+                  disabled={busy || preparing}
+                  onChange={(event) => {
+                    const speed = gifSpeeds.find(
+                      (option) => option === Number(event.currentTarget.value),
+                    );
+                    if (speed !== undefined) setGifSpeed(speed);
+                  }}
+                >
+                  {gifSpeeds.map((speed) => (
+                    <option key={speed} value={speed}>
+                      {speed}×
+                    </option>
+                  ))}
+                </select>
                 <IconButton
                   label="固定当前帧"
                   path="M5 5h14v14H5zM9 12l2 2 4-4"
@@ -4277,6 +4415,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         <output className="pin-zoom pin-quick-save">
           已快速保存到 {quickSavedPath}
         </output>
+      )}
+      {gifAnimation && !annotationOpen && gifSpeedHint > 0 && (
+        <output className="pin-zoom">播放速度 {gifSpeed}×</output>
       )}
       {pinned && preciseZoomFeedback !== undefined && !annotationOpen && (
         <output className="pin-zoom" aria-label="贴图缩放比例">
