@@ -39,6 +39,9 @@ interface SelectionInfo {
   previousRegion?: DesktopRect;
   initialRegion?: DesktopRect;
   initialRegionUnavailable?: boolean;
+  refreshFrom?: number;
+  refreshFailed?: boolean;
+  refreshAnnotationUpdates?: AnnotationPreferencePatch[];
   activeWindow?: DesktopRect;
 }
 
@@ -56,6 +59,19 @@ export function SelectionWindow() {
   const [aspectPreset, setAspectPreset] = useState("");
   const [presets, setPresets] = useState<GeometryPreset[]>([]);
   useEffect(() => {
+    function preventReload(event: KeyboardEvent) {
+      if (
+        event.key === "F5" ||
+        ((event.ctrlKey || event.metaKey) &&
+          !event.altKey &&
+          event.key.toLowerCase() === "r")
+      )
+        event.preventDefault();
+    }
+    window.addEventListener("keydown", preventReload, true);
+    return () => window.removeEventListener("keydown", preventReload, true);
+  }, []);
+  useEffect(() => {
     if (!info && clearToken) {
       // Effects run after React has removed the previous session's image elements.
       void invoke("selection_cleared", { clearToken }).catch((cause: unknown) =>
@@ -68,6 +84,7 @@ export function SelectionWindow() {
     let expected: number | null | undefined;
     let currentSession: number | undefined;
     async function load() {
+      const loading = expected;
       try {
         const value = await invoke<SelectionInfo | null>("selection_init");
         if (
@@ -80,7 +97,7 @@ export function SelectionWindow() {
           setInfo(value);
         }
       } catch (cause) {
-        if (active) setError(String(cause));
+        if (active && loading === expected) setError(String(cause));
       }
     }
     const subscription = listen<number | ClearSelection | { dim: true }>(
@@ -167,14 +184,24 @@ function SelectionSession({
   onRemovePreset: (name: string) => void;
 }) {
   const [error, setError] = useState("");
-  const [submission, setSubmission] = useState<CaptureAction | "complete">();
+  const [submission, setSubmission] = useState<
+    CaptureAction | "complete" | "refresh"
+  >();
   const [snapshotScales, setSnapshotScales] =
     useState<(number | undefined)[]>();
   const selectionReady = snapshotScales !== undefined;
   const initialPreferences =
     info.annotationPreferences ?? DEFAULT_ANNOTATION_PREFERENCES;
-  const [preferences, setPreferences] = useState(initialPreferences);
-  const annotationUpdates = useRef<AnnotationPreferencePatch>({});
+  const [carriedUpdates] = useState<AnnotationPreferencePatch>(() =>
+    info.refreshFrom === undefined
+      ? {}
+      : Object.assign({}, ...(info.refreshAnnotationUpdates ?? [])),
+  );
+  const [preferences, setPreferences] = useState(() => ({
+    ...initialPreferences,
+    ...carriedUpdates,
+  }));
+  const annotationUpdates = useRef(carriedUpdates);
   const detectElements = useCallback(
     (point: Point) =>
       invoke<DesktopRect[]>("selection_elements", {
@@ -228,10 +255,15 @@ function SelectionSession({
   function finish(
     selection: { start: Point; end: Point; action?: CaptureAction } | null,
     failed = false,
+    refresh?: DesktopRect | null,
   ) {
     if (finished.current) return;
+    if (refresh !== undefined && (!selectionReady || dimmed || info.scrollOnly))
+      return;
     finished.current = true;
-    setSubmission(selection?.action ?? "complete");
+    setSubmission(
+      refresh === undefined ? (selection?.action ?? "complete") : "refresh",
+    );
     const updates = (
       Object.keys(
         annotationUpdates.current,
@@ -249,6 +281,9 @@ function SelectionSession({
         ...(updates.length > 0 && { annotationUpdates: updates }),
       },
       failed,
+      ...(refresh !== undefined && {
+        refresh: { region: refresh, annotationUpdates: updates },
+      }),
     }).catch((cause: unknown) => {
       finished.current = false;
       setSubmission(undefined);
@@ -377,6 +412,8 @@ function SelectionSession({
         previousRegion={info.previousRegion}
         initialRegion={info.initialRegion}
         initialRegionUnavailable={info.initialRegionUnavailable}
+        refreshFailed={info.refreshFailed}
+        refreshing={submission === "refresh"}
         activeWindow={info.activeWindow}
         frozenImageAt={selectionReady ? frozenImageAt : undefined}
         onCopyColor={copyColor}
@@ -406,6 +443,11 @@ function SelectionSession({
         onConfirm={(start, end, action) =>
           finish({ start, end, ...(action && { action }) })
         }
+        onRefresh={
+          selectionReady && !info.scrollOnly
+            ? (area) => finish(null, false, area)
+            : undefined
+        }
         error={error}
         border={info.border}
         annotationPreferences={preferences}
@@ -419,7 +461,11 @@ function SelectionSession({
           setPreferences((current) => ({ ...current, ...patch }));
         }}
         locked={submission !== undefined}
-        handoffAction={submission === "complete" ? undefined : submission}
+        handoffAction={
+          submission === "complete" || submission === "refresh"
+            ? undefined
+            : submission
+        }
         dimmed={dimmed}
       />
     </>

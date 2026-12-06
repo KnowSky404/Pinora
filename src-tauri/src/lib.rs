@@ -317,7 +317,19 @@ async fn run_capture_region(
             }
         }
         diagnostics::record("capture.background.end");
-        let Some(mut chosen) = selection::choose(&app, &selection, info, background_bytes)? else {
+        let frozen = selection::FrozenCapture {
+            displays: &displays,
+            snapshots,
+            session_token,
+            retained,
+        };
+        let Some(selection::CaptureChoice {
+            region: mut chosen,
+            snapshots,
+            retained,
+            background_bytes,
+        }) = selection::choose_capture(&app, &selection, frozen, info, background_bytes)?
+        else {
             trace.finish("capture.cancelled");
             return Ok(None);
         };

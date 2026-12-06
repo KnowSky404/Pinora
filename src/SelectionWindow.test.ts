@@ -9,6 +9,193 @@ const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => native);
 vi.mock("@tauri-apps/api/event", () => native);
 
+it.each([false, true])(
+  "refreshes the committed area without publishing and resumes the draft (fallback=%s)",
+  async (refreshFailed) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    HTMLImageElement.prototype.decode = () => Promise.resolve();
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      showModal: {
+        configurable: true,
+        value: function (this: HTMLDialogElement) {
+          this.open = true;
+        },
+      },
+      close: {
+        configurable: true,
+        value: function (this: HTMLDialogElement) {
+          this.open = false;
+        },
+      },
+    });
+    let publish!: (event: { payload: number | { clearToken: string } }) => void;
+    native.listen.mockImplementation(
+      async (_name: string, listener: typeof publish) => {
+        publish = listener;
+        return () => {};
+      },
+    );
+    const desktop = { x: -200, y: -50, width: 400, height: 200 };
+    const region = { x: -25, y: -30, width: 10, height: 12 };
+    const makeInfo = (sessionId: number, pngBase64: string) => ({
+      sessionId,
+      desktop,
+      displays: [{ ...desktop, pngBase64 }],
+      initialCursor: { x: 120, y: 100 },
+      initialRegion: region,
+      annotationPreferences: {
+        ...DEFAULT_ANNOTATION_PREFERENCES,
+        defaultMenu: "shape",
+      },
+    });
+    let sessionId = 61;
+    let ready!: () => void;
+    let failStale!: (error: Error) => void;
+    const firstReady = new Promise<void>((done) => {
+      ready = done;
+    });
+    native.invoke.mockReset().mockImplementation((command: string) => {
+      if (command === "selection_init") {
+        if (sessionId === 61) return Promise.resolve(makeInfo(61, "old-frame"));
+        if (sessionId === 62)
+          return new Promise((_, reject) => {
+            failStale = reject;
+          });
+        return Promise.resolve({
+          ...makeInfo(63, refreshFailed ? "old-frame" : "fresh-frame"),
+          refreshFrom: 61,
+          refreshFailed,
+          refreshAnnotationUpdates: [{ lineWidth: 12 }],
+        });
+      }
+      if (command === "selection_ready" && sessionId === 61) return firstReady;
+      if (command === "selection_toolbar_layout")
+        return Promise.resolve({
+          window: [-200, -50, 400, 200],
+          image: [175, 20, 10, 12],
+          toolbar: [12, 38, 380, 36],
+          panel: [12, 76, 380, 58],
+          unitsPerPoint: 1,
+        });
+      return Promise.resolve();
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const surface = () =>
+      container.querySelector<HTMLDivElement>(".selection-overlay")!;
+    const lineWidth = () =>
+      container.querySelector<HTMLInputElement>(
+        'input[aria-label="标注线宽"]',
+      )!;
+    const finishes = () =>
+      native.invoke.mock.calls.filter(
+        ([command]) => command === "selection_finish",
+      );
+    async function key(
+      value: string,
+      target: EventTarget = surface(),
+      modifiers: KeyboardEventInit = {},
+    ) {
+      const event = new KeyboardEvent("keydown", {
+        key: value,
+        bubbles: true,
+        cancelable: true,
+        ...modifiers,
+      });
+      await act(async () => target.dispatchEvent(event));
+      return event;
+    }
+    try {
+      await act(async () => root.render(createElement(SelectionWindow)));
+      expect((await key("F5", window)).defaultPrevented).toBe(true);
+      expect(finishes()).toHaveLength(0);
+      await act(async () => ready());
+      await key("d");
+      const modal = container.querySelector<HTMLDialogElement>("dialog[open]")!;
+      expect(
+        (await key("F5", modal.querySelector("input")!)).defaultPrevented,
+      ).toBe(true);
+      expect(finishes()).toHaveLength(0);
+      await act(async () =>
+        modal.dispatchEvent(new Event("cancel", { cancelable: true })),
+      );
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value",
+        )!.set!.call(lineWidth(), "12");
+        lineWidth().dispatchEvent(new Event("input", { bubbles: true }));
+        lineWidth().focus();
+      });
+      expect(
+        (await key("F5", lineWidth(), { repeat: true })).defaultPrevented,
+      ).toBe(true);
+      expect((await key("R", window, { ctrlKey: true })).defaultPrevented).toBe(
+        true,
+      );
+      expect(finishes()).toHaveLength(0);
+      expect((await key("F5", lineWidth())).defaultPrevented).toBe(true);
+      expect(finishes()).toEqual([
+        [
+          "selection_finish",
+          {
+            sessionId: 61,
+            selection: null,
+            failed: false,
+            refresh: { region, annotationUpdates: [{ lineWidth: 12 }] },
+          },
+        ],
+      ]);
+      expect((await key("F5", window)).defaultPrevented).toBe(true);
+      expect(finishes()).toHaveLength(1);
+      await act(async () => publish({ payload: { clearToken: "31" } }));
+      expect(native.invoke).toHaveBeenCalledWith("selection_cleared", {
+        clearToken: "31",
+      });
+      expect((await key("F5", window)).defaultPrevented).toBe(true);
+      sessionId = 62;
+      await act(async () => publish({ payload: sessionId }));
+      sessionId = 63;
+      await act(async () => publish({ payload: sessionId }));
+      await act(async () => failStale(new Error("old initialization")));
+      expect(lineWidth().value).toBe("12");
+      expect(
+        container
+          .querySelector(".selection-background img")
+          ?.getAttribute("src"),
+      ).toContain(refreshFailed ? "old-frame" : "fresh-frame");
+      expect(container.querySelector('[role="alert"]')?.textContent ?? "").toBe(
+        refreshFailed ? "未能刷新冻结画面，已保留上次画面。" : "",
+      );
+      expect(finishes()).toHaveLength(1);
+      expect(native.invoke).not.toHaveBeenCalledWith(
+        "save_annotation_preferences",
+        expect.anything(),
+      );
+      await key("Enter");
+      expect(finishes()[1]).toEqual([
+        "selection_finish",
+        {
+          sessionId: 63,
+          selection: {
+            start: { x: -25, y: -30 },
+            end: { x: -15, y: -18 },
+            annotationUpdates: [{ lineWidth: 12 }],
+          },
+          failed: false,
+        },
+      ]);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+      Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+    }
+  },
+);
+
 it("opens an authorized custom region as an editable draft and recovers when a later layout invalidates the region", async () => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     value: true,
