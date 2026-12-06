@@ -110,6 +110,7 @@ type GifFrameClock = {
   frame: GifFrame | undefined;
   elapsedFraction: number;
 };
+type GifFrameOutput = "copy_preview" | "save_preview" | "quick_save_preview";
 type PinTransformResult = {
   orientation: ImageOrientation;
   colorFilters: ImageColorFilters;
@@ -444,9 +445,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [gifPlayback, setGifPlayback] = useState<GifPlayback>();
   const [gifSpeed, setGifSpeed] = useState<GifSpeed>(1);
   const [gifSpeedHint, setGifSpeedHint] = useState(0);
+  const [gifOutputOpen, setGifOutputOpen] = useState(false);
   const [gifFramePending, setGifFramePending] = useState(false);
   const [gifHidden, setGifHidden] = useState(document.hidden);
   const gifRequest = useRef<Promise<void>>(undefined);
+  const gifQueuedEpoch = useRef<number>(undefined);
   const gifEpoch = useRef(0);
   const gifFrameClock = useRef<GifFrameClock>(undefined);
   const retiringView = useRef<
@@ -534,6 +537,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const inputLocked = handoff || scrollCapturePending;
   const busy = inputLocked || operationBusy;
   const [canSkipCopy, setCanSkipCopy] = useState(false);
+  const gifOutputDisabled = busy || preparing || gifFramePending || canSkipCopy;
   const [retry, setRetry] = useState(0);
   const [imageId, setImageId] = useState<string | null>(null);
   const crop = pinCrop?.imageId === imageId ? pinCrop : undefined;
@@ -955,7 +959,12 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       finished: false,
       error: undefined,
     });
-    const request = () => requestGifFrame(source, index, 0, playing, epoch);
+    gifQueuedEpoch.current = epoch;
+    const request = () => {
+      if (gifQueuedEpoch.current !== epoch) return;
+      gifQueuedEpoch.current = undefined;
+      requestGifFrame(source, index, 0, playing, epoch);
+    };
     if (gifRequest.current) void gifRequest.current.then(request);
     else request();
   }
@@ -963,6 +972,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   function toggleGifPlayback() {
     const source = currentImage.current;
     if (!source?.gifAnimation || busy || working.current || preparing) return;
+    if (!gifPlaying) setGifOutputOpen(false);
     if (gifState?.finished) {
       queueGifFrame(0, true);
       return;
@@ -1025,6 +1035,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             setGifPlayback(undefined);
             setGifSpeed(1);
             setGifSpeedHint(0);
+            setGifOutputOpen(false);
             setImage(next);
             setSourceGeneration((previous) => previous + 1);
           });
@@ -1322,6 +1333,54 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     });
   }, [flushAnnotations, run]);
 
+  function outputGifFrame(command: GifFrameOutput) {
+    const source = currentImage.current;
+    if (
+      !source?.imageId ||
+      !gifAnimation ||
+      source.gifAnimation !== gifAnimation ||
+      !sameImageSource(source, gifState?.source) ||
+      !sameImageSource(source, shownImage.current) ||
+      gifPlaying ||
+      gifOutputDisabled ||
+      working.current ||
+      gifRequest.current ||
+      gifQueuedEpoch.current === gifEpoch.current ||
+      pendingPinReplacement.current ||
+      dragOrigin.current ||
+      document.hidden
+    )
+      return false;
+
+    const args = { imageId: source.imageId, gifFrameIndex };
+    const report = (message: string, failed = false) => {
+      if (!isCurrentGif(source)) return;
+      if (!pinToolbarOpen.current) setClipboardFeedback({ message, failed });
+      else if (failed) setError(message);
+      else setMessage(message);
+    };
+    setClipboardFeedback(undefined);
+    void run(
+      async () => {
+        if (command === "copy_preview") {
+          await invoke<void>(command, args);
+          report("已复制当前帧。");
+          return;
+        }
+        const saveArgs = { ...args, timestamp: saveTimestamp() };
+        if (command === "save_preview") {
+          if (await invoke<boolean>(command, saveArgs))
+            report("已保存当前帧。");
+        } else {
+          const path = await invoke<string>(command, saveArgs);
+          if (isCurrentGif(source)) setQuickSavedPath(path);
+        }
+      },
+      (error) => report(error, true),
+    );
+    return true;
+  }
+
   function copySourceText() {
     const source = currentImage.current;
     if (
@@ -1425,6 +1484,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       setPreciseZoomFeedback(undefined);
       setGifSpeedHint(0);
       if (!open) {
+        setGifOutputOpen(false);
         annotations.current?.deselect(true);
         surface.current?.focus({ preventScroll: true });
       }
@@ -2002,6 +2062,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           setGifPlayback(undefined);
           setGifSpeed(1);
           setGifSpeedHint(0);
+          setGifOutputOpen(false);
           if (
             loaded?.gifAnimation &&
             result &&
@@ -2094,6 +2155,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           setGifPlayback(undefined);
           setGifSpeed(1);
           setGifSpeedHint(0);
+          setGifOutputOpen(false);
           replacedPinSource.current = undefined;
           setColorCardError("");
           setImageId(null);
@@ -3039,12 +3101,24 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           if (
             editable ||
             composing ||
-            event.ctrlKey ||
-            event.metaKey ||
             event.altKey ||
             event.getModifierState("AltGraph")
           )
             return;
+          if (event.ctrlKey || event.metaKey) {
+            if (event.ctrlKey === event.metaKey || event.repeat) return;
+            const key = event.key.toLowerCase();
+            const command =
+              key === "c" && !event.shiftKey
+                ? "copy_preview"
+                : key === "s"
+                  ? event.shiftKey
+                    ? "quick_save_preview"
+                    : "save_preview"
+                  : undefined;
+            if (command && outputGifFrame(command)) event.preventDefault();
+            return;
+          }
           const speedDirection =
             event.key === "+" || event.code === "NumpadAdd"
               ? 1
@@ -3811,6 +3885,21 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                     </option>
                   ))}
                 </select>
+                {!gifPlaying && (
+                  <IconButton
+                    label="输出当前帧"
+                    path="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5"
+                    aria-expanded={gifOutputOpen}
+                    aria-controls={
+                      gifOutputOpen ? "pin-gif-frame-output" : undefined
+                    }
+                    aria-disabled={gifOutputDisabled || undefined}
+                    onClick={() => {
+                      if (!gifOutputDisabled && !working.current)
+                        setGifOutputOpen((open) => !open);
+                    }}
+                  />
+                )}
                 <IconButton
                   label="固定当前帧"
                   path="M5 5h14v14H5zM9 12l2 2 4-4"
@@ -3952,6 +4041,44 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               true,
             )}
           >
+            {gifAnimation && !gifPlaying && gifOutputOpen && (
+              <div
+                id="pin-gif-frame-output"
+                className="pin-crop-controls"
+                role="group"
+                aria-label="当前帧输出"
+                aria-busy={gifOutputDisabled}
+                onWheel={scrollToolbarStrip}
+                onFocus={revealToolbarControl}
+              >
+                <div className="pin-crop-actions">
+                  <button
+                    type="button"
+                    aria-disabled={gifOutputDisabled || undefined}
+                    aria-keyshortcuts="Control+C Meta+C"
+                    onClick={() => outputGifFrame("copy_preview")}
+                  >
+                    复制当前帧
+                  </button>
+                  <button
+                    type="button"
+                    aria-disabled={gifOutputDisabled || undefined}
+                    aria-keyshortcuts="Control+S Meta+S"
+                    onClick={() => outputGifFrame("save_preview")}
+                  >
+                    保存当前帧
+                  </button>
+                  <button
+                    type="button"
+                    aria-disabled={gifOutputDisabled || undefined}
+                    aria-keyshortcuts="Control+Shift+S Meta+Shift+S"
+                    onClick={() => outputGifFrame("quick_save_preview")}
+                  >
+                    快速保存当前帧
+                  </button>
+                </div>
+              </div>
+            )}
             {textToolsOpen && !confirmingThumbnailCrop && (
               <TextToolsPanel
                 disabled={busy}

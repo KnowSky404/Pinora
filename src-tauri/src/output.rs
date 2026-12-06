@@ -310,12 +310,17 @@ fn copy_pin_color(
     Ok(text)
 }
 
-fn pin_source_text_requested(
+fn copy_source_text_requested(
     source_text: Option<bool>,
     copy_retry_id: Option<&str>,
     color_sample: Option<&PinColorSample>,
+    gif_frame_index: Option<u16>,
 ) -> Result<bool, &'static str> {
     let requested = source_text == Some(true);
+    if gif_frame_index.is_some() && (requested || copy_retry_id.is_some() || color_sample.is_some())
+    {
+        return Err("GIF 帧复制不能与复制原文、贴图取色或复制重试同时使用。");
+    }
     if requested && (copy_retry_id.is_some() || color_sample.is_some()) {
         return Err("复制原文不能与贴图取色或复制重试同时使用。");
     }
@@ -330,6 +335,7 @@ pub async fn copy_preview(
     copy_retry_id: Option<String>,
     color_sample: Option<PinColorSample>,
     source_text: Option<bool>,
+    gif_frame_index: Option<u16>,
     state: State<'_, CaptureState>,
 ) -> Result<Option<String>, String> {
     let gate = state.gate.clone();
@@ -337,16 +343,20 @@ pub async fn copy_preview(
         let _guard = gate
             .try_lock()
             .map_err(|_| "A capture is already running")?;
-        if pin_source_text_requested(source_text, copy_retry_id.as_deref(), color_sample.as_ref())?
-        {
+        if copy_source_text_requested(
+            source_text,
+            copy_retry_id.as_deref(),
+            color_sample.as_ref(),
+            gif_frame_index,
+        )? {
             window.state::<CaptureState>().check_editor_scroll_idle()?;
             let _clipboard = lock_clipboard()?;
             let text = crate::image_window::pin_source_text(&window, image_id.as_deref())?;
             write_output_text(&app, &text)?;
             return Ok(None);
         }
-        crate::image_window::require_still_pin(&window)?;
         if let Some(sample) = color_sample {
+            crate::image_window::require_still_pin(&window)?;
             return copy_pin_color(
                 &window,
                 image_id.as_deref(),
@@ -358,7 +368,11 @@ pub async fn copy_preview(
         if window.label() == "editor" {
             crate::image_window::check_editor_generation(&window, image_id.as_deref())?;
         }
-        let image = crate::image_window::image_for(&window)?;
+        if gif_frame_index.is_some() {
+            window.state::<CaptureState>().check_editor_scroll_idle()?;
+        }
+        let image =
+            crate::image_window::pin_output_image(&window, image_id.as_deref(), gif_frame_index)?;
         if window.label() == "main" {
             if let Some(retry_id) = copy_retry_id {
                 let state = window.state::<CaptureState>();
@@ -389,25 +403,50 @@ pub async fn copy_preview(
 
 #[cfg(test)]
 mod pin_copy_tests {
-    use super::{check_pin_color_identity, pin_source_text_requested, PinColorSample};
+    use super::{check_pin_color_identity, copy_source_text_requested, PinColorSample};
     use serde_json::{from_value, json};
 
     #[test]
     fn source_text_is_opt_in_and_excludes_copy_retry_and_color_sample() {
         let sample = from_value(json!({"x": 0, "y": 0, "format": "hex"})).unwrap();
-        assert_eq!(pin_source_text_requested(Some(true), None, None), Ok(true));
-        assert!(pin_source_text_requested(Some(true), Some("1"), None).is_err());
-        assert!(pin_source_text_requested(Some(true), None, Some(&sample)).is_err());
+        assert_eq!(
+            copy_source_text_requested(Some(true), None, None, None),
+            Ok(true)
+        );
+        assert!(copy_source_text_requested(Some(true), Some("1"), None, None).is_err());
+        assert!(copy_source_text_requested(Some(true), None, Some(&sample), None).is_err());
         for disabled in [None, Some(false)] {
-            assert_eq!(pin_source_text_requested(disabled, None, None), Ok(false));
             assert_eq!(
-                pin_source_text_requested(disabled, Some("1"), None),
+                copy_source_text_requested(disabled, None, None, None),
                 Ok(false)
             );
             assert_eq!(
-                pin_source_text_requested(disabled, None, Some(&sample)),
+                copy_source_text_requested(disabled, Some("1"), None, None),
                 Ok(false)
             );
+            assert_eq!(
+                copy_source_text_requested(disabled, None, Some(&sample), None),
+                Ok(false)
+            );
+        }
+    }
+
+    #[test]
+    fn gif_frame_copy_excludes_other_modes_even_at_frame_zero() {
+        let sample = from_value(json!({"x": 0, "y": 0, "format": "hex"})).unwrap();
+        for index in [0, 3, u16::MAX] {
+            let frame = Some(index);
+            assert_eq!(
+                copy_source_text_requested(None, None, None, frame),
+                Ok(false)
+            );
+            assert_eq!(
+                copy_source_text_requested(Some(false), None, None, frame),
+                Ok(false)
+            );
+            assert!(copy_source_text_requested(Some(true), None, None, frame).is_err());
+            assert!(copy_source_text_requested(None, Some("1"), None, frame).is_err());
+            assert!(copy_source_text_requested(None, None, Some(&sample), frame).is_err());
         }
     }
 
@@ -454,6 +493,7 @@ pub async fn save_preview(
     format: Option<OutputFormat>,
     timestamp: String,
     image_id: Option<String>,
+    gif_frame_index: Option<u16>,
     state: State<'_, CaptureState>,
 ) -> Result<bool, String> {
     let gate = state.gate.clone();
@@ -473,8 +513,8 @@ pub async fn save_preview(
         {
             return Err("当前截图仍在标注，请从截图操作栏保存。".into());
         }
-        crate::image_window::require_still_pin(&window)?;
-        let image = crate::image_window::image_for(&window)?;
+        let image =
+            crate::image_window::pin_output_image(&window, image_id.as_deref(), gif_frame_index)?;
         let (encoding, template, style) = crate::settings::save_dialog_options(&app, format)?;
         let format = encoding.format;
         let name = match template.as_deref() {
@@ -517,6 +557,9 @@ pub async fn save_preview(
             save_captured_png(&path, &image.png, exists)?;
         } else {
             let retained = crate::image_window::retained_bytes(&app)?;
+            if gif_frame_index.is_some() {
+                crate::image_window::check_interactive_pin(&window)?;
+            }
             let rendered = prepare_export_pixels(&image, retained, &style)?;
             save(
                 &path,
@@ -563,6 +606,7 @@ pub async fn quick_save_preview(
     window: WebviewWindow,
     timestamp: String,
     image_id: Option<String>,
+    gif_frame_index: Option<u16>,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let app = window.app_handle();
@@ -575,10 +619,13 @@ pub async fn quick_save_preview(
         } else if !window.label().starts_with("pin-") {
             return Err("只有截图编辑器和贴图支持快速保存。".into());
         }
-        crate::image_window::require_still_pin(&window)?;
-        let image = crate::image_window::image_for(&window)?;
+        let image =
+            crate::image_window::pin_output_image(&window, image_id.as_deref(), gif_frame_index)?;
         let options = crate::settings::quick_save_options(app)?;
         let retained = crate::image_window::retained_bytes(app)?;
+        if gif_frame_index.is_some() {
+            crate::image_window::check_interactive_pin(&window)?;
+        }
         let download_dir = || {
             app.path()
                 .download_dir()

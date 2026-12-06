@@ -85,6 +85,28 @@ impl Pin {
         Ok(())
     }
 
+    fn gif_frame(&self, index: u16) -> Result<(Arc<CapturedImage>, u32), String> {
+        let ClipboardSource::AnimatedGif(animation) = &self.source else {
+            return Err("此贴图没有可播放的 GIF。".into());
+        };
+        if index == 0 {
+            return Ok((self.image.clone(), animation.first_delay_ms));
+        }
+        let frame = animation
+            .frames
+            .get(usize::from(index) - 1)
+            .ok_or("GIF 帧位置无效。")?;
+        Ok((frame.image.clone(), frame.delay_ms))
+    }
+
+    fn gif_output_frame(&self, index: u16) -> Result<Arc<CapturedImage>, String> {
+        self.require_interactive()?;
+        if self.gif_delivery.pending.is_some() {
+            return Err("请等待当前 GIF 帧显示完成。".into());
+        }
+        self.gif_frame(index).map(|(image, _)| image)
+    }
+
     fn copyable_source_text(&self) -> Result<Arc<str>, String> {
         self.require_interactive()?;
         match &self.source {
@@ -489,6 +511,27 @@ pub(crate) fn require_still_pin(window: &WebviewWindow) -> Result<(), String> {
         .get(window.label())
         .ok_or("贴图已经关闭。")?
         .require_still_frame()
+}
+
+pub(crate) fn pin_output_image(
+    window: &WebviewWindow,
+    image_id: Option<&str>,
+    gif_frame_index: Option<u16>,
+) -> Result<Arc<CapturedImage>, String> {
+    let Some(index) = gif_frame_index else {
+        require_still_pin(window)?;
+        return image_for(window);
+    };
+    check_gif_pin_identity(window.label(), image_id)?;
+    check_pin_window_available(window)?;
+    window
+        .state::<ImageWindows>()
+        .pins
+        .lock()
+        .map_err(|_| "Pin state unavailable")?
+        .get(window.label())
+        .ok_or("贴图已经关闭。")?
+        .gif_output_frame(index)
 }
 
 pub(crate) fn annotation_image_for(window: &WebviewWindow) -> Result<Arc<CapturedImage>, String> {
@@ -1927,7 +1970,7 @@ mod tests {
     };
 
     #[test]
-    fn animated_pin_exports_only_after_freezing_the_requested_frame() {
+    fn animated_pin_delivers_and_outputs_only_checked_frames() {
         use pinora_core::{
             capture::CapturedImage,
             image_import::{GifAnimation, GifAnimationFrame},
@@ -1971,6 +2014,7 @@ mod tests {
             gif_delivery: Default::default(),
         };
         assert!(pin.require_still_frame().is_err());
+        assert!(pin.gif_output_frame(0).is_err());
         assert!(super::prepare_gif_frame(&mut pin, 1, true).is_err());
         let frame = super::prepare_gif_frame(&mut pin, 1, false)
             .unwrap()
@@ -1979,6 +2023,8 @@ mod tests {
         assert_eq!(frame.delay_ms, 80);
         assert_eq!(STANDARD.decode(frame.png_base64).unwrap(), second.png);
         assert!(Arc::ptr_eq(pin.rendered_image(), &poster));
+        pin.click_through = false;
+        assert!(pin.gif_output_frame(1).is_err());
         pin.gif_delivery.finish_page_load();
         assert!(super::prepare_gif_frame(&mut pin, 0, false).is_err());
         pin.gif_delivery.acknowledge(frame.token + 1);
@@ -1998,8 +2044,11 @@ mod tests {
         pin.gif_delivery.acknowledge(pre_reload.token);
         assert!(super::prepare_gif_frame(&mut pin, 0, false).is_err());
         pin.gif_delivery.acknowledge(post_reload.token);
+        assert!(Arc::ptr_eq(&pin.gif_output_frame(0).unwrap(), &poster));
+        assert!(Arc::ptr_eq(&pin.gif_output_frame(1).unwrap(), &second));
+        assert!(pin.gif_output_frame(2).is_err());
+        assert!(Arc::ptr_eq(pin.rendered_image(), &poster));
 
-        pin.click_through = false;
         let frozen = super::prepare_gif_frame(&mut pin, 1, true)
             .unwrap()
             .gif_frame
@@ -2012,6 +2061,16 @@ mod tests {
         pin.gif_delivery.acknowledge(frozen.token);
         assert_eq!(pin.gif_delivery.retained_bytes(), 0);
         assert!(super::prepare_gif_frame(&mut pin, 0, false).is_err());
+        assert!(pin.gif_output_frame(0).is_err());
+    }
+
+    #[test]
+    fn gif_frame_requests_require_the_invoking_pin_identity() {
+        assert!(super::check_gif_pin_identity("pin-5", Some("pin-5")).is_ok());
+        for label in ["main", "editor", "pin-6"] {
+            assert!(super::check_gif_pin_identity(label, Some("pin-5")).is_err());
+        }
+        assert!(super::check_gif_pin_identity("pin-5", None).is_err());
     }
 
     #[test]
@@ -4182,18 +4241,7 @@ fn prepare_gif_frame(
         .sequence
         .checked_add(1)
         .ok_or("GIF 帧序列不可用。")?;
-    let ClipboardSource::AnimatedGif(animation) = &pin.source else {
-        return Err("此贴图没有可播放的 GIF。".into());
-    };
-    let (image, delay_ms) = if index == 0 {
-        (pin.image.clone(), animation.first_delay_ms)
-    } else {
-        let frame = animation
-            .frames
-            .get(usize::from(index) - 1)
-            .ok_or("GIF 帧位置无效。")?;
-        (frame.image.clone(), frame.delay_ms)
-    };
+    let (image, delay_ms) = pin.gif_frame(index)?;
     let encoded_len =
         base64::encoded_len(image.png.len(), true).ok_or("Capture memory budget exceeded")?;
     let mut png_base64 = String::new();
@@ -4389,6 +4437,13 @@ enum PinTransformRequest {
     Crop(PixelRect),
     CropThumbnail,
     ColorCard(PinColorCardRequest),
+}
+
+fn check_gif_pin_identity(label: &str, image_id: Option<&str>) -> Result<(), &'static str> {
+    if !label.starts_with("pin-") || image_id != Some(label) {
+        return Err("GIF 贴图身份无效。");
+    }
+    Ok(())
 }
 
 fn parse_pin_transform_request(
@@ -4734,9 +4789,7 @@ pub async fn transform_pin(
 ) -> Result<Option<PinTransformResponse>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(animation) = animation {
-            if !window.label().starts_with("pin-") || image_id.as_deref() != Some(window.label()) {
-                return Err("GIF 贴图身份无效。".into());
-            }
+            check_gif_pin_identity(window.label(), image_id.as_deref())?;
             if action.is_some()
                 || crop.is_some()
                 || crop_thumbnail.is_some()
