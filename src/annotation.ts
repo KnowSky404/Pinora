@@ -42,6 +42,7 @@ export type AnnotationPreferences = {
   defaultMenu: "shape" | "text" | "step" | "redact" | "none";
   shape: AnnotationShape;
   shapeColor: string;
+  paletteOrder?: number[];
   lineWidth: number;
   lineStyle?: LineStyle;
   textColor: string;

@@ -1410,6 +1410,98 @@ it("opens the remembered text style and paints it on the exported image", async 
   expect(context.fillText).toHaveBeenCalledWith("标题", 20, 25);
 });
 
+function moveRedSwatchRight() {
+  const red = button("红色");
+  return act(async () => {
+    red.focus();
+    red.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowRight",
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+}
+
+it("reorders the selected shape palette without changing its color or vector history", async () => {
+  const mark = { ...rectangle, color: "#ed3434" };
+  const onPreferencesChange = vi.fn();
+  await render([mark], { onPreferencesChange });
+  await pointer("dblclick", 20, 20);
+  const history = editor.current!.history();
+  const trigger = button("标注颜色");
+  await act(async () => trigger.click());
+  await moveRedSwatchRight();
+
+  const colors = () =>
+    [...document.querySelectorAll(".annotation-color-presets button")].map(
+      (item) => item.getAttribute("aria-label"),
+    );
+  expect(colors().slice(0, 2)).toEqual(["橙色", "红色"]);
+  expect(button("红色").getAttribute("aria-pressed")).toBe("true");
+  expect(document.activeElement).toBe(button("红色"));
+  expect(editor.current!.history()).toBe(history);
+  expect(currentAnnotations(history)).toEqual([mark]);
+  expect(onPreferencesChange).toHaveBeenCalledExactlyOnceWith({
+    paletteOrder: [1, 0, 2, 3, 4, 5, 6, 7],
+  });
+
+  await act(async () =>
+    button("红色").dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  await act(async () => trigger.click());
+  expect(colors().slice(0, 2)).toEqual(["橙色", "红色"]);
+  const reset = document.querySelector<HTMLButtonElement>(
+    ".annotation-color-reset",
+  )!;
+  expect(reset.textContent).toBe("恢复默认色板");
+  await act(async () => reset.click());
+  expect(colors().slice(0, 2)).toEqual(["红色", "橙色"]);
+  expect(onPreferencesChange).toHaveBeenLastCalledWith({
+    paletteOrder: [0, 1, 2, 3, 4, 5, 6, 7],
+  });
+  expect(editor.current!.history()).toBe(history);
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "commit_annotations",
+    expect.anything(),
+  );
+});
+
+it("reorders the shared palette from a text draft without committing or recoloring it", async () => {
+  const onPreferencesChange = vi.fn();
+  await render([], {
+    onPreferencesChange,
+    preferences: {
+      ...DEFAULT_ANNOTATION_PREFERENCES,
+      textAppearance: { background: "#ed3434" },
+    },
+  });
+  await act(async () => button("文字").click());
+  await pointer("pointerdown", 30, 20);
+  await text("未提交文字");
+  const textarea = host.querySelector("textarea")!;
+  const history = editor.current!.history();
+  await act(async () => button("文字背景颜色").click());
+  await moveRedSwatchRight();
+  expect(onPreferencesChange).toHaveBeenCalledExactlyOnceWith({
+    paletteOrder: [1, 0, 2, 3, 4, 5, 6, 7],
+  });
+  expect(host.querySelector("textarea")).toBe(textarea);
+  expect(textarea.value).toBe("未提交文字");
+  expect(textarea.style.background).toBe("rgb(237, 52, 52)");
+  expect(editor.current!.history()).toBe(history);
+  expect(currentAnnotations(history)).toHaveLength(0);
+});
+
 it("edits text appearance on an existing annotation and exports independently of text defaults", async () => {
   const original: Annotation = {
     ...rectangle,

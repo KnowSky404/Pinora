@@ -588,6 +588,13 @@ export const AnnotationEditor = forwardRef<
       setBlockSize(annotation.blockSize);
     }
   };
+  const updatePreferences = (patch: AnnotationPreferencePatch) => {
+    setPreferenceState((current) => ({
+      ...current,
+      value: { ...current.value, ...patch },
+    }));
+    onPreferencesChange?.(patch);
+  };
   const updateStyle = (
     update: Partial<Annotation>,
     preference?: AnnotationPreferencePatch,
@@ -643,13 +650,7 @@ export const AnnotationEditor = forwardRef<
       draft.current = polyline.current;
       schedulePaint();
     }
-    if (preference) {
-      setPreferenceState((current) => ({
-        ...current,
-        value: { ...current.value, ...preference },
-      }));
-      onPreferencesChange?.(preference);
-    }
+    if (preference) updatePreferences(preference);
     if (styleOnFocus.current) {
       if (update.fontSize !== undefined)
         styleOnFocus.current.fontSize = update.fontSize;
@@ -1414,6 +1415,9 @@ export const AnnotationEditor = forwardRef<
             disabled={busy}
             nativeColorPicker
             onPick={chooseSubtool}
+            onPaletteOrderChange={(paletteOrder) =>
+              updatePreferences({ paletteOrder })
+            }
             onStyleChange={(update, preference) => {
               if (update.magnification !== undefined)
                 setMagnification(update.magnification);

@@ -93,6 +93,8 @@ export function AnnotationStyleControls({
   disabled,
   nativeColorPicker = false,
   colorPickerBounds,
+  paletteOrder,
+  onPaletteOrderChange,
   eraser = false,
   showLineStyle = menu === "shape",
   showLineWidth = true,
@@ -112,6 +114,8 @@ export function AnnotationStyleControls({
   disabled: boolean;
   nativeColorPicker?: boolean;
   colorPickerBounds?: ColorPickerBounds;
+  paletteOrder?: number[];
+  onPaletteOrderChange?: (order: number[]) => void;
   eraser?: boolean;
   showLineStyle?: boolean;
   showLineWidth?: boolean;
@@ -125,6 +129,7 @@ export function AnnotationStyleControls({
   const step = menu === "step";
   const redact = menu === "redact";
   const { background, outline } = textAppearance;
+  const palette = { paletteOrder, onPaletteOrderChange };
   const changeTextAppearance = (value: TextAppearance) =>
     onChange({ textAppearance: value }, { textAppearance: value });
   const colorLabel = redact ? "选区轮廓颜色" : "标注颜色";
@@ -165,6 +170,7 @@ export function AnnotationStyleControls({
           disabled={disabled}
           nativeColorPicker={nativeColorPicker}
           bounds={colorPickerBounds}
+          {...palette}
           onChange={changeColor}
         />
       )}
@@ -289,6 +295,7 @@ export function AnnotationStyleControls({
               nativeColorPicker={nativeColorPicker}
               withinTextAppearance
               bounds={colorPickerBounds}
+              {...palette}
               onChange={(value) =>
                 changeTextAppearance({ ...textAppearance, background: value })
               }
@@ -315,6 +322,7 @@ export function AnnotationStyleControls({
                 nativeColorPicker={nativeColorPicker}
                 withinTextAppearance
                 bounds={colorPickerBounds}
+                {...palette}
                 onChange={(value) =>
                   changeTextAppearance({
                     ...textAppearance,
