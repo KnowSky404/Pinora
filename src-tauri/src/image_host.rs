@@ -191,7 +191,7 @@ mod native {
         } else if !window.label().starts_with("pin-") {
             return Err("无效的截图窗口。".into());
         }
-        Ok(())
+        image_window::require_open_pin(window)
     }
 
     pub(super) fn upload(

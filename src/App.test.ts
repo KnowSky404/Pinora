@@ -30,8 +30,11 @@ const capture = { displayId: 0, width: 1, height: 1, pngBase64: "first" };
 let container: HTMLDivElement;
 let root: Root;
 
-function button(text: string): HTMLButtonElement {
-  const found = [...container.querySelectorAll("button")].find((item) =>
+function button(
+  text: string,
+  within: ParentNode = container,
+): HTMLButtonElement {
+  const found = [...within.querySelectorAll("button")].find((item) =>
     (item.getAttribute("aria-label") ?? item.textContent)?.includes(text),
   );
   if (!found) throw new Error(`Button not found: ${text}`);
@@ -708,7 +711,8 @@ it("discards a completed model test after the form was replaced", async () => {
   }
   await act(async () => button("测试模型").click());
   expect(container.textContent).toContain("正在测试模型");
-  await act(async () => button("关闭").click());
+  const dialog = container.querySelector<HTMLDialogElement>("dialog[open]")!;
+  await act(async () => button("关闭", dialog).click());
   expect(container.querySelector("dialog")).toBeNull();
   await act(async () => button("截图").click());
   await act(async () => button("远程服务").click());
@@ -3193,5 +3197,27 @@ it("opens the native image picker and recovers pins without the tray", async () 
   expect(desktop.invoke).toHaveBeenCalledWith("pin_image_file");
   await act(async () => button("恢复贴图").click());
   expect(desktop.invoke).toHaveBeenCalledWith("restore_pins");
+  expect(desktop.invoke).not.toHaveBeenCalledWith("restore_pins", {
+    recentlyClosed: true,
+  });
   expect(container.textContent).toContain("已恢复 2 张贴图。");
 });
+
+it.each([
+  [1, "已恢复最近关闭的贴图。"],
+  [0, "没有最近关闭的贴图可恢复。"],
+])(
+  "reports %i recovered pins from the recently closed action",
+  async (count, message) => {
+    desktop.invoke.mockImplementation((command: string) =>
+      Promise.resolve(command === "restore_pins" ? count : undefined),
+    );
+    await act(async () => root.render(createElement(App)));
+    await act(async () => button("恢复最近关闭的贴图").click());
+    expect(desktop.invoke).toHaveBeenCalledWith("restore_pins", {
+      recentlyClosed: true,
+    });
+    expect(desktop.invoke).not.toHaveBeenCalledWith("restore_pins");
+    expect(container.textContent).toContain(message);
+  },
+);

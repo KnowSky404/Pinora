@@ -779,6 +779,23 @@ export function App() {
             </button>
             <button
               disabled={!desktop || busy}
+              onClick={() =>
+                void run(async () => {
+                  const count = await invoke<number>("restore_pins", {
+                    recentlyClosed: true,
+                  });
+                  setMessage(
+                    count
+                      ? "已恢复最近关闭的贴图。"
+                      : "没有最近关闭的贴图可恢复。",
+                  );
+                })
+              }
+            >
+              恢复最近关闭的贴图
+            </button>
+            <button
+              disabled={!desktop || busy}
               onClick={() => setWhiteboardOpen(true)}
             >
               新建白板
