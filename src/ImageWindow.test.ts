@@ -330,6 +330,181 @@ it("plays finite GIF loops, acknowledges frames and freezes the selected frame i
   }
 });
 
+it("copies and saves the displayed paused GIF frame without freezing the animation", async () => {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const layout = { ...gifLayout, panel: [0, 140, 360, 30] };
+  const saves = [false, true];
+  native.invoke.mockImplementation(
+    async (command: string, args?: { animation: GifRequest }) => {
+      if (command === "image_init")
+        return {
+          ...image,
+          layout,
+          gifAnimation: { frameCount: 2, repeat: null, firstDelayMs: 60000 },
+        };
+      if (args?.animation?.type === "frame")
+        return gifResponse(args.animation.index, 17);
+      if (command === "save_preview") return saves.shift();
+      if (command === "quick_save_preview") return "saved-frame.png";
+    },
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const poster = container.querySelector("img")!;
+  await act(async () => poster.dispatchEvent(new Event("load")));
+  const pin = container.querySelector(".image-window")!;
+  expect(container.querySelector('[aria-label="输出当前帧"]')).toBeNull();
+  expect(
+    (await pinMagnifierKey(pin, "s", { ctrlKey: true })).defaultPrevented,
+  ).toBe(false);
+
+  await act(async () => button("暂停播放").click());
+  const copyShortcut = await pinMagnifierKey(pin, "c", { ctrlKey: true });
+  expect(copyShortcut.defaultPrevented).toBe(true);
+  expect(native.invoke).toHaveBeenCalledWith("copy_preview", {
+    imageId: "1",
+    gifFrameIndex: 0,
+  });
+  expect(container.textContent).toContain("已复制当前帧。");
+
+  await act(async () => button("下一帧").click());
+  await act(async () => button("输出当前帧").click());
+  expect(button("输出当前帧").getAttribute("aria-expanded")).toBe("true");
+  expect(container.querySelector('[aria-label="当前帧输出"]')).not.toBeNull();
+  expect(container.querySelector(".pin-animation-position")?.textContent).toBe(
+    "2 / 2",
+  );
+  expect(
+    container.querySelector(".pin-animation-frame")?.getAttribute("src"),
+  ).toBe("data:image/png;base64,second-frame");
+  const saveArgs = {
+    imageId: "1",
+    gifFrameIndex: 1,
+    timestamp: expect.any(String),
+  };
+
+  await act(async () => button("保存当前帧").click());
+  expect(native.invoke).toHaveBeenCalledWith("save_preview", saveArgs);
+  expect(container.textContent).not.toContain("已保存当前帧。");
+  expect(button("输出当前帧").getAttribute("aria-expanded")).toBe("true");
+
+  expect(
+    (await pinMagnifierKey(pin, "s", { metaKey: true })).defaultPrevented,
+  ).toBe(true);
+  expect(native.invoke).toHaveBeenLastCalledWith("save_preview", saveArgs);
+  expect(container.textContent).toContain("已保存当前帧。");
+
+  expect(
+    (await pinMagnifierKey(pin, "S", { metaKey: true, shiftKey: true }))
+      .defaultPrevented,
+  ).toBe(true);
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "quick_save_preview",
+    saveArgs,
+  );
+  expect(container.textContent).toContain("saved-frame.png");
+  await act(async () => button("快速保存当前帧").click());
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "quick_save_preview",
+    saveArgs,
+  );
+
+  await act(async () => button("复制当前帧").click());
+  expect(native.invoke).toHaveBeenLastCalledWith("copy_preview", {
+    imageId: "1",
+    gifFrameIndex: 1,
+  });
+  expect(button("播放 GIF")).not.toBeNull();
+  expect(button("固定当前帧")).not.toBeNull();
+  expect(container.querySelector("canvas")).toBeNull();
+  expect(container.querySelector(".image-content > img")).toBe(poster);
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "transform_pin"),
+  ).toEqual([
+    ["transform_pin", { imageId: "1", animation: { type: "frame", index: 1 } }],
+    ["transform_pin", { imageId: "1", animation: { type: "ack", token: 17 } }],
+  ]);
+});
+
+it("waits for paused GIF frame requests and acknowledgements before allowing output", async () => {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  let finishAck!: () => void;
+  const pendingAck = new Promise<void>((resolve) => {
+    finishAck = resolve;
+  });
+  native.invoke.mockImplementation(
+    async (command: string, args?: { animation: GifRequest }) => {
+      if (command === "image_init")
+        return {
+          ...image,
+          layout: gifLayout,
+          gifAnimation: { frameCount: 3, repeat: null, firstDelayMs: 60000 },
+        };
+      if (args?.animation?.type === "frame")
+        return gifResponse(args.animation.index, args.animation.index);
+      if (args?.animation?.type === "ack" && args.animation.token === 1)
+        return pendingAck;
+    },
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await act(async () =>
+    container.querySelector("img")!.dispatchEvent(new Event("load")),
+  );
+  await act(async () => button("暂停播放").click());
+  await act(async () => button("输出当前帧").click());
+  const pin = container.querySelector(".image-window")!;
+  await pinMagnifierKey(pin, "2");
+  expect(container.querySelector(".pin-animation-position")?.textContent).toBe(
+    "2 / 3",
+  );
+  expect(button("复制当前帧").getAttribute("aria-disabled")).toBe("true");
+  await pinMagnifierKey(pin, "2");
+  await act(async () => button("复制当前帧").click());
+  expect(
+    (await pinMagnifierKey(pin, "c", { ctrlKey: true })).defaultPrevented,
+  ).toBe(false);
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "copy_preview",
+    expect.anything(),
+  );
+
+  await act(async () => finishAck());
+  expect(container.querySelector(".pin-animation-position")?.textContent).toBe(
+    "3 / 3",
+  );
+  const ignoredKeys: KeyboardEventInit[] = [
+    { ctrlKey: true, shiftKey: true },
+    { ctrlKey: true, metaKey: true },
+    { ctrlKey: true, altKey: true },
+    { ctrlKey: true, isComposing: true },
+    { ctrlKey: true, repeat: true },
+  ];
+  for (const keys of ignoredKeys)
+    expect((await pinMagnifierKey(pin, "c", keys)).defaultPrevented).toBe(
+      false,
+    );
+  expect(
+    (
+      await pinMagnifierKey(container.querySelector("select")!, "c", {
+        ctrlKey: true,
+      })
+    ).defaultPrevented,
+  ).toBe(false);
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "copy_preview",
+    expect.anything(),
+  );
+  const accepted = await pinMagnifierKey(pin, "c", { metaKey: true });
+  expect(accepted.defaultPrevented).toBe(true);
+  expect(native.invoke).toHaveBeenLastCalledWith("copy_preview", {
+    imageId: "1",
+    gifFrameIndex: 2,
+  });
+});
+
 it("acks a stale GIF frame after pausing and reconciles static init after a lost freeze reply", async () => {
   vi.useFakeTimers();
   vi.spyOn(document, "hidden", "get").mockReturnValue(false);
