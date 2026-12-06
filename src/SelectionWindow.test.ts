@@ -9,7 +9,7 @@ const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => native);
 vi.mock("@tauri-apps/api/event", () => native);
 
-it("changes the visible grid without moving the original-pixel sample or changing clipboard output", async () => {
+it("uses frozen source pixels for the magnifier and exact geometry inputs", async () => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     value: true,
     configurable: true,
@@ -206,10 +206,51 @@ it("changes the visible grid without moving the original-pixel sample or changin
     expect(container.querySelector(".selection-status")?.textContent).toBe(
       "选区 -20, 0 pt；输出 4 × 2 px",
     );
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      showModal: {
+        configurable: true,
+        value: function (this: HTMLDialogElement) {
+          this.open = true;
+        },
+      },
+      close: {
+        configurable: true,
+        value: function (this: HTMLDialogElement) {
+          this.open = false;
+        },
+      },
+    });
+    await key("d");
+    const dialog = container.querySelector<HTMLDialogElement>("dialog[open]")!;
+    const sizeUnit = dialog.querySelector<HTMLSelectElement>(
+      'select[name="sizeUnit"]',
+    )!;
+    expect(sizeUnit.value).toBe("logical");
+    await act(async () => {
+      sizeUnit.value = "px";
+      sizeUnit.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      for (const [name, value] of [
+        ["width", "6"],
+        ["height", "4"],
+      ]) {
+        const size = dialog.querySelector<HTMLInputElement>(
+          `input[name="${name}"]`,
+        )!;
+        size.value = value;
+        size.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    });
+    expect(container.querySelector("dialog")).toBeNull();
+    expect(container.querySelector(".selection-status")?.textContent).toBe(
+      "选区 -20, 0 pt；输出 6 × 4 px",
+    );
     await key("Enter");
     expect(native.invoke).toHaveBeenCalledWith("selection_finish", {
       sessionId: 23,
-      selection: { start: { x: -20, y: 0 }, end: { x: -18, y: 1 } },
+      selection: { start: { x: -20, y: 0 }, end: { x: -17, y: 2 } },
       failed: false,
     });
   } finally {
@@ -218,6 +259,8 @@ it("changes the visible grid without moving the original-pixel sample or changin
     originalWidth.mockRestore();
     originalHeight.mockRestore();
     context.mockRestore();
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
   }
 });
 
