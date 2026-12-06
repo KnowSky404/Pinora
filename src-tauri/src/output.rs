@@ -537,17 +537,20 @@ pub async fn quick_save_preview(
                 .download_dir()
                 .map_err(|error| format!("无法找到下载文件夹：{error}"))
         };
-        let directory = match options.directory_pattern.as_deref() {
-            Some(pattern) => Some(
-                pattern_save_directory(pattern, |name| std::env::var_os(name), download_dir)
-                    .map_err(|error| format!("快速保存失败：{error}"))?,
-            ),
-            None => options.directory,
-        };
+        let resolved_pattern;
         let downloads;
-        let destination = match directory.as_deref() {
-            Some(directory) => QuickSaveDirectory::Configured(directory),
-            None => {
+        let destination = match (
+            options.directory_pattern.as_deref(),
+            options.directory.as_deref(),
+        ) {
+            (Some(pattern), _) => {
+                resolved_pattern =
+                    pattern_save_directory(pattern, |name| std::env::var_os(name), download_dir)
+                        .map_err(|error| format!("快速保存失败：{error}"))?;
+                QuickSaveDirectory::ResolvedPattern(&resolved_pattern)
+            }
+            (None, Some(directory)) => QuickSaveDirectory::Configured(directory),
+            (None, None) => {
                 downloads = download_dir()?;
                 QuickSaveDirectory::Downloads(&downloads)
             }

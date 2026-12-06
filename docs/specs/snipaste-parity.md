@@ -49,7 +49,7 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 
 以上状态对应本轮代码。Windows 与 macOS 的系统剪贴板、拖放、窗口穿透、Retina 像素、显示器切换和权限行为仍按下文设备矩阵验证。
 
-回退可撤销本轮提交。回退到尚不支持笔宽预设的版本前，可移除已配置的全部预设，待偏好保存后降级。回退到旧版本前，在当前版本清空旧版尚未支持的快速保存目录或文件名模板并保存，使旧版可读取配置。旧版缺少某项导出样式时，先恢复该项默认值并保存。圆角默认半径为 0，边框默认宽度为 0、颜色为 `#ffffff`，阴影默认宽度为 0、颜色为 `#000000`、不透明度为 50%，纯色背景默认关闭。已保存的图片留在原保存位置。降级到尚不支持调色板排序的版本前，在贴图编辑器使用「恢复默认色板」并等待偏好保存。也可恢复升级前的标注偏好备份。若旧版无法读取按工具记忆的颜色，退出应用并备份 `annotation-preferences.json`，删除其中的 `shapeColors` 字段即可重新使用原共享颜色。旧版本无法解析新形状保存的标注偏好时，可先保存现有 `annotation-preferences.json` 副本，再恢复升级前的偏好文件。延时、上次区域和贴图窗口状态仅在当前进程内保留。
+回退可撤销本轮提交。回退到尚不支持笔宽预设的版本前，可移除已配置的全部预设，待偏好保存后降级。回退到旧版本前，在当前版本清空旧版尚未支持的快速保存目录、快速保存路径模板或文件名模板并保存，使旧版可读取配置。旧版缺少某项导出样式时，先恢复该项默认值并保存。圆角默认半径为 0，边框默认宽度为 0、颜色为 `#ffffff`，阴影默认宽度为 0、颜色为 `#000000`、不透明度为 50%，纯色背景默认关闭。已保存的图片留在原保存位置。降级到尚不支持调色板排序的版本前，在贴图编辑器使用「恢复默认色板」并等待偏好保存。也可恢复升级前的标注偏好备份。若旧版无法读取按工具记忆的颜色，退出应用并备份 `annotation-preferences.json`，删除其中的 `shapeColors` 字段即可重新使用原共享颜色。旧版本无法解析新形状保存的标注偏好时，可先保存现有 `annotation-preferences.json` 副本，再恢复升级前的偏好文件。延时、上次区域和贴图窗口状态仅在当前进程内保留。
 
 ## 功能契约
 
@@ -94,7 +94,7 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 - 选中矩形、圆角矩形或椭圆也可输入 -180° 到 180° 的整数角度。轮廓绕形状中心旋转，保留线宽、线型及颜色。点选依据旋转后的轮廓，拖动同时受轮廓和原始控制点的画布边界约束。图形角度参与撤销与合成输出。把已选图形改为不支持旋转的形状时恢复 0°，撤销可恢复之前的形状与角度。 [Pinora #54](https://github.com/KnowSky404/Pinora/pull/54) · [Snipaste 矩形和椭圆旋转](https://github.com/Snipaste/feedback/wiki/Changelog#v21) · [Snipaste 专业版可旋转形状](https://github.com/Snipaste/feedback/wiki/PRO#snipaste-2-pro-vs-free-version)
 - 立即复制、保存、贴图、快速保存、自动保存及识别应使用调用者当前的合成结果。自动保存由独立设置控制。重名处理和部分写入失败走文件输出策略。OCR 结果选择复制后，完成截图时继续保护用户刚复制的文字。
 - 「快速保存目录」接受并按字面使用绝对路径，保留空格和 Unicode 字符。清空并保存后，可使用系统下载目录下的 `Pinora`。配置无法载入、目标目录不存在或不可写时，快速保存会提示原因。 [Pinora #46](https://github.com/KnowSky404/Pinora/pull/46) · [Snipaste 可编辑的快速保存目录](https://github.com/Snipaste/feedback/wiki/Changelog#v173)
-- 「快速保存路径模板」可选填，填写后优先用于主动快速保存。相对路径以系统下载文件夹为基准。`%VAR%`、`$VAR` 和 `${VAR}` 在保存截图时从应用进程的环境变量中展开一次，`%%` 和 `$$` 保留为字面符号。支持空格和 Unicode。变量缺失、值为空或目标目录失效时提示并保留当前图像。目标目录须已存在。清空模板并保存后，使用「快速保存目录」或默认的「下载/Pinora」。 [Snipaste 相对路径](https://github.com/Snipaste/feedback/wiki/Changelog#v186) · [Snipaste 环境变量](https://github.com/Snipaste/feedback/wiki/Changelog#v112)
+- 「快速保存路径模板」可选填，填写后优先用于主动快速保存。相对路径以系统下载文件夹为基准。`%VAR%`、`$VAR` 和 `${VAR}` 在保存截图时从应用进程的环境变量中展开一次，`%%` 和 `$$` 保留为字面符号。支持空格和 Unicode。带括号或空格的变量名可用 `%...%` 或 `${...}`。变量缺失、值为空或目标目录失效时提示并保留当前图像。目标目录须已存在。清空模板并保存后，使用「快速保存目录」或默认的「下载/Pinora」。 [Snipaste 相对路径](https://github.com/Snipaste/feedback/wiki/Changelog#v186) · [Snipaste 环境变量](https://github.com/Snipaste/feedback/wiki/Changelog#v112)
 - 「输出」设置的文件名模板同时用于快速保存与另存为，支持 `$yyyy-MM-dd$` 等日期时间格式、从 `001` 开始的 `$seq$`，以及用 `$$` 写入字面的美元符号。扩展名由图片格式决定。另存为给出可修改的建议名，序列以 `001` 开始。快速保存根据目标目录中的现有文件选择可用序号，并以原子方式创建新文件。模板中没有 `$seq$` 时，遇到重名依次追加 `-1`、`-2` 等编号。清空并保存恢复原有时间命名。窗口标题占位符和相对子目录待对齐。 [Pinora #47](https://github.com/KnowSky404/Pinora/pull/47) · [Snipaste 命名规则](https://github.com/Snipaste/feedback/wiki/Changelog#v19) · [另存为文件名](https://github.com/Snipaste/feedback/wiki/Changelog#v191) · [日期格式示例](https://github.com/Snipaste/feedback/issues/98)
 - 「输出」设置的导出圆角只作用于保存与快速保存的图片文件。半径按源图像素指定，范围为 0 到 8192，默认 0 表示直角。实际半径上限为图片较短边的一半。圆角遮罩保留 PNG 和无损 WebP 的透明度，JPEG 按白底合成。设置页以示例图演示半径，文件根据实际图像尺寸计算遮罩。实时截图圆角、剪贴板圆角及其他导出样式留待后续对齐。 [Pinora #48](https://github.com/KnowSky404/Pinora/pull/48) · [Snipaste 专业版功能表](https://github.com/Snipaste/feedback/wiki/PRO#snipaste-2-pro-vs-free-version) · [Snipaste v2.8.6 更新记录](https://github.com/Snipaste/feedback/wiki/Changelog#v286)
 - 「输出」设置的导出边框用于保存和快速保存当前合成图像。边框宽度为 0 到 1024 像素，默认宽度 0 表示关闭，颜色接受 `#RRGGBB`。边框向图像外侧扩展，文件宽和高各增加两倍边框宽度。内层保留合成图像，与圆角组合时边框沿圆角轮廓绘制。PNG 和无损 WebP 保留透明度，JPEG 按白底合成。实时截图与剪贴板边框仍待对齐。 [Pinora #49](https://github.com/KnowSky404/Pinora/pull/49) · [Snipaste v2.5 更新记录](https://github.com/Snipaste/feedback/wiki/Changelog#v25) · [Snipaste 边框需求](https://github.com/Snipaste/feedback/issues/197)
@@ -149,7 +149,7 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 - 文字旋转验证正负角度、直角与斜角、多行与文字样式、命中轮廓及边缘移动、再次编辑与撤销重做。比较确认后的画布预览与 PNG 像素，关闭旋转时回归旧渲染和旧文档。
 - 图形旋转验收覆盖三种轮廓、各角度和线型、边界点选、拖到图像各边、切换形状和撤销归零。比较画布与合成 PNG 并验证旧文档的 0° 默认值。
 - 快速保存覆盖旧配置、带空格和 Unicode 的自选目录、清空恢复默认、目录失效和配置无法载入。验证失败时各目标目录中文件的完整性和重名处理。
-- 快速保存路径模板验收覆盖原绝对目录的字面字符、相对路径基础目录、包含变量的绝对和相对路径、Unicode、未知及空变量、字面转义、目标目录缺失、链接和重名。验证清空模板后恢复原目录，写入前的错误可留在当前贴图或截图重试。
+- 快速保存路径模板验收覆盖原绝对目录的字面字符、相对路径基础目录、包含变量的绝对和相对路径、Unicode、未知及空变量、字面转义、目标目录缺失、链接和重名。验证清空模板后恢复原目录，配置超出可读取大小时保留已保存设置。写入失败时可留在当前贴图或截图重试。
 - 文件名模板覆盖旧配置、日期和序列展开、各格式扩展名、非法模板的保存失败、清空恢复默认，以及快速保存重名时的原子分配。
 - 导出圆角覆盖旧配置、零半径、窄图的半径上限、源图已有透明度、PNG/WebP 的透明角以及 JPEG 的白底。分别回归保存、快速保存、普通截图及剪贴板。
 - 导出边框验证旧配置、默认关闭、尺寸扩展、边框颜色、与圆角一起使用、半透明内层、各格式输出和超限失败。
