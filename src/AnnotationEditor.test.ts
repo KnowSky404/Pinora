@@ -9,6 +9,7 @@ import {
   currentAnnotations,
   DEFAULT_ANNOTATION_PREFERENCES,
   MAX_ANNOTATIONS,
+  MAX_STEP_NUMBER,
   type Annotation,
   type AnnotationPreferencePatch,
   type AnnotationPreferences,
@@ -104,6 +105,23 @@ const setStepFontStyle = (value: string) =>
     select.value = value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
   });
+const stepSeries = () =>
+  settings.querySelector<HTMLSelectElement>('[aria-label="步骤编号序列"]')!;
+const createStepSeries = () =>
+  settings.querySelector<HTMLButtonElement>(
+    "[data-annotation-step-series] button",
+  )!;
+const setStepSeries = (id: number) =>
+  act(async () => {
+    const select = stepSeries();
+    select.focus();
+    select.value = String(id);
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+const placeStep = async (x: number, y = 40) => {
+  await pointer("pointerdown", x, y);
+  await pointer("pointerup", x, y);
+};
 const render = async (
   operations: Annotation[] = [],
   options: {
@@ -1906,6 +1924,161 @@ it("activates the default step menu on click and preserves numbering through und
       },
     }),
   );
+});
+
+it("numbers each live step series independently and preserves series through undo, redo, and commit", async () => {
+  const onPreferencesChange = vi.fn();
+  await render([], {
+    preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, stepAutoText: false },
+    onPreferencesChange,
+  });
+  await act(async () => button("步骤标记").click());
+  await placeStep(30);
+  await placeStep(70);
+  const historyBeforeSwitch = editor.current!.history();
+  native.invoke.mockClear();
+  await act(async () => createStepSeries().click());
+  expect(stepSeries().value).toBe("2");
+  expect(editor.current!.history()).toBe(historyBeforeSwitch);
+  expect(onPreferencesChange).not.toHaveBeenCalled();
+  expect(native.invoke).not.toHaveBeenCalled();
+  const operations = () => currentAnnotations(editor.current!.history());
+  const numbering = () =>
+    operations().map(({ stepSeries, stepNumber }) => [stepSeries, stepNumber]);
+  await placeStep(110);
+  await setStepSeries(1);
+  await placeStep(150);
+  expect(numbering()).toEqual([
+    [undefined, 1],
+    [undefined, 2],
+    [2, 1],
+    [undefined, 3],
+  ]);
+  await act(async () => button("撤销标注").click());
+  await act(async () => button("撤销标注").click());
+  expect([...stepSeries().options].map(({ value }) => value)).toEqual(["1"]);
+  await act(async () => button("重做标注").click());
+  await act(async () => button("重做标注").click());
+  expect(numbering()).toEqual([
+    [undefined, 1],
+    [undefined, 2],
+    [2, 1],
+    [undefined, 3],
+  ]);
+  await act(async () => button("撤销标注").click());
+  await setStepSeries(2);
+  await act(async () => button("撤销标注").click());
+  expect(stepSeries().value).toBe("2");
+  await placeStep(160);
+  expect(numbering()).toEqual([
+    [undefined, 1],
+    [undefined, 2],
+    [2, 1],
+  ]);
+  expect(button("重做标注").disabled).toBe(true);
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "commit_annotations",
+    expect.objectContaining({ document: { operations: operations() } }),
+  );
+  const document = native.invoke.mock.lastCall?.[1]?.document;
+  expect(JSON.parse(JSON.stringify(document)).operations[0]).not.toHaveProperty(
+    "stepSeries",
+  );
+});
+
+it("changes the series for the next marker without committing or reassigning an open step description", async () => {
+  await render();
+  await act(async () => button("步骤标记").click());
+  await act(async () => createStepSeries().click());
+  await placeStep(30, 30);
+  const draft = host.querySelector("textarea")!;
+  expect(document.activeElement).toBe(draft);
+  await text("第二组");
+  const mouseDown = new MouseEvent("mousedown", {
+    button: 0,
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => {
+    const create = createStepSeries();
+    create.dispatchEvent(mouseDown);
+    create.click();
+  });
+  expect(mouseDown.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(draft);
+  expect(stepSeries().value).toBe("3");
+  await act(async () => {
+    const create = createStepSeries();
+    create.focus();
+    create.click();
+  });
+  expect(stepSeries().value).toBe("4");
+  expect(host.querySelector("textarea")).toBe(draft);
+  expect(draft.value).toBe("第二组");
+  expect(currentAnnotations(editor.current!.history())).toEqual([]);
+  await placeStep(90, 75);
+  await text("第四组");
+  await confirmText();
+  expect(currentAnnotations(editor.current!.history())).toMatchObject([
+    { stepNumber: 1, stepSeries: 2, text: "第二组" },
+    { stepNumber: 1, stepSeries: 4, text: "第四组" },
+  ]);
+});
+
+it("restores sparse series from saved markers and applies the number limit per series", async () => {
+  const maxStep = {
+    ...rectangle,
+    tool: "step",
+    stepStyle: "arabic",
+    stepNumber: MAX_STEP_NUMBER,
+  } as const;
+  await render([maxStep, { ...maxStep, stepSeries: 7, stepNumber: 2 }], {
+    preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, stepAutoText: false },
+  });
+  await act(async () => button("步骤标记").click());
+  expect(stepSeries().value).toBe("1");
+  expect([...stepSeries().options].map(({ value }) => value)).toEqual([
+    "1",
+    "7",
+  ]);
+  await placeStep(100);
+  expect(settings.textContent).toContain(`步骤编号最多可到 ${MAX_STEP_NUMBER}`);
+  await setStepSeries(7);
+  await placeStep(120);
+  await act(async () => createStepSeries().click());
+  expect(stepSeries().value).toBe("2");
+  expect([...stepSeries().options].map(({ value }) => value)).toEqual([
+    "1",
+    "2",
+    "7",
+  ]);
+  await placeStep(160);
+  expect(currentAnnotations(editor.current!.history()).slice(2)).toMatchObject([
+    { stepNumber: 3, stepSeries: 7 },
+    { stepNumber: 1, stepSeries: 2 },
+  ]);
+});
+
+it("disables new step series after all 100 IDs are in use", async () => {
+  const operations = Array.from(
+    { length: MAX_ANNOTATIONS },
+    (_, index): Annotation => ({
+      ...rectangle,
+      tool: "step",
+      stepNumber: 1,
+      stepSeries: index === 0 ? undefined : index + 1,
+      stepStyle: "arabic",
+    }),
+  );
+  await render(operations, {
+    preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, defaultMenu: "step" },
+  });
+  expect(stepSeries().options).toHaveLength(MAX_ANNOTATIONS);
+  expect(createStepSeries().disabled).toBe(true);
+  await setStepSeries(100);
+  expect(stepSeries().value).toBe("100");
+  expect(currentAnnotations(editor.current!.history())).toEqual(operations);
 });
 
 it("places an uncircled step using the measured ink on both sides", async () => {
