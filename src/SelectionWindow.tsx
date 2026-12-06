@@ -178,12 +178,15 @@ export function SelectionWindow() {
   );
 }
 
+function sameNumberList(left: number[], right: number[]) {
+  return (
+    left.length === right.length &&
+    left.every((value, index) => value === right[index])
+  );
+}
+
 function samePaletteOrder(left?: number[], right?: number[]) {
-  if (left && right)
-    return (
-      left.length === right.length &&
-      left.every((value, index) => value === right[index])
-    );
+  if (left && right) return sameNumberList(left, right);
   return (left ?? right)?.every((value, index) => value === index) ?? true;
 }
 
@@ -316,7 +319,12 @@ function SelectionSession({
               annotationUpdates.current.paletteOrder,
               initialPreferences.paletteOrder,
             )
-          : annotationUpdates.current[field] !== initialPreferences[field];
+          : field === "penWidths"
+            ? !sameNumberList(
+                annotationUpdates.current.penWidths ?? [],
+                initialPreferences.penWidths ?? [],
+              )
+            : annotationUpdates.current[field] !== initialPreferences[field];
       return changed ? [{ [field]: annotationUpdates.current[field] }] : [];
     });
     void invoke("selection_finish", {

@@ -828,6 +828,92 @@ it("retains sibling ink defaults and falls back to the legacy color after switch
   expect(operations()[1]).toMatchObject({ tool: "line", color: "#225544" });
 });
 
+const penWidthSlot = (index: number, width: number) =>
+  button(`画笔 ${index}，${width} 像素`);
+
+it("edits width presets without changing the selected vector and applies a different preset through undo", async () => {
+  const onPreferencesChange = vi.fn();
+  await render([rectangle], {
+    preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, penWidths: [3, 9] },
+    onPreferencesChange,
+  });
+  await pointer("dblclick", 20, 20);
+  const originalHistory = editor.current!.history();
+  await act(async () => penWidthSlot(1, 3).click());
+  expect(editor.current!.history()).toBe(originalHistory);
+  expect(onPreferencesChange).not.toHaveBeenCalled();
+
+  await act(async () => {
+    const slot = penWidthSlot(1, 3);
+    slot.focus();
+    slot.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowUp",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(document.activeElement).toBe(penWidthSlot(1, 4));
+  await act(async () =>
+    penWidthSlot(2, 9).dispatchEvent(
+      new WheelEvent("wheel", { deltaY: -1, bubbles: true, cancelable: true }),
+    ),
+  );
+  expect(onPreferencesChange.mock.calls.map(([patch]) => patch)).toEqual([
+    { penWidths: [4, 9] },
+    { penWidths: [4, 10] },
+  ]);
+  expect(editor.current!.history()).toBe(originalHistory);
+  expect(currentAnnotations(originalHistory)).toEqual([rectangle]);
+
+  await act(async () => penWidthSlot(2, 10).click());
+  const updatedHistory = editor.current!.history();
+  expect(updatedHistory.position).toBe(originalHistory.position + 1);
+  expect(currentAnnotations(updatedHistory)).toEqual([
+    { ...rectangle, lineWidth: 10 },
+  ]);
+  expect(onPreferencesChange).toHaveBeenLastCalledWith({ lineWidth: 10 });
+  await act(async () => penWidthSlot(2, 10).click());
+  expect(onPreferencesChange).toHaveBeenCalledTimes(3);
+  expect(editor.current!.history()).toBe(updatedHistory);
+  await act(async () => button("撤销标注").click());
+  expect(currentAnnotations(editor.current!.history())).toEqual([rectangle]);
+  expect(penWidthSlot(1, 4)).not.toBeNull();
+  expect(penWidthSlot(2, 10)).not.toBeNull();
+});
+
+it("applies presets to a freehand highlighter without changing the shared default width", async () => {
+  const onPreferencesChange = vi.fn();
+  await render([], {
+    preferences: {
+      ...DEFAULT_ANNOTATION_PREFERENCES,
+      lineWidth: 7,
+      penWidths: [12, 24],
+    },
+    onPreferencesChange,
+  });
+  await act(async () => button("荧光笔").click());
+  onPreferencesChange.mockClear();
+  await act(async () => penWidthSlot(1, 12).click());
+  expect(onPreferencesChange).not.toHaveBeenCalled();
+  await pointer("pointerdown", 30, 20);
+  await pointer("pointerup", 70, 20);
+  expect(currentAnnotations(editor.current!.history())).toMatchObject([
+    { tool: "highlighter", lineWidth: 12 },
+  ]);
+  await act(async () => button("直线").click());
+  await pointer("pointerdown", 70, 40);
+  await pointer("pointerup", 120, 80);
+  expect(currentAnnotations(editor.current!.history())[1]).toMatchObject({
+    tool: "line",
+    lineWidth: 7,
+  });
+  expect(onPreferencesChange.mock.calls.map(([patch]) => patch)).toEqual([
+    { shape: "line" },
+  ]);
+});
+
 it("arms a new shape from the passive menu without changing an arrow selected for movement", async () => {
   const onPreferencesChange = vi.fn();
   await render([{ ...rectangle, tool: "arrow" }], { onPreferencesChange });

@@ -31,6 +31,7 @@ export type AnnotationPreferences = {
   shapeColors?: Partial<Record<ShapeColorTool, string>>;
   paletteOrder?: number[];
   lineWidth: number;
+  penWidths?: number[];
   lineStyle?: LineStyle;
   textColor: string;
   fontFamily: string;
@@ -132,6 +133,9 @@ export const EMPTY_HISTORY: AnnotationHistory = {
   position: 0,
 };
 export const MAX_ANNOTATIONS = 100;
+export const MAX_PEN_WIDTH_PRESETS = 5;
+export const MIN_PEN_WIDTH = 1;
+export const MAX_PEN_WIDTH = 64;
 export const MIN_STEP_NUMBER = 1;
 export const MAX_STEP_NUMBER = 3999;
 export const DEFAULT_STEP_SERIES = 1;

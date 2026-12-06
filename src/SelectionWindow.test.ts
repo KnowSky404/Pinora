@@ -148,6 +148,69 @@ it.each([
   },
 );
 
+it.each([
+  { initial: undefined, carried: [3, 8], expected: [3, 8] },
+  { initial: undefined, carried: [], expected: undefined },
+  { initial: [3, 8], carried: [3, 8], expected: undefined },
+  { initial: [3, 8], carried: [], expected: [] },
+])(
+  "reports only changed pen-width presets after a snapshot refresh ($initial -> $carried)",
+  async ({ initial, carried, expected }) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    HTMLImageElement.prototype.decode = () => Promise.resolve();
+    native.listen.mockResolvedValue(() => {});
+    const desktop = { x: 0, y: 0, width: 400, height: 200 };
+    const start = { x: 20, y: 24 };
+    const end = { x: 120, y: 104 };
+    native.invoke.mockReset().mockImplementation(async (command: string) => {
+      if (command === "selection_init")
+        return {
+          sessionId: 93,
+          refreshFrom: 92,
+          desktop,
+          displays: [{ ...desktop, pngBase64: "live" }],
+          initialCursor: start,
+          initialRegion: { ...start, width: 100, height: 80 },
+          annotationPreferences: {
+            ...DEFAULT_ANNOTATION_PREFERENCES,
+            penWidths: initial,
+          },
+          refreshAnnotationUpdates: [{ penWidths: carried }],
+        };
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(createElement(SelectionWindow)));
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('button[aria-label="完成"]')!
+          .click(),
+      );
+      expect(native.invoke).toHaveBeenCalledWith("selection_finish", {
+        sessionId: 93,
+        selection: {
+          start,
+          end,
+          ...(expected !== undefined && {
+            annotationUpdates: [{ penWidths: expected }],
+          }),
+        },
+        failed: false,
+      });
+      expect(native.invoke).not.toHaveBeenCalledWith(
+        "save_annotation_preferences",
+        expect.anything(),
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
 it.each(["confirm", "refresh", "cancel"] as const)(
   "carries per-tool colors and drops reverted keys on selection %s",
   async (flow) => {
