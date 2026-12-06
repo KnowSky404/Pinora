@@ -31,17 +31,21 @@ fn editor_generation(image_id: Option<&str>) -> Option<u64> {
     image_id?.parse().ok().filter(|&generation| generation != 0)
 }
 
+fn write_output_text(app: &AppHandle, text: &str) -> Result<(), String> {
+    app.clipboard()
+        .write_text(text)
+        .map_err(|error| format!("复制文字失败：{error}"))
+}
+
 pub(crate) fn copy_output_text(
     app: &AppHandle,
     editor_image_id: Option<&str>,
     text: &str,
 ) -> Result<(), String> {
     let _clipboard = lock_clipboard()?;
-    let clipboard = app.clipboard();
-    clipboard
-        .write_text(text)
-        .map_err(|error| format!("复制文字失败：{error}"))?;
-    if clipboard
+    write_output_text(app, text)?;
+    if app
+        .clipboard()
         .read_text()
         .map_err(|error| format!("无法确认剪贴板文字：{error}"))?
         != text
@@ -306,6 +310,18 @@ fn copy_pin_color(
     Ok(text)
 }
 
+fn pin_source_text_requested(
+    source_text: Option<bool>,
+    copy_retry_id: Option<&str>,
+    color_sample: Option<&PinColorSample>,
+) -> Result<bool, &'static str> {
+    let requested = source_text == Some(true);
+    if requested && (copy_retry_id.is_some() || color_sample.is_some()) {
+        return Err("复制原文不能与贴图取色或复制重试同时使用。");
+    }
+    Ok(requested)
+}
+
 #[tauri::command]
 pub async fn copy_preview(
     app: AppHandle,
@@ -313,6 +329,7 @@ pub async fn copy_preview(
     image_id: Option<String>,
     copy_retry_id: Option<String>,
     color_sample: Option<PinColorSample>,
+    source_text: Option<bool>,
     state: State<'_, CaptureState>,
 ) -> Result<Option<String>, String> {
     let gate = state.gate.clone();
@@ -320,6 +337,14 @@ pub async fn copy_preview(
         let _guard = gate
             .try_lock()
             .map_err(|_| "A capture is already running")?;
+        if pin_source_text_requested(source_text, copy_retry_id.as_deref(), color_sample.as_ref())?
+        {
+            window.state::<CaptureState>().check_editor_scroll_idle()?;
+            let _clipboard = lock_clipboard()?;
+            let text = crate::image_window::pin_source_text(&window, image_id.as_deref())?;
+            write_output_text(&app, &text)?;
+            return Ok(None);
+        }
         if let Some(sample) = color_sample {
             return copy_pin_color(
                 &window,
@@ -362,9 +387,28 @@ pub async fn copy_preview(
 }
 
 #[cfg(test)]
-mod pin_color_tests {
-    use super::{check_pin_color_identity, PinColorSample};
+mod pin_copy_tests {
+    use super::{check_pin_color_identity, pin_source_text_requested, PinColorSample};
     use serde_json::{from_value, json};
+
+    #[test]
+    fn source_text_is_opt_in_and_excludes_copy_retry_and_color_sample() {
+        let sample = from_value(json!({"x": 0, "y": 0, "format": "hex"})).unwrap();
+        assert_eq!(pin_source_text_requested(Some(true), None, None), Ok(true));
+        assert!(pin_source_text_requested(Some(true), Some("1"), None).is_err());
+        assert!(pin_source_text_requested(Some(true), None, Some(&sample)).is_err());
+        for disabled in [None, Some(false)] {
+            assert_eq!(pin_source_text_requested(disabled, None, None), Ok(false));
+            assert_eq!(
+                pin_source_text_requested(disabled, Some("1"), None),
+                Ok(false)
+            );
+            assert_eq!(
+                pin_source_text_requested(disabled, None, Some(&sample)),
+                Ok(false)
+            );
+        }
+    }
 
     #[test]
     fn color_copy_requires_the_current_pin_id_and_excludes_copy_retry() {
