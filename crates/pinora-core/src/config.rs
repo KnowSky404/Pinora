@@ -1534,7 +1534,7 @@ mod tests {
         store.save(&settings).unwrap();
         let bytes = fs::read(&path).unwrap();
 
-        for pattern in ["", "%UNTERMINATED", "${9}", "截图\0目录"] {
+        for pattern in ["", "%UNTERMINATED", "${A=B}", "截图\0目录"] {
             let invalid = Settings {
                 quick_save_directory_pattern: Some(pattern.into()),
                 ..settings.clone()
