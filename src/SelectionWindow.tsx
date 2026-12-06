@@ -18,6 +18,7 @@ import {
   type DesktopRect,
   type Point,
 } from "./SelectionOverlay";
+import { SelectionHistoryReplay } from "./SelectionHistoryReplay";
 import type { SelectionDisplay } from "./selectionMeasurement";
 import {
   geometryPresetLayout,
@@ -42,8 +43,16 @@ interface SelectionInfo {
   refreshFrom?: number;
   refreshFailed?: boolean;
   refreshAnnotationUpdates?: AnnotationPreferencePatch[];
+  historyAvailable?: boolean;
+  historyReplay?: boolean;
+  historyFailed?: boolean;
+  historyScreen?: DesktopRect;
   activeWindow?: DesktopRect;
 }
+
+type FrameTransition =
+  | { type: "refresh"; region: DesktopRect | null }
+  | { type: "history"; action: "show" | "return"; region: DesktopRect | null };
 
 interface ClearSelection {
   clearToken: string;
@@ -185,7 +194,7 @@ function SelectionSession({
 }) {
   const [error, setError] = useState("");
   const [submission, setSubmission] = useState<
-    CaptureAction | "complete" | "refresh"
+    CaptureAction | "complete" | FrameTransition["type"]
   >();
   const [snapshotScales, setSnapshotScales] =
     useState<(number | undefined)[]>();
@@ -254,16 +263,21 @@ function SelectionSession({
   const finished = useRef(false);
   function finish(
     selection: { start: Point; end: Point; action?: CaptureAction } | null,
-    failed = false,
-    refresh?: DesktopRect | null,
+    transition?: FrameTransition,
   ) {
     if (finished.current) return;
-    if (refresh !== undefined && (!selectionReady || dimmed || info.scrollOnly))
+    if (transition && (!selectionReady || dimmed || info.scrollOnly)) return;
+    if (info.historyReplay && (selection || transition?.type === "refresh"))
+      return;
+    if (
+      transition?.type === "history" &&
+      (transition.action === "return"
+        ? !info.historyReplay
+        : info.historyReplay || !info.historyAvailable)
+    )
       return;
     finished.current = true;
-    setSubmission(
-      refresh === undefined ? (selection?.action ?? "complete") : "refresh",
-    );
+    setSubmission(transition?.type ?? selection?.action ?? "complete");
     const updates = (
       Object.keys(
         annotationUpdates.current,
@@ -280,9 +294,16 @@ function SelectionSession({
         ...selection,
         ...(updates.length > 0 && { annotationUpdates: updates }),
       },
-      failed,
-      ...(refresh !== undefined && {
-        refresh: { region: refresh, annotationUpdates: updates },
+      failed: false,
+      ...(transition?.type === "refresh" && {
+        refresh: { region: transition.region, annotationUpdates: updates },
+      }),
+      ...(transition?.type === "history" && {
+        history: {
+          action: transition.action,
+          region: transition.region,
+          annotationUpdates: transition.action === "return" ? [] : updates,
+        },
       }),
     }).catch((cause: unknown) => {
       finished.current = false;
@@ -367,7 +388,7 @@ function SelectionSession({
 
   const desktop = info.desktop;
   const layout =
-    snapshotScales && !info.scrollOnly
+    snapshotScales && !info.scrollOnly && !info.historyReplay
       ? geometryPresetLayout(
           desktop,
           info.displays,
@@ -404,70 +425,99 @@ function SelectionSession({
           />
         ))}
       </div>
-      <SelectionOverlay
-        desktop={desktop}
-        pixelRatio={info.physicalPixels ? pixelRatio : undefined}
-        displays={info.displays}
-        scrollOnly={info.scrollOnly}
-        previousRegion={info.previousRegion}
-        initialRegion={info.initialRegion}
-        initialRegionUnavailable={info.initialRegionUnavailable}
-        refreshFailed={info.refreshFailed}
-        refreshing={submission === "refresh"}
-        activeWindow={info.activeWindow}
-        frozenImageAt={selectionReady ? frozenImageAt : undefined}
-        onCopyColor={copyColor}
-        initialCursor={info.initialCursor}
-        windows={info.windows}
-        detectElements={
-          !info.scrollOnly && info.elementDetection && selectionReady
-            ? detectElements
-            : undefined
-        }
-        getToolbarLayout={info.scrollOnly ? undefined : getToolbarLayout}
-        snapshotScales={snapshotScales}
-        geometryPresets={
-          layout
-            ? {
-                entries: presets,
-                layout,
-                onSave: (name, area) => onSavePreset({ name, area, layout }),
-                onRemove: onRemovePreset,
-              }
-            : undefined
-        }
-        initialAspect={initialAspect}
-        onAspectChange={onAspectChange}
-        toolbarLayoutReady={selectionReady}
-        onCancel={() => finish(null)}
-        onConfirm={(start, end, action) =>
-          finish({ start, end, ...(action && { action }) })
-        }
-        onRefresh={
-          selectionReady && !info.scrollOnly
-            ? (area) => finish(null, false, area)
-            : undefined
-        }
-        error={error}
-        border={info.border}
-        annotationPreferences={preferences}
-        onPreferenceChange={(patch) => {
-          if (finished.current) return;
-          setError("");
-          annotationUpdates.current = {
-            ...annotationUpdates.current,
-            ...patch,
-          };
-          setPreferences((current) => ({ ...current, ...patch }));
-        }}
-        locked={submission !== undefined}
-        handoffAction={
-          submission === "complete" || submission === "refresh"
-            ? undefined
-            : submission
-        }
-        dimmed={dimmed}
-      />
+      {info.historyReplay ? (
+        <SelectionHistoryReplay
+          desktop={desktop}
+          display={info.historyScreen ?? desktop}
+          ready={selectionReady}
+          locked={submission !== undefined}
+          returning={submission === "history"}
+          error={error}
+          onReturn={() =>
+            finish(null, { type: "history", action: "return", region: null })
+          }
+          onCancel={() => finish(null)}
+        />
+      ) : (
+        <SelectionOverlay
+          desktop={desktop}
+          pixelRatio={info.physicalPixels ? pixelRatio : undefined}
+          displays={info.displays}
+          scrollOnly={info.scrollOnly}
+          previousRegion={info.previousRegion}
+          initialRegion={info.initialRegion}
+          initialRegionUnavailable={info.initialRegionUnavailable}
+          refreshFailed={info.refreshFailed}
+          refreshing={submission === "refresh"}
+          historyPending={submission === "history"}
+          historyFailed={info.historyFailed}
+          activeWindow={info.activeWindow}
+          frozenImageAt={selectionReady ? frozenImageAt : undefined}
+          onCopyColor={copyColor}
+          initialCursor={info.initialCursor}
+          windows={info.windows}
+          detectElements={
+            !info.scrollOnly && info.elementDetection && selectionReady
+              ? detectElements
+              : undefined
+          }
+          getToolbarLayout={info.scrollOnly ? undefined : getToolbarLayout}
+          snapshotScales={snapshotScales}
+          geometryPresets={
+            layout
+              ? {
+                  entries: presets,
+                  layout,
+                  onSave: (name, area) => onSavePreset({ name, area, layout }),
+                  onRemove: onRemovePreset,
+                }
+              : undefined
+          }
+          initialAspect={initialAspect}
+          onAspectChange={onAspectChange}
+          toolbarLayoutReady={selectionReady}
+          onCancel={() => finish(null)}
+          onConfirm={(start, end, action) =>
+            finish({ start, end, ...(action && { action }) })
+          }
+          onRefresh={
+            selectionReady && !info.scrollOnly
+              ? (area) => finish(null, { type: "refresh", region: area })
+              : undefined
+          }
+          onShowHistory={
+            selectionReady && !info.scrollOnly && info.historyAvailable
+              ? (area) =>
+                  finish(null, {
+                    type: "history",
+                    action: "show",
+                    region: area,
+                  })
+              : undefined
+          }
+          error={error}
+          border={info.border}
+          annotationPreferences={preferences}
+          onPreferenceChange={(patch) => {
+            if (finished.current) return;
+            setError("");
+            annotationUpdates.current = {
+              ...annotationUpdates.current,
+              ...patch,
+            };
+            setPreferences((current) => ({ ...current, ...patch }));
+          }}
+          locked={submission !== undefined}
+          handoffAction={
+            submission === "complete" ||
+            submission === "refresh" ||
+            submission === "history"
+              ? undefined
+              : submission
+          }
+          dimmed={dimmed}
+        />
+      )}
     </>
   );
 }

@@ -209,6 +209,28 @@ it("refreshes an unselected frame from the button and ignores an unfinished poin
   expect(refresh).not.toHaveBeenCalled();
 });
 
+it("keeps an unavailable history replay in the normal selector", async () => {
+  const show = vi.fn();
+  await mount(props.initialCursor, {
+    windows: [props.desktop],
+    historyFailed: true,
+    onShowHistory: show,
+  });
+  expect(surface.dataset.adjusting).toBe("false");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "已保留当前画面",
+  );
+  const button = container.querySelector<HTMLButtonElement>(
+    '[aria-keyshortcuts=","]',
+  )!;
+  await act(async () => button.click());
+  expect(show).toHaveBeenCalledExactlyOnceWith(null);
+  show.mockClear();
+  await pointer("pointerdown", 10, 10);
+  await key(",");
+  expect(show).not.toHaveBeenCalled();
+});
+
 async function chooseAspect(value: string) {
   const select = container.querySelector<HTMLSelectElement>(
     ".selection-aspect select",

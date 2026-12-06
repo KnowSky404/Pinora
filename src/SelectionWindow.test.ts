@@ -9,6 +9,250 @@ const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => native);
 vi.mock("@tauri-apps/api/event", () => native);
 
+it("replays the original crop read-only, returns to the live draft, and repeats geometry on live pixels", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  HTMLImageElement.prototype.decode = () => Promise.resolve();
+  let publish!: (event: { payload: number | { clearToken: string } }) => void;
+  native.listen.mockImplementation(
+    async (_name: string, listener: typeof publish) => {
+      publish = listener;
+      return () => {};
+    },
+  );
+  const desktop = { x: -200, y: -100, width: 400, height: 200 };
+  const left = { x: -200, y: 0, width: 200, height: 100 };
+  const right = { x: 0, y: -100, width: 200, height: 100 };
+  const area = { x: -25, y: 25, width: 10, height: 12 };
+  const previous = { x: -1, y: -50, width: 25, height: 12 };
+  const live = {
+    desktop,
+    displays: [
+      { ...left, pngBase64: "left-live" },
+      { ...right, pngBase64: "right-live" },
+    ],
+    initialCursor: { x: -100, y: 30 },
+    initialRegion: area,
+    previousRegion: previous,
+    historyAvailable: true,
+    annotationPreferences: {
+      ...DEFAULT_ANNOTATION_PREFERENCES,
+      defaultMenu: "shape",
+    },
+  };
+  let sessionId = 81;
+  let readyReplay!: () => void;
+  const replayReady = new Promise<void>((done) => {
+    readyReplay = done;
+  });
+  native.invoke.mockReset().mockImplementation((command: string) => {
+    if (command === "selection_init") {
+      if (sessionId === 82)
+        return Promise.resolve({
+          sessionId,
+          desktop,
+          displays: [{ ...previous, pngBase64: "exact-historic-png" }],
+          historyReplay: true,
+          historyScreen: left,
+          initialCursor: { x: -100, y: 30 },
+        });
+      return Promise.resolve({
+        ...live,
+        sessionId,
+        ...(sessionId === 83 && {
+          refreshFrom: 82,
+          refreshAnnotationUpdates: [{ lineWidth: 12 }],
+        }),
+      });
+    }
+    if (command === "selection_ready" && sessionId === 82) return replayReady;
+    if (command === "selection_toolbar_layout")
+      return Promise.resolve({
+        window: [-200, -100, 400, 200],
+        image: [175, 125, 10, 12],
+        toolbar: [12, 138, 380, 36],
+        panel: [12, 176, 380, 20],
+        unitsPerPoint: 1,
+      });
+    return Promise.resolve();
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const surface = () =>
+    container.querySelector<HTMLDivElement>(".selection-overlay")!;
+  const finishes = () =>
+    native.invoke.mock.calls.filter(
+      ([command]) => command === "selection_finish",
+    );
+  const lineWidth = () =>
+    container.querySelector<HTMLInputElement>('[aria-label="标注线宽"]')!;
+  async function key(
+    value: string,
+    target: EventTarget = surface(),
+    modifiers: KeyboardEventInit = {},
+  ) {
+    const event = new KeyboardEvent("keydown", {
+      key: value,
+      cancelable: true,
+      bubbles: true,
+      ...modifiers,
+    });
+    await act(async () => target.dispatchEvent(event));
+    return event;
+  }
+  async function loadNext(id: number) {
+    await act(async () => publish({ payload: { clearToken: String(id) } }));
+    expect(container.querySelector(".selection-background img")).toBeNull();
+    sessionId = id;
+    await act(async () => publish({ payload: id }));
+  }
+  try {
+    await act(async () => root.render(createElement(SelectionWindow)));
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(lineWidth(), "12");
+      lineWidth().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect((await key(",", lineWidth())).defaultPrevented).toBe(false);
+    expect(finishes()).toHaveLength(0);
+    const entry = container.querySelector<HTMLButtonElement>(
+      '[aria-keyshortcuts=","]',
+    )!;
+    expect(entry.textContent?.trim()).toBe("回放上次截图");
+    expect((await key(",")).defaultPrevented).toBe(true);
+    expect(finishes()[0]).toEqual([
+      "selection_finish",
+      {
+        sessionId: 81,
+        selection: null,
+        failed: false,
+        history: {
+          action: "show",
+          region: area,
+          annotationUpdates: [{ lineWidth: 12 }],
+        },
+      },
+    ]);
+    await loadNext(82);
+    expect(surface().getAttribute("aria-label")).toBe("上次截图回放");
+    expect(container.querySelector(".selection-toolbar")).toBeNull();
+    const images = [
+      ...container.querySelectorAll<HTMLImageElement>(
+        ".selection-background img",
+      ),
+    ];
+    expect(images).toHaveLength(1);
+    expect(images[0].src).toContain("exact-historic-png");
+    expect(images[0].style.left).toBe("49.75%");
+    expect(
+      container.querySelector<HTMLElement>(".selection-replay-controls")?.style
+        .top,
+    ).toContain("50%");
+    expect((await key(".", window)).defaultPrevented).toBe(true);
+    expect(finishes()).toHaveLength(1);
+    await act(async () => readyReplay());
+    for (const value of ["c", "s", "p"]) {
+      expect(
+        (await key(value, window, { ctrlKey: true })).defaultPrevented,
+      ).toBe(true);
+    }
+    await key("r");
+    await key("m");
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "selection_copy_color",
+      expect.anything(),
+    );
+    expect(
+      container.querySelector(".selection-box, .selection-magnifier"),
+    ).toBeNull();
+    expect(finishes()).toHaveLength(1);
+    await key(".", window);
+    expect(finishes()[1]).toEqual([
+      "selection_finish",
+      {
+        sessionId: 82,
+        selection: null,
+        failed: false,
+        history: { action: "return", region: null, annotationUpdates: [] },
+      },
+    ]);
+    await loadNext(83);
+    expect(lineWidth().value).toBe("12");
+    expect(container.querySelector(".selection-status")?.textContent).toContain(
+      "-25, 25；10 × 12",
+    );
+    expect(finishes()).toHaveLength(2);
+    await key("r");
+    expect(
+      container.querySelector(".selection-background img")?.getAttribute("src"),
+    ).toContain("left-live");
+    await key("Enter");
+    expect(finishes()[2]).toEqual([
+      "selection_finish",
+      {
+        sessionId: 83,
+        selection: {
+          start: { x: -1, y: -50 },
+          end: { x: 24, y: -38 },
+          annotationUpdates: [{ lineWidth: 12 }],
+        },
+        failed: false,
+      },
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("cancels the entire capture from replay on Escape", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  HTMLImageElement.prototype.decode = () => Promise.resolve();
+  native.listen.mockResolvedValue(() => {});
+  native.invoke.mockReset().mockImplementation((command: string) => {
+    const desktop = { x: 0, y: 0, width: 300, height: 200 };
+    return Promise.resolve(
+      command === "selection_init"
+        ? {
+            sessionId: 91,
+            desktop,
+            displays: [{ ...desktop, pngBase64: "archive" }],
+            initialCursor: { x: 0, y: 0 },
+            historyReplay: true,
+            historyScreen: desktop,
+          }
+        : undefined,
+    );
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(SelectionWindow)));
+    await act(async () =>
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          cancelable: true,
+          bubbles: true,
+        }),
+      ),
+    );
+    expect(native.invoke).toHaveBeenCalledWith("selection_finish", {
+      sessionId: 91,
+      selection: null,
+      failed: false,
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each([false, true])(
   "refreshes the committed area without publishing and resumes the draft (fallback=%s)",
   async (refreshFailed) => {

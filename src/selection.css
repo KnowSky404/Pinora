@@ -40,6 +40,16 @@
   padding: 8px 12px;
   pointer-events: none;
 }
+.selection-replay {
+  cursor: default;
+}
+.selection-replay-controls {
+  box-sizing: border-box;
+  display: grid;
+  gap: 4px;
+  overflow: auto;
+  pointer-events: auto;
+}
 .selection-help {
   left: 16px;
   top: 16px;
