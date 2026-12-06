@@ -8,7 +8,8 @@ mod style;
 pub use corners::apply_rounded_corners;
 pub use name::{OutputNameTemplate, DEFAULT_NAME_TEMPLATE};
 pub use quick_save::{
-    quick_save, quick_save_export, quick_save_named, quick_save_styled, quick_save_to_directory,
+    expand_quick_save_directory_pattern, quick_save, quick_save_export, quick_save_named,
+    quick_save_styled, quick_save_to_directory, validate_quick_save_directory_pattern,
     QuickSaveDirectory,
 };
 pub use style::{

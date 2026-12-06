@@ -2019,6 +2019,111 @@ it("preserves a quick save directory, reports native validation, and restores th
   expect(path.value).toBe("");
 });
 
+it("saves an exact quick save path template independently of the fixed directory", async () => {
+  const fixedDirectory = "/tmp/示例 固定";
+  const legacy: EditableSettings = {
+    shortcutEnabled: true,
+    shortcut: "F1",
+    pinShortcutEnabled: true,
+    pinShortcut: "F2",
+    defaultFormat: "png",
+    quickSaveDirectory: fixedDirectory,
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    stepAutoText: true,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#ffffff",
+    pinBorder: { ...defaultPinBorder, lineStyle: "solid" },
+    annotationDefaultMenu: "shape",
+  };
+  const defaults = { ...legacy, quickSaveDirectory: "" };
+  const valid = "%PINORA_DIR%/${REGION}/示例 截图_$$和%%";
+  const invalid = "${}";
+  let saved = legacy;
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { requested: EditableSettings }) => {
+      if (command === "save_settings" && args) {
+        if (args.requested.quickSaveDirectoryPattern === invalid)
+          throw new Error("快速保存路径模板语法无效。");
+        saved = args.requested;
+      }
+      if (command === "get_settings" || command === "save_settings")
+        return {
+          settings: saved,
+          defaults,
+          configError: null,
+          initializing: false,
+        };
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("截图与输出").click());
+  const pattern = container.querySelector<HTMLInputElement>(
+    "#quick-save-directory-pattern",
+  )!;
+  const fixed = container.querySelector<HTMLInputElement>(
+    "#quick-save-directory",
+  )!;
+  const inputPattern = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(pattern, value);
+      pattern.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const save = () => act(async () => button("保存设置").click());
+  expect(pattern.value).toBe("");
+  expect(pattern.placeholder).toBe("截图归档");
+  expect(pattern.labels?.[0].textContent).toBe("快速保存路径模板");
+  const hint = container.querySelector(
+    `#${pattern.getAttribute("aria-describedby")}`,
+  )?.textContent;
+  expect(hint).toContain("系统下载目录");
+  expect(hint).toContain("目标文件夹须已存在");
+  expect(hint).toContain("模板优先于固定目录");
+  expect(hint).toContain("留空使用固定目录");
+  expect(
+    container.querySelector("#quick-save-directory-hint")?.textContent,
+  ).toContain("目录和路径模板都留空时，使用「下载/Pinora」");
+  for (const syntax of ["%VAR%", "$VAR", "${VAR}", "%%", "$$"]) {
+    expect(hint).toContain(syntax);
+  }
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: legacy,
+  });
+  expect(saved).not.toHaveProperty("quickSaveDirectoryPattern");
+
+  await inputPattern(valid);
+  expect(saved).not.toHaveProperty("quickSaveDirectoryPattern");
+  await save();
+  expect(saved).toEqual({ ...legacy, quickSaveDirectoryPattern: valid });
+  expect(pattern.value).toBe(valid);
+  expect(fixed.value).toBe(fixedDirectory);
+
+  await inputPattern(invalid);
+  await save();
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "快速保存路径模板语法无效。",
+  );
+  expect(pattern.value).toBe(invalid);
+  expect(saved.quickSaveDirectoryPattern).toBe(valid);
+  await act(async () => button("恢复快速保存路径默认模板").click());
+  expect(pattern.value).toBe("");
+  expect(fixed.value).toBe(fixedDirectory);
+  await save();
+  expect(saved).toEqual({ ...legacy, quickSaveDirectoryPattern: "" });
+
+  await inputPattern(valid);
+  await act(async () => button("恢复本页默认设置").click());
+  expect(pattern.value).toBe("");
+  expect(fixed.value).toBe("");
+  await save();
+  expect(saved.quickSaveDirectoryPattern).toBe("");
+  expect(saved.quickSaveDirectory).toBe("");
+});
+
 it("saves the exact filename template and clears a rejected draft through either reset", async () => {
   const legacy: EditableSettings = {
     shortcutEnabled: true,

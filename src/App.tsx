@@ -465,6 +465,7 @@ export function App() {
           value = DEFAULT_MAGNIFIER_PREFERENCES;
         else if (
           field === "quickSaveDirectory" ||
+          field === "quickSaveDirectoryPattern" ||
           field === "outputNameTemplate" ||
           field === "exportBackgroundColor"
         )
@@ -1475,7 +1476,48 @@ export function App() {
                       </button>
                     </div>
                     <p className="hint" id="quick-save-directory-hint">
-                      请输入绝对路径。留空时，快速保存使用「下载/Pinora」。
+                      请输入绝对路径。目录和路径模板都留空时，使用「下载/Pinora」。
+                    </p>
+                    <div className="setting-row">
+                      <label>
+                        快速保存路径模板
+                        <input
+                          id="quick-save-directory-pattern"
+                          type="text"
+                          aria-describedby="quick-save-directory-pattern-hint"
+                          autoComplete="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          placeholder="截图归档"
+                          value={settingsDraft.quickSaveDirectoryPattern ?? ""}
+                          disabled={busy}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              quickSaveDirectoryPattern:
+                                event.currentTarget.value,
+                            })
+                          }
+                        />
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复快速保存路径默认模板"
+                        title="恢复快速保存路径默认模板"
+                        disabled={busy}
+                        onClick={() =>
+                          resetSettings(["quickSaveDirectoryPattern"])
+                        }
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <p className="hint" id="quick-save-directory-pattern-hint">
+                      模板优先于固定目录。相对路径从系统下载目录开始，目标文件夹须已存在。
+                      可用 <code>%VAR%</code>、<code>$VAR</code> 或{" "}
+                      <code>{"${VAR}"}</code> 引用环境变量，<code>%%</code> 和{" "}
+                      <code>$$</code> 分别表示原样的百分号和美元符号。
+                      留空使用固定目录。
                     </p>
                     <div className="setting-row">
                       <label>
@@ -1900,6 +1942,7 @@ export function App() {
                               "outputShadow",
                               "exportBackgroundColor",
                               "quickSaveDirectory",
+                              "quickSaveDirectoryPattern",
                               "outputNameTemplate",
                               "alwaysOnTop",
                               "copyOnComplete",

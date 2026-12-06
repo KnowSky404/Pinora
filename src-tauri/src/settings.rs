@@ -124,6 +124,8 @@ pub struct EditableSettings {
     #[serde(default)]
     quick_save_directory: Option<String>,
     #[serde(default)]
+    quick_save_directory_pattern: Option<String>,
+    #[serde(default)]
     output_name_template: Option<String>,
     #[serde(default)]
     output_corner_radius: Option<u16>,
@@ -186,6 +188,12 @@ impl EditableSettings {
                     .and_then(|path| path.to_str())
                     .unwrap_or_default()
                     .to_owned(),
+            ),
+            quick_save_directory_pattern: Some(
+                settings
+                    .quick_save_directory_pattern
+                    .clone()
+                    .unwrap_or_default(),
             ),
             output_name_template: Some(settings.output_name_template.clone().unwrap_or_default()),
             output_corner_radius: Some(settings.output_corner_radius),
@@ -661,6 +669,9 @@ pub async fn save_settings(
         if let Some(path) = requested.quick_save_directory {
             candidate.quick_save_directory = (!path.is_empty()).then(|| PathBuf::from(path));
         }
+        if let Some(pattern) = requested.quick_save_directory_pattern {
+            candidate.quick_save_directory_pattern = (!pattern.is_empty()).then_some(pattern);
+        }
         if let Some(template) = requested.output_name_template {
             candidate.output_name_template = (!template.is_empty()).then_some(template);
         }
@@ -825,24 +836,31 @@ pub fn save_dialog_options(
     ))
 }
 
-pub fn quick_save_options(
-    app: &AppHandle,
-) -> Result<(OutputEncoding, Option<PathBuf>, Option<String>, ExportStyle), String> {
+pub(crate) struct QuickSaveOptions {
+    pub(crate) encoding: OutputEncoding,
+    pub(crate) directory: Option<PathBuf>,
+    pub(crate) directory_pattern: Option<String>,
+    pub(crate) name_template: Option<String>,
+    pub(crate) style: ExportStyle,
+}
+
+pub(crate) fn quick_save_options(app: &AppHandle) -> Result<QuickSaveOptions, String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
     if let Some(error) = &runtime.config_error {
         return Err(error.clone());
     }
     let settings = &runtime.settings;
-    Ok((
-        OutputEncoding {
+    Ok(QuickSaveOptions {
+        encoding: OutputEncoding {
             format: settings.default_format,
             jpeg_quality: settings.jpeg_quality,
         },
-        settings.quick_save_directory.clone(),
-        settings.output_name_template.clone(),
-        export_style(settings)?,
-    ))
+        directory: settings.quick_save_directory.clone(),
+        directory_pattern: settings.quick_save_directory_pattern.clone(),
+        name_template: settings.output_name_template.clone(),
+        style: export_style(settings)?,
+    })
 }
 
 pub fn copy_on_complete(app: &AppHandle) -> Result<bool, String> {
@@ -1132,6 +1150,37 @@ mod tests {
             .remove("quickSaveDirectory");
         let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
         assert_eq!(legacy.quick_save_directory, None);
+    }
+
+    #[test]
+    fn editable_quick_save_directory_pattern_distinguishes_legacy_updates_and_reset() {
+        let pattern = "${HOME}/截图";
+        let settings = Settings {
+            quick_save_directory_pattern: Some(pattern.into()),
+            ..Settings::default()
+        };
+        let mut requested =
+            serde_json::to_value(EditableSettings::new(&settings, AnnotationMenu::default()))
+                .unwrap();
+        assert_eq!(requested["quickSaveDirectoryPattern"], pattern);
+        let configured: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(
+            configured.quick_save_directory_pattern.as_deref(),
+            Some(pattern)
+        );
+
+        requested["quickSaveDirectoryPattern"] = "".into();
+        let reset: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(reset.quick_save_directory_pattern.as_deref(), Some(""));
+        let defaults = EditableSettings::new(&Settings::default(), AnnotationMenu::default());
+        assert_eq!(defaults.quick_save_directory_pattern.as_deref(), Some(""));
+
+        requested
+            .as_object_mut()
+            .unwrap()
+            .remove("quickSaveDirectoryPattern");
+        let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
+        assert_eq!(legacy.quick_save_directory_pattern, None);
     }
 
     #[test]
