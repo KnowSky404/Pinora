@@ -42,6 +42,7 @@ const MAX_ACTIVE_PINS: usize = 8;
 
 struct Pin {
     closed: bool,
+    selected: bool,
     group_id: u32,
     snap: bool,
     visibility: PinVisibility,
@@ -91,6 +92,10 @@ impl Pin {
             return Err("贴图窗口不可用。".into());
         }
         Ok(())
+    }
+
+    fn eligible_for_selection(&self) -> bool {
+        self.ready_for_update() && !self.click_through && self.visibility.can_recover()
     }
 
     fn require_still_frame(&self) -> Result<(), String> {
@@ -398,6 +403,8 @@ pub struct ImageResponse {
     pin_group_inactive: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pin_temporarily_hidden: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pin_selected: Option<bool>,
     #[serde(flatten)]
     appearance: Option<ImageAppearance>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -805,7 +812,7 @@ fn close_recoverable_pin(window: &WebviewWindow) -> Result<(), String> {
     } else {
         None
     };
-    let (previous, group) = {
+    let (previous, group, was_selected) = {
         let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
         let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
         if pin.closed {
@@ -823,7 +830,7 @@ fn close_recoverable_pin(window: &WebviewWindow) -> Result<(), String> {
         }
         pin.closed = true;
         pin.visibility.hidden = true;
-        (previous, pin.group_id)
+        (previous, pin.group_id, std::mem::take(&mut pin.selected))
     };
     // Destroyed callbacks take the pins lock, so do not hold it across native window operations.
     let closed = (|| {
@@ -845,6 +852,7 @@ fn close_recoverable_pin(window: &WebviewWindow) -> Result<(), String> {
             .get_mut(window.label())
         {
             pin.closed = false;
+            pin.selected = was_selected;
             pin.visibility = previous;
             pin.visibility.hidden |= show_failed;
         }
@@ -864,6 +872,9 @@ fn close_recoverable_pin(window: &WebviewWindow) -> Result<(), String> {
     }
     recently_closed.recoverable.push_back(label.to_owned());
     let _ = window.emit_to(label, "pinora://pin-closed", PinLifecycleEvent { label });
+    if was_selected {
+        notify_committed_pin_selection(app, label, false);
+    }
     drop(recently_closed);
     queue_temporary_restore(app, group);
     Ok(())
@@ -1869,6 +1880,7 @@ pub async fn image_init(
             pin_closed,
             pin_group_inactive,
             pin_temporarily_hidden,
+            pin_selected,
         ) = if window.label().starts_with("pin-") {
             window
                 .state::<ImageWindows>()
@@ -1889,12 +1901,13 @@ pub async fn image_init(
                         pin.closed.then_some(true),
                         pin.visibility.group_inactive.then_some(true),
                         pin.visibility.temporarily_hidden.then_some(true),
+                        (pin.selected && !pin.closed).then_some(true),
                     )
                 })
                 .unwrap_or_default()
         } else {
             (
-                None, None, None, None, None, None, None, None, None, None, None,
+                None, None, None, None, None, None, None, None, None, None, None, None,
             )
         };
         // The capture gate keeps the response and its initial action on the same generation.
@@ -1918,6 +1931,7 @@ pub async fn image_init(
             pin_closed,
             pin_group_inactive,
             pin_temporarily_hidden,
+            pin_selected,
             appearance,
             always_on_top: if window.label().starts_with("pin-") {
                 window.is_always_on_top().ok()
@@ -2279,6 +2293,7 @@ mod tests {
         let second = image([255, 0, 0, 255]);
         let mut pin = Pin {
             closed: false,
+            selected: false,
             group_id: 0,
             snap: true,
             visibility: PinVisibility {
@@ -2641,6 +2656,7 @@ mod tests {
         let original_text = Arc::<str>::from("  原文\r\n文字 😀  ");
         let mut pin = Pin {
             closed: false,
+            selected: false,
             group_id: 0,
             snap: true,
             visibility: PinVisibility {
@@ -2888,6 +2904,7 @@ mod tests {
         let image = Arc::new(encode_color_card([20, 40, 60], 0).unwrap());
         let pin = |group_id, ready, hidden| Pin {
             closed: false,
+            selected: false,
             group_id,
             snap: true,
             visibility: PinVisibility {
@@ -2919,11 +2936,37 @@ mod tests {
         let hide_targets = pins
             .iter()
             .filter(|(label, pin)| {
-                super::temporary_pin_target(label, pin, 1, Some("pin-1")) == Some(true)
+                super::temporary_pin_target(
+                    label,
+                    pin,
+                    1,
+                    super::TemporaryPinAction::HideOthers("pin-1"),
+                ) == Some(true)
             })
             .map(|(label, _)| label.as_str())
             .collect::<Vec<_>>();
         assert_eq!(hide_targets, vec!["pin-2"]);
+
+        let selected = super::TemporaryPinAction::ShowSelected("pin-1");
+        assert!(selected.validate_caller(&pins, 1).is_err());
+        for label in ["pin-1", "pin-2", "pin-3", "pin-5"] {
+            pins.get_mut(label).unwrap().selected = true;
+        }
+        assert!(selected.validate_caller(&pins, 1).is_ok());
+        assert_eq!(
+            super::temporary_pin_target("pin-1", &pins["pin-1"], 1, selected),
+            None
+        );
+        assert_eq!(
+            super::temporary_pin_target("pin-2", &pins["pin-2"], 1, selected),
+            Some(true)
+        );
+        pins.get_mut("pin-2").unwrap().click_through = false;
+        assert_eq!(
+            super::temporary_pin_target("pin-2", &pins["pin-2"], 1, selected),
+            None
+        );
+        pins.get_mut("pin-2").unwrap().click_through = true;
 
         let peer = pins.get_mut("pin-2").unwrap();
         peer.visibility.temporarily_hidden = true;
@@ -2932,10 +2975,14 @@ mod tests {
         assert!(!peer.visibility.mark_ready(false));
         peer.visibility.group_inactive = true;
         assert_eq!(
-            super::temporary_pin_target("pin-2", peer, 1, None),
+            super::temporary_pin_target("pin-2", peer, 1, super::TemporaryPinAction::Restore),
             Some(false)
         );
         assert!(peer.click_through);
+        let mut cleared = super::clear_group_pin_selection(&mut pins, 1);
+        cleared.sort();
+        assert_eq!(cleared, ["pin-1", "pin-2", "pin-3"]);
+        assert!(pins["pin-5"].selected);
         for label in ["pin-1", "pin-4"] {
             pins.get_mut(label).unwrap().closed = true;
         }
@@ -3679,6 +3726,7 @@ fn pin(
             label.clone(),
             Pin {
                 closed: false,
+                selected: false,
                 group_id,
                 snap: true,
                 visibility: PinVisibility::default(),
@@ -4795,6 +4843,10 @@ pub enum PinWindowAction {
     ToggleAlwaysOnTop,
     HideOtherPins,
     RestoreTemporarilyHiddenPins,
+    TogglePinSelection,
+    SelectAllPins,
+    ClearPinSelection,
+    ShowSelectedPins,
 }
 
 #[tauri::command]
@@ -4821,14 +4873,35 @@ pub async fn set_pin_behavior(
             return Err("贴图窗口不可用。".into());
         }
         match action {
-            PinWindowAction::HideOtherPins | PinWindowAction::RestoreTemporarilyHiddenPins => {
+            PinWindowAction::TogglePinSelection
+            | PinWindowAction::SelectAllPins
+            | PinWindowAction::ClearPinSelection => {
+                let group = active_pin_group(&window, &windows)?;
+                let change = match action {
+                    PinWindowAction::TogglePinSelection => PinSelectionChange::Toggle,
+                    PinWindowAction::SelectAllPins => PinSelectionChange::SelectAll,
+                    _ => PinSelectionChange::Clear,
+                };
+                change_pin_selection(&window, group, change)?;
+                return Ok(None);
+            }
+            PinWindowAction::HideOtherPins
+            | PinWindowAction::RestoreTemporarilyHiddenPins
+            | PinWindowAction::ShowSelectedPins => {
                 let group = active_pin_group(&window, &windows)?;
                 if window.is_minimized().map_err(|error| error.to_string())? {
                     return Err("贴图窗口不可用。".into());
                 }
-                let keep =
-                    matches!(action, PinWindowAction::HideOtherPins).then_some(window.label());
-                change_temporarily_hidden_pins(window.app_handle(), group, keep, false)?;
+                let visibility = match action {
+                    PinWindowAction::HideOtherPins => {
+                        TemporaryPinAction::HideOthers(window.label())
+                    }
+                    PinWindowAction::ShowSelectedPins => {
+                        TemporaryPinAction::ShowSelected(window.label())
+                    }
+                    _ => TemporaryPinAction::Restore,
+                };
+                change_temporarily_hidden_pins(window.app_handle(), group, visibility)?;
                 return Ok(None);
             }
             PinWindowAction::Hide => window.hide().map_err(|error| error.to_string())?,
@@ -4853,6 +4926,123 @@ pub async fn set_pin_behavior(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[derive(Clone, Serialize)]
+struct PinSelectionEvent<'a> {
+    label: &'a str,
+    selected: bool,
+}
+
+fn notify_pin_selection(app: &AppHandle, label: &str, selected: bool) -> Result<(), String> {
+    app.emit_to(
+        label,
+        "pinora://pin-selection",
+        PinSelectionEvent { label, selected },
+    )
+    .map_err(|error| error.to_string())
+}
+
+fn notify_committed_pin_selection(app: &AppHandle, label: &str, selected: bool) {
+    if let Err(error) = notify_pin_selection(app, label, selected) {
+        crate::diagnostics::record(&format!("pin.selection.notify.failed error={error}"));
+    }
+}
+
+fn clear_group_pin_selection(pins: &mut HashMap<String, Pin>, group: u32) -> Vec<String> {
+    pins.iter_mut()
+        .filter_map(|(label, pin)| {
+            (pin.group_id == group && std::mem::take(&mut pin.selected)).then(|| label.clone())
+        })
+        .collect()
+}
+
+enum PinSelectionChange {
+    Toggle,
+    SelectAll,
+    Clear,
+}
+
+fn can_see_pin_window(window: &WebviewWindow) -> Result<bool, String> {
+    Ok(window.is_visible().map_err(|error| error.to_string())?
+        && !window.is_minimized().map_err(|error| error.to_string())?)
+}
+
+// Selection commands already hold the capture and native pin transitions.
+fn change_pin_selection(
+    window: &WebviewWindow,
+    group: u32,
+    change: PinSelectionChange,
+) -> Result<(), String> {
+    let app = window.app_handle();
+    let state = window.state::<ImageWindows>();
+    let candidates = if matches!(change, PinSelectionChange::SelectAll) {
+        let labels = state
+            .pins
+            .lock()
+            .map_err(|_| "Pin state unavailable")?
+            .iter()
+            .filter(|(_, pin)| pin.group_id == group && pin.eligible_for_selection())
+            .map(|(label, _)| label.clone())
+            .collect::<Vec<_>>();
+        labels
+            .into_iter()
+            .filter(|label| {
+                app.get_webview_window(label)
+                    .is_some_and(|target| can_see_pin_window(&target).unwrap_or(false))
+            })
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    if !can_see_pin_window(window)? {
+        return Err("贴图窗口不可用。".into());
+    }
+    let changes = {
+        let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
+        let label = window.label();
+        let caller = pins.get_mut(label).ok_or("贴图已经关闭。")?;
+        if caller.group_id != group || !caller.eligible_for_selection() {
+            return Err("贴图窗口不可用。".into());
+        }
+        match change {
+            PinSelectionChange::Toggle => {
+                caller.selected = !caller.selected;
+                vec![(label.to_owned(), caller.selected)]
+            }
+            PinSelectionChange::SelectAll => candidates
+                .into_iter()
+                .filter_map(|label| {
+                    let pin = pins.get_mut(&label)?;
+                    if pin.group_id != group || pin.selected || !pin.eligible_for_selection() {
+                        return None;
+                    }
+                    pin.selected = true;
+                    Some((label, true))
+                })
+                .collect(),
+            PinSelectionChange::Clear => clear_group_pin_selection(&mut pins, group)
+                .into_iter()
+                .map(|label| (label, false))
+                .collect(),
+        }
+    };
+    for (label, selected) in &changes {
+        if let Err(error) = notify_pin_selection(app, label, *selected) {
+            if let Ok(mut pins) = state.pins.lock() {
+                for (label, selected) in &changes {
+                    if let Some(pin) = pins.get_mut(label) {
+                        pin.selected = !*selected;
+                    }
+                }
+            }
+            for (label, selected) in &changes {
+                notify_committed_pin_selection(app, label, !*selected);
+            }
+            return Err(error);
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn read_pin_groups(app: &AppHandle) -> Result<PinGroupSnapshot, String> {
@@ -5000,23 +5190,53 @@ fn notify_temporary_pin_visibility(window: &WebviewWindow, hidden: bool) -> Resu
         .map_err(|error| error.to_string())
 }
 
-fn temporary_pin_target(label: &str, pin: &Pin, group: u32, keep: Option<&str>) -> Option<bool> {
+#[derive(Clone, Copy)]
+enum TemporaryPinAction<'a> {
+    HideOthers(&'a str),
+    ShowSelected(&'a str),
+    Restore,
+    AutoRestore,
+}
+
+impl<'a> TemporaryPinAction<'a> {
+    fn caller(self) -> Option<&'a str> {
+        match self {
+            Self::HideOthers(label) | Self::ShowSelected(label) => Some(label),
+            Self::Restore | Self::AutoRestore => None,
+        }
+    }
+
+    fn validate_caller(self, pins: &HashMap<String, Pin>, group: u32) -> Result<(), String> {
+        if let Some(label) = self.caller() {
+            let pin = pins.get(label).ok_or("贴图已经关闭。")?;
+            if pin.group_id != group || !pin.eligible_for_selection() {
+                return Err("贴图窗口不可用。".into());
+            }
+            if matches!(self, Self::ShowSelected(_)) && !pin.selected {
+                return Err("请先选中当前贴图。".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+fn temporary_pin_target(
+    label: &str,
+    pin: &Pin,
+    group: u32,
+    action: TemporaryPinAction<'_>,
+) -> Option<bool> {
     if pin.closed || pin.group_id != group || pin.close_request.is_some() {
         return None;
     }
-    match keep {
-        Some(keep)
-            if keep != label
-                && pin.visibility.ready
-                && !pin.visibility.hidden
-                && !pin.visibility.group_inactive
-                && !pin.visibility.temporarily_hidden =>
-        {
-            Some(true)
+    let suppress = match action {
+        TemporaryPinAction::HideOthers(keep) => keep != label,
+        TemporaryPinAction::ShowSelected(_) => !pin.selected || !pin.eligible_for_selection(),
+        TemporaryPinAction::Restore | TemporaryPinAction::AutoRestore => {
+            return pin.visibility.temporarily_hidden.then_some(false);
         }
-        None if pin.visibility.temporarily_hidden => Some(false),
-        _ => None,
-    }
+    };
+    (suppress && pin.visibility.ready && !pin.visibility.is_hidden()).then_some(true)
 }
 
 fn focused_local_window(app: &AppHandle, state: &ImageWindows) -> Option<WebviewWindow> {
@@ -5133,18 +5353,21 @@ fn apply_pin_stacking(app: &AppHandle, state: &ImageWindows, group: u32) {
 fn change_temporarily_hidden_pins(
     app: &AppHandle,
     group: u32,
-    keep: Option<&str>,
-    automatic: bool,
+    action: TemporaryPinAction<'_>,
 ) -> Result<usize, String> {
     let state = app.state::<ImageWindows>();
+    let caller = action.caller();
     let targets = {
         let pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
-        if automatic && !can_auto_restore_temporary_pins(&pins, group) {
+        action.validate_caller(&pins, group)?;
+        if matches!(action, TemporaryPinAction::AutoRestore)
+            && !can_auto_restore_temporary_pins(&pins, group)
+        {
             return Ok(0);
         }
         pins.iter()
             .filter_map(|(label, pin)| {
-                let hidden = temporary_pin_target(label, pin, group, keep)?;
+                let hidden = temporary_pin_target(label, pin, group, action)?;
                 let show = !hidden
                     && !pin.visibility.hidden
                     && !pin.visibility.group_inactive
@@ -5174,7 +5397,7 @@ fn change_temporarily_hidden_pins(
     if changes.is_empty() {
         return Ok(0);
     }
-    let have_order = keep.is_some() || has_saved_pin_stacking(&state, group);
+    let have_order = caller.is_some() || has_saved_pin_stacking(&state, group);
     let previous_order = have_order
         .then(|| observe_pin_stacking(app, &state, group))
         .flatten();
@@ -5187,24 +5410,19 @@ fn change_temporarily_hidden_pins(
             change.change_visibility(change.show)?;
         }
         verify_group_windows(&changes, false)?;
-        if let Some(label) = keep {
+        if let Some(label) = caller {
             let owner = app.get_webview_window(label).ok_or("贴图已经关闭。")?;
-            if !owner.is_visible().map_err(|error| error.to_string())?
-                || owner.is_minimized().map_err(|error| error.to_string())?
-            {
+            if !can_see_pin_window(&owner)? {
                 return Err("贴图窗口不可用。".into());
             }
         }
         let changed = {
             let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
-            if let Some(label) = keep {
-                let pin = pins.get(label).ok_or("贴图已经关闭。")?;
-                require_pin_for_group_move(pin)?;
-            }
+            action.validate_caller(&pins, group)?;
             for change in &changes {
                 let label = change.window.label();
                 if pins.get(label).is_some_and(|pin| {
-                    temporary_pin_target(label, pin, group, keep) != Some(change.inactive)
+                    temporary_pin_target(label, pin, group, action) != Some(change.inactive)
                 }) {
                     return Err("贴图状态已变化，请重试。".into());
                 }
@@ -5263,7 +5481,7 @@ fn change_temporarily_hidden_pins(
         if let Some(order) = previous_order {
             remember_pin_stacking(&state, group, order);
         }
-        if keep.is_none() {
+        if caller.is_none() {
             apply_pin_stacking(app, &state, group);
         }
     }
@@ -5290,7 +5508,7 @@ pub(crate) fn restore_temporarily_hidden_pins(app: &AppHandle) -> Result<usize, 
         .lock()
         .map_err(|_| "贴图分组不可用。")?
         .current_id();
-    change_temporarily_hidden_pins(app, group, None, false)
+    change_temporarily_hidden_pins(app, group, TemporaryPinAction::Restore)
 }
 
 fn can_auto_restore_temporary_pins(pins: &HashMap<String, Pin>, group: u32) -> bool {
@@ -5372,7 +5590,9 @@ fn auto_restore_temporary_pins(app: &AppHandle, groups: &[u32]) -> Result<(), St
         .map_err(|_| "贴图关闭记录不可用。")?;
     let mut failure = None;
     for &group in groups {
-        if let Err(error) = change_temporarily_hidden_pins(app, group, None, true) {
+        if let Err(error) =
+            change_temporarily_hidden_pins(app, group, TemporaryPinAction::AutoRestore)
+        {
             failure.get_or_insert(error);
         }
     }
@@ -5462,21 +5682,28 @@ pub(crate) fn move_pin_to_group(
         require_pin_for_group_move(pin)?;
         pin.group_id = id;
         pin.visibility.group_inactive = true;
-        Ok(snapshot)
+        Ok((snapshot, std::mem::take(&mut pin.selected)))
     })();
-    result.map_err(|error: String| {
-        let mut restored = true;
-        if placed {
-            restored &= change.change_visibility(true).is_ok();
-            restored &= verify_group_windows(std::slice::from_ref(&change), true).is_ok();
-        }
-        restored &= change.notify(false).is_ok();
-        if restored {
-            format!("无法移动贴图到分组（{error}）。")
-        } else {
-            format!("无法移动贴图到分组（{error}）。未能恢复窗口显示，请重试。")
-        }
-    })
+    result
+        .map_err(|error: String| {
+            let mut restored = true;
+            if placed {
+                restored &= change.change_visibility(true).is_ok();
+                restored &= verify_group_windows(std::slice::from_ref(&change), true).is_ok();
+            }
+            restored &= change.notify(false).is_ok();
+            if restored {
+                format!("无法移动贴图到分组（{error}）。")
+            } else {
+                format!("无法移动贴图到分组（{error}）。未能恢复窗口显示，请重试。")
+            }
+        })
+        .map(|(snapshot, was_selected)| {
+            if was_selected {
+                notify_committed_pin_selection(window.app_handle(), window.label(), false);
+            }
+            snapshot
+        })
 }
 
 fn select_pin_group(state: &ImageWindows, id: u32) -> Result<PinGroupSnapshot, String> {
@@ -5602,6 +5829,16 @@ pub(crate) fn switch_pin_group(app: &AppHandle, id: u32) -> Result<PinGroupSnaps
         let _ = window.set_focus();
     }
     if result.is_ok() && previous_id != id {
+        let cleared = match state.pins.lock() {
+            Ok(mut pins) => clear_group_pin_selection(&mut pins, previous_id),
+            Err(_) => {
+                crate::diagnostics::record("pin.selection.clear.failed");
+                Vec::new()
+            }
+        };
+        for label in cleared {
+            notify_committed_pin_selection(app, &label, false);
+        }
         if let Some(order) = previous_order {
             remember_pin_stacking(&state, previous_id, order);
         }

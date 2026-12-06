@@ -134,6 +134,11 @@ function emitTemporaryPinEvent(hidden: unknown, label = events.windowLabel) {
     payload: { label, hidden },
   });
 }
+function emitPinSelectionEvent(selected: unknown, label = events.windowLabel) {
+  events.handlers.get("pinora://pin-selection")?.({
+    payload: { label, selected },
+  });
+}
 async function openTextTool(label: "OCR" | "翻译") {
   await act(async () => button("识别文字").click());
   await act(async () => button(label).click());
@@ -979,6 +984,284 @@ it.each(["still", "gif", "thumbnail", "region"] as const)(
         ([command]) => command === "commit_annotations",
       ),
     ).toBe(false);
+  },
+);
+
+it("renders authoritative pin selection and exposes native multiselect actions on the image toolbar", async () => {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return {
+        ...image,
+        layout: gifLayout,
+        gifAnimation: { frameCount: 2, repeat: null, firstDelayMs: 60_000 },
+      };
+    if (command === "set_pin_behavior") return null;
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const picture = container.querySelector("img")!;
+  await act(async () => picture.dispatchEvent(new Event("load")));
+  const marker = () => container.querySelector('[aria-label="当前贴图已选中"]');
+  const invokeSelection = (action: string) => ["set_pin_behavior", { action }];
+  const actions = () =>
+    native.invoke.mock.calls.filter(
+      ([command]) => command === "set_pin_behavior",
+    );
+  expect(events.targets.get("pinora://pin-selection")).toBe("pin-1");
+  await act(async () => button("贴图显隐").click());
+  expect(button("仅显示所选贴图").getAttribute("aria-disabled")).toBe("true");
+  await act(async () => button("仅显示所选贴图").click());
+  expect(actions()).toEqual([]);
+
+  await act(async () => button("选中当前贴图").click());
+  expect(actions()).toEqual([invokeSelection("togglePinSelection")]);
+  expect(marker()).toBeNull();
+  await act(async () => {
+    emitPinSelectionEvent(true, "pin-other");
+    emitPinSelectionEvent("true");
+  });
+  expect(marker()).toBeNull();
+  await act(async () => emitPinSelectionEvent(true));
+  expect(marker()?.classList.contains("pin-selection-marker")).toBe(true);
+  expect(
+    container.querySelector(".image-window")?.getAttribute("data-pin-selected"),
+  ).toBe("true");
+  expect(button("仅显示所选贴图").hasAttribute("aria-disabled")).toBe(false);
+  await act(async () => button("仅显示所选贴图").click());
+  await act(async () => button("全选可见贴图").click());
+  await act(async () => button("取消选中当前贴图").click());
+  expect(marker()).not.toBeNull();
+  await act(async () => button("清除贴图选择").click());
+  await act(async () => emitPinSelectionEvent(false));
+  expect(marker()).toBeNull();
+  expect(actions()).toEqual([
+    invokeSelection("togglePinSelection"),
+    invokeSelection("showSelectedPins"),
+    invokeSelection("selectAllPins"),
+    invokeSelection("togglePinSelection"),
+    invokeSelection("clearPinSelection"),
+  ]);
+  expect(button("暂停播放")).not.toBeNull();
+});
+
+it.each([false, true])(
+  "selects plain pins with only the platform's exact modifier (macOS: %s)",
+  async (mac) => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(
+      mac ? "MacIntel" : "Win32",
+    );
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    const pin = container.querySelector(".image-window")!;
+    const picture = container.querySelector("img")!;
+    await act(async () => picture.dispatchEvent(new Event("load")));
+    const correct = mac ? { metaKey: true } : { ctrlKey: true };
+    const wrong = mac ? { ctrlKey: true } : { metaKey: true };
+    const actions = () =>
+      native.invoke.mock.calls.filter(
+        ([command]) => command === "set_pin_behavior",
+      );
+    function mouse(type: string, details: MouseEventInit = {}) {
+      picture.dispatchEvent(
+        new PointerEvent(type, {
+          pointerId: 1,
+          pointerType: "mouse",
+          isPrimary: true,
+          button: 0,
+          clientX: 8,
+          clientY: 8,
+          bubbles: true,
+          cancelable: true,
+          ...details,
+        }),
+      );
+    }
+    const click = (modifiers: MouseEventInit, detail = 1) =>
+      act(async () => {
+        mouse("pointerdown", modifiers);
+        mouse("pointerup", modifiers);
+        mouse("click", { ...modifiers, detail });
+      });
+    await click(wrong);
+    await click({ ...wrong, ...correct });
+    await click({ ...correct, shiftKey: true });
+    await act(async () => {
+      mouse("pointerdown", correct);
+      mouse("pointermove", { ...correct, clientX: 32 });
+      mouse("pointermove", correct);
+      mouse("pointerup", correct);
+      mouse("click", { ...correct, detail: 1 });
+    });
+    expect(actions()).toEqual([]);
+    expect(native.invoke).not.toHaveBeenCalledWith("drag_image");
+
+    await click(correct);
+    await click(correct, 2);
+    await act(async () => mouse("dblclick", { detail: 2 }));
+    expect(actions()).toEqual([
+      ["set_pin_behavior", { action: "togglePinSelection" }],
+    ]);
+    expect(native.invoke).not.toHaveBeenCalledWith("close_image");
+    expect((await pinMagnifierKey(pin, "a", wrong)).defaultPrevented).toBe(
+      false,
+    );
+    expect(
+      (await pinMagnifierKey(pin, "a", { ...correct, isComposing: true }))
+        .defaultPrevented,
+    ).toBe(false);
+    expect((await pinMagnifierKey(pin, "a", correct)).defaultPrevented).toBe(
+      true,
+    );
+    await pinMagnifierKey(pin, "a", { ...correct, repeat: true });
+    expect(actions()).toEqual([
+      ["set_pin_behavior", { action: "togglePinSelection" }],
+      ["set_pin_behavior", { action: "selectAllPins" }],
+    ]);
+
+    await click({});
+    await click({}, 2);
+    await act(async () => mouse("dblclick", { detail: 2 }));
+    expect(native.invoke).toHaveBeenCalledWith("close_image");
+  },
+);
+
+it("selects a collapsed pin through its painted annotation canvas without starting an edit or drag", async () => {
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  mockAnnotationCanvas();
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return {
+        ...image,
+        annotations: {
+          operations: [
+            {
+              tool: "rectangle",
+              start: { x: 20, y: 10 },
+              end: { x: 60, y: 40 },
+              color: "#ed3434",
+              lineWidth: 3,
+              fontFamily: "Arial",
+              fontSize: 24,
+              text: "",
+              blockSize: 12,
+            },
+          ],
+        },
+      };
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const picture = container.querySelector("img")!;
+  await act(async () => picture.dispatchEvent(new Event("load")));
+  const canvas =
+    container.querySelector<HTMLCanvasElement>(".annotation-canvas")!;
+  expect(canvas.hidden).toBe(false);
+  expect(canvas.style.pointerEvents).toBe("auto");
+  expect(container.querySelector('[role="toolbar"]')).toBeNull();
+  await act(async () => {
+    for (const type of ["pointerdown", "pointerup", "click"]) {
+      canvas.dispatchEvent(
+        new PointerEvent(type, {
+          button: 0,
+          bubbles: true,
+          cancelable: true,
+          ctrlKey: true,
+          detail: 1,
+          pointerId: 1,
+          pointerType: "mouse",
+          isPrimary: true,
+          clientX: 20,
+          clientY: 15,
+        }),
+      );
+    }
+  });
+  expect(native.invoke).toHaveBeenCalledWith("set_pin_behavior", {
+    action: "togglePinSelection",
+  });
+  expect(
+    native.invoke.mock.calls.some(([command]) =>
+      ["begin_annotations", "drag_image", "close_image"].includes(command),
+    ),
+  ).toBe(false);
+});
+
+it("preserves normal annotation text input and leaves selection untouched when the pin loses focus", async () => {
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  mockAnnotationCanvas();
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return { ...image, layout: gifLayout, pinSelected: true };
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const pin = container.querySelector(".image-window")!;
+  const picture = container.querySelector("img")!;
+  await act(async () => picture.dispatchEvent(new Event("load")));
+  await act(async () => button("文字").click());
+  const canvas = container.querySelector("canvas")!;
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 200, 100),
+  );
+  await act(async () =>
+    canvas.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        pointerType: "mouse",
+        pointerId: 1,
+        button: 0,
+        ctrlKey: true,
+        clientX: 12,
+        clientY: 12,
+      }),
+    ),
+  );
+  const draft = container.querySelector('textarea[aria-label="标注文字"]')!;
+  expect(draft).not.toBeNull();
+  expect(
+    (await pinMagnifierKey(draft, "a", { ctrlKey: true })).defaultPrevented,
+  ).toBe(false);
+  expect(
+    (await pinMagnifierKey(pin, "a", { ctrlKey: true })).defaultPrevented,
+  ).toBe(false);
+  await act(async () => window.dispatchEvent(new Event("blur")));
+  expect(pin.getAttribute("data-pin-selected")).toBe("true");
+  expect(
+    native.invoke.mock.calls.some(
+      ([command]) => command === "set_pin_behavior",
+    ),
+  ).toBe(false);
+});
+
+it.each([true, false])(
+  "keeps the latest scoped selection (%s) from being overwritten by image init",
+  async (selected) => {
+    let finishInit!: (result: typeof image & { pinSelected: boolean }) => void;
+    const pending = new Promise((resolve) => {
+      finishInit = resolve;
+    });
+    native.invoke.mockImplementation(async (command: string) => {
+      if (command === "image_init") return pending;
+    });
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    await act(async () => emitPinSelectionEvent(selected));
+    await act(async () => finishInit({ ...image, pinSelected: !selected }));
+    expect(
+      container
+        .querySelector(".image-window")
+        ?.hasAttribute("data-pin-selected"),
+    ).toBe(selected);
   },
 );
 
