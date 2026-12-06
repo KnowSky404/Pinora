@@ -13,6 +13,7 @@ import type { DesktopRect } from "./SelectionOverlay";
 import { APP_VERSION } from "./version";
 import { saveTimestamp } from "./output";
 import {
+  pinBackgroundOptions,
   type EditableSettings,
   type PinBorder,
   type SettingsStatus,
@@ -1053,6 +1054,40 @@ export function App() {
                       </button>
                     </div>
                     <p className="hint">贴图边框保存后用于新打开的贴图。</p>
+                    <div className="setting-row">
+                      <label>
+                        新贴图默认背景
+                        <select
+                          aria-label="新贴图默认背景"
+                          value={settingsDraft.pinBackground ?? "transparent"}
+                          onChange={(event) => {
+                            const option = pinBackgroundOptions.find(
+                              ({ value }) => value === event.target.value,
+                            );
+                            if (option)
+                              setSettingsDraft({
+                                ...settingsDraft,
+                                pinBackground: option.value,
+                              });
+                          }}
+                        >
+                          {pinBackgroundOptions.map(({ value, label }) => (
+                            <option key={value} value={value}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复新贴图背景默认设置"
+                        title="恢复新贴图背景默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["pinBackground"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div className="toolbar settings-actions">
@@ -1112,6 +1147,7 @@ export function App() {
                               "selectionBorderWidth",
                               "selectionBorderColor",
                               "pinBorder",
+                              "pinBackground",
                             ],
                       )
                     }

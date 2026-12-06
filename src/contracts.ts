@@ -30,6 +30,7 @@ export interface EditableSettings {
   selectionBorderWidth: number;
   selectionBorderColor: string;
   pinBorder: PinBorder;
+  pinBackground?: PinBackground;
   annotationDefaultMenu: AnnotationPreferences["defaultMenu"];
 }
 
@@ -41,6 +42,14 @@ export interface SelectionBorder {
 export interface PinBorder extends SelectionBorder {
   lineStyle: LineStyle;
 }
+
+export const pinBackgroundOptions = [
+  { value: "transparent", label: "透明背景" },
+  { value: "checkerboard-dark", label: "深色棋盘格" },
+  { value: "checkerboard-light", label: "浅色棋盘格" },
+] as const;
+
+export type PinBackground = (typeof pinBackgroundOptions)[number]["value"];
 
 export interface SettingsStatus {
   settings: EditableSettings;

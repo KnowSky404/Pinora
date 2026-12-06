@@ -32,11 +32,13 @@ import type {
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type {
-  Capture,
-  ImageLayout,
-  PinBorder,
-  SelectionBorder,
+import {
+  pinBackgroundOptions,
+  type Capture,
+  type ImageLayout,
+  type PinBackground,
+  type PinBorder,
+  type SelectionBorder,
 } from "./contracts";
 import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
 import { saveTimestamp } from "./output";
@@ -50,6 +52,7 @@ type ImageCapture = Capture & {
   layout?: ImageLayout | null;
   border?: SelectionBorder;
   pinBorder?: PinBorder;
+  pinBackground?: PinBackground;
   orientation?: ImageOrientation;
   colorFilters?: ImageColorFilters;
   alwaysOnTop?: boolean;
@@ -72,7 +75,6 @@ type PinTransform =
   | "toggleGrayscale"
   | "toggleInvert";
 type PinWindowAction = "hide" | "clickThrough" | "toggleAlwaysOnTop";
-type PinBackground = "transparent" | "checkerboard-dark" | "checkerboard-light";
 type PinZoomMode = "percent" | "width" | "height";
 const maximumPinZoom = 800;
 const maximumPinSide = 32_768;
@@ -260,8 +262,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   >(undefined);
   const [error, setError] = useState("");
   const [opacity, setOpacity] = useState(100);
-  const [pinBackground, setPinBackground] =
-    useState<PinBackground>("transparent");
+  const [pinBackgroundOverride, setPinBackgroundOverride] =
+    useState<PinBackground>();
+  const pinBackground =
+    pinBackgroundOverride ?? image?.pinBackground ?? "transparent";
   const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
   const [textToolsOpen, setTextToolsOpen] = useState(false);
   const [textOpening, setTextOpening] = useState<TextOpening>();
@@ -1787,19 +1791,18 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                   disabled={busy || !image}
                   value={pinBackground}
                   onChange={(event) => {
-                    const background = event.currentTarget.value;
-                    if (
-                      background === "transparent" ||
-                      background === "checkerboard-dark" ||
-                      background === "checkerboard-light"
-                    ) {
-                      setPinBackground(background);
-                    }
+                    const selected = event.currentTarget.value;
+                    const option = pinBackgroundOptions.find(
+                      ({ value }) => value === selected,
+                    );
+                    if (option) setPinBackgroundOverride(option.value);
                   }}
                 >
-                  <option value="transparent">透明背景</option>
-                  <option value="checkerboard-dark">深色棋盘格</option>
-                  <option value="checkerboard-light">浅色棋盘格</option>
+                  {pinBackgroundOptions.map(({ value, label }) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
                 </select>
                 <label title="透明度（Ctrl+滚轮）">
                   <span aria-hidden="true">◐</span>{" "}
