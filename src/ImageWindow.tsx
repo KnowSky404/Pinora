@@ -70,6 +70,7 @@ type ImageCapture = Capture & {
   pinClosed?: boolean;
   pinGroupInactive?: boolean;
   pinTemporarilyHidden?: boolean;
+  pinSelected?: boolean;
   orientation?: ImageOrientation;
   colorFilters?: ImageColorFilters;
   alwaysOnTop?: boolean;
@@ -130,7 +131,13 @@ type PinTransform =
   | "toggleGrayscale"
   | "toggleInvert";
 type PinWindowAction = "hide" | "clickThrough" | "toggleAlwaysOnTop";
-type PinVisibilityAction = "hideOtherPins" | "restoreTemporarilyHiddenPins";
+type PinWorkspaceAction =
+  | "hideOtherPins"
+  | "restoreTemporarilyHiddenPins"
+  | "togglePinSelection"
+  | "selectAllPins"
+  | "clearPinSelection"
+  | "showSelectedPins";
 type PinZoomMode = "percent" | "width" | "height";
 type PinCropRect = ImagePoint & { width: number; height: number };
 type PinResize =
@@ -173,6 +180,13 @@ type PinMagnifierPoint = {
   source: HTMLImageElement | HTMLCanvasElement;
   layout?: ImageLayout | null;
   orientation?: ImageOrientation;
+};
+type PinSelectionPress = {
+  pointerId: number;
+  x: number;
+  y: number;
+  moved: boolean;
+  released: boolean;
 };
 const editablePinControl = "input,textarea,select,[contenteditable=true]";
 const gifSpeeds = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const;
@@ -239,6 +253,34 @@ function isImageGestureTarget(target: EventTarget) {
     target instanceof Element &&
     !!target.closest(".image-surface") &&
     !target.closest(editablePinControl)
+  );
+}
+
+function isPinSelectionSurface(target: EventTarget) {
+  return (
+    target instanceof Element &&
+    isImageGestureTarget(target) &&
+    !target.closest(
+      "canvas:not(.annotation-canvas),button,a,label,[role=button]",
+    )
+  );
+}
+
+function hasPinSelectionModifier(event: {
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+  getModifierState: (key: "AltGraph") => boolean;
+}) {
+  const mac =
+    document.documentElement.dataset.platform === "macos" ||
+    navigator.platform.startsWith("Mac");
+  return (
+    !event.altKey &&
+    !event.shiftKey &&
+    !event.getModifierState("AltGraph") &&
+    (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
   );
 }
 
@@ -419,6 +461,7 @@ type ImageInit =
 type PinWindowEvent = { label: string };
 type PinGroupVisibilityEvent = PinWindowEvent & { inactive: boolean };
 type PinTemporaryVisibilityEvent = PinWindowEvent & { hidden: boolean };
+type PinSelectionEvent = PinWindowEvent & { selected: boolean };
 type PinSuspension = {
   closed: boolean;
   groupInactive: boolean;
@@ -454,6 +497,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     groupInactive: 0,
     temporarilyHidden: 0,
   });
+  const [pinSelected, setPinSelected] = useState(false);
+  const pinSelectionRevision = useRef(0);
+  const pinSelectionPress = useRef<PinSelectionPress>(undefined);
+  const consumedSelectionClick = useRef(false);
   const parkedFocus = useRef<HTMLElement | null>(null);
   const [annotationControls, setAnnotationControls] =
     useState<HTMLDivElement | null>(null);
@@ -954,6 +1001,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       suspendedPin.current = suspended;
       if (suspended) {
         ++gifEpoch.current;
+        pinSelectionPress.current = undefined;
         if (!movingPinGroup.current) setPinGroupMove(undefined);
         setPinVisibilityOpen(false);
         if (!parkedFocus.current) rememberPinFocus();
@@ -1373,11 +1421,28 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       ?.focus({ preventScroll: true });
   }
 
-  function changeTemporaryPinVisibility(action: PinVisibilityAction) {
-    if (pinWorkspaceControlsDisabled) return;
+  function runPinWorkspaceAction(action: PinWorkspaceAction) {
+    if (
+      pinWorkspaceControlsDisabled ||
+      (action === "showSelectedPins" && !pinSelected)
+    )
+      return;
     void run(async () => {
       await invoke("set_pin_behavior", { action });
     });
+  }
+
+  function canUsePinSelectionGesture() {
+    return (
+      !pinWorkspaceControlsDisabled &&
+      (!annotationOpen || !!gifAnimation) &&
+      !working.current &&
+      !suspendedPin.current &&
+      !rightRegionGesture.current &&
+      !dragOrigin.current &&
+      !document.activeElement?.closest(editablePinControl) &&
+      document.getSelection()?.isCollapsed !== false
+    );
   }
 
   function startScrollCapture() {
@@ -2340,6 +2405,20 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             },
             target,
           ),
+          listen<PinSelectionEvent>(
+            "pinora://pin-selection",
+            ({ payload }) => {
+              if (
+                !active ||
+                payload?.label !== ownLabel ||
+                typeof payload.selected !== "boolean"
+              )
+                return;
+              ++pinSelectionRevision.current;
+              setPinSelected(payload.selected);
+            },
+            target,
+          ),
         ]
       : [];
     const pinVisibilityListening = Promise.allSettled(
@@ -2372,6 +2451,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           };
         }
         const visibilityAtRequest = { ...pinVisibilityRevision.current };
+        const selectionAtRequest = pinSelectionRevision.current;
         const result = idleGeneration
           ? null
           : await invoke<ImageInit>("image_init");
@@ -2381,6 +2461,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           const loaded = currentImage.current;
           // Each lifecycle event supersedes only its own reason in an older snapshot.
           if (pinned && result && typeof result.error !== "string") {
+            if (selectionAtRequest === pinSelectionRevision.current)
+              setPinSelected(result.pinSelected === true);
             const revision = pinVisibilityRevision.current;
             updatePinSuspension({
               ...(visibilityAtRequest.closed === revision.closed && {
@@ -3472,20 +3554,65 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }
       aria-busy={inputLocked}
       inert={inputLocked}
+      data-pin-selected={pinned && !!image && pinSelected ? true : undefined}
       onPointerOver={trackMagnifier}
       onPointerMoveCapture={(event) => {
-        if (rightRegionGesture.current) updateRightRegionGesture(event);
+        const selection = pinSelectionPress.current;
+        if (selection && selection.pointerId === event.pointerId) {
+          selection.moved ||=
+            Math.hypot(
+              event.clientX - selection.x,
+              event.clientY - selection.y,
+            ) >= 3;
+          event.stopPropagation();
+        } else if (rightRegionGesture.current) updateRightRegionGesture(event);
         else trackMagnifier(event);
       }}
       onPointerDownCapture={(event) => {
+        pinSelectionPress.current = undefined;
         resetMagnifier();
+        if (
+          event.button === 0 &&
+          event.isPrimary !== false &&
+          (!event.pointerType || event.pointerType === "mouse") &&
+          hasPinSelectionModifier(event) &&
+          isPinSelectionSurface(event.target) &&
+          canUsePinSelectionGesture()
+        ) {
+          pinSelectionPress.current = {
+            pointerId: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            moved: false,
+            released: false,
+          };
+          event.preventDefault();
+          event.stopPropagation();
+          surface.current?.focus({ preventScroll: true });
+          return;
+        }
         beginRightRegionGesture(event);
       }}
       onPointerUpCapture={(event) => {
-        if (rightRegionGesture.current) finishRightRegionGesture(event);
+        const selection = pinSelectionPress.current;
+        if (selection && selection.pointerId === event.pointerId) {
+          selection.released =
+            !selection.moved &&
+            Math.hypot(
+              event.clientX - selection.x,
+              event.clientY - selection.y,
+            ) < 3 &&
+            hasPinSelectionModifier(event) &&
+            isPinSelectionSurface(event.target) &&
+            canUsePinSelectionGesture();
+          event.preventDefault();
+          event.stopPropagation();
+        } else if (rightRegionGesture.current) finishRightRegionGesture(event);
         else trackMagnifier(event, true);
       }}
       onPointerCancel={(event) => {
+        if (pinSelectionPress.current?.pointerId === event.pointerId)
+          pinSelectionPress.current = undefined;
         if (rightRegionGesture.current?.pointerId === event.pointerId)
           releaseRightRegionGesture(true);
         resetMagnifier();
@@ -3494,7 +3621,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         if (rightRegionGesture.current?.pointerId === event.pointerId)
           releaseRightRegionGesture(true);
       }}
-      onPointerLeave={hideMagnifier}
+      onPointerLeave={() => {
+        pinSelectionPress.current = undefined;
+        hideMagnifier();
+      }}
       onWheelCapture={resetMagnifier}
       onFocusCapture={(event) => {
         if (event.target.closest(editablePinControl)) resetMagnifier();
@@ -3513,6 +3643,22 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           event.stopPropagation();
       }}
       onClickCapture={(event) => {
+        const selection = pinSelectionPress.current;
+        pinSelectionPress.current = undefined;
+        if (selection) {
+          consumedSelectionClick.current = true;
+          event.preventDefault();
+          event.stopPropagation();
+          if (
+            selection.released &&
+            event.detail <= 1 &&
+            isPinSelectionSurface(event.target) &&
+            canUsePinSelectionGesture()
+          )
+            runPinWorkspaceAction("togglePinSelection");
+          return;
+        }
+        if (event.detail <= 1) consumedSelectionClick.current = false;
         // Match the outgoing toolbar's appearance while blocking input during the handoff.
         if (inputLocked || suspendedPin.current) {
           event.preventDefault();
@@ -3561,6 +3707,19 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           !!event.target.closest(editablePinControl);
         const composing =
           event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+        if (
+          !editable &&
+          !composing &&
+          event.key.toLowerCase() === "a" &&
+          hasPinSelectionModifier(event) &&
+          (event.target === surface.current ||
+            isPinSelectionSurface(event.target)) &&
+          canUsePinSelectionGesture()
+        ) {
+          event.preventDefault();
+          if (!event.repeat) runPinWorkspaceAction("selectAllPins");
+          return;
+        }
         if (
           pinned &&
           event.key === "Escape" &&
@@ -3912,6 +4071,17 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         }
         if (
           pinned &&
+          isPinSelectionSurface(event.target) &&
+          (consumedSelectionClick.current ||
+            (hasPinSelectionModifier(event) && canUsePinSelectionGesture()))
+        ) {
+          consumedSelectionClick.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        if (
+          pinned &&
           isImageGestureTarget(event.target) &&
           (isThumbnail ||
             (event.shiftKey &&
@@ -4157,6 +4327,19 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           />
         )}
       </div>
+      {pinned && image && pinSelected && !pinSuspended && (
+        <span
+          className="pin-selection-marker"
+          role="status"
+          aria-label="当前贴图已选中"
+          style={layoutStyle(
+            image.layout,
+            image.layout?.image,
+            image.physicalPixels,
+            pixelRatio,
+          )}
+        />
+      )}
       {crop && (
         <div
           ref={cropOverlay}
@@ -4564,9 +4747,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                     type="button"
                     title="临时隐藏当前分组中的其他贴图"
                     aria-disabled={pinWorkspaceControlsDisabled || undefined}
-                    onClick={() =>
-                      changeTemporaryPinVisibility("hideOtherPins")
-                    }
+                    onClick={() => runPinWorkspaceAction("hideOtherPins")}
                   >
                     独显当前贴图
                   </button>
@@ -4575,12 +4756,53 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                     title="重新显示当前分组中临时隐藏的贴图"
                     aria-disabled={pinWorkspaceControlsDisabled || undefined}
                     onClick={() =>
-                      changeTemporaryPinVisibility(
-                        "restoreTemporarilyHiddenPins",
-                      )
+                      runPinWorkspaceAction("restoreTemporarilyHiddenPins")
                     }
                   >
                     显示临时隐藏贴图
+                  </button>
+                </div>
+                <div
+                  className="pin-crop-actions"
+                  role="group"
+                  aria-label="贴图多选"
+                >
+                  <button
+                    type="button"
+                    aria-disabled={pinWorkspaceControlsDisabled || undefined}
+                    onClick={() => runPinWorkspaceAction("togglePinSelection")}
+                  >
+                    {pinSelected ? "取消选中当前贴图" : "选中当前贴图"}
+                  </button>
+                  <button
+                    type="button"
+                    title="选中当前分组中可见的贴图"
+                    aria-disabled={pinWorkspaceControlsDisabled || undefined}
+                    onClick={() => runPinWorkspaceAction("selectAllPins")}
+                  >
+                    全选可见贴图
+                  </button>
+                  <button
+                    type="button"
+                    title="清除当前分组中的多选"
+                    aria-disabled={pinWorkspaceControlsDisabled || undefined}
+                    onClick={() => runPinWorkspaceAction("clearPinSelection")}
+                  >
+                    清除贴图选择
+                  </button>
+                  <button
+                    type="button"
+                    title={
+                      pinSelected
+                        ? "临时隐藏当前分组中未选中的贴图"
+                        : "请先选中此贴图"
+                    }
+                    aria-disabled={
+                      pinWorkspaceControlsDisabled || !pinSelected || undefined
+                    }
+                    onClick={() => runPinWorkspaceAction("showSelectedPins")}
+                  >
+                    仅显示所选贴图
                   </button>
                 </div>
               </div>
