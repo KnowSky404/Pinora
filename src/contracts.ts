@@ -37,6 +37,7 @@ export interface EditableSettings {
   selectionBorderColor: string;
   pinBorder: PinBorder;
   pinBackground?: PinBackground;
+  pinThumbnailSize?: number;
   annotationDefaultMenu: AnnotationPreferences["defaultMenu"];
 }
 

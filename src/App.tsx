@@ -38,13 +38,17 @@ const MAX_OUTPUT_SHADOW_WIDTH = 1024;
 const DEFAULT_OUTPUT_BORDER = { width: 0, color: "#ffffff" };
 const DEFAULT_OUTPUT_SHADOW = { width: 0, color: "#000000", opacity: 50 };
 const DEFAULT_EXPORT_BACKGROUND_COLOR = "#ffffff";
+const DEFAULT_PIN_THUMBNAIL_SIZE = 160;
+const MIN_PIN_THUMBNAIL_SIZE = 32;
+const MAX_PIN_THUMBNAIL_SIZE = 1024;
 type SettingsDraft = Omit<
   EditableSettings,
-  "outputCornerRadius" | "outputBorder" | "outputShadow"
+  "outputCornerRadius" | "outputBorder" | "outputShadow" | "pinThumbnailSize"
 > & {
   outputCornerRadius?: number | "";
   outputBorder?: { width: number | ""; color: string };
   outputShadow?: { width: number | ""; color: string; opacity: number | "" };
+  pinThumbnailSize?: number | "";
 };
 
 function validWholeNumber(
@@ -90,6 +94,11 @@ export function App() {
   const settingsOpen = page === "shortcuts" || page === "output";
   const [settingsStatus, setSettingsStatus] = useState<SettingsStatus>();
   const [settingsDraft, setSettingsDraft] = useState<SettingsDraft>();
+  const pinThumbnailSize =
+    settingsDraft?.pinThumbnailSize ?? DEFAULT_PIN_THUMBNAIL_SIZE;
+  const validPinThumbnailSize =
+    validWholeNumber(pinThumbnailSize, MAX_PIN_THUMBNAIL_SIZE) &&
+    pinThumbnailSize >= MIN_PIN_THUMBNAIL_SIZE;
   const jpegQuality = settingsDraft?.jpegQuality ?? DEFAULT_JPEG_QUALITY;
   const cornerRadius = settingsDraft?.outputCornerRadius ?? 0;
   const validCornerRadius = validWholeNumber(
@@ -290,6 +299,8 @@ export function App() {
         if (field === "outputCornerRadius") value = 0;
         else if (field === "outputBorder") value = DEFAULT_OUTPUT_BORDER;
         else if (field === "outputShadow") value = DEFAULT_OUTPUT_SHADOW;
+        else if (field === "pinThumbnailSize")
+          value = DEFAULT_PIN_THUMBNAIL_SIZE;
         else if (
           field === "quickSaveDirectory" ||
           field === "outputNameTemplate" ||
@@ -1522,6 +1533,45 @@ export function App() {
                         恢复默认
                       </button>
                     </div>
+                    <div className="setting-row">
+                      <label>
+                        贴图缩略尺寸
+                        <input
+                          id="pin-thumbnail-size"
+                          type="number"
+                          min={MIN_PIN_THUMBNAIL_SIZE}
+                          max={MAX_PIN_THUMBNAIL_SIZE}
+                          step={1}
+                          aria-describedby="pin-thumbnail-size-hint"
+                          aria-invalid={!validPinThumbnailSize}
+                          value={pinThumbnailSize}
+                          disabled={busy}
+                          onChange={(event) => {
+                            const size = event.currentTarget.valueAsNumber;
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              pinThumbnailSize: Number.isFinite(size)
+                                ? size
+                                : "",
+                            });
+                          }}
+                        />
+                        逻辑像素
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复贴图缩略尺寸默认设置"
+                        title="恢复贴图缩略尺寸默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["pinThumbnailSize"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <p className="hint" id="pin-thumbnail-size-hint">
+                      缩略贴图的最长边上限，默认 {DEFAULT_PIN_THUMBNAIL_SIZE}{" "}
+                      逻辑像素。保存后在下次缩略时生效。
+                    </p>
                   </div>
                 </div>
                 <div className="toolbar settings-actions">
@@ -1551,6 +1601,8 @@ export function App() {
                             "请输入 0 到 100 的整数阴影不透明度。",
                           !validExportBackgroundColor &&
                             "请选择有效的导出背景颜色。",
+                          !validPinThumbnailSize &&
+                            `贴图缩略尺寸须为 ${MIN_PIN_THUMBNAIL_SIZE} 到 ${MAX_PIN_THUMBNAIL_SIZE} 的整数逻辑像素。`,
                         ].find(Boolean);
                         if (invalidOutput) {
                           setPage("output");
@@ -1561,6 +1613,7 @@ export function App() {
                           outputCornerRadius,
                           outputBorder: borderDraft,
                           outputShadow: shadowDraft,
+                          pinThumbnailSize: thumbnailSizeDraft,
                           ...otherSettings
                         } = settingsDraft;
                         const requested: EditableSettings = {
@@ -1580,6 +1633,9 @@ export function App() {
                               color: outputShadowColor,
                               opacity: Number(outputShadowOpacity),
                             },
+                          }),
+                          ...(thumbnailSizeDraft !== undefined && {
+                            pinThumbnailSize: Number(pinThumbnailSize),
                           }),
                         };
                         const sequence = ++settingsSequence.current;
@@ -1634,6 +1690,7 @@ export function App() {
                               "selectionBorderColor",
                               "pinBorder",
                               "pinBackground",
+                              "pinThumbnailSize",
                             ],
                       )
                     }

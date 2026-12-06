@@ -2106,6 +2106,96 @@ it("saves the exact filename template and clears a rejected draft through either
   expect(saved.outputNameTemplate).toBe("");
 });
 
+it("saves the pin thumbnail size in logical pixels and restores its default", async () => {
+  const legacy: EditableSettings = {
+    shortcutEnabled: true,
+    shortcut: "F1",
+    pinShortcutEnabled: true,
+    pinShortcut: "F2",
+    defaultFormat: "png",
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    stepAutoText: true,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#ffffff",
+    pinBorder: { ...defaultPinBorder, lineStyle: "solid" },
+    pinBackground: "checkerboard-dark",
+    annotationDefaultMenu: "shape",
+  };
+  let saved = legacy;
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { requested: EditableSettings }) => {
+      if (command === "save_settings" && args) saved = args.requested;
+      if (command === "get_settings" || command === "save_settings")
+        return {
+          settings: saved,
+          defaults: legacy,
+          configError: null,
+          initializing: false,
+        };
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("截图与输出").click());
+  const size = container.querySelector<HTMLInputElement>(
+    "#pin-thumbnail-size",
+  )!;
+  const choose = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(size, value);
+      size.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const save = () => act(async () => button("保存设置").click());
+  expect([size.value, size.min, size.max, size.step]).toEqual([
+    "160",
+    "32",
+    "1024",
+    "1",
+  ]);
+  await save();
+  expect(saved).not.toHaveProperty("pinThumbnailSize");
+
+  desktop.invoke.mockClear();
+  for (const invalid of ["", "31", "32.5", "1025"]) {
+    await choose(invalid);
+    await save();
+    expect(size.value).toBe(invalid);
+    expect(size.getAttribute("aria-invalid")).toBe("true");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "32 到 1024",
+    );
+  }
+  expect(desktop.invoke).not.toHaveBeenCalledWith(
+    "save_settings",
+    expect.anything(),
+  );
+  for (const limit of [32, 1024]) {
+    await choose(String(limit));
+    expect(size.getAttribute("aria-invalid")).toBe("false");
+    await save();
+    expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+      requested: { ...legacy, pinThumbnailSize: limit },
+    });
+    expect(size.value).toBe(String(limit));
+  }
+
+  await act(async () => button("恢复贴图缩略尺寸默认设置").click());
+  expect(size.value).toBe("160");
+  expect(saved.pinThumbnailSize).toBe(1024);
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: { ...legacy, pinThumbnailSize: 160 },
+  });
+  await choose("500");
+  await act(async () => button("恢复本页默认设置").click());
+  expect(size.value).toBe("160");
+  await save();
+  expect(saved.pinThumbnailSize).toBe(160);
+});
+
 it("saves, reloads and resets the default background for new pins", async () => {
   const initial: EditableSettings = {
     shortcutEnabled: true,

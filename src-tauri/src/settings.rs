@@ -139,6 +139,8 @@ pub struct EditableSettings {
     pin_border: PinBorder,
     #[serde(default)]
     pin_background: Option<PinBackground>,
+    #[serde(default)]
+    pin_thumbnail_size: Option<u16>,
     annotation_default_menu: AnnotationMenu,
 }
 
@@ -177,6 +179,7 @@ impl EditableSettings {
             selection_border_color: settings.selection_border_color.clone(),
             pin_border: settings.pin_border.clone(),
             pin_background: Some(settings.pin_background),
+            pin_thumbnail_size: Some(settings.pin_thumbnail_size),
             annotation_default_menu,
         }
     }
@@ -658,6 +661,9 @@ pub async fn save_settings(
         if let Some(background) = requested.pin_background {
             candidate.pin_background = background;
         }
+        if let Some(size) = requested.pin_thumbnail_size {
+            candidate.pin_thumbnail_size = size;
+        }
         candidate.pin_shortcut_enabled = requested.pin_shortcut_enabled;
         candidate.pin_shortcut = requested.pin_shortcut;
         candidate.validate().map_err(str::to_owned)?;
@@ -834,6 +840,12 @@ pub fn pin_background(app: &AppHandle) -> Result<PinBackground, String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
     Ok(runtime.settings.pin_background)
+}
+
+pub fn pin_thumbnail_size(app: &AppHandle) -> Result<u16, String> {
+    let state = app.state::<SettingsState>();
+    let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+    Ok(runtime.settings.pin_thumbnail_size)
 }
 
 pub fn annotation_preferences(app: &AppHandle) -> Result<AnnotationPreferences, String> {
@@ -1132,6 +1144,33 @@ mod tests {
             .remove("exportBackgroundColor");
         let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
         assert_eq!(legacy.export_background_color, None);
+    }
+
+    #[test]
+    fn editable_pin_thumbnail_size_distinguishes_legacy_updates_and_reset() {
+        let settings = Settings {
+            pin_thumbnail_size: 252,
+            ..Settings::default()
+        };
+        let mut requested =
+            serde_json::to_value(EditableSettings::new(&settings, AnnotationMenu::default()))
+                .unwrap();
+        assert_eq!(requested["pinThumbnailSize"], 252);
+        let configured: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(configured.pin_thumbnail_size, Some(252));
+
+        let defaults = EditableSettings::new(&Settings::default(), AnnotationMenu::default());
+        assert_eq!(defaults.pin_thumbnail_size, Some(160));
+        requested["pinThumbnailSize"] = serde_json::to_value(defaults.pin_thumbnail_size).unwrap();
+        let reset: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(reset.pin_thumbnail_size, Some(160));
+
+        requested
+            .as_object_mut()
+            .unwrap()
+            .remove("pinThumbnailSize");
+        let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
+        assert_eq!(legacy.pin_thumbnail_size, None);
     }
 
     #[test]
