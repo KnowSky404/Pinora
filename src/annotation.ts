@@ -25,7 +25,7 @@ export type AnnotationShape =
   | "highlighter"
   | "polyline";
 export type ShapeTool = AnnotationShape | "eraser";
-export type LineStyle = "solid" | "dashed";
+export type LineStyle = "solid" | "dashed" | "dotted";
 export type FontStyle = "normal" | "bold" | "italic" | "boldItalic";
 export type TextAppearance = {
   background?: string;
@@ -644,6 +644,16 @@ export function blurPixels(
   }
 }
 
+function setStrokePattern(
+  context: CanvasRenderingContext2D,
+  style: LineStyle | undefined,
+  width: number,
+) {
+  if (style === "dashed") context.setLineDash([width * 4, width * 3]);
+  // A short positive dash with a round cap forms a dot without a zero-length segment.
+  if (style === "dotted") context.setLineDash([width * 0.02, width * 2]);
+}
+
 function drawPath(
   context: CanvasRenderingContext2D,
   annotation: Annotation,
@@ -695,8 +705,7 @@ function drawPath(
       context.lineWidth = lineWidth;
       context.lineCap = "round";
       context.lineJoin = "round";
-      if (lineStyle === "dashed")
-        context.setLineDash([lineWidth * 4, lineWidth * 3]);
+      setStrokePattern(context, lineStyle, lineWidth);
       context.moveTo(start.x, start.y);
       rest.forEach((point) => context.lineTo(point.x, point.y));
       context.stroke();
@@ -783,8 +792,8 @@ export function drawAnnotation(
   context.lineWidth = annotation.lineWidth;
   context.lineCap = "round";
   context.lineJoin = "round";
-  if (annotation.lineStyle === "dashed" && tool !== "step" && tool !== "text")
-    context.setLineDash([annotation.lineWidth * 4, annotation.lineWidth * 3]);
+  if (acceptsLineStyle(tool))
+    setStrokePattern(context, annotation.lineStyle, annotation.lineWidth);
   if (tool === "step") {
     context.font = annotationFont(annotation);
     context.textAlign = "center";

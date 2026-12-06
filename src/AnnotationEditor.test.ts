@@ -200,13 +200,19 @@ beforeEach(() => {
 });
 
 it("keeps pencil and eraser strokes editable and exports the same vectors at source resolution", async () => {
-  await render([rectangle]);
+  await render([rectangle], {
+    preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, lineStyle: "dotted" },
+  });
   await act(async () => button("铅笔").click());
+  expect(
+    settings.querySelector<HTMLSelectElement>('[aria-label="标注线型"]')?.value,
+  ).toBe("dotted");
   await pointer("pointerdown", 20, 20);
   await pointer("pointermove", 80, 40);
   await pointer("pointermove", 60, 65);
   await pointer("pointerup", 20, 22);
   await act(async () => button("荧光笔").click());
+  expect(settings.querySelector('[aria-label="标注线型"]')).toBeNull();
   await pointer("pointerdown", 110, 20);
   await pointer("pointerup", 110, 20);
   await act(async () => button("橡皮擦").click());
@@ -230,6 +236,12 @@ it("keeps pencil and eraser strokes editable and exports the same vectors at sou
     { x: 80, y: 40 },
     { x: 60, y: 65 },
     { x: 20, y: 22 },
+  ]);
+  expect(current().map(({ lineStyle }) => lineStyle)).toEqual([
+    undefined,
+    "dotted",
+    undefined,
+    undefined,
   ]);
   await act(async () =>
     host.querySelector("canvas")!.dispatchEvent(
@@ -938,47 +950,51 @@ it("shows the stored shape without authorizing edits and remembers only explicit
   expect(onPreferencesChange).toHaveBeenCalledWith({ shape: "ellipse" });
 });
 
-it("keeps a legacy shape solid when selected and changes its line style through undo and export", async () => {
-  const onPreferencesChange = vi.fn();
-  await render([rectangle], {
-    preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, lineStyle: "dashed" },
-    onPreferencesChange,
-  });
-  const lineStyle = settings.querySelector<HTMLSelectElement>(
-    '[aria-label="标注线型"]',
-  )!;
-  expect(lineStyle.value).toBe("dashed");
-  await pointer("dblclick", 20, 20);
-  expect(lineStyle.value).toBe("solid");
-  await act(async () => {
-    lineStyle.value = "dashed";
-    lineStyle.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  expect(onPreferencesChange).toHaveBeenCalledExactlyOnceWith({
-    lineStyle: "dashed",
-  });
-  expect(currentAnnotations(editor.current!.history())[0].lineStyle).toBe(
-    "dashed",
-  );
-  await act(async () => button("撤销标注").click());
-  expect(
-    currentAnnotations(editor.current!.history())[0].lineStyle,
-  ).toBeUndefined();
-  await act(async () => button("重做标注").click());
-  await act(async () => editor.current!.flush());
-  expect(context.setLineDash).toHaveBeenCalledWith([12, 9]);
-  expect(native.invoke).toHaveBeenLastCalledWith("commit_annotations", {
-    imageId: "1",
-    pngBase64: "cG5n",
-    document: { operations: [{ ...rectangle, lineStyle: "dashed" }] },
-  });
-  await pointer("pointerdown", 80, 40);
-  await pointer("pointerup", 120, 80);
-  expect(currentAnnotations(editor.current!.history())[1]).toMatchObject({
-    tool: "rectangle",
-    lineStyle: "dashed",
-  });
-});
+it.each(["dashed", "dotted"] as const)(
+  "keeps a legacy shape solid when selected and changes it to %s through undo and export",
+  async (style) => {
+    const onPreferencesChange = vi.fn();
+    await render([rectangle], {
+      preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, lineStyle: style },
+      onPreferencesChange,
+    });
+    const lineStyle = settings.querySelector<HTMLSelectElement>(
+      '[aria-label="标注线型"]',
+    )!;
+    expect(lineStyle.value).toBe(style);
+    await pointer("dblclick", 20, 20);
+    expect(lineStyle.value).toBe("solid");
+    await act(async () => {
+      lineStyle.value = style;
+      lineStyle.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(onPreferencesChange).toHaveBeenCalledExactlyOnceWith({
+      lineStyle: style,
+    });
+    expect(currentAnnotations(editor.current!.history())[0].lineStyle).toBe(
+      style,
+    );
+    await act(async () => button("撤销标注").click());
+    expect(
+      currentAnnotations(editor.current!.history())[0].lineStyle,
+    ).toBeUndefined();
+    await act(async () => button("重做标注").click());
+    await act(async () => editor.current!.flush());
+    if (style === "dashed")
+      expect(context.setLineDash).toHaveBeenCalledWith([12, 9]);
+    expect(native.invoke).toHaveBeenLastCalledWith("commit_annotations", {
+      imageId: "1",
+      pngBase64: "cG5n",
+      document: { operations: [{ ...rectangle, lineStyle: style }] },
+    });
+    await pointer("pointerdown", 80, 40);
+    await pointer("pointerup", 120, 80);
+    expect(currentAnnotations(editor.current!.history())[1]).toMatchObject({
+      tool: "rectangle",
+      lineStyle: style,
+    });
+  },
+);
 
 it.each([
   ["shape", "形状", "标注颜色", "标注线宽"],

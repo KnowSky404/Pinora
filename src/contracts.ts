@@ -1,4 +1,4 @@
-import type { AnnotationPreferences, LineStyle } from "./annotation";
+import type { AnnotationPreferences } from "./annotation";
 
 // Keep IPC fields aligned with pinora-core's serde camelCase types.
 export interface Capture {
@@ -40,7 +40,7 @@ export interface SelectionBorder {
 }
 
 export interface PinBorder extends SelectionBorder {
-  lineStyle: LineStyle;
+  lineStyle: "solid" | "dashed";
 }
 
 export const pinBackgroundOptions = [

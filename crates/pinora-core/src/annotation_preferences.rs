@@ -185,20 +185,22 @@ mod tests {
     }
 
     #[test]
-    fn persists_explicit_dashed_lines_and_defaults_legacy_preferences_to_solid() {
+    fn round_trips_patterned_lines_and_defaults_legacy_preferences_to_solid() {
         let mut preferences: AnnotationPreferences = serde_json::from_value(json!({})).unwrap();
         assert_eq!(preferences.line_style, LineStyle::Solid);
         assert!(to_value(&preferences).unwrap().get("lineStyle").is_none());
 
-        let dashed = serde_json::from_value(json!({ "lineStyle": "dashed" })).unwrap();
-        preferences.apply(dashed);
-        preferences.validate().unwrap();
-        let persisted = to_value(&preferences).unwrap();
-        assert_eq!(persisted["lineStyle"], "dashed");
-        assert_eq!(
-            serde_json::from_value::<AnnotationPreferences>(persisted).unwrap(),
-            preferences
-        );
+        for value in ["dashed", "dotted"] {
+            let update = serde_json::from_value(json!({ "lineStyle": value })).unwrap();
+            preferences.apply(update);
+            preferences.validate().unwrap();
+            let persisted = to_value(&preferences).unwrap();
+            assert_eq!(persisted["lineStyle"], value);
+            assert_eq!(
+                serde_json::from_value::<AnnotationPreferences>(persisted).unwrap(),
+                preferences
+            );
+        }
         assert!(serde_json::from_value::<AnnotationPreferenceUpdate>(
             json!({ "lineStyle": "unknown" })
         )

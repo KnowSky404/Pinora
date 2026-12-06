@@ -163,6 +163,7 @@ pub enum LineStyle {
     #[default]
     Solid,
     Dashed,
+    Dotted,
 }
 
 impl LineStyle {
@@ -375,7 +376,7 @@ mod document_tests {
     }
 
     #[test]
-    fn validates_dashes_only_for_shape_annotations() {
+    fn validates_patterned_strokes_only_for_supported_annotations() {
         let mut json = serde_json::to_value(document()).unwrap();
         json["operations"][0]["tool"] = "line".into();
         let legacy: AnnotationDocument = serde_json::from_value(json.clone()).unwrap();
@@ -383,24 +384,43 @@ mod document_tests {
         assert_eq!(legacy.operations[0].line_style, LineStyle::Solid);
         assert_eq!(serde_json::to_value(legacy).unwrap(), json);
 
-        json["operations"][0]["lineStyle"] = "dashed".into();
-        for tool in [
-            "line",
-            "arrow",
-            "doubleArrow",
-            "rectangle",
-            "roundedRectangle",
-            "ellipse",
-            "text",
-            "mosaic",
-        ] {
-            json["operations"][0]["tool"] = tool.into();
-            let document: AnnotationDocument = serde_json::from_value(json.clone()).unwrap();
-            assert_eq!(
-                document.validate(200, 100).is_ok(),
-                tool != "text" && tool != "mosaic"
-            );
-            assert_eq!(serde_json::to_value(document).unwrap(), json);
+        for style in ["dashed", "dotted"] {
+            for (tool, supported) in [
+                ("line", true),
+                ("arrow", true),
+                ("doubleArrow", true),
+                ("rectangle", true),
+                ("roundedRectangle", true),
+                ("ellipse", true),
+                ("pencil", true),
+                ("polyline", true),
+                ("text", false),
+                ("step", false),
+                ("mosaic", false),
+                ("blur", false),
+                ("highlighter", false),
+                ("eraser", false),
+            ] {
+                let mut fixture = json.clone();
+                let operation = &mut fixture["operations"][0];
+                operation["tool"] = tool.into();
+                operation["lineStyle"] = style.into();
+                if matches!(tool, "pencil" | "polyline" | "highlighter" | "eraser") {
+                    operation["end"] = serde_json::json!({ "x": 20.0, "y": 10.0 });
+                    operation["points"] = serde_json::json!([operation["start"], operation["end"]]);
+                }
+                if tool == "step" {
+                    operation["stepNumber"] = 1.into();
+                    operation["stepStyle"] = "arabic".into();
+                }
+                let document: AnnotationDocument = serde_json::from_value(fixture.clone()).unwrap();
+                assert_eq!(
+                    document.validate(200, 100).is_ok(),
+                    supported,
+                    "{tool} {style}"
+                );
+                assert_eq!(serde_json::to_value(document).unwrap(), fixture);
+            }
         }
         json["operations"][0]["lineStyle"] = "unknown".into();
         assert!(serde_json::from_value::<AnnotationDocument>(json).is_err());
