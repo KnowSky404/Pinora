@@ -101,6 +101,7 @@ struct OcrSession {
     label: String,
     source: String,
     image_id: Option<String>,
+    crop_revision: Option<u64>,
     mode: TextMode,
     snapshot: Arc<OcrSnapshot>,
     closed: Arc<AtomicBool>,
@@ -111,6 +112,13 @@ struct OcrSession {
 }
 
 impl OcrSession {
+    fn check_crop_revision(&self, current: Option<u64>) -> Result<(), &'static str> {
+        if self.crop_revision != current {
+            return Err("原贴图已裁剪，请重新打开识别窗口。");
+        }
+        Ok(())
+    }
+
     fn check_replaceable(&self) -> Result<(), &'static str> {
         if self.starting || self.recognizing_remote {
             return Err(RECOGNITION_BUSY);
@@ -337,6 +345,9 @@ fn check_source(window: &WebviewWindow, session: &OcrSession) -> Result<(), Stri
         image_window::check_editor_generation(&source, session.image_id.as_deref())
             .map_err(|_| "原图已关闭或更新，无法重新识别。")?;
     }
+    let crop_revision =
+        image_window::pin_crop_revision(&source).map_err(|_| "原图已关闭，无法重新识别。")?;
+    session.check_crop_revision(crop_revision)?;
     image_window::image_for(&source).map_err(|_| "原图已关闭，无法重新识别。")?;
     Ok(())
 }
@@ -375,8 +386,9 @@ pub(crate) async fn open_ocr(
             if state.native_bytes.load(Ordering::Acquire) != 0 {
                 return Err(RECOGNITION_BUSY.into());
             }
-            let image = image_window::image_for(&window)?;
             let retained = image_window::retained_bytes(app)?;
+            let crop_revision = image_window::pin_crop_revision(&window)?;
+            let image = image_window::image_for(&window)?;
             let mut session = state.session.lock().map_err(|_| "识别窗口状态不可用。")?;
             if let Some(previous) = session.as_ref() {
                 previous.check_replaceable()?;
@@ -389,6 +401,7 @@ pub(crate) async fn open_ocr(
                 label: label.clone(),
                 source: window.label().to_owned(),
                 image_id,
+                crop_revision,
                 mode,
                 snapshot,
                 closed: closed.clone(),
@@ -669,6 +682,7 @@ mod tests {
             label: label.into(),
             source: "editor".into(),
             image_id: Some("1".into()),
+            crop_revision: None,
             mode: TextMode::Ocr,
             snapshot: OcrSnapshot::reserve(image(), &Arc::default(), 0).unwrap(),
             closed: Arc::default(),
@@ -677,6 +691,18 @@ mod tests {
             copy: CopyState::Idle,
             close_request: None,
         }
+    }
+
+    #[test]
+    fn recognition_requires_the_snapshotted_pin_crop_revision() {
+        let mut source = session("ocr-0", false);
+        assert!(source.check_crop_revision(None).is_ok());
+        source.crop_revision = Some(0);
+        assert!(source.check_crop_revision(Some(0)).is_ok());
+        assert!(source.check_crop_revision(Some(1)).is_err());
+        assert!(source.check_crop_revision(None).is_err());
+        source.crop_revision = Some(1);
+        assert!(source.check_crop_revision(Some(1)).is_ok());
     }
 
     #[test]

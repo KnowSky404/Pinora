@@ -637,6 +637,7 @@ impl PinZoom {
         size: [u32; 2],
         image: [u32; 2],
         region: PixelRect,
+        fill_viewport: bool,
     ) -> Result<Self, String> {
         let start = [region.x, region.y];
         let extent = [region.width, region.height];
@@ -647,15 +648,16 @@ impl PinZoom {
             return Self::new(position, size, image);
         }
 
-        // Represent the contained image scale exactly to round physical boundaries once.
-        let scale_axis = usize::from(
+        // Keep the viewport's scale exact so each physical boundary is rounded once.
+        let contained_axis = usize::from(
             u64::from(size[0]) * u64::from(image[1]) > u64::from(size[1]) * u64::from(image[0]),
         );
-        let numerator = u128::from(size[scale_axis]);
-        let denominator = u128::from(image[scale_axis]);
         let mut origin = [0; 2];
         let mut target = [0; 2];
         for axis in 0..2 {
+            let scale_axis = if fill_viewport { axis } else { contained_axis };
+            let numerator = u128::from(size[scale_axis]);
+            let denominator = u128::from(image[scale_axis]);
             let padding =
                 u128::from(size[axis]) * denominator - u128::from(image[axis]) * numerator;
             let project = |point| {
@@ -1646,6 +1648,7 @@ mod tests {
                 width: image[0],
                 height: image[1],
             },
+            false,
         )
         .unwrap();
         assert_eq!((full.position, full.size), (origin, size));
@@ -1660,10 +1663,34 @@ mod tests {
                 width: 1,
                 height: 2,
             },
+            false,
         )
         .unwrap();
         assert_eq!(thumbnail.position, [-1918, -175]);
         assert_eq!(thumbnail.size, [2, 3]);
+    }
+
+    #[test]
+    fn region_thumbnail_keeps_the_asymmetric_viewport_of_a_previously_cropped_pin() {
+        let origin = [-1919, -201];
+        for (size, image, x, y, position, extent, contained_origin) in [
+            ([2, 3], [1, 3], 0, 2, [-1919, -199], [2, 1], [-1918, -199]),
+            ([3, 2], [3, 1], 2, 0, [-1917, -201], [1, 2], [-1917, -200]),
+        ] {
+            let region = PixelRect {
+                x,
+                y,
+                width: 1,
+                height: 1,
+            };
+            let filled = PinZoom::region_thumbnail(origin, size, image, region, true).unwrap();
+            let contained = PinZoom::region_thumbnail(origin, size, image, region, false).unwrap();
+            assert_eq!((filled.position, filled.size), (position, extent));
+            assert_eq!(
+                (contained.position, contained.size),
+                (contained_origin, [1, 1])
+            );
+        }
     }
 
     #[test]
@@ -1678,6 +1705,7 @@ mod tests {
                 width: 1,
                 height: 1,
             },
+            false,
         )
         .unwrap();
         assert_eq!(thumbnail.position, [-1918, -199]);
@@ -1699,6 +1727,7 @@ mod tests {
                 width: 21,
                 height: 13,
             },
+            false,
         )
         .unwrap();
         let offset = [20, 54];
@@ -1730,10 +1759,10 @@ mod tests {
                 ..region
             },
         ] {
-            assert!(PinZoom::region_thumbnail([0, 0], image, image, region).is_err());
+            assert!(PinZoom::region_thumbnail([0, 0], image, image, region, false).is_err());
         }
-        assert!(PinZoom::region_thumbnail([0, 0], [0, 100], image, region).is_err());
-        assert!(PinZoom::region_thumbnail([i32::MAX, 0], image, image, region).is_err());
+        assert!(PinZoom::region_thumbnail([0, 0], [0, 100], image, region, false).is_err());
+        assert!(PinZoom::region_thumbnail([i32::MAX, 0], image, image, region, false).is_err());
         assert!(PinZoom::restored_region([0, 0], image, image, [0, 1], [0, 0]).is_err());
         assert!(
             PinZoom::restored_region([0, 0], image, [u32::MAX, 100], [1, 1], [u32::MAX, 0],)

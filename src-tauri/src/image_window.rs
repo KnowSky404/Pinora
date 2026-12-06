@@ -10,6 +10,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
     annotation::validated_png,
     capture::{preview_budget, preview_memory, CaptureSource, CapturedImage},
+    composition::MAX_SESSION_BYTES,
     config::PinBackground,
     geometry::PixelRect,
     image_import::encode_color_card,
@@ -37,6 +38,7 @@ struct Pin {
     background: PinBackground,
     appearance: ImageAppearance,
     transformed: Option<Arc<CapturedImage>>,
+    crop_revision: u64,
     zoom: PinZoom,
     thumbnail: Option<PinThumbnail>,
     layout: Option<EditorLayout>,
@@ -56,10 +58,52 @@ impl Pin {
         self.thumbnail.and_then(PinThumbnail::region)
     }
 
+    fn is_cropped(&self) -> bool {
+        self.crop_revision > 0
+    }
+
     fn require_full_view(&self) -> Result<(), String> {
         if self.thumbnail_region().is_some() {
             return Err("请先恢复区域缩略图。".into());
         }
+        Ok(())
+    }
+
+    fn require_interactive(&self) -> Result<(), String> {
+        if !self.ready_for_update() || self.click_through {
+            return Err("贴图窗口不可用。".into());
+        }
+        Ok(())
+    }
+
+    fn region_for_in_place_crop(&self) -> Result<PixelRect, String> {
+        self.require_interactive()?;
+        self.thumbnail_region()
+            .ok_or_else(|| "请先选择区域缩略图。".into())
+    }
+
+    fn commit_cropped_thumbnail(
+        &mut self,
+        source: &Arc<CapturedImage>,
+        region: PixelRect,
+        cropped: Arc<CapturedImage>,
+        zoom: PinZoom,
+    ) -> Result<(), String> {
+        if self.region_for_in_place_crop()? != region || !Arc::ptr_eq(source, self.rendered_image())
+        {
+            return Err("贴图或缩略区域已变化，请重试。".into());
+        }
+        let crop_revision = self
+            .crop_revision
+            .checked_add(1)
+            .ok_or("贴图裁剪次数已耗尽。")?;
+        self.image = cropped;
+        self.transformed = None;
+        self.color_card = None;
+        self.appearance = ImageAppearance::default();
+        self.thumbnail = None;
+        self.zoom = zoom;
+        self.crop_revision = crop_revision;
         Ok(())
     }
 
@@ -117,8 +161,8 @@ struct PinVisibility {
 }
 
 impl PinVisibility {
-    fn keep_thumbnail_geometry_on_reload(self, is_thumbnail: bool) -> bool {
-        self.ready && is_thumbnail
+    fn keep_geometry_on_reload(self, is_thumbnail: bool, toolbar_open: bool) -> bool {
+        self.ready && (is_thumbnail || toolbar_open)
     }
 
     fn mark_ready(&mut self) -> bool {
@@ -230,6 +274,8 @@ pub struct ImageResponse {
     thumbnail: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     thumbnail_region: Option<PixelRect>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cropped_pin: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     color_card: Option<[u8; 3]>,
     #[serde(flatten)]
@@ -1439,7 +1485,7 @@ pub async fn image_init(
         let (preferences, warning) = handoff
             .map(|handoff| (handoff.preferences, Some(handoff.warning)))
             .unwrap_or_default();
-        let (appearance, pin_background, thumbnail, thumbnail_region, color_card) =
+        let (appearance, pin_background, thumbnail, thumbnail_region, cropped_pin, color_card) =
             if window.label().starts_with("pin-") {
                 window
                     .state::<ImageWindows>()
@@ -1453,12 +1499,13 @@ pub async fn image_init(
                             Some(pin.background),
                             Some(pin.thumbnail.is_some()),
                             pin.thumbnail_region(),
+                            pin.is_cropped().then_some(true),
                             pin.color_card,
                         )
                     })
                     .unwrap_or_default()
             } else {
-                (None, None, None, None, None)
+                (None, None, None, None, None, None)
             };
         // The capture gate keeps the response and its initial action on the same generation.
         Ok(Some(ImageResponse {
@@ -1474,6 +1521,7 @@ pub async fn image_init(
             pin_background,
             thumbnail,
             thumbnail_region,
+            cropped_pin,
             color_card,
             appearance,
             always_on_top: if window.label().starts_with("pin-") {
@@ -1547,11 +1595,11 @@ pub async fn image_ready(
             let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
             #[cfg(target_os = "windows")]
             {
-                // A thumbnail can be moved after its last resize. A repeat WebView
-                // handshake already resolved the view from its current native geometry.
+                // A thumbnail can move after its last resize, and an expanded toolbar
+                // has a larger shell than the image area tracked by zoom.
                 reapply_pin_zoom = !pin
                     .visibility
-                    .keep_thumbnail_geometry_on_reload(pin.thumbnail.is_some());
+                    .keep_geometry_on_reload(pin.thumbnail.is_some(), pin.layout.is_some());
             }
             if !pin.visibility.mark_ready() {
                 return Ok(None);
@@ -1795,14 +1843,15 @@ fn validate_editor_generation(generation: u64, image_id: Option<&str>) -> Result
 #[cfg(test)]
 mod tests {
     use super::{
-        check_color_card_annotations, decode_annotated_color_card, encode_color_card,
-        parse_pin_transform_request, parse_pin_zoom_request, reserve_editor_response,
-        settle_editor_view, thumbnail_pixel_limit, thumbnail_zoom_percent,
-        validate_editor_generation, watchdog_should_restore, CaptureAction, EditorRetirement,
-        ImageAppearance, ImageTransform, ImageWindows, Ordering, PinColorCardRequest,
-        PinColorCardResponse, PinThumbnail, PinTransformRequest, PinTransformResponse,
-        PinVisibility, PinZoomRequest, PixelRect, RegionPinThumbnail, ThumbnailRequest,
-        WholePinThumbnail, STANDARD,
+        check_color_card_annotations, crop_captured_image, cropped_pin_zoom,
+        decode_annotated_color_card, encode_color_card, encode_pin_crop_replacement,
+        image_only_layout, parse_pin_transform_request, parse_pin_zoom_request,
+        reserve_editor_response, settle_editor_view, thumbnail_pixel_limit, thumbnail_zoom_percent,
+        validate_editor_generation, watchdog_should_restore, Arc, CaptureAction, CaptureSource,
+        EditorRetirement, ImageAppearance, ImageTransform, ImageWindows, Ordering, Pin,
+        PinBackground, PinColorCardRequest, PinColorCardResponse, PinThumbnail,
+        PinTransformRequest, PinTransformResponse, PinVisibility, PinZoomRequest, PixelRect,
+        RegionPinThumbnail, ThumbnailRequest, WholePinThumbnail, STANDARD,
     };
     use base64::Engine;
     use pinora_core::config::{
@@ -1909,14 +1958,16 @@ mod tests {
     }
 
     #[test]
-    fn only_already_ready_thumbnails_keep_live_geometry_on_reload() {
+    fn only_ready_thumbnails_or_open_toolbars_keep_live_geometry_on_reload() {
         let mut pin = PinVisibility::default();
-        assert!(!pin.keep_thumbnail_geometry_on_reload(false));
-        assert!(!pin.keep_thumbnail_geometry_on_reload(true));
+        assert!(!pin.keep_geometry_on_reload(false, false));
+        assert!(!pin.keep_geometry_on_reload(true, false));
+        assert!(!pin.keep_geometry_on_reload(false, true));
 
         assert!(pin.mark_ready());
-        assert!(!pin.keep_thumbnail_geometry_on_reload(false));
-        assert!(pin.keep_thumbnail_geometry_on_reload(true));
+        assert!(!pin.keep_geometry_on_reload(false, false));
+        assert!(pin.keep_geometry_on_reload(true, false));
+        assert!(pin.keep_geometry_on_reload(false, true));
     }
 
     #[test]
@@ -1928,31 +1979,178 @@ mod tests {
             height: 4,
         };
         assert!(matches!(
-            parse_pin_transform_request("pin-1", None, Some(region), None, Some("pin-1")),
+            parse_pin_transform_request("pin-1", None, Some(region), None, None, Some("pin-1")),
             Ok(PinTransformRequest::Crop(rect)) if rect == region
         ));
         for image_id in [None, Some("pin-2"), Some("editor")] {
             assert!(
-                parse_pin_transform_request("pin-1", None, Some(region), None, image_id).is_err()
+                parse_pin_transform_request("pin-1", None, Some(region), None, None, image_id)
+                    .is_err()
             );
         }
-        assert!(
-            parse_pin_transform_request("editor", None, Some(region), None, Some("editor"))
-                .is_err()
-        );
+        assert!(parse_pin_transform_request(
+            "editor",
+            None,
+            Some(region),
+            None,
+            None,
+            Some("editor")
+        )
+        .is_err());
         assert!(parse_pin_transform_request(
             "pin-1",
             Some(ImageTransform::Reset),
             Some(region),
             None,
+            None,
             Some("pin-1")
         )
         .is_err());
-        assert!(parse_pin_transform_request("pin-1", None, None, None, Some("pin-1")).is_err());
+        assert!(
+            parse_pin_transform_request("pin-1", None, None, None, None, Some("pin-1")).is_err()
+        );
         assert!(matches!(
-            parse_pin_transform_request("pin-1", Some(ImageTransform::Reset), None, None, None),
+            parse_pin_transform_request(
+                "pin-1",
+                Some(ImageTransform::Reset),
+                None,
+                None,
+                None,
+                None
+            ),
             Ok(PinTransformRequest::Appearance(ImageTransform::Reset))
         ));
+    }
+
+    #[test]
+    fn in_place_crop_requires_an_exclusive_true_request_for_the_calling_pin() {
+        assert!(matches!(
+            parse_pin_transform_request("pin-1", None, None, Some(true), None, Some("pin-1")),
+            Ok(PinTransformRequest::CropThumbnail)
+        ));
+        for (label, flag, id) in [
+            ("pin-1", Some(false), Some("pin-1")),
+            ("pin-1", Some(true), Some("pin-2")),
+            ("pin-1", Some(true), None),
+            ("editor", Some(true), Some("editor")),
+        ] {
+            assert!(parse_pin_transform_request(label, None, None, flag, None, id).is_err());
+        }
+        let region = PixelRect {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+        };
+        let color_card = PinColorCardRequest {
+            rgb: [1, 2, 3],
+            annotated_png_base64: None,
+        };
+        for (action, crop, color_card) in [
+            (Some(ImageTransform::Reset), None, None),
+            (None, Some(region), None),
+            (None, None, Some(color_card)),
+        ] {
+            assert!(parse_pin_transform_request(
+                "pin-1",
+                action,
+                crop,
+                Some(true),
+                color_card,
+                Some("pin-1"),
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn in_place_crop_keeps_composed_roi_pixels_and_live_view_state() {
+        use pinora_core::{
+            composition::MAX_SESSION_BYTES,
+            output::{decode_captured_pixels, encode_preview},
+        };
+        let rgba = (1..=6).flat_map(|n| [n, n * 2, n * 3, n * 10]).collect();
+        let image = Arc::new(encode_preview(CaptureSource::Region, 3, 2, rgba, 0).unwrap());
+        let appearance = ImageAppearance::default()
+            .transformed(ImageTransform::RotateClockwise)
+            .transformed(ImageTransform::ToggleInvert);
+        let source = Arc::new(appearance.apply(&image, 0).unwrap());
+        let region = PixelRect {
+            x: 1,
+            y: 1,
+            width: 1,
+            height: 2,
+        };
+        let mut layout = image_only_layout([5, 10], 1.25);
+        layout.image[0] = 13.0 / 1.25;
+        layout.image[1] = 4.0 / 1.25;
+        let display = cropped_pin_zoom([-36, 10], [24, 18], Some(layout), 1.25, [1, 2]).unwrap();
+        assert!(cropped_pin_zoom([-36, 10], [13, 18], Some(layout), 1.25, [1, 2]).is_err());
+        assert!(cropped_pin_zoom([-36, 10], [0, 18], None, 1.25, [1, 2]).is_err());
+        let mut pin = Pin {
+            snap: true,
+            visibility: PinVisibility {
+                hidden: false,
+                ready: true,
+            },
+            click_through: false,
+            image: image.clone(),
+            color_card: Some([3, 4, 5]),
+            background: PinBackground::CheckerboardDark,
+            appearance,
+            transformed: Some(source.clone()),
+            crop_revision: 0,
+            zoom: display,
+            thumbnail: Some(PinThumbnail::Whole(WholePinThumbnail {
+                size: [10, 15],
+                swaps_axes: true,
+            })),
+            layout: Some(layout),
+            close_request: None,
+        };
+        assert!(pin.region_for_in_place_crop().is_err());
+        pin.thumbnail = Some(PinThumbnail::Region(RegionPinThumbnail {
+            region,
+            full_size: [10, 15],
+            thumbnail_size: [5, 10],
+            region_offset: [5, 5],
+        }));
+        let cropped = Arc::new(crop_captured_image(pin.rendered_image(), region, 0).unwrap());
+        assert!(encode_pin_crop_replacement(&cropped, MAX_SESSION_BYTES).is_err());
+        let replacement = encode_pin_crop_replacement(&cropped, 0).unwrap();
+        let wire = serde_json::to_value(&replacement).unwrap();
+        assert_eq!(wire["width"], 1);
+        assert_eq!(wire["height"], 2);
+        let png = STANDARD
+            .decode(wire["pngBase64"].as_str().unwrap())
+            .unwrap();
+        let expected_pixels = [253, 251, 249, 20, 252, 249, 246, 30];
+        assert_eq!(decode_captured_pixels(&png, 1, 2).unwrap(), expected_pixels);
+        assert!(pin
+            .commit_cropped_thumbnail(&image, region, cropped.clone(), display)
+            .is_err());
+        pin.visibility.hidden = true;
+        assert!(pin
+            .commit_cropped_thumbnail(&source, region, cropped.clone(), display)
+            .is_err());
+        assert_eq!(pin.thumbnail_region(), Some(region));
+        assert!(Arc::ptr_eq(pin.rendered_image(), &source));
+        assert_eq!(pin.crop_revision, 0);
+        pin.visibility.hidden = false;
+        pin.commit_cropped_thumbnail(&source, region, cropped.clone(), display)
+            .unwrap();
+        assert!(Arc::ptr_eq(pin.rendered_image(), &cropped));
+        assert_eq!(pin.crop_revision, 1);
+        assert_eq!(pin.appearance, ImageAppearance::default());
+        assert!(pin.thumbnail.is_none() && pin.transformed.is_none() && pin.color_card.is_none());
+        assert_eq!(pin.zoom.position, [-23, 14]);
+        assert_eq!(pin.zoom.size, [5, 10]);
+        assert_eq!(pin.layout.unwrap().image, layout.image);
+        assert_eq!(pin.background, PinBackground::CheckerboardDark);
+        assert!(pin.snap && pin.ready_for_update());
+        assert!(pin
+            .visibility
+            .keep_geometry_on_reload(pin.thumbnail.is_some(), pin.layout.is_some()));
     }
 
     #[test]
@@ -1961,6 +2159,7 @@ mod tests {
             appearance: ImageAppearance::default(),
             layout: None,
             color_card: None,
+            replacement: None,
         };
         assert_eq!(
             serde_json::to_value(Some(&response)).unwrap(),
@@ -1969,6 +2168,10 @@ mod tests {
         assert!(serde_json::to_value(&response)
             .unwrap()
             .get("colorCard")
+            .is_none());
+        assert!(serde_json::to_value(&response)
+            .unwrap()
+            .get("replacement")
             .is_none());
         assert!(serde_json::to_value(None::<PinTransformResponse>)
             .unwrap()
@@ -1981,7 +2184,7 @@ mod tests {
 
         let create = || from_value::<PinColorCardRequest>(json!({"rgb":[1, 2, 3]})).unwrap();
         assert!(matches!(
-            parse_pin_transform_request("pin-1", None, None, Some(create()), Some("pin-1")),
+            parse_pin_transform_request("pin-1", None, None, None, Some(create()), Some("pin-1")),
             Ok(PinTransformRequest::ColorCard(card))
                 if card.rgb == [1, 2, 3] && card.annotated_png_base64.is_none()
         ));
@@ -1991,7 +2194,8 @@ mod tests {
             ("main", Some("main")),
         ] {
             assert!(
-                parse_pin_transform_request(label, None, None, Some(create()), image_id).is_err()
+                parse_pin_transform_request(label, None, None, None, Some(create()), image_id)
+                    .is_err()
             );
         }
         let region = PixelRect {
@@ -2005,6 +2209,7 @@ mod tests {
                 "pin-1",
                 action,
                 crop,
+                None,
                 Some(create()),
                 Some("pin-1")
             )
@@ -2036,6 +2241,7 @@ mod tests {
                 rgb: [1, 2, 3],
                 png_base64: "AAAA".into(),
             }),
+            replacement: None,
         })
         .unwrap();
         assert_eq!(
@@ -2752,6 +2958,7 @@ fn pin(
                 background,
                 appearance: ImageAppearance::default(),
                 transformed: None,
+                crop_revision: 0,
                 thumbnail: None,
                 layout: None,
                 close_request: None,
@@ -3068,7 +3275,7 @@ fn zoom_pin_thumbnail(window: &WebviewWindow, request: ThumbnailRequest) -> Resu
     }
     let windows = window.state::<ImageWindows>();
     let entering_region = matches!(request, ThumbnailRequest::Region(_));
-    let (zoom, thumbnail, swaps_axes, image) = {
+    let (zoom, thumbnail, swaps_axes, image, fill_viewport) = {
         let pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
         let pin = pins.get(window.label()).ok_or("贴图已经关闭。")?;
         pin.require_collapsed()?;
@@ -3080,6 +3287,7 @@ fn zoom_pin_thumbnail(window: &WebviewWindow, request: ThumbnailRequest) -> Resu
             pin.thumbnail,
             pin.appearance.orientation.swaps_axes(),
             pin.rendered_image().clone(),
+            pin.is_cropped(),
         )
     };
     let dimensions = [image.width, image.height];
@@ -3120,7 +3328,8 @@ fn zoom_pin_thumbnail(window: &WebviewWindow, request: ThumbnailRequest) -> Resu
         }
         (ThumbnailRequest::Region(_), Some(_)) => return Err("请先恢复贴图尺寸。".into()),
         (ThumbnailRequest::Region(region), None) => {
-            let next = PinZoom::region_thumbnail(position, size, dimensions, region)?;
+            let next =
+                PinZoom::region_thumbnail(position, size, dimensions, region, fill_viewport)?;
             if [region.width, region.height] == dimensions {
                 return Err("请选择小于完整贴图的缩略区域。".into());
             }
@@ -3368,7 +3577,7 @@ pub async fn image_prepare(window: WebviewWindow, image_id: String) -> Result<()
                 .map(|pin| {
                     (!pin
                         .visibility
-                        .keep_thumbnail_geometry_on_reload(pin.thumbnail.is_some()))
+                        .keep_geometry_on_reload(pin.thumbnail.is_some(), pin.layout.is_some()))
                     .then_some(pin.zoom)
                 })
                 .ok_or("贴图已经关闭。")?;
@@ -3451,22 +3660,30 @@ fn pin_area(
     layout: Option<EditorLayout>,
     divisor: f64,
 ) -> Result<Rect, String> {
-    let position = window.inner_position().map_err(|error| error.to_string())?;
-    let size = window.inner_size().map_err(|error| error.to_string())?;
-    Ok(Rect {
-        x: (f64::from(position.x) + layout.map_or(0.0, |layout| layout.image[0] * divisor)).round()
+    let (position, size) = pin_physical_geometry(window)?;
+    Ok(pin_area_at(position, size, layout, divisor))
+}
+
+fn pin_area_at(
+    position: [i32; 2],
+    size: [u32; 2],
+    layout: Option<EditorLayout>,
+    divisor: f64,
+) -> Rect {
+    Rect {
+        x: (f64::from(position[0]) + layout.map_or(0.0, |layout| layout.image[0] * divisor)).round()
             as i64,
-        y: (f64::from(position.y) + layout.map_or(0.0, |layout| layout.image[1] * divisor)).round()
+        y: (f64::from(position[1]) + layout.map_or(0.0, |layout| layout.image[1] * divisor)).round()
             as i64,
         width: layout
-            .map_or(f64::from(size.width), |layout| layout.image[2] * divisor)
+            .map_or(f64::from(size[0]), |layout| layout.image[2] * divisor)
             .round()
             .max(1.0) as u32,
         height: layout
-            .map_or(f64::from(size.height), |layout| layout.image[3] * divisor)
+            .map_or(f64::from(size[1]), |layout| layout.image[3] * divisor)
             .round()
             .max(1.0) as u32,
-    })
+    }
 }
 
 fn pin_area_geometry(
@@ -3554,12 +3771,22 @@ struct PinColorCardResponse {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct PinCropReplacementResponse {
+    width: u32,
+    height: u32,
+    png_base64: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PinTransformResponse {
     #[serde(flatten)]
     appearance: ImageAppearance,
     layout: Option<EditorLayout>,
     #[serde(skip_serializing_if = "Option::is_none")]
     color_card: Option<PinColorCardResponse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replacement: Option<PinCropReplacementResponse>,
 }
 
 fn pin_is_hidden(window: &WebviewWindow) -> Result<bool, String> {
@@ -3712,6 +3939,7 @@ pub async fn restore_pins(window: WebviewWindow) -> Result<usize, String> {
 enum PinTransformRequest {
     Appearance(ImageTransform),
     Crop(PixelRect),
+    CropThumbnail,
     ColorCard(PinColorCardRequest),
 }
 
@@ -3719,38 +3947,64 @@ fn parse_pin_transform_request(
     label: &str,
     action: Option<ImageTransform>,
     crop: Option<PixelRect>,
+    crop_thumbnail: Option<bool>,
     color_card: Option<PinColorCardRequest>,
     image_id: Option<&str>,
 ) -> Result<PinTransformRequest, &'static str> {
     if !label.starts_with("pin-") {
         return Err("Pin window required");
     }
-    match (action, crop, color_card) {
-        (Some(action), None, None) => Ok(PinTransformRequest::Appearance(action)),
-        (None, Some(region), None) if image_id == Some(label) => {
+    match (action, crop, crop_thumbnail, color_card) {
+        (Some(action), None, None, None) => Ok(PinTransformRequest::Appearance(action)),
+        (None, Some(region), None, None) if image_id == Some(label) => {
             Ok(PinTransformRequest::Crop(region))
         }
-        (None, Some(_), None) => Err("裁剪贴图的图像身份无效。"),
-        (None, None, Some(card)) if image_id == Some(label) => {
+        (None, None, Some(true), None) if image_id == Some(label) => {
+            Ok(PinTransformRequest::CropThumbnail)
+        }
+        (None, Some(_), None, None) | (None, None, Some(true), None) => {
+            Err("裁剪贴图的图像身份无效。")
+        }
+        (None, None, None, Some(card)) if image_id == Some(label) => {
             Ok(PinTransformRequest::ColorCard(card))
         }
-        (None, None, Some(_)) => Err("更换颜色的贴图身份无效。"),
+        (None, None, None, Some(_)) => Err("更换颜色的贴图身份无效。"),
         _ => Err("请选择一种贴图操作。"),
     }
 }
 
-pub(crate) fn check_interactive_pin(window: &WebviewWindow) -> Result<(), String> {
+fn check_pin_window_available(window: &WebviewWindow) -> Result<(), String> {
     if crate::lifecycle::is_quitting(window.app_handle())
         || !window.is_visible().map_err(|error| error.to_string())?
     {
         return Err("贴图窗口不可用。".into());
     }
+    Ok(())
+}
+
+pub(crate) fn pin_crop_revision(window: &WebviewWindow) -> Result<Option<u64>, String> {
+    if window.label() == "editor" {
+        return Ok(None);
+    }
+    if !window.label().starts_with("pin-") {
+        return Err("Invalid image window".into());
+    }
+    window
+        .state::<ImageWindows>()
+        .pins
+        .lock()
+        .map_err(|_| "Pin state unavailable")?
+        .get(window.label())
+        .map(|pin| Some(pin.crop_revision))
+        .ok_or_else(|| "贴图已经关闭。".into())
+}
+
+pub(crate) fn check_interactive_pin(window: &WebviewWindow) -> Result<(), String> {
+    check_pin_window_available(window)?;
     let windows = window.state::<ImageWindows>();
     let pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
     let pin = pins.get(window.label()).ok_or("贴图已经关闭。")?;
-    if !pin.ready_for_update() || pin.click_through {
-        return Err("贴图窗口不可用。".into());
-    }
+    pin.require_interactive()?;
     pin.require_full_view()
 }
 
@@ -3765,6 +4019,101 @@ fn crop_pin_region(window: &WebviewWindow, region: PixelRect) -> Result<(), Stri
     // Native close requests may arrive while the image encoder is running.
     check_interactive_pin(window)?;
     pin_imported(app, cropped)
+}
+
+fn encode_pin_crop_replacement(
+    cropped: &CapturedImage,
+    retained: u64,
+) -> Result<PinCropReplacementResponse, String> {
+    let needed = preview_memory(
+        cropped.width,
+        cropped.height,
+        cropped.png.len(),
+        cropped.png.capacity(),
+    )?;
+    if retained
+        .checked_add(needed)
+        .is_none_or(|total| total > MAX_SESSION_BYTES)
+    {
+        return Err("Capture memory budget exceeded".into());
+    }
+    let len =
+        base64::encoded_len(cropped.png.len(), true).ok_or("Capture memory budget exceeded")?;
+    let mut png_base64 = String::new();
+    png_base64
+        .try_reserve_exact(len)
+        .map_err(|_| "无法分配裁剪图像内存。")?;
+    STANDARD.encode_string(&cropped.png, &mut png_base64);
+    Ok(PinCropReplacementResponse {
+        width: cropped.width,
+        height: cropped.height,
+        png_base64,
+    })
+}
+
+fn cropped_pin_zoom(
+    position: [i32; 2],
+    size: [u32; 2],
+    layout: Option<EditorLayout>,
+    divisor: f64,
+    dimensions: [u32; 2],
+) -> Result<PinZoom, String> {
+    let area = pin_area_at(position, size, layout, divisor);
+    let client = pin_area_at(position, size, None, divisor);
+    if size.contains(&0) || !client.contains_rect(area) {
+        return Err("贴图窗口尺寸或位置已变化，请重试。".into());
+    }
+    let x = i32::try_from(area.x).map_err(|_| "贴图位置无效。")?;
+    let y = i32::try_from(area.y).map_err(|_| "贴图位置无效。")?;
+    PinZoom::new([x, y], [area.width, area.height], dimensions)
+}
+
+// The capture gate keeps the layout, source and thumbnail stable during the crop.
+fn crop_pin_thumbnail(window: &WebviewWindow) -> Result<PinTransformResponse, String> {
+    check_pin_window_available(window)?;
+    let retained = retained_bytes(window.app_handle())?;
+    let windows = window.state::<ImageWindows>();
+    let (region, source, layout) = {
+        let pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
+        let pin = pins.get(window.label()).ok_or("贴图已经关闭。")?;
+        (
+            pin.region_for_in_place_crop()?,
+            pin.rendered_image().clone(),
+            pin.layout,
+        )
+    };
+    let cropped = Arc::new(crop_captured_image(&source, region, retained)?);
+    let replacement = encode_pin_crop_replacement(&cropped, retained)?;
+    let divisor = if cfg!(target_os = "windows") {
+        1.0
+    } else {
+        window.scale_factor().map_err(|error| error.to_string())?
+    };
+    let (position, size) = pin_physical_geometry(window)?;
+    let zoom = cropped_pin_zoom(
+        position,
+        size,
+        layout,
+        divisor,
+        [cropped.width, cropped.height],
+    )?;
+
+    // A native close request can arrive outside the capture gate while encoding.
+    check_pin_window_available(window)?;
+    let mut documents = windows
+        .documents
+        .lock()
+        .map_err(|_| "Annotation state unavailable")?;
+    let mut pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
+    let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
+    pin.commit_cropped_thumbnail(&source, region, cropped, zoom)?;
+    documents.remove(window.label());
+    Ok(PinTransformResponse {
+        appearance: pin.appearance,
+        layout: pin.layout,
+        color_card: None,
+        replacement: Some(replacement),
+    })
 }
 
 fn check_color_card_annotations(
@@ -3896,6 +4245,7 @@ fn recolor_pin_card(
         appearance,
         layout: None,
         color_card: Some(PinColorCardResponse { rgb, png_base64 }),
+        replacement: None,
     })
 }
 
@@ -3904,6 +4254,7 @@ pub async fn transform_pin(
     window: WebviewWindow,
     action: Option<ImageTransform>,
     crop: Option<PixelRect>,
+    crop_thumbnail: Option<bool>,
     color_card: Option<PinColorCardRequest>,
     image_id: Option<String>,
 ) -> Result<Option<PinTransformResponse>, String> {
@@ -3912,6 +4263,7 @@ pub async fn transform_pin(
             window.label(),
             action,
             crop,
+            crop_thumbnail,
             color_card,
             image_id.as_deref(),
         )?;
@@ -3927,6 +4279,10 @@ pub async fn transform_pin(
                 capture.check_editor_scroll_idle()?;
                 crop_pin_region(&window, region)?;
                 return Ok(None);
+            }
+            PinTransformRequest::CropThumbnail => {
+                capture.check_editor_scroll_idle()?;
+                return crop_pin_thumbnail(&window).map(Some);
             }
             PinTransformRequest::ColorCard(card) => {
                 capture.check_editor_scroll_idle()?;
@@ -3953,6 +4309,7 @@ pub async fn transform_pin(
                 appearance,
                 layout: None,
                 color_card: None,
+                replacement: None,
             }));
         }
         let transformed = if appearance == ImageAppearance::default() {
@@ -4045,6 +4402,7 @@ pub async fn transform_pin(
             appearance,
             layout,
             color_card: None,
+            replacement: None,
         }))
     })
     .await

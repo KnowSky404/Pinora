@@ -2657,6 +2657,265 @@ it("loads a physical region against the clipped viewport and collapses its toolb
   ).toBeNull();
 });
 
+it("offers Q only for a region and dismisses a temporary crop toolbar before closing the pin", async () => {
+  let region = false;
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return region
+        ? {
+            ...image,
+            thumbnail: true,
+            thumbnailRegion: { x: 5, y: 2, width: 1, height: 80 },
+          }
+        : image;
+    if (command === "set_image_toolbar") return null;
+  });
+  const renderPin = async () => {
+    await act(async () =>
+      root.render(
+        createElement(ImageWindow, { pinned: true, key: String(region) }),
+      ),
+    );
+    await act(async () =>
+      container.querySelector("img")!.dispatchEvent(new Event("load")),
+    );
+  };
+  async function key(value: string, modifiers: KeyboardEventInit = {}) {
+    const event = new KeyboardEvent("keydown", {
+      key: value,
+      ...modifiers,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () =>
+      container.querySelector(".image-window")!.dispatchEvent(event),
+    );
+    return event;
+  }
+  const confirmation = () =>
+    container.querySelector('[aria-label="确认裁剪此贴图"]');
+  const toolbars = () =>
+    native.invoke.mock.calls.filter(
+      ([command]) => command === "set_image_toolbar",
+    );
+  await renderPin();
+  expect((await key("q")).defaultPrevented).toBe(false);
+  expect(confirmation()).toBeNull();
+  expect(toolbars()).toHaveLength(0);
+
+  region = true;
+  await renderPin();
+  expect((await key("q", { ctrlKey: true })).defaultPrevented).toBe(false);
+  await key("q", { repeat: true });
+  await key("q", { isComposing: true });
+  expect(confirmation()).toBeNull();
+  expect(toolbars()).toHaveLength(0);
+  expect((await key("q")).defaultPrevented).toBe(true);
+  expect(confirmation()?.contains(document.activeElement)).toBe(true);
+  expect(document.activeElement).toBe(button("取消"));
+  expect(toolbars()).toEqual([["set_image_toolbar", { open: true }]]);
+  expect((await key("Escape")).defaultPrevented).toBe(true);
+  expect(confirmation()).toBeNull();
+  expect(toolbars()).toEqual([
+    ["set_image_toolbar", { open: true }],
+    ["set_image_toolbar", { open: false }],
+  ]);
+  expect(
+    container.querySelector(".image-surface[data-thumbnail-region]"),
+  ).not.toBeNull();
+  expect(document.activeElement).toBe(container.querySelector(".image-window"));
+  await key("Escape", { repeat: true });
+  expect(
+    native.invoke.mock.calls.some(
+      ([command]) => command === "transform_pin" || command === "close_image",
+    ),
+  ).toBe(false);
+});
+
+it("crops the stored region in place after explicit confirmation, resets history and recovers a delayed preview", async () => {
+  mockAnnotationCanvas();
+  const annotation = {
+    tool: "rectangle",
+    start: { x: 20, y: 10 },
+    end: { x: 60, y: 40 },
+    color: "#ed3434",
+    lineWidth: 3,
+    fontFamily: "Arial",
+    fontSize: 24,
+    text: "",
+    blockSize: 12,
+  };
+  const region = { x: 12, y: 14, width: 20, height: 10 };
+  const layout = {
+    window: [0, 0, 400, 200],
+    image: [30, 20, 20, 10],
+    toolbar: [0, 40, 360, 36],
+    panel: [0, 80, 360, 44],
+  };
+  const replacement = {
+    width: region.width,
+    height: region.height,
+    pngBase64: "cropped",
+  };
+  let fail = true;
+  let decoded = false;
+  const replaced = (element: HTMLImageElement) =>
+    element.src.endsWith(",cropped");
+  Object.defineProperties(HTMLImageElement.prototype, {
+    naturalWidth: {
+      configurable: true,
+      get(this: HTMLImageElement) {
+        return replaced(this) ? (decoded ? replacement.width : 0) : image.width;
+      },
+    },
+    naturalHeight: {
+      configurable: true,
+      get(this: HTMLImageElement) {
+        return replaced(this)
+          ? decoded
+            ? replacement.height
+            : 0
+          : image.height;
+      },
+    },
+    decode: {
+      configurable: true,
+      value: vi.fn(async function (this: HTMLImageElement) {
+        if (replaced(this) && !decoded) throw new Error("preview is decoding");
+      }),
+    },
+  });
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return {
+        ...image,
+        thumbnail: true,
+        thumbnailRegion: region,
+        orientation: { quarterTurns: 1, mirrored: true },
+        colorFilters: { grayscale: true, inverted: true },
+        colorCard: [4, 18, 38],
+        annotations: { operations: [annotation] },
+        layout,
+      };
+    if (command === "transform_pin") {
+      if (fail) throw new Error("暂时无法裁剪");
+      return {
+        orientation: { quarterTurns: 0, mirrored: false },
+        colorFilters: { grayscale: false, inverted: false },
+        layout,
+        replacement,
+      };
+    }
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const oldPreview = container.querySelector("img")!;
+  const oldCanvas = container.querySelector("canvas")!;
+  await act(async () => oldPreview.dispatchEvent(new Event("load")));
+  const box = container.querySelector<HTMLDivElement>(".image-surface")!;
+  const layoutBefore = box.getAttribute("style");
+  expect(oldCanvas.hidden).toBe(false);
+  const invokeCrop = () => act(async () => button("裁剪此贴图").click());
+  const confirmation = () =>
+    container.querySelector(".pin-thumbnail-crop-confirmation");
+  const crops = () =>
+    native.invoke.mock.calls.filter(([command]) => command === "transform_pin");
+  await invokeCrop();
+  expect(confirmation()?.textContent).toContain("区域内标注将合入图像");
+  expect(crops()).toHaveLength(0);
+  await invokeCrop();
+  expect(crops()).toEqual([
+    ["transform_pin", { imageId: "1", cropThumbnail: true }],
+  ]);
+  expect(
+    confirmation()?.querySelector('[role="alert"]')?.textContent,
+  ).toContain("暂时无法裁剪");
+  expect(box.hasAttribute("data-thumbnail-region")).toBe(true);
+  expect(container.querySelector("img")).toBe(oldPreview);
+  expect(container.querySelector("canvas")).toBe(oldCanvas);
+  expect(
+    native.invoke.mock.calls.some(
+      ([command]) => command === "set_image_toolbar",
+    ),
+  ).toBe(false);
+  fail = false;
+  await invokeCrop();
+
+  const newPreview = container.querySelector("img")!;
+  const newCanvas = container.querySelector("canvas")!;
+  expect(newPreview).not.toBe(oldPreview);
+  expect(newPreview.getAttribute("src")).toBe("data:image/png;base64,cropped");
+  expect(newCanvas).not.toBe(oldCanvas);
+  expect([newCanvas.width, newCanvas.height, newCanvas.hidden]).toEqual([
+    20,
+    10,
+    true,
+  ]);
+  expect(newPreview.parentElement?.classList.contains("transformed")).toBe(
+    false,
+  );
+  expect(box.getAttribute("style")).toBe(layoutBefore);
+  expect(box.hasAttribute("data-thumbnail-region")).toBe(false);
+  expect(confirmation()).toBeNull();
+  expect(box.hasAttribute("data-cropped-pin")).toBe(true);
+  expect(button("撤销标注").disabled).toBe(true);
+  expect(
+    container.querySelector(".pin-thumbnail-feedback")?.textContent,
+  ).toContain("贴图已裁剪");
+  decoded = true;
+  await act(async () => newPreview.dispatchEvent(new Event("load")));
+  expect(container.querySelector(".pin-thumbnail-feedback")).toBeNull();
+
+  await act(async () => button("贴图设置").click());
+  expect(colorCardInput()).toBeNull();
+  await act(async () => button("保存").click());
+  expect(native.invoke).toHaveBeenCalledWith("save_preview", {
+    imageId: "1",
+    timestamp: expect.any(String),
+  });
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "image_ready"),
+  ).toEqual([["image_ready", { imageId: "1" }]]);
+  expect(
+    native.invoke.mock.calls.some(
+      ([command]) => command === "commit_annotations",
+    ),
+  ).toBe(false);
+});
+
+it("samples the full painted viewport when a cropped pin is loaded at a rounded aspect ratio", async () => {
+  Object.defineProperties(HTMLImageElement.prototype, {
+    naturalWidth: { configurable: true, get: () => 1 },
+    naturalHeight: { configurable: true, get: () => 2 },
+  });
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return { ...image, width: 1, height: 2, croppedPin: true };
+    if (command === "copy_preview") return "#102030";
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await openPinZoom();
+  expect(
+    container.querySelector(".image-surface[data-cropped-pin]"),
+  ).not.toBeNull();
+  expect(
+    container.querySelector(".image-surface[data-thumbnail-region]"),
+  ).toBeNull();
+  const picker = await openPinColor(new DOMRect(0, 0, 2, 3));
+  await act(async () =>
+    picker.dispatchEvent(
+      new MouseEvent("click", { clientX: 0.1, clientY: 2.8, bubbles: true }),
+    ),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("copy_preview", {
+    imageId: "1",
+    colorSample: { x: 0, y: 1, format: "hex" },
+  });
+});
+
 it("flushes annotations before entering thumbnail mode, then keeps exact zoom and source output available", async () => {
   mockAnnotationCanvas();
   const annotation = {
