@@ -117,6 +117,7 @@ export function SelectionMagnifier({
   gridLines,
   showCoordinates = false,
   usageTips,
+  temporary = false,
   physicalPixels = false,
   displayScale,
   copyFeedback,
@@ -132,6 +133,7 @@ export function SelectionMagnifier({
   gridLines: boolean;
   showCoordinates?: boolean;
   usageTips?: boolean;
+  temporary?: boolean;
   physicalPixels?: boolean;
   displayScale: number;
   copyFeedback: string;
@@ -283,7 +285,7 @@ export function SelectionMagnifier({
             (showTips && (
               <>
                 <div>Alt+方向键逐像素</div>
-                <div>H HEX/RGB · C 复制</div>
+                <div>{temporary ? "Alt+C 复制" : "H HEX/RGB · C 复制"}</div>
               </>
             ))}
         </div>

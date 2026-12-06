@@ -9,12 +9,20 @@ import { TranslationSettings } from "./TranslationSettings";
 import { RecentImages } from "./RecentImages";
 import { ServiceDialog } from "./ServiceDialog";
 import { CustomCaptureDialog } from "./CustomCaptureDialog";
+import {
+  magnifierDisplaySizes,
+  magnifierGridSizes,
+  magnifierMarkers,
+  magnifierPixelScales,
+} from "./SelectionMagnifier";
 import type { DesktopRect } from "./SelectionOverlay";
 import { APP_VERSION } from "./version";
 import { saveTimestamp } from "./output";
 import {
+  DEFAULT_MAGNIFIER_PREFERENCES,
   pinBackgroundOptions,
   type EditableSettings,
+  type MagnifierPreferences,
   type PinBorder,
   type SettingsStatus,
 } from "./contracts";
@@ -41,6 +49,20 @@ const DEFAULT_EXPORT_BACKGROUND_COLOR = "#ffffff";
 const DEFAULT_PIN_THUMBNAIL_SIZE = 160;
 const MIN_PIN_THUMBNAIL_SIZE = 32;
 const MAX_PIN_THUMBNAIL_SIZE = 1024;
+const magnifierVisibilityOptions = [
+  ["manual", "手动打开"],
+  ["automatic", "自动显示"],
+  ["disabled", "禁用"],
+] as const;
+const magnifierSizeOptions = [
+  ...magnifierDisplaySizes.map(({ value, label }) => [value, label] as const),
+  ["custom", "自定义"],
+] as const;
+const magnifierUsageTipsOptions = [
+  ["automatic", "自动"],
+  ["show", "显示"],
+  ["hide", "隐藏"],
+] as const;
 type SettingsDraft = Omit<
   EditableSettings,
   "outputCornerRadius" | "outputBorder" | "outputShadow" | "pinThumbnailSize"
@@ -60,6 +82,143 @@ function validWholeNumber(
     Number.isInteger(value) &&
     value >= 0 &&
     value <= maximum
+  );
+}
+
+function MagnifierPreferenceSelect<T extends string | number>({
+  label,
+  value,
+  options,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: readonly (readonly [T, string])[];
+  disabled: boolean;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="setting-row">
+      <label>
+        {label}
+        <select
+          value={value}
+          disabled={disabled}
+          onChange={(event) => {
+            const selected = options.find(
+              ([choice]) => String(choice) === event.currentTarget.value,
+            );
+            if (selected) onChange(selected[0]);
+          }}
+        >
+          {options.map(([choice, name]) => (
+            <option key={choice} value={choice}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+function MagnifierSettings({
+  preferences,
+  disabled,
+  onChange,
+  onReset,
+}: {
+  preferences: Readonly<MagnifierPreferences>;
+  disabled: boolean;
+  onChange: (change: Partial<MagnifierPreferences>) => void;
+  onReset: () => void;
+}) {
+  return (
+    <div
+      className="settings-group"
+      role="group"
+      aria-labelledby="magnifier-preferences-heading"
+    >
+      <div className="setting-row">
+        <strong id="magnifier-preferences-heading">截图放大镜</strong>
+        <button
+          className="reset-setting"
+          aria-label="恢复截图放大镜默认设置"
+          title="恢复截图放大镜默认设置"
+          disabled={disabled}
+          onClick={onReset}
+        >
+          恢复默认
+        </button>
+      </div>
+      <MagnifierPreferenceSelect
+        label="默认显示放大镜"
+        value={preferences.visibility}
+        options={magnifierVisibilityOptions}
+        disabled={disabled}
+        onChange={(visibility) => onChange({ visibility })}
+      />
+      <MagnifierPreferenceSelect
+        label="放大镜网格"
+        value={preferences.gridSize}
+        options={magnifierGridSizes.map((size) => [size, `${size} × ${size}`])}
+        disabled={disabled}
+        onChange={(gridSize) => onChange({ gridSize })}
+      />
+      <MagnifierPreferenceSelect
+        label="放大镜大小"
+        value={preferences.size}
+        options={magnifierSizeOptions}
+        disabled={disabled}
+        onChange={(size) => onChange({ size })}
+      />
+      {preferences.size === "custom" && (
+        <MagnifierPreferenceSelect
+          label="每格显示像素"
+          value={preferences.pixelScale}
+          options={magnifierPixelScales.map((scale) => [scale, String(scale)])}
+          disabled={disabled}
+          onChange={(pixelScale) => onChange({ pixelScale })}
+        />
+      )}
+      <MagnifierPreferenceSelect
+        label="中心标记"
+        value={preferences.marker}
+        options={magnifierMarkers}
+        disabled={disabled}
+        onChange={(marker) => onChange({ marker })}
+      />
+      <div className="setting-row">
+        <label>
+          <input
+            type="checkbox"
+            checked={preferences.gridLines}
+            disabled={disabled}
+            onChange={(event) => onChange({ gridLines: event.target.checked })}
+          />
+          显示网格线
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={preferences.showCoordinates}
+            disabled={disabled}
+            onChange={(event) =>
+              onChange({ showCoordinates: event.target.checked })
+            }
+          />
+          显示屏幕坐标
+        </label>
+      </div>
+      <MagnifierPreferenceSelect
+        label="放大镜用法提示"
+        value={preferences.usageTips}
+        options={magnifierUsageTipsOptions}
+        disabled={disabled}
+        onChange={(usageTips) => onChange({ usageTips })}
+      />
+    </div>
   );
 }
 
@@ -302,6 +461,8 @@ export function App() {
         else if (field === "pinThumbnailSize")
           value = DEFAULT_PIN_THUMBNAIL_SIZE;
         else if (field === "pickerLowercaseHex") value = false;
+        else if (field === "magnifierPreferences")
+          value = DEFAULT_MAGNIFIER_PREFERENCES;
         else if (
           field === "quickSaveDirectory" ||
           field === "outputNameTemplate" ||
@@ -322,6 +483,19 @@ export function App() {
         current && {
           ...current,
           pinBorder: { ...current.pinBorder, ...change },
+        },
+    );
+  }
+
+  function updateMagnifierPreferences(change: Partial<MagnifierPreferences>) {
+    setSettingsDraft(
+      (current) =>
+        current && {
+          ...current,
+          magnifierPreferences: {
+            ...(current.magnifierPreferences ?? DEFAULT_MAGNIFIER_PREFERENCES),
+            ...change,
+          },
         },
     );
   }
@@ -1476,6 +1650,15 @@ export function App() {
                         恢复默认
                       </button>
                     </div>
+                    <MagnifierSettings
+                      preferences={
+                        settingsDraft.magnifierPreferences ??
+                        DEFAULT_MAGNIFIER_PREFERENCES
+                      }
+                      disabled={busy}
+                      onChange={updateMagnifierPreferences}
+                      onReset={() => resetSettings(["magnifierPreferences"])}
+                    />
                     <div className="setting-row">
                       <label>
                         贴图边框宽度
@@ -1723,6 +1906,7 @@ export function App() {
                               "selectionBorderWidth",
                               "selectionBorderColor",
                               "pickerLowercaseHex",
+                              "magnifierPreferences",
                               "pinBorder",
                               "pinBackground",
                               "pinThumbnailSize",

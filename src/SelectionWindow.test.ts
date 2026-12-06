@@ -3,6 +3,10 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { DEFAULT_ANNOTATION_PREFERENCES } from "./annotation";
+import {
+  DEFAULT_MAGNIFIER_PREFERENCES,
+  type MagnifierPreferences,
+} from "./contracts";
 import { SelectionWindow } from "./SelectionWindow";
 
 const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
@@ -1131,6 +1135,197 @@ it("keeps named geometry across capture sessions and rejects loading it on a cha
     height.mockRestore();
     Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
     Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+  }
+});
+
+it("uses the saved magnifier snapshot and keeps temporary Alt local to the current capture", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const decode = Object.getOwnPropertyDescriptor(
+    HTMLImageElement.prototype,
+    "decode",
+  );
+  Object.defineProperty(HTMLImageElement.prototype, "decode", {
+    configurable: true,
+    writable: true,
+    value: () => Promise.resolve(),
+  });
+  const width = vi
+    .spyOn(HTMLImageElement.prototype, "naturalWidth", "get")
+    .mockReturnValue(400);
+  const height = vi
+    .spyOn(HTMLImageElement.prototype, "naturalHeight", "get")
+    .mockReturnValue(240);
+  const drawImage = vi.fn();
+  const canvas = vi
+    .spyOn(HTMLCanvasElement.prototype, "getContext")
+    .mockReturnValue({
+      clearRect: vi.fn(),
+      drawImage,
+      getImageData: () => ({ data: Uint8ClampedArray.of(18, 52, 86, 255) }),
+    } as unknown as CanvasRenderingContext2D);
+  const desktop = { x: 0, y: 0, width: 400, height: 240 };
+  let sessionId = 92;
+  let visibility: MagnifierPreferences["visibility"] = "automatic";
+  let announce!: (event: { payload: number }) => void;
+  let ready!: () => void;
+  const initialReady = new Promise<void>((resolve) => {
+    ready = resolve;
+  });
+  native.listen.mockImplementation(async (event, callback) => {
+    if (event === "pinora://selection-session") announce = callback;
+    return () => {};
+  });
+  native.invoke.mockReset().mockImplementation(async (command: string) => {
+    if (command === "selection_ready" && sessionId === 92) return initialReady;
+    if (command === "selection_init")
+      return {
+        sessionId,
+        desktop,
+        displays: [{ ...desktop, pngBase64: "snapshot" }],
+        initialCursor: { x: 20, y: 30 },
+        initialRegion: { x: 10, y: 10, width: 65, height: 60 },
+        magnifierPreferences: {
+          ...DEFAULT_MAGNIFIER_PREFERENCES,
+          visibility,
+          gridSize: 15,
+          size: "custom",
+          pixelScale: 6,
+          marker: "crosshair",
+          gridLines: true,
+          showCoordinates: true,
+          usageTips: "hide",
+        },
+      };
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const surface = () =>
+    container.querySelector<HTMLDivElement>(".selection-overlay")!;
+  const lens = () =>
+    container.querySelector<HTMLDivElement>(".selection-magnifier");
+  const controls = () =>
+    container.querySelector(".selection-magnifier-controls");
+  const trigger = () =>
+    [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "像素放大镜",
+    );
+  const key = (
+    key: string,
+    options: KeyboardEventInit = {},
+    target: HTMLElement = surface(),
+    type = "keydown",
+  ) =>
+    act(async () =>
+      target.dispatchEvent(
+        new KeyboardEvent(type, { key, bubbles: true, ...options }),
+      ),
+    );
+  const nextCapture = (mode: MagnifierPreferences["visibility"]) =>
+    act(async () => {
+      visibility = mode;
+      announce({ payload: ++sessionId });
+    });
+  try {
+    await act(async () => root.render(createElement(SelectionWindow)));
+    expect(lens()).toBeNull();
+    expect(trigger()).toBeUndefined();
+    await act(async () => ready());
+    expect(trigger()?.getAttribute("aria-pressed")).toBe("true");
+    expect(lens()?.querySelector("canvas")?.width).toBe(15);
+    expect(lens()?.style.getPropertyValue("--magnifier-tile-size")).toBe(
+      "90px",
+    );
+    expect(
+      lens()?.querySelector(
+        '[data-marker="crosshair"] .selection-magnifier-grid-lines',
+      ),
+    ).not.toBeNull();
+    expect(
+      lens()?.querySelector(".selection-magnifier-coordinates")?.textContent,
+    ).toContain("X 20 pt");
+    expect(lens()?.textContent).not.toContain("Alt+方向键");
+    const grid = controls()!.querySelector<HTMLSelectElement>(
+      ".selection-magnifier-grid select",
+    )!;
+    await act(async () => {
+      grid.value = "5";
+      grid.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(lens()?.querySelector("canvas")?.width).toBe(5);
+    await key("m");
+    expect(lens()).toBeNull();
+    await key("m");
+    expect(lens()?.querySelector("canvas")?.width).toBe(5);
+
+    await nextCapture("manual");
+    expect(lens()).toBeNull();
+    const formatControl = container.querySelector<HTMLSelectElement>(
+      ".selection-measurement-unit select",
+    )!;
+    await key("Alt", { altKey: true }, formatControl);
+    expect(lens()).toBeNull();
+    await key("Alt", { altKey: true, ctrlKey: true, code: "AltRight" });
+    await key("Alt", { altKey: true, isComposing: true });
+    expect(lens()).toBeNull();
+
+    const selectionBefore =
+      container.querySelector(".selection-status")?.textContent;
+    await key("Alt", { altKey: true, code: "AltLeft" });
+    expect(lens()?.querySelector("canvas")?.width).toBe(15);
+    expect(controls()).toBeNull();
+    expect(trigger()?.getAttribute("aria-pressed")).toBe("false");
+    await key("ArrowRight", { altKey: true });
+    expect(drawImage.mock.lastCall?.[1]).toBe(14);
+    expect(container.querySelector(".selection-status")?.textContent).toBe(
+      selectionBefore,
+    );
+    await key("ç", { code: "KeyC", altKey: true });
+    expect(native.invoke).toHaveBeenCalledWith("selection_copy_color", {
+      sessionId,
+      rgb: [18, 52, 86],
+      format: "hex",
+    });
+    await key("Alt", {}, trigger()!, "keyup");
+    expect(lens()).toBeNull();
+    await key("Alt", { altKey: true });
+    expect(lens()).not.toBeNull();
+    await act(async () => window.dispatchEvent(new Event("blur")));
+    expect(lens()).toBeNull();
+    await key("m");
+    expect(controls()).not.toBeNull();
+    await key("Alt", {}, trigger()!, "keyup");
+    expect(lens()).not.toBeNull();
+
+    await nextCapture("disabled");
+    await key("m");
+    await key("Alt", { altKey: true });
+    await key("ç", { code: "KeyC", altKey: true });
+    expect(trigger()).toBeUndefined();
+    expect(lens()).toBeNull();
+    expect(controls()).toBeNull();
+    expect(
+      native.invoke.mock.calls.filter(
+        ([command]) => command === "selection_copy_color",
+      ),
+    ).toHaveLength(1);
+    expect(
+      native.invoke.mock.calls.some(
+        ([command]) =>
+          command === "save_settings" ||
+          command === "save_annotation_preferences",
+      ),
+    ).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    canvas.mockRestore();
+    width.mockRestore();
+    height.mockRestore();
+    if (decode)
+      Object.defineProperty(HTMLImageElement.prototype, "decode", decode);
+    else Reflect.deleteProperty(HTMLImageElement.prototype, "decode");
+    vi.unstubAllGlobals();
   }
 });
 

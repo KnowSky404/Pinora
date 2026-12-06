@@ -12,7 +12,12 @@ import {
   type AnnotationPreferencePatch,
   type AnnotationPreferences,
 } from "./annotation";
-import type { ImageLayout, SelectionBorder } from "./contracts";
+import {
+  DEFAULT_MAGNIFIER_PREFERENCES,
+  type ImageLayout,
+  type MagnifierPreferences,
+  type SelectionBorder,
+} from "./contracts";
 import { colorFormats } from "./colorCard";
 import {
   CAPTURE_TOOLBAR_LENGTH,
@@ -84,6 +89,13 @@ const resizeEdges = ["nw", "n", "ne", "w", "e", "sw", "s", "se"];
 const resizeEdgeWidth = 12;
 const minimumResizeHitSize = 11;
 
+function isMagnifierEditable(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    !!target.closest("input, textarea, select, [contenteditable]")
+  );
+}
+
 interface Adjustment {
   pointer: Point;
   area: DesktopRect;
@@ -105,6 +117,7 @@ interface Props {
   activeWindow?: DesktopRect;
   frozenImageAt?: (point: Point) => FrozenImage | undefined;
   pickerLowercaseHex?: boolean;
+  magnifierPreferences?: Readonly<MagnifierPreferences>;
   onCopyColor?: (color: PixelColor, format: ColorTextFormat) => Promise<void>;
   detectElements?: (point: Point) => Promise<DesktopRect[]>;
   getToolbarLayout?: (area: DesktopRect) => Promise<ImageLayout>;
@@ -297,6 +310,7 @@ export function SelectionOverlay({
   activeWindow,
   frozenImageAt,
   pickerLowercaseHex = false,
+  magnifierPreferences = DEFAULT_MAGNIFIER_PREFERENCES,
   onCopyColor,
   detectElements,
   getToolbarLayout,
@@ -334,20 +348,50 @@ export function SelectionOverlay({
     initial: DesktopRect;
     display: DesktopRect;
   }>();
-  const [magnifying, setMagnifying] = useState(false);
+  const [magnifying, setMagnifying] = useState(
+    () => magnifierPreferences.visibility === "automatic",
+  );
+  const [altMagnifying, setAltMagnifying] = useState(false);
+  const canMagnify =
+    magnifierPreferences.visibility !== "disabled" && !!frozenImageAt;
+  const canTemporarilyMagnify = canMagnify && !locked && !dimmed && !geometry;
+  if (altMagnifying && !canTemporarilyMagnify) setAltMagnifying(false);
+  const latchedMagnifier = canMagnify && magnifying;
+  const temporaryMagnifier =
+    canTemporarilyMagnify && altMagnifying && !magnifying;
+  const showMagnifier = latchedMagnifier || temporaryMagnifier;
   const [magnifierGridSize, setMagnifierGridSize] = useState<MagnifierGridSize>(
-    defaultMagnifierGridSize,
+    magnifierPreferences.gridSize,
   );
   const [magnifierSize, setMagnifierSize] = useState<
     MagnifierDisplaySize | "custom"
-  >(magnifierDisplaySizes[1]);
-  const [magnifierMarker, setMagnifierMarker] =
-    useState<MagnifierMarker>("outline");
-  const [magnifierGridLines, setMagnifierGridLines] = useState(false);
-  const [magnifierPixelScale, setMagnifierPixelScale] = useState(9);
-  const [showMagnifierCoordinates, setShowMagnifierCoordinates] =
-    useState(false);
-  const [magnifierUsageTips, setMagnifierUsageTips] = useState<boolean>();
+  >(() => {
+    if (magnifierPreferences.size === "custom") return "custom";
+    return (
+      magnifierDisplaySizes.find(
+        ({ value }) => value === magnifierPreferences.size,
+      ) ?? magnifierDisplaySizes[1]
+    );
+  });
+  const [magnifierMarker, setMagnifierMarker] = useState<MagnifierMarker>(
+    magnifierPreferences.marker,
+  );
+  const [magnifierGridLines, setMagnifierGridLines] = useState(
+    magnifierPreferences.gridLines,
+  );
+  const [magnifierPixelScale, setMagnifierPixelScale] = useState(
+    magnifierPreferences.pixelScale,
+  );
+  const [showMagnifierCoordinates, setShowMagnifierCoordinates] = useState(
+    magnifierPreferences.showCoordinates,
+  );
+  const [magnifierUsageTips, setMagnifierUsageTips] = useState<
+    boolean | undefined
+  >(
+    magnifierPreferences.usageTips === "automatic"
+      ? undefined
+      : magnifierPreferences.usageTips === "show",
+  );
   const magnifierControls = useRef<HTMLDivElement>(null);
   const [guides, setGuides] = useState(false);
   const [colorFormat, setColorFormat] = useState<ColorFormat>("hex");
@@ -393,6 +437,7 @@ export function SelectionOverlay({
       const { anchor, cursor, adjusting, dragging } = current.current;
       if (!canSwitchFrame || !request || dragging || (anchor && !adjusting))
         return;
+      setAltMagnifying(false);
       request(adjusting && anchor ? rect(anchor, cursor) : null);
     },
     [canSwitchFrame],
@@ -426,6 +471,23 @@ export function SelectionOverlay({
     window.addEventListener("keydown", onFrameKey, true);
     return () => window.removeEventListener("keydown", onFrameKey, true);
   }, [onRefresh, onShowHistory, switchFrame]);
+  useEffect(() => {
+    const hide = () => setAltMagnifying(false);
+    const release = (event: KeyboardEvent) => {
+      if (!event.altKey) hide();
+    };
+    const visibilityChanged = () => {
+      if (document.hidden) hide();
+    };
+    window.addEventListener("keyup", release, true);
+    window.addEventListener("blur", hide);
+    document.addEventListener("visibilitychange", visibilityChanged);
+    return () => {
+      window.removeEventListener("keyup", release, true);
+      window.removeEventListener("blur", hide);
+      document.removeEventListener("visibilitychange", visibilityChanged);
+    };
+  }, []);
   const keyboardAnchor = useRef(false);
   const dragPointer = useRef<number | null>(null);
   const redrawing = useRef(false);
@@ -548,7 +610,9 @@ export function SelectionOverlay({
   );
   const cssScale = pixelRatio ?? 1;
   const magnifiedImage =
-    magnifying && !locked && !dimmed ? frozenImageAt?.(state.probe) : undefined;
+    showMagnifier && !locked && !dimmed
+      ? frozenImageAt?.(state.probe)
+      : undefined;
   const handoffTool = handoffAction
     ? captureAnnotationStart(handoffAction, annotationPreferences)
     : undefined;
@@ -811,6 +875,7 @@ export function SelectionOverlay({
   }
 
   function cancel() {
+    setAltMagnifying(false);
     cancelled.current = true;
     dragPointer.current = null;
     adjustment.current = null;
@@ -1045,6 +1110,7 @@ export function SelectionOverlay({
           ))
       )
         return;
+      setAltMagnifying(false);
       setTextToolsOpen(false);
       surface.current?.focus();
       if (scrollOnly || action)
@@ -1094,6 +1160,7 @@ export function SelectionOverlay({
   }
 
   function toggleMagnifier() {
+    setAltMagnifying(false);
     setMagnifying((open) => !open);
     setColorFeedback(undefined);
     update(current.current);
@@ -1101,6 +1168,7 @@ export function SelectionOverlay({
   }
 
   function reselect() {
+    setAltMagnifying(false);
     setTextToolsOpen(false);
     adjustment.current = null;
     keyboardAnchor.current = false;
@@ -1143,8 +1211,12 @@ export function SelectionOverlay({
           height: pixelRatio ? desktop.height / pixelRatio : undefined,
         } as CSSProperties
       }
+      onFocusCapture={(event) => {
+        if (isMagnifierEditable(event.target)) setAltMagnifying(false);
+      }}
       onPointerDown={(event) => {
         if (locked || event.button !== 0 || current.current.dragging) return;
+        setAltMagnifying(false);
         setTextToolsOpen(false);
         event.currentTarget.focus({ preventScroll: true });
         keyboardAnchor.current = false;
@@ -1204,7 +1276,7 @@ export function SelectionOverlay({
             ? active
             : { ...active, cursor: point };
         current.current = { ...next, probe: rawPoint };
-        if (preserveSelection && !magnifying && !guides) return;
+        if (preserveSelection && !showMagnifier && !guides) return;
         if (pointerFrame.current === undefined) {
           pointerFrame.current = requestAnimationFrame(() => {
             pointerFrame.current = undefined;
@@ -1302,9 +1374,21 @@ export function SelectionOverlay({
       }}
       onKeyUp={(event) => skipDetection(event.altKey)}
       onKeyDown={(event) => {
+        const composing =
+          event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+        const optionOnly =
+          event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.shiftKey &&
+          !event.getModifierState("AltGraph") &&
+          !composing &&
+          !isMagnifierEditable(event.target);
+        if (altMagnifying && (!optionOnly || event.key === "Tab"))
+          setAltMagnifying(false);
         if (
           event.defaultPrevented ||
-          event.nativeEvent.isComposing ||
+          composing ||
           locked ||
           (current.current.dragging && event.key !== "Escape")
         )
@@ -1312,10 +1396,14 @@ export function SelectionOverlay({
         const plain = !event.altKey && !event.ctrlKey && !event.metaKey;
         const key = event.key.toLowerCase();
         const magnifierColorShortcut =
-          magnifying &&
+          latchedMagnifier &&
           plain &&
           !event.shiftKey &&
           (key === "h" || key === "c");
+        const temporaryCopy =
+          temporaryMagnifier &&
+          optionOnly &&
+          (key === "c" || event.code === "KeyC");
         if (
           event.key !== "Escape" &&
           (event.target instanceof HTMLSelectElement ||
@@ -1345,7 +1433,21 @@ export function SelectionOverlay({
           ArrowDown: { x: 0, y: step },
         };
         const move = delta[event.key];
-        if (!scrollOnly && command && key === "a" && !event.shiftKey) {
+        if (
+          canTemporarilyMagnify &&
+          !latchedMagnifier &&
+          optionOnly &&
+          (event.key === "Alt" ||
+            event.code === "AltLeft" ||
+            event.code === "AltRight")
+        ) {
+          event.preventDefault();
+          if (!event.repeat && !altMagnifying) {
+            setAltMagnifying(true);
+            setColorFeedback(undefined);
+            update(current.current);
+          }
+        } else if (!scrollOnly && command && key === "a" && !event.shiftKey) {
           event.preventDefault();
           if (!event.repeat) selectFullScreen();
         } else if (
@@ -1371,7 +1473,7 @@ export function SelectionOverlay({
         ) {
           event.preventDefault();
           if (!event.repeat) confirm(key === "t" ? "pin" : "save");
-        } else if (plain && !event.shiftKey && key === "m" && frozenImageAt) {
+        } else if (plain && !event.shiftKey && key === "m" && canMagnify) {
           event.preventDefault();
           if (!event.repeat) toggleMagnifier();
         } else if (plain && !event.shiftKey && key === "g") {
@@ -1380,10 +1482,10 @@ export function SelectionOverlay({
             setGuides((visible) => !visible);
             update(current.current);
           }
-        } else if (magnifierColorShortcut) {
+        } else if (magnifierColorShortcut || temporaryCopy) {
           event.preventDefault();
           if (event.repeat) return;
-          if (key === "h") {
+          if (!temporaryCopy && key === "h") {
             setColorFormat((format) => (format === "hex" ? "rgb" : "hex"));
             setColorFeedback(undefined);
           } else {
@@ -1402,7 +1504,12 @@ export function SelectionOverlay({
         } else if (move) {
           event.preventDefault();
           const active = current.current;
-          if (magnifying && event.altKey && !event.ctrlKey && !event.metaKey) {
+          if (
+            event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            (latchedMagnifier || (temporaryMagnifier && optionOnly))
+          ) {
             const image = frozenImageAt?.(active.probe);
             if (image) {
               update({
@@ -1508,56 +1615,61 @@ export function SelectionOverlay({
           left: `calc(${helpLeft} + 16px)`,
           top: `calc(${helpTop} + 16px)`,
           maxWidth: `calc(${(helpDisplay.width / desktop.width) * 100}% - 32px)`,
+          maxHeight: `calc(${(helpDisplay.height / desktop.height) * 100}% - 32px)`,
         }}
       >
-        {scrollOnly
-          ? state.adjusting
-            ? "拖动边缘调整大小，拖动框内或按方向键移动选区。Enter 开始滚动截图，Esc 取消。"
-            : "在同一块屏幕内拖动框选要滚动的内容。也可用方向键定位，按空格设起点，再按 Enter 确认选区。Esc 取消。"
-          : state.adjusting
-            ? "拖动边缘或四角调整大小，拖动框内或用方向键移动选区，拖动框外重选。Enter 完成截图，Esc 取消。"
-            : detectElements
-              ? "拖动框选，或单击选中元素/窗口。滚轮或 1/2 切换层级，Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"
-              : "拖动框选，或单击选中窗口。Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"}
-        {scrollOnly && state.adjusting && scrollCaptureUnavailable && (
-          <p className="selection-error">{scrollCaptureUnavailable}</p>
-        )}
-        {whiteboardUnavailable && (
-          <p className="selection-error">{whiteboardUnavailable}</p>
-        )}
-        {!scrollOnly && !state.adjusting && (
-          <div>
-            Ctrl/⌘+A 选屏 · D 精确选区{previousRegion && " · R 上次选区"}· G
-            参考线
+        <div className="selection-help-copy">
+          <div className="selection-help-guidance">
+            {scrollOnly
+              ? state.adjusting
+                ? "拖动边缘调整大小，拖动框内或按方向键移动选区。Enter 开始滚动截图，Esc 取消。"
+                : "在同一块屏幕内拖动框选要滚动的内容。也可用方向键定位，按空格设起点，再按 Enter 确认选区。Esc 取消。"
+              : state.adjusting
+                ? "拖动边缘或四角调整大小，拖动框内或用方向键移动选区，拖动框外重选。Enter 完成截图，Esc 取消。"
+                : detectElements
+                  ? "拖动框选，或单击选中元素/窗口。滚轮或 1/2 切换层级，Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"
+                  : "拖动框选，或单击选中窗口。Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"}
+            {!scrollOnly && !state.adjusting && (
+              <div>
+                Ctrl/⌘+A 选屏 · D 精确选区{previousRegion && " · R 上次选区"}· G
+                参考线
+              </div>
+            )}
+            {!scrollOnly && state.adjusting && (
+              <div>
+                Ctrl/⌘+方向键扩边；加 Shift 缩边。Ctrl/⌘+S 保存 · Ctrl/⌘+T 贴图
+                {" · G 参考线"}
+              </div>
+            )}
           </div>
-        )}
-        {!scrollOnly && state.adjusting && (
-          <div>
-            Ctrl/⌘+方向键扩边；加 Shift 缩边。Ctrl/⌘+S 保存 · Ctrl/⌘+T 贴图
-            {" · G 参考线"}
-          </div>
-        )}
-        {error && (
-          <p className="selection-error" role="alert">
-            {error}
-          </p>
-        )}
-        {!scrollOnly &&
-          (initialRegionUnavailable || (initialRegion && !seededRegion)) && (
+          {scrollOnly && state.adjusting && scrollCaptureUnavailable && (
+            <p className="selection-error">{scrollCaptureUnavailable}</p>
+          )}
+          {whiteboardUnavailable && (
+            <p className="selection-error">{whiteboardUnavailable}</p>
+          )}
+          {error && (
             <p className="selection-error" role="alert">
-              自定义选区不适用于当前屏幕布局，请重新框选。
+              {error}
             </p>
           )}
-        {refreshFailed && (
-          <p className="selection-error" role="alert">
-            未能刷新冻结画面，已保留上次画面。
-          </p>
-        )}
-        {historyFailed && (
-          <p className="selection-error" role="alert">
-            未能打开上次截图，已保留当前画面。
-          </p>
-        )}
+          {!scrollOnly &&
+            (initialRegionUnavailable || (initialRegion && !seededRegion)) && (
+              <p className="selection-error" role="alert">
+                自定义选区不适用于当前屏幕布局，请重新框选。
+              </p>
+            )}
+          {refreshFailed && (
+            <p className="selection-error" role="alert">
+              未能刷新冻结画面，已保留上次画面。
+            </p>
+          )}
+          {historyFailed && (
+            <p className="selection-error" role="alert">
+              未能打开上次截图，已保留当前画面。
+            </p>
+          )}
+        </div>
         {!state.dragging &&
           !locked &&
           (!scrollOnly || !scrollControlsLayout) && (
@@ -1566,6 +1678,8 @@ export function SelectionOverlay({
               role="group"
               aria-label="调整选区"
               onPointerDown={(event) => event.stopPropagation()}
+              onPointerMove={(event) => event.stopPropagation()}
+              onWheel={(event) => event.stopPropagation()}
             >
               {!scrollOnly && (
                 <button type="button" onClick={openGeometry} title="D">
@@ -1656,18 +1770,18 @@ export function SelectionOverlay({
                   活动窗口
                 </button>
               )}
-              {frozenImageAt && (
+              {canMagnify && (
                 <button
                   type="button"
                   onClick={toggleMagnifier}
-                  aria-pressed={magnifying}
+                  aria-pressed={latchedMagnifier}
                   aria-keyshortcuts="M"
                   title="M"
                 >
                   像素放大镜
                 </button>
               )}
-              {frozenImageAt && magnifying && (
+              {latchedMagnifier && (
                 <div
                   className="selection-magnifier-controls"
                   role="group"
@@ -2102,6 +2216,7 @@ export function SelectionOverlay({
           gridLines={magnifierGridLines}
           showCoordinates={showMagnifierCoordinates}
           usageTips={magnifierUsageTips}
+          temporary={temporaryMagnifier}
           physicalPixels={physicalPixels}
           displayScale={cssScale}
           copyFeedback={colorFeedback?.text ?? ""}

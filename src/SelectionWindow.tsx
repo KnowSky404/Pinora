@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { ImageLayout, SelectionBorder } from "./contracts";
+import type {
+  ImageLayout,
+  MagnifierPreferences,
+  SelectionBorder,
+} from "./contracts";
 import {
   DEFAULT_ANNOTATION_PREFERENCES,
   mergeAnnotationPreferencePatch,
@@ -40,6 +44,7 @@ interface SelectionInfo {
   physicalPixels?: boolean;
   elementDetection?: boolean;
   pickerLowercaseHex?: boolean;
+  magnifierPreferences?: MagnifierPreferences;
   scrollOnly?: boolean;
   previousRegion?: DesktopRect;
   initialRegion?: DesktopRect;
@@ -494,6 +499,7 @@ function SelectionSession({
           activeWindow={info.activeWindow}
           frozenImageAt={selectionReady ? frozenImageAt : undefined}
           pickerLowercaseHex={info.pickerLowercaseHex}
+          magnifierPreferences={info.magnifierPreferences}
           onCopyColor={copyColor}
           initialCursor={info.initialCursor}
           windows={info.windows}

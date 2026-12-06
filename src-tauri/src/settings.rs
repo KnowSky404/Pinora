@@ -5,7 +5,10 @@ use std::{
 
 use pinora_core::{
     annotation_preferences::{AnnotationMenu, AnnotationPreferenceUpdate, AnnotationPreferences},
-    config::{AnnotationPreferencesStore, PinBackground, PinBorder, Settings, SettingsStore},
+    config::{
+        AnnotationPreferencesStore, MagnifierPreferences, PinBackground, PinBorder, Settings,
+        SettingsStore,
+    },
     output::{ExportStyle, JpegQuality, OutputBorder, OutputEncoding, OutputFormat, OutputShadow},
     shortcut::{change_shortcuts, ShortcutLatch, ShortcutRegistration},
 };
@@ -138,6 +141,12 @@ pub struct EditableSettings {
     selection_border_color: String,
     #[serde(default)]
     picker_lowercase_hex: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_magnifier_preferences",
+        skip_serializing_if = "Option::is_none"
+    )]
+    magnifier_preferences: Option<MagnifierPreferences>,
     pin_border: PinBorder,
     #[serde(default)]
     pin_background: Option<PinBackground>,
@@ -148,6 +157,17 @@ pub struct EditableSettings {
 
 fn step_auto_text_default() -> bool {
     true
+}
+
+fn deserialize_magnifier_preferences<'de, D>(
+    deserializer: D,
+) -> Result<Option<MagnifierPreferences>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let preferences = MagnifierPreferences::deserialize(deserializer)?;
+    preferences.validate().map_err(serde::de::Error::custom)?;
+    Ok(Some(preferences))
 }
 
 impl EditableSettings {
@@ -180,6 +200,7 @@ impl EditableSettings {
             selection_border_width: settings.selection_border_width,
             selection_border_color: settings.selection_border_color.clone(),
             picker_lowercase_hex: Some(settings.picker_lowercase_hex),
+            magnifier_preferences: Some(settings.magnifier_preferences),
             pin_border: settings.pin_border.clone(),
             pin_background: Some(settings.pin_background),
             pin_thumbnail_size: Some(settings.pin_thumbnail_size),
@@ -663,6 +684,9 @@ pub async fn save_settings(
         if let Some(lowercase) = requested.picker_lowercase_hex {
             candidate.picker_lowercase_hex = lowercase;
         }
+        if let Some(preferences) = requested.magnifier_preferences {
+            candidate.magnifier_preferences = preferences;
+        }
         candidate.pin_border = requested.pin_border;
         if let Some(background) = requested.pin_background {
             candidate.pin_background = background;
@@ -842,6 +866,17 @@ pub(crate) fn picker_lowercase_hex(app: &AppHandle) -> Result<bool, String> {
     Ok(runtime.settings.picker_lowercase_hex)
 }
 
+pub(crate) fn selection_picker_preferences(
+    app: &AppHandle,
+) -> Result<(bool, MagnifierPreferences), String> {
+    let state = app.state::<SettingsState>();
+    let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+    Ok((
+        runtime.settings.picker_lowercase_hex,
+        runtime.settings.magnifier_preferences,
+    ))
+}
+
 pub fn pin_border(app: &AppHandle) -> Result<PinBorder, String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
@@ -983,6 +1018,65 @@ mod tests {
             .remove("pickerLowercaseHex");
         let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
         assert_eq!(legacy.picker_lowercase_hex, None);
+    }
+
+    #[test]
+    fn editable_magnifier_preferences_distinguish_legacy_updates_and_reset() {
+        use serde_json::{from_value, json, to_value};
+
+        let mut settings = Settings::default();
+        settings.magnifier_preferences.grid_size = 5;
+        settings.magnifier_preferences.pixel_scale = 4;
+        settings.magnifier_preferences.grid_lines = true;
+        let mut requested =
+            to_value(EditableSettings::new(&settings, AnnotationMenu::Shape)).unwrap();
+        assert_eq!(requested["magnifierPreferences"]["gridSize"], 5);
+        assert_eq!(requested["magnifierPreferences"]["pixelScale"], 4);
+        assert_eq!(requested["magnifierPreferences"]["gridLines"], true);
+        let saved: EditableSettings = from_value(requested.clone()).unwrap();
+        assert_eq!(
+            saved.magnifier_preferences,
+            Some(settings.magnifier_preferences)
+        );
+
+        let defaults = EditableSettings::new(&Settings::default(), AnnotationMenu::Shape);
+        requested["magnifierPreferences"] =
+            to_value(&defaults).unwrap()["magnifierPreferences"].clone();
+        let reset: EditableSettings = from_value(requested.clone()).unwrap();
+        assert_eq!(
+            reset.magnifier_preferences,
+            Some(MagnifierPreferences::default())
+        );
+
+        for invalid in [json!(null), json!({"size": "large"})] {
+            let mut malformed = requested.clone();
+            malformed["magnifierPreferences"] = invalid;
+            assert!(from_value::<EditableSettings>(malformed).is_err());
+        }
+        for (field, invalid) in [
+            ("gridSize", json!(7)),
+            ("pixelScale", json!(19)),
+            ("visibility", json!("once")),
+            ("unknown", json!(true)),
+        ] {
+            let mut malformed = requested.clone();
+            malformed["magnifierPreferences"][field] = invalid;
+            assert!(
+                from_value::<EditableSettings>(malformed).is_err(),
+                "{field}"
+            );
+        }
+
+        requested
+            .as_object_mut()
+            .unwrap()
+            .remove("magnifierPreferences");
+        let legacy: EditableSettings = from_value(requested).unwrap();
+        assert_eq!(legacy.magnifier_preferences, None);
+        assert!(to_value(legacy)
+            .unwrap()
+            .get("magnifierPreferences")
+            .is_none());
     }
 
     #[cfg(any(target_os = "windows", target_os = "macos"))]

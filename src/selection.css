@@ -17,6 +17,7 @@
   position: fixed;
   inset: 0;
   overflow: hidden;
+  overflow: clip;
   cursor: crosshair;
   background: transparent;
   outline: none;
@@ -54,9 +55,31 @@
   left: 16px;
   top: 16px;
 }
+#selection-help {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#selection-help:hover,
+#selection-help:focus-within {
+  z-index: 5;
+}
+.selection-help-copy {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.selection-help-guidance {
+  min-height: 0;
+  overflow: hidden;
+}
 .selection-error {
   margin: 6px 0 0;
   color: #ffd5d5;
+}
+.selection-help-copy .selection-error {
+  flex-shrink: 0;
 }
 .selection-status {
   left: 16px;
@@ -272,6 +295,15 @@
   width: fit-content;
   pointer-events: auto;
 }
+#selection-help .selection-adjustments {
+  align-content: flex-start;
+  min-height: 0;
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  cursor: auto;
+}
 .selection-adjustments button {
   min-height: 26px;
   padding: 2px 8px;
@@ -282,8 +314,11 @@
 .selection-measurement-unit,
 .selection-magnifier-controls label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 12px;
 }
 
@@ -291,6 +326,7 @@
 .selection-measurement-unit select,
 .selection-magnifier-controls select {
   min-height: 26px;
+  max-width: 100%;
   font: inherit;
 }
 
@@ -298,6 +334,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 .selection-magnifier-format {
   flex-wrap: wrap;

@@ -79,6 +79,22 @@ it("preserves standard panel dimensions and reserves space for full RGB on compa
     root.render(
       createElement(SelectionMagnifier, {
         ...props,
+        displaySize: magnifierDisplaySizes[1],
+        format: "hex",
+        temporary: true,
+      }),
+    ),
+  );
+  expect(panel.textContent).toContain("Alt+C 复制");
+  expect(panel.textContent).not.toContain("H HEX/RGB");
+  expect(panel.style.getPropertyValue("--magnifier-preferred-height")).toBe(
+    "144px",
+  );
+
+  await act(async () =>
+    root.render(
+      createElement(SelectionMagnifier, {
+        ...props,
         displaySize: magnifierDisplaySizes[0],
         format: "rgb",
       }),
