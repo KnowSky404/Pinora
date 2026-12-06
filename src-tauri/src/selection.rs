@@ -186,6 +186,7 @@ fn selection_info(
         history_screen: None,
         history_position: None,
         previous_region: None,
+        previous_regions: Vec::new(),
         active_window,
         windows: window_bounds.windows,
         element_windows: window_bounds.element_windows,
@@ -783,8 +784,17 @@ pub struct CaptureChoice {
 
 struct LiveSelection {
     desktop: Rect,
-    previous_region: Option<Rect>,
+    previous_regions: Vec<Rect>,
     windows: platform::WindowBounds,
+}
+
+impl LiveSelection {
+    fn restore_previous_regions(&self, info: &mut SelectionInfo) {
+        info.set_previous_regions(
+            self.previous_regions.iter().copied(),
+            self.previous_regions.len(),
+        );
+    }
 }
 
 fn window_targets(info: &SelectionInfo) -> platform::WindowBounds {
@@ -892,7 +902,7 @@ fn choose_history(
             live.windows.clone(),
         )?;
         frozen.verify_live(app)?;
-        info.previous_region = live.previous_region;
+        live.restore_previous_regions(&mut info);
         info.history_available = !frozen.history.is_empty();
         info.history_failed = failed;
         info.set_refresh(
@@ -925,7 +935,7 @@ pub(crate) fn choose_capture(
 ) -> Result<Option<CaptureChoice>, String> {
     let mut live = LiveSelection {
         desktop: info.desktop,
-        previous_region: info.previous_region,
+        previous_regions: info.previous_regions.clone(),
         windows: window_targets(&info),
     };
     let mut choice = choose(app, broker, info, background_bytes, None, || Ok(()))?;
@@ -978,7 +988,7 @@ pub(crate) fn choose_capture(
             return Ok(None);
         }
         if let Ok((snapshots, mut info, bytes)) = candidate {
-            info.previous_region = live.previous_region;
+            live.restore_previous_regions(&mut info);
             info.history_available = !frozen.history.is_empty();
             info.set_refresh(from, request.clone(), false);
             let windows = window_targets(&info);
@@ -1025,7 +1035,7 @@ pub(crate) fn choose_capture(
                 platform::WindowBounds::default(),
             )?;
             frozen.verify_live(app)?;
-            info.previous_region = live.previous_region;
+            live.restore_previous_regions(&mut info);
             info.history_available = !frozen.history.is_empty();
             info.set_refresh(from, request, true);
             crate::diagnostics::record("capture.refresh.restored");

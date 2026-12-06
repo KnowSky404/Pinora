@@ -739,6 +739,104 @@ it("selects the active then combined desktop, recalls geometry and adjusts each 
   );
 });
 
+it("cycles recent exact regions in both directions and ignores unrelated input", async () => {
+  const newest = { x: 3, y: 1, width: 4, height: 3 };
+  const middle = { x: -8, y: 2, width: 4, height: 4 };
+  const oldest = { x: -3, y: 3, width: 6, height: 2 };
+  await mount(props.initialCursor, {
+    previousRegions: [
+      { x: -11, y: 0, width: 3, height: 2 },
+      newest,
+      { x: -1, y: 0, width: 2, height: 2 },
+      middle,
+      oldest,
+    ],
+    previousRegion: newest,
+  });
+  const status = () =>
+    container.querySelector(".selection-status")?.textContent;
+  const guidance = () =>
+    container.querySelector(".selection-help-guidance")?.textContent;
+  expect(guidance()).toContain("R 较早选区 · Shift+R 较新选区");
+  await key("R", true);
+  expect(status()).toContain("3, 1；4 × 3");
+  expect(guidance()).toContain("R 较早选区 · Shift+R 较新选区");
+  await key("R", true);
+  expect(status()).toContain("-3, 3；6 × 2");
+  await key("r");
+  expect(status()).toContain("3, 1；4 × 3");
+  await key("r", false, true);
+  for (const modifiers of [
+    { ctrlKey: true },
+    { metaKey: true },
+    { altKey: true },
+    { isComposing: true },
+  ]) {
+    await shortcut("r", modifiers);
+  }
+  for (const tag of ["input", "select", "textarea", "div"]) {
+    const editable = document.createElement(tag);
+    if (tag === "div") editable.setAttribute("contenteditable", "true");
+    surface.append(editable);
+    const event = new KeyboardEvent("keydown", {
+      key: "r",
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      editable.focus();
+      editable.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(false);
+    editable.remove();
+  }
+  await pointer("pointermove", 190, 90);
+  await flushPointerFrame();
+  expect(status()).toContain("3, 1；4 × 3");
+  await key("r");
+  expect(status()).toContain("-8, 2；4 × 4");
+  await key("r");
+  expect(status()).toContain("-3, 3；6 × 2");
+  await key("r");
+  expect(status()).toContain("3, 1；4 × 3");
+  expect(confirm).not.toHaveBeenCalled();
+  expect(cancel).not.toHaveBeenCalled();
+});
+
+it("starts recall from the newest after moving away and back or reselecting", async () => {
+  await mount(props.initialCursor, {
+    previousRegions: [
+      { x: 3, y: 1, width: 4, height: 3 },
+      { x: -8, y: 2, width: 4, height: 4 },
+      { x: -3, y: 3, width: 6, height: 2 },
+    ],
+  });
+  const status = () =>
+    container.querySelector(".selection-status")?.textContent;
+  await key("r");
+  await key("r");
+  await pointer("pointerdown", 30, 30);
+  await pointer("pointermove", 40, 30);
+  await pointer("pointermove", 30, 30);
+  await pointer("pointerup", 30, 30);
+  expect(status()).toContain("-8, 2；4 × 4");
+  await key("r");
+  expect(status()).toContain("3, 1；4 × 3");
+
+  await key("r");
+  await key("ArrowRight");
+  expect(status()).toContain("-7, 2；4 × 4");
+  await key("R", true);
+  expect(status()).toContain("3, 1；4 × 3");
+
+  await key("r");
+  await pointer("contextmenu", 30, 30, 2);
+  expect(surface.dataset.adjusting).toBe("false");
+  await key("r");
+  expect(status()).toContain("3, 1；4 × 3");
+  expect(confirm).not.toHaveBeenCalled();
+});
+
 it("uses the frozen foreground window rather than the window under the cursor", async () => {
   await mount();
   const activeWindow = { x: -12, y: 2, width: 8, height: 5 };

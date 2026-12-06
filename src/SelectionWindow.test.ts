@@ -967,12 +967,15 @@ it.each([false, true])(
     );
     const desktop = { x: -200, y: -50, width: 400, height: 200 };
     const region = { x: -25, y: -30, width: 10, height: 12 };
+    const newestRegion = { x: 35, y: 10, width: 20, height: 15 };
     const makeInfo = (sessionId: number, pngBase64: string) => ({
       sessionId,
       desktop,
       displays: [{ ...desktop, pngBase64 }],
       initialCursor: { x: 120, y: 100 },
       initialRegion: region,
+      previousRegion: newestRegion,
+      previousRegions: [newestRegion, region],
       annotationPreferences: {
         ...DEFAULT_ANNOTATION_PREFERENCES,
         defaultMenu: "shape",
@@ -1018,6 +1021,8 @@ it.each([false, true])(
       container.querySelector<HTMLInputElement>(
         'input[aria-label="标注线宽"]',
       )!;
+    const status = () =>
+      container.querySelector(".selection-status")?.textContent;
     const finishes = () =>
       native.invoke.mock.calls.filter(
         ([command]) => command === "selection_finish",
@@ -1041,6 +1046,10 @@ it.each([false, true])(
       expect((await key("F5", window)).defaultPrevented).toBe(true);
       expect(finishes()).toHaveLength(0);
       await act(async () => ready());
+      await key("r");
+      expect(status()).toContain("35, 10；20 × 15");
+      await key("r");
+      expect(status()).toContain("-25, -30；10 × 12");
       await key("d");
       const modal = container.querySelector<HTMLDialogElement>("dialog[open]")!;
       expect(
@@ -1098,6 +1107,11 @@ it.each([false, true])(
       expect(container.querySelector('[role="alert"]')?.textContent ?? "").toBe(
         refreshFailed ? "未能刷新冻结画面，已保留上次画面。" : "",
       );
+      expect(status()).toContain("-25, -30；10 × 12");
+      await key("R", surface(), { shiftKey: true });
+      expect(status()).toContain("35, 10；20 × 15");
+      await key("r");
+      expect(status()).toContain("-25, -30；10 × 12");
       expect(finishes()).toHaveLength(1);
       expect(native.invoke).not.toHaveBeenCalledWith(
         "save_annotation_preferences",

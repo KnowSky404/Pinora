@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -108,6 +109,7 @@ interface Props {
   windows?: DesktopRect[];
   initialCursor: Point;
   previousRegion?: DesktopRect;
+  previousRegions?: DesktopRect[];
   initialRegion?: DesktopRect;
   initialRegionUnavailable?: boolean;
   refreshFailed?: boolean;
@@ -301,6 +303,7 @@ export function SelectionOverlay({
   windows = [],
   initialCursor,
   previousRegion,
+  previousRegions,
   initialRegion,
   initialRegionUnavailable = false,
   refreshFailed = false,
@@ -404,6 +407,37 @@ export function SelectionOverlay({
   const [copyingColor, setCopyingColor] = useState(false);
   const copyPending = useRef(false);
   const clipboardCanvas = useRef<HTMLCanvasElement | null>(null);
+  const recallRegions = useMemo(() => {
+    if (scrollOnly) return [];
+    const records = previousRegions?.length
+      ? previousRegions
+      : previousRegion
+        ? [previousRegion]
+        : [];
+    return records.filter(
+      (region) =>
+        typeof selectionInputToNative(region, nativeMeasurementUnit, {
+          desktop,
+          displays,
+          physicalPixels,
+        }) !== "string" && containsPixels(region, displays),
+    );
+  }, [
+    desktop,
+    displays,
+    nativeMeasurementUnit,
+    physicalPixels,
+    previousRegion,
+    previousRegions,
+    scrollOnly,
+  ]);
+  const recallHint =
+    recallRegions.length > 1
+      ? " · R 较早选区 · Shift+R 较新选区"
+      : recallRegions.length === 1
+        ? " · R 上次选区"
+        : "";
+  const recalledRegionIndex = useRef<number | undefined>(undefined);
   const [seededRegion] = useState(() => {
     if (!initialRegion || initialRegionUnavailable || scrollOnly) return;
     const region = selectionInputToNative(
@@ -865,12 +899,29 @@ export function SelectionOverlay({
     );
   }
 
+  function rememberSelection(next: typeof state) {
+    const previous = current.current;
+    if (
+      recalledRegionIndex.current !== undefined &&
+      (!next.adjusting ||
+        !next.anchor ||
+        !previous.anchor ||
+        !sameRect(
+          rect(previous.anchor, previous.cursor),
+          rect(next.anchor, next.cursor),
+        ))
+    ) {
+      recalledRegionIndex.current = undefined;
+    }
+    current.current = next;
+  }
+
   function update(next: typeof state) {
     if (pointerFrame.current !== undefined) {
       cancelAnimationFrame(pointerFrame.current);
       pointerFrame.current = undefined;
     }
-    current.current = next;
+    rememberSelection(next);
     setState(next);
   }
 
@@ -900,6 +951,17 @@ export function SelectionOverlay({
       adjusting: true,
     });
     return true;
+  }
+
+  function recallRegion(newer: boolean) {
+    const lastIndex = recalledRegionIndex.current;
+    const count = recallRegions.length;
+    const index =
+      lastIndex === undefined
+        ? 0
+        : (lastIndex + (newer ? -1 : 1) + count) % count;
+    if (selectCandidate(recallRegions[index]))
+      recalledRegionIndex.current = index;
   }
 
   function selectActiveWindow() {
@@ -1275,7 +1337,7 @@ export function SelectionOverlay({
           : preserveSelection
             ? active
             : { ...active, cursor: point };
-        current.current = { ...next, probe: rawPoint };
+        rememberSelection({ ...next, probe: rawPoint });
         if (preserveSelection && !showMagnifier && !guides) return;
         if (pointerFrame.current === undefined) {
           pointerFrame.current = requestAnimationFrame(() => {
@@ -1459,9 +1521,15 @@ export function SelectionOverlay({
         ) {
           event.preventDefault();
           if (!event.repeat) selectActiveWindow();
-        } else if (!scrollOnly && plain && key === "r" && previousRegion) {
+        } else if (
+          plain &&
+          key === "r" &&
+          recallRegions.length &&
+          !isMagnifierEditable(event.target) &&
+          !event.getModifierState("AltGraph")
+        ) {
           event.preventDefault();
-          if (!event.repeat) selectCandidate(previousRegion);
+          if (!event.repeat) recallRegion(event.shiftKey);
         } else if (!scrollOnly && plain && key === "d" && !event.shiftKey) {
           event.preventDefault();
           if (!event.repeat) openGeometry();
@@ -1630,15 +1698,12 @@ export function SelectionOverlay({
                   ? "拖动框选，或单击选中元素/窗口。滚轮或 1/2 切换层级，Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"
                   : "拖动框选，或单击选中窗口。Alt 跳过识别。方向键移动，Shift 加速，空格设起点，Enter 选中，Esc 取消。"}
             {!scrollOnly && !state.adjusting && (
-              <div>
-                Ctrl/⌘+A 选屏 · D 精确选区{previousRegion && " · R 上次选区"}· G
-                参考线
-              </div>
+              <div>Ctrl/⌘+A 选屏 · D 精确选区{recallHint} · G 参考线</div>
             )}
             {!scrollOnly && state.adjusting && (
               <div>
                 Ctrl/⌘+方向键扩边；加 Shift 缩边。Ctrl/⌘+S 保存 · Ctrl/⌘+T 贴图
-                {" · G 参考线"}
+                {recallHint} · G 参考线
               </div>
             )}
           </div>

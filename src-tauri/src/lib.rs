@@ -30,6 +30,7 @@ use pinora_core::{
         CapturedImage, Display,
     },
     composition::{compose_snapshots, plan_blank_selection},
+    config::DEFAULT_RECENT_LIMIT,
     output::{encode_capture_png, encode_preview_png, encode_whiteboard},
     selection::{CaptureAction, Rect, SelectionBroker},
     window::PreviewWindow,
@@ -309,6 +310,7 @@ async fn run_capture_region(
         info.set_initial_region(initial_region);
         let mut history = Vec::new();
         if !scroll_only {
+            let mut previous_bounds = None;
             let current = capture_state
                 .previous_region
                 .lock()
@@ -318,7 +320,7 @@ async fn run_capture_region(
                         region.session_token == session_token
                             && same_display_layout(&region.displays, &displays)
                     })?;
-                    info.previous_region = Some(previous.bounds);
+                    previous_bounds = Some(previous.bounds);
                     if previous.revision != capture_state.revision.load(Ordering::Acquire) {
                         return None;
                     }
@@ -337,8 +339,17 @@ async fn run_capture_region(
                     image,
                 });
             }
+            let archived = recent::replay_regions(&app, &displays, session_token);
+            let recall_limit =
+                settings::recent_settings(&app).map_or(DEFAULT_RECENT_LIMIT, |(limit, _)| limit);
+            info.set_previous_regions(
+                previous_bounds
+                    .into_iter()
+                    .chain(archived.iter().map(|entry| entry.bounds)),
+                usize::from(recall_limit),
+            );
             history.extend(
-                recent::replay_regions(&app, &displays, session_token)
+                archived
                     .into_iter()
                     .filter(|entry| Some(entry.revision) != current_revision)
                     .map(selection::CaptureHistory::Archived),
