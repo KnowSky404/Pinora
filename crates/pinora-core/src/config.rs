@@ -19,10 +19,15 @@ const VERSION: u32 = 1;
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 const DEFAULT_BORDER_COLOR: &str = "#286447";
 const DEFAULT_PIN_BORDER_WIDTH: u8 = 1;
+const MAX_OUTPUT_CORNER_RADIUS: u16 = 8192;
 pub const DEFAULT_RECENT_LIMIT: u16 = 10;
 
 fn valid_directory_path(path: &Path) -> bool {
     path.is_absolute() && path.to_str().is_some_and(|value| !value.contains('\0'))
+}
+
+fn no_output_corner_radius(radius: &u16) -> bool {
+    *radius == 0
 }
 
 fn enabled() -> bool {
@@ -111,6 +116,8 @@ pub struct Settings {
     pub quick_save_directory: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_name_template: Option<String>,
+    #[serde(default, skip_serializing_if = "no_output_corner_radius")]
+    pub output_corner_radius: u16,
     pub always_on_top: bool,
     #[serde(default = "enabled")]
     pub copy_on_complete: bool,
@@ -144,6 +151,7 @@ impl Default for Settings {
             jpeg_quality: JpegQuality::default(),
             quick_save_directory: None,
             output_name_template: None,
+            output_corner_radius: 0,
             always_on_top: false,
             copy_on_complete: true,
             step_auto_text: true,
@@ -200,6 +208,9 @@ impl Settings {
         }
         if let Some(template) = self.output_name_template.as_deref() {
             OutputNameTemplate::parse(template)?;
+        }
+        if self.output_corner_radius > MAX_OUTPUT_CORNER_RADIUS {
+            return Err("导出圆角半径必须在 0 到 8192 像素之间。");
         }
         if self.ocr_engine == OcrEngineKind::Remote && !self.remote_ocr_enabled {
             return Err("Remote OCR requires explicit user opt-in");
@@ -1257,6 +1268,72 @@ mod tests {
         fs::write(&path, &invalid_bytes).unwrap();
         assert!(SettingsStore::load_existing(path.clone()).is_err());
         assert_eq!(fs::read(path).unwrap(), invalid_bytes);
+    }
+
+    #[test]
+    fn output_corner_radius_defaults_for_legacy_settings_and_omits_zero_when_reset() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let legacy = Settings {
+            output_name_template: Some("截图-$seq$".into()),
+            ..Settings::default()
+        };
+        let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
+        fs::write(&path, legacy_bytes).unwrap();
+        let (mut store, mut settings) = SettingsStore::load_existing(path.clone()).unwrap();
+        assert_eq!(settings.output_corner_radius, 0);
+
+        for radius in [18, MAX_OUTPUT_CORNER_RADIUS] {
+            settings.output_corner_radius = radius;
+            store.save(&settings).unwrap();
+            let json: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(json["outputCornerRadius"], radius);
+            assert_eq!(
+                SettingsStore::load_existing(path.clone()).unwrap().1,
+                settings
+            );
+        }
+
+        settings.output_corner_radius = 0;
+        store.save(&settings).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(json.get("outputCornerRadius").is_none());
+        assert_eq!(SettingsStore::load_existing(path).unwrap().1, legacy);
+    }
+
+    #[test]
+    fn invalid_output_corner_radius_does_not_change_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let valid = Settings {
+            output_corner_radius: 18,
+            ..Settings::default()
+        };
+        let (mut store, _) = SettingsStore::load(path.clone()).unwrap();
+        store.save(&valid).unwrap();
+        let bytes = fs::read(&path).unwrap();
+
+        let invalid = Settings {
+            output_corner_radius: MAX_OUTPUT_CORNER_RADIUS + 1,
+            ..valid.clone()
+        };
+        assert!(store.save(&invalid).is_err());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+
+        let mut external = serde_json::to_value(valid).unwrap();
+        for radius in [
+            serde_json::json!(MAX_OUTPUT_CORNER_RADIUS + 1),
+            serde_json::json!(-1),
+            serde_json::json!(12.5),
+            serde_json::json!("12"),
+        ] {
+            external["outputCornerRadius"] = radius;
+            let invalid_bytes = serde_json::to_vec(&external).unwrap();
+            fs::write(&path, &invalid_bytes).unwrap();
+            assert!(SettingsStore::load_existing(path.clone()).is_err());
+            assert_eq!(fs::read(&path).unwrap(), invalid_bytes);
+        }
     }
 
     #[test]

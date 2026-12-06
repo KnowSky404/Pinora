@@ -6,9 +6,9 @@ use std::{
 use pinora_core::{
     capture::CapturedImage,
     output::{
-        check_capture_clipboard_budget, decode_captured_pixels, decode_captured_pixels_reserved,
-        output_path, quick_save_named, save, save_captured_png, suggested_name, OutputFormat,
-        OutputNameTemplate, QuickSaveDirectory,
+        apply_rounded_corners, check_capture_clipboard_budget, decode_captured_pixels,
+        decode_captured_pixels_reserved, output_path, quick_save_styled, save, save_captured_png,
+        suggested_name, OutputFormat, OutputNameTemplate, QuickSaveDirectory,
     },
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -319,7 +319,8 @@ pub async fn save_preview(
             return Err("当前截图仍在标注，请从截图操作栏保存。".into());
         }
         let image = crate::image_window::image_for(&window)?;
-        let (encoding, template) = crate::settings::save_dialog_options(&app, format)?;
+        let (encoding, template, corner_radius) =
+            crate::settings::save_dialog_options(&app, format)?;
         let format = encoding.format;
         let name = match template.as_deref() {
             Some(template) => {
@@ -357,12 +358,16 @@ pub async fn save_preview(
         {
             return Ok(false);
         }
-        if window.label() == "main" && format == OutputFormat::Png {
+        if window.label() == "main" && format == OutputFormat::Png && corner_radius == 0 {
             save_captured_png(&path, &image.png, exists)?;
         } else {
             let retained = crate::image_window::retained_bytes(&app)?;
-            let rgba =
+            let mut rgba =
                 decode_captured_pixels_reserved(&image.png, image.width, image.height, retained)?;
+            apply_rounded_corners(&mut rgba, image.width, image.height, corner_radius)?;
+            let retained = retained
+                .checked_add(rgba.capacity().saturating_sub(rgba.len()) as u64)
+                .ok_or("Capture memory budget exceeded")?;
             save(
                 &path,
                 encoding,
@@ -405,7 +410,8 @@ pub async fn quick_save_preview(
             return Err("只有截图编辑器和贴图支持快速保存。".into());
         }
         let image = crate::image_window::image_for(&window)?;
-        let (encoding, directory, template) = crate::settings::quick_save_options(app)?;
+        let (encoding, directory, template, corner_radius) =
+            crate::settings::quick_save_options(app)?;
         let retained = crate::image_window::retained_bytes(app)?;
         let downloads;
         let destination = match directory.as_deref() {
@@ -418,13 +424,14 @@ pub async fn quick_save_preview(
                 QuickSaveDirectory::Downloads(&downloads)
             }
         };
-        let path = quick_save_named(
+        let path = quick_save_styled(
             destination,
             &timestamp,
             encoding,
             &image,
             retained,
             template.as_deref(),
+            corner_radius,
         )
         .map_err(|error| format!("快速保存失败：{error}"))?;
         if window.label() == "editor" {

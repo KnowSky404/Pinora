@@ -1456,6 +1456,108 @@ it("saves JPEG quality and restores its default without changing the output form
   });
 });
 
+it("previews and saves a whole-pixel export corner radius and restores the square default", async () => {
+  const legacy: EditableSettings = {
+    shortcutEnabled: true,
+    shortcut: "F1",
+    pinShortcutEnabled: true,
+    pinShortcut: "F2",
+    defaultFormat: "png",
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    stepAutoText: true,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#ffffff",
+    pinBorder: { ...defaultPinBorder, lineStyle: "solid" },
+    annotationDefaultMenu: "shape",
+  };
+  let saved = legacy;
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { requested: EditableSettings }) => {
+      if (command === "save_settings" && args) saved = args.requested;
+      if (command === "get_settings" || command === "save_settings")
+        return {
+          settings: saved,
+          defaults: legacy,
+          configError: null,
+          initializing: false,
+        };
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("截图与输出").click());
+  const radius = container.querySelector<HTMLInputElement>(
+    "#output-corner-radius",
+  )!;
+  const sample = container.querySelector<HTMLElement>(".output-corner-sample")!;
+  const sampleShape = sample.querySelector("span")!;
+  const format = [...container.querySelectorAll("select")].find((select) =>
+    select.closest("label")?.textContent?.includes("默认保存格式"),
+  )!;
+  const inputRadius = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(radius, value);
+      radius.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const save = () => act(async () => button("保存设置").click());
+  expect([radius.value, radius.min, radius.max, radius.step]).toEqual([
+    "0",
+    "0",
+    "8192",
+    "1",
+  ]);
+  expect(sample.dataset.format).toBe("png");
+  expect(parseInt(sampleShape.style.borderRadius, 10)).toBe(0);
+  await save();
+  expect(saved).not.toHaveProperty("outputCornerRadius");
+
+  desktop.invoke.mockClear();
+  for (const invalid of ["", "1.5", "8193"]) {
+    await inputRadius(invalid);
+    await save();
+    expect(radius.value).toBe(invalid);
+    expect(radius.getAttribute("aria-invalid")).toBe("true");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "0 到 8192",
+    );
+  }
+  expect(desktop.invoke).not.toHaveBeenCalledWith(
+    "save_settings",
+    expect.anything(),
+  );
+  await inputRadius("12");
+  expect(sampleShape.style.borderRadius).toBe("12px");
+  expect(radius.getAttribute("aria-invalid")).toBe("false");
+
+  await act(async () => {
+    format.value = "jpeg";
+    format.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(sample.dataset.format).toBe("jpeg");
+  expect(sampleShape.style.borderRadius).toBe("12px");
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: { ...legacy, defaultFormat: "jpeg", outputCornerRadius: 12 },
+  });
+
+  await act(async () => button("恢复导出圆角默认设置").click());
+  expect(radius.value).toBe("0");
+  expect(parseInt(sampleShape.style.borderRadius, 10)).toBe(0);
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: { ...legacy, defaultFormat: "jpeg", outputCornerRadius: 0 },
+  });
+  await inputRadius("24");
+  await act(async () => button("恢复本页默认设置").click());
+  expect(radius.value).toBe("0");
+  expect(sample.dataset.format).toBe("png");
+  await save();
+  expect(saved.outputCornerRadius).toBe(0);
+});
+
 it("preserves a quick save directory, reports native validation, and restores the default", async () => {
   const legacy: EditableSettings = {
     shortcutEnabled: true,
@@ -1831,7 +1933,9 @@ it("restores backend defaults per field or page without saving unrelated drafts"
     container.querySelector<HTMLInputElement>('input[type="color"]')?.value,
   ).toBe("#286447");
   expect(
-    container.querySelector<HTMLInputElement>('input[type="number"]')?.value,
+    [...container.querySelectorAll("label")]
+      .find((label) => label.textContent?.includes("截图边框粗细"))
+      ?.querySelector("input")?.value,
   ).toBe("8");
   expect(desktop.invoke).not.toHaveBeenCalledWith(
     "save_settings",

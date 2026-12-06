@@ -122,6 +122,8 @@ pub struct EditableSettings {
     quick_save_directory: Option<String>,
     #[serde(default)]
     output_name_template: Option<String>,
+    #[serde(default)]
+    output_corner_radius: Option<u16>,
     always_on_top: bool,
     copy_on_complete: bool,
     #[serde(default = "step_auto_text_default")]
@@ -156,6 +158,7 @@ impl EditableSettings {
                     .to_owned(),
             ),
             output_name_template: Some(settings.output_name_template.clone().unwrap_or_default()),
+            output_corner_radius: Some(settings.output_corner_radius),
             always_on_top: settings.always_on_top,
             copy_on_complete: settings.copy_on_complete,
             step_auto_text: settings.step_auto_text,
@@ -623,6 +626,9 @@ pub async fn save_settings(
         if let Some(template) = requested.output_name_template {
             candidate.output_name_template = (!template.is_empty()).then_some(template);
         }
+        if let Some(radius) = requested.output_corner_radius {
+            candidate.output_corner_radius = radius;
+        }
         candidate.always_on_top = requested.always_on_top;
         candidate.copy_on_complete = requested.copy_on_complete;
         candidate.step_auto_text = requested.step_auto_text;
@@ -740,7 +746,7 @@ pub struct SelectionBorder {
 pub fn save_dialog_options(
     app: &AppHandle,
     format: Option<OutputFormat>,
-) -> Result<(OutputEncoding, Option<String>), String> {
+) -> Result<(OutputEncoding, Option<String>, u16), String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
     let settings = &runtime.settings;
@@ -750,12 +756,13 @@ pub fn save_dialog_options(
             jpeg_quality: settings.jpeg_quality,
         },
         settings.output_name_template.clone(),
+        settings.output_corner_radius,
     ))
 }
 
 pub fn quick_save_options(
     app: &AppHandle,
-) -> Result<(OutputEncoding, Option<PathBuf>, Option<String>), String> {
+) -> Result<(OutputEncoding, Option<PathBuf>, Option<String>, u16), String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
     if let Some(error) = &runtime.config_error {
@@ -769,6 +776,7 @@ pub fn quick_save_options(
         },
         settings.quick_save_directory.clone(),
         settings.output_name_template.clone(),
+        settings.output_corner_radius,
     ))
 }
 
@@ -974,6 +982,33 @@ mod tests {
             .remove("outputNameTemplate");
         let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
         assert_eq!(legacy.output_name_template, None);
+    }
+
+    #[test]
+    fn editable_output_corner_radius_distinguishes_legacy_updates_and_reset() {
+        let settings = Settings {
+            output_corner_radius: 18,
+            ..Settings::default()
+        };
+        let mut requested =
+            serde_json::to_value(EditableSettings::new(&settings, AnnotationMenu::default()))
+                .unwrap();
+        assert_eq!(requested["outputCornerRadius"], 18);
+        let configured: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(configured.output_corner_radius, Some(18));
+
+        requested["outputCornerRadius"] = 0.into();
+        let reset: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(reset.output_corner_radius, Some(0));
+        let defaults = EditableSettings::new(&Settings::default(), AnnotationMenu::default());
+        assert_eq!(defaults.output_corner_radius, Some(0));
+
+        requested
+            .as_object_mut()
+            .unwrap()
+            .remove("outputCornerRadius");
+        let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
+        assert_eq!(legacy.output_corner_radius, None);
     }
 
     #[test]
