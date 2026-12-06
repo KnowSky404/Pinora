@@ -51,18 +51,61 @@ pub fn import_image_file_with_animation(
     retained: u64,
 ) -> Result<ImportedImage, String> {
     let bytes = read_image_file(path, retained)?;
+    if matches!(image::guess_format(&bytes), Ok(ImageFormat::Gif)) {
+        return import_gif_with_animation(bytes, retained);
+    }
     let image = import_image(
         &bytes,
         retained,
         path.extension().and_then(|extension| extension.to_str()),
     )?;
-    let animation = if matches!(image::guess_format(&bytes), Ok(ImageFormat::Gif)) {
-        // A valid first frame remains usable if a later frame fails or exceeds its budget.
-        gif::decode_animation(bytes, retained, &image).unwrap_or(None)
-    } else {
-        None
-    };
+    Ok(ImportedImage {
+        image,
+        animation: None,
+    })
+}
+
+/// Maximum encoded GIF length to read from the clipboard before inspecting the raster.
+pub fn gif_clipboard_input_limit(retained: u64) -> usize {
+    let available = MAX_SESSION_BYTES
+        .saturating_sub(retained)
+        .saturating_sub(DECODER_OVERHEAD);
+    (available / 4).min(MAX_FILE_BYTES) as usize
+}
+
+pub fn import_clipboard_gif(bytes: Vec<u8>, retained: u64) -> Result<ImportedImage, String> {
+    if bytes.is_empty() || bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err("剪贴板 GIF 为空或超过 32 MiB。".into());
+    }
+    if bytes.len() > gif_clipboard_input_limit(retained) {
+        return Err(IMPORT_MEMORY_ERROR.into());
+    }
+    if !matches!(image::guess_format(&bytes), Ok(ImageFormat::Gif)) {
+        return Err("无法识别剪贴板 GIF 格式。".into());
+    }
+    import_gif_with_animation(bytes, retained)
+}
+
+fn import_gif_with_animation(bytes: Vec<u8>, retained: u64) -> Result<ImportedImage, String> {
+    // The first-frame decoder charges the source length. Include the rest of its allocation.
+    let first_retained = retained
+        .checked_add((bytes.capacity() - bytes.len()) as u64)
+        .ok_or(IMPORT_MEMORY_ERROR)?;
+    let image = import_gif_first_frame(&bytes, first_retained)?;
+    // A valid first frame remains usable if a later frame fails or exceeds its budget.
+    let animation = gif::decode_animation(bytes, retained, &image).unwrap_or(None);
     Ok(ImportedImage { image, animation })
+}
+
+fn import_gif_first_frame(bytes: &[u8], retained: u64) -> Result<CapturedImage, String> {
+    let frame = gif::decode_first(bytes, MAX_SESSION_BYTES.saturating_sub(retained))?;
+    encode_preview(
+        CaptureSource::Desktop,
+        frame.width,
+        frame.height,
+        frame.rgba,
+        retained + bytes.len() as u64,
+    )
 }
 
 fn read_image_file(path: &Path, retained: u64) -> Result<Vec<u8>, String> {
@@ -137,16 +180,7 @@ fn import_image(
         ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Bmp | ImageFormat::Tga => {
             (format, Cow::Borrowed(bytes), None)
         }
-        ImageFormat::Gif => {
-            let frame = gif::decode_first(bytes, available)?;
-            return encode_preview(
-                CaptureSource::Desktop,
-                frame.width,
-                frame.height,
-                frame.rgba,
-                retained + file_bytes,
-            );
-        }
+        ImageFormat::Gif => return import_gif_first_frame(bytes, retained),
         ImageFormat::Tiff => return import_tiff(bytes, retained, available - file_budget),
         ImageFormat::Ico => {
             let icon = ico::select_icon(bytes)?;
@@ -421,6 +455,20 @@ mod tests {
             decode_captured_pixels(&image.png, 2, 1).unwrap(),
             [17, 34, 51, 255, 10, 20, 30, 255]
         );
+        let clipboard = import_clipboard_gif(input.to_vec(), 0).unwrap();
+        assert!(clipboard.animation.is_none());
+        assert_eq!(clipboard.image.png, image.png);
+
+        let retained = MAX_SESSION_BYTES - 24 * 1024 * 1024;
+        assert!(import_clipboard_gif(input.to_vec(), retained).is_ok());
+        let mut buffer_with_spare = Vec::with_capacity(20 * 1024 * 1024);
+        buffer_with_spare.extend_from_slice(input);
+        assert_eq!(
+            import_clipboard_gif(buffer_with_spare, retained)
+                .err()
+                .as_deref(),
+            Some(IMPORT_MEMORY_ERROR)
+        );
     }
 
     #[test]
@@ -520,8 +568,19 @@ mod tests {
         assert!(animation.original_gif.capacity() >= padded.len());
         assert_eq!(imported.image.png, poster.png);
 
+        let allocation = padded.as_ptr();
+        let clipboard = import_clipboard_gif(padded, 0).unwrap();
+        let animation = clipboard.animation.unwrap();
+        assert_eq!(clipboard.image.png, poster.png);
+        assert_eq!(animation.original_gif, input);
+        assert_eq!(animation.original_gif.as_ptr(), allocation);
+        assert_eq!(animation.frames.len(), 1);
+
         fs::write(&path, &input[..second_start + 1]).unwrap();
         let fallback = import_image_file_with_animation(&path, 0).unwrap();
+        assert!(fallback.animation.is_none());
+        assert_eq!(fallback.image.png, poster.png);
+        let fallback = import_clipboard_gif(input[..second_start + 1].to_vec(), 0).unwrap();
         assert!(fallback.animation.is_none());
         assert_eq!(fallback.image.png, poster.png);
 
@@ -535,6 +594,27 @@ mod tests {
         let imported = import_image_file_with_animation(&path, 0).unwrap();
         assert!(imported.animation.is_none());
         assert_eq!(imported.image.png, poster.png);
+    }
+
+    #[test]
+    fn clipboard_gif_requires_its_own_signature_and_bounded_input() {
+        assert_eq!(gif_clipboard_input_limit(0), MAX_FILE_BYTES as usize);
+        assert_eq!(gif_clipboard_input_limit(u64::MAX), 0);
+        let retained = MAX_SESSION_BYTES - DECODER_OVERHEAD - 4 * 5 - 3;
+        assert_eq!(gif_clipboard_input_limit(retained), 5);
+        assert_eq!(
+            import_clipboard_gif(b"GIF89a".to_vec(), retained)
+                .err()
+                .as_deref(),
+            Some(IMPORT_MEMORY_ERROR)
+        );
+        assert!(import_clipboard_gif(Vec::new(), 0).is_err());
+        assert!(import_clipboard_gif(b"GIF89a".to_vec(), 0).is_err());
+        let png = crate::output::encode_preview_png(&[17, 34, 51, 68], 1, 1, 0).unwrap();
+        assert_eq!(
+            import_clipboard_gif(png, 0).err().as_deref(),
+            Some("无法识别剪贴板 GIF 格式。")
+        );
     }
 
     fn append_tiff_directory(
