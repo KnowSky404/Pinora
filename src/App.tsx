@@ -32,6 +32,10 @@ type CaptureRequest = {
 type RecentRequest = { kind: "recent"; id: string };
 type PreviewRequest = CaptureRequest | RecentRequest;
 const DEFAULT_JPEG_QUALITY = 90;
+const MAX_OUTPUT_CORNER_RADIUS = 8192;
+type SettingsDraft = Omit<EditableSettings, "outputCornerRadius"> & {
+  outputCornerRadius?: number | "";
+};
 
 export function App() {
   const desktop = isTauri();
@@ -63,8 +67,14 @@ export function App() {
   >("capture");
   const settingsOpen = page === "shortcuts" || page === "output";
   const [settingsStatus, setSettingsStatus] = useState<SettingsStatus>();
-  const [settingsDraft, setSettingsDraft] = useState<EditableSettings>();
+  const [settingsDraft, setSettingsDraft] = useState<SettingsDraft>();
   const jpegQuality = settingsDraft?.jpegQuality ?? DEFAULT_JPEG_QUALITY;
+  const cornerRadius = settingsDraft?.outputCornerRadius ?? 0;
+  const validCornerRadius =
+    typeof cornerRadius === "number" &&
+    Number.isInteger(cornerRadius) &&
+    cornerRadius >= 0 &&
+    cornerRadius <= MAX_OUTPUT_CORNER_RADIUS;
   const [settingsError, setSettingsError] = useState("");
   const [settingsMessage, setSettingsMessage] = useState("");
   const settingsSequence = useRef(0);
@@ -210,14 +220,17 @@ export function App() {
     const defaults = settingsStatus.defaults;
     let next = { ...settingsDraft };
     for (const field of fields) {
-      const clearOverride =
-        (field === "quickSaveDirectory" || field === "outputNameTemplate") &&
-        next[field] !== undefined;
       // Omitting an optional override leaves the saved value in place.
-      next = {
-        ...next,
-        [field]: defaults[field] ?? (clearOverride ? "" : undefined),
-      };
+      let value = defaults[field];
+      if (value === undefined && next[field] !== undefined) {
+        if (field === "outputCornerRadius") value = 0;
+        else if (
+          field === "quickSaveDirectory" ||
+          field === "outputNameTemplate"
+        )
+          value = "";
+      }
+      next = { ...next, [field]: value };
     }
     setSettingsDraft(next);
     setSettingsError("");
@@ -907,6 +920,58 @@ export function App() {
                     </div>
                     <div className="setting-row">
                       <label>
+                        导出圆角半径
+                        <input
+                          id="output-corner-radius"
+                          type="number"
+                          min={0}
+                          max={MAX_OUTPUT_CORNER_RADIUS}
+                          step={1}
+                          aria-describedby="output-corner-radius-hint"
+                          aria-invalid={!validCornerRadius}
+                          value={cornerRadius}
+                          disabled={busy}
+                          onChange={(event) => {
+                            const value = event.currentTarget.valueAsNumber;
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              outputCornerRadius: Number.isFinite(value)
+                                ? value
+                                : "",
+                            });
+                          }}
+                        />
+                        px
+                        <span
+                          className="output-corner-sample"
+                          data-format={settingsDraft.defaultFormat}
+                          aria-hidden="true"
+                        >
+                          <span
+                            style={{
+                              borderRadius: validCornerRadius
+                                ? cornerRadius
+                                : 0,
+                            }}
+                          />
+                        </span>
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复导出圆角默认设置"
+                        title="恢复导出圆角默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["outputCornerRadius"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <p className="hint" id="output-corner-radius-hint">
+                      以原图像素计，0 保留直角。示意图的棋盘格代表透明，JPEG
+                      圆角外侧填白。
+                    </p>
+                    <div className="setting-row">
+                      <label>
                         快速保存目录
                         <input
                           id="quick-save-directory"
@@ -1180,13 +1245,28 @@ export function App() {
                     }
                     onClick={() =>
                       void run(async () => {
-                        const sequence = ++settingsSequence.current;
                         setSettingsError("");
                         setSettingsMessage("");
+                        if (!validCornerRadius) {
+                          setPage("output");
+                          setSettingsError(
+                            `请输入 0 到 ${MAX_OUTPUT_CORNER_RADIUS} 的整数像素半径。`,
+                          );
+                          return;
+                        }
+                        const { outputCornerRadius, ...otherSettings } =
+                          settingsDraft;
+                        const requested: EditableSettings = {
+                          ...otherSettings,
+                          ...(outputCornerRadius !== undefined && {
+                            outputCornerRadius: cornerRadius,
+                          }),
+                        };
+                        const sequence = ++settingsSequence.current;
                         try {
                           const result = await invoke<SettingsStatus>(
                             "save_settings",
-                            { requested: settingsDraft },
+                            { requested },
                           );
                           if (sequence !== settingsSequence.current) return;
                           setSettingsStatus(result);
@@ -1222,6 +1302,7 @@ export function App() {
                               "stepAutoText",
                               "defaultFormat",
                               "jpegQuality",
+                              "outputCornerRadius",
                               "quickSaveDirectory",
                               "outputNameTemplate",
                               "alwaysOnTop",

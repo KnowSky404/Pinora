@@ -204,6 +204,23 @@ section {
 .settings-fields input[type="number"] {
   width: 76px;
 }
+.output-corner-sample {
+  width: 44px;
+  height: 28px;
+  flex: none;
+  overflow: hidden;
+  background: repeating-conic-gradient(#d7e0da 0deg 90deg, #f1f5f2 90deg 180deg)
+    0 0 / 8px 8px;
+  box-shadow: 0 0 0 1px #dce6df;
+}
+.output-corner-sample[data-format="jpeg"] {
+  background: #fff;
+}
+.output-corner-sample > span {
+  display: block;
+  height: 100%;
+  background: #47966b;
+}
 .settings-fields input[type="color"] {
   width: 46px;
   height: 34px;

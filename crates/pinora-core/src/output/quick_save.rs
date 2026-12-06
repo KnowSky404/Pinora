@@ -5,8 +5,8 @@ use std::{
 };
 
 use super::{
-    decode_captured_pixels_reserved, encode, CapturedImage, OutputEncoding, OutputFormat,
-    OutputNameTemplate, DEFAULT_NAME_TEMPLATE,
+    apply_rounded_corners, decode_captured_pixels_reserved, encode, CapturedImage, OutputEncoding,
+    OutputFormat, OutputNameTemplate, DEFAULT_NAME_TEMPLATE,
 };
 
 const FOLDER: &str = "Pinora";
@@ -60,6 +60,18 @@ pub fn quick_save_named(
     retained: u64,
     template: Option<&str>,
 ) -> Result<PathBuf, String> {
+    quick_save_styled(directory, timestamp, encoding, image, retained, template, 0)
+}
+
+pub fn quick_save_styled(
+    directory: QuickSaveDirectory<'_>,
+    timestamp: &str,
+    encoding: OutputEncoding,
+    image: &CapturedImage,
+    retained: u64,
+    template: Option<&str>,
+    corner_radius: u16,
+) -> Result<PathBuf, String> {
     let (root, output_directory, create_pinora_folder) = match directory {
         QuickSaveDirectory::Downloads(downloads) => (
             fs::canonicalize(downloads).map_err(|error| error.to_string())?,
@@ -91,20 +103,18 @@ pub fn quick_save_named(
         Ok(name)
     });
     let name = save_exclusive(&root, create_pinora_folder, names, |file| {
-        match encoding.format {
-            OutputFormat::Png => file
+        if corner_radius == 0 && encoding.format == OutputFormat::Png {
+            return file
                 .write_all(&image.png)
-                .map_err(|error| error.to_string()),
-            OutputFormat::Jpeg | OutputFormat::Webp => {
-                let rgba = decode_captured_pixels_reserved(
-                    &image.png,
-                    image.width,
-                    image.height,
-                    retained,
-                )?;
-                encode(&rgba, image.width, image.height, encoding, retained, file)
-            }
+                .map_err(|error| error.to_string());
         }
+        let mut rgba =
+            decode_captured_pixels_reserved(&image.png, image.width, image.height, retained)?;
+        apply_rounded_corners(&mut rgba, image.width, image.height, corner_radius)?;
+        let reserved = retained
+            .checked_add(rgba.capacity().saturating_sub(rgba.len()) as u64)
+            .ok_or("Capture memory budget exceeded")?;
+        encode(&rgba, image.width, image.height, encoding, reserved, file)
     })?;
     Ok(output_directory.join(name))
 }
@@ -419,6 +429,63 @@ mod tests {
                 .unwrap()
         };
         assert_ne!(save(15), save(95));
+    }
+
+    #[test]
+    fn styled_quick_save_applies_corners_only_to_the_encoded_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let original = [9, 24, 38, 255].repeat(32 * 32);
+        let image = encode_preview(CaptureSource::Desktop, 32, 32, original.clone(), 0).unwrap();
+        let save = |format: OutputFormat, radius| {
+            quick_save_styled(
+                QuickSaveDirectory::Configured(directory.path()),
+                "20261205100102",
+                format.into(),
+                &image,
+                0,
+                Some("截图.$seq$"),
+                radius,
+            )
+            .unwrap()
+        };
+        let unstyled = save(OutputFormat::Png, 0);
+        assert_eq!(fs::read(unstyled).unwrap(), image.png);
+        let png_path = save(OutputFormat::Png, 12);
+        assert_eq!(png_path, directory.path().join("截图.002.png"));
+        let png = image::open(png_path).unwrap().to_rgba8();
+        let webp = image::open(save(OutputFormat::Webp, 12))
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(png, webp);
+        assert_eq!(png.get_pixel(0, 0).0, [0; 4]);
+        assert_eq!(png.get_pixel(16, 16).0, [9, 24, 38, 255]);
+        assert!(png.pixels().any(|pixel| (1..255).contains(&pixel.0[3])));
+
+        let jpeg = image::open(save(OutputFormat::Jpeg, 12)).unwrap().to_rgb8();
+        assert!(jpeg.get_pixel(0, 0).0.iter().all(|&channel| channel > 230));
+        assert!(jpeg.get_pixel(16, 16).0.iter().all(|&channel| channel < 50));
+        assert_eq!(
+            crate::output::decode_captured_pixels(&image.png, 32, 32).unwrap(),
+            original
+        );
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 4);
+    }
+
+    #[test]
+    fn styled_quick_save_cleans_temporary_output_on_budget_failure() {
+        let directory = tempfile::tempdir().unwrap();
+        let image = encode_preview(CaptureSource::Desktop, 1, 1, vec![1, 2, 3, 4], 0).unwrap();
+        let result = quick_save_styled(
+            QuickSaveDirectory::Configured(directory.path()),
+            "20261205100102",
+            OutputFormat::Png.into(),
+            &image,
+            crate::composition::MAX_SESSION_BYTES,
+            None,
+            8,
+        );
+        assert!(result.is_err());
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
     }
 
     #[test]

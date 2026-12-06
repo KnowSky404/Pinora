@@ -25,6 +25,7 @@ export interface EditableSettings {
   defaultFormat: "png" | "jpeg" | "webp";
   quickSaveDirectory?: string;
   outputNameTemplate?: string;
+  outputCornerRadius?: number;
   jpegQuality?: number;
   alwaysOnTop: boolean;
   copyOnComplete: boolean;
