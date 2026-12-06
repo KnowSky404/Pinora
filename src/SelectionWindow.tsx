@@ -51,6 +51,7 @@ interface SelectionInfo {
   magnifierPreferences?: MagnifierPreferences;
   scrollOnly?: boolean;
   previousRegion?: DesktopRect;
+  previousRegions?: DesktopRect[];
   initialRegion?: DesktopRect;
   initialRegionUnavailable?: boolean;
   refreshFrom?: number;
@@ -506,6 +507,7 @@ function SelectionSession({
           displays={info.displays}
           scrollOnly={info.scrollOnly}
           previousRegion={info.previousRegion}
+          previousRegions={info.previousRegions}
           initialRegion={info.initialRegion}
           initialRegionUnavailable={info.initialRegionUnavailable}
           refreshFailed={info.refreshFailed}

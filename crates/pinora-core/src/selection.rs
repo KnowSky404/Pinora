@@ -190,6 +190,8 @@ pub struct SelectionInfo {
     pub history_failed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_region: Option<Rect>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub previous_regions: Vec<Rect>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_window: Option<Rect>,
     pub windows: Vec<Rect>,
@@ -201,14 +203,36 @@ impl SelectionInfo {
     /// Preselect exactly the requested bounds against the frozen layout.
     pub fn set_initial_region(&mut self, requested: Option<Rect>) {
         let requested = requested.filter(|_| !self.scroll_only);
-        self.initial_region = requested.filter(|&region| {
-            selectable_region(
-                self.desktop,
-                self.displays.iter().map(|display| display.bounds),
-                region,
-            )
-        });
+        self.initial_region = requested.filter(|&region| self.can_select_region(region));
         self.initial_region_unavailable = requested.is_some() && self.initial_region.is_none();
+    }
+
+    /// Keep the newest distinct regions that can be selected on the frozen layout.
+    pub fn set_previous_regions(
+        &mut self,
+        candidates: impl IntoIterator<Item = Rect>,
+        limit: usize,
+    ) {
+        self.previous_regions.clear();
+        if !self.scroll_only && !self.history_replay {
+            for region in candidates {
+                if self.previous_regions.len() == limit {
+                    break;
+                }
+                if self.can_select_region(region) && !self.previous_regions.contains(&region) {
+                    self.previous_regions.push(region);
+                }
+            }
+        }
+        self.previous_region = self.previous_regions.first().copied();
+    }
+
+    fn can_select_region(&self, region: Rect) -> bool {
+        selectable_region(
+            self.desktop,
+            self.displays.iter().map(|display| display.bounds),
+            region,
+        )
     }
 
     pub fn set_refresh(&mut self, from: u32, request: SelectionRefresh, failed: bool) {
@@ -799,6 +823,7 @@ mod tests {
             history_position: None,
             history_failed: false,
             previous_region: None,
+            previous_regions: Vec::new(),
             active_window: None,
         }
     }
@@ -886,6 +911,90 @@ mod tests {
         let scroll = serde_json::to_value(&selection).unwrap();
         assert!(scroll.get("initialRegion").is_none());
         assert!(scroll.get("initialRegionUnavailable").is_none());
+    }
+
+    #[test]
+    fn previous_regions_keep_distinct_selectable_geometry_before_applying_limit() {
+        let mut selection = multiscreen_info();
+        let last_live = Rect {
+            x: -11,
+            y: 1,
+            width: 1,
+            height: 1,
+        };
+        let crossing_gap = Rect {
+            x: -20,
+            width: 41,
+            ..last_live
+        };
+        let older = Rect { x: 20, ..last_live };
+        let gap_only = Rect {
+            x: -10,
+            width: 20,
+            ..last_live
+        };
+        let candidates = [
+            Rect {
+                width: 0,
+                ..last_live
+            },
+            last_live,
+            gap_only,
+            last_live,
+            Rect {
+                x: -101,
+                width: 2,
+                ..last_live
+            },
+            crossing_gap,
+            Rect {
+                x: i64::MAX,
+                ..last_live
+            },
+            crossing_gap,
+            older,
+        ];
+        selection.set_previous_regions(candidates, 2);
+        assert_eq!(selection.previous_region, Some(last_live));
+        assert_eq!(selection.previous_regions, [last_live, crossing_gap]);
+        let wire = serde_json::to_value(&selection).unwrap();
+        assert_eq!(wire["previousRegion"], serde_json::json!(last_live));
+        assert_eq!(
+            wire["previousRegions"],
+            serde_json::json!([last_live, crossing_gap])
+        );
+
+        selection.set_previous_regions(candidates, usize::MAX);
+        assert_eq!(selection.previous_regions, [last_live, crossing_gap, older]);
+        selection.set_previous_regions([gap_only, older], 1);
+        assert_eq!(selection.previous_region, Some(older));
+        assert_eq!(selection.previous_regions, [older]);
+    }
+
+    #[test]
+    fn empty_scroll_and_replay_regions_keep_the_legacy_wire_shape() {
+        let mut selection = multiscreen_info();
+        let region = selection.displays[0].bounds;
+        let ordinary = serde_json::to_value(&selection).unwrap();
+        assert!(ordinary.get("previousRegion").is_none());
+        assert!(ordinary.get("previousRegions").is_none());
+
+        selection.set_previous_regions([region], 1);
+        assert_eq!(selection.previous_region, Some(region));
+        selection.set_previous_regions([region], 0);
+        assert_eq!(serde_json::to_value(&selection).unwrap(), ordinary);
+
+        for (scroll_only, history_replay) in [(true, false), (false, true)] {
+            selection.scroll_only = false;
+            selection.history_replay = false;
+            selection.set_previous_regions([region], 1);
+            selection.scroll_only = scroll_only;
+            selection.history_replay = history_replay;
+            selection.set_previous_regions([region], 1);
+            let wire = serde_json::to_value(&selection).unwrap();
+            assert!(wire.get("previousRegion").is_none());
+            assert!(wire.get("previousRegions").is_none());
+        }
     }
 
     #[test]
