@@ -77,6 +77,16 @@ export interface PinBorder extends SelectionBorder {
   lineStyle: "solid" | "dashed";
 }
 
+export type PinGroupRequest =
+  | { action: "list" }
+  | { action: "create"; title: string }
+  | { action: "switch"; id: number };
+
+export interface PinGroups {
+  currentId: number;
+  groups: { id: number; title: string }[];
+}
+
 export const pinBackgroundOptions = [
   { value: "transparent", label: "透明背景" },
   { value: "checkerboard-dark", label: "深色棋盘格" },

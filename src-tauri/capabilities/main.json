@@ -37,6 +37,7 @@
     "allow-pin-clipboard",
     "allow-pin-image-file",
     "allow-restore-pins",
+    "allow-pin-groups",
     "allow-open-preview"
   ]
 }

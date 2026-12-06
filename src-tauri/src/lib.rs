@@ -8,6 +8,7 @@ mod lifecycle;
 mod login_startup;
 mod ocr;
 mod output;
+mod pin_groups;
 mod platform;
 mod recent;
 mod remote_ocr;
@@ -826,6 +827,7 @@ pub fn run() {
             image_window::transform_pin,
             image_window::set_pin_behavior,
             image_window::restore_pins,
+            pin_groups::pin_groups,
             image_window::open_preview,
             capture_region,
             start_scroll_capture,

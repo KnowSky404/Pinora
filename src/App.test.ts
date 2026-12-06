@@ -7,6 +7,8 @@ import {
   DEFAULT_MAGNIFIER_PREFERENCES,
   type EditableSettings,
   type PinBackground,
+  type PinGroupRequest,
+  type PinGroups,
 } from "./contracts";
 import { APP_VERSION } from "./version";
 
@@ -3301,6 +3303,126 @@ it("opens the native image picker and recovers pins without the tray", async () 
     recentlyClosed: true,
   });
   expect(container.textContent).toContain("已恢复 2 张贴图。");
+});
+
+it("lists, creates and explicitly switches pin groups using the native selection", async () => {
+  let snapshot: PinGroups = {
+    currentId: 0,
+    groups: [{ id: 0, title: "默认分组" }],
+  };
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { request: PinGroupRequest }) => {
+      const request = args?.request;
+      if (command !== "pin_groups" || !request) return;
+      if (request.action === "create") {
+        const group = { id: snapshot.groups.length, title: request.title };
+        snapshot = { ...snapshot, groups: [...snapshot.groups, group] };
+      } else if (request.action === "switch")
+        snapshot = { ...snapshot, currentId: request.id };
+      return snapshot;
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  const region = container.querySelector(
+    'section[aria-labelledby="pin-groups-heading"]',
+  )!;
+  const titleInput = region.querySelector<HTMLInputElement>("input")!;
+  const name = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(titleInput, value);
+      titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const create = () => act(async () => button("创建分组", region).click());
+  const current = () =>
+    region.querySelector('[aria-pressed="true"]')?.textContent;
+  expect(current()).toBe("默认分组");
+  expect(titleInput.maxLength).toBe(40);
+  for (const invalid of ["  ", "📌".repeat(20) + "X"]) {
+    await name(invalid);
+    expect(button("创建分组", region).disabled).toBe(true);
+    await create();
+  }
+  await name("  项目 A  ");
+  await create();
+  expect(titleInput.value).toBe("");
+  expect(current()).toBe("默认分组");
+  await name("项目 B");
+  await create();
+  expect(current()).toBe("默认分组");
+  await act(async () => button("项目 B", region).click());
+  expect(current()).toBe("项目 B");
+  await act(async () => button("项目 A", region).click());
+  expect(current()).toBe("项目 A");
+  await act(async () => button("默认分组", region).click());
+  expect(current()).toBe("默认分组");
+  expect(
+    desktop.invoke.mock.calls.filter(([command]) => command === "pin_groups"),
+  ).toEqual([
+    ["pin_groups", { request: { action: "list" } }],
+    ["pin_groups", { request: { action: "create", title: "项目 A" } }],
+    ["pin_groups", { request: { action: "create", title: "项目 B" } }],
+    ["pin_groups", { request: { action: "switch", id: 2 } }],
+    ["pin_groups", { request: { action: "switch", id: 1 } }],
+    ["pin_groups", { request: { action: "switch", id: 0 } }],
+  ]);
+});
+
+it("keeps the current pin group during a failed or pending switch and permits retry", async () => {
+  const initial: PinGroups = {
+    currentId: 0,
+    groups: [
+      { id: 0, title: "默认分组" },
+      { id: 1, title: "工作" },
+      { id: 2, title: "个人" },
+    ],
+  };
+  let failSwitch!: (error: string) => void;
+  const pendingSwitch = new Promise<PinGroups>((_, reject) => {
+    failSwitch = reject;
+  });
+  let listCount = 0;
+  let switchCount = 0;
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { request: PinGroupRequest }) => {
+      const request = args?.request;
+      if (command !== "pin_groups" || !request) return;
+      if (request.action === "list") {
+        if (++listCount === 1) throw new Error("暂时无法读取分组");
+        return initial;
+      }
+      if (request.action === "switch") {
+        if (++switchCount === 1) return pendingSwitch;
+        return { ...initial, currentId: request.id };
+      }
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  const region = container.querySelector(
+    'section[aria-labelledby="pin-groups-heading"]',
+  )!;
+  expect(region.querySelector('[role="alert"]')?.textContent).toContain(
+    "暂时无法读取分组",
+  );
+  await act(async () => button("重新读取分组", region).click());
+  const current = () =>
+    region.querySelector('[aria-pressed="true"]')?.textContent;
+  await act(async () => button("工作", region).click());
+  expect(current()).toBe("默认分组");
+  expect(region.getAttribute("aria-busy")).toBe("true");
+  await act(async () => button("个人", region).click());
+  expect(switchCount).toBe(1);
+  await act(async () => failSwitch("无法切换贴图分组，请重试。"));
+  expect(current()).toBe("默认分组");
+  expect(region.querySelector('[role="alert"]')?.textContent).toBe(
+    "无法切换贴图分组，请重试。",
+  );
+  await act(async () => button("工作", region).click());
+  expect(current()).toBe("工作");
+  expect(region.querySelector('[role="alert"]')).toBeNull();
+  expect(switchCount).toBe(2);
 });
 
 it.each([
