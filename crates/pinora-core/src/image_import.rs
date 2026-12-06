@@ -14,8 +14,9 @@ use crate::{
 };
 
 mod ico;
+mod tga;
 
-pub const IMAGE_FILE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "bmp", "ico"];
+pub const IMAGE_FILE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "bmp", "ico", "tga"];
 pub const COLOR_CARD_SIZE: [u32; 2] = [160, 100];
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 const DECODER_OVERHEAD: u64 = 8 * 1024 * 1024;
@@ -43,7 +44,11 @@ pub fn import_image_file(path: &Path, retained: u64) -> Result<CapturedImage, St
     if file.read(&mut [0]).map_err(error)? != 0 {
         return Err("图片文件在读取过程中发生变化，请重试。".into());
     }
-    import_image(&bytes, retained)
+    import_image(
+        &bytes,
+        retained,
+        path.extension().and_then(|extension| extension.to_str()),
+    )
 }
 
 fn open_image_file(path: &Path) -> std::io::Result<File> {
@@ -72,8 +77,19 @@ fn open_image_file(path: &Path) -> std::io::Result<File> {
     Ok(file)
 }
 
-fn import_image(bytes: &[u8], retained: u64) -> Result<CapturedImage, String> {
-    let format = image::guess_format(bytes).map_err(|_| "无法识别图片文件格式。")?;
+fn import_image(
+    bytes: &[u8],
+    retained: u64,
+    extension: Option<&str>,
+) -> Result<CapturedImage, String> {
+    let format = match image::guess_format(bytes) {
+        Ok(format) => format,
+        // TGA has no reliable signature, so it needs a filename from the file import path.
+        Err(_) if extension.is_some_and(|value| value.eq_ignore_ascii_case("tga")) => {
+            ImageFormat::Tga
+        }
+        Err(_) => return Err("无法识别图片文件格式。".into()),
+    };
     let file_bytes = bytes.len() as u64;
     let available = MAX_SESSION_BYTES.saturating_sub(retained);
     let file_budget = file_bytes.saturating_mul(3);
@@ -81,7 +97,7 @@ fn import_image(bytes: &[u8], retained: u64) -> Result<CapturedImage, String> {
         return Err(IMPORT_MEMORY_ERROR.into());
     }
     let (decode_format, image_bytes, icon_dimensions) = match format {
-        ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Bmp => {
+        ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Bmp | ImageFormat::Tga => {
             (format, Cow::Borrowed(bytes), None)
         }
         ImageFormat::Ico => {
@@ -98,7 +114,7 @@ fn import_image(bytes: &[u8], retained: u64) -> Result<CapturedImage, String> {
             };
             (decode_format, image_bytes, Some(icon.dimensions))
         }
-        _ => return Err("支持导入 PNG、JPEG、BMP 和 ICO 图片。".into()),
+        _ => return Err("支持导入 PNG、JPEG、BMP、ICO 和 TGA 图片。".into()),
     };
     let wrapper_bytes = match &image_bytes {
         Cow::Owned(bytes) => bytes.capacity() as u64,
@@ -140,6 +156,9 @@ fn import_image(bytes: &[u8], retained: u64) -> Result<CapturedImage, String> {
     {
         return Err(IMPORT_MEMORY_ERROR.into());
     }
+    let tga_alpha = (format == ImageFormat::Tga)
+        .then(|| tga::validate(bytes))
+        .transpose()?;
     let orientation = icon_dimensions
         .is_none()
         .then(|| decoder.orientation().map_err(invalid))
@@ -150,11 +169,30 @@ fn import_image(bytes: &[u8], retained: u64) -> Result<CapturedImage, String> {
         decoded.apply_orientation(orientation);
     }
     let rgba = decoded.into_rgba8();
+    let (width, height) = rgba.dimensions();
+    let mut rgba = rgba.into_raw();
+    match tga_alpha {
+        Some(tga::AlphaMode::Opaque) => {
+            for [_, _, _, alpha] in rgba.as_chunks_mut::<4>().0 {
+                *alpha = 255;
+            }
+        }
+        Some(tga::AlphaMode::Premultiplied) => {
+            for [red, green, blue, alpha] in rgba.as_chunks_mut::<4>().0 {
+                let alpha = u16::from(*alpha);
+                for channel in [red, green, blue] {
+                    let scaled = u16::from(*channel) * 255 + alpha / 2;
+                    *channel = scaled.checked_div(alpha).unwrap_or(0).min(255) as u8;
+                }
+            }
+        }
+        Some(tga::AlphaMode::Straight) | None => {}
+    }
     encode_preview(
         CaptureSource::Desktop,
-        rgba.width(),
-        rgba.height(),
-        rgba.into_raw(),
+        width,
+        height,
+        rgba,
         retained + file_bytes,
     )
 }
@@ -234,8 +272,11 @@ mod tests {
     use std::fs;
 
     use image::{
-        codecs::ico::{IcoEncoder, IcoFrame},
-        ExtendedColorType,
+        codecs::{
+            ico::{IcoEncoder, IcoFrame},
+            tga::TgaEncoder,
+        },
+        ExtendedColorType, ImageEncoder,
     };
 
     use super::*;
@@ -250,6 +291,124 @@ mod tests {
         let image = import_image_file(file.path(), 0).unwrap();
         assert_eq!((image.width, image.height), (2, 1));
         assert_eq!(decode_captured_pixels(&image.png, 2, 1).unwrap(), rgba);
+    }
+
+    #[test]
+    fn imports_footerless_rgb_tga_from_a_case_insensitive_filename_and_corrects_origin() {
+        let mut bytes = vec![0; 18];
+        bytes[2] = 2; // Uncompressed true color.
+        bytes[12..16].copy_from_slice(&[2, 0, 2, 0]);
+        bytes[16] = 24;
+        bytes[17] = 0x10; // Bottom-right origin.
+        bytes.extend_from_slice(&[255, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255]);
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("pixels.TgA");
+        fs::write(&path, &bytes).unwrap();
+
+        let image = import_image_file(&path, 0).unwrap();
+        assert_eq!((image.width, image.height), (2, 2));
+        assert_eq!(
+            decode_captured_pixels(&image.png, 2, 2).unwrap(),
+            [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]
+        );
+        assert!(import_image(&bytes, 0, None).is_err());
+
+        let unknown_path = directory.path().join("pixels.data");
+        fs::write(&unknown_path, &bytes).unwrap();
+        assert!(import_image_file(&unknown_path, 0).is_err());
+    }
+
+    #[test]
+    fn tga_extension_does_not_override_a_recognized_signature() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("renamed.tga");
+        let rgba = [17, 34, 51, 68];
+        let png = crate::output::encode_preview_png(&rgba, 1, 1, 0).unwrap();
+        fs::write(&path, png).unwrap();
+        let image = import_image_file(&path, 0).unwrap();
+        assert_eq!(decode_captured_pixels(&image.png, 1, 1).unwrap(), rgba);
+
+        fs::write(&path, b"GIF89a").unwrap();
+        assert_eq!(
+            import_image_file(&path, 0).err().as_deref(),
+            Some("支持导入 PNG、JPEG、BMP、ICO 和 TGA 图片。")
+        );
+    }
+
+    #[test]
+    fn imports_rle_tga_preserving_alpha_and_checks_the_pixel_budget() {
+        let rgba = [255, 127, 0, 48, 255, 127, 0, 48, 0, 15, 255, 200];
+        let mut bytes = Vec::new();
+        TgaEncoder::new(&mut bytes)
+            .write_image(&rgba, 3, 1, ExtendedColorType::Rgba8)
+            .unwrap();
+        assert_eq!(bytes[2], 10);
+        let image = import_image(&bytes, 0, Some("tga")).unwrap();
+        assert_eq!((image.width, image.height), (3, 1));
+        assert_eq!(decode_captured_pixels(&image.png, 3, 1).unwrap(), rgba);
+
+        let short_budget = 3 * 16 - 1;
+        let retained = MAX_SESSION_BYTES - DECODER_OVERHEAD - bytes.len() as u64 * 3 - short_budget;
+        assert_eq!(
+            import_image(&bytes, retained, Some("tga")).err().as_deref(),
+            Some(IMPORT_MEMORY_ERROR)
+        );
+    }
+
+    #[test]
+    fn tga_ignores_undefined_alpha_and_unpremultiplies_associated_alpha() {
+        let stored = [64, 32, 0, 128, 1, 2, 3, 0];
+        let mut bytes = Vec::new();
+        TgaEncoder::new(&mut bytes)
+            .disable_rle()
+            .write_image(&stored, 2, 1, ExtendedColorType::Rgba8)
+            .unwrap();
+        let mut legacy = bytes.clone();
+        legacy[17] &= 0xf0; // No alpha defined by the legacy image descriptor.
+        let image = import_image(&legacy, 0, Some("tga")).unwrap();
+        assert_eq!(
+            decode_captured_pixels(&image.png, 2, 1).unwrap(),
+            [64, 32, 0, 255, 1, 2, 3, 255]
+        );
+
+        let extension_offset = bytes.len();
+        let extension_size = 495;
+        bytes.resize(extension_offset + extension_size, 0);
+        bytes[extension_offset..extension_offset + 2]
+            .copy_from_slice(&(extension_size as u16).to_le_bytes());
+        let attribute_index = extension_offset + extension_size - 1;
+        bytes.extend_from_slice(&(extension_offset as u32).to_le_bytes());
+        bytes.extend_from_slice(&0_u32.to_le_bytes()); // No developer directory.
+        bytes.extend_from_slice(b"TRUEVISION-XFILE.\0");
+
+        for (attribute_type, expected) in [
+            (2, [64, 32, 0, 255, 1, 2, 3, 255]),
+            (3, stored),
+            (4, [128, 64, 0, 128, 0, 0, 0, 0]),
+        ] {
+            bytes[attribute_index] = attribute_type;
+            let image = import_image(&bytes, 0, Some("tga")).unwrap();
+            assert_eq!(decode_captured_pixels(&image.png, 2, 1).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn imports_indexed_tga_using_its_color_map() {
+        let mut bytes = vec![0; 18];
+        bytes[1] = 1; // Color map present.
+        bytes[2] = 1; // Uncompressed indexed color.
+        bytes[5..8].copy_from_slice(&[2, 0, 24]); // Two BGR entries.
+        bytes[12..16].copy_from_slice(&[2, 0, 1, 0]);
+        bytes[16] = 8;
+        bytes[17] = 0x20; // Top-left origin.
+        bytes.extend_from_slice(&[0, 0, 255, 255, 0, 0, 1, 0]);
+
+        let image = import_image(&bytes, 0, Some("tga")).unwrap();
+        assert_eq!((image.width, image.height), (2, 1));
+        assert_eq!(
+            decode_captured_pixels(&image.png, 2, 1).unwrap(),
+            [0, 0, 255, 255, 255, 0, 0, 255]
+        );
     }
 
     #[test]
@@ -270,7 +429,7 @@ mod tests {
 
         // Even the unselected image needs to point within the container.
         input[34..38].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert!(import_image(&input, 0).is_err());
+        assert!(import_image(&input, 0, None).is_err());
     }
 
     #[test]
@@ -287,7 +446,7 @@ mod tests {
         let mut input = Vec::new();
         IcoEncoder::new(&mut input).encode_images(&[frame]).unwrap();
 
-        let image = import_image(&input, 0).unwrap();
+        let image = import_image(&input, 0, None).unwrap();
         assert_eq!((image.width, image.height), (2, 1));
         assert_eq!(
             decode_captured_pixels(&image.png, 2, 1).unwrap(),
@@ -301,7 +460,7 @@ mod tests {
         let mut input = Vec::new();
         IcoEncoder::new(&mut input).encode_images(&[frame]).unwrap();
 
-        let image = import_image(&input, 0).unwrap();
+        let image = import_image(&input, 0, None).unwrap();
         assert_eq!(
             decode_captured_pixels(&image.png, 1, 1).unwrap(),
             [255, 127, 0, 255]
@@ -310,7 +469,7 @@ mod tests {
 
     #[test]
     fn import_rejects_invalid_oversized_and_unaffordable_images() {
-        assert!(import_image(b"not an image", 0).is_err());
+        assert!(import_image(b"not an image", 0, None).is_err());
         let file = tempfile::NamedTempFile::new().unwrap();
         file.as_file().set_len(MAX_FILE_BYTES + 1).unwrap();
         assert!(import_image_file(file.path(), 0).is_err());
