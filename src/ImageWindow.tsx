@@ -463,6 +463,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [gifCopyPending, setGifCopyPending] = useState(false);
   const gifCopyInFlight = useRef(false);
   const [gifFramePending, setGifFramePending] = useState(false);
+  const [gifRetryRevision, setGifRetryRevision] = useState(0);
   const [gifHidden, setGifHidden] = useState(document.hidden);
   const gifRequest = useRef<Promise<void>>(undefined);
   const gifQueuedEpoch = useRef<number>(undefined);
@@ -645,6 +646,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       )
         return;
       setGifFramePending(true);
+      let unavailable = false;
       const task = (async () => {
         let token: number | undefined;
         try {
@@ -652,7 +654,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             "transform_pin",
             { imageId: source.imageId, animation: { type: "frame", index } },
           );
-          if (result === null) return;
+          if (result === null) {
+            unavailable = true;
+            return;
+          }
           token = result.gifFrame?.token;
           if (!isCurrentGif(source, epoch) || document.hidden) return;
           const frame = gifResultFrame(result, index);
@@ -683,7 +688,16 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       void task.finally(() => {
         if (gifRequest.current !== task) return;
         gifRequest.current = undefined;
-        if (mounted.current) setGifFramePending(false);
+        if (!mounted.current) return;
+        setGifFramePending(false);
+        // An immediate response can skip the render with a pending frame.
+        if (
+          unavailable &&
+          playing &&
+          isCurrentGif(source, epoch) &&
+          !document.hidden
+        )
+          setGifRetryRevision((revision) => revision + 1);
       });
     },
     [changeGifPlayback, isCurrentGif],
@@ -772,6 +786,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     gifFramePending,
     gifHidden,
     gifPlaying,
+    gifRetryRevision,
     gifSpeed,
     gifState?.completedRepeats,
     isCurrentGif,

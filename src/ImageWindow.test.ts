@@ -577,6 +577,46 @@ it.each(["closed", "inactive"] as const)(
   },
 );
 
+it("retries an immediately unavailable GIF frame on the normal playback interval", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const requestedFrames: number[] = [];
+  native.invoke.mockImplementation(
+    async (command: string, args?: { animation: GifRequest }) => {
+      if (command === "image_init")
+        return {
+          ...image,
+          layout: gifLayout,
+          gifAnimation: { frameCount: 2, repeat: null, firstDelayMs: 60 },
+        };
+      if (command === "transform_pin" && args?.animation.type === "frame") {
+        requestedFrames.push(args.animation.index);
+        if (requestedFrames.length === 1) return null;
+        return gifResponse(args.animation.index, requestedFrames.length);
+      }
+    },
+  );
+  const tick = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+  try {
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    await act(async () =>
+      container.querySelector("img")?.dispatchEvent(new Event("load")),
+    );
+    await tick(60);
+    expect(requestedFrames).toEqual([1]);
+    await tick(59);
+    expect(requestedFrames).toEqual([1]);
+    await tick(1);
+    expect(requestedFrames).toEqual([1, 1]);
+    expect(container.querySelector(".pin-animation-frame")).not.toBeNull();
+    expect(button("暂停播放")).not.toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("resumes GIF playback when a temporarily unavailable frame arrives before the group event", async () => {
   vi.useFakeTimers();
   vi.spyOn(document, "hidden", "get").mockReturnValue(false);
