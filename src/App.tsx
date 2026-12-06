@@ -796,6 +796,23 @@ export function App() {
             </button>
             <button
               disabled={!desktop || busy}
+              onClick={() =>
+                void run(async () => {
+                  const count = await invoke<number>("restore_pins", {
+                    offScreen: true,
+                  });
+                  setMessage(
+                    count
+                      ? `已恢复 ${count} 张离屏贴图。`
+                      : "没有离屏贴图可恢复。",
+                  );
+                })
+              }
+            >
+              恢复离屏贴图
+            </button>
+            <button
+              disabled={!desktop || busy}
               onClick={() => setWhiteboardOpen(true)}
             >
               新建白板

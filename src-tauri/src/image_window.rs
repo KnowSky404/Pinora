@@ -21,7 +21,8 @@ use pinora_core::{
     selection::{CaptureAction, Rect},
     window::{
         editor_area_covered, editor_can_show, editor_drop_area, editor_layout, image_size,
-        pin_toolbar_layout, settings_size, EditorLayout, PinZoom,
+        offscreen_pin_position, pin_snap_rect, pin_toolbar_layout, settings_size, EditorLayout,
+        PinZoom,
     },
 };
 use serde::Serialize;
@@ -4679,6 +4680,241 @@ pub(crate) fn set_all_pins_hidden(app: &AppHandle, hide: bool) -> Result<usize, 
     }
 }
 
+pub(crate) fn restore_offscreen_pins(app: &AppHandle) -> Result<usize, String> {
+    let capture = app.state::<CaptureState>();
+    let _gate = capture
+        .gate
+        .try_lock()
+        .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+    capture.check_editor_scroll_idle()?;
+    if crate::lifecycle::is_quitting(app) {
+        return Err("Pinora 正在退出。".into());
+    }
+    let state = app.state::<ImageWindows>();
+    let _close = state
+        .recently_closed
+        .lock()
+        .map_err(|_| "贴图关闭记录不可用。")?;
+    let mut labels = state
+        .pins
+        .lock()
+        .map_err(|_| "Pin state unavailable")?
+        .iter()
+        .filter(|(_, pin)| pin.ready_for_update() && pin.visibility.can_recover())
+        .map(|(label, _)| label.clone())
+        .collect::<Vec<_>>();
+    if labels.is_empty() {
+        return Ok(0);
+    }
+    labels.sort_unstable();
+
+    let monitors = app
+        .available_monitors()
+        .map_err(|error| error.to_string())?;
+    let displays = monitors
+        .iter()
+        .filter_map(|monitor| {
+            let position = monitor.position();
+            let size = monitor.size();
+            pin_snap_rect(
+                [position.x, position.y],
+                [size.width, size.height],
+                pin_desktop_divisor(monitor.scale_factor()),
+                None,
+            )
+        })
+        .collect::<Vec<_>>();
+    let primary = app.primary_monitor().ok().flatten();
+    let destination = primary
+        .as_ref()
+        .or_else(|| monitors.first())
+        .ok_or("找不到可以恢复贴图的显示器。")?;
+    let work = editor_work_bounds(destination);
+
+    let mut moved = 0;
+    let mut failure = None;
+    for label in labels {
+        let Some(window) = app.get_webview_window(&label) else {
+            continue;
+        };
+        match restore_offscreen_pin(&window, &state, &displays, work) {
+            Ok(true) => moved += 1,
+            Ok(false) => (),
+            Err(error) => {
+                failure.get_or_insert(error);
+            }
+        }
+    }
+    match failure {
+        Some(error) => Err(format!(
+            "已移回 {moved} 张离屏贴图。其余贴图恢复失败（{error}）。"
+        )),
+        None => Ok(moved),
+    }
+}
+
+fn pin_desktop_divisor(scale: f64) -> f64 {
+    if cfg!(target_os = "windows") {
+        1.0
+    } else {
+        scale
+    }
+}
+
+fn pin_image_in_shell(layout: EditorLayout, shell: [f64; 4]) -> [f64; 4] {
+    if cfg!(target_os = "windows") {
+        return layout.image;
+    }
+    // The logical renderer positions the image as percentages of the actual client.
+    let width_ratio = shell[2] / layout.window[2];
+    let height_ratio = shell[3] / layout.window[3];
+    let [x, y, width, height] = layout.image;
+    [
+        x * width_ratio,
+        y * height_ratio,
+        width * width_ratio,
+        height * height_ratio,
+    ]
+}
+
+fn restore_offscreen_pin(
+    window: &WebviewWindow,
+    state: &ImageWindows,
+    displays: &[[f64; 4]],
+    work: [f64; 4],
+) -> Result<bool, String> {
+    if !window.is_visible().map_err(|error| error.to_string())? {
+        return Ok(false);
+    }
+    let layout = {
+        let pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
+        let Some(pin) = pins
+            .get(window.label())
+            .filter(|pin| pin.ready_for_update() && pin.visibility.can_recover())
+        else {
+            return Ok(false);
+        };
+        pin.layout
+    };
+    let (position, size) = pin_physical_geometry(window)?;
+    // AppKit reports each window and monitor origin in its own backing units.
+    let divisor = pin_desktop_divisor(window.scale_factor().map_err(|error| error.to_string())?);
+    let shell = pin_snap_rect(position, size, divisor, None).ok_or("贴图窗口尺寸无效。")?;
+    let image = layout.map(|layout| pin_image_in_shell(layout, shell));
+    let target_image = layout.map(|layout| layout.image);
+    let target_size = layout.map_or([shell[2], shell[3]], |layout| {
+        [layout.window[2], layout.window[3]]
+    });
+    let Some(target) =
+        offscreen_pin_position(shell, image, target_size, target_image, displays, work)?
+    else {
+        return Ok(false);
+    };
+    let placement = place_offscreen_pin_window(window, target, target_size, shell);
+    let (position, size) = match pin_physical_geometry(window) {
+        Ok(geometry) => geometry,
+        Err(error) => return Err(placement.err().unwrap_or(error)),
+    };
+    let divisor = pin_desktop_divisor(window.scale_factor().map_err(|error| error.to_string())?);
+    let shell = pin_snap_rect(position, size, divisor, None).ok_or("贴图窗口尺寸无效。")?;
+    let visible_layout = layout.map(|mut layout| {
+        layout.image = pin_image_in_shell(layout, shell);
+        layout
+    });
+    let image_area = pin_area_at(position, size, visible_layout, divisor);
+    let image_position = [image_area.x, image_area.y].map(i32::try_from);
+    let [Ok(x), Ok(y)] = image_position else {
+        return Err("贴图位置超出可用范围。".into());
+    };
+    {
+        let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
+        let Some(pin) = pins.get_mut(window.label()) else {
+            return Ok(false);
+        };
+        let dimensions = pin.thumbnail_region().map_or_else(
+            || {
+                let image = pin.rendered_image();
+                [image.width, image.height]
+            },
+            |region| [region.width, region.height],
+        );
+        pin.zoom = pin
+            .zoom
+            .rebased([x, y], [image_area.width, image_area.height], dimensions)?;
+        if let Some(layout) = pin.layout.as_mut() {
+            layout.window[..2].copy_from_slice(&shell[..2]);
+        }
+    }
+    placement?;
+    let image = visible_layout.map(|layout| layout.image);
+    if offscreen_pin_position(shell, image, target_size, target_image, displays, work)?.is_some() {
+        return Err("贴图仍在显示器范围外，请重试。".into());
+    }
+    window.is_visible().map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "windows")]
+fn place_offscreen_pin_window(
+    window: &WebviewWindow,
+    target: [f64; 2],
+    size: [f64; 2],
+    _current_shell: [f64; 4],
+) -> Result<(), String> {
+    if !target
+        .iter()
+        .all(|value| (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(value))
+        || !size
+            .iter()
+            .all(|value| (1.0..=f64::from(i32::MAX)).contains(value))
+    {
+        return Err("贴图窗口尺寸或位置超出可用范围。".into());
+    }
+    place_physical_window(
+        window,
+        target.map(|value| value.round() as i32),
+        size.map(|value| value.round() as u32),
+    )
+}
+
+#[cfg(not(target_os = "windows"))]
+fn place_offscreen_pin_window(
+    window: &WebviewWindow,
+    target: [f64; 2],
+    size: [f64; 2],
+    current_shell: [f64; 4],
+) -> Result<(), String> {
+    window
+        .set_position(tauri::LogicalPosition::new(target[0], target[1]))
+        .map_err(|error| error.to_string())?;
+    let resize = if size != [current_shell[2], current_shell[3]] {
+        window
+            .set_size(tauri::LogicalSize::new(size[0], size[1]))
+            .map_err(|error| error.to_string())
+    } else {
+        Ok(())
+    };
+    // Cocoa applies both setters on its dispatch queue after the Tauri calls return.
+    let confirmed = crate::selection::selection_poll::wait_for_window_bounds(
+        std::time::Duration::from_millis(500),
+        || {
+            let (position, native_size) = pin_physical_geometry(window)?;
+            let divisor = window.scale_factor().map_err(|error| error.to_string())?;
+            let shell =
+                pin_snap_rect(position, native_size, divisor, None).ok_or("贴图窗口尺寸无效。")?;
+            let tolerance = 1.0 / divisor;
+            let expected = [target[0], target[1], size[0], size[1]];
+            Ok(shell != current_shell
+                && shell
+                    .iter()
+                    .zip(expected)
+                    .all(|(actual, expected)| (actual - expected).abs() <= tolerance))
+        },
+    )
+    .map(|_| ())
+    .map_err(|_| "未能确认贴图的新位置或尺寸，请重试。".to_owned());
+    resize.and(confirmed)
+}
+
 pub(crate) fn restore_recently_closed_pin(app: &AppHandle) -> Result<usize, String> {
     let capture = app.state::<CaptureState>();
     let _gate = capture
@@ -4755,16 +4991,16 @@ fn restore_recently_closed_pin_with_capture_gate(app: &AppHandle) -> Result<usiz
 pub async fn restore_pins(
     window: WebviewWindow,
     recently_closed: Option<bool>,
+    off_screen: Option<bool>,
 ) -> Result<usize, String> {
     if window.label() != "main" {
         return Err("Main window required".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        if recently_closed == Some(true) {
-            restore_recently_closed_pin(window.app_handle())
-        } else {
-            set_all_pins_hidden(window.app_handle(), false)
-        }
+    tauri::async_runtime::spawn_blocking(move || match (recently_closed, off_screen) {
+        (Some(true), Some(true)) => Err("请选择一种贴图恢复方式。".into()),
+        (_, Some(true)) => restore_offscreen_pins(window.app_handle()),
+        (Some(true), _) => restore_recently_closed_pin(window.app_handle()),
+        _ => set_all_pins_hidden(window.app_handle(), false),
     })
     .await
     .map_err(|error| error.to_string())?

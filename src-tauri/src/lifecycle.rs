@@ -123,6 +123,14 @@ fn create_tray(app: &App) -> Result<(), String> {
         None::<&str>,
     )
     .map_err(|error| error.to_string())?;
+    let restore_offscreen_pins = MenuItem::with_id(
+        app,
+        "pinora-restore-offscreen-pins",
+        "恢复离屏贴图",
+        true,
+        None::<&str>,
+    )
+    .map_err(|error| error.to_string())?;
     let restore_closed_pin = MenuItem::with_id(
         app,
         "pinora-restore-closed-pin",
@@ -141,6 +149,7 @@ fn create_tray(app: &App) -> Result<(), String> {
             &region,
             &hide_pins,
             &restore_pins,
+            &restore_offscreen_pins,
             &restore_closed_pin,
             &open,
             &settings,
@@ -158,17 +167,19 @@ fn create_tray(app: &App) -> Result<(), String> {
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "pinora-region" => request_capture(app),
-            "pinora-hide-pins" | "pinora-restore-pins" | "pinora-restore-closed-pin" => {
-                let hide = event.id().as_ref() == "pinora-hide-pins";
-                let restore_closed = event.id().as_ref() == "pinora-restore-closed-pin";
+            id @ ("pinora-hide-pins"
+            | "pinora-restore-pins"
+            | "pinora-restore-offscreen-pins"
+            | "pinora-restore-closed-pin") => {
+                let operation: fn(&AppHandle) -> Result<usize, String> = match id {
+                    "pinora-hide-pins" => |app| crate::image_window::set_all_pins_hidden(app, true),
+                    "pinora-restore-closed-pin" => crate::image_window::restore_recently_closed_pin,
+                    "pinora-restore-offscreen-pins" => crate::image_window::restore_offscreen_pins,
+                    _ => |app| crate::image_window::set_all_pins_hidden(app, false),
+                };
                 let app = app.clone();
                 std::thread::spawn(move || {
-                    let result = if restore_closed {
-                        crate::image_window::restore_recently_closed_pin(&app)
-                    } else {
-                        crate::image_window::set_all_pins_hidden(&app, hide)
-                    };
-                    if let Err(error) = result {
+                    if let Err(error) = operation(&app) {
                         let _ = app.emit_to("main", "pinora://window-error", error);
                         show_main(&app, false);
                     }
