@@ -6,7 +6,7 @@ use std::{
 use pinora_core::{
     annotation_preferences::{AnnotationMenu, AnnotationPreferenceUpdate, AnnotationPreferences},
     config::{AnnotationPreferencesStore, PinBackground, PinBorder, Settings, SettingsStore},
-    output::{ExportStyle, JpegQuality, OutputBorder, OutputEncoding, OutputFormat},
+    output::{ExportStyle, JpegQuality, OutputBorder, OutputEncoding, OutputFormat, OutputShadow},
     shortcut::{change_shortcuts, ShortcutLatch, ShortcutRegistration},
 };
 use serde::{Deserialize, Serialize};
@@ -126,6 +126,8 @@ pub struct EditableSettings {
     output_corner_radius: Option<u16>,
     #[serde(default)]
     output_border: Option<OutputBorder>,
+    #[serde(default)]
+    output_shadow: Option<OutputShadow>,
     always_on_top: bool,
     copy_on_complete: bool,
     #[serde(default = "step_auto_text_default")]
@@ -162,6 +164,7 @@ impl EditableSettings {
             output_name_template: Some(settings.output_name_template.clone().unwrap_or_default()),
             output_corner_radius: Some(settings.output_corner_radius),
             output_border: Some(settings.output_border.clone()),
+            output_shadow: Some(settings.output_shadow.clone()),
             always_on_top: settings.always_on_top,
             copy_on_complete: settings.copy_on_complete,
             step_auto_text: settings.step_auto_text,
@@ -635,6 +638,9 @@ pub async fn save_settings(
         if let Some(border) = requested.output_border {
             candidate.output_border = border;
         }
+        if let Some(shadow) = requested.output_shadow {
+            candidate.output_shadow = shadow;
+        }
         candidate.always_on_top = requested.always_on_top;
         candidate.copy_on_complete = requested.copy_on_complete;
         candidate.step_auto_text = requested.step_auto_text;
@@ -765,6 +771,7 @@ pub fn save_dialog_options(
         ExportStyle {
             corner_radius: settings.output_corner_radius,
             border: settings.output_border.clone(),
+            shadow: settings.output_shadow.clone(),
         },
     ))
 }
@@ -788,6 +795,7 @@ pub fn quick_save_options(
         ExportStyle {
             corner_radius: settings.output_corner_radius,
             border: settings.output_border.clone(),
+            shadow: settings.output_shadow.clone(),
         },
     ))
 }
@@ -1052,6 +1060,39 @@ mod tests {
         requested.as_object_mut().unwrap().remove("outputBorder");
         let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
         assert_eq!(legacy.output_border, None);
+    }
+
+    #[test]
+    fn editable_output_shadow_distinguishes_legacy_updates_and_reset() {
+        let shadow = OutputShadow {
+            width: 18,
+            color: "#abcd12".into(),
+            opacity: 28,
+        };
+        let settings = Settings {
+            output_shadow: shadow.clone(),
+            ..Settings::default()
+        };
+        let mut requested =
+            serde_json::to_value(EditableSettings::new(&settings, AnnotationMenu::default()))
+                .unwrap();
+        assert_eq!(
+            requested["outputShadow"],
+            serde_json::json!({"width": 18, "color": "#abcd12", "opacity": 28})
+        );
+        let configured: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(configured.output_shadow, Some(shadow));
+
+        requested["outputShadow"] =
+            serde_json::json!({"width": 0, "color": "#000000", "opacity": 50});
+        let reset: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(reset.output_shadow, Some(OutputShadow::default()));
+        let defaults = EditableSettings::new(&Settings::default(), AnnotationMenu::default());
+        assert_eq!(defaults.output_shadow, Some(OutputShadow::default()));
+
+        requested.as_object_mut().unwrap().remove("outputShadow");
+        let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
+        assert_eq!(legacy.output_shadow, None);
     }
 
     #[test]

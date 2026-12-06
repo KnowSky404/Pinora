@@ -34,16 +34,22 @@ type PreviewRequest = CaptureRequest | RecentRequest;
 const DEFAULT_JPEG_QUALITY = 90;
 const MAX_OUTPUT_CORNER_RADIUS = 8192;
 const MAX_OUTPUT_BORDER_WIDTH = 1024;
+const MAX_OUTPUT_SHADOW_WIDTH = 1024;
 const DEFAULT_OUTPUT_BORDER = { width: 0, color: "#ffffff" };
+const DEFAULT_OUTPUT_SHADOW = { width: 0, color: "#000000", opacity: 50 };
 type SettingsDraft = Omit<
   EditableSettings,
-  "outputCornerRadius" | "outputBorder"
+  "outputCornerRadius" | "outputBorder" | "outputShadow"
 > & {
   outputCornerRadius?: number | "";
   outputBorder?: { width: number | ""; color: string };
+  outputShadow?: { width: number | ""; color: string; opacity: number | "" };
 };
 
-function validPixelSize(value: number | "", maximum: number): value is number {
+function validWholeNumber(
+  value: number | "",
+  maximum: number,
+): value is number {
   return (
     typeof value === "number" &&
     Number.isInteger(value) &&
@@ -85,21 +91,48 @@ export function App() {
   const [settingsDraft, setSettingsDraft] = useState<SettingsDraft>();
   const jpegQuality = settingsDraft?.jpegQuality ?? DEFAULT_JPEG_QUALITY;
   const cornerRadius = settingsDraft?.outputCornerRadius ?? 0;
-  const validCornerRadius = validPixelSize(
+  const validCornerRadius = validWholeNumber(
     cornerRadius,
     MAX_OUTPUT_CORNER_RADIUS,
   );
   const outputBorder = settingsDraft?.outputBorder ?? DEFAULT_OUTPUT_BORDER;
   const { width: outputBorderWidth, color: outputBorderColor } = outputBorder;
-  const validOutputBorderWidth = validPixelSize(
+  const validOutputBorderWidth = validWholeNumber(
     outputBorderWidth,
     MAX_OUTPUT_BORDER_WIDTH,
   );
   const validOutputBorderColor = /^#[0-9a-f]{6}$/i.test(outputBorderColor);
+  const outputShadow = settingsDraft?.outputShadow ?? DEFAULT_OUTPUT_SHADOW;
+  const {
+    width: outputShadowWidth,
+    color: outputShadowColor,
+    opacity: outputShadowOpacity,
+  } = outputShadow;
+  const validOutputShadowWidth = validWholeNumber(
+    outputShadowWidth,
+    MAX_OUTPUT_SHADOW_WIDTH,
+  );
+  const validOutputShadowColor = /^#[0-9a-f]{6}$/i.test(outputShadowColor);
+  const validOutputShadowOpacity = validWholeNumber(outputShadowOpacity, 100);
   const sampleRadius = validCornerRadius ? Math.min(14, cornerRadius) : 0;
   const sampleBorder = validOutputBorderWidth
     ? Math.min(6, outputBorderWidth)
     : 0;
+  let sampleShadowWidth = 0;
+  let sampleShadowStyle: string | undefined;
+  if (
+    validOutputShadowWidth &&
+    outputShadowWidth > 0 &&
+    validOutputShadowColor &&
+    validOutputShadowOpacity &&
+    outputShadowOpacity > 0
+  ) {
+    sampleShadowWidth = Math.min(10, outputShadowWidth);
+    const alpha = Math.round((outputShadowOpacity * 255) / 100)
+      .toString(16)
+      .padStart(2, "0");
+    sampleShadowStyle = `0 0 ${sampleShadowWidth}px ${outputShadowColor}${alpha}`;
+  }
   const [settingsError, setSettingsError] = useState("");
   const [settingsMessage, setSettingsMessage] = useState("");
   const settingsSequence = useRef(0);
@@ -250,6 +283,7 @@ export function App() {
       if (value === undefined && next[field] !== undefined) {
         if (field === "outputCornerRadius") value = 0;
         else if (field === "outputBorder") value = DEFAULT_OUTPUT_BORDER;
+        else if (field === "outputShadow") value = DEFAULT_OUTPUT_SHADOW;
         else if (
           field === "quickSaveDirectory" ||
           field === "outputNameTemplate"
@@ -971,6 +1005,7 @@ export function App() {
                         <span
                           className="output-corner-sample"
                           data-format={settingsDraft.defaultFormat}
+                          style={{ padding: sampleShadowWidth }}
                           aria-hidden="true"
                         >
                           <span
@@ -983,6 +1018,7 @@ export function App() {
                                 sampleBorder && validOutputBorderColor
                                   ? outputBorderColor
                                   : undefined,
+                              boxShadow: sampleShadowStyle,
                             }}
                           >
                             <span style={{ borderRadius: sampleRadius }} />
@@ -1063,6 +1099,96 @@ export function App() {
                     <p className="hint" id="output-border-hint">
                       0
                       关闭边框。文件导出的宽和高各增加两倍边框宽度，以原图像素计。
+                    </p>
+                    <div className="setting-row">
+                      <label>
+                        导出阴影宽度
+                        <input
+                          id="output-shadow-width"
+                          type="number"
+                          min={0}
+                          max={MAX_OUTPUT_SHADOW_WIDTH}
+                          step={1}
+                          aria-describedby="output-shadow-hint"
+                          aria-invalid={!validOutputShadowWidth}
+                          value={outputShadowWidth}
+                          disabled={busy}
+                          onChange={(event) => {
+                            const width = event.currentTarget.valueAsNumber;
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              outputShadow: {
+                                ...outputShadow,
+                                width: Number.isFinite(width) ? width : "",
+                              },
+                            });
+                          }}
+                        />
+                        px
+                      </label>
+                    </div>
+                    <div className="setting-row">
+                      <label>
+                        导出阴影颜色
+                        <input
+                          id="output-shadow-color"
+                          type="color"
+                          aria-invalid={!validOutputShadowColor}
+                          value={outputShadowColor}
+                          disabled={busy}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              outputShadow: {
+                                ...outputShadow,
+                                color: event.currentTarget.value,
+                              },
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
+                    <div className="setting-row">
+                      <label>
+                        导出阴影不透明度
+                        <input
+                          id="output-shadow-opacity"
+                          type="number"
+                          min={0}
+                          max={100}
+                          step={1}
+                          aria-describedby="output-shadow-hint"
+                          aria-invalid={!validOutputShadowOpacity}
+                          value={outputShadowOpacity}
+                          disabled={busy}
+                          onChange={(event) => {
+                            const opacity = event.currentTarget.valueAsNumber;
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              outputShadow: {
+                                ...outputShadow,
+                                opacity: Number.isFinite(opacity)
+                                  ? opacity
+                                  : "",
+                              },
+                            });
+                          }}
+                        />
+                        %
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复导出阴影默认设置"
+                        title="恢复导出阴影默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["outputShadow"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <p className="hint" id="output-shadow-hint">
+                      宽度或不透明度为 0
+                      时关闭阴影。启用阴影后，导出的宽和高各增加两倍阴影宽度，以原图像素计。
                     </p>
                     <div className="setting-row">
                       <label>
@@ -1341,35 +1467,47 @@ export function App() {
                       void run(async () => {
                         setSettingsError("");
                         setSettingsMessage("");
-                        if (
-                          !validCornerRadius ||
-                          !validOutputBorderWidth ||
-                          !validOutputBorderColor
-                        ) {
+                        const invalidOutput = [
+                          !validCornerRadius &&
+                            `请输入 0 到 ${MAX_OUTPUT_CORNER_RADIUS} 的整数像素半径。`,
+                          !validOutputBorderWidth &&
+                            `请输入 0 到 ${MAX_OUTPUT_BORDER_WIDTH} 的整数像素边框宽度。`,
+                          !validOutputBorderColor &&
+                            "请选择有效的导出边框颜色。",
+                          !validOutputShadowWidth &&
+                            `请输入 0 到 ${MAX_OUTPUT_SHADOW_WIDTH} 的整数像素阴影宽度。`,
+                          !validOutputShadowColor &&
+                            "请选择有效的导出阴影颜色。",
+                          !validOutputShadowOpacity &&
+                            "请输入 0 到 100 的整数阴影不透明度。",
+                        ].find(Boolean);
+                        if (invalidOutput) {
                           setPage("output");
-                          setSettingsError(
-                            !validCornerRadius
-                              ? `请输入 0 到 ${MAX_OUTPUT_CORNER_RADIUS} 的整数像素半径。`
-                              : !validOutputBorderWidth
-                                ? `请输入 0 到 ${MAX_OUTPUT_BORDER_WIDTH} 的整数像素边框宽度。`
-                                : "请选择有效的导出边框颜色。",
-                          );
+                          setSettingsError(invalidOutput);
                           return;
                         }
                         const {
                           outputCornerRadius,
                           outputBorder: borderDraft,
+                          outputShadow: shadowDraft,
                           ...otherSettings
                         } = settingsDraft;
                         const requested: EditableSettings = {
                           ...otherSettings,
                           ...(outputCornerRadius !== undefined && {
-                            outputCornerRadius: cornerRadius,
+                            outputCornerRadius: Number(cornerRadius),
                           }),
                           ...(borderDraft !== undefined && {
                             outputBorder: {
-                              width: outputBorderWidth,
+                              width: Number(outputBorderWidth),
                               color: outputBorderColor,
+                            },
+                          }),
+                          ...(shadowDraft !== undefined && {
+                            outputShadow: {
+                              width: Number(outputShadowWidth),
+                              color: outputShadowColor,
+                              opacity: Number(outputShadowOpacity),
                             },
                           }),
                         };
@@ -1415,6 +1553,7 @@ export function App() {
                               "jpegQuality",
                               "outputCornerRadius",
                               "outputBorder",
+                              "outputShadow",
                               "quickSaveDirectory",
                               "outputNameTemplate",
                               "alwaysOnTop",

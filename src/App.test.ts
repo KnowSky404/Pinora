@@ -1682,6 +1682,152 @@ it("saves and resets the file export border independently from the corner radius
   expect(saved.outputBorder).toEqual({ width: 0, color: "#ffffff" });
 });
 
+it("validates and saves the export shadow separately from the border and corners", async () => {
+  const legacy: EditableSettings = {
+    shortcutEnabled: true,
+    shortcut: "F1",
+    pinShortcutEnabled: true,
+    pinShortcut: "F2",
+    defaultFormat: "webp",
+    outputCornerRadius: 9,
+    outputBorder: { width: 5, color: "#c0d0e0" },
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    stepAutoText: true,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#ffffff",
+    pinBorder: { ...defaultPinBorder, lineStyle: "solid" },
+    annotationDefaultMenu: "shape",
+  };
+  let saved = legacy;
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { requested: EditableSettings }) => {
+      if (command === "save_settings" && args) saved = args.requested;
+      if (command === "get_settings" || command === "save_settings")
+        return {
+          settings: saved,
+          defaults: legacy,
+          configError: null,
+          initializing: false,
+        };
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("截图与输出").click());
+  const width = container.querySelector<HTMLInputElement>(
+    "#output-shadow-width",
+  )!;
+  const color = container.querySelector<HTMLInputElement>(
+    "#output-shadow-color",
+  )!;
+  const opacity = container.querySelector<HTMLInputElement>(
+    "#output-shadow-opacity",
+  )!;
+  const sample = container.querySelector<HTMLElement>(".output-corner-sample")!;
+  const ring = sample.querySelector("span")!;
+  const change = (input: HTMLInputElement, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const save = () => act(async () => button("保存设置").click());
+  expect([width.value, color.value, opacity.value]).toEqual([
+    "0",
+    "#000000",
+    "50",
+  ]);
+  expect([width.min, width.max, width.step]).toEqual(["0", "1024", "1"]);
+  expect([opacity.min, opacity.max, opacity.step]).toEqual(["0", "100", "1"]);
+  expect(ring.style.boxShadow).toBe("");
+  await save();
+  expect(saved).not.toHaveProperty("outputShadow");
+
+  await change(color, "#224466");
+  await change(opacity, "65");
+  await save();
+  expect(saved.outputShadow).toEqual({
+    width: 0,
+    color: "#224466",
+    opacity: 65,
+  });
+  expect(ring.style.boxShadow).toBe("");
+
+  desktop.invoke.mockClear();
+  await change(width, "1.5");
+  await save();
+  expect(width.value).toBe("1.5");
+  expect(width.getAttribute("aria-invalid")).toBe("true");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "0 到 1024",
+  );
+  await change(width, "14");
+  await change(opacity, "");
+  await save();
+  expect(opacity.value).toBe("");
+  expect(opacity.getAttribute("aria-invalid")).toBe("true");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "0 到 100",
+  );
+  expect(desktop.invoke).not.toHaveBeenCalledWith(
+    "save_settings",
+    expect.anything(),
+  );
+
+  await change(opacity, "65");
+  expect(sample.dataset.format).toBe("webp");
+  expect(sample.style.padding).toBe("10px");
+  expect(ring.style.boxShadow).toContain("0 0 10px");
+  expect(ring.style.borderRadius).toBe("14px");
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: {
+      ...legacy,
+      outputShadow: { width: 14, color: "#224466", opacity: 65 },
+    },
+  });
+
+  await change(opacity, "0");
+  expect(width.value).toBe("14");
+  expect(parseInt(sample.style.padding, 10)).toBe(0);
+  expect(ring.style.boxShadow).toBe("");
+  await save();
+  expect(saved.outputShadow).toEqual({
+    width: 14,
+    color: "#224466",
+    opacity: 0,
+  });
+  await act(async () => button("恢复导出阴影默认设置").click());
+  expect([width.value, color.value, opacity.value]).toEqual([
+    "0",
+    "#000000",
+    "50",
+  ]);
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: {
+      ...legacy,
+      outputShadow: { width: 0, color: "#000000", opacity: 50 },
+    },
+  });
+
+  await change(width, "14");
+  await act(async () => button("恢复本页默认设置").click());
+  expect([width.value, color.value, opacity.value]).toEqual([
+    "0",
+    "#000000",
+    "50",
+  ]);
+  await save();
+  expect(saved.outputShadow).toEqual({
+    width: 0,
+    color: "#000000",
+    opacity: 50,
+  });
+});
+
 it("preserves a quick save directory, reports native validation, and restores the default", async () => {
   const legacy: EditableSettings = {
     shortcutEnabled: true,
