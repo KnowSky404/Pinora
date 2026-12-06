@@ -79,6 +79,26 @@ const image = {
   pngBase64: "first",
   imageId: "1",
 };
+const gifLayout = {
+  window: [0, 0, 400, 170],
+  image: [0, 0, 200, 100],
+  toolbar: [0, 104, 360, 36],
+};
+type GifRequest =
+  { type: "frame" | "freeze"; index: number } | { type: "ack"; token: number };
+function gifResponse(index: number, token: number) {
+  return {
+    orientation: { quarterTurns: 0, mirrored: false },
+    colorFilters: { grayscale: false, inverted: false },
+    layout: gifLayout,
+    gifFrame: {
+      index,
+      token,
+      delayMs: 0,
+      pngBase64: index === 0 ? image.pngBase64 : "second-frame",
+    },
+  };
+}
 function button(name: string) {
   const result = [...container.querySelectorAll("button")].find(
     (item) =>
@@ -207,6 +227,178 @@ it("rotates from the keyboard and restores direction from pin settings without r
   expect(
     native.invoke.mock.calls.filter(([command]) => command === "image_init"),
   ).toHaveLength(1);
+});
+
+it("plays finite GIF loops, acknowledges frames and freezes the selected frame into the same static pin", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const requests: GifRequest[] = [];
+  let token = 0;
+  native.invoke.mockImplementation(
+    async (
+      command: string,
+      args?: { imageId: string; animation: GifRequest },
+    ) => {
+      if (command === "image_init")
+        return {
+          ...image,
+          layout: gifLayout,
+          gifAnimation: { frameCount: 2, repeat: 1, firstDelayMs: 0 },
+        };
+      if (command === "transform_pin" && args?.animation) {
+        expect(args.imageId).toBe("1");
+        const request = args.animation;
+        requests.push(request);
+        if (request.type !== "ack") return gifResponse(request.index, ++token);
+      }
+    },
+  );
+  const tick = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+  const frame = () =>
+    container.querySelector<HTMLImageElement>(".pin-animation-frame");
+  const position = () =>
+    container.querySelector(".pin-animation-position")?.textContent;
+  try {
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    const poster = container.querySelector("img")!;
+    await tick(100);
+    expect(requests).toEqual([]);
+    await act(async () => poster.dispatchEvent(new Event("load")));
+    const pin = container.querySelector(".image-window")!;
+    expect(container.querySelector("canvas")).toBeNull();
+    expect(container.querySelector('[aria-label="保存"]')).toBeNull();
+    expect(
+      (await pinMagnifierKey(pin, "c", { ctrlKey: true })).defaultPrevented,
+    ).toBe(false);
+    expect(position()).toBe("1 / 2");
+    await tick(39);
+    expect(requests).toEqual([]);
+    await tick(1);
+    expect(frame()?.getAttribute("src")).toBe(
+      "data:image/png;base64,second-frame",
+    );
+    expect(poster.style.visibility).toBe("hidden");
+    expect(position()).toBe("2 / 2");
+    await tick(40);
+    expect(position()).toBe("1 / 2");
+    await tick(40);
+    expect(position()).toBe("2 / 2");
+    await tick(40);
+    expect(button("播放 GIF")).not.toBeNull();
+    expect(requests).toEqual([
+      { type: "frame", index: 1 },
+      { type: "ack", token: 1 },
+      { type: "frame", index: 0 },
+      { type: "ack", token: 2 },
+      { type: "frame", index: 1 },
+      { type: "ack", token: 3 },
+    ]);
+
+    const input = document.createElement("input");
+    pin.append(input);
+    expect((await pinMagnifierKey(input, "1")).defaultPrevented).toBe(false);
+    input.remove();
+    expect(
+      (await pinMagnifierKey(pin, "1", { isComposing: true })).defaultPrevented,
+    ).toBe(false);
+    await pinMagnifierKey(pin, "1");
+    expect(position()).toBe("1 / 2");
+    await act(async () => button("下一帧").click());
+    expect(position()).toBe("2 / 2");
+    await act(async () => button("固定当前帧").click());
+    expect(requests.slice(-2)).toEqual([
+      { type: "freeze", index: 1 },
+      { type: "ack", token: 6 },
+    ]);
+    expect(frame()).toBeNull();
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(
+      "data:image/png;base64,second-frame",
+    );
+    expect(button("保存")).not.toBeNull();
+    expect(container.querySelector("canvas")).not.toBeNull();
+    expect(
+      native.invoke.mock.calls.filter(([command]) => command === "image_ready"),
+    ).toEqual([["image_ready", { imageId: "1" }]]);
+    await pinMagnifierKey(pin, "c", { ctrlKey: true });
+    expect(native.invoke).toHaveBeenCalledWith("copy_preview", {
+      imageId: "1",
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("acks a stale GIF frame after pausing and reconciles static init after a lost freeze reply", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  let animated = true;
+  let resolveFrame!: (result: ReturnType<typeof gifResponse>) => void;
+  const pending = new Promise<ReturnType<typeof gifResponse>>((resolve) => {
+    resolveFrame = resolve;
+  });
+  const requests: GifRequest[] = [];
+  native.invoke.mockImplementation(
+    async (command: string, args?: { animation: GifRequest }) => {
+      if (command === "image_init")
+        return {
+          ...image,
+          layout: gifLayout,
+          ...(animated && {
+            gifAnimation: { frameCount: 2, repeat: null, firstDelayMs: 50 },
+          }),
+        };
+      if (command === "transform_pin" && args?.animation) {
+        requests.push(args.animation);
+        if (args.animation.type === "frame") return pending;
+        if (args.animation.type === "freeze") {
+          animated = false;
+          throw new Error("lost GIF freeze reply");
+        }
+      }
+    },
+  );
+  try {
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    await act(async () =>
+      container.querySelector("img")!.dispatchEvent(new Event("load")),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(50));
+    await act(async () => button("暂停播放").click());
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(requests).toEqual([{ type: "frame", index: 1 }]);
+    await act(async () => resolveFrame(gifResponse(1, 9)));
+    expect(requests).toEqual([
+      { type: "frame", index: 1 },
+      { type: "ack", token: 9 },
+    ]);
+    expect(container.querySelector(".pin-animation-frame")).toBeNull();
+    expect(
+      container.querySelector(".pin-animation-position")?.textContent,
+    ).toBe("1 / 2");
+
+    await act(async () => button("固定当前帧").click());
+    expect(requests.at(-1)).toEqual({ type: "freeze", index: 0 });
+    expect(
+      native.invoke.mock.calls.filter(([command]) => command === "image_init"),
+    ).toHaveLength(2);
+    expect(container.querySelector(".pin-animation-toolbar")).toBeNull();
+    expect(button("保存")).not.toBeNull();
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(
+      `data:image/png;base64,${image.pngBase64}`,
+    );
+    await act(async () =>
+      container.querySelector("img")!.dispatchEvent(new Event("load")),
+    );
+    expect(
+      native.invoke.mock.calls.filter(([command]) => command === "image_ready"),
+    ).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("toggles pin color filters independently and keeps the source editor mounted", async () => {

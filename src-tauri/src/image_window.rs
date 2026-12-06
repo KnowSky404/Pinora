@@ -44,6 +44,7 @@ struct Pin {
     thumbnail: Option<PinThumbnail>,
     layout: Option<EditorLayout>,
     close_request: Option<Arc<AtomicBool>>,
+    gif_delivery: PinGifDeliveryState,
 }
 
 impl Pin {
@@ -73,6 +74,13 @@ impl Pin {
     fn require_interactive(&self) -> Result<(), String> {
         if !self.ready_for_update() || self.click_through {
             return Err("贴图窗口不可用。".into());
+        }
+        Ok(())
+    }
+
+    fn require_still_frame(&self) -> Result<(), String> {
+        if matches!(&self.source, ClipboardSource::AnimatedGif(_)) {
+            return Err("请先固定 GIF 当前帧。".into());
         }
         Ok(())
     }
@@ -290,6 +298,8 @@ pub struct ImageResponse {
     color_card: Option<[u8; 3]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     can_copy_source_text: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gif_animation: Option<PinGifAnimation>,
     #[serde(flatten)]
     appearance: Option<ImageAppearance>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -415,13 +425,15 @@ fn retained_image_bytes(
     }
     let retained = pins.values().try_fold(retained, |sum, pin| {
         let image = &pin.image;
+        let source_bytes = pin_source_memory(image, &pin.source)?;
         sum.checked_add(preview_memory(
             image.width,
             image.height,
             image.png.len(),
             image.png.capacity(),
         )?)
-        .and_then(|bytes| bytes.checked_add(pin.source.retained_text_bytes()))
+        .and_then(|bytes| bytes.checked_add(source_bytes))
+        .and_then(|bytes| bytes.checked_add(pin.gif_delivery.retained_bytes()))
         .and_then(|bytes| {
             bytes.checked_add(
                 pin.transformed
@@ -463,6 +475,20 @@ fn retained_image_bytes(
 
 pub fn image_for(window: &WebviewWindow) -> Result<Arc<CapturedImage>, String> {
     find_image(window, Pin::rendered_image)
+}
+
+pub(crate) fn require_still_pin(window: &WebviewWindow) -> Result<(), String> {
+    if !window.label().starts_with("pin-") {
+        return Ok(());
+    }
+    window
+        .state::<ImageWindows>()
+        .pins
+        .lock()
+        .map_err(|_| "Pin state unavailable")?
+        .get(window.label())
+        .ok_or("贴图已经关闭。")?
+        .require_still_frame()
 }
 
 pub(crate) fn annotation_image_for(window: &WebviewWindow) -> Result<Arc<CapturedImage>, String> {
@@ -514,6 +540,22 @@ fn create_surface(app: &AppHandle, label: &str, editor: bool) -> Result<WebviewW
     let builder = builder
         .transparent(true)
         .background_color(tauri::webview::Color(0, 0, 0, 0));
+    let builder = if editor {
+        builder
+    } else {
+        builder.on_page_load(|window, payload| {
+            if payload.event() != tauri::webview::PageLoadEvent::Finished {
+                return;
+            }
+            let state = window.state::<ImageWindows>();
+            let Ok(mut pins) = state.pins.lock() else {
+                return;
+            };
+            if let Some(pin) = pins.get_mut(window.label()) {
+                pin.gif_delivery.finish_page_load();
+            }
+        })
+    };
     let window = builder.build().map_err(|error| error.to_string())?;
     if let Err(error) = crate::platform::disable_window_animations(&window) {
         let _ = window.destroy();
@@ -1506,6 +1548,7 @@ pub async fn image_init(
             cropped_pin,
             color_card,
             can_copy_source_text,
+            gif_animation,
         ) = if window.label().starts_with("pin-") {
             window
                 .state::<ImageWindows>()
@@ -1522,11 +1565,12 @@ pub async fn image_init(
                         pin.is_cropped().then_some(true),
                         pin.source.color_card(),
                         matches!(&pin.source, ClipboardSource::PlainText(_)).then_some(true),
+                        PinGifAnimation::from_source(&pin.source),
                     )
                 })
                 .unwrap_or_default()
         } else {
-            (None, None, None, None, None, None, None)
+            (None, None, None, None, None, None, None, None)
         };
         // The capture gate keeps the response and its initial action on the same generation.
         Ok(Some(ImageResponse {
@@ -1545,6 +1589,7 @@ pub async fn image_init(
             cropped_pin,
             color_card,
             can_copy_source_text,
+            gif_animation,
             appearance,
             always_on_top: if window.label().starts_with("pin-") {
                 window.is_always_on_top().ok()
@@ -1882,6 +1927,94 @@ mod tests {
     };
 
     #[test]
+    fn animated_pin_exports_only_after_freezing_the_requested_frame() {
+        use pinora_core::{
+            capture::CapturedImage,
+            image_import::{GifAnimation, GifAnimationFrame},
+            window::PinZoom,
+        };
+
+        let image = |rgba: [u8; 4]| {
+            Arc::new(CapturedImage {
+                source: CaptureSource::Desktop,
+                width: 1,
+                height: 1,
+                png: pinora_core::output::encode_preview_png(&rgba, 1, 1, 0).unwrap(),
+            })
+        };
+        let poster = image([0, 0, 255, 255]);
+        let second = image([255, 0, 0, 255]);
+        let mut pin = Pin {
+            snap: true,
+            visibility: PinVisibility {
+                ready: true,
+                hidden: false,
+            },
+            click_through: true,
+            image: poster.clone(),
+            source: ClipboardSource::AnimatedGif(Arc::new(GifAnimation {
+                first_delay_ms: 40,
+                repeat: Some(1),
+                frames: vec![GifAnimationFrame {
+                    image: second.clone(),
+                    delay_ms: 80,
+                }],
+            })),
+            background: PinBackground::CheckerboardDark,
+            appearance: ImageAppearance::default(),
+            transformed: None,
+            crop_revision: 0,
+            zoom: PinZoom::new([0, 0], [1, 1], [1, 1]).unwrap(),
+            thumbnail: None,
+            layout: None,
+            close_request: None,
+            gif_delivery: Default::default(),
+        };
+        assert!(pin.require_still_frame().is_err());
+        assert!(super::prepare_gif_frame(&mut pin, 1, true).is_err());
+        let frame = super::prepare_gif_frame(&mut pin, 1, false)
+            .unwrap()
+            .gif_frame
+            .unwrap();
+        assert_eq!(frame.delay_ms, 80);
+        assert_eq!(STANDARD.decode(frame.png_base64).unwrap(), second.png);
+        assert!(Arc::ptr_eq(pin.rendered_image(), &poster));
+        pin.gif_delivery.finish_page_load();
+        assert!(super::prepare_gif_frame(&mut pin, 0, false).is_err());
+        pin.gif_delivery.acknowledge(frame.token + 1);
+        assert!(super::prepare_gif_frame(&mut pin, 0, false).is_err());
+        pin.gif_delivery.acknowledge(frame.token);
+        assert!(super::prepare_gif_frame(&mut pin, 2, false).is_err());
+        let pre_reload = super::prepare_gif_frame(&mut pin, 0, false)
+            .unwrap()
+            .gif_frame
+            .unwrap();
+        pin.gif_delivery.finish_page_load();
+        let post_reload = super::prepare_gif_frame(&mut pin, 0, false)
+            .unwrap()
+            .gif_frame
+            .unwrap();
+        assert_ne!(pre_reload.token, post_reload.token);
+        pin.gif_delivery.acknowledge(pre_reload.token);
+        assert!(super::prepare_gif_frame(&mut pin, 0, false).is_err());
+        pin.gif_delivery.acknowledge(post_reload.token);
+
+        pin.click_through = false;
+        let frozen = super::prepare_gif_frame(&mut pin, 1, true)
+            .unwrap()
+            .gif_frame
+            .unwrap();
+        assert!(pin.require_still_frame().is_ok());
+        assert!(Arc::ptr_eq(pin.rendered_image(), &second));
+        assert!(pin.gif_delivery.retained_bytes() > 0);
+        pin.gif_delivery.acknowledge(frame.token);
+        assert!(pin.gif_delivery.retained_bytes() > 0);
+        pin.gif_delivery.acknowledge(frozen.token);
+        assert_eq!(pin.gif_delivery.retained_bytes(), 0);
+        assert!(super::prepare_gif_frame(&mut pin, 0, false).is_err());
+    }
+
+    #[test]
     fn clipboard_only_remembers_successful_stamped_file_pins() {
         let windows = ImageWindows::default();
         let generation = &windows.clipboard_file_generation;
@@ -2159,13 +2292,14 @@ mod tests {
             })),
             layout: Some(layout),
             close_request: None,
+            gif_delivery: Default::default(),
         };
         assert!(pin.region_for_in_place_crop().is_err());
         assert!(Arc::ptr_eq(
             &original_text,
             &pin.copyable_source_text().unwrap()
         ));
-        assert!(pin.source.retained_text_bytes() >= original_text.len() as u64);
+        assert!(pin.source.retained_source_bytes() >= original_text.len() as u64);
         pin.thumbnail = Some(PinThumbnail::Region(RegionPinThumbnail {
             region,
             full_size: [10, 15],
@@ -2214,7 +2348,7 @@ mod tests {
         assert!(pin.thumbnail.is_none() && pin.transformed.is_none());
         assert!(matches!(&pin.source, ClipboardSource::Image));
         assert!(pin.copyable_source_text().is_err());
-        assert_eq!(pin.source.retained_text_bytes(), 0);
+        assert_eq!(pin.source.retained_source_bytes(), 0);
         assert_eq!(pin.zoom.position, [-23, 14]);
         assert_eq!(pin.zoom.size, [5, 10]);
         assert_eq!(pin.layout.unwrap().image, layout.image);
@@ -2232,6 +2366,7 @@ mod tests {
             layout: None,
             color_card: None,
             replacement: None,
+            gif_frame: None,
         };
         assert_eq!(
             serde_json::to_value(Some(&response)).unwrap(),
@@ -2314,6 +2449,7 @@ mod tests {
                 png_base64: "AAAA".into(),
             }),
             replacement: None,
+            gif_frame: None,
         })
         .unwrap();
         assert_eq!(
@@ -2976,8 +3112,33 @@ fn snap_pin(window: &WebviewWindow) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-pub(crate) fn pin_imported(app: &AppHandle, image: CapturedImage) -> Result<(), String> {
-    pin(app, Arc::new(image), None, None, ClipboardSource::Image)
+pub(crate) fn pin_imported(
+    app: &AppHandle,
+    image: CapturedImage,
+    source: ClipboardSource,
+) -> Result<(), String> {
+    pin(app, Arc::new(image), None, None, source)
+}
+
+fn pin_source_memory(image: &CapturedImage, source: &ClipboardSource) -> Result<u64, &'static str> {
+    let stored = source.retained_source_bytes();
+    let ClipboardSource::AnimatedGif(animation) = source else {
+        return Ok(stored);
+    };
+    let largest_preview = std::iter::once(image)
+        .chain(animation.frames.iter().map(|frame| frame.image.as_ref()))
+        .max_by_key(|frame| frame.png.len())
+        .ok_or("GIF 贴图不可用。")?;
+    let frame_view = preview_memory(
+        image.width,
+        image.height,
+        largest_preview.png.len(),
+        largest_preview.png.capacity(),
+    )? - largest_preview.png.capacity() as u64;
+    // Keep the poster and reserve the displayed animation frame and one staged frame.
+    stored
+        .checked_add(frame_view.saturating_mul(2))
+        .ok_or("Capture memory budget exceeded")
 }
 
 fn pin(
@@ -2993,24 +3154,30 @@ fn pin(
         image.png.len(),
         image.png.capacity(),
     )?;
-    let cost = cost
-        .saturating_add(source.retained_text_bytes())
-        .saturating_add(
-            editing
-                .as_ref()
-                .map(|editing| {
-                    preview_memory(
-                        editing.source.width,
-                        editing.source.height,
-                        editing.source.png.len(),
-                        editing.source.png.capacity(),
-                    )
-                    .unwrap_or(u64::MAX)
-                    .saturating_add(editing.document.memory_bytes())
-                })
-                .unwrap_or(0),
-        );
-    if retained_bytes(app)?.saturating_add(cost) > pinora_core::composition::MAX_SESSION_BYTES {
+    let cost = cost.saturating_add(
+        editing
+            .as_ref()
+            .map(|editing| {
+                preview_memory(
+                    editing.source.width,
+                    editing.source.height,
+                    editing.source.png.len(),
+                    editing.source.png.capacity(),
+                )
+                .unwrap_or(u64::MAX)
+                .saturating_add(editing.document.memory_bytes())
+            })
+            .unwrap_or(0),
+    );
+    let baseline = retained_bytes(app)?.saturating_add(cost);
+    let admitted = baseline.saturating_add(pin_source_memory(&image, &source)?);
+    let source =
+        if admitted > MAX_SESSION_BYTES && matches!(&source, ClipboardSource::AnimatedGif(_)) {
+            ClipboardSource::Image
+        } else {
+            source
+        };
+    if baseline.saturating_add(pin_source_memory(&image, &source)?) > MAX_SESSION_BYTES {
         return Err("Capture memory budget exceeded".into());
     }
     let background = crate::settings::pin_background(app)?;
@@ -3036,6 +3203,7 @@ fn pin(
                 thumbnail: None,
                 layout: None,
                 close_request: None,
+                gif_delivery: Default::default(),
                 zoom: PinZoom::new(
                     [0, 0],
                     [image.width, image.height],
@@ -3488,6 +3656,7 @@ pub async fn image_zoom(
         let (amount, absolute) = match request {
             PinZoomRequest::Scale { amount, absolute } => (amount, absolute),
             PinZoomRequest::Thumbnail(request) => {
+                require_still_pin(&window)?;
                 state.check_editor_scroll_idle()?;
                 return zoom_pin_thumbnail(&window, request);
             }
@@ -3884,6 +4053,188 @@ pub struct PinTransformResponse {
     color_card: Option<PinColorCardResponse>,
     #[serde(skip_serializing_if = "Option::is_none")]
     replacement: Option<PinCropReplacementResponse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gif_frame: Option<PinGifFrame>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PinGifAnimation {
+    frame_count: usize,
+    repeat: Option<u16>,
+    first_delay_ms: u32,
+}
+
+impl PinGifAnimation {
+    fn from_source(source: &ClipboardSource) -> Option<Self> {
+        let ClipboardSource::AnimatedGif(animation) = source else {
+            return None;
+        };
+        Some(Self {
+            frame_count: animation.frames.len() + 1,
+            repeat: animation.repeat,
+            first_delay_ms: animation.first_delay_ms,
+        })
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum PinGifRequest {
+    Frame { index: u16 },
+    Freeze { index: u16 },
+    Ack { token: u32 },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PinGifFrame {
+    index: u16,
+    delay_ms: u32,
+    png_base64: String,
+    token: u32,
+}
+
+#[derive(Default)]
+struct PinGifDeliveryState {
+    sequence: u32,
+    pending: Option<PinGifDelivery>,
+    page_loaded: bool,
+}
+
+struct PinGifDelivery {
+    token: u32,
+    retirement_bytes: u64,
+}
+
+impl PinGifDeliveryState {
+    fn retained_bytes(&self) -> u64 {
+        self.pending
+            .as_ref()
+            .map_or(0, |delivery| delivery.retirement_bytes)
+    }
+
+    fn acknowledge(&mut self, token: u32) {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|delivery| delivery.token == token)
+        {
+            self.pending = None;
+        }
+    }
+
+    fn finish_page_load(&mut self) {
+        if self.page_loaded {
+            // A replaced page no longer owns its delivery or potentially held preview buffers.
+            self.pending = None;
+        }
+        self.page_loaded = true;
+    }
+}
+
+fn pin_gif_frame(
+    window: &WebviewWindow,
+    request: PinGifRequest,
+) -> Result<Option<PinTransformResponse>, String> {
+    let windows = window.state::<ImageWindows>();
+    let (index, freeze) = match request {
+        PinGifRequest::Frame { index } => (index, false),
+        PinGifRequest::Freeze { index } => (index, true),
+        PinGifRequest::Ack { token } => {
+            let mut pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
+            if let Some(pin) = pins.get_mut(window.label()) {
+                pin.gif_delivery.acknowledge(token);
+            }
+            return Ok(None);
+        }
+    };
+    check_pin_window_available(window)?;
+    let capture = window.state::<CaptureState>();
+    let _freeze_gate = if freeze {
+        let gate = capture
+            .gate
+            .try_lock()
+            .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+        capture.check_editor_scroll_idle()?;
+        Some(gate)
+    } else {
+        None
+    };
+    let mut pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
+    let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
+    prepare_gif_frame(pin, index, freeze).map(Some)
+}
+
+fn prepare_gif_frame(
+    pin: &mut Pin,
+    index: u16,
+    freeze: bool,
+) -> Result<PinTransformResponse, String> {
+    if !pin.ready_for_update() || (freeze && pin.click_through) {
+        return Err("贴图窗口不可用。".into());
+    }
+    if pin.gif_delivery.pending.is_some() {
+        return Err("请等待当前 GIF 帧显示完成。".into());
+    }
+    let token = pin
+        .gif_delivery
+        .sequence
+        .checked_add(1)
+        .ok_or("GIF 帧序列不可用。")?;
+    let ClipboardSource::AnimatedGif(animation) = &pin.source else {
+        return Err("此贴图没有可播放的 GIF。".into());
+    };
+    let (image, delay_ms) = if index == 0 {
+        (pin.image.clone(), animation.first_delay_ms)
+    } else {
+        let frame = animation
+            .frames
+            .get(usize::from(index) - 1)
+            .ok_or("GIF 帧位置无效。")?;
+        (frame.image.clone(), frame.delay_ms)
+    };
+    let encoded_len =
+        base64::encoded_len(image.png.len(), true).ok_or("Capture memory budget exceeded")?;
+    let mut png_base64 = String::new();
+    png_base64
+        .try_reserve_exact(encoded_len)
+        .map_err(|_| "Capture memory budget exceeded")?;
+    STANDARD.encode_string(&image.png, &mut png_base64);
+    let mut retirement_bytes = 0;
+    if freeze {
+        let preview_cost = |image: &CapturedImage| {
+            preview_memory(
+                image.width,
+                image.height,
+                image.png.len(),
+                image.png.capacity(),
+            )
+        };
+        // Keep the previous view covered until the window has replaced its poster and staged frame.
+        retirement_bytes = preview_cost(&pin.image)?
+            .saturating_add(pin_source_memory(&pin.image, &pin.source)?)
+            .saturating_sub(preview_cost(&image)?);
+        pin.image = image;
+        pin.source = ClipboardSource::Image;
+    }
+    pin.gif_delivery.sequence = token;
+    pin.gif_delivery.pending = Some(PinGifDelivery {
+        token,
+        retirement_bytes,
+    });
+    Ok(PinTransformResponse {
+        appearance: pin.appearance,
+        layout: pin.layout,
+        color_card: None,
+        replacement: None,
+        gif_frame: Some(PinGifFrame {
+            index,
+            delay_ms,
+            png_base64,
+            token,
+        }),
+    })
 }
 
 fn pin_is_hidden(window: &WebviewWindow) -> Result<bool, String> {
@@ -4138,7 +4489,7 @@ fn crop_pin_region(window: &WebviewWindow, region: PixelRect) -> Result<(), Stri
     drop(source);
     // Native close requests may arrive while the image encoder is running.
     check_interactive_pin(window)?;
-    pin_imported(app, cropped)
+    pin_imported(app, cropped, ClipboardSource::Image)
 }
 
 fn encode_pin_crop_replacement(
@@ -4233,6 +4584,7 @@ fn crop_pin_thumbnail(window: &WebviewWindow) -> Result<PinTransformResponse, St
         layout: pin.layout,
         color_card: None,
         replacement: Some(replacement),
+        gif_frame: None,
     })
 }
 
@@ -4366,6 +4718,7 @@ fn recolor_pin_card(
         layout: None,
         color_card: Some(PinColorCardResponse { rgb, png_base64 }),
         replacement: None,
+        gif_frame: None,
     })
 }
 
@@ -4377,8 +4730,22 @@ pub async fn transform_pin(
     crop_thumbnail: Option<bool>,
     color_card: Option<PinColorCardRequest>,
     image_id: Option<String>,
+    animation: Option<PinGifRequest>,
 ) -> Result<Option<PinTransformResponse>, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        if let Some(animation) = animation {
+            if !window.label().starts_with("pin-") || image_id.as_deref() != Some(window.label()) {
+                return Err("GIF 贴图身份无效。".into());
+            }
+            if action.is_some()
+                || crop.is_some()
+                || crop_thumbnail.is_some()
+                || color_card.is_some()
+            {
+                return Err("请选择一种贴图操作。".into());
+            }
+            return pin_gif_frame(&window, animation);
+        }
         let request = parse_pin_transform_request(
             window.label(),
             action,
@@ -4393,6 +4760,7 @@ pub async fn transform_pin(
             .gate
             .try_lock()
             .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+        require_still_pin(&window)?;
         let action = match request {
             PinTransformRequest::Appearance(action) => action,
             PinTransformRequest::Crop(region) => {
@@ -4430,6 +4798,7 @@ pub async fn transform_pin(
                 layout: None,
                 color_card: None,
                 replacement: None,
+                gif_frame: None,
             }));
         }
         let transformed = if appearance == ImageAppearance::default() {
@@ -4523,6 +4892,7 @@ pub async fn transform_pin(
             layout,
             color_card: None,
             replacement: None,
+            gif_frame: None,
         }))
     })
     .await

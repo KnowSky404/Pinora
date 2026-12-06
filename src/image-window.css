@@ -56,6 +56,11 @@ body:has(.image-window) {
   object-fit: contain;
   display: block;
 }
+.pin-animation-frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 .image-surface:is([data-thumbnail-region], [data-tiny-cropped-pin]) {
   overflow: hidden;
 }
@@ -256,6 +261,12 @@ button.pin-thumbnail-restore:focus-visible {
 .image-controls.vertical .image-toolbar {
   flex-direction: column;
   height: 100%;
+}
+.pin-animation-position {
+  min-inline-size: 4ch;
+  text-align: center;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 /* Selection alone has Scroll. Keep shared tools anchored through the handoff. */
 :is(.selection-toolbar, .editor) .image-toolbar {

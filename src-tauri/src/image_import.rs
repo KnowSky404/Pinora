@@ -6,7 +6,7 @@ use std::{
 
 use pinora_core::{
     capture::{CaptureSource, CapturedImage},
-    image_import::{import_image_file, IMAGE_FILE_EXTENSIONS},
+    image_import::{import_image_file_with_animation, GifAnimation, IMAGE_FILE_EXTENSIONS},
     output::encode_preview_png,
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -23,6 +23,7 @@ pub(crate) enum ClipboardSource {
     Image,
     ColorCard([u8; 3]),
     PlainText(Arc<str>),
+    AnimatedGif(Arc<GifAnimation>),
 }
 
 impl ClipboardSource {
@@ -33,9 +34,10 @@ impl ClipboardSource {
         }
     }
 
-    pub(crate) fn retained_text_bytes(&self) -> u64 {
+    pub(crate) fn retained_source_bytes(&self) -> u64 {
         match self {
             Self::PlainText(text) => source_text_memory(text),
+            Self::AnimatedGif(animation) => animation.retained_bytes(),
             _ => 0,
         }
     }
@@ -60,6 +62,23 @@ impl From<CapturedImage> for ClipboardImage {
             file_generation: None,
         }
     }
+}
+
+fn import_pin_file(
+    path: &Path,
+    retained: u64,
+    file_generation: Option<NonZeroU64>,
+) -> Result<ClipboardImage, String> {
+    let imported = import_image_file_with_animation(path, retained)?;
+    let source = imported
+        .animation
+        .map(|animation| ClipboardSource::AnimatedGif(Arc::new(animation)))
+        .unwrap_or(ClipboardSource::Image);
+    Ok(ClipboardImage {
+        image: imported.image,
+        source,
+        file_generation,
+    })
 }
 
 #[tauri::command]
@@ -95,8 +114,8 @@ fn pin_file(app: &AppHandle, path: &Path) -> Result<(), String> {
     if lifecycle::is_quitting(app) {
         return Err("Pinora 正在退出。".into());
     }
-    let image = import_image_file(path, image_window::retained_bytes(app)?)?;
-    image_window::pin_imported(app, image)
+    let imported = import_pin_file(path, image_window::retained_bytes(app)?, None)?;
+    image_window::pin_imported(app, imported.image, imported.source)
 }
 
 pub fn pin_dropped_files(app: &AppHandle, paths: Vec<PathBuf>) {
@@ -215,11 +234,7 @@ fn clipboard_file_path(
         {
             return render_plain_text_pin(Arc::from(clipboard_path_text(path)?), retained);
         }
-        return Ok(ClipboardImage {
-            image: import_image_file(path, retained)?,
-            source: ClipboardSource::Image,
-            file_generation: generation,
-        });
+        return import_pin_file(path, retained, generation);
     }
     if !paste_paths_as_text()? {
         return Err(
@@ -305,6 +320,7 @@ fn bitmap(bytes: &[u8], width: u32, height: u32, retained: u64) -> Result<Captur
 #[cfg(all(test, any(target_os = "windows", target_os = "macos")))]
 mod tests {
     use super::*;
+    use pinora_core::image_import::import_image_file;
 
     #[test]
     fn only_rendered_plain_text_keeps_the_exact_original_clipboard_text() {
@@ -315,12 +331,12 @@ mod tests {
 
         let clipboard = clipboard_text(" \t RGB(18, 52, 86) \r\n".to_owned(), 0).unwrap();
         assert_eq!(clipboard.source.color_card(), Some([18, 52, 86]));
-        assert_eq!(clipboard.source.retained_text_bytes(), 0);
+        assert_eq!(clipboard.source.retained_source_bytes(), 0);
         assert_eq!(clipboard.file_generation, None);
 
         let clipboard = ClipboardImage::from(bitmap(&[1, 2, 3, 255], 1, 1, 0).unwrap());
         assert!(matches!(clipboard.source, ClipboardSource::Image));
-        assert_eq!(clipboard.source.retained_text_bytes(), 0);
+        assert_eq!(clipboard.source.retained_source_bytes(), 0);
         assert_eq!(clipboard.file_generation, None);
     }
 

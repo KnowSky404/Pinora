@@ -20,6 +20,8 @@ mod ico;
 mod tga;
 mod tiff;
 
+pub use self::gif::{GifAnimation, GifAnimationFrame};
+
 pub const IMAGE_FILE_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "bmp", "ico", "tga", "tif", "tiff", "gif",
 ];
@@ -30,7 +32,40 @@ const IMPORT_MEMORY_ERROR: &str = "图片超出当前会话内存预算。";
 const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 const SINGLE_ICO_HEADER_BYTES: usize = 22;
 
+pub struct ImportedImage {
+    pub image: CapturedImage,
+    pub animation: Option<GifAnimation>,
+}
+
 pub fn import_image_file(path: &Path, retained: u64) -> Result<CapturedImage, String> {
+    let bytes = read_image_file(path, retained)?;
+    import_image(
+        &bytes,
+        retained,
+        path.extension().and_then(|extension| extension.to_str()),
+    )
+}
+
+pub fn import_image_file_with_animation(
+    path: &Path,
+    retained: u64,
+) -> Result<ImportedImage, String> {
+    let bytes = read_image_file(path, retained)?;
+    let image = import_image(
+        &bytes,
+        retained,
+        path.extension().and_then(|extension| extension.to_str()),
+    )?;
+    let animation = if matches!(image::guess_format(&bytes), Ok(ImageFormat::Gif)) {
+        // A valid first frame remains usable if a later frame fails or exceeds its budget.
+        gif::decode_animation(&bytes, retained, &image).unwrap_or(None)
+    } else {
+        None
+    };
+    Ok(ImportedImage { image, animation })
+}
+
+fn read_image_file(path: &Path, retained: u64) -> Result<Vec<u8>, String> {
     let error = |error: std::io::Error| format!("无法读取图片文件（{}）。", error.kind());
     let mut file = open_image_file(path).map_err(error)?;
     let metadata = file.metadata().map_err(error)?;
@@ -50,11 +85,7 @@ pub fn import_image_file(path: &Path, retained: u64) -> Result<CapturedImage, St
     if file.read(&mut [0]).map_err(error)? != 0 {
         return Err("图片文件在读取过程中发生变化，请重试。".into());
     }
-    import_image(
-        &bytes,
-        retained,
-        path.extension().and_then(|extension| extension.to_str()),
-    )
+    Ok(bytes)
 }
 
 fn open_image_file(path: &Path) -> std::io::Result<File> {
@@ -435,6 +466,59 @@ mod tests {
                 .as_deref(),
             Some(IMPORT_MEMORY_ERROR)
         );
+    }
+
+    #[test]
+    fn imports_gif_animation_by_signature_and_preserves_the_first_frame_on_late_failure() {
+        let mut input = Vec::new();
+        let mut encoder = ::gif::Encoder::new(&mut input, 1, 1, &[10, 20, 30, 40, 50, 60]).unwrap();
+        encoder
+            .write_frame(&::gif::Frame {
+                width: 1,
+                height: 1,
+                delay: 7,
+                buffer: Cow::Borrowed(&[0]),
+                ..::gif::Frame::default()
+            })
+            .unwrap();
+        let second_start = encoder.get_ref().len();
+        encoder
+            .write_frame(&::gif::Frame {
+                width: 1,
+                height: 1,
+                delay: 13,
+                buffer: Cow::Borrowed(&[1]),
+                ..::gif::Frame::default()
+            })
+            .unwrap();
+        encoder.into_inner().unwrap();
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("animated.png");
+        fs::write(&path, &input).unwrap();
+        let poster = import_image_file(&path, 0).unwrap();
+        let imported = import_image_file_with_animation(&path, 0).unwrap();
+        assert_eq!(imported.image.png, poster.png);
+        let animation = imported.animation.unwrap();
+        assert_eq!(animation.first_delay_ms, 70);
+        assert_eq!(animation.frames.len(), 1);
+        let second = &animation.frames[0];
+        assert_eq!(second.delay_ms, 130);
+        assert_eq!(
+            decode_captured_pixels(&second.image.png, 1, 1).unwrap(),
+            [40, 50, 60, 255]
+        );
+
+        fs::write(&path, &input[..second_start + 1]).unwrap();
+        let fallback = import_image_file_with_animation(&path, 0).unwrap();
+        assert!(fallback.animation.is_none());
+        assert_eq!(fallback.image.png, poster.png);
+
+        let path = directory.path().join("still.gif");
+        fs::write(&path, &poster.png).unwrap();
+        let imported = import_image_file_with_animation(&path, 0).unwrap();
+        assert!(imported.animation.is_none());
+        assert_eq!(imported.image.png, poster.png);
     }
 
     fn append_tiff_directory(

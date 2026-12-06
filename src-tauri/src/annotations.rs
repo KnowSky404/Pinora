@@ -22,6 +22,7 @@ pub async fn begin_annotations(window: WebviewWindow, image_id: String) -> Resul
         let recent = window.state::<recent::RecentState>();
         let _gate = recent.replacement_gate(&state.gate)?;
         image_window::validate_annotation_window(&window, &image_id)?;
+        image_window::require_still_pin(&window)?;
         if lifecycle::is_quitting(window.app_handle())
             || !window.is_visible().map_err(|error| error.to_string())?
         {
@@ -60,6 +61,7 @@ pub async fn commit_annotations(
             return Err("Pinora 正在退出。".into());
         }
         image_window::validate_annotation_window(&window, &image_id)?;
+        image_window::require_still_pin(&window)?;
         if !window.is_visible().map_err(|error| error.to_string())? {
             return Err("截图窗口已关闭。".into());
         }
