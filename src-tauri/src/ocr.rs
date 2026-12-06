@@ -348,6 +348,7 @@ fn check_source(window: &WebviewWindow, session: &OcrSession) -> Result<(), Stri
     let crop_revision =
         image_window::pin_crop_revision(&source).map_err(|_| "原图已关闭，无法重新识别。")?;
     session.check_crop_revision(crop_revision)?;
+    image_window::require_still_pin(&source)?;
     image_window::image_for(&source).map_err(|_| "原图已关闭，无法重新识别。")?;
     Ok(())
 }
@@ -383,6 +384,7 @@ pub(crate) async fn open_ocr(
             if window.label() == "editor" {
                 image_window::check_editor_generation(&window, image_id.as_deref())?;
             }
+            image_window::require_still_pin(&window)?;
             if state.native_bytes.load(Ordering::Acquire) != 0 {
                 return Err(RECOGNITION_BUSY.into());
             }

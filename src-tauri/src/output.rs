@@ -345,6 +345,7 @@ pub async fn copy_preview(
             write_output_text(&app, &text)?;
             return Ok(None);
         }
+        crate::image_window::require_still_pin(&window)?;
         if let Some(sample) = color_sample {
             return copy_pin_color(
                 &window,
@@ -472,6 +473,7 @@ pub async fn save_preview(
         {
             return Err("当前截图仍在标注，请从截图操作栏保存。".into());
         }
+        crate::image_window::require_still_pin(&window)?;
         let image = crate::image_window::image_for(&window)?;
         let (encoding, template, style) = crate::settings::save_dialog_options(&app, format)?;
         let format = encoding.format;
@@ -573,6 +575,7 @@ pub async fn quick_save_preview(
         } else if !window.label().starts_with("pin-") {
             return Err("只有截图编辑器和贴图支持快速保存。".into());
         }
+        crate::image_window::require_still_pin(&window)?;
         let image = crate::image_window::image_for(&window)?;
         let options = crate::settings::quick_save_options(app)?;
         let retained = crate::image_window::retained_bytes(app)?;

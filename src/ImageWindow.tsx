@@ -73,6 +73,11 @@ type ImageCapture = Capture & {
   annotations?: AnnotationDocument;
   colorCard?: ColorCardRgb;
   canCopySourceText?: true;
+  gifAnimation?: {
+    frameCount: number;
+    repeat: number | null;
+    firstDelayMs: number;
+  };
   annotationPreferences?: AnnotationPreferences;
   annotationPreferenceWarning?: string | null;
   restoredHistory?: AnnotationHistory;
@@ -82,11 +87,29 @@ type ImageCapture = Capture & {
 type ImageOrientation = { quarterTurns: 0 | 1 | 2 | 3; mirrored: boolean };
 type ImageColorFilters = { grayscale: boolean; inverted: boolean };
 type ImageSourceVersion = Pick<ImageCapture, "imageId" | "pngBase64">;
-type ReplacedPinSource = ImageSourceVersion & { kind: "recolor" | "crop" };
+type ReplacedPinSource = ImageSourceVersion & {
+  kind: "recolor" | "crop" | "freeze";
+};
+type GifAnimation = NonNullable<ImageCapture["gifAnimation"]>;
+type GifFrame = {
+  index: number;
+  delayMs: number;
+  pngBase64: string;
+  token: number;
+};
+type GifPlayback = {
+  source: ImageSourceVersion;
+  frame?: GifFrame;
+  playing: boolean;
+  completedRepeats: number;
+  finished?: boolean;
+  error?: string;
+};
 type PinTransformResult = {
   orientation: ImageOrientation;
   colorFilters: ImageColorFilters;
   layout: ImageLayout | null;
+  gifFrame?: GifFrame;
 };
 type PinTransform =
   | "rotateClockwise"
@@ -145,6 +168,7 @@ const maximumPinZoom = 800;
 const maximumPinSide = 32_768;
 const rightRegionDragThreshold = 4;
 const croppedPreviewError = "贴图已裁剪，但暂时无法显示新预览。";
+const frozenPreviewError = "GIF 已固定，但暂时无法显示新预览。";
 const defaultPinOrientation: ImageOrientation = {
   quarterTurns: 0,
   mirrored: false,
@@ -164,6 +188,35 @@ function sameImageSource(
     left.imageId === right.imageId &&
     left.pngBase64 === right.pngBase64
   );
+}
+
+function gifDelay(delayMs: number) {
+  return Number.isFinite(delayMs)
+    ? Math.max(40, Math.min(delayMs, 60_000))
+    : 100;
+}
+
+function sameGifAnimation(left?: GifAnimation, right?: GifAnimation) {
+  return (
+    left?.frameCount === right?.frameCount &&
+    left?.repeat === right?.repeat &&
+    left?.firstDelayMs === right?.firstDelayMs
+  );
+}
+
+function gifResultFrame(result: PinTransformResult, index: number) {
+  const frame = result.gifFrame;
+  if (!frame || frame.index !== index || !frame.pngBase64)
+    throw new Error("无法读取 GIF 帧。");
+  return frame;
+}
+
+async function acknowledgeGifFrame(imageId: string | null, token?: number) {
+  if (token === undefined) return;
+  await invoke("transform_pin", {
+    imageId,
+    animation: { type: "ack", token },
+  }).catch(() => {});
 }
 
 function isImageGestureTarget(target: EventTarget) {
@@ -377,7 +430,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const shownImage = useRef<ImageCapture | undefined>(undefined);
   const replacedPinSource = useRef<ReplacedPinSource>(undefined);
   const [sourceGeneration, setSourceGeneration] = useState(0);
-  const pendingThumbnailCrop = useRef<ImageSourceVersion>(undefined);
+  const pendingPinReplacement = useRef<ImageSourceVersion>(undefined);
+  const reloadPinImage = useRef<() => Promise<void>>(undefined);
+  const [gifPlayback, setGifPlayback] = useState<GifPlayback>();
+  const [gifFramePending, setGifFramePending] = useState(false);
+  const [gifHidden, setGifHidden] = useState(document.hidden);
+  const gifRequest = useRef<Promise<void>>(undefined);
+  const gifEpoch = useRef(0);
   const retiringView = useRef<
     { generation: string; images: Set<ImageCapture> } | undefined
   >(undefined);
@@ -395,6 +454,17 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const croppedPin = pinned && image?.croppedPin === true;
   const canCopySourceText =
     pinned && !!image?.imageId && image.canCopySourceText === true;
+  const gifAnimation =
+    pinned && image?.gifAnimation && image.gifAnimation.frameCount > 1
+      ? image.gifAnimation
+      : undefined;
+  const gifState =
+    gifAnimation && sameImageSource(image, gifPlayback?.source)
+      ? gifPlayback
+      : undefined;
+  const gifFrame = gifState?.frame;
+  const gifFrameIndex = gifFrame?.index ?? 0;
+  const gifPlaying = gifState?.playing ?? true;
   const isThumbnail =
     pinned && (image?.thumbnail === true || regionThumbnailActive);
   const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
@@ -476,6 +546,154 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const surface = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
   const dragOrigin = useRef<{ x: number; y: number } | null>(null);
+
+  const changeGifPlayback = useCallback(
+    (
+      source: ImageSourceVersion,
+      patch: Omit<Partial<GifPlayback>, "source">,
+    ) => {
+      setGifPlayback((current) => ({
+        playing: true,
+        completedRepeats: 0,
+        ...(sameImageSource(current?.source, source) && current),
+        ...patch,
+        source,
+      }));
+    },
+    [],
+  );
+
+  const isCurrentGif = useCallback(
+    (source: ImageCapture, epoch?: number) =>
+      mounted.current &&
+      (epoch === undefined || gifEpoch.current === epoch) &&
+      sameImageSource(currentImage.current, source) &&
+      currentImage.current?.gifAnimation === source.gifAnimation,
+    [],
+  );
+
+  const requestGifFrame = useCallback(
+    (
+      source: ImageCapture,
+      index: number,
+      completedRepeats: number,
+      playing: boolean,
+      epoch: number,
+    ) => {
+      if (
+        gifRequest.current ||
+        working.current ||
+        !isCurrentGif(source, epoch) ||
+        document.hidden
+      )
+        return;
+      setGifFramePending(true);
+      const task = (async () => {
+        let token: number | undefined;
+        try {
+          const result = await invoke<PinTransformResult>("transform_pin", {
+            imageId: source.imageId,
+            animation: { type: "frame", index },
+          });
+          token = result.gifFrame?.token;
+          if (!isCurrentGif(source, epoch) || document.hidden) return;
+          const frame = gifResultFrame(result, index);
+          const bitmap = new Image();
+          bitmap.src = `data:image/png;base64,${frame.pngBase64}`;
+          await bitmap.decode();
+          if (!isCurrentGif(source, epoch) || document.hidden) return;
+          if (
+            bitmap.naturalWidth !== source.width ||
+            bitmap.naturalHeight !== source.height
+          )
+            throw new Error("GIF 帧尺寸与贴图不一致。");
+          changeGifPlayback(source, {
+            frame,
+            playing,
+            completedRepeats,
+            finished: false,
+            error: undefined,
+          });
+        } catch (cause) {
+          if (isCurrentGif(source, epoch) && !document.hidden)
+            changeGifPlayback(source, { playing: false, error: String(cause) });
+        } finally {
+          await acknowledgeGifFrame(source.imageId, token);
+        }
+      })();
+      gifRequest.current = task;
+      void task.finally(() => {
+        if (gifRequest.current !== task) return;
+        gifRequest.current = undefined;
+        if (mounted.current) setGifFramePending(false);
+      });
+    },
+    [changeGifPlayback, isCurrentGif],
+  );
+
+  useEffect(() => {
+    if (!pinned) return;
+    const trackVisibility = () => {
+      if (document.hidden) ++gifEpoch.current;
+      setGifHidden(document.hidden);
+    };
+    document.addEventListener("visibilitychange", trackVisibility);
+    return () =>
+      document.removeEventListener("visibilitychange", trackVisibility);
+  }, [pinned]);
+
+  useEffect(() => {
+    if (
+      !gifAnimation ||
+      !gifPlaying ||
+      gifHidden ||
+      gifFramePending ||
+      preparing ||
+      busy
+    )
+      return;
+    const source = currentImage.current;
+    if (
+      !source?.imageId ||
+      document.hidden ||
+      source.gifAnimation !== gifAnimation
+    )
+      return;
+    const epoch = gifEpoch.current;
+    const completedRepeats = gifState?.completedRepeats ?? 0;
+    const timeout = window.setTimeout(
+      () => {
+        if (!isCurrentGif(source, epoch) || working.current || document.hidden)
+          return;
+        const next = gifFrameIndex + 1;
+        if (next < gifAnimation.frameCount) {
+          requestGifFrame(source, next, completedRepeats, true, epoch);
+        } else if (
+          gifAnimation.repeat === null ||
+          completedRepeats < gifAnimation.repeat
+        ) {
+          requestGifFrame(source, 0, completedRepeats + 1, true, epoch);
+        } else {
+          changeGifPlayback(source, { playing: false, finished: true });
+        }
+      },
+      gifDelay(gifFrame?.delayMs ?? gifAnimation.firstDelayMs),
+    );
+    return () => window.clearTimeout(timeout);
+  }, [
+    busy,
+    changeGifPlayback,
+    gifAnimation,
+    gifFrame?.delayMs,
+    gifFrameIndex,
+    gifFramePending,
+    gifHidden,
+    gifPlaying,
+    gifState?.completedRepeats,
+    isCurrentGif,
+    preparing,
+    requestGifFrame,
+  ]);
 
   useLayoutEffect(() => {
     if (confirmingThumbnailCrop)
@@ -623,7 +841,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       throw new Error("截图已更新，请等待新图片加载后重试。");
   }, []);
 
-  const prepareCroppedPreview = useCallback(
+  const prepareReplacedPreview = useCallback(
     (next: ImageCapture, preview: HTMLImageElement) => {
       if (
         !mounted.current ||
@@ -636,7 +854,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         preview.naturalWidth !== next.width ||
         preview.naturalHeight !== next.height
       )
-        throw new Error("裁剪后的预览尺寸不正确。");
+        throw new Error("新预览尺寸不正确。");
       annotations.current?.prepare();
       shownImage.current = next;
       setThumbnailError("");
@@ -644,11 +862,135 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     [],
   );
 
+  async function decodeReplacedPreview(next: ImageCapture, error: string) {
+    const preview = picture.current;
+    const isCurrent = () =>
+      mounted.current && sameImageSource(currentImage.current, next);
+    try {
+      if (!preview) throw new Error(error);
+      await preview.decode().catch(() => {
+        if (isCurrent() && picture.current === preview) return preview.decode();
+      });
+      prepareReplacedPreview(next, preview);
+    } catch {
+      if (isCurrent() && !sameImageSource(shownImage.current, next))
+        setThumbnailError(error);
+    }
+    if (isCurrent()) surface.current?.focus({ preventScroll: true });
+  }
+
+  function queueGifFrame(index: number, playing = false) {
+    const source = currentImage.current;
+    if (
+      !source?.imageId ||
+      !source.gifAnimation ||
+      busy ||
+      working.current ||
+      preparing
+    )
+      return;
+    const epoch = ++gifEpoch.current;
+    changeGifPlayback(source, {
+      playing: false,
+      completedRepeats: 0,
+      finished: false,
+      error: undefined,
+    });
+    const request = () => requestGifFrame(source, index, 0, playing, epoch);
+    if (gifRequest.current) void gifRequest.current.then(request);
+    else request();
+  }
+
+  function toggleGifPlayback() {
+    const source = currentImage.current;
+    if (!source?.gifAnimation || busy || working.current || preparing) return;
+    if (gifState?.finished) {
+      queueGifFrame(0, true);
+      return;
+    }
+    ++gifEpoch.current;
+    changeGifPlayback(source, { playing: !gifPlaying, error: undefined });
+  }
+
+  function stepGif(direction: -1 | 1) {
+    if (!gifAnimation) return;
+    queueGifFrame(
+      (gifFrameIndex + direction + gifAnimation.frameCount) %
+        gifAnimation.frameCount,
+    );
+  }
+
+  function freezeGifFrame() {
+    const source = currentImage.current;
+    if (
+      !source?.imageId ||
+      !source.gifAnimation ||
+      busy ||
+      working.current ||
+      preparing
+    )
+      return;
+    const epoch = ++gifEpoch.current;
+    const index = gifFrameIndex;
+    changeGifPlayback(source, { playing: false, error: undefined });
+    void run(
+      async () => {
+        await gifRequest.current;
+        if (!isCurrentGif(source, epoch)) return;
+        pendingPinReplacement.current = source;
+        let token: number | undefined;
+        try {
+          const result = await invoke<PinTransformResult>("transform_pin", {
+            imageId: source.imageId,
+            animation: { type: "freeze", index },
+          });
+          token = result.gifFrame?.token;
+          if (!isCurrentGif(source) || !currentImage.current) return;
+          const frame = gifResultFrame(result, index);
+          const next: ImageCapture = {
+            ...currentImage.current,
+            pngBase64: frame.pngBase64,
+            gifAnimation: undefined,
+            orientation: result.orientation,
+            colorFilters: result.colorFilters,
+            layout: result.layout ?? currentImage.current.layout,
+          };
+          replacedPinSource.current = {
+            imageId: next.imageId,
+            pngBase64: next.pngBase64,
+            kind: "freeze",
+          };
+          shownImage.current = undefined;
+          setThumbnailError("");
+          flushSync(() => {
+            setGifPlayback(undefined);
+            setImage(next);
+            setSourceGeneration((previous) => previous + 1);
+          });
+          await decodeReplacedPreview(next, frozenPreviewError);
+          if (mounted.current && sameImageSource(currentImage.current, next))
+            setMessage(`已固定第 ${index + 1} 帧。`);
+        } finally {
+          await acknowledgeGifFrame(source.imageId, token);
+          if (pendingPinReplacement.current === source)
+            pendingPinReplacement.current = undefined;
+        }
+      },
+      (error) => {
+        if (isCurrentGif(source)) {
+          changeGifPlayback(source, { error });
+          void reloadPinImage.current?.();
+        }
+      },
+    );
+  }
+
   function transformPin(action: PinTransform) {
     if (
       !pinned ||
       !image ||
       preparing ||
+      gifAnimation ||
       (regionThumbnailActive && !isPinFilter(action))
     )
       return;
@@ -758,6 +1100,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         setImage((current) => current && { ...current, alwaysOnTop });
       } else {
         setPinSettingsOpen(false);
+        const source = currentImage.current;
+        if (action === "hide" && source?.gifAnimation) {
+          ++gifEpoch.current;
+          changeGifPlayback(source, { playing: false });
+        }
       }
     });
   }
@@ -1525,7 +1872,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           const loaded = currentImage.current;
           if (
             (replacedWhileLoading() ||
-              sameImageSource(loaded, pendingThumbnailCrop.current)) &&
+              sameImageSource(loaded, pendingPinReplacement.current)) &&
             (!result || result.imageId === loaded?.imageId)
           )
             return;
@@ -1536,7 +1883,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             typeof result.error !== "string" &&
             loaded &&
             loaded.imageId === result.imageId &&
-            loaded.pngBase64 === result.pngBase64
+            loaded.pngBase64 === result.pngBase64 &&
+            sameGifAnimation(loaded.gifAnimation, result.gifAnimation)
           ) {
             if (loaded.canCopySourceText !== result.canCopySourceText)
               setImage((current) =>
@@ -1547,7 +1895,23 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             return;
           }
           if (!pinned) setPreparing(true);
-          replacedPinSource.current = undefined;
+          ++gifEpoch.current;
+          setGifPlayback(undefined);
+          if (
+            loaded?.gifAnimation &&
+            result &&
+            typeof result.error !== "string" &&
+            result.imageId === loaded.imageId &&
+            !result.gifAnimation
+          ) {
+            replacedPinSource.current = {
+              imageId: result.imageId,
+              pngBase64: result.pngBase64,
+              kind: "freeze",
+            };
+            shownImage.current = undefined;
+            setSourceGeneration((previous) => previous + 1);
+          } else replacedPinSource.current = undefined;
           setColorCardError("");
           setThumbnailError("");
           setPinCrop(undefined);
@@ -1619,8 +1983,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           active &&
           current === sequence &&
           !replacedWhileLoading() &&
-          !pendingThumbnailCrop.current
+          !pendingPinReplacement.current
         ) {
+          ++gifEpoch.current;
+          setGifPlayback(undefined);
           replacedPinSource.current = undefined;
           setColorCardError("");
           setImageId(null);
@@ -1651,6 +2017,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         }
       }
     }
+    const reload = () => load();
+    reloadPinImage.current = reload;
     const unlisten = listen<string | null>(
       "pinora://preview-changed",
       (event) => void load(event?.payload ?? undefined),
@@ -1747,6 +2115,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     surface.current?.focus();
     return () => {
       active = false;
+      if (reloadPinImage.current === reload) reloadPinImage.current = undefined;
       feedbackRequests.current++;
       void unlisten.then((stop) => stop()).catch(() => {});
       void unlistenClose.then((stop) => stop()).catch(() => {});
@@ -1850,7 +2219,14 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   }
 
   function toggleThumbnail() {
-    if (!pinned || !image || preparing || inputLocked || working.current)
+    if (
+      !pinned ||
+      !image ||
+      gifAnimation ||
+      preparing ||
+      inputLocked ||
+      working.current
+    )
       return;
     resizePin({ thumbnail: !isThumbnail });
   }
@@ -1979,7 +2355,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     );
     void run(
       async () => {
-        pendingThumbnailCrop.current = source;
+        pendingPinReplacement.current = source;
         try {
           await flushAnnotations();
           if (!isCurrent()) return;
@@ -2030,31 +2406,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             setSourceGeneration((previous) => previous + 1);
             setThumbnailCropConfirmation(undefined);
           });
-          const preview = picture.current;
-          try {
-            if (!preview) throw new Error("裁剪后的预览不可用。");
-            await preview.decode().catch(() => {
-              if (
-                mounted.current &&
-                sameImageSource(currentImage.current, next) &&
-                picture.current === preview
-              )
-                return preview.decode();
-            });
-            prepareCroppedPreview(next, preview);
-          } catch {
-            if (
-              mounted.current &&
-              sameImageSource(currentImage.current, next) &&
-              !sameImageSource(shownImage.current, next)
-            )
-              setThumbnailError(croppedPreviewError);
-          }
-          if (mounted.current && sameImageSource(currentImage.current, next))
-            surface.current?.focus({ preventScroll: true });
+          await decodeReplacedPreview(next, croppedPreviewError);
         } finally {
-          if (pendingThumbnailCrop.current === source)
-            pendingThumbnailCrop.current = undefined;
+          if (pendingPinReplacement.current === source)
+            pendingPinReplacement.current = undefined;
         }
       },
       (error) => {
@@ -2070,6 +2425,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     if (
       !pinned ||
       !imageId ||
+      gifAnimation ||
       preparing ||
       inputLocked ||
       working.current ||
@@ -2150,6 +2506,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const magnifierAvailable =
     pinned &&
     !!imageId &&
+    !gifAnimation &&
     !preparing &&
     !busy &&
     !cropActive &&
@@ -2365,6 +2722,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       event.shiftKey ||
       !pinned ||
       !imageId ||
+      gifAnimation ||
       isThumbnail ||
       preparing ||
       inputLocked ||
@@ -2502,19 +2860,21 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         } as CSSProperties
       }
       aria-label={
-        colorActive
-          ? "贴图取色，按住 Alt 放大像素，点击或按 C 复制颜色，Shift 切换格式，Esc 退出"
-          : cropActive
-            ? thumbnailSelection
-              ? "区域缩略图，拖动框选，Enter 确认，Esc 取消"
-              : "裁剪贴图，拖动框选，Enter 创建新贴图，Esc 取消"
-            : pinned
-              ? regionThumbnailActive
-                ? "区域缩略贴图，拖动移动，双击或 Enter 恢复，Q 裁剪此贴图，Esc 关闭，右键打开操作栏。复制和保存使用完整贴图。"
-                : isThumbnail
-                  ? "缩略贴图，按住 Alt 放大像素，拖动移动，滚轮缩放，双击恢复贴图尺寸，Esc 关闭，右键打开操作栏"
-                  : "贴图，按住 Alt 放大像素，拖动移动，右键拖动创建区域缩略图，滚轮缩放，Shift+双击缩略显示，双击空白或 Esc 关闭，右键打开操作栏，双击标注编辑"
-              : "截图操作"
+        gifAnimation
+          ? "GIF 贴图，空格播放或暂停，1 上一帧，2 下一帧，右键打开操作栏"
+          : colorActive
+            ? "贴图取色，按住 Alt 放大像素，点击或按 C 复制颜色，Shift 切换格式，Esc 退出"
+            : cropActive
+              ? thumbnailSelection
+                ? "区域缩略图，拖动框选，Enter 确认，Esc 取消"
+                : "裁剪贴图，拖动框选，Enter 创建新贴图，Esc 取消"
+              : pinned
+                ? regionThumbnailActive
+                  ? "区域缩略贴图，拖动移动，双击或 Enter 恢复，Q 裁剪此贴图，Esc 关闭，右键打开操作栏。复制和保存使用完整贴图。"
+                  : isThumbnail
+                    ? "缩略贴图，按住 Alt 放大像素，拖动移动，滚轮缩放，双击恢复贴图尺寸，Esc 关闭，右键打开操作栏"
+                    : "贴图，按住 Alt 放大像素，拖动移动，右键拖动创建区域缩略图，滚轮缩放，Shift+双击缩略显示，双击空白或 Esc 关闭，右键打开操作栏，双击标注编辑"
+                : "截图操作"
       }
       aria-busy={inputLocked}
       inert={inputLocked}
@@ -2568,6 +2928,32 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           !!event.target.closest(editablePinControl);
         const composing =
           event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+        if (gifAnimation) {
+          if (
+            editable ||
+            composing ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.altKey ||
+            event.shiftKey ||
+            event.getModifierState("AltGraph")
+          )
+            return;
+          if (event.key === "Escape" && !working.current) {
+            event.preventDefault();
+            if (!event.repeat) close();
+          } else if (
+            event.key === "1" ||
+            event.key === "2" ||
+            (event.key === " " && !(event.target instanceof HTMLButtonElement))
+          ) {
+            event.preventDefault();
+            if (event.repeat) return;
+            if (event.key === " ") toggleGifPlayback();
+            else stepGif(event.key === "1" ? -1 : 1);
+          }
+          return;
+        }
         if (confirmingThumbnailCrop) {
           if (!composing && event.key === "Escape") {
             event.preventDefault();
@@ -2982,24 +3368,35 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 draggable={false}
                 src={`data:image/png;base64,${image.pngBase64}`}
                 alt={pinned ? "置顶图片" : "截图结果"}
+                style={gifFrame ? { visibility: "hidden" } : undefined}
                 onLoad={(event) => {
+                  const kind = replacedPinSource.current?.kind;
                   if (
-                    replacedPinSource.current?.kind === "crop" &&
+                    (kind === "crop" || kind === "freeze") &&
                     sameImageSource(image, replacedPinSource.current)
                   ) {
                     try {
-                      prepareCroppedPreview(image, event.currentTarget);
+                      prepareReplacedPreview(image, event.currentTarget);
                     } catch {
-                      setThumbnailError(croppedPreviewError);
+                      setThumbnailError(
+                        kind === "freeze"
+                          ? frozenPreviewError
+                          : croppedPreviewError,
+                      );
                     }
                   } else ready(image.imageId);
                 }}
                 onError={() => {
                   if (!sameImageSource(currentImage.current, image)) return;
                   if (sameImageSource(image, replacedPinSource.current)) {
-                    if (replacedPinSource.current?.kind === "crop") {
+                    const kind = replacedPinSource.current?.kind;
+                    if (kind === "crop" || kind === "freeze") {
                       if (!sameImageSource(image, shownImage.current))
-                        setThumbnailError(croppedPreviewError);
+                        setThumbnailError(
+                          kind === "freeze"
+                            ? frozenPreviewError
+                            : croppedPreviewError,
+                        );
                     } else setColorCardError("色卡已更新，但无法显示新预览。");
                     return;
                   }
@@ -3009,7 +3406,15 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 }}
               />
             )}
-            {image && (
+            {gifFrame && (
+              <img
+                className="pin-animation-frame"
+                src={`data:image/png;base64,${gifFrame.pngBase64}`}
+                draggable={false}
+                alt="GIF 贴图"
+              />
+            )}
+            {image && !gifAnimation && (
               <AnnotationEditor
                 key={`annotations-${image.imageId ?? "editor"}-${sourceGeneration}`}
                 ref={annotations}
@@ -3231,97 +3636,160 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               pixelRatio,
             )}
           >
-            <CaptureToolbar
-              annotationControls={
-                <div
-                  className="annotation-primary"
-                  ref={setAnnotationControls}
+            {gifAnimation && (
+              <div
+                className="image-toolbar pin-animation-toolbar"
+                role="toolbar"
+                aria-label="GIF 播放控件"
+                aria-orientation={
+                  image?.layout?.vertical ? "vertical" : "horizontal"
+                }
+                aria-busy={busy || gifFramePending}
+              >
+                <IconButton
+                  label="上一帧"
+                  title="上一帧（1）"
+                  aria-keyshortcuts="1"
+                  path="M5 5v14m14-14L8 12l11 7z"
+                  disabled={busy || preparing}
+                  onClick={() => stepGif(-1)}
                 />
-              }
-              extraControls={
-                pinned && (
-                  <>
-                    <IconButton
-                      label="贴图设置"
-                      path="M12 3v18 M3 8h18 M3 16h18 M8 5v6 M16 13v6"
-                      disabled={busy}
-                      aria-expanded={pinSettingsOpen}
-                      onClick={() => {
-                        void run(async () => {
-                          await flushAnnotations();
-                          annotations.current?.deselect();
-                          if (!pinSettingsOpen) setPreciseZoomDraft(undefined);
-                          setPinSettingsOpen((value) => !value);
-                        });
-                      }}
-                    />
-                    {canCopySourceText && (
-                      <IconButton
-                        label="复制原文"
-                        title="复制原文（Ctrl/⌘+Shift+C）"
-                        aria-keyshortcuts="Control+Shift+C Meta+Shift+C"
-                        path="M8 8h12v12H8zM4 16V4h12m-5 8h6m-6 4h4"
-                        disabled={preparing || pinModeActive}
-                        aria-disabled={toolbarBusy || preparing}
-                        onClick={copySourceText}
-                      />
-                    )}
-                    {(!isThumbnail || regionThumbnailActive) && (
-                      <IconButton
-                        label={
-                          regionThumbnailActive ? "恢复贴图尺寸" : "区域缩略图"
-                        }
-                        path={
-                          regionThumbnailActive
-                            ? "M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"
-                            : "M4 4h6m4 0h6v6m0 4v6h-6M4 10V4m0 10v6h6m-2-7h5v4H8z"
-                        }
-                        disabled={busy || !imageId || preparing}
-                        onClick={
-                          regionThumbnailActive
-                            ? toggleThumbnail
-                            : () => openCrop("thumbnail")
-                        }
-                      />
-                    )}
-                    {regionThumbnailActive && !confirmingThumbnailCrop && (
-                      <IconButton
-                        label="裁剪此贴图"
-                        title="裁剪此贴图（Q）"
-                        aria-keyshortcuts="Q"
-                        path="M6 2v16h16M2 6h16v16"
-                        disabled={busy || !imageId || preparing}
-                        onClick={openThumbnailCrop}
-                      />
-                    )}
-                  </>
-                )
-              }
-              extraOutputControls={
-                !pinned && (
-                  <IconButton
-                    {...captureActions.scroll}
-                    title="滚动截图（重新框选）"
-                    disabled={toolbarBusy || !imageId}
-                    onClick={startScrollCapture}
+                <IconButton
+                  label={gifPlaying ? "暂停播放" : "播放 GIF"}
+                  title={gifPlaying ? "暂停播放（空格）" : "播放 GIF（空格）"}
+                  aria-keyshortcuts="Space"
+                  path={gifPlaying ? "M9 5v14m6-14v14" : "M7 5l13 7-13 7z"}
+                  disabled={busy || preparing}
+                  onClick={toggleGifPlayback}
+                />
+                <IconButton
+                  label="下一帧"
+                  title="下一帧（2）"
+                  aria-keyshortcuts="2"
+                  path="M19 5v14M5 5l11 7-11 7z"
+                  disabled={busy || preparing}
+                  onClick={() => stepGif(1)}
+                />
+                <span className="pin-animation-position">
+                  {gifFrameIndex + 1} / {gifAnimation.frameCount}
+                </span>
+                <IconButton
+                  label="固定当前帧"
+                  path="M5 5h14v14H5zM9 12l2 2 4-4"
+                  disabled={busy || preparing}
+                  onClick={freezeGifFrame}
+                />
+                <IconButton
+                  label="隐藏贴图"
+                  path="M4 4l16 16M3 12s3.5-5 9-5 9 5 9 5a12 12 0 0 1-2.5 2.5M7 15a9 9 0 0 0 7 1.7"
+                  disabled={busy || preparing}
+                  onClick={() => updatePinBehavior("hide")}
+                />
+                <IconButton
+                  label="完成"
+                  className="primary"
+                  path="m5 12 4 4L19 6"
+                  disabled={busy}
+                  onClick={() => close()}
+                />
+              </div>
+            )}
+            {!gifAnimation && (
+              <CaptureToolbar
+                annotationControls={
+                  <div
+                    className="annotation-primary"
+                    ref={setAnnotationControls}
                   />
-                )
-              }
-              disabled={toolbarBusy}
-              outputDisabled={!image}
-              fullImageOutput={regionThumbnailActive}
-              availableLength={nativeToolbarLength(image?.layout)}
-              vertical={image?.layout?.vertical}
-              onOutput={(action) => ({ upload, save, pin })[action]()}
-              onQuickSave={quickSave}
-              onToggleTextTools={() => {
-                setPinSettingsOpen(false);
-                setTextToolsOpen((open) => !open);
-              }}
-              textToolsOpen={textToolsOpen}
-              textToolsPending={textOpening?.imageId === imageId}
-              onComplete={() => close()}
-            />
+                }
+                extraControls={
+                  pinned && (
+                    <>
+                      <IconButton
+                        label="贴图设置"
+                        path="M12 3v18 M3 8h18 M3 16h18 M8 5v6 M16 13v6"
+                        disabled={busy}
+                        aria-expanded={pinSettingsOpen}
+                        onClick={() => {
+                          void run(async () => {
+                            await flushAnnotations();
+                            annotations.current?.deselect();
+                            if (!pinSettingsOpen)
+                              setPreciseZoomDraft(undefined);
+                            setPinSettingsOpen((value) => !value);
+                          });
+                        }}
+                      />
+                      {canCopySourceText && (
+                        <IconButton
+                          label="复制原文"
+                          title="复制原文（Ctrl/⌘+Shift+C）"
+                          aria-keyshortcuts="Control+Shift+C Meta+Shift+C"
+                          path="M8 8h12v12H8zM4 16V4h12m-5 8h6m-6 4h4"
+                          disabled={preparing || pinModeActive}
+                          aria-disabled={toolbarBusy || preparing}
+                          onClick={copySourceText}
+                        />
+                      )}
+                      {(!isThumbnail || regionThumbnailActive) && (
+                        <IconButton
+                          label={
+                            regionThumbnailActive
+                              ? "恢复贴图尺寸"
+                              : "区域缩略图"
+                          }
+                          path={
+                            regionThumbnailActive
+                              ? "M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"
+                              : "M4 4h6m4 0h6v6m0 4v6h-6M4 10V4m0 10v6h6m-2-7h5v4H8z"
+                          }
+                          disabled={busy || !imageId || preparing}
+                          onClick={
+                            regionThumbnailActive
+                              ? toggleThumbnail
+                              : () => openCrop("thumbnail")
+                          }
+                        />
+                      )}
+                      {regionThumbnailActive && !confirmingThumbnailCrop && (
+                        <IconButton
+                          label="裁剪此贴图"
+                          title="裁剪此贴图（Q）"
+                          aria-keyshortcuts="Q"
+                          path="M6 2v16h16M2 6h16v16"
+                          disabled={busy || !imageId || preparing}
+                          onClick={openThumbnailCrop}
+                        />
+                      )}
+                    </>
+                  )
+                }
+                extraOutputControls={
+                  !pinned && (
+                    <IconButton
+                      {...captureActions.scroll}
+                      title="滚动截图（重新框选）"
+                      disabled={toolbarBusy || !imageId}
+                      onClick={startScrollCapture}
+                    />
+                  )
+                }
+                disabled={toolbarBusy}
+                outputDisabled={!image}
+                fullImageOutput={regionThumbnailActive}
+                availableLength={nativeToolbarLength(image?.layout)}
+                vertical={image?.layout?.vertical}
+                onOutput={(action) => ({ upload, save, pin })[action]()}
+                onQuickSave={quickSave}
+                onToggleTextTools={() => {
+                  setPinSettingsOpen(false);
+                  setTextToolsOpen((open) => !open);
+                }}
+                textToolsOpen={textToolsOpen}
+                textToolsPending={textOpening?.imageId === imageId}
+                onComplete={() => close()}
+              />
+            )}
           </div>
           <div
             className="image-options"
@@ -3841,6 +4309,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       {pinned && thumbnailError && (
         <div className="pin-thumbnail-feedback" role="alert">
           {thumbnailError}
+        </div>
+      )}
+      {gifState?.error && (
+        <div className="pin-thumbnail-feedback" role="alert">
+          {gifState.error}
         </div>
       )}
     </div>
