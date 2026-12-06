@@ -1,4 +1,6 @@
 export type ColorCardRgb = readonly [number, number, number];
+export const colorFormats = ["hex", "rgb", "hsv", "hsi"] as const;
+export type ColorFormat = (typeof colorFormats)[number];
 
 export function colorCardHex(rgb: ColorCardRgb) {
   return `#${rgb
@@ -26,14 +28,24 @@ function roundTenth(value: number) {
 
 function formatColorModel(hue: number, saturation: number, level: number) {
   const degrees = roundTenth(hue < 0 ? hue + 360 : hue) % 360;
-  return `${degrees}° · ${roundTenth(saturation * 100)}% · ${roundTenth(level * 100)}%`;
+  return [
+    `${degrees}°`,
+    `${roundTenth(saturation * 100)}%`,
+    `${roundTenth(level * 100)}%`,
+  ];
 }
 
-export function colorCardReadouts(rgb: ColorCardRgb) {
-  const [red, green, blue] = rgb;
+function colorModelComponents(rgb: ColorCardRgb, format: "hsv" | "hsi") {
   const maximum = Math.max(...rgb);
   const minimum = Math.min(...rgb);
   const chroma = maximum - minimum;
+  if (format === "hsv")
+    return formatColorModel(
+      hsvHue(rgb, maximum, chroma),
+      maximum === 0 ? 0 : chroma / maximum,
+      maximum / 255,
+    );
+  const [red, green, blue] = rgb;
   const sum = red + green + blue;
   const hsiHue =
     chroma === 0
@@ -41,18 +53,23 @@ export function colorCardReadouts(rgb: ColorCardRgb) {
       : (Math.atan2(Math.sqrt(3) * (green - blue), 2 * red - green - blue) *
           180) /
         Math.PI;
+  return formatColorModel(
+    hsiHue,
+    sum === 0 ? 0 : (sum - 3 * minimum) / sum,
+    sum / (3 * 255),
+  );
+}
 
+export function formatSampledColor(rgb: ColorCardRgb, format: ColorFormat) {
+  if (format === "hex") return colorCardHex(rgb);
+  if (format === "rgb") return `rgb(${rgb.join(", ")})`;
+  return `${format}(${colorModelComponents(rgb, format).join(", ")})`;
+}
+
+export function colorCardReadouts(rgb: ColorCardRgb) {
   return {
-    rgb: `rgb(${red}, ${green}, ${blue})`,
-    hsv: formatColorModel(
-      hsvHue(rgb, maximum, chroma),
-      maximum === 0 ? 0 : chroma / maximum,
-      maximum / 255,
-    ),
-    hsi: formatColorModel(
-      hsiHue,
-      sum === 0 ? 0 : (sum - 3 * minimum) / sum,
-      sum / (3 * 255),
-    ),
+    rgb: formatSampledColor(rgb, "rgb"),
+    hsv: colorModelComponents(rgb, "hsv").join(" · "),
+    hsi: colorModelComponents(rgb, "hsi").join(" · "),
   };
 }

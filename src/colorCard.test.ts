@@ -1,9 +1,24 @@
 import { expect, it } from "vitest";
-import { colorCardHex, colorCardReadouts } from "./colorCard";
+import {
+  colorCardHex,
+  colorCardReadouts,
+  formatSampledColor,
+} from "./colorCard";
 
 it("formats the exact source RGB bytes and a padded uppercase HEX value", () => {
   expect(colorCardReadouts([0, 10, 255]).rgb).toBe("rgb(0, 10, 255)");
   expect(colorCardHex([0, 10, 255])).toBe("#000AFF");
+});
+
+it.each([
+  [[0, 10, 255], "hex", "#000AFF"],
+  [[0, 10, 255], "rgb", "rgb(0, 10, 255)"],
+  [[17, 12, 252], "hsv", "hsv(241.3°, 95.2%, 98.8%)"],
+  [[84, 107, 49], "hsi", "hsi(83.2°, 38.8%, 31.4%)"],
+  [[255, 0, 1], "hsv", "hsv(359.8°, 100%, 100%)"],
+  [[0, 0, 0], "hsi", "hsi(0°, 0%, 0%)"],
+] as const)("formats copied %j as %s", (rgb, format, expected) => {
+  expect(formatSampledColor(rgb, format)).toBe(expected);
 });
 
 it.each([

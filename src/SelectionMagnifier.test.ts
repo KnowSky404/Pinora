@@ -126,6 +126,52 @@ it("reports the sampled native desktop position across physical and Retina coord
   expect(await check(128, 112, false)).toEqual(["X -289.5 pt", "Y -83.5 pt"]);
 });
 
+it.each([
+  ["hsv", "hsv(210°, 79.1%, 33.7%)"],
+  ["hsi", "hsi(210°, 65.4%, 20.4%)"],
+] as const)(
+  "reserves narrow %s readout and feedback space and keeps the RGB swatch",
+  async (format, value) => {
+    paint.getImageData.mockReturnValueOnce({
+      data: Uint8ClampedArray.of(18, 52, 86, 255),
+    });
+    await act(async () =>
+      root.render(
+        createElement(SelectionMagnifier, {
+          desktop,
+          image: {
+            bounds: { x: -300, y: -100, width: 100, height: 160 },
+            image,
+          },
+          point: { x: -280, y: -90 },
+          gridSize: 9,
+          marker: "outline",
+          gridLines: false,
+          displayScale: 1,
+          displaySize: magnifierDisplaySizes[0],
+          format,
+          copyFeedback: `已复制 ${value}`,
+          copyFeedbackFormat: format,
+        }),
+      ),
+    );
+    const panel = container.querySelector<HTMLDivElement>(
+      ".selection-magnifier",
+    )!;
+    expect(panel.querySelector(".selection-magnifier-color")?.textContent).toBe(
+      value,
+    );
+    expect(
+      panel.querySelector<HTMLElement>(".selection-magnifier-swatch")?.style
+        .backgroundColor,
+    ).toBe("rgb(18, 52, 86)");
+    expect(
+      panel.querySelector(".selection-magnifier-feedback")?.textContent,
+    ).toBe(`已复制 ${value}`);
+    expect(panel.style.getPropertyValue("--magnifier-tile-size")).toBe("54px");
+  },
+);
+
 it("sizes custom cells without resampling and keeps copy feedback independent of usage tips", async () => {
   const props = {
     desktop,

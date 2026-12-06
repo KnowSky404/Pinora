@@ -1,5 +1,13 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import {
+  formatSampledColor as formatColor,
+  type ColorCardRgb,
+  type ColorFormat,
+} from "./colorCard";
 import type { DesktopRect, Point } from "./SelectionOverlay";
+
+export { formatColor };
+export type { ColorFormat };
 
 export const magnifierGridSizes = [5, 9, 15] as const;
 export const defaultMagnifierGridSize = 9;
@@ -28,8 +36,7 @@ export const magnifierMarkers = [
 ] as const;
 export type MagnifierMarker = (typeof magnifierMarkers)[number][0];
 
-export type PixelColor = [number, number, number];
-export type ColorFormat = "hex" | "rgb";
+export type PixelColor = ColorCardRgb;
 export type FrozenImage = { bounds: DesktopRect; image: HTMLImageElement };
 
 function sourcePixel({ bounds, image }: FrozenImage, point: Point) {
@@ -52,18 +59,6 @@ export function moveFrozenProbe(
     x: bounds.x + ((nextX + 0.5) / image.naturalWidth) * bounds.width,
     y: bounds.y + ((nextY + 0.5) / image.naturalHeight) * bounds.height,
   };
-}
-
-export function formatColor(
-  [red, green, blue]: PixelColor,
-  format: ColorFormat,
-) {
-  return format === "hex"
-    ? `#${[red, green, blue]
-        .map((value) => value.toString(16).padStart(2, "0"))
-        .join("")
-        .toUpperCase()}`
-    : `rgb(${red}, ${green}, ${blue})`;
 }
 
 export function readFrozenPixel(
@@ -120,6 +115,7 @@ export function SelectionMagnifier({
   physicalPixels = false,
   displayScale,
   copyFeedback,
+  copyFeedbackFormat,
 }: {
   image: FrozenImage;
   desktop: DesktopRect;
@@ -134,6 +130,7 @@ export function SelectionMagnifier({
   physicalPixels?: boolean;
   displayScale: number;
   copyFeedback: string;
+  copyFeedbackFormat?: ColorFormat;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const description = useRef<HTMLSpanElement>(null);
@@ -164,13 +161,36 @@ export function SelectionMagnifier({
     ].map((value) =>
       physicalPixels ? Math.floor(value) : Number(value.toFixed(2)),
     );
-  const rgbTextSpace =
-    format === "rgb" && panelWidth < 164 ? (panelWidth < 90 ? 30 : 15) : 0;
+  const colorTextSpace =
+    format === "hsv" || format === "hsi"
+      ? panelWidth < 90
+        ? 42
+        : panelWidth < 123
+          ? 28
+          : 14
+      : format === "rgb" && panelWidth < 164
+        ? panelWidth < 90
+          ? 30
+          : 15
+        : 0;
+  const copiedHue =
+    copyFeedbackFormat === "hsv" || copyFeedbackFormat === "hsi";
+  const feedbackTextSpace = copiedHue
+    ? panelWidth < 90
+      ? 42
+      : panelWidth < 140
+        ? 28
+        : constrained
+          ? 14
+          : 0
+    : copyFeedback && panelWidth < 140
+      ? 14
+      : 0;
   const textSpace =
     (constrained ? constrainedTextSpace : panelTextSpace) +
-    rgbTextSpace +
+    colorTextSpace +
     (showTips && panelWidth < 140 ? 14 : 0) +
-    (copyFeedback && panelWidth < 140 ? 14 : 0) +
+    feedbackTextSpace +
     (coordinates ? (panelWidth < 92 ? 45 : 31) : 0);
   const availableTile = Math.max(
     0,
@@ -261,7 +281,7 @@ export function SelectionMagnifier({
             (showTips && (
               <>
                 <div>Alt+方向键逐像素</div>
-                <div>H 切换格式 · C 复制</div>
+                <div>H HEX/RGB · C 复制</div>
               </>
             ))}
         </div>

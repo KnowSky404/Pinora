@@ -1381,6 +1381,74 @@ it("uses frozen source pixels for the magnifier and exact geometry inputs", asyn
     expect(
       container.querySelector(".selection-magnifier-feedback")?.textContent,
     ).toBe("已复制 rgb(18, 52, 86)");
+    const format = controls.querySelector<HTMLSelectElement>(
+      '[aria-label="放大镜颜色格式"]',
+    )!;
+    expect([...format.options].map((option) => option.textContent)).toEqual([
+      "HEX",
+      "RGB",
+      "HSV",
+      "HSI",
+    ]);
+    const readout = () =>
+      container.querySelector(".selection-magnifier-color")?.textContent;
+    const copies = () =>
+      native.invoke.mock.calls.filter(
+        ([command]) => command === "selection_copy_color",
+      ).length;
+    const chooseFormat = (value: string) =>
+      act(async () => {
+        format.focus();
+        format.value = value;
+        format.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    await chooseFormat("hsv");
+    expect(readout()).toBe("hsv(210°, 79.1%, 33.7%)");
+    const copiesBefore = copies();
+    const samplesBefore = getImageData.mock.calls.length;
+    await key("c", false, format);
+    await key("h", false, format);
+    await key("ArrowRight", true, format);
+    await act(async () =>
+      format.dispatchEvent(
+        new KeyboardEvent("keyup", {
+          key: "ArrowRight",
+          altKey: true,
+          bubbles: true,
+        }),
+      ),
+    );
+    expect(format.value).toBe("hsv");
+    expect(copies()).toBe(copiesBefore);
+    expect(getImageData).toHaveBeenCalledTimes(samplesBefore);
+    const copy = controls.querySelector<HTMLButtonElement>(
+      'button[aria-keyshortcuts="C"]',
+    )!;
+    await act(async () => {
+      copy.focus();
+      copy.click();
+    });
+    expect(document.activeElement).toBe(copy);
+    expect(native.invoke).toHaveBeenCalledWith("selection_copy_color", {
+      sessionId: 23,
+      rgb: [18, 52, 86],
+      format: "hsv",
+    });
+    await chooseFormat("hsi");
+    expect(readout()).toBe("hsi(210°, 65.4%, 20.4%)");
+    surface.focus();
+    await key("c");
+    expect(native.invoke).toHaveBeenCalledWith("selection_copy_color", {
+      sessionId: 23,
+      rgb: [18, 52, 86],
+      format: "hsi",
+    });
+    expect(
+      container.querySelector(".selection-magnifier-feedback")?.textContent,
+    ).toBe("已复制 hsi(210°, 65.4%, 20.4%)");
+    await key("h");
+    expect(format.value).toBe("hex");
+    expect(readout()).toBe("#123456");
     await key("m");
     expect(container.querySelector('[aria-label="像素放大镜"]')).toBeNull();
     expect(container.querySelector(".selection-magnifier-controls")).toBeNull();
