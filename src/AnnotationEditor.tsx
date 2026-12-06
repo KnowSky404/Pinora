@@ -63,6 +63,7 @@ export type AnnotationHandle = {
   flush: () => Promise<void>;
   history: () => AnnotationHistory;
   prepare: () => void;
+  pixelSource: () => HTMLCanvasElement | HTMLImageElement | undefined;
   deselect: (restoreDefault?: boolean) => void;
   activateOption: (option: CaptureAnnotationOption) => Promise<void>;
   activate: (tool: AnnotationTool | "shape") => Promise<void>;
@@ -722,6 +723,19 @@ export const AnnotationEditor = forwardRef<
     activate,
     activateOption: chooseSubtool,
     history: () => historyRef.current,
+    pixelSource: () => {
+      if (gesture.current || textEditRef.current || polyline.current) return;
+      const target = canvas.current;
+      if (target && !target.hidden && target.dataset.painted === "true")
+        return target;
+      const original = source.current;
+      if (
+        original?.complete &&
+        original.naturalWidth === image.width &&
+        original.naturalHeight === image.height
+      )
+        return original;
+    },
     prepare: () => {
       if (
         currentAnnotations(historyRef.current).length > 0 ||

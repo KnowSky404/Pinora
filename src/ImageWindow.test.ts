@@ -1322,6 +1322,184 @@ async function openPinColor(bounds: DOMRect) {
   return container.querySelector<HTMLDivElement>(".pin-color-overlay")!;
 }
 
+async function pinMagnifierKey(
+  target: Element,
+  key: string,
+  options: KeyboardEventInit = {},
+  type = "keydown",
+) {
+  const event = new KeyboardEvent(type, {
+    key,
+    bubbles: true,
+    cancelable: true,
+    ...options,
+  });
+  await act(async () => {
+    target.dispatchEvent(event);
+  });
+  return event;
+}
+
+function pinMagnifierPointer(
+  target: Element,
+  type: string,
+  clientX: number,
+  clientY: number,
+  options: PointerEventInit = {},
+) {
+  return act(async () => {
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        clientX,
+        clientY,
+        bubbles: true,
+        ...options,
+      }),
+    );
+  });
+}
+
+function pinMagnifierCanvas() {
+  return container.querySelector<HTMLCanvasElement>(
+    ".pin-color-magnifier canvas",
+  );
+}
+
+it("holds Alt on a focused pin and uses the lens pixel for Option-C without changing picture copy", async () => {
+  const drawImage = mockAnnotationCanvas();
+  let completeColorCopy!: (value: string) => void;
+  native.invoke.mockImplementation(
+    async (command: string, args?: { colorSample?: unknown }) => {
+      if (command === "image_init")
+        return {
+          ...image,
+          orientation: { quarterTurns: 1, mirrored: true },
+          colorFilters: { inverted: true },
+        };
+      if (command === "copy_preview" && args?.colorSample)
+        return new Promise<string>((resolve) => {
+          completeColorCopy = resolve;
+        });
+    },
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const picture = container.querySelector("img")!;
+  Object.defineProperty(picture, "complete", { value: true });
+  vi.spyOn(picture, "getBoundingClientRect").mockReturnValue({
+    left: 300,
+    top: 50,
+    width: 300,
+    height: 420,
+  } as DOMRect);
+  await act(async () => picture.dispatchEvent(new Event("load")));
+  const pin = container.querySelector(".image-window")!;
+  const surface = container.querySelector(".image-surface")!;
+  native.invoke.mockClear();
+  await pinMagnifierPointer(surface, "pointerdown", 450.6, 250.6, {
+    buttons: 1,
+  });
+  await pinMagnifierPointer(surface, "pointerup", 450.6, 250.6);
+  const alt = await pinMagnifierKey(pin, "Alt", {
+    code: "AltLeft",
+    altKey: true,
+  });
+  expect(alt.defaultPrevented).toBe(true);
+  expect(pinMagnifierCanvas()?.width).toBe(9);
+  expect(pinMagnifierCanvas()?.style.filter).toBe("invert(1)");
+  expect(drawImage).toHaveBeenCalledWith(
+    picture,
+    100,
+    45,
+    9,
+    9,
+    -4.5,
+    -4.5,
+    9,
+    9,
+  );
+  expect(native.invoke).not.toHaveBeenCalled();
+
+  await pinMagnifierKey(pin, "ç", { code: "KeyC", altKey: true });
+  expect(native.invoke).toHaveBeenCalledExactlyOnceWith("copy_preview", {
+    imageId: "1",
+    colorSample: { x: 50, y: 95, format: "hex" },
+  });
+  expect(pinMagnifierCanvas()).toBeNull();
+  await pinMagnifierKey(pin, "ç", {
+    code: "KeyC",
+    altKey: true,
+    repeat: true,
+  });
+  await pinMagnifierKey(pin, "Alt", { code: "AltLeft" }, "keyup");
+  await act(async () => completeColorCopy("#A1B2C3"));
+  expect(pinMagnifierCanvas()).toBeNull();
+  expect(
+    container.querySelector(".pin-color-magnifier-feedback")?.textContent,
+  ).toContain("#A1B2C3");
+  await pinMagnifierKey(pin, "c", { code: "KeyC", ctrlKey: true });
+  await pinMagnifierKey(pin, "c", { code: "KeyC", metaKey: true });
+  expect(native.invoke.mock.calls.slice(1)).toEqual([
+    ["copy_preview", { imageId: "1" }],
+    ["copy_preview", { imageId: "1" }],
+  ]);
+});
+
+it("keeps the transient lens out of gutters, drags and inactive pins after wheel zoom", async () => {
+  mockAnnotationCanvas();
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") return image;
+    if (command === "image_zoom") return 150;
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const picture = container.querySelector("img")!;
+  Object.defineProperty(picture, "complete", { value: true });
+  vi.spyOn(picture, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 200,
+    height: 150,
+  } as DOMRect);
+  await act(async () => picture.dispatchEvent(new Event("load")));
+  const pin = container.querySelector(".image-window")!;
+  const surface = container.querySelector(".image-surface")!;
+  await act(async () => {
+    surface.dispatchEvent(
+      new WheelEvent("wheel", { deltaY: -30, bubbles: true, cancelable: true }),
+    );
+  });
+  await flushFrame();
+  expect(native.invoke).toHaveBeenCalledWith("image_zoom", {
+    factor: expect.any(Number),
+  });
+  native.invoke.mockClear();
+  const altDown = () => pinMagnifierKey(pin, "Alt", { altKey: true });
+  await pinMagnifierPointer(surface, "pointermove", 15, 75);
+  await altDown();
+  expect(pinMagnifierCanvas()).not.toBeNull();
+  await pinMagnifierPointer(surface, "pointermove", 15, 11, { altKey: true });
+  expect(pinMagnifierCanvas()).toBeNull();
+  await pinMagnifierKey(pin, "c", { code: "KeyC", altKey: true });
+  expect(native.invoke).not.toHaveBeenCalled();
+  await pinMagnifierPointer(surface, "pointermove", 2, 25, { altKey: true });
+  expect(pinMagnifierCanvas()).not.toBeNull();
+  await act(async () => window.dispatchEvent(new FocusEvent("blur")));
+  expect(pinMagnifierCanvas()).toBeNull();
+  await pinMagnifierPointer(surface, "pointermove", 2, 25);
+  await altDown();
+  expect(pinMagnifierCanvas()).not.toBeNull();
+  await pinMagnifierPointer(surface, "pointerdown", 2, 25, {
+    altKey: true,
+    buttons: 1,
+  });
+  expect(pinMagnifierCanvas()).toBeNull();
+  await altDown();
+  expect(pinMagnifierCanvas()).toBeNull();
+});
+
 it("samples actual oriented pixels on click or C and leaves hover and gutters free of IPC", async () => {
   native.invoke.mockImplementation(
     async (command: string, args?: { colorSample?: { format: string } }) => {
@@ -1509,7 +1687,7 @@ it("samples exact integer pixel edges at the native 1:1 display size", async () 
 });
 
 it("flushes edited annotations only for a color copy and keeps the sampled pixel ready to retry", async () => {
-  mockAnnotationCanvas();
+  const drawImage = mockAnnotationCanvas();
   const annotation = {
     tool: "rectangle",
     start: { x: 20, y: 10 },
@@ -1555,11 +1733,23 @@ it("flushes edited annotations only for a color copy and keeps the sampled pixel
     );
   expect(outputCalls()).toHaveLength(0);
 
-  await act(async () =>
-    overlay.dispatchEvent(
-      new MouseEvent("click", { clientX: 40.5, clientY: 25.5, bubbles: true }),
-    ),
+  await pinMagnifierKey(overlay, "Alt", { code: "AltRight", altKey: true });
+  expect(pinMagnifierCanvas()?.width).toBe(9);
+  expect(drawImage).toHaveBeenCalledWith(
+    canvas,
+    36,
+    21,
+    9,
+    9,
+    -4.5,
+    -4.5,
+    9,
+    9,
   );
+  expect(outputCalls()).toHaveLength(0);
+  await pinMagnifierKey(overlay, "ç", { code: "KeyC", altKey: true });
+  await pinMagnifierKey(overlay, "Alt", { code: "AltRight" }, "keyup");
+  expect(pinMagnifierCanvas()).toBeNull();
   const request = {
     imageId: "1",
     colorSample: { x: 40, y: 25, format: "hex" },
@@ -2770,12 +2960,14 @@ it.each(["1", "3"])(
 );
 
 function mockAnnotationCanvas() {
+  const drawImage = vi.fn();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
     function (this: HTMLCanvasElement) {
       return {
         canvas: this,
         clearRect: vi.fn(),
-        drawImage: vi.fn(),
+        drawImage,
+        setTransform: vi.fn(),
         save: vi.fn(),
         restore: vi.fn(),
         strokeRect: vi.fn(),
@@ -2794,6 +2986,7 @@ function mockAnnotationCanvas() {
     });
     this.dispatchEvent(new ProgressEvent("load"));
   });
+  return drawImage;
 }
 async function drawRectangle() {
   const original = container.querySelector("img")!;
