@@ -80,7 +80,10 @@ export interface PinBorder extends SelectionBorder {
 export type PinGroupRequest =
   | { action: "list" }
   | { action: "create"; title: string }
-  | { action: "switch"; id: number };
+  | { action: "switch"; id: number }
+  | { action: "rename"; id: number; title: string }
+  | { action: "reorder"; ids: number[] }
+  | { action: "delete"; id: number };
 
 export interface PinGroups {
   currentId: number;

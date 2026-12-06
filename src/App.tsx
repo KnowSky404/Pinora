@@ -232,6 +232,13 @@ function MagnifierSettings({
   );
 }
 
+function pinGroupTitle(value: string) {
+  const title = value.trim();
+  return title.length > 0 && title.length <= MAX_PIN_GROUP_TITLE_LENGTH
+    ? title
+    : undefined;
+}
+
 function PinGroupControls({
   busy,
   hidden,
@@ -245,9 +252,19 @@ function PinGroupControls({
   const [loading, setLoading] = useState(true);
   const [title, setTitle] = useState("");
   const [error, setError] = useState("");
-  const groupTitle = title.trim();
-  const validTitle =
-    groupTitle.length > 0 && groupTitle.length <= MAX_PIN_GROUP_TITLE_LENGTH;
+  const [managedGroupId, setManagedGroupId] = useState<number>();
+  const [renameDraft, setRenameDraft] = useState<string>();
+  const groupTitle = pinGroupTitle(title);
+  const managedIndex =
+    groups?.groups.findIndex(({ id }) => id === managedGroupId) ?? -1;
+  const managedGroup = groups?.groups[managedIndex];
+  const renameValue = renameDraft ?? managedGroup?.title ?? "";
+  const renamedTitle = pinGroupTitle(renameValue);
+  const canRename = renamedTitle && renamedTitle !== managedGroup?.title;
+  const canDelete =
+    managedGroup &&
+    managedGroup.id !== 0 &&
+    managedGroup.id !== groups?.currentId;
 
   useEffect(() => {
     let active = true;
@@ -267,6 +284,12 @@ function PinGroupControls({
     };
   }, []);
 
+  function selectManagedGroup(id?: number) {
+    setManagedGroupId(id);
+    setRenameDraft(undefined);
+    setError("");
+  }
+
   function requestGroups(request: PinGroupRequest) {
     if (busy || loading) return;
     void run(async () => {
@@ -279,12 +302,31 @@ function PinGroupControls({
         }
         setGroups(result);
         if (request.action === "create") setTitle("");
+        if (request.action === "rename") setRenameDraft(undefined);
+        if (request.action === "delete") selectManagedGroup(result.currentId);
       } catch (cause) {
         setError(String(cause));
       }
     });
   }
 
+  function moveManagedGroup(direction: -1 | 1) {
+    if (!groups || managedIndex < 0) return;
+    const destination = managedIndex + direction;
+    if (destination < 0 || destination >= groups.groups.length) return;
+    const ids = groups.groups.map(({ id }) => id);
+    [ids[managedIndex], ids[destination]] = [
+      ids[destination],
+      ids[managedIndex],
+    ];
+    requestGroups({ action: "reorder", ids });
+  }
+
+  const failure = error && (
+    <p className="error" role="alert">
+      {error}
+    </p>
+  );
   return (
     <section
       aria-labelledby="pin-groups-heading"
@@ -292,11 +334,7 @@ function PinGroupControls({
       aria-busy={busy || loading}
     >
       <h2 id="pin-groups-heading">贴图分组</h2>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+      {!managedGroup && failure}
       {groups ? (
         <>
           <div className="toolbar" role="group" aria-label="切换贴图分组">
@@ -321,7 +359,7 @@ function PinGroupControls({
             style={{ marginTop: 12 }}
             onSubmit={(event) => {
               event.preventDefault();
-              if (validTitle)
+              if (groupTitle)
                 requestGroups({ action: "create", title: groupTitle });
             }}
           >
@@ -334,8 +372,16 @@ function PinGroupControls({
                 onChange={(event) => setTitle(event.currentTarget.value)}
               />
             </label>
-            <button type="submit" disabled={busy || !validTitle}>
+            <button type="submit" disabled={busy || !groupTitle}>
               创建分组
+            </button>
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              disabled={busy}
+              onClick={() => selectManagedGroup(groups.currentId)}
+            >
+              管理分组
             </button>
           </form>
         </>
@@ -349,6 +395,96 @@ function PinGroupControls({
         >
           重新读取分组
         </button>
+      )}
+      {groups && managedGroup && !hidden && (
+        <ServiceDialog
+          title="管理分组"
+          locked={busy}
+          onDismiss={() => selectManagedGroup()}
+        >
+          {failure}
+          <div className="service-fields">
+            <label>
+              要管理的分组
+              <select
+                value={managedGroup.id}
+                disabled={busy}
+                onChange={(event) =>
+                  selectManagedGroup(Number(event.currentTarget.value))
+                }
+              >
+                {groups.groups.map(({ id, title }) => (
+                  <option key={id} value={id}>
+                    {title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <form
+              className="toolbar"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (canRename)
+                  requestGroups({
+                    action: "rename",
+                    id: managedGroup.id,
+                    title: renamedTitle,
+                  });
+              }}
+            >
+              <label>
+                分组名称
+                <input
+                  value={renameValue}
+                  maxLength={MAX_PIN_GROUP_TITLE_LENGTH}
+                  readOnly={busy}
+                  onChange={(event) =>
+                    setRenameDraft(event.currentTarget.value)
+                  }
+                />
+              </label>
+              <button type="submit" disabled={busy || !canRename}>
+                保存分组名称
+              </button>
+            </form>
+            <div className="toolbar">
+              <button
+                type="button"
+                disabled={busy || managedIndex === 0}
+                onClick={() => moveManagedGroup(-1)}
+              >
+                上移分组
+              </button>
+              <button
+                type="button"
+                disabled={busy || managedIndex === groups.groups.length - 1}
+                onClick={() => moveManagedGroup(1)}
+              >
+                下移分组
+              </button>
+              <button
+                type="button"
+                disabled={busy || !canDelete}
+                onClick={() => {
+                  if (canDelete)
+                    requestGroups({ action: "delete", id: managedGroup.id });
+                }}
+              >
+                删除分组
+              </button>
+            </div>
+            <p className="hint">可删除其他空分组。默认分组和当前分组保留。</p>
+          </div>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => selectManagedGroup()}
+            >
+              关闭分组管理
+            </button>
+          </div>
+        </ServiceDialog>
       )}
     </section>
   );
