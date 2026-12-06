@@ -73,6 +73,37 @@ body:has(.image-window) {
   inset: 0;
   pointer-events: none;
 }
+.pin-crop-overlay {
+  position: absolute;
+  z-index: 1;
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.pin-crop-overlay:focus-visible {
+  outline: 1px solid var(--toolbar-accent);
+  outline-offset: -1px;
+}
+.pin-crop-frame {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+.pin-crop-selection {
+  position: absolute;
+  box-shadow:
+    inset 0 0 0 1px #fff,
+    0 0 0 1px #20382f,
+    0 0 0 100vmax rgb(12 22 18 / 45%);
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .pin-crop-selection {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+}
 button.pin-thumbnail-restore {
   --pin-restore-size: 28px;
   position: absolute;
@@ -341,6 +372,7 @@ button.pin-thumbnail-restore:focus-visible {
 }
 .annotation-controls,
 .pin-settings,
+.pin-crop-controls,
 .image-feedback.has-feedback {
   width: 100%;
   min-width: 0;
@@ -355,8 +387,40 @@ button.pin-thumbnail-restore:focus-visible {
   pointer-events: auto;
 }
 .annotation-controls,
-.pin-settings {
+.pin-settings,
+.pin-crop-controls {
   box-shadow: var(--toolbar-shadow);
+}
+.pin-crop-controls,
+.pin-crop-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+.pin-crop-controls {
+  min-height: 0;
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.pin-crop-actions > button {
+  max-width: 100%;
+  min-height: 26px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  scroll-margin: 4px;
+}
+.pin-crop-actions > button:focus-visible {
+  outline-width: 2px;
+  outline-offset: -2px;
+}
+.pin-crop-actions > button.primary:focus-visible {
+  outline-color: #fff;
 }
 .annotation-controls {
   position: relative;
@@ -436,17 +500,18 @@ button.pin-thumbnail-restore:focus-visible {
 .annotation-controls .annotation-tools button {
   width: 24px;
 }
-.image-options :is(.annotation-settings-host, .pin-settings) {
+.image-options
+  :is(.annotation-settings-host, .pin-settings, .pin-crop-controls) {
   width: max-content;
   max-width: 100%;
   align-self: center;
 }
 .image-options[data-orientation="vertical"]
-  :is(.annotation-settings-host, .pin-settings) {
+  :is(.annotation-settings-host, .pin-settings, .pin-crop-controls) {
   align-self: flex-start;
 }
 .image-options[data-orientation="vertical"][data-placement="left"]
-  :is(.annotation-settings-host, .pin-settings) {
+  :is(.annotation-settings-host, .pin-settings, .pin-crop-controls) {
   align-self: flex-end;
 }
 .image-options[data-orientation="vertical"]

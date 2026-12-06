@@ -1315,6 +1315,239 @@ function thumbnailRestoreButton() {
   return container.querySelector<HTMLButtonElement>(".pin-thumbnail-restore");
 }
 
+async function openPinCrop(bounds: DOMRect) {
+  await act(async () => button("裁剪区域").click());
+  const overlay = container.querySelector<HTMLDivElement>(".pin-crop-overlay")!;
+  vi.spyOn(overlay, "getBoundingClientRect").mockReturnValue(bounds);
+  return overlay;
+}
+
+function cropPointer(overlay: HTMLElement, type: string, x: number, y: number) {
+  overlay.dispatchEvent(
+    new PointerEvent(type, {
+      button: 0,
+      clientX: x,
+      clientY: y,
+      pointerId: 1,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+}
+
+async function pickPinCrop(
+  overlay: HTMLElement,
+  x: number,
+  y: number,
+  endX: number,
+  endY: number,
+) {
+  await act(async () => {
+    cropPointer(overlay, "pointerdown", x, y);
+    cropPointer(overlay, "pointermove", endX, endY);
+    cropPointer(overlay, "pointerup", endX, endY);
+  });
+}
+
+it("rounds out an unletterboxed crop, flushes edits only on confirmation and keeps the source pin", async () => {
+  mockAnnotationCanvas();
+  const annotation = {
+    tool: "rectangle",
+    start: { x: 20, y: 10 },
+    end: { x: 60, y: 40 },
+    color: "#ed3434",
+    lineWidth: 3,
+    fontFamily: "Arial",
+    fontSize: 24,
+    text: "",
+    blockSize: 12,
+  };
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return { ...image, annotations: { operations: [annotation] } };
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await openPinZoom();
+  const picture = container.querySelector("img")!;
+  const canvas = container.querySelector("canvas")!;
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 200,
+    height: 100,
+  } as DOMRect);
+  await pickPinCrop(canvas, 30, 20, 40, 30);
+
+  const bounds = { left: 100, top: 40, width: 240, height: 240 } as DOMRect;
+  vi.spyOn(picture, "getBoundingClientRect").mockReturnValue(bounds);
+  const overlay = await openPinCrop(bounds);
+  expect(document.activeElement).toBe(overlay);
+  await pickPinCrop(overlay, 112.6, 70, 160.6, 176.2);
+  await pickPinCrop(overlay, 112.6, 112.6, 160.6, 112.6);
+  expect(button("裁剪为新贴图").disabled).toBe(true);
+
+  await pickPinCrop(overlay, 112.6, 112.6, 160.6, 176.2);
+  const mark = overlay.querySelector<HTMLElement>(".pin-crop-selection")!;
+  expect(mark.parentElement?.className).toBe("pin-crop-frame");
+  expect(mark.parentElement?.style.top).toBe("25%");
+  expect(mark.parentElement?.style.height).toBe("50%");
+  expect(mark.style.left).toBe("5%");
+  expect(mark.style.top).toBe("10%");
+  expect(parseFloat(mark.style.width)).toBeCloseTo(20.5);
+  expect(mark.style.height).toBe("54%");
+  await act(async () => {
+    overlay.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "r", bubbles: true }),
+    );
+    overlay.dispatchEvent(
+      new WheelEvent("wheel", {
+        deltaY: -50,
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    overlay.dispatchEvent(
+      new MouseEvent("dblclick", {
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    overlay.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+  });
+  expect(
+    native.invoke.mock.calls.filter(([command]) =>
+      [
+        "commit_annotations",
+        "transform_pin",
+        "image_zoom",
+        "drag_image",
+        "close_image",
+      ].includes(command),
+    ),
+  ).toHaveLength(0);
+  await act(async () => button("裁剪为新贴图").click());
+  expect(
+    native.invoke.mock.calls.filter(
+      ([command]) =>
+        command === "commit_annotations" || command === "transform_pin",
+    ),
+  ).toEqual([
+    [
+      "commit_annotations",
+      {
+        imageId: "1",
+        pngBase64: "cG5n",
+        document: {
+          operations: [
+            { ...annotation, start: { x: 30, y: 20 }, end: { x: 70, y: 50 } },
+          ],
+        },
+      },
+    ],
+    [
+      "transform_pin",
+      { imageId: "1", crop: { x: 10, y: 10, width: 41, height: 54 } },
+    ],
+  ]);
+  expect(container.querySelector(".pin-crop-overlay")).toBeNull();
+  expect(button("裁剪区域")).not.toBeNull();
+  expect(container.querySelector("img")).toBe(picture);
+  expect(container.querySelector("canvas")).toBe(canvas);
+});
+
+it("keeps a rotated thumbnail crop selected after failure and retries the oriented pixel rectangle", async () => {
+  let fail = true;
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return {
+        ...image,
+        thumbnail: true,
+        orientation: { quarterTurns: 1, mirrored: true },
+        layout: {
+          window: [0, 0, 500, 500],
+          image: [0, 0, 300, 420],
+          toolbar: [0, 420, 380, 36],
+          panel: [0, 456, 380, 44],
+        },
+      };
+    if (command === "transform_pin" && fail) throw new Error("无法创建新贴图");
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const picture = container.querySelector("img")!;
+  await act(async () => picture.dispatchEvent(new Event("load")));
+  await act(async () => button("贴图设置").click());
+  const bounds = { left: 300, top: 50, width: 300, height: 420 } as DOMRect;
+  vi.spyOn(picture, "getBoundingClientRect").mockReturnValue(bounds);
+  const overlay = await openPinCrop(bounds);
+  await pickPinCrop(overlay, 450.6, 250.6, 315, 10);
+  await act(async () =>
+    overlay.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  const request = { imageId: "1", crop: { x: 0, y: 0, width: 51, height: 96 } };
+  expect(native.invoke).toHaveBeenCalledWith("transform_pin", request);
+  expect(container.querySelector(".pin-crop-selection")).not.toBeNull();
+  expect(
+    container.querySelector('.pin-crop-controls [role="alert"]')?.textContent,
+  ).toContain("无法创建新贴图");
+  fail = false;
+  await act(async () => button("裁剪为新贴图").click());
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "transform_pin"),
+  ).toEqual([
+    ["transform_pin", request],
+    ["transform_pin", request],
+  ]);
+  expect(container.querySelector(".pin-crop-selection")).toBeNull();
+  expect(button("恢复贴图尺寸").getAttribute("aria-pressed")).toBe("true");
+  expect(container.querySelector("img")).toBe(picture);
+});
+
+it("cancels a pin crop with Escape and leaves the source alone during key repeat", async () => {
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await openPinZoom();
+  const bounds = { left: 0, top: 0, width: 200, height: 100 } as DOMRect;
+  const picture = container.querySelector("img")!;
+  vi.spyOn(picture, "getBoundingClientRect").mockReturnValue(bounds);
+  const overlay = await openPinCrop(bounds);
+  await act(async () => {
+    cropPointer(overlay, "pointerdown", 10, 12);
+    cropPointer(overlay, "pointermove", 25, 32);
+  });
+  expect(button("裁剪为新贴图").disabled).toBe(true);
+  const escape = (target: Element, repeat = false) =>
+    act(async () =>
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true }),
+      ),
+    );
+  await escape(overlay);
+  expect(container.querySelector(".pin-crop-overlay")).toBeNull();
+  await escape(picture, true);
+  expect(native.invoke).not.toHaveBeenCalledWith("close_image");
+  expect(native.invoke).not.toHaveBeenCalledWith(
+    "transform_pin",
+    expect.anything(),
+  );
+  await escape(picture);
+  expect(native.invoke).toHaveBeenCalledWith("close_image");
+});
+
 it("flushes annotations before entering thumbnail mode, then keeps exact zoom and source output available", async () => {
   mockAnnotationCanvas();
   const annotation = {

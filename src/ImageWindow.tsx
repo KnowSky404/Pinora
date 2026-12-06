@@ -77,6 +77,13 @@ type PinTransform =
   | "toggleInvert";
 type PinWindowAction = "hide" | "clickThrough" | "toggleAlwaysOnTop";
 type PinZoomMode = "percent" | "width" | "height";
+type PinCropRect = ImagePoint & { width: number; height: number };
+type PinCropState = {
+  imageId: string;
+  area?: PinCropRect;
+  dragging?: boolean;
+  error?: string;
+};
 const maximumPinZoom = 800;
 const maximumPinSide = 32_768;
 
@@ -86,6 +93,32 @@ function isImageGestureTarget(target: EventTarget) {
     !!target.closest(".image-surface") &&
     !target.closest("input,textarea,select,[contenteditable=true]")
   );
+}
+
+function containedPinImage(box: DOMRect, width: number, height: number) {
+  const scale = Math.min(box.width / width, box.height / height);
+  if (!Number.isFinite(scale) || scale <= 0) return;
+  return {
+    x: box.left + (box.width - width * scale) / 2,
+    y: box.top + (box.height - height * scale) / 2,
+    width: width * scale,
+    height: height * scale,
+  };
+}
+
+function pinCropSelection(
+  start: ImagePoint,
+  end: ImagePoint,
+): PinCropRect | undefined {
+  if (start.x === end.x || start.y === end.y) return;
+  const x = Math.floor(Math.min(start.x, end.x));
+  const y = Math.floor(Math.min(start.y, end.y));
+  return {
+    x,
+    y,
+    width: Math.ceil(Math.max(start.x, end.x)) - x,
+    height: Math.ceil(Math.max(start.y, end.y)) - y,
+  };
 }
 
 const pinTransforms: {
@@ -277,6 +310,14 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     pinBackgroundOverride ?? image?.pinBackground ?? "transparent";
   const isThumbnail = pinned && image?.thumbnail === true;
   const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
+  const [pinCrop, setPinCrop] = useState<PinCropState>();
+  const [cropFrame, setCropFrame] = useState<PinCropRect>();
+  const cropOverlay = useRef<HTMLDivElement>(null);
+  const cropGesture = useRef<{
+    pointerId: number;
+    start: ImagePoint;
+    previous?: PinCropRect;
+  }>(undefined);
   const [textToolsOpen, setTextToolsOpen] = useState(false);
   const [textOpening, setTextOpening] = useState<TextOpening>();
   const textRequest = useRef<TextOpening | undefined>(undefined);
@@ -291,6 +332,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [preciseZoomDraft, setPreciseZoomDraft] = useState<string>();
   const [preciseZoomFeedback, setPreciseZoomFeedback] = useState<number>();
   const pinResizeInFlight = useRef(false);
+  const pendingWheelZoom = useRef<Promise<void>>(undefined);
   const settleWheelZoom = useRef<() => Promise<void>>(undefined);
   const pinToolbarOpen = useRef(false);
   const [message, setMessage] = useState("");
@@ -302,11 +344,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [scrollCapturePending, setScrollCapturePending] = useState(false);
   const scrollCaptureInFlight = useRef(false);
   const inputLocked = handoff || scrollCapturePending;
-  const toolbarBusy = operationBusy || scrollCapturePending;
   const busy = inputLocked || operationBusy;
   const [canSkipCopy, setCanSkipCopy] = useState(false);
   const [retry, setRetry] = useState(0);
   const [imageId, setImageId] = useState<string | null>(null);
+  const crop = pinCrop?.imageId === imageId ? pinCrop : undefined;
+  const cropActive = crop !== undefined;
+  const toolbarBusy = operationBusy || scrollCapturePending || cropActive;
   const [failedReady, setFailedReady] = useState<{ imageId: string | null }>();
   const [recent, setRecent] = useState<RecentFeedback>();
   const working = useRef(false);
@@ -668,12 +712,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     let delta = 0;
     let zooming = false;
     let frame = 0;
-    let pending: Promise<void> | undefined;
     let hideTimer: ReturnType<typeof setTimeout> | undefined;
     function schedule() {
       if (active && !zooming && !frame && delta !== 0)
         frame = requestAnimationFrame(() => {
-          pending = zoom();
+          pendingWheelZoom.current = zoom();
         });
     }
     async function zoom() {
@@ -702,6 +745,15 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     }
     function wheel(event: WheelEvent) {
       if (!Number.isFinite(event.deltaY) || event.deltaY === 0) return;
+      if (cropActive) {
+        if (
+          (event.target as HTMLElement).closest(
+            ".pin-crop-overlay, .image-surface",
+          )
+        )
+          event.preventDefault();
+        return;
+      }
       const overImage = (event.target as HTMLElement).closest(".image-surface");
       if (!overImage || (!event.ctrlKey && annotationOpen)) return;
       event.preventDefault();
@@ -741,7 +793,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       delta = 0;
       cancelAnimationFrame(frame);
       frame = 0;
-      await pending;
+      await pendingWheelZoom.current;
     };
     settleWheelZoom.current = settle;
     element?.addEventListener("wheel", wheel, { passive: false });
@@ -753,11 +805,51 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       clearTimeout(hideTimer);
       element?.removeEventListener("wheel", wheel);
     };
-  }, [pinned, annotationOpen]);
+  }, [pinned, annotationOpen, cropActive]);
 
   const turned = (image?.orientation?.quarterTurns ?? 0) % 2 === 1;
   const imageWidth = turned ? image?.height : image?.width;
   const imageHeight = turned ? image?.width : image?.height;
+  const cropViewport = useCallback(() => {
+    if (!imageWidth || !imageHeight || !picture.current) return;
+    return containedPinImage(
+      picture.current.getBoundingClientRect(),
+      imageWidth,
+      imageHeight,
+    );
+  }, [imageWidth, imageHeight]);
+  const refreshCropFrame = useCallback(
+    (viewport = cropViewport()) => {
+      const overlay = cropOverlay.current?.getBoundingClientRect();
+      if (!viewport || !overlay || overlay.width <= 0 || overlay.height <= 0)
+        return;
+      setCropFrame({
+        x: (viewport.x - overlay.left) / overlay.width,
+        y: (viewport.y - overlay.top) / overlay.height,
+        width: viewport.width / overlay.width,
+        height: viewport.height / overlay.height,
+      });
+    },
+    [cropViewport],
+  );
+  useLayoutEffect(() => {
+    if (!cropActive || !cropOverlay.current) return;
+    const overlay = cropOverlay.current;
+    const refresh = () => refreshCropFrame();
+    refresh();
+    overlay.focus({ preventScroll: true });
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(refresh);
+    observer?.observe(overlay);
+    if (picture.current) observer?.observe(picture.current);
+    window.addEventListener("resize", refresh);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", refresh);
+    };
+  }, [cropActive, refreshCropFrame]);
   const loadedImageId = image?.imageId;
   useEffect(() => {
     if (!pinned || !imageWidth || !imageHeight) return;
@@ -1068,6 +1160,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             return;
           if (!pinned) setPreparing(true);
           setThumbnailError("");
+          setPinCrop(undefined);
+          cropGesture.current = undefined;
           setHandoff(false);
           setTextToolsOpen(false);
           if (result === null) {
@@ -1130,6 +1224,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           setImageId(null);
           setImage(undefined);
           setThumbnailError("");
+          setPinCrop(undefined);
+          cropGesture.current = undefined;
           setTextToolsOpen(false);
           setUploadFallback(null);
           setError(String(cause));
@@ -1403,6 +1499,100 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     );
   }
 
+  function openCrop() {
+    if (!pinned || !imageId || preparing || inputLocked || working.current)
+      return;
+    void run(async () => {
+      pinResizeInFlight.current = true;
+      try {
+        await settleWheelZoom.current?.();
+        if (!mounted.current || currentId.current !== imageId) return;
+        dragOrigin.current = null;
+        setCropFrame(undefined);
+        setPinCrop({ imageId });
+      } finally {
+        pinResizeInFlight.current = false;
+      }
+    });
+  }
+
+  function updateCrop(change: Omit<Partial<PinCropState>, "imageId">) {
+    setPinCrop((current) => current && { ...current, ...change });
+  }
+
+  function exitCrop() {
+    const pointerId = cropGesture.current?.pointerId;
+    cropGesture.current = undefined;
+    if (
+      pointerId !== undefined &&
+      cropOverlay.current?.hasPointerCapture?.(pointerId)
+    )
+      cropOverlay.current.releasePointerCapture(pointerId);
+    setPinCrop(undefined);
+    surface.current?.focus({ preventScroll: true });
+  }
+
+  function confirmCrop() {
+    if (!crop?.area || cropGesture.current || inputLocked || working.current)
+      return;
+    const { imageId: sourceId, area } = crop;
+    updateCrop({ error: undefined });
+    void run(
+      async () => {
+        await flushAnnotations();
+        if (!mounted.current || currentId.current !== sourceId) return;
+        await invoke("transform_pin", { crop: area, imageId: sourceId });
+        if (mounted.current && currentId.current === sourceId) exitCrop();
+      },
+      (error) => {
+        if (mounted.current && currentId.current === sourceId)
+          updateCrop({ error });
+      },
+    );
+  }
+
+  function sourceCropPoint(
+    event: { clientX: number; clientY: number },
+    viewport: PinCropRect,
+  ): ImagePoint {
+    return {
+      x:
+        Math.max(
+          0,
+          Math.min(1, (event.clientX - viewport.x) / viewport.width),
+        ) * (imageWidth ?? 0),
+      y:
+        Math.max(
+          0,
+          Math.min(1, (event.clientY - viewport.y) / viewport.height),
+        ) * (imageHeight ?? 0),
+    };
+  }
+
+  function cancelCropGesture(pointerId: number) {
+    const gesture = cropGesture.current;
+    if (!gesture || gesture.pointerId !== pointerId) return;
+    cropGesture.current = undefined;
+    updateCrop({ area: gesture.previous, dragging: false });
+  }
+
+  const cropArea = crop?.area;
+  const cropFrameStyle = cropFrame && {
+    left: `${cropFrame.x * 100}%`,
+    top: `${cropFrame.y * 100}%`,
+    width: `${cropFrame.width * 100}%`,
+    height: `${cropFrame.height * 100}%`,
+  };
+  const cropSelectionStyle =
+    cropArea && imageWidth && imageHeight
+      ? {
+          left: `${(cropArea.x / imageWidth) * 100}%`,
+          top: `${(cropArea.y / imageHeight) * 100}%`,
+          width: `${(cropArea.width / imageWidth) * 100}%`,
+          height: `${(cropArea.height / imageHeight) * 100}%`,
+        }
+      : undefined;
+
   return (
     <div
       ref={surface}
@@ -1417,11 +1607,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         } as CSSProperties
       }
       aria-label={
-        pinned
-          ? isThumbnail
-            ? "缩略贴图，拖动移动，滚轮缩放，双击恢复贴图尺寸，Esc 关闭，右键打开操作栏"
-            : "贴图，拖动移动，滚轮缩放，Shift+双击缩略显示，双击空白或 Esc 关闭，右键打开操作栏，双击标注编辑"
-          : "截图操作"
+        cropActive
+          ? "裁剪贴图，拖动框选，Enter 创建新贴图，Esc 取消"
+          : pinned
+            ? isThumbnail
+              ? "缩略贴图，拖动移动，滚轮缩放，双击恢复贴图尺寸，Esc 关闭，右键打开操作栏"
+              : "贴图，拖动移动，滚轮缩放，Shift+双击缩略显示，双击空白或 Esc 关闭，右键打开操作栏，双击标注编辑"
+            : "截图操作"
       }
       aria-busy={inputLocked}
       inert={inputLocked}
@@ -1432,6 +1624,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           event.stopPropagation();
           return;
         }
+        if (cropActive) return;
         const target = event.target as Element;
         if (target.closest(".annotation-primary")) setPinSettingsOpen(false);
         if (!target.closest(".text-tools-trigger, .text-tools-panel"))
@@ -1439,6 +1632,24 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }}
       onKeyDown={(event) => {
         if (inputLocked || event.defaultPrevented) return;
+        if (cropActive) {
+          if (
+            event.nativeEvent.isComposing ||
+            event.nativeEvent.keyCode === 229
+          )
+            return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            if (!working.current && !event.repeat) exitCrop();
+          } else if (
+            event.key === "Enter" &&
+            !(event.target instanceof HTMLButtonElement)
+          ) {
+            event.preventDefault();
+            if (!event.repeat) confirmCrop();
+          }
+          return;
+        }
         if (
           event.key === "Escape" &&
           textToolsOpen &&
@@ -1502,7 +1713,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         }
         if (event.key === "Escape" && !working.current) {
           event.preventDefault();
-          close();
+          if (!pinned || !event.repeat) close();
         }
         if (
           (event.ctrlKey || event.metaKey) &&
@@ -1517,6 +1728,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         }
       }}
       onDoubleClickCapture={(event) => {
+        if (cropActive) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         if (
           pinned &&
           isImageGestureTarget(event.target) &&
@@ -1536,7 +1752,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }}
       onContextMenu={(event) => {
         event.preventDefault();
-        if (pinned && !handoff)
+        if (pinned && !handoff && !cropActive)
           void run(async () => {
             const open = !annotationOpen;
             if (!open) await flushAnnotations();
@@ -1565,6 +1781,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           if (
             event.button === 0 &&
             !inputLocked &&
+            !cropActive &&
             !working.current &&
             image &&
             (pinned || shownImage.current?.imageId === image.imageId)
@@ -1662,7 +1879,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               onPreferencesChange={saveAnnotationPreferences}
               onRequestOpen={pinned ? () => setPinToolbar(true) : undefined}
               open={annotationOpen}
-              busy={busy || (isThumbnail && !annotationOpen)}
+              busy={busy || cropActive || (isThumbnail && !annotationOpen)}
               toolbarDisabled={toolbarBusy}
             />
           )}
@@ -1678,6 +1895,82 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           />
         )}
       </div>
+      {crop && (
+        <div
+          ref={cropOverlay}
+          className="pin-crop-overlay"
+          tabIndex={0}
+          role="group"
+          aria-label="贴图裁剪选区"
+          style={
+            layoutStyle(
+              image?.layout,
+              image?.layout?.image,
+              image?.physicalPixels,
+              pixelRatio,
+            ) ?? { inset: 0 }
+          }
+          onPointerDown={(event) => {
+            if (event.button !== 0 || working.current || cropGesture.current)
+              return;
+            const viewport = cropViewport();
+            if (
+              !viewport ||
+              event.clientX < viewport.x ||
+              event.clientX > viewport.x + viewport.width ||
+              event.clientY < viewport.y ||
+              event.clientY > viewport.y + viewport.height
+            )
+              return;
+            event.preventDefault();
+            event.currentTarget.focus({ preventScroll: true });
+            cropGesture.current = {
+              pointerId: event.pointerId,
+              start: sourceCropPoint(event, viewport),
+              previous: crop.area,
+            };
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+            refreshCropFrame(viewport);
+            updateCrop({ area: undefined, dragging: true, error: undefined });
+          }}
+          onPointerMove={(event) => {
+            const gesture = cropGesture.current;
+            if (!gesture || gesture.pointerId !== event.pointerId) return;
+            const viewport = cropViewport();
+            if (viewport)
+              updateCrop({
+                area: pinCropSelection(
+                  gesture.start,
+                  sourceCropPoint(event, viewport),
+                ),
+              });
+          }}
+          onPointerUp={(event) => {
+            const gesture = cropGesture.current;
+            if (!gesture || gesture.pointerId !== event.pointerId) return;
+            const viewport = cropViewport();
+            const area =
+              viewport &&
+              pinCropSelection(gesture.start, sourceCropPoint(event, viewport));
+            cropGesture.current = undefined;
+            if (event.currentTarget.hasPointerCapture?.(event.pointerId))
+              event.currentTarget.releasePointerCapture(event.pointerId);
+            updateCrop({ area: area ?? gesture.previous, dragging: false });
+          }}
+          onPointerCancel={(event) => cancelCropGesture(event.pointerId)}
+          onLostPointerCapture={(event) => cancelCropGesture(event.pointerId)}
+        >
+          {cropFrameStyle && cropSelectionStyle && (
+            <div
+              className="pin-crop-frame"
+              style={cropFrameStyle}
+              aria-hidden="true"
+            >
+              <div className="pin-crop-selection" style={cropSelectionStyle} />
+            </div>
+          )}
+        </div>
+      )}
       {isThumbnail && !annotationOpen && (
         <IconButton
           label="恢复贴图尺寸"
@@ -1692,6 +1985,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         <>
           <div
             className={`image-controls ${image?.layout?.vertical ? "vertical" : "horizontal"}`}
+            inert={cropActive}
             data-side={
               image?.layout?.vertical
                 ? image.layout.toolbar[0] < image.layout.image[0]
@@ -1785,7 +2079,40 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 onScanCodes={() => openTextResult("barcode")}
               />
             )}
-            {pinned && pinSettingsOpen && (
+            {crop && (
+              <div
+                className="pin-crop-controls"
+                role="group"
+                aria-label="裁剪操作"
+                onWheel={scrollToolbarStrip}
+                onFocus={revealToolbarControl}
+              >
+                <output>
+                  {cropArea
+                    ? `${cropArea.width} × ${cropArea.height} px`
+                    : "拖动框选裁剪区域"}
+                </output>
+                {crop.error && (
+                  <span className="error" role="alert">
+                    {crop.error}
+                  </span>
+                )}
+                <div className="pin-crop-actions">
+                  <button type="button" disabled={busy} onClick={exitCrop}>
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy || !cropArea || crop.dragging}
+                    onClick={confirmCrop}
+                  >
+                    裁剪为新贴图
+                  </button>
+                </div>
+              </div>
+            )}
+            {pinned && pinSettingsOpen && !crop && (
               <div
                 className="pin-settings"
                 role="group"
@@ -1865,6 +2192,14 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                     应用缩放
                   </button>
                 </form>
+                <button
+                  type="button"
+                  className="pin-transform"
+                  disabled={busy || !imageId || preparing}
+                  onClick={openCrop}
+                >
+                  裁剪区域
+                </button>
                 <button
                   type="button"
                   className="pin-transform"
