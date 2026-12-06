@@ -4,7 +4,7 @@ use pinora_core::selection::{ElementWindow, Rect};
 
 pub type ForegroundWindow = ElementWindow;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct WindowBounds {
     pub windows: Vec<Rect>,
     pub element_windows: Vec<ElementWindow>,

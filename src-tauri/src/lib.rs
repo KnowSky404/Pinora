@@ -90,6 +90,8 @@ struct PreviousRegion {
     session_token: u64,
     displays: Vec<Display>,
     bounds: Rect,
+    revision: u64,
+    image: Weak<CapturedImage>,
 }
 
 impl CaptureState {
@@ -305,23 +307,41 @@ async fn run_capture_region(
         let (mut info, background_bytes) =
             selection::prepare(&displays, &snapshots, retained, scroll_only, active)?;
         info.set_initial_region(initial_region);
+        let mut history = None;
         if !scroll_only {
             if let Ok(previous) = capture_state.previous_region.lock() {
-                info.previous_region = previous
-                    .as_ref()
-                    .filter(|region| {
-                        region.session_token == session_token
-                            && same_display_layout(&region.displays, &displays)
-                    })
-                    .map(|region| region.bounds);
+                if let Some(previous) = previous.as_ref().filter(|region| {
+                    region.session_token == session_token
+                        && same_display_layout(&region.displays, &displays)
+                }) {
+                    info.previous_region = Some(previous.bounds);
+                    if previous.revision == capture_state.revision.load(Ordering::Acquire) {
+                        history = preview.lock().ok().and_then(|preview| {
+                            let image = previous.image.upgrade()?;
+                            if !preview
+                                .as_ref()
+                                .is_some_and(|current| Arc::ptr_eq(current, &image))
+                            {
+                                return None;
+                            }
+                            Some(selection::CaptureHistory {
+                                bounds: previous.bounds,
+                                revision: previous.revision,
+                                image,
+                            })
+                        });
+                    }
+                }
             }
         }
+        info.history_available = history.is_some();
         diagnostics::record("capture.background.end");
         let frozen = selection::FrozenCapture {
             displays: &displays,
             snapshots,
             session_token,
             retained,
+            history,
         };
         let Some(selection::CaptureChoice {
             region: mut chosen,
@@ -473,6 +493,8 @@ async fn run_capture_region(
                     session_token,
                     displays,
                     bounds,
+                    revision,
+                    image: Arc::downgrade(&image),
                 });
             }
         }

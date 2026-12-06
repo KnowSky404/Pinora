@@ -170,6 +170,14 @@ pub struct SelectionInfo {
     pub refresh_failed: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub refresh_annotation_updates: Vec<AnnotationPreferenceUpdate>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub history_available: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub history_replay: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history_screen: Option<Rect>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub history_failed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_region: Option<Rect>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -272,11 +280,31 @@ pub struct SelectionRefresh {
     pub annotation_updates: Vec<AnnotationPreferenceUpdate>,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum SelectionHistoryAction {
+    Show,
+    Return,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SelectionHistory {
+    pub action: SelectionHistoryAction,
+    pub region: Option<Rect>,
+    #[serde(default)]
+    pub annotation_updates: Vec<AnnotationPreferenceUpdate>,
+}
+
 pub enum SelectionEvent {
     Ready,
     Finished(Option<Selection>),
     Refresh {
         request: SelectionRefresh,
+        close_generation: u32,
+    },
+    History {
+        request: SelectionHistory,
         close_generation: u32,
     },
     Failed(String),
@@ -363,11 +391,29 @@ struct Pending {
     desktop: Rect,
     displays: Vec<Rect>,
     scroll_only: bool,
+    history_available: bool,
+    history_replay: bool,
     element_windows: Vec<ElementWindow>,
     sender: SyncSender<SelectionEvent>,
     showing: bool,
     ready: bool,
     finished: bool,
+}
+
+impl Pending {
+    fn send_terminal(&mut self, event: SelectionEvent) -> Result<(), &'static str> {
+        self.sender
+            .try_send(event)
+            .map_err(|_| "Selection session unavailable")?;
+        self.finished = true;
+        Ok(())
+    }
+
+    fn accepts_region(&self, region: Option<Rect>) -> bool {
+        region.is_none_or(|region| {
+            selectable_region(self.desktop, self.displays.iter().copied(), region)
+        })
+    }
 }
 
 #[derive(Default)]
@@ -395,6 +441,8 @@ impl SelectionBroker {
         let desktop = data.desktop;
         let displays = data.displays.iter().map(|display| display.bounds).collect();
         let scroll_only = data.scroll_only;
+        let history_available = data.history_available;
+        let history_replay = data.history_replay;
         let element_windows = std::mem::take(&mut data.element_windows);
         *pending = Some(Pending {
             id,
@@ -402,6 +450,8 @@ impl SelectionBroker {
             desktop,
             displays,
             scroll_only,
+            history_available,
+            history_replay,
             element_windows,
             sender,
             showing: false,
@@ -440,10 +490,9 @@ impl SelectionBroker {
             .pending
             .lock()
             .map_err(|_| "Selection state unavailable")?;
-        if !pending
-            .as_ref()
-            .is_some_and(|pending| pending.id == id && pending.ready && !pending.finished)
-        {
+        if !pending.as_ref().is_some_and(|pending| {
+            pending.id == id && pending.ready && !pending.finished && !pending.history_replay
+        }) {
             return Err("Selection session unavailable".into());
         }
         action()
@@ -460,7 +509,9 @@ impl SelectionBroker {
             .map_err(|_| "Selection state unavailable")?;
         let pending = pending
             .as_ref()
-            .filter(|pending| pending.id == id && pending.ready && !pending.finished)
+            .filter(|pending| {
+                pending.id == id && pending.ready && !pending.finished && !pending.history_replay
+            })
             .ok_or("Selection session unavailable")?;
         if !pending.desktop.contains(point)
             || !pending.displays.iter().any(|rect| rect.contains(point))
@@ -529,6 +580,9 @@ impl SelectionBroker {
                 pending.id == id && !pending.finished && (pending.ready || selection.is_none())
             })
             .ok_or("Selection session unavailable")?;
+        if pending.history_replay && selection.is_some() {
+            return Err("历史截图仅供预览。");
+        }
         let event = if let Some(reason) = failure {
             SelectionEvent::Failed(reason)
         } else {
@@ -541,12 +595,7 @@ impl SelectionBroker {
             }
             SelectionEvent::Finished(selection)
         };
-        pending
-            .sender
-            .try_send(event)
-            .map_err(|_| "Selection session unavailable")?;
-        pending.finished = true;
-        Ok(())
+        pending.send_terminal(event)
     }
 
     pub fn refresh(&self, id: u32, request: SelectionRefresh) -> Result<(), &'static str> {
@@ -557,23 +606,52 @@ impl SelectionBroker {
         let pending = pending
             .as_mut()
             .filter(|pending| {
+                pending.id == id
+                    && pending.ready
+                    && !pending.scroll_only
+                    && !pending.finished
+                    && !pending.history_replay
+            })
+            .ok_or("Selection session unavailable")?;
+        if !pending.accepts_region(request.region) {
+            return Err("刷新选区超出当前屏幕范围。");
+        }
+        pending.send_terminal(SelectionEvent::Refresh {
+            request,
+            close_generation: self.close_generation.load(Ordering::Relaxed),
+        })
+    }
+
+    pub fn history(&self, id: u32, request: SelectionHistory) -> Result<(), &'static str> {
+        let mut pending = self
+            .pending
+            .lock()
+            .map_err(|_| "Selection state unavailable")?;
+        let pending = pending
+            .as_mut()
+            .filter(|pending| {
                 pending.id == id && pending.ready && !pending.scroll_only && !pending.finished
             })
             .ok_or("Selection session unavailable")?;
-        if request.region.is_some_and(|region| {
-            !selectable_region(pending.desktop, pending.displays.iter().copied(), region)
-        }) {
-            return Err("刷新选区超出当前屏幕范围。");
+        match request.action {
+            SelectionHistoryAction::Show
+                if pending.history_available && !pending.history_replay =>
+            {
+                if !pending.accepts_region(request.region) {
+                    return Err("回看前的选区超出当前屏幕范围。");
+                }
+            }
+            SelectionHistoryAction::Return if pending.history_replay => {
+                if request.region.is_some() || !request.annotation_updates.is_empty() {
+                    return Err("返回当前截图时不能修改历史选区或样式。");
+                }
+            }
+            _ => return Err("当前选区不支持此历史截图操作。"),
         }
-        pending
-            .sender
-            .try_send(SelectionEvent::Refresh {
-                request,
-                close_generation: self.close_generation.load(Ordering::Relaxed),
-            })
-            .map_err(|_| "Selection session unavailable")?;
-        pending.finished = true;
-        Ok(())
+        pending.send_terminal(SelectionEvent::History {
+            request,
+            close_generation: self.close_generation.load(Ordering::Relaxed),
+        })
     }
 
     pub fn clear(&self, id: u32) {
@@ -590,7 +668,7 @@ impl SelectionBroker {
         }
     }
 
-    /// A user close also cancels a refresh between its old and new pending sessions.
+    /// A user close also cancels a transition between its old and new pending sessions.
     pub fn close_active(&self) {
         if let Ok(mut pending) = self.pending.lock() {
             self.close_generation.fetch_add(1, Ordering::Release);
@@ -604,13 +682,7 @@ impl SelectionBroker {
 
     fn cancel_pending(pending: &mut Option<Pending>) {
         if let Some(pending) = pending.as_mut().filter(|pending| !pending.finished) {
-            if pending
-                .sender
-                .try_send(SelectionEvent::Finished(None))
-                .is_ok()
-            {
-                pending.finished = true;
-            }
+            let _ = pending.send_terminal(SelectionEvent::Finished(None));
         }
     }
 
@@ -619,15 +691,9 @@ impl SelectionBroker {
             if let Some(pending) = pending.as_mut().filter(|pending| {
                 id.is_none_or(|id| pending.id == id) && pending.ready && !pending.finished
             }) {
-                if pending
-                    .sender
-                    .try_send(SelectionEvent::Failed(
-                        "Selection lost focus; retry capture".into(),
-                    ))
-                    .is_ok()
-                {
-                    pending.finished = true;
-                }
+                let _ = pending.send_terminal(SelectionEvent::Failed(
+                    "Selection lost focus; retry capture".into(),
+                ));
             }
         }
     }
@@ -692,6 +758,10 @@ mod tests {
             refresh_from: None,
             refresh_failed: false,
             refresh_annotation_updates: Vec::new(),
+            history_available: false,
+            history_replay: false,
+            history_screen: None,
+            history_failed: false,
             previous_region: None,
             active_window: None,
         }
@@ -718,6 +788,17 @@ mod tests {
             })
             .collect();
         selection
+    }
+
+    fn start_ready(
+        broker: &SelectionBroker,
+        data: SelectionInfo,
+    ) -> (u32, Receiver<SelectionEvent>) {
+        let (id, events) = broker.start(data).unwrap();
+        broker.take_info().unwrap();
+        broker.ready(id).unwrap();
+        assert!(matches!(events.recv().unwrap(), SelectionEvent::Ready));
+        (id, events)
     }
 
     #[test]
@@ -842,6 +923,154 @@ mod tests {
         assert!(without_region.get("initialRegionUnavailable").is_none());
         assert!(without_region.get("refreshFailed").is_none());
         assert!(without_region.get("refreshAnnotationUpdates").is_none());
+    }
+
+    #[test]
+    fn history_preview_flags_are_optional_and_use_the_camel_case_wire_contract() {
+        let mut data = info();
+        let ordinary = serde_json::to_value(&data).unwrap();
+        for field in ["historyAvailable", "historyReplay", "historyFailed"] {
+            assert!(ordinary.get(field).is_none());
+        }
+        data.history_available = true;
+        assert_eq!(
+            serde_json::to_value(&data).unwrap()["historyAvailable"],
+            true
+        );
+        data.history_available = false;
+        data.history_replay = true;
+        assert_eq!(serde_json::to_value(&data).unwrap()["historyReplay"], true);
+        data.history_replay = false;
+        data.history_failed = true;
+        assert_eq!(serde_json::to_value(&data).unwrap()["historyFailed"], true);
+    }
+
+    #[test]
+    fn history_requires_an_eligible_current_ready_session_and_preserves_its_exact_region() {
+        let broker = SelectionBroker::default();
+        let show = |region| SelectionHistory {
+            action: SelectionHistoryAction::Show,
+            region,
+            annotation_updates: Vec::new(),
+        };
+        for scroll_only in [false, true] {
+            let mut data = info();
+            data.scroll_only = scroll_only;
+            data.history_available = scroll_only;
+            let (id, events) = start_ready(&broker, data);
+            assert!(broker.history(id, show(None)).is_err());
+            assert!(events.try_recv().is_err());
+            broker.clear(id);
+        }
+
+        let mut data = multiscreen_info();
+        data.history_available = true;
+        let (id, events) = broker.start(data).unwrap();
+        assert!(broker.history(id, show(None)).is_err());
+        broker.take_info().unwrap();
+        broker.ready(id).unwrap();
+        assert!(matches!(events.recv().unwrap(), SelectionEvent::Ready));
+        assert!(broker.history(id.wrapping_sub(1), show(None)).is_err());
+        assert!(broker
+            .history(id, serde_json::from_str(r#"{"action":"return"}"#).unwrap())
+            .is_err());
+
+        let region = Rect {
+            x: -11,
+            y: 1,
+            width: 3,
+            height: 1,
+        };
+        assert!(broker
+            .history(id, show(Some(Rect { x: -10, ..region })))
+            .is_err());
+        assert!(broker
+            .history(id, show(Some(Rect { x: -101, ..region })))
+            .is_err());
+        let request = serde_json::from_value(serde_json::json!({
+            "action": "show",
+            "region": region,
+            "annotationUpdates": [{"shapeColor":"#ffffff"}]
+        }))
+        .unwrap();
+        broker.history(id, request).unwrap();
+        let SelectionEvent::History {
+            request,
+            close_generation,
+        } = events.recv().unwrap()
+        else {
+            panic!("expected history transition");
+        };
+        assert_eq!(request.action, SelectionHistoryAction::Show);
+        assert_eq!(request.region, Some(region));
+        assert!(
+            matches!(&request.annotation_updates[..], [AnnotationPreferenceUpdate::ShapeColor(color)] if color == "#ffffff")
+        );
+        assert!(broker.history(id, show(None)).is_err());
+        assert!(broker.finish(id, None, None).is_err());
+        broker.clear(id);
+        assert!(!broker.was_closed_since(close_generation));
+        broker.close_active();
+        assert!(broker.was_closed_since(close_generation));
+    }
+
+    #[test]
+    fn replay_only_returns_without_changes_or_cancels() {
+        let broker = SelectionBroker::default();
+        let replay = || {
+            let mut data = info();
+            data.history_replay = true;
+            data
+        };
+        let (id, events) = start_ready(&broker, replay());
+        let show = serde_json::from_str(r#"{"action":"show"}"#).unwrap();
+        assert!(broker.history(id, show).is_err());
+        assert!(broker
+            .refresh(id, serde_json::from_str("{}").unwrap())
+            .is_err());
+        assert!(broker.with_ready_session(id, || Ok(())).is_err());
+        assert!(broker.element_target(id, Point { x: 0, y: 0 }).is_err());
+        let selection = Selection {
+            start: Point { x: -2, y: 0 },
+            end: Point { x: -1, y: 1 },
+            action: Some(CaptureAction::Save),
+            annotation_updates: Vec::new(),
+        };
+        assert!(broker.finish(id, Some(selection), None).is_err());
+
+        for invalid in [
+            r#"{"action":"return","region":{"x":-2,"y":0,"width":1,"height":1}}"#,
+            r##"{"action":"return","annotationUpdates":[{"shapeColor":"#ffffff"}]}"##,
+        ] {
+            assert!(broker
+                .history(id, serde_json::from_str(invalid).unwrap())
+                .is_err());
+        }
+        assert!(events.try_recv().is_err());
+        let returned: SelectionHistory = serde_json::from_str(r#"{"action":"return"}"#).unwrap();
+        broker.history(id, returned.clone()).unwrap();
+        assert!(matches!(
+            events.recv().unwrap(),
+            SelectionEvent::History {
+                request: SelectionHistory {
+                    action: SelectionHistoryAction::Return,
+                    region: None,
+                    ..
+                },
+                ..
+            }
+        ));
+        assert!(broker.history(id, returned.clone()).is_err());
+        broker.clear(id);
+
+        let (next, events) = start_ready(&broker, replay());
+        assert!(broker.history(id, returned.clone()).is_err());
+        broker.finish(next, None, None).unwrap();
+        assert!(matches!(
+            events.recv().unwrap(),
+            SelectionEvent::Finished(None)
+        ));
+        assert!(broker.history(next, returned).is_err());
     }
 
     #[test]

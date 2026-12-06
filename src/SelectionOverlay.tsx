@@ -96,6 +96,8 @@ interface Props {
   initialRegionUnavailable?: boolean;
   refreshFailed?: boolean;
   refreshing?: boolean;
+  historyPending?: boolean;
+  historyFailed?: boolean;
   activeWindow?: DesktopRect;
   frozenImageAt?: (point: Point) => FrozenImage | undefined;
   onCopyColor?: (color: PixelColor, format: ColorFormat) => Promise<void>;
@@ -109,6 +111,7 @@ interface Props {
   scrollOnly?: boolean;
   onConfirm: (start: Point, end: Point, action?: CaptureAction) => void;
   onRefresh?: (area: DesktopRect | null) => void;
+  onShowHistory?: (area: DesktopRect | null) => void;
   onCancel: () => void;
   error?: string;
   border?: SelectionBorder;
@@ -273,6 +276,8 @@ export function SelectionOverlay({
   initialRegionUnavailable = false,
   refreshFailed = false,
   refreshing = false,
+  historyPending = false,
+  historyFailed = false,
   activeWindow,
   frozenImageAt,
   onCopyColor,
@@ -286,6 +291,7 @@ export function SelectionOverlay({
   scrollOnly = false,
   onConfirm,
   onRefresh,
+  onShowHistory,
   onCancel,
   error,
   border,
@@ -354,29 +360,45 @@ export function SelectionOverlay({
     adjusting: seededRegion !== undefined,
   }));
   const current = useRef(state);
-  const canRefresh = onRefresh && !locked && !dimmed && !geometry;
-  const requestRefresh = useCallback(() => {
-    const { anchor, cursor, adjusting, dragging } = current.current;
-    if (!canRefresh || dragging || (anchor && !adjusting)) return;
-    onRefresh(adjusting && anchor ? rect(anchor, cursor) : null);
-  }, [canRefresh, onRefresh]);
+  const canSwitchFrame = !locked && !dimmed && !geometry && !scrollOnly;
+  const switchFrame = useCallback(
+    (request?: (area: DesktopRect | null) => void) => {
+      const { anchor, cursor, adjusting, dragging } = current.current;
+      if (!canSwitchFrame || !request || dragging || (anchor && !adjusting))
+        return;
+      request(adjusting && anchor ? rect(anchor, cursor) : null);
+    },
+    [canSwitchFrame],
+  );
   useEffect(() => {
-    if (!onRefresh) return;
-    function onRefreshKey(event: KeyboardEvent) {
+    if (!onRefresh && !onShowHistory) return;
+    function onFrameKey(event: KeyboardEvent) {
       if (
-        event.key === "F5" &&
-        !event.repeat &&
-        !event.isComposing &&
-        !event.altKey &&
-        !event.ctrlKey &&
-        !event.metaKey &&
-        !event.shiftKey
+        event.repeat ||
+        event.isComposing ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey
       )
-        requestRefresh();
+        return;
+      if (event.key === "F5") switchFrame(onRefresh);
+      if (
+        event.key === "," &&
+        onShowHistory &&
+        !event.defaultPrevented &&
+        !(
+          event.target instanceof HTMLElement &&
+          event.target.closest("input, textarea, select, [contenteditable]")
+        )
+      ) {
+        event.preventDefault();
+        switchFrame(onShowHistory);
+      }
     }
-    window.addEventListener("keydown", onRefreshKey, true);
-    return () => window.removeEventListener("keydown", onRefreshKey, true);
-  }, [onRefresh, requestRefresh]);
+    window.addEventListener("keydown", onFrameKey, true);
+    return () => window.removeEventListener("keydown", onFrameKey, true);
+  }, [onRefresh, onShowHistory, switchFrame]);
   const keyboardAnchor = useRef(false);
   const dragPointer = useRef<number | null>(null);
   const redrawing = useRef(false);
@@ -1472,6 +1494,11 @@ export function SelectionOverlay({
             未能刷新冻结画面，已保留上次画面。
           </p>
         )}
+        {historyFailed && (
+          <p className="selection-error" role="alert">
+            未能打开上次截图，已保留当前画面。
+          </p>
+        )}
         {!state.dragging &&
           !locked &&
           (!scrollOnly || !scrollControlsLayout) && (
@@ -1489,12 +1516,27 @@ export function SelectionOverlay({
               {onRefresh && (
                 <button
                   type="button"
-                  onClick={requestRefresh}
-                  disabled={!canRefresh || (!!state.anchor && !state.adjusting)}
+                  onClick={() => switchFrame(onRefresh)}
+                  disabled={
+                    !canSwitchFrame || (!!state.anchor && !state.adjusting)
+                  }
                   aria-keyshortcuts="F5"
                   title="F5"
                 >
                   刷新画面
+                </button>
+              )}
+              {onShowHistory && (
+                <button
+                  type="button"
+                  onClick={() => switchFrame(onShowHistory)}
+                  disabled={
+                    !canSwitchFrame || (!!state.anchor && !state.adjusting)
+                  }
+                  aria-keyshortcuts=","
+                  title=","
+                >
+                  回放上次截图
                 </button>
               )}
               {!scrollOnly && (
@@ -1891,7 +1933,7 @@ export function SelectionOverlay({
       )}
       <div
         className="selection-status"
-        hidden={locked && !refreshing}
+        hidden={locked && !refreshing && !historyPending}
         role="status"
         aria-live="polite"
         style={{
@@ -1901,10 +1943,13 @@ export function SelectionOverlay({
       >
         {refreshing
           ? "正在刷新冻结画面…"
-          : selectionReadout
-            ? `${selectionReadout}${valid ? "" : "，无法确认"}`
-            : `光标 ${state.cursor.x}, ${state.cursor.y}`}
+          : historyPending
+            ? "正在载入上次截图…"
+            : selectionReadout
+              ? `${selectionReadout}${valid ? "" : "，无法确认"}`
+              : `光标 ${state.cursor.x}, ${state.cursor.y}`}
         {!refreshing &&
+        !historyPending &&
         !state.anchor &&
         !skipWindows &&
         currentElements &&
