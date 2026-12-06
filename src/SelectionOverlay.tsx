@@ -30,6 +30,7 @@ import {
   validAspect,
 } from "./selectionAspect";
 import { SelectionGeometryDialog } from "./SelectionGeometryDialog";
+import { selectionInputToNative } from "./selectionGeometryInput";
 import type { GeometryPresetControls } from "./selectionGeometryPresets";
 import {
   selectionMeasurement,
@@ -86,6 +87,8 @@ interface Props {
   windows?: DesktopRect[];
   initialCursor: Point;
   previousRegion?: DesktopRect;
+  initialRegion?: DesktopRect;
+  initialRegionUnavailable?: boolean;
   activeWindow?: DesktopRect;
   frozenImageAt?: (point: Point) => FrozenImage | undefined;
   onCopyColor?: (color: PixelColor, format: ColorFormat) => Promise<void>;
@@ -258,6 +261,8 @@ export function SelectionOverlay({
   windows = [],
   initialCursor,
   previousRegion,
+  initialRegion,
+  initialRegionUnavailable = false,
   activeWindow,
   frozenImageAt,
   onCopyColor,
@@ -305,12 +310,31 @@ export function SelectionOverlay({
   const [colorFeedback, setColorFeedback] = useState("");
   const copyPending = useRef(false);
   const clipboardCanvas = useRef<HTMLCanvasElement | null>(null);
+  const [seededRegion] = useState(() => {
+    if (!initialRegion || initialRegionUnavailable || scrollOnly) return;
+    const region = selectionInputToNative(
+      initialRegion,
+      nativeMeasurementUnit,
+      {
+        desktop,
+        displays,
+        physicalPixels,
+      },
+    );
+    if (typeof region !== "string" && containsPixels(region, displays))
+      return region;
+  });
   const [state, setState] = useState(() => ({
-    cursor: clamp(initialCursor, desktop),
+    cursor: seededRegion
+      ? {
+          x: seededRegion.x + seededRegion.width,
+          y: seededRegion.y + seededRegion.height,
+        }
+      : clamp(initialCursor, desktop),
     probe: initialCursor,
-    anchor: null as Point | null,
+    anchor: seededRegion ? { x: seededRegion.x, y: seededRegion.y } : null,
     dragging: false,
-    adjusting: false,
+    adjusting: seededRegion !== undefined,
   }));
   const current = useRef(state);
   const keyboardAnchor = useRef(false);
@@ -1397,6 +1421,12 @@ export function SelectionOverlay({
             {error}
           </p>
         )}
+        {!scrollOnly &&
+          (initialRegionUnavailable || (initialRegion && !seededRegion)) && (
+            <p className="selection-error" role="alert">
+              自定义选区不适用于当前屏幕布局，请重新框选。
+            </p>
+          )}
         {!state.dragging &&
           !locked &&
           (!scrollOnly || !scrollControlsLayout) && (

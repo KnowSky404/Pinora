@@ -8,6 +8,8 @@ import { RemoteOcrSettings } from "./RemoteOcrSettings";
 import { TranslationSettings } from "./TranslationSettings";
 import { RecentImages } from "./RecentImages";
 import { ServiceDialog } from "./ServiceDialog";
+import { CustomCaptureDialog } from "./CustomCaptureDialog";
+import type { DesktopRect } from "./SelectionOverlay";
 import { APP_VERSION } from "./version";
 import { saveTimestamp } from "./output";
 import {
@@ -24,6 +26,7 @@ type CaptureRequest = {
   entry?: "button" | "external";
   restoreHidden?: boolean;
   previewRevision?: string | null;
+  initialRegion?: DesktopRect;
 };
 type RecentRequest = { kind: "recent"; id: string };
 type PreviewRequest = CaptureRequest | RecentRequest;
@@ -36,6 +39,7 @@ export function App() {
   const [captureDelay, setCaptureDelay] = useState(0);
   const [countdown, setCountdown] = useState<number>();
   const [whiteboardOpen, setWhiteboardOpen] = useState(false);
+  const [customCaptureOpen, setCustomCaptureOpen] = useState(false);
   const countdownTimer = useRef<number>(undefined);
   const busy = working || countdown !== undefined;
   const busyRef = useRef(false);
@@ -121,6 +125,10 @@ export function App() {
             entry,
             preflightMs: Math.round(performance.now() - started),
           }),
+          ...(entry === "button" &&
+            request.initialRegion && {
+              initialRegion: request.initialRegion,
+            }),
         });
         if (result) {
           if (copyFailureSequence.current === previousCopyFailure)
@@ -142,16 +150,20 @@ export function App() {
     });
   }
 
-  function startCapture() {
+  function startCapture(delay: number, initialRegion?: DesktopRect) {
     if (busyRef.current || countdownTimer.current !== undefined) return;
-    const request = { kind: "region", entry: "button" } as const;
-    if (captureDelay === 0) {
+    const request: CaptureRequest = {
+      kind: "region",
+      entry: "button",
+      initialRegion,
+    };
+    if (delay === 0) {
       requestCapture(request);
       return;
     }
     setError("");
     setMessage("");
-    const deadline = performance.now() + captureDelay * 1000;
+    const deadline = performance.now() + delay * 1000;
     function tick() {
       const remaining = deadline - performance.now();
       if (remaining <= 0) {
@@ -219,6 +231,7 @@ export function App() {
   }
 
   const onExternalCapture = useEffectEvent((request: CaptureRequest) => {
+    setCustomCaptureOpen(false);
     void requestCapture({ ...request, entry: "external" });
   });
   const onOpenSettings = useEffectEvent(() => openSettings());
@@ -430,7 +443,7 @@ export function App() {
             <button
               className="primary"
               disabled={!desktop || busy}
-              onClick={startCapture}
+              onClick={() => startCapture(captureDelay)}
             >
               {countdown !== undefined
                 ? "等待截图…"
@@ -454,6 +467,12 @@ export function App() {
                 ))}
               </select>
             </label>
+            <button
+              disabled={!desktop || busy}
+              onClick={() => setCustomCaptureOpen(true)}
+            >
+              自定义截图
+            </button>
             <button
               disabled={!desktop || busy}
               onClick={() => void run(() => invoke("pin_clipboard"))}
@@ -518,6 +537,16 @@ export function App() {
             首次使用需要屏幕录制权限。
           </p>
         </section>
+        {customCaptureOpen && (
+          <CustomCaptureDialog
+            locked={busy}
+            onDismiss={() => setCustomCaptureOpen(false)}
+            onStart={(initialRegion, delay) => {
+              setCustomCaptureOpen(false);
+              startCapture(delay, initialRegion);
+            }}
+          />
+        )}
         {whiteboardOpen && (
           <ServiceDialog
             title="新建白板"
