@@ -122,10 +122,38 @@ const placeStep = async (x: number, y = 40) => {
   await pointer("pointerdown", x, y);
   await pointer("pointerup", x, y);
 };
+const stepNumberInput = (label: "起始编号" | "当前步骤编号") =>
+  settings.querySelector<HTMLInputElement>(`[aria-label="${label}"]`);
+const writeStepNumber = (input: HTMLInputElement, value: string) =>
+  act(async () => {
+    input.focus();
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+async function stepKey(
+  key: string,
+  options?: KeyboardEventInit,
+  target?: Element,
+) {
+  const event = new KeyboardEvent("keydown", {
+    key,
+    bubbles: true,
+    cancelable: true,
+    ...options,
+  });
+  await act(async () => {
+    (target ?? host.querySelector("canvas")!).dispatchEvent(event);
+  });
+  return event.defaultPrevented;
+}
 const render = async (
   operations: Annotation[] = [],
   options: {
     open?: boolean;
+    busy?: boolean;
     height?: number;
     onRequestOpen?: () => Promise<void>;
     preferences?: AnnotationPreferences;
@@ -146,7 +174,7 @@ const render = async (
         onRequestOpen: options.onRequestOpen,
         preferences: options.preferences,
         onPreferencesChange: options.onPreferencesChange,
-        busy: false,
+        busy: options.busy ?? false,
       }),
     ),
   );
@@ -2079,6 +2107,156 @@ it("disables new step series after all 100 IDs are in use", async () => {
   await setStepSeries(100);
   expect(stepSeries().value).toBe("100");
   expect(currentAnnotations(editor.current!.history())).toEqual(operations);
+});
+
+it("applies per-series starting numbers on placement, including numbers committed by canvas focus", async () => {
+  const onPreferencesChange = vi.fn();
+  await render([], {
+    preferences: { ...DEFAULT_ANNOTATION_PREFERENCES, stepAutoText: false },
+    onPreferencesChange,
+  });
+  await act(async () => button("步骤标记").click());
+  const operations = () => currentAnnotations(editor.current!.history());
+  const start = stepNumberInput("起始编号")!;
+  expect(start.value).toBe("1");
+  for (const invalid of ["0", "1.5", "4000"]) {
+    await writeStepNumber(start, invalid);
+    await stepKey("Enter", {}, start);
+    expect(start.value).toBe("1");
+  }
+  await writeStepNumber(start, "12");
+  expect(operations()).toEqual([]);
+  await placeStep(40);
+  expect(operations()).toMatchObject([{ stepNumber: 12 }]);
+  expect(stepNumberInput("起始编号")).toBeNull();
+  expect(await stepKey("+", { code: "Equal", shiftKey: true })).toBe(false);
+  await placeStep(80);
+  expect(operations()[1].stepNumber).toBe(13);
+
+  await act(async () => createStepSeries().click());
+  const secondStart = stepNumberInput("起始编号")!;
+  expect(secondStart.value).toBe("1");
+  await writeStepNumber(secondStart, "37");
+  await stepKey("Enter", {}, secondStart);
+  await setStepSeries(1);
+  expect([...stepSeries().options].map(({ value }) => value)).toEqual([
+    "1",
+    "2",
+  ]);
+  await act(async () => createStepSeries().click());
+  expect(stepSeries().value).toBe("3");
+  await setStepSeries(2);
+  expect(stepNumberInput("起始编号")?.value).toBe("37");
+  const canvas = host.querySelector("canvas")!;
+  await act(async () => canvas.focus());
+  expect(await stepKey("-", { code: "NumpadSubtract" })).toBe(true);
+  expect(stepNumberInput("起始编号")?.value).toBe("36");
+  await placeStep(130);
+  expect(operations()[2]).toMatchObject({ stepSeries: 2, stepNumber: 36 });
+  await act(async () => button("撤销标注").click());
+  expect(stepNumberInput("起始编号")?.value).toBe("36");
+  expect(operations()).toHaveLength(2);
+  expect(onPreferencesChange).not.toHaveBeenCalled();
+});
+
+it("adjusts only the selected step while using Move and keeps the history and number limits", async () => {
+  const first = {
+    ...rectangle,
+    tool: "step",
+    stepStyle: "arabic",
+    stepNumber: 1,
+    stepSeries: 2,
+    start: { x: 30, y: 40 },
+    end: { x: 30, y: 40 },
+  } as const;
+  const operations = () => currentAnnotations(editor.current!.history());
+  const adjacent = {
+    ...first,
+    stepNumber: 2,
+    start: { x: 70, y: 40 },
+    end: { x: 70, y: 40 },
+  };
+  const last = {
+    ...first,
+    stepNumber: MAX_STEP_NUMBER - 1,
+    stepSeries: 7,
+    start: { x: 150, y: 40 },
+    end: { x: 150, y: 40 },
+  };
+  await render([first, adjacent, last]);
+  await placeStep(30);
+  expect(stepNumberInput("当前步骤编号")?.value).toBe("1");
+  expect(await stepKey("-", { code: "Minus" })).toBe(true);
+  expect(editor.current!.history().position).toBe(0);
+  expect(await stepKey("+", { code: "Equal", shiftKey: true })).toBe(true);
+  expect(operations()).toEqual([{ ...first, stepNumber: 2 }, adjacent, last]);
+  await act(async () => button("撤销标注").click());
+  expect(operations()[0]).toEqual(first);
+  await act(async () => button("重做标注").click());
+  expect(operations()[0]).toMatchObject({ stepSeries: 2, stepNumber: 2 });
+  await placeStep(150);
+  expect(await stepKey("+", { code: "NumpadAdd" })).toBe(true);
+  expect(operations()[2]).toMatchObject({ stepSeries: 7, stepNumber: 3999 });
+  const numberedHistory = editor.current!.history();
+  expect(await stepKey("+", { code: "NumpadAdd" })).toBe(true);
+  expect(editor.current!.history()).toBe(numberedHistory);
+  await render([first, adjacent, last], { busy: true });
+  expect(await stepKey("-", { code: "NumpadSubtract" })).toBe(false);
+  expect(editor.current!.history()).toBe(numberedHistory);
+});
+
+it("commits a typed step number once and fits its wider label to the canvas", async () => {
+  const marker = {
+    ...rectangle,
+    tool: "step",
+    stepStyle: "arabic",
+    stepNumber: 1,
+    start: { x: 16, y: 40 },
+    end: { x: 16, y: 40 },
+  } as const;
+  await render([marker]);
+  await placeStep(16);
+  const number = stepNumberInput("当前步骤编号")!;
+  await writeStepNumber(number, "1200");
+  expect(currentAnnotations(editor.current!.history())).toEqual([marker]);
+  expect(await stepKey("+", { code: "Equal", shiftKey: true }, number)).toBe(
+    false,
+  );
+  await stepKey("Enter", {}, number);
+  const history = editor.current!.history();
+  const [renumbered] = currentAnnotations(history);
+  expect(history.position).toBe(1);
+  expect(renumbered.stepNumber).toBe(1200);
+  expect(renumbered.start.x).toBeGreaterThan(marker.start.x);
+  expect(renumbered.end).toEqual(renumbered.start);
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith(
+    "commit_annotations",
+    expect.objectContaining({ document: { operations: [renumbered] } }),
+  );
+});
+
+it("leaves step-number keys alone during text entry, modified keys, and a live gesture", async () => {
+  await render();
+  await act(async () => button("步骤标记").click());
+  expect(await stepKey("+", { altKey: true })).toBe(false);
+  expect(await stepKey("+", { ctrlKey: true })).toBe(false);
+  expect(await stepKey("+", { metaKey: true })).toBe(false);
+  expect(await stepKey("+", { isComposing: true })).toBe(false);
+  expect(await stepKey("+", { code: "NumpadAdd", shiftKey: true })).toBe(false);
+  await pointer("pointerdown", 30, 30);
+  expect(await stepKey("+", { code: "NumpadAdd" })).toBe(false);
+  await pointer("pointerup", 30, 30);
+  const input = host.querySelector("textarea")!;
+  expect(stepNumberInput("起始编号")).toBeNull();
+  expect(stepNumberInput("当前步骤编号")).toBeNull();
+  expect(await stepKey("+", { shiftKey: true }, input)).toBe(false);
+  expect(await stepKey("-", { code: "Minus" })).toBe(false);
+  await text("A+B-C");
+  await confirmText();
+  expect(currentAnnotations(editor.current!.history())).toMatchObject([
+    { stepNumber: 1, text: "A+B-C" },
+  ]);
 });
 
 it("places an uncircled step using the measured ink on both sides", async () => {

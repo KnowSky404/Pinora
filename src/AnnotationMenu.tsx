@@ -1,12 +1,16 @@
 import {
   acceptsLineStyle,
   DEFAULT_MAGNIFICATION,
+  MAX_STEP_NUMBER,
   type Annotation,
   type AnnotationPreferences,
   type ShapeTool,
 } from "./annotation";
 import type { ColorPickerBounds } from "./AnnotationColorPicker";
-import { AnnotationStyleControls } from "./AnnotationStyleControls";
+import {
+  AnnotationNumberInput,
+  AnnotationStyleControls,
+} from "./AnnotationStyleControls";
 import {
   annotationMenuOrder,
   captureActions,
@@ -24,6 +28,7 @@ type RedactionStyle = {
   maskShape: NonNullable<Annotation["maskShape"]>;
   blockSize: number;
 };
+type StepNumberControl = { value: number; onChange: (value: number) => void };
 export const DEFAULT_REDACTION_STYLE = {
   maskShape: "rectangle",
   blockSize: 12,
@@ -89,6 +94,7 @@ export function AnnotationMenu({
   onStyleChange,
   onPaletteOrderChange,
   stepSeries,
+  stepNumbers,
   brush,
   redaction,
   error,
@@ -111,14 +117,17 @@ export function AnnotationMenu({
     onCreate: () => void;
     canCreate: boolean;
   };
+  stepNumbers?: { start?: StepNumberControl; selected?: StepNumberControl };
   brush?: { shape: BrushShape; onChange: (shape: BrushShape) => void };
   redaction?: RedactionStyle & {
     onChange: (patch: Partial<RedactionStyle>) => void;
   };
   error?: string;
 }) {
-  if (menu === "none" && !error) return null;
   const step = menu === "step";
+  const startNumber = step ? stepNumbers?.start : undefined;
+  const selectedNumber = stepNumbers?.selected;
+  if (menu === "none" && !selectedNumber && !error) return null;
   const redact = menu === "redact";
   const magnify = menu === "shape" && shape === "magnify";
   const redactionDisabled = disabled || !redaction;
@@ -142,97 +151,138 @@ export function AnnotationMenu({
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}
     >
-      {menu !== "none" && (
+      {(menu !== "none" || selectedNumber) && (
         <div
           className="annotation-strip"
           onWheel={scrollToolbarStrip}
           onFocus={revealToolbarControl}
         >
-          <div
-            className="annotation-tools"
-            role="group"
-            aria-label={captureActions[menu].label + "选项"}
-          >
-            {captureAnnotationMenus[menu].map((option) => (
-              <IconButton
-                key={option.action}
-                label={option.label}
-                {...("path" in option
-                  ? { path: option.path }
-                  : { glyph: option.glyph })}
-                disabled={disabled}
-                aria-pressed={selected === option.action}
-                onClick={() => onPick(option)}
-              />
-            ))}
-          </div>
-          {step && stepSeries && (
+          {menu !== "none" && (
+            <div
+              className="annotation-tools"
+              role="group"
+              aria-label={captureActions[menu].label + "选项"}
+            >
+              {captureAnnotationMenus[menu].map((option) => (
+                <IconButton
+                  key={option.action}
+                  label={option.label}
+                  {...("path" in option
+                    ? { path: option.path }
+                    : { glyph: option.glyph })}
+                  disabled={disabled}
+                  aria-pressed={selected === option.action}
+                  onClick={() => onPick(option)}
+                />
+              ))}
+            </div>
+          )}
+          {((step && stepSeries) || startNumber || selectedNumber) && (
             <div
               className="annotation-settings annotation-step-series"
               data-annotation-step-series
             >
-              <label title="下一枚步骤标记使用的编号序列">
-                <select
-                  aria-label="步骤编号序列"
-                  value={stepSeries.active}
-                  disabled={disabled}
-                  onPointerDown={(event) => {
-                    if (event.button === 0)
-                      event.currentTarget.focus({ preventScroll: true });
-                  }}
-                  onChange={(event) => {
-                    const id = Number(event.currentTarget.value);
-                    if (stepSeries.options.includes(id))
-                      stepSeries.onChange(id);
-                  }}
-                >
-                  {stepSeries.options.map((id) => (
-                    <option key={id} value={id}>
-                      序列 {id}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                type="button"
-                disabled={disabled || !stepSeries.canCreate}
-                onMouseDown={(event) => {
-                  // WebKit clicks can blur a textarea without focusing the button.
-                  if (event.button === 0) event.preventDefault();
-                }}
-                onClick={stepSeries.onCreate}
-              >
-                新编号序列
-              </button>
+              {step && stepSeries && (
+                <>
+                  <label title="下一枚步骤标记使用的编号序列">
+                    <select
+                      aria-label="步骤编号序列"
+                      value={stepSeries.active}
+                      disabled={disabled}
+                      onPointerDown={(event) => {
+                        if (event.button === 0)
+                          event.currentTarget.focus({ preventScroll: true });
+                      }}
+                      onChange={(event) => {
+                        const id = Number(event.currentTarget.value);
+                        if (stepSeries.options.includes(id))
+                          stepSeries.onChange(id);
+                      }}
+                    >
+                      {stepSeries.options.map((id) => (
+                        <option key={id} value={id}>
+                          序列 {id}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    disabled={disabled || !stepSeries.canCreate}
+                    onMouseDown={(event) => {
+                      // WebKit clicks can blur a textarea without focusing the button.
+                      if (
+                        event.button === 0 &&
+                        event.currentTarget.ownerDocument.activeElement?.matches(
+                          "textarea.annotation-inline-text",
+                        )
+                      )
+                        event.preventDefault();
+                    }}
+                    onClick={stepSeries.onCreate}
+                  >
+                    新编号序列
+                  </button>
+                </>
+              )}
+              {(
+                [
+                  [
+                    `start-${stepSeries?.active}`,
+                    "起始",
+                    "起始编号",
+                    startNumber,
+                  ],
+                  ["selected", "当前", "当前步骤编号", selectedNumber],
+                ] as const
+              ).map(
+                ([key, caption, label, control]) =>
+                  control && (
+                    <label
+                      key={key}
+                      className="annotation-step-number"
+                      title={label}
+                    >
+                      <span aria-hidden="true">{caption}</span>
+                      <AnnotationNumberInput
+                        label={label}
+                        value={control.value}
+                        min={1}
+                        max={MAX_STEP_NUMBER}
+                        disabled={disabled}
+                        commitOnChange={false}
+                        onChange={control.onChange}
+                      />
+                    </label>
+                  ),
+              )}
             </div>
           )}
-          {magnify ? (
-            style &&
-            onStyleChange && (
-              <div className="annotation-settings">
-                <label title="放大倍数">
-                  <select
-                    aria-label="放大倍数"
-                    disabled={disabled}
-                    value={style.magnification ?? DEFAULT_MAGNIFICATION}
-                    onChange={(event) => {
-                      const magnification = Number(event.currentTarget.value);
-                      if (
-                        magnification === 2 ||
-                        magnification === 3 ||
-                        magnification === 4
-                      )
-                        onStyleChange({ magnification });
-                    }}
-                  >
-                    <option value={2}>2×</option>
-                    <option value={3}>3×</option>
-                    <option value={4}>4×</option>
-                  </select>
-                </label>
-              </div>
-            )
-          ) : (
+          {magnify && style && onStyleChange && (
+            <div className="annotation-settings">
+              <label title="放大倍数">
+                <select
+                  aria-label="放大倍数"
+                  disabled={disabled}
+                  value={style.magnification ?? DEFAULT_MAGNIFICATION}
+                  onChange={(event) => {
+                    const magnification = Number(event.currentTarget.value);
+                    if (
+                      magnification === 2 ||
+                      magnification === 3 ||
+                      magnification === 4
+                    )
+                      onStyleChange({ magnification });
+                  }}
+                >
+                  <option value={2}>2×</option>
+                  <option value={3}>3×</option>
+                  <option value={4}>4×</option>
+                </select>
+              </label>
+            </div>
+          )}
+          {menu !== "none" && !magnify && (
             <AnnotationStyleControls
               key={menu}
               menu={menu}

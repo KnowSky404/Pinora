@@ -22,12 +22,13 @@ const FONTS = [
   ["monospace", "等宽"],
 ] as const;
 
-function AnnotationNumberInput({
+export function AnnotationNumberInput({
   label,
   value,
   min,
   max,
   disabled,
+  commitOnChange = true,
   onChange,
 }: {
   label: string;
@@ -35,14 +36,18 @@ function AnnotationNumberInput({
   min: number;
   max: number;
   disabled: boolean;
+  commitOnChange?: boolean;
   onChange: (value: number) => void;
 }) {
   const [draft, setDraft] = useState<{ source: number; text: string } | null>(
     null,
   );
+  const validInteger = (number: number) =>
+    Number.isInteger(number) && number >= min && number <= max;
   const commit = (number: number) => {
     setDraft(null);
-    if (!Number.isFinite(number)) return;
+    if (!Number.isFinite(number) || (!commitOnChange && !validInteger(number)))
+      return;
     const next = Math.max(min, Math.min(max, Math.round(number)));
     if (next !== value) onChange(next);
   };
@@ -56,11 +61,7 @@ function AnnotationNumberInput({
       disabled={disabled}
       onChange={(event) => {
         const { value: text, valueAsNumber } = event.currentTarget;
-        if (
-          Number.isInteger(valueAsNumber) &&
-          valueAsNumber >= min &&
-          valueAsNumber <= max
-        ) {
+        if (commitOnChange && validInteger(valueAsNumber)) {
           setDraft(null);
           if (valueAsNumber !== value) onChange(valueAsNumber);
         } else setDraft({ source: value, text });

@@ -52,6 +52,7 @@ import {
   MAX_ANNOTATIONS,
   MAX_STEP_NUMBER,
   MAX_STROKE_POINTS,
+  MIN_STEP_NUMBER,
   type Annotation,
   type AnnotationDocument,
   type AnnotationHistory,
@@ -82,6 +83,23 @@ type Gesture = {
 };
 const STEP_DESCRIPTION_SPACE_ERROR =
   "步骤说明放不进当前截图，请减小字号或扩大截图范围。";
+
+function validStepNumber(value: number) {
+  return (
+    Number.isInteger(value) &&
+    value >= MIN_STEP_NUMBER &&
+    value <= MAX_STEP_NUMBER
+  );
+}
+
+function stepNumberDelta({ key, code, shiftKey }: KeyboardEvent) {
+  if (code === "NumpadAdd" || code === "NumpadSubtract") {
+    if (shiftKey) return 0;
+    return code === "NumpadAdd" ? 1 : -1;
+  }
+  if (key === "+") return 1;
+  return !shiftKey && key === "-" ? -1 : 0;
+}
 
 function requiresAreaDrag(annotation: Annotation) {
   return (
@@ -192,6 +210,7 @@ export const AnnotationEditor = forwardRef<
     DEFAULT_MAGNIFICATION,
   );
   const [activeStepSeries, setActiveStepSeries] = useState(DEFAULT_STEP_SERIES);
+  const [stepStarts, setStepStarts] = useState(() => new Map<number, number>());
   const [polylinePending, setPolylinePending] = useState(false);
   const [history, setHistory] = useState<AnnotationHistory>(
     () =>
@@ -204,6 +223,7 @@ export const AnnotationEditor = forwardRef<
   const [textEdit, setTextEdit] = useState<TextEdit | null>(null);
   const [error, setError] = useState("");
   const historyRef = useRef(history);
+  const stepStartsRef = useRef(stepStarts);
   const textEditRef = useRef(textEdit);
   const textEditId = useRef(0);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -288,6 +308,12 @@ export const AnnotationEditor = forwardRef<
       ? (styled.rotation ?? 0)
       : undefined;
   const stepStyle = styled?.stepStyle ?? preferences.stepStyle;
+  const activeStepStart = stepStarts.get(activeStepSeries) ?? MIN_STEP_NUMBER;
+  const emptyStepSeries =
+    stepActive &&
+    nextStepNumber(operations, activeStepSeries) === MIN_STEP_NUMBER;
+  const selectedStep =
+    selection?.tool === "step" && !textEdit ? selection : undefined;
   const stepSeries = stepActive
     ? stepSeriesOptions(
         operations,
@@ -295,6 +321,7 @@ export const AnnotationEditor = forwardRef<
         textEdit?.annotation.tool === "step"
           ? textEdit.annotation.stepSeries
           : undefined,
+        stepStarts.keys(),
       )
     : undefined;
   const menu = shapeActive
@@ -544,6 +571,43 @@ export const AnnotationEditor = forwardRef<
       throw new Error(STEP_DESCRIPTION_SPACE_ERROR);
     return fitted;
   };
+  const canChangeStepNumber = (value: number) =>
+    validStepNumber(value) &&
+    !busy &&
+    !toolbarDisabled &&
+    !gesture.current &&
+    !textEditRef.current;
+  const setStepStart = (value: number) => {
+    if (
+      !canChangeStepNumber(value) ||
+      nextStepNumber(
+        currentAnnotations(historyRef.current),
+        activeStepSeries,
+      ) !== MIN_STEP_NUMBER
+    )
+      return;
+    const current = stepStartsRef.current;
+    if ((current.get(activeStepSeries) ?? MIN_STEP_NUMBER) === value) return;
+    const next = new Map(current);
+    if (value === MIN_STEP_NUMBER) next.delete(activeStepSeries);
+    else next.set(activeStepSeries, value);
+    // Placement can follow a start-input blur within the same pointer event.
+    stepStartsRef.current = next;
+    setStepStarts(next);
+  };
+  const setSelectedStepNumber = (value: number) => {
+    if (selected === null || !canChangeStepNumber(value)) return;
+    const next = [...currentAnnotations(historyRef.current)];
+    const step = next[selected];
+    if (step?.tool !== "step" || (step.stepNumber ?? MIN_STEP_NUMBER) === value)
+      return;
+    try {
+      next[selected] = fitStep({ ...step, stepNumber: value });
+      change(next);
+    } catch (cause) {
+      setError(String(cause));
+    }
+  };
   const operation = (point: ImagePoint, style: NumericStyle): Annotation => {
     const drawingTool = tool === "move" ? "rectangle" : tool;
     const annotation: Annotation = {
@@ -574,6 +638,7 @@ export const AnnotationEditor = forwardRef<
       annotation.stepNumber = nextStepNumber(
         currentAnnotations(historyRef.current),
         activeStepSeries,
+        stepStartsRef.current.get(activeStepSeries),
       );
       if (annotation.stepNumber > MAX_STEP_NUMBER)
         throw new Error(`步骤编号最多可到 ${MAX_STEP_NUMBER}。`);
@@ -805,6 +870,28 @@ export const AnnotationEditor = forwardRef<
           (key === "y" && !event.shiftKey && redo())
         )
           event.preventDefault();
+        return;
+      }
+      const delta = stepNumberDelta(event);
+      if (delta) {
+        if (busy || textEditRef.current || event.getModifierState("AltGraph"))
+          return;
+        const operations = currentAnnotations(historyRef.current);
+        const step = selected === null ? undefined : operations[selected];
+        if (step?.tool === "step") {
+          event.preventDefault();
+          setSelectedStepNumber((step.stepNumber ?? MIN_STEP_NUMBER) + delta);
+        } else if (
+          selected === null &&
+          activeTool === "step" &&
+          nextStepNumber(operations, activeStepSeries) === MIN_STEP_NUMBER
+        ) {
+          event.preventDefault();
+          setStepStart(
+            (stepStartsRef.current.get(activeStepSeries) ?? MIN_STEP_NUMBER) +
+              delta,
+          );
+        }
         return;
       }
       if (
@@ -1453,6 +1540,22 @@ export const AnnotationEditor = forwardRef<
                 },
                 canCreate: stepSeries.available !== undefined,
               }
+            }
+            stepNumbers={
+              stepActive || selectedStep
+                ? {
+                    start:
+                      emptyStepSeries && !textEdit
+                        ? { value: activeStepStart, onChange: setStepStart }
+                        : undefined,
+                    selected: selectedStep
+                      ? {
+                          value: selectedStep.stepNumber ?? MIN_STEP_NUMBER,
+                          onChange: setSelectedStepNumber,
+                        }
+                      : undefined,
+                  }
+                : undefined
             }
             onPick={chooseSubtool}
             onPaletteOrderChange={(paletteOrder) =>
