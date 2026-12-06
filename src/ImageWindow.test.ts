@@ -1381,6 +1381,247 @@ async function openPinColor(bounds: DOMRect) {
   return container.querySelector<HTMLDivElement>(".pin-color-overlay")!;
 }
 
+function colorCardInput() {
+  return container.querySelector<HTMLInputElement>('[aria-label="色卡颜色值"]');
+}
+
+function enterColorCard(color: string) {
+  return act(async () => {
+    const input = colorCardInput()!;
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(input, color);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+const colorCardImage = {
+  ...image,
+  width: 160,
+  colorCard: [18, 52, 86] as const,
+};
+
+it("keeps ordinary pin settings free of color-card controls", async () => {
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await openPinZoom();
+  expect(colorCardInput()).toBeNull();
+});
+
+it("updates the same color card without another readiness handshake or a stale metadata reload", async () => {
+  vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(
+    colorCardImage.width,
+  );
+  const originalImage = {
+    ...colorCardImage,
+    orientation: { quarterTurns: 1, mirrored: true },
+  };
+  let started = false;
+  let resolveOldInit!: (result: typeof originalImage) => void;
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") {
+      if (!started) {
+        started = true;
+        return originalImage;
+      }
+      return new Promise<typeof originalImage>((resolve) => {
+        resolveOldInit = resolve;
+      });
+    }
+    if (command === "transform_pin")
+      return { colorCard: { rgb: [17, 34, 51], pngBase64: "recolored" } };
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await openPinZoom();
+  const picture = container.querySelector("img")!;
+  expect(colorCardInput()?.value).toBe("#123456");
+  const transformed = picture.parentElement?.style.transform;
+  expect(transformed).toContain("rotate(90deg)");
+  await act(async () => events.handlers.get("pinora://preview-changed")?.());
+  await enterColorCard("#123");
+  await act(async () => button("应用色卡颜色").click());
+  expect(native.invoke).toHaveBeenCalledWith("transform_pin", {
+    imageId: "1",
+    colorCard: { rgb: [17, 34, 51] },
+  });
+  await act(async () => resolveOldInit(originalImage));
+  expect(colorCardInput()?.value).toBe("#112233");
+  expect(container.querySelector("img")).toBe(picture);
+  expect(picture.src).toBe("data:image/png;base64,recolored");
+  expect(picture.parentElement?.style.transform).toBe(transformed);
+  await act(async () => picture.dispatchEvent(new Event("load")));
+  const commands = native.invoke.mock.calls.map(([command]) => command);
+  expect(commands.filter((command) => command === "image_ready")).toHaveLength(
+    1,
+  );
+  expect(
+    commands.filter((command) => command === "set_image_toolbar"),
+  ).toHaveLength(1);
+  expect(commands).not.toContain("copy_preview");
+  expect(commands).not.toContain("commit_annotations");
+});
+
+it("flushes and recomposites editable annotations before changing a color-card source", async () => {
+  const drawImage = mockAnnotationCanvas();
+  vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(
+    colorCardImage.width,
+  );
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") return colorCardImage;
+    if (command === "transform_pin")
+      return { colorCard: { rgb: [170, 187, 204], pngBase64: "recolored" } };
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await openPinZoom();
+  await act(async () => button("贴图设置").click());
+  await act(async () => button("形状").click());
+  await act(async () => button("方框").click());
+  const canvas = container.querySelector("canvas")!;
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    top: 0,
+    width: colorCardImage.width,
+    height: colorCardImage.height,
+  } as DOMRect);
+  await pickPinCrop(canvas, 30, 20, 55, 40);
+  await act(async () => button("贴图设置").click());
+  native.invoke.mockClear();
+  await pickPinCrop(canvas, 30, 20, 35, 25);
+  await enterColorCard("abc");
+  await act(async () => button("应用色卡颜色").click());
+
+  const outputs = () =>
+    native.invoke.mock.calls.filter(
+      ([command]) =>
+        command === "commit_annotations" || command === "transform_pin",
+    );
+  expect(outputs()).toEqual([
+    [
+      "commit_annotations",
+      {
+        imageId: "1",
+        pngBase64: "cG5n",
+        document: {
+          operations: [
+            expect.objectContaining({
+              tool: "rectangle",
+              start: { x: 35, y: 25 },
+              end: { x: 60, y: 45 },
+            }),
+          ],
+        },
+      },
+    ],
+    [
+      "transform_pin",
+      {
+        imageId: "1",
+        colorCard: { rgb: [170, 187, 204], annotatedPngBase64: "cG5n" },
+      },
+    ],
+  ]);
+  const initialCommit = outputs()[0][1];
+  expect(drawImage).toHaveBeenCalledWith(
+    expect.objectContaining({ width: 160, height: 100 }),
+    0,
+    0,
+  );
+  expect(container.querySelector("canvas")).toBe(canvas);
+  expect(colorCardInput()?.value).toBe("#AABBCC");
+  const picture = container.querySelector("img")!;
+  expect(picture.src).toBe("data:image/png;base64,recolored");
+  expect(drawImage).toHaveBeenLastCalledWith(picture, 0, 0);
+  await act(async () => button("贴图设置").click());
+  const copy = () =>
+    act(async () =>
+      canvas.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "c",
+          ctrlKey: true,
+          bubbles: true,
+        }),
+      ),
+    );
+  await act(async () => button("撤销标注").click());
+  await act(async () => button("撤销标注").click());
+  await copy();
+  expect(outputs()[2]).toEqual([
+    "commit_annotations",
+    { imageId: "1", pngBase64: "cG5n", document: { operations: [] } },
+  ]);
+  await act(async () => button("重做标注").click());
+  await act(async () => button("重做标注").click());
+  await copy();
+  expect(outputs()[3]).toEqual(["commit_annotations", initialCommit]);
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "image_ready"),
+  ).toHaveLength(0);
+});
+
+it("retains a failed color-card draft and recovers from a committed preview decoding error", async () => {
+  vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(
+    colorCardImage.width,
+  );
+  let rejectNative = true;
+  native.invoke.mockImplementation(
+    async (command: string, args?: { colorCard?: { rgb: number[] } }) => {
+      if (command === "image_init") return colorCardImage;
+      if (command === "transform_pin") {
+        if (rejectNative) throw new Error("暂时无法更新色卡");
+        const rgb = args?.colorCard?.rgb;
+        return {
+          colorCard: {
+            rgb,
+            pngBase64: rgb?.[0] === 17 ? "bad-preview" : "recovered",
+          },
+        };
+      }
+    },
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await openPinZoom();
+  const picture = container.querySelector("img")!;
+  vi.mocked(picture.decode).mockImplementation(function (
+    this: HTMLImageElement,
+  ) {
+    return this.src.includes("bad-preview")
+      ? Promise.reject(new Error("无法读取新色卡预览"))
+      : Promise.resolve();
+  });
+  await enterColorCard("123");
+  await act(async () => button("应用色卡颜色").click());
+  expect(colorCardInput()?.value).toBe("123");
+  expect(picture.src).toBe("data:image/png;base64,first");
+  expect(
+    container.querySelector(".pin-color-card-error")?.textContent,
+  ).toContain("暂时无法更新色卡");
+
+  rejectNative = false;
+  await act(async () => button("应用色卡颜色").click());
+  expect(picture.src).toBe("data:image/png;base64,bad-preview");
+  expect(colorCardInput()?.value).toBe("#112233");
+  expect(
+    container.querySelector(".pin-color-card-error")?.textContent,
+  ).toContain("无法读取新色卡预览");
+  await act(async () => picture.dispatchEvent(new Event("error")));
+  await enterColorCard("456");
+  await act(async () => button("应用色卡颜色").click());
+  expect(colorCardInput()?.value).toBe("#445566");
+  expect(picture.src).toBe("data:image/png;base64,recovered");
+  expect(container.querySelector(".pin-color-card-error")).toBeNull();
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "image_ready"),
+  ).toHaveLength(1);
+});
+
 async function pinMagnifierKey(
   target: Element,
   key: string,
@@ -3026,6 +3267,7 @@ function mockAnnotationCanvas() {
         canvas: this,
         clearRect: vi.fn(),
         drawImage,
+        fillRect: vi.fn(),
         setTransform: vi.fn(),
         save: vi.fn(),
         restore: vi.fn(),

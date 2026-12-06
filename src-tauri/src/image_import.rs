@@ -13,6 +13,20 @@ use crate::{image_window, lifecycle, CaptureState};
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod clipboard_fallback;
 
+pub struct ClipboardImage {
+    pub image: CapturedImage,
+    pub color_card: Option<[u8; 3]>,
+}
+
+impl From<CapturedImage> for ClipboardImage {
+    fn from(image: CapturedImage) -> Self {
+        Self {
+            image,
+            color_card: None,
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn pin_image_file(window: WebviewWindow) -> Result<(), String> {
     if window.label() != "main" {
@@ -64,9 +78,9 @@ pub fn pin_dropped_files(app: &AppHandle, paths: Vec<PathBuf>) {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-pub fn clipboard_image(_: &AppHandle, retained: u64) -> Result<CapturedImage, String> {
+pub fn clipboard_image(_: &AppHandle, retained: u64) -> Result<ClipboardImage, String> {
     use clipboard_fallback::ClipboardFallback;
-    use pinora_core::image_import::import_color_text;
+    use pinora_core::image_import::import_color_card;
 
     const UNSUPPORTED: &str = "剪贴板中没有可贴图的位图、图片文件或 HEX/RGB 色值。";
 
@@ -101,16 +115,20 @@ pub fn clipboard_image(_: &AppHandle, retained: u64) -> Result<CapturedImage, St
                 .try_into()
                 .map_err(|_| "无效的剪贴板图片尺寸。")?,
             retained,
-        ),
+        )
+        .map(ClipboardImage::from),
         Input::Fallback(Some(ClipboardFallback::File(path))) => {
             if !clipboard_image_path(&path) {
                 return Err("请复制一个 PNG、JPEG 或 BMP 图片文件，或使用打开图片贴图。".into());
             }
-            import_image_file(&path, retained)
+            import_image_file(&path, retained).map(ClipboardImage::from)
         }
-        Input::Fallback(Some(ClipboardFallback::Text(text))) => {
-            import_color_text(&text, retained)?.ok_or_else(|| UNSUPPORTED.into())
-        }
+        Input::Fallback(Some(ClipboardFallback::Text(text))) => import_color_card(&text, retained)?
+            .map(|(rgb, image)| ClipboardImage {
+                image,
+                color_card: Some(rgb),
+            })
+            .ok_or_else(|| UNSUPPORTED.into()),
         Input::Fallback(None) => Err(UNSUPPORTED.into()),
     }
 }
@@ -140,7 +158,7 @@ fn clipboard_image_path(path: &Path) -> bool {
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-pub fn clipboard_image(app: &AppHandle, retained: u64) -> Result<CapturedImage, String> {
+pub fn clipboard_image(app: &AppHandle, retained: u64) -> Result<ClipboardImage, String> {
     use tauri_plugin_clipboard_manager::ClipboardExt;
 
     let image = {
@@ -149,7 +167,7 @@ pub fn clipboard_image(app: &AppHandle, retained: u64) -> Result<CapturedImage, 
             .read_image()
             .map_err(|error| format!("剪贴板中没有可读取的图片：{error}"))?
     };
-    bitmap(image.rgba(), image.width(), image.height(), retained)
+    bitmap(image.rgba(), image.width(), image.height(), retained).map(ClipboardImage::from)
 }
 
 fn bitmap(bytes: &[u8], width: u32, height: u32, retained: u64) -> Result<CapturedImage, String> {

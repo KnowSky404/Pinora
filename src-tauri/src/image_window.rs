@@ -8,9 +8,11 @@ use std::{
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
-    capture::{preview_memory, CaptureSource, CapturedImage},
+    annotation::validated_png,
+    capture::{preview_budget, preview_memory, CaptureSource, CapturedImage},
     config::PinBackground,
     geometry::PixelRect,
+    image_import::encode_color_card,
     image_transform::{crop_captured_image, ImageAppearance, ImageTransform},
     selection::{CaptureAction, Rect},
     window::{
@@ -31,6 +33,7 @@ struct Pin {
     visibility: PinVisibility,
     click_through: bool,
     image: Arc<CapturedImage>,
+    color_card: Option<[u8; 3]>,
     background: PinBackground,
     appearance: ImageAppearance,
     transformed: Option<Arc<CapturedImage>>,
@@ -180,6 +183,8 @@ pub struct ImageResponse {
     pin_background: Option<PinBackground>,
     #[serde(skip_serializing_if = "Option::is_none")]
     thumbnail: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    color_card: Option<[u8; 3]>,
     #[serde(flatten)]
     appearance: Option<ImageAppearance>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1387,24 +1392,26 @@ pub async fn image_init(
         let (preferences, warning) = handoff
             .map(|handoff| (handoff.preferences, Some(handoff.warning)))
             .unwrap_or_default();
-        let (appearance, pin_background, thumbnail) = if window.label().starts_with("pin-") {
-            window
-                .state::<ImageWindows>()
-                .pins
-                .lock()
-                .map_err(|_| "Pin state unavailable")?
-                .get(window.label())
-                .map(|pin| {
-                    (
-                        Some(pin.appearance),
-                        Some(pin.background),
-                        Some(pin.thumbnail.is_some()),
-                    )
-                })
-                .unwrap_or_default()
-        } else {
-            (None, None, None)
-        };
+        let (appearance, pin_background, thumbnail, color_card) =
+            if window.label().starts_with("pin-") {
+                window
+                    .state::<ImageWindows>()
+                    .pins
+                    .lock()
+                    .map_err(|_| "Pin state unavailable")?
+                    .get(window.label())
+                    .map(|pin| {
+                        (
+                            Some(pin.appearance),
+                            Some(pin.background),
+                            Some(pin.thumbnail.is_some()),
+                            pin.color_card,
+                        )
+                    })
+                    .unwrap_or_default()
+            } else {
+                (None, None, None, None)
+            };
         // The capture gate keeps the response and its initial action on the same generation.
         Ok(Some(ImageResponse {
             initial_action: window
@@ -1418,6 +1425,7 @@ pub async fn image_init(
             },
             pin_background,
             thumbnail,
+            color_card,
             appearance,
             always_on_top: if window.label().starts_with("pin-") {
                 window.is_always_on_top().ok()
@@ -1738,11 +1746,14 @@ fn validate_editor_generation(generation: u64, image_id: Option<&str>) -> Result
 #[cfg(test)]
 mod tests {
     use super::{
+        check_color_card_annotations, decode_annotated_color_card, encode_color_card,
         parse_pin_transform_request, reserve_editor_response, settle_editor_view,
         thumbnail_pixel_limit, validate_editor_generation, watchdog_should_restore, CaptureAction,
-        EditorRetirement, ImageAppearance, ImageTransform, ImageWindows, Ordering, PinThumbnail,
-        PinTransformRequest, PinTransformResponse, PinVisibility, PixelRect,
+        EditorRetirement, ImageAppearance, ImageTransform, ImageWindows, Ordering,
+        PinColorCardRequest, PinColorCardResponse, PinThumbnail, PinTransformRequest,
+        PinTransformResponse, PinVisibility, PixelRect, STANDARD,
     };
+    use base64::Engine;
     use pinora_core::config::{
         DEFAULT_PIN_THUMBNAIL_SIZE, MAX_PIN_THUMBNAIL_SIZE, MIN_PIN_THUMBNAIL_SIZE,
     };
@@ -1802,23 +1813,29 @@ mod tests {
             height: 4,
         };
         assert!(matches!(
-            parse_pin_transform_request("pin-1", None, Some(region), Some("pin-1")),
+            parse_pin_transform_request("pin-1", None, Some(region), None, Some("pin-1")),
             Ok(PinTransformRequest::Crop(rect)) if rect == region
         ));
         for image_id in [None, Some("pin-2"), Some("editor")] {
-            assert!(parse_pin_transform_request("pin-1", None, Some(region), image_id).is_err());
+            assert!(
+                parse_pin_transform_request("pin-1", None, Some(region), None, image_id).is_err()
+            );
         }
-        assert!(parse_pin_transform_request("editor", None, Some(region), Some("editor")).is_err());
+        assert!(
+            parse_pin_transform_request("editor", None, Some(region), None, Some("editor"))
+                .is_err()
+        );
         assert!(parse_pin_transform_request(
             "pin-1",
             Some(ImageTransform::Reset),
             Some(region),
+            None,
             Some("pin-1")
         )
         .is_err());
-        assert!(parse_pin_transform_request("pin-1", None, None, Some("pin-1")).is_err());
+        assert!(parse_pin_transform_request("pin-1", None, None, None, Some("pin-1")).is_err());
         assert!(matches!(
-            parse_pin_transform_request("pin-1", Some(ImageTransform::Reset), None, None),
+            parse_pin_transform_request("pin-1", Some(ImageTransform::Reset), None, None, None),
             Ok(PinTransformRequest::Appearance(ImageTransform::Reset))
         ));
     }
@@ -1828,14 +1845,118 @@ mod tests {
         let response = PinTransformResponse {
             appearance: ImageAppearance::default(),
             layout: None,
+            color_card: None,
         };
         assert_eq!(
             serde_json::to_value(Some(&response)).unwrap(),
             serde_json::to_value(&response).unwrap()
         );
+        assert!(serde_json::to_value(&response)
+            .unwrap()
+            .get("colorCard")
+            .is_none());
         assert!(serde_json::to_value(None::<PinTransformResponse>)
             .unwrap()
             .is_null());
+    }
+
+    #[test]
+    fn color_card_requires_exclusive_own_pin_request_and_strict_rgb() {
+        use serde_json::{from_value, json};
+
+        let create = || from_value::<PinColorCardRequest>(json!({"rgb":[1, 2, 3]})).unwrap();
+        assert!(matches!(
+            parse_pin_transform_request("pin-1", None, None, Some(create()), Some("pin-1")),
+            Ok(PinTransformRequest::ColorCard(card))
+                if card.rgb == [1, 2, 3] && card.annotated_png_base64.is_none()
+        ));
+        for (label, image_id) in [
+            ("pin-1", None),
+            ("pin-1", Some("pin-2")),
+            ("main", Some("main")),
+        ] {
+            assert!(
+                parse_pin_transform_request(label, None, None, Some(create()), image_id).is_err()
+            );
+        }
+        let region = PixelRect {
+            x: 1,
+            y: 2,
+            width: 3,
+            height: 4,
+        };
+        for (action, crop) in [(Some(ImageTransform::Reset), None), (None, Some(region))] {
+            assert!(parse_pin_transform_request(
+                "pin-1",
+                action,
+                crop,
+                Some(create()),
+                Some("pin-1")
+            )
+            .is_err());
+        }
+        for invalid in [
+            json!([1, 2]),
+            json!([1, 2, 3, 4]),
+            json!([0, 255, 256]),
+            json!([0, -1, 255]),
+            json!([0, 1.5, 255]),
+            json!(["1", 2, 3]),
+        ] {
+            assert!(from_value::<PinColorCardRequest>(json!({"rgb":invalid})).is_err());
+        }
+        assert!(from_value::<PinColorCardRequest>(
+            json!({"rgb":[0, 128, 255],"annotatedPngBase64":12})
+        )
+        .is_err());
+        assert!(
+            from_value::<PinColorCardRequest>(json!({"rgb":[0, 128, 255],"imageId":"pin-2"}))
+                .is_err()
+        );
+
+        let encoded = serde_json::to_value(PinTransformResponse {
+            appearance: ImageAppearance::default(),
+            layout: None,
+            color_card: Some(PinColorCardResponse {
+                rgb: [1, 2, 3],
+                png_base64: "AAAA".into(),
+            }),
+        })
+        .unwrap();
+        assert_eq!(
+            encoded["colorCard"],
+            json!({"rgb":[1, 2, 3], "pngBase64":"AAAA"})
+        );
+    }
+
+    #[test]
+    fn color_card_annotations_require_matching_source_size_and_budget() {
+        use pinora_core::{composition::MAX_SESSION_BYTES, output::encode_preview_png};
+
+        for (has_annotations, has_rendered_png) in
+            [(true, true), (true, false), (false, true), (false, false)]
+        {
+            assert_eq!(
+                check_color_card_annotations(has_annotations, has_rendered_png).is_ok(),
+                has_annotations == has_rendered_png,
+            );
+        }
+        let source = encode_color_card([10, 20, 30], 0).unwrap();
+        let annotated = encode_color_card([40, 50, 60], 0).unwrap();
+        let encoded = STANDARD.encode(&annotated.png);
+        let rendered = decode_annotated_color_card(&source, encoded.clone(), 0).unwrap();
+        assert_eq!((rendered.width, rendered.height), (160, 100));
+        assert_eq!(rendered.png, annotated.png);
+        assert_ne!(rendered.png, source.png);
+        assert!(decode_annotated_color_card(&source, encoded, MAX_SESSION_BYTES).is_err());
+        let wrong_size = encode_preview_png(&[0, 0, 0, 255], 1, 1, 0).unwrap();
+        for invalid in [
+            STANDARD.encode(wrong_size),
+            STANDARD.encode(b"not PNG"),
+            "invalid!".into(),
+        ] {
+            assert!(decode_annotated_color_card(&source, invalid, 0).is_err());
+        }
     }
 
     #[test]
@@ -2463,7 +2584,7 @@ fn snap_pin(window: &WebviewWindow) -> Result<(), String> {
 }
 
 pub(crate) fn pin_imported(app: &AppHandle, image: CapturedImage) -> Result<(), String> {
-    pin(app, Arc::new(image), None, None)
+    pin(app, Arc::new(image), None, None, None)
 }
 
 fn pin(
@@ -2471,6 +2592,7 @@ fn pin(
     image: Arc<CapturedImage>,
     bounds: Option<Rect>,
     editing: Option<EditingImage>,
+    color_card: Option<[u8; 3]>,
 ) -> Result<(), String> {
     let cost = preview_memory(
         image.width,
@@ -2511,6 +2633,7 @@ fn pin(
                 visibility: PinVisibility::default(),
                 click_through: false,
                 image: image.clone(),
+                color_card,
                 background,
                 appearance: ImageAppearance::default(),
                 transformed: None,
@@ -2604,7 +2727,7 @@ fn pin_current_editor(app: &AppHandle, editor: &WebviewWindow) -> Result<(), Str
         .map_err(|_| "Annotation state unavailable")?
         .get("editor")
         .cloned();
-    pin(app, image_for(editor)?, Some(area), editing)?;
+    pin(app, image_for(editor)?, Some(area), editing, None)?;
     crate::selection::dismiss(app)?;
     editor.hide().map_err(|error| error.to_string())?;
     app.state::<CaptureState>()
@@ -2637,7 +2760,7 @@ pub async fn pin_preview(
             }
             return pin_current_editor(&app, &window);
         }
-        pin(&app, image_for(&window)?, None, None)
+        pin(&app, image_for(&window)?, None, None, None)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -2924,8 +3047,14 @@ fn clipboard_pin(app: &AppHandle, from_shortcut: bool) -> Result<(), String> {
             }
         }
     }
-    let image = crate::image_import::clipboard_image(app, retained_bytes(app)?)?;
-    pin_imported(app, image)
+    let clipboard = crate::image_import::clipboard_image(app, retained_bytes(app)?)?;
+    pin(
+        app,
+        Arc::new(clipboard.image),
+        None,
+        None,
+        clipboard.color_card,
+    )
 }
 
 #[tauri::command]
@@ -3146,11 +3275,28 @@ fn place_pin_area(
     )
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PinColorCardRequest {
+    rgb: [u8; 3],
+    annotated_png_base64: Option<String>,
+}
+
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PinColorCardResponse {
+    rgb: [u8; 3],
+    png_base64: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PinTransformResponse {
     #[serde(flatten)]
     appearance: ImageAppearance,
     layout: Option<EditorLayout>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    color_card: Option<PinColorCardResponse>,
 }
 
 fn pin_is_hidden(window: &WebviewWindow) -> Result<bool, String> {
@@ -3303,21 +3449,29 @@ pub async fn restore_pins(window: WebviewWindow) -> Result<usize, String> {
 enum PinTransformRequest {
     Appearance(ImageTransform),
     Crop(PixelRect),
+    ColorCard(PinColorCardRequest),
 }
 
 fn parse_pin_transform_request(
     label: &str,
     action: Option<ImageTransform>,
     crop: Option<PixelRect>,
+    color_card: Option<PinColorCardRequest>,
     image_id: Option<&str>,
 ) -> Result<PinTransformRequest, &'static str> {
     if !label.starts_with("pin-") {
         return Err("Pin window required");
     }
-    match (action, crop) {
-        (Some(action), None) => Ok(PinTransformRequest::Appearance(action)),
-        (None, Some(region)) if image_id == Some(label) => Ok(PinTransformRequest::Crop(region)),
-        (None, Some(_)) => Err("裁剪贴图的图像身份无效。"),
+    match (action, crop, color_card) {
+        (Some(action), None, None) => Ok(PinTransformRequest::Appearance(action)),
+        (None, Some(region), None) if image_id == Some(label) => {
+            Ok(PinTransformRequest::Crop(region))
+        }
+        (None, Some(_), None) => Err("裁剪贴图的图像身份无效。"),
+        (None, None, Some(card)) if image_id == Some(label) => {
+            Ok(PinTransformRequest::ColorCard(card))
+        }
+        (None, None, Some(_)) => Err("更换颜色的贴图身份无效。"),
         _ => Err("请选择一种贴图操作。"),
     }
 }
@@ -3350,16 +3504,154 @@ fn crop_pin_region(window: &WebviewWindow, region: PixelRect) -> Result<(), Stri
     pin_imported(app, cropped)
 }
 
+fn check_color_card_annotations(
+    has_annotations: bool,
+    has_rendered_png: bool,
+) -> Result<(), String> {
+    match (has_annotations, has_rendered_png) {
+        (true, false) => Err("请提交新颜色上的完整标注图像。".into()),
+        (false, true) => Err("此颜色贴图没有需要更新的标注。".into()),
+        _ => Ok(()),
+    }
+}
+
+fn decode_annotated_color_card(
+    source: &CapturedImage,
+    encoded: String,
+    retained: u64,
+) -> Result<CapturedImage, String> {
+    let retained = retained
+        .checked_add((encoded.capacity() as u64).saturating_mul(4))
+        .ok_or("标注内存预算不足。")?;
+    let upper = encoded
+        .len()
+        .div_ceil(4)
+        .checked_mul(3)
+        .ok_or("标注内容过大。")?;
+    if upper > preview_budget(source.width, source.height, retained)? {
+        return Err("标注内容超出内存预算。".into());
+    }
+    let mut png = Vec::new();
+    png.try_reserve_exact(upper)
+        .map_err(|_| "无法分配标注图像内存。")?;
+    png.resize(upper, 0);
+    let decoded = STANDARD
+        .decode_slice(&encoded, &mut png)
+        .map_err(|_| "标注 PNG 编码无效。")?;
+    drop(encoded);
+    png.truncate(decoded);
+    validated_png(source, png, retained)
+}
+
+// The capture gate keeps the current annotations and appearance stable while preparing pixels.
+fn recolor_pin_card(
+    window: &WebviewWindow,
+    request: PinColorCardRequest,
+) -> Result<PinTransformResponse, String> {
+    check_interactive_pin(window)?;
+    let app = window.app_handle();
+    let windows = window.state::<ImageWindows>();
+    let retained = retained_bytes(app)?;
+    let (appearance, has_annotations) = {
+        let documents = windows
+            .documents
+            .lock()
+            .map_err(|_| "Annotation state unavailable")?;
+        let pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
+        let pin = pins.get(window.label()).ok_or("贴图已经关闭。")?;
+        if pin.color_card.is_none() {
+            return Err("此贴图不是剪贴板颜色贴图。".into());
+        }
+        let has_annotations = documents
+            .get(window.label())
+            .is_some_and(|editing| !editing.document.is_empty());
+        (pin.appearance, has_annotations)
+    };
+    let PinColorCardRequest {
+        rgb,
+        annotated_png_base64,
+    } = request;
+    check_color_card_annotations(has_annotations, annotated_png_base64.is_some())?;
+    let incoming_bytes = annotated_png_base64
+        .as_ref()
+        .map_or(0, |encoded| (encoded.capacity() as u64).saturating_mul(4));
+    let source = Arc::new(encode_color_card(
+        rgb,
+        retained.saturating_add(incoming_bytes),
+    )?);
+    let retained = retained
+        .checked_add(preview_memory(
+            source.width,
+            source.height,
+            source.png.len(),
+            source.png.capacity(),
+        )?)
+        .ok_or("Capture memory budget exceeded")?;
+    let rendered = if let Some(encoded) = annotated_png_base64 {
+        Arc::new(decode_annotated_color_card(&source, encoded, retained)?)
+    } else {
+        source.clone()
+    };
+    let transformed = if appearance == ImageAppearance::default() {
+        None
+    } else {
+        let rendered_bytes = if has_annotations {
+            preview_memory(
+                rendered.width,
+                rendered.height,
+                rendered.png.len(),
+                rendered.png.capacity(),
+            )?
+        } else {
+            0
+        };
+        Some(Arc::new(
+            appearance.apply(&rendered, retained.saturating_add(rendered_bytes))?,
+        ))
+    };
+    let png_base64 = STANDARD.encode(&source.png);
+
+    // A native close request can arrive outside the capture gate while encoding.
+    check_interactive_pin(window)?;
+    let mut documents = windows
+        .documents
+        .lock()
+        .map_err(|_| "Annotation state unavailable")?;
+    let mut pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
+    let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
+    if !pin.ready_for_update() || pin.click_through {
+        return Err("贴图窗口不可用。".into());
+    }
+    if let Some(editing) = documents.get_mut(window.label()) {
+        editing.source = source;
+        editing.rendered = Arc::downgrade(&rendered);
+    }
+    pin.image = rendered;
+    pin.transformed = transformed;
+    pin.color_card = Some(rgb);
+    Ok(PinTransformResponse {
+        appearance,
+        layout: None,
+        color_card: Some(PinColorCardResponse { rgb, png_base64 }),
+    })
+}
+
 #[tauri::command]
 pub async fn transform_pin(
     window: WebviewWindow,
     action: Option<ImageTransform>,
     crop: Option<PixelRect>,
+    color_card: Option<PinColorCardRequest>,
     image_id: Option<String>,
 ) -> Result<Option<PinTransformResponse>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let request =
-            parse_pin_transform_request(window.label(), action, crop, image_id.as_deref())?;
+        let request = parse_pin_transform_request(
+            window.label(),
+            action,
+            crop,
+            color_card,
+            image_id.as_deref(),
+        )?;
         let app = window.app_handle();
         let capture = window.state::<CaptureState>();
         let _gate = capture
@@ -3372,6 +3664,10 @@ pub async fn transform_pin(
                 capture.check_editor_scroll_idle()?;
                 crop_pin_region(&window, region)?;
                 return Ok(None);
+            }
+            PinTransformRequest::ColorCard(card) => {
+                capture.check_editor_scroll_idle()?;
+                return recolor_pin_card(&window, card).map(Some);
             }
         };
         if crate::lifecycle::is_quitting(app)
@@ -3390,6 +3686,7 @@ pub async fn transform_pin(
             return Ok(Some(PinTransformResponse {
                 appearance,
                 layout: None,
+                color_card: None,
             }));
         }
         let transformed = if appearance == ImageAppearance::default() {
@@ -3478,7 +3775,11 @@ pub async fn transform_pin(
             pin.zoom = zoom;
             view
         });
-        Ok(Some(PinTransformResponse { appearance, layout }))
+        Ok(Some(PinTransformResponse {
+            appearance,
+            layout,
+            color_card: None,
+        }))
     })
     .await
     .map_err(|error| error.to_string())?
