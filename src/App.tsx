@@ -460,6 +460,7 @@ export function App() {
         else if (field === "outputShadow") value = DEFAULT_OUTPUT_SHADOW;
         else if (field === "pinThumbnailSize")
           value = DEFAULT_PIN_THUMBNAIL_SIZE;
+        else if (field === "pasteFilePathsAsText") value = true;
         else if (field === "pickerLowercaseHex") value = false;
         else if (field === "magnifierPreferences")
           value = DEFAULT_MAGNIFIER_PREFERENCES;
@@ -1832,6 +1833,37 @@ export function App() {
                       缩略贴图的最长边上限，默认 {DEFAULT_PIN_THUMBNAIL_SIZE}{" "}
                       逻辑像素。保存后在下次缩略时生效。
                     </p>
+                    <div className="setting-row">
+                      <label className="toggle">
+                        <input
+                          id="paste-file-paths-as-text"
+                          type="checkbox"
+                          aria-describedby="paste-file-paths-as-text-hint"
+                          checked={settingsDraft.pasteFilePathsAsText ?? true}
+                          disabled={busy}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              pasteFilePathsAsText: event.currentTarget.checked,
+                            })
+                          }
+                        />
+                        文件路径贴为文字
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复文件路径贴为文字默认设置"
+                        title="恢复文件路径贴为文字默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["pasteFilePathsAsText"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <p className="hint" id="paste-file-paths-as-text-hint">
+                      PNG、JPEG 和 BMP
+                      文件可贴出图片。复制其他本机文件后，贴图会显示其完整路径。
+                    </p>
                   </div>
                 </div>
                 <div className="toolbar settings-actions">
@@ -1954,6 +1986,7 @@ export function App() {
                               "pinBorder",
                               "pinBackground",
                               "pinThumbnailSize",
+                              "pasteFilePathsAsText",
                             ],
                       )
                     }

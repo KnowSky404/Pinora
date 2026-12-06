@@ -247,6 +247,8 @@ pub struct Settings {
         skip_serializing_if = "is_default_pin_thumbnail_size"
     )]
     pub pin_thumbnail_size: u16,
+    #[serde(default = "enabled", skip_serializing_if = "crate::is_true")]
+    pub paste_file_paths_as_text: bool,
     #[serde(default = "recent_limit")]
     pub recent_limit: u16,
     #[serde(default)]
@@ -282,6 +284,7 @@ impl Default for Settings {
             pin_border: PinBorder::default(),
             pin_background: PinBackground::default(),
             pin_thumbnail_size: DEFAULT_PIN_THUMBNAIL_SIZE,
+            paste_file_paths_as_text: true,
             recent_limit: DEFAULT_RECENT_LIMIT,
             recent_directory: None,
             ocr_engine: OcrEngineKind::Native,
@@ -1991,6 +1994,36 @@ mod tests {
         let persisted: serde_json::Value =
             serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(persisted, legacy_json);
+        assert_eq!(SettingsStore::load_existing(path).unwrap().1, legacy);
+    }
+
+    #[test]
+    fn paste_file_paths_as_text_loads_legacy_default_persists_opt_out_and_omits_reset() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let legacy = Settings {
+            shortcut: "F1".into(),
+            ..Settings::default()
+        };
+        let json = serde_json::to_value(&legacy).unwrap();
+        assert!(json.get("pasteFilePathsAsText").is_none());
+        fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+
+        let (mut store, mut settings) = SettingsStore::load_existing(path.clone()).unwrap();
+        assert!(settings.paste_file_paths_as_text);
+        settings.paste_file_paths_as_text = false;
+        store.save(&settings).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["pasteFilePathsAsText"], false);
+        assert_eq!(
+            SettingsStore::load_existing(path.clone()).unwrap().1,
+            settings
+        );
+
+        settings.paste_file_paths_as_text = true;
+        store.save(&settings).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(saved.get("pasteFilePathsAsText").is_none());
         assert_eq!(SettingsStore::load_existing(path).unwrap().1, legacy);
     }
 

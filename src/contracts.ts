@@ -63,6 +63,7 @@ export interface EditableSettings {
   pinBorder: PinBorder;
   pinBackground?: PinBackground;
   pinThumbnailSize?: number;
+  pasteFilePathsAsText?: boolean;
   annotationDefaultMenu: AnnotationPreferences["defaultMenu"];
 }
 

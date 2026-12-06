@@ -110,7 +110,7 @@ pub fn pin_dropped_files(app: &AppHandle, paths: Vec<PathBuf>) {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-pub(crate) fn clipboard_image(_: &AppHandle, retained: u64) -> Result<ClipboardImage, String> {
+pub(crate) fn clipboard_image(app: &AppHandle, retained: u64) -> Result<ClipboardImage, String> {
     use clipboard_fallback::ClipboardFallback;
 
     const UNSUPPORTED: &str = "剪贴板中没有可贴图的位图、图片文件、色值或纯文本。";
@@ -149,10 +149,9 @@ pub(crate) fn clipboard_image(_: &AppHandle, retained: u64) -> Result<ClipboardI
         )
         .map(ClipboardImage::from),
         Input::Fallback(Some(ClipboardFallback::File(path))) => {
-            if !clipboard_image_path(&path) {
-                return Err("请复制一个 PNG、JPEG 或 BMP 图片文件，或使用打开图片贴图。".into());
-            }
-            import_image_file(&path, retained).map(ClipboardImage::from)
+            clipboard_file_path(&path, retained, || {
+                crate::settings::paste_file_paths_as_text(app)
+            })
         }
         Input::Fallback(Some(ClipboardFallback::Text(text))) => clipboard_text(text, retained),
         Input::Fallback(None) => Err(UNSUPPORTED.into()),
@@ -177,7 +176,11 @@ fn clipboard_text(text: String, retained: u64) -> Result<ClipboardImage, String>
         });
     }
     drop(normalized_rgb);
-    let text = Arc::<str>::from(text);
+    render_plain_text_pin(text.into(), retained)
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn render_plain_text_pin(text: Arc<str>, retained: u64) -> Result<ClipboardImage, String> {
     let image = text_pin::render(&text, retained.saturating_add(source_text_memory(&text)))?;
     Ok(ClipboardImage {
         image,
@@ -186,7 +189,25 @@ fn clipboard_text(text: String, retained: u64) -> Result<ClipboardImage, String>
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-fn clipboard_image_path(path: &Path) -> bool {
+fn clipboard_file_path(
+    path: &Path,
+    retained: u64,
+    paste_paths_as_text: impl FnOnce() -> Result<bool, String>,
+) -> Result<ClipboardImage, String> {
+    if !clipboard_local_path(path) {
+        return Err("请复制一个本机文件。".into());
+    }
+    if clipboard_image_extension(path) {
+        return import_image_file(path, retained).map(ClipboardImage::from);
+    }
+    if !paste_paths_as_text()? {
+        return Err("请复制一个 PNG、JPEG 或 BMP 图片文件，或使用打开图片贴图。".into());
+    }
+    render_plain_text_pin(Arc::from(clipboard_path_text(path)?), retained)
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn clipboard_local_path(path: &Path) -> bool {
     if !path.is_absolute() {
         return false;
     }
@@ -200,6 +221,11 @@ fn clipboard_image_path(path: &Path) -> bool {
             return false;
         }
     }
+    true
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn clipboard_image_extension(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| {
@@ -207,6 +233,22 @@ fn clipboard_image_path(path: &Path) -> bool {
                 .iter()
                 .any(|format| extension.eq_ignore_ascii_case(format))
         })
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn clipboard_path_text(path: &Path) -> Result<&str, &'static str> {
+    let text = path
+        .to_str()
+        .ok_or("剪贴板文件路径不是有效的 Unicode 文本。")?;
+    if text
+        .encode_utf16()
+        .take(text_pin::MAX_TEXT_UNITS + 1)
+        .count()
+        > text_pin::MAX_TEXT_UNITS
+    {
+        return Err("剪贴板文件路径过长，无法作为文字贴图。");
+    }
+    Ok(text)
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -249,5 +291,81 @@ mod tests {
         let clipboard = ClipboardImage::from(bitmap(&[1, 2, 3, 255], 1, 1, 0).unwrap());
         assert!(matches!(clipboard.source, ClipboardSource::Image));
         assert_eq!(clipboard.source.retained_text_bytes(), 0);
+    }
+
+    #[test]
+    fn typed_images_keep_loader_precedence_and_nonlocal_paths_are_rejected() {
+        let skip_setting = || panic!("image or rejected path must not consult the setting");
+        assert!(clipboard_file_path(Path::new("relative.txt"), 0, skip_setting).is_err());
+        assert!(
+            clipboard_file_path(Path::new("file://server/share/note.txt"), 0, skip_setting)
+                .is_err()
+        );
+        let missing_png = if cfg!(target_os = "windows") {
+            Path::new(r"C:\Pinora-clipboard-test-absent\missing.PnG")
+        } else {
+            Path::new("/Pinora-clipboard-test-absent/missing.PnG")
+        };
+        assert!(clipboard_local_path(missing_png));
+        assert!(clipboard_image_extension(missing_png));
+        let expected = import_image_file(missing_png, 0).err().unwrap();
+        assert_eq!(
+            clipboard_file_path(missing_png, 0, skip_setting)
+                .err()
+                .unwrap(),
+            expected
+        );
+
+        #[cfg(target_os = "windows")]
+        for rejected in [
+            r"\\server\share\image.PNG",
+            r"\\?\UNC\server\share\note.txt",
+            r"\\.\PhysicalDrive0",
+            r"C:drive-relative.png",
+        ] {
+            assert!(clipboard_file_path(Path::new(rejected), 0, skip_setting).is_err());
+        }
+    }
+
+    #[test]
+    fn opted_in_typed_nonimages_and_ordinary_clipboard_text_keep_literal_originals() {
+        let literal = if cfg!(target_os = "windows") {
+            r"C:\Pinora-clipboard-test-absent\..\文档 #1.log"
+        } else {
+            "/Pinora-clipboard-test-absent/../文档 #1.log"
+        };
+        let path = Path::new(literal);
+        assert!(clipboard_file_path(path, 0, || Ok(false)).is_err());
+        let clipboard = clipboard_file_path(path, 0, || Ok(true)).unwrap();
+        assert!(matches!(clipboard.source, ClipboardSource::PlainText(text) if &*text == literal));
+
+        let literal = "file:///Pinora-clipboard-test-absent/image.png";
+        let clipboard = clipboard_text(literal.to_owned(), 0).unwrap();
+        assert!(matches!(clipboard.source, ClipboardSource::PlainText(text) if &*text == literal));
+    }
+
+    #[test]
+    fn typed_path_text_rejects_invalid_unicode_and_caps_utf16_units() {
+        let length = text_pin::MAX_TEXT_UNITS;
+        let longest = "😀".repeat(length / 2);
+        assert_eq!(clipboard_path_text(Path::new(&longest)).unwrap(), longest);
+        assert!(clipboard_path_text(Path::new(&format!("{longest}!"))).is_err());
+
+        #[cfg(target_os = "macos")]
+        let malformed = {
+            use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+            PathBuf::from(OsStr::from_bytes(b"/missing/\xff.txt"))
+        };
+        #[cfg(target_os = "windows")]
+        let malformed = {
+            use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+            let units: Vec<_> = r"C:\missing\"
+                .encode_utf16()
+                .chain([0xd800])
+                .chain(".txt".encode_utf16())
+                .collect();
+            PathBuf::from(OsString::from_wide(&units))
+        };
+        assert!(clipboard_path_text(&malformed).is_err());
     }
 }

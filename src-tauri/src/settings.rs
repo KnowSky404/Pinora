@@ -154,6 +154,8 @@ pub struct EditableSettings {
     pin_background: Option<PinBackground>,
     #[serde(default)]
     pin_thumbnail_size: Option<u16>,
+    #[serde(default)]
+    paste_file_paths_as_text: Option<bool>,
     annotation_default_menu: AnnotationMenu,
 }
 
@@ -212,6 +214,7 @@ impl EditableSettings {
             pin_border: settings.pin_border.clone(),
             pin_background: Some(settings.pin_background),
             pin_thumbnail_size: Some(settings.pin_thumbnail_size),
+            paste_file_paths_as_text: Some(settings.paste_file_paths_as_text),
             annotation_default_menu,
         }
     }
@@ -705,6 +708,9 @@ pub async fn save_settings(
         if let Some(size) = requested.pin_thumbnail_size {
             candidate.pin_thumbnail_size = size;
         }
+        if let Some(paste_file_paths_as_text) = requested.paste_file_paths_as_text {
+            candidate.paste_file_paths_as_text = paste_file_paths_as_text;
+        }
         candidate.pin_shortcut_enabled = requested.pin_shortcut_enabled;
         candidate.pin_shortcut = requested.pin_shortcut;
         candidate.validate().map_err(str::to_owned)?;
@@ -911,6 +917,16 @@ pub fn pin_thumbnail_size(app: &AppHandle) -> Result<u16, String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
     Ok(runtime.settings.pin_thumbnail_size)
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub(crate) fn paste_file_paths_as_text(app: &AppHandle) -> Result<bool, String> {
+    let state = app.state::<SettingsState>();
+    let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+    if runtime.config_error.is_some() {
+        return Err("无法读取文件路径贴图设置，请恢复设置后重试。".into());
+    }
+    Ok(runtime.settings.paste_file_paths_as_text)
 }
 
 pub fn annotation_preferences(app: &AppHandle) -> Result<AnnotationPreferences, String> {
@@ -1357,6 +1373,33 @@ mod tests {
             .remove("pinThumbnailSize");
         let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
         assert_eq!(legacy.pin_thumbnail_size, None);
+    }
+
+    #[test]
+    fn editable_paste_file_paths_as_text_distinguishes_legacy_updates_and_reset() {
+        let settings = Settings {
+            paste_file_paths_as_text: false,
+            ..Settings::default()
+        };
+        let mut requested =
+            serde_json::to_value(EditableSettings::new(&settings, AnnotationMenu::default()))
+                .unwrap();
+        assert_eq!(requested["pasteFilePathsAsText"], false);
+        let configured: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(configured.paste_file_paths_as_text, Some(false));
+
+        let defaults = EditableSettings::new(&Settings::default(), AnnotationMenu::default());
+        assert_eq!(defaults.paste_file_paths_as_text, Some(true));
+        requested["pasteFilePathsAsText"] = true.into();
+        let reset: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(reset.paste_file_paths_as_text, Some(true));
+
+        requested
+            .as_object_mut()
+            .unwrap()
+            .remove("pasteFilePathsAsText");
+        let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
+        assert_eq!(legacy.paste_file_paths_as_text, None);
     }
 
     #[test]
