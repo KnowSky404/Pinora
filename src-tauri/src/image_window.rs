@@ -4853,6 +4853,106 @@ fn verify_group_windows(changes: &[PinGroupWindow], undo: bool) -> Result<(), St
     .map_err(|_| "未能确认贴图窗口的显示状态。".into())
 }
 
+fn require_pin_for_group_move(pin: &Pin) -> Result<(), String> {
+    pin.require_interactive()?;
+    if !pin.visibility.can_recover() {
+        return Err("贴图未能加载，无法移动到其他分组。".into());
+    }
+    Ok(())
+}
+
+fn active_pin_group(window: &WebviewWindow, state: &ImageWindows) -> Result<u32, String> {
+    if !window.label().starts_with("pin-") {
+        return Err("Pin window required".into());
+    }
+    check_pin_window_available(window)?;
+    let pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
+    let pin = pins.get(window.label()).ok_or("贴图已经关闭。")?;
+    require_pin_for_group_move(pin)?;
+    Ok(pin.group_id)
+}
+
+pub(crate) fn list_pin_group_membership(
+    window: &WebviewWindow,
+) -> Result<PinGroupSnapshot, String> {
+    let state = window.state::<ImageWindows>();
+    let _transition = state
+        .recently_closed
+        .lock()
+        .map_err(|_| "贴图分组不可用。")?;
+    let from = active_pin_group(window, &state)?;
+    let groups = state.pin_groups.lock().map_err(|_| "贴图分组不可用。")?;
+    if groups.current_id() != from {
+        return Err("请先切换到此贴图所属分组。".into());
+    }
+    Ok(groups.snapshot())
+}
+
+pub(crate) fn move_pin_to_group(
+    window: &WebviewWindow,
+    id: u32,
+) -> Result<PinGroupSnapshot, String> {
+    let capture = window.state::<CaptureState>();
+    let _capture = capture
+        .gate
+        .try_lock()
+        .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+    capture.check_editor_scroll_idle()?;
+    let state = window.state::<ImageWindows>();
+    let _transition = state
+        .recently_closed
+        .lock()
+        .map_err(|_| "贴图分组不可用。")?;
+    let from = active_pin_group(window, &state)?;
+    let snapshot = {
+        let groups = state.pin_groups.lock().map_err(|_| "贴图分组不可用。")?;
+        if groups.current_id() != from {
+            return Err("请先切换到此贴图所属分组。".into());
+        }
+        if !groups.contains(id) {
+            return Err("找不到目标贴图分组。".into());
+        }
+        groups.snapshot()
+    };
+    if from == id {
+        return Ok(snapshot);
+    }
+
+    let change = PinGroupWindow {
+        window: window.clone(),
+        was_inactive: false,
+        inactive: true,
+        was_visible: true,
+        show: false,
+    };
+    let mut placed = false;
+    let result = (|| {
+        change.notify(true)?;
+        placed = true;
+        change.change_visibility(false)?;
+        verify_group_windows(std::slice::from_ref(&change), false)?;
+        let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
+        let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
+        require_pin_for_group_move(pin)?;
+        pin.group_id = id;
+        pin.visibility.group_inactive = true;
+        Ok(snapshot)
+    })();
+    result.map_err(|error: String| {
+        let mut restored = true;
+        if placed {
+            restored &= change.change_visibility(true).is_ok();
+            restored &= verify_group_windows(std::slice::from_ref(&change), true).is_ok();
+        }
+        restored &= change.notify(false).is_ok();
+        if restored {
+            format!("无法移动贴图到分组（{error}）。")
+        } else {
+            format!("无法移动贴图到分组（{error}）。未能恢复窗口显示，请重试。")
+        }
+    })
+}
+
 fn select_pin_group(state: &ImageWindows, id: u32) -> Result<PinGroupSnapshot, String> {
     let mut groups = state.pin_groups.lock().map_err(|_| "贴图分组不可用。")?;
     let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;

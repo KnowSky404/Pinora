@@ -31,6 +31,7 @@ fn main() {
             "set_pin_behavior",
             "restore_pins",
             "pin_groups",
+            "pin_group_membership",
             "open_preview",
             "open_logs_directory",
             "begin_annotations",

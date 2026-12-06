@@ -40,6 +40,7 @@ import {
   type ImageLayout,
   type PinBackground,
   type PinBorder,
+  type PinGroups,
   type SelectionBorder,
 } from "./contracts";
 import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
@@ -416,6 +417,7 @@ type ImageInit =
 type PinWindowEvent = { label: string };
 type PinGroupVisibilityEvent = PinWindowEvent & { inactive: boolean };
 type PinSuspension = { closed: boolean; groupInactive: boolean };
+type PinGroupMove = { snapshot?: PinGroups; target?: number; error?: string };
 type TextOpening = { imageId: string | null };
 type RecentFeedback = {
   pending: boolean;
@@ -500,6 +502,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const isThumbnail =
     pinned && (image?.thumbnail === true || regionThumbnailActive);
   const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
+  const [pinGroupMove, setPinGroupMove] = useState<PinGroupMove>();
+  const movingPinGroup = useRef(false);
+  const pinGroupSelector = useRef<HTMLSelectElement>(null);
+  const focusPinGroupSelector = useRef(false);
   const [pinCrop, setPinCrop] = useState<PinCropState>();
   const [thumbnailCropConfirmation, setThumbnailCropConfirmation] =
     useState<ThumbnailCropConfirmation>();
@@ -571,10 +577,25 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const pinModeActive = cropActive || colorActive || confirmingThumbnailCrop;
   const toolbarBusy =
     operationBusy || scrollCapturePending || pinModeActive || pinSuspended;
+  const pinGroupMoveDisabled =
+    !pinned ||
+    !image ||
+    !imageId ||
+    busy ||
+    preparing ||
+    pinModeActive ||
+    gifHidden;
+  const pinGroupMoveOpen = pinGroupMove !== undefined && !pinSuspended;
+  const pinGroupSnapshot = pinGroupMove?.snapshot;
+  const pinGroupTargets =
+    pinGroupSnapshot?.groups.filter(
+      ({ id }) => id !== pinGroupSnapshot.currentId,
+    ) ?? [];
   const [failedReady, setFailedReady] = useState<{ imageId: string | null }>();
   const [recent, setRecent] = useState<RecentFeedback>();
   const working = useRef(false);
   const queuedPinClose = useRef<(() => void) | null>(null);
+  const deferredPinGroupClose = useRef(false);
   const mounted = useRef(true);
   const recentSequence = useRef(0);
   const currentId = useRef<string | null>(null);
@@ -892,6 +913,24 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       restoreFocus();
   }, [pinSuspended, restoreFocus]);
 
+  useLayoutEffect(() => {
+    if (
+      !pinGroupMoveOpen ||
+      pinGroupMoveDisabled ||
+      !pinGroupSnapshot ||
+      !focusPinGroupSelector.current
+    )
+      return;
+    focusPinGroupSelector.current = false;
+    const focused = document.activeElement;
+    if (
+      focused === surface.current ||
+      focused === document.body ||
+      focused?.closest("[data-pin-group-move]")
+    )
+      pinGroupSelector.current?.focus({ preventScroll: true });
+  }, [pinGroupMoveOpen, pinGroupMoveDisabled, pinGroupSnapshot]);
+
   const updatePinSuspension = useCallback(
     (change: Partial<PinSuspension>) => {
       const state = { ...pinSuspension.current, ...change };
@@ -901,6 +940,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       suspendedPin.current = suspended;
       if (suspended) {
         ++gifEpoch.current;
+        if (!movingPinGroup.current) setPinGroupMove(undefined);
         if (!parkedFocus.current) rememberPinFocus();
         dragOrigin.current = null;
         pickerShiftTap.current = false;
@@ -1252,6 +1292,59 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     });
   }
 
+  function readPinGroupTargets() {
+    if (pinGroupMoveDisabled || working.current || suspendedPin.current) return;
+    setPinSettingsOpen(false);
+    setGifOutputOpen(false);
+    focusPinGroupSelector.current = true;
+    setPinGroupMove({});
+    void run(async () => {
+      const snapshot = await invoke<PinGroups>("pin_group_membership", {
+        request: { action: "list" },
+      });
+      if (!Array.isArray(snapshot?.groups))
+        throw new Error("无法读取贴图分组，请重试。");
+      setPinGroupMove((state) => state && { ...state, snapshot });
+    }, reportPinGroupMoveError);
+  }
+
+  function movePinToGroup() {
+    const id = pinGroupMove?.target;
+    if (
+      pinGroupMoveDisabled ||
+      id === undefined ||
+      !pinGroupTargets.some((group) => group.id === id)
+    )
+      return;
+    void run(async () => {
+      movingPinGroup.current = true;
+      setPinGroupMove((state) => state && { ...state, error: undefined });
+      try {
+        await invoke("pin_group_membership", {
+          request: { action: "move", id },
+        });
+        if (deferredPinGroupClose.current) {
+          deferredPinGroupClose.current = false;
+          void invoke("close_image", { acknowledge: true }).catch(() => {});
+        }
+        setPinGroupMove(undefined);
+      } finally {
+        movingPinGroup.current = false;
+      }
+    }, reportPinGroupMoveError);
+  }
+
+  function reportPinGroupMoveError(error: string) {
+    setPinGroupMove((state) => state && { ...state, error });
+  }
+
+  function dismissPinGroupMove() {
+    setPinGroupMove(undefined);
+    surface.current
+      ?.querySelector<HTMLButtonElement>("#pin-group-move-trigger")
+      ?.focus({ preventScroll: true });
+  }
+
   function startScrollCapture() {
     const imageId = currentId.current;
     if (
@@ -1590,6 +1683,20 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     [pinned, run, flushAnnotations, rememberPinFocus],
   );
 
+  useEffect(() => {
+    if (
+      !deferredPinGroupClose.current ||
+      operationBusy ||
+      pinSuspended ||
+      working.current ||
+      suspendedPin.current
+    )
+      return;
+    deferredPinGroupClose.current = false;
+    void invoke("close_image", { acknowledge: true }).catch(() => {});
+    close();
+  }, [close, operationBusy, pinGroupMove, pinSuspended]);
+
   const setPinToolbar = useCallback(
     async (open: boolean) => {
       const requestedId = currentId.current;
@@ -1619,6 +1726,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       setPreciseZoomFeedback(undefined);
       setGifSpeedHint(0);
       if (!open) {
+        setPinGroupMove(undefined);
         setGifOutputOpen(false);
         annotations.current?.deselect(true);
         surface.current?.focus({ preventScroll: true });
@@ -2307,6 +2415,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           setUploadFallback(null);
           setImageId(result.imageId ?? null);
           setPinSettingsOpen(false);
+          setPinGroupMove(undefined);
           setPreciseZoomDraft(undefined);
           setPreciseZoomFeedback(undefined);
           if (typeof result.error === "string") {
@@ -2391,6 +2500,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       "pinora://close-requested",
       (event) => {
         if (!active || (pinned && event?.payload?.label !== ownLabel)) return;
+        if (pinned && movingPinGroup.current) {
+          // Native movement revalidates any pending close before committing.
+          deferredPinGroupClose.current = true;
+          return;
+        }
         if (pinned)
           void invoke("close_image", { acknowledge: true }).catch(() => {});
         if (suspendedPin.current) return;
@@ -3218,6 +3332,24 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           height: `${(cropArea.height / imageHeight) * 100}%`,
         }
       : undefined;
+  const pinGroupMoveControl = pinned && (
+    <IconButton
+      id="pin-group-move-trigger"
+      label="移动到分组"
+      path="M3 7h7l2 2h9v11H3zM8 14h9m-3-3 3 3-3 3"
+      data-pin-group-move
+      data-annotation-text-appearance
+      data-annotation-step-series
+      aria-expanded={pinGroupMoveOpen}
+      aria-controls={pinGroupMoveOpen ? "pin-group-move" : undefined}
+      disabled={pinGroupMoveDisabled}
+      onPointerDown={(event) => {
+        if (event.button === 0)
+          event.currentTarget.focus({ preventScroll: true });
+      }}
+      onClick={pinGroupMoveOpen ? dismissPinGroupMove : readPinGroupTargets}
+    />
+  );
 
   return (
     <div
@@ -3303,14 +3435,30 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           return;
         }
         const target = event.target as Element;
+        if (
+          pinGroupMove &&
+          !movingPinGroup.current &&
+          !target.closest("[data-pin-group-move]")
+        )
+          setPinGroupMove(undefined);
         if (target.closest(".annotation-primary")) setPinSettingsOpen(false);
         if (!target.closest(".text-tools-trigger, .text-tools-panel"))
           setTextToolsOpen(false);
       }}
       onKeyDownCapture={(event) => {
-        if (!suspendedPin.current) return;
-        event.preventDefault();
-        event.stopPropagation();
+        if (suspendedPin.current) {
+          event.preventDefault();
+          event.stopPropagation();
+        } else if (
+          pinGroupMoveOpen &&
+          event.key === "Escape" &&
+          !event.nativeEvent.isComposing &&
+          event.nativeEvent.keyCode !== 229
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!working.current) dismissPinGroupMove();
+        }
       }}
       onKeyDown={(event) => {
         if (inputLocked || event.defaultPrevented) return;
@@ -4164,6 +4312,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                   disabled={busy || preparing || gifCopyPending}
                   onClick={freezeGifFrame}
                 />
+                {pinGroupMoveControl}
                 <IconButton
                   label="隐藏贴图"
                   path="M4 4l16 16M3 12s3.5-5 9-5 9 5 9 5a12 12 0 0 1-2.5 2.5M7 15a9 9 0 0 0 7 1.7"
@@ -4190,6 +4339,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 extraControls={
                   pinned && (
                     <>
+                      {pinGroupMoveControl}
                       <IconButton
                         label="贴图设置"
                         path="M12 3v18 M3 8h18 M3 16h18 M8 5v6 M16 13v6"
@@ -4299,6 +4449,93 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               true,
             )}
           >
+            {pinGroupMoveOpen && pinGroupMove && (
+              <div
+                id="pin-group-move"
+                className="pin-color-controls"
+                role="group"
+                aria-label="移动到分组"
+                aria-busy={operationBusy}
+                data-pin-group-move
+                data-annotation-text-appearance
+                data-annotation-step-series
+                onWheel={scrollToolbarStrip}
+                onFocus={revealToolbarControl}
+                onKeyDown={(event) => event.stopPropagation()}
+                onContextMenu={(event) => event.stopPropagation()}
+              >
+                {pinGroupMove.error && (
+                  <span className="pin-color-error" role="alert">
+                    {pinGroupMove.error}
+                  </span>
+                )}
+                {!pinGroupSnapshot && !pinGroupMove.error && (
+                  <span role="status">正在读取分组…</span>
+                )}
+                {pinGroupSnapshot && !pinGroupTargets.length && (
+                  <span role="status">暂无其他分组</span>
+                )}
+                <div className="pin-color-actions">
+                  {pinGroupTargets.length > 0 && (
+                    <>
+                      <select
+                        aria-label="目标分组"
+                        ref={pinGroupSelector}
+                        disabled={pinGroupMoveDisabled}
+                        value={pinGroupMove.target ?? ""}
+                        onChange={(event) => {
+                          const value = event.currentTarget.value;
+                          const target = pinGroupTargets.find(
+                            ({ id }) => String(id) === value,
+                          )?.id;
+                          setPinGroupMove(
+                            (state) =>
+                              state && { ...state, target, error: undefined },
+                          );
+                        }}
+                      >
+                        <option value="" disabled>
+                          选择分组
+                        </option>
+                        {pinGroupTargets.map(({ id, title }) => (
+                          <option key={id} value={id}>
+                            {title}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={
+                          pinGroupMoveDisabled ||
+                          pinGroupMove.target === undefined
+                        }
+                        onClick={movePinToGroup}
+                      >
+                        确认移动
+                      </button>
+                    </>
+                  )}
+                  {!pinGroupSnapshot && pinGroupMove.error && (
+                    <button
+                      type="button"
+                      disabled={pinGroupMoveDisabled}
+                      onClick={readPinGroupTargets}
+                    >
+                      重试读取分组
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="取消移动"
+                    disabled={operationBusy}
+                    onClick={dismissPinGroupMove}
+                  >
+                    取消
+                  </button>
+                </div>
+              </div>
+            )}
             {gifAnimation && !gifPlaying && gifOutputOpen && (
               <div
                 id="pin-gif-frame-output"

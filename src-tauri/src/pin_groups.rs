@@ -138,6 +138,13 @@ pub enum PinGroupRequest {
     Delete { id: u32 },
 }
 
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
+pub enum PinGroupMembershipRequest {
+    List {},
+    Move { id: u32 },
+}
+
 #[tauri::command]
 pub async fn pin_groups(
     window: WebviewWindow,
@@ -157,6 +164,32 @@ pub async fn pin_groups(
             }
             PinGroupRequest::Reorder { ids } => crate::image_window::reorder_pin_groups(app, ids),
             PinGroupRequest::Delete { id } => crate::image_window::delete_pin_group(app, id),
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn require_pin_group_caller(label: &str) -> Result<(), &'static str> {
+    if label.starts_with("pin-") {
+        Ok(())
+    } else {
+        Err("请从贴图窗口选择分组。")
+    }
+}
+
+#[tauri::command]
+pub async fn pin_group_membership(
+    window: WebviewWindow,
+    request: PinGroupMembershipRequest,
+) -> Result<PinGroupSnapshot, String> {
+    require_pin_group_caller(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || match request {
+        PinGroupMembershipRequest::List {} => {
+            crate::image_window::list_pin_group_membership(&window)
+        }
+        PinGroupMembershipRequest::Move { id } => {
+            crate::image_window::move_pin_to_group(&window, id)
         }
     })
     .await
@@ -316,6 +349,57 @@ mod tests {
             json!({"action": "delete", "id": 1, "force": true}),
         ] {
             assert!(from_value::<PinGroupRequest>(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn membership_requests_only_list_or_move_the_implicit_caller() {
+        assert!(matches!(
+            from_value(json!({"action": "list"})).unwrap(),
+            PinGroupMembershipRequest::List {}
+        ));
+        assert!(matches!(
+            from_value(json!({"action": "move", "id": 0})).unwrap(),
+            PinGroupMembershipRequest::Move { id: 0 }
+        ));
+        for invalid in [
+            json!({"action": "list", "id": 1}),
+            json!({"action": "move"}),
+            json!({"action": "move", "id": 1, "pinId": "pin-2"}),
+            json!({"action": "move", "id": 1, "groupId": 2}),
+            json!({"action": "move", "id": "1"}),
+            json!({"action": "move", "id": -1}),
+            json!({"action": "create", "title": "更多"}),
+            json!({"action": "switch", "id": 1}),
+            json!({"action": "delete", "id": 1}),
+        ] {
+            assert!(from_value::<PinGroupMembershipRequest>(invalid).is_err());
+        }
+        assert!(from_value::<PinGroupRequest>(json!({"action": "move", "id": 1})).is_err());
+    }
+
+    #[test]
+    fn membership_access_is_scoped_to_pin_windows() {
+        assert!(require_pin_group_caller("pin-1").is_ok());
+        for label in ["main", "editor", "selection-1", "ocr-pin-1"] {
+            assert!(require_pin_group_caller(label).is_err());
+        }
+        let pin_only: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/pin-transforms.json")).unwrap();
+        assert_eq!(pin_only["windows"], json!(["pin-*"]));
+        assert!(pin_only["permissions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("allow-pin-group-membership")));
+        for other in [
+            include_str!("../capabilities/main.json"),
+            include_str!("../capabilities/images.json"),
+        ] {
+            let capability: serde_json::Value = serde_json::from_str(other).unwrap();
+            assert!(!capability["permissions"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("allow-pin-group-membership")));
         }
     }
 }
