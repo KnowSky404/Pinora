@@ -5,7 +5,9 @@ use std::{
     path::Path,
 };
 
-use image::{ColorType, DynamicImage, ImageDecoder, ImageFormat, ImageReader};
+use image::{
+    codecs::tiff::TiffDecoder, ColorType, DynamicImage, ImageDecoder, ImageFormat, ImageReader,
+};
 
 use crate::{
     capture::{validate_image_size, CaptureSource, CapturedImage},
@@ -15,8 +17,10 @@ use crate::{
 
 mod ico;
 mod tga;
+mod tiff;
 
-pub const IMAGE_FILE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "bmp", "ico", "tga"];
+pub const IMAGE_FILE_EXTENSIONS: &[&str] =
+    &["png", "jpg", "jpeg", "bmp", "ico", "tga", "tif", "tiff"];
 pub const COLOR_CARD_SIZE: [u32; 2] = [160, 100];
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 const DECODER_OVERHEAD: u64 = 8 * 1024 * 1024;
@@ -100,6 +104,7 @@ fn import_image(
         ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Bmp | ImageFormat::Tga => {
             (format, Cow::Borrowed(bytes), None)
         }
+        ImageFormat::Tiff => return import_tiff(bytes, retained, available - file_budget),
         ImageFormat::Ico => {
             let icon = ico::select_icon(bytes)?;
             let (decode_format, image_bytes) = if icon.payload.starts_with(PNG_SIGNATURE) {
@@ -114,7 +119,7 @@ fn import_image(
             };
             (decode_format, image_bytes, Some(icon.dimensions))
         }
-        _ => return Err("支持导入 PNG、JPEG、BMP、ICO 和 TGA 图片。".into()),
+        _ => return Err("支持导入 PNG、JPEG、BMP、ICO、TGA 和 TIFF 图片。".into()),
     };
     let wrapper_bytes = match &image_bytes {
         Cow::Owned(bytes) => bytes.capacity() as u64,
@@ -195,6 +200,71 @@ fn import_image(
         rgba,
         retained + file_bytes,
     )
+}
+
+fn import_tiff(bytes: &[u8], retained: u64, decoder_budget: u64) -> Result<CapturedImage, String> {
+    let info = tiff::validate(bytes)?;
+    let [width, height] = info.dimensions;
+    validate_image_size(width, height).map_err(str::to_owned)?;
+    let output_bytes = u64::from(width) * u64::from(height) * 4;
+    // Budget both typed buffers during decode or rotation, and the eventual RGBA8 conversion.
+    let raster_budget = (info.raster_bytes * 2).max(info.raster_bytes + output_bytes);
+    // First-page IFD limits bound constructor metadata. The fixed allowance also holds codec scratch.
+    if decoder_budget < raster_budget + info.max_strip_bytes + DECODER_OVERHEAD {
+        return Err(IMPORT_MEMORY_ERROR.into());
+    }
+
+    let invalid = |_| "TIFF 文件损坏或超出解码限制。".to_string();
+    let mut decoder = TiffDecoder::new(Cursor::new(bytes)).map_err(invalid)?;
+    if decoder.dimensions() != (width, height) || decoder.total_bytes() != info.raster_bytes {
+        return Err("TIFF 首页尺寸或像素格式无效。".into());
+    }
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(width);
+    limits.max_image_height = Some(height);
+    // The wrapper subtracts its typed raster cost from max_alloc to set the strip byte limit.
+    limits.max_alloc = Some(info.raster_bytes + info.max_strip_bytes);
+    decoder.set_limits(limits).map_err(invalid)?;
+    let orientation = decoder.orientation().map_err(invalid)?;
+    let mut decoded = DynamicImage::from_decoder(decoder).map_err(invalid)?;
+    if info.associated_alpha {
+        unassociate_tiff_alpha(&mut decoded)?;
+    }
+    decoded.apply_orientation(orientation);
+    let rgba = decoded.into_rgba8();
+    encode_preview(
+        CaptureSource::Desktop,
+        rgba.width(),
+        rgba.height(),
+        rgba.into_raw(),
+        retained + bytes.len() as u64,
+    )
+}
+
+fn unassociate_tiff_alpha(image: &mut DynamicImage) -> Result<(), String> {
+    let straight_sample = |value: u32, alpha: u32, maximum: u32| {
+        let scaled = value * maximum + alpha / 2;
+        scaled.checked_div(alpha).unwrap_or(0).min(maximum)
+    };
+    match image {
+        DynamicImage::ImageRgba8(rgba) => {
+            for [red, green, blue, alpha] in rgba.as_mut().as_chunks_mut::<4>().0 {
+                for channel in [red, green, blue] {
+                    *channel = straight_sample(u32::from(*channel), u32::from(*alpha), 255) as u8;
+                }
+            }
+        }
+        DynamicImage::ImageRgba16(rgba) => {
+            for [red, green, blue, alpha] in rgba.as_mut().as_chunks_mut::<4>().0 {
+                for channel in [red, green, blue] {
+                    *channel =
+                        straight_sample(u32::from(*channel), u32::from(*alpha), 65_535) as u16;
+                }
+            }
+        }
+        _ => return Err("TIFF 首页的透明度格式无效。".into()),
+    }
+    Ok(())
 }
 
 fn isolated_ico_bitmap(icon: &ico::IconEntry<'_>, available: u64) -> Result<Vec<u8>, String> {
@@ -293,6 +363,124 @@ mod tests {
         assert_eq!(decode_captured_pixels(&image.png, 2, 1).unwrap(), rgba);
     }
 
+    fn append_tiff_directory(
+        bytes: &mut Vec<u8>,
+        entries: &[(u16, u16, u32, u32)],
+    ) -> (u32, usize) {
+        let directory_offset = bytes.len() as u32;
+        bytes.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        for (tag, kind, count, value) in entries {
+            bytes.extend_from_slice(&tag.to_le_bytes());
+            bytes.extend_from_slice(&kind.to_le_bytes());
+            bytes.extend_from_slice(&count.to_le_bytes());
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        let next_directory = bytes.len();
+        bytes.extend_from_slice(&0_u32.to_le_bytes());
+        (directory_offset, next_directory)
+    }
+
+    #[test]
+    fn imports_the_first_tiff_page_by_signature() {
+        let mut input = b"II*\0\0\0\0\0".to_vec();
+        input.extend_from_slice(&[20, 80]);
+        let gray_page = |strip_offset| {
+            [
+                (256, 4, 1, 2), // width
+                (257, 4, 1, 1), // height
+                (258, 3, 1, 8), // bits per sample
+                (262, 3, 1, 1), // black is zero
+                (273, 4, 1, strip_offset),
+                (279, 4, 1, 2), // strip bytes
+            ]
+        };
+        let (first, first_next) = append_tiff_directory(&mut input, &gray_page(8));
+        let second_pixels = input.len() as u32;
+        input.extend_from_slice(&[111, 172]);
+        let (second, _) = append_tiff_directory(&mut input, &gray_page(second_pixels));
+        input[4..8].copy_from_slice(&first.to_le_bytes());
+        input[first_next..first_next + 4].copy_from_slice(&second.to_le_bytes());
+        let file = tempfile::NamedTempFile::new().unwrap();
+        fs::write(file.path(), &input).unwrap();
+
+        let image = import_image_file(file.path(), 0).unwrap();
+        assert_eq!((image.width, image.height), (2, 1));
+        assert_eq!(
+            decode_captured_pixels(&image.png, 2, 1).unwrap(),
+            [20, 20, 20, 255, 80, 80, 80, 255]
+        );
+    }
+
+    #[test]
+    fn imports_tiff_with_portrait_orientation_and_native_precision_alpha() {
+        let mut input = b"II*\0\0\0\0\0".to_vec();
+        let pixels = [8192_u16, 4096, 0, 32768, 0, 0, 0, 0];
+        for sample in pixels {
+            input.extend_from_slice(&sample.to_le_bytes());
+        }
+        let bit_depth_offset = input.len() as u32;
+        for _ in 0..4 {
+            input.extend_from_slice(&16_u16.to_le_bytes());
+        }
+        let (first, _) = append_tiff_directory(
+            &mut input,
+            &[
+                (256, 4, 1, 2),
+                (257, 4, 1, 1),
+                (258, 3, 4, bit_depth_offset),
+                (262, 3, 1, 2), // RGB
+                (273, 4, 1, 8), // strip offset
+                (274, 3, 1, 6), // 90 degrees clockwise
+                (277, 3, 1, 4), // RGBA samples
+                (279, 4, 1, 16),
+                (338, 3, 1, 1), // associated alpha
+            ],
+        );
+        input[4..8].copy_from_slice(&first.to_le_bytes());
+
+        let image = import_image(&input, 0, None).unwrap();
+        assert_eq!((image.width, image.height), (1, 2));
+        assert_eq!(
+            decode_captured_pixels(&image.png, 1, 2).unwrap(),
+            [64, 32, 0, 128, 0, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn imports_tiff_packbits_gray1_and_accounts_for_the_expanded_raster() {
+        let mut input = b"II*\0\0\0\0\0".to_vec();
+        input.extend_from_slice(&[0, 0b1010_0101]); // One literal PackBits byte.
+        let (first, _) = append_tiff_directory(
+            &mut input,
+            &[
+                (256, 4, 1, 8),
+                (257, 4, 1, 1),
+                (259, 3, 1, 32773),
+                (262, 3, 1, 1),
+                (273, 4, 1, 8),
+                (279, 4, 1, 2),
+            ],
+        );
+        input[4..8].copy_from_slice(&first.to_le_bytes());
+
+        let image = import_image(&input, 0, None).unwrap();
+        assert_eq!((image.width, image.height), (8, 1));
+        let expected: Vec<_> = [255, 0, 255, 0, 0, 255, 0, 255]
+            .into_iter()
+            .flat_map(|gray| [gray, gray, gray, 255])
+            .collect();
+        assert_eq!(decode_captured_pixels(&image.png, 8, 1).unwrap(), expected);
+
+        let raster_budget = 8 + 8 * 4;
+        let available = input.len() as u64 * 3 + DECODER_OVERHEAD + 2 + raster_budget - 1;
+        assert_eq!(
+            import_image(&input, MAX_SESSION_BYTES - available, None)
+                .err()
+                .as_deref(),
+            Some(IMPORT_MEMORY_ERROR)
+        );
+    }
+
     #[test]
     fn imports_footerless_rgb_tga_from_a_case_insensitive_filename_and_corrects_origin() {
         let mut bytes = vec![0; 18];
@@ -331,7 +519,7 @@ mod tests {
         fs::write(&path, b"GIF89a").unwrap();
         assert_eq!(
             import_image_file(&path, 0).err().as_deref(),
-            Some("支持导入 PNG、JPEG、BMP、ICO 和 TGA 图片。")
+            Some("支持导入 PNG、JPEG、BMP、ICO、TGA 和 TIFF 图片。")
         );
     }
 

@@ -222,7 +222,9 @@ fn clipboard_file_path(
         });
     }
     if !paste_paths_as_text()? {
-        return Err("请复制一个 PNG、JPEG、BMP、ICO 或 TGA 图片文件，或使用打开图片贴图。".into());
+        return Err(
+            "请复制一个 PNG、JPEG、BMP、ICO、TGA 或 TIFF 图片文件，或使用打开图片贴图。".into(),
+        );
     }
     render_plain_text_pin(Arc::from(clipboard_path_text(path)?), retained)
 }
@@ -340,7 +342,13 @@ mod tests {
         } else {
             Path::new("/Pinora-clipboard-test-absent")
         };
-        for name in ["missing.PnG", "missing.IcO", "missing.TgA"] {
+        for name in [
+            "missing.PnG",
+            "missing.IcO",
+            "missing.TgA",
+            "missing.TiF",
+            "missing.TiFF",
+        ] {
             let path = missing_dir.join(name);
             assert!(clipboard_local_path(&path));
             assert!(clipboard_image_extension(&path));
