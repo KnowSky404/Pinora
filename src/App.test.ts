@@ -2429,6 +2429,7 @@ it("defaults copied file paths to text and restores the saved preference through
     `#${checkbox.getAttribute("aria-describedby")}`,
   )?.textContent;
   expect(hint).toContain("PNG、JPEG、BMP、ICO、TGA 和 TIFF 文件首次贴出图片");
+  expect(hint).toContain("GIF 首帧贴为静态图片");
   expect(hint).toContain("同一次复制的图片文件再次贴出时会显示完整路径");
   expect(hint).toContain("非图片文件直接贴出完整路径");
   await save();

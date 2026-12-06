@@ -223,7 +223,8 @@ fn clipboard_file_path(
     }
     if !paste_paths_as_text()? {
         return Err(
-            "请复制一个 PNG、JPEG、BMP、ICO、TGA 或 TIFF 图片文件，或使用打开图片贴图。".into(),
+            "请复制一个 PNG、JPEG、BMP、ICO、TGA、TIFF 或 GIF 图片文件，或使用打开图片贴图。"
+                .into(),
         );
     }
     render_plain_text_pin(Arc::from(clipboard_path_text(path)?), retained)
@@ -348,6 +349,7 @@ mod tests {
             "missing.TgA",
             "missing.TiF",
             "missing.TiFF",
+            "missing.GiF",
         ] {
             let path = missing_dir.join(name);
             assert!(clipboard_local_path(&path));
