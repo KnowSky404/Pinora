@@ -1558,6 +1558,130 @@ it("previews and saves a whole-pixel export corner radius and restores the squar
   expect(saved.outputCornerRadius).toBe(0);
 });
 
+it("saves and resets the file export border independently from the corner radius", async () => {
+  const legacy: EditableSettings = {
+    shortcutEnabled: true,
+    shortcut: "F1",
+    pinShortcutEnabled: true,
+    pinShortcut: "F2",
+    defaultFormat: "png",
+    outputCornerRadius: 12,
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    stepAutoText: true,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#ffffff",
+    pinBorder: { ...defaultPinBorder, lineStyle: "solid" },
+    annotationDefaultMenu: "shape",
+  };
+  let saved = legacy;
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { requested: EditableSettings }) => {
+      if (command === "save_settings" && args) saved = args.requested;
+      if (command === "get_settings" || command === "save_settings")
+        return {
+          settings: saved,
+          defaults: { ...legacy, outputCornerRadius: 0 },
+          configError: null,
+          initializing: false,
+        };
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("截图与输出").click());
+  const width = container.querySelector<HTMLInputElement>(
+    "#output-border-width",
+  )!;
+  const color = container.querySelector<HTMLInputElement>(
+    "#output-border-color",
+  )!;
+  const radius = container.querySelector<HTMLInputElement>(
+    "#output-corner-radius",
+  )!;
+  const ring = container.querySelector<HTMLElement>(
+    ".output-corner-sample > span",
+  )!;
+  const image = ring.querySelector("span")!;
+  const change = (input: HTMLInputElement, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const save = () => act(async () => button("保存设置").click());
+  expect([width.value, width.min, width.max, width.step]).toEqual([
+    "0",
+    "0",
+    "1024",
+    "1",
+  ]);
+  expect(color.value).toBe("#ffffff");
+  await save();
+  expect(saved).not.toHaveProperty("outputBorder");
+
+  await change(color, "#112233");
+  await save();
+  expect(saved.outputBorder).toEqual({ width: 0, color: "#112233" });
+
+  desktop.invoke.mockClear();
+  for (const invalid of ["", "1.5", "1025"]) {
+    await change(width, invalid);
+    await save();
+    expect(width.value).toBe(invalid);
+    expect(width.getAttribute("aria-invalid")).toBe("true");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "0 到 1024",
+    );
+  }
+  expect(desktop.invoke).not.toHaveBeenCalledWith(
+    "save_settings",
+    expect.anything(),
+  );
+  expect(saved.outputBorder?.width).toBe(0);
+
+  await change(width, "8");
+  expect(ring.style.padding).toBe("6px");
+  expect(ring.style.backgroundColor).toBe("rgb(17, 34, 51)");
+  expect(ring.style.borderRadius).toBe("18px");
+  expect(image.style.borderRadius).toBe("12px");
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: { ...legacy, outputBorder: { width: 8, color: "#112233" } },
+  });
+
+  await act(async () => button("恢复导出圆角默认设置").click());
+  expect([radius.value, width.value, color.value]).toEqual([
+    "0",
+    "8",
+    "#112233",
+  ]);
+  expect(parseInt(ring.style.borderRadius, 10)).toBe(0);
+  await change(radius, "12");
+  await act(async () => button("恢复导出边框默认设置").click());
+  expect([radius.value, width.value, color.value]).toEqual([
+    "12",
+    "0",
+    "#ffffff",
+  ]);
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: { ...legacy, outputBorder: { width: 0, color: "#ffffff" } },
+  });
+
+  await change(width, "9");
+  await change(color, "#225544");
+  await act(async () => button("恢复本页默认设置").click());
+  expect([radius.value, width.value, color.value]).toEqual([
+    "0",
+    "0",
+    "#ffffff",
+  ]);
+  await save();
+  expect(saved.outputBorder).toEqual({ width: 0, color: "#ffffff" });
+});
+
 it("preserves a quick save directory, reports native validation, and restores the default", async () => {
   const legacy: EditableSettings = {
     shortcutEnabled: true,
@@ -1930,7 +2054,9 @@ it("restores backend defaults per field or page without saving unrelated drafts"
   desktop.invoke.mockClear();
   await act(async () => button("恢复边框颜色默认设置").click());
   expect(
-    container.querySelector<HTMLInputElement>('input[type="color"]')?.value,
+    [...container.querySelectorAll("label")]
+      .find((label) => label.textContent?.includes("截图边框颜色"))
+      ?.querySelector("input")?.value,
   ).toBe("#286447");
   expect(
     [...container.querySelectorAll("label")]

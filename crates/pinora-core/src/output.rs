@@ -2,12 +2,15 @@
 mod corners;
 mod name;
 mod quick_save;
+mod style;
 
 pub use corners::apply_rounded_corners;
 pub use name::{OutputNameTemplate, DEFAULT_NAME_TEMPLATE};
 pub use quick_save::{
-    quick_save, quick_save_named, quick_save_styled, quick_save_to_directory, QuickSaveDirectory,
+    quick_save, quick_save_export, quick_save_named, quick_save_styled, quick_save_to_directory,
+    QuickSaveDirectory,
 };
+pub use style::{prepare_export_pixels, ExportPixels, ExportStyle, OutputBorder};
 
 use std::{
     fs::{self, File},

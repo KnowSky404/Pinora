@@ -33,9 +33,24 @@ type RecentRequest = { kind: "recent"; id: string };
 type PreviewRequest = CaptureRequest | RecentRequest;
 const DEFAULT_JPEG_QUALITY = 90;
 const MAX_OUTPUT_CORNER_RADIUS = 8192;
-type SettingsDraft = Omit<EditableSettings, "outputCornerRadius"> & {
+const MAX_OUTPUT_BORDER_WIDTH = 1024;
+const DEFAULT_OUTPUT_BORDER = { width: 0, color: "#ffffff" };
+type SettingsDraft = Omit<
+  EditableSettings,
+  "outputCornerRadius" | "outputBorder"
+> & {
   outputCornerRadius?: number | "";
+  outputBorder?: { width: number | ""; color: string };
 };
+
+function validPixelSize(value: number | "", maximum: number): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= maximum
+  );
+}
 
 export function App() {
   const desktop = isTauri();
@@ -70,11 +85,21 @@ export function App() {
   const [settingsDraft, setSettingsDraft] = useState<SettingsDraft>();
   const jpegQuality = settingsDraft?.jpegQuality ?? DEFAULT_JPEG_QUALITY;
   const cornerRadius = settingsDraft?.outputCornerRadius ?? 0;
-  const validCornerRadius =
-    typeof cornerRadius === "number" &&
-    Number.isInteger(cornerRadius) &&
-    cornerRadius >= 0 &&
-    cornerRadius <= MAX_OUTPUT_CORNER_RADIUS;
+  const validCornerRadius = validPixelSize(
+    cornerRadius,
+    MAX_OUTPUT_CORNER_RADIUS,
+  );
+  const outputBorder = settingsDraft?.outputBorder ?? DEFAULT_OUTPUT_BORDER;
+  const { width: outputBorderWidth, color: outputBorderColor } = outputBorder;
+  const validOutputBorderWidth = validPixelSize(
+    outputBorderWidth,
+    MAX_OUTPUT_BORDER_WIDTH,
+  );
+  const validOutputBorderColor = /^#[0-9a-f]{6}$/i.test(outputBorderColor);
+  const sampleRadius = validCornerRadius ? Math.min(14, cornerRadius) : 0;
+  const sampleBorder = validOutputBorderWidth
+    ? Math.min(6, outputBorderWidth)
+    : 0;
   const [settingsError, setSettingsError] = useState("");
   const [settingsMessage, setSettingsMessage] = useState("");
   const settingsSequence = useRef(0);
@@ -224,6 +249,7 @@ export function App() {
       let value = defaults[field];
       if (value === undefined && next[field] !== undefined) {
         if (field === "outputCornerRadius") value = 0;
+        else if (field === "outputBorder") value = DEFAULT_OUTPUT_BORDER;
         else if (
           field === "quickSaveDirectory" ||
           field === "outputNameTemplate"
@@ -949,11 +975,18 @@ export function App() {
                         >
                           <span
                             style={{
-                              borderRadius: validCornerRadius
-                                ? cornerRadius
+                              borderRadius: sampleRadius
+                                ? sampleRadius + sampleBorder
                                 : 0,
+                              padding: sampleBorder,
+                              backgroundColor:
+                                sampleBorder && validOutputBorderColor
+                                  ? outputBorderColor
+                                  : undefined,
                             }}
-                          />
+                          >
+                            <span style={{ borderRadius: sampleRadius }} />
+                          </span>
                         </span>
                       </label>
                       <button
@@ -969,6 +1002,67 @@ export function App() {
                     <p className="hint" id="output-corner-radius-hint">
                       以原图像素计，0 保留直角。示意图的棋盘格代表透明，JPEG
                       圆角外侧填白。
+                    </p>
+                    <div className="setting-row">
+                      <label>
+                        导出边框宽度
+                        <input
+                          id="output-border-width"
+                          type="number"
+                          min={0}
+                          max={MAX_OUTPUT_BORDER_WIDTH}
+                          step={1}
+                          aria-describedby="output-border-hint"
+                          aria-invalid={!validOutputBorderWidth}
+                          value={outputBorderWidth}
+                          disabled={busy}
+                          onChange={(event) => {
+                            const width = event.currentTarget.valueAsNumber;
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              outputBorder: {
+                                ...outputBorder,
+                                width: Number.isFinite(width) ? width : "",
+                              },
+                            });
+                          }}
+                        />
+                        px
+                      </label>
+                    </div>
+                    <div className="setting-row">
+                      <label>
+                        导出边框颜色
+                        <input
+                          id="output-border-color"
+                          type="color"
+                          aria-invalid={!validOutputBorderColor}
+                          value={outputBorderColor}
+                          disabled={busy}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              outputBorder: {
+                                ...outputBorder,
+                                color: event.currentTarget.value,
+                              },
+                            })
+                          }
+                        />
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复导出边框默认设置"
+                        title="恢复导出边框默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["outputBorder"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <p className="hint" id="output-border-hint">
+                      0
+                      关闭边框。文件导出的宽和高各增加两倍边框宽度，以原图像素计。
                     </p>
                     <div className="setting-row">
                       <label>
@@ -1247,19 +1341,36 @@ export function App() {
                       void run(async () => {
                         setSettingsError("");
                         setSettingsMessage("");
-                        if (!validCornerRadius) {
+                        if (
+                          !validCornerRadius ||
+                          !validOutputBorderWidth ||
+                          !validOutputBorderColor
+                        ) {
                           setPage("output");
                           setSettingsError(
-                            `请输入 0 到 ${MAX_OUTPUT_CORNER_RADIUS} 的整数像素半径。`,
+                            !validCornerRadius
+                              ? `请输入 0 到 ${MAX_OUTPUT_CORNER_RADIUS} 的整数像素半径。`
+                              : !validOutputBorderWidth
+                                ? `请输入 0 到 ${MAX_OUTPUT_BORDER_WIDTH} 的整数像素边框宽度。`
+                                : "请选择有效的导出边框颜色。",
                           );
                           return;
                         }
-                        const { outputCornerRadius, ...otherSettings } =
-                          settingsDraft;
+                        const {
+                          outputCornerRadius,
+                          outputBorder: borderDraft,
+                          ...otherSettings
+                        } = settingsDraft;
                         const requested: EditableSettings = {
                           ...otherSettings,
                           ...(outputCornerRadius !== undefined && {
                             outputCornerRadius: cornerRadius,
+                          }),
+                          ...(borderDraft !== undefined && {
+                            outputBorder: {
+                              width: outputBorderWidth,
+                              color: outputBorderColor,
+                            },
                           }),
                         };
                         const sequence = ++settingsSequence.current;
@@ -1303,6 +1414,7 @@ export function App() {
                               "defaultFormat",
                               "jpegQuality",
                               "outputCornerRadius",
+                              "outputBorder",
                               "quickSaveDirectory",
                               "outputNameTemplate",
                               "alwaysOnTop",

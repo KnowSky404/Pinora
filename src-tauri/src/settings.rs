@@ -6,7 +6,7 @@ use std::{
 use pinora_core::{
     annotation_preferences::{AnnotationMenu, AnnotationPreferenceUpdate, AnnotationPreferences},
     config::{AnnotationPreferencesStore, PinBackground, PinBorder, Settings, SettingsStore},
-    output::{JpegQuality, OutputEncoding, OutputFormat},
+    output::{ExportStyle, JpegQuality, OutputBorder, OutputEncoding, OutputFormat},
     shortcut::{change_shortcuts, ShortcutLatch, ShortcutRegistration},
 };
 use serde::{Deserialize, Serialize};
@@ -124,6 +124,8 @@ pub struct EditableSettings {
     output_name_template: Option<String>,
     #[serde(default)]
     output_corner_radius: Option<u16>,
+    #[serde(default)]
+    output_border: Option<OutputBorder>,
     always_on_top: bool,
     copy_on_complete: bool,
     #[serde(default = "step_auto_text_default")]
@@ -159,6 +161,7 @@ impl EditableSettings {
             ),
             output_name_template: Some(settings.output_name_template.clone().unwrap_or_default()),
             output_corner_radius: Some(settings.output_corner_radius),
+            output_border: Some(settings.output_border.clone()),
             always_on_top: settings.always_on_top,
             copy_on_complete: settings.copy_on_complete,
             step_auto_text: settings.step_auto_text,
@@ -629,6 +632,9 @@ pub async fn save_settings(
         if let Some(radius) = requested.output_corner_radius {
             candidate.output_corner_radius = radius;
         }
+        if let Some(border) = requested.output_border {
+            candidate.output_border = border;
+        }
         candidate.always_on_top = requested.always_on_top;
         candidate.copy_on_complete = requested.copy_on_complete;
         candidate.step_auto_text = requested.step_auto_text;
@@ -746,7 +752,7 @@ pub struct SelectionBorder {
 pub fn save_dialog_options(
     app: &AppHandle,
     format: Option<OutputFormat>,
-) -> Result<(OutputEncoding, Option<String>, u16), String> {
+) -> Result<(OutputEncoding, Option<String>, ExportStyle), String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
     let settings = &runtime.settings;
@@ -756,13 +762,16 @@ pub fn save_dialog_options(
             jpeg_quality: settings.jpeg_quality,
         },
         settings.output_name_template.clone(),
-        settings.output_corner_radius,
+        ExportStyle {
+            corner_radius: settings.output_corner_radius,
+            border: settings.output_border.clone(),
+        },
     ))
 }
 
 pub fn quick_save_options(
     app: &AppHandle,
-) -> Result<(OutputEncoding, Option<PathBuf>, Option<String>, u16), String> {
+) -> Result<(OutputEncoding, Option<PathBuf>, Option<String>, ExportStyle), String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
     if let Some(error) = &runtime.config_error {
@@ -776,7 +785,10 @@ pub fn quick_save_options(
         },
         settings.quick_save_directory.clone(),
         settings.output_name_template.clone(),
-        settings.output_corner_radius,
+        ExportStyle {
+            corner_radius: settings.output_corner_radius,
+            border: settings.output_border.clone(),
+        },
     ))
 }
 
@@ -1009,6 +1021,37 @@ mod tests {
             .remove("outputCornerRadius");
         let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
         assert_eq!(legacy.output_corner_radius, None);
+    }
+
+    #[test]
+    fn editable_output_border_distinguishes_legacy_updates_and_reset() {
+        let border = OutputBorder {
+            width: 18,
+            color: "#abcd12".into(),
+        };
+        let settings = Settings {
+            output_border: border.clone(),
+            ..Settings::default()
+        };
+        let mut requested =
+            serde_json::to_value(EditableSettings::new(&settings, AnnotationMenu::default()))
+                .unwrap();
+        assert_eq!(
+            requested["outputBorder"],
+            serde_json::json!({"width": 18, "color": "#abcd12"})
+        );
+        let configured: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(configured.output_border, Some(border));
+
+        requested["outputBorder"] = serde_json::json!({"width": 0, "color": "#ffffff"});
+        let reset: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(reset.output_border, Some(OutputBorder::default()));
+        let defaults = EditableSettings::new(&Settings::default(), AnnotationMenu::default());
+        assert_eq!(defaults.output_border, Some(OutputBorder::default()));
+
+        requested.as_object_mut().unwrap().remove("outputBorder");
+        let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
+        assert_eq!(legacy.output_border, None);
     }
 
     #[test]
