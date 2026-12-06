@@ -210,12 +210,14 @@ export function App() {
     const defaults = settingsStatus.defaults;
     let next = { ...settingsDraft };
     for (const field of fields) {
-      if (
-        field === "quickSaveDirectory" &&
-        next.quickSaveDirectory !== undefined
-      )
-        next.quickSaveDirectory = defaults.quickSaveDirectory ?? "";
-      else next = { ...next, [field]: defaults[field] };
+      const clearOverride =
+        (field === "quickSaveDirectory" || field === "outputNameTemplate") &&
+        next[field] !== undefined;
+      // Omitting an optional override leaves the saved value in place.
+      next = {
+        ...next,
+        [field]: defaults[field] ?? (clearOverride ? "" : undefined),
+      };
     }
     setSettingsDraft(next);
     setSettingsError("");
@@ -937,6 +939,45 @@ export function App() {
                     </p>
                     <div className="setting-row">
                       <label>
+                        图片文件名模板
+                        <input
+                          id="output-name-template"
+                          type="text"
+                          aria-describedby="output-name-template-hint"
+                          autoComplete="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          placeholder="Pinora_$yyyyMMddhhmmss$"
+                          value={settingsDraft.outputNameTemplate ?? ""}
+                          disabled={busy}
+                          onChange={(event) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              outputNameTemplate: event.currentTarget.value,
+                            })
+                          }
+                        />
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复图片文件名默认模板"
+                        title="恢复图片文件名默认模板"
+                        disabled={busy}
+                        onClick={() => resetSettings(["outputNameTemplate"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <p className="hint" id="output-name-template-hint">
+                      留空使用默认模板。示例{" "}
+                      <code>截图_$yyyy-MM-dd$_$seq$</code>，<code>$seq$</code>{" "}
+                      从 001 开始。日期和时间写在 <code>$...$</code> 内，可用{" "}
+                      <code>yyyy、yy、MM、dd、HH、hh、mm、ss</code>（24
+                      小时制）。<code>$$</code>{" "}
+                      表示一个美元符号，扩展名随保存格式添加。
+                    </p>
+                    <div className="setting-row">
+                      <label>
                         <input
                           type="checkbox"
                           checked={settingsDraft.copyOnComplete}
@@ -1182,6 +1223,7 @@ export function App() {
                               "defaultFormat",
                               "jpegQuality",
                               "quickSaveDirectory",
+                              "outputNameTemplate",
                               "alwaysOnTop",
                               "copyOnComplete",
                               "selectionBorderWidth",

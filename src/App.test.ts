@@ -1553,6 +1553,97 @@ it("preserves a quick save directory, reports native validation, and restores th
   expect(path.value).toBe("");
 });
 
+it("saves the exact filename template and clears a rejected draft through either reset", async () => {
+  const legacy: EditableSettings = {
+    shortcutEnabled: true,
+    shortcut: "F1",
+    pinShortcutEnabled: true,
+    pinShortcut: "F2",
+    defaultFormat: "webp",
+    quickSaveDirectory: "/tmp/示例 项目",
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    stepAutoText: true,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#ffffff",
+    pinBorder: { ...defaultPinBorder, lineStyle: "solid" },
+    annotationDefaultMenu: "shape",
+  };
+  const valid = "截图_$$和日期_$yyyy-MM-dd$_$seq$";
+  const invalid = "截图_$unknown$";
+  let saved = legacy;
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { requested: EditableSettings }) => {
+      if (command === "save_settings" && args) {
+        if (args.requested.outputNameTemplate === invalid)
+          throw new Error("图片文件名模板含有未知变量。");
+        saved = args.requested;
+      }
+      if (command === "get_settings" || command === "save_settings")
+        return {
+          settings: saved,
+          defaults: legacy,
+          configError: null,
+          initializing: false,
+        };
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("截图与输出").click());
+  const template = container.querySelector<HTMLInputElement>(
+    "#output-name-template",
+  )!;
+  const inputTemplate = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(template, value);
+      template.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const save = () => act(async () => button("保存设置").click());
+  expect(template.value).toBe("");
+  expect(template.placeholder).toBe("Pinora_$yyyyMMddhhmmss$");
+  expect(template.labels?.[0].textContent).toBe("图片文件名模板");
+  expect(template.getAttribute("aria-describedby")).toBe(
+    "output-name-template-hint",
+  );
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: legacy,
+  });
+  expect(saved).not.toHaveProperty("outputNameTemplate");
+
+  await inputTemplate(valid);
+  expect(saved).not.toHaveProperty("outputNameTemplate");
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: { ...legacy, outputNameTemplate: valid },
+  });
+  expect(template.value).toBe(valid);
+
+  await inputTemplate(invalid);
+  await save();
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "图片文件名模板含有未知变量。",
+  );
+  expect(template.value).toBe(invalid);
+  expect(saved.outputNameTemplate).toBe(valid);
+  await act(async () => button("恢复图片文件名默认模板").click());
+  expect(template.value).toBe("");
+  expect(saved.outputNameTemplate).toBe(valid);
+  await save();
+  expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+    requested: { ...legacy, outputNameTemplate: "" },
+  });
+
+  await inputTemplate(valid);
+  await act(async () => button("恢复本页默认设置").click());
+  expect(template.value).toBe("");
+  await save();
+  expect(saved.outputNameTemplate).toBe("");
+});
+
 it("saves, reloads and resets the default background for new pins", async () => {
   const initial: EditableSettings = {
     shortcutEnabled: true,

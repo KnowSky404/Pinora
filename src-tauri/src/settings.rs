@@ -120,6 +120,8 @@ pub struct EditableSettings {
     jpeg_quality: Option<JpegQuality>,
     #[serde(default)]
     quick_save_directory: Option<String>,
+    #[serde(default)]
+    output_name_template: Option<String>,
     always_on_top: bool,
     copy_on_complete: bool,
     #[serde(default = "step_auto_text_default")]
@@ -153,6 +155,7 @@ impl EditableSettings {
                     .unwrap_or_default()
                     .to_owned(),
             ),
+            output_name_template: Some(settings.output_name_template.clone().unwrap_or_default()),
             always_on_top: settings.always_on_top,
             copy_on_complete: settings.copy_on_complete,
             step_auto_text: settings.step_auto_text,
@@ -617,6 +620,9 @@ pub async fn save_settings(
         if let Some(path) = requested.quick_save_directory {
             candidate.quick_save_directory = (!path.is_empty()).then(|| PathBuf::from(path));
         }
+        if let Some(template) = requested.output_name_template {
+            candidate.output_name_template = (!template.is_empty()).then_some(template);
+        }
         candidate.always_on_top = requested.always_on_top;
         candidate.copy_on_complete = requested.copy_on_complete;
         candidate.step_auto_text = requested.step_auto_text;
@@ -731,19 +737,25 @@ pub struct SelectionBorder {
     color: String,
 }
 
-pub fn output_encoding(
+pub fn save_dialog_options(
     app: &AppHandle,
     format: Option<OutputFormat>,
-) -> Result<OutputEncoding, String> {
+) -> Result<(OutputEncoding, Option<String>), String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
-    Ok(OutputEncoding {
-        format: format.unwrap_or(runtime.settings.default_format),
-        jpeg_quality: runtime.settings.jpeg_quality,
-    })
+    let settings = &runtime.settings;
+    Ok((
+        OutputEncoding {
+            format: format.unwrap_or(settings.default_format),
+            jpeg_quality: settings.jpeg_quality,
+        },
+        settings.output_name_template.clone(),
+    ))
 }
 
-pub fn quick_save_options(app: &AppHandle) -> Result<(OutputEncoding, Option<PathBuf>), String> {
+pub fn quick_save_options(
+    app: &AppHandle,
+) -> Result<(OutputEncoding, Option<PathBuf>, Option<String>), String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
     if let Some(error) = &runtime.config_error {
@@ -756,6 +768,7 @@ pub fn quick_save_options(app: &AppHandle) -> Result<(OutputEncoding, Option<Pat
             jpeg_quality: settings.jpeg_quality,
         },
         settings.quick_save_directory.clone(),
+        settings.output_name_template.clone(),
     ))
 }
 
@@ -933,6 +946,34 @@ mod tests {
             .remove("quickSaveDirectory");
         let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
         assert_eq!(legacy.quick_save_directory, None);
+    }
+
+    #[test]
+    fn editable_output_name_template_distinguishes_legacy_updates_and_reset() {
+        let template = "截图-$yyyy-MM-dd$-$seq$";
+        let settings = Settings {
+            output_name_template: Some(template.into()),
+            ..Settings::default()
+        };
+        let mut requested =
+            serde_json::to_value(EditableSettings::new(&settings, AnnotationMenu::default()))
+                .unwrap();
+        assert_eq!(requested["outputNameTemplate"], template);
+        let configured: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(configured.output_name_template.as_deref(), Some(template));
+
+        requested["outputNameTemplate"] = "".into();
+        let reset: EditableSettings = serde_json::from_value(requested.clone()).unwrap();
+        assert_eq!(reset.output_name_template.as_deref(), Some(""));
+        let defaults = EditableSettings::new(&Settings::default(), AnnotationMenu::default());
+        assert_eq!(defaults.output_name_template.as_deref(), Some(""));
+
+        requested
+            .as_object_mut()
+            .unwrap()
+            .remove("outputNameTemplate");
+        let legacy: EditableSettings = serde_json::from_value(requested).unwrap();
+        assert_eq!(legacy.output_name_template, None);
     }
 
     #[test]

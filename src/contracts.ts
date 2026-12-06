@@ -24,6 +24,7 @@ export interface EditableSettings {
   pinShortcut: string;
   defaultFormat: "png" | "jpeg" | "webp";
   quickSaveDirectory?: string;
+  outputNameTemplate?: string;
   jpegQuality?: number;
   alwaysOnTop: boolean;
   copyOnComplete: boolean;

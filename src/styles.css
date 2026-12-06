@@ -177,7 +177,8 @@ section {
   min-width: 0;
   max-width: 100%;
 }
-#quick-save-directory {
+#quick-save-directory,
+#output-name-template {
   flex: 1 1 18ch;
   min-width: 0;
 }
