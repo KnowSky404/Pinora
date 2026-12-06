@@ -4740,6 +4740,39 @@ pub(crate) fn read_pin_groups(app: &AppHandle) -> Result<PinGroupSnapshot, Strin
 }
 
 pub(crate) fn create_pin_group(app: &AppHandle, title: String) -> Result<PinGroupSnapshot, String> {
+    edit_pin_groups(app, |_, groups| groups.create(title))
+}
+
+pub(crate) fn rename_pin_group(
+    app: &AppHandle,
+    id: u32,
+    title: String,
+) -> Result<PinGroupSnapshot, String> {
+    edit_pin_groups(app, |_, groups| groups.rename(id, title))
+}
+
+pub(crate) fn reorder_pin_groups(
+    app: &AppHandle,
+    ids: Vec<u32>,
+) -> Result<PinGroupSnapshot, String> {
+    edit_pin_groups(app, |_, groups| groups.reorder(ids))
+}
+
+pub(crate) fn delete_pin_group(app: &AppHandle, id: u32) -> Result<PinGroupSnapshot, String> {
+    edit_pin_groups(app, |state, groups| {
+        let pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
+        // Closed and retiring windows retain their group until native destruction completes.
+        if pins.values().any(|pin| pin.group_id == id) {
+            return Err("此分组仍有贴图，清空后才能删除。".into());
+        }
+        groups.delete(id)
+    })
+}
+
+fn edit_pin_groups(
+    app: &AppHandle,
+    edit: impl FnOnce(&ImageWindows, &mut PinGroups) -> Result<PinGroupSnapshot, String>,
+) -> Result<PinGroupSnapshot, String> {
     if crate::lifecycle::is_quitting(app) {
         return Err("Pinora 正在退出。".into());
     }
@@ -4749,7 +4782,7 @@ pub(crate) fn create_pin_group(app: &AppHandle, title: String) -> Result<PinGrou
         .lock()
         .map_err(|_| "贴图分组不可用。")?;
     let mut groups = state.pin_groups.lock().map_err(|_| "贴图分组不可用。")?;
-    groups.create(title)
+    edit(&state, &mut groups)
 }
 
 #[derive(Clone, Serialize)]

@@ -3425,6 +3425,139 @@ it("keeps the current pin group during a failed or pending switch and permits re
   expect(switchCount).toBe(2);
 });
 
+it("manages an independent pin group without changing the active group", async () => {
+  let snapshot: PinGroups = {
+    currentId: 10,
+    groups: [
+      { id: 0, title: "默认分组" },
+      { id: 10, title: "工作" },
+      { id: 42, title: "个人" },
+      { id: 55, title: "归档" },
+    ],
+  };
+  let deleteAllowed = false;
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { request: PinGroupRequest }) => {
+      const request = args?.request;
+      if (command !== "pin_groups" || !request) return;
+      switch (request.action) {
+        case "rename":
+          if (request.title === "工作") throw "已存在同名分组。";
+          snapshot = {
+            ...snapshot,
+            groups: snapshot.groups.map((group) =>
+              group.id === request.id
+                ? { ...group, title: request.title }
+                : group,
+            ),
+          };
+          break;
+        case "reorder":
+          snapshot = {
+            ...snapshot,
+            groups: request.ids.map((id) =>
+              snapshot.groups.find((group) => group.id === id)!,
+            ),
+          };
+          break;
+        case "delete":
+          if (!deleteAllowed) throw "分组内仍有贴图。";
+          snapshot = {
+            ...snapshot,
+            groups: snapshot.groups.filter(({ id }) => id !== request.id),
+          };
+          break;
+      }
+      return snapshot;
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  const panel = container.querySelector(
+    'section[aria-labelledby="pin-groups-heading"]',
+  )!;
+  await act(async () => button("管理分组", panel).click());
+  const dialog = panel.querySelector("dialog[open]")!;
+  const target = dialog.querySelector("select")!;
+  const title = dialog.querySelector("input")!;
+  const select = (id: number) =>
+    act(async () => {
+      target.value = String(id);
+      target.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  const amend = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(title, value);
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const press = (name: string) => act(async () => button(name, dialog).click());
+  const active = () =>
+    panel.querySelector('[aria-pressed="true"]')?.textContent;
+  const order = () => Array.from(target.options, ({ value }) => Number(value));
+  const error = () => dialog.querySelector('[role="alert"]')?.textContent;
+
+  expect(target.value).toBe("10");
+  expect(button("删除分组", dialog).disabled).toBe(true);
+  await select(0);
+  expect(button("删除分组", dialog).disabled).toBe(true);
+  expect(button("上移分组", dialog).disabled).toBe(true);
+  expect(button("下移分组", dialog).disabled).toBe(false);
+  await select(55);
+  expect(button("下移分组", dialog).disabled).toBe(true);
+  await select(42);
+  expect(active()).toBe("工作");
+  expect(title.value).toBe("个人");
+  expect(title.maxLength).toBe(40);
+  await amend("📌".repeat(21));
+  expect(button("保存分组名称", dialog).disabled).toBe(true);
+  await amend(" 工作 ");
+  await press("保存分组名称");
+  expect(error()).toBe("已存在同名分组。");
+  expect(title.value).toBe(" 工作 ");
+  expect(target.selectedOptions[0].textContent).toBe("个人");
+
+  await amend("  个人项目  ");
+  await press("保存分组名称");
+  expect(title.value).toBe("个人项目");
+  expect(target.selectedOptions[0].textContent).toBe("个人项目");
+  expect(error()).toBeUndefined();
+  await press("上移分组");
+  expect(order()).toEqual([0, 42, 10, 55]);
+  expect(target.value).toBe("42");
+  await press("下移分组");
+  expect(order()).toEqual([0, 10, 42, 55]);
+  expect(active()).toBe("工作");
+
+  await press("删除分组");
+  expect(error()).toBe("分组内仍有贴图。");
+  expect(order()).toEqual([0, 10, 42, 55]);
+  expect(target.value).toBe("42");
+  deleteAllowed = true;
+  await press("删除分组");
+  expect(order()).toEqual([0, 10, 55]);
+  expect(active()).toBe("工作");
+  expect(target.value).toBe("10");
+  expect(error()).toBeUndefined();
+  await press("关闭分组管理");
+  expect(panel.querySelector("dialog")).toBeNull();
+  expect(
+    desktop.invoke.mock.calls.filter(([command]) => command === "pin_groups"),
+  ).toEqual([
+    ["pin_groups", { request: { action: "list" } }],
+    ["pin_groups", { request: { action: "rename", id: 42, title: "工作" } }],
+    [
+      "pin_groups",
+      { request: { action: "rename", id: 42, title: "个人项目" } },
+    ],
+    ["pin_groups", { request: { action: "reorder", ids: [0, 42, 10, 55] } }],
+    ["pin_groups", { request: { action: "reorder", ids: [0, 10, 42, 55] } }],
+    ["pin_groups", { request: { action: "delete", id: 42 } }],
+    ["pin_groups", { request: { action: "delete", id: 42 } }],
+  ]);
+});
+
 it.each([
   [1, "已恢复最近关闭的贴图。"],
   [0, "没有最近关闭的贴图可恢复。"],
