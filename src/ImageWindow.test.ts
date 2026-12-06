@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ImageWindow } from "./ImageWindow";
 import { DEFAULT_ANNOTATION_PREFERENCES } from "./annotation";
+import type { ColorFormat } from "./colorCard";
 
 const native = vi.hoisted(() => ({ invoke: vi.fn() }));
 const events = vi.hoisted(() => ({
@@ -1801,8 +1802,18 @@ it("keeps the transient lens out of gutters, drags and inactive pins after wheel
 });
 
 it("samples actual oriented pixels on click or C and leaves hover and gutters free of IPC", async () => {
+  const copiedColors = {
+    hex: "#123ABC",
+    rgb: "rgb(18, 58, 188)",
+    hsv: "hsv(225.9°, 90.4%, 73.7%)",
+    hsi: "hsi(227°, 79.5%, 34.5%)",
+  };
+  let finishHueCopy!: () => void;
   native.invoke.mockImplementation(
-    async (command: string, args?: { colorSample?: { format: string } }) => {
+    async (
+      command: string,
+      args?: { colorSample?: { format: ColorFormat } },
+    ) => {
       if (command === "image_init")
         return {
           ...image,
@@ -1814,10 +1825,13 @@ it("samples actual oriented pixels on click or C and leaves hover and gutters fr
             panel: [0, 456, 380, 44],
           },
         };
-      if (command === "copy_preview" && args?.colorSample)
-        return args.colorSample.format === "rgb"
-          ? "rgb(18, 58, 188)"
-          : "#123ABC";
+      if (command === "copy_preview" && args?.colorSample) {
+        if (args.colorSample.format === "hsv")
+          return new Promise<string>((resolve) => {
+            finishHueCopy = () => resolve(copiedColors.hsv);
+          });
+        return copiedColors[args.colorSample.format];
+      }
     },
   );
   await act(async () =>
@@ -1837,6 +1851,12 @@ it("samples actual oriented pixels on click or C and leaves hover and gutters fr
   const format = container.querySelector<HTMLSelectElement>(
     '[aria-label="取色格式"]',
   )!;
+  expect([...format.options].map(({ value }) => value)).toEqual([
+    "hex",
+    "rgb",
+    "hsv",
+    "hsi",
+  ]);
   const copies = () =>
     native.invoke.mock.calls.filter(([command]) => command === "copy_preview");
   const point = (type: string, x: number, y: number) =>
@@ -1887,9 +1907,9 @@ it("samples actual oriented pixels on click or C and leaves hover and gutters fr
   ).toBe("rgb(18, 58, 188)");
   await key("Shift");
   await key("Tab", overlay, { shiftKey: true });
-  const releaseShift = () =>
+  const releaseShift = (target: EventTarget = overlay) =>
     act(async () =>
-      overlay.dispatchEvent(
+      target.dispatchEvent(
         new KeyboardEvent("keyup", { key: "Shift", bubbles: true }),
       ),
     );
@@ -1905,6 +1925,38 @@ it("samples actual oriented pixels on click or C and leaves hover and gutters fr
     { imageId: "1", colorSample: { x: 50, y: 95, format: "rgb" } },
   ]);
   expect(readout.textContent).toContain("已复制 rgb(18, 58, 188)");
+
+  for (const model of ["hsv", "hsi"] as const) {
+    const before = copies().length;
+    await act(async () => {
+      format.focus();
+      format.value = model;
+      format.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await key("Shift", format);
+    await key("Tab", format, { shiftKey: true });
+    await releaseShift(format);
+    expect(format.value).toBe(model);
+    expect(document.activeElement).toBe(format);
+    expect(copies()).toHaveLength(before);
+    await key("c", format);
+    expect(copies()[before]).toEqual([
+      "copy_preview",
+      { imageId: "1", colorSample: { x: 50, y: 95, format: model } },
+    ]);
+    if (model === "hsv") {
+      expect(format.disabled).toBe(true);
+      await key("Shift");
+      await releaseShift();
+      expect(format.value).toBe("hsv");
+      await act(async () => finishHueCopy());
+    }
+    expect(readout.textContent).toContain(`已复制 ${copiedColors[model]}`);
+    expect(readout.querySelector(".pin-color-swatch")).toBeNull();
+    await key("Shift", format);
+    await releaseShift(format);
+    expect(format.value).toBe("hex");
+  }
 
   await key("r");
   await key("c", overlay, { ctrlKey: true });
@@ -1932,7 +1984,7 @@ it("samples actual oriented pixels on click or C and leaves hover and gutters fr
     );
   });
   await key("c");
-  expect(copies()).toHaveLength(2);
+  expect(copies()).toHaveLength(4);
   expect(
     native.invoke.mock.calls.some(([command]) =>
       [
@@ -1950,7 +2002,7 @@ it("samples actual oriented pixels on click or C and leaves hover and gutters fr
   await key("Escape", picture, { repeat: true });
   expect(native.invoke).not.toHaveBeenCalledWith("close_image");
   await key("c", picture, { ctrlKey: true });
-  expect(copies()[2]).toEqual(["copy_preview", { imageId: "1" }]);
+  expect(copies()[4]).toEqual(["copy_preview", { imageId: "1" }]);
   expect(container.querySelector("img")).toBe(picture);
 });
 

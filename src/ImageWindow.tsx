@@ -44,8 +44,12 @@ import {
 import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
 import { PinColorCardControls } from "./PinColorCardControls";
 import { PinColorMagnifier } from "./PinColorMagnifier";
-import type { ColorFormat } from "./SelectionMagnifier";
-import { colorCardHex, type ColorCardRgb } from "./colorCard";
+import {
+  colorCardHex,
+  colorFormats,
+  type ColorCardRgb,
+  type ColorFormat,
+} from "./colorCard";
 import { saveTimestamp } from "./output";
 import { UploadResultDetails, type UploadResult } from "./UploadResultWindow";
 import { revealToolbarControl, scrollToolbarStrip } from "./scrollToolbarStrip";
@@ -95,7 +99,7 @@ type PinColorState = {
   imageId: string;
   format: ColorFormat;
   point?: ImagePoint;
-  copied?: { point: ImagePoint; value: string };
+  copied?: { point: ImagePoint; value: string; format: ColorFormat };
   error?: string;
 };
 type ClientPoint = { clientX: number; clientY: number };
@@ -1882,7 +1886,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           colorSample: { ...point, format },
         });
         if (sameSource()) {
-          if (picker) updatePicker({ copied: { point, value } });
+          if (picker) updatePicker({ copied: { point, value, format } });
           else setMagnifierFeedback({ message: `已复制颜色 ${value}` });
         }
       },
@@ -2684,11 +2688,14 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                   </span>
                   {picker.copied && (
                     <output>
-                      <span
-                        className="pin-color-swatch"
-                        style={{ backgroundColor: picker.copied.value }}
-                        aria-hidden="true"
-                      />
+                      {(picker.copied.format === "hex" ||
+                        picker.copied.format === "rgb") && (
+                        <span
+                          className="pin-color-swatch"
+                          style={{ backgroundColor: picker.copied.value }}
+                          aria-hidden="true"
+                        />
+                      )}
                       已复制 {picker.copied.value}（{picker.copied.point.x},{" "}
                       {picker.copied.point.y}）
                     </output>
@@ -2707,14 +2714,19 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                       aria-keyshortcuts="Shift"
                       value={picker.format}
                       disabled={busy}
-                      onChange={(event) =>
-                        setPickerFormat(
-                          event.currentTarget.value === "rgb" ? "rgb" : "hex",
-                        )
-                      }
+                      onChange={(event) => {
+                        const value = event.currentTarget.value;
+                        const format = colorFormats.find(
+                          (option) => option === value,
+                        );
+                        if (format) setPickerFormat(format);
+                      }}
                     >
-                      <option value="hex">HEX</option>
-                      <option value="rgb">RGB</option>
+                      {colorFormats.map((format) => (
+                        <option key={format} value={format}>
+                          {format.toUpperCase()}
+                        </option>
+                      ))}
                     </select>
                   </label>
                   <button

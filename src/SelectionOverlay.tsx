@@ -13,6 +13,7 @@ import {
   type AnnotationPreferences,
 } from "./annotation";
 import type { ImageLayout, SelectionBorder } from "./contracts";
+import { colorFormats } from "./colorCard";
 import {
   CAPTURE_TOOLBAR_LENGTH,
   annotationMenuOrder,
@@ -347,7 +348,11 @@ export function SelectionOverlay({
   const magnifierControls = useRef<HTMLDivElement>(null);
   const [guides, setGuides] = useState(false);
   const [colorFormat, setColorFormat] = useState<ColorFormat>("hex");
-  const [colorFeedback, setColorFeedback] = useState("");
+  const [colorFeedback, setColorFeedback] = useState<{
+    text: string;
+    format?: ColorFormat;
+  }>();
+  const [copyingColor, setCopyingColor] = useState(false);
   const copyPending = useRef(false);
   const clipboardCanvas = useRef<HTMLCanvasElement | null>(null);
   const [seededRegion] = useState(() => {
@@ -883,13 +888,18 @@ export function SelectionOverlay({
     const color = readFrozenPixel(clipboardCanvas.current, source, point);
     if (!color) return;
     copyPending.current = true;
+    setCopyingColor(true);
     try {
       await onCopyColor(color, colorFormat);
-      setColorFeedback(`已复制 ${formatColor(color, colorFormat)}`);
+      setColorFeedback({
+        text: `已复制 ${formatColor(color, colorFormat)}`,
+        format: colorFormat,
+      });
     } catch (cause) {
-      setColorFeedback(String(cause));
+      setColorFeedback({ text: String(cause) });
     } finally {
       copyPending.current = false;
+      setCopyingColor(false);
     }
   }
 
@@ -1080,7 +1090,7 @@ export function SelectionOverlay({
 
   function toggleMagnifier() {
     setMagnifying((open) => !open);
-    setColorFeedback("");
+    setColorFeedback(undefined);
     update(current.current);
     surface.current?.focus({ preventScroll: true });
   }
@@ -1370,7 +1380,7 @@ export function SelectionOverlay({
           if (event.repeat) return;
           if (key === "h") {
             setColorFormat((format) => (format === "hex" ? "rgb" : "hex"));
-            setColorFeedback("");
+            setColorFeedback(undefined);
           } else {
             void copyColor();
           }
@@ -1743,6 +1753,43 @@ export function SelectionOverlay({
                       ))}
                     </select>
                   </label>
+                  <label className="selection-magnifier-format">
+                    颜色格式
+                    <select
+                      aria-label="放大镜颜色格式"
+                      value={colorFormat}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Escape") event.stopPropagation();
+                      }}
+                      onKeyUp={(event) => {
+                        if (event.altKey) event.stopPropagation();
+                      }}
+                      onChange={(event) => {
+                        const format = colorFormats.find(
+                          (value) => value === event.currentTarget.value,
+                        );
+                        if (!format) return;
+                        setColorFormat(format);
+                        setColorFeedback(undefined);
+                      }}
+                    >
+                      {colorFormats.map((format) => (
+                        <option key={format} value={format}>
+                          {format.toUpperCase()}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {onCopyColor && (
+                    <button
+                      type="button"
+                      aria-keyshortcuts="C"
+                      disabled={!magnifiedImage || copyingColor}
+                      onClick={() => void copyColor()}
+                    >
+                      复制颜色
+                    </button>
+                  )}
                   <label>
                     <input
                       type="checkbox"
@@ -2051,7 +2098,8 @@ export function SelectionOverlay({
           usageTips={magnifierUsageTips}
           physicalPixels={physicalPixels}
           displayScale={cssScale}
-          copyFeedback={colorFeedback}
+          copyFeedback={colorFeedback?.text ?? ""}
+          copyFeedbackFormat={colorFeedback?.format}
         />
       )}
       <div

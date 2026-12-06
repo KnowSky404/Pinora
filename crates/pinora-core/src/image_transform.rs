@@ -24,6 +24,8 @@ pub enum ImageTransform {
 pub enum ColorTextFormat {
     Hex,
     Rgb,
+    Hsv,
+    Hsi,
 }
 
 impl ColorTextFormat {
@@ -31,8 +33,60 @@ impl ColorTextFormat {
         match self {
             Self::Hex => format!("#{red:02X}{green:02X}{blue:02X}"),
             Self::Rgb => format!("rgb({red}, {green}, {blue})"),
+            Self::Hsv => format_hsv([red, green, blue].map(f64::from)),
+            Self::Hsi => format_hsi([red, green, blue].map(f64::from)),
         }
     }
+}
+
+fn format_hsv([red, green, blue]: [f64; 3]) -> String {
+    let maximum = red.max(green).max(blue);
+    let chroma = maximum - red.min(green).min(blue);
+    let hue = if chroma == 0.0 {
+        0.0
+    } else if maximum == red {
+        60.0 * (green - blue) / chroma
+    } else if maximum == green {
+        60.0 * (2.0 + (blue - red) / chroma)
+    } else {
+        60.0 * (4.0 + (red - green) / chroma)
+    };
+    let saturation = if maximum == 0.0 {
+        0.0
+    } else {
+        chroma / maximum
+    };
+    format_color_model("hsv", hue, saturation, maximum / 255.0)
+}
+
+fn format_hsi([red, green, blue]: [f64; 3]) -> String {
+    let sum = red + green + blue;
+    let minimum = red.min(green).min(blue);
+    let hue = if red == green && green == blue {
+        0.0
+    } else {
+        (3.0_f64.sqrt() * (green - blue)).atan2(2.0 * red - green - blue) * 180.0
+            / std::f64::consts::PI
+    };
+    let saturation = if sum == 0.0 {
+        0.0
+    } else {
+        (sum - 3.0 * minimum) / sum
+    };
+    format_color_model("hsi", hue, saturation, sum / (3.0 * 255.0))
+}
+
+fn round_color_tenth(value: f64) -> f64 {
+    let scaled = value * 10.0;
+    // Match the midpoint correction in the WebView swatch readout.
+    (scaled + 4.0 * f64::EPSILON * scaled.abs()).round() / 10.0
+}
+
+fn format_color_model(model: &str, hue: f64, saturation: f64, level: f64) -> String {
+    let degrees = round_color_tenth(if hue < 0.0 { hue + 360.0 } else { hue }) % 360.0;
+    let saturation = round_color_tenth(saturation * 100.0);
+    let level = round_color_tenth(level * 100.0);
+    format!("{model}({degrees}°, {saturation}%, {level}%)")
 }
 
 /// An optional horizontal mirror followed by clockwise quarter-turns.
@@ -501,5 +555,75 @@ mod tests {
             assert_eq!(format.format([0, 171, 255]), expected);
         }
         assert!(serde_json::from_value::<ColorTextFormat>(serde_json::json!("hsl")).is_err());
+    }
+
+    #[test]
+    fn hsv_and_hsi_clipboard_strings_match_the_swatch_readout() {
+        for (format, wire) in [(ColorTextFormat::Hsv, "hsv"), (ColorTextFormat::Hsi, "hsi")] {
+            let encoded = serde_json::json!(wire);
+            assert_eq!(serde_json::to_value(format).unwrap(), encoded);
+            assert_eq!(
+                serde_json::from_value::<ColorTextFormat>(encoded).unwrap(),
+                format
+            );
+        }
+        for (rgb, hsv, hsi) in [
+            ([0, 0, 0], "0°, 0%, 0%", "0°, 0%, 0%"),
+            ([128, 128, 128], "0°, 0%, 50.2%", "0°, 0%, 50.2%"),
+            ([255, 255, 255], "0°, 0%, 100%", "0°, 0%, 100%"),
+            ([255, 0, 0], "0°, 100%, 100%", "0°, 100%, 33.3%"),
+            ([255, 255, 0], "60°, 100%, 100%", "60°, 100%, 66.7%"),
+            ([0, 255, 0], "120°, 100%, 100%", "120°, 100%, 33.3%"),
+            ([0, 255, 255], "180°, 100%, 100%", "180°, 100%, 66.7%"),
+            ([0, 0, 255], "240°, 100%, 100%", "240°, 100%, 33.3%"),
+            ([255, 0, 255], "300°, 100%, 100%", "300°, 100%, 66.7%"),
+            ([255, 0, 1], "359.8°, 100%, 100%", "359.8°, 100%, 33.5%"),
+            ([200, 51, 19], "10.6°, 90.5%, 78.4%", "9.5°, 78.9%, 35.3%"),
+            ([12, 150, 82], "150.4°, 92%, 58.8%", "150.5°, 85.2%, 31.9%"),
+            ([12, 51, 255], "230.4°, 95.3%, 100%", "231.4°, 88.7%, 41.6%"),
+        ] {
+            assert_eq!(
+                ColorTextFormat::Hsv.format(rgb),
+                format!("hsv({hsv})"),
+                "{rgb:?}"
+            );
+            assert_eq!(
+                ColorTextFormat::Hsi.format(rgb),
+                format!("hsi({hsi})"),
+                "{rgb:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn color_text_rounds_decimal_midpoints_upward_and_wraps_hue() {
+        for (rgb, hsv, hsi) in [
+            (
+                [17, 12, 252],
+                "hsv(241.3°, 95.2%, 98.8%)",
+                "hsi(241°, 87.2%, 36.7%)",
+            ),
+            (
+                [191, 240, 171],
+                "hsv(102.6°, 28.8%, 94.1%)",
+                "hsi(103.6°, 14.8%, 78.7%)",
+            ),
+            (
+                [84, 107, 49],
+                "hsv(83.8°, 54.2%, 42%)",
+                "hsi(83.2°, 38.8%, 31.4%)",
+            ),
+        ] {
+            assert_eq!(ColorTextFormat::Hsv.format(rgb), hsv);
+            assert_eq!(ColorTextFormat::Hsi.format(rgb), hsi);
+        }
+        assert_eq!(
+            format_color_model("hsv", -0.05, 0.0, 1.0),
+            "hsv(0°, 0%, 100%)"
+        );
+        assert_eq!(
+            format_color_model("hsi", 359.95, 0.0, 1.0),
+            "hsi(0°, 0%, 100%)"
+        );
     }
 }

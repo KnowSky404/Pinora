@@ -183,6 +183,7 @@
   flex: none;
 }
 .selection-magnifier-feedback {
+  max-inline-size: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: center;
@@ -297,6 +298,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.selection-magnifier-format {
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 
 .selection-scroll-controls {
