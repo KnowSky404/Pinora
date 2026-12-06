@@ -274,6 +274,90 @@ it("toggles pin color filters independently and keeps the source editor mounted"
   ).toHaveLength(1);
 });
 
+it("keeps the chosen transparent-area background when the pin toolbar closes or the image rotates", async () => {
+  native.invoke.mockImplementation((command: string) => {
+    if (command === "image_init") return Promise.resolve(image);
+    if (command === "transform_pin")
+      return Promise.resolve({
+        orientation: { quarterTurns: 1, mirrored: false },
+        layout: null,
+      });
+    return Promise.resolve();
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const picture = container.querySelector("img")!;
+  const canvas = container.querySelector("canvas");
+  const surface = container.querySelector(".image-surface")!;
+  const background = () => surface.getAttribute("data-pin-background");
+  const mode = () =>
+    container.querySelector<HTMLSelectElement>(
+      'select[aria-label="透明区域背景"]',
+    );
+  const toggleToolbar = () =>
+    act(async () =>
+      picture.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      ),
+    );
+  const setBackground = (value: string) =>
+    act(async () => {
+      const select = mode()!;
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+  await act(async () => picture.dispatchEvent(new Event("load")));
+  expect(background()).toBe("transparent");
+  expect(mode()).toBeNull();
+  await toggleToolbar();
+  await act(async () => button("贴图设置").click());
+  expect(mode()?.value).toBe("transparent");
+
+  native.invoke.mockClear();
+  await setBackground("checkerboard-dark");
+  expect(background()).toBe("checkerboard-dark");
+  await setBackground("checkerboard-light");
+  expect(background()).toBe("checkerboard-light");
+  expect(native.invoke).not.toHaveBeenCalled();
+
+  await toggleToolbar();
+  expect(mode()).toBeNull();
+  expect(background()).toBe("checkerboard-light");
+  await act(async () =>
+    picture.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "r", bubbles: true }),
+    ),
+  );
+  expect(native.invoke).toHaveBeenCalledWith("transform_pin", {
+    action: "rotateClockwise",
+  });
+  expect(
+    container.querySelector<HTMLElement>(".image-content")?.style.transform,
+  ).toContain("rotate(90deg)");
+  expect(background()).toBe("checkerboard-light");
+
+  await toggleToolbar();
+  expect(mode()?.value).toBe("checkerboard-light");
+  native.invoke.mockClear();
+  await setBackground("transparent");
+  expect(background()).toBe("transparent");
+  expect(native.invoke).not.toHaveBeenCalled();
+  expect(container.querySelector("img")).toBe(picture);
+  expect(container.querySelector("canvas")).toBe(canvas);
+});
+
+it("does not offer or render a pin background in the capture editor", async () => {
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: false })),
+  );
+  const surface = container.querySelector(".image-surface")!;
+  expect(surface.hasAttribute("data-pin-background")).toBe(false);
+  expect(container.querySelector('[aria-label="透明区域背景"]')).toBeNull();
+  expect(container.querySelector('[aria-label="贴图设置"]')).toBeNull();
+});
+
 it("sets per-pin stacking, passthrough and visibility from pin settings", async () => {
   native.invoke.mockImplementation(
     (command: string, options?: { action?: string }) => {
