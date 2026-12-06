@@ -129,6 +129,11 @@ function emitPinGroupEvent(inactive: unknown, label = events.windowLabel) {
     payload: { label, inactive },
   });
 }
+function emitTemporaryPinEvent(hidden: unknown, label = events.windowLabel) {
+  events.handlers.get("pinora://pin-temporary-visibility")?.({
+    payload: { label, hidden },
+  });
+}
 async function openTextTool(label: "OCR" | "翻译") {
   await act(async () => button("识别文字").click());
   await act(async () => button(label).click());
@@ -876,9 +881,173 @@ it("omits the group move control on the screenshot editor", async () => {
     root.render(createElement(ImageWindow, { pinned: false })),
   );
   expect(container.querySelector('[aria-label="移动到分组"]')).toBeNull();
+  expect(container.querySelector('[aria-label="贴图显隐"]')).toBeNull();
   expect(native.invoke.mock.calls.map(([command]) => command)).not.toContain(
     "pin_group_membership",
   );
+});
+
+it.each(["still", "gif", "thumbnail", "region"] as const)(
+  "offers independent temporary visibility actions for a %s pin",
+  async (mode) => {
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    mockAnnotationCanvas();
+    let failRestore = true;
+    native.invoke.mockImplementation(
+      async (command: string, args?: { action: string }) => {
+        if (command === "image_init")
+          return {
+            ...image,
+            layout: gifLayout,
+            ...(mode === "gif" && {
+              gifAnimation: {
+                frameCount: 2,
+                repeat: null,
+                firstDelayMs: 60_000,
+              },
+            }),
+            ...(mode === "thumbnail" && { thumbnail: true }),
+            ...(mode === "region" && {
+              thumbnail: true,
+              thumbnailRegion: { x: 2, y: 3, width: 50, height: 25 },
+            }),
+          };
+        if (
+          command === "set_pin_behavior" &&
+          args?.action === "restoreTemporarilyHiddenPins" &&
+          failRestore
+        )
+          throw "无法显示临时隐藏的贴图。";
+      },
+    );
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    const picture = container.querySelector("img")!;
+    await act(async () => picture.dispatchEvent(new Event("load")));
+    const canvas = container.querySelector("canvas");
+    let draft: HTMLTextAreaElement | null = null;
+    if (mode === "still" && canvas) {
+      await act(async () => button("文字").click());
+      vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, image.width, image.height),
+      );
+      await act(async () =>
+        canvas.dispatchEvent(
+          new MouseEvent("pointerdown", {
+            bubbles: true,
+            button: 0,
+            clientX: 30,
+            clientY: 20,
+          }),
+        ),
+      );
+      draft = container.querySelector('textarea[aria-label="标注文字"]');
+      expect(draft).not.toBeNull();
+      await act(async () => draft!.focus());
+    }
+    const opener = button("贴图显隐");
+    await act(async () => {
+      opener.dispatchEvent(
+        new MouseEvent("pointerdown", { bubbles: true, button: 0 }),
+      );
+      opener.click();
+    });
+    expect(opener.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => button("独显当前贴图").click());
+    await act(async () => button("显示临时隐藏贴图").click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      "无法显示临时隐藏的贴图。",
+    );
+    failRestore = false;
+    await act(async () => button("显示临时隐藏贴图").click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector("img")).toBe(picture);
+    if (draft) expect(container.querySelector("textarea")).toBe(draft);
+    if (mode === "gif") expect(button("暂停播放")).not.toBeNull();
+    expect(
+      native.invoke.mock.calls.filter(
+        ([command]) => command === "set_pin_behavior",
+      ),
+    ).toEqual([
+      ["set_pin_behavior", { action: "hideOtherPins" }],
+      ["set_pin_behavior", { action: "restoreTemporarilyHiddenPins" }],
+      ["set_pin_behavior", { action: "restoreTemporarilyHiddenPins" }],
+    ]);
+    expect(
+      native.invoke.mock.calls.some(
+        ([command]) => command === "commit_annotations",
+      ),
+    ).toBe(false);
+  },
+);
+
+it("scopes temporary visibility independently of grouping and closing and keeps abandoned GIF frames acknowledged", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  let deliver!: (result: ReturnType<typeof gifResponse>) => void;
+  const pending = new Promise<ReturnType<typeof gifResponse>>((resolve) => {
+    deliver = resolve;
+  });
+  let requests = 0;
+  native.invoke.mockImplementation(
+    async (command: string, args?: { animation: GifRequest }) => {
+      if (command === "image_init")
+        return {
+          ...image,
+          layout: gifLayout,
+          gifAnimation: { frameCount: 2, repeat: null, firstDelayMs: 60 },
+        };
+      if (command === "transform_pin" && args?.animation.type === "frame") {
+        if (++requests === 1) return pending;
+        return gifResponse(args.animation.index, requests);
+      }
+    },
+  );
+  const tick = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+  try {
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    const pin = container.querySelector(".image-window")!;
+    const picture = container.querySelector("img")!;
+    await act(async () => picture.dispatchEvent(new Event("load")));
+    expect(events.targets.get("pinora://pin-temporary-visibility")).toBe(
+      "pin-1",
+    );
+    await tick(60);
+    await act(async () => {
+      emitTemporaryPinEvent(true, "pin-other");
+      emitTemporaryPinEvent("true");
+    });
+    expect(pin.hasAttribute("inert")).toBe(false);
+    await act(async () => emitTemporaryPinEvent(true));
+    expect(pin.hasAttribute("inert")).toBe(true);
+    await act(async () => deliver(gifResponse(1, 1)));
+    expect(native.invoke).toHaveBeenCalledWith("transform_pin", {
+      imageId: "1",
+      animation: { type: "ack", token: 1 },
+    });
+    expect(container.querySelector(".pin-animation-frame")).toBeNull();
+    await act(async () => {
+      emitPinGroupEvent(true);
+      emitPinEvent("pin-closed");
+      emitTemporaryPinEvent(false);
+    });
+    await tick(600);
+    expect(requests).toBe(1);
+    expect(pin.hasAttribute("inert")).toBe(true);
+    await act(async () => emitPinGroupEvent(false));
+    expect(pin.hasAttribute("inert")).toBe(true);
+    await act(async () => emitPinEvent("pin-restored"));
+    expect(pin.hasAttribute("inert")).toBe(false);
+    await tick(60);
+    expect(requests).toBe(2);
+    expect(container.querySelector(".pin-animation-frame")).not.toBeNull();
+    expect(container.querySelector("img")).toBe(picture);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it.each([true, false])(
@@ -1023,6 +1192,35 @@ it.each([false, true])(
     const pin = container.querySelector(".image-window")!;
     expect(pin.hasAttribute("inert")).toBe(!pinClosed);
     expect(container.querySelector("img")).not.toBeNull();
+  },
+);
+
+it.each([undefined, false, true])(
+  "loads temporary visibility with the scoped event taking priority (%s)",
+  async (hidden) => {
+    let resolveInit!: (
+      result: typeof image & { pinTemporarilyHidden: boolean },
+    ) => void;
+    const response = new Promise((resolve) => {
+      resolveInit = resolve;
+    });
+    native.invoke.mockImplementation(async (command: string) => {
+      if (command === "image_init") return response;
+    });
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    expect(native.invoke).toHaveBeenCalledWith("image_init");
+    if (hidden !== undefined)
+      await act(async () => emitTemporaryPinEvent(hidden));
+    await act(async () =>
+      resolveInit({ ...image, pinTemporarilyHidden: hidden !== true }),
+    );
+    const pin = container.querySelector(".image-window")!;
+    expect(pin.hasAttribute("inert")).toBe(hidden ?? true);
+    expect(container.querySelector("img")).not.toBeNull();
+    await act(async () => emitTemporaryPinEvent(false));
+    expect(pin.hasAttribute("inert")).toBe(false);
   },
 );
 
@@ -2633,6 +2831,32 @@ it("coalesces pending style changes and waits for them when closing a busy pin f
   );
   expect(native.invoke).not.toHaveBeenCalledWith("close_image");
   await act(async () => saves[1]());
+  expect(native.invoke).toHaveBeenCalledWith("close_image");
+});
+
+it("completes an already requested close when temporary hiding arrives during a preference save", async () => {
+  let finishSave!: () => void;
+  const save = new Promise<void>((resolve) => {
+    finishSave = resolve;
+  });
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") return { ...image, layout: gifLayout };
+    if (command === "save_annotation_preferences") return save;
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await act(async () => button("方框").click());
+  expect(native.invoke).toHaveBeenCalledWith("save_annotation_preferences", {
+    updates: [{ shape: "rectangle" }],
+  });
+  await act(async () => emitPinEvent("close-requested"));
+  expect(native.invoke).toHaveBeenCalledWith("close_image", {
+    acknowledge: true,
+  });
+  expect(native.invoke).not.toHaveBeenCalledWith("close_image");
+  await act(async () => emitTemporaryPinEvent(true));
+  await act(async () => finishSave());
   expect(native.invoke).toHaveBeenCalledWith("close_image");
 });
 

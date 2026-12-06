@@ -3717,3 +3717,31 @@ it("restores off-screen pins separately and reports the native result", async ()
     ["restore_pins", { offScreen: true }],
   ]);
 });
+
+it("restores temporarily hidden pins separately and lets the user retry after failure", async () => {
+  const restore = vi
+    .fn<() => Promise<number>>()
+    .mockRejectedValueOnce("未能恢复临时隐藏的贴图。")
+    .mockResolvedValueOnce(2)
+    .mockResolvedValueOnce(0);
+  desktop.invoke.mockImplementation(async (command: string) => {
+    if (command === "restore_pins") return restore();
+  });
+  await act(async () => root.render(createElement(App)));
+  const restoreButton = button("显示临时隐藏贴图");
+  const click = () => act(async () => restoreButton.click());
+
+  await click();
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "未能恢复临时隐藏的贴图。",
+  );
+  expect(restoreButton.disabled).toBe(false);
+  await click();
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.textContent).toContain("已恢复 2 张临时隐藏的贴图。");
+  await click();
+  expect(container.textContent).toContain("当前分组没有临时隐藏的贴图。");
+  expect(
+    desktop.invoke.mock.calls.filter(([command]) => command === "restore_pins"),
+  ).toEqual(Array(3).fill(["restore_pins", { temporarilyHidden: true }]));
+});

@@ -1116,6 +1116,23 @@ export function App() {
               onClick={() =>
                 void run(async () => {
                   const count = await invoke<number>("restore_pins", {
+                    temporarilyHidden: true,
+                  });
+                  setMessage(
+                    count
+                      ? `已恢复 ${count} 张临时隐藏的贴图。`
+                      : "当前分组没有临时隐藏的贴图。",
+                  );
+                })
+              }
+            >
+              显示临时隐藏贴图
+            </button>
+            <button
+              disabled={!desktop || busy}
+              onClick={() =>
+                void run(async () => {
+                  const count = await invoke<number>("restore_pins", {
                     recentlyClosed: true,
                   });
                   setMessage(
