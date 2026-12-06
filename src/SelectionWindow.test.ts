@@ -148,6 +148,84 @@ it.each([
   },
 );
 
+it.each(["confirm", "refresh", "cancel"] as const)(
+  "carries per-tool colors and drops reverted keys on selection %s",
+  async (flow) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    HTMLImageElement.prototype.decode = () => Promise.resolve();
+    native.listen.mockResolvedValue(() => {});
+    const desktop = { x: 0, y: 0, width: 400, height: 200 };
+    const start = { x: 20, y: 24 };
+    const end = { x: 120, y: 104 };
+    const region = { ...start, width: 100, height: 80 };
+    const pencil = { shapeColors: { pencil: "#af52de" } };
+    native.invoke.mockReset().mockImplementation(async (command: string) => {
+      if (command === "selection_init")
+        return {
+          sessionId: 93,
+          refreshFrom: 92,
+          desktop,
+          displays: [{ ...desktop, pngBase64: "live" }],
+          initialCursor: start,
+          initialRegion: region,
+          annotationPreferences: {
+            ...DEFAULT_ANNOTATION_PREFERENCES,
+            shapeColors: { arrow: "#007AFF", rectangle: "#ffffff" },
+          },
+          refreshAnnotationUpdates: [
+            pencil,
+            { shapeColors: { arrow: "#ff9500" } },
+          ],
+        };
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(createElement(SelectionWindow)));
+      const button = (label: string) =>
+        container.querySelector<HTMLButtonElement>(
+          `button[aria-label="${label}"]`,
+        )!;
+      const color = button("标注颜色");
+      expect(color.getAttribute("aria-description")).toBe("橙色");
+      await act(async () => color.click());
+      await act(async () => button("蓝色").click());
+      expect(color.getAttribute("aria-description")).toBe("蓝色");
+      expect(native.invoke).not.toHaveBeenCalledWith(
+        "save_annotation_preferences",
+        expect.anything(),
+      );
+      await act(async () => {
+        if (flow === "refresh") {
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "F5",
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        } else button(flow === "cancel" ? "取消" : "完成").click();
+      });
+      expect(native.invoke).toHaveBeenCalledWith("selection_finish", {
+        sessionId: 93,
+        selection:
+          flow === "confirm"
+            ? { start, end, annotationUpdates: [pencil] }
+            : null,
+        failed: false,
+        ...(flow === "refresh" && {
+          refresh: { region, annotationUpdates: [pencil] },
+        }),
+      });
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
 it.each([
   ["白色白板", "whiteboard"],
   ["透明白板", "transparentWhiteboard"],
@@ -1679,7 +1757,7 @@ it.each([
           ...(action && { action }),
           ...(action === "ellipse" && {
             annotationUpdates: [
-              { shapeColor: "#ffffff" },
+              { shapeColors: { arrow: "#ffffff" } },
               { lineWidth: 64 },
               { lineStyle: "dashed" },
             ],

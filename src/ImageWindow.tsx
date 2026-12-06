@@ -22,12 +22,13 @@ import {
   type CaptureAction,
   type CaptureTextAction,
 } from "./captureActions";
-import type {
-  AnnotationDocument,
-  AnnotationHistory,
-  AnnotationPreferencePatch,
-  AnnotationPreferences,
-  ImagePoint,
+import {
+  mergeAnnotationPreferencePatch,
+  type AnnotationDocument,
+  type AnnotationHistory,
+  type AnnotationPreferencePatch,
+  type AnnotationPreferences,
+  type ImagePoint,
 } from "./annotation";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -583,7 +584,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
 
   const saveAnnotationPreferences = useCallback(
     (patch: AnnotationPreferencePatch) => {
-      pendingPreferences.current = { ...pendingPreferences.current, ...patch };
+      pendingPreferences.current = mergeAnnotationPreferencePatch(
+        pendingPreferences.current ?? {},
+        patch,
+      );
       preferenceSaves.current ??= Promise.resolve().then(async () => {
         let failure = null;
         while (pendingPreferences.current) {

@@ -36,8 +36,10 @@ import {
   hitAnnotation,
   imagePoint,
   isPathTool,
+  mergeAnnotationPreferencePatch,
   moveAnnotation,
   nextStepNumber,
+  shapeColorForTool,
   stepDescription,
   stepDescriptionLayout,
   stepSeriesOptions,
@@ -240,7 +242,7 @@ export const AnnotationEditor = forwardRef<
     preferenceState.value,
   );
   const preferences = incoming?.preference
-    ? { ...preferenceState.value, ...incoming.preference }
+    ? mergeAnnotationPreferencePatch(preferenceState.value, incoming.preference)
     : preferenceState.value;
   const defaultTool = {
     shape: preferences.shape,
@@ -275,7 +277,7 @@ export const AnnotationEditor = forwardRef<
         ? preferences.stepColor
         : effectActive
           ? effectColor
-          : preferences.shapeColor);
+          : shapeColorForTool(preferences, tool));
   const fontFamily =
     styled?.fontFamily ??
     (stepActive ? preferences.stepFontFamily : preferences.fontFamily);
@@ -670,7 +672,7 @@ export const AnnotationEditor = forwardRef<
   const updatePreferences = (patch: AnnotationPreferencePatch) => {
     setPreferenceState((current) => ({
       ...current,
-      value: { ...current.value, ...patch },
+      value: mergeAnnotationPreferencePatch(current.value, patch),
     }));
     onPreferencesChange?.(patch);
   };

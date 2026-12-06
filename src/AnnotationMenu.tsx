@@ -2,6 +2,8 @@ import {
   acceptsLineStyle,
   DEFAULT_MAGNIFICATION,
   MAX_STEP_NUMBER,
+  shapeColorForTool,
+  supportsShapeColor,
   type Annotation,
   type AnnotationPreferences,
   type ShapeTool,
@@ -290,6 +292,11 @@ export function AnnotationMenu({
               colorPickerBounds={colorPickerBounds}
               paletteOrder={preferences.paletteOrder}
               onPaletteOrderChange={onPaletteOrderChange}
+              shapeColorTool={
+                menu === "shape" && supportsShapeColor(shape)
+                  ? shape
+                  : undefined
+              }
               color={
                 style?.color ??
                 (step
@@ -298,7 +305,7 @@ export function AnnotationMenu({
                     ? preferences.textColor
                     : redact
                       ? DEFAULT_REDACTION_STYLE.color
-                      : preferences.shapeColor)
+                      : shapeColorForTool(preferences, shape))
               }
               lineWidth={
                 style?.lineWidth ??

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::annotation::{FontStyle, LineStyle, StepStyle, TextAppearance};
@@ -13,7 +15,7 @@ pub enum AnnotationMenu {
     None,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub enum AnnotationShape {
     Line,
@@ -27,6 +29,42 @@ pub enum AnnotationShape {
     Pencil,
     Highlighter,
     Polyline,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(try_from = "BTreeMap<AnnotationShape, String>")]
+pub struct AnnotationShapeColors(BTreeMap<AnnotationShape, String>);
+
+impl AnnotationShapeColors {
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl TryFrom<BTreeMap<AnnotationShape, String>> for AnnotationShapeColors {
+    type Error = &'static str;
+
+    fn try_from(colors: BTreeMap<AnnotationShape, String>) -> Result<Self, Self::Error> {
+        if !colors.keys().all(|shape| match shape {
+            AnnotationShape::Line
+            | AnnotationShape::Arrow
+            | AnnotationShape::ReverseArrow
+            | AnnotationShape::DoubleArrow
+            | AnnotationShape::Rectangle
+            | AnnotationShape::RoundedRectangle
+            | AnnotationShape::Ellipse
+            | AnnotationShape::Pencil
+            | AnnotationShape::Highlighter
+            | AnnotationShape::Polyline => true,
+            AnnotationShape::Magnify => false,
+        }) {
+            return Err("此标注工具不支持独立颜色。");
+        }
+        if !colors.values().all(|color| valid_hex_color(color)) {
+            return Err("标注颜色必须使用六位十六进制色值。");
+        }
+        Ok(Self(colors))
+    }
 }
 
 const STOCK_PALETTE_SIZE: usize = 8;
@@ -70,6 +108,8 @@ pub struct AnnotationPreferences {
     pub step_auto_text: bool,
     shape: AnnotationShape,
     shape_color: String,
+    #[serde(skip_serializing_if = "AnnotationShapeColors::is_empty")]
+    shape_colors: AnnotationShapeColors,
     #[serde(skip_serializing_if = "AnnotationPaletteOrder::is_default")]
     palette_order: AnnotationPaletteOrder,
     line_width: u8,
@@ -101,6 +141,7 @@ impl Default for AnnotationPreferences {
             step_auto_text: true,
             shape: AnnotationShape::Arrow,
             shape_color: "#ed3434".into(),
+            shape_colors: AnnotationShapeColors::default(),
             palette_order: AnnotationPaletteOrder::default(),
             line_width: 3,
             line_style: LineStyle::default(),
@@ -123,6 +164,7 @@ impl Default for AnnotationPreferences {
 pub enum AnnotationPreferenceUpdate {
     Shape(AnnotationShape),
     ShapeColor(String),
+    ShapeColors(AnnotationShapeColors),
     PaletteOrder(AnnotationPaletteOrder),
     LineWidth(u8),
     LineStyle(LineStyle),
@@ -176,6 +218,7 @@ impl AnnotationPreferences {
         match update {
             AnnotationPreferenceUpdate::Shape(value) => self.shape = value,
             AnnotationPreferenceUpdate::ShapeColor(value) => self.shape_color = value,
+            AnnotationPreferenceUpdate::ShapeColors(value) => self.shape_colors.0.extend(value.0),
             AnnotationPreferenceUpdate::PaletteOrder(value) => self.palette_order = value,
             AnnotationPreferenceUpdate::LineWidth(value) => self.line_width = value,
             AnnotationPreferenceUpdate::LineStyle(value) => self.line_style = value,
@@ -303,13 +346,99 @@ mod tests {
     }
 
     #[test]
-    fn selection_handoff_preserves_the_validated_palette_patch() {
+    fn shape_colors_merge_persist_and_restore_legacy_preferences() {
+        use crate::config::AnnotationPreferencesStore;
+        use std::fs;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("annotation-preferences.json");
+        fs::write(&path, br##"{"shapeColor":"#28163a","lineWidth":9}"##).unwrap();
+        let (mut store, mut preferences) = AnnotationPreferencesStore::load(path.clone()).unwrap();
+        let legacy = preferences.clone();
+        assert!(to_value(&preferences).unwrap().get("shapeColors").is_none());
+
+        for colors in [
+            json!({"arrow": "#aabbcc", "pencil": "#112233"}),
+            json!({"pencil": "#a0302A", "ellipse": "#778899"}),
+            json!({}),
+        ] {
+            preferences.apply(serde_json::from_value(json!({"shapeColors": colors})).unwrap());
+            store.save(&preferences).unwrap();
+            let (_, saved) = AnnotationPreferencesStore::load(path.clone()).unwrap();
+            assert_eq!(saved, preferences);
+        }
+        let encoded: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            encoded["shapeColors"],
+            json!({"arrow": "#aabbcc", "pencil": "#a0302A", "ellipse": "#778899"}),
+        );
+        assert_eq!(encoded["shapeColor"], "#28163a");
+        assert_eq!(encoded["lineWidth"], 9);
+
+        let mut empty_map = to_value(&legacy).unwrap();
+        empty_map["shapeColors"] = json!({});
+        let restored: AnnotationPreferences = serde_json::from_value(empty_map).unwrap();
+        assert_eq!(restored, legacy);
+        store.save(&restored).unwrap();
+        let encoded: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(encoded.get("shapeColors").is_none());
+        assert_eq!(AnnotationPreferencesStore::load(path).unwrap().1, legacy);
+    }
+
+    #[test]
+    fn malformed_shape_colors_are_rejected_in_updates_and_saved_files() {
+        use crate::config::AnnotationPreferencesStore;
+        use std::fs;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("annotation-preferences.json");
+        for colors in [
+            json!({"magnify": "#112233", "pencil": "#aabbcc"}),
+            json!({"eraser": "#112233"}),
+            json!({"mosaic": "#112233"}),
+            json!({"blur": "#112233"}),
+            json!({"text": "#112233"}),
+            json!({"step": "#112233"}),
+            json!({"reverse_arrow": "#112233"}),
+            json!({"arrow": "#123"}),
+            json!({"arrow": "#12345678"}),
+            json!({"arrow": "#123456 "}),
+            json!({"arrow": "#12345g"}),
+            json!({"arrow": 123456}),
+            json!({"arrow": null}),
+            json!([{"arrow": "#112233"}]),
+            serde_json::Value::Null,
+        ] {
+            let invalid = json!({"shapeColors": colors});
+            assert!(serde_json::from_value::<AnnotationPreferenceUpdate>(invalid.clone()).is_err());
+            let bytes = serde_json::to_vec(&invalid).unwrap();
+            fs::write(&path, &bytes).unwrap();
+            assert!(AnnotationPreferencesStore::load(path.clone()).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn selection_handoff_preserves_validated_annotation_patches() {
         use crate::selection::{Selection, SelectionHistory, SelectionRefresh};
 
         let order = [4, 5, 6, 7, 0, 1, 2, 3];
+        let colors = json!({
+            "line": "#000001",
+            "arrow": "#000002",
+            "reverseArrow": "#000003",
+            "doubleArrow": "#000004",
+            "rectangle": "#000005",
+            "roundedRectangle": "#000006",
+            "ellipse": "#000007",
+            "pencil": "#000008",
+            "highlighter": "#000009",
+            "polyline": "#00000a",
+        });
         let updates = json!([
             {"shape": "ellipse"},
             {"shapeColor": "#102030"},
+            {"shapeColors": colors},
             {"paletteOrder": order},
             {"lineWidth": 4},
             {"lineStyle": "dotted"},
@@ -345,7 +474,7 @@ mod tests {
             refresh.annotation_updates,
             history.annotation_updates,
         ] {
-            assert_eq!(updates.len(), 15);
+            assert_eq!(updates.len(), 16);
             let mut preferences = AnnotationPreferences::default();
             for update in updates {
                 preferences.apply(update);
@@ -354,6 +483,7 @@ mod tests {
             let encoded = to_value(preferences).unwrap();
             assert_eq!(encoded["paletteOrder"], json!(order));
             assert_eq!(encoded["shape"], "ellipse");
+            assert_eq!(encoded["shapeColors"], colors);
             assert_eq!(encoded["stepFontStyle"], "italic");
         }
         assert!(serde_json::from_value::<Selection>(json!({
