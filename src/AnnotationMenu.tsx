@@ -18,6 +18,7 @@ import { revealToolbarControl, scrollToolbarStrip } from "./scrollToolbarStrip";
 
 type Menu = AnnotationPreferences["defaultMenu"];
 type Category = (typeof annotationMenuOrder)[number];
+export type BrushShape = "freehand" | NonNullable<Annotation["maskShape"]>;
 type RedactionStyle = {
   maskShape: NonNullable<Annotation["maskShape"]>;
   blockSize: number;
@@ -83,6 +84,7 @@ export function AnnotationMenu({
   colorPickerBounds,
   onPick,
   onStyleChange,
+  brush,
   redaction,
   error,
 }: {
@@ -96,6 +98,7 @@ export function AnnotationMenu({
   colorPickerBounds?: ColorPickerBounds;
   onPick: (option: CaptureAnnotationOption) => void;
   onStyleChange?: Parameters<typeof AnnotationStyleControls>[0]["onChange"];
+  brush?: { shape: BrushShape; onChange: (shape: BrushShape) => void };
   redaction?: RedactionStyle & {
     onChange: (patch: Partial<RedactionStyle>) => void;
   };
@@ -186,11 +189,34 @@ export function AnnotationMenu({
             disabled={disabled || !onStyleChange || (redact && !redaction)}
             eraser={menu === "shape" && shape === "eraser"}
             showLineStyle={menu === "shape" && acceptsLineStyle(shape)}
+            showLineWidth={!brush || brush.shape === "freehand"}
             widthPreference={shape !== "eraser" && shape !== "highlighter"}
             onChange={(update, preference) =>
               onStyleChange?.(update, preference)
             }
           >
+            {brush && (
+              <label title="矩形和椭圆笔刷可按住 Shift 拖出正方形或圆形">
+                <select
+                  aria-label="笔刷形状"
+                  disabled={disabled}
+                  value={brush.shape}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    if (
+                      value === "freehand" ||
+                      value === "rectangle" ||
+                      value === "ellipse"
+                    )
+                      brush.onChange(value);
+                  }}
+                >
+                  <option value="freehand">自由笔刷</option>
+                  <option value="rectangle">矩形笔刷</option>
+                  <option value="ellipse">椭圆笔刷</option>
+                </select>
+              </label>
+            )}
             {redact && (
               <>
                 <div

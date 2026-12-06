@@ -18,6 +18,7 @@ pub enum AnnotationMenu {
 pub enum AnnotationShape {
     Line,
     Arrow,
+    ReverseArrow,
     DoubleArrow,
     Rectangle,
     RoundedRectangle,
@@ -158,6 +159,21 @@ impl AnnotationPreferences {
 mod tests {
     use super::*;
     use serde_json::{json, to_value};
+
+    #[test]
+    fn reverse_arrow_can_be_remembered_as_the_current_shape() {
+        let mut preferences = AnnotationPreferences::default();
+        assert_eq!(preferences.shape, AnnotationShape::Arrow);
+        let update = serde_json::from_value(json!({ "shape": "reverseArrow" })).unwrap();
+        preferences.apply(update);
+        preferences.validate().unwrap();
+        let encoded = to_value(preferences.clone()).unwrap();
+        assert_eq!(encoded["shape"], "reverseArrow");
+        assert_eq!(
+            serde_json::from_value::<AnnotationPreferences>(encoded).unwrap(),
+            preferences
+        );
+    }
 
     #[test]
     fn text_appearance_can_be_saved_and_cleared_without_changing_legacy_defaults() {

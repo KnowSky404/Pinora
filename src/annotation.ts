@@ -4,6 +4,7 @@ export type AnnotationTool =
   | "step"
   | "line"
   | "arrow"
+  | "reverseArrow"
   | "doubleArrow"
   | "rectangle"
   | "roundedRectangle"
@@ -17,6 +18,7 @@ export type AnnotationTool =
 export type AnnotationShape =
   | "line"
   | "arrow"
+  | "reverseArrow"
   | "doubleArrow"
   | "rectangle"
   | "roundedRectangle"
@@ -101,11 +103,13 @@ export const MAX_ANNOTATIONS = 100;
 export const MAX_STEP_NUMBER = 3999;
 export const MAX_STROKE_POINTS = 256;
 const MAX_HISTORY = 100;
+const HIGHLIGHT_ALPHA = 0.35;
 
 export function acceptsLineStyle(tool: AnnotationTool) {
   return (
     tool === "line" ||
     tool === "arrow" ||
+    tool === "reverseArrow" ||
     tool === "doubleArrow" ||
     tool === "rectangle" ||
     tool === "roundedRectangle" ||
@@ -122,6 +126,19 @@ export function isPathTool(tool: AnnotationTool) {
     tool === "polyline" ||
     tool === "eraser"
   );
+}
+
+export function supportsBrushShape(
+  tool: AnnotationTool,
+): tool is "highlighter" | "eraser" {
+  return tool === "highlighter" || tool === "eraser";
+}
+
+export function usesPathPoints({
+  tool,
+  maskShape,
+}: Pick<Annotation, "tool" | "maskShape">) {
+  return isPathTool(tool) && (!maskShape || !supportsBrushShape(tool));
 }
 
 export function addPathPoint(
@@ -417,6 +434,7 @@ export function hitAnnotation(
     if (
       annotation.points ||
       annotation.tool === "arrow" ||
+      annotation.tool === "reverseArrow" ||
       annotation.tool === "doubleArrow" ||
       annotation.tool === "line"
     ) {
@@ -432,6 +450,21 @@ export function hitAnnotation(
       continue;
     }
     const bounds = annotationBounds(annotation, context);
+    if (
+      supportsBrushShape(annotation.tool) &&
+      annotation.maskShape === "ellipse"
+    ) {
+      const radiusX = bounds.width / 2;
+      const radiusY = bounds.height / 2;
+      const dx = point.x - bounds.x - radiusX;
+      const dy = point.y - bounds.y - radiusY;
+      if (
+        (dx / (radiusX + tolerance)) ** 2 + (dy / (radiusY + tolerance)) ** 2 <=
+        1
+      )
+        return index;
+      continue;
+    }
     if (
       point.x >= bounds.x - tolerance &&
       point.x <= bounds.x + bounds.width + tolerance &&
@@ -656,6 +689,50 @@ function setStrokePattern(
   }
 }
 
+function restoreSourceInClip(
+  context: CanvasRenderingContext2D,
+  original: CanvasImageSource,
+) {
+  context.clip();
+  context.globalCompositeOperation = "copy";
+  context.globalAlpha = 1;
+  context.drawImage(original, 0, 0);
+}
+
+function drawBrushArea(
+  context: CanvasRenderingContext2D,
+  annotation: Annotation,
+  original?: CanvasImageSource,
+) {
+  const { x, y, width, height } = annotationBounds(annotation);
+  if (width <= 0 || height <= 0) return;
+  const erasing = annotation.tool === "eraser";
+  if (erasing && !original) throw new Error("原始截图尚未加载。");
+  context.save();
+  try {
+    context.beginPath();
+    if (annotation.maskShape === "ellipse")
+      context.ellipse(
+        x + width / 2,
+        y + height / 2,
+        width / 2,
+        height / 2,
+        0,
+        0,
+        Math.PI * 2,
+      );
+    else context.rect(x, y, width, height);
+    if (erasing) restoreSourceInClip(context, original!);
+    else {
+      context.globalAlpha = HIGHLIGHT_ALPHA;
+      context.fillStyle = annotation.color;
+      context.fill();
+    }
+  } finally {
+    context.restore();
+  }
+}
+
 function drawPath(
   context: CanvasRenderingContext2D,
   annotation: Annotation,
@@ -692,11 +769,9 @@ function drawPath(
       context.lineTo(previous.x + x, previous.y + y);
       context.closePath();
     });
-    context.clip();
-    context.globalCompositeOperation = "copy";
-    context.drawImage(original!, 0, 0);
+    restoreSourceInClip(context, original!);
   } else {
-    if (tool === "highlighter") context.globalAlpha = 0.35;
+    if (tool === "highlighter") context.globalAlpha = HIGHLIGHT_ALPHA;
     const [start, ...rest] = points;
     if (rest.length === 0) {
       context.fillStyle = color;
@@ -742,7 +817,11 @@ export function drawAnnotation(
   original?: CanvasImageSource,
 ) {
   const { start, end, tool } = annotation;
-  if (isPathTool(tool)) {
+  if (supportsBrushShape(tool) && annotation.maskShape) {
+    drawBrushArea(context, annotation, original);
+    return;
+  }
+  if (usesPathPoints(annotation)) {
     drawPath(context, annotation, original);
     return;
   }
@@ -892,8 +971,9 @@ export function drawAnnotation(
     context.moveTo(start.x, start.y);
     context.lineTo(end.x, end.y);
     context.stroke();
-    if (tool !== "line") drawArrowHead(context, end, angle, head);
-    if (tool === "doubleArrow")
+    if (tool === "arrow" || tool === "doubleArrow")
+      drawArrowHead(context, end, angle, head);
+    if (tool === "doubleArrow" || tool === "reverseArrow")
       drawArrowHead(context, start, angle + Math.PI, head);
   }
   context.restore();

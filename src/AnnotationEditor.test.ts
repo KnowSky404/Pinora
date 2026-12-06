@@ -47,7 +47,13 @@ const flushFrame = () =>
     frames.clear();
     for (const callback of pending) callback(0);
   });
-const pointer = (type: string, x: number, y: number, pointerId = 1) =>
+const pointer = (
+  type: string,
+  x: number,
+  y: number,
+  pointerId = 1,
+  shiftKey = false,
+) =>
   act(async () => {
     host.querySelector("canvas")!.dispatchEvent(
       new PointerEvent(type, {
@@ -56,6 +62,7 @@ const pointer = (type: string, x: number, y: number, pointerId = 1) =>
         clientX: x,
         clientY: y,
         pointerId,
+        shiftKey,
       }),
     );
   });
@@ -177,6 +184,7 @@ beforeEach(() => {
     strokeText: vi.fn(),
     fillRect: vi.fn(),
     strokeRect: vi.fn(),
+    rect: vi.fn(),
     beginPath: vi.fn(),
     ellipse: vi.fn(),
     moveTo: vi.fn(),
@@ -269,6 +277,126 @@ it("keeps pencil and eraser strokes editable and exports the same vectors at sou
     imageId: "1",
     pngBase64: "cG5n",
     document: { operations: current() },
+  });
+});
+
+it("drags, moves and reselects shaped brushes while keeping freehand separate", async () => {
+  const onPreferencesChange = vi.fn();
+  await render([], { onPreferencesChange });
+  const shape = () =>
+    settings.querySelector<HTMLSelectElement>('[aria-label="笔刷形状"]')!;
+  const choose = (value: string) =>
+    act(async () => {
+      const select = shape();
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  const drag = async (
+    x: number,
+    y: number,
+    endX: number,
+    endY: number,
+    shiftKey = false,
+  ) => {
+    await pointer("pointerdown", x, y);
+    await pointer("pointermove", endX, endY, 1, shiftKey);
+    await pointer("pointerup", endX, endY, 1, shiftKey);
+  };
+  const current = () => currentAnnotations(editor.current!.history());
+  await act(async () => button("荧光笔").click());
+  expect(shape().value).toBe("freehand");
+  onPreferencesChange.mockClear();
+  await choose("rectangle");
+  expect(onPreferencesChange).not.toHaveBeenCalled();
+  expect(settings.querySelector('[aria-label="标注线宽"]')).toBeNull();
+  await drag(20, 15, 70, 50);
+  await drag(75, 60, 90, 60);
+  expect(current()).toMatchObject([
+    {
+      tool: "highlighter",
+      maskShape: "rectangle",
+      start: { x: 20, y: 15 },
+      end: { x: 70, y: 50 },
+    },
+  ]);
+  expect(current()[0]).not.toHaveProperty("points");
+
+  await act(async () => button("橡皮擦").click());
+  expect(shape().value).toBe("freehand");
+  await choose("ellipse");
+  await drag(180, 30, 130, 5, true);
+  const originalEraser = current()[1];
+  expect(originalEraser).toMatchObject({
+    tool: "eraser",
+    maskShape: "ellipse",
+    start: { x: 180, y: 30 },
+    end: { x: 150, y: 0 },
+  });
+  expect(originalEraser).not.toHaveProperty("points");
+
+  await act(async () => button("移动与选择").click());
+  await drag(165, 15, 170, 20);
+  expect(current()[1]).toEqual({
+    ...originalEraser,
+    start: { x: 185, y: 35 },
+    end: { x: 155, y: 5 },
+  });
+  await act(async () => button("撤销标注").click());
+  expect(current()[1]).toEqual(originalEraser);
+  await act(async () => button("重做标注").click());
+  await pointer("dblclick", 170, 20);
+  expect(button("橡皮擦").getAttribute("aria-pressed")).toBe("true");
+  expect(shape().value).toBe("ellipse");
+  const beforeModeChange = current();
+  await choose("freehand");
+  expect(current()).toBe(beforeModeChange);
+  expect(settings.querySelector('[aria-label="橡皮擦宽度"]')).not.toBeNull();
+  await drag(90, 40, 110, 60);
+  expect(current()[2]).toMatchObject({
+    tool: "eraser",
+    points: [
+      { x: 90, y: 40 },
+      { x: 110, y: 60 },
+    ],
+  });
+  expect(current()[2]).not.toHaveProperty("maskShape");
+  await act(async () => button("荧光笔").click());
+  expect(shape().value).toBe("rectangle");
+  await drag(10, 85, 30, 85, true);
+  await drag(190, 65, 190, 89, true);
+  await drag(10, 85, 10, 85, true);
+  expect(current().slice(3)).toMatchObject([
+    { start: { x: 10, y: 85 }, end: { x: 30, y: 65 } },
+    { start: { x: 190, y: 65 }, end: { x: 166, y: 89 } },
+  ]);
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith("commit_annotations", {
+    imageId: "1",
+    pngBase64: "cG5n",
+    document: { operations: current() },
+  });
+});
+
+it("creates and exports a reverse arrow without swapping the stored drag endpoints", async () => {
+  const onPreferencesChange = vi.fn();
+  await render([], { onPreferencesChange });
+  const reverse = button("反向箭头");
+  await act(async () => reverse.click());
+  expect(reverse.getAttribute("aria-pressed")).toBe("true");
+  expect(onPreferencesChange).toHaveBeenCalledExactlyOnceWith({
+    shape: "reverseArrow",
+  });
+  await pointer("pointerdown", 20, 15);
+  await pointer("pointerup", 65, 35);
+  const operations = currentAnnotations(editor.current!.history());
+  expect(operations).toMatchObject([
+    { tool: "reverseArrow", start: { x: 20, y: 15 }, end: { x: 65, y: 35 } },
+  ]);
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith("commit_annotations", {
+    imageId: "1",
+    pngBase64: "cG5n",
+    document: { operations },
   });
 });
 

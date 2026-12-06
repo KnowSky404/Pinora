@@ -225,6 +225,7 @@ pub enum CaptureAction {
     Shape,
     Line,
     Arrow,
+    ReverseArrow,
     DoubleArrow,
     Rectangle,
     RoundedRectangle,
@@ -1454,7 +1455,7 @@ mod tests {
         let selection = serde_json::from_value(serde_json::json!({
             "start": { "x": 0, "y": 0 },
             "end": { "x": 5, "y": 5 },
-            "action": "shape",
+            "action": "reverseArrow",
             "annotationUpdates": [{ "lineWidth": 13 }]
         }))
         .unwrap();
@@ -1464,7 +1465,7 @@ mod tests {
         assert!(matches!(
             receiver.recv().unwrap(),
             SelectionEvent::Finished(Some(Selection {
-                action: Some(CaptureAction::Shape),
+                action: Some(CaptureAction::ReverseArrow),
                 annotation_updates,
                 ..
             })) if matches!(annotation_updates.as_slice(),
