@@ -309,6 +309,7 @@ pub struct ImageWindows {
     // Serializes native visibility changes and the ordered close records.
     recently_closed: Mutex<ClosedPins>,
     temporary_restore_work: Mutex<TemporaryRestoreWork>,
+    temporary_pin_order: Mutex<HashMap<u32, Vec<String>>>,
     documents: Mutex<HashMap<String, EditingImage>>,
     next: AtomicU64,
     clipboard_file_generation: AtomicU64,
@@ -4890,7 +4891,11 @@ pub(crate) fn delete_pin_group(app: &AppHandle, id: u32) -> Result<PinGroupSnaps
         if pins.values().any(|pin| pin.group_id == id) {
             return Err("此分组仍有贴图，清空后才能删除。".into());
         }
-        groups.delete(id)
+        let snapshot = groups.delete(id)?;
+        if let Ok(mut orders) = state.temporary_pin_order.lock() {
+            orders.remove(&id);
+        }
+        Ok(snapshot)
     })
 }
 
@@ -5029,6 +5034,101 @@ fn focused_local_window(app: &AppHandle, state: &ImageWindows) -> Option<Webview
         .find(|window| window.is_focused().unwrap_or(false))
 }
 
+fn visible_stacking_windows(app: &AppHandle, labels: Vec<String>) -> Vec<WebviewWindow> {
+    labels
+        .iter()
+        .filter_map(|label| app.get_webview_window(label))
+        .filter(|window| {
+            window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true)
+        })
+        .collect()
+}
+
+fn observe_pin_stacking(app: &AppHandle, state: &ImageWindows, group: u32) -> Option<Vec<String>> {
+    let labels = state
+        .pins
+        .lock()
+        .ok()?
+        .iter()
+        .filter(|(_, pin)| pin.group_id == group && pin.ready_for_update())
+        .map(|(label, _)| label.clone())
+        .collect::<Vec<_>>();
+    let windows = visible_stacking_windows(app, labels);
+    if windows.is_empty() {
+        return None;
+    }
+    crate::platform::pin_stacking::observe(&windows)
+        .map_err(|error| {
+            crate::diagnostics::record(&format!(
+                "pin.temporary.order.observe.failed error={error}"
+            ));
+        })
+        .ok()
+}
+
+fn remember_pin_stacking(state: &ImageWindows, group: u32, mut observed: Vec<String>) {
+    let Ok(pins) = state.pins.lock() else {
+        return;
+    };
+    let is_live = |label: &String| {
+        pins.get(label)
+            .is_some_and(|pin| pin.group_id == group && !pin.closed)
+    };
+    let Ok(mut orders) = state.temporary_pin_order.lock() else {
+        return;
+    };
+    let order = orders.entry(group).or_default();
+    order.retain(is_live);
+    observed.retain(is_live);
+    crate::platform::pin_stacking::merge_order(order, &observed);
+}
+
+fn has_saved_pin_stacking(state: &ImageWindows, group: u32) -> bool {
+    state
+        .temporary_pin_order
+        .lock()
+        .is_ok_and(|orders| orders.contains_key(&group))
+}
+
+fn apply_pin_stacking(app: &AppHandle, state: &ImageWindows, group: u32) {
+    if !state
+        .pin_groups
+        .lock()
+        .is_ok_and(|groups| groups.current_id() == group)
+    {
+        return;
+    }
+    let labels = {
+        let Ok(pins) = state.pins.lock() else {
+            return;
+        };
+        let still_hidden = pins
+            .values()
+            .any(|pin| pin.group_id == group && !pin.closed && pin.visibility.temporarily_hidden);
+        let Ok(mut orders) = state.temporary_pin_order.lock() else {
+            return;
+        };
+        let Some(order) = (if still_hidden {
+            orders.get(&group).cloned()
+        } else {
+            orders.remove(&group)
+        }) else {
+            return;
+        };
+        order
+            .into_iter()
+            .filter(|label| {
+                pins.get(label)
+                    .is_some_and(|pin| pin.group_id == group && pin.ready_for_update())
+            })
+            .collect::<Vec<_>>()
+    };
+    let windows = visible_stacking_windows(app, labels);
+    if let Err(error) = crate::platform::pin_stacking::restore(&windows) {
+        crate::diagnostics::record(&format!("pin.temporary.order.restore.failed error={error}"));
+    }
+}
+
 // The capture and native pin transitions are held by the caller.
 fn change_temporarily_hidden_pins(
     app: &AppHandle,
@@ -5074,6 +5174,10 @@ fn change_temporarily_hidden_pins(
     if changes.is_empty() {
         return Ok(0);
     }
+    let have_order = keep.is_some() || has_saved_pin_stacking(&state, group);
+    let previous_order = have_order
+        .then(|| observe_pin_stacking(app, &state, group))
+        .flatten();
     let focused = focused_local_window(app, &state);
     let mut placed = 0;
     let mut committed = false;
@@ -5153,6 +5257,14 @@ fn change_temporarily_hidden_pins(
     if let Some(window) = focused.filter(|window| window.is_visible().unwrap_or(false)) {
         if !window.is_focused().unwrap_or(false) {
             let _ = window.set_focus();
+        }
+    }
+    if result.as_ref().is_ok_and(|changed| *changed > 0) {
+        if let Some(order) = previous_order {
+            remember_pin_stacking(&state, group, order);
+        }
+        if keep.is_none() {
+            apply_pin_stacking(app, &state, group);
         }
     }
     result
@@ -5399,6 +5511,9 @@ pub(crate) fn switch_pin_group(app: &AppHandle, id: u32) -> Result<PinGroupSnaps
         }
         groups.current_id()
     };
+    let previous_order = (previous_id != id && has_saved_pin_stacking(&state, previous_id))
+        .then(|| observe_pin_stacking(app, &state, previous_id))
+        .flatten();
     let targets = state
         .pins
         .lock()
@@ -5485,6 +5600,12 @@ pub(crate) fn switch_pin_group(app: &AppHandle, id: u32) -> Result<PinGroupSnaps
     });
     if let Some(window) = focused_main {
         let _ = window.set_focus();
+    }
+    if result.is_ok() && previous_id != id {
+        if let Some(order) = previous_order {
+            remember_pin_stacking(&state, previous_id, order);
+        }
+        apply_pin_stacking(app, &state, id);
     }
     result
 }
