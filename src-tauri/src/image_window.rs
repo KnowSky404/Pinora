@@ -32,7 +32,10 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use crate::{image_import::ClipboardSource, CaptureResponse, CaptureState};
 
+const MAX_ACTIVE_PINS: usize = 8;
+
 struct Pin {
+    closed: bool,
     snap: bool,
     visibility: PinVisibility,
     click_through: bool,
@@ -51,7 +54,10 @@ struct Pin {
 
 impl Pin {
     fn ready_for_update(&self) -> bool {
-        self.visibility.ready && !self.visibility.hidden && self.close_request.is_none()
+        !self.closed
+            && self.visibility.ready
+            && !self.visibility.hidden
+            && self.close_request.is_none()
     }
 
     fn rendered_image(&self) -> &Arc<CapturedImage> {
@@ -81,8 +87,16 @@ impl Pin {
     }
 
     fn require_still_frame(&self) -> Result<(), String> {
+        self.require_open()?;
         if matches!(&self.source, ClipboardSource::AnimatedGif(_)) {
             return Err("请先固定 GIF 当前帧。".into());
+        }
+        Ok(())
+    }
+
+    fn require_open(&self) -> Result<(), String> {
+        if self.closed {
+            return Err("贴图已经关闭。".into());
         }
         Ok(())
     }
@@ -199,6 +213,7 @@ struct RegionPinThumbnail {
 struct PinVisibility {
     hidden: bool,
     ready: bool,
+    preview_failed: bool,
 }
 
 impl PinVisibility {
@@ -206,9 +221,14 @@ impl PinVisibility {
         self.ready && (is_thumbnail || toolbar_open)
     }
 
-    fn mark_ready(&mut self) -> bool {
+    fn mark_ready(&mut self, failed: bool) -> bool {
         self.ready = true;
+        self.preview_failed = failed;
         !self.hidden
+    }
+
+    fn can_recover(self) -> bool {
+        self.ready && !self.preview_failed
     }
 
     fn set_hidden<E>(
@@ -243,6 +263,8 @@ struct EditorRetirement {
 #[derive(Default)]
 pub struct ImageWindows {
     pins: Mutex<HashMap<String, Pin>>,
+    // Serializes native visibility changes and stores the single recoverable close.
+    recently_closed: Mutex<Option<String>>,
     documents: Mutex<HashMap<String, EditingImage>>,
     next: AtomicU64,
     clipboard_file_generation: AtomicU64,
@@ -324,6 +346,8 @@ pub struct ImageResponse {
     can_copy_source_text: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     gif_animation: Option<PinGifAnimation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pin_closed: Option<bool>,
     #[serde(flatten)]
     appearance: Option<ImageAppearance>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -498,7 +522,24 @@ fn retained_image_bytes(
 }
 
 pub fn image_for(window: &WebviewWindow) -> Result<Arc<CapturedImage>, String> {
-    find_image(window, Pin::rendered_image)
+    find_image(window, |pin| {
+        pin.require_open()?;
+        Ok(pin.rendered_image())
+    })
+}
+
+pub(crate) fn require_open_pin(window: &WebviewWindow) -> Result<(), String> {
+    if !window.label().starts_with("pin-") {
+        return Ok(());
+    }
+    window
+        .state::<ImageWindows>()
+        .pins
+        .lock()
+        .map_err(|_| "Pin state unavailable")?
+        .get(window.label())
+        .ok_or("贴图已经关闭。")?
+        .require_open()
 }
 
 pub(crate) fn require_still_pin(window: &WebviewWindow) -> Result<(), String> {
@@ -557,12 +598,12 @@ pub(crate) fn gif_clipboard_source(
 }
 
 pub(crate) fn annotation_image_for(window: &WebviewWindow) -> Result<Arc<CapturedImage>, String> {
-    find_image(window, |pin| &pin.image)
+    find_image(window, |pin| Ok(&pin.image))
 }
 
 fn find_image(
     window: &WebviewWindow,
-    image_for_pin: impl FnOnce(&Pin) -> &Arc<CapturedImage>,
+    image_for_pin: impl FnOnce(&Pin) -> Result<&Arc<CapturedImage>, String>,
 ) -> Result<Arc<CapturedImage>, String> {
     if window.label().starts_with("pin-") {
         return window
@@ -571,8 +612,9 @@ fn find_image(
             .lock()
             .map_err(|_| "Pin state unavailable")?
             .get(window.label())
-            .map(|pin| image_for_pin(pin).clone())
-            .ok_or_else(|| "贴图已经关闭。".into());
+            .ok_or_else(|| "贴图已经关闭。".to_string())
+            .and_then(image_for_pin)
+            .cloned();
     }
     if !matches!(window.label(), "main" | "editor") {
         return Err("Invalid image window".into());
@@ -629,6 +671,79 @@ fn create_surface(app: &AppHandle, label: &str, editor: bool) -> Result<WebviewW
     Ok(window)
 }
 
+fn active_pin_count(pins: &HashMap<String, Pin>) -> usize {
+    pins.values().filter(|pin| !pin.closed).count()
+}
+
+#[derive(Clone, Serialize)]
+struct PinLifecycleEvent<'a> {
+    label: &'a str,
+}
+
+fn close_recoverable_pin(window: &WebviewWindow) -> Result<(), String> {
+    let app = window.app_handle();
+    if crate::lifecycle::is_quitting(app) {
+        return window.destroy().map_err(|error| error.to_string());
+    }
+    let state = app.state::<ImageWindows>();
+    let mut recently_closed = state
+        .recently_closed
+        .lock()
+        .map_err(|_| "贴图关闭记录不可用。")?;
+    let previous = {
+        let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
+        let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
+        if pin.closed {
+            return Ok(());
+        }
+        if !pin.visibility.can_recover() {
+            drop(pins);
+            return window.destroy().map_err(|error| error.to_string());
+        }
+        let previous = pin.visibility;
+        if let Some(request) = pin.close_request.take() {
+            request.store(true, Ordering::Release);
+        }
+        pin.closed = true;
+        pin.visibility.hidden = true;
+        previous
+    };
+    // Destroyed callbacks take the pins lock, so do not hold it across native window operations.
+    let closed = (|| {
+        window.hide()?;
+        if let Some(previous_window) = recently_closed
+            .as_deref()
+            .filter(|label| *label != window.label())
+            .and_then(|label| app.get_webview_window(label))
+        {
+            previous_window.destroy()?;
+        }
+        Ok::<_, tauri::Error>(())
+    })();
+    if let Err(error) = closed {
+        let show_failed = !previous.hidden && window.show().is_err();
+        if let Some(pin) = state
+            .pins
+            .lock()
+            .map_err(|_| "Pin state unavailable")?
+            .get_mut(window.label())
+        {
+            pin.closed = false;
+            pin.visibility = previous;
+            pin.visibility.hidden |= show_failed;
+        }
+        return Err(if show_failed {
+            format!("无法关闭贴图（{error}），可从主窗口恢复显示。")
+        } else {
+            format!("无法关闭贴图（{error}）。")
+        });
+    }
+    let label = window.label();
+    *recently_closed = Some(label.to_owned());
+    let _ = window.emit_to(label, "pinora://pin-closed", PinLifecycleEvent { label });
+    Ok(())
+}
+
 fn defer_pin_close(window: &WebviewWindow) -> bool {
     let state = window.state::<ImageWindows>();
     let request = {
@@ -638,6 +753,9 @@ fn defer_pin_close(window: &WebviewWindow) -> bool {
         let Some(pin) = pins.get_mut(window.label()) else {
             return false;
         };
+        if pin.closed {
+            return false;
+        }
         if pin.close_request.is_some() {
             return true;
         }
@@ -645,8 +763,13 @@ fn defer_pin_close(window: &WebviewWindow) -> bool {
         pin.close_request = Some(request.clone());
         request
     };
+    let label = window.label();
     if window
-        .emit_to(window.label(), "pinora://close-requested", ())
+        .emit_to(
+            label,
+            "pinora://close-requested",
+            PinLifecycleEvent { label },
+        )
         .is_err()
     {
         return false;
@@ -1614,6 +1737,7 @@ pub async fn image_init(
             color_card,
             can_copy_source_text,
             gif_animation,
+            pin_closed,
         ) = if window.label().starts_with("pin-") {
             window
                 .state::<ImageWindows>()
@@ -1631,11 +1755,12 @@ pub async fn image_init(
                         pin.source.color_card(),
                         matches!(&pin.source, ClipboardSource::PlainText(_)).then_some(true),
                         PinGifAnimation::from_source(&pin.source),
+                        pin.closed.then_some(true),
                     )
                 })
                 .unwrap_or_default()
         } else {
-            (None, None, None, None, None, None, None, None)
+            (None, None, None, None, None, None, None, None, None)
         };
         // The capture gate keeps the response and its initial action on the same generation.
         Ok(Some(ImageResponse {
@@ -1655,6 +1780,7 @@ pub async fn image_init(
             color_card,
             can_copy_source_text,
             gif_animation,
+            pin_closed,
             appearance,
             always_on_top: if window.label().starts_with("pin-") {
                 window.is_always_on_top().ok()
@@ -1719,10 +1845,15 @@ pub async fn image_ready(
         if window.label() != "editor" && !window.label().starts_with("pin-") {
             return Err("Invalid image window".into());
         }
+        let windows = window.state::<ImageWindows>();
+        let _close = window
+            .label()
+            .starts_with("pin-")
+            .then(|| windows.recently_closed.lock().map_err(|_| "贴图关闭记录不可用。"))
+            .transpose()?;
         #[cfg(target_os = "windows")]
         let mut reapply_pin_zoom = false;
         if window.label().starts_with("pin-") {
-            let windows = window.state::<ImageWindows>();
             let mut pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
             let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
             #[cfg(target_os = "windows")]
@@ -1733,7 +1864,7 @@ pub async fn image_ready(
                     .visibility
                     .keep_geometry_on_reload(pin.thumbnail.is_some(), pin.layout.is_some());
             }
-            if !pin.visibility.mark_ready() {
+            if !pin.visibility.mark_ready(failed.unwrap_or(false)) {
                 return Ok(None);
             }
         }
@@ -2010,10 +2141,12 @@ mod tests {
         let poster = image([0, 0, 255, 255]);
         let second = image([255, 0, 0, 255]);
         let mut pin = Pin {
+            closed: false,
             snap: true,
             visibility: PinVisibility {
                 ready: true,
                 hidden: false,
+                preview_failed: false,
             },
             click_through: true,
             image: poster.clone(),
@@ -2085,6 +2218,13 @@ mod tests {
         assert_eq!(pin.gif_delivery.retained_bytes(), 0);
         assert!(super::prepare_gif_frame(&mut pin, 0, false).is_err());
         assert!(pin.gif_output_frame(0).is_err());
+        pin.closed = true;
+        assert!(pin.require_still_frame().is_err());
+        assert!(!pin.ready_for_update());
+        let mut pins = std::collections::HashMap::from([("pin-1".to_string(), pin)]);
+        assert_eq!(super::active_pin_count(&pins), 0);
+        pins.get_mut("pin-1").unwrap().closed = false;
+        assert_eq!(super::active_pin_count(&pins), 1);
     }
 
     #[test]
@@ -2220,7 +2360,7 @@ mod tests {
         assert!(!pin.keep_geometry_on_reload(true, false));
         assert!(!pin.keep_geometry_on_reload(false, true));
 
-        assert!(pin.mark_ready());
+        assert!(pin.mark_ready(false));
         assert!(!pin.keep_geometry_on_reload(false, false));
         assert!(pin.keep_geometry_on_reload(true, false));
         assert!(pin.keep_geometry_on_reload(false, true));
@@ -2355,10 +2495,12 @@ mod tests {
         assert!(cropped_pin_zoom([-36, 10], [0, 18], None, 1.25, [1, 2]).is_err());
         let original_text = Arc::<str>::from("  原文\r\n文字 😀  ");
         let mut pin = Pin {
+            closed: false,
             snap: true,
             visibility: PinVisibility {
                 hidden: false,
                 ready: true,
+                preview_failed: false,
             },
             click_through: false,
             image: image.clone(),
@@ -2580,7 +2722,7 @@ mod tests {
         };
 
         pin.set_hidden(true, &mut apply).unwrap();
-        assert!(!pin.mark_ready());
+        assert!(!pin.mark_ready(false));
         pin.set_hidden(false, &mut apply).unwrap();
         assert_eq!(effects, vec![true, false]);
 
@@ -2590,7 +2732,17 @@ mod tests {
             panic!("pending pin may only be shown after it is ready")
         })
         .unwrap();
-        assert!(pin.mark_ready());
+        assert!(pin.mark_ready(false));
+    }
+
+    #[test]
+    fn an_unready_or_failed_preview_is_never_cached_as_a_recent_close() {
+        let mut pin = PinVisibility::default();
+        assert!(!pin.can_recover());
+        assert!(pin.mark_ready(true));
+        assert!(!pin.can_recover());
+        assert!(pin.mark_ready(false));
+        assert!(pin.can_recover());
     }
 
     #[test]
@@ -2929,10 +3081,14 @@ pub async fn close_image(
     image_id: Option<String>,
     skip_copy: Option<bool>,
     acknowledge: Option<bool>,
+    discard: Option<bool>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         if window.label().starts_with("pin-") {
             if acknowledge == Some(true) {
+                if discard == Some(true) {
+                    return Err("请选择一种关闭操作。".into());
+                }
                 let state = window.state::<ImageWindows>();
                 let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
                 if let Some(request) = pins
@@ -2943,9 +3099,19 @@ pub async fn close_image(
                 }
                 return Ok(());
             }
-            return window.destroy().map_err(|error| error.to_string());
+            return if discard == Some(true) {
+                let state = window.state::<ImageWindows>();
+                let _close = state
+                    .recently_closed
+                    .lock()
+                    .map_err(|_| "贴图关闭记录不可用。")?;
+                require_open_pin(&window)?;
+                window.destroy().map_err(|error| error.to_string())
+            } else {
+                close_recoverable_pin(&window)
+            };
         }
-        if window.label() != "editor" || acknowledge == Some(true) {
+        if window.label() != "editor" || acknowledge == Some(true) || discard == Some(true) {
             return Err("Invalid image window".into());
         }
         let state = window.state::<CaptureState>();
@@ -3092,14 +3258,11 @@ fn fit_dragged_editor(
 
 #[tauri::command]
 pub fn set_pin_snap(window: WebviewWindow, enabled: bool) -> Result<(), String> {
-    window
-        .state::<ImageWindows>()
-        .pins
-        .lock()
-        .map_err(|_| "Pin state unavailable")?
-        .get_mut(window.label())
-        .ok_or("贴图已经关闭。")?
-        .snap = enabled;
+    let state = window.state::<ImageWindows>();
+    let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
+    let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
+    pin.require_open()?;
+    pin.snap = enabled;
     Ok(())
 }
 
@@ -3110,7 +3273,7 @@ fn snap_pin(window: &WebviewWindow) -> Result<(), String> {
         let Some(pin) = pins.get(window.label()) else {
             return Ok(());
         };
-        if !pin.snap || pin.layout.is_some() {
+        if pin.closed || !pin.snap || pin.layout.is_some() {
             return Ok(());
         }
         pins.keys()
@@ -3266,13 +3429,18 @@ fn pin(
     let state = app.state::<ImageWindows>();
     let label = format!("pin-{}", state.next.fetch_add(1, Ordering::Relaxed));
     {
+        let _close = state
+            .recently_closed
+            .lock()
+            .map_err(|_| "贴图关闭记录不可用。")?;
         let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
-        if pins.len() >= 8 {
+        if active_pin_count(&pins) >= MAX_ACTIVE_PINS {
             return Err("最多同时显示 8 张贴图，请先关闭一张。".into());
         }
         pins.insert(
             label.clone(),
             Pin {
+                closed: false,
                 snap: true,
                 visibility: PinVisibility::default(),
                 click_through: false,
@@ -3735,6 +3903,11 @@ pub async fn image_zoom(
             .gate
             .try_lock()
             .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+        let windows = window.state::<ImageWindows>();
+        let _close = windows
+            .recently_closed
+            .lock()
+            .map_err(|_| "贴图关闭记录不可用。")?;
         let (amount, absolute) = match request {
             PinZoomRequest::Scale { amount, absolute } => (amount, absolute),
             PinZoomRequest::Thumbnail(request) => {
@@ -3743,10 +3916,10 @@ pub async fn image_zoom(
                 return zoom_pin_thumbnail(&window, request);
             }
         };
-        let windows = window.state::<ImageWindows>();
         let (zoom, image) = {
             let pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
             let pin = pins.get(window.label()).ok_or("贴图已经关闭。")?;
+            pin.require_open()?;
             pin.require_collapsed()?;
             pin.require_full_view()?;
             (pin.zoom, pin.rendered_image().clone())
@@ -3907,12 +4080,16 @@ pub async fn image_prepare(window: WebviewWindow, image_id: String) -> Result<()
         if window.label() == "editor" {
             check_editor_generation(&window, Some(&image_id))?;
         } else if window.label().starts_with("pin-") && image_id == window.label() {
-            image_for(&window)?;
+            annotation_image_for(&window)?;
         } else {
             return Err("图片窗口身份无效。".into());
         }
         let windows = window.state::<ImageWindows>();
         if window.label().starts_with("pin-") {
+            let _close = windows
+                .recently_closed
+                .lock()
+                .map_err(|_| "贴图关闭记录不可用。")?;
             window.set_zoom(1.0).map_err(|error| error.to_string())?;
             if !pin_is_hidden(&window)? {
                 window.show().map_err(|error| error.to_string())?;
@@ -3923,9 +4100,10 @@ pub async fn image_prepare(window: WebviewWindow, image_id: String) -> Result<()
                 .map_err(|_| "Pin state unavailable")?
                 .get(window.label())
                 .map(|pin| {
-                    (!pin
-                        .visibility
-                        .keep_geometry_on_reload(pin.thumbnail.is_some(), pin.layout.is_some()))
+                    (!pin.closed
+                        && !pin
+                            .visibility
+                            .keep_geometry_on_reload(pin.thumbnail.is_some(), pin.layout.is_some()))
                     .then_some(pin.zoom)
                 })
                 .ok_or("贴图已经关闭。")?;
@@ -4342,6 +4520,11 @@ pub async fn set_pin_behavior(
             .try_lock()
             .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
         capture.check_editor_scroll_idle()?;
+        let windows = window.state::<ImageWindows>();
+        let _close = windows
+            .recently_closed
+            .lock()
+            .map_err(|_| "贴图关闭记录不可用。")?;
         if crate::lifecycle::is_quitting(window.app_handle()) || pin_is_hidden(&window)? {
             return Err("贴图窗口不可用。".into());
         }
@@ -4360,7 +4543,6 @@ pub async fn set_pin_behavior(
                 return Ok(Some(enabled));
             }
         }
-        let windows = window.state::<ImageWindows>();
         let mut pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
         let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
         pin.visibility.hidden |= matches!(action, PinWindowAction::Hide);
@@ -4382,13 +4564,19 @@ pub(crate) fn set_all_pins_hidden(app: &AppHandle, hide: bool) -> Result<usize, 
         return Err("Pinora 正在退出。".into());
     }
     let state = app.state::<ImageWindows>();
+    let _close = state
+        .recently_closed
+        .lock()
+        .map_err(|_| "贴图关闭记录不可用。")?;
     let targets = state
         .pins
         .lock()
         .map_err(|_| "Pin state unavailable")?
         .iter()
         .filter(|(_, pin)| {
-            if hide {
+            if pin.closed {
+                false
+            } else if hide {
                 !pin.visibility.hidden
             } else {
                 pin.visibility.hidden || pin.click_through
@@ -4445,14 +4633,91 @@ pub(crate) fn set_all_pins_hidden(app: &AppHandle, hide: bool) -> Result<usize, 
     }
 }
 
+pub(crate) fn restore_recently_closed_pin(app: &AppHandle) -> Result<usize, String> {
+    let capture = app.state::<CaptureState>();
+    let _gate = capture
+        .gate
+        .try_lock()
+        .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+    capture.check_editor_scroll_idle()?;
+    if crate::lifecycle::is_quitting(app) {
+        return Err("Pinora 正在退出。".into());
+    }
+    let state = app.state::<ImageWindows>();
+    let mut recently_closed = state
+        .recently_closed
+        .lock()
+        .map_err(|_| "贴图关闭记录不可用。")?;
+    let Some(label) = recently_closed.clone() else {
+        return Ok(0);
+    };
+    let Some(window) = app.get_webview_window(&label) else {
+        *recently_closed = None;
+        return Ok(0);
+    };
+    {
+        let pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
+        if !pins.get(&label).is_some_and(|pin| pin.closed) {
+            *recently_closed = None;
+            return Ok(0);
+        }
+        if active_pin_count(&pins) >= MAX_ACTIVE_PINS {
+            return Err("最多同时打开 8 张贴图。可按 Shift+Esc 销毁一张活动贴图后重试。".into());
+        }
+    }
+    window.show().map_err(|error| error.to_string())?;
+    let click_through = {
+        let mut pins = state.pins.lock().map_err(|_| "Pin state unavailable")?;
+        let Some(pin) = pins.get_mut(&label) else {
+            *recently_closed = None;
+            return Ok(0);
+        };
+        pin.closed = false;
+        pin.visibility.hidden = false;
+        pin.click_through
+    };
+    let label = label.as_str();
+    if let Err(error) = window.emit_to(label, "pinora://pin-restored", PinLifecycleEvent { label })
+    {
+        if let Some(pin) = state
+            .pins
+            .lock()
+            .map_err(|_| "Pin state unavailable")?
+            .get_mut(label)
+        {
+            pin.closed = true;
+            pin.visibility.hidden = true;
+        }
+        let hidden = window.hide();
+        return Err(match hidden {
+            Ok(()) => format!("无法恢复贴图（{error}）。"),
+            Err(hide_error) => format!("无法恢复贴图（{error}），重新隐藏失败（{hide_error}）。"),
+        });
+    }
+    *recently_closed = None;
+    if !click_through {
+        let _ = window.set_focus();
+    }
+    Ok(1)
+}
+
 #[tauri::command]
-pub async fn restore_pins(window: WebviewWindow) -> Result<usize, String> {
+pub async fn restore_pins(
+    window: WebviewWindow,
+    recently_closed: Option<bool>,
+) -> Result<usize, String> {
     if window.label() != "main" {
         return Err("Main window required".into());
     }
-    tauri::async_runtime::spawn_blocking(move || set_all_pins_hidden(window.app_handle(), false))
-        .await
-        .map_err(|error| error.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        if recently_closed == Some(true) {
+            restore_recently_closed_pin(window.app_handle())
+        } else {
+            set_all_pins_hidden(window.app_handle(), false)
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 enum PinTransformRequest {
@@ -4993,13 +5258,16 @@ pub async fn set_image_toolbar(
             .then(|| crate::settings::annotation_preferences(window.app_handle()))
             .transpose()?;
         let windows = window.state::<ImageWindows>();
-        let (old, regional) = windows
-            .pins
+        let _close = windows
+            .recently_closed
             .lock()
-            .map_err(|_| "Pin state unavailable")?
-            .get(window.label())
-            .map(|pin| (pin.layout, pin.thumbnail_region().is_some()))
-            .ok_or("贴图已经关闭。")?;
+            .map_err(|_| "贴图关闭记录不可用。")?;
+        let (old, regional) = {
+            let pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
+            let pin = pins.get(window.label()).ok_or("贴图已经关闭。")?;
+            pin.require_open()?;
+            (pin.layout, pin.thumbnail_region().is_some())
+        };
         if let Some(layout) = old.filter(|_| open) {
             return Ok(PinToolbarResponse {
                 layout,

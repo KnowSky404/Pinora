@@ -66,6 +66,7 @@ type ImageCapture = Capture & {
   thumbnail?: boolean;
   thumbnailRegion?: PinCropRect;
   croppedPin?: boolean;
+  pinClosed?: boolean;
   orientation?: ImageOrientation;
   colorFilters?: ImageColorFilters;
   alwaysOnTop?: boolean;
@@ -411,6 +412,7 @@ function toolbarStyle(
 
 type ImageInit =
   ImageCapture | { imageId: string | null; error: string } | null;
+type PinWindowEvent = { label: string };
 type TextOpening = { imageId: string | null };
 type RecentFeedback = {
   pending: boolean;
@@ -427,6 +429,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     useState<HTMLDivElement | null>(null);
   const [preparing, setPreparing] = useState(true);
   const [handoff, setHandoff] = useState(false);
+  const [pinClosed, setPinClosed] = useState(false);
+  const parkingPin = useRef(false);
+  const parkedPin = useRef(false);
+  const pinVisibilityRevision = useRef(0);
+  const parkedFocus = useRef<HTMLElement | null>(null);
   const [annotationControls, setAnnotationControls] =
     useState<HTMLDivElement | null>(null);
   const annotations = useRef<AnnotationHandle>(null);
@@ -536,7 +543,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [operationBusy, setBusy] = useState(false);
   const [scrollCapturePending, setScrollCapturePending] = useState(false);
   const scrollCaptureInFlight = useRef(false);
-  const inputLocked = handoff || scrollCapturePending;
+  const inputLocked = handoff || scrollCapturePending || pinClosed;
   const busy = inputLocked || operationBusy;
   const [canSkipCopy, setCanSkipCopy] = useState(false);
   const gifCopyDisabled = busy || preparing || canSkipCopy || gifCopyPending;
@@ -554,7 +561,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       : undefined;
   const confirmingThumbnailCrop = thumbnailCrop !== undefined;
   const pinModeActive = cropActive || colorActive || confirmingThumbnailCrop;
-  const toolbarBusy = operationBusy || scrollCapturePending || pinModeActive;
+  const toolbarBusy =
+    operationBusy || scrollCapturePending || pinModeActive || pinClosed;
   const [failedReady, setFailedReady] = useState<{ imageId: string | null }>();
   const [recent, setRecent] = useState<RecentFeedback>();
   const working = useRef(false);
@@ -624,6 +632,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       if (
         gifRequest.current ||
         working.current ||
+        parkedPin.current ||
         !isCurrentGif(source, epoch) ||
         document.hidden
       )
@@ -698,6 +707,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     const source = currentImage.current;
     if (
       !source?.imageId ||
+      parkedPin.current ||
       document.hidden ||
       source.gifAnimation !== gifAnimation
     )
@@ -825,23 +835,57 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     };
   }, [pinned, releaseRightRegionGesture, resetMagnifier]);
 
+  const restoreFocus = useCallback(() => {
+    const target = surface.current;
+    if (!target || target.hasAttribute("inert") || parkedPin.current) return;
+    const previous = parkedFocus.current;
+    parkedFocus.current = null;
+    if (document.activeElement !== document.body) return;
+    if (previous && target.contains(previous) && !previous.closest("[inert]"))
+      previous.focus({ preventScroll: true });
+    if (document.activeElement === document.body)
+      target.focus({ preventScroll: true });
+  }, []);
+
+  const rememberPinFocus = useCallback(() => {
+    const focused = document.activeElement;
+    parkedFocus.current =
+      focused instanceof HTMLElement && surface.current?.contains(focused)
+        ? focused
+        : surface.current;
+  }, []);
+
   useEffect(() => {
     mounted.current = true;
-    const restoreFocus = () => {
-      const target = surface.current;
-      if (
-        target &&
-        !target.hasAttribute("inert") &&
-        document.activeElement === document.body
-      )
-        target.focus({ preventScroll: true });
-    };
     window.addEventListener("focus", restoreFocus);
     return () => {
       mounted.current = false;
       window.removeEventListener("focus", restoreFocus);
     };
-  }, []);
+  }, [restoreFocus]);
+
+  useLayoutEffect(() => {
+    if (!pinClosed && parkedFocus.current && document.hasFocus())
+      restoreFocus();
+  }, [pinClosed, restoreFocus]);
+
+  const updatePinClosed = useCallback(
+    (closed: boolean) => {
+      if (parkedPin.current === closed) return;
+      parkedPin.current = closed;
+      if (closed) {
+        ++gifEpoch.current;
+        if (!parkedFocus.current) rememberPinFocus();
+        dragOrigin.current = null;
+        pickerShiftTap.current = false;
+        setZoomVisible(false);
+        resetMagnifier();
+        releaseRightRegionGesture(true);
+      } else setGifHidden(document.hidden);
+      setPinClosed(closed);
+    },
+    [releaseRightRegionGesture, rememberPinFocus, resetMagnifier],
+  );
 
   useLayoutEffect(() => {
     currentId.current = imageId;
@@ -872,7 +916,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       action: () => Promise<void>,
       reportError: (message: string) => void = setError,
     ) => {
-      if (working.current) return;
+      if (working.current || parkedPin.current) return;
       working.current = true;
       setBusy(true);
       setError("");
@@ -889,15 +933,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         queuedPinClose.current = null;
         if (mounted.current) {
           if (closeAfterOperation) closeAfterOperation();
-          else if (
-            document.hasFocus() &&
-            document.activeElement === document.body
-          )
-            surface.current?.focus({ preventScroll: true });
+          else if (document.hasFocus()) restoreFocus();
         }
       }
     },
-    [],
+    [restoreFocus],
   );
 
   const flushAnnotations = useCallback(async () => {
@@ -1478,7 +1518,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   }, [preciseZoomFeedback]);
 
   const close = useCallback(
-    (skipCopy = false) =>
+    ({
+      skipCopy = false,
+      discard = false,
+    }: {
+      skipCopy?: boolean;
+      discard?: boolean;
+    } = {}) =>
       void run(async () => {
         const requestedId = currentId.current;
         const preferenceFailure = await preferenceSaves.current;
@@ -1487,8 +1533,18 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           throw new Error(`${preferenceFailure}。再次完成可关闭窗口。`);
         try {
           if (!pinned && !skipCopy) await flushAnnotations();
-          if (pinned) await invoke("close_image");
-          else
+          if (pinned) {
+            if (discard) await invoke("close_image", { discard: true });
+            else {
+              parkingPin.current = true;
+              rememberPinFocus();
+              try {
+                await invoke("close_image");
+              } finally {
+                parkingPin.current = false;
+              }
+            }
+          } else
             await invoke("close_image", {
               imageId: requestedId,
               skipCopy,
@@ -1499,7 +1555,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           throw cause;
         }
       }),
-    [pinned, run, flushAnnotations],
+    [pinned, run, flushAnnotations, rememberPinFocus],
   );
 
   const setPinToolbar = useCallback(
@@ -1550,7 +1606,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     let gifWheelDelta = 0;
     let lastGifWheel = 0;
     function schedule() {
-      if (active && !zooming && !frame && delta !== 0)
+      if (active && !parkedPin.current && !zooming && !frame && delta !== 0)
         frame = requestAnimationFrame(() => {
           const pending = zoom();
           pendingWheelZoom.current = pending;
@@ -1562,7 +1618,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     }
     async function zoom() {
       frame = 0;
-      if (!active || delta === 0) return;
+      if (!active || parkedPin.current || delta === 0) return;
       zooming = true;
       const factor = Math.exp(-delta / 1000);
       delta = 0;
@@ -1585,6 +1641,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }
     }
     function wheel(event: WheelEvent) {
+      if (parkedPin.current) return;
       const wheelDelta =
         gifAnimation && event.shiftKey && !event.ctrlKey && event.deltaY === 0
           ? event.deltaX
@@ -1966,7 +2023,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         }
         if (!mounted.current || currentId.current !== imageId) return;
         flushSync(() => setHandoff(false));
-        if (action !== "recognize" && action !== "translate")
+        if (
+          !parkedPin.current &&
+          action !== "recognize" &&
+          action !== "translate"
+        )
           surface.current?.focus({ preventScroll: true });
       })()
         .catch((cause: unknown) => {
@@ -2048,6 +2109,30 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     let active = true;
     let sequence = 0;
     const feedbackRequests = recentSequence;
+    const ownLabel = getCurrentWindow().label;
+    const target = { target: ownLabel };
+    const changePinVisibility = (closed: boolean, payload: PinWindowEvent) => {
+      if (!active || payload?.label !== ownLabel) return;
+      ++pinVisibilityRevision.current;
+      updatePinClosed(closed);
+    };
+    const pinVisibilitySubscriptions = pinned
+      ? [
+          listen<PinWindowEvent>(
+            "pinora://pin-closed",
+            ({ payload }) => changePinVisibility(true, payload),
+            target,
+          ),
+          listen<PinWindowEvent>(
+            "pinora://pin-restored",
+            ({ payload }) => changePinVisibility(false, payload),
+            target,
+          ),
+        ]
+      : [];
+    const pinVisibilityListening = Promise.allSettled(
+      pinVisibilitySubscriptions,
+    );
     async function load(idleGeneration?: string) {
       const current = ++sequence;
       const previousReplacement = replacedPinSource.current;
@@ -2059,6 +2144,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       let consumedGeneration: string | undefined;
       try {
         if (!idleGeneration) {
+          if (pinned) await pinVisibilityListening;
           await preferenceSaves.current;
           if (!active || current !== sequence) return;
           // The native gate does not cover delivery of a previous base64 response.
@@ -2073,6 +2159,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             afterRetirement: retiringView.current?.generation,
           };
         }
+        const visibilityAtRequest = pinVisibilityRevision.current;
         const result = idleGeneration
           ? null
           : await invoke<ImageInit>("image_init");
@@ -2080,6 +2167,14 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           consumedGeneration = result.imageId ?? undefined;
         if (active && current === sequence) {
           const loaded = currentImage.current;
+          // A lifecycle event can arrive while native is preparing this snapshot.
+          if (
+            pinned &&
+            result &&
+            typeof result.error !== "string" &&
+            visibilityAtRequest === pinVisibilityRevision.current
+          )
+            updatePinClosed(result.pinClosed === true);
           if (
             (replacedWhileLoading() ||
               sameImageSource(loaded, pendingPinReplacement.current)) &&
@@ -2237,21 +2332,31 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     reloadPinImage.current = reload;
     const unlisten = listen<string | null>(
       "pinora://preview-changed",
-      (event) => void load(event?.payload ?? undefined),
+      (event) => {
+        const idleGeneration = event?.payload ?? undefined;
+        if (!pinned || !idleGeneration) void load(idleGeneration);
+      },
+      target,
     );
-    const unlistenClose = listen("pinora://close-requested", () => {
-      if (pinned)
-        void invoke("close_image", { acknowledge: true }).catch(() => {});
-      if (pinned && working.current) {
-        queuedPinClose.current = close;
-        return;
-      }
-      if (
-        pinned ||
-        (!readyInFlight.current.size && !scrollCaptureInFlight.current)
-      )
-        close();
-    });
+    const unlistenClose = listen<PinWindowEvent | null>(
+      "pinora://close-requested",
+      (event) => {
+        if (!active || (pinned && event?.payload?.label !== ownLabel)) return;
+        if (pinned)
+          void invoke("close_image", { acknowledge: true }).catch(() => {});
+        if (parkedPin.current) return;
+        if (pinned && working.current) {
+          queuedPinClose.current = close;
+          return;
+        }
+        if (
+          pinned ||
+          (!readyInFlight.current.size && !scrollCaptureInFlight.current)
+        )
+          close();
+      },
+      target,
+    );
     const unlistenReplacement = pinned
       ? undefined
       : listen<[string, string]>(
@@ -2338,6 +2443,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       void unlistenRecent?.then((stop) => stop()).catch(() => {});
       void unlistenPin?.then((stop) => stop()).catch(() => {});
       void unlistenReplacement?.then((stop) => stop()).catch(() => {});
+      for (const subscription of pinVisibilitySubscriptions)
+        void subscription.then((stop) => stop()).catch(() => {});
     };
   }, [
     acknowledgeIdle,
@@ -2351,6 +2458,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     retry,
     run,
     flushAnnotations,
+    updatePinClosed,
   ]);
 
   const orientation = image?.orientation;
@@ -3121,9 +3229,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       onFocusCapture={(event) => {
         if (event.target.closest(editablePinControl)) resetMagnifier();
       }}
+      onBlurCapture={(event) => {
+        // Inert can blur the inline annotation without the user's intent to finish it.
+        if (parkingPin.current || parkedPin.current) event.stopPropagation();
+      }}
       onClickCapture={(event) => {
         // Match the outgoing toolbar's appearance while blocking input during the handoff.
-        if (inputLocked) {
+        if (inputLocked || parkedPin.current) {
           event.preventDefault();
           event.stopPropagation();
           return;
@@ -3137,6 +3249,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         if (!target.closest(".text-tools-trigger, .text-tools-panel"))
           setTextToolsOpen(false);
       }}
+      onKeyDownCapture={(event) => {
+        if (!parkedPin.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onKeyDown={(event) => {
         if (inputLocked || event.defaultPrevented) return;
         const editable =
@@ -3144,6 +3261,29 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           !!event.target.closest(editablePinControl);
         const composing =
           event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+        if (
+          pinned &&
+          event.key === "Escape" &&
+          event.shiftKey &&
+          !pinModeActive &&
+          !rightRegionGesture.current &&
+          !textToolsOpen &&
+          !(uploadFallback && annotationOpen)
+        ) {
+          if (
+            !editable &&
+            !composing &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.getModifierState("AltGraph") &&
+            !working.current
+          ) {
+            event.preventDefault();
+            if (!event.repeat) close({ discard: true });
+          }
+          return;
+        }
         if (gifAnimation) {
           if (
             editable ||
@@ -3465,7 +3605,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         }
       }}
       onDoubleClickCapture={(event) => {
-        if (pinModeActive) {
+        if (parkedPin.current || pinModeActive) {
           event.preventDefault();
           event.stopPropagation();
           return;
@@ -4580,7 +4720,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => close(true)}
+                  onClick={() => close({ skipCopy: true })}
                 >
                   不复制直接完成
                 </button>

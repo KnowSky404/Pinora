@@ -944,6 +944,7 @@ pub async fn save_annotation_preferences(
         return Err("Image window required".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
+        crate::image_window::require_open_pin(&window)?;
         save_annotation_updates(window.app_handle(), updates)?.stored
     })
     .await

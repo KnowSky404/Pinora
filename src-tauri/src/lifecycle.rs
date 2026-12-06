@@ -123,13 +123,29 @@ fn create_tray(app: &App) -> Result<(), String> {
         None::<&str>,
     )
     .map_err(|error| error.to_string())?;
+    let restore_closed_pin = MenuItem::with_id(
+        app,
+        "pinora-restore-closed-pin",
+        "恢复最近关闭的贴图",
+        true,
+        None::<&str>,
+    )
+    .map_err(|error| error.to_string())?;
     let settings = MenuItem::with_id(app, "pinora-settings", "设置", true, None::<&str>)
         .map_err(|error| error.to_string())?;
     let quit = MenuItem::with_id(app, "pinora-quit", "退出", true, None::<&str>)
         .map_err(|error| error.to_string())?;
     let menu = Menu::with_items(
         app,
-        &[&region, &hide_pins, &restore_pins, &open, &settings, &quit],
+        &[
+            &region,
+            &hide_pins,
+            &restore_pins,
+            &restore_closed_pin,
+            &open,
+            &settings,
+            &quit,
+        ],
     )
     .map_err(|error| error.to_string())?;
     let icon = app
@@ -142,11 +158,17 @@ fn create_tray(app: &App) -> Result<(), String> {
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "pinora-region" => request_capture(app),
-            "pinora-hide-pins" | "pinora-restore-pins" => {
+            "pinora-hide-pins" | "pinora-restore-pins" | "pinora-restore-closed-pin" => {
                 let hide = event.id().as_ref() == "pinora-hide-pins";
+                let restore_closed = event.id().as_ref() == "pinora-restore-closed-pin";
                 let app = app.clone();
                 std::thread::spawn(move || {
-                    if let Err(error) = crate::image_window::set_all_pins_hidden(&app, hide) {
+                    let result = if restore_closed {
+                        crate::image_window::restore_recently_closed_pin(&app)
+                    } else {
+                        crate::image_window::set_all_pins_hidden(&app, hide)
+                    };
+                    if let Err(error) = result {
                         let _ = app.emit_to("main", "pinora://window-error", error);
                         show_main(&app, false);
                     }
