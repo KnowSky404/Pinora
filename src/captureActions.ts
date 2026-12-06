@@ -125,8 +125,15 @@ export const captureAnnotationMenus = {
 
 export type CaptureAnnotationOption =
   (typeof captureAnnotationMenus)[keyof typeof captureAnnotationMenus][number];
+export const selectionWhiteboardOptions = [
+  ["whiteboard", "白色白板"],
+  ["transparentWhiteboard", "透明白板"],
+] as const;
 export type CaptureAction =
-  keyof typeof captureActions | CaptureAnnotationOption["action"] | "translate";
+  | keyof typeof captureActions
+  | CaptureAnnotationOption["action"]
+  | (typeof selectionWhiteboardOptions)[number][0]
+  | "translate";
 export type CaptureTextAction = "recognize" | "translate";
 
 export function captureAnnotationOption(action: CaptureAction | null) {

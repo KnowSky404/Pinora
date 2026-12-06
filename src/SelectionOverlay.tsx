@@ -19,6 +19,7 @@ import {
   captureAnnotationStart,
   captureOutputActionOrder,
   captureActions,
+  selectionWhiteboardOptions,
   type CaptureAction,
 } from "./captureActions";
 import { AnnotationMenu } from "./AnnotationMenu";
@@ -187,6 +188,17 @@ function scrollSelectionUnavailable(
     return "请在同一块屏幕内框选";
   // Windows uses device pixels here. The backend checks physical crop height on macOS.
   if (physicalPixels && area.height < 32) return "选区高度至少为 32 个物理像素";
+}
+
+function whiteboardSizeUnavailable(
+  size?: Pick<DesktopRect, "width" | "height">,
+) {
+  if (!size) return;
+  if (size.width < 1 || size.height < 1) return "选区的白板输出尺寸过小。";
+  if (size.width > 8192 || size.height > 8192)
+    return "白板宽高各不能超过 8192 像素。请缩小选区。";
+  if (size.width * size.height > 64_000_000)
+    return "白板最多为 6400 万像素。请缩小选区。";
 }
 
 function sameRect(a: DesktopRect, b: DesktopRect) {
@@ -477,14 +489,27 @@ export function SelectionOverlay({
         }
       : null;
   const valid = selection !== null && containsPixels(selection, displays);
-  const outputScale =
-    selection && valid && !scrollOnly && !physicalPixels && snapshotScales
-      ? selectionRasterScale(selection, displays, snapshotScales)
-      : undefined;
+  function selectionOutputSize(area: DesktopRect) {
+    if (physicalPixels) return area;
+    const scale =
+      snapshotScales && selectionRasterScale(area, displays, snapshotScales);
+    return scale ? selectionRasterSize(area, scale) : undefined;
+  }
   const outputSize =
-    selection && outputScale
-      ? selectionRasterSize(selection, outputScale)
+    selection && valid && !scrollOnly
+      ? selectionOutputSize(selection)
       : undefined;
+  const canOfferWhiteboard =
+    !scrollOnly &&
+    toolbarLayoutReady &&
+    valid &&
+    state.adjusting &&
+    !state.dragging &&
+    !locked &&
+    !dimmed;
+  const whiteboardUnavailable = canOfferWhiteboard
+    ? whiteboardSizeUnavailable(outputSize)
+    : undefined;
   const selectionReadout =
     selection &&
     selectionMeasurement(selection, {
@@ -984,6 +1009,17 @@ export function SelectionOverlay({
   function confirm(action?: CaptureAction) {
     const { anchor, cursor, adjusting, dragging } = current.current;
     if (!locked && adjusting && !dragging && anchor) {
+      if (action === "whiteboard" || action === "transparentWhiteboard") {
+        const area = rect(anchor, cursor);
+        if (
+          scrollOnly ||
+          !toolbarLayoutReady ||
+          dimmed ||
+          !containsPixels(area, displays) ||
+          whiteboardSizeUnavailable(selectionOutputSize(area))
+        )
+          return;
+      }
       if (
         scrollOnly &&
         (!toolbarLayoutReady ||
@@ -1471,6 +1507,9 @@ export function SelectionOverlay({
         {scrollOnly && state.adjusting && scrollCaptureUnavailable && (
           <p className="selection-error">{scrollCaptureUnavailable}</p>
         )}
+        {whiteboardUnavailable && (
+          <p className="selection-error">{whiteboardUnavailable}</p>
+        )}
         {!scrollOnly && !state.adjusting && (
           <div>
             Ctrl/⌘+A 选屏 · D 精确选区{previousRegion && " · R 上次选区"}· G
@@ -1740,6 +1779,18 @@ export function SelectionOverlay({
                   </label>
                 </div>
               )}
+              {canOfferWhiteboard &&
+                selectionWhiteboardOptions.map(([action, label]) => (
+                  <button
+                    key={action}
+                    type="button"
+                    disabled={!!whiteboardUnavailable}
+                    aria-description={whiteboardUnavailable}
+                    onClick={() => confirm(action)}
+                  >
+                    {label}
+                  </button>
+                ))}
               {state.adjusting && (
                 <button type="button" aria-label="重选" onClick={reselect}>
                   重选

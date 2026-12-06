@@ -9,6 +9,181 @@ const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => native);
 vi.mock("@tauri-apps/api/event", () => native);
 
+const whiteboardButtons = (container: HTMLElement) =>
+  [...container.querySelectorAll("button")].filter((button) =>
+    ["白色白板", "透明白板"].includes(button.textContent ?? ""),
+  );
+
+it.each([
+  ["白色白板", "whiteboard"],
+  ["透明白板", "transparentWhiteboard"],
+])(
+  "opens %s at the adjusted live selection with its pending annotation preferences",
+  async (label, action) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    HTMLImageElement.prototype.decode = () => Promise.resolve();
+    native.listen.mockResolvedValue(() => {});
+    const desktop = { x: -200, y: -50, width: 400, height: 200 };
+    const area = { x: -25, y: -30, width: 10, height: 12 };
+    let markReady!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      markReady = resolve;
+    });
+    native.invoke.mockReset().mockImplementation(async (command: string) => {
+      if (command === "selection_ready") return ready;
+      if (command === "selection_init")
+        return {
+          sessionId: 91,
+          desktop,
+          displays: [{ ...desktop, pngBase64: "live" }],
+          initialCursor: { x: 0, y: 0 },
+          initialRegion: area,
+        };
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(createElement(SelectionWindow)));
+      expect(whiteboardButtons(container)).toHaveLength(0);
+      await act(async () => markReady());
+      const surface =
+        container.querySelector<HTMLDivElement>(".selection-overlay")!;
+      const width = container.querySelector<HTMLInputElement>(
+        '[aria-label="标注线宽"]',
+      )!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value",
+        )!.set!.call(width, "12");
+        width.dispatchEvent(new Event("input", { bubbles: true }));
+        surface.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+        );
+      });
+      const choices = whiteboardButtons(container);
+      expect(choices).toHaveLength(2);
+      expect(choices.every((button) => !button.disabled)).toBe(true);
+      await act(async () => {
+        choices.find((button) => button.textContent === label)!.click();
+        choices.find((button) => button.textContent !== label)!.click();
+      });
+      expect(
+        native.invoke.mock.calls.filter(
+          ([command]) => command === "selection_finish",
+        ),
+      ).toEqual([
+        [
+          "selection_finish",
+          {
+            sessionId: 91,
+            selection: {
+              start: { x: -24, y: -30 },
+              end: { x: -14, y: -18 },
+              action,
+              annotationUpdates: [{ lineWidth: 12 }],
+            },
+            failed: false,
+          },
+        ],
+      ]);
+      expect(whiteboardButtons(container)).toHaveLength(0);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it.each([
+  { limit: "白板宽高各不能超过 8192 像素", width: 4097, height: 12 },
+  { limit: "白板最多为 6400 万像素", width: 4001, height: 4000 },
+])(
+  "uses the largest intersecting raster density for $limit and keeps cancel available",
+  async ({ limit, width, height }) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    HTMLImageElement.prototype.decode = () => Promise.resolve();
+    const desktop = {
+      x: -5000,
+      y: 0,
+      width: 10_000,
+      height: Math.max(200, height),
+    };
+    const naturalWidth = vi
+      .spyOn(HTMLImageElement.prototype, "naturalWidth", "get")
+      .mockImplementation(function (this: HTMLImageElement) {
+        return this.src.endsWith("retina") ? 10_000 : 5_000;
+      });
+    const naturalHeight = vi
+      .spyOn(HTMLImageElement.prototype, "naturalHeight", "get")
+      .mockImplementation(function (this: HTMLImageElement) {
+        return desktop.height * (this.src.endsWith("retina") ? 2 : 1);
+      });
+    native.listen.mockResolvedValue(() => {});
+    native.invoke.mockReset().mockImplementation(async (command: string) => {
+      if (command === "selection_init")
+        return {
+          sessionId: 92,
+          desktop,
+          displays: [
+            { ...desktop, width: 5000, pngBase64: "standard" },
+            { ...desktop, x: 0, width: 5000, pngBase64: "retina" },
+          ],
+          initialCursor: { x: -5, y: 20 },
+          initialRegion: { x: 2 - width, y: 0, width, height },
+        };
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(createElement(SelectionWindow)));
+      const choices = whiteboardButtons(container);
+      expect(choices).toHaveLength(2);
+      expect(choices.every((button) => button.disabled)).toBe(true);
+      expect(container.textContent).toContain(limit);
+      const surface =
+        container.querySelector<HTMLDivElement>(".selection-overlay")!;
+      await act(async () =>
+        surface.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "ArrowRight",
+            ctrlKey: true,
+            shiftKey: true,
+            bubbles: true,
+          }),
+        ),
+      );
+      expect(
+        container.querySelector(".selection-status")?.textContent,
+      ).toContain(`${(width - 1) * 2} × ${height * 2} px`);
+      expect(
+        whiteboardButtons(container).every((button) => !button.disabled),
+      ).toBe(true);
+      await act(async () =>
+        surface.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        ),
+      );
+      expect(
+        native.invoke.mock.calls.filter(
+          ([command]) => command === "selection_finish",
+        ),
+      ).toEqual([
+        ["selection_finish", { sessionId: 92, selection: null, failed: false }],
+      ]);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      naturalWidth.mockRestore();
+      naturalHeight.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
 it("replays the original crop read-only, returns to the live draft, and repeats geometry on live pixels", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   HTMLImageElement.prototype.decode = () => Promise.resolve();
@@ -138,6 +313,7 @@ it("replays the original crop read-only, returns to the live draft, and repeats 
     await loadNext(82);
     expect(surface().getAttribute("aria-label")).toBe("上次截图回放");
     expect(container.querySelector(".selection-toolbar")).toBeNull();
+    expect(whiteboardButtons(container)).toHaveLength(0);
     const images = [
       ...container.querySelectorAll<HTMLImageElement>(
         ".selection-background img",
@@ -525,6 +701,7 @@ it("opens an authorized custom region as an editable draft and recovers when a l
     sessionId = 32;
     await act(async () => publish({ payload: sessionId }));
     expect(surface().dataset.adjusting).toBe("false");
+    expect(whiteboardButtons(container)).toHaveLength(0);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "请重新框选",
     );
@@ -1873,6 +2050,7 @@ it.each([false, true])(
         expect(surface.getAttribute("aria-label")).toBe("滚动截图区域选择");
         expect(scroll.textContent).toBe("开始滚动截图");
         expect(container.querySelector('[role="toolbar"]')).toBeNull();
+        expect(whiteboardButtons(container)).toHaveLength(0);
         expect(native.invoke).not.toHaveBeenCalledWith(
           "selection_toolbar_layout",
           expect.anything(),

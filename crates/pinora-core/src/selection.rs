@@ -262,6 +262,8 @@ pub enum CaptureAction {
     Save,
     Pin,
     Scroll,
+    Whiteboard,
+    TransparentWhiteboard,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1304,7 +1306,12 @@ mod tests {
             action,
             annotation_updates: Vec::new(),
         };
-        for action in [None, Some(CaptureAction::Save)] {
+        for action in [
+            None,
+            Some(CaptureAction::Save),
+            Some(CaptureAction::Whiteboard),
+            Some(CaptureAction::TransparentWhiteboard),
+        ] {
             assert!(broker.finish(id, Some(selection(action)), None).is_err());
         }
         assert!(events.try_recv().is_err());
@@ -1471,6 +1478,35 @@ mod tests {
             })) if matches!(annotation_updates.as_slice(),
                 [crate::annotation_preferences::AnnotationPreferenceUpdate::LineWidth(13)])
         ));
+    }
+
+    #[test]
+    fn accepts_whiteboard_actions_only_for_a_live_regular_selection() {
+        for (wire, expected) in [
+            ("whiteboard", CaptureAction::Whiteboard),
+            (
+                "transparentWhiteboard",
+                CaptureAction::TransparentWhiteboard,
+            ),
+        ] {
+            let broker = SelectionBroker::default();
+            let (id, receiver) = broker.start(info()).unwrap();
+            broker.take_info().unwrap();
+            broker.ready(id).unwrap();
+            let selection = serde_json::from_value(serde_json::json!({
+                "start": { "x": 0, "y": 0 },
+                "end": { "x": 5, "y": 5 },
+                "action": wire
+            }))
+            .unwrap();
+            broker.finish(id, Some(selection), None).unwrap();
+            assert!(matches!(receiver.recv().unwrap(), SelectionEvent::Ready));
+            assert!(matches!(
+                receiver.recv().unwrap(),
+                SelectionEvent::Finished(Some(Selection { action: Some(action), .. }))
+                    if action == expected
+            ));
+        }
     }
 
     #[test]
