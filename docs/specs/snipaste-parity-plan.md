@@ -4,8 +4,8 @@
 
 ## 本轮暂停位置
 
-- 本轮收尾为 10g 贴图多选与独显。已核对的集成基线为 [#97](https://github.com/KnowSky404/Pinora/pull/97) 的 `532003b`。此前各批次已覆盖日常截图和标注、离线识别、快速保存和导出样式、常见文件与文本贴图、GIF、分组与恢复，以及单张独显和窗口叠放。10g 候选增加会话内多选、全选与仅显示所选贴图，完成验证与合并后进入发布流程，再暂停后续对齐。发布结果以集成提交与实际安装资产为据。 [分发契约](../distribution.md) · [已发布版本](https://github.com/KnowSky404/Pinora/releases)
-- #97 的前端、Rust 核心、分发检查、生产构建和双平台锁定交叉编译已通过。两平台的原生窗口叠放、焦点、托盘、剪贴板及显示器变化仍待设备核验。10g 另需验证系统修饰键、点击穿透以及多窗口切换时的选中和恢复行为。测试范围详见设备矩阵。 [设备检查](snipaste-parity.md#windows-x64-与-macos-apple-silicon-设备检查)
+- 本轮以 10g 贴图多选与独显收尾，已核对 [#98](https://github.com/KnowSky404/Pinora/pull/98) 的集成提交 `6274877`。v0.7.0 保存此次暂停点。本轮已覆盖日常截图和标注、离线识别、快速保存和导出样式、常见文件与文本贴图、GIF、分组与恢复、独显及窗口叠放。发布资产和对应源码以 Release 记录为准。 [分发契约](../distribution.md) · [v0.7.0 发布页](https://github.com/KnowSky404/Pinora/releases/tag/v0.7.0)
+- 10g 通过 545 项前端测试、318 项核心测试、6 项分发检查、生产构建和双平台锁定交叉编译。两平台的原生窗口叠放、焦点、托盘、剪贴板及显示器变化仍待设备核验。10g 另需验证系统修饰键、点击穿透以及多窗口切换时的选中和恢复行为。 [设备检查](snipaste-parity.md#windows-x64-与-macos-apple-silicon-设备检查)
 - 在 macOS 上，点击尚未获得键盘焦点的贴图窗口时，AppKit 可能先激活窗口。原生视图决定是否把首次鼠标事件交给 WebView。10g 的实际首次 `⌘` 点击路径待真机核验。若首次点击只激活窗口，可在聚焦后重复 `⌘` 单击，或从「贴图显隐」显式选择。 [Apple AppKit 首次点击说明](https://developer.apple.com/documentation/appkit/nsview/acceptsfirstmouse%28for%3A%29)
 
 ## 恢复对齐后的顺序
@@ -71,7 +71,7 @@
 - 10d 托盘切换分组已合并，集成提交为 `9275ffe`。系统托盘「贴图分组」按当前列表顺序展示组名和选中标记，点击后执行同一套分组切换并同步主窗口。切换失败保留之前的组，菜单更新失败后尽量恢复上一份菜单和标记。主窗口继续提供切换入口，分组快捷键和跨重启恢复待续。 [#95](https://github.com/KnowSky404/Pinora/pull/95) · [分组规格](snipaste-parity.md#贴图与会话) · [Snipaste v1.7 托盘切换分组](https://github.com/Snipaste/feedback/wiki/Changelog#v17)
 - 10e 单张贴图独显已合并，功能提交为 `8b7f0e9`，集成提交为 `f6bd9f6`。当前组可独显单张贴图并继续打开新贴图。通过贴图、主窗口或托盘恢复临时隐藏的窗口，或在最后一张未临时隐藏的窗口关闭时自动恢复其原分组。普通隐藏、关闭和分组显隐各自独立。Windows x64 和 macOS Apple Silicon 设备验收待执行。 [#96](https://github.com/KnowSky404/Pinora/pull/96) · [独显规格](snipaste-parity.md#贴图与会话) · [Snipaste 专业版独显](https://github.com/Snipaste/feedback/wiki/PRO#paste-1) · [Snipaste 维护者说明](https://github.com/Snipaste/feedback/issues/3178#issuecomment-2561658755)
 - 10f 叠放顺序恢复已合并，集成提交为 `532003b`。显示临时隐藏贴图或切回分组时，按可获知的顺序调整同组、同原生层级的贴图。重复隐藏和新增贴图以当时可观察的顺序为准。窗口变化时尽量恢复，继续核对可见结果。设备验收覆盖 Windows 与 macOS 混合置顶层级、不同 Spaces，以及临时隐藏期间关闭或移组。 [#97](https://github.com/KnowSky404/Pinora/pull/97) · [独显规格](snipaste-parity.md#贴图与会话) · [Snipaste v2.7 恢复次序](https://github.com/Snipaste/feedback/wiki/Changelog#v27)
-- 10g 当前组可通过图面修饰键左击、全选或操作栏选择多张贴图，并独显可见的已选贴图。普通与临时隐藏保留当前组内的选中记录。成功切组、关闭或移组时按对应范围清除选择。单张独显继续可用，批量移动、关闭、销毁及导出待续。实际平台的修饰键、窗口焦点和可见性验收待执行。 [多选规格](snipaste-parity.md#贴图与会话) · [Snipaste 专业版多选](https://github.com/Snipaste/feedback/wiki/PRO#paste-1) · [Snipaste 贴图键位](https://github.com/Snipaste/feedback/wiki/Key-Bindings#paste-only)
+- 10g 当前组可通过图面修饰键左击、全选或操作栏选择多张贴图，并独显可见的已选贴图。普通与临时隐藏保留当前组内的选中记录。成功切组、关闭或移组时按对应范围清除选择。单张独显继续可用，批量移动、关闭、销毁及导出待续。实际平台的修饰键、窗口焦点和可见性验收待执行。 [PR #98](https://github.com/KnowSky404/Pinora/pull/98) · [多选规格](snipaste-parity.md#贴图与会话) · [Snipaste 专业版多选](https://github.com/Snipaste/feedback/wiki/PRO#paste-1) · [Snipaste 贴图键位](https://github.com/Snipaste/feedback/wiki/Key-Bindings#paste-only)
 - 08l 区域缩略集成提交为 `44fb19c`，按当前方向和倍率显示指定区域，支持贴图移动、恢复和原分辨率输出。覆盖普通右击与整图缩略的回归，以及 Windows 混合 DPI 与 macOS Retina 下的物理边界。 [#73](https://github.com/KnowSky404/Pinora/pull/73) · [Snipaste 右键框选缩略](https://github.com/Snipaste/feedback/wiki/PRO#paste-1)
 - 08m 原窗裁剪集成提交为 `253d6ec`，复用区域缩略的原生选区。确认后保留窗口和显示倍率，选区的完整合成 PNG 成为当前贴图。覆盖确认、取消与失败重试，另保留将选区做成新贴图的入口。 [#74](https://github.com/KnowSky404/Pinora/pull/74) · [Snipaste 原窗裁剪演示](https://github.com/Snipaste/feedback/wiki/PRO#paste-1)
 - 截图放大镜与贴图取色已合入 HSV 和 HSI，集成提交 `b47efe5`。HSL 及 HEX 大小写集成提交为 `0108187`。设备验收需核对显示值和系统剪贴板。 [#67](https://github.com/KnowSky404/Pinora/pull/67) · [#68](https://github.com/KnowSky404/Pinora/pull/68)
