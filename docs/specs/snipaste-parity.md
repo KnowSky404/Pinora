@@ -61,10 +61,11 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 - 当窗口在冻结前后的身份和几何一致时，可按 `W` 或点击「活动窗口」框选。窗口失效时保留普通选区，macOS Finder 可悬停或手动框选。[活动窗口规格](active-window-capture.md)
 - 「精确选区」中的 X/Y 使用 Windows 物理像素或 macOS 逻辑点，宽高默认使用同一原生单位。Windows 可输入带小数的 DIP，并按选区相交屏幕的共同缩放四舍五入到物理像素，缩放不同或数据缺失时保留输入并提示。macOS 可输入整数输出像素，按冻结快照密度寻找候选逻辑点宽高，并校验候选的合成像素尺寸。无法精确得到该像素尺寸时保留输入。切换宽高单位时，能换算的草稿保留原选区。无法换算的值保留在输入框中，需在选定单位下逐项重填后才能应用。 [Snipaste 精确框选](https://github.com/Snipaste/feedback/wiki/PRO#a-new-features)
 - 「精确选区」可保存、更新、载入和删除最多 8 个命名预设。预设只保留原生 X/Y 和宽高及其显示布局，载入会填充草稿，点击「应用选区」后才改变框选。只有当前冻结布局的屏幕边界、坐标系及缩放均匹配时才能载入，其他预设仍可删除。同一选区 WebView 可跨截图使用这些预设，重建窗口或重启应用后清空。 [Pinora #34](https://github.com/KnowSky404/Pinora/pull/34) · [Snipaste 更新日志](https://github.com/Snipaste/feedback/wiki/Changelog#v285)
-- 主窗口的「自定义截图」在冻结前接受原生整数 X/Y、正整数宽高及本次 0 到 60 秒的延时。普通截图延时可独立使用。倒计时可取消。到时才按现有流程重新检查预览替换并冻结画面。选区与实际布局相容时直接进入可调整状态，仍须确认才完成截图。如果选区在实际布局中越界或只覆盖屏幕空隙，应用会提示并回到普通框选。 [Snipaste 自定义截图](https://github.com/Snipaste/feedback/wiki/PRO#a-new-features)
+- 主窗口的「自定义截图」在冻结前接受原生整数 X/Y、正整数宽高及本次 0 到 60 秒的延时。普通截图延时可独立使用。倒计时可取消。到时才按现有流程重新检查预览替换并冻结画面。选区与实际布局相容时直接进入可调整状态，仍须确认才完成截图。如果选区在实际布局中越界或只覆盖屏幕空隙，应用会提示并回到普通框选。 [Pinora #35](https://github.com/KnowSky404/Pinora/pull/35) · [Snipaste 自定义截图](https://github.com/Snipaste/feedback/wiki/PRO#a-new-features)
 - 自定义和重复选区须与当前屏幕布局相交。保留跨屏空隙的透明像素。坐标在原生几何与截图像素之间转换，输入非法尺寸、选区完全离屏、显示器变化和捕获被拒绝时报告具体错误并允许重试。历史位置与历史图片分别提供重用当前屏幕位置和打开原图片的能力。
 - 冻结选择上的放大镜从当前显示器原始像素取样。显示坐标、色值和当前选区尺寸，复制颜色时只写入文本。选择还原、屏幕刷新、切换历史、白板和关闭覆盖层需要清理或更新相应的快照和状态。
-- 截图放大镜可在当前截图内切换 5×5、9×9 或 15×15 个源图像素的取样范围。默认 9×9，切换范围保持探针中心、色值复制和逐源像素微调的行为。靠屏幕边缘的网格空位保留为透明。对标的外观自定义能力见 [Snipaste 专业版](https://github.com/Snipaste/feedback/wiki/PRO#b-higher-freedom-of-customization)。
+- 截图放大镜可在当前截图内切换 5×5、9×9 或 15×15 个源图像素的取样范围。默认 9×9，切换范围保持探针中心、色值复制和逐源像素微调的行为。靠屏幕边缘的网格空位保留为透明。
+- 放大镜默认使用标准大小、中心方框和隐藏网格线。Pinora 提供紧凑、标准和大三档大小，中心标记可切换方框、十字或隐藏，也可显示原始像素网格。外观选项只在当前截图内生效。放大镜保持在采样屏幕内，空间不足时适当缩小图块。紧凑模式和狭小屏幕隐藏静态快捷键提示。Snipaste 的坐标和用法提示开关、独立尺寸数值配置仍待对齐。 [Snipaste 专业版](https://github.com/Snipaste/feedback/wiki/PRO#b-higher-freedom-of-customization) · [放大镜选项](https://github.com/Snipaste/translations/blob/master/it_ch.ts#L3690-L3724)
 - macOS 的窗口几何与 AX 元素权限分开处理。屏幕录制被拒绝时给出系统设置入口说明，辅助功能被拒绝时保留窗口和手动框选。元素范围优先依实际可见交集裁剪，浏览器是否暴露无障碍元素会影响可选目标。[Snipaste 平台故障排除](https://github.com/Snipaste/feedback/wiki/troubleshooting#macos)
 
 ### 图片、标注与输出

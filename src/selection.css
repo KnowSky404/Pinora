@@ -82,11 +82,12 @@
   z-index: 4;
 }
 .selection-magnifier {
-  --magnifier-width: min(146px, 100%);
-  --magnifier-height: min(144px, 100%);
+  --magnifier-width: min(var(--magnifier-preferred-width), 100%);
+  --magnifier-height: min(var(--magnifier-preferred-height), 100%);
   position: absolute;
   box-sizing: border-box;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: center;
   justify-items: center;
   gap: 3px;
@@ -99,13 +100,16 @@
   border: 1px solid #666;
   border-radius: 7px;
   box-shadow: 0 2px 8px #0008;
-  font: 12px monospace;
+  font: 12px / 14px monospace;
   white-space: nowrap;
+}
+.selection-magnifier[data-constrained="true"] {
+  align-content: start;
 }
 .selection-magnifier-tile {
   position: relative;
-  width: 81px;
-  height: 81px;
+  width: var(--magnifier-tile-size);
+  height: var(--magnifier-tile-size);
   background: #353535;
 }
 .selection-magnifier-tile canvas {
@@ -114,23 +118,59 @@
   height: 100%;
   image-rendering: pixelated;
 }
-.selection-magnifier-tile::after {
+.selection-magnifier-grid-lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgb(128 128 128 / 60%) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(128 128 128 / 60%) 1px, transparent 1px);
+  background-size: calc(100% / var(--magnifier-grid-size))
+    calc(100% / var(--magnifier-grid-size));
+}
+.selection-magnifier-tile[data-marker="outline"]::after {
   content: "";
   position: absolute;
   inset: calc(50% - 50% / var(--magnifier-grid-size));
   outline: 1px solid white;
   box-shadow: 0 0 0 2px black;
+  z-index: 1;
+}
+.selection-magnifier-tile[data-marker="crosshair"]::before,
+.selection-magnifier-tile[data-marker="crosshair"]::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: white;
+  box-shadow: 0 0 0 1px black;
+  z-index: 1;
+}
+.selection-magnifier-tile[data-marker="crosshair"]::before {
+  width: min(21px, 100%);
+  height: 1px;
+}
+.selection-magnifier-tile[data-marker="crosshair"]::after {
+  width: 1px;
+  height: min(21px, 100%);
 }
 .selection-magnifier-color {
   display: flex;
   align-items: center;
   gap: 5px;
+  max-inline-size: 100%;
+}
+.selection-magnifier-color > :last-child {
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .selection-magnifier-swatch {
   width: 10px;
   height: 10px;
   border: 1px solid #bbb;
   border-radius: 2px;
+  flex: none;
 }
 .selection-magnifier-feedback {
   white-space: normal;
@@ -219,7 +259,7 @@
 
 .selection-aspect,
 .selection-measurement-unit,
-.selection-magnifier-grid {
+.selection-magnifier-controls label {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -228,9 +268,15 @@
 
 .selection-aspect select,
 .selection-measurement-unit select,
-.selection-magnifier-grid select {
+.selection-magnifier-controls select {
   min-height: 26px;
   font: inherit;
+}
+
+.selection-magnifier-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .selection-scroll-controls {

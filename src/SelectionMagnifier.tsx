@@ -5,6 +5,23 @@ export const magnifierGridSizes = [5, 9, 15] as const;
 export const defaultMagnifierGridSize = 9;
 export type MagnifierGridSize = (typeof magnifierGridSizes)[number];
 
+const panelTextSpace = 63;
+const panelHorizontalInset = 14;
+const constrainedTextSpace = 50;
+export const magnifierDisplaySizes = [
+  { value: "compact", label: "紧凑", width: 132, tile: 57 },
+  { value: "standard", label: "标准", width: 146, tile: 81 },
+  { value: "large", label: "大", width: 172, tile: 117 },
+] as const;
+export type MagnifierDisplaySize = (typeof magnifierDisplaySizes)[number];
+
+export const magnifierMarkers = [
+  ["outline", "方框"],
+  ["crosshair", "十字"],
+  ["hidden", "隐藏"],
+] as const;
+export type MagnifierMarker = (typeof magnifierMarkers)[number][0];
+
 export type PixelColor = [number, number, number];
 export type ColorFormat = "hex" | "rgb";
 export type FrozenImage = { bounds: DesktopRect; image: HTMLImageElement };
@@ -89,6 +106,10 @@ export function SelectionMagnifier({
   point,
   format,
   gridSize,
+  displaySize,
+  marker,
+  gridLines,
+  displayScale,
   copyFeedback,
 }: {
   image: FrozenImage;
@@ -96,18 +117,40 @@ export function SelectionMagnifier({
   point: Point;
   format: ColorFormat;
   gridSize: MagnifierGridSize;
+  displaySize: MagnifierDisplaySize;
+  marker: MagnifierMarker;
+  gridLines: boolean;
+  displayScale: number;
   copyFeedback: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const description = useRef<HTMLSpanElement>(null);
   const swatch = useRef<HTMLSpanElement>(null);
-  const { bounds } = image;
+  const { bounds, image: snapshot } = image;
   const x = ((point.x - bounds.x) / bounds.width) * 100;
   const y = ((point.y - bounds.y) / bounds.height) * 100;
+  const displayWidth = bounds.width / displayScale;
+  const displayHeight = bounds.height / displayScale;
+  const constrained = displayWidth < 140 || displayHeight < 120;
+  const panelWidth = Math.min(displaySize.width, displayWidth);
+  const showTips = !constrained && displaySize.value !== "compact";
+  const rgbTextSpace =
+    format === "rgb" && panelWidth < 164 ? (panelWidth < 90 ? 30 : 15) : 0;
+  const textSpace =
+    (constrained ? constrainedTextSpace : panelTextSpace) + rgbTextSpace;
+  const tileSize = Math.max(
+    0,
+    Math.min(
+      displaySize.tile,
+      displayWidth - panelHorizontalInset,
+      displayHeight - textSpace,
+    ),
+  );
 
   useLayoutEffect(() => {
     const color =
-      canvas.current && readFrozenPixel(canvas.current, image, point);
+      canvas.current &&
+      readFrozenPixel(canvas.current, { bounds, image: snapshot }, point);
     if (!description.current || !swatch.current) return;
     description.current.textContent = color
       ? formatColor(color, format)
@@ -115,7 +158,7 @@ export function SelectionMagnifier({
     swatch.current.style.backgroundColor = color
       ? formatColor(color, "rgb")
       : "transparent";
-  }, [image, point, format, gridSize]);
+  }, [bounds, snapshot, point, format, gridSize]);
 
   return (
     <div
@@ -129,37 +172,46 @@ export function SelectionMagnifier({
     >
       <div
         className="selection-magnifier"
+        data-constrained={constrained}
         aria-label="像素放大镜"
         role="group"
-        style={{
-          left:
-            x <= 50
-              ? `clamp(0px, calc(${x}% + 16px), 100% - var(--magnifier-width))`
-              : `max(0px, calc(${x}% - var(--magnifier-width) - 16px))`,
-          top:
-            y <= 50
-              ? `clamp(0px, calc(${y}% + 16px), 100% - var(--magnifier-height))`
-              : `max(0px, calc(${y}% - var(--magnifier-height) - 16px))`,
-        }}
+        style={
+          {
+            "--magnifier-preferred-width": `${displaySize.width}px`,
+            "--magnifier-preferred-height": `${displaySize.tile + textSpace}px`,
+            "--magnifier-tile-size": `${tileSize}px`,
+            left:
+              x <= 50
+                ? `clamp(0px, calc(${x}% + 16px), 100% - var(--magnifier-width))`
+                : `max(0px, calc(${x}% - var(--magnifier-width) - 16px))`,
+            top:
+              y <= 50
+                ? `clamp(0px, calc(${y}% + 16px), 100% - var(--magnifier-height))`
+                : `max(0px, calc(${y}% - var(--magnifier-height) - 16px))`,
+          } as CSSProperties
+        }
       >
         <div
           className="selection-magnifier-tile"
+          data-marker={marker}
           style={{ "--magnifier-grid-size": gridSize } as CSSProperties}
           aria-hidden="true"
         >
           <canvas ref={canvas} width={gridSize} height={gridSize} />
+          {gridLines && <span className="selection-magnifier-grid-lines" />}
         </div>
         <div className="selection-magnifier-color">
           <span ref={swatch} className="selection-magnifier-swatch" />
           <span ref={description} />
         </div>
         <div className="selection-magnifier-feedback" aria-live="polite">
-          {copyFeedback || (
-            <>
-              <div>Alt+方向键逐像素</div>
-              <div>H 切换格式 · C 复制</div>
-            </>
-          )}
+          {copyFeedback ||
+            (showTips && (
+              <>
+                <div>Alt+方向键逐像素</div>
+                <div>H 切换格式 · C 复制</div>
+              </>
+            ))}
         </div>
       </div>
     </div>
