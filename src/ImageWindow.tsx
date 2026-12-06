@@ -72,6 +72,9 @@ type PinTransform =
   | "toggleGrayscale"
   | "toggleInvert";
 type PinWindowAction = "hide" | "clickThrough" | "toggleAlwaysOnTop";
+type PinZoomMode = "percent" | "width" | "height";
+const maximumPinZoom = 800;
+const maximumPinSide = 32_768;
 
 const pinTransforms: {
   action: PinTransform;
@@ -265,6 +268,12 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [zoomError, setZoomError] = useState("");
   const [zoomPercent, setZoomPercent] = useState<number>();
   const [zoomVisible, setZoomVisible] = useState(false);
+  const [preciseZoomMode, setPreciseZoomMode] =
+    useState<PinZoomMode>("percent");
+  const [preciseZoomDraft, setPreciseZoomDraft] = useState<string>();
+  const [preciseZoomFeedback, setPreciseZoomFeedback] = useState<number>();
+  const preciseZoomInFlight = useRef(false);
+  const pinToolbarOpen = useRef(false);
   const [message, setMessage] = useState("");
   const [quickSavedPath, setQuickSavedPath] = useState<string>();
   const [uploadFallback, setUploadFallback] = useState<UploadResult | null>(
@@ -393,6 +402,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           },
       );
       setZoomVisible(false);
+      setPreciseZoomFeedback(undefined);
     });
   }
 
@@ -566,6 +576,12 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     return () => clearTimeout(timer);
   }, [annotationOpen, pinned, quickSavedPath]);
 
+  useEffect(() => {
+    if (preciseZoomFeedback === undefined) return;
+    const timer = setTimeout(() => setPreciseZoomFeedback(undefined), 1600);
+    return () => clearTimeout(timer);
+  }, [preciseZoomFeedback]);
+
   const close = useCallback(
     (skipCopy = false) =>
       void run(async () => {
@@ -613,9 +629,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               layout?.annotationPreferences ?? current.annotationPreferences,
           },
       );
+      pinToolbarOpen.current = open;
       setAnnotationOpen(open);
       setTextToolsOpen(false);
       setZoomVisible(false);
+      setPreciseZoomFeedback(undefined);
       if (!open) {
         annotations.current?.deselect(true);
         surface.current?.focus({ preventScroll: true });
@@ -665,6 +683,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       const overImage = (event.target as HTMLElement).closest(".image-surface");
       if (!overImage || (!event.ctrlKey && annotationOpen)) return;
       event.preventDefault();
+      if (preciseZoomInFlight.current) return;
+      setPreciseZoomFeedback(undefined);
       clearTimeout(hideTimer);
       setZoomVisible(true);
       if (event.ctrlKey) {
@@ -713,7 +733,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     const [width, height] = [imageWidth, imageHeight];
     let active = true;
     function update(size: { width: number; height: number }) {
-      if (!active || annotationOpen) return;
+      if (!active || pinToolbarOpen.current) return;
       setZoomPercent(Math.min(size.width / width, size.height / height) * 100);
       setImage((current) =>
         current?.physicalPixels &&
@@ -746,7 +766,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       for (const listener of listeners)
         void listener.then((stop) => stop()).catch(() => {});
     };
-  }, [pinned, loadedImageId, imageWidth, imageHeight, annotationOpen]);
+  }, [pinned, loadedImageId, imageWidth, imageHeight]);
 
   useEffect(() => {
     if (!image?.physicalPixels) return;
@@ -1045,6 +1065,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           setUploadFallback(null);
           setImageId(result.imageId ?? null);
           setPinSettingsOpen(false);
+          setPreciseZoomDraft(undefined);
+          setPreciseZoomFeedback(undefined);
           if (typeof result.error === "string") {
             setImage(undefined);
             setRecent(undefined);
@@ -1060,6 +1082,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               ? { ...result, restoredHistory: history.history }
               : result,
           );
+          pinToolbarOpen.current = false;
           setAnnotationOpen(!pinned);
           setFailedReady(undefined);
           setError("");
@@ -1216,6 +1239,102 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     .join(" ");
   const viewWidth = image?.layout?.image[2] ?? imageWidth ?? 1;
   const viewHeight = image?.layout?.image[3] ?? imageHeight ?? 1;
+  const sourceWidth = imageWidth ?? 1;
+  const sourceHeight = imageHeight ?? 1;
+  const unitsToPixels = image?.physicalPixels ? 1 : pixelRatio;
+  const displayedWidth = image?.layout
+    ? Math.round(viewWidth * unitsToPixels)
+    : Math.round(sourceWidth * ((zoomPercent ?? 100) / 100));
+  const displayedHeight = image?.layout
+    ? Math.round(viewHeight * unitsToPixels)
+    : Math.round(sourceHeight * ((zoomPercent ?? 100) / 100));
+  const displayedPercent =
+    Math.min(displayedWidth / sourceWidth, displayedHeight / sourceHeight) *
+    100;
+  const preciseZoomSeed =
+    preciseZoomMode === "width"
+      ? String(displayedWidth)
+      : preciseZoomMode === "height"
+        ? String(displayedHeight)
+        : displayedPercent < 0.01
+          ? String(Number(displayedPercent.toPrecision(3)))
+          : String(Number(displayedPercent.toFixed(2)));
+  const preciseZoomValue = preciseZoomDraft ?? preciseZoomSeed;
+  const changedZoom = Number(preciseZoomValue) !== Number(preciseZoomSeed);
+
+  function applyPreciseZoom() {
+    if (!pinned || !image || preparing || !changedZoom || working.current)
+      return;
+    const input = Number(preciseZoomValue);
+    const sizeInput = preciseZoomMode !== "percent";
+    const sourceLength =
+      preciseZoomMode === "width" ? sourceWidth : sourceHeight;
+    const percent = !sizeInput ? input : (input / sourceLength) * 100;
+    if (
+      !Number.isFinite(input) ||
+      input <= 0 ||
+      (sizeInput && !Number.isSafeInteger(input))
+    ) {
+      setError(
+        sizeInput ? "请输入大于零的整数像素尺寸。" : "请输入大于零的缩放比例。",
+      );
+      return;
+    }
+    if (percent > maximumPinZoom) {
+      setError(`请输入不超过原图 ${maximumPinZoom}% 的缩放比例或尺寸。`);
+      return;
+    }
+    if (sizeInput) {
+      const maximum = Math.max(
+        1,
+        Math.round(
+          (sourceLength / Math.max(sourceWidth, sourceHeight)) * maximumPinSide,
+        ),
+      );
+      if (input > maximum) {
+        setError(`当前贴图的该边最长可设为 ${maximum} px。`);
+        return;
+      }
+    }
+    // The draft must survive collapsing and reopening the native controls on failure.
+    setPreciseZoomDraft(preciseZoomValue);
+    void run(async () => {
+      const requestedId = currentId.current;
+      const isCurrent = () =>
+        mounted.current && currentId.current === requestedId;
+      let collapsed = false;
+      setZoomError("");
+      preciseZoomInFlight.current = true;
+      try {
+        await flushAnnotations();
+        await setPinToolbar(false);
+        collapsed = true;
+        const actual = await invoke<number>("image_zoom", { percent });
+        if (!isCurrent()) return;
+        setZoomError("");
+        setZoomPercent(actual);
+        setPreciseZoomFeedback(actual);
+        setPreciseZoomDraft(undefined);
+      } catch (cause) {
+        if (!isCurrent()) return;
+        if (collapsed) {
+          try {
+            await setPinToolbar(true);
+            setPinSettingsOpen(true);
+          } catch (recovery) {
+            if (!isCurrent()) return;
+            throw new Error(
+              `${String(cause)}。无法重新打开贴图设置：${String(recovery)}`,
+              { cause: recovery },
+            );
+          }
+        }
+        throw cause;
+      } finally {
+        preciseZoomInFlight.current = false;
+      }
+    });
+  }
 
   return (
     <div
@@ -1516,6 +1635,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                       void run(async () => {
                         await flushAnnotations();
                         annotations.current?.deselect();
+                        if (!pinSettingsOpen) setPreciseZoomDraft(undefined);
                         setPinSettingsOpen((value) => !value);
                       });
                     }}
@@ -1585,6 +1705,78 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 onWheel={scrollToolbarStrip}
                 onFocus={revealToolbarControl}
               >
+                <form
+                  className="pin-precise-zoom"
+                  noValidate
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    applyPreciseZoom();
+                  }}
+                  onContextMenu={(event) => event.stopPropagation()}
+                  onKeyDown={(event) => {
+                    if (
+                      event.nativeEvent.isComposing ||
+                      event.nativeEvent.keyCode === 229
+                    )
+                      return;
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (!working.current) {
+                        setPreciseZoomDraft(undefined);
+                        setError("");
+                      }
+                    } else if (event.key === "Enter" && event.repeat) {
+                      event.preventDefault();
+                    }
+                  }}
+                >
+                  <select
+                    aria-label="贴图缩放输入方式"
+                    disabled={busy || !image}
+                    value={preciseZoomMode}
+                    onChange={(event) => {
+                      const mode = event.target.value;
+                      if (
+                        mode === "percent" ||
+                        mode === "width" ||
+                        mode === "height"
+                      ) {
+                        setPreciseZoomMode(mode);
+                        setPreciseZoomDraft(undefined);
+                        setError("");
+                      }
+                    }}
+                  >
+                    <option value="percent">比例 (%)</option>
+                    <option value="width">宽度 (px)</option>
+                    <option value="height">高度 (px)</option>
+                  </select>
+                  <input
+                    type="number"
+                    aria-label={
+                      preciseZoomMode === "percent"
+                        ? "贴图缩放百分比"
+                        : preciseZoomMode === "width"
+                          ? "贴图宽度（像素）"
+                          : "贴图高度（像素）"
+                    }
+                    step={preciseZoomMode === "percent" ? "any" : 1}
+                    disabled={busy || !image}
+                    value={preciseZoomValue}
+                    onInput={(event) => {
+                      setPreciseZoomDraft(event.currentTarget.value);
+                      setError("");
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    className="pin-transform"
+                    disabled={busy || !image || !changedZoom}
+                  >
+                    应用缩放
+                  </button>
+                </form>
                 <label title="透明度（Ctrl+滚轮）">
                   <span aria-hidden="true">◐</span>{" "}
                   <input
@@ -1755,7 +1947,15 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           已快速保存到 {quickSavedPath}
         </output>
       )}
+      {pinned && preciseZoomFeedback !== undefined && !annotationOpen && (
+        <output className="pin-zoom" aria-label="贴图缩放比例">
+          {preciseZoomFeedback < 0.01
+            ? "小于 0.01%"
+            : `${Number(preciseZoomFeedback.toFixed(2))}%`}
+        </output>
+      )}
       {pinned &&
+        preciseZoomFeedback === undefined &&
         zoomVisible &&
         (feedbackKind === "opacity" || zoomPercent !== undefined) && (
           <output

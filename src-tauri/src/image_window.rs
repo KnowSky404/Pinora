@@ -2572,7 +2572,11 @@ pub(crate) fn place_physical_window(
 }
 
 #[tauri::command]
-pub async fn image_zoom(window: WebviewWindow, factor: f64) -> Result<f64, String> {
+pub async fn image_zoom(
+    window: WebviewWindow,
+    factor: Option<f64>,
+    percent: Option<f64>,
+) -> Result<f64, String> {
     tauri::async_runtime::spawn_blocking(move || {
         if !window.label().starts_with("pin-") {
             return Err("Pin window required".into());
@@ -2594,7 +2598,10 @@ pub async fn image_zoom(window: WebviewWindow, factor: f64) -> Result<f64, Strin
         }
         let image = image_for(&window)?;
         let position = window.outer_position().map_err(|error| error.to_string())?;
+        let position = [position.x, position.y];
         let size = window.inner_size().map_err(|error| error.to_string())?;
+        let size = [size.width, size.height];
+        let dimensions = [image.width, image.height];
         let windows = window.state::<ImageWindows>();
         let zoom = windows
             .pins
@@ -2602,14 +2609,23 @@ pub async fn image_zoom(window: WebviewWindow, factor: f64) -> Result<f64, Strin
             .map_err(|_| "Pin state unavailable")?
             .get(window.label())
             .map(|pin| pin.zoom)
-            .ok_or("贴图已经关闭。")?
-            .zoomed(
-                [position.x, position.y],
-                [size.width, size.height],
-                [image.width, image.height],
-                factor,
-            )?;
-        place_physical_window(&window, zoom.position, zoom.size)?;
+            .ok_or("贴图已经关闭。")?;
+        let zoom = match (factor, percent) {
+            (Some(factor), None) => zoom.zoomed(position, size, dimensions, factor),
+            (None, Some(percent)) => zoom.zoomed_to_percent(position, size, dimensions, percent),
+            _ => return Err("请选择一种贴图缩放方式。".into()),
+        }?;
+        let actual = place_physical_window(&window, zoom.position, zoom.size)
+            .and_then(|()| {
+                percent
+                    .map(|_| window.inner_size().map_err(|error| error.to_string()))
+                    .transpose()
+            })
+            .inspect_err(|_| {
+                if percent.is_some() {
+                    let _ = place_physical_window(&window, position, size);
+                }
+            })?;
         if let Some(pin) = windows
             .pins
             .lock()
@@ -2618,7 +2634,10 @@ pub async fn image_zoom(window: WebviewWindow, factor: f64) -> Result<f64, Strin
         {
             pin.zoom = zoom;
         }
-        let actual = window.inner_size().map_err(|error| error.to_string())?;
+        let actual = match actual {
+            Some(size) => size,
+            None => window.inner_size().map_err(|error| error.to_string())?,
+        };
         Ok((f64::from(actual.width) / f64::from(image.width))
             .min(f64::from(actual.height) / f64::from(image.height))
             * 100.0)
