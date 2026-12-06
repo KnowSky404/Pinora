@@ -8,6 +8,7 @@ import {
   changeAnnotations,
   hitAnnotation,
   moveAnnotation,
+  textBounds,
   EMPTY_HISTORY,
   imagePoint,
   MAX_ANNOTATIONS,
@@ -85,6 +86,151 @@ it("renders the text backing and outline before the foreground at source pixel p
   expect(canvas.strokeStyle).toBe("#000000");
   expect(canvas.lineWidth).toBe(4);
   expect(canvas.fillStyle).toBe(legacy.color);
+});
+
+it("rotates both lines and their appearance around the source anchor without moving later drawings", () => {
+  const context = {
+    canvas: { width: 200, height: 150 },
+    save: vi.fn(),
+    restore: vi.fn(),
+    translate: vi.fn(),
+    rotate: vi.fn(),
+    fillRect: vi.fn(),
+    strokeText: vi.fn(),
+    fillText: vi.fn(),
+    strokeRect: vi.fn(),
+    measureText: vi.fn((line: string) => ({ width: line.length * 10 })),
+  };
+  const canvas = context as unknown as CanvasRenderingContext2D;
+  const rotated: Annotation = {
+    ...rectangle,
+    tool: "text",
+    start: { x: 90, y: 25 },
+    end: { x: 90, y: 25 },
+    fontSize: 20,
+    text: "abc\nd",
+    rotation: 90,
+    textAppearance: {
+      background: "#ffffff",
+      outline: { color: "#000000", width: 4 },
+    },
+  };
+  drawAnnotation(canvas, rotated);
+  expect(context.translate.mock.calls).toEqual([
+    [90, 25],
+    [-90, -25],
+  ]);
+  expect(context.rotate).toHaveBeenCalledExactlyOnceWith(Math.PI / 2);
+  expect(context.fillRect).toHaveBeenCalledExactlyOnceWith(85, 20, 40, 58);
+  expect(context.strokeText.mock.calls).toEqual([
+    ["abc", 90, 25],
+    ["d", 90, 49],
+  ]);
+  expect(context.fillText.mock.calls).toEqual(context.strokeText.mock.calls);
+  expect(context.rotate.mock.invocationCallOrder[0]).toBeLessThan(
+    context.fillRect.mock.invocationCallOrder[0],
+  );
+  expect(context.restore.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+    context.fillText.mock.invocationCallOrder[1],
+  );
+  drawAnnotation(canvas, rectangle);
+  expect(context.strokeRect).toHaveBeenCalledExactlyOnceWith(2, 1, 6, 4);
+  expect(context.rotate).toHaveBeenCalledOnce();
+  drawAnnotation(canvas, { ...rotated, rotation: 0 });
+  expect(context.rotate).toHaveBeenCalledOnce();
+});
+
+it("clamps quarter-turn text by its rotated bounds and preserves its source anchor on re-edit", () => {
+  const start = { x: 65, y: 35 };
+  const text: Annotation = {
+    ...rectangle,
+    tool: "text",
+    start,
+    end: start,
+    fontSize: 20,
+    text: "ab\na",
+    rotation: 90,
+  };
+  expect(textBounds(text)).toEqual({ x: 65, y: 35, width: 40, height: 48 });
+  expect(annotationBounds(text)).toEqual({
+    x: 17,
+    y: 35,
+    width: 48,
+    height: 40,
+  });
+  expect(annotationBounds({ ...text, rotation: -90 })).toEqual({
+    x: 65,
+    y: -5,
+    width: 48,
+    height: 40,
+  });
+  const moved = moveAnnotation(text, { x: -100, y: 100 }, 100, 100);
+  expect(moved).toEqual({
+    ...text,
+    start: { x: 48, y: 60 },
+    end: { x: 48, y: 60 },
+  });
+  expect(annotationBounds(moved)).toEqual({
+    x: 0,
+    y: 60,
+    width: 48,
+    height: 40,
+  });
+});
+
+it("picks oblique text inside the rotated box and ignores its AABB corners", () => {
+  const start = { x: 50, y: 50 };
+  const text: Annotation = {
+    ...rectangle,
+    tool: "text",
+    start,
+    end: start,
+    fontSize: 20,
+    text: "ab",
+    rotation: 45,
+  };
+  const bounds = annotationBounds(text);
+  const corner = { x: bounds.x + 0.5, y: bounds.y + 0.5 };
+  expect(bounds.width).toBeCloseTo(64 * Math.SQRT1_2);
+  expect(bounds.height).toBeCloseTo(64 * Math.SQRT1_2);
+  expect(hitAnnotation([text], corner, undefined, 0)).toBeNull();
+  expect(hitAnnotation([text], { x: 50, y: 65 }, undefined, 0)).toBe(0);
+});
+
+it("includes unbacked italic glyph overhang for rotated picking while preserving horizontal bounds", () => {
+  const context = {
+    save: vi.fn(),
+    restore: vi.fn(),
+    measureText: vi.fn(() => ({
+      width: 30,
+      actualBoundingBoxLeft: 4,
+      actualBoundingBoxRight: 36,
+      actualBoundingBoxAscent: 3,
+      actualBoundingBoxDescent: 30,
+    })),
+  } as unknown as CanvasRenderingContext2D;
+  const text: Annotation = {
+    ...rectangle,
+    tool: "text",
+    start: { x: 20, y: 25 },
+    fontSize: 20,
+    fontStyle: "italic",
+    text: "f",
+  };
+  const rotated = { ...text, rotation: 90 };
+  expect(textBounds(text, context)).toEqual({
+    x: 20,
+    y: 25,
+    width: 30,
+    height: 24,
+  });
+  expect(textBounds(rotated, context)).toEqual({
+    x: 16,
+    y: 22,
+    width: 40,
+    height: 33,
+  });
+  expect(hitAnnotation([rotated], { x: 20, y: 22 }, context, 0)).toBe(0);
 });
 
 it("hits and moves actual path segments while capping long freehand strokes", () => {

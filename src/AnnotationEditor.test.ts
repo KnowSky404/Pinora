@@ -179,6 +179,8 @@ beforeEach(() => {
     drawImage: vi.fn(),
     save: vi.fn(),
     restore: vi.fn(),
+    translate: vi.fn(),
+    rotate: vi.fn(),
     setLineDash: vi.fn(),
     fillText: vi.fn(),
     strokeText: vi.fn(),
@@ -1385,6 +1387,91 @@ it("edits text appearance on an existing annotation and exports independently of
     original,
     untouched,
   ]);
+});
+
+it("rotates inline and selected text about its original anchor and preserves the result when moved or re-edited", async () => {
+  const onPreferencesChange = vi.fn();
+  await render([], { onPreferencesChange });
+  const angle = () =>
+    settings.querySelector<HTMLInputElement>('[aria-label="旋转角度"]')!;
+  const inline = () => host.querySelector("foreignObject")!;
+  const operations = () => currentAnnotations(editor.current!.history());
+  const setAngle = (value: string) =>
+    act(async () => {
+      const input = angle();
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+  await act(async () => button("文字").click());
+  expect(angle()).toBeNull();
+  await pointer("pointerdown", 195, 28);
+  await text("rotate");
+  const editorInput = host.querySelector("textarea")!;
+  expect(angle().value).toBe("0");
+  expect(inline().getAttribute("width")).toBe("5");
+  await act(async () => angle().focus());
+  expect(host.querySelector("textarea")).toBe(editorInput);
+  await setAngle("90");
+  expect(operations()).toHaveLength(0);
+  expect(inline().getAttribute("transform")).toBe("rotate(90 195 28)");
+  expect(Number(inline().getAttribute("width"))).toBeGreaterThan(60);
+  await act(async () => editorInput.focus());
+  await confirmText();
+  const selection = host.querySelector(".annotation-overlay rect")!;
+  expect(selection.getAttribute("transform")).toBe("rotate(90 195 28)");
+  expect(selection.getAttribute("width")).toBe("64");
+  expect(operations()[0]).toMatchObject({
+    start: { x: 195, y: 28 },
+    text: "rotate",
+    rotation: 90,
+  });
+
+  await setAngle("-30");
+  expect(operations()[0].rotation).toBe(-30);
+  await act(async () => button("撤销标注").click());
+  expect(operations()[0].rotation).toBe(90);
+  await act(async () => button("重做标注").click());
+  expect(operations()[0].rotation).toBe(-30);
+  await act(async () => button("撤销标注").click());
+
+  await act(async () => button("移动与选择").click());
+  await pointer("pointerdown", 183, 45);
+  await pointer("pointermove", 163, 49);
+  await pointer("pointerup", 163, 49);
+  expect(operations()[0]).toMatchObject({
+    start: { x: 175, y: 32 },
+    rotation: 90,
+  });
+  await pointer("dblclick", 163, 49);
+  expect(angle().value).toBe("90");
+  expect(inline().getAttribute("transform")).toBe("rotate(90 175 32)");
+  await setAngle("0");
+  expect(inline().hasAttribute("transform")).toBe(false);
+  expect(inline().getAttribute("width")).toBe("25");
+  await confirmText();
+  expect(operations()[0]).not.toHaveProperty("rotation");
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith("commit_annotations", {
+    imageId: "1",
+    pngBase64: "cG5n",
+    document: { operations: operations() },
+  });
+
+  await act(async () => button("撤销标注").click());
+  expect(operations()[0].rotation).toBe(90);
+  await act(async () => editor.current!.flush());
+  expect(context.translate).toHaveBeenCalledWith(175, 32);
+  expect(context.rotate).toHaveBeenCalledWith(Math.PI / 2);
+  expect(native.invoke).toHaveBeenLastCalledWith("commit_annotations", {
+    imageId: "1",
+    pngBase64: "cG5n",
+    document: { operations: operations() },
+  });
+  expect(onPreferencesChange).not.toHaveBeenCalled();
 });
 
 it("opens a focused step description by default and commits each number and text together", async () => {

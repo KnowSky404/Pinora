@@ -90,6 +90,7 @@ export type Annotation = {
   fontStyle?: FontStyle;
   textAppearance?: TextAppearance;
   text: string;
+  rotation?: number;
   blockSize: number;
   maskShape?: "rectangle" | "ellipse";
   stepNumber?: number;
@@ -363,6 +364,20 @@ export function stepDescriptionLayout(
   };
 }
 
+function rotateAround(point: ImagePoint, pivot: ImagePoint, degrees: number) {
+  const angle = (degrees * Math.PI) / 180;
+  // Keep axis-aligned quarter turns exact for edge hit tests and dragging.
+  const quarterTurn = degrees % 90 === 0;
+  const sine = quarterTurn ? Math.round(Math.sin(angle)) : Math.sin(angle);
+  const cosine = quarterTurn ? Math.round(Math.cos(angle)) : Math.cos(angle);
+  const x = point.x - pivot.x;
+  const y = point.y - pivot.y;
+  return {
+    x: pivot.x + x * cosine - y * sine,
+    y: pivot.y + x * sine + y * cosine,
+  };
+}
+
 export function annotationBounds(
   annotation: Annotation,
   context?: CanvasRenderingContext2D,
@@ -386,7 +401,26 @@ export function annotationBounds(
         Math.max(number.y + number.height, textY + description.height) - y,
     };
   }
-  if (annotation.tool === "text") return textBounds(annotation, context);
+  if (annotation.tool === "text") {
+    const bounds = textBounds(annotation, context);
+    const { rotation, start } = annotation;
+    if (!rotation) return bounds;
+    const { x, y, width, height } = bounds;
+    const corners = [
+      { x, y },
+      { x: x + width, y },
+      { x, y: y + height },
+      { x: x + width, y: y + height },
+    ].map((point) => rotateAround(point, start, rotation));
+    const minX = Math.min(...corners.map((point) => point.x));
+    const minY = Math.min(...corners.map((point) => point.y));
+    return {
+      x: minX,
+      y: minY,
+      width: Math.max(...corners.map((point) => point.x)) - minX,
+      height: Math.max(...corners.map((point) => point.y)) - minY,
+    };
+  }
   if (annotation.points?.length) {
     const { points } = annotation;
     const x = Math.min(...points.map((point) => point.x));
@@ -454,7 +488,10 @@ export function hitAnnotation(
         return index;
       continue;
     }
-    const bounds = annotationBounds(annotation, context);
+    const rotation = annotation.tool === "text" ? annotation.rotation : 0;
+    const bounds = rotation
+      ? textBounds(annotation, context)
+      : annotationBounds(annotation, context);
     if (
       annotation.tool === "magnify" ||
       (supportsBrushShape(annotation.tool) &&
@@ -473,11 +510,14 @@ export function hitAnnotation(
         return index;
       continue;
     }
+    const hitPoint = rotation
+      ? rotateAround(point, annotation.start, -rotation)
+      : point;
     if (
-      point.x >= bounds.x - tolerance &&
-      point.x <= bounds.x + bounds.width + tolerance &&
-      point.y >= bounds.y - tolerance &&
-      point.y <= bounds.y + bounds.height + tolerance
+      hitPoint.x >= bounds.x - tolerance &&
+      hitPoint.x <= bounds.x + bounds.width + tolerance &&
+      hitPoint.y >= bounds.y - tolerance &&
+      hitPoint.y <= bounds.y + bounds.height + tolerance
     )
       return index;
   }
@@ -527,20 +567,20 @@ export function annotationFont(annotation: Annotation, lineHeight?: number) {
   return `${style}${annotation.fontSize}px${height} ${cssFamily}`;
 }
 
-function textBounds(
+export function textBounds(
   annotation: Annotation,
   context?: CanvasRenderingContext2D,
 ) {
   const lines = annotation.text.split("\n");
   const lineHeight = annotation.fontSize * 1.2;
   const { background, outline } = annotation.textAppearance ?? {};
-  const styled = Boolean(background || outline);
+  const measureInk = Boolean(background || outline || annotation.rotation);
   let left = 0;
   let top = 0;
   let right = 1;
   let bottom = lines.length * lineHeight;
   if (context) {
-    if (styled) {
+    if (measureInk) {
       context.save();
       context.textAlign = "left";
       context.textBaseline = "top";
@@ -553,7 +593,7 @@ function textBounds(
       right,
       metrics?.width ?? line.length * annotation.fontSize,
     );
-    if (styled && metrics) {
+    if (measureInk && metrics) {
       left = Math.min(left, -(metrics.actualBoundingBoxLeft ?? 0));
       top = Math.min(
         top,
@@ -566,7 +606,7 @@ function textBounds(
       );
     }
   });
-  if (styled) context?.restore();
+  if (measureInk) context?.restore();
   const margin =
     (outline?.width ?? 0) / 2 +
     (background ? Math.max(2, Math.ceil(annotation.fontSize / 8)) : 0);
@@ -853,12 +893,53 @@ function drawArrowHead(
   context.fill();
 }
 
+function drawText(context: CanvasRenderingContext2D, annotation: Annotation) {
+  const { start, rotation, color, text, fontSize, textAppearance } = annotation;
+  const { background, outline } = textAppearance ?? {};
+  context.save();
+  try {
+    if (rotation) {
+      context.translate(start.x, start.y);
+      context.rotate((rotation * Math.PI) / 180);
+      context.translate(-start.x, -start.y);
+    }
+    context.font = annotationFont(annotation);
+    context.textBaseline = "top";
+    context.fillStyle = color;
+    if (background || outline || rotation) context.textAlign = "left";
+    if (background) {
+      const { x, y, width, height } = textBounds(annotation, context);
+      context.fillStyle = background;
+      context.fillRect(x, y, width, height);
+      context.fillStyle = color;
+    }
+    const lines = text.split("\n");
+    const y = (index: number) => start.y + index * fontSize * 1.2;
+    if (outline) {
+      context.lineWidth = outline.width;
+      context.lineCap = "round";
+      context.lineJoin = "round";
+      context.strokeStyle = outline.color;
+      lines.forEach((line, index) =>
+        context.strokeText(line, start.x, y(index)),
+      );
+    }
+    lines.forEach((line, index) => context.fillText(line, start.x, y(index)));
+  } finally {
+    context.restore();
+  }
+}
+
 export function drawAnnotation(
   context: CanvasRenderingContext2D,
   annotation: Annotation,
   original?: CanvasImageSource,
 ) {
   const { start, end, tool } = annotation;
+  if (tool === "text") {
+    drawText(context, annotation);
+    return;
+  }
   if (tool === "magnify") {
     drawMagnification(context, annotation);
     return;
@@ -960,27 +1041,6 @@ export function drawAnnotation(
         );
       }
     }
-  } else if (tool === "text") {
-    context.font = annotationFont(annotation);
-    context.textBaseline = "top";
-    const lines = annotation.text.split("\n");
-    const y = (index: number) => start.y + index * annotation.fontSize * 1.2;
-    const { background, outline } = annotation.textAppearance ?? {};
-    if (background || outline) context.textAlign = "left";
-    if (background) {
-      const { x, y, width, height } = textBounds(annotation, context);
-      context.fillStyle = background;
-      context.fillRect(x, y, width, height);
-      context.fillStyle = annotation.color;
-    }
-    if (outline) {
-      context.lineWidth = outline.width;
-      context.strokeStyle = outline.color;
-      lines.forEach((line, index) =>
-        context.strokeText(line, start.x, y(index)),
-      );
-    }
-    lines.forEach((line, index) => context.fillText(line, start.x, y(index)));
   } else if (tool === "rectangle") {
     context.strokeRect(left, top, width, height);
   } else if (tool === "roundedRectangle") {

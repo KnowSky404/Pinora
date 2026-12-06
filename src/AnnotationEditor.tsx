@@ -39,6 +39,7 @@ import {
   stepDescription,
   stepDescriptionLayout,
   supportsBrushShape,
+  textBounds,
   usesPathPoints,
   DEFAULT_ANNOTATION_PREFERENCES,
   DEFAULT_MAGNIFICATION,
@@ -80,6 +81,12 @@ function requiresAreaDrag(annotation: Annotation) {
     annotation.tool === "magnify" ||
     (supportsBrushShape(annotation.tool) && annotation.maskShape !== undefined)
   );
+}
+
+function textRotation(annotation?: Annotation) {
+  if (annotation?.tool !== "text" || !annotation.rotation) return;
+  const { x, y } = annotation.start;
+  return `rotate(${annotation.rotation} ${x} ${y})`;
 }
 
 function pngFromCanvas(canvas: HTMLCanvasElement): Promise<string> {
@@ -268,6 +275,7 @@ export const AnnotationEditor = forwardRef<
   const textAppearance = styled
     ? styled.textAppearance
     : preferences.textAppearance;
+  const rotation = styled?.tool === "text" ? (styled.rotation ?? 0) : undefined;
   const stepStyle = styled?.stepStyle ?? preferences.stepStyle;
   const menu = shapeActive
     ? "shape"
@@ -579,8 +587,18 @@ export const AnnotationEditor = forwardRef<
     preference?: AnnotationPreferencePatch,
     updateSelection = true,
   ) => {
+    if (
+      update.rotation !== undefined &&
+      (textEditRef.current?.annotation ?? styled)?.tool !== "text"
+    )
+      return;
+    const applyUpdate = (annotation: Annotation) => {
+      const updated = { ...annotation, ...update };
+      if (update.rotation === 0) delete updated.rotation;
+      return updated;
+    };
     if (textEditRef.current) {
-      let annotation = { ...textEditRef.current.annotation, ...update };
+      let annotation = applyUpdate(textEditRef.current.annotation);
       if (annotation.tool === "step") {
         try {
           annotation = fitStep(annotation);
@@ -602,7 +620,7 @@ export const AnnotationEditor = forwardRef<
       const next = [...currentAnnotations(historyRef.current)];
       if (next[selected]) {
         try {
-          const updated = { ...next[selected], ...update };
+          const updated = applyUpdate(next[selected]);
           next[selected] = updated.tool === "step" ? fitStep(updated) : updated;
           change(next);
         } catch (cause) {
@@ -611,7 +629,7 @@ export const AnnotationEditor = forwardRef<
         }
       }
     }
-    if (polyline.current) {
+    if (polyline.current && update.rotation === undefined) {
       polyline.current = { ...polyline.current, ...update };
       draft.current = polyline.current;
       schedulePaint();
@@ -824,23 +842,24 @@ export const AnnotationEditor = forwardRef<
     const context = canvas.current?.getContext("2d") ?? undefined;
     const x = Math.max(0, annotation.start.x - outlineInset);
     const y = Math.max(0, annotation.start.y - outlineInset);
+    const diagonal = annotation.rotation
+      ? Math.hypot(image.width, image.height)
+      : undefined;
     return {
       x,
       y,
       width: Math.max(
         1,
         Math.min(
-          image.width - x,
+          diagonal ?? image.width - x,
           Math.max(
             annotation.fontSize * 2 + 2,
-            annotationBounds(annotation, context).width +
-              annotation.fontSize / 2 +
-              2,
+            textBounds(annotation, context).width + annotation.fontSize / 2 + 2,
           ),
         ),
       ),
       height: Math.min(
-        image.height - y,
+        diagonal ?? image.height - y,
         Math.max(
           annotation.fontSize * 1.2 + 4,
           annotation.text.split("\n").length * annotation.fontSize * 1.2 + 4,
@@ -849,14 +868,17 @@ export const AnnotationEditor = forwardRef<
       ),
     };
   };
+  const selectionRotation = textRotation(selection);
   const selectionBounds = selection
-    ? annotationBounds(
-        selection,
-        (selection.tool === "step" || selection.textAppearance) &&
-          selection.text
-          ? (canvas.current?.getContext("2d") ?? undefined)
-          : undefined,
-      )
+    ? selectionRotation
+      ? textBounds(selection, canvas.current?.getContext("2d") ?? undefined)
+      : annotationBounds(
+          selection,
+          (selection.tool === "step" || selection.textAppearance) &&
+            selection.text
+            ? (canvas.current?.getContext("2d") ?? undefined)
+            : undefined,
+        )
     : null;
   const editingStep = textEdit?.annotation.tool === "step";
   const inlineInput = textEdit && editInputBounds(textEdit.annotation);
@@ -1186,6 +1208,7 @@ export const AnnotationEditor = forwardRef<
               y={selectionBounds.y - 2}
               width={selectionBounds.width + 4}
               height={selectionBounds.height + 4}
+              transform={selectionRotation}
               fill="none"
               stroke="#1683ff"
               strokeWidth={1}
@@ -1230,7 +1253,11 @@ export const AnnotationEditor = forwardRef<
             />
           )}
           {textEdit && inlineInput && (
-            <foreignObject {...inlineInput} style={{ pointerEvents: "auto" }}>
+            <foreignObject
+              {...inlineInput}
+              transform={textRotation(textEdit.annotation)}
+              style={{ pointerEvents: "auto" }}
+            >
               <textarea
                 key={textEdit.id}
                 autoFocus
@@ -1372,6 +1399,7 @@ export const AnnotationEditor = forwardRef<
               fontStyle,
               stepStyle,
               textAppearance,
+              rotation,
               magnification,
             }}
             disabled={busy}
