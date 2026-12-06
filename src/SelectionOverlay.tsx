@@ -44,12 +44,16 @@ import {
   SelectionMagnifier,
   defaultMagnifierGridSize,
   formatColor,
+  magnifierDisplaySizes,
   magnifierGridSizes,
+  magnifierMarkers,
   moveFrozenProbe,
   readFrozenPixel,
   type ColorFormat,
   type FrozenImage,
+  type MagnifierDisplaySize,
   type MagnifierGridSize,
+  type MagnifierMarker,
   type PixelColor,
 } from "./SelectionMagnifier";
 import {
@@ -304,7 +308,13 @@ export function SelectionOverlay({
   const [magnifierGridSize, setMagnifierGridSize] = useState<MagnifierGridSize>(
     defaultMagnifierGridSize,
   );
-  const magnifierGridControl = useRef<HTMLSelectElement>(null);
+  const [magnifierSize, setMagnifierSize] = useState<MagnifierDisplaySize>(
+    magnifierDisplaySizes[1],
+  );
+  const [magnifierMarker, setMagnifierMarker] =
+    useState<MagnifierMarker>("outline");
+  const [magnifierGridLines, setMagnifierGridLines] = useState(false);
+  const magnifierControls = useRef<HTMLDivElement>(null);
   const [guides, setGuides] = useState(false);
   const [colorFormat, setColorFormat] = useState<ColorFormat>("hex");
   const [colorFeedback, setColorFeedback] = useState("");
@@ -1204,7 +1214,7 @@ export function SelectionOverlay({
             event.target instanceof HTMLInputElement) &&
           !(
             magnifierColorShortcut &&
-            event.target === magnifierGridControl.current
+            magnifierControls.current?.contains(event.target)
           )
         )
           return;
@@ -1511,29 +1521,79 @@ export function SelectionOverlay({
                 </button>
               )}
               {frozenImageAt && magnifying && (
-                <label
-                  className="selection-magnifier-grid"
+                <div
+                  className="selection-magnifier-controls"
+                  role="group"
+                  aria-label="放大镜显示设置"
+                  ref={magnifierControls}
                   onPointerMove={(event) => event.stopPropagation()}
                   onWheel={(event) => event.stopPropagation()}
                 >
-                  放大镜网格
-                  <select
-                    ref={magnifierGridControl}
-                    value={magnifierGridSize}
-                    onChange={(event) => {
-                      const size = magnifierGridSizes.find(
-                        (preset) => preset === Number(event.target.value),
-                      );
-                      if (size !== undefined) setMagnifierGridSize(size);
-                    }}
-                  >
-                    {magnifierGridSizes.map((size) => (
-                      <option key={size} value={size}>
-                        {size} × {size}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  <label className="selection-magnifier-grid">
+                    放大镜网格
+                    <select
+                      value={magnifierGridSize}
+                      onChange={(event) => {
+                        const size = magnifierGridSizes.find(
+                          (preset) => preset === Number(event.target.value),
+                        );
+                        if (size !== undefined) setMagnifierGridSize(size);
+                      }}
+                    >
+                      {magnifierGridSizes.map((size) => (
+                        <option key={size} value={size}>
+                          {size} × {size}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    放大镜大小
+                    <select
+                      value={magnifierSize.value}
+                      onChange={(event) => {
+                        const size = magnifierDisplaySizes.find(
+                          (preset) => preset.value === event.target.value,
+                        );
+                        if (size) setMagnifierSize(size);
+                      }}
+                    >
+                      {magnifierDisplaySizes.map(({ value, label }) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    中心标记
+                    <select
+                      value={magnifierMarker}
+                      onChange={(event) => {
+                        const item = magnifierMarkers.find(
+                          ([marker]) => marker === event.target.value,
+                        );
+                        if (item) setMagnifierMarker(item[0]);
+                      }}
+                    >
+                      {magnifierMarkers.map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={magnifierGridLines}
+                      onChange={(event) =>
+                        setMagnifierGridLines(event.target.checked)
+                      }
+                    />
+                    显示网格线
+                  </label>
+                </div>
               )}
               {state.adjusting && (
                 <button type="button" aria-label="重选" onClick={reselect}>
@@ -1776,6 +1836,10 @@ export function SelectionOverlay({
           point={state.probe}
           format={colorFormat}
           gridSize={magnifierGridSize}
+          displaySize={magnifierSize}
+          marker={magnifierMarker}
+          gridLines={magnifierGridLines}
+          displayScale={cssScale}
           copyFeedback={colorFeedback}
         />
       )}

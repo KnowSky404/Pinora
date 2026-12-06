@@ -383,6 +383,41 @@ it("uses frozen source pixels for the magnifier and exact geometry inputs", asyn
       8,
       8,
     );
+    const controls = container.querySelector<HTMLDivElement>(
+      ".selection-magnifier-controls",
+    )!;
+    const [, size, marker] = controls.querySelectorAll("select");
+    const lines = controls.querySelector<HTMLInputElement>(
+      'input[type="checkbox"]',
+    )!;
+    const tile = () => visibleCanvas()?.parentElement;
+    const pixelReads = getImageData.mock.calls.length;
+    expect(size.value).toBe("standard");
+    expect(marker.value).toBe("outline");
+    expect(lines.checked).toBe(false);
+    await act(async () => {
+      size.value = "large";
+      size.dispatchEvent(new Event("change", { bubbles: true }));
+      marker.value = "crosshair";
+      marker.dispatchEvent(new Event("change", { bubbles: true }));
+      lines.click();
+    });
+    expect(tile()?.dataset.marker).toBe("crosshair");
+    expect(
+      tile()?.querySelector(".selection-magnifier-grid-lines"),
+    ).not.toBeNull();
+    expect(visibleCanvas()).toMatchObject({ width: 15, height: 15 });
+    expect(getImageData).toHaveBeenCalledTimes(pixelReads);
+    await act(async () => marker.focus());
+    await key("h", false, marker);
+    expect(
+      container.querySelector(".selection-magnifier-color")?.textContent,
+    ).toBe("rgb(18, 52, 86)");
+    await act(async () => lines.focus());
+    await key("h", false, lines);
+    expect(
+      container.querySelector(".selection-magnifier-color")?.textContent,
+    ).toBe("#123456");
     surface.focus();
     await key("ArrowRight", true);
     expect(drawImage).toHaveBeenLastCalledWith(
@@ -428,6 +463,7 @@ it("uses frozen source pixels for the magnifier and exact geometry inputs", asyn
     ).toBe("已复制 rgb(18, 52, 86)");
     await key("m");
     expect(container.querySelector('[aria-label="像素放大镜"]')).toBeNull();
+    expect(container.querySelector(".selection-magnifier-controls")).toBeNull();
     expect(gridControl()).toBeNull();
     await key(" ");
     await key("ArrowRight");
