@@ -151,6 +151,88 @@ it("draws rounded geometry and two solid arrowheads on a dashed shaft", () => {
   expect(context.fill).toHaveBeenCalledTimes(2);
 });
 
+it("draws the only arrowhead at the start of a reversed arrow", () => {
+  const context = {
+    canvas: { width: 40, height: 40 },
+    save: vi.fn(),
+    restore: vi.fn(),
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    closePath: vi.fn(),
+    stroke: vi.fn(),
+    fill: vi.fn(),
+    setLineDash: vi.fn(),
+  };
+  const arrow: Annotation = {
+    ...rectangle,
+    tool: "reverseArrow",
+    lineStyle: "dotted",
+  };
+  drawAnnotation(context as unknown as CanvasRenderingContext2D, arrow);
+  expect(context.moveTo.mock.calls).toEqual([
+    [2, 1],
+    [2, 1],
+  ]);
+  expect(context.setLineDash).toHaveBeenCalledExactlyOnceWith([0.06, 6]);
+  expect(context.stroke).toHaveBeenCalledOnce();
+  expect(context.fill).toHaveBeenCalledOnce();
+  expect(hitAnnotation([arrow], { x: 5, y: 3 }, undefined, 1)).toBe(0);
+});
+
+it("fills a rectangular highlight and restores original pixels inside an elliptical eraser", () => {
+  const context = {
+    save: vi.fn(),
+    restore: vi.fn(),
+    beginPath: vi.fn(),
+    rect: vi.fn(),
+    ellipse: vi.fn(),
+    clip: vi.fn(),
+    drawImage: vi.fn(),
+    fill: vi.fn(),
+    globalAlpha: 1,
+    globalCompositeOperation: "source-over",
+  };
+  const canvas = context as unknown as CanvasRenderingContext2D;
+  const original = {} as CanvasImageSource;
+  drawAnnotation(canvas, {
+    ...rectangle,
+    tool: "highlighter",
+    maskShape: "rectangle",
+  });
+  expect(context.rect).toHaveBeenCalledExactlyOnceWith(2, 1, 6, 4);
+  expect(context.fill).toHaveBeenCalledOnce();
+  expect(context.globalAlpha).toBe(0.35);
+
+  const eraser: Annotation = {
+    ...rectangle,
+    tool: "eraser",
+    maskShape: "ellipse",
+  };
+  drawAnnotation(canvas, eraser, original);
+  expect(context.ellipse).toHaveBeenCalledExactlyOnceWith(
+    5,
+    3,
+    3,
+    2,
+    0,
+    0,
+    Math.PI * 2,
+  );
+  expect(context.drawImage).toHaveBeenCalledExactlyOnceWith(original, 0, 0);
+  expect(context.clip.mock.invocationCallOrder[0]).toBeLessThan(
+    context.drawImage.mock.invocationCallOrder[0],
+  );
+  expect(context.globalCompositeOperation).toBe("copy");
+  expect(context.globalAlpha).toBe(1);
+  expect(context.restore).toHaveBeenCalledTimes(2);
+  expect(hitAnnotation([eraser], { x: 5, y: 3 }, undefined, 0)).toBe(0);
+  expect(hitAnnotation([eraser], { x: 2, y: 1 }, undefined, 0)).toBeNull();
+
+  drawAnnotation(canvas, { ...eraser, end: eraser.start });
+  expect(context.drawImage).toHaveBeenCalledOnce();
+});
+
 it("maps a scaled or letterboxed preview to original pixels and clips to image bounds", () => {
   expect(
     imagePoint(

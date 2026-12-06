@@ -94,6 +94,7 @@ export function AnnotationStyleControls({
   colorPickerBounds,
   eraser = false,
   showLineStyle = menu === "shape",
+  showLineWidth = true,
   widthPreference = true,
   onChange,
   children,
@@ -111,6 +112,7 @@ export function AnnotationStyleControls({
   colorPickerBounds?: ColorPickerBounds;
   eraser?: boolean;
   showLineStyle?: boolean;
+  showLineWidth?: boolean;
   widthPreference?: boolean;
   onChange: (
     update: Partial<Annotation>,
@@ -148,7 +150,7 @@ export function AnnotationStyleControls({
           onChange={changeColor}
         />
       )}
-      {(menu === "shape" || redact) && (
+      {((menu === "shape" && showLineWidth) || redact) && (
         <label title={redact ? "选区轮廓线宽（仅框选时显示）" : "线宽"}>
           <AnnotationNumberInput
             label={eraser ? "橡皮擦宽度" : redact ? "选区轮廓线宽" : "标注线宽"}

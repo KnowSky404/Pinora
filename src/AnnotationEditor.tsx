@@ -16,7 +16,11 @@ import {
   type CaptureAction,
   type CaptureAnnotationOption,
 } from "./captureActions";
-import { AnnotationMenu, DEFAULT_REDACTION_STYLE } from "./AnnotationMenu";
+import {
+  AnnotationMenu,
+  DEFAULT_REDACTION_STYLE,
+  type BrushShape,
+} from "./AnnotationMenu";
 import { AnnotationToolbarButtons } from "./CaptureToolbar";
 import {
   addAnnotation,
@@ -34,6 +38,8 @@ import {
   moveAnnotation,
   stepDescription,
   stepDescriptionLayout,
+  supportsBrushShape,
+  usesPathPoints,
   DEFAULT_ANNOTATION_PREFERENCES,
   MAX_ANNOTATIONS,
   MAX_STEP_NUMBER,
@@ -156,6 +162,9 @@ export const AnnotationEditor = forwardRef<
     DEFAULT_REDACTION_STYLE.blockSize,
   );
   const [pathWidths, setPathWidths] = useState({ highlighter: 18, eraser: 20 });
+  const [brushShapes, setBrushShapes] = useState<
+    Record<"highlighter" | "eraser", BrushShape>
+  >({ highlighter: "freehand", eraser: "freehand" });
   const [polylinePending, setPolylinePending] = useState(false);
   const [history, setHistory] = useState<AnnotationHistory>(
     () =>
@@ -206,6 +215,11 @@ export const AnnotationEditor = forwardRef<
   const styled =
     textEdit?.annotation ??
     (selection?.tool === activeTool ? selection : undefined);
+  const brushTool = supportsBrushShape(tool) ? tool : undefined;
+  const brushShape =
+    brushTool &&
+    (styled ? (styled.maskShape ?? "freehand") : brushShapes[brushTool]);
+  const brushMask = brushShape === "freehand" ? undefined : brushShape;
   const color =
     styled?.color ??
     (textActive
@@ -487,8 +501,9 @@ export const AnnotationEditor = forwardRef<
     return fitted;
   };
   const operation = (point: ImagePoint, style: NumericStyle): Annotation => {
+    const drawingTool = tool === "move" ? "rectangle" : tool;
     const annotation: Annotation = {
-      tool: tool === "move" ? "rectangle" : tool,
+      tool: drawingTool,
       start: point,
       end: point,
       color,
@@ -498,7 +513,10 @@ export const AnnotationEditor = forwardRef<
       fontSize: style.fontSize ?? fontSize,
       text: "",
       blockSize,
-      ...(isPathTool(tool) ? { points: [point] } : {}),
+      ...(usesPathPoints({ tool: drawingTool, maskShape: brushMask })
+        ? { points: [point] }
+        : {}),
+      ...(brushMask ? { maskShape: brushMask } : {}),
       ...(effectActive ? { maskShape: effectShape } : {}),
       ...((textActive || stepActive) && fontStyle !== "normal"
         ? { fontStyle }
@@ -523,9 +541,16 @@ export const AnnotationEditor = forwardRef<
   };
   const select = (index: number) => {
     const annotation = currentAnnotations(historyRef.current)[index];
+    const { tool } = annotation;
     setSelected(index);
-    if (annotation.tool === "mosaic" || annotation.tool === "blur") {
-      setEffect(annotation.tool);
+    if (supportsBrushShape(tool)) {
+      setBrushShapes((current) => ({
+        ...current,
+        [tool]: annotation.maskShape ?? "freehand",
+      }));
+    }
+    if (tool === "mosaic" || tool === "blur") {
+      setEffect(tool);
       setEffectShape(annotation.maskShape ?? "rectangle");
       setEffectColor(annotation.color);
       setEffectLineWidth(annotation.lineWidth);
@@ -733,6 +758,32 @@ export const AnnotationEditor = forwardRef<
       image.width,
       image.height,
     );
+  const brushEnd = (
+    annotation: Annotation,
+    end: ImagePoint,
+    constrain: boolean,
+  ) => {
+    if (
+      !constrain ||
+      !annotation.maskShape ||
+      !supportsBrushShape(annotation.tool)
+    )
+      return end;
+    const { start } = annotation;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const xDirection = Math.sign(dx) || (start.x <= image.width / 2 ? 1 : -1);
+    const yDirection = Math.sign(dy) || (start.y <= image.height / 2 ? 1 : -1);
+    const side = Math.min(
+      Math.max(Math.abs(dx), Math.abs(dy)),
+      xDirection > 0 ? image.width - start.x : start.x,
+      yDirection > 0 ? image.height - start.y : start.y,
+    );
+    return {
+      x: start.x + xDirection * side,
+      y: start.y + yDirection * side,
+    };
+  };
   const hit = (position: ImagePoint) =>
     hitAnnotation(
       currentAnnotations(historyRef.current),
@@ -935,14 +986,17 @@ export const AnnotationEditor = forwardRef<
             const end = point(event);
             const updated =
               current.index === null
-                ? isPathTool(current.original.tool)
+                ? usesPathPoints(current.original)
                   ? addPathPoint(
                       current.original.tool === "polyline"
                         ? current.original
                         : (draft.current ?? current.original),
                       end,
                     )
-                  : { ...current.original, end }
+                  : {
+                      ...current.original,
+                      end: brushEnd(current.original, end, event.shiftKey),
+                    }
                 : moveAnnotation(
                     current.original,
                     { x: end.x - current.start.x, y: end.y - current.start.y },
@@ -968,7 +1022,7 @@ export const AnnotationEditor = forwardRef<
             const newStep =
               current.index === null && current.original.tool === "step";
             const newPath =
-              current.index === null && isPathTool(current.original.tool);
+              current.index === null && usesPathPoints(current.original);
             const newPolyline = newPath && current.original.tool === "polyline";
             const annotation =
               current.index === null
@@ -979,7 +1033,10 @@ export const AnnotationEditor = forwardRef<
                         newPolyline ? current.original : draft.current,
                         end,
                       )
-                    : { ...current.original, end }
+                    : {
+                        ...current.original,
+                        end: brushEnd(current.original, end, event.shiftKey),
+                      }
                 : moveAnnotation(
                     current.original,
                     { x: end.x - current.start.x, y: end.y - current.start.y },
@@ -1013,11 +1070,16 @@ export const AnnotationEditor = forwardRef<
             }
             if (!fitsStepDescription(annotation))
               throw new Error(STEP_DESCRIPTION_SPACE_ERROR);
-            if (
-              newStep ||
-              newPath ||
-              Math.hypot(end.x - current.start.x, end.y - current.start.y) >= 1
-            ) {
+            const newBrushArea =
+              current.index === null &&
+              supportsBrushShape(annotation.tool) &&
+              annotation.maskShape;
+            const dragged = newBrushArea
+              ? annotation.start.x !== annotation.end.x &&
+                annotation.start.y !== annotation.end.y
+              : Math.hypot(end.x - current.start.x, end.y - current.start.y) >=
+                1;
+            if (newStep || newPath || dragged) {
               if (current.index === null) {
                 try {
                   const autoText =
@@ -1320,6 +1382,20 @@ export const AnnotationEditor = forwardRef<
                 preference?.textAppearance && styled ? undefined : preference,
               );
             }}
+            brush={
+              brushTool && brushShape
+                ? {
+                    shape: brushShape,
+                    onChange: (shape) => {
+                      setSelected(null);
+                      setBrushShapes((current) => ({
+                        ...current,
+                        [brushTool]: shape,
+                      }));
+                    },
+                  }
+                : undefined
+            }
             redaction={
               effectActive
                 ? {

@@ -35,6 +35,7 @@ export const captureActions = {
 export const shapeOptions = [
   ["line", "直线", "M4 20 20 4"],
   ["arrow", "箭头", captureActions.shape.path],
+  ["reverseArrow", "反向箭头", "M4 20 20 4 M4 8v12h12"],
   ["rectangle", "方框", "M4 5h16v14H4z"],
   ["ellipse", "椭圆", "M12 4a10 8 0 1 0 0 16 10 8 0 1 0 0-16"],
   [

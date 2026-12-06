@@ -234,16 +234,22 @@ impl AnnotationDocument {
             } else {
                 operation.step_number.is_none() && operation.step_style.is_none()
             };
-            let valid_path = if matches!(tool, "pencil" | "highlighter" | "polyline" | "eraser") {
-                let min = if tool == "polyline" { 2 } else { 1 };
-                operation.points.as_ref().is_some_and(|points| {
-                    (min..=MAX_STROKE_POINTS).contains(&points.len())
-                        && points.first() == Some(&operation.start)
-                        && points.last() == Some(&operation.end)
-                        && points.iter().all(valid_point)
-                })
-            } else {
-                operation.points.is_none()
+            let valid_path = match tool {
+                "highlighter" | "eraser" if operation.mask_shape.is_some() => {
+                    operation.points.is_none()
+                        && operation.start.x != operation.end.x
+                        && operation.start.y != operation.end.y
+                }
+                "pencil" | "highlighter" | "polyline" | "eraser" => {
+                    let min = if tool == "polyline" { 2 } else { 1 };
+                    operation.points.as_ref().is_some_and(|points| {
+                        (min..=MAX_STROKE_POINTS).contains(&points.len())
+                            && points.first() == Some(&operation.start)
+                            && points.last() == Some(&operation.end)
+                            && points.iter().all(valid_point)
+                    })
+                }
+                _ => operation.points.is_none(),
             };
             if !matches!(
                 tool,
@@ -251,6 +257,7 @@ impl AnnotationDocument {
                     | "step"
                     | "line"
                     | "arrow"
+                    | "reverseArrow"
                     | "doubleArrow"
                     | "rectangle"
                     | "roundedRectangle"
@@ -277,6 +284,7 @@ impl AnnotationDocument {
                         tool,
                         "line"
                             | "arrow"
+                            | "reverseArrow"
                             | "doubleArrow"
                             | "rectangle"
                             | "roundedRectangle"
@@ -388,6 +396,7 @@ mod document_tests {
             for (tool, supported) in [
                 ("line", true),
                 ("arrow", true),
+                ("reverseArrow", true),
                 ("doubleArrow", true),
                 ("rectangle", true),
                 ("roundedRectangle", true),
@@ -427,16 +436,63 @@ mod document_tests {
     }
 
     #[test]
+    fn highlighter_and_eraser_choose_exactly_one_bounded_stroke_geometry() {
+        let mut legacy = serde_json::to_value(document()).unwrap();
+        legacy["operations"][0]["end"] = serde_json::json!({ "x": 20.0, "y": 16.0 });
+        let start = legacy["operations"][0]["start"].clone();
+        let end = legacy["operations"][0]["end"].clone();
+        let points = serde_json::json!([start, end]);
+        for tool in ["highlighter", "eraser"] {
+            legacy["operations"][0]["tool"] = tool.into();
+            let without_geometry: AnnotationDocument =
+                serde_json::from_value(legacy.clone()).unwrap();
+            assert!(without_geometry.validate(200, 100).is_err());
+
+            let mut freehand = legacy.clone();
+            freehand["operations"][0]["points"] = points.clone();
+            let old: AnnotationDocument = serde_json::from_value(freehand.clone()).unwrap();
+            old.validate(200, 100).unwrap();
+            assert_eq!(serde_json::to_value(old).unwrap(), freehand);
+
+            for shape in ["rectangle", "ellipse"] {
+                let mut shaped = legacy.clone();
+                shaped["operations"][0]["maskShape"] = shape.into();
+                let parsed: AnnotationDocument = serde_json::from_value(shaped.clone()).unwrap();
+                parsed.validate(200, 100).unwrap();
+                assert_eq!(serde_json::to_value(parsed).unwrap(), shaped);
+
+                let mut mixed = shaped.clone();
+                mixed["operations"][0]["points"] = points.clone();
+                let mixed: AnnotationDocument = serde_json::from_value(mixed).unwrap();
+                assert!(mixed.validate(200, 100).is_err());
+
+                for axis in ["x", "y"] {
+                    let mut empty = shaped.clone();
+                    let operation = &mut empty["operations"][0];
+                    operation["end"][axis] = operation["start"][axis].clone();
+                    let empty: AnnotationDocument = serde_json::from_value(empty).unwrap();
+                    assert!(empty.validate(200, 100).is_err());
+                }
+                shaped["operations"][0]["end"]["x"] = 201.into();
+                let outside: AnnotationDocument = serde_json::from_value(shaped).unwrap();
+                assert!(outside.validate(200, 100).is_err());
+            }
+        }
+    }
+
+    #[test]
     fn redaction_shape_is_bounded_and_legacy_documents_remain_rectangular() {
         let old = document();
         assert!(old.operations[0].mask_shape.is_none());
         let mut json = serde_json::to_value(old).unwrap();
         assert!(json["operations"][0].get("maskShape").is_none());
-        json["operations"][0]["tool"] = "mosaic".into();
         json["operations"][0]["maskShape"] = "ellipse".into();
-        let new: AnnotationDocument = serde_json::from_value(json.clone()).unwrap();
-        new.validate(200, 100).unwrap();
-        assert_eq!(serde_json::to_value(new).unwrap(), json);
+        for tool in ["mosaic", "blur", "text"] {
+            json["operations"][0]["tool"] = tool.into();
+            let parsed: AnnotationDocument = serde_json::from_value(json.clone()).unwrap();
+            parsed.validate(200, 100).unwrap();
+            assert_eq!(serde_json::to_value(parsed).unwrap(), json);
+        }
         json["operations"][0]["maskShape"] = "triangle".into();
         assert!(serde_json::from_value::<AnnotationDocument>(json).is_err());
     }
