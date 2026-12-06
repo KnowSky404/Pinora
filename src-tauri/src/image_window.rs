@@ -10,7 +10,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use pinora_core::{
     capture::{preview_memory, CaptureSource, CapturedImage},
     config::PinBackground,
-    image_transform::{ImageAppearance, ImageTransform},
+    geometry::PixelRect,
+    image_transform::{crop_captured_image, ImageAppearance, ImageTransform},
     selection::{CaptureAction, Rect},
     window::{
         editor_area_covered, editor_can_show, editor_drop_area, editor_layout, image_size,
@@ -40,7 +41,7 @@ struct Pin {
 }
 
 impl Pin {
-    fn thumbnail_available(&self) -> bool {
+    fn ready_for_update(&self) -> bool {
         self.visibility.ready && !self.visibility.hidden && self.close_request.is_none()
     }
 }
@@ -1737,9 +1738,10 @@ fn validate_editor_generation(generation: u64, image_id: Option<&str>) -> Result
 #[cfg(test)]
 mod tests {
     use super::{
-        reserve_editor_response, settle_editor_view, thumbnail_pixel_limit,
-        validate_editor_generation, watchdog_should_restore, CaptureAction, EditorRetirement,
-        ImageWindows, Ordering, PinThumbnail, PinVisibility,
+        parse_pin_transform_request, reserve_editor_response, settle_editor_view,
+        thumbnail_pixel_limit, validate_editor_generation, watchdog_should_restore, CaptureAction,
+        EditorRetirement, ImageAppearance, ImageTransform, ImageWindows, Ordering, PinThumbnail,
+        PinTransformRequest, PinTransformResponse, PinVisibility, PixelRect,
     };
     use pinora_core::config::{
         DEFAULT_PIN_THUMBNAIL_SIZE, MAX_PIN_THUMBNAIL_SIZE, MIN_PIN_THUMBNAIL_SIZE,
@@ -1789,6 +1791,51 @@ mod tests {
         assert!(pin.mark_ready());
         assert!(!pin.keep_thumbnail_geometry_on_reload(false));
         assert!(pin.keep_thumbnail_geometry_on_reload(true));
+    }
+
+    #[test]
+    fn crop_requires_an_exclusive_request_bound_to_the_calling_pin() {
+        let region = PixelRect {
+            x: 1,
+            y: 2,
+            width: 3,
+            height: 4,
+        };
+        assert!(matches!(
+            parse_pin_transform_request("pin-1", None, Some(region), Some("pin-1")),
+            Ok(PinTransformRequest::Crop(rect)) if rect == region
+        ));
+        for image_id in [None, Some("pin-2"), Some("editor")] {
+            assert!(parse_pin_transform_request("pin-1", None, Some(region), image_id).is_err());
+        }
+        assert!(parse_pin_transform_request("editor", None, Some(region), Some("editor")).is_err());
+        assert!(parse_pin_transform_request(
+            "pin-1",
+            Some(ImageTransform::Reset),
+            Some(region),
+            Some("pin-1")
+        )
+        .is_err());
+        assert!(parse_pin_transform_request("pin-1", None, None, Some("pin-1")).is_err());
+        assert!(matches!(
+            parse_pin_transform_request("pin-1", Some(ImageTransform::Reset), None, None),
+            Ok(PinTransformRequest::Appearance(ImageTransform::Reset))
+        ));
+    }
+
+    #[test]
+    fn appearance_response_keeps_its_wire_shape_and_crop_success_is_null() {
+        let response = PinTransformResponse {
+            appearance: ImageAppearance::default(),
+            layout: None,
+        };
+        assert_eq!(
+            serde_json::to_value(Some(&response)).unwrap(),
+            serde_json::to_value(&response).unwrap()
+        );
+        assert!(serde_json::to_value(None::<PinTransformResponse>)
+            .unwrap()
+            .is_null());
     }
 
     #[test]
@@ -2721,7 +2768,7 @@ fn zoom_pin_thumbnail(window: &WebviewWindow, enabled: bool) -> Result<f64, Stri
     let (zoom, thumbnail, swaps_axes) = {
         let pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
         let pin = pins.get(window.label()).ok_or("贴图已经关闭。")?;
-        if !pin.thumbnail_available() {
+        if !pin.ready_for_update() {
             return Err("贴图窗口不可用。".into());
         }
         (
@@ -2761,7 +2808,7 @@ fn zoom_pin_thumbnail(window: &WebviewWindow, enabled: bool) -> Result<f64, Stri
         }
         let mut pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
         let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
-        if !pin.thumbnail_available() {
+        if !pin.ready_for_update() {
             return Err("贴图窗口不可用。".into());
         }
         pin.zoom = next;
@@ -3253,21 +3300,80 @@ pub async fn restore_pins(window: WebviewWindow) -> Result<usize, String> {
         .map_err(|error| error.to_string())?
 }
 
+enum PinTransformRequest {
+    Appearance(ImageTransform),
+    Crop(PixelRect),
+}
+
+fn parse_pin_transform_request(
+    label: &str,
+    action: Option<ImageTransform>,
+    crop: Option<PixelRect>,
+    image_id: Option<&str>,
+) -> Result<PinTransformRequest, &'static str> {
+    if !label.starts_with("pin-") {
+        return Err("Pin window required");
+    }
+    match (action, crop) {
+        (Some(action), None) => Ok(PinTransformRequest::Appearance(action)),
+        (None, Some(region)) if image_id == Some(label) => Ok(PinTransformRequest::Crop(region)),
+        (None, Some(_)) => Err("裁剪贴图的图像身份无效。"),
+        _ => Err("请选择一种贴图操作。"),
+    }
+}
+
+fn check_crop_pin_available(window: &WebviewWindow) -> Result<(), String> {
+    if crate::lifecycle::is_quitting(window.app_handle())
+        || !window.is_visible().map_err(|error| error.to_string())?
+    {
+        return Err("贴图窗口不可用。".into());
+    }
+    let windows = window.state::<ImageWindows>();
+    let pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
+    let pin = pins.get(window.label()).ok_or("贴图已经关闭。")?;
+    if !pin.ready_for_update() || pin.click_through {
+        return Err("贴图窗口不可用。".into());
+    }
+    Ok(())
+}
+
+// The caller keeps the capture gate while reading and creating the new pin.
+fn crop_pin_region(window: &WebviewWindow, region: PixelRect) -> Result<(), String> {
+    check_crop_pin_available(window)?;
+    let app = window.app_handle();
+    let retained = retained_bytes(app)?;
+    let source = image_for(window)?;
+    let cropped = crop_captured_image(&source, region, retained)?;
+    drop(source);
+    // Native close requests may arrive while the image encoder is running.
+    check_crop_pin_available(window)?;
+    pin_imported(app, cropped)
+}
+
 #[tauri::command]
 pub async fn transform_pin(
     window: WebviewWindow,
-    action: ImageTransform,
-) -> Result<PinTransformResponse, String> {
+    action: Option<ImageTransform>,
+    crop: Option<PixelRect>,
+    image_id: Option<String>,
+) -> Result<Option<PinTransformResponse>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        if !window.label().starts_with("pin-") {
-            return Err("Pin window required".into());
-        }
+        let request =
+            parse_pin_transform_request(window.label(), action, crop, image_id.as_deref())?;
         let app = window.app_handle();
         let capture = window.state::<CaptureState>();
         let _gate = capture
             .gate
             .try_lock()
             .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
+        let action = match request {
+            PinTransformRequest::Appearance(action) => action,
+            PinTransformRequest::Crop(region) => {
+                capture.check_editor_scroll_idle()?;
+                crop_pin_region(&window, region)?;
+                return Ok(None);
+            }
+        };
         if crate::lifecycle::is_quitting(app)
             || !window.is_visible().map_err(|error| error.to_string())?
         {
@@ -3281,10 +3387,10 @@ pub async fn transform_pin(
         };
         let appearance = old.transformed(action);
         if old == appearance {
-            return Ok(PinTransformResponse {
+            return Ok(Some(PinTransformResponse {
                 appearance,
                 layout: None,
-            });
+            }));
         }
         let transformed = if appearance == ImageAppearance::default() {
             None
@@ -3372,7 +3478,7 @@ pub async fn transform_pin(
             pin.zoom = zoom;
             view
         });
-        Ok(PinTransformResponse { appearance, layout })
+        Ok(Some(PinTransformResponse { appearance, layout }))
     })
     .await
     .map_err(|error| error.to_string())?

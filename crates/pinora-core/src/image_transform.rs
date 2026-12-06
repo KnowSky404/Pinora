@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    capture::CapturedImage,
-    composition::pixels,
+    capture::{preview_budget, CapturedImage},
+    composition::{pixels, MAX_SESSION_BYTES},
+    geometry::PixelRect,
     output::{decode_captured_pixels_reserved, encode_preview},
 };
 
@@ -135,10 +136,52 @@ impl ImageAppearance {
     }
 }
 
+/// Copy a rectangle of an already-oriented image at its original pixel scale.
+/// `retained` includes the source PNG and other allocations held by the caller.
+pub fn crop_captured_image(
+    image: &CapturedImage,
+    region: PixelRect,
+    retained: u64,
+) -> Result<CapturedImage, String> {
+    if !region.fits(image.width, image.height) {
+        return Err("裁剪区域必须非空且完整位于贴图内。".into());
+    }
+    let crop_bytes = pixels(region.width, region.height)? * 4;
+    preview_budget(region.width, region.height, retained)?;
+    let original = decode_captured_pixels_reserved(
+        &image.png,
+        image.width,
+        image.height,
+        retained.saturating_add(crop_bytes),
+    )?;
+    let available = MAX_SESSION_BYTES
+        .checked_sub(retained)
+        .and_then(|bytes| bytes.checked_sub(original.capacity() as u64))
+        .filter(|&bytes| bytes >= crop_bytes)
+        .ok_or("Capture memory budget exceeded")?;
+    let mut cropped = Vec::new();
+    cropped
+        .try_reserve_exact(crop_bytes as usize)
+        .map_err(|_| "无法分配裁剪图像内存。")?;
+    if cropped.capacity() as u64 > available {
+        return Err("Capture memory budget exceeded".into());
+    }
+
+    let source_stride = image.width as usize * 4;
+    let crop_stride = region.width as usize * 4;
+    let first_pixel = region.y as usize * source_stride + region.x as usize * 4;
+    for row in 0..region.height as usize {
+        let start = first_pixel + row * source_stride;
+        cropped.extend_from_slice(&original[start..start + crop_stride]);
+    }
+    drop(original);
+    encode_preview(image.source, region.width, region.height, cropped, retained)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{capture::CaptureSource, composition::MAX_SESSION_BYTES};
+    use crate::capture::CaptureSource;
     use ImageTransform::*;
 
     #[test]
@@ -223,6 +266,128 @@ mod tests {
                 "orientation": { "quarterTurns": 0, "mirrored": false },
                 "colorFilters": { "grayscale": true, "inverted": true }
             })
+        );
+    }
+
+    #[test]
+    fn crop_preserves_exact_rgba_dimensions_and_source() {
+        let source: Vec<_> = (0..12)
+            .flat_map(|n| [n, 40 + n, 80 + n, n * 23 % 251])
+            .collect();
+        let mut source = source;
+        source[5 * 4 + 3] = 0;
+        let image = encode_preview(CaptureSource::Display(7), 4, 3, source.clone(), 0).unwrap();
+        let retained = image.png.capacity() as u64;
+        let region = PixelRect {
+            x: 1,
+            y: 1,
+            width: 3,
+            height: 2,
+        };
+        let cropped = crop_captured_image(&image, region, retained).unwrap();
+        assert!(matches!(cropped.source, CaptureSource::Display(7)));
+        assert_eq!([cropped.width, cropped.height], [3, 2]);
+        assert_eq!(
+            decode_captured_pixels_reserved(&cropped.png, 3, 2, 0).unwrap(),
+            [&source[5 * 4..8 * 4], &source[9 * 4..12 * 4]].concat()
+        );
+        let last = PixelRect {
+            x: 3,
+            y: 2,
+            width: 1,
+            height: 1,
+        };
+        let single = crop_captured_image(&image, last, retained).unwrap();
+        assert_eq!(
+            decode_captured_pixels_reserved(&single.png, 1, 1, 0).unwrap(),
+            &source[11 * 4..12 * 4]
+        );
+        assert_eq!(
+            decode_captured_pixels_reserved(&image.png, 4, 3, 0).unwrap(),
+            source
+        );
+    }
+
+    #[test]
+    fn crop_uses_already_rotated_flipped_and_filtered_pixels() {
+        let source: Vec<_> = [1, 2, 3, 4, 5, 6]
+            .into_iter()
+            .flat_map(|n| [n, 20 + n, 40 + n, if n == 5 { 0 } else { 128 }])
+            .collect();
+        let image = encode_preview(CaptureSource::Region, 3, 2, source, 0).unwrap();
+        let appearance = ImageAppearance::default()
+            .transformed(RotateClockwise)
+            .transformed(FlipHorizontal)
+            .transformed(ToggleInvert);
+        let oriented = appearance
+            .apply(&image, image.png.capacity() as u64)
+            .unwrap();
+        let region = PixelRect {
+            x: 1,
+            y: 1,
+            width: 1,
+            height: 2,
+        };
+        let cropped =
+            crop_captured_image(&oriented, region, oriented.png.capacity() as u64).unwrap();
+        assert_eq!([cropped.width, cropped.height], [1, 2]);
+        assert_eq!(
+            decode_captured_pixels_reserved(&cropped.png, 1, 2, 0).unwrap(),
+            [250, 230, 210, 0, 249, 229, 209, 128]
+        );
+    }
+
+    #[test]
+    fn crop_rejects_invalid_bounds_malformed_pixels_and_budget_overflow() {
+        let mut image = encode_preview(CaptureSource::Region, 2, 2, vec![9; 16], 0).unwrap();
+        let pixel = PixelRect {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+        };
+        for region in [
+            PixelRect { width: 0, ..pixel },
+            PixelRect { height: 0, ..pixel },
+            PixelRect { x: 2, ..pixel },
+            PixelRect {
+                y: 1,
+                height: 2,
+                ..pixel
+            },
+            PixelRect {
+                x: u32::MAX,
+                ..pixel
+            },
+            PixelRect {
+                height: u32::MAX,
+                y: 1,
+                ..pixel
+            },
+        ] {
+            assert_eq!(
+                crop_captured_image(&image, region, 0).err().unwrap(),
+                "裁剪区域必须非空且完整位于贴图内。"
+            );
+        }
+        image.width = 3;
+        assert!(crop_captured_image(&image, pixel, 0).is_err());
+        image.png.clear();
+        assert!(crop_captured_image(&image, pixel, 0).is_err());
+        image.width = 2048;
+        image.height = 2048;
+        let remaining = u64::from(image.width) * u64::from(image.height) * 8 + 8 * 1024 * 1024;
+        assert_eq!(
+            crop_captured_image(&image, pixel, MAX_SESSION_BYTES - remaining)
+                .err()
+                .unwrap(),
+            "Capture memory budget exceeded"
+        );
+        image.width = u32::MAX;
+        image.height = u32::MAX;
+        assert_eq!(
+            crop_captured_image(&image, pixel, 0).err().unwrap(),
+            "Image is empty or exceeds 64 megapixels"
         );
     }
 }
