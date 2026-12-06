@@ -49,6 +49,8 @@ const DEFAULT_EXPORT_BACKGROUND_COLOR = "#ffffff";
 const DEFAULT_PIN_THUMBNAIL_SIZE = 160;
 const MIN_PIN_THUMBNAIL_SIZE = 32;
 const MAX_PIN_THUMBNAIL_SIZE = 1024;
+const DEFAULT_RECOVERABLE_CLOSED_PINS = 1;
+const MAX_RECOVERABLE_CLOSED_PINS = 10;
 const magnifierVisibilityOptions = [
   ["manual", "手动打开"],
   ["automatic", "自动显示"],
@@ -65,12 +67,17 @@ const magnifierUsageTipsOptions = [
 ] as const;
 type SettingsDraft = Omit<
   EditableSettings,
-  "outputCornerRadius" | "outputBorder" | "outputShadow" | "pinThumbnailSize"
+  | "outputCornerRadius"
+  | "outputBorder"
+  | "outputShadow"
+  | "pinThumbnailSize"
+  | "recoverableClosedPins"
 > & {
   outputCornerRadius?: number | "";
   outputBorder?: { width: number | ""; color: string };
   outputShadow?: { width: number | ""; color: string; opacity: number | "" };
   pinThumbnailSize?: number | "";
+  recoverableClosedPins?: number | "";
 };
 
 function validWholeNumber(
@@ -258,6 +265,12 @@ export function App() {
   const validPinThumbnailSize =
     validWholeNumber(pinThumbnailSize, MAX_PIN_THUMBNAIL_SIZE) &&
     pinThumbnailSize >= MIN_PIN_THUMBNAIL_SIZE;
+  const recoverableClosedPins =
+    settingsDraft?.recoverableClosedPins ?? DEFAULT_RECOVERABLE_CLOSED_PINS;
+  const validRecoverableClosedPins = validWholeNumber(
+    recoverableClosedPins,
+    MAX_RECOVERABLE_CLOSED_PINS,
+  );
   const jpegQuality = settingsDraft?.jpegQuality ?? DEFAULT_JPEG_QUALITY;
   const cornerRadius = settingsDraft?.outputCornerRadius ?? 0;
   const validCornerRadius = validWholeNumber(
@@ -460,6 +473,8 @@ export function App() {
         else if (field === "outputShadow") value = DEFAULT_OUTPUT_SHADOW;
         else if (field === "pinThumbnailSize")
           value = DEFAULT_PIN_THUMBNAIL_SIZE;
+        else if (field === "recoverableClosedPins")
+          value = DEFAULT_RECOVERABLE_CLOSED_PINS;
         else if (field === "pasteFilePathsAsText") value = true;
         else if (field === "pickerLowercaseHex") value = false;
         else if (field === "magnifierPreferences")
@@ -1868,6 +1883,44 @@ export function App() {
                       逻辑像素。保存后在下次缩略时生效。
                     </p>
                     <div className="setting-row">
+                      <label>
+                        可恢复的关闭贴图数量
+                        <input
+                          id="recoverable-closed-pins"
+                          type="number"
+                          min={0}
+                          max={MAX_RECOVERABLE_CLOSED_PINS}
+                          step={1}
+                          aria-describedby="recoverable-closed-pins-hint"
+                          aria-invalid={!validRecoverableClosedPins}
+                          value={recoverableClosedPins}
+                          disabled={busy}
+                          onChange={(event) => {
+                            const count = event.currentTarget.valueAsNumber;
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              recoverableClosedPins: Number.isFinite(count)
+                                ? count
+                                : "",
+                            });
+                          }}
+                        />
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复可恢复的关闭贴图数量默认设置"
+                        title="恢复可恢复的关闭贴图数量默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["recoverableClosedPins"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <p className="hint" id="recoverable-closed-pins-hint">
+                      默认保留 {DEFAULT_RECOVERABLE_CLOSED_PINS} 张。设为 0
+                      会关闭恢复功能。降低上限并保存时，会从最早关闭的贴图开始移除超出上限的记录。
+                    </p>
+                    <div className="setting-row">
                       <label className="toggle">
                         <input
                           id="paste-file-paths-as-text"
@@ -1930,6 +1983,8 @@ export function App() {
                             "请选择有效的导出背景颜色。",
                           !validPinThumbnailSize &&
                             `贴图缩略尺寸须为 ${MIN_PIN_THUMBNAIL_SIZE} 到 ${MAX_PIN_THUMBNAIL_SIZE} 的整数逻辑像素。`,
+                          !validRecoverableClosedPins &&
+                            `可恢复的关闭贴图数量须为 0 到 ${MAX_RECOVERABLE_CLOSED_PINS} 的整数。`,
                         ].find(Boolean);
                         if (invalidOutput) {
                           setPage("output");
@@ -1941,6 +1996,7 @@ export function App() {
                           outputBorder: borderDraft,
                           outputShadow: shadowDraft,
                           pinThumbnailSize: thumbnailSizeDraft,
+                          recoverableClosedPins: recoverableClosedPinsDraft,
                           ...otherSettings
                         } = settingsDraft;
                         const requested: EditableSettings = {
@@ -1963,6 +2019,11 @@ export function App() {
                           }),
                           ...(thumbnailSizeDraft !== undefined && {
                             pinThumbnailSize: Number(pinThumbnailSize),
+                          }),
+                          ...(recoverableClosedPinsDraft !== undefined && {
+                            recoverableClosedPins: Number(
+                              recoverableClosedPins,
+                            ),
                           }),
                         };
                         const sequence = ++settingsSequence.current;
@@ -2021,6 +2082,7 @@ export function App() {
                               "pinBorder",
                               "pinBackground",
                               "pinThumbnailSize",
+                              "recoverableClosedPins",
                               "pasteFilePathsAsText",
                             ],
                       )

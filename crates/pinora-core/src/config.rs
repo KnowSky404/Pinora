@@ -27,6 +27,8 @@ pub const DEFAULT_RECENT_LIMIT: u16 = 10;
 pub const DEFAULT_PIN_THUMBNAIL_SIZE: u16 = 160;
 pub const MIN_PIN_THUMBNAIL_SIZE: u16 = 32;
 pub const MAX_PIN_THUMBNAIL_SIZE: u16 = 1024;
+pub const DEFAULT_RECOVERABLE_CLOSED_PINS: u8 = 1;
+pub const MAX_RECOVERABLE_CLOSED_PINS: u8 = 10;
 
 fn valid_directory_path(path: &Path) -> bool {
     path.is_absolute() && path.to_str().is_some_and(|value| !value.contains('\0'))
@@ -46,6 +48,14 @@ fn default_pin_thumbnail_size() -> u16 {
 
 fn is_default_pin_thumbnail_size(size: &u16) -> bool {
     *size == DEFAULT_PIN_THUMBNAIL_SIZE
+}
+
+fn default_recoverable_closed_pins() -> u8 {
+    DEFAULT_RECOVERABLE_CLOSED_PINS
+}
+
+fn is_default_recoverable_closed_pins(count: &u8) -> bool {
+    *count == DEFAULT_RECOVERABLE_CLOSED_PINS
 }
 
 fn enabled() -> bool {
@@ -247,6 +257,11 @@ pub struct Settings {
         skip_serializing_if = "is_default_pin_thumbnail_size"
     )]
     pub pin_thumbnail_size: u16,
+    #[serde(
+        default = "default_recoverable_closed_pins",
+        skip_serializing_if = "is_default_recoverable_closed_pins"
+    )]
+    pub recoverable_closed_pins: u8,
     #[serde(default = "enabled", skip_serializing_if = "crate::is_true")]
     pub paste_file_paths_as_text: bool,
     #[serde(default = "recent_limit")]
@@ -284,6 +299,7 @@ impl Default for Settings {
             pin_border: PinBorder::default(),
             pin_background: PinBackground::default(),
             pin_thumbnail_size: DEFAULT_PIN_THUMBNAIL_SIZE,
+            recoverable_closed_pins: DEFAULT_RECOVERABLE_CLOSED_PINS,
             paste_file_paths_as_text: true,
             recent_limit: DEFAULT_RECENT_LIMIT,
             recent_directory: None,
@@ -338,6 +354,9 @@ impl Settings {
         }
         if !(MIN_PIN_THUMBNAIL_SIZE..=MAX_PIN_THUMBNAIL_SIZE).contains(&self.pin_thumbnail_size) {
             return Err("贴图缩略图的最长边必须为 32 到 1024 个逻辑像素。");
+        }
+        if self.recoverable_closed_pins > MAX_RECOVERABLE_CLOSED_PINS {
+            return Err("可恢复的已关闭贴图数必须为 0 到 10。");
         }
         if !(1..=100).contains(&self.recent_limit) {
             return Err("Recent image limit must be between 1 and 100");
@@ -1995,6 +2014,72 @@ mod tests {
             serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(persisted, legacy_json);
         assert_eq!(SettingsStore::load_existing(path).unwrap().1, legacy);
+    }
+
+    #[test]
+    fn recoverable_closed_pins_loads_legacy_settings_persists_limits_and_omits_default() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let legacy = Settings {
+            pin_thumbnail_size: 240,
+            ..Settings::default()
+        };
+        let legacy_json = serde_json::to_value(&legacy).unwrap();
+        assert!(legacy_json.get("recoverableClosedPins").is_none());
+        fs::write(&path, serde_json::to_vec(&legacy_json).unwrap()).unwrap();
+        let (mut store, mut settings) = SettingsStore::load_existing(path.clone()).unwrap();
+        assert_eq!(settings.recoverable_closed_pins, 1);
+
+        for count in [0, MAX_RECOVERABLE_CLOSED_PINS] {
+            settings.recoverable_closed_pins = count;
+            store.save(&settings).unwrap();
+            let saved: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(saved["recoverableClosedPins"], count);
+            assert_eq!(
+                SettingsStore::load_existing(path.clone()).unwrap().1,
+                settings
+            );
+        }
+
+        settings.recoverable_closed_pins = DEFAULT_RECOVERABLE_CLOSED_PINS;
+        store.save(&settings).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved, legacy_json);
+        assert_eq!(SettingsStore::load_existing(path).unwrap().1, legacy);
+    }
+
+    #[test]
+    fn invalid_recoverable_closed_pins_never_rewrites_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let mut settings = Settings {
+            recoverable_closed_pins: 0,
+            ..Settings::default()
+        };
+        let (mut store, _) = SettingsStore::load(path.clone()).unwrap();
+        store.save(&settings).unwrap();
+        let saved = fs::read(&path).unwrap();
+
+        settings.recoverable_closed_pins = MAX_RECOVERABLE_CLOSED_PINS + 1;
+        assert!(store.save(&settings).is_err());
+        assert_eq!(fs::read(&path).unwrap(), saved);
+
+        let mut fixture: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        for invalid in [
+            serde_json::json!(MAX_RECOVERABLE_CLOSED_PINS + 1),
+            serde_json::json!(-1),
+            serde_json::json!(1.5),
+            serde_json::json!(256),
+            serde_json::json!("1"),
+            serde_json::Value::Null,
+        ] {
+            fixture["recoverableClosedPins"] = invalid;
+            let bytes = serde_json::to_vec(&fixture).unwrap();
+            fs::write(&path, &bytes).unwrap();
+            assert!(SettingsStore::load_existing(path.clone()).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
     }
 
     #[test]

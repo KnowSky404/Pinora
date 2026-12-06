@@ -2561,6 +2561,106 @@ it("saves the pin thumbnail size in logical pixels and restores its default", as
   expect(saved.pinThumbnailSize).toBe(160);
 });
 
+it("validates, reloads and restores the recoverable closed pin limit", async () => {
+  const legacy: EditableSettings = {
+    shortcutEnabled: true,
+    shortcut: "F1",
+    pinShortcutEnabled: true,
+    pinShortcut: "F2",
+    defaultFormat: "png",
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    stepAutoText: true,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#ffffff",
+    pinBorder: { ...defaultPinBorder, lineStyle: "solid" },
+    annotationDefaultMenu: "shape",
+  };
+  let saved = legacy;
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { requested: EditableSettings }) => {
+      if (command === "save_settings" && args) saved = args.requested;
+      if (
+        ["get_settings", "save_settings", "reload_settings"].includes(command)
+      )
+        return {
+          settings: saved,
+          defaults: legacy,
+          configError: null,
+          initializing: false,
+          canReloadConfig: true,
+        };
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("截图与输出").click());
+  const limit = container.querySelector<HTMLInputElement>(
+    "#recoverable-closed-pins",
+  )!;
+  const choose = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(limit, value);
+      limit.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const save = () => act(async () => button("保存设置").click());
+  expect(limit.labels?.[0].textContent).toBe("可恢复的关闭贴图数量");
+  expect([limit.value, limit.min, limit.max, limit.step]).toEqual([
+    "1",
+    "0",
+    "10",
+    "1",
+  ]);
+  const hint = container.querySelector(
+    `#${limit.getAttribute("aria-describedby")}`,
+  )?.textContent;
+  expect(hint).toContain("设为 0 会关闭恢复功能");
+  expect(hint).toContain("最早关闭的贴图");
+  await save();
+  expect(saved).not.toHaveProperty("recoverableClosedPins");
+
+  desktop.invoke.mockClear();
+  for (const invalid of ["", "-1", "1.5", "11"]) {
+    await choose(invalid);
+    await save();
+    expect(limit.value).toBe(invalid);
+    expect(limit.getAttribute("aria-invalid")).toBe("true");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "0 到 10 的整数",
+    );
+  }
+  expect(desktop.invoke).not.toHaveBeenCalledWith(
+    "save_settings",
+    expect.anything(),
+  );
+
+  for (const count of [0, 10]) {
+    await choose(String(count));
+    expect(limit.getAttribute("aria-invalid")).toBe("false");
+    await save();
+    expect(desktop.invoke).toHaveBeenLastCalledWith("save_settings", {
+      requested: { ...legacy, recoverableClosedPins: count },
+    });
+    expect(limit.value).toBe(String(count));
+  }
+  await choose("3");
+  await act(async () => button("修复文件后重新读取设置").click());
+  expect(limit.value).toBe("10");
+  await act(async () => button("恢复可恢复的关闭贴图数量默认设置").click());
+  expect(limit.value).toBe("1");
+  expect(saved.recoverableClosedPins).toBe(10);
+  await save();
+  expect(saved.recoverableClosedPins).toBe(1);
+
+  await choose("6");
+  await act(async () => button("恢复本页默认设置").click());
+  expect(limit.value).toBe("1");
+  await save();
+  expect(saved.recoverableClosedPins).toBe(1);
+});
+
 it("saves, reloads and resets the default background for new pins", async () => {
   const initial: EditableSettings = {
     shortcutEnabled: true,
