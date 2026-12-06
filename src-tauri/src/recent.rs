@@ -1,4 +1,6 @@
 use std::{
+    cmp::Reverse,
+    collections::HashMap,
     io::Cursor,
     path::PathBuf,
     sync::{
@@ -11,12 +13,12 @@ use std::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use image::ImageFormat;
 use pinora_core::{
-    capture::CapturedImage,
-    composition::MAX_SESSION_BYTES,
+    capture::{same_display_layout, CapturedImage, Display},
+    composition::{desktop_bounds, MAX_SESSION_BYTES},
     config::DEFAULT_RECENT_LIMIT,
     output::{decode_captured_pixels, encode_whiteboard},
-    recent::{RecentEntry, RecentStore, RecentTicket},
-    selection::CaptureAction,
+    recent::{RecentEntry, RecentSource, RecentStore, RecentTicket},
+    selection::{CaptureAction, Rect},
 };
 use serde::Serialize;
 use tauri::{App, AppHandle, Emitter, Manager, WebviewWindow};
@@ -30,23 +32,74 @@ enum ArchiveStatus {
     Failed(Option<RecentTicket>, String),
 }
 
+#[derive(Debug)]
+pub(crate) struct RegionReplayMetadata {
+    pub(crate) bounds: Rect,
+    pub(crate) revision: u64,
+    pub(crate) session_token: u64,
+    pub(crate) displays: Vec<Display>,
+}
+
+impl RegionReplayMetadata {
+    fn has_valid_bounds(&self) -> bool {
+        let Ok([left, top, right, bottom]) = desktop_bounds(&self.displays) else {
+            return false;
+        };
+        let Rect {
+            x,
+            y,
+            width,
+            height,
+        } = self.bounds;
+        width != 0
+            && height != 0
+            && x >= left
+            && y >= top
+            && x.checked_add(i64::from(width))
+                .is_some_and(|end| end <= right)
+            && y.checked_add(i64::from(height))
+                .is_some_and(|end| end <= bottom)
+    }
+}
+
+struct ReplayEntry {
+    entry: RecentEntry,
+    metadata: Arc<RegionReplayMetadata>,
+}
+
+#[derive(Clone)]
+pub(crate) struct ArchivedReplay {
+    pub(crate) bounds: Rect,
+    pub(crate) revision: u64,
+    receipt: ArchiveReceipt,
+}
+
 struct Current {
     image: Weak<CapturedImage>,
     captured_at_ms: u64,
     status: ArchiveStatus,
+    replay: Option<Arc<RegionReplayMetadata>>,
 }
 
 #[derive(Default)]
 struct View {
     entries: Vec<RecentEntry>,
     directory: PathBuf,
+    replays: HashMap<String, ReplayEntry>,
     warning: Option<String>,
     current: Option<Current>,
     pending: Option<Arc<CapturedImage>>,
 }
 
 impl View {
-    fn replace_entries(&mut self, entries: Vec<RecentEntry>) {
+    fn replace_entries(&mut self, directory: PathBuf, entries: Vec<RecentEntry>) {
+        if self.directory == directory {
+            self.replays
+                .retain(|_, replay| entries.contains(&replay.entry));
+        } else {
+            self.replays.clear();
+        }
+        self.directory = directory;
         self.entries = entries;
         if let Some(current) = self.current.as_mut().filter(|current| {
             matches!(&current.status, ArchiveStatus::Ready(id)
@@ -55,6 +108,49 @@ impl View {
             current.status =
                 ArchiveStatus::Failed(None, "上一张截图的暂存条目已移除，可重新暂存。".into());
         }
+    }
+
+    fn remember_replay(&mut self, entry: RecentEntry, metadata: Arc<RegionReplayMetadata>) {
+        if entry.source == RecentSource::Region
+            && self.entries.contains(&entry)
+            && metadata.revision != 0
+            && metadata.has_valid_bounds()
+        {
+            self.replays
+                .insert(entry.id.clone(), ReplayEntry { entry, metadata });
+        }
+    }
+
+    fn replay_regions(&self, displays: &[Display], session_token: u64) -> Vec<ArchivedReplay> {
+        let mut replays: Vec<_> = self
+            .entries
+            .iter()
+            .filter_map(|entry| {
+                let replay = self.replays.get(&entry.id)?;
+                let metadata = &replay.metadata;
+                (metadata.session_token == session_token
+                    && same_display_layout(&metadata.displays, displays))
+                .then(|| ArchivedReplay {
+                    bounds: metadata.bounds,
+                    revision: metadata.revision,
+                    receipt: ArchiveReceipt {
+                        id: entry.id.clone(),
+                        directory: self.directory.clone(),
+                    },
+                })
+            })
+            .collect();
+        replays.sort_by_key(|item| Reverse(item.revision));
+        replays
+    }
+
+    fn replay_entry(&self, item: &ArchivedReplay) -> Option<&RecentEntry> {
+        let replay = self.replays.get(&item.receipt.id)?;
+        (self.directory == item.receipt.directory
+            && replay.metadata.revision == item.revision
+            && replay.metadata.bounds == item.bounds
+            && self.entries.contains(&replay.entry))
+        .then_some(&replay.entry)
     }
 }
 
@@ -352,8 +448,7 @@ pub fn setup(app: &App) {
         let directory = store.directory().to_path_buf();
         *state.store.lock().map_err(|_| "近期图片存储不可用。")? = Some(store);
         let mut view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
-        view.directory = directory;
-        view.replace_entries(entries);
+        view.replace_entries(directory, entries);
         view.warning = warning;
         Ok::<_, String>(())
     })();
@@ -384,8 +479,7 @@ pub fn settings_recovered(app: &AppHandle) {
         let directory = store.directory().to_path_buf();
         *guard = Some(store);
         let mut view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
-        view.directory = directory;
-        view.replace_entries(entries);
+        view.replace_entries(directory, entries);
         view.warning = warning;
         Ok::<(), String>(())
     })();
@@ -496,21 +590,37 @@ fn now_ms() -> u64 {
         .min(u64::MAX as u128) as u64
 }
 
-type Scheduled = (Option<RecentTicket>, Option<RecentTicket>, u64);
+enum ArchiveRequest {
+    Capture(Option<RegionReplayMetadata>),
+    Retry,
+}
+
+#[derive(Debug)]
+struct Scheduled {
+    ticket: Option<RecentTicket>,
+    old_ticket: Option<RecentTicket>,
+    captured_at_ms: u64,
+    replay: Option<Arc<RegionReplayMetadata>>,
+}
 
 fn schedule(
     view: &mut View,
     image: &Arc<CapturedImage>,
-    retry: bool,
+    request: ArchiveRequest,
 ) -> Result<Scheduled, (String, Option<RecentTicket>)> {
     let previous = view.current.take();
-    let (ticket, old_ticket, captured_at_ms) = if retry {
-        match previous {
+    let scheduled = match request {
+        ArchiveRequest::Retry => match previous {
             Some(mut current) if same(&current, image) => {
                 match std::mem::replace(&mut current.status, ArchiveStatus::Pending) {
-                    ArchiveStatus::Failed(ticket, _) => (ticket, None, current.captured_at_ms),
-                    other => {
-                        current.status = other;
+                    ArchiveStatus::Failed(ticket, _) => Scheduled {
+                        ticket,
+                        old_ticket: None,
+                        captured_at_ms: current.captured_at_ms,
+                        replay: current.replay,
+                    },
+                    status => {
+                        current.status = status;
                         view.current = Some(current);
                         return Err(("当前截图无需重试暂存。".into(), None));
                     }
@@ -520,39 +630,48 @@ fn schedule(
                 view.current = other;
                 return Err(("当前截图已变化，请重试。".into(), None));
             }
-        }
-    } else {
-        let old = previous.and_then(|current| match current.status {
-            ArchiveStatus::Failed(ticket, _) => ticket,
-            _ => None,
-        });
-        (None, old, now_ms())
+        },
+        ArchiveRequest::Capture(replay) => Scheduled {
+            ticket: None,
+            old_ticket: previous.and_then(|current| match current.status {
+                ArchiveStatus::Failed(ticket, _) => ticket,
+                _ => None,
+            }),
+            captured_at_ms: now_ms(),
+            replay: replay.map(Arc::new),
+        },
     };
     if view.pending.is_some() {
         let error = "上一张截图仍在暂存，请稍后重试。".to_string();
         view.current = Some(Current {
             image: Arc::downgrade(image),
-            captured_at_ms,
-            status: ArchiveStatus::Failed(ticket, error.clone()),
+            captured_at_ms: scheduled.captured_at_ms,
+            status: ArchiveStatus::Failed(scheduled.ticket, error.clone()),
+            replay: scheduled.replay,
         });
-        return Err((error, old_ticket));
+        return Err((error, scheduled.old_ticket));
     }
     view.pending = Some(image.clone());
     view.current = Some(Current {
         image: Arc::downgrade(image),
-        captured_at_ms,
+        captured_at_ms: scheduled.captured_at_ms,
         status: ArchiveStatus::Pending,
+        replay: scheduled.replay.clone(),
     });
-    Ok((ticket, old_ticket, captured_at_ms))
+    Ok(scheduled)
 }
 
-fn start(app: &AppHandle, image: Arc<CapturedImage>, retry: bool) -> Result<(), String> {
+fn start(
+    app: &AppHandle,
+    image: Arc<CapturedImage>,
+    request: ArchiveRequest,
+) -> Result<(), String> {
     let state = app.state::<RecentState>();
     let result = {
         let mut view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
-        schedule(&mut view, &image, retry)
+        schedule(&mut view, &image, request)
     };
-    let (ticket, old_ticket, captured_at_ms) = match result {
+    let scheduled = match result {
         Ok(scheduled) => scheduled,
         Err((error, old_ticket)) => {
             if let Some(old) = old_ticket {
@@ -564,16 +683,19 @@ fn start(app: &AppHandle, image: Arc<CapturedImage>, retry: bool) -> Result<(), 
     };
     changed(app);
     let app = app.clone();
-    std::thread::spawn(move || archive(app, image, ticket, old_ticket, captured_at_ms));
+    std::thread::spawn(move || archive(app, image, scheduled));
     Ok(())
 }
 
 fn archive(
     app: AppHandle,
     image: Arc<CapturedImage>,
-    mut ticket: Option<RecentTicket>,
-    old_ticket: Option<RecentTicket>,
-    captured_at_ms: u64,
+    Scheduled {
+        mut ticket,
+        old_ticket,
+        captured_at_ms,
+        replay,
+    }: Scheduled,
 ) {
     let state = app.state::<RecentState>();
     let mut warning = None;
@@ -610,7 +732,7 @@ fn archive(
         )?;
         warning = combine(warning.take(), result.warning);
         let entries = store.list()?;
-        Ok::<_, String>((entries, store.directory().to_path_buf(), result.entry.id))
+        Ok::<_, String>((entries, store.directory().to_path_buf(), result.entry))
     })();
 
     let mut stale_ticket = None;
@@ -620,14 +742,17 @@ fn archive(
             .as_ref()
             .is_some_and(|current| same(current, &image));
         match result {
-            Ok((entries, directory, id)) => {
-                view.replace_entries(entries);
-                view.directory = directory;
+            Ok((entries, directory, entry)) => {
+                view.replace_entries(directory, entries);
                 view.warning = warning;
                 if is_current {
                     if let Some(current) = &mut view.current {
-                        current.status = ArchiveStatus::Ready(id);
+                        current.status = ArchiveStatus::Ready(entry.id.clone());
+                        current.replay = None;
                     }
+                }
+                if let Some(replay) = replay {
+                    view.remember_replay(entry, replay);
                 }
             }
             Err(error) => {
@@ -672,7 +797,17 @@ fn archive(
 }
 
 pub fn captured(app: &AppHandle, image: Arc<CapturedImage>) {
-    if start(app, image, false).is_err() {
+    if start(app, image, ArchiveRequest::Capture(None)).is_err() {
+        crate::diagnostics::record("recent.archive.failed");
+    }
+}
+
+pub(crate) fn captured_region(
+    app: &AppHandle,
+    image: Arc<CapturedImage>,
+    metadata: RegionReplayMetadata,
+) {
+    if start(app, image, ArchiveRequest::Capture(Some(metadata))).is_err() {
         crate::diagnostics::record("recent.archive.failed");
     }
 }
@@ -681,6 +816,59 @@ pub fn captured(app: &AppHandle, image: Arc<CapturedImage>) {
 pub(crate) struct ArchiveReceipt {
     id: String,
     directory: PathBuf,
+}
+
+pub(crate) fn replay_regions(
+    app: &AppHandle,
+    displays: &[Display],
+    session_token: u64,
+) -> Vec<ArchivedReplay> {
+    app.state::<RecentState>()
+        .view
+        .lock()
+        .map(|view| view.replay_regions(displays, session_token))
+        .unwrap_or_default()
+}
+
+pub(crate) fn replay_available(app: &AppHandle, item: &ArchivedReplay) -> bool {
+    app.state::<RecentState>()
+        .view
+        .lock()
+        .is_ok_and(|view| view.replay_entry(item).is_some())
+}
+
+// The capture gate and transition are already held by the selection worker.
+pub(crate) fn load_replay(
+    app: &AppHandle,
+    item: &ArchivedReplay,
+    retained: u64,
+) -> Result<CapturedImage, String> {
+    let state = app.state::<RecentState>();
+    let store = state.store.lock().map_err(|_| "近期图片存储不可用。")?;
+    let store = store.as_ref().ok_or("近期图片存储不可用。")?;
+    let entry = state
+        .view
+        .lock()
+        .map_err(|_| "近期图片状态不可用。")?
+        .replay_entry(item)
+        .cloned()
+        .ok_or("该截图已不可回放。")?;
+    load_replay_entry(store, item, &entry, retained)
+}
+
+fn load_replay_entry(
+    store: &RecentStore,
+    item: &ArchivedReplay,
+    entry: &RecentEntry,
+    retained: u64,
+) -> Result<CapturedImage, String> {
+    if store.directory() != item.receipt.directory.as_path() || entry.id != item.receipt.id {
+        return Err("近期图片目录或截图身份已变化。".into());
+    }
+    if !store.list()?.contains(entry) {
+        return Err("该截图已不可回放。".into());
+    }
+    store.load_reserved(&entry.id, retained)
 }
 
 pub fn wait_for_archive(
@@ -755,6 +943,7 @@ pub fn verify_archived_image(
         }
         let mut view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
         if &view.directory == directory {
+            view.replays.remove(id);
             if let Some(current) = view
                 .current
                 .as_mut()
@@ -958,7 +1147,7 @@ pub async fn recent_retry(app: AppHandle, window: WebviewWindow) -> Result<Recen
             .map_err(|_| "Preview state unavailable")?
             .clone()
             .ok_or("当前没有截图。")?;
-        start(&app, image, true)?;
+        start(&app, image, ArchiveRequest::Retry)?;
         snapshot(&app)
     })
     .await
@@ -1211,6 +1400,7 @@ pub async fn recent_open(app: AppHandle, window: WebviewWindow, id: String) -> R
                 image: Arc::downgrade(&image),
                 captured_at_ms: entry.captured_at_ms,
                 status,
+                replay: None,
             })
             .and_then(|current| match current.status {
                 ArchiveStatus::Failed(ticket, _) => ticket,
@@ -1287,7 +1477,7 @@ pub async fn recent_remove(
         }
         let warning = store.remove(id.as_deref())?;
         let mut view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
-        view.replace_entries(store.list()?);
+        view.replace_entries(store.directory().to_path_buf(), store.list()?);
         view.warning = combine(view.warning.take(), warning);
         drop(view);
         drop(guard);
@@ -1340,7 +1530,7 @@ pub async fn recent_set_limit(
             Ok(())
         })?;
         let mut view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
-        view.replace_entries(store.list()?);
+        view.replace_entries(store.directory().to_path_buf(), store.list()?);
         view.warning = combine(setting_warning, warning);
         drop(view);
         drop(guard);
@@ -1395,8 +1585,7 @@ pub async fn recent_choose_directory(
             Ok(())
         })?;
         let mut view = state.view.lock().map_err(|_| "近期图片状态不可用。")?;
-        view.directory = store.directory().to_path_buf();
-        view.replace_entries(store.list()?);
+        view.replace_entries(store.directory().to_path_buf(), store.list()?);
         view.warning = combine(setting_warning, warning);
         drop(view);
         drop(guard);
@@ -1433,12 +1622,16 @@ pub async fn open_recent_directory(app: AppHandle, window: WebviewWindow) -> Res
 #[cfg(test)]
 mod tests {
     use super::{
-        authorize_revision, check_locked, schedule, ArchiveStatus, Current, ImageBudget,
-        RecentState, View, MAX_THUMBNAIL_REQUESTS,
+        authorize_revision, check_locked, load_replay_entry, schedule, ArchiveRequest,
+        ArchiveStatus, Current, ImageBudget, RecentState, RegionReplayMetadata, View,
+        MAX_THUMBNAIL_REQUESTS,
     };
     use pinora_core::{
-        capture::{CaptureSource, CapturedImage},
-        recent::RecentTicket,
+        capture::{CaptureSource, CapturedImage, CoordinateSpace, Display},
+        composition::MAX_SESSION_BYTES,
+        output::encode_preview_png,
+        recent::{RecentEntry, RecentStore, RecentTicket},
+        selection::Rect,
     };
     use std::sync::{atomic::Ordering, Arc, Mutex};
     use std::time::{Duration, Instant};
@@ -1452,6 +1645,175 @@ mod tests {
         })
     }
 
+    fn replay_metadata(revision: u64, session_token: u64) -> RegionReplayMetadata {
+        RegionReplayMetadata {
+            bounds: Rect {
+                x: -1,
+                y: 2,
+                width: 2,
+                height: 2,
+            },
+            revision,
+            session_token,
+            displays: vec![Display {
+                id: 1,
+                name: "test".into(),
+                x: -100,
+                y: 0,
+                width: 200,
+                height: 200,
+                scale_factor: 2.0,
+                rotation: 0.0,
+                primary: true,
+                coordinate_space: CoordinateSpace::LogicalPoints,
+            }],
+        }
+    }
+
+    fn archive_replay_fixture(
+        store: &mut RecentStore,
+        view: &mut View,
+        image: &CapturedImage,
+        limit: u16,
+        replay: Option<RegionReplayMetadata>,
+    ) -> RecentEntry {
+        let ticket = store.reserve().unwrap();
+        let entry = store
+            .insert(&ticket, ticket.sequence, image, limit)
+            .unwrap()
+            .entry;
+        view.replace_entries(store.directory().to_path_buf(), store.list().unwrap());
+        if let Some(replay) = replay {
+            view.remember_replay(entry.clone(), Arc::new(replay));
+        }
+        entry
+    }
+
+    fn region_pixels() -> CapturedImage {
+        CapturedImage {
+            source: CaptureSource::Region,
+            width: 4,
+            height: 4,
+            png: encode_preview_png(&[10, 20, 30, 255].repeat(16), 4, 4, 0).unwrap(),
+        }
+    }
+
+    #[test]
+    fn archive_replays_are_scope_and_layout_bound_and_newest_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store =
+            RecentStore::open(dir.path().join("recent"), dir.path().join("recent.lock")).unwrap();
+        let mut view = View::default();
+        let mut image = region_pixels();
+        let first = replay_metadata(3, 7);
+        let displays = first.displays.clone();
+        archive_replay_fixture(&mut store, &mut view, &image, 10, Some(first));
+        archive_replay_fixture(&mut store, &mut view, &image, 10, None);
+        archive_replay_fixture(
+            &mut store,
+            &mut view,
+            &image,
+            10,
+            Some(replay_metadata(1, 7)),
+        );
+        archive_replay_fixture(
+            &mut store,
+            &mut view,
+            &image,
+            10,
+            Some(replay_metadata(4, 8)),
+        );
+        let mut invalid = replay_metadata(5, 7);
+        invalid.bounds.x = i64::MAX;
+        archive_replay_fixture(&mut store, &mut view, &image, 10, Some(invalid));
+        image.source = CaptureSource::Desktop;
+        archive_replay_fixture(
+            &mut store,
+            &mut view,
+            &image,
+            10,
+            Some(replay_metadata(6, 7)),
+        );
+
+        let replays = view.replay_regions(&displays, 7);
+        assert_eq!(
+            replays
+                .iter()
+                .map(|entry| entry.revision)
+                .collect::<Vec<_>>(),
+            [3, 1]
+        );
+        assert_eq!(view.replay_regions(&displays, 8)[0].revision, 4);
+        assert!(view.replay_regions(&displays, 9).is_empty());
+        let mut changed = displays.clone();
+        changed[0].scale_factor = 1.0;
+        assert!(view.replay_regions(&changed, 7).is_empty());
+        assert!(view.replay_regions(&[], 7).is_empty());
+        assert_eq!(replays[0].bounds, replay_metadata(3, 7).bounds);
+        assert!(view.replay_entry(&replays[0]).is_some());
+        let mut stale = replays[0].clone();
+        stale.revision = 2;
+        assert!(view.replay_entry(&stale).is_none());
+
+        let old_directory = store.directory().to_path_buf();
+        let entries = store.list().unwrap();
+        let target = dir.path().join("migrated");
+        assert!(store
+            .migrate(target.clone(), |_| Err("settings changed".into()))
+            .is_err());
+        view.replace_entries(store.directory().to_path_buf(), store.list().unwrap());
+        assert!(view.replay_entry(&replays[0]).is_some());
+        store.migrate(target, |_| Ok(())).unwrap();
+        assert_ne!(store.directory(), old_directory.as_path());
+        assert_eq!(store.list().unwrap(), entries);
+        view.replace_entries(store.directory().to_path_buf(), store.list().unwrap());
+        assert!(view.replay_regions(&displays, 7).is_empty());
+        assert!(view.replay_entry(&replays[0]).is_none());
+    }
+
+    #[test]
+    fn archive_replay_load_checks_budget_digest_and_current_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store =
+            RecentStore::open(dir.path().join("recent"), dir.path().join("recent.lock")).unwrap();
+        let mut view = View::default();
+        let image = region_pixels();
+        let first = replay_metadata(1, 7);
+        let displays = first.displays.clone();
+        let entry = archive_replay_fixture(&mut store, &mut view, &image, 1, Some(first));
+        let item = view.replay_regions(&displays, 7).pop().unwrap();
+        let loaded = load_replay_entry(&store, &item, &entry, 0).unwrap();
+        assert_eq!(loaded.png, image.png);
+        assert!(matches!(loaded.source, CaptureSource::Region));
+        assert!(load_replay_entry(&store, &item, &entry, MAX_SESSION_BYTES).is_err());
+        let mut wrong_entry = entry.clone();
+        wrong_entry.captured_at_ms += 1;
+        assert!(load_replay_entry(&store, &item, &wrong_entry, 0).is_err());
+
+        let png_path = store.directory().join(format!("{}.png", entry.id));
+        let mut corrupt = image.png.clone();
+        let last_byte = corrupt.last_mut().unwrap();
+        *last_byte ^= 1;
+        std::fs::write(&png_path, &corrupt).unwrap();
+        assert!(load_replay_entry(&store, &item, &entry, 0).is_err());
+        std::fs::write(png_path, &image.png).unwrap();
+
+        let replacement = archive_replay_fixture(
+            &mut store,
+            &mut view,
+            &image,
+            1,
+            Some(replay_metadata(2, 7)),
+        );
+        assert!(view.replay_entry(&item).is_none());
+        assert!(load_replay_entry(&store, &item, &entry, 0).is_err());
+        let item = view.replay_regions(&displays, 7).pop().unwrap();
+        store.remove(Some(&replacement.id)).unwrap();
+        view.replace_entries(store.directory().to_path_buf(), store.list().unwrap());
+        assert!(view.replay_entry(&item).is_none());
+        assert!(load_replay_entry(&store, &item, &replacement, 0).is_err());
+    }
+
     #[test]
     fn clearing_the_current_archive_makes_the_open_image_retryable() {
         let image = image();
@@ -1460,10 +1822,11 @@ mod tests {
                 image: Arc::downgrade(&image),
                 captured_at_ms: 1,
                 status: ArchiveStatus::Ready("removed".into()),
+                replay: None,
             }),
             ..View::default()
         };
-        view.replace_entries(Vec::new());
+        view.replace_entries(Default::default(), Vec::new());
         assert!(matches!(
             view.current.unwrap().status,
             ArchiveStatus::Failed(None, _)
@@ -1510,10 +1873,11 @@ mod tests {
                 image: Arc::downgrade(&old),
                 captured_at_ms: 1,
                 status: ArchiveStatus::Failed(Some(ticket.clone()), "disk".into()),
+                replay: None,
             }),
             ..View::default()
         };
-        let (_, abandon) = schedule(&mut view, &next, false).unwrap_err();
+        let (_, abandon) = schedule(&mut view, &next, ArchiveRequest::Capture(None)).unwrap_err();
         assert_eq!(abandon, Some(ticket));
         assert!(Arc::ptr_eq(view.pending.as_ref().unwrap(), &inflight));
         assert!(matches!(
@@ -1537,14 +1901,19 @@ mod tests {
                 image: Arc::downgrade(&current),
                 captured_at_ms: 2,
                 status: ArchiveStatus::Failed(Some(ticket.clone()), "disk".into()),
+                replay: Some(Arc::new(replay_metadata(2, 7))),
             }),
             ..View::default()
         };
-        let (_, abandoned) = schedule(&mut view, &current, true).unwrap_err();
+        let (_, abandoned) = schedule(&mut view, &current, ArchiveRequest::Retry).unwrap_err();
         assert!(abandoned.is_none());
         assert!(
-            matches!(view.current.unwrap().status, ArchiveStatus::Failed(Some(found), _) if found == ticket)
+            matches!(view.current.as_ref().unwrap().status, ArchiveStatus::Failed(Some(ref found), _) if found == &ticket)
         );
+        view.pending = None;
+        let retry = schedule(&mut view, &current, ArchiveRequest::Retry).unwrap();
+        assert_eq!(retry.ticket, Some(ticket));
+        assert_eq!(retry.replay.unwrap().revision, 2);
     }
 
     #[test]

@@ -307,34 +307,44 @@ async fn run_capture_region(
         let (mut info, background_bytes) =
             selection::prepare(&displays, &snapshots, retained, scroll_only, active)?;
         info.set_initial_region(initial_region);
-        let mut history = None;
+        let mut history = Vec::new();
         if !scroll_only {
-            if let Ok(previous) = capture_state.previous_region.lock() {
-                if let Some(previous) = previous.as_ref().filter(|region| {
-                    region.session_token == session_token
-                        && same_display_layout(&region.displays, &displays)
-                }) {
+            let current = capture_state
+                .previous_region
+                .lock()
+                .ok()
+                .and_then(|region| {
+                    let previous = region.as_ref().filter(|region| {
+                        region.session_token == session_token
+                            && same_display_layout(&region.displays, &displays)
+                    })?;
                     info.previous_region = Some(previous.bounds);
-                    if previous.revision == capture_state.revision.load(Ordering::Acquire) {
-                        history = preview.lock().ok().and_then(|preview| {
-                            let image = previous.image.upgrade()?;
-                            if !preview
-                                .as_ref()
-                                .is_some_and(|current| Arc::ptr_eq(current, &image))
-                            {
-                                return None;
-                            }
-                            Some(selection::CaptureHistory {
-                                bounds: previous.bounds,
-                                revision: previous.revision,
-                                image,
-                            })
-                        });
+                    if previous.revision != capture_state.revision.load(Ordering::Acquire) {
+                        return None;
                     }
-                }
+                    let image = previous.image.upgrade()?;
+                    let preview = preview.lock().ok()?;
+                    preview
+                        .as_ref()
+                        .filter(|current| Arc::ptr_eq(current, &image))?;
+                    Some((previous.bounds, previous.revision, image))
+                });
+            let current_revision = current.as_ref().map(|(_, revision, _)| *revision);
+            if let Some((bounds, revision, image)) = current {
+                history.push(selection::CaptureHistory::Current {
+                    bounds,
+                    revision,
+                    image,
+                });
             }
+            history.extend(
+                recent::replay_regions(&app, &displays, session_token)
+                    .into_iter()
+                    .filter(|entry| Some(entry.revision) != current_revision)
+                    .map(selection::CaptureHistory::Archived),
+            );
         }
-        info.history_available = history.is_some();
+        info.history_available = !history.is_empty();
         diagnostics::record("capture.background.end");
         let frozen = selection::FrozenCapture {
             displays: &displays,
@@ -513,17 +523,23 @@ async fn run_capture_region(
                 return Err(error);
             }
         };
-        if let Some(bounds) = bounds.filter(|_| whiteboard.is_none()) {
+        let replay_region = bounds.filter(|_| whiteboard.is_none()).map(|bounds| {
             if let Ok(mut previous) = capture_state.previous_region.lock() {
                 *previous = Some(PreviousRegion {
                     session_token,
-                    displays,
+                    displays: displays.clone(),
                     bounds,
                     revision,
                     image: Arc::downgrade(&image),
                 });
             }
-        }
+            recent::RegionReplayMetadata {
+                bounds,
+                revision,
+                session_token,
+                displays,
+            }
+        });
         drop(previous);
         capture_state
             .annotations_editing
@@ -583,6 +599,8 @@ async fn run_capture_region(
         }
         if whiteboard.is_some() {
             recent::cleared(&app);
+        } else if let Some(region) = replay_region {
+            recent::captured_region(&app, image, region);
         } else {
             recent::captured(&app, image);
         }

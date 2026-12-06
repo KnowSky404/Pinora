@@ -20,8 +20,8 @@ use pinora_core::{
     output::encode_preview_png,
     selection::{
         matches_window_bounds, Background, Point, Rect, Selection, SelectionBroker, SelectionEvent,
-        SelectionHistory, SelectionHistoryAction, SelectionInfo, SelectionRefresh,
-        SelectionReservation,
+        SelectionHistory, SelectionHistoryAction, SelectionHistoryPosition, SelectionInfo,
+        SelectionRefresh, SelectionReservation,
     },
     window::EditorLayout,
 };
@@ -184,6 +184,7 @@ fn selection_info(
         history_replay: false,
         history_failed: false,
         history_screen: None,
+        history_position: None,
         previous_region: None,
         active_window,
         windows: window_bounds.windows,
@@ -597,33 +598,59 @@ fn choose(
     }
 }
 
-pub struct FrozenCapture<'a> {
+pub(crate) struct FrozenCapture<'a> {
     pub displays: &'a [Display],
     pub snapshots: Vec<Snapshot>,
     pub session_token: u64,
     pub retained: u64,
-    pub history: Option<CaptureHistory>,
+    pub history: Vec<CaptureHistory>, // Newest first, with session-local indices.
 }
 
-pub struct CaptureHistory {
-    pub bounds: Rect,
-    pub revision: u64,
-    pub image: Arc<CapturedImage>,
+pub(crate) enum CaptureHistory {
+    Current {
+        bounds: Rect,
+        revision: u64,
+        image: Arc<CapturedImage>,
+    },
+    Archived(crate::recent::ArchivedReplay),
 }
 
 impl CaptureHistory {
-    fn matches(&self, revision: u64, image: Option<&Arc<CapturedImage>>) -> bool {
-        revision == self.revision && image.is_some_and(|image| Arc::ptr_eq(image, &self.image))
+    fn bounds(&self) -> Rect {
+        match self {
+            Self::Current { bounds, .. } => *bounds,
+            Self::Archived(entry) => entry.bounds,
+        }
     }
 
-    fn verify_current(&self, app: &AppHandle) -> Result<(), String> {
-        let state = app.state::<CaptureState>();
-        let preview = state
-            .preview
-            .lock()
-            .map_err(|_| "Preview state unavailable")?;
-        if !self.matches(state.revision.load(Ordering::Acquire), preview.as_ref()) {
-            return Err("上一次截图已不可回放。".into());
+    fn matches(&self, revision: u64, image: Option<&Arc<CapturedImage>>) -> bool {
+        match self {
+            Self::Current {
+                revision: expected_revision,
+                image: expected_image,
+                ..
+            } => {
+                revision == *expected_revision
+                    && image.is_some_and(|image| Arc::ptr_eq(image, expected_image))
+            }
+            Self::Archived(_) => false,
+        }
+    }
+
+    fn verify_available(&self, app: &AppHandle) -> Result<(), String> {
+        let available = match self {
+            Self::Current { .. } => {
+                let state = app.state::<CaptureState>();
+                let preview = state
+                    .preview
+                    .lock()
+                    .map_err(|_| "Preview state unavailable")?;
+                self.matches(state.revision.load(Ordering::Acquire), preview.as_ref())
+            }
+            Self::Archived(entry) => crate::recent::replay_available(app, entry),
+        };
+        if !available {
+            return Err("历史截图已不可回放。".into());
         }
         Ok(())
     }
@@ -678,29 +705,42 @@ impl FrozenCapture<'_> {
         &self,
         app: &AppHandle,
         desktop: Rect,
+        index: usize,
     ) -> Result<(SelectionInfo, u64), String> {
         self.verify_live(app)?;
-        let history = self.history.as_ref().ok_or("上一次截图已不可回放。")?;
-        let bounds = history.bounds;
+        let history = self.history.get(index).ok_or("历史截图已不可回放。")?;
+        let bounds = history.bounds();
         if !desktop.contains_rect(bounds) {
-            return Err("上一次截图的选区已不可用。".into());
+            return Err("历史截图的选区已不可用。".into());
         }
-        let image = &history.image;
-        // The shared PNG is already charged as the current preview. This adds decoding and IPC copies.
+        let retained = self
+            .retained
+            .checked_add(snapshot_bytes(&self.snapshots)?)
+            .ok_or("Capture memory budget exceeded")?;
+        let archive;
+        let (image, shared_png) = match history {
+            CaptureHistory::Current { image, .. } => {
+                history.verify_available(app)?;
+                // The capture gate keeps the current preview allocated and already charged.
+                (image.as_ref(), image.png.capacity() as u64)
+            }
+            CaptureHistory::Archived(entry) => {
+                archive = crate::recent::load_replay(app, entry, retained)?;
+                (&archive, 0)
+            }
+        };
         let bytes = background_memory(
             image.width,
             image.height,
             image.png.len(),
             image.png.capacity(),
         )?
-        .checked_sub(image.png.capacity() as u64)
+        .checked_sub(shared_png)
         .ok_or("Capture memory budget exceeded")?;
-        self.retained
-            .checked_add(snapshot_bytes(&self.snapshots)?)
-            .and_then(|retained| retained.checked_add(bytes))
+        retained
+            .checked_add(bytes)
             .filter(|required| *required <= MAX_SESSION_BYTES)
             .ok_or("Capture memory budget exceeded")?;
-        history.verify_current(app)?;
         let scale_factor = (f64::from(image.width) / f64::from(bounds.width))
             .max(f64::from(image.height) / f64::from(bounds.height))
             as f32;
@@ -720,6 +760,10 @@ impl FrozenCapture<'_> {
         );
         info.set_initial_region(Some(bounds));
         info.history_replay = true;
+        info.history_position = Some(SelectionHistoryPosition {
+            index,
+            total: self.history.len(),
+        });
         let screen = display_at_point(self.displays, platform::cursor_position().ok());
         info.history_screen = self
             .displays
@@ -756,52 +800,74 @@ fn choose_history(
     broker: &Arc<SelectionBroker>,
     frozen: &mut FrozenCapture<'_>,
     live: &LiveSelection,
-    from: u32,
-    close_generation: u32,
+    mut from: u32,
+    mut close_generation: u32,
     request: SelectionHistory,
 ) -> Result<(Option<SelectionChoice>, u64), String> {
-    let dismissed = dismiss(app);
-    let cleared = wait_for_clear(app);
-    if broker.was_closed_since(close_generation) {
-        return Ok((None, 0));
-    }
-    cleared?;
     if request.action != SelectionHistoryAction::Show {
+        dismiss(app)?;
         return Err("没有可返回的实时选区。".into());
     }
-    frozen.retained = crate::image_window::retained_bytes(app)?;
-    let mut replay_ready = false;
-    let replay = (|| {
-        dismissed?;
-        let (info, bytes) = frozen.prepare_history(app, live.desktop)?;
-        frozen.verify_live(app)?;
-        let history = frozen.history.as_ref().ok_or("上一次截图已不可回放。")?;
-        history.verify_current(app)?;
-        choose(app, broker, info, bytes, Some(close_generation), || {
-            frozen.verify_live(app)?;
-            history.verify_current(app)?;
-            replay_ready = true;
-            Ok(())
-        })
-    })();
-    let (from, close_generation, failed) = match replay {
-        Ok(None) => return Ok((None, 0)),
-        Ok(Some(SelectionChoice::Transition {
-            from,
-            close_generation,
-            action:
-                SelectionTransition::History(SelectionHistory {
-                    action: SelectionHistoryAction::Return,
-                    ..
-                }),
-        })) => (from, close_generation, false),
-        Ok(Some(_)) => {
-            dismiss(app)?;
-            return Err("无效的截图回放操作。".into());
+    let mut index = 0;
+    let failed = loop {
+        let dismissed = dismiss(app);
+        let cleared = wait_for_clear(app);
+        if broker.was_closed_since(close_generation) {
+            return Ok((None, 0));
         }
-        Err(_) if broker.was_closed_since(close_generation) => return Ok((None, 0)),
-        Err(error) if replay_ready => return Err(error),
-        Err(_) => (from, close_generation, true),
+        cleared?;
+        if dismissed.is_err() {
+            break true;
+        }
+        frozen.retained = crate::image_window::retained_bytes(app)?;
+
+        let replay = (|| {
+            let (info, bytes) = frozen.prepare_history(app, live.desktop, index)?;
+            if broker.was_closed_since(close_generation) {
+                return Ok(None);
+            }
+            frozen.verify_live(app)?;
+            let history = frozen.history.get(index).ok_or("历史截图已不可回放。")?;
+            history.verify_available(app)?;
+            choose(app, broker, info, bytes, Some(close_generation), || {
+                frozen.verify_live(app)?;
+                history.verify_available(app)
+            })
+        })();
+        let navigation = match replay {
+            Ok(None) => return Ok((None, 0)),
+            Ok(Some(SelectionChoice::Transition {
+                from: replay_id,
+                close_generation: generation,
+                action: SelectionTransition::History(navigation),
+            })) => {
+                from = replay_id;
+                close_generation = generation;
+                navigation
+            }
+            Ok(Some(_)) => break true,
+            Err(_) if broker.was_closed_since(close_generation) => return Ok((None, 0)),
+            Err(_) => {
+                // Discard only this session's reference to a replay that could not be presented.
+                if index < frozen.history.len() {
+                    frozen.history.remove(index);
+                }
+                break true;
+            }
+        };
+        if navigation.region.is_some() || !navigation.annotation_updates.is_empty() {
+            break true;
+        }
+        let next = match navigation.action {
+            SelectionHistoryAction::Return => break false,
+            SelectionHistoryAction::Older => index.checked_add(1),
+            SelectionHistoryAction::Newer => index.checked_sub(1),
+            SelectionHistoryAction::Show => None,
+        };
+        let Some(next) = next.filter(|&next| next < frozen.history.len()) else {
+            break true;
+        };
+        index = next;
     };
 
     let _ = dismiss(app);
@@ -822,10 +888,7 @@ fn choose_history(
         )?;
         frozen.verify_live(app)?;
         info.previous_region = live.previous_region;
-        info.history_available = frozen
-            .history
-            .as_ref()
-            .is_some_and(|history| history.verify_current(app).is_ok());
+        info.history_available = !frozen.history.is_empty();
         info.history_failed = failed;
         info.set_refresh(
             from,
@@ -848,7 +911,7 @@ fn choose_history(
     }
 }
 
-pub fn choose_capture(
+pub(crate) fn choose_capture(
     app: &AppHandle,
     broker: &Arc<SelectionBroker>,
     mut frozen: FrozenCapture<'_>,
@@ -911,7 +974,7 @@ pub fn choose_capture(
         }
         if let Ok((snapshots, mut info, bytes)) = candidate {
             info.previous_region = live.previous_region;
-            info.history_available = frozen.history.is_some();
+            info.history_available = !frozen.history.is_empty();
             info.set_refresh(from, request.clone(), false);
             let windows = window_targets(&info);
             let mut accepted = false;
@@ -958,7 +1021,7 @@ pub fn choose_capture(
             )?;
             frozen.verify_live(app)?;
             info.previous_region = live.previous_region;
-            info.history_available = frozen.history.is_some();
+            info.history_available = !frozen.history.is_empty();
             info.set_refresh(from, request, true);
             crate::diagnostics::record("capture.refresh.restored");
             background_bytes = bytes;
@@ -1388,7 +1451,7 @@ mod history_tests {
             })
         };
         let original = image();
-        let replay = CaptureHistory {
+        let replay = CaptureHistory::Current {
             bounds: Rect {
                 x: -1,
                 y: 0,

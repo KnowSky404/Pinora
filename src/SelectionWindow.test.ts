@@ -708,6 +708,237 @@ it("cancels the entire capture from replay on Escape", async () => {
   }
 });
 
+it("browses older and newer frozen crops, retries a rejected move, and returns to the live draft", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  HTMLImageElement.prototype.decode = () => Promise.resolve();
+  let publish!: (event: { payload: number | { clearToken: string } }) => void;
+  native.listen.mockImplementation(
+    async (_name: string, listener: typeof publish) => {
+      publish = listener;
+      return () => {};
+    },
+  );
+  const desktop = { x: -20, y: 5, width: 400, height: 250 };
+  const draft = { x: 20, y: 27, width: 77, height: 55 };
+  const replayBounds = { x: 102, y: 107, width: 115, height: 44 };
+  let sessionId = 101;
+  let index: number | undefined;
+  let resolveReady!: () => void;
+  let rejectMove!: (error: Error) => void;
+  let holdFirstMove = true;
+  native.invoke
+    .mockReset()
+    .mockImplementation(
+      (command: string, args?: { history?: { action: string } }) => {
+        if (command === "selection_init")
+          return Promise.resolve({
+            sessionId,
+            desktop,
+            initialCursor: { x: 0, y: 25 },
+            ...(index === undefined
+              ? {
+                  displays: [{ ...desktop, pngBase64: "original-live" }],
+                  initialRegion: draft,
+                  historyAvailable: true,
+                  annotationPreferences: {
+                    ...DEFAULT_ANNOTATION_PREFERENCES,
+                    defaultMenu: "shape",
+                  },
+                  ...(sessionId !== 101 && {
+                    refreshFrom: 104,
+                    refreshAnnotationUpdates: [{ lineWidth: 12 }],
+                  }),
+                }
+              : {
+                  displays: [
+                    { ...replayBounds, pngBase64: `history-frame-${index}` },
+                  ],
+                  historyReplay: true,
+                  historyScreen: desktop,
+                  historyPosition: { index, total: 2 },
+                }),
+          });
+        if (command === "selection_ready" && sessionId === 102)
+          return new Promise<void>((resolve) => {
+            resolveReady = resolve;
+          });
+        if (
+          command === "selection_finish" &&
+          args?.history?.action === "older" &&
+          holdFirstMove
+        ) {
+          holdFirstMove = false;
+          return new Promise<void>((_resolve, reject) => {
+            rejectMove = reject;
+          });
+        }
+        return Promise.resolve();
+      },
+    );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const surface = () =>
+    container.querySelector<HTMLDivElement>(".selection-overlay")!;
+  const view = () =>
+    container.querySelector<HTMLImageElement>(".selection-background img")!.src;
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find(
+      (element) => element.textContent?.trim() === label,
+    )!;
+  const finishes = () =>
+    native.invoke.mock.calls.filter(
+      ([command]) => command === "selection_finish",
+    );
+  const lineWidth = () =>
+    container.querySelector<HTMLInputElement>('[aria-label="标注线宽"]')!;
+  const key = (
+    value: string,
+    modifiers: KeyboardEventInit = {},
+    target: EventTarget = surface(),
+  ) =>
+    act(async () => {
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: value,
+          cancelable: true,
+          bubbles: true,
+          ...modifiers,
+        }),
+      );
+    });
+  const loadNext = async (id: number, nextIndex?: number) => {
+    const clearToken = String(id);
+    await act(async () => publish({ payload: { clearToken } }));
+    expect(container.querySelector(".selection-background img")).toBeNull();
+    expect(native.invoke).toHaveBeenCalledWith("selection_cleared", {
+      clearToken,
+    });
+    index = nextIndex;
+    sessionId = id;
+    await act(async () => publish({ payload: id }));
+  };
+  const replayAction = (id: number, action: "older" | "newer" | "return") => [
+    "selection_finish",
+    {
+      sessionId: id,
+      selection: null,
+      failed: false,
+      history: { action, region: null, annotationUpdates: [] },
+    },
+  ];
+  try {
+    await act(async () => root.render(createElement(SelectionWindow)));
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(lineWidth(), "12");
+      lineWidth().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await key(",");
+    expect(finishes()[0]).toEqual([
+      "selection_finish",
+      {
+        sessionId: 101,
+        selection: null,
+        failed: false,
+        history: {
+          action: "show",
+          region: draft,
+          annotationUpdates: [{ lineWidth: 12 }],
+        },
+      },
+    ]);
+
+    await loadNext(102, 0);
+    expect(surface().getAttribute("aria-label")).toBe("截图回放");
+    expect(document.activeElement).toBe(surface());
+    expect(surface().textContent).toContain("第 1 张，共 2 张");
+    expect(view()).toContain("history-frame-0");
+    expect(button("较旧的截图").disabled).toBe(true);
+    await key(",");
+    expect(finishes()).toHaveLength(1);
+    await act(async () => resolveReady());
+    expect(button("较旧的截图").disabled).toBe(false);
+    expect(button("较新的截图").disabled).toBe(true);
+    await key(",", { ctrlKey: true });
+    expect(finishes()).toHaveLength(1);
+
+    const older = button("较旧的截图");
+    const returnToLive = button("返回当前画面");
+    await act(async () => older.focus());
+    await key(",", {}, older);
+    expect(finishes()[1]).toEqual(replayAction(102, "older"));
+    expect(surface().querySelector('[role="status"]')?.textContent).toBe(
+      "正在载入较旧的截图…",
+    );
+    expect(document.activeElement).toBe(older);
+    expect(older.disabled).toBe(false);
+    expect(older.getAttribute("aria-disabled")).toBe("true");
+    expect(returnToLive.disabled).toBe(false);
+    expect(returnToLive.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => {
+      older.click();
+      returnToLive.click();
+    });
+    await key(".");
+    await key(",", { repeat: true });
+    await key("Escape");
+    expect(finishes()).toHaveLength(2);
+    await act(async () => rejectMove(new Error("暂时未能读取较旧的截图")));
+    expect(surface().querySelector('[role="alert"]')?.textContent).toContain(
+      "暂时未能读取较旧的截图",
+    );
+    expect(view()).toContain("history-frame-0");
+    expect(document.activeElement).toBe(older);
+    expect(older.getAttribute("aria-disabled")).toBeNull();
+    expect(returnToLive.getAttribute("aria-disabled")).toBeNull();
+    await act(async () => older.click());
+    expect(finishes()[2]).toEqual(replayAction(102, "older"));
+    expect(surface().querySelector('[role="alert"]')).toBeNull();
+
+    await loadNext(103, 1);
+    expect(surface().textContent).toContain("第 2 张，共 2 张");
+    expect(view()).toContain("history-frame-1");
+    expect(button("较旧的截图").disabled).toBe(true);
+    expect(button("较新的截图").disabled).toBe(false);
+    await key(",");
+    const repeated = new KeyboardEvent("keydown", {
+      key: "Enter",
+      repeat: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => button("返回当前画面").dispatchEvent(repeated));
+    expect(repeated.defaultPrevented).toBe(true);
+    expect(finishes()).toHaveLength(3);
+    await key(".");
+    expect(finishes()[3]).toEqual(replayAction(103, "newer"));
+    expect(surface().querySelector('[role="status"]')?.textContent).toBe(
+      "正在载入较新的截图…",
+    );
+
+    await loadNext(104, 0);
+    await key(".");
+    expect(finishes()[4]).toEqual(replayAction(104, "return"));
+    expect(surface().querySelector('[role="status"]')?.textContent).toBe(
+      "正在返回当前画面…",
+    );
+    await loadNext(105);
+    expect(view()).toContain("original-live");
+    expect(lineWidth().value).toBe("12");
+    expect(container.querySelector(".selection-status")?.textContent).toContain(
+      "20, 27；77 × 55",
+    );
+    expect(finishes()).toHaveLength(5);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each([false, true])(
   "refreshes the committed area without publishing and resumes the draft (fallback=%s)",
   async (refreshFailed) => {
