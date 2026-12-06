@@ -12,6 +12,8 @@ use crate::{image_window, lifecycle, CaptureState};
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod clipboard_fallback;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+mod text_pin;
 
 pub struct ClipboardImage {
     pub image: CapturedImage,
@@ -80,9 +82,8 @@ pub fn pin_dropped_files(app: &AppHandle, paths: Vec<PathBuf>) {
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub fn clipboard_image(_: &AppHandle, retained: u64) -> Result<ClipboardImage, String> {
     use clipboard_fallback::ClipboardFallback;
-    use pinora_core::image_import::import_color_card;
 
-    const UNSUPPORTED: &str = "剪贴板中没有可贴图的位图、图片文件或 HEX/RGB 色值。";
+    const UNSUPPORTED: &str = "剪贴板中没有可贴图的位图、图片文件、色值或纯文本。";
 
     enum Input {
         Bitmap(arboard::ImageData<'static>),
@@ -123,14 +124,29 @@ pub fn clipboard_image(_: &AppHandle, retained: u64) -> Result<ClipboardImage, S
             }
             import_image_file(&path, retained).map(ClipboardImage::from)
         }
-        Input::Fallback(Some(ClipboardFallback::Text(text))) => import_color_card(&text, retained)?
-            .map(|(rgb, image)| ClipboardImage {
-                image,
-                color_card: Some(rgb),
-            })
-            .ok_or_else(|| UNSUPPORTED.into()),
+        Input::Fallback(Some(ClipboardFallback::Text(text))) => clipboard_text(&text, retained),
         Input::Fallback(None) => Err(UNSUPPORTED.into()),
     }
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn clipboard_text(text: &str, retained: u64) -> Result<ClipboardImage, String> {
+    use pinora_core::image_import::import_color_card;
+
+    let normalized_rgb = text
+        .trim()
+        .split_at_checked(4)
+        .filter(|(prefix, _)| *prefix != "rgb(" && prefix.eq_ignore_ascii_case("rgb("))
+        .map(|(_, rest)| format!("rgb({rest}"));
+    if let Some((rgb, image)) =
+        import_color_card(normalized_rgb.as_deref().unwrap_or(text), retained)?
+    {
+        return Ok(ClipboardImage {
+            image,
+            color_card: Some(rgb),
+        });
+    }
+    text_pin::render(text, retained).map(ClipboardImage::from)
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]

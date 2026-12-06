@@ -1051,7 +1051,8 @@ export function App() {
                       />
                       <p className="hint">
                         贴图默认
-                        Ctrl/Command+Shift+0；截图操作栏打开时在原位贴图，否则读取剪贴板图片。快捷键格式同上。
+                        Ctrl/Command+Shift+0。截图操作栏打开时在原位贴图，否则从剪贴板读取位图、图片文件、HEX/RGB
+                        色值或纯文本。快捷键格式同上。
                         {settingsStatus.pinShortcutActive
                           ? `贴图快捷键已注册：${settingsStatus.settings.pinShortcut}。`
                           : settingsStatus.settings.pinShortcutEnabled

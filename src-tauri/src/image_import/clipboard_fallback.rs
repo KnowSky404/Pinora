@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use super::text_pin::MAX_TEXT_UNITS;
+
 pub(super) enum ClipboardFallback {
     File(PathBuf),
     Text(String),
@@ -7,14 +9,48 @@ pub(super) enum ClipboardFallback {
 
 const READ_FAILED: &str = "无法读取系统剪贴板，请重试。";
 const ONE_FILE: &str = "每次可从剪贴板导入一个图片文件。";
-const MAX_COLOR_UNITS: usize = 256;
+const TEXT_TOO_LONG: &str = "剪贴板文本过长，最多支持 4096 个 UTF-16 代码单元。";
+const INVALID_TEXT: &str = "剪贴板中的文本编码无效。";
+
+fn decode_clipboard_utf16(units: &[u16]) -> Result<String, String> {
+    if units.len() > MAX_TEXT_UNITS {
+        return Err(TEXT_TOO_LONG.into());
+    }
+    if units.contains(&0) {
+        return Err(INVALID_TEXT.into());
+    }
+    String::from_utf16(units).map_err(|_| INVALID_TEXT.into())
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn windows_text_length(
+    available_units: usize,
+    mut unit_at: impl FnMut(usize) -> u16,
+) -> Result<usize, String> {
+    // The allocation may include unused padding after the first terminator.
+    let scan = available_units.min(MAX_TEXT_UNITS + 1);
+    if let Some(length) = (0..scan).find(|&index| unit_at(index) == 0) {
+        return Ok(length);
+    }
+    Err(if scan > MAX_TEXT_UNITS {
+        TEXT_TOO_LONG
+    } else {
+        INVALID_TEXT
+    }
+    .into())
+}
 
 #[cfg(target_os = "windows")]
 pub(super) fn read() -> Result<Option<ClipboardFallback>, String> {
     use std::{ffi::OsString, os::windows::ffi::OsStringExt};
 
     use clipboard_win::{formats, raw, Clipboard};
-    use windows::Win32::UI::Shell::{DragQueryFileW, DROPFILES, HDROP};
+    use scopeguard::guard;
+    use windows::Win32::{
+        Foundation::HGLOBAL,
+        System::Memory::{GlobalLock, GlobalSize, GlobalUnlock},
+        UI::Shell::{DragQueryFileW, DROPFILES, HDROP},
+    };
 
     const MAX_DROP_BYTES: usize = 128 * 1024;
     const MAX_PATH_UNITS: usize = 32_767;
@@ -57,13 +93,29 @@ pub(super) fn read() -> Result<Option<ClipboardFallback>, String> {
     if !raw::is_format_avail(formats::CF_UNICODETEXT) {
         return Ok(None);
     }
-    let size = raw::size(formats::CF_UNICODETEXT).ok_or(READ_FAILED)?.get();
-    if size > (MAX_COLOR_UNITS + 1) * std::mem::size_of::<u16>() {
-        return Ok(None);
+    let handle = raw::get_clipboard_data(formats::CF_UNICODETEXT).map_err(|_| READ_FAILED)?;
+    let memory = HGLOBAL(handle.as_ptr());
+    // SAFETY: CF_UNICODETEXT supplies a global memory handle owned by the
+    // clipboard. Keep both the clipboard and the memory open while reading.
+    let pointer = unsafe { GlobalLock(memory) }.cast::<u16>();
+    if pointer.is_null() {
+        return Err(READ_FAILED.into());
     }
-    let mut text = Vec::new();
-    raw::get_string(&mut text).map_err(|_| READ_FAILED)?;
-    Ok(String::from_utf8(text).ok().map(ClipboardFallback::Text))
+    let _lock = guard(memory, |memory| {
+        // SAFETY: this releases the successful lock above; the clipboard owns the handle.
+        let _ = unsafe { GlobalUnlock(memory) };
+    });
+    // SAFETY: the clipboard memory handle remains locked. Any incomplete final
+    // code unit is padding and must not be read.
+    let available_units = unsafe { GlobalSize(memory) } / std::mem::size_of::<u16>();
+    let length = windows_text_length(available_units, |index| {
+        // SAFETY: the scan is bounded by the allocation and GlobalLock yields
+        // an aligned pointer to its UTF-16 text.
+        unsafe { *pointer.add(index) }
+    })?;
+    // SAFETY: the scan reached a terminator within the locked allocation.
+    let units = unsafe { std::slice::from_raw_parts(pointer, length) };
+    decode_clipboard_utf16(units).map(|text| Some(ClipboardFallback::Text(text)))
 }
 
 #[cfg(target_os = "macos")]
@@ -77,42 +129,122 @@ pub(super) fn read() -> Result<Option<ClipboardFallback>, String> {
 
     autoreleasepool(|_| {
         let board = NSPasteboard::generalPasteboard();
+        let generation = board.changeCount();
+        let check_generation = || {
+            (board.changeCount() == generation)
+                .then_some(())
+                .ok_or(READ_FAILED)
+        };
         // SAFETY: these are AppKit's system-defined pasteboard type strings.
         let (file_type, text_type) = unsafe { (NSPasteboardTypeFileURL, NSPasteboardTypeString) };
-        if let Some(items) = board.pasteboardItems() {
-            // The framework returns item metadata. Inspect only a bounded list
-            // and fetch content for at most one matching item.
-            if items.count() > MAX_ITEMS {
+        let Some(items) = board.pasteboardItems() else {
+            check_generation()?;
+            return Ok(None);
+        };
+        // Inspect only a bounded list and fetch content for at most one matching item.
+        if items.count() > MAX_ITEMS {
+            return Err(ONE_FILE.into());
+        }
+        let mut files = items
+            .iter()
+            .filter(|item| item.types().containsObject(file_type));
+        if let Some(item) = files.next() {
+            if files.next().is_some() {
                 return Err(ONE_FILE.into());
             }
-            let mut files = items
-                .iter()
-                .filter(|item| item.types().containsObject(file_type));
-            if let Some(item) = files.next() {
-                if files.next().is_some() {
-                    return Err(ONE_FILE.into());
-                }
-                let raw_url = item.stringForType(file_type).ok_or(READ_FAILED)?;
-                if raw_url.length() > MAX_FILE_URL_UNITS {
-                    return Err("剪贴板中的文件路径无效。".into());
-                }
-                let url = NSURL::URLWithString(&raw_url)
-                    .filter(|url| url.isFileURL())
-                    .ok_or(READ_FAILED)?;
-                if url.host().is_some_and(|host| {
-                    host.length() != 0 && !host.to_string().eq_ignore_ascii_case("localhost")
-                }) {
-                    return Err("请复制本机图片文件。".into());
-                }
-                let path = url.path().ok_or(READ_FAILED)?.to_string();
-                return Ok(Some(ClipboardFallback::File(PathBuf::from(path))));
+            let raw_url = item.stringForType(file_type);
+            check_generation()?;
+            let raw_url = raw_url.ok_or(READ_FAILED)?;
+            if raw_url.length() > MAX_FILE_URL_UNITS {
+                return Err("剪贴板中的文件路径无效。".into());
             }
+            let url = NSURL::URLWithString(&raw_url)
+                .filter(|url| url.isFileURL())
+                .ok_or(READ_FAILED)?;
+            if url.host().is_some_and(|host| {
+                host.length() != 0 && !host.to_string().eq_ignore_ascii_case("localhost")
+            }) {
+                return Err("请复制本机图片文件。".into());
+            }
+            let path = url.path().ok_or(READ_FAILED)?.to_string();
+            return Ok(Some(ClipboardFallback::File(PathBuf::from(path))));
         }
-        // AppKit can allocate an NSString internally. Check its UTF-16 length
-        // before creating a Rust string or passing data into the color parser.
-        Ok(board
-            .stringForType(text_type)
-            .filter(|text| text.length() <= MAX_COLOR_UNITS)
-            .map(|text| ClipboardFallback::Text(text.to_string())))
+        // The board-level string API can concatenate items and resolve every provider.
+        let text = items
+            .iter()
+            .find(|item| item.types().containsObject(text_type))
+            .and_then(|item| item.stringForType(text_type));
+        check_generation()?;
+        let Some(text) = text else {
+            return Ok(None);
+        };
+        // AppKit can allocate an NSString internally. Bound its UTF-16 length
+        // before copying any code units into Rust.
+        let length = text.length();
+        if length > MAX_TEXT_UNITS {
+            return Err(TEXT_TOO_LONG.into());
+        }
+        let units: Vec<_> = (0..length)
+            .map(|index| text.characterAtIndex(index))
+            .collect();
+        decode_clipboard_utf16(&units).map(|text| Some(ClipboardFallback::Text(text)))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounded_clipboard_utf16_decodes_exactly_and_rejects_malformed_text() {
+        let text = "剪贴板 \u{1f600}\r\n line";
+        let units: Vec<_> = text.encode_utf16().collect();
+        assert_eq!(decode_clipboard_utf16(&units).unwrap(), text);
+        assert!(decode_clipboard_utf16(&[0xd800]).is_err());
+        assert!(decode_clipboard_utf16(&[b'a' as u16, 0, b'b' as u16]).is_err());
+        assert_eq!(
+            decode_clipboard_utf16(&vec![b'a' as u16; MAX_TEXT_UNITS + 1]).unwrap_err(),
+            TEXT_TOO_LONG,
+        );
+    }
+
+    #[test]
+    fn clipboard_windows_terminator_limits_the_scan_and_ignores_allocation_padding() {
+        let mut read = 0;
+        let length = windows_text_length(1_000_000, |index| {
+            read += 1;
+            if index == 4 {
+                0
+            } else {
+                b'a' as u16
+            }
+        })
+        .unwrap();
+        assert_eq!((length, read), (4, 5));
+        assert_eq!(
+            windows_text_length(MAX_TEXT_UNITS + 1, |index| {
+                if index == MAX_TEXT_UNITS {
+                    0
+                } else {
+                    b'a' as u16
+                }
+            })
+            .unwrap(),
+            MAX_TEXT_UNITS,
+        );
+        let mut read = 0;
+        assert_eq!(
+            windows_text_length(1_000_000, |_| {
+                read += 1;
+                b'a' as u16
+            })
+            .unwrap_err(),
+            TEXT_TOO_LONG,
+        );
+        assert_eq!(read, MAX_TEXT_UNITS + 1);
+        assert_eq!(
+            windows_text_length(8, |_| b'a' as u16).unwrap_err(),
+            INVALID_TEXT,
+        );
+    }
 }
