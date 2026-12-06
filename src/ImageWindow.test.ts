@@ -1613,6 +1613,42 @@ it("reports a failed source text copy on a compact pin and allows a retry", asyn
   ]);
 });
 
+it("keeps source-copy toolbar focus available for retrying after a pending write fails", async () => {
+  let rejectCopy!: (error: Error) => void;
+  const pending = new Promise<never>((_, reject) => {
+    rejectCopy = reject;
+  });
+  let writePending = true;
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") return { ...image, canCopySourceText: true };
+    if (command === "copy_preview" && writePending) return pending;
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await openPinZoom();
+  const copy = button("复制原文");
+  await act(async () => {
+    copy.focus();
+    copy.click();
+  });
+  expect(copy.disabled).toBe(false);
+  expect(copy.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(copy);
+  await act(async () => copy.click());
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "copy_preview"),
+  ).toHaveLength(1);
+  await act(async () => rejectCopy(new Error("剪贴板暂时无法写入")));
+  expect(copy.getAttribute("aria-disabled")).toBe("false");
+  expect(document.activeElement).toBe(copy);
+  writePending = false;
+  await act(async () => copy.click());
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "copy_preview"),
+  ).toHaveLength(2);
+});
+
 it("updates the same color card without another readiness handshake or a stale metadata reload", async () => {
   vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(
     colorCardImage.width,

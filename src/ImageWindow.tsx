@@ -3261,7 +3261,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                         title="复制原文（Ctrl/⌘+Shift+C）"
                         aria-keyshortcuts="Control+Shift+C Meta+Shift+C"
                         path="M8 8h12v12H8zM4 16V4h12m-5 8h6m-6 4h4"
-                        disabled={toolbarBusy || preparing}
+                        disabled={preparing || pinModeActive}
+                        aria-disabled={toolbarBusy || preparing}
                         onClick={copySourceText}
                       />
                     )}
