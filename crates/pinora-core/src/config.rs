@@ -24,6 +24,9 @@ const DEFAULT_BORDER_COLOR: &str = "#286447";
 const DEFAULT_PIN_BORDER_WIDTH: u8 = 1;
 const MAX_OUTPUT_CORNER_RADIUS: u16 = 8192;
 pub const DEFAULT_RECENT_LIMIT: u16 = 10;
+pub const DEFAULT_PIN_THUMBNAIL_SIZE: u16 = 160;
+pub const MIN_PIN_THUMBNAIL_SIZE: u16 = 32;
+pub const MAX_PIN_THUMBNAIL_SIZE: u16 = 1024;
 
 fn valid_directory_path(path: &Path) -> bool {
     path.is_absolute() && path.to_str().is_some_and(|value| !value.contains('\0'))
@@ -35,6 +38,14 @@ fn no_output_corner_radius(radius: &u16) -> bool {
 
 fn no_export_background_color(color: &Option<String>) -> bool {
     color.as_deref().is_none_or(str::is_empty)
+}
+
+fn default_pin_thumbnail_size() -> u16 {
+    DEFAULT_PIN_THUMBNAIL_SIZE
+}
+
+fn is_default_pin_thumbnail_size(size: &u16) -> bool {
+    *size == DEFAULT_PIN_THUMBNAIL_SIZE
 }
 
 fn enabled() -> bool {
@@ -144,6 +155,11 @@ pub struct Settings {
     pub pin_border: PinBorder,
     #[serde(default, skip_serializing_if = "PinBackground::is_default")]
     pub pin_background: PinBackground,
+    #[serde(
+        default = "default_pin_thumbnail_size",
+        skip_serializing_if = "is_default_pin_thumbnail_size"
+    )]
+    pub pin_thumbnail_size: u16,
     #[serde(default = "recent_limit")]
     pub recent_limit: u16,
     #[serde(default)]
@@ -175,6 +191,7 @@ impl Default for Settings {
             selection_border_color: border_color(),
             pin_border: PinBorder::default(),
             pin_background: PinBackground::default(),
+            pin_thumbnail_size: DEFAULT_PIN_THUMBNAIL_SIZE,
             recent_limit: DEFAULT_RECENT_LIMIT,
             recent_directory: None,
             ocr_engine: OcrEngineKind::Native,
@@ -224,6 +241,9 @@ impl Settings {
         }
         if !(1..=12).contains(&self.pin_border.width) || !valid_hex_color(&self.pin_border.color) {
             return Err("Pin border requires a width of 1 to 12 and a hex color");
+        }
+        if !(MIN_PIN_THUMBNAIL_SIZE..=MAX_PIN_THUMBNAIL_SIZE).contains(&self.pin_thumbnail_size) {
+            return Err("贴图缩略图的最长边必须为 32 到 1024 个逻辑像素。");
         }
         if !(1..=100).contains(&self.recent_limit) {
             return Err("Recent image limit must be between 1 and 100");
@@ -1616,6 +1636,76 @@ mod tests {
         fs::write(&path, &invalid_bytes).unwrap();
         assert!(SettingsStore::load_existing(path.clone()).is_err());
         assert_eq!(fs::read(path).unwrap(), invalid_bytes);
+    }
+
+    #[test]
+    fn pin_thumbnail_size_loads_legacy_default_and_omits_reset() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let legacy = Settings {
+            pin_background: PinBackground::CheckerboardLight,
+            ..Settings::default()
+        };
+        let legacy_json = serde_json::to_value(&legacy).unwrap();
+        assert!(legacy_json.get("pinThumbnailSize").is_none());
+        fs::write(&path, serde_json::to_vec(&legacy_json).unwrap()).unwrap();
+        let (mut store, mut settings) = SettingsStore::load_existing(path.clone()).unwrap();
+        assert_eq!(settings.pin_thumbnail_size, 160);
+
+        for size in [MIN_PIN_THUMBNAIL_SIZE, 251, MAX_PIN_THUMBNAIL_SIZE] {
+            settings.pin_thumbnail_size = size;
+            store.save(&settings).unwrap();
+            let json: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(json["pinThumbnailSize"], size);
+            assert_eq!(
+                SettingsStore::load_existing(path.clone()).unwrap().1,
+                settings
+            );
+        }
+
+        settings.pin_thumbnail_size = DEFAULT_PIN_THUMBNAIL_SIZE;
+        store.save(&settings).unwrap();
+        let persisted: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(persisted, legacy_json);
+        assert_eq!(SettingsStore::load_existing(path).unwrap().1, legacy);
+    }
+
+    #[test]
+    fn invalid_pin_thumbnail_size_does_not_change_saved_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let mut settings = Settings {
+            pin_thumbnail_size: 240,
+            ..Settings::default()
+        };
+        let (mut store, _) = SettingsStore::load(path.clone()).unwrap();
+        store.save(&settings).unwrap();
+        let saved = fs::read(&path).unwrap();
+
+        for invalid in [MIN_PIN_THUMBNAIL_SIZE - 1, MAX_PIN_THUMBNAIL_SIZE + 1] {
+            settings.pin_thumbnail_size = invalid;
+            assert!(store.save(&settings).is_err());
+            assert_eq!(fs::read(&path).unwrap(), saved);
+        }
+
+        let mut fixture = serde_json::to_value(&settings).unwrap();
+        for invalid in [
+            serde_json::json!(MIN_PIN_THUMBNAIL_SIZE - 1),
+            serde_json::json!(MAX_PIN_THUMBNAIL_SIZE + 1),
+            serde_json::json!(-1),
+            serde_json::json!(32.5),
+            serde_json::json!("160"),
+            serde_json::json!(65536),
+            serde_json::Value::Null,
+        ] {
+            fixture["pinThumbnailSize"] = invalid;
+            let bytes = serde_json::to_vec(&fixture).unwrap();
+            fs::write(&path, &bytes).unwrap();
+            assert!(SettingsStore::load_existing(path.clone()).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
     }
 
     #[test]

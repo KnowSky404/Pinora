@@ -1741,6 +1741,9 @@ mod tests {
         validate_editor_generation, watchdog_should_restore, CaptureAction, EditorRetirement,
         ImageWindows, Ordering, PinThumbnail, PinVisibility,
     };
+    use pinora_core::config::{
+        DEFAULT_PIN_THUMBNAIL_SIZE, MAX_PIN_THUMBNAIL_SIZE, MIN_PIN_THUMBNAIL_SIZE,
+    };
 
     #[test]
     fn thumbnail_saved_size_follows_current_orientation_axes() {
@@ -1761,13 +1764,19 @@ mod tests {
 
     #[test]
     fn thumbnail_limit_uses_physical_pixels_for_current_scale() {
-        assert_eq!(thumbnail_pixel_limit(1.0).unwrap(), 160);
-        assert_eq!(thumbnail_pixel_limit(1.25).unwrap(), 200);
-        assert_eq!(thumbnail_pixel_limit(1.333).unwrap(), 213);
-        assert_eq!(thumbnail_pixel_limit(2.0).unwrap(), 320);
-        assert_eq!(thumbnail_pixel_limit(0.001).unwrap(), 1);
+        for (logical, scale, expected) in [
+            (DEFAULT_PIN_THUMBNAIL_SIZE, 1.0, 160),
+            (DEFAULT_PIN_THUMBNAIL_SIZE, 1.25, 200),
+            (DEFAULT_PIN_THUMBNAIL_SIZE, 1.333, 213),
+            (DEFAULT_PIN_THUMBNAIL_SIZE, 2.0, 320),
+            (MIN_PIN_THUMBNAIL_SIZE, 1.333, 42),
+            (MAX_PIN_THUMBNAIL_SIZE, 1.25, 1280),
+            (MIN_PIN_THUMBNAIL_SIZE, 0.001, 1),
+        ] {
+            assert_eq!(thumbnail_pixel_limit(logical, scale).unwrap(), expected);
+        }
         for invalid in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-            assert!(thumbnail_pixel_limit(invalid).is_err());
+            assert!(thumbnail_pixel_limit(DEFAULT_PIN_THUMBNAIL_SIZE, invalid).is_err());
         }
     }
 
@@ -2685,11 +2694,11 @@ fn place_pin_thumbnail_geometry(
     Ok(())
 }
 
-fn thumbnail_pixel_limit(scale: f64) -> Result<u32, String> {
+fn thumbnail_pixel_limit(logical: u16, scale: f64) -> Result<u32, String> {
     if !scale.is_finite() || scale <= 0.0 {
         return Err("无法读取贴图屏幕的缩放比例。".into());
     }
-    Ok((160.0 * scale).floor().max(1.0) as u32)
+    Ok((f64::from(logical) * scale).floor().max(1.0) as u32)
 }
 
 fn pin_zoom_percent(size: [u32; 2], dimensions: [u32; 2]) -> f64 {
@@ -2732,8 +2741,11 @@ fn zoom_pin_thumbnail(window: &WebviewWindow, enabled: bool) -> Result<f64, Stri
             None,
         )
     } else {
-        let limit =
-            thumbnail_pixel_limit(window.scale_factor().map_err(|error| error.to_string())?)?;
+        let logical = crate::settings::pin_thumbnail_size(window.app_handle())?;
+        let limit = thumbnail_pixel_limit(
+            logical,
+            window.scale_factor().map_err(|error| error.to_string())?,
+        )?;
         (
             zoom.thumbnail(position, size, dimensions, limit)?,
             Some(PinThumbnail { size, swaps_axes }),
