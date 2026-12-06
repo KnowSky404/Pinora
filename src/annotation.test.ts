@@ -348,6 +348,24 @@ it("uses the real ellipse and rounded corner extents and picks a visibly wide ro
   expect(hitAnnotation([flat], { x: 40, y: 60 }, undefined, 0)).toBe(0);
 });
 
+it("picks a thick oblique ellipse at its real stroke distance rather than inflated axes", () => {
+  const ellipse: Annotation = {
+    ...rectangle,
+    tool: "ellipse",
+    start: { x: 71, y: 100 },
+    end: { x: 191, y: 110 },
+    lineWidth: 32,
+    rotation: 33,
+  };
+  const painted = { x: 167.77, y: 147.2 };
+  expect(hitAnnotation([ellipse], painted)).toBe(0);
+  expect(hitAnnotation([{ ...ellipse, lineWidth: 8 }], painted)).toBeNull();
+  const outside = { x: 165, y: 151.5 };
+  expect(hitAnnotation([ellipse], outside)).toBeNull();
+  expect(hitAnnotation([ellipse], outside, undefined, 20)).toBe(0);
+  expect(hitAnnotation([ellipse], { x: 131, y: 105 })).toBe(0);
+});
+
 it("clamps a turned shape to both painted edges and raw source coordinates needed by export", () => {
   const shape: Annotation = {
     ...rectangle,
