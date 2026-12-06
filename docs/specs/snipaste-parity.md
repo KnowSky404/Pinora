@@ -92,7 +92,8 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 - 「贴图设置」提供整图缩略显示，按住 `Shift` 双击贴图也可切换。当前贴图按比例缩到已保存的长边上限，较小的贴图保留当前尺寸。通过恢复按钮或双击缩略图，围绕当前贴图中心恢复启用时的物理像素尺寸。贴图旋转 90° 后恢复时交换宽高。缩略期间可移动或暂时缩放，复制和保存使用原有合成分辨率。区域缩略待实现。 [Pinora #55](https://github.com/KnowSky404/Pinora/pull/55) · [Snipaste 固定尺寸缩略](https://github.com/Snipaste/feedback/wiki/PRO#snipaste-2-pro-vs-free-version) · [Snipaste 缩略操作](https://github.com/Snipaste/feedback/wiki/Getting-Started#thumbnail-mode) · [Snipaste v1.8 更新记录](https://github.com/Snipaste/feedback/wiki/Changelog#v18)
 - 主窗口可保存整图缩略的长边上限，范围为 32 到 1024 个逻辑像素，默认 160。上限在进入缩略模式时读取，并按所在屏幕的缩放比例换算成物理像素。修改设置后，可先恢复已经缩略的贴图，再用新上限重新缩略。恢复默认并保存可清除该设置的自定义值。 [Pinora #56](https://github.com/KnowSky404/Pinora/pull/56) · [Snipaste 缩略尺寸设置](https://github.com/Snipaste/feedback/wiki/Changelog#v18)
 - 贴图设置中的「裁剪区域」可框选当前显示图像，确认后以选区源像素生成新贴图。裁剪使用当前方向、滤镜与标注合成图，保留选区内的透明度。原贴图继续保留原始图像和可编辑标注。Esc 取消，生成失败可保留选区重试。原窗裁剪和仅改变缩略显示范围分别跟踪。 [Pinora #57](https://github.com/KnowSky404/Pinora/pull/57) · [Snipaste 专业版图像裁剪](https://github.com/Snipaste/feedback/wiki/PRO#paste-1)
-- 贴图设置中的「取色」定位当前合成图的源像素。点击图面或按 `C` 复制该点的 HEX 或 RGB，按 `Shift` 切换格式，Esc 退出。取色使用当前标注、旋转、镜像与滤镜后的 RGB 值，跳过图像以外的留白。窗口透明度和背景外观只影响显示。Alt 放大镜与可编辑色卡待对齐。 [Snipaste 贴图取色](https://github.com/Snipaste/feedback/wiki/Getting-Started#paste) · [Snipaste 通用快捷键](https://github.com/Snipaste/feedback/wiki/Key-Bindings#common)
+- 贴图设置中的「取色」定位当前合成图的源像素。点击图面或按 `C` 复制该点的 HEX 或 RGB，按 `Shift` 切换格式，Esc 退出。取色使用当前标注、旋转、镜像与滤镜后的 RGB 值，跳过图像以外的留白。窗口透明度和背景外观只影响显示。可编辑色卡待对齐。 [Snipaste 贴图取色](https://github.com/Snipaste/feedback/wiki/Getting-Started#paste) · [Snipaste 通用快捷键](https://github.com/Snipaste/feedback/wiki/Key-Bindings#common)
+- 指针位于活动贴图的图像上时，按住 `Alt`（macOS 为 `Option`）可临时放大指针像素及其周围的像素。在「取色」模式内也可使用。放大图跟随贴图方向、滤镜和当前合成标注，中心格对应已定位的源像素。松开 `Alt`、移出图像或失去焦点时隐藏。在放大镜可见时按 `C` 可复制中心像素的色值，采用现有原生像素读取与复制流程。临时放大镜以 HEX 复制，「取色」模式可选择 HEX 或 RGB。 [Snipaste 贴图放大镜](https://github.com/Snipaste/feedback/wiki/Getting-Started#the-magnifier-1)
 - 「贴图设置」的背景模式对当前贴图即时生效。深色与浅色棋盘格只在图像区域内显示。打开或收起操作栏时保留该贴图的选择。背景属于贴图视图，复制、保存和识别使用图像与标注的合成结果。待对齐项包括完全透明的像素不接收点击的原生透明模式、透明区域仍可点击的伪透明模式。 [Pinora #41](https://github.com/KnowSky404/Pinora/pull/41) · [Snipaste 专业版的贴图背景模式](https://github.com/Snipaste/feedback/wiki/PRO#a-new-features)
 - 主窗口可保存新贴图的默认背景，选项为透明外观、深色棋盘格和浅色棋盘格。设置重新载入后使用已保存的值。恢复默认并保存后，以及读取缺少此项的旧设置时，新贴图默认使用透明外观。已打开的贴图分别保有各自的背景模式。 [Pinora #42](https://github.com/KnowSky404/Pinora/pull/42)
 - 未启用纯色导出背景时，PNG 和无损 WebP 保留透明度，JPEG 使用白底。显示缩放、透明度及窗口边框属于贴图视图。旋转、镜像、裁剪和显式选择的导出边框属于图像操作，导出按实际新像素尺寸输出。文件对话框取消、导出位置不可写、图像过大、无识别结果和剪贴板被其他程序修改时均允许重试。
@@ -117,6 +118,7 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 - 自定义缩略尺寸验证缺少字段的旧配置、整数范围、保存与恢复默认，以及修改设置后正在缩略的窗口和下次缩略的尺寸。
 - 贴图裁剪验收覆盖缩放、方向、留白边界及正反向拖绘，验证裁剪 PNG 的尺寸和 RGBA。退出裁剪、越界坐标、内存预算、贴图数量上限及失败重试均回归原贴图与标注。
 - 贴图取色验证半透明像素 RGB、旋转及镜像、边缘和留白位置、HEX/RGB、失败重试与按键重复；退出取色后回归 Ctrl/⌘+C 的常规图片复制。
+- 贴图取色放大镜验证 Alt 键释放、窗口失焦、图像边界、缩小窗口、旋转镜像后的 9×9 像素、合成标注、色值复制及原有图片快捷键。
 - 点线覆盖截图和贴图中的新建标注、已有对象改线型、撤销与重做，以及预览与 PNG 中的圆点间距和边界。
 - 验证反向箭头的端点、自由笔刷、区域选择、`Shift` 等宽高约束，以及撤销与重做。用半透明图核对区域擦除的边缘与原图透明度，并比对预览和导出的 PNG。
 - 局部放大验证正反向拖绘、Shift 圆形、源像素边界、各倍率、源透明度、对象命中及移动。对照图层顺序查验复制与保存 PNG，确认较早的模糊和打码进入采样。回归撤销、重做及重新进入编辑后的对象状态。

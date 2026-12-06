@@ -85,6 +85,52 @@ body:has(.image-window) {
   outline: 1px solid var(--toolbar-accent);
   outline-offset: -1px;
 }
+.pin-color-magnifier {
+  position: fixed;
+  z-index: 5;
+  overflow: hidden;
+  background: #353535;
+  box-shadow:
+    0 0 0 1px #20382f,
+    var(--toolbar-shadow);
+  pointer-events: none;
+}
+.pin-color-magnifier > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.pin-color-magnifier::after {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 50% / 9);
+  outline: 1px solid #fff;
+  box-shadow: 0 0 0 2px #111;
+}
+.pin-color-magnifier-feedback {
+  position: fixed;
+  inset-inline: min(4px, 5vw);
+  inset-block-end: min(4px, 5vh);
+  z-index: 6;
+  width: max-content;
+  max-width: 90vw;
+  max-height: 90vh;
+  margin-inline: auto;
+  padding: min(3px, 3vh) min(6px, 6vw);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  border-radius: 4px;
+  background: var(--toolbar-surface);
+  color: #20382f;
+  box-shadow: var(--toolbar-shadow);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.pin-color-magnifier-feedback[role="alert"] {
+  color: #9a2828;
+}
 .pin-crop-frame {
   position: absolute;
   overflow: hidden;

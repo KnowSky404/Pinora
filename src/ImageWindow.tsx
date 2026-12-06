@@ -41,6 +41,7 @@ import {
   type SelectionBorder,
 } from "./contracts";
 import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
+import { PinColorMagnifier } from "./PinColorMagnifier";
 import type { ColorFormat } from "./SelectionMagnifier";
 import { saveTimestamp } from "./output";
 import { UploadResultDetails, type UploadResult } from "./UploadResultWindow";
@@ -92,6 +93,15 @@ type PinColorState = {
   copied?: { point: ImagePoint; value: string };
   error?: string;
 };
+type ClientPoint = { clientX: number; clientY: number };
+type PinMagnifierPoint = {
+  cursor: ClientPoint;
+  pixel: ImagePoint;
+  source: HTMLImageElement | HTMLCanvasElement;
+  layout?: ImageLayout | null;
+  orientation?: ImageOrientation;
+};
+const editablePinControl = "input,textarea,select,[contenteditable=true]";
 const maximumPinZoom = 800;
 const maximumPinSide = 32_768;
 
@@ -99,7 +109,7 @@ function isImageGestureTarget(target: EventTarget) {
   return (
     target instanceof Element &&
     !!target.closest(".image-surface") &&
-    !target.closest("input,textarea,select,[contenteditable=true]")
+    !target.closest(editablePinControl)
   );
 }
 
@@ -320,6 +330,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
   const [pinCrop, setPinCrop] = useState<PinCropState>();
   const [pinColor, setPinColor] = useState<PinColorState>();
+  const [magnifier, setMagnifier] = useState<PinMagnifierPoint>();
+  const [magnifierFeedback, setMagnifierFeedback] = useState<{
+    message: string;
+    failed?: boolean;
+  }>();
+  const magnifierHeld = useRef(false);
+  const magnifierCursor = useRef<ClientPoint>(undefined);
   const [cropFrame, setCropFrame] = useState<PinCropRect>();
   const cropOverlay = useRef<HTMLDivElement>(null);
   const colorOverlay = useRef<HTMLDivElement>(null);
@@ -375,6 +392,42 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const surface = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
   const dragOrigin = useRef<{ x: number; y: number } | null>(null);
+
+  const hideMagnifier = useCallback(() => {
+    magnifierCursor.current = undefined;
+    setMagnifier(undefined);
+  }, []);
+  const releaseMagnifier = useCallback(() => {
+    magnifierHeld.current = false;
+    setMagnifier(undefined);
+  }, []);
+  const resetMagnifier = useCallback(() => {
+    magnifierHeld.current = false;
+    hideMagnifier();
+  }, [hideMagnifier]);
+  useLayoutEffect(() => {
+    magnifierHeld.current = false;
+    magnifierCursor.current = undefined;
+  }, [image?.orientation, image?.layout]);
+  useEffect(() => {
+    if (!magnifierFeedback) return;
+    const timeout = window.setTimeout(
+      () => setMagnifierFeedback(undefined),
+      2400,
+    );
+    return () => window.clearTimeout(timeout);
+  }, [magnifierFeedback]);
+  useEffect(() => {
+    if (!pinned) return;
+    window.addEventListener("blur", resetMagnifier);
+    window.addEventListener("resize", resetMagnifier);
+    document.addEventListener("visibilitychange", resetMagnifier);
+    return () => {
+      window.removeEventListener("blur", resetMagnifier);
+      window.removeEventListener("resize", resetMagnifier);
+      document.removeEventListener("visibilitychange", resetMagnifier);
+    };
+  }, [pinned, resetMagnifier]);
 
   useEffect(() => {
     mounted.current = true;
@@ -485,6 +538,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
 
   function updatePinBehavior(action: PinWindowAction) {
     if (!pinned || !image || preparing) return;
+    if (action === "hide" || action === "clickThrough") resetMagnifier();
     void run(async () => {
       await flushAnnotations();
       const alwaysOnTop = await invoke<boolean | null>("set_pin_behavior", {
@@ -730,7 +784,12 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     function schedule() {
       if (active && !zooming && !frame && delta !== 0)
         frame = requestAnimationFrame(() => {
-          pendingWheelZoom.current = zoom();
+          const pending = zoom();
+          pendingWheelZoom.current = pending;
+          void pending.finally(() => {
+            if (pendingWheelZoom.current === pending)
+              pendingWheelZoom.current = undefined;
+          });
         });
     }
     async function zoom() {
@@ -1183,6 +1242,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           setThumbnailError("");
           setPinCrop(undefined);
           setPinColor(undefined);
+          resetMagnifier();
+          setMagnifierFeedback(undefined);
           cropGesture.current = undefined;
           setHandoff(false);
           setTextToolsOpen(false);
@@ -1248,6 +1309,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           setThumbnailError("");
           setPinCrop(undefined);
           setPinColor(undefined);
+          resetMagnifier();
+          setMagnifierFeedback(undefined);
           cropGesture.current = undefined;
           setTextToolsOpen(false);
           setUploadFallback(null);
@@ -1377,6 +1440,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     pinned,
     ready,
     refreshRecent,
+    resetMagnifier,
     retry,
     run,
     flushAnnotations,
@@ -1525,6 +1589,8 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   function openPinSelection(start: (sourceId: string) => void) {
     if (!pinned || !imageId || preparing || inputLocked || working.current)
       return;
+    resetMagnifier();
+    setMagnifierFeedback(undefined);
     void run(async () => {
       pinResizeInFlight.current = true;
       try {
@@ -1550,6 +1616,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   }
 
   function exitColorPicker() {
+    resetMagnifier();
     setPinColor(undefined);
     surface.current?.focus({ preventScroll: true });
   }
@@ -1563,7 +1630,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     updatePicker({ format, copied: undefined, error: undefined });
   }
 
-  function pinColorPixel(event: { clientX: number; clientY: number }) {
+  function pinColorPixel(event: ClientPoint) {
     const viewport = pinImageViewport();
     if (
       !viewport ||
@@ -1593,6 +1660,75 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     };
   }
 
+  const magnifierAvailable =
+    pinned &&
+    !!imageId &&
+    !preparing &&
+    !busy &&
+    !cropActive &&
+    !textToolsOpen &&
+    !uploadFallback &&
+    failedReady?.imageId !== imageId;
+  const visibleMagnifier =
+    magnifierAvailable &&
+    magnifier?.layout === image?.layout &&
+    magnifier?.orientation === image?.orientation
+      ? magnifier
+      : undefined;
+  function pointMagnifier(cursor: ClientPoint) {
+    const pixel = pinColorPixel(cursor);
+    if (!pixel) {
+      hideMagnifier();
+      return;
+    }
+    magnifierCursor.current = cursor;
+    if (magnifierHeld.current) {
+      const shown = shownImage.current;
+      const source =
+        shown?.imageId === imageId && shown?.pngBase64 === image?.pngBase64
+          ? annotations.current?.pixelSource()
+          : undefined;
+      setMagnifier(
+        source
+          ? {
+              cursor,
+              pixel,
+              source,
+              layout: image?.layout,
+              orientation: image?.orientation,
+            }
+          : undefined,
+      );
+    }
+  }
+
+  function trackMagnifier(
+    event: ClientPoint & {
+      altKey: boolean;
+      buttons: number;
+      target: EventTarget;
+    },
+    released = false,
+  ) {
+    if (
+      !magnifierAvailable ||
+      working.current ||
+      pinResizeInFlight.current ||
+      pendingWheelZoom.current ||
+      (!released && dragOrigin.current) ||
+      event.buttons ||
+      !(event.target instanceof Element) ||
+      !event.target.closest(".image-surface,.pin-color-overlay") ||
+      event.target.closest(editablePinControl) ||
+      document.activeElement?.closest(editablePinControl)
+    ) {
+      hideMagnifier();
+      return;
+    }
+    if (!event.altKey && magnifierHeld.current) releaseMagnifier();
+    pointMagnifier({ clientX: event.clientX, clientY: event.clientY });
+  }
+
   function updateColorPoint(point?: ImagePoint) {
     setPinColor((current) => {
       if (
@@ -1604,24 +1740,45 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     });
   }
 
-  function copyPinColor(point: ImagePoint | undefined = picker?.point) {
-    if (!picker || !point || inputLocked || working.current) return;
-    const { imageId: sourceId, format } = picker;
-    updatePicker({ error: undefined });
+  function copyPinColor(
+    point: ImagePoint | undefined = picker?.point,
+    fromMagnifier = false,
+  ) {
+    if (
+      !point ||
+      !imageId ||
+      (!picker && !fromMagnifier) ||
+      inputLocked ||
+      working.current
+    )
+      return;
+    const sourceId = imageId;
+    const sourcePng = image?.pngBase64;
+    const sameSource = () =>
+      mounted.current &&
+      currentId.current === sourceId &&
+      currentImage.current?.pngBase64 === sourcePng;
+    const format = picker?.format ?? "hex";
+    if (picker) updatePicker({ error: undefined });
+    else setMagnifierFeedback(undefined);
     void run(
       async () => {
         await flushAnnotations();
-        if (!mounted.current || currentId.current !== sourceId) return;
+        if (!sameSource()) return;
         const value = await invoke<string>("copy_preview", {
           imageId: sourceId,
           colorSample: { ...point, format },
         });
-        if (mounted.current && currentId.current === sourceId)
-          updatePicker({ copied: { point, value } });
+        if (sameSource()) {
+          if (picker) updatePicker({ copied: { point, value } });
+          else setMagnifierFeedback({ message: `已复制颜色 ${value}` });
+        }
       },
       (error) => {
-        if (mounted.current && currentId.current === sourceId)
-          updatePicker({ error });
+        if (sameSource()) {
+          if (picker) updatePicker({ error });
+          else setMagnifierFeedback({ message: error, failed: true });
+        }
       },
     );
   }
@@ -1718,17 +1875,27 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }
       aria-label={
         colorActive
-          ? "贴图取色，点击或按 C 复制颜色，Shift 切换格式，Esc 退出"
+          ? "贴图取色，按住 Alt 放大像素，点击或按 C 复制颜色，Shift 切换格式，Esc 退出"
           : cropActive
             ? "裁剪贴图，拖动框选，Enter 创建新贴图，Esc 取消"
             : pinned
               ? isThumbnail
-                ? "缩略贴图，拖动移动，滚轮缩放，双击恢复贴图尺寸，Esc 关闭，右键打开操作栏"
-                : "贴图，拖动移动，滚轮缩放，Shift+双击缩略显示，双击空白或 Esc 关闭，右键打开操作栏，双击标注编辑"
+                ? "缩略贴图，按住 Alt 放大像素，拖动移动，滚轮缩放，双击恢复贴图尺寸，Esc 关闭，右键打开操作栏"
+                : "贴图，按住 Alt 放大像素，拖动移动，滚轮缩放，Shift+双击缩略显示，双击空白或 Esc 关闭，右键打开操作栏，双击标注编辑"
               : "截图操作"
       }
       aria-busy={inputLocked}
       inert={inputLocked}
+      onPointerOver={trackMagnifier}
+      onPointerMoveCapture={trackMagnifier}
+      onPointerDownCapture={resetMagnifier}
+      onPointerUpCapture={(event) => trackMagnifier(event, true)}
+      onPointerCancel={resetMagnifier}
+      onPointerLeave={hideMagnifier}
+      onWheelCapture={resetMagnifier}
+      onFocusCapture={(event) => {
+        if (event.target.closest(editablePinControl)) resetMagnifier();
+      }}
       onClickCapture={(event) => {
         // Match the outgoing toolbar's appearance while blocking input during the handoff.
         if (inputLocked) {
@@ -1747,14 +1914,75 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }}
       onKeyDown={(event) => {
         if (inputLocked || event.defaultPrevented) return;
+        const editable =
+          event.target instanceof Element &&
+          !!event.target.closest(editablePinControl);
+        const composing =
+          event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+        const altKey =
+          event.key === "Alt" ||
+          event.code === "AltLeft" ||
+          event.code === "AltRight";
+        const magnifierShortcut =
+          !editable &&
+          !composing &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.shiftKey &&
+          !event.getModifierState("AltGraph");
+        if (
+          altKey &&
+          magnifierShortcut &&
+          magnifierAvailable &&
+          !working.current &&
+          !dragOrigin.current &&
+          !pinResizeInFlight.current &&
+          !pendingWheelZoom.current
+        ) {
+          event.preventDefault();
+          pickerShiftTap.current = false;
+          if (!event.repeat) {
+            magnifierHeld.current = true;
+            setMagnifierFeedback(undefined);
+            if (magnifierCursor.current)
+              pointMagnifier(magnifierCursor.current);
+          }
+          return;
+        }
+        if (
+          magnifierShortcut &&
+          visibleMagnifier &&
+          magnifierHeld.current &&
+          event.altKey &&
+          (event.code === "KeyC" || event.key.toLowerCase() === "c")
+        ) {
+          event.preventDefault();
+          if (!event.repeat) {
+            const pixel = pinColorPixel(visibleMagnifier.cursor);
+            if (
+              pixel?.x === visibleMagnifier.pixel.x &&
+              pixel.y === visibleMagnifier.pixel.y &&
+              annotations.current?.pixelSource() === visibleMagnifier.source
+            )
+              copyPinColor(pixel, true);
+            else hideMagnifier();
+          }
+          return;
+        }
+        if (
+          magnifierHeld.current &&
+          (editable ||
+            composing ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.key === "Tab" ||
+            event.key === "Escape")
+        )
+          resetMagnifier();
         if (picker) {
           const plain = !event.altKey && !event.ctrlKey && !event.metaKey;
           if (event.key !== "Shift" || !plain) pickerShiftTap.current = false;
-          if (
-            event.nativeEvent.isComposing ||
-            event.nativeEvent.keyCode === 229
-          )
-            return;
+          if (composing) return;
           if (event.key === "Escape") {
             event.preventDefault();
             if (!working.current && !event.repeat) exitColorPicker();
@@ -1772,11 +2000,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           return;
         }
         if (cropActive) {
-          if (
-            event.nativeEvent.isComposing ||
-            event.nativeEvent.keyCode === 229
-          )
-            return;
+          if (composing) return;
           if (event.key === "Escape") {
             event.preventDefault();
             if (!working.current && !event.repeat) exitCrop();
@@ -1814,12 +2038,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           surface.current?.focus({ preventScroll: true });
           return;
         }
-        if (
-          (event.target as HTMLElement).closest(
-            "input,textarea,select,[contenteditable=true]",
-          )
-        )
-          return;
+        if (editable) return;
         if (
           (event.ctrlKey || event.metaKey) &&
           event.shiftKey &&
@@ -1867,6 +2086,12 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         }
       }}
       onKeyUp={(event) => {
+        if (
+          event.key === "Alt" ||
+          event.code === "AltLeft" ||
+          event.code === "AltRight"
+        )
+          releaseMagnifier();
         if (event.key !== "Shift") return;
         const tap = pickerShiftTap.current;
         pickerShiftTap.current = false;
@@ -1883,8 +2108,10 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           setPickerFormat(picker.format === "hex" ? "rgb" : "hex");
       }}
       onBlur={(event) => {
-        if (picker && !event.currentTarget.contains(event.relatedTarget))
+        if (!event.currentTarget.contains(event.relatedTarget)) {
           pickerShiftTap.current = false;
+          resetMagnifier();
+        }
       }}
       onDoubleClickCapture={(event) => {
         if (pinModeActive) {
@@ -1975,6 +2202,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             }
           });
         }}
+        onPointerLeave={hideMagnifier}
         onPointerUp={() => {
           dragOrigin.current = null;
         }}
@@ -2149,13 +2377,39 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
             ) ?? { inset: 0 }
           }
           onPointerMove={(event) => updateColorPoint(pinColorPixel(event))}
-          onPointerLeave={() => updateColorPoint(undefined)}
+          onPointerLeave={() => {
+            updateColorPoint(undefined);
+            hideMagnifier();
+          }}
           onClick={(event) => {
             const point = pinColorPixel(event);
             updateColorPoint(point);
             if (point) copyPinColor(point);
           }}
         />
+      )}
+      {visibleMagnifier && image && (
+        <PinColorMagnifier
+          source={visibleMagnifier.source}
+          width={image.width}
+          height={image.height}
+          orientation={orientation ?? { quarterTurns: 0, mirrored: false }}
+          point={visibleMagnifier.pixel}
+          cursor={{
+            x: visibleMagnifier.cursor.clientX,
+            y: visibleMagnifier.cursor.clientY,
+          }}
+          viewport={{ width: window.innerWidth, height: window.innerHeight }}
+          filter={colorFilter || undefined}
+        />
+      )}
+      {magnifierFeedback && (
+        <output
+          className="pin-color-magnifier-feedback"
+          role={magnifierFeedback.failed ? "alert" : "status"}
+        >
+          {magnifierFeedback.message}
+        </output>
       )}
       {isThumbnail && !annotationOpen && (
         <IconButton
@@ -2310,7 +2564,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                   <span>
                     {picker.point
                       ? `像素 ${picker.point.x}, ${picker.point.y}`
-                      : "指向图像像素，点击或按 C 复制颜色。"}
+                      : "按住 Alt 放大像素，点击或按 C 复制颜色。"}
                   </span>
                   {picker.copied && (
                     <output>
