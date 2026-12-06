@@ -493,6 +493,9 @@ body:has(.image-window) {
 .annotation-settings input {
   width: 42px;
 }
+.annotation-settings .annotation-rotation input {
+  width: 52px;
+}
 button.annotation-color-trigger {
   display: inline-flex;
   align-items: center;

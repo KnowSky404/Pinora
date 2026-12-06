@@ -98,13 +98,19 @@ pub struct Annotation {
     font_style: Option<FontStyle>,
     #[serde(default, skip_serializing_if = "TextAppearance::is_empty")]
     text_appearance: TextAppearance,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    rotation: Option<i16>,
     text: String,
     block_size: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mask_shape: Option<MaskShape>,
     #[serde(
         default,
-        deserialize_with = "deserialize_magnification",
+        deserialize_with = "deserialize_present",
         skip_serializing_if = "Option::is_none"
     )]
     magnification: Option<u8>,
@@ -116,11 +122,12 @@ pub struct Annotation {
     points: Option<Vec<AnnotationPoint>>,
 }
 
-fn deserialize_magnification<'de, D>(deserializer: D) -> Result<Option<u8>, D::Error>
+fn deserialize_present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
 {
-    <u8 as serde::Deserialize>::deserialize(deserializer).map(Some)
+    T::deserialize(deserializer).map(Some)
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -247,6 +254,9 @@ impl AnnotationDocument {
             } else {
                 operation.step_number.is_none() && operation.step_style.is_none()
             };
+            let valid_rotation = operation
+                .rotation
+                .is_none_or(|degrees| tool == "text" && (-180..=180).contains(&degrees));
             let valid_magnification = if tool == "magnify" {
                 operation
                     .magnification
@@ -303,6 +313,7 @@ impl AnnotationDocument {
                 || (tool != "text" && !operation.text_appearance.is_empty())
                 || !valid_step
                 || !valid_magnification
+                || !valid_rotation
                 || !valid_path
                 || (!operation.line_style.is_solid()
                     && !matches!(
@@ -593,6 +604,66 @@ mod document_tests {
             assert!(other.validate(200, 100).is_err());
             other.operations[0].magnification = None;
             assert!(other.validate(200, 100).is_ok());
+        }
+    }
+
+    #[test]
+    fn text_rotation_preserves_legacy_omission_and_exact_text_style() {
+        let mut fixture = serde_json::to_value(document()).unwrap();
+        let operation = &mut fixture["operations"][0];
+        operation["start"] = serde_json::json!({"x": 23.25, "y": 16.5});
+        operation["end"] = serde_json::json!({"x": 87.5, "y": 44.75});
+        operation["fontStyle"] = "boldItalic".into();
+        operation["textAppearance"] = serde_json::json!({
+            "background": "#fff3ac",
+            "outline": {"color": "#255a8c", "width": 4},
+        });
+
+        let legacy: AnnotationDocument = serde_json::from_value(fixture.clone()).unwrap();
+        legacy.validate(200, 100).unwrap();
+        assert!(legacy.operations[0].rotation.is_none());
+        assert_eq!(serde_json::to_value(legacy).unwrap(), fixture);
+
+        for degrees in [-180, -90, -1, 0, 1, 90, 180] {
+            fixture["operations"][0]["rotation"] = degrees.into();
+            let rotated: AnnotationDocument = serde_json::from_value(fixture.clone()).unwrap();
+            rotated.validate(200, 100).unwrap();
+            assert_eq!(rotated.operations[0].rotation, Some(degrees));
+            assert_eq!(serde_json::to_value(rotated).unwrap(), fixture);
+        }
+    }
+
+    #[test]
+    fn text_rotation_rejects_invalid_angles_and_fails_on_any_non_text_angle() {
+        let mut fixture = serde_json::to_value(document()).unwrap();
+        for degrees in [-32768, -181, 181, 32767] {
+            fixture["operations"][0]["rotation"] = degrees.into();
+            let invalid: AnnotationDocument = serde_json::from_value(fixture.clone()).unwrap();
+            assert!(invalid.validate(200, 100).is_err());
+        }
+        for degrees in [
+            serde_json::json!(-32769),
+            serde_json::json!(32768),
+            serde_json::json!(22.5),
+            serde_json::json!(1e100),
+            serde_json::json!("45"),
+            serde_json::json!(true),
+            serde_json::Value::Null,
+        ] {
+            fixture["operations"][0]["rotation"] = degrees;
+            assert!(serde_json::from_value::<AnnotationDocument>(fixture.clone()).is_err());
+        }
+
+        let mut valid = document();
+        valid.operations[0].end = AnnotationPoint { x: 50.0, y: 30.0 };
+        for tool in ["line", "rectangle", "mosaic", "magnify"] {
+            valid.operations[0].tool = tool.into();
+            valid.operations[0].rotation = None;
+            valid.validate(200, 100).unwrap();
+            for degrees in [-180, 0, 180] {
+                valid.operations[0].rotation = Some(degrees);
+                assert!(valid.validate(200, 100).is_err());
+            }
         }
     }
 

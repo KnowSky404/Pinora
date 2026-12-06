@@ -42,6 +42,7 @@ type Styles = Pick<
   | "stepStyle"
   | "textAppearance"
   | "magnification"
+  | "rotation"
 >;
 
 export function AnnotationMenuButtons({
@@ -216,6 +217,7 @@ export function AnnotationMenu({
               textAppearance={
                 style ? style.textAppearance : preferences.textAppearance
               }
+              rotation={style?.rotation}
               disabled={disabled || !onStyleChange || (redact && !redaction)}
               eraser={menu === "shape" && shape === "eraser"}
               showLineStyle={menu === "shape" && acceptsLineStyle(shape)}
