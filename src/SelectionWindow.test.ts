@@ -1331,6 +1331,7 @@ it("queries elements only after native readiness and isolates late responses acr
 it.each([
   ["文字", "text", "none", undefined],
   ["椭圆", "ellipse", "shape", "形状选项"],
+  ["局部放大", "magnify", "shape", "形状选项"],
   ["粗体", "text-bold", "text", "文字选项"],
   ["A B C", "step-uppercase", "step", "步骤标记选项"],
   ["完成", undefined, "shape", "形状选项"],

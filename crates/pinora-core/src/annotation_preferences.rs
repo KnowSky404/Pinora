@@ -23,6 +23,7 @@ pub enum AnnotationShape {
     Rectangle,
     RoundedRectangle,
     Ellipse,
+    Magnify,
     Pencil,
     Highlighter,
     Polyline,
@@ -172,6 +173,29 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<AnnotationPreferences>(encoded).unwrap(),
             preferences
+        );
+    }
+
+    #[test]
+    fn remembers_magnify_as_a_shape_without_a_magnification_preference() {
+        use crate::config::AnnotationPreferencesStore;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("annotation-preferences.json");
+        let (mut store, mut preferences) = AnnotationPreferencesStore::load(path.clone()).unwrap();
+        assert_eq!(preferences.shape, AnnotationShape::Arrow);
+
+        let update = serde_json::from_value(json!({"shape": "magnify"})).unwrap();
+        preferences.apply(update);
+        store.save(&preferences).unwrap();
+        let (_, persisted) = AnnotationPreferencesStore::load(path).unwrap();
+        assert_eq!(persisted.shape, AnnotationShape::Magnify);
+        let encoded = to_value(persisted).unwrap();
+        assert_eq!(encoded["shape"], "magnify");
+        assert!(encoded.get("magnification").is_none());
+        assert!(
+            serde_json::from_value::<AnnotationPreferenceUpdate>(json!({"magnification": 3}))
+                .is_err()
         );
     }
 

@@ -47,6 +47,11 @@ export const shapeOptions = [
   ["pencil", "铅笔", "m4 16 10-10 4 4L8 20H4v-4Zm10-10 2-2 4 4-2 2"],
   ["highlighter", "荧光笔", "m4 15 8-8 5 5-8 8H4v-5Zm8-8 4-4 5 5-4 4M4 21h9"],
   ["polyline", "折线", "M3 16 9 5l6 14 6-8"],
+  [
+    "magnify",
+    "局部放大",
+    "M21 21l-5-5M10 17a7 7 0 1 0 0-14 7 7 0 1 0 0 14M7 10h6m-3-3v6",
+  ],
 ] as const;
 
 const eraserOption = {

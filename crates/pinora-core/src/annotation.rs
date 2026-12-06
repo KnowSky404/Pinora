@@ -102,12 +102,25 @@ pub struct Annotation {
     block_size: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mask_shape: Option<MaskShape>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_magnification",
+        skip_serializing_if = "Option::is_none"
+    )]
+    magnification: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     step_number: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     step_style: Option<StepStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     points: Option<Vec<AnnotationPoint>>,
+}
+
+fn deserialize_magnification<'de, D>(deserializer: D) -> Result<Option<u8>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    <u8 as serde::Deserialize>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -234,6 +247,16 @@ impl AnnotationDocument {
             } else {
                 operation.step_number.is_none() && operation.step_style.is_none()
             };
+            let valid_magnification = if tool == "magnify" {
+                operation
+                    .magnification
+                    .is_none_or(|factor| (2..=4).contains(&factor))
+                    && operation.mask_shape.is_none()
+                    && operation.start.x != operation.end.x
+                    && operation.start.y != operation.end.y
+            } else {
+                operation.magnification.is_none()
+            };
             let valid_path = match tool {
                 "highlighter" | "eraser" if operation.mask_shape.is_some() => {
                     operation.points.is_none()
@@ -266,6 +289,7 @@ impl AnnotationDocument {
                     | "blur"
                     | "pencil"
                     | "highlighter"
+                    | "magnify"
                     | "polyline"
                     | "eraser"
             ) || !valid_point(&operation.start)
@@ -278,6 +302,7 @@ impl AnnotationDocument {
                 || !operation.text_appearance.valid()
                 || (tool != "text" && !operation.text_appearance.is_empty())
                 || !valid_step
+                || !valid_magnification
                 || !valid_path
                 || (!operation.line_style.is_solid()
                     && !matches!(
@@ -495,6 +520,80 @@ mod document_tests {
         }
         json["operations"][0]["maskShape"] = "triangle".into();
         assert!(serde_json::from_value::<AnnotationDocument>(json).is_err());
+    }
+
+    #[test]
+    fn magnify_round_trips_without_a_factor_and_accepts_supported_integers() {
+        let mut fixture = serde_json::to_value(document()).unwrap();
+        let operation = &mut fixture["operations"][0];
+        operation["tool"] = "magnify".into();
+        operation["start"] = serde_json::json!({"x": 20.0, "y": 16.0});
+        operation["text"] = "".into();
+
+        let omitted: AnnotationDocument = serde_json::from_value(fixture.clone()).unwrap();
+        omitted.validate(200, 100).unwrap();
+        assert!(omitted.operations[0].magnification.is_none());
+        assert_eq!(serde_json::to_value(omitted).unwrap(), fixture);
+
+        for factor in [2, 3, 4] {
+            fixture["operations"][0]["magnification"] = factor.into();
+            let parsed: AnnotationDocument = serde_json::from_value(fixture.clone()).unwrap();
+            parsed.validate(200, 100).unwrap();
+            assert_eq!(serde_json::to_value(parsed).unwrap(), fixture);
+        }
+
+        for factor in [0, 1, 5, 255] {
+            fixture["operations"][0]["magnification"] = factor.into();
+            let parsed: AnnotationDocument = serde_json::from_value(fixture.clone()).unwrap();
+            assert!(parsed.validate(200, 100).is_err());
+        }
+        for factor in [
+            serde_json::json!(-1),
+            serde_json::json!(256),
+            serde_json::json!(2.5),
+            serde_json::json!("2"),
+            serde_json::Value::Null,
+        ] {
+            fixture["operations"][0]["magnification"] = factor;
+            assert!(serde_json::from_value::<AnnotationDocument>(fixture.clone()).is_err());
+        }
+    }
+
+    #[test]
+    fn magnify_requires_a_nonempty_rectangle_and_factors_belong_only_to_magnify() {
+        let mut magnify = document();
+        let operation = &mut magnify.operations[0];
+        operation.tool = "magnify".into();
+        operation.start = AnnotationPoint { x: 20.0, y: 16.0 };
+        operation.magnification = Some(2);
+        magnify.validate(200, 100).unwrap();
+
+        let mut invalid = magnify.clone();
+        invalid.operations[0].end.x = invalid.operations[0].start.x;
+        assert!(invalid.validate(200, 100).is_err());
+        invalid = magnify.clone();
+        invalid.operations[0].end.y = invalid.operations[0].start.y;
+        assert!(invalid.validate(200, 100).is_err());
+        invalid = magnify.clone();
+        invalid.operations[0].start.x = 201.0;
+        assert!(invalid.validate(200, 100).is_err());
+        invalid = magnify.clone();
+        invalid.operations[0].mask_shape = Some(MaskShape::Rectangle);
+        assert!(invalid.validate(200, 100).is_err());
+        invalid = magnify.clone();
+        invalid.operations[0].points = Some(vec![invalid.operations[0].start.clone()]);
+        assert!(invalid.validate(200, 100).is_err());
+        invalid = magnify.clone();
+        invalid.operations[0].line_style = LineStyle::Dotted;
+        assert!(invalid.validate(200, 100).is_err());
+
+        for tool in ["line", "text", "blur"] {
+            let mut other = magnify.clone();
+            other.operations[0].tool = tool.into();
+            assert!(other.validate(200, 100).is_err());
+            other.operations[0].magnification = None;
+            assert!(other.validate(200, 100).is_ok());
+        }
     }
 
     #[test]

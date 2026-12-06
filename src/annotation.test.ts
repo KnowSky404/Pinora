@@ -233,6 +233,94 @@ it("fills a rectangular highlight and restores original pixels inside an ellipti
   expect(context.drawImage).toHaveBeenCalledOnce();
 });
 
+it("hits the magnification ellipse, falls through its corners, and preserves zoom when dragging", () => {
+  const magnify: Annotation = {
+    ...rectangle,
+    tool: "magnify",
+    magnification: 4,
+  };
+  expect(annotationBounds(magnify)).toEqual({
+    x: 2,
+    y: 1,
+    width: 6,
+    height: 4,
+  });
+  expect(hitAnnotation([rectangle, magnify], { x: 5, y: 3 })).toBe(1);
+  expect(hitAnnotation([rectangle, magnify], { x: 2, y: 3 })).toBe(1);
+  expect(hitAnnotation([rectangle, magnify], { x: 2, y: 1 })).toBe(0);
+  expect(hitAnnotation([magnify], { x: 1.99, y: 3 })).toBeNull();
+  expect(
+    hitAnnotation([{ ...magnify, end: magnify.start }], magnify.start),
+  ).toBeNull();
+  expect(moveAnnotation(magnify, { x: 200, y: -200 }, 16, 12)).toEqual({
+    ...magnify,
+    start: { x: 10, y: 0 },
+    end: { x: 16, y: 4 },
+  });
+});
+
+it.each([
+  [undefined, 7.5, 6.25, 12, 6],
+  [3, 9.5, 7.25, 8, 4],
+  [4, 10.5, 7.75, 6, 3],
+] as const)(
+  "draws the %s magnifier from a centered composited crop with exact source geometry",
+  (magnification, sourceX, sourceY, sourceWidth, sourceHeight) => {
+    const surface = { width: 36, height: 28 };
+    const context = {
+      canvas: surface,
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      ellipse: vi.fn(),
+      clip: vi.fn(),
+      imageSmoothingEnabled: true,
+      globalCompositeOperation: "source-over",
+      globalAlpha: 0.4,
+      drawImage: vi.fn(() => {
+        expect(context.imageSmoothingEnabled).toBe(false);
+        expect(context.globalCompositeOperation).toBe("copy");
+        expect(context.globalAlpha).toBe(1);
+      }),
+    };
+    const canvas = context as unknown as CanvasRenderingContext2D;
+    const lens: Annotation = {
+      ...rectangle,
+      tool: "magnify",
+      start: { x: 25.5, y: 15.25 },
+      end: { x: 1.5, y: 3.25 },
+      magnification,
+    };
+    drawAnnotation(canvas, { ...lens, end: { ...lens.end, x: lens.start.x } });
+    expect(context.drawImage).not.toHaveBeenCalled();
+    drawAnnotation(canvas, lens);
+    expect(context.ellipse).toHaveBeenCalledExactlyOnceWith(
+      13.5,
+      9.25,
+      12,
+      6,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    expect(context.drawImage).toHaveBeenCalledExactlyOnceWith(
+      surface,
+      sourceX,
+      sourceY,
+      sourceWidth,
+      sourceHeight,
+      1.5,
+      3.25,
+      24,
+      12,
+    );
+    expect(context.clip.mock.invocationCallOrder[0]).toBeLessThan(
+      context.drawImage.mock.invocationCallOrder[0],
+    );
+    expect(context.restore).toHaveBeenCalledOnce();
+  },
+);
+
 it("maps a scaled or letterboxed preview to original pixels and clips to image bounds", () => {
   expect(
     imagePoint(

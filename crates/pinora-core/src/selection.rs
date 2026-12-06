@@ -230,6 +230,7 @@ pub enum CaptureAction {
     Rectangle,
     RoundedRectangle,
     Ellipse,
+    Magnify,
     Pencil,
     Highlighter,
     Polyline,
@@ -1477,6 +1478,40 @@ mod tests {
                 ..
             })) if matches!(annotation_updates.as_slice(),
                 [crate::annotation_preferences::AnnotationPreferenceUpdate::LineWidth(13)])
+        ));
+    }
+
+    #[test]
+    fn hands_off_magnify_from_the_frozen_selection() {
+        let broker = SelectionBroker::default();
+        let (id, receiver) = broker.start(info()).unwrap();
+        broker.take_info().unwrap();
+        broker.ready(id).unwrap();
+        let selection: Selection = serde_json::from_value(serde_json::json!({
+            "start": { "x": 0, "y": 0 },
+            "end": { "x": 5, "y": 5 },
+            "action": "magnify",
+            "annotationUpdates": [{ "shape": "magnify" }]
+        }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(selection.action).unwrap(),
+            serde_json::json!("magnify")
+        );
+        broker.finish(id, Some(selection), None).unwrap();
+        assert!(matches!(receiver.recv().unwrap(), SelectionEvent::Ready));
+        assert!(matches!(
+            receiver.recv().unwrap(),
+            SelectionEvent::Finished(Some(Selection {
+                action: Some(CaptureAction::Magnify),
+                annotation_updates,
+                ..
+            })) if matches!(
+                annotation_updates.as_slice(),
+                [crate::annotation_preferences::AnnotationPreferenceUpdate::Shape(
+                    crate::annotation_preferences::AnnotationShape::Magnify
+                )]
+            )
         ));
     }
 
