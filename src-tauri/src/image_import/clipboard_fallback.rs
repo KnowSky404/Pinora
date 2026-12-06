@@ -2,6 +2,17 @@ use std::{num::NonZeroU64, path::PathBuf};
 
 use super::text_pin::MAX_TEXT_UNITS;
 
+#[cfg_attr(target_os = "windows", path = "clipboard_fallback/windows_gif.rs")]
+#[cfg_attr(target_os = "macos", path = "clipboard_fallback/macos_gif.rs")]
+mod gif;
+
+pub(super) fn read_gif(limit: usize) -> Option<Vec<u8>> {
+    if limit < 13 {
+        return None;
+    }
+    gif::read_gif(limit)
+}
+
 pub(super) enum ClipboardFallback {
     File {
         path: PathBuf,

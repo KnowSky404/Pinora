@@ -6,7 +6,9 @@ use std::{
 
 use pinora_core::{
     capture::{CaptureSource, CapturedImage},
-    image_import::{import_image_file_with_animation, GifAnimation, IMAGE_FILE_EXTENSIONS},
+    image_import::{
+        import_image_file_with_animation, GifAnimation, ImportedImage, IMAGE_FILE_EXTENSIONS,
+    },
     output::encode_preview_png,
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -64,21 +66,27 @@ impl From<CapturedImage> for ClipboardImage {
     }
 }
 
+impl ClipboardImage {
+    fn from_import(imported: ImportedImage, file_generation: Option<NonZeroU64>) -> Self {
+        let source = imported
+            .animation
+            .map(|animation| ClipboardSource::AnimatedGif(Arc::new(animation)))
+            .unwrap_or(ClipboardSource::Image);
+        Self {
+            image: imported.image,
+            source,
+            file_generation,
+        }
+    }
+}
+
 fn import_pin_file(
     path: &Path,
     retained: u64,
     file_generation: Option<NonZeroU64>,
 ) -> Result<ClipboardImage, String> {
-    let imported = import_image_file_with_animation(path, retained)?;
-    let source = imported
-        .animation
-        .map(|animation| ClipboardSource::AnimatedGif(Arc::new(animation)))
-        .unwrap_or(ClipboardSource::Image);
-    Ok(ClipboardImage {
-        image: imported.image,
-        source,
-        file_generation,
-    })
+    import_image_file_with_animation(path, retained)
+        .map(|imported| ClipboardImage::from_import(imported, file_generation))
 }
 
 #[tauri::command]
@@ -138,8 +146,19 @@ pub(crate) fn clipboard_image(
     last_file_generation: Option<NonZeroU64>,
 ) -> Result<ClipboardImage, String> {
     use clipboard_fallback::ClipboardFallback;
+    use pinora_core::image_import::{gif_clipboard_input_limit, import_clipboard_gif};
 
-    const UNSUPPORTED: &str = "剪贴板中没有可贴图的位图、图片文件、色值或纯文本。";
+    const UNSUPPORTED: &str = "剪贴板中没有可贴图的位图、GIF、图片文件、色值或纯文本。";
+
+    let encoded_gif = {
+        let _guard = crate::output::lock_clipboard()?;
+        clipboard_fallback::read_gif(gif_clipboard_input_limit(retained))
+    };
+    if let Some(bytes) = encoded_gif {
+        if let Ok(imported) = import_clipboard_gif(bytes, retained) {
+            return Ok(ClipboardImage::from_import(imported, None));
+        }
+    }
 
     enum Input {
         Bitmap(arboard::ImageData<'static>),
