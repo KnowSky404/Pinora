@@ -53,6 +53,7 @@ type ImageCapture = Capture & {
   border?: SelectionBorder;
   pinBorder?: PinBorder;
   pinBackground?: PinBackground;
+  thumbnail?: boolean;
   orientation?: ImageOrientation;
   colorFilters?: ImageColorFilters;
   alwaysOnTop?: boolean;
@@ -78,6 +79,14 @@ type PinWindowAction = "hide" | "clickThrough" | "toggleAlwaysOnTop";
 type PinZoomMode = "percent" | "width" | "height";
 const maximumPinZoom = 800;
 const maximumPinSide = 32_768;
+
+function isImageGestureTarget(target: EventTarget) {
+  return (
+    target instanceof Element &&
+    !!target.closest(".image-surface") &&
+    !target.closest("input,textarea,select,[contenteditable=true]")
+  );
+}
 
 const pinTransforms: {
   action: PinTransform;
@@ -266,6 +275,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     useState<PinBackground>();
   const pinBackground =
     pinBackgroundOverride ?? image?.pinBackground ?? "transparent";
+  const isThumbnail = pinned && image?.thumbnail === true;
   const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
   const [textToolsOpen, setTextToolsOpen] = useState(false);
   const [textOpening, setTextOpening] = useState<TextOpening>();
@@ -273,13 +283,15 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
   const [feedbackKind, setFeedbackKind] = useState<"zoom" | "opacity">("zoom");
   const [snap, setSnap] = useState(true);
   const [zoomError, setZoomError] = useState("");
+  const [thumbnailError, setThumbnailError] = useState("");
   const [zoomPercent, setZoomPercent] = useState<number>();
   const [zoomVisible, setZoomVisible] = useState(false);
   const [preciseZoomMode, setPreciseZoomMode] =
     useState<PinZoomMode>("percent");
   const [preciseZoomDraft, setPreciseZoomDraft] = useState<string>();
   const [preciseZoomFeedback, setPreciseZoomFeedback] = useState<number>();
-  const preciseZoomInFlight = useRef(false);
+  const pinResizeInFlight = useRef(false);
+  const settleWheelZoom = useRef<() => Promise<void>>(undefined);
   const pinToolbarOpen = useRef(false);
   const [message, setMessage] = useState("");
   const [quickSavedPath, setQuickSavedPath] = useState<string>();
@@ -656,10 +668,13 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     let delta = 0;
     let zooming = false;
     let frame = 0;
+    let pending: Promise<void> | undefined;
     let hideTimer: ReturnType<typeof setTimeout> | undefined;
     function schedule() {
       if (active && !zooming && !frame && delta !== 0)
-        frame = requestAnimationFrame(() => void zoom());
+        frame = requestAnimationFrame(() => {
+          pending = zoom();
+        });
     }
     async function zoom() {
       frame = 0;
@@ -690,7 +705,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       const overImage = (event.target as HTMLElement).closest(".image-surface");
       if (!overImage || (!event.ctrlKey && annotationOpen)) return;
       event.preventDefault();
-      if (preciseZoomInFlight.current) return;
+      if (pinResizeInFlight.current) return;
       setPreciseZoomFeedback(undefined);
       clearTimeout(hideTimer);
       setZoomVisible(true);
@@ -722,9 +737,18 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         setZoomVisible(false);
       } else schedule();
     }
+    const settle = async () => {
+      delta = 0;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      await pending;
+    };
+    settleWheelZoom.current = settle;
     element?.addEventListener("wheel", wheel, { passive: false });
     return () => {
       active = false;
+      if (settleWheelZoom.current === settle)
+        settleWheelZoom.current = undefined;
       cancelAnimationFrame(frame);
       clearTimeout(hideTimer);
       element?.removeEventListener("wheel", wheel);
@@ -1043,6 +1067,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           )
             return;
           if (!pinned) setPreparing(true);
+          setThumbnailError("");
           setHandoff(false);
           setTextToolsOpen(false);
           if (result === null) {
@@ -1089,8 +1114,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               ? { ...result, restoredHistory: history.history }
               : result,
           );
-          pinToolbarOpen.current = false;
-          setAnnotationOpen(!pinned);
+          const [, , toolbarWidth = 0, toolbarHeight = 0] =
+            result.layout?.toolbar ?? [];
+          pinToolbarOpen.current =
+            pinned && toolbarWidth > 0 && toolbarHeight > 0;
+          setAnnotationOpen(!pinned || pinToolbarOpen.current);
           setFailedReady(undefined);
           setError("");
           setMessage("");
@@ -1101,6 +1129,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         if (active && current === sequence) {
           setImageId(null);
           setImage(undefined);
+          setThumbnailError("");
           setTextToolsOpen(false);
           setUploadFallback(null);
           setError(String(cause));
@@ -1305,42 +1334,73 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
     }
     // The draft must survive collapsing and reopening the native controls on failure.
     setPreciseZoomDraft(preciseZoomValue);
-    void run(async () => {
-      const requestedId = currentId.current;
-      const isCurrent = () =>
-        mounted.current && currentId.current === requestedId;
-      let collapsed = false;
-      setZoomError("");
-      preciseZoomInFlight.current = true;
-      try {
-        await flushAnnotations();
-        await setPinToolbar(false);
-        collapsed = true;
-        const actual = await invoke<number>("image_zoom", { percent });
-        if (!isCurrent()) return;
+    resizePin({ percent });
+  }
+
+  function toggleThumbnail() {
+    if (!pinned || !image || preparing || inputLocked || working.current)
+      return;
+    resizePin({ thumbnail: !isThumbnail });
+  }
+
+  function resizePin(change: { percent: number } | { thumbnail: boolean }) {
+    const thumbnailResize = "thumbnail" in change;
+    if (thumbnailResize) setThumbnailError("");
+    void run(
+      async () => {
+        if (!currentImage.current) return;
+        const requestedId = currentId.current;
+        const isCurrent = () =>
+          mounted.current && currentId.current === requestedId;
+        let collapsed = false;
         setZoomError("");
-        setZoomPercent(actual);
-        setPreciseZoomFeedback(actual);
-        setPreciseZoomDraft(undefined);
-      } catch (cause) {
-        if (!isCurrent()) return;
-        if (collapsed) {
-          try {
-            await setPinToolbar(true);
-            setPinSettingsOpen(true);
-          } catch (recovery) {
-            if (!isCurrent()) return;
-            throw new Error(
-              `${String(cause)}。无法重新打开贴图设置：${String(recovery)}`,
-              { cause: recovery },
-            );
+        pinResizeInFlight.current = true;
+        try {
+          await settleWheelZoom.current?.();
+          if (!isCurrent()) return;
+          await flushAnnotations();
+          if (!isCurrent()) return;
+          if (pinToolbarOpen.current) {
+            await setPinToolbar(false);
+            collapsed = true;
           }
+          if (!isCurrent()) return;
+          const actual = await invoke<number>("image_zoom", change);
+          if (!isCurrent()) return;
+          setZoomError("");
+          setZoomPercent(actual);
+          setPreciseZoomFeedback(actual);
+          setPreciseZoomDraft(undefined);
+          if ("thumbnail" in change) {
+            setImage((current) =>
+              current && current.imageId === requestedId
+                ? { ...current, thumbnail: change.thumbnail }
+                : current,
+            );
+            surface.current?.focus({ preventScroll: true });
+          }
+        } catch (cause) {
+          if (!isCurrent()) return;
+          if (collapsed) {
+            try {
+              await setPinToolbar(true);
+              setPinSettingsOpen(pinSettingsOpen);
+              setTextToolsOpen(textToolsOpen);
+            } catch (recovery) {
+              if (!isCurrent()) return;
+              throw new Error(
+                `${String(cause)}。无法重新打开贴图设置：${String(recovery)}`,
+                { cause: recovery },
+              );
+            }
+          }
+          throw cause;
+        } finally {
+          pinResizeInFlight.current = false;
         }
-        throw cause;
-      } finally {
-        preciseZoomInFlight.current = false;
-      }
-    });
+      },
+      thumbnailResize ? setThumbnailError : setError,
+    );
   }
 
   return (
@@ -1358,7 +1418,9 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
       }
       aria-label={
         pinned
-          ? "贴图，拖动移动，滚轮缩放，双击空白或 Esc 关闭，右键打开操作栏，双击标注编辑"
+          ? isThumbnail
+            ? "缩略贴图，拖动移动，滚轮缩放，双击恢复贴图尺寸，Esc 关闭，右键打开操作栏"
+            : "贴图，拖动移动，滚轮缩放，Shift+双击缩略显示，双击空白或 Esc 关闭，右键打开操作栏，双击标注编辑"
           : "截图操作"
       }
       aria-busy={inputLocked}
@@ -1454,15 +1516,23 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           });
         }
       }}
-      onDoubleClick={(event) => {
+      onDoubleClickCapture={(event) => {
         if (
           pinned &&
-          (event.target as HTMLElement).closest(".image-surface") &&
-          !(event.target as HTMLElement).closest(
-            "input,textarea,select,[contenteditable=true]",
-          )
-        )
-          close();
+          isImageGestureTarget(event.target) &&
+          (isThumbnail ||
+            (event.shiftKey &&
+              !event.altKey &&
+              !event.ctrlKey &&
+              !event.metaKey))
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          toggleThumbnail();
+        }
+      }}
+      onDoubleClick={(event) => {
+        if (pinned && isImageGestureTarget(event.target)) close();
       }}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -1592,7 +1662,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
               onPreferencesChange={saveAnnotationPreferences}
               onRequestOpen={pinned ? () => setPinToolbar(true) : undefined}
               open={annotationOpen}
-              busy={busy}
+              busy={busy || (isThumbnail && !annotationOpen)}
               toolbarDisabled={toolbarBusy}
             />
           )}
@@ -1608,6 +1678,16 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           />
         )}
       </div>
+      {isThumbnail && !annotationOpen && (
+        <IconButton
+          label="恢复贴图尺寸"
+          title="恢复贴图尺寸（也可双击贴图）"
+          className="pin-thumbnail-restore"
+          path="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"
+          disabled={busy || preparing}
+          onClick={toggleThumbnail}
+        />
+      )}
       {(!pinned || annotationOpen) && (
         <>
           <div
@@ -1785,6 +1865,15 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                     应用缩放
                   </button>
                 </form>
+                <button
+                  type="button"
+                  className="pin-transform"
+                  disabled={busy || !image || preparing}
+                  aria-pressed={isThumbnail}
+                  onClick={toggleThumbnail}
+                >
+                  {isThumbnail ? "恢复贴图尺寸" : "缩略显示"}
+                </button>
                 <select
                   className="pin-background-select"
                   aria-label="透明区域背景"
@@ -2000,6 +2089,11 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
         <div className="pin-error" role="alert">
           {error || zoomError}
           <button onClick={() => close()}>完成</button>
+        </div>
+      )}
+      {pinned && thumbnailError && (
+        <div className="pin-thumbnail-feedback" role="alert">
+          {thumbnailError}
         </div>
       )}
     </div>

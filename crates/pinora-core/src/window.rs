@@ -562,8 +562,7 @@ impl PinZoom {
             center: std::array::from_fn(|axis| {
                 f64::from(position[axis]) + f64::from(size[axis]) / 2.0
             }),
-            scale: (f64::from(size[0]) / f64::from(image[0]))
-                .min(f64::from(size[1]) / f64::from(image[1])),
+            scale: contained_image_scale(size, image),
         })
     }
 
@@ -596,12 +595,73 @@ impl PinZoom {
         Ok(next)
     }
 
+    /// Shrink an oriented image around its tracked center to a physical-pixel side limit.
+    pub fn thumbnail(
+        self,
+        position: [i32; 2],
+        size: [u32; 2],
+        image: [u32; 2],
+        max_side: u32,
+    ) -> Result<Self, String> {
+        if max_side == 0 {
+            return Err("Invalid image zoom".into());
+        }
+        let next = self.rebased(position, size, image)?;
+        if size[0].max(size[1]) <= max_side {
+            return Ok(next);
+        }
+        let longest = u64::from(image[0].max(image[1]));
+        let target = image.map(|side| {
+            let numerator = u64::from(side) * u64::from(max_side);
+            ((numerator + longest / 2) / longest).max(1) as u32
+        });
+        next.with_exact_size(image, target)
+    }
+
+    /// Restore measured physical dimensions about the current window center.
+    pub fn restored_size(
+        self,
+        position: [i32; 2],
+        size: [u32; 2],
+        image: [u32; 2],
+        target: [u32; 2],
+    ) -> Result<Self, String> {
+        self.rebased(position, size, image)?
+            .with_exact_size(image, target)
+    }
+
+    fn with_exact_size(self, image: [u32; 2], target: [u32; 2]) -> Result<Self, String> {
+        if target.contains(&0) {
+            return Err("Invalid image zoom".into());
+        }
+        if target == self.size {
+            return Ok(self);
+        }
+        let origin = rounded_zoom_origin(self.center, target);
+        if !origin
+            .iter()
+            .all(|value| (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(value))
+        {
+            return Err("贴图位置超出可用范围。".into());
+        }
+        Ok(Self {
+            position: origin.map(|value| value as i32),
+            size: target,
+            scale: contained_image_scale(target, image),
+            ..self
+        })
+    }
+
     fn rebased(self, position: [i32; 2], size: [u32; 2], image: [u32; 2]) -> Result<Self, String> {
+        if size.contains(&0) || image.contains(&0) {
+            return Err("Invalid image zoom".into());
+        }
         if size != self.size {
             // Native DPI resizing changes the displayed scale independently of wheel input.
             Self::new(position, size, image)
         } else {
             Ok(Self {
+                position,
                 center: std::array::from_fn(|axis| {
                     self.center[axis] + f64::from(position[axis]) - f64::from(self.position[axis])
                 }),
@@ -609,6 +669,14 @@ impl PinZoom {
             })
         }
     }
+}
+
+fn contained_image_scale(size: [u32; 2], image: [u32; 2]) -> f64 {
+    (f64::from(size[0]) / f64::from(image[0])).min(f64::from(size[1]) / f64::from(image[1]))
+}
+
+fn rounded_zoom_origin(center: [f64; 2], size: [u32; 2]) -> [f64; 2] {
+    std::array::from_fn(|axis| (center[axis] - f64::from(size[axis]) / 2.0).round())
 }
 
 /// Resize the view around its centre; the encoded source pixels remain untouched.
@@ -636,11 +704,8 @@ fn scaled_zoom_bounds(
     let minimum = 1.0 / f64::from(image[0].max(image[1]));
     let scale = requested_scale.clamp(minimum, maximum);
     let target = image.map(|dimension| (f64::from(dimension) * scale).round().max(1.0) as u32);
-    let origin = std::array::from_fn(|axis| {
-        (center[axis] - f64::from(target[axis]) / 2.0)
-            .round()
-            .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
-    });
+    let origin = rounded_zoom_origin(center, target)
+        .map(|value| value.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32);
     Ok((origin, target, scale))
 }
 
@@ -1416,6 +1481,85 @@ mod tests {
             .zoomed(zoom.position, zoom.size, [10000, 100], 0.9)
             .unwrap();
         assert_eq!(smaller.size, [18, 1]);
+    }
+
+    #[test]
+    fn thumbnail_round_trips_odd_sizes_without_drift_and_follows_a_drag() {
+        let image = [501, 335];
+        let mut position = [-1919, -201];
+        let mut zoom = PinZoom::new(position, image, image).unwrap();
+        for delta in [[0, 0], [0, 0], [473, -112], [0, 0], [-835, 227]] {
+            let center = zoom.center;
+            let thumb = zoom.thumbnail(position, image, image, 160).unwrap();
+            assert_eq!(thumb.size, [160, 107]);
+            assert_eq!(thumb.center, center);
+            for (axis, &anchor) in center.iter().enumerate() {
+                let measured = f64::from(thumb.position[axis]) + f64::from(thumb.size[axis]) / 2.0;
+                assert!((measured - anchor).abs() <= 0.5);
+            }
+
+            let dragged = std::array::from_fn(|axis| thumb.position[axis] + delta[axis]);
+            zoom = thumb
+                .restored_size(dragged, thumb.size, image, image)
+                .unwrap();
+            position = std::array::from_fn(|axis| position[axis] + delta[axis]);
+            assert_eq!(zoom.position, position);
+            assert_eq!(zoom.size, image);
+        }
+    }
+
+    #[test]
+    fn thumbnail_preserves_orientation_and_one_pixel_minimum_without_enlarging_small_pins() {
+        let image = [301, 601];
+        let origin = [-950, 100];
+        let zoom = PinZoom::new(origin, image, image).unwrap();
+        let thumb = zoom.thumbnail(origin, image, image, 240).unwrap();
+        assert_eq!(thumb.size, [120, 240]);
+        let measured_size = [39, 77];
+        let measured_position = [-1700, 240];
+        let unchanged = thumb
+            .thumbnail(measured_position, measured_size, image, 160)
+            .unwrap();
+        assert_eq!(unchanged.position, measured_position);
+        assert_eq!(unchanged.size, measured_size);
+        assert_eq!(unchanged.center, [-1680.5, 278.5]);
+
+        let thin = [1, 10_000];
+        let zoom = PinZoom::new(origin, thin, thin).unwrap();
+        assert_eq!(
+            zoom.thumbnail(origin, thin, thin, 160).unwrap().size,
+            [1, 160]
+        );
+        assert_eq!(zoom.thumbnail(origin, thin, thin, 1).unwrap().size, [1, 1]);
+    }
+
+    #[test]
+    fn thumbnail_restores_exact_saved_size_after_native_dpi_resize() {
+        let image = [403, 601];
+        let size = [531, 791];
+        let zoom = PinZoom::new([-1000, -500], size, image).unwrap();
+        let thumb = zoom.thumbnail(zoom.position, size, image, 160).unwrap();
+        let restored = thumb
+            .restored_size([-2000, 200], [214, 320], image, size)
+            .unwrap();
+        assert_eq!(restored.center, [-1893.0, 360.0]);
+        assert_eq!(restored.position, [-2159, -36]);
+        assert_eq!(restored.size, size);
+        assert_eq!(restored.scale, zoom.scale);
+    }
+
+    #[test]
+    fn thumbnail_geometry_rejects_zero_and_unrepresentable_positions() {
+        let image = [600, 400];
+        let zoom = PinZoom::new([0, 0], image, image).unwrap();
+        assert!(zoom.thumbnail([0, 0], image, image, 0).is_err());
+        assert!(zoom.thumbnail([0, 0], [0, 1], image, 160).is_err());
+        assert!(zoom.thumbnail([0, 0], image, [1, 0], 160).is_err());
+        assert!(zoom.restored_size([0, 0], image, image, [0, 1]).is_err());
+        assert!(zoom.thumbnail([i32::MAX, 0], image, image, 160).is_err());
+        assert!(zoom
+            .restored_size([i32::MIN, 0], [100, 90], image, image)
+            .is_err());
     }
 
     #[test]

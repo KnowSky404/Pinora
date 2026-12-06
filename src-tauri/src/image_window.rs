@@ -34,8 +34,31 @@ struct Pin {
     appearance: ImageAppearance,
     transformed: Option<Arc<CapturedImage>>,
     zoom: PinZoom,
+    thumbnail: Option<PinThumbnail>,
     layout: Option<EditorLayout>,
     close_request: Option<Arc<AtomicBool>>,
+}
+
+impl Pin {
+    fn thumbnail_available(&self) -> bool {
+        self.visibility.ready && !self.visibility.hidden && self.close_request.is_none()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PinThumbnail {
+    size: [u32; 2],
+    swaps_axes: bool,
+}
+
+impl PinThumbnail {
+    fn size_for_orientation(self, swaps_axes: bool) -> [u32; 2] {
+        if self.swaps_axes == swaps_axes {
+            self.size
+        } else {
+            [self.size[1], self.size[0]]
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -45,6 +68,10 @@ struct PinVisibility {
 }
 
 impl PinVisibility {
+    fn keep_thumbnail_geometry_on_reload(self, is_thumbnail: bool) -> bool {
+        self.ready && is_thumbnail
+    }
+
     fn mark_ready(&mut self) -> bool {
         self.ready = true;
         !self.hidden
@@ -150,6 +177,8 @@ pub struct ImageResponse {
     pin_border: Option<pinora_core::config::PinBorder>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pin_background: Option<PinBackground>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thumbnail: Option<bool>,
     #[serde(flatten)]
     appearance: Option<ImageAppearance>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1357,17 +1386,23 @@ pub async fn image_init(
         let (preferences, warning) = handoff
             .map(|handoff| (handoff.preferences, Some(handoff.warning)))
             .unwrap_or_default();
-        let (appearance, pin_background) = if window.label().starts_with("pin-") {
+        let (appearance, pin_background, thumbnail) = if window.label().starts_with("pin-") {
             window
                 .state::<ImageWindows>()
                 .pins
                 .lock()
                 .map_err(|_| "Pin state unavailable")?
                 .get(window.label())
-                .map(|pin| (pin.appearance, pin.background))
-                .unzip()
+                .map(|pin| {
+                    (
+                        Some(pin.appearance),
+                        Some(pin.background),
+                        Some(pin.thumbnail.is_some()),
+                    )
+                })
+                .unwrap_or_default()
         } else {
-            (None, None)
+            (None, None, None)
         };
         // The capture gate keeps the response and its initial action on the same generation.
         Ok(Some(ImageResponse {
@@ -1381,6 +1416,7 @@ pub async fn image_init(
                 None
             },
             pin_background,
+            thumbnail,
             appearance,
             always_on_top: if window.label().starts_with("pin-") {
                 window.is_always_on_top().ok()
@@ -1445,10 +1481,20 @@ pub async fn image_ready(
         if window.label() != "editor" && !window.label().starts_with("pin-") {
             return Err("Invalid image window".into());
         }
+        #[cfg(target_os = "windows")]
+        let mut reapply_pin_zoom = false;
         if window.label().starts_with("pin-") {
             let windows = window.state::<ImageWindows>();
             let mut pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
             let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
+            #[cfg(target_os = "windows")]
+            {
+                // A thumbnail can be moved after its last resize. A repeat WebView
+                // handshake already resolved the view from its current native geometry.
+                reapply_pin_zoom = !pin
+                    .visibility
+                    .keep_thumbnail_geometry_on_reload(pin.thumbnail.is_some());
+            }
             if !pin.visibility.mark_ready() {
                 return Ok(None);
             }
@@ -1499,7 +1545,7 @@ pub async fn image_ready(
                 .and_then(|()| window.set_focus())
                 .map_err(|error| error.to_string())?;
             #[cfg(target_os = "windows")]
-            if window.label().starts_with("pin-") && !failed.unwrap_or(false) {
+            if reapply_pin_zoom && !failed.unwrap_or(false) {
                 let zoom = window
                     .state::<ImageWindows>()
                     .pins
@@ -1691,10 +1737,50 @@ fn validate_editor_generation(generation: u64, image_id: Option<&str>) -> Result
 #[cfg(test)]
 mod tests {
     use super::{
-        reserve_editor_response, settle_editor_view, validate_editor_generation,
-        watchdog_should_restore, CaptureAction, EditorRetirement, ImageWindows, Ordering,
-        PinVisibility,
+        reserve_editor_response, settle_editor_view, thumbnail_pixel_limit,
+        validate_editor_generation, watchdog_should_restore, CaptureAction, EditorRetirement,
+        ImageWindows, Ordering, PinThumbnail, PinVisibility,
     };
+
+    #[test]
+    fn thumbnail_saved_size_follows_current_orientation_axes() {
+        let saved = PinThumbnail {
+            size: [501, 303],
+            swaps_axes: false,
+        };
+        assert_eq!(saved.size_for_orientation(false), [501, 303]);
+        assert_eq!(saved.size_for_orientation(true), [303, 501]);
+
+        let saved_after_rotation = PinThumbnail {
+            size: [303, 501],
+            swaps_axes: true,
+        };
+        assert_eq!(saved_after_rotation.size_for_orientation(false), [501, 303]);
+        assert_eq!(saved_after_rotation.size_for_orientation(true), [303, 501]);
+    }
+
+    #[test]
+    fn thumbnail_limit_uses_physical_pixels_for_current_scale() {
+        assert_eq!(thumbnail_pixel_limit(1.0).unwrap(), 160);
+        assert_eq!(thumbnail_pixel_limit(1.25).unwrap(), 200);
+        assert_eq!(thumbnail_pixel_limit(1.333).unwrap(), 213);
+        assert_eq!(thumbnail_pixel_limit(2.0).unwrap(), 320);
+        assert_eq!(thumbnail_pixel_limit(0.001).unwrap(), 1);
+        for invalid in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(thumbnail_pixel_limit(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn only_already_ready_thumbnails_keep_live_geometry_on_reload() {
+        let mut pin = PinVisibility::default();
+        assert!(!pin.keep_thumbnail_geometry_on_reload(false));
+        assert!(!pin.keep_thumbnail_geometry_on_reload(true));
+
+        assert!(pin.mark_ready());
+        assert!(!pin.keep_thumbnail_geometry_on_reload(false));
+        assert!(pin.keep_thumbnail_geometry_on_reload(true));
+    }
 
     #[test]
     fn hide_all_suppresses_pending_pins_until_they_are_restored_and_ready() {
@@ -2372,6 +2458,7 @@ fn pin(
                 background,
                 appearance: ImageAppearance::default(),
                 transformed: None,
+                thumbnail: None,
                 layout: None,
                 close_request: None,
                 zoom: PinZoom::new(
@@ -2580,11 +2667,110 @@ pub(crate) fn place_physical_window(
         .map_err(|error| error.to_string())
 }
 
+fn pin_physical_geometry(window: &WebviewWindow) -> Result<([i32; 2], [u32; 2]), String> {
+    let position = window.inner_position().map_err(|error| error.to_string())?;
+    let size = window.inner_size().map_err(|error| error.to_string())?;
+    Ok(([position.x, position.y], [size.width, size.height]))
+}
+
+fn place_pin_thumbnail_geometry(
+    window: &WebviewWindow,
+    position: [i32; 2],
+    size: [u32; 2],
+) -> Result<(), String> {
+    place_physical_window(window, position, size)?;
+    if pin_physical_geometry(window)? != (position, size) {
+        return Err("贴图窗口尺寸或位置已变化，请重试。".into());
+    }
+    Ok(())
+}
+
+fn thumbnail_pixel_limit(scale: f64) -> Result<u32, String> {
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err("无法读取贴图屏幕的缩放比例。".into());
+    }
+    Ok((160.0 * scale).floor().max(1.0) as u32)
+}
+
+fn pin_zoom_percent(size: [u32; 2], dimensions: [u32; 2]) -> f64 {
+    (f64::from(size[0]) / f64::from(dimensions[0]))
+        .min(f64::from(size[1]) / f64::from(dimensions[1]))
+        * 100.0
+}
+
+// The caller holds the capture gate. Layout, visibility and transforms cannot
+// change concurrently, but the pin may be closed while the native window is resizing.
+fn zoom_pin_thumbnail(window: &WebviewWindow, enabled: bool) -> Result<f64, String> {
+    let quitting = || crate::lifecycle::is_quitting(window.app_handle());
+    let visible = || window.is_visible().map_err(|error| error.to_string());
+    if quitting() || !visible()? {
+        return Err("贴图窗口不可用。".into());
+    }
+    let image = image_for(window)?;
+    let dimensions = [image.width, image.height];
+    let windows = window.state::<ImageWindows>();
+    let (zoom, thumbnail, swaps_axes) = {
+        let pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
+        let pin = pins.get(window.label()).ok_or("贴图已经关闭。")?;
+        if !pin.thumbnail_available() {
+            return Err("贴图窗口不可用。".into());
+        }
+        (
+            pin.zoom,
+            pin.thumbnail,
+            pin.appearance.orientation.swaps_axes(),
+        )
+    };
+    let (position, size) = pin_physical_geometry(window)?;
+    if enabled == thumbnail.is_some() {
+        return Ok(pin_zoom_percent(size, dimensions));
+    }
+    let (next, saved) = if let Some(thumbnail) = thumbnail {
+        let target = thumbnail.size_for_orientation(swaps_axes);
+        (
+            zoom.restored_size(position, size, dimensions, target)?,
+            None,
+        )
+    } else {
+        let limit =
+            thumbnail_pixel_limit(window.scale_factor().map_err(|error| error.to_string())?)?;
+        (
+            zoom.thumbnail(position, size, dimensions, limit)?,
+            Some(PinThumbnail { size, swaps_axes }),
+        )
+    };
+    let resize = (next.position, next.size) != (position, size);
+    let applied = (|| -> Result<f64, String> {
+        if resize {
+            place_pin_thumbnail_geometry(window, next.position, next.size)?;
+        }
+        if quitting() || !visible()? {
+            return Err("贴图窗口不可用。".into());
+        }
+        let mut pins = windows.pins.lock().map_err(|_| "Pin state unavailable")?;
+        let pin = pins.get_mut(window.label()).ok_or("贴图已经关闭。")?;
+        if !pin.thumbnail_available() {
+            return Err("贴图窗口不可用。".into());
+        }
+        pin.zoom = next;
+        pin.thumbnail = saved;
+        Ok(pin_zoom_percent(next.size, dimensions))
+    })();
+    match applied {
+        Err(error) if resize => match place_pin_thumbnail_geometry(window, position, size) {
+            Ok(()) => Err(error),
+            Err(rollback) => Err(format!("{error} 恢复贴图位置和尺寸失败：{rollback}")),
+        },
+        applied => applied,
+    }
+}
+
 #[tauri::command]
 pub async fn image_zoom(
     window: WebviewWindow,
     factor: Option<f64>,
     percent: Option<f64>,
+    thumbnail: Option<bool>,
 ) -> Result<f64, String> {
     tauri::async_runtime::spawn_blocking(move || {
         if !window.label().starts_with("pin-") {
@@ -2604,6 +2790,13 @@ pub async fn image_zoom(
             .is_some_and(|pin| pin.layout.is_some())
         {
             return Err("请先收起操作栏，再缩放贴图。".into());
+        }
+        if let Some(enabled) = thumbnail {
+            if factor.is_some() || percent.is_some() {
+                return Err("请选择一种贴图缩放方式。".into());
+            }
+            state.check_editor_scroll_idle()?;
+            return zoom_pin_thumbnail(&window, enabled);
         }
         let image = image_for(&window)?;
         let position = window.outer_position().map_err(|error| error.to_string())?;
@@ -2647,9 +2840,7 @@ pub async fn image_zoom(
             Some(size) => size,
             None => window.inner_size().map_err(|error| error.to_string())?,
         };
-        Ok((f64::from(actual.width) / f64::from(image.width))
-            .min(f64::from(actual.height) / f64::from(image.height))
-            * 100.0)
+        Ok(pin_zoom_percent([actual.width, actual.height], dimensions))
     })
     .await
     .map_err(|error| error.to_string())?
@@ -2765,16 +2956,32 @@ pub async fn image_prepare(window: WebviewWindow, image_id: String) -> Result<()
             if !pin_is_hidden(&window)? {
                 window.show().map_err(|error| error.to_string())?;
             }
-            let zoom = windows
+            let saved_zoom = windows
                 .pins
                 .lock()
                 .map_err(|_| "Pin state unavailable")?
                 .get(window.label())
-                .ok_or("贴图已经关闭。")?
-                .zoom;
-            place_physical_window(&window, zoom.position, zoom.size)?;
+                .map(|pin| {
+                    (!pin
+                        .visibility
+                        .keep_thumbnail_geometry_on_reload(pin.thumbnail.is_some()))
+                    .then_some(pin.zoom)
+                })
+                .ok_or("贴图已经关闭。")?;
+            if let Some(zoom) = saved_zoom {
+                place_physical_window(&window, zoom.position, zoom.size)?;
+            }
             #[cfg(target_os = "windows")]
-            prepare_webview_bounds(&window, zoom.size)?;
+            {
+                let size = match saved_zoom {
+                    Some(zoom) => zoom.size,
+                    None => {
+                        let actual = window.inner_size().map_err(|error| error.to_string())?;
+                        [actual.width, actual.height]
+                    }
+                };
+                prepare_webview_bounds(&window, size)?;
+            }
             return Ok(());
         }
         let visible = window.is_visible().map_err(|error| error.to_string())?;

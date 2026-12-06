@@ -1311,6 +1311,394 @@ async function enterPinZoom(form: HTMLFormElement, value: string) {
   return input;
 }
 
+function thumbnailRestoreButton() {
+  return container.querySelector<HTMLButtonElement>(".pin-thumbnail-restore");
+}
+
+it("flushes annotations before entering thumbnail mode, then keeps exact zoom and source output available", async () => {
+  mockAnnotationCanvas();
+  const annotation = {
+    tool: "rectangle",
+    start: { x: 20, y: 10 },
+    end: { x: 60, y: 40 },
+    color: "#ed3434",
+    lineWidth: 3,
+    fontFamily: "Arial",
+    fontSize: 24,
+    text: "",
+    blockSize: 12,
+  };
+  let showThumbnail!: (scale: number) => void;
+  const entering = new Promise<number>((resolve) => {
+    showThumbnail = resolve;
+  });
+  native.invoke.mockImplementation(
+    async (
+      command: string,
+      args?: { thumbnail?: boolean; percent?: number },
+    ) => {
+      if (command === "image_init")
+        return { ...image, annotations: { operations: [annotation] } };
+      if (command === "image_zoom") {
+        if (args?.thumbnail) return entering;
+        return args?.percent ?? 100;
+      }
+      if (command === "quick_save_preview") return "saved.png";
+    },
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await openPinZoom();
+  const picture = container.querySelector("img")!;
+  const canvas = container.querySelector("canvas")!;
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 200,
+    height: 100,
+  } as DOMRect);
+  await act(async () => {
+    canvas.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        button: 0,
+        clientX: 30,
+        clientY: 20,
+        bubbles: true,
+      }),
+    );
+    canvas.dispatchEvent(
+      new MouseEvent("pointerup", {
+        button: 0,
+        clientX: 40,
+        clientY: 30,
+        bubbles: true,
+      }),
+    );
+  });
+  expect(button("缩略显示").getAttribute("aria-pressed")).toBe("false");
+  await act(async () => button("缩略显示").click());
+  expect(thumbnailRestoreButton()).toBeNull();
+  expect(
+    native.invoke.mock.calls.filter(([command]) =>
+      ["commit_annotations", "set_image_toolbar", "image_zoom"].includes(
+        command,
+      ),
+    ),
+  ).toEqual([
+    ["set_image_toolbar", { open: true }],
+    [
+      "commit_annotations",
+      {
+        imageId: "1",
+        pngBase64: "cG5n",
+        document: {
+          operations: [
+            { ...annotation, start: { x: 30, y: 20 }, end: { x: 70, y: 50 } },
+          ],
+        },
+      },
+    ],
+    ["set_image_toolbar", { open: false }],
+    ["image_zoom", { thumbnail: true }],
+  ]);
+  await act(async () => showThumbnail(40));
+  expect(thumbnailRestoreButton()).not.toBeNull();
+
+  await act(async () =>
+    picture.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    ),
+  );
+  const fromThumbnail =
+    container.querySelector<HTMLFormElement>(".pin-precise-zoom")!;
+  expect(button("恢复贴图尺寸").getAttribute("aria-pressed")).toBe("true");
+  await enterPinZoom(fromThumbnail, "60");
+  await act(async () => button("应用缩放").click());
+  expect(native.invoke).toHaveBeenCalledWith("image_zoom", { percent: 60 });
+  expect(thumbnailRestoreButton()).not.toBeNull();
+
+  await act(async () => {
+    picture.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }),
+    );
+  });
+  await act(async () => {
+    picture.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "s",
+        ctrlKey: true,
+        shiftKey: true,
+        bubbles: true,
+      }),
+    );
+  });
+  expect(native.invoke).toHaveBeenCalledWith("copy_preview", { imageId: "1" });
+  expect(native.invoke).toHaveBeenCalledWith("quick_save_preview", {
+    imageId: "1",
+    timestamp: expect.stringMatching(/^\d{14}$/),
+  });
+  expect(
+    native.invoke.mock.calls.filter(
+      ([command]) => command === "commit_annotations",
+    ),
+  ).toHaveLength(1);
+  expect(container.querySelector("img")).toBe(picture);
+  expect(container.querySelector("canvas")).toBe(canvas);
+
+  await act(async () => thumbnailRestoreButton()?.click());
+  expect(native.invoke).toHaveBeenCalledWith("image_zoom", {
+    thumbnail: false,
+  });
+  expect(thumbnailRestoreButton()).toBeNull();
+  expect(native.invoke).not.toHaveBeenCalledWith("close_image");
+});
+
+it("uses Shift-double-click on annotations, waits for a sent wheel resize and restores on double-click", async () => {
+  mockAnnotationCanvas();
+  let finishWheel!: (scale: number) => void;
+  const wheelResize = new Promise<number>((resolve) => {
+    finishWheel = resolve;
+  });
+  native.invoke.mockImplementation(
+    async (
+      command: string,
+      args?: { factor?: number; thumbnail?: boolean },
+    ) => {
+      if (command === "image_init")
+        return {
+          ...image,
+          annotations: {
+            operations: [
+              {
+                tool: "rectangle",
+                start: { x: 20, y: 10 },
+                end: { x: 60, y: 40 },
+                color: "#ed3434",
+                lineWidth: 3,
+                fontFamily: "Arial",
+                fontSize: 24,
+                text: "",
+                blockSize: 12,
+              },
+            ],
+          },
+        };
+      if (command === "image_zoom")
+        return args?.factor ? wheelResize : args?.thumbnail ? 30 : 100;
+    },
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await act(async () =>
+    container.querySelector("img")!.dispatchEvent(new Event("load")),
+  );
+  const canvas = container.querySelector("canvas")!;
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 200,
+    height: 100,
+  } as DOMRect);
+  const wheel = () =>
+    canvas.dispatchEvent(
+      new WheelEvent("wheel", { deltaY: -70, bubbles: true, cancelable: true }),
+    );
+  const double = (x: number, y: number, shiftKey = false) =>
+    act(async () =>
+      canvas.dispatchEvent(
+        new MouseEvent("dblclick", {
+          clientX: x,
+          clientY: y,
+          shiftKey,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+  await act(async () => wheel());
+  await flushFrame();
+  await act(async () => wheel());
+  await double(30, 20, true);
+  expect(native.invoke).not.toHaveBeenCalledWith("image_zoom", {
+    thumbnail: true,
+  });
+  await act(async () => finishWheel(105));
+  await flushFrame();
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "image_zoom"),
+  ).toEqual([
+    ["image_zoom", { factor: expect.any(Number) }],
+    ["image_zoom", { thumbnail: true }],
+  ]);
+  expect(thumbnailRestoreButton()).not.toBeNull();
+  await act(async () => {
+    canvas.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        button: 0,
+        clientX: 30,
+        clientY: 20,
+        bubbles: true,
+      }),
+    );
+    canvas.dispatchEvent(
+      new MouseEvent("pointermove", {
+        button: 0,
+        clientX: 40,
+        clientY: 20,
+        bubbles: true,
+      }),
+    );
+  });
+  expect(native.invoke).toHaveBeenCalledWith("drag_image");
+  await act(async () => wheel());
+  await flushFrame();
+  expect(
+    native.invoke.mock.calls.filter(
+      ([command, args]) => command === "image_zoom" && args.factor,
+    ),
+  ).toHaveLength(2);
+
+  await double(30, 20);
+  expect(native.invoke).toHaveBeenCalledWith("image_zoom", {
+    thumbnail: false,
+  });
+  expect(native.invoke).not.toHaveBeenCalledWith("close_image");
+  await double(100, 55);
+  expect(native.invoke).toHaveBeenCalledWith("close_image");
+});
+
+it("hydrates an expanded thumbnail from native state and reopens its settings after a failed restore", async () => {
+  const compact = {
+    window: [0, 0, 130, 1],
+    image: [0, 0, 130, 1],
+    toolbar: [0, 0, 0, 0],
+  };
+  const expanded = {
+    ...compact,
+    window: [0, 0, 350, 170],
+    toolbar: [0, 0, 350, 36],
+    panel: [0, 36, 350, 36],
+  };
+  let fail = true;
+  native.invoke.mockImplementation(
+    async (command: string, args?: { open?: boolean }) => {
+      if (command === "image_init")
+        return { ...image, thumbnail: true, layout: expanded };
+      if (command === "set_image_toolbar")
+        return args?.open ? expanded : compact;
+      if (command === "image_zoom") {
+        if (fail) throw new Error("恢复尺寸失败");
+        return 100;
+      }
+    },
+  );
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await act(async () =>
+    container.querySelector("img")!.dispatchEvent(new Event("load")),
+  );
+  expect(thumbnailRestoreButton()).toBeNull();
+  await act(async () => button("贴图设置").click());
+  expect(button("恢复贴图尺寸").getAttribute("aria-pressed")).toBe("true");
+  await act(async () => button("恢复贴图尺寸").click());
+  expect(
+    native.invoke.mock.calls.filter(
+      ([command]) =>
+        command === "set_image_toolbar" || command === "image_zoom",
+    ),
+  ).toEqual([
+    ["set_image_toolbar", { open: false }],
+    ["image_zoom", { thumbnail: false }],
+    ["set_image_toolbar", { open: true }],
+  ]);
+  expect(button("恢复贴图尺寸").getAttribute("aria-pressed")).toBe("true");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "恢复尺寸失败",
+  );
+  fail = false;
+  await act(async () => button("恢复贴图尺寸").click());
+  expect(thumbnailRestoreButton()).toBeNull();
+  expect(container.querySelector(".pin-settings")).toBeNull();
+});
+
+it("loads a narrow native thumbnail with a focusable compact restore action", async () => {
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init")
+      return {
+        ...image,
+        thumbnail: true,
+        layout: {
+          window: [0, 0, 160, 1],
+          image: [0, 0, 160, 1],
+          toolbar: [0, 0, 0, 0],
+        },
+      };
+    if (command === "image_zoom") return 100;
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  await act(async () =>
+    container.querySelector("img")!.dispatchEvent(new Event("load")),
+  );
+  const restore = thumbnailRestoreButton()!;
+  expect(restore.parentElement).toBe(container.firstElementChild);
+  await act(async () => restore.focus());
+  expect(document.activeElement).toBe(restore);
+  await act(async () => restore.click());
+  expect(native.invoke).toHaveBeenCalledWith("image_zoom", {
+    thumbnail: false,
+  });
+  expect(container.querySelector('[role="toolbar"]')).toBeNull();
+  expect(document.activeElement).toBe(container.firstElementChild);
+});
+
+it("reports a failed thumbnail entry without blocking a retry from the image", async () => {
+  let fail = true;
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") return image;
+    if (command === "image_zoom") {
+      if (fail) throw new Error("暂时无法缩略显示");
+      return 30;
+    }
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  const picture = container.querySelector("img")!;
+  await act(async () => picture.dispatchEvent(new Event("load")));
+  const enter = () =>
+    act(async () =>
+      picture.dispatchEvent(
+        new MouseEvent("dblclick", {
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+  await enter();
+  expect(thumbnailRestoreButton()).toBeNull();
+  expect(container.querySelector(".pin-error")).toBeNull();
+  expect(
+    container.querySelector('.pin-thumbnail-feedback[role="alert"]')
+      ?.textContent,
+  ).toContain("暂时无法缩略显示");
+  fail = false;
+  await enter();
+  expect(thumbnailRestoreButton()).not.toBeNull();
+  expect(container.querySelector(".pin-thumbnail-feedback")).toBeNull();
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "image_zoom"),
+  ).toEqual([
+    ["image_zoom", { thumbnail: true }],
+    ["image_zoom", { thumbnail: true }],
+  ]);
+});
+
 it("applies a decimal pin zoom after collapsing and reads back an immediate native resize", async () => {
   const layout = (width: number, height: number) => ({
     window: [0, 0, width, height],
