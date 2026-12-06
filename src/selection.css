@@ -187,6 +187,16 @@
   overflow-wrap: anywhere;
   text-align: center;
 }
+.selection-magnifier-coordinates {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 6px;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
 .selection-guides {
   position: absolute;
   inset: 0;

@@ -839,6 +839,42 @@ it("uses frozen source pixels for the magnifier and exact geometry inputs", asyn
     ).not.toBeNull();
     expect(visibleCanvas()).toMatchObject({ width: 15, height: 15 });
     expect(getImageData).toHaveBeenCalledTimes(pixelReads);
+    await act(async () => {
+      size.value = "custom";
+      size.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const scale = [...controls.querySelectorAll("select")].find((select) =>
+      select.labels?.[0]?.textContent?.includes("每格显示像素"),
+    )!;
+    const [, coordinates, usageTips] =
+      controls.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+    expect([...scale.options].map((option) => Number(option.value))).toEqual(
+      Array.from({ length: 15 }, (_, index) => index + 4),
+    );
+    const selectsBefore = native.invoke.mock.calls.filter(
+      ([command]) => command === "selection_finish",
+    ).length;
+    await act(async () => {
+      scale.focus();
+      scale.value = "15";
+      scale.dispatchEvent(new Event("change", { bubbles: true }));
+      coordinates.click();
+      usageTips.click();
+    });
+    expect(scale.value).toBe("15");
+    expect(controls.querySelector("canvas")).toBeNull();
+    expect(visibleCanvas()).toMatchObject({ width: 15, height: 15 });
+    expect(getImageData).toHaveBeenCalledTimes(pixelReads);
+    expect(
+      container.querySelector(".selection-magnifier-coordinates")?.textContent,
+    ).toContain("X -20 pt");
+    await key("Enter", false, scale);
+    await key("ArrowDown", false, scale);
+    expect(
+      native.invoke.mock.calls.filter(
+        ([command]) => command === "selection_finish",
+      ),
+    ).toHaveLength(selectsBefore);
     await act(async () => marker.focus());
     await key("h", false, marker);
     expect(
@@ -869,13 +905,14 @@ it("uses frozen source pixels for the magnifier and exact geometry inputs", asyn
     await key("h", false, picker);
     getImageData.mockClear();
     drawImage.mockClear();
-    await key("c", false, picker);
+    await act(async () => scale.focus());
+    await key("c", false, scale);
     expect(native.invoke).toHaveBeenCalledWith("selection_copy_color", {
       sessionId: 23,
       rgb: [18, 52, 86],
       format: "rgb",
     });
-    expect(document.activeElement).toBe(picker);
+    expect(document.activeElement).toBe(scale);
     expect(getImageData).toHaveBeenNthCalledWith(1, 4, 4, 1, 1);
     expect(drawImage).toHaveBeenNthCalledWith(
       1,
