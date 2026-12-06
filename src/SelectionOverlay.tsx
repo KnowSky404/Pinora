@@ -30,6 +30,7 @@ import {
   validAspect,
 } from "./selectionAspect";
 import { SelectionGeometryDialog } from "./SelectionGeometryDialog";
+import type { GeometryPresetControls } from "./selectionGeometryPresets";
 import {
   selectionMeasurement,
   selectionOverlaps,
@@ -91,6 +92,7 @@ interface Props {
   detectElements?: (point: Point) => Promise<DesktopRect[]>;
   getToolbarLayout?: (area: DesktopRect) => Promise<ImageLayout>;
   snapshotScales?: (number | undefined)[];
+  geometryPresets?: GeometryPresetControls;
   initialAspect?: string;
   onAspectChange?: (value: string) => void;
   toolbarLayoutReady?: boolean;
@@ -262,6 +264,7 @@ export function SelectionOverlay({
   detectElements,
   getToolbarLayout,
   snapshotScales,
+  geometryPresets,
   initialAspect = "",
   onAspectChange,
   toolbarLayoutReady = true,
@@ -1778,6 +1781,7 @@ export function SelectionOverlay({
           physicalPixels={physicalPixels}
           displays={displays}
           snapshotScales={snapshotScales}
+          presets={geometryPresets}
           onApply={(area) => {
             if (!selectCandidate(area)) return false;
             setGeometry(undefined);

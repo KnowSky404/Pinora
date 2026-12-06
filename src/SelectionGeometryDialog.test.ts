@@ -95,6 +95,25 @@ async function submit() {
   });
 }
 
+async function click(label: string) {
+  const button = [...container.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent === label,
+  )!;
+  await act(async () => button.click());
+}
+
+async function enterPresetName(name: string) {
+  const nameInput = input("presetName");
+  const setValue = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )!.set!;
+  await act(async () => {
+    setValue.call(nameInput, name);
+    nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
 it("preserves negative desktop origins and accepts a one-pixel area", async () => {
   await mount();
   expect(container.querySelector("dialog[open]")).not.toBeNull();
@@ -246,4 +265,90 @@ it("keeps an unattainable Retina size open and preserves edits when switching ba
     width: 5,
     height: 4,
   });
+});
+
+it("preserves exact alternate-unit geometry when a named preset is saved without applying", async () => {
+  const initial = { ...display, width: 2, height: 2 };
+  const onSave = vi.fn();
+  await mount({
+    initial,
+    physicalPixels: false,
+    snapshotScales: [0.4],
+    presets: { entries: [], layout: "current", onSave, onRemove: vi.fn() },
+  });
+  await chooseUnit("px");
+  expect(input("width").value).toBe("1");
+  await click("保存预设");
+  expect(onSave).not.toHaveBeenCalled();
+  await enterPresetName("  编辑器截图  ");
+  expect(input("presetName").form).toBeNull();
+  await act(async () =>
+    input("presetName").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    ),
+  );
+  expect(onApply).not.toHaveBeenCalled();
+  expect(onSave).not.toHaveBeenCalled();
+  await click("保存预设");
+  expect(onSave).toHaveBeenCalledExactlyOnceWith("编辑器截图", initial);
+  expect(onApply).not.toHaveBeenCalled();
+});
+
+it("loads a same-layout named preset exactly and requires an explicit update for a duplicate name", async () => {
+  const target = { x: -350, y: -160, width: 20, height: 40 };
+  const onSave = vi.fn();
+  await mount({
+    presets: {
+      entries: [{ name: "编辑器", area: target, layout: "current" }],
+      layout: "current",
+      onSave,
+      onRemove: vi.fn(),
+    },
+  });
+  await chooseUnit("logical");
+  const picker = container.querySelector<HTMLSelectElement>(
+    ".selection-geometry-presets select",
+  )!;
+  await act(async () => {
+    picker.value = "编辑器";
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await click("载入");
+  expect(input("x").value).toBe("-350");
+  expect(input("y").value).toBe("-160");
+  expect(input("width").value).toBe("16");
+  expect(input("height").value).toBe("32");
+  expect(onApply).not.toHaveBeenCalled();
+  expect(onSave).not.toHaveBeenCalled();
+  await click("更新预设");
+  expect(onSave).toHaveBeenCalledExactlyOnceWith("编辑器", target);
+  await submit();
+  expect(onApply).toHaveBeenCalledExactlyOnceWith(target);
+});
+
+it("keeps an obsolete preset removable without loading or touching the current draft", async () => {
+  const onRemove = vi.fn();
+  await mount({
+    presets: {
+      entries: [{ name: "外接屏", area: display, layout: "previous" }],
+      layout: "current",
+      onSave: vi.fn(),
+      onRemove,
+    },
+  });
+  const picker = container.querySelector<HTMLSelectElement>(
+    ".selection-geometry-presets select",
+  )!;
+  expect(picker.textContent).toContain("外接屏（屏幕布局不同）");
+  await act(async () => {
+    picker.value = "外接屏";
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  input("x").value = "-399";
+  await click("载入");
+  expect(input("x").value).toBe("-399");
+  await click("删除");
+  expect(onRemove).toHaveBeenCalledExactlyOnceWith("外接屏");
+  expect(onApply).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(input("presetName"));
 });
