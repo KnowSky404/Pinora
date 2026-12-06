@@ -239,6 +239,14 @@ function pinGroupTitle(value: string) {
     : undefined;
 }
 
+type PinGroupSync = {
+  revision: number;
+  reading: boolean;
+  mutating: boolean;
+  refreshQueued: boolean;
+  refresh: () => void;
+};
+
 function PinGroupControls({
   busy,
   hidden,
@@ -252,6 +260,8 @@ function PinGroupControls({
   const [loading, setLoading] = useState(true);
   const [title, setTitle] = useState("");
   const [error, setError] = useState("");
+  const [listError, setListError] = useState("");
+  const sync = useRef<PinGroupSync>(undefined);
   const [managedGroupId, setManagedGroupId] = useState<number>();
   const [renameDraft, setRenameDraft] = useState<string>();
   const groupTitle = pinGroupTitle(title);
@@ -269,18 +279,48 @@ function PinGroupControls({
   useEffect(() => {
     let active = true;
     const request: PinGroupRequest = { action: "list" };
-    void invoke<PinGroups>("pin_groups", { request })
-      .then((result) => {
-        if (active && Array.isArray(result?.groups)) setGroups(result);
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(String(cause));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    const state: PinGroupSync = {
+      revision: 0,
+      reading: false,
+      mutating: false,
+      refreshQueued: false,
+      refresh() {
+        if (!active) return;
+        if (state.mutating) {
+          state.refreshQueued = true;
+          return;
+        }
+        const revision = ++state.revision;
+        const current = () => active && state.revision === revision;
+        state.reading = true;
+        setLoading(true);
+        void invoke<PinGroups>("pin_groups", { request })
+          .then((result) => {
+            if (current() && Array.isArray(result?.groups)) {
+              setGroups(result);
+              setListError("");
+            }
+          })
+          .catch((cause: unknown) => {
+            if (current()) setListError(String(cause));
+          })
+          .finally(() => {
+            if (current()) {
+              state.reading = false;
+              setLoading(false);
+            }
+          });
+      },
+    };
+    sync.current = state;
+    const listening = listen("pinora://pin-groups-changed", state.refresh, {
+      target: "main",
+    });
+    void listening.then(state.refresh, state.refresh);
     return () => {
       active = false;
+      sync.current = undefined;
+      void listening.then((stop) => stop()).catch(() => {});
     };
   }, []);
 
@@ -291,21 +331,39 @@ function PinGroupControls({
   }
 
   function requestGroups(request: PinGroupRequest) {
-    if (busy || loading) return;
+    const state = sync.current;
+    if (busy || !state) return;
+    if (request.action === "list") {
+      if (!state.reading) state.refresh();
+      return;
+    }
     void run(async () => {
+      ++state.revision;
+      state.mutating = true;
+      if (state.reading) state.refreshQueued = true;
+      state.reading = false;
+      setLoading(false);
       setError("");
       try {
         const result = await invoke<PinGroups>("pin_groups", { request });
+        if (sync.current !== state) return;
         if (!Array.isArray(result?.groups)) {
           setError("无法读取贴图分组，请重试。");
           return;
         }
         setGroups(result);
+        setListError("");
         if (request.action === "create") setTitle("");
         if (request.action === "rename") setRenameDraft(undefined);
         if (request.action === "delete") selectManagedGroup(result.currentId);
       } catch (cause) {
-        setError(String(cause));
+        if (sync.current === state) setError(String(cause));
+      } finally {
+        state.mutating = false;
+        if (state.refreshQueued) {
+          state.refreshQueued = false;
+          state.refresh();
+        }
       }
     });
   }
@@ -322,9 +380,9 @@ function PinGroupControls({
     requestGroups({ action: "reorder", ids });
   }
 
-  const failure = error && (
+  const failure = (error || listError) && (
     <p className="error" role="alert">
-      {error}
+      {error || listError}
     </p>
   );
   return (

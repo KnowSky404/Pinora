@@ -8,18 +8,24 @@ use std::{
 
 use serde::Serialize;
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, MenuItemKind, Submenu},
     tray::TrayIconBuilder,
     App, AppHandle, Emitter, Manager, State, WebviewWindow,
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
-use crate::{recent, settings, CaptureState};
+use crate::{
+    pin_groups::{PinGroupSnapshot, PinGroups},
+    recent, settings, CaptureState,
+};
+
+const TRAY_PIN_GROUP_PREFIX: &str = "pinora-pin-group:";
 
 #[derive(Default)]
 pub struct Lifecycle {
     tray_available: AtomicBool,
     tray_error: Mutex<Option<String>>,
+    tray_pin_groups: Mutex<Option<Submenu<tauri::Wry>>>,
     quitting: AtomicBool,
     allow_exit: AtomicBool,
     main_priority: pinora_core::window::FocusPriority,
@@ -108,6 +114,88 @@ pub fn setup(app: &mut App) {
     }
 }
 
+fn tray_pin_group_id(id: u32) -> String {
+    format!("{TRAY_PIN_GROUP_PREFIX}{id}")
+}
+
+fn parse_tray_pin_group_id(id: &str) -> Option<u32> {
+    let suffix = id.strip_prefix(TRAY_PIN_GROUP_PREFIX)?;
+    let group: u32 = suffix.parse().ok()?;
+    (suffix == group.to_string()).then_some(group)
+}
+
+fn sync_tray_pin_group_items(
+    menu: &Submenu<tauri::Wry>,
+    snapshot: &PinGroupSnapshot,
+) -> Result<(), String> {
+    let mut items = menu.items().map_err(|error| error.to_string())?;
+    for position in (0..items.len()).rev() {
+        let item = &items[position];
+        let id = parse_tray_pin_group_id(item.id().as_ref());
+        if item.as_check_menuitem().is_some()
+            && snapshot.groups.iter().any(|group| Some(group.id) == id)
+        {
+            continue;
+        }
+        menu.remove(item).map_err(|error| error.to_string())?;
+        items.remove(position);
+    }
+
+    for (position, group) in snapshot.groups.iter().enumerate() {
+        let id = tray_pin_group_id(group.id);
+        let title = group.title.replace('&', "&&");
+        let checked = group.id == snapshot.current_id;
+        if let Some(existing) = items.iter().position(|item| item.id().as_ref() == id) {
+            let item = items[existing]
+                .as_check_menuitem()
+                .ok_or("贴图分组菜单项无效。")?;
+            item.set_text(&title).map_err(|error| error.to_string())?;
+            item.set_checked(checked)
+                .map_err(|error| error.to_string())?;
+            if existing != position {
+                let item = items.remove(existing);
+                menu.remove(&item).map_err(|error| error.to_string())?;
+                if let Err(error) = menu.insert(&item, position) {
+                    return match menu.insert(&item, existing) {
+                        Ok(()) => Err(error.to_string()),
+                        Err(rollback) => Err(format!("{error}。无法恢复菜单项（{rollback}）。")),
+                    };
+                }
+                items.insert(position, item);
+            }
+        } else {
+            let item =
+                CheckMenuItem::with_id(menu.app_handle(), id, &title, true, checked, None::<&str>)
+                    .map_err(|error| error.to_string())?;
+            menu.insert(&item, position)
+                .map_err(|error| error.to_string())?;
+            items.insert(position, MenuItemKind::Check(item));
+        }
+    }
+    Ok(())
+}
+
+// Call on a worker because menu operations dispatch to the native event loop.
+pub(crate) fn refresh_tray_pin_groups(app: &AppHandle) {
+    let result = (|| {
+        let lifecycle = app.state::<Lifecycle>();
+        let menu = lifecycle
+            .tray_pin_groups
+            .lock()
+            .map_err(|_| "贴图分组菜单不可用。")?;
+        if let Some(menu) = menu.as_ref().filter(|_| !is_quitting(app)) {
+            // Read after waiting for any older refresh, then release group state
+            // before dispatching any menu operations to the native event loop.
+            let snapshot = crate::image_window::read_pin_groups(app)?;
+            sync_tray_pin_group_items(menu, &snapshot)?;
+        }
+        Ok::<(), String>(())
+    })();
+    if let Err(error) = result {
+        crate::diagnostics::record(&format!("tray.pin_groups.refresh.failed error={error}"));
+    }
+}
+
 fn create_tray(app: &App) -> Result<(), String> {
     let region = MenuItem::with_id(app, "pinora-region", "截图", true, None::<&str>)
         .map_err(|error| error.to_string())?;
@@ -139,6 +227,12 @@ fn create_tray(app: &App) -> Result<(), String> {
         None::<&str>,
     )
     .map_err(|error| error.to_string())?;
+    let pin_groups = Submenu::with_id(app, "pinora-pin-groups", "贴图分组", true)
+        .map_err(|error| error.to_string())?;
+    // Setup runs on the native event loop; read the live group state on the worker below.
+    if let Err(error) = sync_tray_pin_group_items(&pin_groups, &PinGroups::default().snapshot()) {
+        crate::diagnostics::record(&format!("tray.pin_groups.setup.failed error={error}"));
+    }
     let settings = MenuItem::with_id(app, "pinora-settings", "设置", true, None::<&str>)
         .map_err(|error| error.to_string())?;
     let quit = MenuItem::with_id(app, "pinora-quit", "退出", true, None::<&str>)
@@ -151,6 +245,7 @@ fn create_tray(app: &App) -> Result<(), String> {
             &restore_pins,
             &restore_offscreen_pins,
             &restore_closed_pin,
+            &pin_groups,
             &open,
             &settings,
             &quit,
@@ -188,13 +283,36 @@ fn create_tray(app: &App) -> Result<(), String> {
             "pinora-open" => show_main(app, false),
             "pinora-settings" => show_main(app, true),
             "pinora-quit" => request_exit(app),
-            _ => {}
+            id => {
+                if let Some(id) = parse_tray_pin_group_id(id) {
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        match crate::image_window::switch_pin_group(&app, id) {
+                            Ok(_) => {
+                                let _ = app.emit_to("main", "pinora://pin-groups-changed", ());
+                            }
+                            Err(error) => {
+                                let _ = app.emit_to("main", "pinora://window-error", error);
+                                show_main(&app, false);
+                            }
+                        }
+                        // Check items auto-toggle on click, even when switching fails.
+                        refresh_tray_pin_groups(&app);
+                    });
+                }
+            }
         })
         .build(app)
         .map_err(|error| error.to_string())?;
-    app.state::<Lifecycle>()
-        .tray_available
-        .store(true, Ordering::Release);
+    let lifecycle = app.state::<Lifecycle>();
+    if let Ok(mut menu) = lifecycle.tray_pin_groups.lock() {
+        *menu = Some(pin_groups);
+    } else {
+        crate::diagnostics::record("tray.pin_groups.setup.menu_unavailable");
+    }
+    lifecycle.tray_available.store(true, Ordering::Release);
+    let handle = app.handle().clone();
+    std::thread::spawn(move || refresh_tray_pin_groups(&handle));
     Ok(())
 }
 
@@ -387,4 +505,28 @@ pub async fn external_capture_failed(
 #[tauri::command]
 pub fn exit_app(app: AppHandle) {
     request_exit(&app);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_tray_pin_group_id, tray_pin_group_id};
+
+    #[test]
+    fn only_canonical_tray_pin_group_ids_match() {
+        for id in [0, 7, u32::MAX] {
+            assert_eq!(parse_tray_pin_group_id(&tray_pin_group_id(id)), Some(id));
+        }
+        for id in [
+            "pinora-pin-groups",
+            "pinora-restore-pins",
+            "pinora-pin-group:",
+            "pinora-pin-group:+1",
+            "pinora-pin-group:01",
+            "pinora-pin-group:1 ",
+            "pinora-pin-group:1:2",
+            "pinora-pin-group:4294967296",
+        ] {
+            assert_eq!(parse_tray_pin_group_id(id), None);
+        }
+    }
 }

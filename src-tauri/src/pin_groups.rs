@@ -155,7 +155,8 @@ pub async fn pin_groups(
     }
     tauri::async_runtime::spawn_blocking(move || {
         let app = window.app_handle();
-        match request {
+        let changes_groups = !matches!(&request, PinGroupRequest::List {});
+        let result = match request {
             PinGroupRequest::List {} => crate::image_window::read_pin_groups(app),
             PinGroupRequest::Create { title } => crate::image_window::create_pin_group(app, title),
             PinGroupRequest::Switch { id } => crate::image_window::switch_pin_group(app, id),
@@ -164,7 +165,11 @@ pub async fn pin_groups(
             }
             PinGroupRequest::Reorder { ids } => crate::image_window::reorder_pin_groups(app, ids),
             PinGroupRequest::Delete { id } => crate::image_window::delete_pin_group(app, id),
+        };
+        if changes_groups && result.is_ok() {
+            crate::lifecycle::refresh_tray_pin_groups(app);
         }
+        result
     })
     .await
     .map_err(|error| error.to_string())?
