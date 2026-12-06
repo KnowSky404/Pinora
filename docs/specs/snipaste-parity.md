@@ -71,7 +71,9 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 - 截图放大镜设置可选 HEX、RGB、HSV、HSL 和 HSI。选中的格式用于显示中心像素及复制色值，默认 HEX。点击「复制颜色」或在截图画面按 `C` 将该像素复制为文本。在截图画面用 `H` 可在 HEX 与 RGB 间快速切换，从 HSV、HSL 或 HSI 按一次会回到 HEX。度数和百分比至多保留一位小数。示例为 `hsv(241.3°, 95.2%, 98.8%)`、可直接用作 CSS 颜色的 `hsl(241.3deg, 97.6%, 51.8%)` 和 `hsi(241°, 87.2%, 36.7%)`。 [Snipaste v2.10.4 取色器](https://github.com/Snipaste/feedback/wiki/Changelog#v2104) · [Snipaste 色值范围](https://github.com/Snipaste/feedback/wiki/Changelog#v113)
 - 主窗口「截图与输出」可保存取色 HEX 的字母大小写，默认大写。新截图以开始时读取的设置显示和复制 HEX，已打开的贴图在下次复制 HEX 时使用已保存的设置。恢复默认并保存会回到大写。 [Snipaste HEX 设置](https://github.com/Snipaste/feedback/wiki/Advanced-Configs#misc)
 - macOS 取色器可选色彩空间及宽色域样本校验随捕获平台集成继续跟踪。 [Snipaste v2.10.6 取色色彩空间](https://github.com/Snipaste/feedback/wiki/Changelog#v2106)
-- 放大镜默认使用标准大小、中心方框和隐藏网格线。Pinora 提供紧凑、标准和大三档大小，中心标记可切换方框、十字或隐藏，也可显示原始像素网格。外观选项只在当前截图内生效。放大镜保持在采样屏幕内，空间不足时适当缩小图块。可独立切换显示用法提示或采样位置的桌面 X/Y。Windows 用物理像素，macOS 用逻辑点。标准和大尺寸默认显示提示，紧凑模式默认隐藏，狭小屏幕会自动收起提示。自定义大小可为每个源像素选择 4 到 18 个 CSS 像素，必要时整体缩小图块。自动显示放大镜及跨会话保存外观设置仍待对齐。 [Pinora #39](https://github.com/KnowSky404/Pinora/pull/39) · [Snipaste 专业版](https://github.com/Snipaste/feedback/wiki/PRO#b-higher-freedom-of-customization) · [放大镜选项](https://github.com/Snipaste/translations/blob/master/it_ch.ts#L3690-L3724)
+- 放大镜默认使用标准大小、中心方框和隐藏网格线。可选择紧凑、标准、大或自定义大小，中心标记可切换方框、十字或隐藏，也可显示原始像素网格。可独立切换显示用法提示或采样位置的桌面 X/Y。Windows 用物理像素，macOS 用逻辑点。随尺寸自动选择提示时，紧凑模式隐藏提示，其余尺寸显示提示。屏幕空间不足时会收起提示并缩小图块。自定义大小可为每个源像素选择 4 到 18 个 CSS 像素。 [Pinora #39](https://github.com/KnowSky404/Pinora/pull/39) · [Snipaste 专业版](https://github.com/Snipaste/feedback/wiki/PRO#b-higher-freedom-of-customization)
+- 主窗口「截图与输出」可保存放大镜的显示方式、取样网格、大小、像素缩放、中心标记、网格线、坐标和用法提示。新截图读取保存值。截图中的调整仅作用于本次截图。旧配置沿用手动显示及标准外观，恢复默认并保存可移除自定义值。
+- 手动模式可按 `M` 开关放大镜，自动模式在本次截图画面就绪后显示，仍可按 `M` 关闭。放大镜未显示时，按住 `Alt`（macOS 为 `Option`）可临时查看，按住时用 `Alt+C` 复制色值，松开或失焦时隐藏。关闭模式会停用放大镜，仍可用 `Alt` 跳过自动元素识别。狭小显示面内可滚动调整控件，冻结图像、探针和放大镜位置保持在当前显示屏内。 [Snipaste 放大镜操作](https://github.com/Snipaste/feedback/wiki/Getting-Started#the-magnifier) · [Snipaste 专业版功能表](https://github.com/Snipaste/feedback/wiki/PRO#snipaste-2-pro-vs-free-version)
 - macOS 的窗口几何与 AX 元素权限分开处理。屏幕录制被拒绝时给出系统设置入口说明，辅助功能被拒绝时保留窗口和手动框选。元素范围优先依实际可见交集裁剪，浏览器是否暴露无障碍元素会影响可选目标。[Snipaste 平台故障排除](https://github.com/Snipaste/feedback/wiki/troubleshooting#macos)
 
 ### 图片、标注与输出
@@ -127,6 +129,7 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 - 自定义缩略尺寸验证缺少字段的旧配置、整数范围、保存与恢复默认，以及修改设置后正在缩略的窗口和下次缩略的尺寸。
 - 贴图裁剪验收覆盖缩放、方向、留白边界及正反向拖绘，验证裁剪 PNG 的尺寸和 RGBA。退出裁剪、越界坐标、内存预算、贴图数量上限及失败重试均回归原贴图与标注。
 - 截图和贴图取色核对 HEX、RGB、HSV、HSL、HSI 的显示和剪贴板文本，覆盖有色、灰度、色调跨过 0°、半位舍入、窄窗口、按键重复及失败重试。验证复制的 HSL 可作为有效 CSS 色值，HEX 大小写对截图显示和剪贴板一致生效，并覆盖旧设置与恢复默认。贴图还需验证半透明像素 RGB、旋转及镜像、边缘和留白位置，退出取色后回归 Ctrl/⌘+C 的常规图片复制。
+- 放大镜设置验收覆盖手动、自动和关闭、旧配置、保存和恢复默认、各项外观、会话内临时更改、按住修饰键与失焦。在窄视口内滚动、聚焦和点击调整控件，核对冻结图像、取色探针和放大镜的位置在滚动前后保持一致。多屏布局须核对控件留在其所在屏幕内。
 - 色卡编辑验收 HEX/RGB 剪贴板来源、相同尺寸普通图片、合法与非法值、变换及滤镜、已有标注与撤销、同一贴图重新载入界面和失败重试。比对底色、相对底色合成的标注以及复制与保存的像素。
 - 色卡读数核对红绿蓝、灰度和各色调象限，并验证滤镜及试填期间的已应用源颜色、改色后的刷新、窄工具栏、只读字段复制和回车焦点。
 - 贴图取色放大镜验证 Alt 键释放、窗口失焦、图像边界、缩小窗口、旋转镜像后的 9×9 像素、合成标注、色值复制及原有图片快捷键。

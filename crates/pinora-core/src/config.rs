@@ -117,6 +117,87 @@ impl PinBackground {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum MagnifierVisibility {
+    #[default]
+    Manual,
+    Automatic,
+    Disabled,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum MagnifierSize {
+    Compact,
+    #[default]
+    Standard,
+    Large,
+    Custom,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum MagnifierMarker {
+    #[default]
+    Outline,
+    Crosshair,
+    Hidden,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum MagnifierUsageTips {
+    #[default]
+    Automatic,
+    Show,
+    Hide,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MagnifierPreferences {
+    pub visibility: MagnifierVisibility,
+    pub grid_size: u8,
+    pub size: MagnifierSize,
+    pub pixel_scale: u8,
+    pub marker: MagnifierMarker,
+    pub grid_lines: bool,
+    pub show_coordinates: bool,
+    pub usage_tips: MagnifierUsageTips,
+}
+
+impl Default for MagnifierPreferences {
+    fn default() -> Self {
+        Self {
+            visibility: MagnifierVisibility::default(),
+            grid_size: 9,
+            size: MagnifierSize::default(),
+            pixel_scale: 9,
+            marker: MagnifierMarker::default(),
+            grid_lines: false,
+            show_coordinates: false,
+            usage_tips: MagnifierUsageTips::default(),
+        }
+    }
+}
+
+impl MagnifierPreferences {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if !matches!(self.grid_size, 5 | 9 | 15) {
+            return Err("放大镜取样网格必须为 5、9 或 15 像素。");
+        }
+        if !(4..=18).contains(&self.pixel_scale) {
+            return Err("放大镜像素尺寸必须在 4 到 18 之间。");
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
@@ -153,6 +234,8 @@ pub struct Settings {
     pub selection_border_color: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub picker_lowercase_hex: bool,
+    #[serde(default, skip_serializing_if = "MagnifierPreferences::is_default")]
+    pub magnifier_preferences: MagnifierPreferences,
     #[serde(default, skip_serializing_if = "PinBorder::is_default")]
     pub pin_border: PinBorder,
     #[serde(default, skip_serializing_if = "PinBackground::is_default")]
@@ -192,6 +275,7 @@ impl Default for Settings {
             selection_border_width: border_width(),
             selection_border_color: border_color(),
             picker_lowercase_hex: false,
+            magnifier_preferences: MagnifierPreferences::default(),
             pin_border: PinBorder::default(),
             pin_background: PinBackground::default(),
             pin_thumbnail_size: DEFAULT_PIN_THUMBNAIL_SIZE,
@@ -242,6 +326,7 @@ impl Settings {
         {
             return Err("Selection border requires a width of 1 to 12 and a hex color");
         }
+        self.magnifier_preferences.validate()?;
         if !(1..=12).contains(&self.pin_border.width) || !valid_hex_color(&self.pin_border.color) {
             return Err("Pin border requires a width of 1 to 12 and a hex color");
         }
@@ -644,6 +729,104 @@ mod tests {
         let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert!(saved.get("pickerLowercaseHex").is_none());
         assert!(!SettingsStore::load(path).unwrap().1.picker_lowercase_hex);
+    }
+
+    #[test]
+    fn magnifier_preferences_load_legacy_defaults_persist_and_reset() {
+        use serde_json::{from_slice, json, to_value};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let legacy = Settings {
+            picker_lowercase_hex: true,
+            shortcut: "F1".into(),
+            ..Settings::default()
+        };
+        let legacy_json = to_value(&legacy).unwrap();
+        assert!(legacy_json.get("magnifierPreferences").is_none());
+        fs::write(&path, serde_json::to_vec(&legacy_json).unwrap()).unwrap();
+        let (mut store, mut settings) = SettingsStore::load(path.clone()).unwrap();
+        assert_eq!(settings, legacy);
+        assert_eq!(
+            to_value(settings.magnifier_preferences).unwrap(),
+            json!({
+                "visibility": "manual", "gridSize": 9, "size": "standard", "pixelScale": 9,
+                "marker": "outline", "gridLines": false, "showCoordinates": false,
+                "usageTips": "automatic",
+            }),
+        );
+
+        settings.magnifier_preferences = MagnifierPreferences {
+            visibility: MagnifierVisibility::Automatic,
+            grid_size: 15,
+            size: MagnifierSize::Custom,
+            pixel_scale: 18,
+            marker: MagnifierMarker::Crosshair,
+            grid_lines: true,
+            show_coordinates: true,
+            usage_tips: MagnifierUsageTips::Hide,
+        };
+        store.save(&settings).unwrap();
+        let saved: serde_json::Value = from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            saved["magnifierPreferences"],
+            json!({
+                "visibility": "automatic", "gridSize": 15, "size": "custom", "pixelScale": 18,
+                "marker": "crosshair", "gridLines": true, "showCoordinates": true,
+                "usageTips": "hide",
+            }),
+        );
+        assert_eq!(SettingsStore::load(path.clone()).unwrap().1, settings);
+
+        let mut invalid = settings.clone();
+        invalid.magnifier_preferences.pixel_scale = 3;
+        assert!(store.save(&invalid).is_err());
+        assert_eq!(SettingsStore::load(path.clone()).unwrap().1, settings);
+
+        settings.magnifier_preferences = MagnifierPreferences::default();
+        store.save(&settings).unwrap();
+        let reset: serde_json::Value = from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(reset, legacy_json);
+        assert_eq!(SettingsStore::load(path).unwrap().1, legacy);
+    }
+
+    #[test]
+    fn magnifier_preferences_reject_invalid_config_objects_without_rewriting() {
+        use serde_json::{json, to_value};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut config = to_value(Settings::default()).unwrap();
+        let defaults = to_value(MagnifierPreferences::default()).unwrap();
+        let mut missing_field = defaults.clone();
+        missing_field.as_object_mut().unwrap().remove("marker");
+        for invalid in [json!(null), json!([]), missing_field] {
+            config["magnifierPreferences"] = invalid;
+            let bytes = serde_json::to_vec(&config).unwrap();
+            fs::write(&path, &bytes).unwrap();
+            assert!(SettingsStore::load(path.clone()).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+        for (field, invalid) in [
+            ("visibility", json!("always")),
+            ("gridSize", json!(6)),
+            ("gridSize", json!(9.5)),
+            ("size", json!("wide")),
+            ("pixelScale", json!(3)),
+            ("pixelScale", json!(19)),
+            ("marker", json!("center")),
+            ("gridLines", json!(1)),
+            ("showCoordinates", json!("false")),
+            ("usageTips", json!("auto")),
+            ("unknown", json!(true)),
+        ] {
+            config["magnifierPreferences"] = defaults.clone();
+            config["magnifierPreferences"][field] = invalid;
+            let bytes = serde_json::to_vec(&config).unwrap();
+            fs::write(&path, &bytes).unwrap();
+            assert!(SettingsStore::load(path.clone()).is_err(), "{field}");
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
     }
 
     #[test]

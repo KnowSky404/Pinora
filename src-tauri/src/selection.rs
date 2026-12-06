@@ -15,6 +15,7 @@ use pinora_core::{
         verify_display_layout, CapturedImage, Display, Snapshot,
     },
     composition::{desktop_bounds, MAX_SESSION_BYTES},
+    config::MagnifierPreferences,
     image_transform::ColorTextFormat,
     output::encode_preview_png,
     selection::{
@@ -1014,6 +1015,7 @@ pub struct SelectionResponse {
     physical_pixels: bool,
     element_detection: bool,
     picker_lowercase_hex: bool,
+    magnifier_preferences: MagnifierPreferences,
 }
 
 #[tauri::command]
@@ -1027,7 +1029,8 @@ pub async fn selection_init(
     tauri::async_runtime::spawn_blocking(move || {
         let border = crate::settings::selection_border(window.app_handle())?;
         let annotation_preferences = crate::settings::annotation_preferences(window.app_handle())?;
-        let picker_lowercase_hex = crate::settings::picker_lowercase_hex(window.app_handle())?;
+        let (picker_lowercase_hex, magnifier_preferences) =
+            crate::settings::selection_picker_preferences(window.app_handle())?;
         Ok(broker
             .take_info()
             .map_err(str::to_owned)?
@@ -1038,6 +1041,7 @@ pub async fn selection_init(
                 annotation_preferences,
                 physical_pixels: cfg!(target_os = "windows"),
                 picker_lowercase_hex,
+                magnifier_preferences,
             }))
     })
     .await

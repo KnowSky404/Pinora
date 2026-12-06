@@ -17,6 +17,28 @@ export interface ImageLayout {
   unitsPerPoint?: number;
 }
 
+export interface MagnifierPreferences {
+  visibility: "manual" | "automatic" | "disabled";
+  gridSize: 5 | 9 | 15;
+  size: "compact" | "standard" | "large" | "custom";
+  pixelScale: number;
+  marker: "outline" | "crosshair" | "hidden";
+  gridLines: boolean;
+  showCoordinates: boolean;
+  usageTips: "automatic" | "show" | "hide";
+}
+
+export const DEFAULT_MAGNIFIER_PREFERENCES: Readonly<MagnifierPreferences> = {
+  visibility: "manual",
+  gridSize: 9,
+  size: "standard",
+  pixelScale: 9,
+  marker: "outline",
+  gridLines: false,
+  showCoordinates: false,
+  usageTips: "automatic",
+};
+
 export interface EditableSettings {
   shortcutEnabled: boolean;
   shortcut: string;
@@ -36,6 +58,7 @@ export interface EditableSettings {
   selectionBorderWidth: number;
   selectionBorderColor: string;
   pickerLowercaseHex?: boolean;
+  magnifierPreferences?: MagnifierPreferences;
   pinBorder: PinBorder;
   pinBackground?: PinBackground;
   pinThumbnailSize?: number;

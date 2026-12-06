@@ -3,7 +3,11 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import type { EditableSettings, PinBackground } from "./contracts";
+import {
+  DEFAULT_MAGNIFIER_PREFERENCES,
+  type EditableSettings,
+  type PinBackground,
+} from "./contracts";
 import { APP_VERSION } from "./version";
 
 const desktop = vi.hoisted(() => ({ invoke: vi.fn(), isTauri: vi.fn() }));
@@ -2166,6 +2170,108 @@ it("saves the picker HEX case and restores uppercase per setting or page", async
   expect(select.value).toBe("uppercase");
   await save();
   expect(saved.pickerLowercaseHex).toBe(false);
+});
+
+it("saves screenshot magnifier defaults and restores the group or page", async () => {
+  const legacy: EditableSettings = {
+    shortcutEnabled: true,
+    shortcut: "F1",
+    pinShortcutEnabled: true,
+    pinShortcut: "F2",
+    defaultFormat: "png",
+    alwaysOnTop: false,
+    copyOnComplete: true,
+    stepAutoText: true,
+    selectionBorderWidth: 2,
+    selectionBorderColor: "#ffffff",
+    pinBorder: { ...defaultPinBorder, lineStyle: "solid" },
+    annotationDefaultMenu: "shape",
+  };
+  let saved = legacy;
+  const defaults = {
+    ...legacy,
+    magnifierPreferences: DEFAULT_MAGNIFIER_PREFERENCES,
+  };
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { requested: EditableSettings }) => {
+      if (command === "save_settings" && args) saved = args.requested;
+      if (command === "get_settings" || command === "save_settings")
+        return {
+          settings: saved,
+          defaults,
+          configError: null,
+          initializing: false,
+        };
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  await act(async () => button("截图与输出").click());
+  const group = container.querySelector(
+    '[role="group"][aria-labelledby="magnifier-preferences-heading"]',
+  )!;
+  const control = <T extends HTMLInputElement | HTMLSelectElement>(
+    title: string,
+    element: "input" | "select",
+  ) =>
+    [...group.querySelectorAll("label")]
+      .find((label) => label.textContent?.startsWith(title))
+      ?.querySelector<T>(element);
+  const select = (title: string) => control<HTMLSelectElement>(title, "select");
+  const checkbox = (title: string) =>
+    control<HTMLInputElement>(title, "input")!;
+  const choose = (title: string, value: string) =>
+    act(async () => {
+      const field = select(title)!;
+      field.value = value;
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  const save = () => act(async () => button("保存设置").click());
+
+  expect(select("默认显示放大镜")?.value).toBe("manual");
+  expect(select("放大镜网格")?.value).toBe("9");
+  expect(select("放大镜大小")?.value).toBe("standard");
+  expect(select("每格显示像素")).toBeUndefined();
+  expect(select("中心标记")?.value).toBe("outline");
+  expect(select("放大镜用法提示")?.value).toBe("automatic");
+  expect(checkbox("显示网格线").checked).toBe(false);
+  expect(checkbox("显示屏幕坐标").checked).toBe(false);
+  await save();
+  expect(saved).not.toHaveProperty("magnifierPreferences");
+
+  await choose("默认显示放大镜", "automatic");
+  await choose("放大镜网格", "15");
+  await choose("放大镜大小", "custom");
+  expect(select("每格显示像素")?.value).toBe("9");
+  await choose("每格显示像素", "18");
+  await choose("中心标记", "crosshair");
+  await choose("放大镜用法提示", "hide");
+  await act(async () => checkbox("显示网格线").click());
+  await act(async () => checkbox("显示屏幕坐标").click());
+  expect(saved).not.toHaveProperty("magnifierPreferences");
+  await save();
+  expect(saved.magnifierPreferences).toEqual({
+    visibility: "automatic",
+    gridSize: 15,
+    size: "custom",
+    pixelScale: 18,
+    marker: "crosshair",
+    gridLines: true,
+    showCoordinates: true,
+    usageTips: "hide",
+  });
+
+  await act(async () => button("恢复截图放大镜默认设置").click());
+  expect(saved.magnifierPreferences?.visibility).toBe("automatic");
+  expect(select("每格显示像素")).toBeUndefined();
+  await save();
+  expect(saved.magnifierPreferences).toEqual(DEFAULT_MAGNIFIER_PREFERENCES);
+
+  await choose("默认显示放大镜", "disabled");
+  await save();
+  expect(saved.magnifierPreferences?.visibility).toBe("disabled");
+  await act(async () => button("恢复本页默认设置").click());
+  await save();
+  expect(saved.magnifierPreferences).toEqual(DEFAULT_MAGNIFIER_PREFERENCES);
 });
 
 it("saves the pin thumbnail size in logical pixels and restores its default", async () => {
