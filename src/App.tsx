@@ -24,6 +24,8 @@ import {
   type EditableSettings,
   type MagnifierPreferences,
   type PinBorder,
+  type PinGroupRequest,
+  type PinGroups,
   type SettingsStatus,
 } from "./contracts";
 import "./remote-services.css";
@@ -51,6 +53,7 @@ const MIN_PIN_THUMBNAIL_SIZE = 32;
 const MAX_PIN_THUMBNAIL_SIZE = 1024;
 const DEFAULT_RECOVERABLE_CLOSED_PINS = 1;
 const MAX_RECOVERABLE_CLOSED_PINS = 10;
+const MAX_PIN_GROUP_TITLE_LENGTH = 40;
 const magnifierVisibilityOptions = [
   ["manual", "手动打开"],
   ["automatic", "自动显示"],
@@ -226,6 +229,128 @@ function MagnifierSettings({
         onChange={(usageTips) => onChange({ usageTips })}
       />
     </div>
+  );
+}
+
+function PinGroupControls({
+  busy,
+  hidden,
+  run,
+}: {
+  busy: boolean;
+  hidden: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+}) {
+  const [groups, setGroups] = useState<PinGroups>();
+  const [loading, setLoading] = useState(true);
+  const [title, setTitle] = useState("");
+  const [error, setError] = useState("");
+  const groupTitle = title.trim();
+  const validTitle =
+    groupTitle.length > 0 && groupTitle.length <= MAX_PIN_GROUP_TITLE_LENGTH;
+
+  useEffect(() => {
+    let active = true;
+    const request: PinGroupRequest = { action: "list" };
+    void invoke<PinGroups>("pin_groups", { request })
+      .then((result) => {
+        if (active && Array.isArray(result?.groups)) setGroups(result);
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(String(cause));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function requestGroups(request: PinGroupRequest) {
+    if (busy || loading) return;
+    void run(async () => {
+      setError("");
+      try {
+        const result = await invoke<PinGroups>("pin_groups", { request });
+        if (!Array.isArray(result?.groups)) {
+          setError("无法读取贴图分组，请重试。");
+          return;
+        }
+        setGroups(result);
+        if (request.action === "create") setTitle("");
+      } catch (cause) {
+        setError(String(cause));
+      }
+    });
+  }
+
+  return (
+    <section
+      aria-labelledby="pin-groups-heading"
+      hidden={hidden}
+      aria-busy={busy || loading}
+    >
+      <h2 id="pin-groups-heading">贴图分组</h2>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {groups ? (
+        <>
+          <div className="toolbar" role="group" aria-label="切换贴图分组">
+            {groups.groups.map(({ id, title }) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={id === groups.currentId}
+                aria-disabled={busy || undefined}
+                style={{ overflowWrap: "anywhere", maxWidth: "100%" }}
+                onClick={() => {
+                  if (id !== groups.currentId)
+                    requestGroups({ action: "switch", id });
+                }}
+              >
+                {title}
+              </button>
+            ))}
+          </div>
+          <form
+            className="toolbar"
+            style={{ marginTop: 12 }}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (validTitle)
+                requestGroups({ action: "create", title: groupTitle });
+            }}
+          >
+            <label>
+              新分组名称
+              <input
+                value={title}
+                maxLength={MAX_PIN_GROUP_TITLE_LENGTH}
+                readOnly={busy}
+                onChange={(event) => setTitle(event.currentTarget.value)}
+              />
+            </label>
+            <button type="submit" disabled={busy || !validTitle}>
+              创建分组
+            </button>
+          </form>
+        </>
+      ) : loading ? (
+        <p role="status">正在读取贴图分组…</p>
+      ) : (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => requestGroups({ action: "list" })}
+        >
+          重新读取分组
+        </button>
+      )}
+    </section>
   );
 }
 
@@ -864,6 +989,9 @@ export function App() {
             首次使用需要屏幕录制权限。
           </p>
         </section>
+        {desktop && (
+          <PinGroupControls busy={busy} hidden={page !== "capture"} run={run} />
+        )}
         {customCaptureOpen && (
           <CustomCaptureDialog
             locked={busy}

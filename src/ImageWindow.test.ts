@@ -11,6 +11,7 @@ const events = vi.hoisted(() => ({
   handlers: new Map<string, (event?: { payload?: unknown }) => void>(),
   targets: new Map<string, string | undefined>(),
   windowLabel: "pin-1",
+  groupSubscription: undefined as Promise<void> | undefined,
 }));
 const windowEvents = vi.hoisted(
   () => new Map<string, (size: { width: number; height: number }) => void>(),
@@ -52,6 +53,8 @@ vi.mock("@tauri-apps/api/event", () => ({
   ) => {
     events.handlers.set(name, changed);
     events.targets.set(name, options?.target);
+    if (name === "pinora://pin-group-visibility")
+      await events.groupSubscription;
     return () => {
       events.handlers.delete(name);
     };
@@ -121,6 +124,11 @@ function emitPinEvent(
 ) {
   events.handlers.get(`pinora://${name}`)?.({ payload: { label } });
 }
+function emitPinGroupEvent(inactive: unknown, label = events.windowLabel) {
+  events.handlers.get("pinora://pin-group-visibility")?.({
+    payload: { label, inactive },
+  });
+}
 async function openTextTool(label: "OCR" | "翻译") {
   await act(async () => button("识别文字").click());
   await act(async () => button(label).click());
@@ -137,6 +145,7 @@ beforeEach(() => {
   events.handlers.clear();
   events.targets.clear();
   events.windowLabel = "pin-1";
+  events.groupSubscription = undefined;
   windowEvents.clear();
   frames.clear();
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
@@ -468,15 +477,114 @@ it("copies the original during GIF playback without interrupting frame delivery,
   }
 });
 
-it("suspends GIF delivery while a closed pin is parked, acknowledging stale frames and restoring playback in place", async () => {
+it.each(["closed", "inactive"] as const)(
+  "suspends GIF delivery while the pin is %s, acknowledging stale frames and restoring playback in place",
+  async (reason) => {
+    vi.useFakeTimers();
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    let resolveFrame!: (result: ReturnType<typeof gifResponse>) => void;
+    const staleFrame = new Promise<ReturnType<typeof gifResponse>>(
+      (resolve) => {
+        resolveFrame = resolve;
+      },
+    );
+    let frameCount = 0;
+    const requests: GifRequest[] = [];
+    native.invoke.mockImplementation(
+      async (command: string, args?: { animation: GifRequest }) => {
+        if (command === "image_init")
+          return {
+            ...image,
+            layout: gifLayout,
+            gifAnimation: { frameCount: 2, repeat: null, firstDelayMs: 60 },
+          };
+        if (command === "close_image") emitPinEvent("pin-closed");
+        if (command === "transform_pin" && args?.animation) {
+          requests.push(args.animation);
+          if (args.animation.type === "frame") {
+            if (++frameCount === 1) return staleFrame;
+            return gifResponse(args.animation.index, frameCount);
+          }
+        }
+      },
+    );
+    const tick = (ms: number) =>
+      act(async () => vi.advanceTimersByTimeAsync(ms));
+    try {
+      await act(async () =>
+        root.render(createElement(ImageWindow, { pinned: true })),
+      );
+      const pin = container.querySelector(".image-window")!;
+      const suspend = () =>
+        reason === "closed"
+          ? pinMagnifierKey(pin, "Escape")
+          : act(async () => emitPinGroupEvent(true));
+      const resume = () =>
+        act(async () => {
+          if (reason === "closed") emitPinEvent("pin-restored");
+          else emitPinGroupEvent(false);
+        });
+      const poster = container.querySelector("img")!;
+      await act(async () => poster.dispatchEvent(new Event("load")));
+      await tick(60);
+      expect(requests).toEqual([{ type: "frame", index: 1 }]);
+      await suspend();
+      if (reason === "closed")
+        expect(native.invoke).toHaveBeenLastCalledWith("close_image");
+      expect(pin.hasAttribute("inert")).toBe(true);
+      await pinMagnifierKey(pin, "c", { ctrlKey: true });
+      await pinMagnifierKey(pin, "2");
+      expect(
+        native.invoke.mock.calls.filter(
+          ([command]) => command === "copy_preview",
+        ),
+      ).toEqual([]);
+
+      await act(async () => resolveFrame(gifResponse(1, 1)));
+      await tick(600);
+      expect(requests).toEqual([
+        { type: "frame", index: 1 },
+        { type: "ack", token: 1 },
+      ]);
+      expect(container.querySelector(".pin-animation-frame")).toBeNull();
+
+      await resume();
+      expect(pin.hasAttribute("inert")).toBe(false);
+      expect(container.querySelector("img")).toBe(poster);
+      await tick(60);
+      const frame = container.querySelector(".pin-animation-frame");
+      expect(frame).not.toBeNull();
+      expect(requests.slice(2)).toEqual([
+        { type: "frame", index: 1 },
+        { type: "ack", token: 2 },
+      ]);
+
+      await act(async () => button("暂停播放").click());
+      await suspend();
+      await resume();
+      await tick(600);
+      expect(container.querySelector(".pin-animation-frame")).toBe(frame);
+      expect(button("播放 GIF")).not.toBeNull();
+      expect(frameCount).toBe(2);
+      expect(
+        native.invoke.mock.calls.filter(
+          ([command]) => command === "image_ready",
+        ),
+      ).toEqual([["image_ready", { imageId: "1" }]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("resumes GIF playback when a temporarily unavailable frame arrives before the group event", async () => {
   vi.useFakeTimers();
   vi.spyOn(document, "hidden", "get").mockReturnValue(false);
-  let resolveFrame!: (result: ReturnType<typeof gifResponse>) => void;
-  const staleFrame = new Promise<ReturnType<typeof gifResponse>>((resolve) => {
-    resolveFrame = resolve;
+  let reportUnavailable!: (result: null) => void;
+  const unavailable = new Promise<null>((resolve) => {
+    reportUnavailable = resolve;
   });
-  let frameCount = 0;
-  const requests: GifRequest[] = [];
+  let frameRequests = 0;
   native.invoke.mockImplementation(
     async (command: string, args?: { animation: GifRequest }) => {
       if (command === "image_init")
@@ -485,70 +593,80 @@ it("suspends GIF delivery while a closed pin is parked, acknowledging stale fram
           layout: gifLayout,
           gifAnimation: { frameCount: 2, repeat: null, firstDelayMs: 60 },
         };
-      if (command === "close_image") emitPinEvent("pin-closed");
-      if (command === "transform_pin" && args?.animation) {
-        requests.push(args.animation);
-        if (args.animation.type === "frame") {
-          if (++frameCount === 1) return staleFrame;
-          return gifResponse(args.animation.index, frameCount);
-        }
+      if (command === "transform_pin" && args?.animation.type === "frame") {
+        if (++frameRequests === 1) return unavailable;
+        return gifResponse(args.animation.index, frameRequests);
       }
     },
   );
-  const emitRestored = () => act(async () => emitPinEvent("pin-restored"));
   const tick = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
   try {
     await act(async () =>
       root.render(createElement(ImageWindow, { pinned: true })),
     );
-    const pin = container.querySelector(".image-window")!;
-    const poster = container.querySelector("img")!;
-    await act(async () => poster.dispatchEvent(new Event("load")));
+    await act(async () =>
+      container.querySelector("img")?.dispatchEvent(new Event("load")),
+    );
     await tick(60);
-    expect(requests).toEqual([{ type: "frame", index: 1 }]);
-    await pinMagnifierKey(pin, "Escape");
-    expect(native.invoke).toHaveBeenLastCalledWith("close_image");
-    expect(pin.hasAttribute("inert")).toBe(true);
-    await pinMagnifierKey(pin, "c", { ctrlKey: true });
-    await pinMagnifierKey(pin, "2");
-    expect(
-      native.invoke.mock.calls.filter(
-        ([command]) => command === "copy_preview",
-      ),
-    ).toEqual([]);
+    expect(frameRequests).toBe(1);
+    await act(async () => reportUnavailable(null));
+    expect(button("暂停播放")).not.toBeNull();
 
-    await act(async () => resolveFrame(gifResponse(1, 1)));
+    await act(async () => emitPinGroupEvent(true));
     await tick(600);
-    expect(requests).toEqual([
-      { type: "frame", index: 1 },
-      { type: "ack", token: 1 },
-    ]);
-    expect(container.querySelector(".pin-animation-frame")).toBeNull();
-
-    await emitRestored();
-    expect(pin.hasAttribute("inert")).toBe(false);
-    expect(container.querySelector("img")).toBe(poster);
+    expect(frameRequests).toBe(1);
+    await act(async () => emitPinGroupEvent(false));
     await tick(60);
-    const frame = container.querySelector(".pin-animation-frame");
-    expect(frame).not.toBeNull();
-    expect(requests.slice(2)).toEqual([
-      { type: "frame", index: 1 },
-      { type: "ack", token: 2 },
-    ]);
-
-    await act(async () => button("暂停播放").click());
-    await pinMagnifierKey(pin, "Escape");
-    await emitRestored();
-    await tick(600);
-    expect(container.querySelector(".pin-animation-frame")).toBe(frame);
-    expect(button("播放 GIF")).not.toBeNull();
-    expect(frameCount).toBe(2);
-    expect(
-      native.invoke.mock.calls.filter(([command]) => command === "image_ready"),
-    ).toEqual([["image_ready", { imageId: "1" }]]);
+    expect(frameRequests).toBe(2);
+    expect(container.querySelector(".pin-animation-frame")).not.toBeNull();
+    expect(button("暂停播放")).not.toBeNull();
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("waits for the scoped group subscription and keeps an inactive pin mounted", async () => {
+  let finishSubscription!: () => void;
+  events.groupSubscription = new Promise((resolve) => {
+    finishSubscription = resolve;
+  });
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === "image_init") return { ...image, pinGroupInactive: true };
+  });
+  await act(async () =>
+    root.render(createElement(ImageWindow, { pinned: true })),
+  );
+  expect(events.targets.get("pinora://pin-group-visibility")).toBe("pin-1");
+  expect(native.invoke).not.toHaveBeenCalledWith("image_init");
+  await act(async () => finishSubscription());
+
+  const pin = container.querySelector(".image-window")!;
+  const poster = container.querySelector("img")!;
+  expect(pin.hasAttribute("inert")).toBe(true);
+  await act(async () => {
+    emitPinGroupEvent(false, "pin-other");
+    emitPinGroupEvent("false");
+    emitPinEvent("pin-restored");
+  });
+  expect(pin.hasAttribute("inert")).toBe(true);
+  await pinMagnifierKey(pin, "Escape");
+  await pinMagnifierKey(pin, "c", { ctrlKey: true });
+  expect(
+    native.invoke.mock.calls.filter(([command]) =>
+      ["close_image", "copy_preview"].includes(command),
+    ),
+  ).toEqual([]);
+  await act(async () => emitPinEvent("close-requested"));
+  expect(
+    native.invoke.mock.calls.filter(([command]) => command === "close_image"),
+  ).toEqual([["close_image", { acknowledge: true }]]);
+
+  await act(async () => emitPinEvent("pin-closed"));
+  await act(async () => emitPinGroupEvent(false));
+  expect(pin.hasAttribute("inert")).toBe(true);
+  await act(async () => emitPinEvent("pin-restored"));
+  expect(pin.hasAttribute("inert")).toBe(false);
+  expect(container.querySelector("img")).toBe(poster);
 });
 
 it("loads a parked GIF without starting playback and restricts close and restore to its own window", async () => {
@@ -632,6 +750,45 @@ it.each([false, true])(
     const pin = container.querySelector(".image-window")!;
     expect(pin.hasAttribute("inert")).toBe(!pinClosed);
     expect(container.querySelector("img")).not.toBeNull();
+  },
+);
+
+it.each(["closed", "inactive"] as const)(
+  "retains the other suspension reason when an in-flight snapshot is stale for %s",
+  async (reason) => {
+    let resolveInit!: (
+      result: typeof image & {
+        pinClosed: boolean;
+        pinGroupInactive: boolean;
+      },
+    ) => void;
+    const response = new Promise((resolve) => {
+      resolveInit = resolve;
+    });
+    native.invoke.mockImplementation(async (command: string) => {
+      if (command === "image_init") return response;
+    });
+    const restore = (reason: "closed" | "inactive") =>
+      act(async () => {
+        if (reason === "closed") emitPinEvent("pin-restored");
+        else emitPinGroupEvent(false);
+      });
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    expect(native.invoke).toHaveBeenCalledWith("image_init");
+    await restore(reason);
+    await act(async () =>
+      resolveInit({
+        ...image,
+        pinClosed: true,
+        pinGroupInactive: true,
+      }),
+    );
+    const pin = container.querySelector(".image-window")!;
+    expect(pin.hasAttribute("inert")).toBe(true);
+    await restore(reason === "closed" ? "inactive" : "closed");
+    expect(pin.hasAttribute("inert")).toBe(false);
   },
 );
 
@@ -1638,74 +1795,92 @@ it("closes a pin on Escape when its upload fallback is hidden", async () => {
   expect(native.invoke).toHaveBeenCalledWith("close_image");
 });
 
-it("keeps a pin's live text edit, history and opacity through native close and restore", async () => {
-  mockAnnotationCanvas();
-  vi.spyOn(document, "hasFocus").mockReturnValue(true);
-  native.invoke.mockImplementation(async (command: string, args?: unknown) => {
-    if (command === "image_init") return { ...image, layout: gifLayout };
-    if (command === "close_image" && !args) {
-      (document.activeElement as HTMLElement).blur();
-      emitPinEvent("pin-closed");
+it.each(["close", "group switch"])(
+  "keeps a pin's live text edit, history and opacity through a %s",
+  async (reason) => {
+    mockAnnotationCanvas();
+    const hasWindowFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    native.invoke.mockImplementation(
+      async (command: string, args?: unknown) => {
+        if (command === "image_init") return { ...image, layout: gifLayout };
+        if (command === "close_image" && !args) {
+          (document.activeElement as HTMLElement).blur();
+          emitPinEvent("pin-closed");
+        }
+      },
+    );
+    await act(async () =>
+      root.render(createElement(ImageWindow, { pinned: true })),
+    );
+    const original = container.querySelector("img")!;
+    await act(async () => original.dispatchEvent(new Event("load")));
+    const surface = container.querySelector<HTMLElement>(".image-surface")!;
+    await act(async () =>
+      surface.dispatchEvent(
+        new WheelEvent("wheel", { bubbles: true, deltaY: 12, ctrlKey: true }),
+      ),
+    );
+    expect(surface.style.opacity).toBe("0.95");
+    const canvas = await drawRectangle();
+    expect(button("撤销标注").disabled).toBe(false);
+    await act(async () => button("文字").click());
+    await act(async () =>
+      canvas.dispatchEvent(
+        new MouseEvent("pointerdown", {
+          bubbles: true,
+          button: 0,
+          clientX: 10,
+          clientY: 10,
+        }),
+      ),
+    );
+    const input = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="标注文字"]',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )?.set?.call(input, "待继续编辑");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.focus();
+    });
+    expect(document.activeElement).toBe(input);
+    if (reason === "close") {
+      await act(async () => emitPinEvent("close-requested"));
+      expect(
+        native.invoke.mock.calls.filter(
+          ([command]) => command === "close_image",
+        ),
+      ).toEqual([["close_image", { acknowledge: true }], ["close_image"]]);
+    } else {
+      hasWindowFocus.mockReturnValue(false);
+      await act(async () => input.blur());
+      expect(container.querySelector("textarea")).toBe(input);
+      await act(async () => emitPinGroupEvent(true));
     }
-  });
-  await act(async () =>
-    root.render(createElement(ImageWindow, { pinned: true })),
-  );
-  const original = container.querySelector("img")!;
-  await act(async () => original.dispatchEvent(new Event("load")));
-  const surface = container.querySelector<HTMLElement>(".image-surface")!;
-  await act(async () =>
-    surface.dispatchEvent(
-      new WheelEvent("wheel", { bubbles: true, deltaY: 12, ctrlKey: true }),
-    ),
-  );
-  expect(surface.style.opacity).toBe("0.95");
-  const canvas = await drawRectangle();
-  expect(button("撤销标注").disabled).toBe(false);
-  await act(async () => button("文字").click());
-  await act(async () =>
-    canvas.dispatchEvent(
-      new MouseEvent("pointerdown", {
-        bubbles: true,
-        button: 0,
-        clientX: 10,
-        clientY: 10,
-      }),
-    ),
-  );
-  const input = container.querySelector<HTMLTextAreaElement>(
-    'textarea[aria-label="标注文字"]',
-  )!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value",
-    )?.set?.call(input, "待继续编辑");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.focus();
-  });
-  expect(document.activeElement).toBe(input);
-  await act(async () => emitPinEvent("close-requested"));
-  expect(
-    native.invoke.mock.calls.filter(([command]) => command === "close_image"),
-  ).toEqual([["close_image", { acknowledge: true }], ["close_image"]]);
-  expect(document.activeElement).toBe(document.body);
-  expect(container.querySelector(".image-window")!.hasAttribute("inert")).toBe(
-    true,
-  );
-  expect(container.querySelector("textarea")).toBe(input);
-  expect(native.invoke).not.toHaveBeenCalledWith(
-    "commit_annotations",
-    expect.anything(),
-  );
-  await act(async () => emitPinEvent("pin-restored"));
-  expect(document.activeElement).toBe(input);
-  expect(input.value).toBe("待继续编辑");
-  expect(container.querySelector("img")).toBe(original);
-  expect(container.querySelector("canvas")).toBe(canvas);
-  expect(surface.style.opacity).toBe("0.95");
-  expect(button("撤销标注").disabled).toBe(false);
-});
+    expect(document.activeElement).toBe(document.body);
+    expect(
+      container.querySelector(".image-window")!.hasAttribute("inert"),
+    ).toBe(true);
+    expect(container.querySelector("textarea")).toBe(input);
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "commit_annotations",
+      expect.anything(),
+    );
+    hasWindowFocus.mockReturnValue(true);
+    await act(async () => {
+      if (reason === "close") emitPinEvent("pin-restored");
+      else emitPinGroupEvent(false);
+    });
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("待继续编辑");
+    expect(container.querySelector("img")).toBe(original);
+    expect(container.querySelector("canvas")).toBe(canvas);
+    expect(surface.style.opacity).toBe("0.95");
+    expect(button("撤销标注").disabled).toBe(false);
+  },
+);
 
 it.each([true, false])(
   "limits Shift+Escape permanent close to eligible pins (GIF: %s)",

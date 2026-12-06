@@ -30,6 +30,7 @@ fn main() {
             "transform_pin",
             "set_pin_behavior",
             "restore_pins",
+            "pin_groups",
             "open_preview",
             "open_logs_directory",
             "begin_annotations",
