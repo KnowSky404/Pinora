@@ -7,8 +7,8 @@ use pinora_core::{
     capture::CapturedImage,
     output::{
         check_capture_clipboard_budget, decode_captured_pixels, decode_captured_pixels_reserved,
-        output_path, quick_save, quick_save_to_directory, save, save_captured_png, suggested_name,
-        OutputFormat,
+        output_path, quick_save_named, save, save_captured_png, suggested_name, OutputFormat,
+        OutputNameTemplate, QuickSaveDirectory,
     },
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -319,9 +319,15 @@ pub async fn save_preview(
             return Err("当前截图仍在标注，请从截图操作栏保存。".into());
         }
         let image = crate::image_window::image_for(&window)?;
-        let encoding = crate::settings::output_encoding(&app, format)?;
+        let (encoding, template) = crate::settings::save_dialog_options(&app, format)?;
         let format = encoding.format;
-        let name = suggested_name(&timestamp, format)?;
+        let name = match template.as_deref() {
+            Some(template) => {
+                let stem = OutputNameTemplate::parse(template)?.render_stem(&timestamp, 1)?;
+                format!("{stem}.{}", format.extensions()[0])
+            }
+            None => suggested_name(&timestamp, format)?,
+        };
         let Some(chosen) = app
             .dialog()
             .file()
@@ -399,17 +405,27 @@ pub async fn quick_save_preview(
             return Err("只有截图编辑器和贴图支持快速保存。".into());
         }
         let image = crate::image_window::image_for(&window)?;
-        let (encoding, directory) = crate::settings::quick_save_options(app)?;
+        let (encoding, directory, template) = crate::settings::quick_save_options(app)?;
         let retained = crate::image_window::retained_bytes(app)?;
-        let path = if let Some(directory) = directory {
-            quick_save_to_directory(&directory, &timestamp, encoding, &image, retained)
-        } else {
-            let downloads = app
-                .path()
-                .download_dir()
-                .map_err(|error| format!("无法找到下载文件夹：{error}"))?;
-            quick_save(&downloads, &timestamp, encoding, &image, retained)
-        }
+        let downloads;
+        let destination = match directory.as_deref() {
+            Some(directory) => QuickSaveDirectory::Configured(directory),
+            None => {
+                downloads = app
+                    .path()
+                    .download_dir()
+                    .map_err(|error| format!("无法找到下载文件夹：{error}"))?;
+                QuickSaveDirectory::Downloads(&downloads)
+            }
+        };
+        let path = quick_save_named(
+            destination,
+            &timestamp,
+            encoding,
+            &image,
+            retained,
+            template.as_deref(),
+        )
         .map_err(|error| format!("快速保存失败：{error}"))?;
         if window.label() == "editor" {
             state.saved.store(true, Ordering::Release);

@@ -11,7 +11,7 @@ use crate::{
     annotation::FontStyle,
     annotation_preferences::{valid_hex_color, AnnotationPreferences},
     ocr::OcrEngineKind,
-    output::{save_using, JpegQuality, OutputFormat},
+    output::{save_using, JpegQuality, OutputFormat, OutputNameTemplate},
     recent::{open_lock, verify_lock},
 };
 
@@ -109,6 +109,8 @@ pub struct Settings {
     pub jpeg_quality: JpegQuality,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quick_save_directory: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_name_template: Option<String>,
     pub always_on_top: bool,
     #[serde(default = "enabled")]
     pub copy_on_complete: bool,
@@ -141,6 +143,7 @@ impl Default for Settings {
             default_format: OutputFormat::Png,
             jpeg_quality: JpegQuality::default(),
             quick_save_directory: None,
+            output_name_template: None,
             always_on_top: false,
             copy_on_complete: true,
             step_auto_text: true,
@@ -194,6 +197,9 @@ impl Settings {
             .is_some_and(|path| !valid_directory_path(path))
         {
             return Err("快速保存目录必须是有效的绝对路径。");
+        }
+        if let Some(template) = self.output_name_template.as_deref() {
+            OutputNameTemplate::parse(template)?;
         }
         if self.ocr_engine == OcrEngineKind::Remote && !self.remote_ocr_enabled {
             return Err("Remote OCR requires explicit user opt-in");
@@ -1190,6 +1196,67 @@ mod tests {
             };
             assert!(settings.validate().is_err());
         }
+    }
+
+    #[test]
+    fn output_name_template_round_trips_and_omits_reset_in_legacy_format() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let legacy = Settings {
+            quick_save_directory: Some(directory.path().join("另一个目录")),
+            ..Settings::default()
+        };
+        let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
+        fs::write(&path, legacy_bytes).unwrap();
+        let (mut store, mut settings) = SettingsStore::load_existing(path.clone()).unwrap();
+        assert_eq!(settings.output_name_template, None);
+
+        let template = "截图-$yyyy-MM-dd$-$seq$";
+        settings.output_name_template = Some(template.into());
+        store.save(&settings).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["outputNameTemplate"], template);
+        assert_eq!(
+            SettingsStore::load_existing(path.clone()).unwrap().1,
+            settings
+        );
+
+        settings.output_name_template = None;
+        store.save(&settings).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(json.get("outputNameTemplate").is_none());
+        assert_eq!(SettingsStore::load_existing(path).unwrap().1, legacy);
+    }
+
+    #[test]
+    fn invalid_output_name_templates_do_not_change_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let valid = Settings {
+            output_name_template: Some("截图-$seq$".into()),
+            ..Settings::default()
+        };
+        let (mut store, _) = SettingsStore::load(path.clone()).unwrap();
+        store.save(&valid).unwrap();
+        let bytes = fs::read(&path).unwrap();
+
+        for template in ["", "$unknown$", "../截图-$seq$", "截图\0"] {
+            let invalid = Settings {
+                output_name_template: Some(template.into()),
+                ..valid.clone()
+            };
+            assert!(store.save(&invalid).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+
+        let invalid = Settings {
+            output_name_template: Some("$unknown$".into()),
+            ..valid
+        };
+        let invalid_bytes = serde_json::to_vec(&invalid).unwrap();
+        fs::write(&path, &invalid_bytes).unwrap();
+        assert!(SettingsStore::load_existing(path.clone()).is_err());
+        assert_eq!(fs::read(path).unwrap(), invalid_bytes);
     }
 
     #[test]

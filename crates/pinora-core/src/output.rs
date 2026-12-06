@@ -1,7 +1,9 @@
 //! Image encoding rules; dialogs and destination writes belong to the desktop layer.
+mod name;
 mod quick_save;
 
-pub use quick_save::{quick_save, quick_save_to_directory};
+pub use name::{OutputNameTemplate, DEFAULT_NAME_TEMPLATE};
+pub use quick_save::{quick_save, quick_save_named, quick_save_to_directory, QuickSaveDirectory};
 
 use std::{
     fs::{self, File},

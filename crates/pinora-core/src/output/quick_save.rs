@@ -5,12 +5,17 @@ use std::{
 };
 
 use super::{
-    decode_captured_pixels_reserved, encode, suggested_name, CapturedImage, OutputEncoding,
-    OutputFormat,
+    decode_captured_pixels_reserved, encode, CapturedImage, OutputEncoding, OutputFormat,
+    OutputNameTemplate, DEFAULT_NAME_TEMPLATE,
 };
 
 const FOLDER: &str = "Pinora";
 const MAX_NAMES: usize = 1000;
+
+pub enum QuickSaveDirectory<'a> {
+    Downloads(&'a Path),
+    Configured(&'a Path),
+}
 
 pub fn quick_save(
     downloads: &Path,
@@ -19,9 +24,14 @@ pub fn quick_save(
     image: &CapturedImage,
     retained: u64,
 ) -> Result<PathBuf, String> {
-    let root = fs::canonicalize(downloads).map_err(|error| error.to_string())?;
-    let name = save_image(&root, true, timestamp, encoding, image, retained)?;
-    Ok(downloads.join(FOLDER).join(name))
+    quick_save_named(
+        QuickSaveDirectory::Downloads(downloads),
+        timestamp,
+        encoding,
+        image,
+        retained,
+        None,
+    )
 }
 
 /// Save directly to an existing absolute directory selected by the user.
@@ -32,29 +42,55 @@ pub fn quick_save_to_directory(
     image: &CapturedImage,
     retained: u64,
 ) -> Result<PathBuf, String> {
-    if !directory.is_absolute() {
-        return Err("快速保存目录必须是绝对路径。".into());
-    }
-    // Remove trailing separators and `.` before opening so the directory itself
-    // is checked for symlinks or reparse points on both platforms.
-    let directory: PathBuf = directory.components().collect();
-    let name = save_image(&directory, false, timestamp, encoding, image, retained)?;
-    Ok(directory.join(name))
+    quick_save_named(
+        QuickSaveDirectory::Configured(directory),
+        timestamp,
+        encoding,
+        image,
+        retained,
+        None,
+    )
 }
 
-fn save_image(
-    root: &Path,
-    create_pinora_folder: bool,
+pub fn quick_save_named(
+    directory: QuickSaveDirectory<'_>,
     timestamp: &str,
     encoding: OutputEncoding,
     image: &CapturedImage,
     retained: u64,
-) -> Result<String, String> {
-    let name = suggested_name(timestamp, encoding.format)?;
-    let (stem, extension) = name.split_once('.').ok_or("保存文件名无效。")?;
-    let names = std::iter::once(name.clone())
-        .chain((1..MAX_NAMES).map(|index| format!("{stem}-{index}.{extension}")));
-    save_exclusive(root, create_pinora_folder, names, |file| {
+    template: Option<&str>,
+) -> Result<PathBuf, String> {
+    let (root, output_directory, create_pinora_folder) = match directory {
+        QuickSaveDirectory::Downloads(downloads) => (
+            fs::canonicalize(downloads).map_err(|error| error.to_string())?,
+            downloads.join(FOLDER),
+            true,
+        ),
+        QuickSaveDirectory::Configured(directory) => {
+            if !directory.is_absolute() {
+                return Err("快速保存目录必须是绝对路径。".into());
+            }
+            // Strip trailing separators and `.` so the final directory is checked for links.
+            let directory: PathBuf = directory.components().collect();
+            (directory.clone(), directory, false)
+        }
+    };
+    let pattern = OutputNameTemplate::parse(template.unwrap_or(DEFAULT_NAME_TEMPLATE))?;
+    let stem = pattern.render_stem(timestamp, 1)?;
+    let extension = encoding.format.extensions()[0];
+    let sequence = pattern.includes_sequence();
+    let names = (0..MAX_NAMES).map(|index| {
+        let name = if index == 0 {
+            format!("{stem}.{extension}")
+        } else if sequence {
+            let stem = pattern.render_stem(timestamp, index + 1)?;
+            format!("{stem}.{extension}")
+        } else {
+            format!("{stem}-{index}.{extension}")
+        };
+        Ok(name)
+    });
+    let name = save_exclusive(&root, create_pinora_folder, names, |file| {
         match encoding.format {
             OutputFormat::Png => file
                 .write_all(&image.png)
@@ -69,14 +105,15 @@ fn save_image(
                 encode(&rgba, image.width, image.height, encoding, retained, file)
             }
         }
-    })
+    })?;
+    Ok(output_directory.join(name))
 }
 
 #[cfg(unix)]
 fn save_exclusive(
     root: &Path,
     create_pinora_folder: bool,
-    names: impl Iterator<Item = String>,
+    names: impl Iterator<Item = Result<String, &'static str>>,
     write: impl FnOnce(&mut File) -> Result<(), String>,
 ) -> Result<String, String> {
     use std::{
@@ -147,6 +184,7 @@ fn save_exclusive(
     write(&mut file)?;
     file.sync_all().map_err(|error| error.to_string())?;
     for name in names {
+        let name = name?;
         let target = CString::new(name.as_str()).expect("generated name contains no null byte");
         // Hard-link publication is atomic and reports EEXIST for any existing output name.
         let result = unsafe {
@@ -173,7 +211,7 @@ fn save_exclusive(
 fn save_exclusive(
     root: &Path,
     create_pinora_folder: bool,
-    names: impl Iterator<Item = String>,
+    names: impl Iterator<Item = Result<String, &'static str>>,
     write: impl FnOnce(&mut File) -> Result<(), String>,
 ) -> Result<String, String> {
     use std::{
@@ -262,6 +300,7 @@ fn save_exclusive(
         .sync_all()
         .map_err(|error| error.to_string())?;
     for name in names {
+        let name = name?;
         let target = directory.join(&name);
         match fs::symlink_metadata(&target) {
             Ok(_) => continue,
@@ -317,6 +356,53 @@ mod tests {
             fs::read_dir(downloads.path().join(FOLDER)).unwrap().count(),
             4
         );
+    }
+
+    #[test]
+    fn quick_save_uses_template_sequence_and_preserves_literal_dots() {
+        let directory = tempfile::tempdir().unwrap();
+        let image = encode_preview(CaptureSource::Desktop, 1, 1, vec![1, 2, 3, 4], 0).unwrap();
+        let existing = directory.path().join("讲义.截图_2026-12-06_001.png");
+        fs::write(&existing, b"existing").unwrap();
+        let save = |template| {
+            quick_save_named(
+                QuickSaveDirectory::Configured(directory.path()),
+                "20261206100102",
+                OutputFormat::Png.into(),
+                &image,
+                0,
+                Some(template),
+            )
+            .unwrap()
+        };
+        let sequence = "讲义.截图_$yyyy-MM-dd$_$seq$";
+        assert_eq!(
+            save(sequence),
+            directory.path().join("讲义.截图_2026-12-06_002.png")
+        );
+        assert_eq!(
+            save(sequence),
+            directory.path().join("讲义.截图_2026-12-06_003.png")
+        );
+        assert_eq!(fs::read(existing).unwrap(), b"existing");
+        assert_eq!(save("讲义.截图"), directory.path().join("讲义.截图.png"));
+        assert_eq!(save("讲义.截图"), directory.path().join("讲义.截图-1.png"));
+    }
+
+    #[test]
+    fn invalid_name_template_does_not_create_a_default_output_directory() {
+        let downloads = tempfile::tempdir().unwrap();
+        let image = encode_preview(CaptureSource::Desktop, 1, 1, vec![1, 2, 3, 4], 0).unwrap();
+        assert!(quick_save_named(
+            QuickSaveDirectory::Downloads(downloads.path()),
+            "20261206100102",
+            OutputFormat::Png.into(),
+            &image,
+            0,
+            Some("../$yyyy$"),
+        )
+        .is_err());
+        assert!(!downloads.path().join(FOLDER).exists());
     }
 
     #[test]
