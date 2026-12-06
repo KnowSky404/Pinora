@@ -377,6 +377,101 @@ it("drags, moves and reselects shaped brushes while keeping freehand separate", 
   });
 });
 
+it("draws and edits movable magnification lenses while keeping the factor local", async () => {
+  const onPreferencesChange = vi.fn();
+  await render([], { onPreferencesChange });
+  const factor = () =>
+    settings.querySelector<HTMLSelectElement>('[aria-label="放大倍数"]')!;
+  const chooseFactor = (value: string) =>
+    act(async () => {
+      const select = factor();
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  const drag = async (
+    x: number,
+    y: number,
+    endX: number,
+    endY: number,
+    shift = false,
+  ) => {
+    await pointer("pointerdown", x, y);
+    await pointer("pointermove", endX, endY, 1, shift);
+    await pointer("pointerup", endX, endY, 1, shift);
+  };
+  const operations = () => currentAnnotations(editor.current!.history());
+
+  await act(async () => button("局部放大").click());
+  expect(factor().value).toBe("2");
+  expect(onPreferencesChange).toHaveBeenCalledExactlyOnceWith({
+    shape: "magnify",
+  });
+  onPreferencesChange.mockClear();
+  await chooseFactor("3");
+  expect(onPreferencesChange).not.toHaveBeenCalled();
+
+  await drag(10, 10, 50, 10);
+  await pointer("pointerdown", 45, 45);
+  await pointer("pointermove", 60, 65);
+  await pointer("pointercancel", 60, 65);
+  await pointer("pointerup", 60, 65);
+  expect(operations()).toHaveLength(0);
+  await drag(45, 85, 71, 85, true);
+  expect(operations()).toMatchObject([
+    {
+      tool: "magnify",
+      magnification: 3,
+      start: { x: 45, y: 85 },
+      end: { x: 71, y: 59 },
+    },
+  ]);
+  expect(operations()[0]).not.toHaveProperty("points");
+  expect(operations()[0]).not.toHaveProperty("maskShape");
+
+  await act(async () => button("移动与选择").click());
+  await drag(58, 72, 68, 77);
+  await drag(68, 77, 70, 73);
+  expect(operations()[0]).toMatchObject({
+    magnification: 3,
+    start: { x: 57, y: 86 },
+    end: { x: 83, y: 60 },
+  });
+  await pointer("dblclick", 70, 73);
+  expect(factor().value).toBe("3");
+  await chooseFactor("4");
+  expect(operations()[0].magnification).toBe(4);
+  expect(onPreferencesChange).not.toHaveBeenCalled();
+  await act(async () => button("撤销标注").click());
+  expect(operations()[0].magnification).toBe(3);
+  await act(async () => button("重做标注").click());
+  expect(operations()[0].magnification).toBe(4);
+
+  await pointer("dblclick", 70, 73);
+  expect(factor().value).toBe("4");
+  const edited = operations();
+  await act(async () => button("椭圆").click());
+  expect(operations()).toBe(edited);
+  expect(factor()).toBeNull();
+  await drag(105, 30, 125, 50);
+  expect(operations()[1].tool).toBe("ellipse");
+  expect(operations()[1]).not.toHaveProperty("magnification");
+
+  await act(async () => button("局部放大").click());
+  expect(factor().value).toBe("4");
+  await drag(136, 20, 151, 43);
+  expect(operations()[2]).toMatchObject({
+    tool: "magnify",
+    magnification: 4,
+    end: { x: 151, y: 43 },
+  });
+  await act(async () => editor.current!.flush());
+  expect(native.invoke).toHaveBeenLastCalledWith("commit_annotations", {
+    imageId: "1",
+    pngBase64: "cG5n",
+    document: { operations: operations() },
+  });
+});
+
 it("creates and exports a reverse arrow without swapping the stored drag endpoints", async () => {
   const onPreferencesChange = vi.fn();
   await render([], { onPreferencesChange });

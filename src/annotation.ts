@@ -9,6 +9,7 @@ export type AnnotationTool =
   | "rectangle"
   | "roundedRectangle"
   | "ellipse"
+  | "magnify"
   | "pencil"
   | "highlighter"
   | "polyline"
@@ -23,11 +24,13 @@ export type AnnotationShape =
   | "rectangle"
   | "roundedRectangle"
   | "ellipse"
+  | "magnify"
   | "pencil"
   | "highlighter"
   | "polyline";
 export type ShapeTool = AnnotationShape | "eraser";
 export type LineStyle = "solid" | "dashed" | "dotted";
+export type Magnification = 2 | 3 | 4;
 export type FontStyle = "normal" | "bold" | "italic" | "boldItalic";
 export type TextAppearance = {
   background?: string;
@@ -92,6 +95,7 @@ export type Annotation = {
   stepNumber?: number;
   stepStyle?: StepStyle;
   points?: ImagePoint[];
+  magnification?: Magnification;
 };
 export type AnnotationDocument = { operations: Annotation[] };
 export type AnnotationHistory = { snapshots: Annotation[][]; position: number };
@@ -102,6 +106,7 @@ export const EMPTY_HISTORY: AnnotationHistory = {
 export const MAX_ANNOTATIONS = 100;
 export const MAX_STEP_NUMBER = 3999;
 export const MAX_STROKE_POINTS = 256;
+export const DEFAULT_MAGNIFICATION: Magnification = 2;
 const MAX_HISTORY = 100;
 const HIGHLIGHT_ALPHA = 0.35;
 
@@ -451,15 +456,18 @@ export function hitAnnotation(
     }
     const bounds = annotationBounds(annotation, context);
     if (
-      supportsBrushShape(annotation.tool) &&
-      annotation.maskShape === "ellipse"
+      annotation.tool === "magnify" ||
+      (supportsBrushShape(annotation.tool) &&
+        annotation.maskShape === "ellipse")
     ) {
       const radiusX = bounds.width / 2;
       const radiusY = bounds.height / 2;
       const dx = point.x - bounds.x - radiusX;
       const dy = point.y - bounds.y - radiusY;
+      const padding = annotation.tool === "magnify" ? 0 : tolerance;
+      if (radiusX + padding <= 0 || radiusY + padding <= 0) continue;
       if (
-        (dx / (radiusX + tolerance)) ** 2 + (dy / (radiusY + tolerance)) ** 2 <=
+        (dx / (radiusX + padding)) ** 2 + (dy / (radiusY + padding)) ** 2 <=
         1
       )
         return index;
@@ -689,14 +697,45 @@ function setStrokePattern(
   }
 }
 
-function restoreSourceInClip(
-  context: CanvasRenderingContext2D,
-  original: CanvasImageSource,
-) {
+function replacePixelsInClip(context: CanvasRenderingContext2D) {
   context.clip();
   context.globalCompositeOperation = "copy";
   context.globalAlpha = 1;
-  context.drawImage(original, 0, 0);
+}
+
+function drawMagnification(
+  context: CanvasRenderingContext2D,
+  annotation: Annotation,
+) {
+  const { x, y, width, height } = annotationBounds(annotation);
+  if (width <= 0 || height <= 0) return;
+  const factor = annotation.magnification ?? DEFAULT_MAGNIFICATION;
+  const radiusX = width / 2;
+  const radiusY = height / 2;
+  const centerX = x + radiusX;
+  const centerY = y + radiusY;
+  context.save();
+  try {
+    context.beginPath();
+    context.ellipse(centerX, centerY, radiusX, radiusY, 0, 0, Math.PI * 2);
+    replacePixelsInClip(context);
+    context.imageSmoothingEnabled = false;
+    // Canvas self-draw snapshots the source first, so prior annotations
+    // stay in the sampled pixels without feedback from this magnification.
+    context.drawImage(
+      context.canvas,
+      centerX - radiusX / factor,
+      centerY - radiusY / factor,
+      width / factor,
+      height / factor,
+      x,
+      y,
+      width,
+      height,
+    );
+  } finally {
+    context.restore();
+  }
 }
 
 function drawBrushArea(
@@ -722,8 +761,10 @@ function drawBrushArea(
         Math.PI * 2,
       );
     else context.rect(x, y, width, height);
-    if (erasing) restoreSourceInClip(context, original!);
-    else {
+    if (erasing) {
+      replacePixelsInClip(context);
+      context.drawImage(original!, 0, 0);
+    } else {
       context.globalAlpha = HIGHLIGHT_ALPHA;
       context.fillStyle = annotation.color;
       context.fill();
@@ -769,7 +810,8 @@ function drawPath(
       context.lineTo(previous.x + x, previous.y + y);
       context.closePath();
     });
-    restoreSourceInClip(context, original!);
+    replacePixelsInClip(context);
+    context.drawImage(original!, 0, 0);
   } else {
     if (tool === "highlighter") context.globalAlpha = HIGHLIGHT_ALPHA;
     const [start, ...rest] = points;
@@ -817,6 +859,10 @@ export function drawAnnotation(
   original?: CanvasImageSource,
 ) {
   const { start, end, tool } = annotation;
+  if (tool === "magnify") {
+    drawMagnification(context, annotation);
+    return;
+  }
   if (supportsBrushShape(tool) && annotation.maskShape) {
     drawBrushArea(context, annotation, original);
     return;

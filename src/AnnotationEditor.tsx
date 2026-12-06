@@ -41,6 +41,7 @@ import {
   supportsBrushShape,
   usesPathPoints,
   DEFAULT_ANNOTATION_PREFERENCES,
+  DEFAULT_MAGNIFICATION,
   MAX_ANNOTATIONS,
   MAX_STEP_NUMBER,
   MAX_STROKE_POINTS,
@@ -51,6 +52,7 @@ import {
   type AnnotationPreferences,
   type AnnotationTool,
   type ImagePoint,
+  type Magnification,
 } from "./annotation";
 
 export type AnnotationHandle = {
@@ -72,6 +74,13 @@ type Gesture = {
 };
 const STEP_DESCRIPTION_SPACE_ERROR =
   "步骤说明放不进当前截图，请减小字号或扩大截图范围。";
+
+function requiresAreaDrag(annotation: Annotation) {
+  return (
+    annotation.tool === "magnify" ||
+    (supportsBrushShape(annotation.tool) && annotation.maskShape !== undefined)
+  );
+}
 
 function pngFromCanvas(canvas: HTMLCanvasElement): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -165,6 +174,9 @@ export const AnnotationEditor = forwardRef<
   const [brushShapes, setBrushShapes] = useState<
     Record<"highlighter" | "eraser", BrushShape>
   >({ highlighter: "freehand", eraser: "freehand" });
+  const [preferredMagnification, setMagnification] = useState<Magnification>(
+    DEFAULT_MAGNIFICATION,
+  );
   const [polylinePending, setPolylinePending] = useState(false);
   const [history, setHistory] = useState<AnnotationHistory>(
     () =>
@@ -244,6 +256,10 @@ export const AnnotationEditor = forwardRef<
         : preferences.lineWidth);
   const lineStyle =
     (styled ? styled.lineStyle : preferences.lineStyle) ?? "solid";
+  const magnification =
+    styled?.tool === "magnify"
+      ? (styled.magnification ?? DEFAULT_MAGNIFICATION)
+      : preferredMagnification;
   const fontStyle = styled
     ? (styled.fontStyle ?? "normal")
     : stepActive
@@ -518,6 +534,7 @@ export const AnnotationEditor = forwardRef<
         : {}),
       ...(brushMask ? { maskShape: brushMask } : {}),
       ...(effectActive ? { maskShape: effectShape } : {}),
+      ...(drawingTool === "magnify" ? { magnification } : {}),
       ...((textActive || stepActive) && fontStyle !== "normal"
         ? { fontStyle }
         : {}),
@@ -622,7 +639,9 @@ export const AnnotationEditor = forwardRef<
         (isShapeTool(next) &&
           isShapeTool(tool) &&
           !isPathTool(next) &&
-          !isPathTool(tool)) ||
+          !isPathTool(tool) &&
+          next !== "magnify" &&
+          tool !== "magnify") ||
         ((next === "mosaic" || next === "blur") && effectActive));
     try {
       if (next !== tool) {
@@ -758,17 +777,12 @@ export const AnnotationEditor = forwardRef<
       image.width,
       image.height,
     );
-  const brushEnd = (
+  const dragEnd = (
     annotation: Annotation,
     end: ImagePoint,
     constrain: boolean,
   ) => {
-    if (
-      !constrain ||
-      !annotation.maskShape ||
-      !supportsBrushShape(annotation.tool)
-    )
-      return end;
+    if (!constrain || !requiresAreaDrag(annotation)) return end;
     const { start } = annotation;
     const dx = end.x - start.x;
     const dy = end.y - start.y;
@@ -995,7 +1009,7 @@ export const AnnotationEditor = forwardRef<
                     )
                   : {
                       ...current.original,
-                      end: brushEnd(current.original, end, event.shiftKey),
+                      end: dragEnd(current.original, end, event.shiftKey),
                     }
                 : moveAnnotation(
                     current.original,
@@ -1035,7 +1049,7 @@ export const AnnotationEditor = forwardRef<
                       )
                     : {
                         ...current.original,
-                        end: brushEnd(current.original, end, event.shiftKey),
+                        end: dragEnd(current.original, end, event.shiftKey),
                       }
                 : moveAnnotation(
                     current.original,
@@ -1070,11 +1084,9 @@ export const AnnotationEditor = forwardRef<
             }
             if (!fitsStepDescription(annotation))
               throw new Error(STEP_DESCRIPTION_SPACE_ERROR);
-            const newBrushArea =
-              current.index === null &&
-              supportsBrushShape(annotation.tool) &&
-              annotation.maskShape;
-            const dragged = newBrushArea
+            const newArea =
+              current.index === null && requiresAreaDrag(annotation);
+            const dragged = newArea
               ? annotation.start.x !== annotation.end.x &&
                 annotation.start.y !== annotation.end.y
               : Math.hypot(end.x - current.start.x, end.y - current.start.y) >=
@@ -1360,11 +1372,14 @@ export const AnnotationEditor = forwardRef<
               fontStyle,
               stepStyle,
               textAppearance,
+              magnification,
             }}
             disabled={busy}
             nativeColorPicker
             onPick={chooseSubtool}
             onStyleChange={(update, preference) => {
+              if (update.magnification !== undefined)
+                setMagnification(update.magnification);
               if (effectActive) {
                 if (update.color !== undefined) setEffectColor(update.color);
                 if (update.lineWidth !== undefined)

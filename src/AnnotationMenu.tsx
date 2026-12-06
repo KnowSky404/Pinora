@@ -1,5 +1,6 @@
 import {
   acceptsLineStyle,
+  DEFAULT_MAGNIFICATION,
   type Annotation,
   type AnnotationPreferences,
   type ShapeTool,
@@ -40,6 +41,7 @@ type Styles = Pick<
   | "fontStyle"
   | "stepStyle"
   | "textAppearance"
+  | "magnification"
 >;
 
 export function AnnotationMenuButtons({
@@ -107,6 +109,7 @@ export function AnnotationMenu({
   if (menu === "none" && !error) return null;
   const step = menu === "step";
   const redact = menu === "redact";
+  const magnify = menu === "shape" && shape === "magnify";
   const redactionDisabled = disabled || !redaction;
   const { maskShape, blockSize } = redaction ?? DEFAULT_REDACTION_STYLE;
   const fontStyle =
@@ -152,114 +155,144 @@ export function AnnotationMenu({
               />
             ))}
           </div>
-          <AnnotationStyleControls
-            key={menu}
-            menu={menu}
-            nativeColorPicker={nativeColorPicker}
-            colorPickerBounds={colorPickerBounds}
-            color={
-              style?.color ??
-              (step
-                ? preferences.stepColor
-                : menu === "text"
-                  ? preferences.textColor
-                  : redact
-                    ? DEFAULT_REDACTION_STYLE.color
-                    : preferences.shapeColor)
-            }
-            lineWidth={
-              style?.lineWidth ??
-              (redact
-                ? DEFAULT_REDACTION_STYLE.lineWidth
-                : preferences.lineWidth)
-            }
-            lineStyle={style?.lineStyle ?? preferences.lineStyle}
-            fontFamily={
-              style?.fontFamily ??
-              (step ? preferences.stepFontFamily : preferences.fontFamily)
-            }
-            fontSize={
-              style?.fontSize ??
-              (step ? preferences.stepFontSize : preferences.fontSize)
-            }
-            fontStyle={fontStyle}
-            textAppearance={
-              style ? style.textAppearance : preferences.textAppearance
-            }
-            disabled={disabled || !onStyleChange || (redact && !redaction)}
-            eraser={menu === "shape" && shape === "eraser"}
-            showLineStyle={menu === "shape" && acceptsLineStyle(shape)}
-            showLineWidth={!brush || brush.shape === "freehand"}
-            widthPreference={shape !== "eraser" && shape !== "highlighter"}
-            onChange={(update, preference) =>
-              onStyleChange?.(update, preference)
-            }
-          >
-            {brush && (
-              <label title="矩形和椭圆笔刷可按住 Shift 拖出正方形或圆形">
-                <select
-                  aria-label="笔刷形状"
-                  disabled={disabled}
-                  value={brush.shape}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    if (
-                      value === "freehand" ||
-                      value === "rectangle" ||
-                      value === "ellipse"
-                    )
-                      brush.onChange(value);
-                  }}
-                >
-                  <option value="freehand">自由笔刷</option>
-                  <option value="rectangle">矩形笔刷</option>
-                  <option value="ellipse">椭圆笔刷</option>
-                </select>
-              </label>
-            )}
-            {redact && (
-              <>
-                <div
-                  className="annotation-tools"
-                  role="group"
-                  aria-label="打码选区形状"
-                >
-                  {shapeOptions.map(([value, label, path]) =>
-                    value === "rectangle" || value === "ellipse" ? (
-                      <IconButton
-                        key={value}
-                        label={`打码${label}`}
-                        path={path}
-                        disabled={redactionDisabled}
-                        aria-pressed={maskShape === value}
-                        onClick={() =>
-                          redaction?.onChange({ maskShape: value })
-                        }
-                      />
-                    ) : null,
-                  )}
-                </div>
-                <label title="强度">
-                  <input
-                    type="number"
-                    aria-label={effect === "blur" ? "模糊半径" : "马赛克块大小"}
-                    min={2}
-                    max={128}
-                    value={blockSize}
-                    disabled={redactionDisabled}
-                    onChange={(event) =>
-                      redaction?.onChange({
-                        blockSize: Math.max(
-                          2,
-                          Math.min(128, Number(event.target.value) || 2),
-                        ),
-                      })
-                    }
-                  />
+          {magnify ? (
+            style &&
+            onStyleChange && (
+              <div className="annotation-settings">
+                <label title="放大倍数">
+                  <select
+                    aria-label="放大倍数"
+                    disabled={disabled}
+                    value={style.magnification ?? DEFAULT_MAGNIFICATION}
+                    onChange={(event) => {
+                      const magnification = Number(event.currentTarget.value);
+                      if (
+                        magnification === 2 ||
+                        magnification === 3 ||
+                        magnification === 4
+                      )
+                        onStyleChange({ magnification });
+                    }}
+                  >
+                    <option value={2}>2×</option>
+                    <option value={3}>3×</option>
+                    <option value={4}>4×</option>
+                  </select>
                 </label>
-              </>
-            )}
-          </AnnotationStyleControls>
+              </div>
+            )
+          ) : (
+            <AnnotationStyleControls
+              key={menu}
+              menu={menu}
+              nativeColorPicker={nativeColorPicker}
+              colorPickerBounds={colorPickerBounds}
+              color={
+                style?.color ??
+                (step
+                  ? preferences.stepColor
+                  : menu === "text"
+                    ? preferences.textColor
+                    : redact
+                      ? DEFAULT_REDACTION_STYLE.color
+                      : preferences.shapeColor)
+              }
+              lineWidth={
+                style?.lineWidth ??
+                (redact
+                  ? DEFAULT_REDACTION_STYLE.lineWidth
+                  : preferences.lineWidth)
+              }
+              lineStyle={style?.lineStyle ?? preferences.lineStyle}
+              fontFamily={
+                style?.fontFamily ??
+                (step ? preferences.stepFontFamily : preferences.fontFamily)
+              }
+              fontSize={
+                style?.fontSize ??
+                (step ? preferences.stepFontSize : preferences.fontSize)
+              }
+              fontStyle={fontStyle}
+              textAppearance={
+                style ? style.textAppearance : preferences.textAppearance
+              }
+              disabled={disabled || !onStyleChange || (redact && !redaction)}
+              eraser={menu === "shape" && shape === "eraser"}
+              showLineStyle={menu === "shape" && acceptsLineStyle(shape)}
+              showLineWidth={!brush || brush.shape === "freehand"}
+              widthPreference={shape !== "eraser" && shape !== "highlighter"}
+              onChange={(update, preference) =>
+                onStyleChange?.(update, preference)
+              }
+            >
+              {brush && (
+                <label title="矩形和椭圆笔刷可按住 Shift 拖出正方形或圆形">
+                  <select
+                    aria-label="笔刷形状"
+                    disabled={disabled}
+                    value={brush.shape}
+                    onChange={(event) => {
+                      const value = event.currentTarget.value;
+                      if (
+                        value === "freehand" ||
+                        value === "rectangle" ||
+                        value === "ellipse"
+                      )
+                        brush.onChange(value);
+                    }}
+                  >
+                    <option value="freehand">自由笔刷</option>
+                    <option value="rectangle">矩形笔刷</option>
+                    <option value="ellipse">椭圆笔刷</option>
+                  </select>
+                </label>
+              )}
+              {redact && (
+                <>
+                  <div
+                    className="annotation-tools"
+                    role="group"
+                    aria-label="打码选区形状"
+                  >
+                    {shapeOptions.map(([value, label, path]) =>
+                      value === "rectangle" || value === "ellipse" ? (
+                        <IconButton
+                          key={value}
+                          label={`打码${label}`}
+                          path={path}
+                          disabled={redactionDisabled}
+                          aria-pressed={maskShape === value}
+                          onClick={() =>
+                            redaction?.onChange({ maskShape: value })
+                          }
+                        />
+                      ) : null,
+                    )}
+                  </div>
+                  <label title="强度">
+                    <input
+                      type="number"
+                      aria-label={
+                        effect === "blur" ? "模糊半径" : "马赛克块大小"
+                      }
+                      min={2}
+                      max={128}
+                      value={blockSize}
+                      disabled={redactionDisabled}
+                      onChange={(event) =>
+                        redaction?.onChange({
+                          blockSize: Math.max(
+                            2,
+                            Math.min(128, Number(event.target.value) || 2),
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                </>
+              )}
+            </AnnotationStyleControls>
+          )}
           {menu === "shape" && shape === "polyline" && (
             <span>点击添加折点，按 Enter 或右键完成</span>
           )}
