@@ -48,6 +48,7 @@ import {
   magnifierDisplaySizes,
   magnifierGridSizes,
   magnifierMarkers,
+  magnifierPixelScales,
   moveFrozenProbe,
   readFrozenPixel,
   type ColorFormat,
@@ -321,12 +322,16 @@ export function SelectionOverlay({
   const [magnifierGridSize, setMagnifierGridSize] = useState<MagnifierGridSize>(
     defaultMagnifierGridSize,
   );
-  const [magnifierSize, setMagnifierSize] = useState<MagnifierDisplaySize>(
-    magnifierDisplaySizes[1],
-  );
+  const [magnifierSize, setMagnifierSize] = useState<
+    MagnifierDisplaySize | "custom"
+  >(magnifierDisplaySizes[1]);
   const [magnifierMarker, setMagnifierMarker] =
     useState<MagnifierMarker>("outline");
   const [magnifierGridLines, setMagnifierGridLines] = useState(false);
+  const [magnifierPixelScale, setMagnifierPixelScale] = useState(9);
+  const [showMagnifierCoordinates, setShowMagnifierCoordinates] =
+    useState(false);
+  const [magnifierUsageTips, setMagnifierUsageTips] = useState<boolean>();
   const magnifierControls = useRef<HTMLDivElement>(null);
   const [guides, setGuides] = useState(false);
   const [colorFormat, setColorFormat] = useState<ColorFormat>("hex");
@@ -1638,8 +1643,16 @@ export function SelectionOverlay({
                   <label>
                     放大镜大小
                     <select
-                      value={magnifierSize.value}
+                      value={
+                        magnifierSize === "custom"
+                          ? magnifierSize
+                          : magnifierSize.value
+                      }
                       onChange={(event) => {
+                        if (event.target.value === "custom") {
+                          setMagnifierSize("custom");
+                          return;
+                        }
                         const size = magnifierDisplaySizes.find(
                           (preset) => preset.value === event.target.value,
                         );
@@ -1651,8 +1664,28 @@ export function SelectionOverlay({
                           {label}
                         </option>
                       ))}
+                      <option value="custom">自定义</option>
                     </select>
                   </label>
+                  {magnifierSize === "custom" && (
+                    <label>
+                      每格显示像素
+                      <select
+                        value={magnifierPixelScale}
+                        onChange={(event) => {
+                          const scale = Number(event.target.value);
+                          if (magnifierPixelScales.includes(scale))
+                            setMagnifierPixelScale(scale);
+                        }}
+                      >
+                        {magnifierPixelScales.map((scale) => (
+                          <option key={scale} value={scale}>
+                            {scale}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <label>
                     中心标记
                     <select
@@ -1680,6 +1713,30 @@ export function SelectionOverlay({
                       }
                     />
                     显示网格线
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={showMagnifierCoordinates}
+                      onChange={(event) =>
+                        setShowMagnifierCoordinates(event.target.checked)
+                      }
+                    />
+                    显示屏幕坐标
+                  </label>
+                  <label title="屏幕空间不足时自动隐藏提示">
+                    <input
+                      type="checkbox"
+                      checked={
+                        magnifierUsageTips ??
+                        (magnifierSize === "custom" ||
+                          magnifierSize.value !== "compact")
+                      }
+                      onChange={(event) =>
+                        setMagnifierUsageTips(event.target.checked)
+                      }
+                    />
+                    显示用法提示
                   </label>
                 </div>
               )}
@@ -1924,9 +1981,16 @@ export function SelectionOverlay({
           point={state.probe}
           format={colorFormat}
           gridSize={magnifierGridSize}
-          displaySize={magnifierSize}
+          displaySize={
+            magnifierSize === "custom"
+              ? { value: "custom", pixelScale: magnifierPixelScale }
+              : magnifierSize
+          }
           marker={magnifierMarker}
           gridLines={magnifierGridLines}
+          showCoordinates={showMagnifierCoordinates}
+          usageTips={magnifierUsageTips}
+          physicalPixels={physicalPixels}
           displayScale={cssScale}
           copyFeedback={colorFeedback}
         />

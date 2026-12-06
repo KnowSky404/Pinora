@@ -67,7 +67,7 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 - 自定义和重复选区须与当前屏幕布局相交。保留跨屏空隙的透明像素。坐标在原生几何与截图像素之间转换，输入非法尺寸、选区完全离屏、显示器变化和捕获被拒绝时报告具体错误并允许重试。历史位置与历史图片分别提供重用当前屏幕位置和打开原图片的能力。
 - 冻结选择上的放大镜从当前显示器原始像素取样。显示坐标、色值和当前选区尺寸，复制颜色时只写入文本。选择还原、屏幕刷新、切换历史、白板和关闭覆盖层需要清理或更新相应的快照和状态。
 - 截图放大镜可在当前截图内切换 5×5、9×9 或 15×15 个源图像素的取样范围。默认 9×9，切换范围保持探针中心、色值复制和逐源像素微调的行为。靠屏幕边缘的网格空位保留为透明。
-- 放大镜默认使用标准大小、中心方框和隐藏网格线。Pinora 提供紧凑、标准和大三档大小，中心标记可切换方框、十字或隐藏，也可显示原始像素网格。外观选项只在当前截图内生效。放大镜保持在采样屏幕内，空间不足时适当缩小图块。紧凑模式和狭小屏幕隐藏静态快捷键提示。Snipaste 的坐标和用法提示开关、独立尺寸数值配置仍待对齐。 [Snipaste 专业版](https://github.com/Snipaste/feedback/wiki/PRO#b-higher-freedom-of-customization) · [放大镜选项](https://github.com/Snipaste/translations/blob/master/it_ch.ts#L3690-L3724)
+- 放大镜默认使用标准大小、中心方框和隐藏网格线。Pinora 提供紧凑、标准和大三档大小，中心标记可切换方框、十字或隐藏，也可显示原始像素网格。外观选项只在当前截图内生效。放大镜保持在采样屏幕内，空间不足时适当缩小图块。可独立切换显示用法提示或采样位置的桌面 X/Y。Windows 用物理像素，macOS 用逻辑点。标准和大尺寸默认显示提示，紧凑模式默认隐藏，狭小屏幕会自动收起提示。自定义大小可为每个源像素选择 4 到 18 个 CSS 像素，必要时整体缩小图块。自动显示放大镜及跨会话保存外观设置仍待对齐。 [Snipaste 专业版](https://github.com/Snipaste/feedback/wiki/PRO#b-higher-freedom-of-customization) · [放大镜选项](https://github.com/Snipaste/translations/blob/master/it_ch.ts#L3690-L3724)
 - macOS 的窗口几何与 AX 元素权限分开处理。屏幕录制被拒绝时给出系统设置入口说明，辅助功能被拒绝时保留窗口和手动框选。元素范围优先依实际可见交集裁剪，浏览器是否暴露无障碍元素会影响可选目标。[Snipaste 平台故障排除](https://github.com/Snipaste/feedback/wiki/troubleshooting#macos)
 
 ### 图片、标注与输出

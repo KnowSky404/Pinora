@@ -14,6 +14,12 @@ export const magnifierDisplaySizes = [
   { value: "large", label: "大", width: 172, tile: 117 },
 ] as const;
 export type MagnifierDisplaySize = (typeof magnifierDisplaySizes)[number];
+export type MagnifierSize =
+  MagnifierDisplaySize | { value: "custom"; pixelScale: number };
+export const magnifierPixelScales = Array.from(
+  { length: 15 },
+  (_, index) => index + 4,
+);
 
 export const magnifierMarkers = [
   ["outline", "方框"],
@@ -109,6 +115,9 @@ export function SelectionMagnifier({
   displaySize,
   marker,
   gridLines,
+  showCoordinates = false,
+  usageTips,
+  physicalPixels = false,
   displayScale,
   copyFeedback,
 }: {
@@ -117,9 +126,12 @@ export function SelectionMagnifier({
   point: Point;
   format: ColorFormat;
   gridSize: MagnifierGridSize;
-  displaySize: MagnifierDisplaySize;
+  displaySize: MagnifierSize;
   marker: MagnifierMarker;
   gridLines: boolean;
+  showCoordinates?: boolean;
+  usageTips?: boolean;
+  physicalPixels?: boolean;
   displayScale: number;
   copyFeedback: string;
 }) {
@@ -132,20 +144,50 @@ export function SelectionMagnifier({
   const displayWidth = bounds.width / displayScale;
   const displayHeight = bounds.height / displayScale;
   const constrained = displayWidth < 140 || displayHeight < 120;
-  const panelWidth = Math.min(displaySize.width, displayWidth);
-  const showTips = !constrained && displaySize.value !== "compact";
+  const custom = displaySize.value === "custom";
+  const preferredTile = custom
+    ? gridSize * displaySize.pixelScale
+    : displaySize.tile;
+  const panelWidth = Math.min(custom ? 164 : displaySize.width, displayWidth);
+  const showTips =
+    !constrained && (usageTips ?? displaySize.value !== "compact");
+  const sample =
+    showCoordinates && snapshot.naturalWidth && snapshot.naturalHeight
+      ? sourcePixel(image, point)
+      : undefined;
+  const coordinateUnit = physicalPixels ? "px" : "pt";
+  const coordinates =
+    sample &&
+    [
+      bounds.x + sample.x * (bounds.width / snapshot.naturalWidth),
+      bounds.y + sample.y * (bounds.height / snapshot.naturalHeight),
+    ].map((value) =>
+      physicalPixels ? Math.floor(value) : Number(value.toFixed(2)),
+    );
   const rgbTextSpace =
     format === "rgb" && panelWidth < 164 ? (panelWidth < 90 ? 30 : 15) : 0;
   const textSpace =
-    (constrained ? constrainedTextSpace : panelTextSpace) + rgbTextSpace;
-  const tileSize = Math.max(
+    (constrained ? constrainedTextSpace : panelTextSpace) +
+    rgbTextSpace +
+    (showTips && panelWidth < 140 ? 14 : 0) +
+    (copyFeedback && panelWidth < 140 ? 14 : 0) +
+    (coordinates ? (panelWidth < 92 ? 45 : 31) : 0);
+  const availableTile = Math.max(
     0,
     Math.min(
-      displaySize.tile,
+      preferredTile,
       displayWidth - panelHorizontalInset,
       displayHeight - textSpace,
     ),
   );
+  const tileSize =
+    custom && availableTile >= gridSize
+      ? Math.floor(availableTile / gridSize) * gridSize
+      : availableTile;
+  const preferredWidth = custom
+    ? Math.max(164, tileSize + panelHorizontalInset)
+    : displaySize.width;
+  const preferredHeight = (custom ? tileSize : preferredTile) + textSpace;
 
   useLayoutEffect(() => {
     const color =
@@ -177,8 +219,8 @@ export function SelectionMagnifier({
         role="group"
         style={
           {
-            "--magnifier-preferred-width": `${displaySize.width}px`,
-            "--magnifier-preferred-height": `${displaySize.tile + textSpace}px`,
+            "--magnifier-preferred-width": `${preferredWidth}px`,
+            "--magnifier-preferred-height": `${preferredHeight}px`,
             "--magnifier-tile-size": `${tileSize}px`,
             left:
               x <= 50
@@ -204,6 +246,16 @@ export function SelectionMagnifier({
           <span ref={swatch} className="selection-magnifier-swatch" />
           <span ref={description} />
         </div>
+        {coordinates && (
+          <div className="selection-magnifier-coordinates">
+            <span>
+              X {coordinates[0]} {coordinateUnit}
+            </span>
+            <span>
+              Y {coordinates[1]} {coordinateUnit}
+            </span>
+          </div>
+        )}
         <div className="selection-magnifier-feedback" aria-live="polite">
           {copyFeedback ||
             (showTips && (

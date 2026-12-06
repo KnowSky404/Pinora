@@ -91,6 +91,109 @@ it("preserves standard panel dimensions and reserves space for full RGB on compa
   );
 });
 
+it("reports the sampled native desktop position across physical and Retina coordinates", async () => {
+  const props = {
+    desktop,
+    point: { x: -289.25, y: -83.125 },
+    gridSize: 9,
+    displaySize: magnifierDisplaySizes[1],
+    marker: "outline",
+    gridLines: false,
+    format: "hex",
+    displayScale: 1,
+    copyFeedback: "",
+    showCoordinates: true,
+  } as const;
+  const check = async (
+    width: number,
+    height: number,
+    physicalPixels: boolean,
+  ) => {
+    await act(async () =>
+      root.render(
+        createElement(SelectionMagnifier, {
+          ...props,
+          image: { bounds: { x: -300, y: -100, width, height }, image },
+          physicalPixels,
+        }),
+      ),
+    );
+    return [
+      ...container.querySelectorAll(".selection-magnifier-coordinates span"),
+    ].map((span) => span.textContent);
+  };
+  expect(await check(256, 224, true)).toEqual(["X -290 px", "Y -84 px"]);
+  expect(await check(128, 112, false)).toEqual(["X -289.5 pt", "Y -83.5 pt"]);
+});
+
+it("sizes custom cells without resampling and keeps copy feedback independent of usage tips", async () => {
+  const props = {
+    desktop,
+    image: { bounds: { x: -300, y: -100, width: 400, height: 400 }, image },
+    point: { x: -280, y: -90 },
+    gridSize: 15,
+    marker: "outline",
+    gridLines: true,
+    format: "hex",
+    displayScale: 1,
+    copyFeedback: "",
+  } as const;
+  await act(async () =>
+    root.render(
+      createElement(SelectionMagnifier, {
+        ...props,
+        displaySize: { value: "custom", pixelScale: 18 },
+      }),
+    ),
+  );
+  const panel = container.querySelector<HTMLDivElement>(
+    ".selection-magnifier",
+  )!;
+  expect(panel.style.getPropertyValue("--magnifier-tile-size")).toBe("270px");
+  expect(panel.querySelector("canvas")).toMatchObject({
+    width: 15,
+    height: 15,
+  });
+  expect(panel.textContent).toContain("Alt+方向键");
+  const reads = paint.getImageData.mock.calls.length;
+  await act(async () =>
+    root.render(
+      createElement(SelectionMagnifier, {
+        ...props,
+        displaySize: { value: "custom", pixelScale: 4 },
+        showCoordinates: true,
+        usageTips: false,
+        copyFeedback: "已复制 #FFFFFF",
+      }),
+    ),
+  );
+  expect(panel.style.getPropertyValue("--magnifier-tile-size")).toBe("60px");
+  expect(panel.querySelector("canvas")).toMatchObject({
+    width: 15,
+    height: 15,
+  });
+  expect(panel.textContent).not.toContain("Alt+方向键");
+  expect(panel.textContent).toContain("已复制 #FFFFFF");
+  expect(paint.getImageData).toHaveBeenCalledTimes(reads);
+  await act(async () =>
+    root.render(
+      createElement(SelectionMagnifier, {
+        ...props,
+        image: {
+          ...props.image,
+          bounds: { ...props.image.bounds, width: 240, height: 240 },
+        },
+        displaySize: { value: "custom", pixelScale: 18 },
+        displayScale: 2,
+        showCoordinates: true,
+      }),
+    ),
+  );
+  expect(panel.style.getPropertyValue("--magnifier-tile-size")).toBe("30px");
+  expect(panel.dataset.constrained).toBe("true");
+  expect(panel.textContent).not.toContain("Alt+方向键");
+});
+
 it.each([
   [0, 0, "clamp", "clamp"],
   [255, 0, "max", "clamp"],
@@ -124,7 +227,7 @@ it.each([
     expect(panel.dataset.constrained).toBe("true");
     expect(panel.style.left.startsWith(horizontal)).toBe(true);
     expect(panel.style.top.startsWith(vertical)).toBe(true);
-    expect(panel.style.getPropertyValue("--magnifier-tile-size")).toBe("20px");
+    expect(panel.style.getPropertyValue("--magnifier-tile-size")).toBe("6px");
     expect(panel.textContent).toContain("已复制 #FFFFFF");
     expect(panel.textContent).not.toContain("Alt+方向键");
     expect(panel.querySelector("canvas")).toMatchObject({
