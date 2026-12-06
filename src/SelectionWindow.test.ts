@@ -1159,7 +1159,22 @@ it("uses frozen source pixels for the magnifier and exact geometry inputs", asyn
     } as unknown as CanvasRenderingContext2D);
   native.listen.mockResolvedValue(() => {});
   native.invoke.mockReset();
+  let nextColorCopy: Promise<void> | undefined;
+  const delayColorCopy = () => {
+    let resolve!: () => void;
+    let reject!: (cause: string) => void;
+    nextColorCopy = new Promise<void>((complete, fail) => {
+      resolve = complete;
+      reject = fail;
+    });
+    return { resolve, reject };
+  };
   native.invoke.mockImplementation((command: string) => {
+    if (command === "selection_copy_color" && nextColorCopy) {
+      const response = nextColorCopy;
+      nextColorCopy = undefined;
+      return response;
+    }
     const desktop = { x: -20, y: 0, width: 20, height: 10 };
     return Promise.resolve(
       command === "selection_init"
@@ -1424,20 +1439,44 @@ it("uses frozen source pixels for the magnifier and exact geometry inputs", asyn
     const copy = controls.querySelector<HTMLButtonElement>(
       'button[aria-keyshortcuts="C"]',
     )!;
+    const delayedSuccess = delayColorCopy();
     await act(async () => {
       copy.focus();
       copy.click();
     });
     expect(document.activeElement).toBe(copy);
+    expect(copy.disabled).toBe(false);
+    expect(copy.getAttribute("aria-disabled")).toBe("true");
     expect(native.invoke).toHaveBeenCalledWith("selection_copy_color", {
       sessionId: 23,
       rgb: [18, 52, 86],
       format: "hsv",
     });
+    await act(async () => copy.click());
+    await key("c", false, copy);
+    expect(copies()).toBe(copiesBefore + 1);
+    await act(async () => delayedSuccess.resolve());
+    expect(copy.hasAttribute("aria-disabled")).toBe(false);
+    expect(document.activeElement).toBe(copy);
+    expect(
+      container.querySelector(".selection-magnifier-feedback")?.textContent,
+    ).toBe("已复制 hsv(210°, 79.1%, 33.7%)");
     await chooseFormat("hsi");
     expect(readout()).toBe("hsi(210°, 65.4%, 20.4%)");
-    surface.focus();
-    await key("c");
+    const delayedFailure = delayColorCopy();
+    await act(async () => {
+      copy.focus();
+      copy.click();
+    });
+    expect(copy.disabled).toBe(false);
+    expect(copy.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => delayedFailure.reject("颜色复制失败"));
+    expect(document.activeElement).toBe(copy);
+    expect(copy.hasAttribute("aria-disabled")).toBe(false);
+    expect(
+      container.querySelector(".selection-magnifier-feedback")?.textContent,
+    ).toBe("颜色复制失败");
+    await key("c", false, copy);
     expect(native.invoke).toHaveBeenCalledWith("selection_copy_color", {
       sessionId: 23,
       rgb: [18, 52, 86],

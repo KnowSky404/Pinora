@@ -1784,7 +1784,8 @@ export function SelectionOverlay({
                     <button
                       type="button"
                       aria-keyshortcuts="C"
-                      disabled={!magnifiedImage || copyingColor}
+                      disabled={!magnifiedImage}
+                      aria-disabled={copyingColor || undefined}
                       onClick={() => void copyColor()}
                     >
                       复制颜色
