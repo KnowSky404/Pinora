@@ -906,8 +906,7 @@ mod tests {
 
     #[test]
     fn editable_quick_save_directory_distinguishes_legacy_updates_and_reset() {
-        let directory = tempfile::tempdir().unwrap();
-        let custom = directory.path().join("自选  导出目录");
+        let custom = std::env::current_dir().unwrap().join("自选  导出目录");
         let settings = Settings {
             quick_save_directory: Some(custom.clone()),
             ..Settings::default()
