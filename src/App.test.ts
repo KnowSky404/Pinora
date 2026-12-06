@@ -15,15 +15,23 @@ import { APP_VERSION } from "./version";
 const desktop = vi.hoisted(() => ({ invoke: vi.fn(), isTauri: vi.fn() }));
 const events = vi.hoisted(() => ({
   listeners: new Map<string, (event: { payload: unknown }) => void>(),
+  targets: new Map<string, string | undefined>(),
 }));
 vi.mock("@tauri-apps/api/core", () => desktop);
 vi.mock("@tauri-apps/api/event", () => ({
   listen: async (
     name: string,
     handler: (event: { payload: unknown }) => void,
+    options?: { target: string },
   ) => {
     events.listeners.set(name, handler);
-    return () => events.listeners.delete(name);
+    events.targets.set(name, options?.target);
+    return () => {
+      if (events.listeners.get(name) === handler) {
+        events.listeners.delete(name);
+        events.targets.delete(name);
+      }
+    };
   },
 }));
 
@@ -65,6 +73,7 @@ beforeEach(() => {
   desktop.isTauri.mockReturnValue(true);
   desktop.invoke.mockReset();
   events.listeners.clear();
+  events.targets.clear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -3367,6 +3376,106 @@ it("lists, creates and explicitly switches pin groups using the native selection
     ["pin_groups", { request: { action: "switch", id: 2 } }],
     ["pin_groups", { request: { action: "switch", id: 1 } }],
     ["pin_groups", { request: { action: "switch", id: 0 } }],
+  ]);
+});
+
+it("refreshes the canonical tray selection, ignoring a superseded initial group list", async () => {
+  const groups = [
+    { id: 0, title: "默认分组" },
+    { id: 1, title: "工作" },
+  ];
+  let resolveInitial!: (snapshot: PinGroups) => void;
+  const initial = new Promise<PinGroups>((resolve) => {
+    resolveInitial = resolve;
+  });
+  let reads = 0;
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { request: PinGroupRequest }) => {
+      if (command !== "pin_groups" || args?.request.action !== "list") return;
+      expect(events.targets.get("pinora://pin-groups-changed")).toBe("main");
+      if (++reads === 1) return initial;
+      if (reads === 2) return { currentId: 1, groups };
+      throw "暂时无法读取分组。";
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  const refresh = events.listeners.get("pinora://pin-groups-changed")!;
+  const panel = container.querySelector(
+    'section[aria-labelledby="pin-groups-heading"]',
+  )!;
+  const active = () =>
+    panel.querySelector('[aria-pressed="true"]')?.textContent;
+  expect(reads).toBe(1);
+  await act(async () => refresh({ payload: null }));
+  expect(active()).toBe("工作");
+  await act(async () => resolveInitial({ currentId: 0, groups }));
+  expect(active()).toBe("工作");
+  await act(async () => refresh({ payload: null }));
+  expect(reads).toBe(3);
+  expect(active()).toBe("工作");
+  expect(panel.querySelector('[role="alert"]')?.textContent).toBe(
+    "暂时无法读取分组。",
+  );
+  await act(async () => root.render(null));
+  expect(events.listeners.has("pinora://pin-groups-changed")).toBe(false);
+  await act(async () => refresh({ payload: null }));
+  expect(reads).toBe(3);
+});
+
+it("coalesces tray refreshes during a group mutation and discards its superseded background list", async () => {
+  const groups = [
+    { id: 0, title: "默认分组" },
+    { id: 1, title: "工作" },
+    { id: 2, title: "个人" },
+  ];
+  let resolveOldList!: (snapshot: PinGroups) => void;
+  const oldList = new Promise<PinGroups>((resolve) => {
+    resolveOldList = resolve;
+  });
+  let resolveSwitch!: (snapshot: PinGroups) => void;
+  const switchResult = new Promise<PinGroups>((resolve) => {
+    resolveSwitch = resolve;
+  });
+  let reads = 0;
+  desktop.invoke.mockImplementation(
+    async (command: string, args?: { request: PinGroupRequest }) => {
+      if (command !== "pin_groups") return;
+      if (args?.request.action === "list") {
+        if (++reads === 1) return { currentId: 0, groups };
+        if (reads === 2) return oldList;
+        return { currentId: 2, groups };
+      }
+      if (args?.request.action === "switch") return switchResult;
+    },
+  );
+  await act(async () => root.render(createElement(App)));
+  const refresh = events.listeners.get("pinora://pin-groups-changed")!;
+  const panel = container.querySelector(
+    'section[aria-labelledby="pin-groups-heading"]',
+  )!;
+  const active = () =>
+    panel.querySelector('[aria-pressed="true"]')?.textContent;
+  await act(async () => refresh({ payload: null }));
+  await act(async () => button("工作", panel).click());
+  await act(async () => {
+    refresh({ payload: null });
+    refresh({ payload: null });
+    refresh({ payload: null });
+  });
+  expect(reads).toBe(2);
+  expect(active()).toBe("默认分组");
+  await act(async () => resolveSwitch({ currentId: 1, groups }));
+  expect(reads).toBe(3);
+  expect(active()).toBe("个人");
+  await act(async () => resolveOldList({ currentId: 0, groups }));
+  expect(active()).toBe("个人");
+  expect(
+    desktop.invoke.mock.calls.filter(([command]) => command === "pin_groups"),
+  ).toEqual([
+    ["pin_groups", { request: { action: "list" } }],
+    ["pin_groups", { request: { action: "list" } }],
+    ["pin_groups", { request: { action: "switch", id: 1 } }],
+    ["pin_groups", { request: { action: "list" } }],
   ]);
 });
 
