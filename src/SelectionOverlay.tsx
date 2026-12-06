@@ -2001,6 +2001,10 @@ export function SelectionOverlay({
                     }
                   }
                   onPick={(option) => confirm(option.action)}
+                  onPaletteOrderChange={
+                    onPreferenceChange &&
+                    ((paletteOrder) => onPreferenceChange({ paletteOrder }))
+                  }
                   onStyleChange={
                     onPreferenceChange &&
                     ((_, patch) => {

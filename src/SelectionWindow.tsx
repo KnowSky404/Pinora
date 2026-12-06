@@ -175,6 +175,15 @@ export function SelectionWindow() {
   );
 }
 
+function samePaletteOrder(left?: number[], right?: number[]) {
+  if (left && right)
+    return (
+      left.length === right.length &&
+      left.every((value, index) => value === right[index])
+    );
+  return (left ?? right)?.every((value, index) => value === index) ?? true;
+}
+
 function SelectionSession({
   info,
   dimmed,
@@ -283,9 +292,13 @@ function SelectionSession({
         annotationUpdates.current,
       ) as (keyof AnnotationPreferencePatch)[]
     )
-      .filter(
-        (field) =>
-          annotationUpdates.current[field] !== initialPreferences[field],
+      .filter((field) =>
+        field === "paletteOrder"
+          ? !samePaletteOrder(
+              annotationUpdates.current.paletteOrder,
+              initialPreferences.paletteOrder,
+            )
+          : annotationUpdates.current[field] !== initialPreferences[field],
       )
       .map((field) => ({ [field]: annotationUpdates.current[field] }));
     void invoke("selection_finish", {

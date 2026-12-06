@@ -720,6 +720,20 @@ button.annotation-color-preset[aria-pressed="true"] {
   background: var(--toolbar-selected, #e4f2e9);
   border-color: var(--toolbar-accent, #286447);
 }
+button.annotation-color-preset[data-reorderable="true"] {
+  cursor: grab;
+  touch-action: none;
+}
+button.annotation-color-preset[data-reorderable="true"]:active {
+  cursor: grabbing;
+}
+.annotation-color-preset .annotation-color-swatch {
+  pointer-events: none;
+}
+button.annotation-color-preset[data-drop-target="true"] {
+  outline: 1px dashed var(--toolbar-accent);
+  outline-offset: -2px;
+}
 .annotation-custom-color,
 .annotation-custom-color label {
   display: flex;
@@ -731,7 +745,8 @@ button.annotation-color-preset[aria-pressed="true"] {
   margin-top: 6px;
 }
 .annotation-color-picker .annotation-color-hex,
-.annotation-color-picker .annotation-system-color {
+.annotation-color-picker .annotation-system-color,
+.annotation-color-reset {
   min-height: 26px;
   padding: 2px 4px;
   border-radius: 5px;

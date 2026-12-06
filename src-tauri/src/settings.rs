@@ -869,7 +869,8 @@ pub async fn save_annotation_preferences(
     .map_err(|error| error.to_string())?
 }
 
-pub const MAX_ANNOTATION_UPDATES: usize = 13;
+// One update for each distinct editable annotation preference.
+pub const MAX_ANNOTATION_UPDATES: usize = 15;
 
 pub struct AnnotationPreferenceSave {
     pub preferences: AnnotationPreferences,

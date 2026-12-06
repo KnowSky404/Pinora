@@ -29,6 +29,38 @@ pub enum AnnotationShape {
     Polyline,
 }
 
+const STOCK_PALETTE_SIZE: usize = 8;
+const DEFAULT_PALETTE_ORDER: [u8; STOCK_PALETTE_SIZE] = [0, 1, 2, 3, 4, 5, 6, 7];
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(try_from = "[u8; STOCK_PALETTE_SIZE]")]
+pub struct AnnotationPaletteOrder([u8; STOCK_PALETTE_SIZE]);
+
+impl AnnotationPaletteOrder {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Default for AnnotationPaletteOrder {
+    fn default() -> Self {
+        Self(DEFAULT_PALETTE_ORDER)
+    }
+}
+
+impl TryFrom<[u8; STOCK_PALETTE_SIZE]> for AnnotationPaletteOrder {
+    type Error = &'static str;
+
+    fn try_from(order: [u8; STOCK_PALETTE_SIZE]) -> Result<Self, Self::Error> {
+        let mut sorted = order;
+        sorted.sort_unstable();
+        if sorted != DEFAULT_PALETTE_ORDER {
+            return Err("调色板顺序必须包含 0 到 7 的每个索引各一次。");
+        }
+        Ok(Self(order))
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct AnnotationPreferences {
@@ -38,6 +70,8 @@ pub struct AnnotationPreferences {
     pub step_auto_text: bool,
     shape: AnnotationShape,
     shape_color: String,
+    #[serde(skip_serializing_if = "AnnotationPaletteOrder::is_default")]
+    palette_order: AnnotationPaletteOrder,
     line_width: u8,
     #[serde(skip_serializing_if = "LineStyle::is_solid")]
     line_style: LineStyle,
@@ -67,6 +101,7 @@ impl Default for AnnotationPreferences {
             step_auto_text: true,
             shape: AnnotationShape::Arrow,
             shape_color: "#ed3434".into(),
+            palette_order: AnnotationPaletteOrder::default(),
             line_width: 3,
             line_style: LineStyle::default(),
             text_color: "#ed3434".into(),
@@ -88,6 +123,7 @@ impl Default for AnnotationPreferences {
 pub enum AnnotationPreferenceUpdate {
     Shape(AnnotationShape),
     ShapeColor(String),
+    PaletteOrder(AnnotationPaletteOrder),
     LineWidth(u8),
     LineStyle(LineStyle),
     TextColor(String),
@@ -140,6 +176,7 @@ impl AnnotationPreferences {
         match update {
             AnnotationPreferenceUpdate::Shape(value) => self.shape = value,
             AnnotationPreferenceUpdate::ShapeColor(value) => self.shape_color = value,
+            AnnotationPreferenceUpdate::PaletteOrder(value) => self.palette_order = value,
             AnnotationPreferenceUpdate::LineWidth(value) => self.line_width = value,
             AnnotationPreferenceUpdate::LineStyle(value) => self.line_style = value,
             AnnotationPreferenceUpdate::TextColor(value) => self.text_color = value,
@@ -197,6 +234,134 @@ mod tests {
             serde_json::from_value::<AnnotationPreferenceUpdate>(json!({"magnification": 3}))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn stock_palette_order_persists_a_permutation_and_omits_the_identity_on_reset() {
+        use crate::config::AnnotationPreferencesStore;
+        use std::fs;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("annotation-preferences.json");
+        fs::write(
+            &path,
+            br##"{"shape":"ellipse","lineWidth":9,"shapeColor":"#28163a"}"##,
+        )
+        .unwrap();
+        let (mut store, mut preferences) = AnnotationPreferencesStore::load(path.clone()).unwrap();
+        assert_eq!(preferences.palette_order, AnnotationPaletteOrder::default());
+        assert!(to_value(&preferences)
+            .unwrap()
+            .get("paletteOrder")
+            .is_none());
+        let legacy = preferences.clone();
+
+        let order = [7, 5, 3, 1, 6, 4, 2, 0];
+        let update = serde_json::from_value(json!({"paletteOrder": order})).unwrap();
+        preferences.apply(update);
+        store.save(&preferences).unwrap();
+        let (_, saved) = AnnotationPreferencesStore::load(path.clone()).unwrap();
+        assert_eq!(saved, preferences);
+        let encoded: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(encoded["paletteOrder"], json!(order));
+        assert_eq!(encoded["shapeColor"], "#28163a");
+
+        let reset = serde_json::from_value(json!({"paletteOrder": DEFAULT_PALETTE_ORDER})).unwrap();
+        preferences.apply(reset);
+        store.save(&preferences).unwrap();
+        let (_, restored) = AnnotationPreferencesStore::load(path.clone()).unwrap();
+        assert_eq!(restored, legacy);
+        let encoded: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert!(encoded.get("paletteOrder").is_none());
+        assert_eq!(encoded["lineWidth"], 9);
+    }
+
+    #[test]
+    fn malformed_palette_orders_are_rejected_in_updates_and_saved_files() {
+        use crate::config::AnnotationPreferencesStore;
+        use std::fs;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("annotation-preferences.json");
+        for order in [
+            json!([0, 1, 2, 3, 4, 5, 6]),
+            json!([0, 1, 2, 3, 4, 5, 6, 7, 8]),
+            json!([0, 1, 2, 3, 4, 5, 6, 6]),
+            json!([0, 1, 2, 3, 4, 5, 6, 8]),
+            json!([-1, 1, 2, 3, 4, 5, 6, 7]),
+            json!([0, 1.5, 2, 3, 4, 5, 6, 7]),
+            json!([0, "1", 2, 3, 4, 5, 6, 7]),
+            serde_json::Value::Null,
+        ] {
+            let invalid = json!({"paletteOrder": order});
+            assert!(serde_json::from_value::<AnnotationPreferenceUpdate>(invalid.clone()).is_err());
+            let bytes = serde_json::to_vec(&invalid).unwrap();
+            fs::write(&path, &bytes).unwrap();
+            assert!(AnnotationPreferencesStore::load(path.clone()).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn selection_handoff_preserves_the_validated_palette_patch() {
+        use crate::selection::{Selection, SelectionHistory, SelectionRefresh};
+
+        let order = [4, 5, 6, 7, 0, 1, 2, 3];
+        let updates = json!([
+            {"shape": "ellipse"},
+            {"shapeColor": "#102030"},
+            {"paletteOrder": order},
+            {"lineWidth": 4},
+            {"lineStyle": "dotted"},
+            {"textColor": "#405060"},
+            {"fontFamily": "Arial"},
+            {"fontSize": 19},
+            {"fontStyle": "bold"},
+            {"textAppearance": {"background": "#ffff00"}},
+            {"stepColor": "#708090"},
+            {"stepFontFamily": "Arial"},
+            {"stepFontSize": 42},
+            {"stepFontStyle": "italic"},
+            {"stepStyle": "roman"},
+        ]);
+        let selection: Selection = serde_json::from_value(json!({
+            "start": {"x": 0, "y": 0},
+            "end": {"x": 1, "y": 1},
+            "annotationUpdates": updates,
+        }))
+        .unwrap();
+        let refresh: SelectionRefresh = serde_json::from_value(json!({
+            "annotationUpdates": updates,
+        }))
+        .unwrap();
+        let history: SelectionHistory = serde_json::from_value(json!({
+            "action": "show",
+            "annotationUpdates": updates,
+        }))
+        .unwrap();
+
+        for updates in [
+            selection.annotation_updates,
+            refresh.annotation_updates,
+            history.annotation_updates,
+        ] {
+            assert_eq!(updates.len(), 15);
+            let mut preferences = AnnotationPreferences::default();
+            for update in updates {
+                preferences.apply(update);
+                preferences.validate().unwrap();
+            }
+            let encoded = to_value(preferences).unwrap();
+            assert_eq!(encoded["paletteOrder"], json!(order));
+            assert_eq!(encoded["shape"], "ellipse");
+            assert_eq!(encoded["stepFontStyle"], "italic");
+        }
+        assert!(serde_json::from_value::<Selection>(json!({
+            "start": {"x": 0, "y": 0},
+            "end": {"x": 1, "y": 1},
+            "annotationUpdates": [{"paletteOrder": [0, 1, 2, 3, 4, 5, 6, 6]}],
+        }))
+        .is_err());
     }
 
     #[test]

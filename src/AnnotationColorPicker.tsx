@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type PointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
 
@@ -18,6 +19,33 @@ const colors = [
   ["白色", "#ffffff"],
   ["黑色", "#000000"],
 ] as const;
+const defaultPaletteOrder = colors.map((_, index) => index);
+const dragThreshold = 4;
+
+type PaletteDrag = {
+  pointerId: number;
+  stock: number;
+  startX: number;
+  startY: number;
+  moved: boolean;
+};
+
+function movedFarEnough(drag: PaletteDrag, point: PointerEvent) {
+  return (
+    drag.moved ||
+    Math.hypot(point.clientX - drag.startX, point.clientY - drag.startY) >=
+      dragThreshold
+  );
+}
+
+function focusPaletteButton(
+  panel: HTMLDivElement,
+  button: HTMLButtonElement | null,
+) {
+  button?.focus({ preventScroll: true });
+  if (panel.scrollHeight > panel.clientHeight)
+    button?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
 
 export type ColorPickerBounds = {
   left: number;
@@ -33,6 +61,8 @@ export function AnnotationColorPicker({
   nativeColorPicker,
   bounds,
   withinTextAppearance = false,
+  paletteOrder,
+  onPaletteOrderChange,
   onChange,
 }: {
   label: string;
@@ -41,6 +71,8 @@ export function AnnotationColorPicker({
   nativeColorPicker: boolean;
   bounds?: ColorPickerBounds;
   withinTextAppearance?: boolean;
+  paletteOrder?: number[];
+  onPaletteOrderChange?: (order: number[]) => void;
   onChange: (color: string) => void;
 }) {
   const [portalHost, setPortalHost] = useState<Element | null>(null);
@@ -49,18 +81,76 @@ export function AnnotationColorPicker({
   if (disabled && open) setPortalHost(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
+  const paletteDrag = useRef<PaletteDrag | null>(null);
+  const suppressPointerClick = useRef(false);
+  const lastFocusedColor = useRef<number | null>(null);
+  const focusAfterOrder = useRef<number | null>(null);
+  const [dropTarget, setDropTarget] = useState<number | null>(null);
   const id = useId();
   const normalizedColor = color.toLowerCase();
   const selectedColor = colors.find(([, value]) => value === normalizedColor);
+  const stockOrder =
+    paletteOrder?.length === colors.length &&
+    defaultPaletteOrder.every((index) => paletteOrder.includes(index))
+      ? paletteOrder
+      : defaultPaletteOrder;
+  const canReorder = Boolean(onPaletteOrderChange);
+  const canResetOrder =
+    canReorder && stockOrder.some((stock, position) => stock !== position);
   const {
     left: boundLeft,
     top: boundTop,
     width: boundWidth,
     height: boundHeight,
   } = bounds ?? {};
+  const clearDrag = () => {
+    paletteDrag.current = null;
+    setDropTarget(null);
+  };
   const close = () => {
+    clearDrag();
     setPortalHost(null);
     trigger.current?.focus({ preventScroll: true });
+  };
+  const changeOrder = (next: number[], focus: number) => {
+    focusAfterOrder.current = focus;
+    onPaletteOrderChange?.(next);
+  };
+  const swapColors = (from: number, to: number) => {
+    const next = [...stockOrder];
+    [next[from], next[to]] = [next[to], next[from]];
+    changeOrder(next, next[to]);
+  };
+  const stockAtPointer = (event: PointerEvent) => {
+    const button = document
+      .elementFromPoint(event.clientX, event.clientY)
+      ?.closest<HTMLButtonElement>("button[data-stock-color]");
+    return button && popup.current?.contains(button)
+      ? Number(button.dataset.stockColor)
+      : null;
+  };
+  const movePaletteDrag = (event: PointerEvent) => {
+    const drag = paletteDrag.current;
+    if (
+      !drag ||
+      drag.pointerId !== event.pointerId ||
+      !movedFarEnough(drag, event)
+    )
+      return;
+    drag.moved = true;
+    const target = stockAtPointer(event);
+    setDropTarget(target === drag.stock ? null : target);
+  };
+  const finishPaletteDrag = (event: PointerEvent) => {
+    const drag = paletteDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const completed = event.type === "pointerup";
+    const target = completed ? stockAtPointer(event) : null;
+    const moved = movedFarEnough(drag, event);
+    suppressPointerClick.current = moved || target !== drag.stock;
+    clearDrag();
+    if (completed && moved && target !== null && target !== drag.stock)
+      swapColors(stockOrder.indexOf(drag.stock), stockOrder.indexOf(target));
   };
 
   const dismissOnEscape = (event: KeyboardEvent) => {
@@ -122,22 +212,28 @@ export function AnnotationColorPicker({
       window.removeEventListener("resize", position);
       document.removeEventListener("scroll", repositionOnAnchorScroll, true);
     };
-  }, [open, boundLeft, boundTop, boundWidth, boundHeight]);
+  }, [open, boundLeft, boundTop, boundWidth, boundHeight, canResetOrder]);
 
   useLayoutEffect(() => {
-    if (!open) return;
-    const first = popup.current?.querySelector<HTMLButtonElement>("button");
-    const selected = popup.current?.querySelector<HTMLButtonElement>(
+    const panel = popup.current;
+    if (!open || !panel) return;
+    const first = panel.querySelector<HTMLButtonElement>("button");
+    const selected = panel.querySelector<HTMLButtonElement>(
       'button[aria-pressed="true"]',
     );
-    const target = selected ?? first;
-    target?.focus({ preventScroll: true });
-    if (
-      popup.current &&
-      popup.current.scrollHeight > popup.current.clientHeight
-    )
-      target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    focusPaletteButton(panel, selected ?? first);
   }, [open]);
+
+  useLayoutEffect(() => {
+    const panel = popup.current;
+    const stock = focusAfterOrder.current;
+    if (!open || !panel || stock === null) return;
+    focusAfterOrder.current = null;
+    focusPaletteButton(
+      panel,
+      panel.querySelector<HTMLButtonElement>(`[data-stock-color="${stock}"]`),
+    );
+  }, [open, stockOrder]);
 
   useEffect(() => {
     if (!open) return;
@@ -168,6 +264,10 @@ export function AnnotationColorPicker({
         disabled={disabled}
         onKeyDown={dismissOnEscape}
         onClick={(event) => {
+          clearDrag();
+          suppressPointerClick.current = false;
+          lastFocusedColor.current = null;
+          focusAfterOrder.current = null;
           setDraft({ source: color, text: color });
           // Escape the scroll clip while staying in the capture dialog's accessibility tree.
           setPortalHost(
@@ -209,6 +309,15 @@ export function AnnotationColorPicker({
             ref={popup}
             role="dialog"
             aria-label={label}
+            onPointerDownCapture={() => {
+              suppressPointerClick.current = false;
+            }}
+            onClickCapture={(event) => {
+              if (!suppressPointerClick.current || event.detail === 0) return;
+              suppressPointerClick.current = false;
+              event.preventDefault();
+              event.stopPropagation();
+            }}
             onKeyDown={(event) => {
               event.stopPropagation();
               dismissOnEscape(event);
@@ -224,26 +333,79 @@ export function AnnotationColorPicker({
             }}
           >
             <div className="annotation-color-presets">
-              {colors.map(([name, value]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className="annotation-color-preset"
-                  aria-label={name}
-                  aria-pressed={value === normalizedColor}
-                  title={name}
-                  onClick={() => {
-                    if (value !== normalizedColor) onChange(value);
-                    close();
-                  }}
-                >
-                  <span
-                    aria-hidden="true"
-                    className="annotation-color-swatch"
-                    style={{ backgroundColor: value }}
-                  />
-                </button>
-              ))}
+              {stockOrder.map((stock, position) => {
+                const [name, value] = colors[stock];
+                return (
+                  <button
+                    key={stock}
+                    type="button"
+                    className="annotation-color-preset"
+                    data-stock-color={stock}
+                    data-reorderable={canReorder || undefined}
+                    data-drop-target={dropTarget === stock || undefined}
+                    aria-label={name}
+                    aria-pressed={value === normalizedColor}
+                    aria-keyshortcuts={
+                      canReorder ? "Alt+ArrowLeft Alt+ArrowRight" : undefined
+                    }
+                    title={
+                      canReorder ? `${name} · 拖动或按 Alt 加方向键交换` : name
+                    }
+                    onFocus={() => {
+                      lastFocusedColor.current = stock;
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        !canReorder ||
+                        !event.altKey ||
+                        event.ctrlKey ||
+                        event.metaKey ||
+                        event.shiftKey ||
+                        event.nativeEvent.isComposing ||
+                        event.nativeEvent.keyCode === 229
+                      )
+                        return;
+                      const offset =
+                        event.key === "ArrowLeft"
+                          ? -1
+                          : event.key === "ArrowRight"
+                            ? 1
+                            : 0;
+                      if (!offset) return;
+                      event.preventDefault();
+                      const target = position + offset;
+                      if (target >= 0 && target < stockOrder.length)
+                        swapColors(position, target);
+                    }}
+                    onPointerDown={(event) => {
+                      if (!canReorder || !event.isPrimary || event.button !== 0)
+                        return;
+                      paletteDrag.current = {
+                        pointerId: event.pointerId,
+                        startX: event.clientX,
+                        startY: event.clientY,
+                        stock,
+                        moved: false,
+                      };
+                      event.currentTarget.setPointerCapture?.(event.pointerId);
+                    }}
+                    onPointerMove={movePaletteDrag}
+                    onPointerUp={finishPaletteDrag}
+                    onPointerCancel={finishPaletteDrag}
+                    onLostPointerCapture={finishPaletteDrag}
+                    onClick={() => {
+                      if (value !== normalizedColor) onChange(value);
+                      close();
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="annotation-color-swatch"
+                      style={{ backgroundColor: value }}
+                    />
+                  </button>
+                );
+              })}
             </div>
             <div className="annotation-custom-color">
               <label>
@@ -285,6 +447,20 @@ export function AnnotationColorPicker({
                   value={color}
                   onChange={(event) => onChange(event.currentTarget.value)}
                 />
+              )}
+              {canResetOrder && (
+                <button
+                  type="button"
+                  className="annotation-color-reset"
+                  onClick={() =>
+                    changeOrder(
+                      [...defaultPaletteOrder],
+                      lastFocusedColor.current ?? stockOrder[0],
+                    )
+                  }
+                >
+                  恢复默认色板
+                </button>
               )}
             </div>
           </div>,

@@ -49,7 +49,7 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 
 以上状态对应本轮代码。Windows 与 macOS 的系统剪贴板、拖放、窗口穿透、Retina 像素、显示器切换和权限行为仍按下文设备矩阵验证。
 
-回退可撤销本轮提交。回退到旧版本前，在当前版本清空旧版尚未支持的快速保存目录或文件名模板并保存，使旧版可读取配置。旧版缺少某项导出样式时，先恢复该项默认值并保存。圆角默认半径为 0，边框默认宽度为 0、颜色为 `#ffffff`，阴影默认宽度为 0、颜色为 `#000000`、不透明度为 50%，纯色背景默认关闭。已保存的图片留在原保存位置。旧版本无法解析新形状保存的标注偏好时，可先保存现有 `annotation-preferences.json` 副本，再恢复升级前的偏好文件。延时、上次区域和贴图窗口状态仅在当前进程内保留。
+回退可撤销本轮提交。回退到旧版本前，在当前版本清空旧版尚未支持的快速保存目录或文件名模板并保存，使旧版可读取配置。旧版缺少某项导出样式时，先恢复该项默认值并保存。圆角默认半径为 0，边框默认宽度为 0、颜色为 `#ffffff`，阴影默认宽度为 0、颜色为 `#000000`、不透明度为 50%，纯色背景默认关闭。已保存的图片留在原保存位置。降级到尚不支持调色板排序的版本前，在贴图编辑器使用「恢复默认色板」并等待偏好保存。也可恢复升级前的标注偏好备份。旧版本无法解析新形状保存的标注偏好时，可先保存现有 `annotation-preferences.json` 副本，再恢复升级前的偏好文件。延时、上次区域和贴图窗口状态仅在当前进程内保留。
 
 ## 功能契约
 
@@ -78,6 +78,7 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 - 反向单箭头在拖动起点绘制箭头。记号笔和橡皮擦均可在当前标注窗口内切换自由笔刷、矩形或椭圆区域。拖绘区域时按住 `Shift`，将矩形约束为正方形、将椭圆约束为圆形。区域擦除按所选轮廓恢复原图颜色和透明度。新增箭头和区域笔迹的矢量编辑需要支持这些工具的版本，回退后可查看已保存的合成 PNG。 [Pinora #44](https://github.com/KnowSky404/Pinora/pull/44) · [Snipaste 专业版功能表](https://github.com/Snipaste/feedback/wiki/PRO#snipaste-2-pro-vs-free-version) · [Snipaste v2.5 更新记录](https://github.com/Snipaste/feedback/wiki/Changelog#v25) · [Shift 绘制形状](https://github.com/Snipaste/feedback/wiki/Advanced-Tips#shifted-shapes)
 - 截图和贴图中的文字标注支持自定义底色、描边颜色和 1 到 12 像素的描边宽度。底色、描边可分别打开。文档会保存已有对象的样式，重新编辑时可继续调整。 [Pinora #23](https://github.com/KnowSky404/Pinora/pull/23) · [Snipaste 可配置的文字描边与底色](https://github.com/Snipaste/feedback/wiki/Changelog#v24) · [Snipaste 自定义文字底色](https://github.com/Snipaste/feedback/wiki/Changelog#v25)
 - 截图和贴图编辑器的形状菜单提供局部放大。拖出一个椭圆，按住 `Shift` 可约束为圆形。椭圆内以 2、3 或 4 倍放大居中的成像像素，以落笔时的图层顺序参与重绘。较早的打码和模糊会随采样一起放大，透明像素保有采样透明度。局部放大可移位、改倍率、撤销与重做，复制与文件输出使用同一套最近邻合成规则。 [Pinora #52](https://github.com/KnowSky404/Pinora/pull/52) · [Snipaste v2.6 放大标注](https://github.com/Snipaste/feedback/wiki/Changelog#v26) · [Snipaste 局部放大需求](https://github.com/Snipaste/feedback/issues/193)
+- 截图和贴图标注共用八个内置颜色的顺序，包含画笔、文字底色、文字描边和打码轮廓的颜色菜单。拖动色块可交换两个位置。聚焦色块时，可用 Alt+方向键左右交换相邻色块。色块菜单可恢复初始顺序。交换只改变界面偏好，当前颜色、已有对象与撤销记录会保留。贴图编辑使用现有偏好保存流程，截图编辑在确认截图时一起保存偏好。未记录排序的旧偏好按初始顺序显示，自定义色块及透明度预设待对齐。 [Snipaste 专业版标注](https://github.com/Snipaste/feedback/wiki/PRO#annotate)
 - 在截图或贴图编辑器选中文字后，可以设置 -180° 到 180° 的整数旋转角度，正值顺时针，0° 恢复原方向。文字、底色与描边一起围绕文字落点旋转，画布裁切超出的部分。再次编辑保留角度，移动和点选按旋转后的范围计算，支持撤销、重做与合成导出。Pinora 采用角度输入控件。 [Pinora #53](https://github.com/KnowSky404/Pinora/pull/53) · [Snipaste 可旋转标注](https://github.com/Snipaste/feedback/wiki/PRO#snipaste-2-pro-vs-free-version)
 - 选中矩形、圆角矩形或椭圆也可输入 -180° 到 180° 的整数角度。轮廓绕形状中心旋转，保留线宽、线型及颜色。点选依据旋转后的轮廓，拖动同时受轮廓和原始控制点的画布边界约束。图形角度参与撤销与合成输出。把已选图形改为不支持旋转的形状时恢复 0°，撤销可恢复之前的形状与角度。 [Pinora #54](https://github.com/KnowSky404/Pinora/pull/54) · [Snipaste 矩形和椭圆旋转](https://github.com/Snipaste/feedback/wiki/Changelog#v21) · [Snipaste 专业版可旋转形状](https://github.com/Snipaste/feedback/wiki/PRO#snipaste-2-pro-vs-free-version)
 - 立即复制、保存、贴图、快速保存、自动保存及识别应使用调用者当前的合成结果。自动保存由独立设置控制。重名处理和部分写入失败走文件输出策略。OCR 结果选择复制后，完成截图时继续保护用户刚复制的文字。
@@ -119,6 +120,7 @@ Pinora 当前发布目标为 Windows x64 和 macOS Apple Silicon。Snipaste 另�
 - 点线覆盖截图和贴图中的新建标注、已有对象改线型、撤销与重做，以及预览与 PNG 中的圆点间距和边界。
 - 验证反向箭头的端点、自由笔刷、区域选择、`Shift` 等宽高约束，以及撤销与重做。用半透明图核对区域擦除的边缘与原图透明度，并比对预览和导出的 PNG。
 - 局部放大验证正反向拖绘、Shift 圆形、源像素边界、各倍率、源透明度、对象命中及移动。对照图层顺序查验复制与保存 PNG，确认较早的模糊和打码进入采样。回归撤销、重做及重新进入编辑后的对象状态。
+- 调色板排序覆盖拖动、键盘、取消拖动、选中色值、恢复默认、截图确认与取消、空旧偏好及损坏排序；验证所有颜色菜单共用顺序，并回归已有标注文档、图像导出及撤销。
 - 文字旋转验证正负角度、直角与斜角、多行与文字样式、命中轮廓及边缘移动、再次编辑与撤销重做。比较确认后的画布预览与 PNG 像素，关闭旋转时回归旧渲染和旧文档。
 - 图形旋转验收覆盖三种轮廓、各角度和线型、边界点选、拖到图像各边、切换形状和撤销归零。比较画布与合成 PNG 并验证旧文档的 0° 默认值。
 - 快速保存覆盖旧配置、带空格和 Unicode 的自选目录、清空恢复默认、目录失效和配置无法载入。验证失败时各目标目录中文件的完整性和重名处理。

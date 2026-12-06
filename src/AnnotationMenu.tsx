@@ -87,6 +87,7 @@ export function AnnotationMenu({
   colorPickerBounds,
   onPick,
   onStyleChange,
+  onPaletteOrderChange,
   brush,
   redaction,
   error,
@@ -101,6 +102,7 @@ export function AnnotationMenu({
   colorPickerBounds?: ColorPickerBounds;
   onPick: (option: CaptureAnnotationOption) => void;
   onStyleChange?: Parameters<typeof AnnotationStyleControls>[0]["onChange"];
+  onPaletteOrderChange?: (order: number[]) => void;
   brush?: { shape: BrushShape; onChange: (shape: BrushShape) => void };
   redaction?: RedactionStyle & {
     onChange: (patch: Partial<RedactionStyle>) => void;
@@ -188,6 +190,8 @@ export function AnnotationMenu({
               menu={menu}
               nativeColorPicker={nativeColorPicker}
               colorPickerBounds={colorPickerBounds}
+              paletteOrder={preferences.paletteOrder}
+              onPaletteOrderChange={onPaletteOrderChange}
               color={
                 style?.color ??
                 (step

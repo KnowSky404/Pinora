@@ -14,6 +14,140 @@ const whiteboardButtons = (container: HTMLElement) =>
     ["白色白板", "透明白板"].includes(button.textContent ?? ""),
   );
 
+const swappedPalette = [1, 0, 2, 3, 4, 5, 6, 7];
+
+it.each([
+  {
+    flow: "confirm",
+    cancel: false,
+    initialOrder: undefined,
+    moves: ["ArrowRight"],
+    expectedOrder: swappedPalette,
+  },
+  {
+    flow: "cancel",
+    cancel: true,
+    initialOrder: undefined,
+    moves: ["ArrowRight"],
+    expectedOrder: swappedPalette,
+  },
+  {
+    flow: "return to stock",
+    cancel: false,
+    initialOrder: undefined,
+    moves: ["ArrowRight", "ArrowLeft"],
+    expectedOrder: undefined,
+  },
+  {
+    flow: "return to saved order",
+    cancel: false,
+    initialOrder: swappedPalette,
+    moves: ["ArrowLeft", "ArrowRight"],
+    expectedOrder: undefined,
+  },
+])(
+  "stages only changed palette orders without recoloring for $flow",
+  async ({ cancel, initialOrder, moves, expectedOrder }) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    HTMLImageElement.prototype.decode = () => Promise.resolve();
+    native.listen.mockResolvedValue(() => {});
+    const desktop = { x: 0, y: 0, width: 400, height: 200 };
+    native.invoke.mockReset().mockImplementation(async (command: string) => {
+      if (command === "selection_init")
+        return {
+          sessionId: 93,
+          desktop,
+          displays: [{ ...desktop, pngBase64: "live" }],
+          initialCursor: { x: 20, y: 24 },
+          initialRegion: { x: 20, y: 24, width: 100, height: 80 },
+          annotationPreferences: initialOrder
+            ? { ...DEFAULT_ANNOTATION_PREFERENCES, paletteOrder: initialOrder }
+            : undefined,
+        };
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(createElement(SelectionWindow)));
+      const trigger = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="标注颜色"]',
+      )!;
+      await act(async () => trigger.click());
+      const firstColor = () =>
+        container
+          .querySelector(".annotation-color-presets button")
+          ?.getAttribute("aria-label");
+      expect(firstColor()).toBe(initialOrder ? "橙色" : "红色");
+      const red = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="红色"]',
+      )!;
+      await act(async () => red.focus());
+      for (const key of moves) {
+        await act(async () =>
+          red.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key,
+              altKey: true,
+              bubbles: true,
+              cancelable: true,
+            }),
+          ),
+        );
+      }
+      expect(firstColor()).toBe(
+        expectedOrder || initialOrder ? "橙色" : "红色",
+      );
+      expect(trigger.getAttribute("aria-description")).toBe("红色");
+      expect(
+        native.invoke.mock.calls.some(
+          ([command]) =>
+            command === "save_annotation_preferences" ||
+            command === "selection_finish",
+        ),
+      ).toBe(false);
+      await act(async () =>
+        red.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+          }),
+        ),
+      );
+      expect(container.querySelector(".annotation-color-picker")).toBeNull();
+      expect(native.invoke).not.toHaveBeenCalledWith(
+        "selection_finish",
+        expect.anything(),
+      );
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>(
+            `button[aria-label="${cancel ? "取消" : "完成"}"]`,
+          )!
+          .click(),
+      );
+      expect(native.invoke).toHaveBeenCalledWith("selection_finish", {
+        sessionId: 93,
+        selection: cancel
+          ? null
+          : {
+              start: { x: 20, y: 24 },
+              end: { x: 120, y: 104 },
+              ...(expectedOrder && {
+                annotationUpdates: [{ paletteOrder: expectedOrder }],
+              }),
+            },
+        failed: false,
+      });
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
 it.each([
   ["白色白板", "whiteboard"],
   ["透明白板", "transparentWhiteboard"],
