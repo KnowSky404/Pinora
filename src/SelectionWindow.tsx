@@ -19,6 +19,11 @@ import {
   type Point,
 } from "./SelectionOverlay";
 import type { SelectionDisplay } from "./selectionMeasurement";
+import {
+  geometryPresetLayout,
+  upsertGeometryPreset,
+  type GeometryPreset,
+} from "./selectionGeometryPresets";
 
 interface SelectionInfo {
   sessionId: number;
@@ -47,6 +52,7 @@ export function SelectionWindow() {
   const clearToken = clear?.clearToken;
   const [dimmed, setDimmed] = useState(false);
   const [aspectPreset, setAspectPreset] = useState("");
+  const [presets, setPresets] = useState<GeometryPreset[]>([]);
   useEffect(() => {
     if (!info && clearToken) {
       // Effects run after React has removed the previous session's image elements.
@@ -120,6 +126,15 @@ export function SelectionWindow() {
       dimmed={dimmed}
       initialAspect={aspectPreset}
       onAspectChange={setAspectPreset}
+      presets={presets}
+      onSavePreset={(preset) =>
+        setPresets((entries) => upsertGeometryPreset(entries, preset))
+      }
+      onRemovePreset={(name) =>
+        setPresets((entries) =>
+          entries.filter((preset) => preset.name !== name),
+        )
+      }
     />
   ) : clear?.completing ? (
     <div className="selection-overlay selection-completing">
@@ -137,11 +152,17 @@ function SelectionSession({
   dimmed,
   initialAspect,
   onAspectChange,
+  presets,
+  onSavePreset,
+  onRemovePreset,
 }: {
   info: SelectionInfo;
   dimmed: boolean;
   initialAspect: string;
   onAspectChange: (value: string) => void;
+  presets: GeometryPreset[];
+  onSavePreset: (preset: GeometryPreset) => void;
+  onRemovePreset: (name: string) => void;
 }) {
   const [error, setError] = useState("");
   const [submission, setSubmission] = useState<CaptureAction | "complete">();
@@ -308,6 +329,15 @@ function SelectionSession({
   }, [info, pixelRatio]);
 
   const desktop = info.desktop;
+  const layout =
+    snapshotScales && !info.scrollOnly
+      ? geometryPresetLayout(
+          desktop,
+          info.displays,
+          !!info.physicalPixels,
+          snapshotScales,
+        )
+      : undefined;
   return (
     <>
       <div className="selection-background" ref={background} aria-hidden="true">
@@ -355,6 +385,16 @@ function SelectionSession({
         }
         getToolbarLayout={info.scrollOnly ? undefined : getToolbarLayout}
         snapshotScales={snapshotScales}
+        geometryPresets={
+          layout
+            ? {
+                entries: presets,
+                layout,
+                onSave: (name, area) => onSavePreset({ name, area, layout }),
+                onRemove: onRemovePreset,
+              }
+            : undefined
+        }
         initialAspect={initialAspect}
         onAspectChange={onAspectChange}
         toolbarLayoutReady={selectionReady}

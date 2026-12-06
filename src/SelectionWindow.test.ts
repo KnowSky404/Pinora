@@ -9,6 +9,146 @@ const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => native);
 vi.mock("@tauri-apps/api/event", () => native);
 
+it("keeps named geometry across capture sessions and rejects loading it on a changed layout", async () => {
+  Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
+    value: true,
+    configurable: true,
+  });
+  HTMLImageElement.prototype.decode = () => Promise.resolve();
+  const width = vi
+    .spyOn(HTMLImageElement.prototype, "naturalWidth", "get")
+    .mockReturnValue(40);
+  const height = vi
+    .spyOn(HTMLImageElement.prototype, "naturalHeight", "get")
+    .mockReturnValue(20);
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = true;
+      },
+    },
+    close: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = false;
+      },
+    },
+  });
+  let publish!: (event: { payload: number }) => void;
+  native.listen.mockImplementation(
+    async (_name: string, listener: typeof publish) => {
+      publish = listener;
+      return () => {};
+    },
+  );
+  let sessionId = 41;
+  let x = -20;
+  native.invoke.mockReset().mockImplementation((command: string) => {
+    const desktop = { x, y: -10, width: 20, height: 10 };
+    return Promise.resolve(
+      command === "selection_init"
+        ? {
+            sessionId,
+            desktop,
+            displays: [{ ...desktop, pngBase64: `image-${sessionId}` }],
+            initialCursor: { x, y: -10 },
+          }
+        : undefined,
+    );
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  async function open() {
+    const surface = container.querySelector('[aria-label="截图区域选择"]')!;
+    await act(async () =>
+      surface.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "d", bubbles: true }),
+      ),
+    );
+    return container.querySelector<HTMLDialogElement>("dialog[open]")!;
+  }
+  function button(dialog: HTMLDialogElement, label: string) {
+    return [...dialog.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent === label,
+    )!;
+  }
+  async function pick(dialog: HTMLDialogElement) {
+    const select = dialog.querySelector<HTMLSelectElement>(
+      ".selection-geometry-presets select",
+    )!;
+    await act(async () => {
+      select.value = "代码";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    return select;
+  }
+  try {
+    await act(async () => root.render(createElement(SelectionWindow)));
+    const first = await open();
+    const nameInput = first.querySelector<HTMLInputElement>(
+      'input[name="presetName"]',
+    )!;
+    await act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!;
+      setValue.call(nameInput, "代码");
+      nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+      first.querySelector<HTMLInputElement>('input[name="width"]')!.value =
+        "12";
+    });
+    await act(async () => button(first, "保存预设").click());
+    await act(async () => button(first, "取消").click());
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "selection_finish",
+      expect.anything(),
+    );
+
+    sessionId++;
+    await act(async () => publish({ payload: sessionId }));
+    const second = await open();
+    await pick(second);
+    await act(async () => button(second, "载入").click());
+    expect(
+      second.querySelector<HTMLInputElement>('input[name="x"]')?.value,
+    ).toBe("-20");
+    expect(
+      second.querySelector<HTMLInputElement>('input[name="width"]')?.value,
+    ).toBe("12");
+    await act(async () => button(second, "应用选区").click());
+    const surface = container.querySelector('[aria-label="截图区域选择"]')!;
+    await act(async () =>
+      surface.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      ),
+    );
+    expect(native.invoke).toHaveBeenCalledWith("selection_finish", {
+      sessionId,
+      selection: { start: { x: -20, y: -10 }, end: { x: -8, y: 0 } },
+      failed: false,
+    });
+
+    sessionId++;
+    x = -30;
+    await act(async () => publish({ payload: sessionId }));
+    const changed = await open();
+    const list = await pick(changed);
+    expect(list.selectedOptions[0]?.textContent).toContain("布局不同");
+    expect(button(changed, "载入").disabled).toBe(true);
+    expect(button(changed, "删除").disabled).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    width.mockRestore();
+    height.mockRestore();
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+  }
+});
+
 it("uses frozen source pixels for the magnifier and exact geometry inputs", async () => {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     value: true,
