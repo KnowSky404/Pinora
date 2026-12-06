@@ -16,6 +16,8 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::{image_window, lifecycle, CaptureState};
 
+pub(crate) const NO_CLIPBOARD_PIN: &str = "剪贴板中没有可贴图的位图、GIF、图片文件、色值或纯文本。";
+
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod clipboard_fallback;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -54,6 +56,12 @@ pub(crate) struct ClipboardImage {
     pub(crate) image: CapturedImage,
     pub(crate) source: ClipboardSource,
     pub(crate) file_generation: Option<NonZeroU64>,
+}
+
+pub(crate) enum ClipboardImageRead {
+    Image(ClipboardImage),
+    Restored,
+    Unsupported,
 }
 
 impl From<CapturedImage> for ClipboardImage {
@@ -139,68 +147,105 @@ pub fn pin_dropped_files(app: &AppHandle, paths: Vec<PathBuf>) {
     });
 }
 
+pub(crate) fn clipboard_input_generation() -> Option<NonZeroU64> {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        clipboard_fallback::input_generation()
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        None
+    }
+}
+
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub(crate) fn clipboard_image(
     app: &AppHandle,
     retained: u64,
     last_file_generation: Option<NonZeroU64>,
-) -> Result<ClipboardImage, String> {
-    use clipboard_fallback::ClipboardFallback;
+    mut restore_acquired: impl FnMut() -> Result<bool, String>,
+) -> Result<ClipboardImageRead, String> {
+    use clipboard_fallback::{ClipboardFallback, GifClipboardInput};
     use pinora_core::image_import::{gif_clipboard_input_limit, import_clipboard_gif};
-
-    const UNSUPPORTED: &str = "剪贴板中没有可贴图的位图、GIF、图片文件、色值或纯文本。";
 
     let encoded_gif = {
         let _guard = crate::output::lock_clipboard()?;
         clipboard_fallback::read_gif(gif_clipboard_input_limit(retained))
     };
-    if let Some(bytes) = encoded_gif {
-        if let Ok(imported) = import_clipboard_gif(bytes, retained) {
-            return Ok(ClipboardImage::from_import(imported, None));
+    let failed_gif = match encoded_gif {
+        Ok(GifClipboardInput::Missing) => false,
+        Ok(GifClipboardInput::Encoded(bytes)) => {
+            if restore_acquired()? {
+                return Ok(ClipboardImageRead::Restored);
+            }
+            if let Ok(imported) = import_clipboard_gif(bytes, retained) {
+                return Ok(ClipboardImageRead::Image(ClipboardImage::from_import(
+                    imported, None,
+                )));
+            }
+            true
         }
-    }
+        Ok(GifClipboardInput::OverBudget) => {
+            if restore_acquired()? {
+                return Ok(ClipboardImageRead::Restored);
+            }
+            true
+        }
+        Err(_) => true,
+    };
 
     enum Input {
         Bitmap(arboard::ImageData<'static>),
-        Fallback(Option<ClipboardFallback>),
+        Fallback(ClipboardFallback),
     }
     let input = {
+        use arboard::Error::{ContentNotAvailable, ConversionFailure};
+
         let _guard = crate::output::lock_clipboard()?;
         let mut clipboard = arboard::Clipboard::new().map_err(|_| "无法读取系统剪贴板。")?;
-        let unavailable = |error: &arboard::Error| {
-            matches!(
-                error,
-                arboard::Error::ContentNotAvailable | arboard::Error::ConversionFailure
-            )
-        };
         match clipboard.get_image() {
             Ok(image) => Input::Bitmap(image),
-            Err(error) if unavailable(&error) => Input::Fallback(clipboard_fallback::read()?),
+            Err(error @ (ContentNotAvailable | ConversionFailure)) => {
+                match clipboard_fallback::read()? {
+                    Some(fallback) => Input::Fallback(fallback),
+                    None if !failed_gif && matches!(error, ContentNotAvailable) => {
+                        return Ok(ClipboardImageRead::Unsupported);
+                    }
+                    None => return Err(NO_CLIPBOARD_PIN.into()),
+                }
+            }
             Err(_) => return Err("无法读取系统剪贴板，请重试。".into()),
         }
     };
     match input {
-        Input::Bitmap(image) => bitmap(
-            &image.bytes,
-            image
-                .width
-                .try_into()
-                .map_err(|_| "无效的剪贴板图片尺寸。")?,
-            image
-                .height
-                .try_into()
-                .map_err(|_| "无效的剪贴板图片尺寸。")?,
-            retained,
-        )
-        .map(ClipboardImage::from),
-        Input::Fallback(Some(ClipboardFallback::File { path, generation })) => {
+        Input::Bitmap(image) => {
+            let width = u32::try_from(image.width).map_err(|_| "无效的剪贴板图片尺寸。")?;
+            let height = u32::try_from(image.height).map_err(|_| "无效的剪贴板图片尺寸。")?;
+            pinora_core::capture::validate_image_size(width, height)?;
+            if image.bytes.len() as u64 != u64::from(width) * u64::from(height) * 4 {
+                return Err("Image data does not match its dimensions".into());
+            }
+            if restore_acquired()? {
+                return Ok(ClipboardImageRead::Restored);
+            }
+            bitmap(&image.bytes, width, height, retained).map(ClipboardImage::from)
+        }
+        Input::Fallback(ClipboardFallback::File { path, generation }) => {
+            if clipboard_local_path(&path) && restore_acquired()? {
+                return Ok(ClipboardImageRead::Restored);
+            }
             clipboard_file_path(&path, retained, generation, last_file_generation, || {
                 crate::settings::paste_file_paths_as_text(app)
             })
         }
-        Input::Fallback(Some(ClipboardFallback::Text(text))) => clipboard_text(text, retained),
-        Input::Fallback(None) => Err(UNSUPPORTED.into()),
+        Input::Fallback(ClipboardFallback::Text(text)) => {
+            if !text.trim().is_empty() && restore_acquired()? {
+                return Ok(ClipboardImageRead::Restored);
+            }
+            clipboard_text(text, retained)
+        }
     }
+    .map(ClipboardImageRead::Image)
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -314,7 +359,8 @@ pub(crate) fn clipboard_image(
     app: &AppHandle,
     retained: u64,
     _: Option<NonZeroU64>,
-) -> Result<ClipboardImage, String> {
+    mut restore_acquired: impl FnMut() -> Result<bool, String>,
+) -> Result<ClipboardImageRead, String> {
     use tauri_plugin_clipboard_manager::ClipboardExt;
 
     let image = {
@@ -323,7 +369,12 @@ pub(crate) fn clipboard_image(
             .read_image()
             .map_err(|error| format!("剪贴板中没有可读取的图片：{error}"))?
     };
-    bitmap(image.rgba(), image.width(), image.height(), retained).map(ClipboardImage::from)
+    if restore_acquired()? {
+        return Ok(ClipboardImageRead::Restored);
+    }
+    bitmap(image.rgba(), image.width(), image.height(), retained)
+        .map(ClipboardImage::from)
+        .map(ClipboardImageRead::Image)
 }
 
 fn bitmap(bytes: &[u8], width: u32, height: u32, retained: u64) -> Result<CapturedImage, String> {
@@ -357,6 +408,16 @@ mod tests {
         assert!(matches!(clipboard.source, ClipboardSource::Image));
         assert_eq!(clipboard.source.retained_source_bytes(), 0);
         assert_eq!(clipboard.file_generation, None);
+    }
+
+    #[test]
+    fn advertised_blank_text_keeps_its_own_error() {
+        for text in ["", " \t\r\n\u{2003}"] {
+            assert_eq!(
+                clipboard_text(text.to_owned(), 0).err().as_deref(),
+                Some("剪贴板中没有可贴图的文字。"),
+            );
+        }
     }
 
     #[test]

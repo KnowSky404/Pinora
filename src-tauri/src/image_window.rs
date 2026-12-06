@@ -268,6 +268,7 @@ pub struct ImageWindows {
     documents: Mutex<HashMap<String, EditingImage>>,
     next: AtomicU64,
     clipboard_file_generation: AtomicU64,
+    clipboard_paste_generation: AtomicU64,
     editor_generation: AtomicU64,
     editor_pending: AtomicU64,
     editor_view_bytes: AtomicU64,
@@ -2237,21 +2238,26 @@ mod tests {
     }
 
     #[test]
-    fn clipboard_only_remembers_successful_stamped_file_pins() {
+    fn clipboard_remembers_only_successful_pastes_and_keeps_the_file_stamp_separate() {
         let windows = ImageWindows::default();
-        let generation = &windows.clipboard_file_generation;
-        assert_eq!(generation.load(Ordering::Relaxed), 0);
-        complete_clipboard_pin(generation, NonZeroU64::new(7), Err("pin failed".into()))
+        let stamps = || {
+            (
+                windows.clipboard_file_generation.load(Ordering::Relaxed),
+                windows.clipboard_paste_generation.load(Ordering::Relaxed),
+            )
+        };
+        let file = NonZeroU64::new(7);
+        let paste = NonZeroU64::new(8);
+        assert_eq!(stamps(), (0, 0));
+        complete_clipboard_pin(&windows, file, paste, Err("pin failed".into())).unwrap_err();
+        assert_eq!(stamps(), (0, 0));
+        complete_clipboard_pin(&windows, file, paste, Ok(())).unwrap();
+        assert_eq!(stamps(), (7, 8));
+        complete_clipboard_pin(&windows, NonZeroU64::new(9), None, Err("pin failed".into()))
             .unwrap_err();
-        assert_eq!(generation.load(Ordering::Relaxed), 0);
-        complete_clipboard_pin(generation, NonZeroU64::new(7), Ok(())).unwrap();
-        assert_eq!(generation.load(Ordering::Relaxed), 7);
-        complete_clipboard_pin(generation, None, Ok(())).unwrap();
-        complete_clipboard_pin(generation, NonZeroU64::new(9), Err("pin failed".into()))
-            .unwrap_err();
-        assert_eq!(generation.load(Ordering::Relaxed), 7);
-        complete_clipboard_pin(generation, NonZeroU64::new(9), Ok(())).unwrap();
-        assert_eq!(generation.load(Ordering::Relaxed), 9);
+        assert_eq!(stamps(), (7, 8));
+        complete_clipboard_pin(&windows, None, None, Ok(())).unwrap();
+        assert_eq!(stamps(), (7, 0));
     }
 
     #[test]
@@ -3964,18 +3970,29 @@ pub async fn image_zoom(
 }
 
 fn complete_clipboard_pin(
-    generation: &AtomicU64,
+    windows: &ImageWindows,
     file_generation: Option<NonZeroU64>,
+    paste_generation: Option<NonZeroU64>,
     pin_result: Result<(), String>,
 ) -> Result<(), String> {
     pin_result?;
     if let Some(file_generation) = file_generation {
-        generation.store(file_generation.get(), Ordering::Relaxed);
+        windows
+            .clipboard_file_generation
+            .store(file_generation.get(), Ordering::Relaxed);
     }
+    windows.clipboard_paste_generation.store(
+        paste_generation.map_or(0, NonZeroU64::get),
+        Ordering::Relaxed,
+    );
     Ok(())
 }
 
 fn clipboard_pin(app: &AppHandle, from_shortcut: bool) -> Result<(), String> {
+    use crate::image_import::{
+        clipboard_image, clipboard_input_generation, ClipboardImageRead, NO_CLIPBOARD_PIN,
+    };
+
     let state = app.state::<CaptureState>();
     let _guard = state
         .gate
@@ -3995,12 +4012,41 @@ fn clipboard_pin(app: &AppHandle, from_shortcut: bool) -> Result<(), String> {
         }
     }
     let windows = app.state::<ImageWindows>();
-    let generation = &windows.clipboard_file_generation;
-    let last_file_generation = NonZeroU64::new(generation.load(Ordering::Relaxed));
-    let clipboard =
-        crate::image_import::clipboard_image(app, retained_bytes(app)?, last_file_generation)?;
+    let last_file_generation =
+        NonZeroU64::new(windows.clipboard_file_generation.load(Ordering::Relaxed));
+    let retained = retained_bytes(app)?;
+    let before = clipboard_input_generation();
+    let restore_acquired = || {
+        let Some(generation) = before.filter(|_| from_shortcut) else {
+            return Ok(false);
+        };
+        if windows.clipboard_paste_generation.load(Ordering::Relaxed) != generation.get()
+            || clipboard_input_generation() != Some(generation)
+        {
+            return Ok(false);
+        }
+        // Sample after the platform read, since it may have rendered delayed content.
+        Ok(restore_recently_closed_pin_with_capture_gate(app)? != 0)
+    };
+    let clipboard = match clipboard_image(app, retained, last_file_generation, restore_acquired)? {
+        ClipboardImageRead::Image(clipboard) => clipboard,
+        ClipboardImageRead::Restored => return Ok(()),
+        ClipboardImageRead::Unsupported => {
+            if from_shortcut {
+                if clipboard_input_generation() != before {
+                    return Err("剪贴板刚刚变化，请重试。".into());
+                }
+                if restore_recently_closed_pin_with_capture_gate(app)? != 0 {
+                    return Ok(());
+                }
+            }
+            return Err(NO_CLIPBOARD_PIN.into());
+        }
+    };
+    let after = clipboard_input_generation();
+    let generation = before.filter(|&before| after == Some(before));
     let pin_result = pin(app, Arc::new(clipboard.image), None, None, clipboard.source);
-    complete_clipboard_pin(generation, clipboard.file_generation, pin_result)
+    complete_clipboard_pin(&windows, clipboard.file_generation, generation, pin_result)
 }
 
 #[tauri::command]
@@ -4640,6 +4686,10 @@ pub(crate) fn restore_recently_closed_pin(app: &AppHandle) -> Result<usize, Stri
         .try_lock()
         .map_err(|_| "截图或输出正在进行，请稍后重试。")?;
     capture.check_editor_scroll_idle()?;
+    restore_recently_closed_pin_with_capture_gate(app)
+}
+
+fn restore_recently_closed_pin_with_capture_gate(app: &AppHandle) -> Result<usize, String> {
     if crate::lifecycle::is_quitting(app) {
         return Err("Pinora 正在退出。".into());
     }

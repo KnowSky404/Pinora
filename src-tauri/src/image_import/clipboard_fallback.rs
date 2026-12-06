@@ -6,11 +6,36 @@ use super::text_pin::MAX_TEXT_UNITS;
 #[cfg_attr(target_os = "macos", path = "clipboard_fallback/macos_gif.rs")]
 mod gif;
 
-pub(super) fn read_gif(limit: usize) -> Option<Vec<u8>> {
-    if limit < 13 {
-        return None;
-    }
+pub(super) enum GifClipboardInput {
+    Missing,
+    Encoded(Vec<u8>),
+    /// The format exceeded the copy budget. A sub-header macOS budget checks only the declared type.
+    OverBudget,
+}
+
+pub(super) fn read_gif(limit: usize) -> Result<GifClipboardInput, &'static str> {
     gif::read_gif(limit)
+}
+
+#[cfg(target_os = "windows")]
+pub(super) fn input_generation() -> Option<NonZeroU64> {
+    use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
+
+    // SAFETY: this Win32 query takes no pointers and returns zero when unavailable.
+    NonZeroU64::new(u64::from(unsafe { GetClipboardSequenceNumber() }))
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn input_generation() -> Option<NonZeroU64> {
+    use objc2::rc::autoreleasepool;
+    use objc2_app_kit::NSPasteboard;
+
+    autoreleasepool(|_| positive_generation(NSPasteboard::generalPasteboard().changeCount()))
+}
+
+#[cfg(target_os = "macos")]
+fn positive_generation(generation: isize) -> Option<NonZeroU64> {
+    u64::try_from(generation).ok().and_then(NonZeroU64::new)
 }
 
 pub(super) enum ClipboardFallback {
@@ -22,6 +47,7 @@ pub(super) enum ClipboardFallback {
 }
 
 const READ_FAILED: &str = "无法读取系统剪贴板，请重试。";
+const GIF_REJECTED: &str = "剪贴板 GIF 无效或超出导入限制。";
 const ONE_FILE: &str = "每次可从剪贴板导入一个图片文件。";
 const TEXT_TOO_LONG: &str = "剪贴板文本过长，最多支持 4096 个 UTF-16 代码单元。";
 const INVALID_TEXT: &str = "剪贴板中的文本编码无效。";
@@ -62,10 +88,7 @@ pub(super) fn read() -> Result<Option<ClipboardFallback>, String> {
     use scopeguard::guard;
     use windows::Win32::{
         Foundation::HGLOBAL,
-        System::{
-            DataExchange::GetClipboardSequenceNumber,
-            Memory::{GlobalLock, GlobalSize, GlobalUnlock},
-        },
+        System::Memory::{GlobalLock, GlobalSize, GlobalUnlock},
         UI::Shell::{DragQueryFileW, DROPFILES, HDROP},
     };
 
@@ -104,7 +127,7 @@ pub(super) fn read() -> Result<Option<ClipboardFallback>, String> {
             }
             let path = OsString::from_wide(&path[..length]).into();
             // Read the sequence while the clipboard is still open, after any delayed rendering.
-            let generation = NonZeroU64::new(u64::from(unsafe { GetClipboardSequenceNumber() }));
+            let generation = input_generation();
             return Ok(Some(ClipboardFallback::File { path, generation }));
         }
     }
@@ -198,18 +221,20 @@ pub(super) fn read() -> Result<Option<ClipboardFallback>, String> {
             }
             let path = PathBuf::from(String::from_utf16(&units).map_err(|_| INVALID_FILE_PATH)?);
             check_generation()?;
-            let generation = u64::try_from(generation).ok().and_then(NonZeroU64::new);
+            let generation = positive_generation(generation);
             return Ok(Some(ClipboardFallback::File { path, generation }));
         }
         // The board-level string API can concatenate items and resolve every provider.
-        let text = items
+        let text_item = items
             .iter()
-            .find(|item| item.types().containsObject(text_type))
-            .and_then(|item| item.stringForType(text_type));
-        check_generation()?;
-        let Some(text) = text else {
+            .find(|item| item.types().containsObject(text_type));
+        let Some(item) = text_item else {
+            check_generation()?;
             return Ok(None);
         };
+        let text = item.stringForType(text_type);
+        check_generation()?;
+        let text = text.ok_or(READ_FAILED)?;
         // AppKit can allocate an NSString internally. Bound its UTF-16 length
         // before copying any code units into Rust.
         let length = text.length();
@@ -226,6 +251,14 @@ pub(super) fn read() -> Result<Option<ClipboardFallback>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn pasteboard_generation_only_accepts_positive_counts() {
+        assert_eq!(positive_generation(-1), None);
+        assert_eq!(positive_generation(0), None);
+        assert_eq!(positive_generation(42), NonZeroU64::new(42));
+    }
 
     #[test]
     fn bounded_clipboard_utf16_decodes_exactly_and_rejects_malformed_text() {
