@@ -152,6 +152,7 @@ export const AnnotationEditor = forwardRef<
     preferences?: AnnotationPreferences;
     onPreferencesChange?: (update: AnnotationPreferencePatch) => void;
     onRequestOpen?: () => Promise<void>;
+    fillViewport?: boolean;
     pointFromClient?: (
       point: ImagePoint,
       rect: DOMRect,
@@ -175,6 +176,7 @@ export const AnnotationEditor = forwardRef<
     preferences: initialPreferences = DEFAULT_ANNOTATION_PREFERENCES,
     onPreferencesChange,
     onRequestOpen,
+    fillViewport = false,
     pointFromClient = imagePoint,
     open,
     busy,
@@ -1347,7 +1349,7 @@ export const AnnotationEditor = forwardRef<
         <svg
           className="annotation-overlay"
           viewBox={`0 0 ${image.width} ${image.height}`}
-          preserveAspectRatio="xMidYMid meet"
+          preserveAspectRatio={fillViewport ? "none" : "xMidYMid meet"}
           aria-label="标注编辑层"
           style={{
             position: "absolute",

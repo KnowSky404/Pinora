@@ -66,7 +66,10 @@ body:has(.image-window) {
   display: block;
   position: absolute;
 }
-.pin-thumbnail-source[data-visible-part]
+:is(
+    .pin-thumbnail-source[data-visible-part],
+    [data-cropped-pin] .pin-thumbnail-source
+  )
   > .image-content
   > :is(img, .annotation-canvas) {
   object-fit: fill;
@@ -487,6 +490,12 @@ button.pin-thumbnail-restore:focus-visible {
   padding: 2px 6px;
   border-radius: 6px;
   scroll-margin: 4px;
+}
+.pin-thumbnail-crop-confirmation > p {
+  margin: 0;
+}
+.pin-thumbnail-crop-confirmation button[aria-disabled="true"] {
+  opacity: 0.55;
 }
 .pin-crop-actions > button:focus-visible,
 .pin-color-actions :is(button, select):focus-visible {
