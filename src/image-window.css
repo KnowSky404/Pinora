@@ -675,6 +675,18 @@ button.pin-thumbnail-restore:focus-visible {
   color: #9a2828;
   overflow-wrap: anywhere;
 }
+.pin-color-card-readouts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+.pin-color-card-readouts input {
+  width: auto;
+  background: var(--toolbar-hover);
+  cursor: text;
+}
 .image-options[data-orientation="vertical"] .pin-color-card-controls {
   align-items: stretch;
   flex-direction: column;
@@ -682,6 +694,11 @@ button.pin-thumbnail-restore:focus-visible {
 }
 .image-options[data-orientation="vertical"] .pin-color-card-controls > label {
   flex-wrap: wrap;
+}
+.image-options[data-orientation="vertical"] .pin-color-card-readouts,
+.image-options[data-orientation="vertical"] .pin-color-card-readouts > label {
+  align-items: stretch;
+  flex-direction: column;
 }
 .image-options[data-orientation="vertical"] .annotation-controls .icon-tooltip {
   top: 50%;

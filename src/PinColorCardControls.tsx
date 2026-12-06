@@ -1,4 +1,11 @@
 import { useId, useRef, useState } from "react";
+import {
+  colorCardHex,
+  colorCardReadouts,
+  type ColorCardRgb,
+} from "./colorCard";
+
+const readoutFormats = ["rgb", "hsv", "hsi"] as const;
 
 function normalizeHexColor(text: string) {
   const hex = text.trim().replace(/^#/, "");
@@ -14,25 +21,26 @@ type ColorDraft = {
 };
 
 export function PinColorCardControls({
-  color,
+  rgb,
   disabled,
   onApply,
   error,
 }: {
-  color: string;
+  rgb: ColorCardRgb;
   disabled: boolean;
   onApply: (color: string) => void;
   error?: string;
 }) {
+  const color = colorCardHex(rgb);
   const [draft, setDraft] = useState<ColorDraft | null>(null);
   if (draft && draft.source !== color) setDraft(null);
   const input = useRef<HTMLInputElement>(null);
   const errorId = useId();
   const text = draft?.text ?? color;
   const next = normalizeHexColor(text);
-  const canonical = color.toUpperCase();
   const dirty = text !== color;
   const message = draft?.invalid ? "请输入 3 位或 6 位十六进制颜色。" : error;
+  const readouts = colorCardReadouts(rgb);
   const reset = () => {
     setDraft(null);
     input.current?.focus({ preventScroll: true });
@@ -53,7 +61,7 @@ export function PinColorCardControls({
           setDraft({ source: color, text, invalid: true });
           return;
         }
-        if (next !== canonical) onApply(next);
+        if (next !== color) onApply(next);
       }}
       onKeyDown={(event) => {
         if (event.key !== "Enter" && event.key !== "Escape") return;
@@ -93,7 +101,7 @@ export function PinColorCardControls({
         type="submit"
         className="primary"
         aria-label="应用色卡颜色"
-        disabled={disabled || !dirty || next === canonical}
+        disabled={disabled || !dirty || next === color}
       >
         应用
       </button>
@@ -112,6 +120,32 @@ export function PinColorCardControls({
           {message}
         </span>
       )}
+      <div
+        className="pin-color-card-readouts"
+        role="group"
+        aria-label="色卡颜色读数"
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.preventDefault();
+        }}
+      >
+        {readoutFormats.map((format) => {
+          const caption = format.toUpperCase();
+          const value = readouts[format];
+          return (
+            <label key={format}>
+              <span aria-hidden="true">{caption}</span>
+              <input
+                type="text"
+                readOnly
+                aria-label={`色卡 ${caption}`}
+                title={value}
+                size={value.length + 1}
+                value={value}
+              />
+            </label>
+          );
+        })}
+      </div>
     </form>
   );
 }

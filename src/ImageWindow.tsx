@@ -45,6 +45,7 @@ import { AnnotationEditor, type AnnotationHandle } from "./AnnotationEditor";
 import { PinColorCardControls } from "./PinColorCardControls";
 import { PinColorMagnifier } from "./PinColorMagnifier";
 import type { ColorFormat } from "./SelectionMagnifier";
+import { colorCardHex, type ColorCardRgb } from "./colorCard";
 import { saveTimestamp } from "./output";
 import { UploadResultDetails, type UploadResult } from "./UploadResultWindow";
 import { revealToolbarControl, scrollToolbarStrip } from "./scrollToolbarStrip";
@@ -72,7 +73,6 @@ type ImageCapture = Capture & {
 
 type ImageOrientation = { quarterTurns: 0 | 1 | 2 | 3; mirrored: boolean };
 type ImageColorFilters = { grayscale: boolean; inverted: boolean };
-type ColorCardRgb = [number, number, number];
 type ImageSourceVersion = Pick<ImageCapture, "imageId" | "pngBase64">;
 type PinTransform =
   | "rotateClockwise"
@@ -120,13 +120,6 @@ function sameImageSource(
     left.imageId === right.imageId &&
     left.pngBase64 === right.pngBase64
   );
-}
-
-function colorCardHex(rgb: ColorCardRgb) {
-  return `#${rgb
-    .map((value) => value.toString(16).padStart(2, "0"))
-    .join("")
-    .toUpperCase()}`;
 }
 
 function isImageGestureTarget(target: EventTarget) {
@@ -2816,7 +2809,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
                 </form>
                 {image?.colorCard && (
                   <PinColorCardControls
-                    color={colorCardHex(image.colorCard)}
+                    rgb={image.colorCard}
                     disabled={busy || !imageId || preparing}
                     onApply={recolorPin}
                     error={colorCardError}
