@@ -543,7 +543,7 @@ export function SelectionOverlay({
     index: number;
   } | null>(null);
   const [queryInFlight, setQueryInFlight] = useState(false);
-  const queryGeneration = useRef(0);
+  const queryScope = useRef({ stale: false });
   const lastQuery = useRef(-Infinity);
   const cancelled = useRef(false);
   const pressedCandidate = useRef<DesktopRect | undefined>(undefined);
@@ -806,10 +806,12 @@ export function SelectionOverlay({
   // A new target or selection mode invalidates the query. Motion within the
   // same window can still use an in-flight result that covers the latest point.
   useEffect(() => {
+    const scope = { stale: false };
+    queryScope.current = scope;
     return () => {
-      queryGeneration.current++;
+      scope.stale = true;
     };
-  }, [canDetectElements, currentWindow, detectElements, displays]);
+  }, [canDetectElements, currentWindow, detectElements, displays, windowAt]);
 
   useEffect(() => {
     if (
@@ -822,12 +824,12 @@ export function SelectionOverlay({
         elements.point.y === state.cursor.y)
     )
       return;
-    const generation = queryGeneration.current;
+    const scope = queryScope.current;
     const detector = detectElements;
     async function query() {
       const point = current.current.cursor;
       if (
-        generation !== queryGeneration.current ||
+        scope.stale ||
         cancelled.current ||
         current.current.anchor ||
         windowAt(point) !== currentWindow
@@ -839,7 +841,7 @@ export function SelectionOverlay({
         const rectangles = await detector(point).catch(() => []);
         const latest = current.current.cursor;
         if (
-          generation !== queryGeneration.current ||
+          scope.stale ||
           cancelled.current ||
           current.current.anchor ||
           windowAt(latest) !== currentWindow
@@ -853,6 +855,7 @@ export function SelectionOverlay({
           (!validRectangles[0] || !contains(validRectangles[0], latest))
         )
           return;
+        const updated = performance.now();
         setElements((previous) => {
           const selected =
             previous?.window === currentWindow &&
@@ -866,7 +869,7 @@ export function SelectionOverlay({
             : -1;
           return {
             point,
-            updated: performance.now(),
+            updated,
             window: currentWindow,
             rectangles: validRectangles,
             index: Math.max(0, index),
