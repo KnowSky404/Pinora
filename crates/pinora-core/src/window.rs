@@ -343,7 +343,9 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
     let vertical_size = [thickness.min(work[2]), length.min(work[3])];
     let right = work[0] + work[2];
     let bottom = work[1] + work[3];
-    let panel_width = length.min(work[2]);
+    let horizontal_panel_width = (736.0 * units_per_point).round().min(work[2]);
+    let side_panel_width = length.min(work[2]);
+    let side_panel_height = (480.0 * units_per_point).round().min(work[3]);
     let panel_height = (136.0 * units_per_point).round().min(work[3]);
     // A compact panel reserves a control row, status text, and a recovery button.
     let min_panel_height = (96.0 * units_per_point).round();
@@ -370,13 +372,13 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
         (
             Side::Right,
             right - x - width - gap - vertical_size[0],
-            panel_width,
+            side_panel_width,
             min_panel_width,
         ),
         (
             Side::Left,
             x - work[0] - gap - vertical_size[0],
-            panel_width,
+            side_panel_width,
             min_panel_width,
         ),
     ];
@@ -451,8 +453,11 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
     } else {
         after_space
     };
-    let panel_width = panel_width.min(if vertical { available } else { work[2] });
-    let panel_height = panel_height.min(if vertical { work[3] } else { available });
+    let [panel_width, panel_height] = if vertical {
+        [side_panel_width.min(available), side_panel_height]
+    } else {
+        [horizontal_panel_width, panel_height.min(available)]
+    };
     // Parameters may overlap the image; the primary controls stay beside it.
     let panel_x = if vertical {
         if bar_x + bar_width + panel_width <= right && !before {
@@ -463,7 +468,7 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
             bar_x + bar_width
         }
     } else {
-        bar_x
+        bar_x + bar_width - panel_width
     }
     .clamp(work[0], right - panel_width);
     let panel_y = if vertical {
@@ -1274,8 +1279,8 @@ mod tests {
             1.0,
         );
         assert!(!compact_horizontal.vertical);
-        assert_eq!(compact_horizontal.panel[0], compact_horizontal.toolbar[0]);
-        assert_eq!(compact_horizontal.panel[2], compact_horizontal.toolbar[2]);
+        assert_eq!(compact_horizontal.panel[0], 0.0);
+        assert_eq!(compact_horizontal.panel[2], 736.0);
         assert_eq!(compact_horizontal.panel[3], 102.0);
     }
 

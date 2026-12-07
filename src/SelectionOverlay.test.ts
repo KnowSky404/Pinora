@@ -555,9 +555,37 @@ it("never reuses a cached control across a different foreground window", async (
   expect(detect).toHaveBeenCalledTimes(2);
 });
 
-it("serializes hover queries and discards old positions while eventually querying the latest cursor", async () => {
+it("shows a delayed control while the pointer is still moving inside it", async () => {
   let resolve!: (rectangles: DesktopRect[]) => void;
-  const next = { x: -5, y: 0, width: 3, height: 4 };
+  const detect = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise<DesktopRect[]>((done) => {
+          resolve = done;
+        }),
+    )
+    .mockResolvedValue(elementRectangles);
+  await mountElements(detect);
+  await advanceQuery(0);
+  for (const x of [40, 60, 40, 60]) {
+    await pointer("pointermove", x, 10);
+    await flushPointerFrame();
+    await advanceQuery(20);
+  }
+  expect(detect).toHaveBeenCalledTimes(1);
+  await act(async () => resolve(elementRectangles));
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "4 × 3 pt；层级 1/3",
+  );
+  await advanceQuery(160);
+  expect(detect).toHaveBeenCalledTimes(2);
+  expect(detect).toHaveBeenLastCalledWith({ x: -4, y: 1 });
+});
+
+it("serializes hover queries and discards results that miss the latest cursor", async () => {
+  let resolve!: (rectangles: DesktopRect[]) => void;
+  const next = { x: -3, y: 0, width: 1, height: 4 };
   const detect = vi
     .fn()
     .mockImplementationOnce(
@@ -569,7 +597,7 @@ it("serializes hover queries and discards old positions while eventually queryin
     .mockResolvedValue([next, props.desktop]);
   await mountElements(detect);
   await advanceQuery();
-  await pointer("pointermove", 60, 10);
+  await pointer("pointermove", 70, 10);
   await flushPointerFrame();
   await advanceQuery(240);
   expect(detect).toHaveBeenCalledTimes(1);
@@ -578,9 +606,9 @@ it("serializes hover queries and discards old positions while eventually queryin
     "20 × 10",
   );
   await advanceQuery();
-  expect(detect).toHaveBeenLastCalledWith({ x: -4, y: 1 });
+  expect(detect).toHaveBeenLastCalledWith({ x: -3, y: 1 });
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
-    "3 × 4 pt；层级 1/2",
+    "1 × 4 pt；层级 1/2",
   );
 });
 

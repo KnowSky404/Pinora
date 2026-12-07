@@ -546,6 +546,9 @@ it("creates and exports a reverse arrow without swapping the stored drag endpoin
 it("commits only clicked polyline vertices, supports cancellation, and flushes pending geometry for output", async () => {
   await render();
   await act(async () => button("折线").click());
+  expect(button("标注使用提示").getAttribute("aria-description")).toBe(
+    "点击添加折点，按 Enter 或右键完成",
+  );
   const click = async (x: number, y: number) => {
     await pointer("pointerdown", x, y);
     await pointer("pointerup", x, y);
