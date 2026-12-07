@@ -21,7 +21,6 @@ import {
   type CaptureAnnotationOption,
 } from "./captureActions";
 import { IconButton } from "./IconButton";
-import { revealToolbarControl, scrollToolbarStrip } from "./scrollToolbarStrip";
 
 type Menu = AnnotationPreferences["defaultMenu"];
 type Category = (typeof annotationMenuOrder)[number];
@@ -137,6 +136,12 @@ export function AnnotationMenu({
   const widthPreference = shape !== "eraser" && shape !== "highlighter";
   const redactionDisabled = disabled || !redaction;
   const { maskShape, blockSize } = redaction ?? DEFAULT_REDACTION_STYLE;
+  const usageTip =
+    menu === "shape" && shape === "polyline"
+      ? "点击添加折点，按 Enter 或右键完成"
+      : brush
+        ? "矩形和椭圆笔刷可按住 Shift 拖出正方形或圆形"
+        : undefined;
   const fontStyle =
     style?.fontStyle ??
     (step ? (preferences.stepFontStyle ?? "normal") : preferences.fontStyle);
@@ -157,11 +162,7 @@ export function AnnotationMenu({
       onWheel={(event) => event.stopPropagation()}
     >
       {(menu !== "none" || selectedNumber) && (
-        <div
-          className="annotation-strip"
-          onWheel={scrollToolbarStrip}
-          onFocus={revealToolbarControl}
-        >
+        <div className="annotation-strip annotation-menu-strip">
           {menu !== "none" && (
             <div
               className="annotation-tools"
@@ -344,7 +345,7 @@ export function AnnotationMenu({
               }
             >
               {brush && (
-                <label title="矩形和椭圆笔刷可按住 Shift 拖出正方形或圆形">
+                <label title="笔刷形状">
                   <select
                     aria-label="笔刷形状"
                     disabled={disabled}
@@ -411,8 +412,15 @@ export function AnnotationMenu({
               )}
             </AnnotationStyleControls>
           )}
-          {menu === "shape" && shape === "polyline" && (
-            <span>点击添加折点，按 Enter 或右键完成</span>
+          {usageTip && (
+            <div className="annotation-tools annotation-help">
+              <IconButton
+                label="标注使用提示"
+                glyph="ⓘ"
+                title={usageTip}
+                aria-description={usageTip}
+              />
+            </div>
           )}
         </div>
       )}

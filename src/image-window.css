@@ -586,6 +586,32 @@ button.pin-thumbnail-restore:focus-visible {
 .annotation-strip {
   padding: 4px;
 }
+.annotation-menu-strip {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  overflow: hidden auto;
+  touch-action: pan-y;
+}
+.annotation-menu-strip :is(.annotation-tools, .annotation-settings) {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.annotation-menu-strip .annotation-settings > :is(label, button) {
+  max-width: 100%;
+}
+.annotation-menu-strip .annotation-help .icon-tooltip {
+  max-width: min(100%, 18rem);
+  width: max-content;
+  white-space: normal;
+}
+.image-options[data-placement="below"] .annotation-menu-strip .icon-tooltip {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+.image-options[data-placement="above"] .annotation-menu-strip .icon-tooltip {
+  top: calc(100% + 4px);
+}
 .text-tools-strip > button,
 .pin-settings > .pin-transform,
 .pin-precise-zoom > button {
@@ -670,16 +696,11 @@ button.pin-thumbnail-restore:focus-visible {
   align-self: flex-end;
 }
 .image-options[data-orientation="vertical"]
-  :is(
-    .annotation-strip,
-    .annotation-tools,
-    .annotation-settings,
-    .pin-settings
-  ) {
+  :is(.text-tools-strip, .pin-settings) {
   flex-direction: column;
 }
 .image-options[data-orientation="vertical"]
-  :is(.annotation-strip, .pin-settings) {
+  :is(.text-tools-strip, .pin-settings) {
   overflow: hidden auto;
   touch-action: pan-y;
 }
@@ -956,10 +977,6 @@ button.annotation-color-preset[data-drop-target="true"] {
 }
 .annotation-step-series label > input {
   width: 54px;
-}
-.image-options[data-orientation="vertical"] label.annotation-step-number {
-  flex-direction: column;
-  align-items: stretch;
 }
 .annotation-step-series > button {
   min-height: 26px;

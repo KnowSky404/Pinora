@@ -257,6 +257,7 @@ function fallbackToolbarLayout(
   const above = !below && roomAbove >= totalHeight + gap;
   const inset = adjusting && !below && !above ? resizeEdgeWidth * scale : 0;
   const barWidth = width * scale;
+  const panelWidth = Math.min(736 * scale, display.width);
   const insetX = Math.min(inset, Math.max(0, (display.width - barWidth) / 2));
   const barX = Math.max(
     insetX,
@@ -275,9 +276,9 @@ function fallbackToolbarLayout(
     image: [area.x - display.x, area.y - display.y, area.width, area.height],
     toolbar: [barX, barY, barWidth, barHeight],
     panel: [
-      barX,
+      Math.max(0, barX + barWidth - panelWidth),
       above ? barY - panelHeight : barY + barHeight,
-      barWidth,
+      panelWidth,
       panelHeight,
     ],
   };
@@ -541,13 +542,18 @@ export function SelectionOverlay({
     rectangles: DesktopRect[];
     index: number;
   } | null>(null);
-  const queryInFlight = useRef(false);
+  const [queryInFlight, setQueryInFlight] = useState(false);
+  const queryGeneration = useRef(0);
   const lastQuery = useRef(-Infinity);
   const cancelled = useRef(false);
   const pressedCandidate = useRef<DesktopRect | undefined>(undefined);
-  const windowAt = (point: Point) =>
-    windows.find((window) => contains(window, point));
+  const windowAt = useCallback(
+    (point: Point) => windows.find((window) => contains(window, point)),
+    [windows],
+  );
   const currentWindow = windowAt(state.cursor);
+  const canDetectElements =
+    !scrollOnly && !locked && !dimmed && !skipWindows && !state.anchor;
   const currentElements =
     elements?.window === currentWindow &&
     elements?.rectangles[0] &&
@@ -797,62 +803,80 @@ export function SelectionOverlay({
     valid,
   ]);
 
+  // A new target or selection mode invalidates the query. Motion within the
+  // same window can still use an in-flight result that covers the latest point.
+  useEffect(() => {
+    return () => {
+      queryGeneration.current++;
+    };
+  }, [canDetectElements, currentWindow, detectElements, displays]);
+
   useEffect(() => {
     if (
-      scrollOnly ||
+      !canDetectElements ||
       !detectElements ||
-      locked ||
-      skipWindows ||
-      state.anchor ||
+      !currentWindow ||
+      queryInFlight ||
       (elements?.window === currentWindow &&
         elements?.point.x === state.cursor.x &&
         elements.point.y === state.cursor.y)
     )
       return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const point = { x: state.cursor.x, y: state.cursor.y };
+    const generation = queryGeneration.current;
+    const detector = detectElements;
     async function query() {
-      if (!active || cancelled.current) return;
-      if (queryInFlight.current) {
-        timer = setTimeout(() => void query(), 16);
+      const point = current.current.cursor;
+      if (
+        generation !== queryGeneration.current ||
+        cancelled.current ||
+        current.current.anchor ||
+        windowAt(point) !== currentWindow
+      )
         return;
-      }
-      queryInFlight.current = true;
+      setQueryInFlight(true);
       lastQuery.current = performance.now();
       try {
-        const rectangles = await detectElements!(point);
-        if (active && !cancelled.current && !current.current.anchor) {
-          const validRectangles = rectangles.filter(
-            (rect) => containsPixels(rect, displays) && contains(rect, point),
-          );
-          setElements((previous) => {
-            const selected =
-              previous?.window === currentWindow &&
-              previous?.rectangles[0] &&
-              validRectangles[0] &&
-              sameRect(previous.rectangles[0], validRectangles[0])
-                ? previous.rectangles[previous.index]
-                : undefined;
-            const index = selected
-              ? validRectangles.findIndex((rect) => sameRect(rect, selected))
-              : -1;
-            return {
-              point,
-              updated: performance.now(),
-              window: currentWindow,
-              rectangles: validRectangles,
-              index: Math.max(0, index),
-            };
-          });
-        }
-      } catch {
-        if (active && !cancelled.current) setElements(null);
+        const rectangles = await detector(point).catch(() => []);
+        const latest = current.current.cursor;
+        if (
+          generation !== queryGeneration.current ||
+          cancelled.current ||
+          current.current.anchor ||
+          windowAt(latest) !== currentWindow
+        )
+          return;
+        const validRectangles = rectangles.filter(
+          (rect) => containsPixels(rect, displays) && contains(rect, point),
+        );
+        if (
+          (point.x !== latest.x || point.y !== latest.y) &&
+          (!validRectangles[0] || !contains(validRectangles[0], latest))
+        )
+          return;
+        setElements((previous) => {
+          const selected =
+            previous?.window === currentWindow &&
+            previous?.rectangles[0] &&
+            validRectangles[0] &&
+            sameRect(previous.rectangles[0], validRectangles[0])
+              ? previous.rectangles[previous.index]
+              : undefined;
+          const index = selected
+            ? validRectangles.findIndex((rect) => sameRect(rect, selected))
+            : -1;
+          return {
+            point,
+            updated: performance.now(),
+            window: currentWindow,
+            rectangles: validRectangles,
+            index: Math.max(0, index),
+          };
+        });
       } finally {
-        queryInFlight.current = false;
+        setQueryInFlight(false);
       }
     }
-    timer = setTimeout(
+    const timer = setTimeout(
       () => void query(),
       Math.max(
         0,
@@ -860,23 +884,19 @@ export function SelectionOverlay({
         reuseElements ? 160 - (performance.now() - currentElements.updated) : 0,
       ),
     );
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
+    return () => clearTimeout(timer);
   }, [
+    canDetectElements,
     detectElements,
-    scrollOnly,
     displays,
-    locked,
-    skipWindows,
-    state.anchor,
+    queryInFlight,
     state.cursor.x,
     state.cursor.y,
     currentWindow,
     reuseElements,
     currentElements,
     elements,
+    windowAt,
   ]);
 
   function skipDetection(skip: boolean) {
