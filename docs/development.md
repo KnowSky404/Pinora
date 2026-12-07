@@ -149,6 +149,8 @@ GitHub Actions 的 **Desktop packages** 仅处理正式和预发布 Release。�
 
 Windows 从一个 Tauri 构建生成 NSIS EXE 和 Portable ZIP。ZIP 的完整性、资源和主程序摘要经验证后，从解压目录运行启动测试。两个文件作为同一个 Actions Artifact 上传。macOS runner 只读挂载 DMG 并核对应用结构、元数据和架构。发布流程以同一份清单验证 Actions Artifact、Release 草稿资产和 `SHA256SUMS`。文件名和验证方法见[分发契约](distribution.md)。
 
+`v0.7.1-pre.2` 仅构建 Windows x64 NSIS 安装包和校验清单。启动测试直接运行从 NSIS 安装包提取并核对过摘要的程序。
+
 草稿上传失败时可重跑失败的任务。当草稿绑定同一来源和构建时，工作流核对已有附件的大小及摘要并补齐缺件。附件完整并核对平台验证、对应源码和第三方许可义务后，在 `main` 手动运行同一工作流，必填 `publish_tag`。工作流交叉比对同一标签的成功构建、Actions Artifact、草稿附件和 GitHub Release Asset Digest。运行期间固定标签和草稿内容。标签构建的产物保留 90 天，请在有效期内完成发布。
 
 只复用现有系统登录或授权凭据。不提交 `.env`、证书、密钥、私人截图及配置。签名、发布和上传分别按授权执行并记录结果。签名凭据与本地自动验证隔离，仅进入已授权的受保护发布环境。默认构建无签名、公证或自动更新，系统可能提示 SmartScreen 或 Gatekeeper。

@@ -15,12 +15,14 @@ TAURI = ROOT / "src-tauri"
 CHECKSUMS = "SHA256SUMS"
 VERSION = r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?"
 WINDOWS_ONLY = {"0.6.4-pre.3", "0.6.4-pre.4"}
+WINDOWS_SETUP_ONLY = {"0.7.1-pre.2"}
 
 
 def package_plan(version, legacy=False):
     require(re.fullmatch(VERSION, version), "Invalid package version")
     prefix = f"Pinora-{version}"
     setup = f"{prefix}-windows-x64-setup"
+    setup_only = version in WINDOWS_SETUP_ONLY
     windows = {
         "runner": "windows-2025",
         "target": "x86_64-pc-windows-msvc",
@@ -29,12 +31,12 @@ def package_plan(version, legacy=False):
         "filename": f"{setup}.exe",
         "artifact": setup if legacy else f"{prefix}-windows-x64",
         "files": [f"{setup}.exe"],
-        "portable": "" if legacy else f"{prefix}-windows-x64-portable.zip",
+        "portable": "" if legacy or setup_only else f"{prefix}-windows-x64-portable.zip",
     }
     if windows["portable"]:
         windows["files"].append(windows["portable"])
     targets = [windows]
-    if version not in WINDOWS_ONLY:
+    if not setup_only and version not in WINDOWS_ONLY:
         mac = f"{prefix}-macos-arm64"
         targets.append({
             "runner": "macos-15",

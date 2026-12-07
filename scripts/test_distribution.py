@@ -141,6 +141,19 @@ class DistributionTests(unittest.TestCase):
         artifacts, assets = self.stage(matrix)
         distribution.verify_assets(matrix, artifacts, assets, prepare=False)
 
+    def test_windows_setup_only_prerelease_expects_one_installer(self):
+        matrix = distribution.package_plan("0.7.1-pre.2")
+        self.assertEqual(len(matrix), 1)
+        self.assertEqual(matrix[0]["bundle"], "nsis")
+        self.assertEqual(matrix[0]["portable"], "")
+        self.assertEqual(matrix[0]["files"], ["Pinora-0.7.1-pre.2-windows-x64-setup.exe"])
+        self.assertEqual(len(distribution.package_plan("0.7.1-pre.3")), 2)
+        artifacts, assets = self.stage(matrix)
+        distribution.verify_assets(matrix, artifacts, assets, prepare=False)
+        (artifacts / "Pinora-0.7.1-pre.2-windows-x64-portable.zip").touch()
+        with self.assertRaisesRegex(ValueError, "Unexpected"):
+            distribution.verify_assets(matrix, artifacts, assets, prepare=False)
+
     @unittest.skipIf(os.name == "nt", "DMG fixture uses a POSIX symlink")
     def test_mac_metadata_and_bundle_resources(self):
         (self.root / "Applications").symlink_to("/Applications")
