@@ -542,7 +542,8 @@ export function SelectionOverlay({
     rectangles: DesktopRect[];
     index: number;
   } | null>(null);
-  const [queryInFlight, setQueryInFlight] = useState(false);
+  const queryInFlight = useRef(false);
+  const [completedQueries, setCompletedQueries] = useState(0);
   const queryScope = useRef({ stale: false });
   const lastQuery = useRef(-Infinity);
   const cancelled = useRef(false);
@@ -818,7 +819,7 @@ export function SelectionOverlay({
       !canDetectElements ||
       !detectElements ||
       !currentWindow ||
-      queryInFlight ||
+      queryInFlight.current ||
       (elements?.window === currentWindow &&
         elements?.point.x === state.cursor.x &&
         elements.point.y === state.cursor.y)
@@ -831,53 +832,59 @@ export function SelectionOverlay({
       if (
         scope.stale ||
         cancelled.current ||
+        queryInFlight.current ||
         current.current.anchor ||
         windowAt(point) !== currentWindow
       )
         return;
-      setQueryInFlight(true);
+      queryInFlight.current = true;
       lastQuery.current = performance.now();
+      let rectangles: DesktopRect[];
       try {
-        const rectangles = await detector(point).catch(() => []);
-        const latest = current.current.cursor;
-        if (
-          scope.stale ||
-          cancelled.current ||
-          current.current.anchor ||
-          windowAt(latest) !== currentWindow
-        )
-          return;
-        const validRectangles = rectangles.filter(
-          (rect) => containsPixels(rect, displays) && contains(rect, point),
-        );
-        if (
-          (point.x !== latest.x || point.y !== latest.y) &&
-          (!validRectangles[0] || !contains(validRectangles[0], latest))
-        )
-          return;
-        const updated = performance.now();
-        setElements((previous) => {
-          const selected =
-            previous?.window === currentWindow &&
-            previous?.rectangles[0] &&
-            validRectangles[0] &&
-            sameRect(previous.rectangles[0], validRectangles[0])
-              ? previous.rectangles[previous.index]
-              : undefined;
-          const index = selected
-            ? validRectangles.findIndex((rect) => sameRect(rect, selected))
-            : -1;
-          return {
-            point,
-            updated,
-            window: currentWindow,
-            rectangles: validRectangles,
-            index: Math.max(0, index),
-          };
-        });
+        rectangles = await detector(point);
+      } catch {
+        rectangles = [];
       } finally {
-        setQueryInFlight(false);
+        queryInFlight.current = false;
+        // Re-arm the timer for any pointer motion while this request was pending.
+        setCompletedQueries((count) => count + 1);
       }
+      const latest = current.current.cursor;
+      if (
+        scope.stale ||
+        cancelled.current ||
+        current.current.anchor ||
+        windowAt(latest) !== currentWindow
+      )
+        return;
+      const validRectangles = rectangles.filter(
+        (rect) => containsPixels(rect, displays) && contains(rect, point),
+      );
+      if (
+        (point.x !== latest.x || point.y !== latest.y) &&
+        (!validRectangles[0] || !contains(validRectangles[0], latest))
+      )
+        return;
+      const updated = performance.now();
+      setElements((previous) => {
+        const selected =
+          previous?.window === currentWindow &&
+          previous?.rectangles[0] &&
+          validRectangles[0] &&
+          sameRect(previous.rectangles[0], validRectangles[0])
+            ? previous.rectangles[previous.index]
+            : undefined;
+        const index = selected
+          ? validRectangles.findIndex((rect) => sameRect(rect, selected))
+          : -1;
+        return {
+          point,
+          updated,
+          window: currentWindow,
+          rectangles: validRectangles,
+          index: Math.max(0, index),
+        };
+      });
     }
     const timer = setTimeout(
       () => void query(),
@@ -890,9 +897,9 @@ export function SelectionOverlay({
     return () => clearTimeout(timer);
   }, [
     canDetectElements,
+    completedQueries,
     detectElements,
     displays,
-    queryInFlight,
     state.cursor.x,
     state.cursor.y,
     currentWindow,
