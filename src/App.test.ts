@@ -2812,6 +2812,7 @@ it("restores backend defaults per field or page without saving unrelated drafts"
     copyOnComplete: true,
     selectionBorderWidth: 2,
     selectionBorderColor: "#286447",
+    toolbarAlignment: "right",
     pinBorder: defaultPinBorder,
     annotationDefaultMenu: "shape",
   };
@@ -2844,14 +2845,24 @@ it("restores backend defaults per field or page without saving unrelated drafts"
     (select) =>
       select.parentElement?.textContent?.includes("默认展开的标注菜单"),
   )!;
+  const alignment = [...container.querySelectorAll("select")].find((select) =>
+    select.labels?.[0]?.textContent?.includes("操作栏对齐"),
+  )!;
+  expect(alignment.value).toBe("right");
   expect(annotationMenu.value).toBe("text");
   await act(async () => {
     annotationMenu.value = "step";
     annotationMenu.dispatchEvent(new Event("change", { bubbles: true }));
+    alignment.value = "left";
+    alignment.dispatchEvent(new Event("change", { bubbles: true }));
   });
   await act(async () => button("保存设置").click());
   expect(desktop.invoke).toHaveBeenCalledWith("save_settings", {
-    requested: { ...settings, annotationDefaultMenu: "step" },
+    requested: {
+      ...settings,
+      annotationDefaultMenu: "step",
+      toolbarAlignment: "left",
+    },
   });
   desktop.invoke.mockClear();
   await act(async () => button("恢复边框颜色默认设置").click());
@@ -2871,6 +2882,7 @@ it("restores backend defaults per field or page without saving unrelated drafts"
   );
   await act(async () => button("恢复本页默认设置").click());
   expect(annotationMenu.value).toBe("shape");
+  expect(alignment.value).toBe("right");
   await act(async () => button("保存设置").click());
   expect(desktop.invoke).toHaveBeenCalledWith("save_settings", {
     requested: { ...defaults, shortcut: "F1" },

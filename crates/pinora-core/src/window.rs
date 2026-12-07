@@ -1,7 +1,21 @@
 use crate::capture::CapturedImage;
 use crate::geometry::PixelRect;
 use crate::selection::Rect;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolbarAlignment {
+    Left,
+    #[default]
+    Right,
+}
+
+impl ToolbarAlignment {
+    pub(crate) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
 
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct EditorLayout {
@@ -10,6 +24,7 @@ pub struct EditorLayout {
     pub toolbar: [f64; 4],
     pub panel: [f64; 4],
     pub vertical: bool,
+    pub alignment: ToolbarAlignment,
     #[serde(rename = "unitsPerPoint", skip_serializing_if = "Option::is_none")]
     pub units_per_point: Option<f64>,
 }
@@ -329,7 +344,12 @@ pub fn editor_drop_area(area: Rect, work: [f64; 4]) -> Rect {
 }
 
 /// All coordinates use the capture desktop's units (pixels on Windows, points on macOS).
-pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> EditorLayout {
+pub fn editor_layout(
+    area: Rect,
+    work: [f64; 4],
+    units_per_point: f64,
+    alignment: ToolbarAlignment,
+) -> EditorLayout {
     let [x, y, width, height] = [
         area.x as f64,
         area.y as f64,
@@ -347,6 +367,10 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
     let side_panel_width = length.min(work[2]);
     let side_panel_height = (480.0 * units_per_point).round().min(work[3]);
     let panel_height = (136.0 * units_per_point).round().min(work[3]);
+    let horizontal_x = match alignment {
+        ToolbarAlignment::Left => x,
+        ToolbarAlignment::Right => x + width - horizontal[0],
+    };
     // A compact panel reserves a control row, status text, and a recovery button.
     let min_panel_height = (96.0 * units_per_point).round();
     let min_panel_width = (142.0 * units_per_point).round();
@@ -356,7 +380,7 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
         Right,
         Left,
     }
-    let margins = [
+    let mut margins = [
         (
             Side::Below,
             bottom - y - height - gap - horizontal[1],
@@ -382,6 +406,9 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
             min_panel_width,
         ),
     ];
+    if alignment == ToolbarAlignment::Left {
+        margins.swap(2, 3);
+    }
     let outer_panel = margins[..2]
         .iter()
         .find(|(_, space, reserve, _)| space >= reserve)
@@ -408,15 +435,9 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
         .or_else(|| margins.iter().find(|(_, space, ..)| *space >= 0.0))
         .map(|(side, ..)| side);
     let (bar_x, bar_y, [bar_width, bar_height], vertical, before) = match side {
-        Some(Side::Below) => (
-            x + width - horizontal[0],
-            y + height + gap,
-            horizontal,
-            false,
-            false,
-        ),
+        Some(Side::Below) => (horizontal_x, y + height + gap, horizontal, false, false),
         Some(Side::Above) => (
-            x + width - horizontal[0],
+            horizontal_x,
             y - gap - horizontal[1],
             horizontal,
             false,
@@ -425,7 +446,7 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
         Some(Side::Right) => (x + width + gap, y, vertical_size, true, false),
         Some(Side::Left) => (x - gap - vertical_size[0], y, vertical_size, true, true),
         None => (
-            x + width - horizontal[0],
+            horizontal_x,
             y + height - horizontal[1],
             horizontal,
             false,
@@ -456,7 +477,15 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
     let [panel_width, panel_height] = if vertical {
         [side_panel_width.min(available), side_panel_height]
     } else {
-        [horizontal_panel_width, panel_height.min(available)]
+        // A wider panel wraps when the shared edge is too close to the work area boundary.
+        let aligned_space = match alignment {
+            ToolbarAlignment::Left => right - bar_x,
+            ToolbarAlignment::Right => bar_x + bar_width - work[0],
+        };
+        [
+            horizontal_panel_width.min(aligned_space),
+            panel_height.min(available),
+        ]
     };
     // Parameters may overlap the image; the primary controls stay beside it.
     let panel_x = if vertical {
@@ -467,8 +496,10 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
         } else {
             bar_x + bar_width
         }
-    } else {
+    } else if alignment == ToolbarAlignment::Right {
         bar_x + bar_width - panel_width
+    } else {
+        bar_x
     }
     .clamp(work[0], right - panel_width);
     let panel_y = if vertical {
@@ -500,6 +531,7 @@ pub fn editor_layout(area: Rect, work: [f64; 4], units_per_point: f64) -> Editor
         toolbar: [bar_x - left, bar_y - top, bar_width, bar_height],
         panel: [panel_x - left, panel_y - top, panel_width, panel_height],
         vertical,
+        alignment,
         units_per_point: None,
     }
 }
@@ -510,8 +542,9 @@ pub fn pin_toolbar_layout(
     work: [f64; 4],
     scale: f64,
     physical_pixels: bool,
+    alignment: ToolbarAlignment,
 ) -> EditorLayout {
-    let mut layout = editor_layout(area, work, scale);
+    let mut layout = editor_layout(area, work, scale, alignment);
     if !physical_pixels {
         for rect in [
             &mut layout.window,
@@ -1130,13 +1163,13 @@ mod tests {
             width: 300,
             height: 160,
         };
-        let before = editor_layout(area, work, 1.0);
+        let before = editor_layout(area, work, 1.0, ToolbarAlignment::Right);
         assert!(before.controls_fit_at([before.window[0], before.window[1]], work));
         let moved = Rect { y: 870, ..area };
         assert!(
             !before.controls_fit_at([before.window[0], moved.y as f64 - before.image[1]], work,)
         );
-        let after = editor_layout(moved, work, 1.0);
+        let after = editor_layout(moved, work, 1.0, ToolbarAlignment::Right);
         assert!(after.controls_fit_at([after.window[0], after.window[1]], work));
         assert_eq!(after.window[1] + after.image[1], moved.y as f64);
         assert_eq!(after.image[2..], before.image[2..]);
@@ -1186,7 +1219,7 @@ mod tests {
                 1.0,
             ),
         ] {
-            let layout = editor_layout(area, work, scale);
+            let layout = editor_layout(area, work, scale, ToolbarAlignment::Right);
             assert_eq!(layout.window[0] + layout.image[0], area.x as f64);
             assert_eq!(layout.window[1] + layout.image[1], area.y as f64);
             assert_eq!(
@@ -1213,6 +1246,7 @@ mod tests {
             },
             [0.0, 0.0, 1920.0, 1040.0],
             1.0,
+            ToolbarAlignment::Right,
         );
         assert_eq!(layout.toolbar[1], 406.0);
         let bottom = editor_layout(
@@ -1224,6 +1258,7 @@ mod tests {
             },
             [0.0, 0.0, 1920.0, 1040.0],
             1.0,
+            ToolbarAlignment::Right,
         );
         assert_eq!(
             bottom.window[1] + bottom.toolbar[1] + bottom.toolbar[3] + 6.0,
@@ -1244,6 +1279,7 @@ mod tests {
             },
             [0.0, 0.0, 1920.0, 1040.0],
             1.25,
+            ToolbarAlignment::Right,
         );
         let [_, image_y, ..] = below_only_fits_toolbar.image;
         let [_, bar_y, _, bar_height] = below_only_fits_toolbar.toolbar;
@@ -1261,6 +1297,7 @@ mod tests {
             },
             [0.0, 0.0, 1024.0, 360.0],
             1.0,
+            ToolbarAlignment::Right,
         );
         let [image_x, _, image_width, _] = sides_fit_more.image;
         let [bar_x, _, bar_width, _] = sides_fit_more.toolbar;
@@ -1277,11 +1314,47 @@ mod tests {
             },
             [0.0, 0.0, 1024.0, 360.0],
             1.0,
+            ToolbarAlignment::Right,
         );
         assert!(!compact_horizontal.vertical);
         assert_eq!(compact_horizontal.panel[0], 0.0);
-        assert_eq!(compact_horizontal.panel[2], 736.0);
+        assert_eq!(compact_horizontal.panel[2], 380.0);
         assert_eq!(compact_horizontal.panel[3], 102.0);
+    }
+
+    #[test]
+    fn horizontal_toolbars_keep_the_same_edge_at_fractional_dpi() {
+        let work = [-1200.0, -100.0, 1200.0, 900.0];
+        for alignment in [ToolbarAlignment::Left, ToolbarAlignment::Right] {
+            for x in [-1190, -850, -215] {
+                let area = Rect {
+                    x,
+                    y: 40,
+                    width: 200,
+                    height: 180,
+                };
+                let layout = editor_layout(area, work, 1.25, alignment);
+                let [bar_x, _, bar_width, _] = layout.toolbar;
+                let [panel_x, _, panel_width, _] = layout.panel;
+                assert_eq!(layout.alignment, alignment);
+                assert!(!layout.vertical);
+                assert!(layout.controls_fit_at([layout.window[0], layout.window[1]], work));
+                assert!(panel_width >= bar_width);
+                match alignment {
+                    ToolbarAlignment::Left => {
+                        assert_eq!(panel_x, bar_x);
+                        assert_eq!(layout.window[0] + bar_x, (x as f64).min(-bar_width));
+                    }
+                    ToolbarAlignment::Right => {
+                        assert_eq!(panel_x + panel_width, bar_x + bar_width);
+                        assert_eq!(
+                            layout.window[0] + bar_x + bar_width,
+                            (x as f64 + 200.0).max(work[0] + bar_width)
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -1295,6 +1368,7 @@ mod tests {
             },
             [0.0, 0.0, 1920.0, 1000.0],
             1.0,
+            ToolbarAlignment::Right,
         );
         assert_eq!(layout.window[1] + layout.image[1], 150.0);
         assert_eq!(layout.toolbar[1] + layout.toolbar[3] + 6.0, layout.image[1]);
@@ -1313,6 +1387,7 @@ mod tests {
             },
             [0.0, 0.0, 1920.0, 1000.0],
             1.0,
+            ToolbarAlignment::Right,
         );
         assert_eq!(layout.window[1] + layout.image[1], 0.0);
         assert_eq!(layout.toolbar[1], 928.0);
@@ -1370,7 +1445,7 @@ mod tests {
                 "overlay",
             ),
         ] {
-            let layout = editor_layout(area, work, 1.0);
+            let layout = editor_layout(area, work, 1.0, ToolbarAlignment::Right);
             let [x, y, w, h] = layout.toolbar;
             let [ix, iy, iw, ih] = layout.image;
             assert_eq!(layout.window[0] + ix, area.x as f64);
@@ -1408,6 +1483,7 @@ mod tests {
                         },
                         [0.0, 0.0, 1024.0, 768.0],
                         scale,
+                        ToolbarAlignment::Right,
                     );
                     let [x, y, w, h] = layout.toolbar;
                     let [px, py, pw, ph] = layout.panel;
@@ -1433,7 +1509,12 @@ mod tests {
             width: 41,
             height: 23,
         };
-        let layout = editor_layout(area, [-1920.0, 0.0, 1920.0, 1040.0], 1.1);
+        let layout = editor_layout(
+            area,
+            [-1920.0, 0.0, 1920.0, 1040.0],
+            1.1,
+            ToolbarAlignment::Right,
+        );
         for value in layout
             .window
             .into_iter()
@@ -1461,13 +1542,20 @@ mod tests {
                         height,
                     };
                     for _ in 0..4 {
-                        let layout = pin_toolbar_layout(area, work, scale, physical_pixels);
+                        let layout = pin_toolbar_layout(
+                            area,
+                            work,
+                            scale,
+                            physical_pixels,
+                            ToolbarAlignment::Right,
+                        );
                         assert!((layout.image[2] * divisor - f64::from(width)).abs() < 1e-9);
                         assert!((layout.image[3] * divisor - f64::from(height)).abs() < 1e-9);
                         assert_eq!((layout.image[2] * divisor).round() as u32, width);
                         assert_eq!((layout.image[3] * divisor).round() as u32, height);
                         if physical_pixels {
-                            let expected = editor_layout(area, work, scale);
+                            let expected =
+                                editor_layout(area, work, scale, ToolbarAlignment::Right);
                             assert_eq!(layout.window, expected.window);
                             assert_eq!(layout.image, expected.image);
                             assert_eq!(layout.toolbar, expected.toolbar);

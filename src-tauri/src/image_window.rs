@@ -1091,7 +1091,8 @@ pub(crate) fn scroll_capture_controls(
 pub(crate) fn region_editor_layout(app: &AppHandle, area: Rect) -> Result<EditorLayout, String> {
     let monitor = placement_monitor(app, Some(area))?;
     let units = editor_units_per_point(&monitor);
-    let mut layout = editor_layout(area, editor_work_bounds(&monitor), units);
+    let alignment = crate::settings::toolbar_alignment(app)?;
+    let mut layout = editor_layout(area, editor_work_bounds(&monitor), units, alignment);
     layout.units_per_point = Some(units);
     Ok(layout)
 }
@@ -1145,7 +1146,8 @@ fn place(
             width: (size[0] * units).round().max(1.0) as u32,
             height: ((size[1] - 104.0) * units).round().max(1.0) as u32,
         };
-        return place_editor_layout(window, editor_layout(area, work, units));
+        let alignment = crate::settings::toolbar_alignment(app)?;
+        return place_editor_layout(window, editor_layout(area, work, units, alignment));
     }
     if let Some(area) = bounds {
         if cfg!(target_os = "windows") {
@@ -1638,6 +1640,7 @@ fn image_only_layout(size: [u32; 2], scale: f64) -> EditorLayout {
         toolbar: [0.0; 4],
         panel: [0.0; 4],
         vertical: false,
+        alignment: Default::default(),
         units_per_point: None,
     }
 }
@@ -3524,7 +3527,7 @@ fn fit_dragged_editor(
     } else {
         1.0
     };
-    let moved = editor_layout(fitted, work, units);
+    let moved = editor_layout(fitted, work, units, layout.alignment);
     place_editor_layout(window, moved)?;
     Ok(Some(moved))
 }
@@ -6761,7 +6764,7 @@ pub async fn transform_pin(
                 width,
                 height,
             };
-            let next_layout = layout.map(|_| {
+            let next_layout = layout.map(|layout| {
                 pin_toolbar_layout(
                     area,
                     [
@@ -6772,6 +6775,7 @@ pub async fn transform_pin(
                     ],
                     scale,
                     cfg!(target_os = "windows"),
+                    layout.alignment,
                 )
             });
             let zoom = PinZoom::new([area.x as i32, area.y as i32], [width, height], dimensions)?;
@@ -6825,6 +6829,11 @@ pub async fn set_image_toolbar(
         let annotation_preferences = open
             .then(|| crate::settings::annotation_preferences(window.app_handle()))
             .transpose()?;
+        let alignment = if open {
+            crate::settings::toolbar_alignment(window.app_handle())?
+        } else {
+            Default::default()
+        };
         let windows = window.state::<ImageWindows>();
         let _close = windows
             .recently_closed
@@ -6865,6 +6874,7 @@ pub async fn set_image_toolbar(
                 ],
                 scale,
                 cfg!(target_os = "windows"),
+                alignment,
             ))
         } else {
             None

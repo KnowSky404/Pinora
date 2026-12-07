@@ -675,7 +675,13 @@ button.pin-thumbnail-restore:focus-visible {
   ) {
   width: max-content;
   max-width: 100%;
-  align-self: center;
+  align-self: var(--options-alignment, center);
+}
+.image-options[data-orientation="horizontal"][data-alignment="left"] {
+  --options-alignment: flex-start;
+}
+.image-options[data-orientation="horizontal"][data-alignment="right"] {
+  --options-alignment: flex-end;
 }
 .image-options[data-orientation="vertical"]
   :is(

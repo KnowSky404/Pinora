@@ -4709,6 +4709,7 @@ export function ImageWindow({ pinned }: { pinned: boolean }) {
           </div>
           <div
             className="image-options"
+            data-alignment={image?.layout?.alignment ?? "right"}
             data-orientation={
               image?.layout?.vertical ? "vertical" : "horizontal"
             }

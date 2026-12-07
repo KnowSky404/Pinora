@@ -18,6 +18,7 @@ import {
   type ImageLayout,
   type MagnifierPreferences,
   type SelectionBorder,
+  type ToolbarAlignment,
 } from "./contracts";
 import { colorFormats } from "./colorCard";
 import {
@@ -128,6 +129,7 @@ interface Props {
   initialAspect?: string;
   onAspectChange?: (value: string) => void;
   toolbarLayoutReady?: boolean;
+  toolbarAlignment?: ToolbarAlignment;
   scrollOnly?: boolean;
   onConfirm: (start: Point, end: Point, action?: CaptureAction) => void;
   onRefresh?: (area: DesktopRect | null) => void;
@@ -233,7 +235,13 @@ function fallbackToolbarLayout(
     showMenu,
     adjusting,
     scrollOnly = false,
-  }: { showMenu?: boolean; adjusting: boolean; scrollOnly?: boolean },
+    alignment,
+  }: {
+    showMenu?: boolean;
+    adjusting: boolean;
+    scrollOnly?: boolean;
+    alignment: ToolbarAlignment;
+  },
 ): ImageLayout {
   const width = Math.min(
     scrollOnly ? 196 : CAPTURE_TOOLBAR_LENGTH,
@@ -257,14 +265,19 @@ function fallbackToolbarLayout(
   const above = !below && roomAbove >= totalHeight + gap;
   const inset = adjusting && !below && !above ? resizeEdgeWidth * scale : 0;
   const barWidth = width * scale;
-  const panelWidth = Math.min(736 * scale, display.width);
   const insetX = Math.min(inset, Math.max(0, (display.width - barWidth) / 2));
+  const alignLeft = alignment === "left";
+  const anchorX = area.x - display.x;
   const barX = Math.max(
     insetX,
     Math.min(
-      area.x + area.width - display.x - barWidth - insetX,
+      alignLeft ? anchorX + insetX : anchorX + area.width - barWidth - insetX,
       display.width - barWidth - insetX,
     ),
+  );
+  const panelWidth = Math.min(
+    736 * scale,
+    alignLeft ? display.width - barX : barX + barWidth,
   );
   const barY = below
     ? roomAbove + area.height + gap
@@ -276,11 +289,12 @@ function fallbackToolbarLayout(
     image: [area.x - display.x, area.y - display.y, area.width, area.height],
     toolbar: [barX, barY, barWidth, barHeight],
     panel: [
-      Math.max(0, barX + barWidth - panelWidth),
+      alignLeft ? barX : barX + barWidth - panelWidth,
       above ? barY - panelHeight : barY + barHeight,
       panelWidth,
       panelHeight,
     ],
+    alignment,
   };
 }
 
@@ -323,6 +337,7 @@ export function SelectionOverlay({
   initialAspect = "",
   onAspectChange,
   toolbarLayoutReady = true,
+  toolbarAlignment = "right",
   scrollOnly = false,
   onConfirm,
   onRefresh,
@@ -681,6 +696,7 @@ export function SelectionOverlay({
         fallbackToolbarLayout(selection, toolbarDisplay, cssScale, {
           showMenu: menu !== "none" || state.adjusting,
           adjusting: state.adjusting,
+          alignment: toolbarAlignment,
         }))
       : undefined;
   const scrollControlsLayout =
@@ -694,6 +710,7 @@ export function SelectionOverlay({
       ? fallbackToolbarLayout(selection, toolbarDisplay, cssScale, {
           adjusting: true,
           scrollOnly: true,
+          alignment: toolbarAlignment,
         })
       : undefined;
   const pickerDisplay =
@@ -2219,6 +2236,7 @@ export function SelectionOverlay({
           </div>
           <div
             className="image-options"
+            data-alignment={toolbarLayout.alignment ?? toolbarAlignment}
             data-orientation={
               toolbarLayout.vertical ? "vertical" : "horizontal"
             }

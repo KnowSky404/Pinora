@@ -1901,6 +1901,34 @@ it("moves within a tiny outline and redraws from the overhanging resize center",
   );
 });
 
+it.each(["left", "right"] as const)(
+  "aligns the fallback annotation panel to the toolbar on the %s",
+  async (toolbarAlignment) => {
+    const desktop = { x: -1200, y: 0, width: 1200, height: 750 };
+    await mount(props.initialCursor, {
+      desktop,
+      displays: [desktop],
+      toolbarAlignment,
+    });
+    await pointer("pointerdown", 80, 10);
+    await pointer("pointerup", 120, 30);
+
+    const toolbar = container.querySelector<HTMLElement>(
+      ".selection-toolbar .image-controls",
+    )!;
+    const panel = container.querySelector<HTMLElement>(
+      ".selection-toolbar .image-options",
+    )!;
+    const left = (node: HTMLElement) => parseFloat(node.style.left);
+    const right = (node: HTMLElement) =>
+      left(node) + parseFloat(node.style.width);
+    const edge = toolbarAlignment === "left" ? left : right;
+    expect(panel.dataset.alignment).toBe(toolbarAlignment);
+    expect(edge(panel)).toBe(edge(toolbar));
+    expect(edge(toolbar)).toBe(toolbarAlignment === "left" ? 480 : 720);
+  },
+);
+
 it("insets a full-display toolbar from the resize handles when it must overlap", async () => {
   await mount();
   const desktop = { x: -1200, y: 0, width: 1200, height: 750 };

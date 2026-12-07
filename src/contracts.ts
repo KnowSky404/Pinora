@@ -8,12 +8,15 @@ export interface Capture {
   pngBase64: string;
 }
 
+export type ToolbarAlignment = "left" | "right";
+
 export interface ImageLayout {
   window: number[];
   image: number[];
   toolbar: number[];
   panel?: number[];
   vertical?: boolean;
+  alignment?: ToolbarAlignment;
   unitsPerPoint?: number;
 }
 
@@ -58,6 +61,7 @@ export interface EditableSettings {
   stepAutoText: boolean;
   selectionBorderWidth: number;
   selectionBorderColor: string;
+  toolbarAlignment?: ToolbarAlignment;
   pickerLowercaseHex?: boolean;
   magnifierPreferences?: MagnifierPreferences;
   pinBorder: PinBorder;
