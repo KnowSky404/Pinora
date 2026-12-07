@@ -24,11 +24,18 @@ mod native {
             Foundation::{E_INVALIDARG, HWND, RECT},
             Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS},
             System::{
-                Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_MULTITHREADED},
+                Com::{
+                    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+                    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+                },
                 Variant::{VariantClear, VARIANT, VT_DISPATCH, VT_EMPTY, VT_I4},
             },
             UI::{
-                Accessibility::{AccessibleObjectFromWindow, IAccIdentity, IAccessible},
+                Accessibility::{
+                    AccessibleObjectFromWindow, CUIAutomation8, IAccIdentity, IAccessible,
+                    IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationElement,
+                    TreeScope_Children, UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId,
+                },
                 WindowsAndMessaging::{
                     GetWindowThreadProcessId, IsIconic, IsWindowVisible, OBJID_CLIENT,
                 },
@@ -92,6 +99,14 @@ mod native {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
         }
         scopeguard::defer! { unsafe { CoUninitialize() }; }
+        let uia = UiaProbe::new()
+            .map_err(|error| {
+                crate::diagnostics::record(&format!(
+                    "selection.elements.uia.unavailable hresult={:08x}",
+                    error.code().0 as u32
+                ));
+            })
+            .ok();
         for request in receiver {
             let started = Instant::now();
             crate::diagnostics::record(&format!(
@@ -99,7 +114,7 @@ mod native {
                 request.id,
                 started.duration_since(request.queued).as_millis()
             ));
-            let rectangles = inspect(&request).unwrap_or_else(|error| {
+            let mut rectangles = inspect(&request).unwrap_or_else(|error| {
                 crate::diagnostics::record(&format!(
                     "selection.elements.native.failed query={} hresult={:08x}",
                     request.id,
@@ -107,6 +122,34 @@ mod native {
                 ));
                 Vec::new()
             });
+            if let Some(uia) = &uia {
+                if needs_uia(&rectangles, request.target.bounds)
+                    && Instant::now() < request.deadline
+                {
+                    let started = Instant::now();
+                    match uia.inspect(&request) {
+                        Ok(candidate) => {
+                            crate::diagnostics::record(&format!(
+                                "selection.elements.uia.completed query={} elapsed_ms={} count={}",
+                                request.id,
+                                started.elapsed().as_millis(),
+                                candidate.len()
+                            ));
+                            if refines_hit(&candidate, &rectangles) {
+                                rectangles = candidate;
+                            }
+                        }
+                        Err(error) => crate::diagnostics::record(&format!(
+                            "selection.elements.uia.failed query={} hresult={:08x}",
+                            request.id,
+                            error.code().0 as u32
+                        )),
+                    }
+                }
+            }
+            if !rectangles.is_empty() && !window_matches(request.target) {
+                rectangles.clear();
+            }
             crate::diagnostics::record(&format!(
                 "selection.elements.native.completed query={} elapsed_ms={} count={}",
                 request.id,
@@ -116,6 +159,130 @@ mod native {
             let _ = request.reply.try_send(rectangles);
         }
         Ok(())
+    }
+
+    fn area(rect: Rect) -> u64 {
+        u64::from(rect.width) * u64::from(rect.height)
+    }
+
+    fn needs_uia(rectangles: &[Rect], window: Rect) -> bool {
+        rectangles.first().is_none_or(|leaf| {
+            area(*leaf) >= area(window).div_ceil(4)
+                || leaf.width >= window.width.div_ceil(2)
+                || leaf.height >= window.height.div_ceil(2)
+        })
+    }
+
+    fn refines_hit(candidate: &[Rect], previous: &[Rect]) -> bool {
+        let [leaf, .., _window] = candidate else {
+            return false;
+        };
+        previous
+            .first()
+            .is_none_or(|rect| area(*leaf) < area(*rect))
+    }
+
+    struct UiaProbe {
+        automation: IUIAutomation2,
+        children: IUIAutomationCacheRequest,
+    }
+
+    impl UiaProbe {
+        fn new() -> Result<Self> {
+            // SAFETY: create and use all UIA interfaces on the worker's initialized MTA.
+            unsafe {
+                let automation: IUIAutomation2 =
+                    CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
+                automation.SetAutoSetFocus(false)?;
+                automation.SetConnectionTimeout(40)?;
+                automation.SetTransactionTimeout(45)?;
+                let children = automation.CreateCacheRequest()?;
+                children.SetTreeScope(TreeScope_Children)?;
+                children.SetTreeFilter(&automation.ControlViewCondition()?)?;
+                children.AddProperty(UIA_BoundingRectanglePropertyId)?;
+                children.AddProperty(UIA_IsOffscreenPropertyId)?;
+                Ok(Self {
+                    automation,
+                    children,
+                })
+            }
+        }
+
+        fn inspect(&self, request: &Request) -> Result<Vec<Rect>> {
+            let deadline = request
+                .deadline
+                .min(Instant::now() + Duration::from_millis(85));
+            if !window_matches(request.target) || Instant::now() >= deadline {
+                return Ok(Vec::new());
+            }
+            // FromPoint would hit the screenshot overlay. Start under the verified frozen HWND.
+            // SAFETY: the HWND and COM interfaces were checked and belong to this worker.
+            let mut cached = unsafe {
+                self.automation.ElementFromHandleBuildCache(
+                    HWND(request.target.id as usize as *mut _),
+                    &self.children,
+                )?
+            };
+            let mut chain = vec![request.target.bounds];
+            let mut remaining = 256;
+            'levels: for depth in 0..16 {
+                if Instant::now() >= deadline {
+                    break;
+                }
+                // SAFETY: only use data from the single cached sibling snapshot for this level.
+                let children = match unsafe { cached.GetCachedChildren() } {
+                    Ok(children) => children,
+                    Err(error) if error.code().is_ok() => break,
+                    Err(error) => return Err(error),
+                };
+                let count = unsafe { children.Length()? };
+                if count <= 0 || count > remaining {
+                    break;
+                }
+                remaining -= count;
+                let parent = *chain.last().unwrap();
+                let mut best: Option<(IUIAutomationElement, Rect)> = None;
+                for index in 0..count {
+                    if Instant::now() >= deadline {
+                        break 'levels;
+                    }
+                    // SAFETY: the index is within this cached array and both properties were requested.
+                    let child = unsafe { children.GetElement(index)? };
+                    if unsafe { child.CachedIsOffscreen()? }.as_bool() {
+                        continue;
+                    }
+                    let bounds = unsafe { child.CachedBoundingRectangle()? };
+                    let Some(bounds) = rect(bounds)
+                        .and_then(|bounds| bounds.intersection(parent))
+                        .filter(|bounds| bounds.contains(request.point))
+                    else {
+                        continue;
+                    };
+                    if best
+                        .as_ref()
+                        .is_none_or(|(_, previous)| area(bounds) < area(*previous))
+                    {
+                        best = Some((child, bounds));
+                    }
+                }
+                let Some((child, bounds)) = best else {
+                    break;
+                };
+                if bounds != parent {
+                    chain.push(bounds);
+                }
+                if depth == 15 || remaining == 0 || Instant::now() >= deadline {
+                    break;
+                }
+                // SAFETY: descend one level of the same target subtree, with the same cache request.
+                cached = unsafe { child.BuildUpdatedCache(&self.children)? };
+            }
+            if Instant::now() >= request.deadline {
+                return Ok(Vec::new());
+            }
+            chain.reverse();
+            Ok(chain)
+        }
     }
 
     fn window_matches(target: ElementWindow) -> bool {
@@ -289,9 +456,6 @@ mod native {
                         .as_ref()
                         .is_some_and(|key| identity(&candidate).as_ref() == Some(key)))
             {
-                if !window_matches(request.target) {
-                    return Ok(Vec::new());
-                }
                 chain.push(request.target.bounds);
                 return Ok(clip_chain(chain, request.point));
             }
@@ -353,6 +517,37 @@ mod native {
     mod tests {
         use super::*;
         use windows::Win32::System::Variant::VT_BSTR;
+
+        #[test]
+        fn uia_refines_window_and_coarse_msaa_hits() {
+            let window = Rect {
+                x: -200,
+                y: 0,
+                width: 200,
+                height: 100,
+            };
+            let pane = Rect {
+                height: 65,
+                ..window
+            };
+            let control = Rect {
+                width: 30,
+                height: 20,
+                ..window
+            };
+            let toolbar = Rect {
+                height: 8,
+                ..window
+            };
+            assert!(needs_uia(&[], window));
+            assert!(needs_uia(&[window], window));
+            assert!(needs_uia(&[pane, window], window));
+            assert!(needs_uia(&[toolbar, window], window));
+            assert!(!needs_uia(&[control, pane, window], window));
+            assert!(refines_hit(&[control, pane, window], &[pane, window]));
+            assert!(!refines_hit(&[pane, window], &[control, window]));
+            assert!(!refines_hit(&[window], &[]));
+        }
 
         #[windows::core::implement(IAccIdentity)]
         struct TestIdentity;

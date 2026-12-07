@@ -11,6 +11,7 @@
 - 去掉每次悬停的 Raw View 子树/兄弟枚举。对后端冻结且核验过的 HWND 客户区调用 MSAA `accHitTest`，最多下探 8 次，再读取最多 24 级 `accParent`/`accLocation`。只有父链回到该 HWND 的根才接受结果；候选必须包含查询点，裁剪到祖先与窗口并去重。供应方不支持或返回异常时退回窗口，不恢复昂贵的全树搜索。
 - 只读命中和几何，不读名称/文本/值，不执行动作。同一逻辑对象可能有不同 COM 包装，以 IUnknown 及可用时的 IAccIdentity 不透明字节串比较身份（最多 4096 字节、立即释放、不记日志）。接口与 VARIANT 所有权留在单独 COM MTA worker，及时释放；查询前后继续核验 PID、可见性与冻结物理边界。前端不能传 HWND/PID。
 - 保留单 worker、长度 1 队列、180 ms 整轮预算、200 ms 回复等待上限。外部供应方调用可能超出预算，不能强杀 COM 调用或不断创建线程；后续查询降级，截图与取消不等待供应方。
+- Windows 的补充路径在 MSAA 未命中，或最小候选面积达到窗口四分之一，或任一边长达到窗口对应边长一半时启动。从同一冻结 HWND 的 UI Automation 控件视图按层缓存直接子项，每层只取包含指针的最小矩形，裁剪到父级。单次补查预算 85 ms，至多 16 层，处理至多 256 个缓存子项。只有更小的非窗口候选会替代已有结果。批量缓存方式参考 [Microsoft UI Automation 缓存说明](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-cachingforclients)。[pywinauto 的坐标命中](https://github.com/pywinauto/pywinauto/blob/46b1b0ae8b6cc1a5cb066ada7f88e44677231a47/pywinauto/windows/uia_element_info.py#L637-L640) 直接从屏幕坐标查找。Pinora 的遮罩覆盖桌面，因此从原窗口句柄开始。[ShareX 的窗口检测](https://github.com/ShareX/ShareX/blob/v17.1.0/ShareX.ScreenCaptureLib/Forms/RegionCaptureForm.cs#L314-L332) 可枚举子窗口，适合有独立窗口句柄的控件。
 - 前端识别与 rAF 光标更新独立；最多一个请求在途，以限频方式处理最新位置。同一已识别内层矩形内移动短时复用候选；160 ms 后仍对最新位置重查，避免从面板空白移到子控件时漏选。内层几何相同则保留所选父级，变化时回到内层；跨最前方快照窗口必须重新查询。不把整窗口或失败结果当作永久缓存。Alt、拖选、提交、取消、锁定、卸载、换 session 继续隔离迟到结果；单击仍固定按下时的候选。
 - 日志增加查询序号、session、排队及 root/hit/parents 阶段、总耗时、结果数量、HRESULT/降级类别。不记录 HWND/PID、光标坐标、控件内容、图片或路径；沿用现有日志轮转。
 
