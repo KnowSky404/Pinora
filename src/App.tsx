@@ -796,6 +796,7 @@ export function App() {
           value = DEFAULT_RECOVERABLE_CLOSED_PINS;
         else if (field === "pasteFilePathsAsText") value = true;
         else if (field === "pickerLowercaseHex") value = false;
+        else if (field === "toolbarAlignment") value = "right";
         else if (field === "magnifierPreferences")
           value = DEFAULT_MAGNIFIER_PREFERENCES;
         else if (
@@ -1451,6 +1452,36 @@ export function App() {
                     </div>
                   </div>
                   <div className="settings-group" hidden={page !== "output"}>
+                    <div className="setting-row">
+                      <label>
+                        操作栏对齐
+                        <select
+                          value={settingsDraft.toolbarAlignment ?? "right"}
+                          disabled={busy}
+                          onChange={(event) => {
+                            const toolbarAlignment =
+                              event.currentTarget.value === "left"
+                                ? "left"
+                                : "right";
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              toolbarAlignment,
+                            });
+                          }}
+                        >
+                          <option value="right">右对齐</option>
+                          <option value="left">左对齐</option>
+                        </select>
+                      </label>
+                      <button
+                        className="reset-setting"
+                        aria-label="恢复操作栏对齐默认设置"
+                        disabled={busy}
+                        onClick={() => resetSettings(["toolbarAlignment"])}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
                     <div className="setting-row">
                       <label>
                         默认展开的标注菜单
@@ -2402,6 +2433,7 @@ export function App() {
                             ]
                           : [
                               "annotationDefaultMenu",
+                              "toolbarAlignment",
                               "stepAutoText",
                               "defaultFormat",
                               "jpegQuality",

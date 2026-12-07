@@ -14,6 +14,7 @@ use pinora_core::{
     },
     output::{ExportStyle, JpegQuality, OutputBorder, OutputEncoding, OutputFormat, OutputShadow},
     shortcut::{change_shortcuts, ShortcutLatch, ShortcutRegistration},
+    window::ToolbarAlignment,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{App, AppHandle, Emitter, Manager, WebviewWindow};
@@ -158,6 +159,8 @@ pub struct EditableSettings {
     step_auto_text: bool,
     selection_border_width: u8,
     selection_border_color: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    toolbar_alignment: Option<ToolbarAlignment>,
     #[serde(default)]
     picker_lowercase_hex: Option<bool>,
     #[serde(
@@ -228,6 +231,7 @@ impl EditableSettings {
             step_auto_text: settings.step_auto_text,
             selection_border_width: settings.selection_border_width,
             selection_border_color: settings.selection_border_color.clone(),
+            toolbar_alignment: Some(settings.toolbar_alignment),
             picker_lowercase_hex: Some(settings.picker_lowercase_hex),
             magnifier_preferences: Some(settings.magnifier_preferences),
             pin_border: settings.pin_border.clone(),
@@ -733,6 +737,9 @@ pub async fn save_settings(
         candidate.step_auto_text = requested.step_auto_text;
         candidate.selection_border_width = requested.selection_border_width;
         candidate.selection_border_color = requested.selection_border_color;
+        if let Some(alignment) = requested.toolbar_alignment {
+            candidate.toolbar_alignment = alignment;
+        }
         if let Some(lowercase) = requested.picker_lowercase_hex {
             candidate.picker_lowercase_hex = lowercase;
         }
@@ -936,6 +943,12 @@ pub(crate) fn picker_lowercase_hex(app: &AppHandle) -> Result<bool, String> {
     let state = app.state::<SettingsState>();
     let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
     Ok(runtime.settings.picker_lowercase_hex)
+}
+
+pub(crate) fn toolbar_alignment(app: &AppHandle) -> Result<ToolbarAlignment, String> {
+    let state = app.state::<SettingsState>();
+    let runtime = state.runtime.lock().map_err(|_| "Settings unavailable")?;
+    Ok(runtime.settings.toolbar_alignment)
 }
 
 pub(crate) fn selection_picker_preferences(

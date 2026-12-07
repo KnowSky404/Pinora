@@ -23,7 +23,7 @@ use pinora_core::{
         SelectionHistory, SelectionHistoryAction, SelectionHistoryPosition, SelectionInfo,
         SelectionRefresh, SelectionReservation,
     },
-    window::EditorLayout,
+    window::{EditorLayout, ToolbarAlignment},
 };
 use serde::Serialize;
 use tauri::{
@@ -1094,6 +1094,7 @@ pub struct SelectionResponse {
     element_detection: bool,
     picker_lowercase_hex: bool,
     magnifier_preferences: MagnifierPreferences,
+    toolbar_alignment: ToolbarAlignment,
 }
 
 #[tauri::command]
@@ -1109,6 +1110,7 @@ pub async fn selection_init(
         let annotation_preferences = crate::settings::annotation_preferences(window.app_handle())?;
         let (picker_lowercase_hex, magnifier_preferences) =
             crate::settings::selection_picker_preferences(window.app_handle())?;
+        let toolbar_alignment = crate::settings::toolbar_alignment(window.app_handle())?;
         Ok(broker
             .take_info()
             .map_err(str::to_owned)?
@@ -1120,6 +1122,7 @@ pub async fn selection_init(
                 physical_pixels: cfg!(target_os = "windows"),
                 picker_lowercase_hex,
                 magnifier_preferences,
+                toolbar_alignment,
             }))
     })
     .await

@@ -16,6 +16,7 @@ use crate::{
         OutputBorder, OutputFormat, OutputNameTemplate, OutputShadow,
     },
     recent::{open_lock, verify_lock},
+    window::ToolbarAlignment,
 };
 
 const VERSION: u32 = 1;
@@ -244,6 +245,8 @@ pub struct Settings {
     pub selection_border_width: u8,
     #[serde(default = "border_color")]
     pub selection_border_color: String,
+    #[serde(default, skip_serializing_if = "ToolbarAlignment::is_default")]
+    pub toolbar_alignment: ToolbarAlignment,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub picker_lowercase_hex: bool,
     #[serde(default, skip_serializing_if = "MagnifierPreferences::is_default")]
@@ -294,6 +297,7 @@ impl Default for Settings {
             step_auto_text: true,
             selection_border_width: border_width(),
             selection_border_color: border_color(),
+            toolbar_alignment: ToolbarAlignment::default(),
             picker_lowercase_hex: false,
             magnifier_preferences: MagnifierPreferences::default(),
             pin_border: PinBorder::default(),
@@ -1323,6 +1327,30 @@ mod tests {
         assert!(settings.validate().is_err());
         settings.recent_directory = Some(tempfile::tempdir().unwrap().path().to_path_buf());
         assert!(settings.validate().is_ok());
+    }
+
+    #[test]
+    fn toolbar_alignment_defaults_right_and_persists_left() {
+        let path = tempfile::tempdir().unwrap();
+        let file = path.path().join("settings.json");
+        let legacy = serde_json::to_value(Settings::default()).unwrap();
+        assert!(legacy.get("toolbarAlignment").is_none());
+        fs::write(&file, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let (mut store, mut settings) = SettingsStore::load(file.clone()).unwrap();
+        assert_eq!(settings.toolbar_alignment, ToolbarAlignment::Right);
+        settings.toolbar_alignment = ToolbarAlignment::Left;
+        store.save(&settings).unwrap();
+        assert_eq!(
+            SettingsStore::load(file.clone())
+                .unwrap()
+                .1
+                .toolbar_alignment,
+            ToolbarAlignment::Left
+        );
+        settings.toolbar_alignment = ToolbarAlignment::Right;
+        store.save(&settings).unwrap();
+        let restored: serde_json::Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+        assert!(restored.get("toolbarAlignment").is_none());
     }
 
     #[test]

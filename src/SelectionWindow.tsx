@@ -5,6 +5,7 @@ import type {
   ImageLayout,
   MagnifierPreferences,
   SelectionBorder,
+  ToolbarAlignment,
 } from "./contracts";
 import {
   DEFAULT_ANNOTATION_PREFERENCES,
@@ -49,6 +50,7 @@ interface SelectionInfo {
   elementDetection?: boolean;
   pickerLowercaseHex?: boolean;
   magnifierPreferences?: MagnifierPreferences;
+  toolbarAlignment?: ToolbarAlignment;
   scrollOnly?: boolean;
   previousRegion?: DesktopRect;
   previousRegions?: DesktopRect[];
@@ -518,6 +520,7 @@ function SelectionSession({
           frozenImageAt={selectionReady ? frozenImageAt : undefined}
           pickerLowercaseHex={info.pickerLowercaseHex}
           magnifierPreferences={info.magnifierPreferences}
+          toolbarAlignment={info.toolbarAlignment}
           onCopyColor={copyColor}
           initialCursor={info.initialCursor}
           windows={info.windows}
