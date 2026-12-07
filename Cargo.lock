@@ -3360,7 +3360,7 @@ checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 
 [[package]]
 name = "pinora"
-version = "0.7.0"
+version = "0.7.1-pre.1"
 dependencies = [
  "arboard",
  "base64 0.22.1",
