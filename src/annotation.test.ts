@@ -974,14 +974,13 @@ it.each(["line", "arrow", "rectangle", "ellipse"] as const)(
   },
 );
 
-it.each([
-  ["pencil", 3, [0.06, 6]],
-  ["polyline", 3, [0.06, 6]],
-  ["line", 3, [0.06, 6]],
-  ["pencil", 1, [0.02, 3]],
-] as const)(
-  "strokes the dotted %s path at width %d with rounded dots and restores the canvas state",
-  (tool, lineWidth, pattern) => {
+const dottedStrokes = (["pencil", "polyline", "line"] as const).flatMap(
+  (tool) => [1, 2, 3, 8].map((width) => ({ tool, width })),
+);
+
+it.each(dottedStrokes)(
+  "strokes the dotted $tool path at width $width with rounded dots and restores the canvas state",
+  ({ tool, width: lineWidth }) => {
     const context = {
       canvas: { width: 20, height: 10 },
       lineCap: "butt",
@@ -1004,7 +1003,11 @@ it.each([
       }),
     });
     expect(context.lineCap).toBe("round");
-    expect(context.setLineDash).toHaveBeenCalledExactlyOnceWith(pattern);
+    const gap = lineWidth === 1 ? 3 : 2 * lineWidth;
+    expect(context.setLineDash).toHaveBeenCalledExactlyOnceWith([
+      0.02 * lineWidth,
+      gap,
+    ]);
     expect(context.moveTo).toHaveBeenCalledExactlyOnceWith(2, 1);
     expect(context.lineTo.mock.calls).toEqual(
       tool === "line"
