@@ -18,9 +18,8 @@ Pinora 是面向 Windows 和 macOS 的本地截图工具，支持区域截图、
 
 ## 文档
 
-- [使用与问题反馈](docs/specs/capture-user-flow.md)
+- [使用与问题反馈](docs/usage.md)
 - [开发与构建](docs/development.md)
-- [功能与规格](docs/specs/README.md)
 
 ## 许可证
 

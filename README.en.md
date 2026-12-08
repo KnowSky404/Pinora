@@ -20,9 +20,8 @@ When reporting an issue, use a synthetic image to reproduce it and remove accoun
 
 The linked guides are in Chinese.
 
-- [Usage and issue reporting](docs/specs/capture-user-flow.md)
+- [Usage and issue reporting](docs/usage.md)
 - [Development and builds](docs/development.md)
-- [Features and specifications](docs/specs/README.md)
 
 ## License
 
