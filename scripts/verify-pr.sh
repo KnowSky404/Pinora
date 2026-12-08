@@ -100,6 +100,7 @@ fi
 if [[ $scope == all ]]; then
   run_check bash scripts/test-pr-check-scope.sh
   run_check python3 -B scripts/test_distribution.py
+  run_check python3 -B scripts/test_desktop_contract.py
 fi
 
 check_checkout
