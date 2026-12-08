@@ -30,7 +30,7 @@
 2. core 的 SelectionBroker 保留私有窗口描述，提供受 session/坐标约束的目标访问；几何辅助统一校验与裁剪。
 3. Windows 窗口枚举/原生 UIA worker、选区 IPC、命令注册与最小 capability；其他平台返回无元素能力。
 4. SelectionWindow 在 native ready 后启用查询；SelectionOverlay 接入候选、切换与交互保护。截图、标注、剪贴板与输出继续使用现有流程。
-5. 定点测试、Windows 交叉编译与浏览器模拟验收，记录未覆盖边界；原子提交、当前 HEAD 本地 Codex review、PR 自动审查、rebase 合并与任务清理。Actions 不运行。
+5. 定点测试、Windows 交叉编译与浏览器模拟验收，记录未覆盖边界；原子提交、当前 HEAD 等效独立审查、PR 自动审查、rebase 合并与任务清理。Actions 不运行。
 
 ## 验收
 

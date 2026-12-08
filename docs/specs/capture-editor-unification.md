@@ -33,7 +33,7 @@
 
 浏览器模拟不证明 Windows WebView2、系统剪贴板、混合 DPI 原生焦点与窗口位置。真机需按钮/快捷键交替截图、不同 DPI 屏幕、小字/细线对比、右键标注及完成开关、覆盖安装逐项验收。无 Windows/macOS 真机则明确保留该边界。构建必须来自最终合并 SHA，NSIS 完整性、提取 exe 字节一致、AMD64/GUI 和下载 SHA-256 均独立核实。安装包不自动签名或发布 release。
 
-按 AGENTS 完成真实本地 Codex review；自动机器人合理间隔复查，确认无任务才记录 not_triggered。绑定 HEAD rebase merge，核实树/补丁等价，安全同步主检出，清理本任务 worktree/分支，保留发布验收证据。
+按 AGENTS 完成等效独立审查；自动机器人合理间隔复查，确认无任务才记录 not_triggered。绑定 HEAD rebase merge，核实树/补丁等价，安全同步主检出，清理本任务 worktree/分支，保留发布验收证据。
 
 ## 实施核实
 

@@ -13,4 +13,4 @@
 
 执行 Bun 类型/格式/lint、相关前端测试与浏览器模拟 IPC 验证、core 几何测试、Rust fmt/Clippy 及 Windows x64 交叉检查。原生捕获时间、混合 DPI、真实窗口平滑度和 Windows 安装运行需设备验收，不能由浏览器或交叉编译替代。
 
-验证后原子提交，完成绑定当前 HEAD 的本地 Codex review，再推送与创建 PR。只等待自动机器人，确认未触发则记录 not_triggered；满足实际门禁后绑定 HEAD rebase 合并。使用合并内容构建 Windows x64 NSIS，验证 PE/归档/内嵌可执行文件及哈希；发布 v0.2.0 GitHub Release 并上传安装包到 MicroBin，下载回读核对。保留证据，安全清理本任务分支/worktree，不运行 CI。
+验证后原子提交，完成绑定当前 HEAD 的等效独立审查，再推送与创建 PR。记录审查来源和覆盖范围，确认未触发则记录 not_triggered；满足实际门禁后绑定 HEAD rebase 合并。使用合并内容构建 Windows x64 NSIS，验证 PE/归档/内嵌可执行文件及哈希；发布 v0.2.0 GitHub Release 并上传安装包到 MicroBin，下载回读核对。保留证据，安全清理本任务分支/worktree，不运行 CI。

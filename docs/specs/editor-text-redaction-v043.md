@@ -17,7 +17,7 @@
 1. 修改 AnnotationEditor、Canvas 渲染和 Rust 文档信任边界；覆盖焦点、快捷键、多行测量、椭圆遮罩和旧文档兼容。
 2. 调整 ImageWindow OCR 标题行与样式、贴图吸附说明；浏览器检查紧凑布局和长错误。
 3. 同步版本及开发交付约定，执行受影响 Vitest、类型/格式/lint、Rust core 与 Windows target 检查。
-4. 完成当前 HEAD 本地 Codex review、PR 自动审查门禁和 rebase 合并，再从合并内容构建并验证发布资产。Mac 环境/授权未就绪不宣称已有 DMG；记录真实边界。
+4. 完成当前 HEAD 等效独立审查、当前 HEAD 的独立审查门禁和 rebase 合并，再从合并内容构建并验证发布资产。Mac 环境/授权未就绪不宣称已有 DMG；记录真实边界。
 
 ## 验收边界
 

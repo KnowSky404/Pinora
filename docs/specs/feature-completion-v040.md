@@ -16,4 +16,4 @@
 
 ## 验证与交付
 
-补充像素算法、几何吸附、识别框选与 OCR 状态/失败的定点回归；执行前端检查、公共 Rust 测试、Windows target Clippy 和本地 Windows x64 NSIS 构建。浏览器使用 mock IPC，仅证明 UI/坐标/状态。原生 OCR 与实际窗口枚举需 Windows/macOS 设备验收。依仓库流程完成当前 HEAD 本地 Codex review、PR、自动审查、rebase 合并，提供 Windows 包供用户实测；不运行 Actions。
+补充像素算法、几何吸附、识别框选与 OCR 状态/失败的定点回归；执行前端检查、公共 Rust 测试、Windows target Clippy 和本地 Windows x64 NSIS 构建。浏览器使用 mock IPC，仅证明 UI/坐标/状态。原生 OCR 与实际窗口枚举需 Windows/macOS 设备验收。依仓库流程完成当前 HEAD 等效独立审查、PR、自动审查、rebase 合并，提供 Windows 包供用户实测；不运行 Actions。

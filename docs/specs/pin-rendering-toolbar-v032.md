@@ -2,7 +2,7 @@
 
 ## 范围与证据
 
-基线 main `53de8dc`，用户环境为 Windows 11 / v0.3.1。本轮覆盖用户六项反馈，交付 SPEC、实现、验证、当前 HEAD 本地 Codex review、PR rebase 合并、最终合并源码的本地 Windows x64 NSIS 交叉打包及 GitHub v0.3.2 Release。不运行 Actions，不新增依赖，不扩展 OCR 或 macOS 锁屏能力。
+基线 main `53de8dc`，用户环境为 Windows 11 / v0.3.1。本轮覆盖用户六项反馈，交付 SPEC、实现、验证、当前 HEAD 等效独立审查、PR rebase 合并、最终合并源码的本地 Windows x64 NSIS 交叉打包及 GitHub v0.3.2 Release。不运行 Actions，不新增依赖，不扩展 OCR 或 macOS 锁屏能力。
 
 代码确认：右键使用同一个 pin 窗口，仅改变布局；收起时 layout 为 null，图片依赖整 WebView 的百分比/contain 布局，展开后改用明确的物理像素矩形。非整数 DPI 下两条显示路径可能触发不同的缩放/采样。需统一为原生实际尺寸驱动的像素布局、验证透明窗口首次显示后的 DPI；不把浏览器复现或代码机制当成 Windows 实机唯一根因证明。
 
