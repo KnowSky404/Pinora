@@ -17,4 +17,4 @@
 
 ## 验收与交付
 
-执行修改相关的前端定点测试、公共几何/状态回归及 Windows target 编译检查；浏览器 mock 验证菜单、近期图片、贴图及结果栏交互。记录仍需真机覆盖的混合 DPI、多屏、快捷键、剪贴板及性能边界。完成原子提交、当前 HEAD 本地 Codex review、PR 自动审查核实及 rebase 合并，随后以 main 的最终源打包 Windows x64 NSIS，检查归档和 PE、比对内嵌程序并上传 MicroBin 回读校验。
+执行修改相关的前端定点测试、公共几何/状态回归及 Windows target 编译检查；浏览器 mock 验证菜单、近期图片、贴图及结果栏交互。记录仍需真机覆盖的混合 DPI、多屏、快捷键、剪贴板及性能边界。完成原子提交、当前 HEAD 等效独立审查、PR 自动审查核实及 rebase 合并，随后以 main 的最终源打包 Windows x64 NSIS，检查归档和 PE、比对内嵌程序并上传 MicroBin 回读校验。
