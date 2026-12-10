@@ -6,7 +6,7 @@ Choose **Capture region** from the tray or press `Ctrl+Shift+9`. Drag to select 
 
 | First supported platform | Build target | Candidate packages |
 | --- | --- | --- |
-| Serviced Windows 11 x64 editions starting with 24H2 / build 26100 | .NET 10 SDK, WPF, Windows SDK API target 10.0.26100.0 | Self-contained `win-x64` installer and ZIP with the Desktop Runtime included |
+| Serviced Windows 11 x64 editions starting with 24H2 / build 26100 | .NET 10 SDK, WPF, Windows SDK API target 10.0.26100.0 | Self-contained `win-x64` installer and ZIP, plus a lightweight installer for machines with the x64 .NET 10 Desktop Runtime |
 
 See the [verification record](docs/verification.md), [development guide](docs/development.md), [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), and [distribution contract](docs/distribution.md). Historical Tauri packages remain available in [GitHub Releases](https://github.com/KnowSky404/Pinora/releases). See the [legacy baseline](docs/migration/legacy.md) for source recovery and data compatibility.
 

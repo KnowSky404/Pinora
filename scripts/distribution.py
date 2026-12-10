@@ -16,17 +16,23 @@ PROPS = ROOT / "apps/windows/Directory.Build.props"
 CHECKSUMS = "SHA256SUMS"
 BUILD_INFO = "build-info.json"
 FRAMEWORKS = {"Microsoft.NETCore.App", "Microsoft.WindowsDesktop.App"}
+SHARED_RUNTIME_MINIMUM = "10.0.0"
 NATIVE_X64 = {
     "Pinora.exe", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll",
     "PresentationNative_cor3.dll", "wpfgfx_cor3.dll",
 }
-REQUIRED = NATIVE_X64 | {
-    "Pinora.dll", "Pinora.Core.dll", "Pinora.Platform.Windows.dll",
-    "Pinora.deps.json", "Pinora.runtimeconfig.json", "PresentationFramework.dll",
-    "System.Windows.Forms.dll", "LICENSE", "COPYRIGHT", BUILD_INFO,
+APP_FILES = {
+    "Pinora.exe", "Pinora.dll", "Pinora.Core.dll", "Pinora.Platform.Windows.dll",
+    "Pinora.deps.json", "Pinora.runtimeconfig.json", "LICENSE", "COPYRIGHT", BUILD_INFO,
+    "licenses/inno-setup-LICENSE.txt",
+}
+RUNTIME_FILES = (NATIVE_X64 - {"Pinora.exe"}) | {
+    "PresentationFramework.dll", "System.Windows.Forms.dll", "System.Private.CoreLib.dll",
+}
+REQUIRED = APP_FILES | RUNTIME_FILES | {
     "licenses/netcore-LICENSE.txt", "licenses/netcore-THIRD-PARTY-NOTICES.txt",
     "licenses/windowsdesktop-LICENSE.txt", "licenses/wpf-THIRD-PARTY-NOTICES.txt",
-    "licenses/winforms-THIRD-PARTY-NOTICES.txt", "licenses/inno-setup-LICENSE.txt",
+    "licenses/winforms-THIRD-PARTY-NOTICES.txt",
 }
 VERSION = re.compile(r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?", re.ASCII)
 COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -49,7 +55,7 @@ def settings():
 def names(version):
     require(VERSION.fullmatch(version), "Invalid candidate version")
     prefix = f"Pinora-{version}-windows-x64"
-    return f"{prefix}-setup.exe", f"{prefix}-portable.zip"
+    return f"{prefix}-setup.exe", f"{prefix}-setup-lite.exe", f"{prefix}-portable.zip"
 
 
 def digest(stream):
@@ -103,6 +109,27 @@ def verify_installed(publish, installed):
     require(expected == actual, "Installed payload differs from the publish directory")
 
 
+def verify_lite(directory, version, commit):
+    files = publish_manifest(directory)
+    require(APP_FILES <= files.keys(), f"Missing lightweight files: {sorted(APP_FILES - files.keys())}")
+    require(not any(PurePosixPath(name).name in RUNTIME_FILES for name in files),
+            "The lightweight payload includes bundled runtime files")
+    with (directory / "Pinora.exe").open("rb") as stream:
+        pe_x64(stream, "Pinora.exe")
+    identity = json.loads((directory / BUILD_INFO).read_bytes())
+    require(identity == {
+        "version": version, "commit": commit, "rid": "win-x64",
+        "runtime": SHARED_RUNTIME_MINIMUM, "deployment": "framework-dependent",
+    }, "Lightweight build identity differs from the requested version or source")
+    config = json.loads((directory / "Pinora.runtimeconfig.json").read_bytes())["runtimeOptions"]
+    frameworks = {(item["name"], item["version"]) for item in config.get("frameworks", [])}
+    require(frameworks == {(name, SHARED_RUNTIME_MINIMUM) for name in FRAMEWORKS}
+            and "includedFrameworks" not in config and config.get("rollForward") == "LatestPatch",
+            "The lightweight payload must use a shared .NET 10 Desktop Runtime")
+    deps = json.loads((directory / "Pinora.deps.json").read_bytes())
+    require(deps["runtimeTarget"]["name"].endswith("/win-x64"), "Unexpected runtime dependency target")
+
+
 def verify_portable(path, version, runtime, commit, expected=None):
     with zipfile.ZipFile(path) as archive:
         members = archive.infolist()
@@ -154,9 +181,10 @@ def verify(directory, version, runtime, commit, expected=None, *, write_checksum
         file = directory / name
         require(file.is_file() and not file.is_symlink() and file.stat().st_size > 0, f"Missing or empty asset: {name}")
 
-    setup, portable = names(version)
-    with (directory / setup).open("rb") as stream:
-        pe_x64(stream, setup)
+    setup, lite, portable = names(version)
+    for installer in (setup, lite):
+        with (directory / installer).open("rb") as stream:
+            pe_x64(stream, installer)
     verify_portable(directory / portable, version, runtime, commit, expected)
     checksums = checksum_bytes(directory, assets)
     if write_checksums:
@@ -168,7 +196,7 @@ def verify(directory, version, runtime, commit, expected=None, *, write_checksum
 
 def prepare(publish, directory, version, runtime, commit):
     payload = publish_manifest(publish)
-    _, portable = names(version)
+    _, _, portable = names(version)
     with zipfile.ZipFile(directory / portable, "x", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
         for name in sorted(payload):
             info = zipfile.ZipInfo(name)
@@ -189,6 +217,9 @@ def main():
         command.add_argument("directory", type=Path)
         command.add_argument("--commit", required=True)
         command.add_argument("--publish", type=Path, required=action == "prepare")
+    lite = commands.add_parser("verify-lite")
+    lite.add_argument("directory", type=Path)
+    lite.add_argument("--commit", required=True)
     install = commands.add_parser("verify-installed")
     install.add_argument("publish", type=Path)
     install.add_argument("installed", type=Path)
@@ -204,6 +235,8 @@ def main():
             require(COMMIT.fullmatch(args.commit), "Expected a full source commit SHA")
             if args.command == "prepare":
                 prepare(args.publish, args.directory, version, runtime, args.commit)
+            elif args.command == "verify-lite":
+                verify_lite(args.directory, version, args.commit)
             else:
                 expected = publish_manifest(args.publish) if args.publish else None
                 verify(args.directory, version, runtime, args.commit, expected)

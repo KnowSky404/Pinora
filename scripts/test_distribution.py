@@ -24,10 +24,12 @@ class CandidateContract(unittest.TestCase):
         self.assets = root / "assets"
         self.publish.mkdir()
         self.assets.mkdir()
-        setup, portable = dist.names(self.version)
+        setup, lite, portable = dist.names(self.version)
         self.setup = self.assets / setup
         self.zip = self.assets / portable
         self.setup.write_bytes(self.pe())
+        self.lite = self.assets / lite
+        self.lite.write_bytes(self.pe())
         for name in dist.REQUIRED:
             file = self.publish / name
             file.parent.mkdir(parents=True, exist_ok=True)
@@ -66,8 +68,9 @@ class CandidateContract(unittest.TestCase):
                 for path in self.assets.iterdir():
                     path.unlink()
                 self.version = version
-                setup, _ = dist.names(version)
+                setup, lite, _ = dist.names(version)
                 (self.assets / setup).write_bytes(self.pe())
+                (self.assets / lite).write_bytes(self.pe())
                 self.json(dist.BUILD_INFO, {
                     "version": version, "commit": self.commit, "rid": "win-x64", "runtime": self.runtime,
                 })
@@ -77,7 +80,7 @@ class CandidateContract(unittest.TestCase):
 
     def test_missing_each_windows_asset_rejects_release(self):
         self.prepare()
-        for path in (self.setup, self.zip, self.assets / dist.CHECKSUMS):
+        for path in (self.setup, self.lite, self.zip, self.assets / dist.CHECKSUMS):
             data = path.read_bytes()
             path.unlink()
             with self.assertRaisesRegex(ValueError, "file set"):
@@ -97,6 +100,36 @@ class CandidateContract(unittest.TestCase):
         (self.publish / "hostpolicy.dll").write_bytes(self.pe(0xAA64))
         with self.assertRaisesRegex(ValueError, "x64 PE32.*hostpolicy"):
             self.prepare()
+
+    def test_invalid_lightweight_installer_architecture_is_rejected(self):
+        self.lite.write_bytes(self.pe(0x14C))
+        with self.assertRaisesRegex(ValueError, "Expected x64 PE32.*setup-lite"):
+            self.prepare()
+
+    def test_lightweight_payload_requires_shared_net10_desktop_runtime(self):
+        for filename in dist.REQUIRED - dist.APP_FILES:
+            (self.publish / filename).unlink()
+        self.json(dist.BUILD_INFO, {
+            "version": self.version, "commit": self.commit, "rid": "win-x64",
+            "runtime": dist.SHARED_RUNTIME_MINIMUM, "deployment": "framework-dependent",
+        })
+        options = {
+            "rollForward": "LatestPatch",
+            "frameworks": [{"name": name, "version": dist.SHARED_RUNTIME_MINIMUM}
+                           for name in sorted(dist.FRAMEWORKS)],
+        }
+        self.json("Pinora.runtimeconfig.json", {"runtimeOptions": options})
+        dist.verify_lite(self.publish, self.version, self.commit)
+
+        bundled = self.publish / "coreclr.dll"
+        bundled.write_bytes(self.pe())
+        with self.assertRaisesRegex(ValueError, "includes bundled runtime"):
+            dist.verify_lite(self.publish, self.version, self.commit)
+        bundled.unlink()
+        options["frameworks"] = [{"name": "Microsoft.NETCore.App", "version": "10.0.0"}]
+        self.json("Pinora.runtimeconfig.json", {"runtimeOptions": options})
+        with self.assertRaisesRegex(ValueError, "shared .NET 10 Desktop Runtime"):
+            dist.verify_lite(self.publish, self.version, self.commit)
 
     def test_missing_windows_desktop_runtime_is_rejected(self):
         self.json("Pinora.runtimeconfig.json", {"runtimeOptions": {"includedFrameworks": []}})

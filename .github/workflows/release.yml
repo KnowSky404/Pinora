@@ -66,7 +66,8 @@ jobs:
           releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
           jq -e --arg tag "$tag" 'all(.[][]; .tag_name != $tag)' <<< "$releases" > /dev/null
           notes="$RUNNER_TEMP/pinora-release-notes.md"
-          printf '%s\n\n' 'Windows 11 x64 (24H2 / build 26100 or newer). Self-contained .NET 10. Unsigned.' \
+          printf '%s\n\n' 'Windows 11 x64 (24H2 / build 26100 or newer). Unsigned.' \
+            'Choose setup.exe for the bundled .NET runtime, or setup-lite.exe if the x64 .NET 10 Desktop Runtime is installed. The portable ZIP is self-contained.' \
             "Source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA" \
             "Candidate: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" \
             "Windows desktop acceptance: $ACCEPTANCE_URL" > "$notes"

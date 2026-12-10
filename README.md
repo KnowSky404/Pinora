@@ -6,7 +6,7 @@ Pinora 是一款本地优先的桌面截图、图像标注和置顶贴图工具�
 
 | 首版支持 | 工具链 | 候选包 |
 | --- | --- | --- |
-| Windows 11 x64，24H2 / Build 26100 起，处于服务期 | .NET 10 SDK 与 WPF，Windows SDK API 目标 10.0.26100.0 | `win-x64` 自包含安装器与 ZIP，无需预装 .NET Desktop Runtime |
+| Windows 11 x64，24H2 / Build 26100 起，处于服务期 | .NET 10 SDK 与 WPF，Windows SDK API 目标 10.0.26100.0 | 自包含安装器与 ZIP，或使用系统 .NET 10 Desktop Runtime（x64）的轻量安装器 |
 
 当前候选和设备验证见[验收记录](docs/verification.md)。已发布的 Tauri 版本可在 [GitHub Releases](https://github.com/KnowSky404/Pinora/releases) 获取，历史数据和恢复说明见 [Legacy 基线](docs/migration/legacy.md)。
 
