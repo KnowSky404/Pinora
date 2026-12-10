@@ -52,7 +52,7 @@ public sealed class PngTests
             await OnSta(() =>
             {
                 BitmapSource bitmap = FrameBitmap.Create(new(new(0, 0, 1, 1), [0, 0, 0, 0]));
-                Assert.ThrowsAny<IOException>(() => CaptureOutput.Save(bitmap, path));
+                Assert.Throws<UnauthorizedAccessException>(() => CaptureOutput.Save(bitmap, path));
             });
             Assert.Empty(Directory.GetFiles(folder));
             Assert.True(Directory.Exists(path));
