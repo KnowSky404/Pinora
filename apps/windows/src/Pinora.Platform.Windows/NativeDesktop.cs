@@ -1,0 +1,123 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Pinora.Core;
+
+namespace Pinora.Platform.Windows;
+
+public readonly record struct MonitorInfo(nint Handle, PixelRect Bounds, PixelRect WorkArea);
+
+public static class NativeDesktop
+{
+    public const int HotkeyMessage = 0x0312;
+    public const int DisplayChangeMessage = 0x007e;
+    public const int SettingChangeMessage = 0x001a;
+    public const int DpiChangeMessage = 0x02e0;
+
+    public static MonitorInfo[] EnumerateMonitors()
+    {
+        List<MonitorInfo> monitors = [];
+        int error = 0;
+        bool enumerated = EnumDisplayMonitors(0, 0, (nint monitor, nint dc, nint rect, nint data) =>
+        {
+            MonitorDetails details = new() { Size = Marshal.SizeOf<MonitorDetails>() };
+            if (!GetMonitorInfo(monitor, ref details))
+            {
+                error = Marshal.GetLastPInvokeError();
+                return false;
+            }
+
+            monitors.Add(new(monitor, details.Monitor.ToPixels(), details.Work.ToPixels()));
+            return true;
+        }, 0);
+        if (!enumerated)
+            throw new Win32Exception(error == 0 ? Marshal.GetLastPInvokeError() : error);
+        if (monitors.Count == 0)
+            throw new InvalidOperationException("No interactive display is available.");
+
+        return monitors.OrderBy(monitor => monitor.Bounds.X).ThenBy(monitor => monitor.Bounds.Y)
+            .ThenBy(monitor => monitor.Handle).ToArray();
+    }
+
+    public static PixelPoint CursorPosition()
+    {
+        if (!GetCursorPos(out Point point))
+            throw new Win32Exception();
+
+        return new(point.X, point.Y);
+    }
+
+    public static void PlaceWindow(nint window, PixelRect bounds)
+    {
+        const uint noZOrderOrActivation = 0x0004 | 0x0010;
+        if (!SetWindowPos(window, 0, bounds.X, bounds.Y, bounds.Width, bounds.Height, noZOrderOrActivation))
+            throw new Win32Exception();
+    }
+
+    public static int RegisterCaptureHotkey(nint window, int id)
+    {
+        const uint controlShiftNoRepeat = 0x0002 | 0x0004 | 0x4000;
+        return RegisterHotKey(window, id, controlShiftNoRepeat, '9') ? 0 : Marshal.GetLastPInvokeError();
+    }
+
+    public static void ReleaseHotkey(nint window, int id) => UnregisterHotKey(window, id);
+
+    public static void WaitForComposition() => Marshal.ThrowExceptionForHR(DwmFlush());
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumDisplayMonitors(nint dc, nint clip, MonitorCallback callback, nint data);
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private delegate bool MonitorCallback(nint monitor, nint dc, nint rect, nint data);
+
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(nint monitor, ref MonitorDetails info);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out Point point);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UnregisterHotKey(nint window, int id);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmFlush();
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+
+        public readonly PixelRect ToPixels() => PixelRect.FromEdges(Left, Top, Right, Bottom);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorDetails
+    {
+        public int Size;
+        public Rect Monitor;
+        public Rect Work;
+        public uint Flags;
+    }
+}

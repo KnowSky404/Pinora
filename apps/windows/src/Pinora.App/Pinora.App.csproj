@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>$(WindowsTargetFramework)</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>Pinora</AssemblyName>
+    <ApplicationIcon>../../../../assets/pinora.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <Version>$(PinoraVersion)</Version>
+    <Product>Pinora Native</Product>
+    <Copyright>Copyright © 2026 Pinora</Copyright>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="../../../../assets/pinora.ico" Link="pinora.ico" />
+    <ProjectReference Include="../Pinora.Platform.Windows/Pinora.Platform.Windows.csproj" />
+  </ItemGroup>
+</Project>

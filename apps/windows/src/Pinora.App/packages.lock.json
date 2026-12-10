@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0-windows10.0.26100": {
+      "pinora.core": {
+        "type": "Project"
+      },
+      "pinora.platform.windows": {
+        "type": "Project",
+        "dependencies": {
+          "Pinora.Core": "[1.0.0, )"
+        }
+      }
+    },
+    "net10.0-windows10.0.26100/win-x64": {}
+  }
+}
