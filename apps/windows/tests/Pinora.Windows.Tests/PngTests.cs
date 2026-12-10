@@ -18,7 +18,7 @@ public sealed class PngTests
         try
         {
             await File.WriteAllTextAsync(path, "old file");
-            await OnSta(() =>
+            await StaThread.Run(() =>
             {
                 CapturedFrame frame = new(new(-2, 10, 2, 1), [53, 90, 224, 0, 4, 84, 3, 255]);
                 BitmapSource bitmap = FrameBitmap.Create(frame);
@@ -49,7 +49,7 @@ public sealed class PngTests
         string path = Directory.CreateDirectory(Path.Combine(folder, "target.png")).FullName;
         try
         {
-            await OnSta(() =>
+            await StaThread.Run(() =>
             {
                 BitmapSource bitmap = FrameBitmap.Create(new(new(0, 0, 1, 1), [0, 0, 0, 0]));
                 Assert.Throws<UnauthorizedAccessException>(() => CaptureOutput.Save(bitmap, path));
@@ -61,25 +61,5 @@ public sealed class PngTests
         {
             Directory.Delete(folder, recursive: true);
         }
-    }
-
-    private static Task OnSta(Action action)
-    {
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Thread thread = new(() =>
-        {
-            try
-            {
-                action();
-                completion.SetResult();
-            }
-            catch (Exception exception)
-            {
-                completion.SetException(exception);
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        return completion.Task;
     }
 }

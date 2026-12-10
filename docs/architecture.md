@@ -4,8 +4,8 @@
 Pinora.App (WPF lifecycle, workflow, UI and Windows clipboard/WIC)
   ├─> Pinora.Platform.Windows (Win32 monitor, GDI, hotkey and positioning)
   └─> Pinora.Core (pixel geometry, budget and frame composition)
-           ^
-           └── Pinora.Platform.Windows also depends on Core
+
+Pinora.Platform.Windows ──> Pinora.Core
 ```
 
 - `Pinora.Core` 使用 `net10.0`，只持有像素矩形、帧及合成规则，允许 Linux 执行测试和基准。核心禁止引用 UI、系统 API 或外网服务。

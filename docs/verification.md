@@ -16,5 +16,14 @@
 ## 验证记录
 
 - Tauri 基线的 13 项 Python 测试与 scope shell 测试通过。
-- Native 本地证据包括 Linux 核心测试、Windows targeting 交叉编译和 Windows 独立资产契约单测。交付候选时补录具体 SHA、结果、构建链接和检查值。
+- Linux Debian 13 x64 锁定恢复与 Release 交叉编译通过，0 警告、0 错误。Core 测试 7 项通过，Windows 资产契约测试 9 项通过。WPF 和分发工作流分别通过源码编译、PowerShell 语法检查及 actionlint。
 - 原生 Windows runner 验证范围为编译、WPF 编码/文件测试、打包和自动化启动/卸载。真机清单保留为发布前证据。
+
+### Linux 核心性能
+
+环境为 Debian 13 x64、Xeon Platinum 8573C（5 vCPU）、.NET Runtime 10.0.16 Release。每组 40 次采样。此处仅测量从已冻结的托管缓冲区裁剪，Windows 桌面延迟、GPU 路径和资源增长见真机清单。
+
+| 场景 | 中位 | p95 | 托管分配 |
+| --- | ---: | ---: | ---: |
+| 1920 × 1080 | 4.30 ms | 17.50 ms | 8,294,828 B/次 |
+| 两屏 3840 × 2160 合成 | 19.96 ms | 73.04 ms | 66,355,396 B/次 |

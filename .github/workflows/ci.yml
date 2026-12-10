@@ -58,6 +58,7 @@ jobs:
         shell: pwsh
         run: ./scripts/build-windows-candidate.ps1 -Compiler (Join-Path $env:RUNNER_TEMP 'pinora-inno/ISCC.exe')
       - name: Smoke-test installed and portable payloads
+        timeout-minutes: 5
         shell: pwsh
         run: ./scripts/test-windows-candidate.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

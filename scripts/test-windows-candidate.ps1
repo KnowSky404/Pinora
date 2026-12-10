@@ -20,6 +20,18 @@ function Invoke-SmokeProcess([string]$Executable, [string[]]$Arguments) {
     if ($process.ExitCode -ne 0) { throw "Smoke process exited $($process.ExitCode): $Executable" }
 }
 
+function Invoke-InnoOperation([string]$Executable, [string]$LogName, [string[]]$ExtraArguments = @()) {
+    $log = Join-Path $scratch.FullName $LogName
+    $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/LOG="{0}"' -f $log)) + $ExtraArguments
+
+    # Inno's uninstaller launcher exits before its clone finishes deleting the executable.
+    $process = Start-Process -FilePath $Executable -ArgumentList $arguments -Wait -PassThru
+    if ($process.ExitCode -ne 0) {
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 60 }
+        throw "Inno process exited $($process.ExitCode): $Executable"
+    }
+}
+
 Push-Location $root
 try {
     $version = python scripts/distribution.py version
@@ -30,23 +42,33 @@ try {
     $portable = Join-Path $scratch.FullName 'portable'
     Expand-Archive -LiteralPath (Join-Path $candidate "Pinora-$version-windows-x64-portable.zip") -DestinationPath $portable
     Invoke-SmokeProcess (Join-Path $portable 'Pinora.exe') @('--startup-smoke-test')
+    Write-Host 'Portable process startup and shutdown passed.'
 
     $setup = (Resolve-Path -LiteralPath (Join-Path $candidate "Pinora-$version-windows-x64-setup.exe")).Path
-    Invoke-SmokeProcess $setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/DIR="{0}"' -f $installed))
+    Invoke-InnoOperation $setup 'install.log' @('/SP-', ('/DIR="{0}"' -f $installed))
     python scripts/distribution.py verify-installed $publish $installed
     Invoke-SmokeProcess (Join-Path $installed 'Pinora.exe') @('--startup-smoke-test')
+    Write-Host 'Installed payload matched the published files and the app started and exited.'
 
     # Exercise uninstaller ownership against a file created after setup.
     $unowned = Join-Path $installed 'keep-for-uninstall-test.txt'
     Set-Content -LiteralPath $unowned -Value 'The uninstaller must preserve this file.'
-    Invoke-SmokeProcess $uninstaller @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
-    if ((Test-Path -LiteralPath (Join-Path $installed 'Pinora.exe')) -or !(Test-Path -LiteralPath $unowned)) {
+    Invoke-InnoOperation $uninstaller 'uninstall.log'
+    if ((Test-Path -LiteralPath (Join-Path $installed 'Pinora.exe')) -or
+        (Test-Path -LiteralPath $uninstaller) -or !(Test-Path -LiteralPath $unowned)) {
         throw 'Uninstall did not remove the app and preserve the unrelated file.'
     }
+    Write-Host 'Uninstall removed its payload and preserved the unowned file.'
 } finally {
-    if (Test-Path -LiteralPath $uninstaller) {
-        Invoke-SmokeProcess $uninstaller @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+    try {
+        if (Test-Path -LiteralPath $uninstaller) {
+            Invoke-InnoOperation $uninstaller 'cleanup.log'
+        }
+
+        Remove-Item -LiteralPath $scratch.FullName -Recurse -Force
+    } catch {
+        Write-Warning "Smoke test cleanup failed: $($_.Exception.Message)"
+    } finally {
+        Pop-Location
     }
-    Remove-Item -LiteralPath $scratch.FullName -Recurse -Force
-    Pop-Location
 }
