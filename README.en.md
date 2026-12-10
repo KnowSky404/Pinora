@@ -1,28 +1,13 @@
-# Pinora
+# Pinora Native
 
-[简体中文](README.md) · **English**
+Pinora is a local-first desktop tool for screenshots, image annotation, and pinned images. Development has moved to an independent Windows native app. Phase 0 supports tray and hotkey capture, rectangular selection, clipboard copy, PNG export, and topmost pins.
 
-Pinora is a local screenshot tool for Windows and macOS with region capture, annotation, always-on-top pinned images, and offline text recognition.
+Choose **Capture region** from the tray or press `Ctrl+Shift+9`. Drag to select an area and choose **Copy**, **Save PNG**, or **Pin**. Press Esc to cancel. Exit from the tray.
 
-## Downloads
+| First supported platform | Build target | Candidate packages |
+| --- | --- | --- |
+| Serviced Windows 11 x64 editions starting with 24H2 / build 26100 | .NET 10 SDK, WPF, Windows SDK API target 10.0.26100.0 | Self-contained `win-x64` installer and ZIP with the Desktop Runtime included |
 
-See [GitHub Releases](https://github.com/KnowSky404/Pinora/releases) for available packages, supported platforms, and preview status.
+See the [verification record](docs/verification.md), [development guide](docs/development.md), [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), and [distribution contract](docs/distribution.md). Historical Tauri packages remain available in [GitHub Releases](https://github.com/KnowSky404/Pinora/releases). See the [legacy baseline](docs/migration/legacy.md) for source recovery and data compatibility.
 
-The new release workflow produces an NSIS installer and a portable ZIP for Windows x64, a DMG for Apple Silicon, and a SHA-256 manifest. See the [distribution contract](docs/distribution.md) for system requirements, checksum verification, and the planned Scoop and Homebrew integrations.
-
-## Screenshots and privacy
-
-Pinora uses the system's local OCR by default. Choosing remote OCR or Upload to image host sends the current image to the service you configured. If you make remote OCR the default, regular OCR actions also send the image. The model test sends a built-in sample image. MicroBin uploads can be accessed through the generated link, and the service determines how long it retains the data.
-
-When reporting an issue, use a synthetic image to reproduce it and remove account details, credentials, and private links from screenshots and logs.
-
-## Documentation
-
-The linked guides are in Chinese.
-
-- [Usage and issue reporting](docs/usage.md)
-- [Development and builds](docs/development.md)
-
-## License
-
-Pinora's own source code is licensed under the [AGPL-3.0-only](LICENSE). See [COPYRIGHT](COPYRIGHT) for third-party license notices.
+Licensed under the [GNU Affero General Public License v3.0 only](LICENSE).

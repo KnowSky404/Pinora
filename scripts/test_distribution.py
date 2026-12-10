@@ -1,0 +1,132 @@
+"""Contract unit tests; fixture PE headers are synthetic, not runnable files."""
+
+import io
+import json
+import struct
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+import distribution as dist
+
+
+class CandidateContract(unittest.TestCase):
+    version = "3.5.1-native.2"
+    runtime = "10.0.16"
+    commit = "a" * 40
+
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        root = Path(self.scratch.name)
+        self.publish = root / "publish"
+        self.assets = root / "assets"
+        self.publish.mkdir()
+        self.assets.mkdir()
+        setup, portable = dist.names(self.version)
+        self.setup = self.assets / setup
+        self.zip = self.assets / portable
+        self.setup.write_bytes(self.pe())
+        for name in dist.REQUIRED:
+            file = self.publish / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(self.pe() if name in dist.NATIVE_X64 else b"test fixture\n")
+
+        self.json(dist.BUILD_INFO, {
+            "version": self.version, "commit": self.commit, "rid": "win-x64", "runtime": self.runtime,
+        })
+        self.json("Pinora.runtimeconfig.json", {"runtimeOptions": {"includedFrameworks": [
+            {"name": name, "version": self.runtime} for name in sorted(dist.FRAMEWORKS)
+        ]}})
+        self.json("Pinora.deps.json", {"runtimeTarget": {"name": ".NETCoreApp,Version=v10.0/win-x64"}})
+
+    def json(self, filename, content):
+        (self.publish / filename).write_text(json.dumps(content), encoding="utf-8")
+
+    @staticmethod
+    def pe(machine=0x8664):
+        data = bytearray(96)
+        data[:2] = b"MZ"
+        struct.pack_into("<I", data, 60, 64)
+        data[64:68] = b"PE\0\0"
+        struct.pack_into("<H", data, 68, machine)
+        struct.pack_into("<H", data, 88, 0x20B)
+        return data
+
+    def prepare(self):
+        dist.prepare(self.publish, self.assets, self.version, self.runtime, self.commit)
+
+    def check(self):
+        dist.verify(self.assets, self.version, self.runtime, self.commit)
+
+    def test_windows_assets_alone_pass_for_previews_and_stables(self):
+        for version in ("3.5.1-native.2", "3.5.1"):
+            with self.subTest(version=version):
+                for path in self.assets.iterdir():
+                    path.unlink()
+                self.version = version
+                setup, _ = dist.names(version)
+                (self.assets / setup).write_bytes(self.pe())
+                self.json(dist.BUILD_INFO, {
+                    "version": version, "commit": self.commit, "rid": "win-x64", "runtime": self.runtime,
+                })
+                self.prepare()
+                self.check()
+                self.assertFalse(any(path.suffix == ".dmg" for path in self.assets.iterdir()))
+
+    def test_missing_each_windows_asset_rejects_release(self):
+        self.prepare()
+        for path in (self.setup, self.zip, self.assets / dist.CHECKSUMS):
+            data = path.read_bytes()
+            path.unlink()
+            with self.assertRaisesRegex(ValueError, "file set"):
+                self.check()
+            path.write_bytes(data)
+
+    def test_checksums_detect_modification(self):
+        self.prepare()
+        with self.setup.open("ab") as stream:
+            stream.write(b"extra bytes")
+        with self.assertRaisesRegex(ValueError, "SHA256SUMS"):
+            self.check()
+
+    def test_non_x64_setup_and_native_dependency_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "x64 PE32"):
+            dist.pe_x64(io.BytesIO(self.pe(0x14C)), self.setup.name)
+        (self.publish / "hostpolicy.dll").write_bytes(self.pe(0xAA64))
+        with self.assertRaisesRegex(ValueError, "x64 PE32.*hostpolicy"):
+            self.prepare()
+
+    def test_missing_windows_desktop_runtime_is_rejected(self):
+        self.json("Pinora.runtimeconfig.json", {"runtimeOptions": {"includedFrameworks": []}})
+        with self.assertRaisesRegex(ValueError, "runtime packs"):
+            self.prepare()
+
+    def test_wrong_source_or_version_does_not_pass(self):
+        self.prepare()
+        for version, commit in ((self.version, "b" * 40), ("4.0.0", self.commit)):
+            with self.assertRaisesRegex(ValueError, "identity"):
+                dist.verify_portable(self.zip, version, self.runtime, commit)
+
+    def test_portable_rejects_unsafe_and_case_colliding_entries(self):
+        self.prepare()
+        with zipfile.ZipFile(self.zip, "a") as archive:
+            archive.writestr("pInOrA.exe", b"collision")
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            self.check()
+        second = self.assets / "unsafe.zip"
+        with zipfile.ZipFile(second, "w") as archive:
+            archive.writestr("../Pinora.exe", b"unsafe")
+        with self.assertRaisesRegex(ValueError, "Invalid portable member"):
+            dist.verify_portable(second, self.version, self.runtime, self.commit)
+
+    def test_publish_bytes_must_match(self):
+        self.prepare()
+        (self.publish / "Pinora.dll").write_bytes(b"another build")
+        with self.assertRaisesRegex(ValueError, "differs from"):
+            dist.verify(self.assets, self.version, self.runtime, self.commit, dist.publish_manifest(self.publish))
+
+
+if __name__ == "__main__":
+    unittest.main()

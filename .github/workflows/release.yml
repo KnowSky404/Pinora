@@ -1,0 +1,77 @@
+name: Prepare Windows Native release draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: Successful Windows Native CI run on main
+        type: string
+        required: true
+      acceptance_url:
+        description: Windows 11 x64 acceptance record for the candidate checksums
+        type: string
+        required: true
+      device_accepted:
+        description: I approve this candidate and its recorded Windows 11 x64 desktop acceptance
+        type: boolean
+        required: true
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: windows-native-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main' && inputs.device_accepted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: windows-native-release
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify and download accepted candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+          ACCEPTANCE_URL: ${{ inputs.acceptance_url }}
+        run: |
+          [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]*$ ]]
+          [[ "$ACCEPTANCE_URL" =~ ^https://[^[:space:]]+$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN")
+          attempt=$(jq -er --arg sha "$GITHUB_SHA" '
+            select(.conclusion == "success" and .head_branch == "main" and .head_sha == $sha
+              and .path == ".github/workflows/ci.yml"
+              and (.event == "push" or .event == "workflow_dispatch"))
+            | .run_attempt | select(type == "number")' <<< "$run")
+          gh run download "$CANDIDATE_RUN" -R "$GITHUB_REPOSITORY" \
+            -n "pinora-windows-x64-$attempt" -D artifacts/windows-x64
+          python3 scripts/distribution.py verify artifacts/windows-x64 --commit "$GITHUB_SHA"
+      - name: Prepare an unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+          ACCEPTANCE_URL: ${{ inputs.acceptance_url }}
+        run: |
+          version=$(python3 scripts/distribution.py version)
+          tag="windows-v$version"
+          tag_refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag")
+          jq -e --arg ref "refs/tags/$tag" 'all(.[]; .ref != $ref)' <<< "$tag_refs" > /dev/null
+          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          jq -e --arg tag "$tag" 'all(.[][]; .tag_name != $tag)' <<< "$releases" > /dev/null
+          notes="$RUNNER_TEMP/pinora-release-notes.md"
+          printf '%s\n\n' 'Windows 11 x64 (24H2 / build 26100 or newer). Self-contained .NET 10. Unsigned.' \
+            "Source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA" \
+            "Candidate: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" \
+            "Windows desktop acceptance: $ACCEPTANCE_URL" > "$notes"
+          options=()
+          if [[ "$version" == *-* ]]; then options+=(--prerelease); fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "Pinora Native $version" --notes-file "$notes" "${options[@]}" \
+            artifacts/windows-x64/*
