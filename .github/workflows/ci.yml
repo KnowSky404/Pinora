@@ -67,3 +67,11 @@ jobs:
           path: artifacts/windows-x64/*
           if-no-files-found: error
           retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pinora-windows-x64-lite-${{ github.run_attempt }}
+          path: |
+            artifacts/windows-x64/*-setup-lite.exe
+            artifacts/windows-x64/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30

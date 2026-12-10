@@ -22,7 +22,7 @@ NuGet 依赖变化使用同一 SDK 重新生成并审查锁文件。编译器告
 
 ## CI 与候选
 
-[Windows Native CI](../.github/workflows/ci.yml) 响应 PR、`main`/`next/**` push 和手动运行。Linux 对 Core 运行单测、Windows targeting 构建和分发规则测试。Windows runner 验证相同版本的 WPF 编译、核心/Windows 测试、两种安装包与 ZIP、安装内容和两种运行模式的进程启动。检查通过后上传保留 30 天的 Windows 候选。
+[Windows Native CI](../.github/workflows/ci.yml) 响应 PR、`main`/`next/**` push 和手动运行。Linux 对 Core 运行单测、Windows targeting 构建和分发规则测试。Windows runner 验证相同版本的 WPF 编译、核心/Windows 测试、两种安装包与 ZIP、安装内容和两种运行模式的进程启动。检查通过后上传保留 30 天的 Windows 候选，并提供仅含轻量安装器和校验清单的下载。
 
 用 Windows PowerShell 7、Python 3.11+ 和 Inno Setup 7.1.1 在干净 Git 检出中重现候选。使用全新输出目录。
 

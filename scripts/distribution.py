@@ -112,8 +112,9 @@ def verify_installed(publish, installed):
 def verify_lite(directory, version, commit):
     files = publish_manifest(directory)
     require(APP_FILES <= files.keys(), f"Missing lightweight files: {sorted(APP_FILES - files.keys())}")
-    require(not any(PurePosixPath(name).name in RUNTIME_FILES for name in files),
-            "The lightweight payload includes bundled runtime files")
+    file_names = {PurePosixPath(name).name.casefold() for name in files}
+    bundled_runtime = file_names & {name.casefold() for name in RUNTIME_FILES}
+    require(not bundled_runtime, f"The lightweight payload includes bundled runtime files: {sorted(bundled_runtime)}")
     with (directory / "Pinora.exe").open("rb") as stream:
         pe_x64(stream, "Pinora.exe")
     identity = json.loads((directory / BUILD_INFO).read_bytes())

@@ -11,7 +11,7 @@
 
 两个安装器与便携包使用同一源提交、版本和 `win-x64` RID。自包含 Setup 和 ZIP 取同一份 `dotnet publish` 输出，附带 .NET 10 和 Windows Desktop 运行时（当前补丁 10.0.16）及微软许可证通知。轻量 Setup 使用 framework-dependent 输出，共享系统已安装的 **x64 .NET 10 Desktop Runtime（10.0.x）**。缺少运行时会提示用户安装运行时或选用自包含版。[Microsoft .NET 10 下载](https://dotnet.microsoft.com/download/dotnet/10.0)
 
-原生安装器使用固定版本 Inno Setup 7.1.1 x64。源码及运行时通知在包内。默认不启用单文件、AOT 或裁剪。整个链路不包含其他平台包或外部分发门禁。
+原生安装器使用固定版本 Inno Setup 7.1.1 x64。应用许可与所分发组件的许可通知随包附带。默认不启用单文件、AOT 或裁剪。整个链路不包含其他平台包或外部分发门禁。
 
 ZIP 解压后运行 `Pinora.exe`。Phase 0 无持久设置，也无需写入解压目录。后续持久设置默认使用隔离的 `%LOCALAPPDATA%\Pinora Native`，完全便携设置需另外定义。安装器按用户安装到 `%LOCALAPPDATA%\Programs\Pinora Native`，独立于 Tauri ID 与目录。两种安装器共用安装标识，升级前终止托盘进程。从自包含版换到轻量版时，先卸载自包含版以清理已捆绑的运行时。卸载删除已登记的安装文件与快捷方式。用户显式保存的截图和旧 Tauri 目录不在卸载范围。
 
