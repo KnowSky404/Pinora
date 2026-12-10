@@ -121,6 +121,13 @@ class CandidateContract(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid portable member"):
             dist.verify_portable(second, self.version, self.runtime, self.commit)
 
+    def test_portable_rejects_case_insensitive_file_directory_conflicts(self):
+        self.prepare()
+        with zipfile.ZipFile(self.zip, "a") as archive:
+            archive.writestr("pinora.exe/extra.dll", b"conflict")
+        with self.assertRaisesRegex(ValueError, "conflicts with a file"):
+            self.check()
+
     def test_publish_bytes_must_match(self):
         self.prepare()
         (self.publish / "Pinora.dll").write_bytes(b"another build")

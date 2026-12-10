@@ -43,10 +43,17 @@ try {
     @{version=$version; commit=$source; runtime=$runtime; rid='win-x64'} |
         ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $publish 'build-info.json') -Encoding utf8NoBOM
 
-    & $compilerPath "/DAppVersion=$version" "/DNumericVersion=$numericVersion" "/DPayloadDir=$publish" `
+    & $compilerPath /Q "/DAppVersion=$version" "/DNumericVersion=$numericVersion" "/DPayloadDir=$publish" `
         "/DOutputDir=$candidate" 'apps/windows/packaging/Pinora.iss'
     $setup = Get-Item -LiteralPath (Join-Path $candidate "Pinora-$version-windows-x64-setup.exe")
-    if ($setup.VersionInfo.ProductVersion -ne $version) { throw 'Setup ProductVersion mismatch.' }
+    # Inno fills fixed-length version resource strings and leaves trailing spaces.
+    $setupVersion = $setup.VersionInfo
+    $setupProductVersion = ($setupVersion.ProductVersion ?? '').TrimEnd()
+    $setupNumericVersion = '{0}.{1}.{2}.{3}' -f $setupVersion.ProductMajorPart, $setupVersion.ProductMinorPart,
+        $setupVersion.ProductBuildPart, $setupVersion.ProductPrivatePart
+    if ($setupProductVersion -cne $version -or $setupNumericVersion -ne $numericVersion) {
+        throw "Setup version mismatch: expected '$version' ($numericVersion), found '$setupProductVersion' ($setupNumericVersion)."
+    }
 
     python scripts/distribution.py prepare $candidate --publish $publish --commit $source
     python scripts/distribution.py verify $candidate --publish $publish --commit $source

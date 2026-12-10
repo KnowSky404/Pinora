@@ -108,15 +108,15 @@ def verify_portable(path, version, runtime, commit, expected=None):
         members = archive.infolist()
         require(0 < len(members) <= MAX_PARTS, "Invalid portable member count")
         require(sum(member.file_size for member in members) <= MAX_UNCOMPRESSED, "Portable payload exceeds size limit")
-        member_names = {member.filename for member in members}
-        require(len({member.filename.casefold() for member in members}) == len(members), "Duplicate portable paths")
+        member_names = {member.filename.casefold() for member in members}
+        require(len(member_names) == len(members), "Duplicate portable paths")
         files = {}
         for member in members:
             name = member.filename
             mode = (member.external_attr >> 16) & 0xffff
             require(valid_name(name) and not member.is_dir() and member.file_size > 0
-                    and not stat.S_ISLNK(mode), f"Invalid portable member: {name}")
-            require(not any(parent.as_posix() in member_names for parent in PurePosixPath(name).parents),
+                    and stat.S_IFMT(mode) in {0, stat.S_IFREG}, f"Invalid portable member: {name}")
+            require(not any(parent.as_posix().casefold() in member_names for parent in PurePosixPath(name).parents),
                     f"Portable path conflicts with a file: {name}")
             with archive.open(member) as stream:
                 files[name] = digest(stream)  # Reading to EOF checks the ZIP CRC.
