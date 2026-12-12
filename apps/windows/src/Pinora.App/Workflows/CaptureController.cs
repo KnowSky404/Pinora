@@ -171,8 +171,9 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                     Output(selection with { Action = action }, rendered, lifetime));
                 ShowDialog(editor);
                 return true;
+            case CaptureAction.Scan:
             case CaptureAction.Ocr:
-                ShowDialog(new OcrWindow(bitmap));
+                ShowDialog(new OcrWindow(bitmap, selection.Action == CaptureAction.Scan));
                 return false;
             case CaptureAction.Copy:
                 started = Stopwatch.GetTimestamp();

@@ -4,6 +4,7 @@
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
     <ProjectReference Include="../Pinora.Core/Pinora.Core.csproj" />
   </ItemGroup>
 </Project>

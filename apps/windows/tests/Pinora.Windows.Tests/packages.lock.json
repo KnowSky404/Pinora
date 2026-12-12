@@ -93,6 +93,11 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
+      "ZXing.Net": {
+        "type": "Transitive",
+        "resolved": "0.16.11",
+        "contentHash": "OZfAVu88hl87BffQ+rlWCj/vLvAhhCK4QnFaoveeF/MY8SjHNSYBQ3qyUEWlPKNgBQGh1syXhCDg10vUnCsqkg=="
+      },
       "Pinora": {
         "type": "Project",
         "dependencies": {
@@ -105,7 +110,8 @@
       "pinora.platform.windows": {
         "type": "Project",
         "dependencies": {
-          "Pinora.Core": "[1.0.0, )"
+          "Pinora.Core": "[1.0.0, )",
+          "ZXing.Net": "[0.16.11, )"
         }
       }
     }
