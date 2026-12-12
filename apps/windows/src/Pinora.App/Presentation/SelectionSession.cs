@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Windows.Media;
 using System.Collections.Generic;
 using System.Windows.Input;
 using System.Threading.Tasks;
@@ -25,18 +26,28 @@ internal sealed class SelectionSession : IDisposable
     private bool disposed;
     private long shownAt;
 
-    private readonly CapturedFrame[] frames;
+    private CapturedFrame[] frames;
+    private readonly SelectionMemory memory;
+    private readonly ScrollTarget[] targets;
+    private int revision;
+    private bool replay;
+    private bool loading;
+    public bool Refresh { get; private set; }
+    public CapturedFrame[] Frames => frames;
     private readonly IReadOnlyList<PixelRect> recent;
     private int cursorIndex = -1;
     private bool probing;
     private SampleFormat format;
 
-    public SelectionSession(CapturedFrame[] frames, BitmapSource[] images, RegionHistory? history = null)
+    public SelectionSession(CapturedFrame[] frames, BitmapSource[] images, RegionHistory? history = null,
+        SelectionMemory? memory = null, ScrollTarget[]? targets = null)
     {
         this.frames = frames;
+        this.memory = memory ?? new();
+        this.targets = targets ?? [];
         recent = history?.ForLayout(frames.Select(frame => frame.Bounds)) ?? [];
         desktop = PixelRect.Enclose(frames.Select(frame => frame.Bounds));
-        windows = frames.Select((frame, index) => new OverlayWindow(frame.Bounds, images[index])).ToArray();
+        windows = frames.Select((frame, index) => new OverlayWindow(frame.Bounds, images[index], this.memory)).ToArray();
         foreach (OverlayWindow window in windows)
         {
             window.ToolRequested += Tool;
@@ -69,6 +80,7 @@ internal sealed class SelectionSession : IDisposable
             window.ShowOnDisplay();
         }
 
+        memory.CheckLayout(windows.Select(w => (w.Display, VisualTreeHelper.GetDpi(w).DpiScaleX)).ToArray());
         PixelPoint cursor = NativeDesktop.CursorPosition();
         (windows.FirstOrDefault(window => window.Display.Contains(cursor)) ?? windows[0]).Activate();
         return completion.Task;
@@ -82,6 +94,7 @@ internal sealed class SelectionSession : IDisposable
             !SelectionTools.Fits(box, desktop, frames.Select(frame => frame.Bounds)))
             return false;
 
+        revision++;
         selection = box;
         var visible = windows.Select(w => w.Display.Intersect(box)).First(r => !r.IsEmpty);
         endpoint = new(visible.Right - 1, visible.Bottom - 1);
@@ -94,10 +107,85 @@ internal sealed class SelectionSession : IDisposable
         return true;
     }
 
+    private void Note(string text)
+    {
+        foreach (var overlay in windows)
+            overlay.Note(text);
+    }
+
+    private async void Snap(bool element)
+    {
+        if (replay || loading || pointerOwner != null || completion.Task.IsCompleted)
+            return;
+        int id = ++revision;
+        try
+        {
+            var point = NativeDesktop.CursorPosition();
+            var target = targets.FirstOrDefault(t => t.Bounds.Contains(point));
+            if (target.Window == 0)
+                return;
+            var box = element ? await WindowSnap.Resolve(target, point) : target.Bounds;
+            if (revision == id && !disposed && !windows.Any(w => w.EditingSize))
+                Resize(box.Intersect(desktop));
+        }
+        catch (Exception) { /* Manual drag remains available when a provider disappears. */ }
+    }
+
+    private async void Replay()
+    {
+        if (loading || pointerOwner != null)
+            return;
+        if (memory.Replay is not { } stored)
+        {
+            Note("No stored desktop for this layout.");
+            return;
+        }
+        revision++;
+        loading = true;
+        try
+        {
+            var images = await Task.Run(() => stored.Select(FrameBitmap.Create).ToArray());
+            if (disposed || completion.Task.IsCompleted)
+                return;
+            frames = stored;
+            replay = true;
+            for (int i = 0; i < windows.Length; i++)
+            {
+                windows[i].HideProbe();
+                windows[i].Replace(images[i]);
+            }
+            Note("Stored desktop · F5 for live capture");
+        }
+        catch (Exception)
+        {
+            if (!disposed)
+                Note("Replay unavailable.");
+        }
+        finally { loading = false; }
+    }
+
     private void Tool(Key key)
     {
         if (completion.Task.IsCompleted)
             return;
+        if (pointerOwner == null && !loading)
+        {
+            switch (key)
+            {
+                case Key.W: case Key.U: Snap(key == Key.U); return;
+                case Key.F5: Refresh = true; Cancel(); return;
+                case Key.F6:
+                    if (!replay && Keyboard.Modifiers == ModifierKeys.Control)
+                        Note(memory.Remember(frames) ? "Full desktop retained in memory · F7 replay · F8 forget" :
+                            "Desktop exceeds 24 MP. No new snapshot stored.");
+                    return;
+                case Key.F7: Replay(); return;
+                case Key.F8:
+                    memory.Forget();
+                    Note(replay ? "Stored desktop removed · F5 for live capture" : "Stored desktop removed");
+                    return;
+            }
+        }
         if (key is Key.OemComma or Key.OemPeriod)
         {
             if (pointerOwner != null || recent.Count == 0)
@@ -115,6 +203,9 @@ internal sealed class SelectionSession : IDisposable
         }
         if (!probing)
             return;
+        if (key is Key.F9 or Key.F10 or Key.F11 or Key.Add or Key.Subtract)
+            foreach (var window in windows)
+                window.StyleLoupe(key);
         if (key == Key.F3)
             format = (SampleFormat)(((int)format + 1) % Enum.GetValues<SampleFormat>().Length);
 
@@ -137,6 +228,14 @@ internal sealed class SelectionSession : IDisposable
 
         try
         {
+            if (loading)
+                return;
+            if (!replay && Keyboard.Modifiers is ModifierKeys.Control or ModifierKeys.Shift)
+            {
+                Snap(Keyboard.Modifiers == ModifierKeys.Shift);
+                return;
+            }
+            revision++;
             PixelPoint origin = Constrain(NativeDesktop.CursorPosition());
             if (!window.CaptureMouse())
                 return;
@@ -231,6 +330,13 @@ internal sealed class SelectionSession : IDisposable
 
     private void Confirm(CaptureAction action)
     {
+        if (loading)
+            return;
+        if (replay && action == CaptureAction.Scroll)
+        {
+            Note("Scroll needs a live capture. Press F5.");
+            return;
+        }
         if (confirmedRegion)
             completion.TrySetResult(new Selection(selection, endpoint, action));
     }

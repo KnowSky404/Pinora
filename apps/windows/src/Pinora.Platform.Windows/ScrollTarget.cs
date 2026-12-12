@@ -11,6 +11,29 @@ public readonly record struct ScrollTarget(nint Window, uint Process, PixelRect 
             NativeDesktop.EnumerateMonitors().Count(m => m.Bounds.Intersect(area) == area) != 1)
             throw new InvalidOperationException("Select at least 32 rows on one display, up to 16 MP and 16384 px per side.");
 
+        foreach (var target in Visible())
+        {
+            var overlap = area.Intersect(target.Bounds);
+            if (overlap.IsEmpty)
+                continue;
+            if (overlap != area || target.Process == 0 || target.Process == Environment.ProcessId)
+                break;
+            return target;
+        }
+        throw new InvalidOperationException("Select a region fully inside one unobstructed application window.");
+    }
+
+    public bool Unchanged()
+    {
+        var hwnd = Window;
+        return Visible().FirstOrDefault(t => t.Window == hwnd) == this;
+    }
+
+    public static ScrollTarget[] Snapshot() =>
+        Visible().Where(t => t.Process != 0 && t.Process != Environment.ProcessId).ToArray();
+
+    private static IEnumerable<ScrollTarget> Visible()
+    {
         nint handle = GetTopWindow(0);
         for (int i = 0; handle != 0 && i < 4096; i++, handle = GetWindow(handle, 2))
         {
@@ -20,17 +43,10 @@ public readonly record struct ScrollTarget(nint Window, uint Process, PixelRect 
                 continue;
             if (ReadBounds(handle, 9, out WindowRect rect, Marshal.SizeOf<WindowRect>()) < 0 &&
                 !GetWindowRect(handle, out rect))
-                break;
+                yield break;
             var bounds = PixelRect.FromEdges(rect.Left, rect.Top, rect.Right, rect.Bottom);
-            var overlap = area.Intersect(bounds);
-            if (overlap.IsEmpty)
-                continue;
-            if (overlap != area || GetWindowThreadProcessId(handle, out uint pid) == 0 ||
-                pid == 0 || pid == Environment.ProcessId)
-                break;
-            return new(handle, pid, bounds);
+            yield return new(handle, GetWindowThreadProcessId(handle, out uint pid) == 0 ? 0 : pid, bounds);
         }
-        throw new InvalidOperationException("Select a region fully inside one unobstructed application window.");
     }
 
     public void Verify(PixelRect area)

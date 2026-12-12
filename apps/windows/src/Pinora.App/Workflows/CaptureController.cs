@@ -21,6 +21,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     private SelectionSession? session;
     private ScrollCapture? scrolling;
     private readonly TranslationOptions translation = new();
+    private readonly SelectionMemory memory = new();
     private readonly RegionHistory history = new();
     internal RecentImages Recent { get; } = new();
     private bool stopping;
@@ -106,6 +107,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
 
     public void LayoutChanged()
     {
+        memory.Clear();
         // Once cropped, an image can still be edited after moving or unplugging a display.
         if (dialogs.Count == 0 || scrolling != null)
             Cancel();
@@ -124,6 +126,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     public void Stop()
     {
         stopping = true;
+        memory.Clear();
         Recent.Configure(false, Recent.Limit);
         Cancel();
     }
@@ -133,14 +136,23 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         Window[] hidden = pins.HideForCapture();
         try
         {
-            var (frames, images) = await Task.Run(() => PrepareDesktop(cancellation), cancellation);
-            cancellation.ThrowIfCancellationRequested();
-
             Selection? selected;
-            using (var active = new SelectionSession(frames, images, history))
+            CapturedFrame[] frames;
+            while (true)
             {
+                var desktop = await Task.Run(() => PrepareDesktop(cancellation), cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                using var active = new SelectionSession(desktop.Frames, desktop.Images, history, memory, desktop.Targets);
                 session = active;
                 selected = await active.Interact(requestedAt);
+                cancellation.ThrowIfCancellationRequested();
+                if (active.Refresh)
+                {
+                    requestedAt = Stopwatch.GetTimestamp();
+                    continue;
+                }
+                frames = active.Frames;
+                break;
             }
             session = null;
             if (selected == null)
@@ -154,7 +166,6 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 var first = await Task.Run(() => FrameCrop.Compose(frames, selection.Bounds), cancellation);
                 // The sequence retains only the selected region.
                 frames = [];
-                images = [];
                 cancellation.ThrowIfCancellationRequested();
                 scrolling = new ScrollCapture(ShowDialog);
                 var stitched = await scrolling.Run(first, cancellation);
@@ -177,7 +188,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         }
     }
 
-    private static (CapturedFrame[] Frames, BitmapSource[] Images) PrepareDesktop(CancellationToken cancellation)
+    private static (CapturedFrame[] Frames, BitmapSource[] Images, ScrollTarget[] Targets) PrepareDesktop(CancellationToken cancellation)
     {
         MonitorInfo[] monitors = NativeDesktop.EnumerateMonitors();
         long started = Stopwatch.GetTimestamp();
@@ -192,7 +203,10 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             images[index] = FrameBitmap.Create(frames[index]);
         }
 
-        return (frames, images);
+        ScrollTarget[] targets;
+        try { targets = ScrollTarget.Snapshot(); }
+        catch (Exception) { targets = []; }
+        return (frames, images, targets);
     }
 
     internal void ShowDialog(Window window)
