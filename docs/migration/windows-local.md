@@ -14,6 +14,7 @@ Owner 已接受 [#105](https://github.com/KnowSky404/Pinora/pull/105) 作为 M1�
 
 | 项目 | 状态及影响 | 处置和验收 |
 | --- | --- | --- |
+| 编辑器调用 OCR 时托盘取消只关闭子窗 | 已修复 | 按窗口栈从上到下关闭，测试连续两次打开嵌套窗口与取消 |
 | 擦除中间编号后可能重复编号 | 已修复 | 按仍存在的最大编号递增，新增擦除、撤销和重做测试 |
 | 初次运行的进程句柄增加 | 待核实 | 首轮合成遮罩用例观察到进程总句柄增加。已增加预热和三轮采样，真机需对照 GDI、USER、总句柄和空闲恢复曲线 |
 | Windows 11 混合 DPI、物理输入和真实 OCR | 未验证，阻止核心验收 | 按下表保留设备与同一候选的测量记录 |
@@ -26,7 +27,18 @@ Owner 已接受 [#105](https://github.com/KnowSky404/Pinora/pull/105) 作为 M1�
 
 按[开发命令](../development.md)执行锁定还原、Release 构建和两套 .NET 测试。Windows 作业输出详细测试日志。剪贴板测试检查本地数据对象，超时测试使用可控的识别任务。设备上仍需检查真实剪贴板和 Windows OCR 引擎。
 
-首轮 [Windows Server 2025 CI](https://github.com/KnowSky404/Pinora/actions/runs/48925565059/job/150475083340) 对 `c077df9` 的合并测试树 `7b65b65` 构建成功。30 次 64×48 JPEG 覆盖保存共 180.7 ms，30 次双遮罩创建和 Esc 取消共 2474.0 ms。每次关闭后两个 HWND 均清零，测试进程总句柄 690 → 726。此轮包含首次初始化。后续结果按实际 SHA 记录在 [PR #106](https://github.com/KnowSky404/Pinora/pull/106)。
+首轮 [Windows Server 2025 CI](https://github.com/KnowSky404/Pinora/actions/runs/48925565059/job/150475083340) 对 `c077df9` 的合并测试树 `7b65b65` 构建成功。30 次 64×48 JPEG 覆盖保存共 180.7 ms，30 次双遮罩创建和 Esc 取消共 2474.0 ms。每次关闭后两个 HWND 均清零，测试进程总句柄 690 → 726。此轮包含首次初始化。
+
+[第二轮 Windows CI](https://github.com/KnowSky404/Pinora/actions/runs/48926015569/job/150476566738) 对 `2e96302` 的合并测试树 `302b11d` 实测了预热后的 90 次 Esc 取消，每个 HWND 均释放。Windows OCR 实际识别合成空白图并返回空结果。30 次 JPEG 保存共 228.2 ms。
+
+| 采样点 | 每 30 次双遮罩总时长 | 进程句柄 | GDI | USER |
+| --- | ---: | ---: | ---: | ---: |
+| 预热后 | — | 804 | 27 | 26 |
+| 第一轮 | 2382.2 ms | 674 | 27 | 29 |
+| 第二轮 | 2181.7 ms | 682 | 27 | 29 |
+| 第三轮 | 2140.3 ms | 685 | 27 | 29 |
+
+后两轮 GDI 和 USER 数量稳定，进程句柄存在波动。测试进程包括测试宿主与 WPF 初始化资源，需继续核对长时实机趋势。后续结果按实际 SHA 记录在 [PR #106](https://github.com/KnowSky404/Pinora/pull/106)。
 
 同一分支首轮 Debian 13 x64／.NET 10.0.16 Release 的 `Pinora.Benchmarks` 仅测冻结缓冲区合成。预热 5 次后采样 40 次，1080p 中位 3.92 ms、p95 31.26 ms，双 4K 中位 17.98 ms、p95 55.84 ms。Windows 端到端数据待采集。
 

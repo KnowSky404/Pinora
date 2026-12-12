@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Pinora.App.Presentation;
+using Pinora.App.Workflows;
 using Pinora.Core;
 using Pinora.Platform.Windows;
 using Xunit;
@@ -14,6 +15,28 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper log)
 {
+    [Fact]
+    public Task CaptureCancellationClosesNestedDialogsAndAllowsReopening() => StaThread.Run(() =>
+    {
+        var controller = new CaptureController(new PinWindows(), (_, error) => throw error);
+        for (int i = 0; i < 2; i++)
+        {
+            Window editor = new() { Width = 240, Height = 160 };
+            Window ocr = new() { Width = 180, Height = 100 };
+            bool closedBoth = false;
+            editor.Loaded += (_, _) => editor.Dispatcher.InvokeAsync(() =>
+            {
+                ocr.Loaded += (_, _) => ocr.Dispatcher.InvokeAsync(controller.Cancel);
+                controller.ShowDialog(ocr);
+                closedBoth = !editor.IsVisible && !ocr.IsVisible;
+                if (editor.IsVisible)
+                    editor.Close();
+            });
+            controller.ShowDialog(editor);
+            Assert.True(closedBoth);
+        }
+    });
+
     [Fact]
     public Task HotkeyConflictLeavesTrayAvailableAndExitReleasesRegistration() => StaThread.Run(() =>
     {

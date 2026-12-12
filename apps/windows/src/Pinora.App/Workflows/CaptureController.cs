@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -19,7 +20,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     private CancellationTokenSource? current;
     private SelectionSession? session;
     private bool stopping;
-    private Window? activeWindow;
+    private readonly Stack<Window> dialogs = new();
     public CapturePreferences Preferences { get; set; } = new();
     public bool IsBusy => current != null;
 
@@ -61,7 +62,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     public void LayoutChanged()
     {
         // Once cropped, an image can still be edited after moving or unplugging a display.
-        if (activeWindow == null)
+        if (dialogs.Count == 0)
             Cancel();
     }
 
@@ -69,7 +70,10 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     {
         current?.Cancel();
         session?.Cancel();
-        activeWindow?.Close();
+        // Close OCR before its editor. Closing just the child would resume the edit session.
+        foreach (Window dialog in dialogs.ToArray())
+            if (dialog.IsVisible)
+                dialog.Close();
     }
 
     public void Stop()
@@ -127,17 +131,16 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         return (frames, images);
     }
 
-    private void ShowDialog(Window window)
+    internal void ShowDialog(Window window)
     {
-        Window? previous = activeWindow;
-        activeWindow = window;
+        dialogs.Push(window);
         try
         {
             window.ShowDialog();
         }
         finally
         {
-            activeWindow = previous;
+            dialogs.Pop();
         }
     }
 
