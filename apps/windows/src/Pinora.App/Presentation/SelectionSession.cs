@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
+using System.Windows.Input;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
 using Pinora.Core;
@@ -23,12 +25,22 @@ internal sealed class SelectionSession : IDisposable
     private bool disposed;
     private long shownAt;
 
-    public SelectionSession(CapturedFrame[] frames, BitmapSource[] images)
+    private readonly CapturedFrame[] frames;
+    private readonly IReadOnlyList<PixelRect> recent;
+    private int cursorIndex = -1;
+    private bool probing;
+    private SampleFormat format;
+
+    public SelectionSession(CapturedFrame[] frames, BitmapSource[] images, RegionHistory? history = null)
     {
+        this.frames = frames;
+        recent = history?.ForLayout(frames.Select(frame => frame.Bounds)) ?? [];
         desktop = PixelRect.Enclose(frames.Select(frame => frame.Bounds));
         windows = frames.Select((frame, index) => new OverlayWindow(frame.Bounds, images[index])).ToArray();
         foreach (OverlayWindow window in windows)
         {
+            window.ToolRequested += Tool;
+            window.Resized += Resize;
             window.PointerPressed += Press;
             window.PointerMoved += Update;
             window.PointerReleased += Release;
@@ -64,6 +76,60 @@ internal sealed class SelectionSession : IDisposable
 
     public void Cancel() => completion.TrySetResult(null);
 
+    internal bool Resize(PixelRect box)
+    {
+        if (pointerOwner != null || completion.Task.IsCompleted ||
+            !SelectionTools.Fits(box, desktop, frames.Select(frame => frame.Bounds)))
+            return false;
+
+        selection = box;
+        var visible = windows.Select(w => w.Display.Intersect(box)).First(r => !r.IsEmpty);
+        endpoint = new(visible.Right - 1, visible.Bottom - 1);
+        foreach (var overlay in windows)
+        {
+            overlay.HideActions();
+            overlay.RenderSelection(selection);
+        }
+        ShowActions();
+        return true;
+    }
+
+    private void Tool(Key key)
+    {
+        if (completion.Task.IsCompleted)
+            return;
+        if (key is Key.OemComma or Key.OemPeriod)
+        {
+            if (pointerOwner != null || recent.Count == 0)
+                return;
+            cursorIndex = cursorIndex < 0 ? 0 : (cursorIndex + (key == Key.OemComma ? 1 : -1) + recent.Count) % recent.Count;
+            Resize(recent[cursorIndex]);
+            return;
+        }
+        if (key == Key.M)
+        {
+            probing = !probing;
+            if (!probing)
+                foreach (var overlay in windows)
+                    overlay.HideProbe();
+        }
+        if (!probing)
+            return;
+        if (key == Key.F3)
+            format = (SampleFormat)(((int)format + 1) % Enum.GetValues<SampleFormat>().Length);
+
+        try
+        {
+            var point = NativeDesktop.CursorPosition();
+            for (int i = 0; i < windows.Length; i++)
+                windows[i].Probe(frames[i], point, format, key == Key.F2);
+        }
+        catch (System.ComponentModel.Win32Exception exception)
+        {
+            completion.TrySetException(exception);
+        }
+    }
+
     private void Press(OverlayWindow window)
     {
         if (pointerOwner != null || completion.Task.IsCompleted)
@@ -75,6 +141,7 @@ internal sealed class SelectionSession : IDisposable
             if (!window.CaptureMouse())
                 return;
 
+            cursorIndex = -1;
             drag = new RegionDrag(selection, origin, desktop, window.GripPixels);
             previousEndpoint = endpoint;
             confirmedRegion = false;
