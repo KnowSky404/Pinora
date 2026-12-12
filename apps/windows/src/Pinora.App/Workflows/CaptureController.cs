@@ -21,6 +21,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     private SelectionSession? session;
     private ScrollCapture? scrolling;
     private readonly RegionHistory history = new();
+    internal RecentImages Recent { get; } = new();
     private bool stopping;
     private readonly Stack<Window> dialogs = new();
     public CapturePreferences Preferences { get; set; } = new();
@@ -31,12 +32,13 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         if (scrolling != null)
             scrolling.Pause();
         else
-            StartSession(false);
+            StartSession();
     }
 
-    public void StartWhiteboard() => StartSession(true);
+    public void StartWhiteboard() => StartSession(whiteboard: true);
+    public void ShowRecent() => StartSession(recent: true);
 
-    private async void StartSession(bool whiteboard)
+    private async void StartSession(bool whiteboard = false, bool recent = false)
     {
         if (current != null || stopping)
             return;
@@ -45,6 +47,18 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         current = cancellation;
         try
         {
+            if (recent)
+            {
+                var gallery = new RecentWindow(Recent);
+                ShowDialog(gallery);
+                if (gallery.Choice is not { } choice || cancellation.IsCancellationRequested)
+                    return;
+                var image = choice.Item.Image;
+                var selection = new Selection(new(0, 0, image.PixelWidth, image.PixelHeight),
+                    NativeDesktop.CursorPosition(), choice.Action);
+                await Output(selection, image, cancellation.Token);
+                return;
+            }
             if (whiteboard)
             {
                 var dialog = new WhiteboardWindow();
@@ -103,6 +117,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     public void Stop()
     {
         stopping = true;
+        Recent.Configure(false, Recent.Limit);
         Cancel();
     }
 
@@ -186,7 +201,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         }
     }
 
-    private async Task<bool> Output(Selection selection, BitmapSource bitmap, CancellationToken token)
+    internal async Task<bool> Output(Selection selection, BitmapSource bitmap, CancellationToken token)
     {
         long started;
         switch (selection.Action)
@@ -239,7 +254,11 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 pins.Add(bitmap, selection.Endpoint);
                 CaptureMetrics.Log.PinCreated(CaptureMetrics.Elapsed(started));
                 break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(selection));
         }
+        if (!stopping && !token.IsCancellationRequested && Recent.Enabled && !Recent.Remember(bitmap))
+            notice?.Invoke("Output complete. Image exceeds the recent images budget.");
         return true;
     }
 }

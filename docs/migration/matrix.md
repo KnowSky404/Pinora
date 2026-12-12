@@ -22,7 +22,7 @@
 | 贴图窗口变换 | desktop/image_window、core/image_transform、src/zoom | 亚像素、透明边缘 | 观察细节 | P2 WPF 渲染层持有缩放/旋转/翻转 | 保持像素、窗口位置和焦点 | 已支持适配、实际像素、滚轮缩放、四向旋转和双轴翻转，精确宽高缩放待迁 |
 | 贴图外观与过滤 | src/ImageWindow、core/image_transform | 原图与显示态区分 | 透明度、背景、反色灰度 | P2 视图状态和可选输出效果 | 模式切换、保持原始内容 | 已支持透明度、明暗背景、灰度、反色及复制原图或变换像素 |
 | 贴图吸附与鼠标穿透 | desktop/{image_window,platform/window_motion} | 穿透后拾回入口 | 不干扰工作 | P2 Win32 hit test 与操作面板 | 穿透可撤销、双屏换位 | 待迁 |
-| 分组、隔离与恢复 | desktop/pin_groups、pin_stacking、image_window | 隐藏过程中关闭、恢复栈序、越界窗口 | 管理多图 | P2 pin state 与 HWND 生命周期分离 | 分组切换、关闭恢复、屏幕外取回 | 已支持三组隔离、隐藏、全部显示和取回。关闭后恢复及原始堆叠顺序待迁 |
+| 分组、隔离与恢复 | desktop/pin_groups、pin_stacking、image_window | 隐藏过程中关闭、恢复栈序、越界窗口 | 管理多图 | P2 pin state 与 HWND 生命周期分离 | 分组切换、关闭恢复、屏幕外取回 | 已支持三组隔离、隐藏、全部显示和取回。开启会话历史时可重贴已输出截图。导入贴图恢复及原始堆叠顺序待迁 |
 | 贴图裁剪、缩略图与放大 | src/ImageWindow、PinColorMagnifier | 剪裁透明边缘、小尺寸 | 二次取样与整理 | P2 复用物理 ROI 规则 | 裁剪新图/缩略图、恢复、颜色一致 | 待迁 |
 | GIF 动画 | core/image_import/gif、desktop/output、windows_gif/macos_gif | 长动画预算、掉帧与剪贴板互通 | 动态资料参考 | P2 帧时间线与有界解码 | 暂停、调速、复制动画及当前帧 | 已支持有限／无限循环、局部帧还原、暂停、三档速度、复制当前帧和原始动图。跨应用粘贴待验 |
 | 编辑工具与历史 | src/AnnotationEditor、annotation。core/annotation、desktop/annotations | Web Canvas 与导出耦合 | 快速表达与打码 | P3 命令栈和领域模型 | 矩形、椭圆、线、箭头、画笔、文本、擦除、撤销/重做 | 已接入独立编辑窗、基础形状、文字、笔迹、整对象擦除及撤销重做 |
@@ -33,7 +33,7 @@
 | 二维码/条形码 | core/barcode、desktop/ocr、src/OcrWindow | 编码、旋转和资源预算 | 直接读取凭证/链接 | P4 兼容解码器评估 | 多码、空结果、限制和文字复制 | 已接入离线十种格式白名单、重扫和文本复制，QR 与 EAN-13 有旧样本回归，其他码制待验 |
 | 翻译 | desktop/translation、apple-translation.swift、src/TranslationSettings | macOS 系统能力和本机模型条件不同 | 阅读截图文字 | P4 Windows 本地优先，远端需明确授权 | 服务切换、取消及上传边界 | 待迁 |
 | 图床与回执 | desktop/image_host、src/ImageHostSettings、UploadResultWindow | 凭据、保密链接、请求恢复 | 手工分享 | P4 独立上传用例 | 显式上传、超时恢复和日志脱敏 | 待迁 |
-| 近期图片与存储 | desktop/recent、core/recent、src/RecentImages | 索引恢复、清理、迁移与云同步目录 | 误关闭可恢复 | P4 带配额、原子索引与数据政策 | 中断恢复、缩容、回收和手动导出 | 待迁 |
+| 近期图片与存储 | desktop/recent、core/recent、src/RecentImages | 索引恢复、清理、迁移与云同步目录 | 误关闭可恢复 | P4 带配额、原子索引与数据政策 | 中断恢复、缩容、回收和手动导出 | 已有默认关闭的本次会话列表，可缩容、清理、再贴图、编辑与导出。跨重启存储、持久索引和旧库迁移待定 |
 | 图像转换与样式 | core/output、image_transform、src/output。PNG/JPEG/WebP、阴影、圆角、边框、背景 | JPEG 透明度、备份与存储 | 可交付图像 | P4 WIC 与纯像素规则 | 编码质量、透明度、样式和限额 | PNG、JPEG 和质量已接入，WebP 与输出样式待迁 |
 | 设置、日志、开机启动 | desktop/settings、diagnostics、login_startup、core/config、src/App | 并发、历史 ID 和启动项所有权 | 定制与排障 | P0 指标事件。P1–4 版本化本地设置 | 退出回收，后续测试原子保存与失败恢复 | 已接入独立 v1 截图设置及显式部分导入。启动项等待迁 |
 | 安装、更新、卸载 | src-tauri/windows、scripts/distribution.py | WebView2、旧数据与双版本碰撞 | 无运行时安装前置 | P0 自包含 Setup／ZIP 与轻量 Setup，P5 正式升级 | Windows 11 x64 干净机启动、共享运行时门禁、卸载和旧版并存 | P0 候选已有 CI 烟测，真机待验 |

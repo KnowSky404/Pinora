@@ -42,7 +42,8 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
                     return null;
                 return await Task.Run(() =>
                 {
-                    var result = new CroppedBitmap(preview, crop);
+                    // Detach the trimmed output so a pin or recent item cannot retain discarded rows.
+                    var result = new WriteableBitmap(new CroppedBitmap(preview, crop));
                     result.Freeze();
                     return (BitmapSource)result;
                 }, token);

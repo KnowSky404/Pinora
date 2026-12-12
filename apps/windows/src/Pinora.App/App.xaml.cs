@@ -96,6 +96,11 @@ public partial class PinoraApplication : Application
             {
                 if (settings == null && capture?.IsBusy == false)
                     importer?.Start(clipboard);
+            },
+            () =>
+            {
+                if (settings == null && importer?.IsBusy != true)
+                    capture?.ShowRecent();
             });
 
     private void ManagePins(Action<PinWindows> action)
