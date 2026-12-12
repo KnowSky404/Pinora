@@ -139,3 +139,9 @@ AreaBrush 拖出闭合填色区域。Number 可切换数字和 A、B、C 系列�
 Recent images 中启用会话列表后，用 Save encrypted snapshot 确认覆盖磁盘快照。重启后重新勾选，再用 Restore snapshot 替换会话列表。导入与恢复均按当前上限截取，修改或清空列表不会改动快照。要持久缩容请再次保存，要单独清除磁盘副本请用 Delete snapshot。卸载前也可主动删除。仅当前 Windows 账户可解密，同账户软件仍可能读取。
 
 Import legacy 由你选择本机旧库的 `index.json`，按序号从新到旧只读导入能放下的记录。跳过隔离项与超过剩余像素预算的项，单文件最多 32 MiB。损坏时保留当前列表。需要迁移更早的图片可单独打开旧 PNG，不写回旧目录。
+
+## 远程 OCR 与远程翻译
+
+只在信任目标服务时使用。Windows OCR 窗口点 Remote OCR 检查完整图像，或在翻译窗口点 Remote translation 查看和修改待译文字。输入兼容 OpenAI 的 HTTPS 基础地址（含所需的 `/v1` 路径）、模型与 API 密钥。地址和模型随窗口关闭清空。Review and send 会再次显示完整目的地址，确认后才发送。对方可能留存内容或收费。取消无法撤回已经提交的数据。
+
+仅 Store 会在 Windows 凭据管理器中保存或替换此地址和用途的密钥。下次需勾选 Use saved key。Forget 删除对应条目。切换地址会清空密钥输入。远程 OCR 最大 8192 像素每边、16 Mi 像素、16 MiB PNG。翻译只传至多 32 KiB 的文字和模型指令。

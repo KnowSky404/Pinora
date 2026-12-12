@@ -26,6 +26,7 @@
             <Button Content="Close" IsCancel="True"/>
             <Button Content="Copy translation" x:Name="Copy" Click="CopyClick" IsEnabled="False"/>
             <Button Content="Cancel request" x:Name="Cancel" Click="CancelClick" IsEnabled="False"/>
+            <Button Content="Remote translation…" x:Name="Remote" Click="RemoteClick"/>
             <Button Content="Send text locally" x:Name="Send" Click="SendClick"/>
         </WrapPanel>
         <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="0,8" TextWrapping="Wrap"
