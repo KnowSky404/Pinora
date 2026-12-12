@@ -12,7 +12,8 @@ internal sealed class TrayIcon : IDisposable
     internal Forms.ContextMenuStrip Menu { get; } = new();
     private readonly Forms.NotifyIcon notification = new();
 
-    public TrayIcon(Action capture, Action exit, int hotkeyError, int? digit = 9, Action? settings = null, Action? cancel = null)
+    public TrayIcon(Action capture, Action exit, int hotkeyError, int? digit = 9, Action? settings = null, Action? cancel = null,
+        Action? hidePins = null, Action? showPins = null, Action? gather = null)
     {
         Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
         var resource = new Uri("pack://application:,,,/Pinora;component/pinora.ico");
@@ -33,6 +34,14 @@ internal sealed class TrayIcon : IDisposable
 
             if (cancel != null)
                 Menu.Items.Add("Cancel capture", null, (_, _) => cancel());
+            if (hidePins != null && showPins != null && gather != null)
+            {
+                var pins = new Forms.ToolStripMenuItem("Pins");
+                pins.DropDownItems.Add("Hide all", null, (_, _) => hidePins());
+                pins.DropDownItems.Add("Show all", null, (_, _) => showPins());
+                pins.DropDownItems.Add("Bring all to this display", null, (_, _) => gather());
+                Menu.Items.Add(pins);
+            }
             if (settings != null)
                 Menu.Items.Add("Settings…", null, (_, _) => settings());
             Menu.Items.Add(new Forms.ToolStripSeparator());
