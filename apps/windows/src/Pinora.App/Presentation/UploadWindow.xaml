@@ -1,0 +1,47 @@
+<Window x:ClassModifier="internal" x:Class="Pinora.App.Presentation.UploadWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Pinora · MicroBin" Width="750" Height="650" MinWidth="530" MinHeight="520"
+        WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Margin" Value="3"/>
+            <Setter Property="Padding" Value="10,5"/>
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="14">
+        <StackPanel DockPanel.Dock="Top" x:Name="Options">
+            <TextBlock TextWrapping="Wrap" Margin="0,0,0,8"
+                       Text="Review the entire image before sharing. Anyone with the link may see it. The service controls access, retention and deletion."/>
+            <DockPanel>
+                <Label Content="MicroBin HTTPS base URL" Target="{Binding ElementName=Address}"/>
+                <TextBox x:Name="Address" Padding="5" MaxLength="768"/>
+            </DockPanel>
+            <WrapPanel Margin="0,5">
+                <Label Content="Admin username (optional)" Target="{Binding ElementName=User}"/>
+                <TextBox x:Name="User" Width="180" Padding="5" MaxLength="256"/>
+                <Label Content="Password" Target="{Binding ElementName=Secret}"/>
+                <PasswordBox x:Name="Secret" Width="180" Padding="5" MaxLength="2048"/>
+            </WrapPanel>
+            <TextBlock TextWrapping="Wrap" Text="Without an admin username, the password is an optional uploader password."/>
+            <WrapPanel>
+                <CheckBox x:Name="Saved" Content="Use saved password" VerticalAlignment="Center"/>
+                <Button Content="Store…" Click="StoreClick"/>
+                <Button Content="Forget…" Click="ForgetClick"/>
+                <CheckBox x:Name="AutoCopy" Margin="10,0" VerticalAlignment="Center" Content="Copy verified URL on success"/>
+            </WrapPanel>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom">
+            <TextBlock TextWrapping="Wrap" Margin="0,6" x:Name="Status"/>
+            <TextBox x:Name="Link" Padding="5" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="Verified attachment link"/>
+            <WrapPanel HorizontalAlignment="Right" Margin="0,8,0,0">
+                <Button Content="Close" IsCancel="True"/>
+                <Button Content="Copy URL" x:Name="Copy" IsEnabled="False" Click="CopyClick"/>
+                <Button Content="Copy Markdown" x:Name="Markdown" IsEnabled="False" Click="MarkdownClick"/>
+                <Button Content="Cancel request" x:Name="Cancel" IsEnabled="False" Click="CancelClick"/>
+                <Button Content="Review and upload…" x:Name="Send" Click="SendClick"/>
+            </WrapPanel>
+        </StackPanel>
+        <Image x:Name="Picture" Stretch="Uniform" Margin="0,6"/>
+    </DockPanel>
+</Window>

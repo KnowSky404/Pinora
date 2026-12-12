@@ -52,6 +52,7 @@
         <WrapPanel DockPanel.Dock="Bottom" Margin="8,6" HorizontalAlignment="Right">
             <Button Content="Cancel" Click="CancelClick"/>
             <Button Content="OCR" Click="ReadClick"/>
+            <Button Content="Upload…" Click="UploadClick"/>
             <Button Content="Scan" Click="ScanClick"/>
             <Button Content="Pin" Click="PinClick"/>
             <Button Content="Quick save" ToolTip="Quick save to configured folder" Click="QuickSaveClick"/>
