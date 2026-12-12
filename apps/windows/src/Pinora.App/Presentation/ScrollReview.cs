@@ -9,10 +9,13 @@ namespace Pinora.App.Presentation;
 
 internal sealed class ScrollReview : Window
 {
+    public int FixedTop { get; private set; }
+    public int FixedBottom { get; private set; }
+    public bool Tolerant { get; private set; }
     public bool Resume { get; private set; }
     public Int32Rect? Crop { get; private set; }
 
-    public ScrollReview(BitmapSource preview, int frames, string message, bool allowed)
+    public ScrollReview(BitmapSource preview, int frames, string message, bool allowed, bool setup = false)
     {
         Title = "Pinora · Scroll capture";
         Width = 540;
@@ -35,6 +38,16 @@ internal sealed class ScrollReview : Window
         trim.Children.Add(top);
         trim.Children.Add(new Label { Content = "Bottom (px)", Target = bottom });
         trim.Children.Add(bottom);
+        var options = new WrapPanel { Visibility = setup ? Visibility.Visible : Visibility.Collapsed };
+        var header = new TextBox { Width = 45, MaxLength = 5, Text = "0" };
+        var footer = new TextBox { Width = 45, MaxLength = 5, Text = "0" };
+        var tolerate = new CheckBox { Content = "Allow small changes (≤2%)", VerticalAlignment = VerticalAlignment.Center };
+        options.Children.Add(new Label { Content = "Fixed top", Target = header });
+        options.Children.Add(header);
+        options.Children.Add(new Label { Content = "Fixed bottom", Target = footer });
+        options.Children.Add(footer);
+        options.Children.Add(tolerate);
+        trim.Visibility = frames > 1 ? Visibility.Visible : Visibility.Collapsed;
         var record = new Button { Content = "Capture 8 s", IsEnabled = allowed };
         var edit = new Button { Content = "Review in editor", IsEnabled = frames > 1 };
         var cancel = new Button { Content = "Cancel", IsCancel = true };
@@ -45,7 +58,22 @@ internal sealed class ScrollReview : Window
             controls.Children.Add(button);
         }
 
-        record.Click += (_, _) => { Resume = true; DialogResult = true; };
+        record.Click += (_, _) =>
+        {
+            if (setup)
+            {
+                if (TryTrim(preview, header.Text, footer.Text) is not { Height: >= 32 } middle)
+                {
+                    status.Text = "Leave at least 32 scrolling rows between the fixed bars.";
+                    return;
+                }
+                FixedTop = middle.Y;
+                FixedBottom = preview.PixelHeight - middle.Y - middle.Height;
+                Tolerant = tolerate.IsChecked == true;
+            }
+            Resume = true;
+            DialogResult = true;
+        };
         edit.Click += (_, _) =>
         {
             if (TryTrim(preview, top.Text, bottom.Text) is not { } area)
@@ -60,7 +88,8 @@ internal sealed class ScrollReview : Window
         DockPanel.SetDock(help, Dock.Top);
         DockPanel.SetDock(controls, Dock.Bottom);
         DockPanel.SetDock(trim, Dock.Bottom);
-        Content = new DockPanel { Margin = new Thickness(14), Children = { status, help, controls, trim, picture } };
+        DockPanel.SetDock(options, Dock.Bottom);
+        Content = new DockPanel { Margin = new Thickness(14), Children = { status, help, controls, trim, options, picture } };
 
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         timer.Tick += (_, _) => Close();

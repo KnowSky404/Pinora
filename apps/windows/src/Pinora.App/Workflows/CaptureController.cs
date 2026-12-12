@@ -37,11 +37,12 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             StartSession();
     }
 
+    public void StartGraphicsCapture() => StartSession(graphics: true);
     public void StartWhiteboard() => StartSession(whiteboard: true);
     public void Translate() => StartSession(translate: true);
     public void ShowRecent() => StartSession(recent: true);
 
-    private async void StartSession(bool whiteboard = false, bool recent = false, bool translate = false)
+    private async void StartSession(bool whiteboard = false, bool recent = false, bool translate = false, bool graphics = false)
     {
         if (current != null || stopping)
             return;
@@ -81,7 +82,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             }
             if (Preferences.DelaySeconds > 0)
                 await Task.Delay(TimeSpan.FromSeconds(Preferences.DelaySeconds), cancellation.Token);
-            var result = await Select(Stopwatch.GetTimestamp(), cancellation.Token);
+            var result = await Select(Stopwatch.GetTimestamp(), cancellation.Token, graphics);
             if (result != null && !cancellation.IsCancellationRequested)
                 await Output(result.Value.Selection, result.Value.Bitmap, cancellation.Token);
         }
@@ -131,7 +132,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         Cancel();
     }
 
-    private async Task<(Selection Selection, BitmapSource Bitmap)?> Select(long requestedAt, CancellationToken cancellation)
+    private async Task<(Selection Selection, BitmapSource Bitmap)?> Select(long requestedAt, CancellationToken cancellation, bool graphics)
     {
         Window[] hidden = pins.HideForCapture();
         try
@@ -140,7 +141,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             CapturedFrame[] frames;
             while (true)
             {
-                var desktop = await Task.Run(() => PrepareDesktop(cancellation), cancellation);
+                var desktop = await Task.Run(() => PrepareDesktop(cancellation, graphics), cancellation);
                 cancellation.ThrowIfCancellationRequested();
                 using var active = new SelectionSession(desktop.Frames, desktop.Images, history, memory, desktop.Targets);
                 session = active;
@@ -188,12 +189,12 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         }
     }
 
-    private static (CapturedFrame[] Frames, BitmapSource[] Images, ScrollTarget[] Targets) PrepareDesktop(CancellationToken cancellation)
+    private static async Task<(CapturedFrame[] Frames, BitmapSource[] Images, ScrollTarget[] Targets)> PrepareDesktop(CancellationToken cancellation, bool graphics)
     {
         MonitorInfo[] monitors = NativeDesktop.EnumerateMonitors();
         long started = Stopwatch.GetTimestamp();
         NativeDesktop.WaitForComposition();
-        CapturedFrame[] frames = DesktopCapture.Freeze(monitors, cancellation);
+        CapturedFrame[] frames = graphics ? await GraphicsCapture.Freeze(monitors, cancellation) : DesktopCapture.Freeze(monitors, cancellation);
         CaptureMetrics.Log.DesktopFrozen(CaptureMetrics.Elapsed(started), frames.Length);
 
         var images = new BitmapSource[frames.Length];
