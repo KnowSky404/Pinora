@@ -19,6 +19,9 @@ internal sealed class OverlayWindow : Window
     private readonly Canvas actions = new() { Visibility = Visibility.Collapsed };
     private readonly Border toolbar;
     private readonly Button copyButton;
+    private readonly TextBlock dimensions = new() { Margin = new Thickness(6, 0, 6, 0),
+        VerticalAlignment = VerticalAlignment.Center, Foreground = SystemColors.WindowTextBrush };
+    private PixelRect region;
 
     public OverlayWindow(PixelRect display, BitmapSource image)
     {
@@ -41,6 +44,24 @@ internal sealed class OverlayWindow : Window
             e.Handled = true;
             PointerPressed?.Invoke(this);
         };
+        surface.MouseMove += (_, e) =>
+        {
+            if (e.LeftButton != MouseButtonState.Released)
+                return;
+            var position = e.GetPosition(surface);
+            var dpi = VisualTreeHelper.GetDpi(surface);
+            var point = new PixelPoint(Display.X + (int)(position.X * dpi.DpiScaleX),
+                Display.Y + (int)(position.Y * dpi.DpiScaleY));
+            surface.Cursor = new RegionDrag(region, point, Display, GripPixels).Handle switch
+            {
+                RegionHandle.Move => Cursors.SizeAll,
+                RegionHandle.Left or RegionHandle.Right => Cursors.SizeWE,
+                RegionHandle.Top or RegionHandle.Bottom => Cursors.SizeNS,
+                RegionHandle.Left | RegionHandle.Top or RegionHandle.Right | RegionHandle.Bottom => Cursors.SizeNWSE,
+                RegionHandle.Right | RegionHandle.Top or RegionHandle.Left | RegionHandle.Bottom => Cursors.SizeNESW,
+                _ => Cursors.Cross
+            };
+        };
         MouseMove += (_, e) =>
         {
             if (e.LeftButton == MouseButtonState.Pressed && IsMouseCaptured)
@@ -56,7 +77,8 @@ internal sealed class OverlayWindow : Window
         PreviewKeyDown += HandleKey;
 
         copyButton = ActionButton("Copy", "Copy selected image (Enter)", CaptureAction.Copy);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Cursor = Cursors.Arrow };
+        var buttons = new WrapPanel { Orientation = Orientation.Horizontal, Cursor = Cursors.Arrow };
+        buttons.Children.Add(dimensions);
         buttons.Children.Add(copyButton);
         buttons.Children.Add(ActionButton("Edit", "Annotate (E)", CaptureAction.Edit));
         buttons.Children.Add(ActionButton("Save", "Save image (S)", CaptureAction.Save));
@@ -93,7 +115,11 @@ internal sealed class OverlayWindow : Window
         Opacity = 1;
     }
 
-    public void RenderSelection(PixelRect selection) => surface.Update(selection);
+    public void RenderSelection(PixelRect selection)
+    {
+        region = selection;
+        surface.Update(selection);
+    }
 
     public int GripPixels => (int)Math.Ceiling(6 * VisualTreeHelper.GetDpi(this).DpiScaleX);
 
@@ -102,7 +128,9 @@ internal sealed class OverlayWindow : Window
     public void ShowActions(PixelRect selection)
     {
         DpiScale dpi = VisualTreeHelper.GetDpi(this);
-        toolbar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        dimensions.Text = $"{selection.Width} × {selection.Height}";
+        toolbar.MaxWidth = ActualWidth;
+        toolbar.Measure(new Size(ActualWidth, double.PositiveInfinity));
         double width = toolbar.DesiredSize.Width;
         double height = toolbar.DesiredSize.Height;
         Rect visible = DisplayProjection.ToLocalDips(Display, selection, dpi);

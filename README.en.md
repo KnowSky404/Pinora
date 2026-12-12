@@ -1,8 +1,8 @@
 # Pinora Native
 
-Pinora is a local-first desktop tool for screenshots, image annotation, and pinned images. Development has moved to an independent Windows native app. Phase 0 supports tray and hotkey capture, rectangular selection, clipboard copy, PNG export, and topmost pins.
+Pinora is a local-first desktop tool for screenshots, image annotation, and pinned images. Development has moved to an independent Windows native app. The Windows candidate supports adjustable regions, annotations, clipboard copy, PNG/JPEG export, topmost pins and local Windows OCR.
 
-Choose **Capture region** from the tray or press `Ctrl+Shift+9`. Drag to select an area and choose **Copy**, **Save PNG**, or **Pin**. Press Esc to cancel. Exit from the tray.
+Choose **Capture region** from the tray or press `Ctrl+Shift+9`. Drag to select an area and choose **Copy**, **Edit**, **Save**, **OCR**, or **Pin**. Press Esc to cancel. Exit from the tray.
 
 | First supported platform | Build target | Candidate packages |
 | --- | --- | --- |

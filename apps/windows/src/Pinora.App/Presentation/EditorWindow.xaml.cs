@@ -227,8 +227,18 @@ public partial class EditorWindow : Window
         }
     }
 
-    private void UndoClick(object sender, RoutedEventArgs e) { Layer.Undo(); RefreshHistory(); }
-    private void RedoClick(object sender, RoutedEventArgs e) { Layer.Redo(); RefreshHistory(); }
+    private void UndoClick(object sender, RoutedEventArgs e)
+    {
+        Layer.Undo();
+        RefreshHistory();
+    }
+
+    private void RedoClick(object sender, RoutedEventArgs e)
+    {
+        Layer.Redo();
+        RefreshHistory();
+    }
+
     private void CancelClick(object sender, RoutedEventArgs e) => Close();
     private void ReadClick(object sender, RoutedEventArgs e) => Finish(CaptureAction.Ocr);
     private void PinClick(object sender, RoutedEventArgs e) => Finish(CaptureAction.Pin);

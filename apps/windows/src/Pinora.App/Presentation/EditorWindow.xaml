@@ -29,7 +29,7 @@
         <TextBox x:Name="LabelText" DockPanel.Dock="Top" Visibility="Collapsed" Margin="12,0,12,8"
                  Padding="6" MaxLength="1024" AutomationProperties.Name="Text to place"/>
         <WrapPanel DockPanel.Dock="Bottom" Margin="8,6" HorizontalAlignment="Right">
-            <Button Content="Cancel" IsCancel="True" Click="CancelClick"/>
+            <Button Content="Cancel" Click="CancelClick"/>
             <Button Content="OCR" Click="ReadClick"/>
             <Button Content="Pin" Click="PinClick"/>
             <Button Content="Save…" Click="SaveClick"/>

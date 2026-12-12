@@ -59,35 +59,53 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         ];
 
         using var process = Process.GetCurrentProcess();
-        int handles = process.HandleCount;
-        var elapsed = Stopwatch.StartNew();
-        for (int i = 0; i < 30; i++)
+        CancelOverlays(frames);
+        PumpDispatcher();
+        LogResources(process);
+        for (int round = 1; round <= 3; round++)
         {
-            OverlayWindow[] overlays;
-            using (SelectionSession session = new(frames, frames.Select(FrameBitmap.Create).ToArray()))
-            {
-                var selection = session.Interact(Stopwatch.GetTimestamp());
-                PumpDispatcher();
-                overlays = PresentationSource.CurrentSources.Cast<PresentationSource>()
-                    .Where(source => source.Dispatcher == Dispatcher.CurrentDispatcher)
-                    .Select(source => source.RootVisual).OfType<OverlayWindow>().ToArray();
-                Assert.Equal(2, overlays.Length);
-                Assert.False(selection.IsCompleted);
-                Assert.All(overlays, window => Assert.True(window.IsVisible));
-                var source = PresentationSource.FromVisual(overlays[0])!;
-                overlays[0].RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Escape)
-                {
-                    RoutedEvent = Keyboard.PreviewKeyDownEvent
-                });
-                Assert.True(selection.IsCompletedSuccessfully);
-            }
-
-            Assert.All(overlays, window => Assert.Equal(nint.Zero, new WindowInteropHelper(window).Handle));
+            var elapsed = Stopwatch.StartNew();
+            for (int i = 0; i < 30; i++)
+                CancelOverlays(frames);
+            PumpDispatcher();
+            log.WriteLine($"Round {round}, 30 two-overlay sessions: {elapsed.Elapsed.TotalMilliseconds:F1} ms.");
+            LogResources(process);
         }
-        process.Refresh();
-        log.WriteLine($"30 two-overlay sessions: {elapsed.Elapsed.TotalMilliseconds:F1} ms, " +
-            $"process handles {handles} -> {process.HandleCount}.");
     });
+
+    private void LogResources(Process process)
+    {
+        process.Refresh();
+        log.WriteLine($"Process handles {process.HandleCount}, GDI {GetGuiResources(process.Handle, 0)}, " +
+            $"USER {GetGuiResources(process.Handle, 1)}.");
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetGuiResources(nint process, uint kind);
+
+    private static void CancelOverlays(CapturedFrame[] frames)
+    {
+        OverlayWindow[] overlays;
+        using (SelectionSession session = new(frames, frames.Select(FrameBitmap.Create).ToArray()))
+        {
+            var selection = session.Interact(Stopwatch.GetTimestamp());
+            PumpDispatcher();
+            overlays = PresentationSource.CurrentSources.Cast<PresentationSource>()
+                .Where(source => source.Dispatcher == Dispatcher.CurrentDispatcher)
+                .Select(source => source.RootVisual).OfType<OverlayWindow>().ToArray();
+            Assert.Equal(2, overlays.Length);
+            Assert.False(selection.IsCompleted);
+            Assert.All(overlays, window => Assert.True(window.IsVisible));
+            var source = PresentationSource.FromVisual(overlays[0])!;
+            overlays[0].RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Escape)
+            {
+                RoutedEvent = Keyboard.PreviewKeyDownEvent
+            });
+            Assert.True(selection.IsCompletedSuccessfully);
+        }
+
+        Assert.All(overlays, window => Assert.Equal(nint.Zero, new WindowInteropHelper(window).Handle));
+    }
 
     private static void PumpDispatcher() =>
         Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);

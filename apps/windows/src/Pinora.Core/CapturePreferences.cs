@@ -22,7 +22,9 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
             var input = root.Deserialize<LegacySettings>(JsonSerializerOptions.Web)!;
             const string prefix = "CommandOrControl+Shift+Digit";
             int? digit = null;
-            if (input.ShortcutEnabled)
+            if (!input.ShortcutEnabled.HasValue)
+                throw new InvalidDataException("Missing legacy shortcut state.");
+            if (input.ShortcutEnabled.Value)
             {
                 if (input.Shortcut == null || !input.Shortcut.StartsWith(prefix, StringComparison.Ordinal)
                     || input.Shortcut.Length != prefix.Length + 1 || !char.IsAsciiDigit(input.Shortcut[^1]))
@@ -38,7 +40,7 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
         return preferences;
     }
 
-    private sealed record LegacySettings(bool ShortcutEnabled, string Shortcut, string DefaultFormat, int JpegQuality = 90);
+    private sealed record LegacySettings(bool? ShortcutEnabled, string Shortcut, string DefaultFormat, int JpegQuality = 90);
 
     private void Validate()
     {

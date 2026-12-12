@@ -14,12 +14,13 @@ internal enum MarkTool { Arrow, Rectangle, Ellipse, Line, Pencil, Highlight, Tex
 
 internal sealed class AnnotationLayer(BitmapSource source)
 {
-    private sealed record Mark(MarkTool Tool, DrawingGroup Drawing);
+    private sealed record Mark(DrawingGroup Drawing, int Number);
     private sealed record Change(Mark Mark, int Index, bool Added);
     private readonly List<Mark> marks = [];
     private readonly LinkedList<Change> undo = new();
     private readonly Stack<Change> redo = new();
 
+    internal int NextNumber => marks.Select(mark => mark.Number).DefaultIfEmpty(0).Max() + 1;
     public bool CanUndo => undo.Count != 0;
     public bool CanRedo => redo.Count != 0;
 
@@ -80,7 +81,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
                     context.DrawText(Label(text, color, 12 + width * 4), start);
                     break;
                 case MarkTool.Number:
-                    int number = marks.Count(mark => mark.Tool == MarkTool.Number) + 1;
+                    int number = NextNumber;
                     var label = Label(number.ToString(CultureInfo.InvariantCulture), Brushes.White, 14 + width);
                     double radius = Math.Max(label.Width, label.Height) / 2 + 4;
                     context.DrawEllipse(color, null, start, radius, radius);
@@ -101,7 +102,8 @@ internal sealed class AnnotationLayer(BitmapSource source)
     {
         if (marks.Count >= 512)
             throw new InvalidOperationException("Annotation limit reached. Remove a mark before adding another.");
-        Change change = new(new Mark(tool, drawing), marks.Count, true);
+        var mark = new Mark(drawing, tool == MarkTool.Number ? NextNumber : 0);
+        Change change = new(mark, marks.Count, true);
         Apply(change, true);
         redo.Clear();
     }

@@ -3,7 +3,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Pinora.Platform.Windows;
@@ -98,7 +97,10 @@ internal sealed class OcrWindow : Window
         request.CancelAfter(timeout);
         try
         {
-            return await Task.Run(() => recognize(request.Token), request.Token).WaitAsync(request.Token);
+            var token = request.Token;
+            string text = await Task.Run(() => recognize(token), token).WaitAsync(token);
+            token.ThrowIfCancellationRequested();
+            return text;
         }
         catch (OperationCanceledException) when (!lifetime.IsCancellationRequested && request.IsCancellationRequested)
         {

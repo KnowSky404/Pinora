@@ -48,6 +48,23 @@ public class EditingTests(ITestOutputHelper log)
     }
 
     [Fact]
+    public Task RemovingAnEarlierStepNeverDuplicatesRemainingLabels() => StaThread.Run(() =>
+    {
+        var layer = new AnnotationLayer(WhiteImage());
+        foreach (int x in new[] { 10, 32, 54 })
+            layer.Add(MarkTool.Number, layer.Create(MarkTool.Number, [new(x, 20)], Brushes.Red, 2, ""));
+        layer.Erase(new(32, 20));
+        Assert.Equal(4, layer.NextNumber);
+        layer.Undo();
+        Assert.Equal(4, layer.NextNumber);
+        layer.Redo();
+        layer.Erase(new(54, 20));
+        Assert.Equal(2, layer.NextNumber);
+        layer.Undo();
+        Assert.Equal(4, layer.NextNumber);
+    });
+
+    [Fact]
     public Task EditorAndSettingsLoadAndAllMarksAreUndoable() => StaThread.Run(() =>
     {
         var editor = new EditorWindow(WhiteImage(), (_, _, _) => Task.FromResult(false));
@@ -74,6 +91,21 @@ public class EditingTests(ITestOutputHelper log)
     });
 
     [Fact]
+    public Task ClipboardCarriesBitmapAndReadablePngAtTheSameResolution() => StaThread.Run(() =>
+    {
+        var image = WhiteImage();
+        using var bytes = CaptureOutput.EncodeClipboardPng(image);
+        var data = CaptureOutput.PrepareClipboard(image, bytes);
+        Assert.True(data.ContainsImage());
+        Assert.Equal(image.PixelWidth, data.GetImage()!.PixelWidth);
+        var stream = Assert.IsAssignableFrom<Stream>(data.GetData("PNG", false));
+        var decoder = new PngBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        var decoded = Assert.Single(decoder.Frames);
+        Assert.Equal(image.PixelHeight, decoded.PixelHeight);
+        Assert.Equal(image.PixelWidth, decoded.PixelWidth);
+    });
+
+    [Fact]
     public Task JpegCanBeReplacedAndUnknownExtensionsAreRejected() => StaThread.Run(() =>
     {
         DirectoryInfo folder = Directory.CreateTempSubdirectory();
@@ -96,6 +128,25 @@ public class EditingTests(ITestOutputHelper log)
             folder.Delete(true);
         }
     });
+
+    [Fact]
+    public async Task OfflineOcrHandlesBlankInputOrReportsMissingLanguages()
+    {
+        var engine = global::Windows.Media.Ocr.OcrEngine.TryCreateFromUserProfileLanguages();
+        byte[] pixels = new byte[256 * 120 * 4];
+        Array.Fill(pixels, (byte)255);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        Task<string> recognition = Pinora.Platform.Windows.LocalOcr.RecognizeAsync(pixels, 256, 120, timeout.Token);
+        if (engine == null)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => recognition);
+            log.WriteLine("Windows OCR language missing. Verified failure path only.");
+            return;
+        }
+
+        Assert.Empty(await recognition);
+        log.WriteLine("Windows OCR recognized a synthetic blank image.");
+    }
 
     [Fact]
     public async Task OcrDistinguishesTimeoutFromExplicitCancellation()

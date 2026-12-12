@@ -12,16 +12,8 @@ public static class CaptureOutput
 {
     public static async Task Copy(BitmapSource bitmap, CancellationToken token = default)
     {
-        byte[] png = await Task.Run(() =>
-        {
-            using MemoryStream bytes = new();
-            WritePng(bitmap, bytes);
-            return bytes.ToArray();
-        }, token);
-        using MemoryStream pngStream = new(png, writable: false);
-        var data = new DataObject();
-        data.SetImage(bitmap);
-        data.SetData("PNG", pngStream, false);
+        using MemoryStream pngStream = await Task.Run(() => EncodeClipboardPng(bitmap), token);
+        var data = PrepareClipboard(bitmap, pngStream);
 
         const int clipboardUnavailable = unchecked((int)0x800401D0);
         for (int attempt = 0; ; attempt++)
@@ -70,10 +62,20 @@ public static class CaptureOutput
         }
     }
 
-    private static void WritePng(BitmapSource bitmap, Stream file)
+    internal static MemoryStream EncodeClipboardPng(BitmapSource bitmap)
     {
+        using var bytes = new MemoryStream();
         PngBitmapEncoder encoder = new();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        encoder.Save(file);
+        encoder.Save(bytes);
+        return new MemoryStream(bytes.ToArray(), writable: false);
+    }
+
+    internal static DataObject PrepareClipboard(BitmapSource bitmap, MemoryStream pngStream)
+    {
+        var data = new DataObject();
+        data.SetImage(bitmap);
+        data.SetData("PNG", pngStream, false);
+        return data;
     }
 }
