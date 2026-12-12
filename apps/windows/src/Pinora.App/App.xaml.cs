@@ -111,7 +111,9 @@ public partial class PinoraApplication : Application
             {
                 if (settings == null && importer?.IsBusy != true)
                     capture?.Translate();
-            });
+            },
+            () => ManagePins(p => p.RecoverClicks()), () => pins?.Remember == true,
+            () => ManagePins(p => p.Remember = !p.Remember), () => ManagePins(p => p.Reopen()));
 
     private void ManagePins(Action<PinWindows> action)
     {

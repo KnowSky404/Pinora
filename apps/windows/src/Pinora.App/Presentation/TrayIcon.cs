@@ -14,7 +14,8 @@ internal sealed class TrayIcon : IDisposable
 
     public TrayIcon(Action capture, Action exit, int hotkeyError, string? shortcut = "Ctrl+Shift+9", Action? settings = null, Action? cancel = null,
         Action? hidePins = null, Action? showPins = null, Action? gather = null, Action? board = null,
-        Action<bool>? import = null, Action? recent = null, Action? translate = null)
+        Action<bool>? import = null, Action? recent = null, Action? translate = null, Action? recover = null,
+        Func<bool>? retain = null, Action? toggleRetain = null, Action? reopen = null)
     {
         Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
         var resource = new Uri("pack://application:,,,/Pinora;component/pinora.ico");
@@ -52,6 +53,16 @@ internal sealed class TrayIcon : IDisposable
                 pins.DropDownItems.Add("Hide all", null, (_, _) => hidePins());
                 pins.DropDownItems.Add("Show all", null, (_, _) => showPins());
                 pins.DropDownItems.Add("Bring all to this display", null, (_, _) => gather());
+                if (recover != null)
+                    pins.DropDownItems.Add("Restore mouse interaction", null, (_, _) => recover());
+                if (retain != null && toggleRetain != null && reopen != null)
+                {
+                    var remember = new Forms.ToolStripMenuItem("Keep last closed pin until exit");
+                    remember.Click += (_, _) => toggleRetain();
+                    pins.DropDownOpening += (_, _) => remember.Checked = retain();
+                    pins.DropDownItems.Add(remember);
+                    pins.DropDownItems.Add("Reopen last closed source", null, (_, _) => reopen());
+                }
                 Menu.Items.Add(pins);
             }
             if (settings != null)
