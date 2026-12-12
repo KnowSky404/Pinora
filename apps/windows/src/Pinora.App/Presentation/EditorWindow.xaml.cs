@@ -309,6 +309,7 @@ public partial class EditorWindow : Window
     private void ScanClick(object sender, RoutedEventArgs e) => Finish(CaptureAction.Scan);
     private void ReadClick(object sender, RoutedEventArgs e) => Finish(CaptureAction.Ocr);
     private void PinClick(object sender, RoutedEventArgs e) => Finish(CaptureAction.Pin);
+    private void QuickSaveClick(object sender, RoutedEventArgs e) => Finish(CaptureAction.QuickSave);
     private void SaveClick(object sender, RoutedEventArgs e) => Finish(CaptureAction.Save);
     private void CopyClick(object sender, RoutedEventArgs e) => Finish(CaptureAction.Copy);
 }

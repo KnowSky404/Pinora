@@ -42,6 +42,23 @@ public sealed class PreferenceTests : IDisposable
     }
 
     [Fact]
+    public void LegacyNameTemplateRoundTripsWithoutAdoptingDirectory()
+    {
+        File.WriteAllText(FileName, """
+            {"version":1,"shortcutEnabled":false,"defaultFormat":"png","outputNameTemplate":"Doc_$seq$",
+             "quickSaveDirectory":"private-path"}
+            """);
+        var settings = CapturePreferences.Read(FileName, legacy: true);
+        Assert.Equal("Doc_$seq$", settings.OutputNameTemplate);
+        string native = Path.Combine(folder.FullName, "native.json");
+        settings.Save(native);
+        Assert.Equal(settings, CapturePreferences.Read(native));
+        Assert.DoesNotContain("private-path", File.ReadAllText(native));
+        Assert.Throws<InvalidDataException>(() => (settings with { OutputNameTemplate = "NUL" }).Save(native));
+        Assert.Equal(settings, CapturePreferences.Read(native));
+    }
+
+    [Fact]
     public void InvalidPreferencesNeverReplaceValidData()
     {
         new CapturePreferences().Save(FileName);

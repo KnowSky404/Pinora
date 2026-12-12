@@ -12,8 +12,12 @@
         <ComboBox x:Name="Format" Padding="6"/>
         <Label Target="{Binding ElementName=Quality}">JPEG quality (1–100)</Label>
         <TextBox x:Name="Quality" MaxLength="3" Padding="6"/>
+        <Label Target="{Binding ElementName=NamePattern}">Quick save name in Downloads\Pinora</Label>
+        <TextBox x:Name="NamePattern" MaxLength="480" Padding="6" TextChanged="PreviewName"/>
+        <TextBlock x:Name="Sample" TextWrapping="Wrap" MaxHeight="44" TextTrimming="CharacterEllipsis"/>
+        <TextBlock Text="Use $yyyy-MM-dd$, $HHmmss$, $seq$ or $$ for a literal $. Leave blank for default." TextWrapping="Wrap"/>
         <Button Content="Import from Tauri settings.json…" Click="ImportClick" Margin="0,16,0,4" Padding="6"/>
-        <TextBlock TextWrapping="Wrap" Text="Imports only the shortcut, format and JPEG quality. Review them before saving."/>
+        <TextBlock TextWrapping="Wrap" Text="Imports the shortcut, format, JPEG quality and name template. No paths. Review them before saving."/>
         <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,8"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button IsCancel="True" Content="Cancel" Padding="12,5"/>

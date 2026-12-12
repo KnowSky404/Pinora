@@ -40,7 +40,7 @@ public partial class PinoraApplication : Application
         {
             pins = new PinWindows();
             importer = new ImportController(pins, ShowError, message => tray?.ShowMessage(message, Forms.ToolTipIcon.Info));
-            capture = new CaptureController(pins, ShowError);
+            capture = new CaptureController(pins, ShowError, message => tray?.ShowMessage(message, Forms.ToolTipIcon.Info));
             bool invalid = false;
             if (!smokeTest && File.Exists(SettingsPath))
             {
