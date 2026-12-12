@@ -35,6 +35,26 @@ public static class DesktopCapture
         }
     }
 
+    public static CapturedFrame Sample(ScrollTarget target, PixelRect area, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        target.Verify(area);
+        nint screen = GetDC(0);
+        if (screen == 0)
+            throw new Win32Exception();
+        try
+        {
+            var frame = ReadDisplay(screen, area);
+            token.ThrowIfCancellationRequested();
+            target.Verify(area);
+            return frame;
+        }
+        finally
+        {
+            ReleaseDC(0, screen);
+        }
+    }
+
     private static CapturedFrame ReadDisplay(nint screen, PixelRect bounds)
     {
         byte[] pixels = GC.AllocateUninitializedArray<byte>(CapturedFrame.ByteCount(bounds));

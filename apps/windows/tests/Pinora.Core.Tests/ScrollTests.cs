@@ -1,0 +1,74 @@
+using Pinora.Core;
+using Xunit;
+
+namespace Pinora.Core.Tests;
+
+public class ScrollTests
+{
+    private static CapturedFrame View(int first, int height = 64, int period = 65536, byte reserved = 0)
+    {
+        byte[] data = new byte[height * 8 * 4];
+        for (int i = 0; i < height * 8; i++)
+        {
+            int value = (first + i / 8) % period;
+            data[i * 4] = (byte)value;
+            data[i * 4 + 1] = (byte)(value >> 8);
+            data[i * 4 + 2] = (byte)(i % 8);
+            data[i * 4 + 3] = reserved;
+        }
+        return new CapturedFrame(new(-100, -50, 8, height), data);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void JoinsBothDirectionsButNeverSwitchesMidCapture(int sign)
+    {
+        var stitcher = new ScrollStitcher(View(100), default);
+        Assert.Equal(ScrollStep.Unchanged, stitcher.Append(View(100, reserved: 255), default));
+        Assert.Equal(ScrollStep.Added, stitcher.Append(View(100 + sign), default));
+        Assert.Equal(ScrollStep.Added, stitcher.Append(View(100 + sign * 49), default));
+        Assert.Equal(ScrollStep.Unmatched, stitcher.Append(View(100 + sign * 40), default));
+        Assert.Equal(ScrollStep.Unmatched, stitcher.Append(View(9000), default));
+        Assert.Equal(3, stitcher.Count);
+        Assert.Equal(113, stitcher.Height);
+        Assert.Equal(View(sign == 1 ? 100 : 51, 113).Pixels.ToArray(), stitcher.Compose(default).Pixels.ToArray());
+    }
+
+    [Fact]
+    public void RepetitionNoiseAndInsufficientOverlapNeverReplaceAcceptedRows()
+    {
+        foreach (int period in new[] { 2, 7, 19 })
+        {
+            var repeated = new ScrollStitcher(View(0, period: period), default);
+            Assert.Equal(ScrollStep.Unmatched, repeated.Append(View(1, period: period), default));
+        }
+        var original = View(0);
+        var stitcher = new ScrollStitcher(original, default);
+        Assert.Equal(ScrollStep.Unmatched, stitcher.Append(View(49), default));
+        var frame = View(32);
+        var pixels = frame.Pixels.ToArray();
+        pixels[100] ^= 1;
+        Assert.Equal(ScrollStep.Unmatched, stitcher.Append(new(frame.Bounds, pixels), default));
+        Assert.Equal(original.Pixels.ToArray(), stitcher.Compose(default).Pixels.ToArray());
+        Assert.Equal(ScrollStep.Added, stitcher.Append(frame, default));
+    }
+
+    [Fact]
+    public void BudgetsCancellationAndGeometryAreCheckedBeforeMutation()
+    {
+        Assert.False(ScrollStitcher.Fits(new(0, 0, 1, 31)));
+        Assert.False(ScrollStitcher.Fits(new(0, 0, 4000, 4001)));
+        var stitcher = new ScrollStitcher(View(0), default);
+        Assert.Throws<ArgumentException>(() => stitcher.Append(View(1, 63), default));
+        Assert.Throws<OperationCanceledException>(() => stitcher.Append(View(1), new(true)));
+        for (int i = 1; i < 128; i++)
+            Assert.Equal(ScrollStep.Added, stitcher.Append(View(i), default));
+        Assert.Equal(ScrollStep.Limit, stitcher.Append(View(128), default));
+        Assert.Equal(128, stitcher.Count);
+        Assert.Equal(191, stitcher.Height);
+        var tall = new ScrollStitcher(View(0, 16384), default);
+        Assert.Equal(ScrollStep.Limit, tall.Append(View(1, 16384), default));
+        Assert.Equal(16384, tall.Height);
+    }
+}

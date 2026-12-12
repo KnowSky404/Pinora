@@ -1,0 +1,78 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace Pinora.App.Presentation;
+
+internal sealed class ScrollReview : Window
+{
+    public bool Resume { get; private set; }
+    public Int32Rect? Crop { get; private set; }
+
+    public ScrollReview(BitmapSource preview, int frames, string message, bool allowed)
+    {
+        Title = "Pinora · Scroll capture";
+        Width = 540;
+        Height = 620;
+        MinWidth = 380;
+        MinHeight = 380;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Topmost = true;
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8),
+            Text = $"{preview.PixelWidth} × {preview.PixelHeight} px · {frames} frame(s)\n{message}" };
+        var help = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10),
+            Text = "Capture hides this window for up to 8 seconds. Scroll slowly in one direction in the selected area. " +
+                "Use the capture shortcut to pause or cancel from the tray. Review closes after 60 seconds." };
+        var picture = new Image { Source = preview, Stretch = Stretch.Uniform };
+        var controls = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var trim = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 4) };
+        var top = new TextBox { Width = 60, Text = "0", MaxLength = 5 };
+        var bottom = new TextBox { Width = 60, Text = "0", MaxLength = 5 };
+        trim.Children.Add(new Label { Content = "Trim top (px)", Target = top });
+        trim.Children.Add(top);
+        trim.Children.Add(new Label { Content = "Bottom (px)", Target = bottom });
+        trim.Children.Add(bottom);
+        var record = new Button { Content = "Capture 8 s", IsEnabled = allowed };
+        var edit = new Button { Content = "Review in editor", IsEnabled = frames > 1 };
+        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        foreach (var button in new[] { record, edit, cancel })
+        {
+            button.Padding = new Thickness(10, 5, 10, 5);
+            button.Margin = new Thickness(3);
+            controls.Children.Add(button);
+        }
+
+        record.Click += (_, _) => { Resume = true; DialogResult = true; };
+        edit.Click += (_, _) =>
+        {
+            if (TryTrim(preview, top.Text, bottom.Text) is not { } area)
+            {
+                status.Text = "Trim must leave at least one row. Use non-negative whole pixels.";
+                return;
+            }
+            Crop = area;
+            DialogResult = true;
+        };
+        DockPanel.SetDock(status, Dock.Top);
+        DockPanel.SetDock(help, Dock.Top);
+        DockPanel.SetDock(controls, Dock.Bottom);
+        DockPanel.SetDock(trim, Dock.Bottom);
+        Content = new DockPanel { Margin = new Thickness(14), Children = { status, help, controls, trim, picture } };
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        timer.Tick += (_, _) => Close();
+        Loaded += (_, _) => timer.Start();
+        Closed += (_, _) => timer.Stop();
+    }
+
+    internal static Int32Rect? TryTrim(BitmapSource preview, string top, string bottom)
+    {
+        if (!int.TryParse(top, out int a) || !int.TryParse(bottom, out int b) || a < 0 || b < 0 ||
+            (long)a + b >= preview.PixelHeight)
+            return null;
+        return new Int32Rect(0, a, preview.PixelWidth, preview.PixelHeight - a - b);
+    }
+}

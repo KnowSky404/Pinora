@@ -19,13 +19,21 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
 {
     private CancellationTokenSource? current;
     private SelectionSession? session;
+    private ScrollCapture? scrolling;
     private readonly RegionHistory history = new();
     private bool stopping;
     private readonly Stack<Window> dialogs = new();
     public CapturePreferences Preferences { get; set; } = new();
     public bool IsBusy => current != null;
 
-    public void Start() => StartSession(false);
+    public void Start()
+    {
+        if (scrolling != null)
+            scrolling.Pause();
+        else
+            StartSession(false);
+    }
+
     public void StartWhiteboard() => StartSession(true);
 
     private async void StartSession(bool whiteboard)
@@ -78,7 +86,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     public void LayoutChanged()
     {
         // Once cropped, an image can still be edited after moving or unplugging a display.
-        if (dialogs.Count == 0)
+        if (dialogs.Count == 0 || scrolling != null)
             Cancel();
     }
 
@@ -117,6 +125,22 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 return null;
 
             var selection = selected.Value;
+            if (selection.Action == CaptureAction.Scroll)
+            {
+                if (!ScrollStitcher.Fits(selection.Bounds))
+                    throw new InvalidOperationException("Select 32 or more rows, up to 16 MP and 16384 pixels per side.");
+                var first = await Task.Run(() => FrameCrop.Compose(frames, selection.Bounds), cancellation);
+                // The sequence retains only the selected region.
+                frames = [];
+                images = [];
+                cancellation.ThrowIfCancellationRequested();
+                scrolling = new ScrollCapture(ShowDialog);
+                var stitched = await scrolling.Run(first, cancellation);
+                if (stitched == null)
+                    return null;
+                history.Remember(selection.Bounds);
+                return (selection with { Action = CaptureAction.Edit }, stitched);
+            }
             BitmapSource cropped = await Task.Run(() => FrameBitmap.Create(FrameCrop.Compose(frames, selection.Bounds)),
                 cancellation);
             history.Remember(selection.Bounds);
@@ -125,6 +149,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         finally
         {
             session = null;
+            scrolling = null;
             if (!stopping)
                 pins.RestoreAfterCapture(hidden);
         }
