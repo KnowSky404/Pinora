@@ -38,7 +38,7 @@
 | --- | --- |
 | Legacy `1df2a54`，Linux 独立归档目录 | Python `unittest discover -s scripts -p 'test_*.py'` 共 13 项通过，`bash scripts/test-pr-check-scope.sh` 通过。Bun、Rust、旧版桌面与安装器本次未验证 |
 | Native `16c7c03` 的相同应用和脚本树，Debian 13 x64 | 使用 10.0.405 锁定恢复和 Release 全量交叉编译通过，0 告警、0 错误。Core 7 项、Python 分发 11 项通过。初次恢复遇到 NuGet 缓存初始化错误，使用工作区已有缓存和独立临时目录后通过 |
-| Native `16c7c03`，GitHub Actions | Linux 与 Windows x64 两个 job 成功，远端步骤记录 Windows 测试、候选构建、安装／启动／卸载烟测通过。完整候选归档 128,897,179 B，Lite 归档 2,042,704 B。归档下载端点返回 403，未能独立复验单包字节和 SHA-256。 [CI run 48506302903](https://github.com/KnowSky404/Pinora/actions/runs/48506302903) |
+| Native `16c7c03`，GitHub Actions | Linux 与 Windows x64 两个 job 成功，远端步骤记录 Windows 测试、候选构建、安装／启动／卸载烟测通过。完整候选归档 128,897,179 B，Lite 归档 2,042,704 B。归档下载端点返回 403，未能独立复验单包字节和 SHA-256。P0 后续已取得 PR #104 构建的另一份完整候选，并逐包复验。 [基线 CI run 48506302903](https://github.com/KnowSky404/Pinora/actions/runs/48506302903) · [PR 候选验收记录](../verification.md#pr-104-windows-候选校验) |
 | Windows 11 实机 | 本环境为 Linux。混合 DPI、真实窗口及 GPU、端到端交互／性能、干净 Windows 11 安装和实际回退未验证 |
 
 在上述 Linux Release 全量重建后运行 `dotnet run --project apps/windows/benchmarks/Pinora.Benchmarks -c Release --no-build`。环境为 Xeon Platinum 8573C，5 个可见逻辑 CPU，调度配额 4 核，.NET 10.0.16。每场景预热 5 次、采样 40 次。数据来自固定种子的 BGRA 缓冲区，计时范围仅为 `FrameCrop.Compose`。云机采样存在抖动，p95 仅记录本轮结果。
