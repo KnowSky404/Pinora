@@ -26,14 +26,14 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
             return (window, new ScrollStitcher(first, token));
         }, token);
 
-        string message = "Start with a clear view. Exclude fixed headers and scroll bars.";
+        string message = "Set fixed bars in pixels. Exclude scroll bars and moving overlays.";
         int remaining = 15;
         bool stopped = false;
         while (true)
         {
             var preview = await Task.Run(() => FrameBitmap.Create(stitcher.Compose(token)), token);
             token.ThrowIfCancellationRequested();
-            var review = new ScrollReview(preview, stitcher.Count, message, remaining > 0);
+            var review = new ScrollReview(preview, stitcher.Count, message, remaining > 0, remaining == 15);
             showDialog(review);
             token.ThrowIfCancellationRequested();
             if (!review.Resume)
@@ -49,6 +49,9 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
                 }, token);
             }
 
+            if (remaining == 15 && (review.FixedTop != 0 || review.FixedBottom != 0 || review.Tolerant))
+                stitcher = await Task.Run(() => new ScrollStitcher(first, token, review.FixedTop,
+                    review.FixedBottom, review.Tolerant), token);
             pause = false;
             remaining--;
             message = "Paused. Inspect the join before continuing.";

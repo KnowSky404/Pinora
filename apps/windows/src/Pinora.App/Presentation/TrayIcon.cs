@@ -15,7 +15,7 @@ internal sealed class TrayIcon : IDisposable
     public TrayIcon(Action capture, Action exit, int hotkeyError, string? shortcut = "Ctrl+Shift+9", Action? settings = null, Action? cancel = null,
         Action? hidePins = null, Action? showPins = null, Action? gather = null, Action? board = null,
         Action<bool>? import = null, Action? recent = null, Action? translate = null, Action? recover = null,
-        Func<bool>? retain = null, Action? toggleRetain = null, Action? reopen = null)
+        Func<bool>? retain = null, Action? toggleRetain = null, Action? reopen = null, Action? graphics = null)
     {
         Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
         var resource = new Uri("pack://application:,,,/Pinora;component/pinora.ico");
@@ -34,6 +34,9 @@ internal sealed class TrayIcon : IDisposable
             if (hotkeyError != 0)
                 Menu.Items.Add($"{shortcut} unavailable").Enabled = false;
 
+            if (graphics != null)
+                Menu.Items.Add("Capture via Windows Graphics Capture", null, (_, _) =>
+                    dispatcher.InvokeAsync(graphics, DispatcherPriority.Background));
             if (cancel != null)
                 Menu.Items.Add("Cancel capture", null, (_, _) => cancel());
             if (translate != null)

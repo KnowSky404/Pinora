@@ -14,6 +14,10 @@ public sealed class ScrollStitcher
     private CapturedFrame previous;
     private ulong[] rows;
     private int direction;
+    private readonly ReadOnlyMemory<byte> header, footer;
+    private readonly bool tolerant;
+    private ReadOnlyMemory<byte> Body(CapturedFrame frame) =>
+        frame.Pixels.Slice(header.Length, frame.Pixels.Length - header.Length - footer.Length);
 
     public int Width => previous.Bounds.Width;
     public int Height { get; private set; }
@@ -22,15 +26,18 @@ public sealed class ScrollStitcher
     public static bool Fits(PixelRect box) => box.Height >= 32 && box.Height <= MaxDimension &&
         box.Width is > 0 and <= MaxDimension && box.Area <= MaxPixels;
 
-    public ScrollStitcher(CapturedFrame first, CancellationToken token)
+    public ScrollStitcher(CapturedFrame first, CancellationToken token, int top = 0, int bottom = 0, bool tolerant = false)
     {
-        if (!Fits(first.Bounds))
+        if (!Fits(first.Bounds) || top < 0 || bottom < 0 || (long)top + bottom > first.Bounds.Height - 32)
             throw new ArgumentException("Invalid scrolling capture area.", nameof(first));
 
+        this.tolerant = tolerant;
+        header = first.Pixels[..(top * first.Stride)];
+        footer = first.Pixels[(first.Pixels.Length - bottom * first.Stride)..];
         previous = first;
         Height = first.Bounds.Height;
         rows = HashRows(first, token);
-        strips.AddLast(first.Pixels);
+        strips.AddLast(Body(first));
     }
 
     public ScrollStep Append(CapturedFrame next, CancellationToken token)
@@ -42,29 +49,42 @@ public sealed class ScrollStitcher
             return ScrollStep.Limit;
 
         var current = HashRows(next, token);
+        var before = Body(previous);
+        var after = Body(next);
         if (rows.AsSpan().SequenceEqual(current))
-            return EqualRgb(previous.Pixels.Span, next.Pixels.Span, token) ? ScrollStep.Unchanged : ScrollStep.Unmatched;
+            return EqualRgb(before.Span, after.Span, token) ? ScrollStep.Unchanged : ScrollStep.Unmatched;
 
         int down = Overlap(rows, current), up = Overlap(current, rows);
-        if (down < 0 || up < 0 || (down == 0) == (up == 0))
+        if (down < 0 || up < 0 || (down > 0 && up > 0))
             return ScrollStep.Unmatched;
+        bool approximate = down == 0 && up == 0;
+        if (approximate)
+        {
+            if (!tolerant)
+                return ScrollStep.Unmatched;
+            int shift = ScrollTolerance.Shift(before.Span, after.Span, Width, token);
+            if (shift == 0)
+                return ScrollStep.Unmatched;
+            if (shift > 0)
+                down = current.Length - shift;
+            else
+                up = current.Length + shift;
+        }
         int sign = down > 0 ? 1 : -1;
         if (direction != 0 && direction != sign)
             return ScrollStep.Unmatched;
-
         int overlap = Math.Max(down, up);
         int added = current.Length - overlap;
         if (Height + added > MaxDimension || (long)(Height + added) * Width > MaxPixels)
             return ScrollStep.Limit;
-
         int stride = next.Stride;
-        var left = down > 0 ? previous : next;
-        var right = down > 0 ? next : previous;
-        if (!EqualRgb(left.Pixels.Span[(added * stride)..], right.Pixels.Span[..(overlap * stride)], token))
+        var left = down > 0 ? before : after;
+        var right = down > 0 ? after : before;
+        if (!approximate && !EqualRgb(left.Span[(added * stride)..], right.Span[..(overlap * stride)], token))
             return ScrollStep.Unmatched;
 
         // Do not retain the entire backing frame for a small appended strip.
-        var strip = next.Pixels.Slice(down * stride, added * stride).ToArray();
+        var strip = after.Slice(down * stride, added * stride).ToArray();
         token.ThrowIfCancellationRequested();
         if (down > 0)
             strips.AddLast(strip);
@@ -81,20 +101,23 @@ public sealed class ScrollStitcher
     {
         token.ThrowIfCancellationRequested();
         var pixels = new byte[Width * Height * 4];
-        int offset = 0;
+        header.Span.CopyTo(pixels);
+        int offset = header.Length;
         foreach (var strip in strips)
         {
             token.ThrowIfCancellationRequested();
             strip.Span.CopyTo(pixels.AsSpan(offset));
             offset += strip.Length;
         }
+        footer.Span.CopyTo(pixels.AsSpan(offset));
         return new CapturedFrame(new(0, 0, Width, Height), pixels);
     }
 
-    private static ulong[] HashRows(CapturedFrame frame, CancellationToken token)
+    private ulong[] HashRows(CapturedFrame frame, CancellationToken token)
     {
-        var hashes = new ulong[frame.Bounds.Height];
-        var data = MemoryMarshal.Cast<byte, uint>(frame.Pixels.Span);
+        var body = Body(frame);
+        var hashes = new ulong[body.Length / frame.Stride];
+        var data = MemoryMarshal.Cast<byte, uint>(body.Span);
         for (int y = 0; y < hashes.Length; y++)
         {
             token.ThrowIfCancellationRequested();
