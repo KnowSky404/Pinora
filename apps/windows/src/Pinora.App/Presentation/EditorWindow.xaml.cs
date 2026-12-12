@@ -47,6 +47,7 @@ public partial class EditorWindow : Window
             Cursor = Cursors.Cross
         };
         Stage.Child = surface;
+        DpiChanged += (_, e) => UpdateZoom(e.NewDpi);
         surface.MouseLeftButtonDown += Begin;
         surface.MouseMove += Move;
         surface.MouseLeftButtonUp += End;
@@ -94,12 +95,20 @@ public partial class EditorWindow : Window
     private void ZoomChanged(object sender, SelectionChangedEventArgs e) => UpdateZoom();
     private void ViewportChanged(object sender, SizeChangedEventArgs e) => UpdateZoom();
 
-    private void UpdateZoom()
+    private void UpdateZoom() => UpdateZoom(VisualTreeHelper.GetDpi(this));
+
+    internal void UpdateZoom(DpiScale dpi)
     {
-        double fit = Math.Min(Viewport.ActualWidth / surface.Width, Viewport.ActualHeight / surface.Height);
-        double scale = Zoom.SelectedIndex switch { 1 => 0.5, 2 => 1, 3 => 2, _ => Math.Min(1, fit) };
+        // Fit uses the viewport in DIPs. Explicit percentages are physical pixels per image pixel.
+        double scale = Zoom.SelectedIndex switch { 1 => 0.5, 2 => 1, 3 => 2, _ => 0 };
         if (scale > 0)
-            surface.LayoutTransform = new ScaleTransform(scale, scale);
+        {
+            surface.LayoutTransform = new ScaleTransform(scale / dpi.DpiScaleX, scale / dpi.DpiScaleY);
+            return;
+        }
+        double fit = Math.Min(1, Math.Min(Viewport.ActualWidth / surface.Width, Viewport.ActualHeight / surface.Height));
+        if (fit > 0)
+            surface.LayoutTransform = new ScaleTransform(fit, fit);
     }
 
     private Point Position(MouseEventArgs e)

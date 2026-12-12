@@ -96,6 +96,34 @@ public class EditingTests(ITestOutputHelper log)
     });
 
     [Fact]
+    public Task EditorZoomPreservesPhysicalScaleAcrossMonitorChanges() => StaThread.Run(() =>
+    {
+        var editor = new EditorWindow(WhiteImage(), (_, _, _) => Task.FromResult(false));
+        try
+        {
+            editor.Show();
+            var surface = Assert.IsType<AnnotationSurface>(editor.Stage.Child);
+            foreach (var (index, expected) in new[] { (1, 0.5), (2, 1.0), (3, 2.0) })
+            {
+                editor.Zoom.SelectedIndex = index;
+                foreach (var dpi in new[] { new DpiScale(1, 1), new DpiScale(1.5, 1.5), new DpiScale(2, 2),
+                    new DpiScale(1.25, 1.5), new DpiScale(1, 1) })
+                {
+                    editor.UpdateZoom(dpi);
+                    var scale = Assert.IsType<ScaleTransform>(surface.LayoutTransform);
+                    Assert.Equal(expected, scale.ScaleX * dpi.DpiScaleX, 8);
+                    Assert.Equal(expected, scale.ScaleY * dpi.DpiScaleY, 8);
+                }
+            }
+            editor.Zoom.SelectedIndex = 0;
+            var fit = Assert.IsType<ScaleTransform>(surface.LayoutTransform);
+            Assert.Equal(fit.ScaleX, fit.ScaleY);
+            Assert.InRange(fit.ScaleX, double.Epsilon, 1.0);
+        }
+        finally { editor.Close(); }
+    });
+
+    [Fact]
     public Task EditorAndSettingsLoadAndAllMarksAreUndoable() => StaThread.Run(() =>
     {
         var editor = new EditorWindow(WhiteImage(), (_, _, _) => Task.FromResult(false));
