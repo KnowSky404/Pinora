@@ -73,6 +73,21 @@ public class CodeTests
     }
 
     [Fact]
+    public void UprightQrDoesNotMaskSidewaysEanOrRepeatAcrossRotations()
+    {
+        const int width = 520, height = 480;
+        var image = Fixture(width, height, true, false);
+        var barcode = Fixture(480, 192, false, true);
+        var rotated = new PinAppearance(1, false, false, false).TransformBgra(barcode, 480, 192, default);
+        for (int y = 0; y < height; y++)
+            Array.Copy(rotated, y * 192 * 4, image, (y * width + 300) * 4, 192 * 4);
+        var codes = OfflineCodes.Scan(image, width, height, default).Text.Split("\n\n");
+        Assert.Contains("Pinora offline", codes);
+        Assert.Contains("5901234123457", codes);
+        Assert.Equal(2, codes.Length);
+    }
+
+    [Fact]
     public void InvalidOrCancelledScansFailBeforeDecoding()
     {
         Assert.Throws<ArgumentException>(() => OfflineCodes.Scan([], 8193, 1, default));
