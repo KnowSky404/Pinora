@@ -6,7 +6,7 @@ Owner 已接受 [#105](https://github.com/KnowSky404/Pinora/pull/105) 作为 M1�
 
 - `RegionDrag` 按物理像素计算重选、移动和边角调整。跨屏投影沿用每屏 DPI。失去鼠标捕获时还原本次拖动前的选区。已完成裁剪后，显示变化不丢弃正在编辑的图像。
 - `AnnotationLayer` 在原始物理分辨率持有冻结的 WPF 绘制命令，编辑预览和合成共享绘制路径。导出使用独立 STA 线程，编辑器缩放不参与输出。实色遮盖直接绘制黑色矩形。保存、贴图、文字识别和剪贴板消费同一合成结果。剪贴板同时提供位图和 PNG。文件按扩展名编码，同目录临时文件写完后替换，错误时清理。JPEG 有损。
-- `CapturePreferences` 将 v1 JSON 写到 `%LOCALAPPDATA%\Pinora Native\capture.json`。与 Tauri 的 `com.knowsky404.pinora` 以及 `uk.knowsky.pinora` 分离。用户显式选择旧 `settings.json` 时，仅读取 v1 的 `shortcutEnabled`、`shortcut`（启用时支持 Ctrl 或 Alt 与字母、数字组合，以及 F1–F24 中除 F12 外的功能键组合，详见[用法](../usage.md)）、`defaultFormat`（png/jpeg）、`jpegQuality`（1–100，缺省 90）及可选的 `pinShortcutEnabled`、`pinShortcut` 和 `outputNameTemplate`。导入后先预览，选择 Save 才写入。延时来自 Native。远程服务、密钥、路径、历史和启动项均留在旧版。
+- `CapturePreferences` 将 v1 JSON 写到 `%LOCALAPPDATA%\Pinora Native\capture.json`。与 Tauri 的 `com.knowsky404.pinora` 以及 `uk.knowsky.pinora` 分离。用户显式选择旧 `settings.json` 时，仅读取 v1 的 `shortcutEnabled`、`shortcut`（启用时支持 Ctrl 或 Alt 与字母、数字组合，以及 F1–F24 中除 F12 外的功能键组合，详见[用法](../usage.md)）、`defaultFormat`（png/jpeg/webp）、`jpegQuality`（1–100，缺省 90）及可选的 `pinShortcutEnabled`、`pinShortcut` 和 `outputNameTemplate`。导入后先预览，选择 Save 才写入。延时来自 Native。远程服务、密钥、路径、历史和启动项均留在旧版。
 - 配置超过 64 KiB、版本不兼容或格式不支持时拒绝导入。原生配置不可读时启动使用临时默认值，损坏文件会阻止覆盖。退出应用，备份并移开该文件后可重建。保存快捷键时先预注册新组合，冲突或写入失败时释放新注册，保留旧绑定。正常卸载后保留 Native 设置。回退时退出 Native，按[旧版恢复流程](legacy.md)启动原版本并核对原数据。
 - `LocalOcr` 使用 Windows.Media.Ocr 用户语言识别器和本机软件位图，无远程请求。结果按行显示。关闭结果窗取消请求，15 秒超时，迟到结果丢弃。真实识别依赖语言组件和系统最大图像尺寸。
 
@@ -19,7 +19,7 @@ Owner 已接受 [#105](https://github.com/KnowSky404/Pinora/pull/105) 作为 M1�
 | 初次运行的进程句柄增加 | 待核实 | 首轮合成遮罩用例观察到进程总句柄增加。已增加预热和三轮采样，真机需对照 GDI、USER、总句柄和空闲恢复曲线 |
 | Windows 11 混合 DPI、物理输入和真实 OCR | 未验证，阻止核心验收 | 按下表保留设备与同一候选的测量记录 |
 | 选区与热键 | 部分覆盖 | 第二批已支持放大取色、五种比例、区域复用。自由录制快捷键、命名预设、窗口／UIA 吸附待迁移 |
-| 编辑与导出 | 部分覆盖 | 当前为独立编辑窗、整对象擦除和实色遮盖。后续批次已支持马赛克、模糊、线型、白板、命名模板与下载目录快存。透明区域效果、更多样式、WebP、自定义快存路径仍待迁移 |
+| 编辑与导出 | 部分覆盖 | 当前为独立编辑窗、整对象擦除和实色遮盖。后续批次已支持马赛克、模糊、线型、白板、命名模板与下载目录快存。现支持透明区域效果、输出样式、无损 WebP 与本地自定义快存路径 |
 | 本地 OCR 与配置 | 部分覆盖 | 后续已接入本机语言选择与词框。旧版其余偏好及兼容导入仍待迁移。系统 OCR 不可用时显示提示 |
 | 其他矩阵项 | 按确认分批保留 | 滚动拼接容差、贴图裁剪与完整状态恢复、跨重启历史、远程 OCR、远程翻译、图床等见[逐项矩阵](matrix.md) |
 

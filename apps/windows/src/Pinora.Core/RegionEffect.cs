@@ -2,7 +2,7 @@ namespace Pinora.Core;
 
 public enum EffectKind { Mosaic, Blur }
 
-/// <summary>Processes an opaque, tightly packed four-channel crop in place.</summary>
+/// <summary>Processes a tightly packed premultiplied four-channel crop in place.</summary>
 public static class RegionEffect
 {
     public const int MaxPixels = 64 * 1024 * 1024 / 4;

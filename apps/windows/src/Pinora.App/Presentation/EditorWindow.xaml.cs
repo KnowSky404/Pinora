@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Pinora.Core;
 
 namespace Pinora.App.Presentation;
 
@@ -55,6 +56,9 @@ public partial class EditorWindow : Window
         ColorsList.SelectedIndex = 0;
         Pattern.ItemsSource = Enum.GetValues<LinePattern>();
         Pattern.SelectedIndex = 0;
+        Angle.ItemsSource = new[] { "0°", "15°", "30°", "45°", "90°", "180°", "270°", "315°", "330°", "345°" };
+        Series.ItemsSource = new[] { "1, 2…", "A1…", "B1…", "C1…" };
+        Angle.SelectedIndex = Series.SelectedIndex = 0;
         Tools.ItemsSource = Enum.GetValues<MarkTool>();
         Tools.SelectedIndex = 0;
         Zoom.ItemsSource = new[] { "Fit", "50%", "100%", "200%" };
@@ -64,7 +68,11 @@ public partial class EditorWindow : Window
 
     private void SelectTool(object sender, SelectionChangedEventArgs e)
     {
-        bool effect = Tool is MarkTool.Blur or MarkTool.Mosaic;
+        bool effect = Tool is MarkTool.Blur or MarkTool.Mosaic or MarkTool.Magnify;
+        EffectSize.Maximum = Tool == MarkTool.Magnify ? 8 : 128;
+        EffectSize.ToolTip = Tool == MarkTool.Magnify ? "Magnification 2–8×" : "Size in pixels";
+        Angle.IsEnabled = !effect && Tool is not (MarkTool.Redact or MarkTool.Eraser);
+        Series.Visibility = Tool == MarkTool.Number ? Visibility.Visible : Visibility.Collapsed;
         EffectOptions.Visibility = effect ? Visibility.Visible : Visibility.Collapsed;
         Pattern.Visibility = Tool is MarkTool.Line or MarkTool.Arrow or MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Pencil
             ? Visibility.Visible : Visibility.Collapsed;
@@ -74,6 +82,8 @@ public partial class EditorWindow : Window
         {
             MarkTool.Text => "Type above, then click the image to place text.",
             MarkTool.Eraser => "Click a mark to remove it.",
+            MarkTool.Magnify => "Drag to magnify the center of the selected area.",
+            MarkTool.AreaBrush => "Draw a closed area to fill it with the current color.",
             MarkTool.Number => "Click to place the next number.",
             MarkTool.Blur or MarkTool.Mosaic => "Drag to apply. For sensitive data, use solid Redact instead.",
             MarkTool.Redact => "Drag to cover pixels with solid black.",
@@ -133,7 +143,7 @@ public partial class EditorWindow : Window
             return;
 
         Point point = Position(e);
-        if (Tool is MarkTool.Pencil or MarkTool.Highlight)
+        if (Tool is MarkTool.Pencil or MarkTool.Highlight or MarkTool.AreaBrush)
         {
             if (points.Count >= 8192 || (point - points[^1]).Length < 1)
                 return;
@@ -149,9 +159,10 @@ public partial class EditorWindow : Window
 
     private void Preview()
     {
+        Layer.Series = Series.SelectedIndex > 0 ? ((char)('A' + Series.SelectedIndex - 1)).ToString() : "";
         surface.Preview = Layer.Create(Tool, points, Palette[ColorsList.SelectedIndex], Stroke.Value, LabelText.Text,
             Pattern.Visibility == Visibility.Visible ? (LinePattern)Pattern.SelectedItem : LinePattern.Solid,
-            EllipseMask.IsChecked == true);
+            EllipseMask.IsChecked == true, int.Parse(((string)Angle.SelectedItem)[..^1]));
         surface.InvalidateVisual();
     }
 
@@ -162,7 +173,7 @@ public partial class EditorWindow : Window
         try
         {
             Move(sender, e);
-            if (Tool is MarkTool.Blur or MarkTool.Mosaic)
+            if (Tool is MarkTool.Blur or MarkTool.Mosaic or MarkTool.Magnify)
             {
                 var area = new Rect(points[0], points[^1]);
                 surface.ReleaseMouseCapture();
@@ -248,7 +259,7 @@ public partial class EditorWindow : Window
             e.Handled = true;
             return;
         }
-        if (Keyboard.Modifiers != ModifierKeys.Control || LabelText.IsKeyboardFocused || surface.IsMouseCaptured)
+        if (Keyboard.Modifiers != ModifierKeys.Control || Keyboard.FocusedElement is TextBox || surface.IsMouseCaptured)
             return;
 
         switch (e.Key)
@@ -263,6 +274,33 @@ public partial class EditorWindow : Window
         RefreshHistory();
     }
 
+    private OutputStyle? ReadStyle()
+    {
+        if (!int.TryParse(Radius.Text, out int radius) || radius is < 0 or > 16384 ||
+            !int.TryParse(Edge.Text, out int edge) || edge is < 0 or > 1024 ||
+            !int.TryParse(Shadow.Text, out int shadow) || shadow is < 0 or > 1024 ||
+            !int.TryParse(Strength.Text, out int opacity) || opacity is < 0 or > 100 ||
+            PinContent.Color(EdgeColor.Text) is not { } color || PinContent.Color(ShadowColor.Text) is not { } shade ||
+            (Matte.Text.Length != 0 && PinContent.Color(Matte.Text) == null))
+            throw new FormatException();
+        return radius == 0 && edge == 0 && shadow == 0 && Matte.Text.Length == 0 ? null :
+            new OutputStyle(radius, edge, shadow, color, PinContent.Color(Matte.Text), shade, opacity);
+    }
+
+    internal static BitmapSource Decorate(BitmapSource bitmap, OutputStyle style, CancellationToken token)
+    {
+        int w = bitmap.PixelWidth, h = bitmap.PixelHeight;
+        var bytes = new byte[CapturedFrame.ByteCount(new(0, 0, w, h))];
+        BitmapSource source = bitmap.Format == PixelFormats.Pbgra32 ? bitmap :
+            new FormatConvertedBitmap(bitmap, PixelFormats.Pbgra32, null, 0);
+        source.CopyPixels(bytes, w * 4, 0);
+        var result = style.Apply(bytes, w, h, token);
+        var output = BitmapSource.Create(result.Width, result.Height, 96, 96, PixelFormats.Pbgra32, null,
+            result.Pixels, result.Width * 4);
+        output.Freeze();
+        return output;
+    }
+
     private async void Finish(CaptureAction action)
     {
         if (!IsEnabled || pendingEffect != null)
@@ -274,11 +312,18 @@ public partial class EditorWindow : Window
         IsEnabled = false;
         try
         {
+            var style = action is CaptureAction.Ocr or CaptureAction.Scan ? null : ReadStyle();
             var rendered = await Layer.FlattenAsync(lifetime.Token);
+            if (style is { } value)
+                rendered = await Task.Run(() => Decorate(rendered, value, lifetime.Token), lifetime.Token);
             lifetime.Token.ThrowIfCancellationRequested();
             bool complete = await output(action, rendered, lifetime.Token);
             if (complete && !lifetime.IsCancellationRequested)
                 Close();
+        }
+        catch (FormatException)
+        {
+            Status.Text = "Check output style. Use #RRGGBB, radius 0–16384, border and shadow 0–1024, opacity 0–100.";
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception error)

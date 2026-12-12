@@ -28,7 +28,7 @@ public partial class PreferencesWindow : Window
         }
         DirectoryField.Text = current.SaveDirectory ?? "";
         Deactivated += StopRecording;
-        Format.ItemsSource = new[] { "PNG", "JPEG" };
+        Format.ItemsSource = new[] { "PNG", "JPEG", "WebP" };
         Delay.Text = current.DelaySeconds.ToString();
         Populate(current);
     }
@@ -37,7 +37,7 @@ public partial class PreferencesWindow : Window
     {
         SelectShortcut(Shortcut, settings.Shortcut);
         SelectShortcut(PinKey, settings.PinShortcut);
-        Format.SelectedIndex = settings.Format == "png" ? 0 : 1;
+        Format.SelectedIndex = settings.Format == "webp" ? 2 : settings.Format == "png" ? 0 : 1;
         Quality.Text = settings.JpegQuality.ToString();
         NamePattern.Text = settings.OutputNameTemplate ?? "";
         PreviewName();
@@ -167,7 +167,7 @@ public partial class PreferencesWindow : Window
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
-            Status.Text = "Cannot import. Check permissions, version 1, supported shortcut and PNG/JPEG format.";
+            Status.Text = "Cannot import. Check permissions, version 1, supported shortcut and PNG/JPEG/WebP format.";
         }
     }
 
@@ -210,7 +210,7 @@ public partial class PreferencesWindow : Window
                 }
             }
             save(new CapturePreferences(null,
-                Format.SelectedIndex == 0 ? "png" : "jpeg", quality, delay, OutputNameTemplate: pattern,
+                Format.SelectedIndex == 2 ? "webp" : Format.SelectedIndex == 0 ? "png" : "jpeg", quality, delay, OutputNameTemplate: pattern,
                 PinBinding: (PinKey.SelectedItem as CaptureShortcut)?.Serialize(), SaveDirectory: directory)
                 .WithShortcut(Shortcut.SelectedItem as CaptureShortcut));
             DialogResult = true;
