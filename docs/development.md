@@ -46,3 +46,5 @@ $compilerDir = Join-Path $env:TEMP 'pinora-inno'
 ```
 
 烟测需要隔离 runner 或 VM，采用临时目录安装。正式设备测试与草稿批准流程见 [验收](verification.md)和[分发规范](distribution.md)。
+
+离线扫码使用 [ZXing.Net 0.16.11](https://www.nuget.org/packages/ZXing.Net/0.16.11) 的托管解码器。依赖固定在平台项目和各消费项目的 NuGet 锁文件中，无新增 UI 框架。Apache-2.0 许可以 `ZXing.Net-LICENSE.txt` 随应用发布。扫码与 Windows OCR 都无需网络、凭据或摄像头权限。

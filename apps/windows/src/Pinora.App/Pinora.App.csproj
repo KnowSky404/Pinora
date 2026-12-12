@@ -15,6 +15,7 @@
     <Copyright>Copyright © 2026 Pinora</Copyright>
   </PropertyGroup>
   <ItemGroup>
+    <None Update="ZXing.Net-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="Pinora.Windows.Tests" />
     <Resource Include="../../../../assets/pinora.ico" Link="pinora.ico" />
     <ProjectReference Include="../Pinora.Platform.Windows/Pinora.Platform.Windows.csproj" />

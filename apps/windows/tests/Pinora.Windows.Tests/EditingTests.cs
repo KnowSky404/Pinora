@@ -180,6 +180,17 @@ public class EditingTests(ITestOutputHelper log)
     });
 
     [Fact]
+    public async Task LateResultsCannotReplaceARetry()
+    {
+        var stale = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            OcrWindow.RunWithTimeout(_ => stale.Task, CancellationToken.None, TimeSpan.FromMilliseconds(80)));
+        string current = await OcrWindow.RunWithTimeout(_ => Task.FromResult("retry"), default, TimeSpan.FromSeconds(2));
+        stale.SetResult("stale");
+        Assert.Equal("retry", current);
+    }
+
+    [Fact]
     public async Task OfflineOcrHandlesBlankInputOrReportsMissingLanguages()
     {
         var engine = global::Windows.Media.Ocr.OcrEngine.TryCreateFromUserProfileLanguages();
@@ -195,7 +206,11 @@ public class EditingTests(ITestOutputHelper log)
         }
 
         Assert.Empty(await recognition);
-        log.WriteLine("Windows OCR recognized a synthetic blank image.");
+        string language = Assert.IsType<string>(engine.RecognizerLanguage.LanguageTag);
+        var result = await Pinora.Platform.Windows.LocalOcr.ReadAsync(pixels, 256, 120, language, timeout.Token);
+        Assert.Empty(result.Words);
+        Assert.Equal(language, result.Language);
+        log.WriteLine("Windows OCR recognized a synthetic blank image with default and explicit languages.");
     }
 
     [Fact]

@@ -306,6 +306,7 @@ public partial class EditorWindow : Window
     }
 
     private void CancelClick(object sender, RoutedEventArgs e) => Close();
+    private void ScanClick(object sender, RoutedEventArgs e) => Finish(CaptureAction.Scan);
     private void ReadClick(object sender, RoutedEventArgs e) => Finish(CaptureAction.Ocr);
     private void PinClick(object sender, RoutedEventArgs e) => Finish(CaptureAction.Pin);
     private void SaveClick(object sender, RoutedEventArgs e) => Finish(CaptureAction.Save);
