@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Windows;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32;
@@ -13,7 +15,7 @@ internal sealed class ImportController(PinWindows pins, Action<string, Exception
     public bool IsBusy => pending != null;
     public void Cancel() => pending?.Cancel();
 
-    public async void Start(bool clipboard)
+    public async void Start(bool clipboard, string? dropped = null)
     {
         if (pending != null)
             return;
@@ -21,13 +23,13 @@ internal sealed class ImportController(PinWindows pins, Action<string, Exception
         pending = request;
         try
         {
-            string? path = null;
-            if (!clipboard)
+            string? path = dropped;
+            if (!clipboard && path == null)
             {
                 var picker = new OpenFileDialog
                 {
                     Title = "Pin an image",
-                    Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif",
+                    Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico;*.tga;*.tif;*.tiff",
                     AddToRecent = false
                 };
                 if (picker.ShowDialog() != true)
@@ -38,13 +40,29 @@ internal sealed class ImportController(PinWindows pins, Action<string, Exception
             long budget = pins.Available;
             if (budget <= 0)
                 throw new InvalidOperationException("Pin limit reached.");
-            var imported = await Task.Run(() =>
+            ClipboardPin? content = clipboard ? await Task.Run(ImageClipboard.Read, request.Token) : null;
+            request.Token.ThrowIfCancellationRequested();
+            string? text = content?.Text;
+            if (content?.File is { } file)
             {
-                byte[] bytes = path == null ? ImageClipboard.Read() : ImageImport.ReadFile(path);
-                return ImageImport.Decode(bytes, budget, request.Token);
+                var answer = MessageBox.Show("Open this clipboard file as a local image? Choose No to pin the path as text.\n\n" + file,
+                    "Pinora · Clipboard file", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+                if (answer == MessageBoxResult.Cancel)
+                    return;
+                if (answer == MessageBoxResult.Yes)
+                    path = file;
+                else
+                    text = file;
+            }
+            request.Token.ThrowIfCancellationRequested();
+            var imported = text != null ? TextPin.Create(text, budget) : await Task.Run(() =>
+            {
+                byte[] bytes = path == null ? content!.Data! : ImageImport.ReadFile(path);
+                return ImageImport.Decode(bytes, budget, request.Token,
+                    string.Equals(Path.GetExtension(path), ".tga", StringComparison.OrdinalIgnoreCase));
             }, request.Token);
             request.Token.ThrowIfCancellationRequested();
-            pins.Add(imported.Image, point, imported.Animation);
+            pins.Add(imported.Image, point, imported.Animation, imported.Text, imported.Color);
             if (imported.FirstOnly)
                 notice("GIF exceeds the animation budget. Showing the first frame.");
         }
@@ -52,7 +70,7 @@ internal sealed class ImportController(PinWindows pins, Action<string, Exception
         catch (Exception error)
         {
             if (!request.IsCancellationRequested)
-                report(clipboard ? "No readable PNG or GIF. Check clipboard access and pin limits."
+                report(clipboard ? "Cannot pin clipboard content. Check clipboard access and pin limits."
                     : "Could not import image. Check format, access, file size and pin limits.", error);
         }
         finally

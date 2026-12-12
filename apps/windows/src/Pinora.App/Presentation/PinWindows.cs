@@ -16,6 +16,8 @@ internal sealed class PinWindows
     private const long MaxPinPixels = 24_000_000;
     private readonly List<PinWindow> open = [];
 
+    public Action<string>? Dropped { get; set; }
+
     public long Available => open.Count >= MaxPins ? 0 : MaxPinPixels - open.Sum(pin => pin.Pixels);
 
     public Window[] HideForCapture()
@@ -37,7 +39,8 @@ internal sealed class PinWindows
                 window.Show();
     }
 
-    public void Add(BitmapSource bitmap, PixelPoint endpoint, Animation? animation = null)
+    public void Add(BitmapSource bitmap, PixelPoint endpoint, Animation? animation = null,
+        string? text = null, PixelColor? color = null)
     {
         long pixels = (long)bitmap.PixelWidth * bitmap.PixelHeight * (animation?.Frames.Length ?? 1)
             + ((animation?.Original.Length ?? 0) + 3) / 4;
@@ -50,7 +53,7 @@ internal sealed class PinWindows
         double scale = Math.Min(1, Math.Min(work.Width * 0.7 / bitmap.PixelWidth, work.Height * 0.7 / bitmap.PixelHeight));
         int width = Math.Min(work.Width, Math.Max(180, (int)(bitmap.PixelWidth * scale) + 16));
         int height = Math.Min(work.Height, Math.Max(96, (int)(bitmap.PixelHeight * scale) + 48));
-        var window = new PinWindow(bitmap, this, animation, pixels) { Opacity = 0 };
+        var window = new PinWindow(bitmap, this, animation, pixels, text, color) { Opacity = 0 };
         window.Closed += (_, _) => open.Remove(window);
 
         try

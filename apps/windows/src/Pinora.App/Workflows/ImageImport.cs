@@ -9,12 +9,22 @@ using Pinora.Core;
 namespace Pinora.App.Workflows;
 
 internal sealed record Animation(BitmapSource[] Frames, GifPlan Plan, byte[] Original);
-internal sealed record ImportedImage(BitmapSource Image, Animation? Animation = null, bool FirstOnly = false);
+internal sealed record ImportedImage(BitmapSource Image, Animation? Animation = null, bool FirstOnly = false,
+    string? Text = null, PixelColor? Color = null);
 
 internal static class ImageImport
 {
     internal static byte[] ReadFile(string path)
     {
+        if (!Path.IsPathFullyQualified(path) || !char.IsAsciiLetter(path[0]) || path[1] != ':' ||
+            path.AsSpan(2).Contains(':') || new DriveInfo(path[..3]).DriveType == DriveType.Network)
+            throw new InvalidDataException();
+        var info = new FileInfo(path);
+        for (DirectoryInfo? d = info.Directory; d != null; d = d.Parent)
+            if (d.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new InvalidDataException();
+        if ((info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
+            throw new InvalidDataException();
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (file.Length is <= 0 or > GifPlan.MaxBytes)
             throw new InvalidDataException("Invalid file length.");
@@ -23,13 +33,26 @@ internal static class ImageImport
         return data;
     }
 
-    internal static ImportedImage Decode(byte[] data, long budget, CancellationToken token)
+    internal static ImportedImage Decode(byte[] data, long budget, CancellationToken token, bool targa = false)
     {
         token.ThrowIfCancellationRequested();
         if (data.Length is <= 0 or > GifPlan.MaxBytes)
             throw new InvalidDataException();
         if (data.AsSpan().StartsWith("GIF"u8))
             return DecodeGif(data, GifPlan.Inspect(data, budget, token), token);
+
+        bool icon = data is [0, 0, 1, 0, ..];
+        if (icon)
+            data = PinContent.Icon(data);
+        if (data is [73, 73, 42, 0, ..] or [77, 77, 0, 42, ..])
+            data = PinContent.FirstTiffPage(data);
+        if ((targa || data.AsSpan().EndsWith("TRUEVISION-XFILE.\0"u8)) && data is not
+            ([137, 80, 78, 71, ..] or [255, 216, 255, ..] or [66, 77, ..] or [73, 73, 42, 0, ..]
+                or [77, 77, 0, 42, ..] or [0, 0, 1, 0, ..]))
+        {
+            var decoded = Targa.Decode(data, budget, token);
+            return new(Create(decoded.Pixels, decoded.Width, decoded.Height));
+        }
 
         // Limit decoding to the built-in codecs. Delay pixel decoding until dimensions are checked.
         using var stream = new MemoryStream(data, writable: false);
@@ -40,12 +63,16 @@ internal static class ImageImport
             [137, 80, 78, 71, 13, 10, 26, 10, ..] => new PngBitmapDecoder(stream, options, cache),
             [255, 216, 255, ..] => new JpegBitmapDecoder(stream, options, cache),
             [66, 77, ..] => new BmpBitmapDecoder(stream, options, cache),
+            [0, 0, 1, 0, ..] => new IconBitmapDecoder(stream, options, cache),
+            [73, 73, 42, 0, ..] or [77, 77, 0, 42, ..] => new TiffBitmapDecoder(stream, options, cache),
             _ => throw new InvalidDataException("Unsupported image type.")
         };
         var frame = decoder.Frames[0];
         int width = frame.PixelWidth, height = frame.PixelHeight;
         if (width is <= 0 or > 16384 || height is <= 0 or > 16384 || (long)width * height > budget)
             throw new InvalidDataException("Image exceeds the pin budget.");
+        if (icon && (width != (data[6] == 0 ? 256 : data[6]) || height != (data[7] == 0 ? 256 : data[7])))
+            throw new InvalidDataException();
         var pixels = ReadBgra(frame);
         token.ThrowIfCancellationRequested();
         return new(Create(pixels, width, height));

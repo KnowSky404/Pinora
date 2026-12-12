@@ -16,7 +16,7 @@ internal sealed class PinWindow : Window
 {
     private readonly Image image = new() { Stretch = Stretch.Uniform, Cursor = Cursors.SizeAll };
     private readonly ScrollViewer viewport = new();
-    private readonly BitmapSource original;
+    private BitmapSource original;
     private readonly CancellationTokenSource lifetime = new();
     private PinAppearance appearance;
     private bool busy;
@@ -25,9 +25,28 @@ internal sealed class PinWindow : Window
     private readonly PinPlayback? playback;
     public long Pixels { get; }
 
-    public PinWindow(BitmapSource bitmap, PinWindows manager, Animation? animation, long pixels)
+    public PinWindow(BitmapSource bitmap, PinWindows manager, Animation? animation, long pixels,
+        string? text = null, PixelColor? color = null)
     {
         Pixels = pixels;
+        AllowDrop = true;
+        PreviewDragOver += (_, e) =>
+        {
+            e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop, false) ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        };
+        Drop += (_, e) =>
+        {
+            e.Handled = true;
+            try
+            {
+                if (e.Data.GetData(DataFormats.FileDrop, false) is string[] { Length: 1 } files)
+                    manager.Dropped?.Invoke(files[0]);
+                else
+                    Title = "Pinora · Drop one image file";
+            }
+            catch (Exception) { Title = "Pinora · File unavailable"; }
+        };
         original = bitmap;
         if (animation != null)
         {
@@ -78,6 +97,31 @@ internal sealed class PinWindow : Window
             var item = new MenuItem { Header = name };
             item.Click += (_, _) => action();
             menu.Items.Add(item);
+        }
+        void CopyText(string value)
+        {
+            try { Clipboard.SetText(value); }
+            catch (ExternalException) { Title = "Pinora · Clipboard unavailable"; }
+        }
+        if (text != null)
+            Item("Copy source text", () => CopyText(text));
+        if (color.HasValue)
+        {
+            Item("Edit color…", () =>
+            {
+                if (!busy)
+                    TextPin.EditCard(this, color.Value, updated =>
+                    {
+                        original = updated.Image;
+                        image.Source = original;
+                        text = updated.Text!;
+                        color = updated.Color;
+                        appearance = default;
+                        SetZoom(zoom);
+                    });
+            });
+            foreach (var format in Enum.GetValues<SampleFormat>())
+                Item("Copy " + format, () => CopyText(color!.Value.Format(format)));
         }
         Item("Copy displayed pixels     Ctrl+C", () => Copy(false));
         if (animation != null)
