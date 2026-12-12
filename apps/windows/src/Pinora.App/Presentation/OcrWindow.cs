@@ -61,7 +61,7 @@ internal sealed class OcrWindow : Window
         {
             string value = await RunWithTimeout(token =>
             {
-                var input = new FormatConvertedBitmap(source, PixelFormats.Bgr32, null, 0);
+                var input = FrameBitmap.OnWhite(source);
                 int stride = checked(input.PixelWidth * 4);
                 var pixels = new byte[checked(stride * input.PixelHeight)];
                 input.CopyPixels(pixels, stride, 0);
