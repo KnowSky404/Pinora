@@ -1,0 +1,61 @@
+using System.Runtime.InteropServices;
+using Pinora.Core;
+
+namespace Pinora.Platform.Windows;
+
+public readonly record struct ScrollTarget(nint Window, uint Process, PixelRect Bounds)
+{
+    public static ScrollTarget Find(PixelRect area)
+    {
+        if (!ScrollStitcher.Fits(area) ||
+            NativeDesktop.EnumerateMonitors().Count(m => m.Bounds.Intersect(area) == area) != 1)
+            throw new InvalidOperationException("Select at least 32 rows on one display, up to 16 MP and 16384 px per side.");
+
+        nint handle = GetTopWindow(0);
+        for (int i = 0; handle != 0 && i < 4096; i++, handle = GetWindow(handle, 2))
+        {
+            if (!IsWindowVisible(handle) || IsIconic(handle))
+                continue;
+            if (ReadCloaked(handle, 14, out int cloaked, sizeof(int)) >= 0 && cloaked != 0)
+                continue;
+            if (ReadBounds(handle, 9, out WindowRect rect, Marshal.SizeOf<WindowRect>()) < 0 &&
+                !GetWindowRect(handle, out rect))
+                break;
+            var bounds = PixelRect.FromEdges(rect.Left, rect.Top, rect.Right, rect.Bottom);
+            var overlap = area.Intersect(bounds);
+            if (overlap.IsEmpty)
+                continue;
+            if (overlap != area || GetWindowThreadProcessId(handle, out uint pid) == 0 ||
+                pid == 0 || pid == Environment.ProcessId)
+                break;
+            return new(handle, pid, bounds);
+        }
+        throw new InvalidOperationException("Select a region fully inside one unobstructed application window.");
+    }
+
+    public void Verify(PixelRect area)
+    {
+        if (Find(area) != this)
+            throw new InvalidOperationException("The target changed. Start a new scroll capture.");
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowRect { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll")]
+    private static extern nint GetTopWindow(nint parent);
+    [DllImport("user32.dll")]
+    private static extern nint GetWindow(nint window, uint command);
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(nint window);
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(nint window, out WindowRect rect);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint window, out uint pid);
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
+    private static extern int ReadCloaked(nint window, uint attribute, out int value, int size);
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
+    private static extern int ReadBounds(nint window, uint attribute, out WindowRect value, int size);
+}

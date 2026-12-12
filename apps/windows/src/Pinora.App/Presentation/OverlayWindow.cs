@@ -11,7 +11,7 @@ using Pinora.Platform.Windows;
 
 namespace Pinora.App.Presentation;
 
-internal enum CaptureAction { Copy, Save, Pin, Edit, Ocr, Scan }
+internal enum CaptureAction { Copy, Save, Pin, Edit, Ocr, Scan, Scroll }
 
 internal sealed class OverlayWindow : Window
 {
@@ -91,6 +91,7 @@ internal sealed class OverlayWindow : Window
         buttons.Children.Add(ActionButton("Save", "Save image (S)", CaptureAction.Save));
         buttons.Children.Add(ActionButton("OCR", "Read text locally (O)", CaptureAction.Ocr));
         buttons.Children.Add(ActionButton("Scan", "Read QR and barcodes offline (B)", CaptureAction.Scan));
+        buttons.Children.Add(ActionButton("Scroll", "Capture a scrolling window (L)", CaptureAction.Scroll));
         buttons.Children.Add(ActionButton("Pin", "Pin selected image (P)", CaptureAction.Pin));
         var size = new Button { Content = "Size", ToolTip = "Exact position and dimensions (G)", Margin = new Thickness(2), Padding = new Thickness(8, 5, 8, 5) };
         size.Click += (_, _) => ToggleSize();
@@ -254,6 +255,7 @@ internal sealed class OverlayWindow : Window
         {
             Key.Enter or Key.C => CaptureAction.Copy,
             Key.E => CaptureAction.Edit,
+            Key.L => CaptureAction.Scroll,
             Key.B => CaptureAction.Scan,
             Key.O => CaptureAction.Ocr,
             Key.S => CaptureAction.Save,
