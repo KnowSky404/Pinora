@@ -14,7 +14,7 @@ internal sealed class TrayIcon : IDisposable
 
     public TrayIcon(Action capture, Action exit, int hotkeyError, int? digit = 9, Action? settings = null, Action? cancel = null,
         Action? hidePins = null, Action? showPins = null, Action? gather = null, Action? board = null,
-        Action<bool>? import = null)
+        Action<bool>? import = null, Action? recent = null)
     {
         Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
         var resource = new Uri("pack://application:,,,/Pinora;component/pinora.ico");
@@ -35,6 +35,8 @@ internal sealed class TrayIcon : IDisposable
 
             if (cancel != null)
                 Menu.Items.Add("Cancel capture", null, (_, _) => cancel());
+            if (recent != null)
+                Menu.Items.Add("Recent images…", null, (_, _) => dispatcher.InvokeAsync(recent, DispatcherPriority.Background));
             if (board != null)
                 Menu.Items.Add("New whiteboard…", null, (_, _) => dispatcher.InvokeAsync(board, DispatcherPriority.Background));
             if (import != null)
