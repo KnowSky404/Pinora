@@ -1,5 +1,7 @@
 using System;
 using System.Windows.Interop;
+using System.Windows.Input;
+using Pinora.Core;
 using System.Windows.Threading;
 using Pinora.Platform.Windows;
 
@@ -13,7 +15,9 @@ internal sealed class HotkeyWindow : IDisposable
     private readonly Action capture;
     private readonly Action cancel;
 
-    public HotkeyWindow(Action capture, Action cancel, int? digit = 9)
+    public HotkeyWindow(Action capture, Action cancel) : this(capture, cancel, CaptureShortcut.Digit(9)) { }
+
+    public HotkeyWindow(Action capture, Action cancel, CaptureShortcut? shortcut)
     {
         this.capture = capture;
         this.cancel = cancel;
@@ -22,9 +26,16 @@ internal sealed class HotkeyWindow : IDisposable
             WindowStyle = unchecked((int)0x80000000)
         });
         source.AddHook(HandleMessage);
-        if (digit.HasValue)
+        if (shortcut != null)
         {
-            RegistrationError = NativeDesktop.RegisterCaptureHotkey(source.Handle, CaptureId, digit.Value);
+            var key = shortcut.Code[0] switch
+            {
+                'D' => Key.D0 + (shortcut.Code[^1] - '0'),
+                'K' => Key.A + (shortcut.Code[^1] - 'A'),
+                _ => Enum.Parse<Key>(shortcut.Code)
+            };
+            RegistrationError = NativeDesktop.RegisterCaptureHotkey(source.Handle, CaptureId,
+                KeyInterop.VirtualKeyFromKey(key), shortcut);
             registered = RegistrationError == 0;
         }
     }

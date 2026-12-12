@@ -5,7 +5,11 @@
         ResizeMode="NoResize" WindowStartupLocation="CenterScreen">
     <StackPanel Margin="20">
         <Label Target="{Binding ElementName=Shortcut}">Global shortcut</Label>
-        <ComboBox x:Name="Shortcut" Padding="6"/>
+        <DockPanel>
+            <Button DockPanel.Dock="Right" x:Name="Record" Content="Record…" Click="StartRecording"
+                    PreviewKeyDown="RecordKey" LostKeyboardFocus="StopRecording" Padding="10,5" Margin="6,0,0,0"/>
+            <ComboBox x:Name="Shortcut" Padding="6"/>
+        </DockPanel>
         <Label Target="{Binding ElementName=Delay}">Delay before capture (0–30 seconds)</Label>
         <TextBox x:Name="Delay" MaxLength="2" Padding="6"/>
         <Label Target="{Binding ElementName=Format}">Default file format</Label>

@@ -66,5 +66,39 @@ public sealed class PreferenceTests : IDisposable
         Assert.Equal(new CapturePreferences(), CapturePreferences.Read(FileName));
     }
 
+    [Theory]
+    [InlineData("Control+Alt+KeyS", "Ctrl+Alt+S")]
+    [InlineData("Shift+CommandOrControl+Digit2", "Ctrl+Shift+2")]
+    [InlineData("Alt+Digit0", "Alt+0")]
+    [InlineData("F24", "F24")]
+    [InlineData("Shift+F1", "Shift+F1")]
+    public void LegacyShortcutsNormalizeAndRoundTrip(string shortcut, string display)
+    {
+        File.WriteAllText(FileName, $$"""
+            {"version":1,"shortcutEnabled":true,"shortcut":"{{shortcut}}","defaultFormat":"png"}
+            """);
+        var preferences = CapturePreferences.Read(FileName, legacy: true);
+        Assert.Equal(display, preferences.Shortcut?.ToString());
+        string native = Path.Combine(folder.FullName, "native.json");
+        preferences.Save(native);
+        Assert.Equal(preferences, CapturePreferences.Read(native));
+        Assert.Equal(new CapturePreferences(null), preferences.WithShortcut(null));
+        if (display == "Ctrl+Shift+2")
+            Assert.Equal(new CapturePreferences(2), preferences);
+    }
+
+    [Fact]
+    public void ReservedOrAmbiguousShortcutsCannotReplaceSettings()
+    {
+        var previous = new CapturePreferences(3);
+        previous.Save(FileName);
+        Assert.Throws<InvalidDataException>(() => (previous with { CustomShortcut = "Ctrl+KeyS" }).Save(FileName));
+        foreach (string invalid in new[] { "F12", "Shift+F12", "KeyA", "Shift+Digit1", "Win+KeyA",
+            "Alt+Alt+Digit0", "Ctrl+Control+KeyA", "Ctrl+KeyZ+", "F0", "F25", "F01", "Ctrl+Shift+Digit2" })
+            Assert.Throws<InvalidDataException>(() =>
+                new CapturePreferences(null, CustomShortcut: invalid).Save(FileName));
+        Assert.Equal(previous, CapturePreferences.Read(FileName));
+    }
+
     public void Dispose() => folder.Delete(true);
 }

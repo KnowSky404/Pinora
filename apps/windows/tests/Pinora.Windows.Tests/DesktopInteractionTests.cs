@@ -38,6 +38,55 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
     });
 
     [Fact]
+    public Task RecordingStaysInSettingsAndAcceptsFunctionKeys() => StaThread.Run(() =>
+    {
+        var shortcut = PreferencesWindow.FromKey(Key.S, ModifierKeys.Control | ModifierKeys.Alt);
+        Assert.Equal("Ctrl+Alt+S", shortcut.ToString());
+        Assert.Equal(CaptureShortcut.Digit(0), PreferencesWindow.FromKey(Key.D0, ModifierKeys.Control | ModifierKeys.Shift));
+        Assert.Throws<System.IO.InvalidDataException>(() => PreferencesWindow.FromKey(Key.F12, ModifierKeys.None));
+        Assert.Throws<System.IO.InvalidDataException>(() => PreferencesWindow.FromKey(Key.S, ModifierKeys.Windows));
+        bool saved = false;
+        var settings = new PreferencesWindow(new CapturePreferences().WithShortcut(shortcut), _ => saved = true);
+        try
+        {
+            settings.Show();
+            var record = settings.Record;
+            void Press(Key key) => record.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(record)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            record.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Press(Key.Escape);
+            Press(Key.F23);
+            Assert.Equal(shortcut, settings.Shortcut.SelectedItem);
+            record.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Press(Key.F23);
+            Assert.Equal(CaptureShortcut.Parse("F23"), settings.Shortcut.SelectedItem);
+            Assert.False(saved);
+        }
+        finally
+        {
+            settings.Close();
+        }
+    });
+
+    [Fact]
+    public Task CustomHotkeyConflictAndRelease() => StaThread.Run(() =>
+    {
+        var shortcut = CaptureShortcut.Parse("Ctrl+Alt+F23");
+        using var original = new HotkeyWindow(() => { }, () => { });
+        Assert.Equal(0, original.RegistrationError);
+        using (var first = new HotkeyWindow(() => { }, () => { }, shortcut))
+        {
+            Assert.Equal(0, first.RegistrationError);
+            using var second = new HotkeyWindow(() => { }, () => { }, shortcut);
+            Assert.NotEqual(0, second.RegistrationError);
+            using var conflict = new HotkeyWindow(() => { }, () => { });
+            Assert.NotEqual(0, conflict.RegistrationError);
+        }
+        using var next = new HotkeyWindow(() => { }, () => { }, shortcut);
+        Assert.Equal(0, next.RegistrationError);
+    });
+
+    [Fact]
     public Task HotkeyConflictLeavesTrayAvailableAndExitReleasesRegistration() => StaThread.Run(() =>
     {
         int captures = 0;
