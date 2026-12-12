@@ -1,0 +1,48 @@
+<Window x:ClassModifier="internal" x:Class="Pinora.App.Presentation.TranslationWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Pinora · Translate text locally" Width="670" Height="510" MinWidth="470" MinHeight="390"
+        WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Margin" Value="3"/>
+            <Setter Property="Padding" Value="10,5"/>
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="14">
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock TextWrapping="Wrap" Margin="0,0,0,10"
+                       Text="Review the source text before sending it to a trusted local model. The service on this computer may store or forward it. No image is sent."/>
+            <WrapPanel x:Name="Options">
+                <Label Content="127.0.0.1 port" Target="{Binding ElementName=Port}"/>
+                <TextBox x:Name="Port" Width="65" MaxLength="5" Padding="5"/>
+                <Label Content="Model" Target="{Binding ElementName=Model}"/>
+                <TextBox x:Name="Model" Width="165" MaxLength="192" Padding="5"/>
+                <Label Content="To" Target="{Binding ElementName=TargetLanguage}"/>
+                <ComboBox x:Name="TargetLanguage" Width="155" Padding="5"/>
+            </WrapPanel>
+        </StackPanel>
+        <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Right">
+            <Button Content="Close" IsCancel="True"/>
+            <Button Content="Copy translation" x:Name="Copy" Click="CopyClick" IsEnabled="False"/>
+            <Button Content="Cancel request" x:Name="Cancel" Click="CancelClick" IsEnabled="False"/>
+            <Button Content="Send text locally" x:Name="Send" Click="SendClick"/>
+        </WrapPanel>
+        <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="0,8" TextWrapping="Wrap"
+                   Text="Requires a local service supporting /v1/chat/completions. Maximum source size 32 KiB."/>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition/>
+            </Grid.RowDefinitions>
+            <Label Content="Source text" Target="{Binding ElementName=Input}"/>
+            <TextBox Grid.Row="1" x:Name="Input" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="262144"
+                     Padding="8" VerticalScrollBarVisibility="Auto"/>
+            <Label Grid.Row="2" Content="Translation" Target="{Binding ElementName=Result}"/>
+            <TextBox Grid.Row="3" x:Name="Result" IsReadOnly="True" TextWrapping="Wrap"
+                     Padding="8" VerticalScrollBarVisibility="Auto"/>
+        </Grid>
+    </DockPanel>
+</Window>

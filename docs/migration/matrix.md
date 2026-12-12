@@ -31,7 +31,7 @@
 | 本地 OCR | desktop/ocr、platform/native_ocr、core/ocr。Windows WinRT，macOS Vision | 语言组件、最大图像边长、结果归属 | 离线提取 | P4 Windows.Media.Ocr 验证 | 离线识别、缺失语言包和超大图反馈、像素边界、取消后丢弃结果 | 已接入 WinRT、可选系统语言、汉字间隔规范化与词框预览。真实多语种识别和旋转文本定位待验 |
 | 远程 OCR | desktop/remote_ocr/{client,store}、src/RemoteOcrSettings | 图片传输、并发、密钥更换 | 可选精度 | P4 显式发送和 Credential Manager | 未选择远端时无请求。取消与过时结果隔离。凭据独立并可撤销，日志无敏感字段 | 待迁 |
 | 二维码/条形码 | core/barcode、desktop/ocr、src/OcrWindow | 编码、旋转和资源预算 | 直接读取凭证/链接 | P4 兼容解码器评估 | 多码、空结果、限制和文字复制 | 已接入离线十种格式白名单、重扫和文本复制，QR 与 EAN-13 有旧样本回归，其他码制待验 |
-| 翻译 | desktop/translation、apple-translation.swift、src/TranslationSettings | macOS 系统能力和本机模型条件不同 | 阅读截图文字 | P4 Windows 本地优先，远端需明确授权 | 服务切换、取消及上传边界 | 待迁 |
+| 翻译 | desktop/translation、apple-translation.swift、src/TranslationSettings | macOS 系统能力和本机模型条件不同 | 阅读截图文字 | P4 Windows 本地优先，远端需明确授权 | 服务切换、取消及上传边界 | 已接入本机模型、九种目标语言、手工输入及识别文本预填。配置仅限本次会话，远程翻译待迁 |
 | 图床与回执 | desktop/image_host、src/ImageHostSettings、UploadResultWindow | 凭据、保密链接、请求恢复 | 手工分享 | P4 独立上传用例 | 显式上传、超时恢复和日志脱敏 | 待迁 |
 | 近期图片与存储 | desktop/recent、core/recent、src/RecentImages | 索引恢复、清理、迁移与云同步目录 | 误关闭可恢复 | P4 带配额、原子索引与数据政策 | 中断恢复、缩容、回收和手动导出 | 已有默认关闭的本次会话列表，可缩容、清理、再贴图、编辑与导出。跨重启存储、持久索引和旧库迁移待定 |
 | 图像转换与样式 | core/output、image_transform、src/output。PNG/JPEG/WebP、阴影、圆角、边框、背景 | JPEG 透明度、备份与存储 | 可交付图像 | P4 WIC 与纯像素规则 | 编码质量、透明度、样式和限额 | PNG、JPEG 和质量已接入，WebP 与输出样式待迁 |

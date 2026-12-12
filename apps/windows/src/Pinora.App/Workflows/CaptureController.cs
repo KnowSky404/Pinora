@@ -20,6 +20,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     private CancellationTokenSource? current;
     private SelectionSession? session;
     private ScrollCapture? scrolling;
+    private readonly TranslationOptions translation = new();
     private readonly RegionHistory history = new();
     internal RecentImages Recent { get; } = new();
     private bool stopping;
@@ -36,9 +37,10 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     }
 
     public void StartWhiteboard() => StartSession(whiteboard: true);
+    public void Translate() => StartSession(translate: true);
     public void ShowRecent() => StartSession(recent: true);
 
-    private async void StartSession(bool whiteboard = false, bool recent = false)
+    private async void StartSession(bool whiteboard = false, bool recent = false, bool translate = false)
     {
         if (current != null || stopping)
             return;
@@ -47,6 +49,11 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         current = cancellation;
         try
         {
+            if (translate)
+            {
+                ShowDialog(new TranslationWindow(translation, ""));
+                return;
+            }
             if (recent)
             {
                 var gallery = new RecentWindow(Recent);
@@ -213,7 +220,8 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 return true;
             case CaptureAction.Scan:
             case CaptureAction.Ocr:
-                ShowDialog(new OcrWindow(bitmap, selection.Action == CaptureAction.Scan));
+                ShowDialog(new OcrWindow(bitmap, selection.Action == CaptureAction.Scan,
+                    text => ShowDialog(new TranslationWindow(translation, text))));
                 return false;
             case CaptureAction.Copy:
                 started = Stopwatch.GetTimestamp();

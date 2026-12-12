@@ -32,7 +32,7 @@ internal sealed class OcrWindow : Window
     // A synchronous decoder can outlive WaitAsync. Do not stack additional images behind it.
     private static int decoding;
 
-    public OcrWindow(BitmapSource source, bool scan = false)
+    public OcrWindow(BitmapSource source, bool scan, Action<string> translate)
     {
         this.source = source;
         this.scan = scan;
@@ -52,7 +52,10 @@ internal sealed class OcrWindow : Window
             System.Windows.Automation.AutomationProperties.SetName(languages, "Windows OCR language");
             bar.Children.Add(languages);
         }
-        foreach (Button button in new[] { retry, copy, close })
+        var translateButton = new Button { Content = "Translate…", IsEnabled = false };
+        translateButton.Click += (_, _) => translate(text.SelectionLength == 0 ? text.Text : text.SelectedText);
+        text.TextChanged += (_, _) => translateButton.IsEnabled = !string.IsNullOrWhiteSpace(text.Text);
+        foreach (Button button in new[] { retry, translateButton, copy, close })
         {
             button.Margin = new Thickness(4);
             button.Padding = new Thickness(12, 5, 12, 5);
