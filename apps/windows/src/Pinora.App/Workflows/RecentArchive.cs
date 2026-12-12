@@ -1,0 +1,153 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Threading;
+using System.Collections.Generic;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace Pinora.App.Workflows;
+
+// A single authenticated snapshot. No filenames, clipboard text or source paths are serialized.
+internal sealed class RecentArchive(string root)
+{
+    private string FileName => Path.Combine(root, "recent-v1.dpapi");
+    private string Pending => FileName + ".pending";
+    private const int Version = 1;
+    private const int MaximumBytes = (int)RecentImages.Capacity * 4 + 65536;
+
+    private void CheckFolder()
+    {
+        if (!Path.IsPathFullyQualified(root) || !char.IsAsciiLetter(root[0]) || root[1] != ':' ||
+            new DriveInfo(root[..3]).DriveType != DriveType.Fixed)
+            throw new IOException();
+        for (DirectoryInfo? d = new(root); d != null; d = d.Parent)
+            if (d.Exists && d.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException();
+    }
+
+    private static readonly object Gate = new();
+
+    public void Save(RecentImage[] images, CancellationToken token)
+    {
+        lock (Gate) SaveLocked(images, token);
+    }
+
+    private void SaveLocked(RecentImage[] images, CancellationToken token)
+    {
+        CheckFolder();
+        if (images.Length is < 1 or > 20 || images.Sum(x => x.Pixels) > RecentImages.Capacity)
+            throw new InvalidDataException();
+        using var stream = new MemoryStream(checked((int)images.Sum(x => x.Pixels) * 4 + 512));
+        using var writer = new BinaryWriter(stream);
+        writer.Write(Version);
+        writer.Write(images.Length);
+        foreach (var item in images)
+        {
+            token.ThrowIfCancellationRequested();
+            var image = item.Image;
+            int w = image.PixelWidth, h = image.PixelHeight;
+            writer.Write(item.Created.ToUniversalTime().Ticks);
+            writer.Write(w);
+            writer.Write(h);
+            if (image.Format != PixelFormats.Bgra32)
+                image = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+            int offset = (int)stream.Position;
+            stream.SetLength(offset + item.Pixels * 4);
+            image.CopyPixels(stream.GetBuffer(), w * 4, offset);
+            stream.Position = stream.Length;
+        }
+        token.ThrowIfCancellationRequested();
+        byte[] blob = ProtectedData.Protect(stream.GetBuffer().AsSpan(0, (int)stream.Length), DataProtectionScope.CurrentUser);
+        Directory.CreateDirectory(root);
+        CheckFolder();
+        File.Delete(Pending);
+        try
+        {
+            using (var next = new FileStream(Pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                next.Write(blob);
+                next.Flush(true);
+            }
+            token.ThrowIfCancellationRequested();
+            File.Move(Pending, FileName, true);
+        }
+        finally { File.Delete(Pending); }
+    }
+
+    public void Delete()
+    {
+        lock (Gate) DeleteLocked();
+    }
+
+    private void DeleteLocked()
+    {
+        CheckFolder();
+        if (!Directory.Exists(root)) return;
+        File.Delete(Pending);
+        File.Delete(FileName);
+    }
+
+    public RecentImage[] Load(CancellationToken token)
+    {
+        CheckFolder();
+        var raw = ProtectedData.Unprotect(ImageImport.ReadFile(FileName, MaximumBytes), null, DataProtectionScope.CurrentUser);
+        using var stream = new MemoryStream(raw, false);
+        using var reader = new BinaryReader(stream);
+        if (reader.ReadInt32() != Version) throw new InvalidDataException();
+        int count = reader.ReadInt32();
+        if (count is < 1 or > 20) throw new InvalidDataException();
+        var entries = new RecentImage[count];
+        long remaining = RecentImages.Capacity;
+        for (int i = 0; i < count; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var created = new DateTime(reader.ReadInt64(), DateTimeKind.Utc).ToLocalTime();
+            int w = reader.ReadInt32(), h = reader.ReadInt32();
+            if (w <= 0 || h <= 0 || (remaining -= (long)w * h) < 0) throw new InvalidDataException();
+            byte[] pixels = new byte[w * h * 4];
+            stream.ReadExactly(pixels);
+            var image = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, pixels, w * 4);
+            image.Freeze();
+            entries[i] = new(image, created);
+        }
+        if (stream.Position != stream.Length) throw new InvalidDataException();
+        return entries;
+    }
+
+    public static RecentImage[] Legacy(string index, int limit, CancellationToken token)
+    {
+        if (Path.GetFileName(index) != "index.json" || limit is < 1 or > 20) throw new InvalidDataException();
+        using var json = JsonDocument.Parse(ImageImport.ReadFile(index, 1024 * 1024));
+        var doc = json.RootElement;
+        var list = doc.GetProperty("entries");
+        if (doc.GetProperty("format").GetString() != "pinora-recent-v1" || list.GetArrayLength() > 1000)
+            throw new InvalidDataException();
+        var result = new List<RecentImage>();
+        long budget = RecentImages.Capacity;
+        foreach (var entry in list.EnumerateArray().OrderByDescending(x => x.GetProperty("sequence").GetUInt64()))
+        {
+            token.ThrowIfCancellationRequested();
+            if (result.Count == limit) break;
+            if (entry.TryGetProperty("quarantine", out var quarantine) && quarantine.ValueKind != JsonValueKind.Null) continue;
+            var id = entry.GetProperty("id").GetString();
+            if (id?.Length != 32 || !id.All(char.IsAsciiHexDigitLower)) throw new InvalidDataException();
+            int w = entry.GetProperty("width").GetInt32(), h = entry.GetProperty("height").GetInt32();
+            if (w <= 0 || h <= 0) throw new InvalidDataException();
+            if ((long)w * h > budget) continue;
+            var data = ImageImport.ReadFile(Path.Combine(Path.GetDirectoryName(index)!, id + ".png"));
+            if (data.Length != entry.GetProperty("bytes").GetInt32() ||
+                data is not [137, 80, 78, 71, 13, 10, 26, 10, ..] ||
+                Convert.ToHexStringLower(SHA256.HashData(data)) != entry.GetProperty("sha256").GetString())
+                throw new InvalidDataException();
+            var image = ImageImport.Decode(data, budget, token).Image;
+            if (image.PixelWidth != w || image.PixelHeight != h) throw new InvalidDataException();
+            var date = DateTimeOffset.FromUnixTimeMilliseconds(entry.GetProperty("capturedAtMs").GetInt64());
+            result.Add(new(image, date.LocalDateTime));
+            budget -= (long)w * h;
+        }
+        return result.Count > 0 ? result.ToArray() : throw new InvalidDataException();
+    }
+}

@@ -9,7 +9,7 @@
             <Setter Property="Padding" Value="10,5"/>
         </Style>
     </Window.Resources>
-    <DockPanel Margin="14">
+    <DockPanel x:Name="Panel" Margin="14">
         <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
             <WrapPanel>
                 <CheckBox x:Name="Keep" Content="Remember outputs until exit" VerticalAlignment="Center"
@@ -19,6 +19,14 @@
             </WrapPanel>
             <TextBlock Margin="0,6,0,6" TextWrapping="Wrap"
                        Text="Keeps the image sent to Copy, Save or Pin in memory. Turning off clears this list. Lower limits discard older images. Files, windows and clipboard are unaffected."/>
+            <WrapPanel>
+                <Button Content="Save encrypted snapshot…" Click="SnapshotClick" x:Name="Snapshot"/>
+                <Button Content="Restore snapshot…" Click="RestoreClick" x:Name="Restore"/>
+                <Button Content="Import legacy…" Click="ImportClick" x:Name="Import"/>
+                <Button Content="Delete snapshot…" Click="DeleteClick"/>
+            </WrapPanel>
+            <TextBlock TextWrapping="Wrap" Text="The snapshot is separate. Changes here never update or delete it automatically."/>
+            <TextBlock TextWrapping="Wrap" x:Name="Status"/>
             <TextBlock x:Name="Usage" FontWeight="SemiBold"/>
         </StackPanel>
         <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="0,10,0,0">

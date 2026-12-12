@@ -48,6 +48,17 @@ internal sealed class RecentImages
         return true;
     }
 
+    public void Restore(RecentImage[] images)
+    {
+        Clear();
+        foreach (var item in images)
+        {
+            entries.Add(item);
+            Pixels += item.Pixels;
+        }
+        Trim();
+    }
+
     private void Trim()
     {
         while (entries.Count > Limit || Pixels > Capacity)

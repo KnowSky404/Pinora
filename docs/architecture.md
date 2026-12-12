@@ -54,3 +54,7 @@ Pinora.Platform.Windows ──> Pinora.Core
 ## WGC 与固定栏滚动截图
 
 显式 WGC 入口使用 D3D11 硬件设备和逐屏单缓冲 FreeThreaded 帧池，通过 SoftwareBitmap 读回 BGRA。关闭指针捕获，设备、帧、池和会话按作用域释放。取消或设备不可用时不自动切换后端。滚动拼接先匹配严格行哈希。仅在无严格候选且用户已选择容差时，按四列独特行片段投票并逐点核对，差异不超过 2%，方向反转、重复或竞争候选拒收。
+
+## 本机加密历史快照
+
+`%LOCALAPPDATA%\\Pinora Native\\History\\recent-v1.dpapi` 只在明确要求时创建。固定本地盘，拒绝重解析目录。DPAPI CurrentUser 保护版本、时间、尺寸与 BGRA 像素，整体最多 20 项、2400 万像素。同目录刷盘后整文件替换。中断遗留的加密 `.pending` 不参与恢复，下次保存或删除时回收。旧 `pinora-recent-v1` 限 1 MiB 索引、1000 项、严格小写十六进制 ID，核对 PNG 长度、SHA-256 与尺寸。
