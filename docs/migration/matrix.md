@@ -2,6 +2,8 @@
 
 路径均基于 [Tauri 基线](legacy.md)。`core` 表示 `crates/pinora-core/src`，`desktop` 表示 `src-tauri/src`。表中 P0–P6 沿用原路线图阶段。当前迁移的 P0/P1/P2 和 M1 进入条件见[基线](baseline.md#优先级与-m1-进入条件)。验收以行为为准。第一批的验证证据、缺陷和待验项见[本地工作流](windows-local.md)。
 
+截至 MicroBin 批次，Windows 应用各行已有实现入口。状态列标明范围及差异，验收列是测试目标。按批次以代码审查和 CI 决定合并，Windows 11 真机、真实服务和正式分发单独记录。详见[操作指南](../usage.md)、[设备与回归记录](../verification.md)和[旧版回退](legacy.md)。
+
 | 功能 | 原实现及行为 | 已知问题或边界 | 用户价值 | Native 方向与优先级 | 验收 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 应用、托盘和单实例 | desktop/lifecycle、single_instance、lib。关闭主窗到托盘、重复启动转发 | 旧实例锁依赖数据目录 | 常驻与可靠退出 | P0 WPF 显式生命周期、系统托盘、会话 Mutex | 重复启动只保留一个托盘，退出释放 | P0 实现 |
@@ -32,10 +34,25 @@
 | 远程 OCR | desktop/remote_ocr/{client,store}、src/RemoteOcrSettings | 图片传输、并发、密钥更换 | 可选精度 | P4 显式发送和 Credential Manager | 未选择远端时无请求。取消与过时结果隔离。凭据独立并可撤销，日志无敏感字段 | 支持显式图像预览、逐次确认、凭据隔离与撤销、取消和超时。仅模拟传输，真实服务待验 |
 | 二维码/条形码 | core/barcode、desktop/ocr、src/OcrWindow | 编码、旋转和资源预算 | 直接读取凭证/链接 | P4 兼容解码器评估 | 多码、空结果、限制和文字复制 | 已接入离线十种格式白名单、重扫和文本复制，QR 与 EAN-13 有旧样本回归，其他码制待验 |
 | 翻译 | desktop/translation、apple-translation.swift、src/TranslationSettings | macOS 系统能力和本机模型条件不同 | 阅读截图文字 | P4 Windows 本地优先，远端需明确授权 | 服务切换、取消及上传边界 | 支持本机和独立确认的远程模型、九种目标语言、手工输入及识别预填。真实服务待验 |
-| 图床与回执 | desktop/image_host、src/ImageHostSettings、UploadResultWindow | 凭据、保密链接、请求恢复 | 手工分享 | P4 独立上传用例 | 显式上传、超时恢复和日志脱敏 | 待迁 |
+| 图床与回执 | desktop/image_host、src/ImageHostSettings、UploadResultWindow | 凭据、保密链接、请求恢复 | 手工分享 | P4 独立上传用例 | 显式上传、超时恢复和日志脱敏 | 支持 MicroBin 显式上传、三种认证、限定回执路径、附件签名复查、URL 与 Markdown 复制。仅模拟传输，真实服务待验 |
 | 近期图片与存储 | desktop/recent、core/recent、src/RecentImages | 索引恢复、清理、迁移与云同步目录 | 误关闭可恢复 | P4 带配额、原子索引与数据政策 | 中断恢复、缩容、回收和手动导出 | 支持会话限额、明确保存／恢复的 DPAPI 快照、独立删除及只读旧索引导入。真实旧库与跨账户隔离待验 |
 | 图像转换与样式 | core/output、image_transform、src/output。PNG/JPEG/WebP、阴影、圆角、边框、背景 | JPEG 透明度、备份与存储 | 可交付图像 | P4 WIC 与纯像素规则 | 编码质量、透明度、样式和限额 | 支持 PNG、JPEG、无损 WebP，以及编辑器输出边框、圆角、背景与阴影。WebP 以固定码输出，压缩率未优化 |
 | 设置、日志、开机启动 | desktop/settings、diagnostics、login_startup、core/config、src/App | 并发、历史 ID 和启动项所有权 | 定制与排障 | P0 指标事件。P1–4 版本化本地设置 | 退出回收，后续测试原子保存与失败恢复 | v1 设置、只读兼容导入、指标事件、按安装归属管理当前用户登录启动，真实登录和系统策略待验 |
-| 安装、更新、卸载 | src-tauri/windows、scripts/distribution.py | WebView2、旧数据与双版本碰撞 | 无运行时安装前置 | P0 自包含 Setup／ZIP 与轻量 Setup，P5 正式升级 | Windows 11 x64 干净机启动、共享运行时门禁、卸载和旧版并存 | P0 候选已有 CI 烟测，真机待验 |
-| 发布、Scoop 与 Homebrew | .github/workflows/release.yml、scripts/github-release.sh、docs/distribution.md | 特定版本白名单及 DMG 耦合 | 可验证分发 | P0 Windows 资产契约，P5 Scoop。P6 macOS 自立 | 缺少必要 Windows 资产拒绝，旧标签(含历史包)仍可取 | P0 重设契约 |
+| 安装、更新、卸载 | src-tauri/windows、scripts/distribution.py | WebView2、旧数据与双版本碰撞 | 无运行时安装前置 | P0 自包含 Setup／ZIP 与轻量 Setup，P5 正式升级 | Windows 11 x64 干净机启动、共享运行时门禁、卸载和旧版并存 | 双安装器与便携包通过候选 CI 烟测。真机并存、卸载和升级待验，正式升级未发布 |
+| 发布、Scoop 与 Homebrew | .github/workflows/release.yml、scripts/github-release.sh、docs/distribution.md | 特定版本白名单及 DMG 耦合 | 可验证分发 | P0 Windows 资产契约，P5 Scoop。P6 macOS 自立 | 缺少必要 Windows 资产拒绝，旧标签(含历史包)仍可取 | 仅 Windows 候选契约及负例回归。发布和渠道变更未授权，保留原状 |
 | Tauri/WebView/CSP/IPC 与 Rust 应用运行时 | src-tauri/capabilities、WebView UI、Bun/Vite/Cargo | 双平台运行和跨窗状态耦合 | 原有运行基础 | 新架构移除，基线保留算法与测试 | Native 可独立构建和运行 | 新分支废弃 |
+
+
+## 后续实现依据
+
+从 `2970dfe`（#116）继续，每项链接含提交、回退点、审查和 CI 结果。以下列出对应的主要实现位置。源码均在 `apps/windows/src` 下。
+
+- [#117](https://github.com/KnowSky404/Pinora/pull/117) 选区与重放。SelectionSession、OverlayWindow 和 Windows 平台窗口探测。
+- [#118](https://github.com/KnowSky404/Pinora/pull/118) 文件、文字与色卡。ImageImport、ImportController 和 Targa。
+- [#119](https://github.com/KnowSky404/Pinora/pull/119) 贴图操作及回收。PinWindows 与贴图窗口。
+- [#120](https://github.com/KnowSky404/Pinora/pull/120) 快捷键、目录和启动。CapturePreferences、设置窗口与安装器归属检查。
+- [#121](https://github.com/KnowSky404/Pinora/pull/121) 标注和样式。AnnotationLayer、EditorWindow 与 WebP 编码。
+- [#122](https://github.com/KnowSky404/Pinora/pull/122) 设备及滚动。GraphicsCapture、ScrollCapture 和 ScrollStitcher。
+- [#123](https://github.com/KnowSky404/Pinora/pull/123) 本地历史。RecentImages、RecentArchive 和 RecentWindow。
+- [#124](https://github.com/KnowSky404/Pinora/pull/124) 远程模型与凭据。ModelClient、RemoteWindow 和 WindowsSecret。
+- 图床由 UploadWindow 和 MicroBin 实现。回退点为 `4d610f7`。
