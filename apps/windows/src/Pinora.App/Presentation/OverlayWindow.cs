@@ -86,6 +86,8 @@ internal sealed class OverlayWindow : Window
         // Set the final bounds in physical coordinates before the first visible paint.
         Show();
         NativeDesktop.PlaceWindow(new WindowInteropHelper(this).Handle, Display);
+        // The initial move to this display may itself change the window DPI.
+        DpiChanged += (_, _) => Cancelled?.Invoke();
         Opacity = 1;
     }
 
@@ -97,9 +99,10 @@ internal sealed class OverlayWindow : Window
         toolbar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double width = toolbar.DesiredSize.Width;
         double height = toolbar.DesiredSize.Height;
-        double left = (selection.Right - Display.X) / dpi.DpiScaleX - width;
-        double below = (selection.Bottom - Display.Y) / dpi.DpiScaleY + 8;
-        double above = (selection.Y - Display.Y) / dpi.DpiScaleY - height - 8;
+        Rect visible = DisplayProjection.ToLocalDips(Display, selection, dpi);
+        double left = visible.Right - width;
+        double below = visible.Bottom + 8;
+        double above = visible.Top - height - 8;
         Canvas.SetLeft(toolbar, Math.Clamp(left, 0, Math.Max(0, ActualWidth - width)));
         Canvas.SetTop(toolbar, Math.Clamp(below + height <= ActualHeight ? below : above,
             0, Math.Max(0, ActualHeight - height)));

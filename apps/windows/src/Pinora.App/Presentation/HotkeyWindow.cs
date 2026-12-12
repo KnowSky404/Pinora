@@ -24,6 +24,7 @@ internal sealed class HotkeyWindow : IDisposable
         RegistrationError = NativeDesktop.RegisterCaptureHotkey(source.Handle, CaptureId);
     }
 
+    internal nint Handle => source.Handle;
     public int RegistrationError { get; }
 
     private nint HandleMessage(nint window, int message, nint parameter, nint data, ref bool handled)
@@ -31,7 +32,8 @@ internal sealed class HotkeyWindow : IDisposable
         if (message == NativeDesktop.HotkeyMessage && parameter == CaptureId)
         {
             handled = true;
-            source.Dispatcher.InvokeAsync(capture, DispatcherPriority.Input);
+            if (RegistrationError == 0)
+                source.Dispatcher.InvokeAsync(capture, DispatcherPriority.Input);
         }
 
         if (message == NativeDesktop.DisplayChangeMessage ||

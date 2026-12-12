@@ -2,7 +2,6 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -69,19 +68,10 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
 
     private async Task<(Selection Selection, BitmapSource Bitmap)?> Select(long requestedAt, CancellationToken cancellation)
     {
-        MonitorInfo[] monitors = NativeDesktop.EnumerateMonitors();
         Window[] hidden = pins.HideForCapture();
         try
         {
-            var frames = await Task.Run(() =>
-            {
-                long started = Stopwatch.GetTimestamp();
-                NativeDesktop.WaitForComposition();
-                CapturedFrame[] frozen = DesktopCapture.Freeze(monitors, cancellation);
-                CaptureMetrics.Log.DesktopFrozen(CaptureMetrics.Elapsed(started), frozen.Length);
-                return frozen;
-            }, cancellation);
-            BitmapSource[] images = await Task.Run(() => frames.Select(FrameBitmap.Create).ToArray(), cancellation);
+            var (frames, images) = await Task.Run(() => PrepareDesktop(cancellation), cancellation);
             cancellation.ThrowIfCancellationRequested();
 
             Selection? selected;
@@ -105,6 +95,24 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             if (!stopping)
                 pins.RestoreAfterCapture(hidden);
         }
+    }
+
+    private static (CapturedFrame[] Frames, BitmapSource[] Images) PrepareDesktop(CancellationToken cancellation)
+    {
+        MonitorInfo[] monitors = NativeDesktop.EnumerateMonitors();
+        long started = Stopwatch.GetTimestamp();
+        NativeDesktop.WaitForComposition();
+        CapturedFrame[] frames = DesktopCapture.Freeze(monitors, cancellation);
+        CaptureMetrics.Log.DesktopFrozen(CaptureMetrics.Elapsed(started), frames.Length);
+
+        var images = new BitmapSource[frames.Length];
+        for (int index = 0; index < frames.Length; index++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            images[index] = FrameBitmap.Create(frames[index]);
+        }
+
+        return (frames, images);
     }
 
     private async Task Output((Selection Selection, BitmapSource Bitmap) result)

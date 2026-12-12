@@ -20,6 +20,18 @@ dotnet run --project apps/windows/src/Pinora.App -c Release
 
 NuGet 依赖变化使用同一 SDK 重新生成并审查锁文件。编译器告警视为错误。应用默认启动到系统托盘。[模块依赖](architecture.md)与[截图契约](../specs/features/region-capture.md)是后续迭代依据。
 
+## Windows 桌面 PoC
+
+在交互式 Windows 会话中运行上述 Windows 命令。先从托盘退出其他 Pinora 实例，让测试进程能够注册 `Ctrl+Shift+9`。仅复跑桌面和投影测试可在 Release 构建后使用以下入口。
+
+```powershell
+dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-build --filter "FullyQualifiedName~Desktop|FullyQualifiedName~DisplayProjection"
+```
+
+- 工程依赖 .NET 10 Windows Desktop（WPF、系统托盘使用的 Windows Forms）、User32、GDI32、DWM 和系统 PNG 编码器。测试使用锁定的 Microsoft.NET.Test.Sdk 与 xUnit。当前抓屏用 Win32，WinRT 的 WGC 和 OCR 依赖留到对应能力验证时再引入。
+- 清单声明 `asInvoker`、`uiAccess=false`、`PerMonitorV2`。以普通用户在可交互、未锁定的桌面运行。热键占用会降级到托盘，捕获只读当前桌面，剪贴板写入和 PNG 保存由用户触发，保存目录需要写权限。安全桌面、受保护内容和部分硬件叠加层可能无法采集。
+- Windows 测试会短暂创建托盘图标、注册全局键、显示测试窗并读取桌面像素。使用隔离测试桌面。热键测试向窗口投递测试消息，覆盖层测试在一台显示器上使用两块合成画面。真实键盘、系统托盘交互与多台显示器的逐屏缩放按[设备清单](verification.md)验收。
+
 ## CI 与候选
 
 [Windows Native CI](../.github/workflows/ci.yml) 响应 PR、`main`/`next/**` push 和手动运行。Linux 对 Core 运行单测、Windows targeting 构建和分发规则测试。Windows runner 验证相同版本的 WPF 编译、核心/Windows 测试、两种安装包与 ZIP、安装内容和两种运行模式的进程启动。检查通过后上传保留 30 天的 Windows 候选，并提供仅含轻量安装器和校验清单的下载。
