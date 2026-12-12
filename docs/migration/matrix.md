@@ -5,7 +5,7 @@
 | 功能 | 原实现及行为 | 已知问题或边界 | 用户价值 | Native 方向与优先级 | 验收 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 应用、托盘和单实例 | desktop/lifecycle、single_instance、lib。关闭主窗到托盘、重复启动转发 | 旧实例锁依赖数据目录 | 常驻与可靠退出 | P0 WPF 显式生命周期、系统托盘、会话 Mutex | 重复启动只保留一个托盘，退出释放 | P0 实现 |
-| 截图入口与热键 | desktop/settings、core/shortcut、src/ShortcutInput。自定义、多入口 | 冲突、保留按键 | 随时截图 | P0 托盘与 Ctrl+Shift+9，P1 设置与录制 | 占用热键时托盘仍能截图，退出后释放快捷键 | 已支持数字预设、禁用、字母与数字组合及功能键录制。标点、导航键、贴图独立热键等待迁 |
+| 截图入口与热键 | desktop/settings、core/shortcut、src/ShortcutInput。自定义、多入口 | 冲突、保留按键 | 随时截图 | P0 托盘与 Ctrl+Shift+9，P1 设置与录制 | 占用热键时托盘仍能截图，退出后释放快捷键 | 支持独立截图与贴图组合、录制标点和导航键、交换、禁用、冲突回退。系统保留键、Super 及裸字母数字不接管 |
 | 延时、指定区域 | src/App、CustomCaptureDialog、desktop/lib。取消、地域与精确尺寸 | 跨 DPI 与显示配置改变 | 可复现取景 | P1 延时及区域用例 | 取消后无残留遮罩，尺寸像素准确 | 已支持 0–30 秒延时和托盘取消，支持选区物理坐标和尺寸输入 |
 | 冻结屏幕、设备刷新 | desktop/platform/windows_capture、device_cache、desktop。WGC/D3D、xcap | 设备失效、逐屏帧差 | 捕获真实底图 | P0 Win32 DIB。P1 评估 WGC | 4K 和重复抓取、显示变更与异常恢复 | P0 DIB 实现，WGC 待选型 |
 | 显示布局及坐标 | core/geometry、capture、composition。desktop/platform/session | DPI、负坐标、显示器空洞 | 跨屏准确裁剪 | P0 物理坐标与每屏 WPF DIP 投影 | 混合 DPI、负原点、跨屏颜色与尺寸 | 已有分屏裁剪和 100%／150%／200% 合成投影测试，物理多屏待验 |
@@ -15,7 +15,7 @@
 | 冻结画面刷新与重放 | src/SelectionHistoryReplay、desktop/selection、recent | 显示变化使历史失效 | 复用排版 | P1 有界会话历史 | 多个地域循环，失效有反馈 | 支持重新冻结、最近 12 个区域及主动保留和重放一份整屏画面，显示布局变化清空 |
 | 放大镜与取色 | src/SelectionMagnifier、selectionMeasurement、desktop/selection | 缩放和光标边界 | 像素级精度 | P1 读取冻结像素 | RGB/HSL/HSV/HSI、HEX、格线与拷贝回归 | 支持 5/9/15 格、六种颜色格式、复制、三种中心标志及 4–18 倍调节 |
 | 系统剪贴板与 PNG | desktop/output、core/output、src/output | 锁占用与 DIB 格式、磁盘中断 | 快速交付 | P0 Windows Clipboard + PNG、原子保存 | 同源像素和尺寸，失败可重试 | P0 实现 |
-| 快存与输出命名 | core/output/{name,quick_save}、desktop/output | 模板与路径需约束 | 批量输出 | P4 本地输出规则 | 非法模板无写入，默认命名稳定 | 已支持下载目录快存、日期和序号模板、重名保护。自定义目录与环境变量待迁 |
+| 快存与输出命名 | core/output/{name,quick_save}、desktop/output | 模板与路径需约束 | 批量输出 | P4 本地输出规则 | 非法模板无写入，默认命名稳定 | 支持系统下载目录、自定义已有本地绝对目录、三种环境变量语法、日期序号和重名保护 |
 | 置顶与关闭 | desktop/image_window、src/ImageWindow、platform/pin_stacking | 焦点、隐藏栈序、回收 | 对照工作 | P0 置顶拖动与关闭，P2 管理 | 多图、关闭、捕获时排除 | P0 基础实现 |
 | 剪贴板贴图和文件导入 | desktop/image_import、core/image_import。GIF/ICO/TGA/TIFF、图片/路径/文字 | 峰值内存、GIF 格式、首帧或首版 | 汇集素材 | P2 WIC/受限专用解码 | 类型边界、垃圾输入、路径/文字行为 | 支持 PNG/JPEG/BMP/GIF/ICO/TGA/TIFF、本机单文件拖入、剪贴板 PNG/GIF/DIB、文件与文字，特殊编码及跨应用交互待验 |
 | 色卡、纯文本贴图 | src/PinColorCardControls、desktop/image_import/text_pin、core/image_import | 系统字体、颜色与剪贴板差异 | 复用颜色与文本 | P2 独立内容模型 | 原文字复制、色卡编辑及转换正确 | 已接入原文复制、色卡编辑及六种格式复制，系统字体待验 |
@@ -35,7 +35,7 @@
 | 图床与回执 | desktop/image_host、src/ImageHostSettings、UploadResultWindow | 凭据、保密链接、请求恢复 | 手工分享 | P4 独立上传用例 | 显式上传、超时恢复和日志脱敏 | 待迁 |
 | 近期图片与存储 | desktop/recent、core/recent、src/RecentImages | 索引恢复、清理、迁移与云同步目录 | 误关闭可恢复 | P4 带配额、原子索引与数据政策 | 中断恢复、缩容、回收和手动导出 | 已有默认关闭的本次会话列表，可缩容、清理、再贴图、编辑与导出。跨重启存储、持久索引和旧库迁移待定 |
 | 图像转换与样式 | core/output、image_transform、src/output。PNG/JPEG/WebP、阴影、圆角、边框、背景 | JPEG 透明度、备份与存储 | 可交付图像 | P4 WIC 与纯像素规则 | 编码质量、透明度、样式和限额 | PNG、JPEG 和质量已接入，WebP 与输出样式待迁 |
-| 设置、日志、开机启动 | desktop/settings、diagnostics、login_startup、core/config、src/App | 并发、历史 ID 和启动项所有权 | 定制与排障 | P0 指标事件。P1–4 版本化本地设置 | 退出回收，后续测试原子保存与失败恢复 | 已接入独立 v1 截图设置及显式部分导入。启动项等待迁 |
+| 设置、日志、开机启动 | desktop/settings、diagnostics、login_startup、core/config、src/App | 并发、历史 ID 和启动项所有权 | 定制与排障 | P0 指标事件。P1–4 版本化本地设置 | 退出回收，后续测试原子保存与失败恢复 | v1 设置、只读兼容导入、指标事件、按安装归属管理当前用户登录启动，真实登录和系统策略待验 |
 | 安装、更新、卸载 | src-tauri/windows、scripts/distribution.py | WebView2、旧数据与双版本碰撞 | 无运行时安装前置 | P0 自包含 Setup／ZIP 与轻量 Setup，P5 正式升级 | Windows 11 x64 干净机启动、共享运行时门禁、卸载和旧版并存 | P0 候选已有 CI 烟测，真机待验 |
 | 发布、Scoop 与 Homebrew | .github/workflows/release.yml、scripts/github-release.sh、docs/distribution.md | 特定版本白名单及 DMG 耦合 | 可验证分发 | P0 Windows 资产契约，P5 Scoop。P6 macOS 自立 | 缺少必要 Windows 资产拒绝，旧标签(含历史包)仍可取 | P0 重设契约 |
 | Tauri/WebView/CSP/IPC 与 Rust 应用运行时 | src-tauri/capabilities、WebView UI、Bun/Vite/Cargo | 双平台运行和跨窗状态耦合 | 原有运行基础 | 新架构移除，基线保留算法与测试 | Native 可独立构建和运行 | 新分支废弃 |

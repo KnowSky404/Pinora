@@ -20,7 +20,7 @@ public partial class PinoraApplication : Application
     private PreferencesWindow? settings;
     private Mutex? instance;
     private TrayIcon? tray;
-    private HotkeyWindow? messages;
+    private HotkeyWindow? messages, pinKey;
     private PinWindows? pins;
     private CaptureController? capture;
     private ImportController? importer;
@@ -60,7 +60,10 @@ public partial class PinoraApplication : Application
             }
             capture.Preferences = preferences;
             messages = new HotkeyWindow(StartCapture, capture.LayoutChanged, preferences.Shortcut);
+            pinKey = new HotkeyWindow(PinClipboard, capture.LayoutChanged, preferences.PinShortcut);
             tray = CreateTray(messages, preferences);
+            if (pinKey.RegistrationError != 0)
+                tray.ShowMessage("Pin shortcut unavailable. Use the tray or change settings.", Forms.ToolTipIcon.Warning);
             if (invalid)
                 tray.ShowMessage("Capture settings unavailable. Using defaults for this session.", Forms.ToolTipIcon.Warning);
         }
@@ -129,6 +132,12 @@ public partial class PinoraApplication : Application
         }
     }
 
+    private void PinClipboard()
+    {
+        if (settings == null && capture?.IsBusy == false)
+            importer?.Start(true);
+    }
+
     private void StartCapture()
     {
         if (settings == null && importer?.IsBusy != true)
@@ -156,31 +165,51 @@ public partial class PinoraApplication : Application
         // Reserve the new combination before replacing the old binding or settings file.
         if (File.Exists(SettingsPath))
             CapturePreferences.Read(SettingsPath);
-        if (values.Shortcut != preferences.Shortcut || messages!.RegistrationError != 0)
+        var oldCapture = messages!;
+        var oldPin = pinKey!;
+        var added = new System.Collections.Generic.List<HotkeyWindow>();
+        HotkeyWindow Reserve(CaptureShortcut? shortcut, Action trigger)
         {
-            var next = new HotkeyWindow(StartCapture, capture!.LayoutChanged, values.Shortcut);
-            TrayIcon? nextTray = null;
-            try
+            if (shortcut != null)
             {
-                if (next.RegistrationError != 0)
-                    throw new InvalidOperationException();
-                nextTray = CreateTray(next, values);
-                values.Save(SettingsPath);
+                if (oldCapture.RegistrationError == 0 && oldCapture.Shortcut == shortcut)
+                    return oldCapture;
+                if (oldPin.RegistrationError == 0 && oldPin.Shortcut == shortcut)
+                    return oldPin;
             }
-            catch
-            {
-                nextTray?.Dispose();
-                next.Dispose();
-                throw;
-            }
-            messages!.Dispose();
-            tray!.Dispose();
-            messages = next;
-            tray = nextTray;
+            var next = new HotkeyWindow(trigger, capture!.LayoutChanged, shortcut);
+            added.Add(next);
+            if (next.RegistrationError != 0)
+                throw new InvalidOperationException();
+            return next;
         }
-        else
+        TrayIcon? nextTray = null;
+        HotkeyWindow nextCapture, nextPin;
+        try
+        {
+            if (values.Shortcut != null && values.PinShortcut == values.Shortcut)
+                throw new InvalidOperationException();
+            nextCapture = Reserve(values.Shortcut, StartCapture);
+            nextPin = Reserve(values.PinShortcut, PinClipboard);
+            nextTray = CreateTray(nextCapture, values);
             values.Save(SettingsPath);
-
+        }
+        catch
+        {
+            nextTray?.Dispose();
+            foreach (var item in added)
+                item.Dispose();
+            throw;
+        }
+        nextCapture.Trigger = StartCapture;
+        nextPin.Trigger = PinClipboard;
+        foreach (var old in new[] { oldCapture, oldPin })
+            if (old != nextCapture && old != nextPin)
+                old.Dispose();
+        tray!.Dispose();
+        messages = nextCapture;
+        pinKey = nextPin;
+        tray = nextTray;
         preferences = values;
         capture!.Preferences = values;
     }
@@ -191,6 +220,7 @@ public partial class PinoraApplication : Application
         capture?.Stop();
         pins?.CloseAll();
         messages?.Dispose();
+        pinKey?.Dispose();
         tray?.Dispose();
         instance?.Dispose();
         base.OnExit(e);

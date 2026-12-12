@@ -41,7 +41,7 @@
             <Button Content="OCR" Click="ReadClick"/>
             <Button Content="Scan" Click="ScanClick"/>
             <Button Content="Pin" Click="PinClick"/>
-            <Button Content="Quick save" ToolTip="Save to Downloads\Pinora" Click="QuickSaveClick"/>
+            <Button Content="Quick save" ToolTip="Quick save to configured folder" Click="QuickSaveClick"/>
             <Button Content="Save…" Click="SaveClick"/>
             <Button Content="Copy" Click="CopyClick"/>
         </WrapPanel>

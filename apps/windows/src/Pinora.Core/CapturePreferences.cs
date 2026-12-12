@@ -5,11 +5,14 @@ namespace Pinora.Core;
 
 public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = "png", int JpegQuality = 90,
     int DelaySeconds = 0, int Version = 1, string? OutputNameTemplate = null,
-    string? CustomShortcut = null)
+    string? CustomShortcut = null, string? PinBinding = null, string? SaveDirectory = null)
 {
     [JsonIgnore]
     public CaptureShortcut? Shortcut => CustomShortcut != null ? CaptureShortcut.Parse(CustomShortcut)
         : ShortcutDigit.HasValue ? CaptureShortcut.Digit(ShortcutDigit.Value) : null;
+
+    [JsonIgnore]
+    public CaptureShortcut? PinShortcut => PinBinding == null ? null : CaptureShortcut.Parse(PinBinding);
 
     public CapturePreferences WithShortcut(CaptureShortcut? shortcut) => this with
     {
@@ -36,7 +39,8 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
                 throw new InvalidDataException("Missing legacy shortcut state.");
             var shortcut = input.ShortcutEnabled.Value ? CaptureShortcut.Parse(input.Shortcut) : null;
             preferences = new CapturePreferences(null, input.DefaultFormat, input.JpegQuality,
-                OutputNameTemplate: input.OutputNameTemplate).WithShortcut(shortcut);
+                OutputNameTemplate: input.OutputNameTemplate,
+                PinBinding: input.PinShortcutEnabled ? CaptureShortcut.Parse(input.PinShortcut!).Serialize() : null).WithShortcut(shortcut);
         }
         else
             preferences = root.Deserialize<CapturePreferences>(JsonSerializerOptions.Web)!;
@@ -46,10 +50,14 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
     }
 
     private sealed record LegacySettings(bool? ShortcutEnabled, string Shortcut, string DefaultFormat, int JpegQuality = 90,
-        string? OutputNameTemplate = null);
+        string? OutputNameTemplate = null, bool PinShortcutEnabled = false, string? PinShortcut = null);
 
     private void Validate()
     {
+        if (SaveDirectory != null)
+            DirectoryPattern.Expand(SaveDirectory, _ => "x");
+        if (PinShortcut != null && PinShortcut == Shortcut)
+            throw new InvalidDataException("Shortcuts must be distinct.");
         if (CustomShortcut != null && (ShortcutDigit != null || CaptureShortcut.Parse(CustomShortcut).Preset != null))
             throw new InvalidDataException("Ambiguous shortcut.");
         if (OutputNameTemplate != null)

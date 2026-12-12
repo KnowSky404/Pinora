@@ -39,6 +39,11 @@ public sealed record CaptureShortcut
         bool function = code is ['F', >= '1' and <= '9'] or ['F', '1', >= '0' and <= '9']
             or ['F', '2', >= '0' and <= '4'];
         bool standard = code is ['K', 'e', 'y', >= 'A' and <= 'Z'] or ['D', 'i', 'g', 'i', 't', >= '0' and <= '9'];
+        standard |= code is "Space" or "Tab" or "Enter" or "Backspace" or "Delete" or "Insert" or "Home"
+            or "End" or "PageUp" or "PageDown" or "ArrowUp" or "ArrowDown" or "ArrowLeft" or "ArrowRight"
+            or "Minus" or "Equal" or "BracketLeft" or "BracketRight" or "Backslash" or "Semicolon" or "Quote"
+            or "Comma" or "Period" or "Slash" or "Backquote";
+        function |= code == "PrintScreen";
         if (code == "F12" || (!function && (!standard || (!ctrl && !alt))))
             throw new InvalidDataException("Unsupported or reserved shortcut.");
         return new(code, ctrl, alt, shift);
@@ -51,5 +56,6 @@ public sealed record CaptureShortcut
 
     private string Prefix => (Control ? "Ctrl+" : "") + (Alt ? "Alt+" : "") + (Shift ? "Shift+" : "");
     public string Serialize() => Prefix + Code;
-    public override string ToString() => Prefix + (Code[0] == 'F' ? Code : Code[^1].ToString());
+    public override string ToString() => Prefix + (Code.StartsWith("Key", StringComparison.Ordinal) || Code.StartsWith("Digit", StringComparison.Ordinal)
+        ? Code[^1].ToString() : Code);
 }

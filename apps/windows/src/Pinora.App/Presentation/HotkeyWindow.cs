@@ -12,14 +12,17 @@ internal sealed class HotkeyWindow : IDisposable
     private const int CaptureId = 1;
     private readonly HwndSource source;
     private readonly bool registered;
-    private readonly Action capture;
+    public Action Trigger { get; set; }
+    public CaptureShortcut? Shortcut { get; }
+    private bool disposed;
     private readonly Action cancel;
 
     public HotkeyWindow(Action capture, Action cancel) : this(capture, cancel, CaptureShortcut.Digit(9)) { }
 
     public HotkeyWindow(Action capture, Action cancel, CaptureShortcut? shortcut)
     {
-        this.capture = capture;
+        Trigger = capture;
+        Shortcut = shortcut;
         this.cancel = cancel;
         source = new HwndSource(new HwndSourceParameters("Pinora Native notifications")
         {
@@ -28,12 +31,7 @@ internal sealed class HotkeyWindow : IDisposable
         source.AddHook(HandleMessage);
         if (shortcut != null)
         {
-            var key = shortcut.Code[0] switch
-            {
-                'D' => Key.D0 + (shortcut.Code[^1] - '0'),
-                'K' => Key.A + (shortcut.Code[^1] - 'A'),
-                _ => Enum.Parse<Key>(shortcut.Code)
-            };
+            var key = ShortcutKeys.ToKey(shortcut);
             RegistrationError = NativeDesktop.RegisterCaptureHotkey(source.Handle, CaptureId,
                 KeyInterop.VirtualKeyFromKey(key), shortcut);
             registered = RegistrationError == 0;
@@ -49,7 +47,14 @@ internal sealed class HotkeyWindow : IDisposable
         {
             handled = true;
             if (registered)
-                source.Dispatcher.InvokeAsync(capture, DispatcherPriority.Input);
+            {
+                var action = Trigger;
+                source.Dispatcher.InvokeAsync(() =>
+                {
+                    if (!disposed && action == Trigger)
+                        action();
+                }, DispatcherPriority.Input);
+            }
         }
 
         if (message == NativeDesktop.DisplayChangeMessage ||
@@ -63,6 +68,9 @@ internal sealed class HotkeyWindow : IDisposable
 
     public void Dispose()
     {
+        if (disposed)
+            return;
+        disposed = true;
         if (registered)
             NativeDesktop.ReleaseHotkey(source.Handle, CaptureId);
 
