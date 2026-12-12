@@ -108,7 +108,7 @@ internal sealed class OverlayWindow : Window
         buttons.Children.Add(copyButton);
         buttons.Children.Add(ActionButton("Edit", "Annotate (E)", CaptureAction.Edit));
         buttons.Children.Add(ActionButton("Save", "Save image (S)", CaptureAction.Save));
-        buttons.Children.Add(ActionButton("Quick save", @"Save to Downloads\Pinora (Q)", CaptureAction.QuickSave));
+        buttons.Children.Add(ActionButton("Quick save", @"Quick save (Q)", CaptureAction.QuickSave));
         buttons.Children.Add(ActionButton("OCR", "Read text locally (O)", CaptureAction.Ocr));
         buttons.Children.Add(ActionButton("Scan", "Read QR and barcodes offline (B)", CaptureAction.Scan));
         buttons.Children.Add(ActionButton("Scroll", "Capture a scrolling window (L)", CaptureAction.Scroll));

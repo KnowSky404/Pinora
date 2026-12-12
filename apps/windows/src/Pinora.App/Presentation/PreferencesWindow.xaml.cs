@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
+using Pinora.Platform.Windows;
 using System.Windows.Input;
 using Microsoft.Win32;
 using Pinora.Core;
@@ -18,9 +20,13 @@ public partial class PreferencesWindow : Window
     {
         this.save = save;
         InitializeComponent();
-        foreach (var digit in Enumerable.Range(0, 10))
-            Shortcut.Items.Add(CaptureShortcut.Digit(digit));
-        Shortcut.Items.Add("Disabled");
+        foreach (var box in new[] { Shortcut, PinKey })
+        {
+            foreach (var digit in Enumerable.Range(0, 10))
+                box.Items.Add(CaptureShortcut.Digit(digit));
+            box.Items.Add("Disabled");
+        }
+        DirectoryField.Text = current.SaveDirectory ?? "";
         Deactivated += StopRecording;
         Format.ItemsSource = new[] { "PNG", "JPEG" };
         Delay.Text = current.DelaySeconds.ToString();
@@ -29,30 +35,31 @@ public partial class PreferencesWindow : Window
 
     private void Populate(CapturePreferences settings)
     {
-        SelectShortcut(settings.Shortcut);
+        SelectShortcut(Shortcut, settings.Shortcut);
+        SelectShortcut(PinKey, settings.PinShortcut);
         Format.SelectedIndex = settings.Format == "png" ? 0 : 1;
         Quality.Text = settings.JpegQuality.ToString();
         NamePattern.Text = settings.OutputNameTemplate ?? "";
         PreviewName();
     }
 
-    private void SelectShortcut(CaptureShortcut? value)
+    private static void SelectShortcut(ComboBox box, CaptureShortcut? value)
     {
         if (value == null)
-            Shortcut.SelectedIndex = 10;
+            box.SelectedIndex = 10;
         else
         {
-            if (!Shortcut.Items.Contains(value))
-                Shortcut.Items.Add(value);
-            Shortcut.SelectedItem = value;
+            if (!box.Items.Contains(value))
+                box.Items.Add(value);
+            box.SelectedItem = value;
         }
     }
 
     private void StartRecording(object sender, RoutedEventArgs e)
     {
-        Record.Focus();
+        ((Button)sender).Focus();
         recording = true;
-        Status.Text = "Press Ctrl or Alt with a letter or digit, or F1–F24 except F12. Shift is optional. Esc cancels.";
+        Status.Text = "Use Ctrl or Alt with letters, digits, punctuation or navigation keys, or F1–F24 except F12. Shift is optional. Esc cancels.";
     }
 
     private void StopRecording(object? sender, EventArgs e)
@@ -77,7 +84,7 @@ public partial class PreferencesWindow : Window
         }
         try
         {
-            SelectShortcut(FromKey(key, Keyboard.Modifiers));
+            SelectShortcut(sender == Record ? Shortcut : PinKey, FromKey(key, Keyboard.Modifiers));
             StopRecording(sender, e);
             Status.Text = "Shortcut recorded. Save to apply.";
         }
@@ -96,7 +103,7 @@ public partial class PreferencesWindow : Window
             >= Key.A and <= Key.Z => $"Key{key}",
             >= Key.D0 and <= Key.D9 => $"Digit{key - Key.D0}",
             >= Key.F1 and <= Key.F24 => key.ToString(),
-            _ => throw new InvalidDataException("Unsupported key.")
+            _ => ShortcutKeys.FromKey(key)
         };
         return CaptureShortcut.Parse((modifiers.HasFlag(ModifierKeys.Control) ? "Ctrl+" : "")
             + (modifiers.HasFlag(ModifierKeys.Alt) ? "Alt+" : "")
@@ -116,6 +123,35 @@ public partial class PreferencesWindow : Window
         {
             Sample.Text = "Invalid file name template.";
         }
+    }
+
+    private void Browse(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog { AddToRecent = false };
+        if (dialog.ShowDialog(this) == true)
+            DirectoryField.Text = dialog.FolderName.Replace("$", "$$").Replace("%", "%%");
+    }
+
+    private async void Startup(object sender, RoutedEventArgs e)
+    {
+        var button = (Button)sender;
+        button.IsEnabled = false;
+        try
+        {
+            var state = await System.Threading.Tasks.Task.Run(() => LoginStartup.Change());
+            if (!IsVisible)
+                return;
+            Status.Text = state.Status;
+            if (state.Enabled is not bool active)
+                return;
+            string question = active ? "Remove this installation from startup now?" :
+                "Start this installation when you sign in? Applies immediately.";
+            if (MessageBox.Show(this, state.Status + "\n" + question, "Pinora · Startup",
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+                Status.Text = (await System.Threading.Tasks.Task.Run(() => LoginStartup.Change(!active))).Status;
+        }
+        catch (Exception) { Status.Text = "Cannot manage startup. Check Windows permissions."; }
+        finally { button.IsEnabled = true; }
     }
 
     private void ImportClick(object sender, RoutedEventArgs e)
@@ -158,8 +194,24 @@ public partial class PreferencesWindow : Window
                     return;
                 }
             }
+            if (PinKey.SelectedItem is CaptureShortcut pin && pin == Shortcut.SelectedItem as CaptureShortcut)
+            {
+                Status.Text = "Use different shortcuts for capture and clipboard pins.";
+                return;
+            }
+            string? directory = DirectoryField.Text.Length == 0 ? null : DirectoryField.Text;
+            if (directory != null)
+            {
+                string expanded = DirectoryPattern.Expand(directory, Environment.GetEnvironmentVariable);
+                if (!Path.IsPathFullyQualified(expanded) || !char.IsAsciiLetter(expanded[0]))
+                {
+                    Status.Text = "Use a local absolute directory.";
+                    return;
+                }
+            }
             save(new CapturePreferences(null,
-                Format.SelectedIndex == 0 ? "png" : "jpeg", quality, delay, OutputNameTemplate: pattern)
+                Format.SelectedIndex == 0 ? "png" : "jpeg", quality, delay, OutputNameTemplate: pattern,
+                PinBinding: (PinKey.SelectedItem as CaptureShortcut)?.Serialize(), SaveDirectory: directory)
                 .WithShortcut(Shortcut.SelectedItem as CaptureShortcut));
             DialogResult = true;
         }

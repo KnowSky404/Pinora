@@ -112,3 +112,20 @@ begin
     Log(Result);
 end;
 #endif
+
+#ifndef LiteInstaller
+[Code]
+#endif
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Command, Expected: String;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    Expected := '"' + ExpandConstant('{app}\Pinora.exe') + '" --launch-at-login';
+    if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run',
+       'Pinora.Native', Command) and (CompareText(Command, Expected) = 0) then
+      RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Pinora.Native');
+  end;
+end;

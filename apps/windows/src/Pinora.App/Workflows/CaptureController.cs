@@ -89,7 +89,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         {
             // Display changes and application exit cancel the active capture.
         }
-        catch (Exception error) when (error is Win32Exception or ExternalException or IOException
+        catch (Exception error) when (error is Win32Exception or ExternalException or IOException or InvalidDataException
                                       or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
         {
             if (!stopping)
@@ -246,10 +246,10 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 started = Stopwatch.GetTimestamp();
                 var settings = Preferences;
                 var timestamp = DateTime.Now;
-                await Task.Run(() => CaptureOutput.QuickSave(bitmap, QuickSaveFolder.Downloads(), settings, timestamp, token), token);
+                await Task.Run(() => CaptureOutput.QuickSave(bitmap, settings.SaveDirectory == null ? QuickSaveFolder.Downloads() : "", settings, timestamp, token), token);
                 CaptureMetrics.Log.SaveCompleted(CaptureMetrics.Elapsed(started));
                 if (!stopping)
-                    notice?.Invoke(@"Saved to Downloads\Pinora.");
+                    notice?.Invoke("Quick save complete.");
                 break;
             case CaptureAction.Save:
                 var dialog = new SaveFileDialog

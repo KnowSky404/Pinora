@@ -67,7 +67,7 @@ public static class CaptureOutput
         bool jpeg = preferences.Format == "jpeg";
         string extension = jpeg ? ".jpg" : ".png";
         BitmapEncoder encoder = jpeg ? new JpegBitmapEncoder { QualityLevel = preferences.JpegQuality } : new PngBitmapEncoder();
-        QuickSaveFolder.Write(downloads, directory => Encode(bitmap, encoder, directory, temp =>
+        void Write(string directory) => Encode(bitmap, encoder, directory, temp =>
         {
             for (int number = 1; number <= 1000; number++)
             {
@@ -84,7 +84,11 @@ public static class CaptureOutput
                 }
             }
             throw new IOException("No available quick save name.");
-        }));
+        });
+        if (preferences.SaveDirectory is { } pattern)
+            QuickSaveFolder.WriteConfigured(pattern, Write);
+        else
+            QuickSaveFolder.Write(downloads, Write);
     }
 
     private static void Encode(BitmapSource bitmap, BitmapEncoder encoder, string folder, Action<string> publish)

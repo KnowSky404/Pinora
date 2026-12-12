@@ -21,6 +21,30 @@ public static class QuickSaveFolder
         }
     }
 
+    public static void WriteConfigured(string pattern, Action<string> save)
+    {
+        string path = Pinora.Core.DirectoryPattern.Expand(pattern, Environment.GetEnvironmentVariable);
+        if (!Path.IsPathFullyQualified(path) || !char.IsAsciiLetter(path[0]) || path[1] != ':' ||
+            path.AsSpan(2).Contains(':') || new DriveInfo(path[..3]).DriveType == DriveType.Network)
+            throw new IOException("Select an existing local directory.");
+        var locks = new Stack<SafeFileHandle>();
+        try
+        {
+            var info = new DirectoryInfo(path);
+            var hierarchy = new Stack<string>();
+            for (DirectoryInfo? parent = info; parent != null; parent = parent.Parent)
+                hierarchy.Push(parent.FullName);
+            foreach (var folder in hierarchy)
+                locks.Push(Lock(folder));
+            save(Resolve(locks.Peek()));
+        }
+        finally
+        {
+            while (locks.TryPop(out var handle))
+                handle.Dispose();
+        }
+    }
+
     public static void Write(string downloads, Action<string> save)
     {
         using var root = Lock(downloads);
