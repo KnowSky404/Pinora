@@ -22,6 +22,13 @@ internal sealed class OverlayWindow : Window
     private readonly TextBlock dimensions = new() { Margin = new Thickness(6, 0, 6, 0),
         VerticalAlignment = VerticalAlignment.Center, Foreground = SystemColors.WindowTextBrush };
     private PixelRect region;
+    private readonly WrapPanel buttons = new() { Cursor = Cursors.Arrow };
+    private readonly RegionFields fields = new();
+    private readonly Lazy<PixelLoupe> loupe = new();
+    private readonly Canvas probes = new() { IsHitTestVisible = false };
+    public event Action<Key>? ToolRequested;
+    public event Func<PixelRect, bool>? Resized;
+    public bool EditingSize => fields.Visibility == Visibility.Visible;
 
     public OverlayWindow(PixelRect display, BitmapSource image)
     {
@@ -64,6 +71,7 @@ internal sealed class OverlayWindow : Window
         };
         MouseMove += (_, e) =>
         {
+            ToolRequested?.Invoke(Key.None);
             if (e.LeftButton == MouseButtonState.Pressed && IsMouseCaptured)
                 PointerMoved?.Invoke();
         };
@@ -77,23 +85,31 @@ internal sealed class OverlayWindow : Window
         PreviewKeyDown += HandleKey;
 
         copyButton = ActionButton("Copy", "Copy selected image (Enter)", CaptureAction.Copy);
-        var buttons = new WrapPanel { Orientation = Orientation.Horizontal, Cursor = Cursors.Arrow };
         buttons.Children.Add(dimensions);
         buttons.Children.Add(copyButton);
         buttons.Children.Add(ActionButton("Edit", "Annotate (E)", CaptureAction.Edit));
         buttons.Children.Add(ActionButton("Save", "Save image (S)", CaptureAction.Save));
         buttons.Children.Add(ActionButton("OCR", "Read text locally (O)", CaptureAction.Ocr));
         buttons.Children.Add(ActionButton("Pin", "Pin selected image (P)", CaptureAction.Pin));
+        var size = new Button { Content = "Size", ToolTip = "Exact position and dimensions (G)", Margin = new Thickness(2), Padding = new Thickness(8, 5, 8, 5) };
+        size.Click += (_, _) => ToggleSize();
+        buttons.Children.Add(size);
+        fields.Dismissed += ToggleSize;
+        fields.Submitted += box => Resized?.Invoke(box) == true;
+        var sample = new Button { Content = "Loupe", ToolTip = "Magnify (M), copy color (F2), change format (F3)",
+            Margin = new Thickness(2), Padding = new Thickness(8, 5, 8, 5) };
+        sample.Click += (_, _) => ToolRequested?.Invoke(Key.M);
+        buttons.Children.Add(sample);
         toolbar = new Border
         {
             Background = SystemColors.WindowBrush,
             BorderBrush = SystemColors.ActiveBorderBrush,
             BorderThickness = new Thickness(1),
             Padding = new Thickness(4),
-            Child = buttons
+            Child = new StackPanel { Children = { buttons, fields } }
         };
         actions.Children.Add(toolbar);
-        Content = new Grid { Children = { surface, actions } };
+        Content = new Grid { Children = { surface, actions, probes } };
     }
 
     public PixelRect Display { get; }
@@ -123,12 +139,48 @@ internal sealed class OverlayWindow : Window
 
     public int GripPixels => (int)Math.Ceiling(6 * VisualTreeHelper.GetDpi(this).DpiScaleX);
 
-    public void HideActions() => actions.Visibility = Visibility.Collapsed;
+    public void HideActions()
+    {
+        buttons.Visibility = Visibility.Visible;
+        actions.Visibility = fields.Visibility = Visibility.Collapsed;
+    }
+
+    public void Probe(CapturedFrame frame, PixelPoint point, SampleFormat format, bool copy)
+    {
+        if (!Display.Contains(point))
+        {
+            HideProbe();
+            return;
+        }
+        if (!loupe.IsValueCreated)
+            probes.Children.Add(loupe.Value);
+        loupe.Value.Sample(frame, point, format, VisualTreeHelper.GetDpi(this), RenderSize);
+        if (copy)
+            loupe.Value.Copy();
+    }
+
+    public void HideProbe()
+    {
+        if (loupe.IsValueCreated)
+            loupe.Value.Visibility = Visibility.Collapsed;
+    }
+
+    private void ToggleSize()
+    {
+        fields.Visibility = EditingSize ? Visibility.Collapsed : Visibility.Visible;
+        buttons.Visibility = EditingSize ? Visibility.Collapsed : Visibility.Visible;
+        if (EditingSize)
+            fields.Populate(region);
+        ShowActions(region);
+        if (EditingSize)
+            fields.FocusFirst();
+    }
 
     public void ShowActions(PixelRect selection)
     {
         DpiScale dpi = VisualTreeHelper.GetDpi(this);
-        dimensions.Text = $"{selection.Width} × {selection.Height}";
+        dimensions.Text = $"{selection.X}, {selection.Y}   {selection.Width} × {selection.Height} px";
+        dimensions.ToolTip = "Previous region (,) · Next region (.)";
         toolbar.MaxWidth = ActualWidth;
         toolbar.Measure(new Size(ActualWidth, double.PositiveInfinity));
         double width = toolbar.DesiredSize.Width;
@@ -142,7 +194,8 @@ internal sealed class OverlayWindow : Window
             0, Math.Max(0, ActualHeight - height)));
         actions.Visibility = Visibility.Visible;
         Activate();
-        copyButton.Focus();
+        if (!EditingSize)
+            copyButton.Focus();
     }
 
     private Button ActionButton(string caption, string accessibleName, CaptureAction action)
@@ -161,6 +214,31 @@ internal sealed class OverlayWindow : Window
 
     private void HandleKey(object sender, KeyEventArgs e)
     {
+        if (EditingSize)
+        {
+            if (e.Key == Key.Escape || e.Key == Key.G && Keyboard.FocusedElement is not TextBox)
+                ToggleSize();
+            else if (e.Key == Key.Enter && Keyboard.FocusedElement is TextBox)
+                fields.Apply();
+            else
+                return;
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key is Key.M or Key.F2 or Key.F3 or Key.OemComma or Key.OemPeriod)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat)
+                ToolRequested?.Invoke(e.Key);
+            return;
+        }
+        if (e.Key == Key.G && actions.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            ToggleSize();
+            return;
+        }
         if (e.Key == Key.Escape)
         {
             e.Handled = true;

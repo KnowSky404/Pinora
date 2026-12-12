@@ -96,6 +96,39 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         }
     });
 
+    [Fact]
+    public Task ExactRegionKeepsLastValidBoxUntilConfirmed() => StaThread.Run(() =>
+    {
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        var bounds = new PixelRect(work.X, work.Y, 480, 240);
+        var frame = new CapturedFrame(bounds, new byte[CapturedFrame.ByteCount(bounds)]);
+        using var session = new SelectionSession([frame], [FrameBitmap.Create(frame)]);
+        var result = session.Interact(Stopwatch.GetTimestamp());
+        PumpDispatcher();
+        var overlay = PresentationSource.CurrentSources.Cast<PresentationSource>()
+            .Where(s => s.Dispatcher == Dispatcher.CurrentDispatcher)
+            .Select(s => s.RootVisual).OfType<OverlayWindow>().Single();
+        void Press(Key key) => overlay.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(overlay)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+
+        var box = new PixelRect(work.X + 10, work.Y + 10, 1, 1);
+        Assert.True(session.Resize(box));
+        Assert.False(session.Resize(box with { X = int.MaxValue }));
+        Press(Key.G);
+        Assert.True(overlay.EditingSize);
+        Press(Key.Escape);
+        Assert.False(overlay.EditingSize);
+        Assert.False(result.IsCompleted);
+        Press(Key.C);
+        Assert.True(result.IsCompletedSuccessfully);
+        Assert.Equal(box, result.GetAwaiter().GetResult()?.Bounds);
+        var loupe = new PixelLoupe();
+        loupe.Sample(frame, new(work.X, work.Y), SampleFormat.Rgb, new DpiScale(1.5, 1.5), overlay.RenderSize);
+        Assert.Equal(Visibility.Visible, loupe.Visibility);
+        loupe.Sample(frame, new(bounds.Right, work.Y), SampleFormat.Hex, new DpiScale(2, 2), overlay.RenderSize);
+        Assert.Equal(Visibility.Collapsed, loupe.Visibility);
+    });
+
     private void LogResources(Process process)
     {
         process.Refresh();

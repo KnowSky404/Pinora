@@ -19,6 +19,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
 {
     private CancellationTokenSource? current;
     private SelectionSession? session;
+    private readonly RegionHistory history = new();
     private bool stopping;
     private readonly Stack<Window> dialogs = new();
     public CapturePreferences Preferences { get; set; } = new();
@@ -91,7 +92,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             cancellation.ThrowIfCancellationRequested();
 
             Selection? selected;
-            using (var active = new SelectionSession(frames, images))
+            using (var active = new SelectionSession(frames, images, history))
             {
                 session = active;
                 selected = await active.Interact(requestedAt);
@@ -103,6 +104,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             var selection = selected.Value;
             BitmapSource cropped = await Task.Run(() => FrameBitmap.Create(FrameCrop.Compose(frames, selection.Bounds)),
                 cancellation);
+            history.Remember(selection.Bounds);
             return (selection, cropped);
         }
         finally
