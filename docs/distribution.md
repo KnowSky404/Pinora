@@ -13,7 +13,7 @@
 
 原生安装器使用固定版本 Inno Setup 7.1.1 x64。应用许可与所分发组件的许可通知随包附带。默认不启用单文件、AOT 或裁剪。整个链路不包含其他平台包或外部分发门禁。
 
-ZIP 解压后运行 `Pinora.exe`。Phase 0 无持久设置，也无需写入解压目录。后续持久设置默认使用隔离的 `%LOCALAPPDATA%\Pinora Native`，完全便携设置需另外定义。安装器按用户安装到 `%LOCALAPPDATA%\Programs\Pinora Native`，独立于 Tauri ID 与目录。两种安装器共用安装标识，升级前终止托盘进程。从自包含版换到轻量版时，先卸载自包含版以清理已捆绑的运行时。卸载删除已登记的安装文件与快捷方式。用户显式保存的截图和旧 Tauri 目录不在卸载范围。
+ZIP 解压后运行 `Pinora.exe`。用户保存的截图偏好位于 `%LOCALAPPDATA%\Pinora Native\capture.json`。安装版和 ZIP 共用该文件，卸载后保留。安装器按用户安装到 `%LOCALAPPDATA%\Programs\Pinora Native`，独立于 Tauri ID 与目录。两种安装器共用安装标识，升级前终止托盘进程。从自包含版换到轻量版时，先卸载自包含版以清理已捆绑的运行时。卸载删除已登记的安装文件与快捷方式。用户显式保存的截图和旧 Tauri 目录不在卸载范围。
 
 构建时核对 EXE 版本、Setup 版本、x64 PE、必需桌面运行时、Win-x64 依赖描述、版本/源提交元数据、ZIP CRC 和 publish 文件哈希。Windows CI 分别安装并逐文件比较两种安装包的 payload，验证轻量版依赖共享运行时、从自包含版直接覆盖安装会被拦截，以及两种安装版和 ZIP 都能启动与退出。两种安装版均测试卸载。独立校验时执行 `python3 scripts/distribution.py verify <候选目录> --commit <完整SHA>`。下载包可用 `sha256sum -c SHA256SUMS` 或 Windows `Get-FileHash -Algorithm SHA256` 对照清单。
 

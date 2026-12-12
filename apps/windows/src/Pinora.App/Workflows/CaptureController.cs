@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -19,20 +20,24 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     private CancellationTokenSource? current;
     private SelectionSession? session;
     private bool stopping;
+    private readonly Stack<Window> dialogs = new();
+    public CapturePreferences Preferences { get; set; } = new();
+    public bool IsBusy => current != null;
 
     public async void Start()
     {
         if (current != null || stopping)
             return;
 
-        long requestedAt = Stopwatch.GetTimestamp();
         using CancellationTokenSource cancellation = new();
         current = cancellation;
         try
         {
-            var result = await Select(requestedAt, cancellation.Token);
+            if (Preferences.DelaySeconds > 0)
+                await Task.Delay(TimeSpan.FromSeconds(Preferences.DelaySeconds), cancellation.Token);
+            var result = await Select(Stopwatch.GetTimestamp(), cancellation.Token);
             if (result != null && !cancellation.IsCancellationRequested)
-                await Output(result.Value);
+                await Output(result.Value.Selection, result.Value.Bitmap, cancellation.Token);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -54,10 +59,21 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         }
     }
 
+    public void LayoutChanged()
+    {
+        // Once cropped, an image can still be edited after moving or unplugging a display.
+        if (dialogs.Count == 0)
+            Cancel();
+    }
+
     public void Cancel()
     {
         current?.Cancel();
         session?.Cancel();
+        // Close OCR before its editor. Closing just the child would resume the edit session.
+        foreach (Window dialog in dialogs.ToArray())
+            if (dialog.IsVisible)
+                dialog.Close();
     }
 
     public void Stop()
@@ -115,38 +131,63 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         return (frames, images);
     }
 
-    private async Task Output((Selection Selection, BitmapSource Bitmap) result)
+    internal void ShowDialog(Window window)
+    {
+        dialogs.Push(window);
+        try
+        {
+            window.ShowDialog();
+        }
+        finally
+        {
+            dialogs.Pop();
+        }
+    }
+
+    private async Task<bool> Output(Selection selection, BitmapSource bitmap, CancellationToken token)
     {
         long started;
-        switch (result.Selection.Action)
+        switch (selection.Action)
         {
+            case CaptureAction.Edit:
+                var editor = new EditorWindow(bitmap, (action, rendered, lifetime) =>
+                    Output(selection with { Action = action }, rendered, lifetime));
+                ShowDialog(editor);
+                return true;
+            case CaptureAction.Ocr:
+                ShowDialog(new OcrWindow(bitmap));
+                return false;
             case CaptureAction.Copy:
                 started = Stopwatch.GetTimestamp();
-                await CaptureOutput.Copy(result.Bitmap);
+                await CaptureOutput.Copy(bitmap, token);
                 CaptureMetrics.Log.CopyCompleted(CaptureMetrics.Elapsed(started));
                 break;
             case CaptureAction.Save:
                 var dialog = new SaveFileDialog
                 {
                     Title = "Save Pinora capture",
-                    Filter = "PNG image (*.png)|*.png",
-                    DefaultExt = ".png",
+                    Filter = "PNG image (*.png)|*.png|JPEG image (*.jpg, *.jpeg)|*.jpg;*.jpeg",
+                    FilterIndex = Preferences.Format == "jpeg" ? 2 : 1,
+                    DefaultExt = string.Empty,
                     AddExtension = true,
                     OverwritePrompt = true,
-                    FileName = $"Pinora-{DateTime.Now:yyyyMMdd-HHmmss}.png"
+                    FileName = $"Pinora-{DateTime.Now:yyyyMMdd-HHmmss}"
                 };
-                if (dialog.ShowDialog() == true)
-                {
-                    started = Stopwatch.GetTimestamp();
-                    await Task.Run(() => CaptureOutput.Save(result.Bitmap, dialog.FileName));
-                    CaptureMetrics.Log.SaveCompleted(CaptureMetrics.Elapsed(started));
-                }
+                if (dialog.ShowDialog() != true || token.IsCancellationRequested)
+                    return false;
+
+                started = Stopwatch.GetTimestamp();
+                string fileName = dialog.FileName;
+                int quality = Preferences.JpegQuality;
+                await Task.Run(() => CaptureOutput.Save(bitmap, fileName, quality), token);
+                CaptureMetrics.Log.SaveCompleted(CaptureMetrics.Elapsed(started));
                 break;
             case CaptureAction.Pin:
                 started = Stopwatch.GetTimestamp();
-                pins.Add(result.Bitmap, result.Selection.Endpoint);
+                pins.Add(bitmap, selection.Endpoint);
                 CaptureMetrics.Log.PinCreated(CaptureMetrics.Elapsed(started));
                 break;
         }
+        return true;
     }
 }

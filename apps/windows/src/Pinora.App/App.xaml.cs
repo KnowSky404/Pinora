@@ -1,5 +1,8 @@
 using System;
+using System.IO;
+using System.Text.Json;
 using System.Threading;
+using Pinora.Core;
 using System.Windows;
 using System.Windows.Threading;
 using Pinora.App.Presentation;
@@ -11,6 +14,10 @@ namespace Pinora.App;
 public partial class PinoraApplication : Application
 {
     private readonly long started = System.Diagnostics.Stopwatch.GetTimestamp();
+    private static readonly string SettingsPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pinora Native", "capture.json");
+    private CapturePreferences preferences = new();
+    private PreferencesWindow? settings;
     private Mutex? instance;
     private TrayIcon? tray;
     private HotkeyWindow? messages;
@@ -32,8 +39,23 @@ public partial class PinoraApplication : Application
         {
             pins = new PinWindows();
             capture = new CaptureController(pins, ShowError);
-            messages = new HotkeyWindow(capture.Start, capture.Cancel);
-            tray = new TrayIcon(capture.Start, () => Shutdown(), messages.RegistrationError);
+            bool invalid = false;
+            if (!smokeTest && File.Exists(SettingsPath))
+            {
+                try
+                {
+                    preferences = CapturePreferences.Read(SettingsPath);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+                {
+                    invalid = true;
+                }
+            }
+            capture.Preferences = preferences;
+            messages = new HotkeyWindow(StartCapture, capture.LayoutChanged, preferences.ShortcutDigit);
+            tray = CreateTray(messages, preferences);
+            if (invalid)
+                tray.ShowMessage("Capture settings unavailable. Using defaults for this session.", Forms.ToolTipIcon.Warning);
         }
         catch (Exception exception)
         {
@@ -51,11 +73,71 @@ public partial class PinoraApplication : Application
         }
         else if (messages.RegistrationError != 0)
         {
-            tray.ShowMessage("Ctrl+Shift+9 is unavailable. You can still capture from the tray.",
+            tray.ShowMessage($"Ctrl+Shift+{preferences.ShortcutDigit} is unavailable. You can still capture from the tray.",
                 Forms.ToolTipIcon.Warning);
         }
 
         CaptureMetrics.Log.AppReady(CaptureMetrics.Elapsed(started));
+    }
+
+    private TrayIcon CreateTray(HotkeyWindow hotkey, CapturePreferences values) =>
+        new(StartCapture, () => Shutdown(), hotkey.RegistrationError, values.ShortcutDigit,
+            OpenSettings, capture!.Cancel);
+
+    private void StartCapture()
+    {
+        if (settings == null)
+            capture!.Start();
+    }
+
+    private void OpenSettings()
+    {
+        if (settings != null || capture!.IsBusy)
+            return;
+
+        settings = new PreferencesWindow(preferences, ApplySettings);
+        try
+        {
+            settings.ShowDialog();
+        }
+        finally
+        {
+            settings = null;
+        }
+    }
+
+    private void ApplySettings(CapturePreferences values)
+    {
+        // Reserve the new combination before replacing the old binding or settings file.
+        if (File.Exists(SettingsPath))
+            CapturePreferences.Read(SettingsPath);
+        if (values.ShortcutDigit != preferences.ShortcutDigit || messages!.RegistrationError != 0)
+        {
+            var next = new HotkeyWindow(StartCapture, capture!.LayoutChanged, values.ShortcutDigit);
+            TrayIcon? nextTray = null;
+            try
+            {
+                if (next.RegistrationError != 0)
+                    throw new InvalidOperationException();
+                nextTray = CreateTray(next, values);
+                values.Save(SettingsPath);
+            }
+            catch
+            {
+                nextTray?.Dispose();
+                next.Dispose();
+                throw;
+            }
+            messages!.Dispose();
+            tray!.Dispose();
+            messages = next;
+            tray = nextTray;
+        }
+        else
+            values.Save(SettingsPath);
+
+        preferences = values;
+        capture!.Preferences = values;
     }
 
     protected override void OnExit(ExitEventArgs e)

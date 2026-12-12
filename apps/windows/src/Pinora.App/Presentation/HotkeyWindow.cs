@@ -9,10 +9,11 @@ internal sealed class HotkeyWindow : IDisposable
 {
     private const int CaptureId = 1;
     private readonly HwndSource source;
+    private readonly bool registered;
     private readonly Action capture;
     private readonly Action cancel;
 
-    public HotkeyWindow(Action capture, Action cancel)
+    public HotkeyWindow(Action capture, Action cancel, int? digit = 9)
     {
         this.capture = capture;
         this.cancel = cancel;
@@ -21,7 +22,11 @@ internal sealed class HotkeyWindow : IDisposable
             WindowStyle = unchecked((int)0x80000000)
         });
         source.AddHook(HandleMessage);
-        RegistrationError = NativeDesktop.RegisterCaptureHotkey(source.Handle, CaptureId);
+        if (digit.HasValue)
+        {
+            RegistrationError = NativeDesktop.RegisterCaptureHotkey(source.Handle, CaptureId, digit.Value);
+            registered = RegistrationError == 0;
+        }
     }
 
     internal nint Handle => source.Handle;
@@ -32,7 +37,7 @@ internal sealed class HotkeyWindow : IDisposable
         if (message == NativeDesktop.HotkeyMessage && parameter == CaptureId)
         {
             handled = true;
-            if (RegistrationError == 0)
+            if (registered)
                 source.Dispatcher.InvokeAsync(capture, DispatcherPriority.Input);
         }
 
@@ -47,7 +52,7 @@ internal sealed class HotkeyWindow : IDisposable
 
     public void Dispose()
     {
-        if (RegistrationError == 0)
+        if (registered)
             NativeDesktop.ReleaseHotkey(source.Handle, CaptureId);
 
         source.RemoveHook(HandleMessage);

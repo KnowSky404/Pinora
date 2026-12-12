@@ -1,4 +1,8 @@
-# Phase 0 验收
+# Windows 设备验收
+
+M1 后新增选区调整、标注、导出、设置与 OCR 的[缺陷及现场清单](migration/windows-local.md)。下文保留历史候选记录。
+
+## Phase 0 验收
 
 本轮仅在 Debian 13 x64 复验候选资产。Windows 11 x64 真机验收逐项待执行。使用下方已核对的同一候选，记录测试日期、Windows edition／版本／build、CPU 架构、GPU 与驱动版本、显示器分辨率／刷新率／布局／缩放、HDR、运行时准备状态，以及每项结果和证据链接。每条记录绑定源 SHA、版本和实际使用的资产 SHA-256。
 

@@ -1,5 +1,7 @@
 # 原生迁移基线 · 2026-12-12
 
+本页保留 M0 的源码及证据快照。Owner 已接受 #105 为 M1，当前配置、OCR 和验证状态见[Windows 本地工作流](windows-local.md)。
+
 保持 **Native First、Windows First**。Windows 使用 C#、.NET 10、WPF，平台能力通过 Win32／WinRT 接入。当前捕获使用 Win32 GDI，WGC 和 WinRT OCR 是后续候选接口。macOS 在 Windows 稳定后以 Swift、AppKit／SwiftUI 独立推进。沿用既有 [ADR](../decisions/0001-windows-native.md) 和 [阶段路线图](../roadmap.md)。
 
 ## Git 快照与回退点
@@ -18,7 +20,7 @@
 | 范围 | 源码和打包版本 | 实际实现 |
 | --- | --- | --- |
 | Legacy | npm／Cargo 应用 `0.7.1-pre.2`，Tauri bundle 基础版本 `0.7.1`。Bun 1.4.3、Rust 1.93.0、React 19.3.1、Tauri Rust 2.12.5、JS API／CLI 2.12.4 | React 窗口经 IPC 连接 Rust，`crates/pinora-core` 提供裁剪合成、标注、配置和图像算法。Windows 使用 WGC／D3D 与 xcap 路径，NSIS 当前用户安装，依赖 WebView2。旧支持线为 Windows 10 1903+，或 macOS 12.3+ Apple Silicon |
-| Native | `0.8.0-native.2`，SDK 10.0.405，自包含运行时 10.0.16，Inno Setup 7.1.1，`win-x64`，API 目标 `net10.0-windows10.0.26100.0` | Windows 11 x64 24H2／Build 26100 起。WPF 托盘、单实例、固定热键、每屏遮罩、物理像素裁剪、剪贴板、PNG、基础置顶贴图。Core 与 WPF/Win32 分离。捕获走 GDI DIB，应用无持久设置和 OCR |
+| Native | `0.8.0-native.2`，SDK 10.0.405，自包含运行时 10.0.16，Inno Setup 7.1.1，`win-x64`，API 目标 `net10.0-windows10.0.26100.0` | Windows 11 x64 24H2／Build 26100 起。WPF 托盘、单实例、固定热键、每屏遮罩、物理像素裁剪、剪贴板、PNG、基础置顶贴图。Core 与 WPF/Win32 分离。捕获走 GDI DIB，该 M0 快照尚无持久设置和 OCR |
 
 逐项契约及验收见[功能矩阵](matrix.md)，源码入口见 [Legacy 审计](audit.md)和 [Native 截图规格](../../specs/features/region-capture.md)。
 
