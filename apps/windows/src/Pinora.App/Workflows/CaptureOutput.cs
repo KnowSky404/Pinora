@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using Pinora.App.Presentation;
+using Pinora.Core;
+using Pinora.Platform.Windows;
 
 namespace Pinora.App.Workflows;
 
@@ -53,7 +55,41 @@ public static class CaptureOutput
             ".png" => new PngBitmapEncoder(),
             _ => throw new InvalidOperationException("Use a .png, .jpg or .jpeg extension.")
         };
-        string temp = Path.Combine(Path.GetDirectoryName(destination)!, $".pinora-{Guid.NewGuid():N}.tmp");
+        Encode(bitmap, encoder, Path.GetDirectoryName(destination)!, temp => File.Move(temp, destination, overwrite: true));
+    }
+
+    internal static void QuickSave(BitmapSource bitmap, string downloads, CapturePreferences preferences,
+        DateTime local, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string template = preferences.OutputNameTemplate ?? OutputName.Default;
+        OutputName.Render(template, local, 1000);
+        bool jpeg = preferences.Format == "jpeg";
+        string extension = jpeg ? ".jpg" : ".png";
+        BitmapEncoder encoder = jpeg ? new JpegBitmapEncoder { QualityLevel = preferences.JpegQuality } : new PngBitmapEncoder();
+        QuickSaveFolder.Write(downloads, directory => Encode(bitmap, encoder, directory, temp =>
+        {
+            for (int number = 1; number <= 1000; number++)
+            {
+                token.ThrowIfCancellationRequested();
+                string target = Path.Combine(directory, OutputName.Render(template, local, number) + extension);
+                try
+                {
+                    File.Move(temp, target, overwrite: false);
+                    return;
+                }
+                catch (IOException error) when ((error.HResult & 0xffff) is 80 or 183 || File.Exists(target) || Directory.Exists(target))
+                {
+                    // Another writer may have claimed this candidate since encoding started.
+                }
+            }
+            throw new IOException("No available quick save name.");
+        }));
+    }
+
+    private static void Encode(BitmapSource bitmap, BitmapEncoder encoder, string folder, Action<string> publish)
+    {
+        string temp = Path.Combine(folder, $".pinora-{Guid.NewGuid():N}.tmp");
         bool created = false;
         try
         {
@@ -65,7 +101,7 @@ public static class CaptureOutput
                 stream.Flush(flushToDisk: true);
             }
 
-            File.Move(temp, destination, overwrite: true);
+            publish(temp);
             created = false;
         }
         finally

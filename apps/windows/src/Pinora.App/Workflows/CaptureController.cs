@@ -15,7 +15,7 @@ using Pinora.Platform.Windows;
 
 namespace Pinora.App.Workflows;
 
-internal sealed class CaptureController(PinWindows pins, Action<string, Exception> reportError)
+internal sealed class CaptureController(PinWindows pins, Action<string, Exception> reportError, Action<string>? notice = null)
 {
     private CancellationTokenSource? current;
     private SelectionSession? session;
@@ -204,6 +204,15 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 started = Stopwatch.GetTimestamp();
                 await CaptureOutput.Copy(bitmap, token);
                 CaptureMetrics.Log.CopyCompleted(CaptureMetrics.Elapsed(started));
+                break;
+            case CaptureAction.QuickSave:
+                started = Stopwatch.GetTimestamp();
+                var settings = Preferences;
+                var timestamp = DateTime.Now;
+                await Task.Run(() => CaptureOutput.QuickSave(bitmap, QuickSaveFolder.Downloads(), settings, timestamp, token), token);
+                CaptureMetrics.Log.SaveCompleted(CaptureMetrics.Elapsed(started));
+                if (!stopping)
+                    notice?.Invoke(@"Saved to Downloads\Pinora.");
                 break;
             case CaptureAction.Save:
                 var dialog = new SaveFileDialog
