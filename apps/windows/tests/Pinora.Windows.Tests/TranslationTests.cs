@@ -1,3 +1,5 @@
+using Pinora.Platform.Windows;
+using System.ComponentModel;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -75,7 +77,7 @@ public class TranslationTests
             Assert.Equal(source, messages[1].GetProperty("content").GetString());
             return new HttpResponseMessage { Content = new StringContent(Success) };
         });
-        Assert.Equal("译文", await LocalTranslation.Translate(4321, "test", source, "Japanese", default, stub));
+        Assert.Equal("译文", await ModelClient.Translate(4321, "test", source, "Japanese", default, stub));
         Assert.Equal(1, stub.Calls);
     }
 
@@ -91,7 +93,7 @@ public class TranslationTests
             (1, "model", "text", "Other")
         })
             await Assert.ThrowsAsync<ArgumentException>(() =>
-                LocalTranslation.Translate(port, model, text, target, default, stub));
+                ModelClient.Translate(port, model, text, target, default, stub));
         Assert.Equal(0, stub.Calls);
     }
 
@@ -109,7 +111,7 @@ public class TranslationTests
             var stub = new Stub((_, _) => Task.FromResult(new HttpResponseMessage(status)
                 { Content = new StringContent(body) }));
             await Assert.ThrowsAsync<InvalidDataException>(() =>
-                LocalTranslation.Translate(1234, "test", "source", "English", default, stub));
+                ModelClient.Translate(1234, "test", "source", "English", default, stub));
             Assert.Equal(1, stub.Calls);
         }
     }
@@ -124,6 +126,85 @@ public class TranslationTests
             return Task.FromResult(new HttpResponseMessage { Content = new StringContent(Success) });
         });
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            LocalTranslation.Translate(1234, "test", "source", "English", cancellation.Token, stub));
+            ModelClient.Translate(1234, "test", "source", "English", cancellation.Token, stub));
+    }
+
+    [Fact]
+    public void CredentialLifecycleIsScopedToPurposeAndDestination()
+    {
+        var uri = new Uri($"https://example.invalid/{Guid.NewGuid():N}/v1");
+        var secret = new WindowsSecret("test OCR", uri);
+        try
+        {
+            secret.Store("synthetic");
+            Assert.Equal("synthetic", secret.Read());
+            secret.Store("replacement");
+            Assert.Equal("replacement", secret.Read());
+            Assert.Throws<Win32Exception>(() => new WindowsSecret("test translation", uri).Read());
+            Assert.Throws<Win32Exception>(() => new WindowsSecret("test OCR", new Uri(uri, "v2")).Read());
+        }
+        finally { secret.Forget(); }
+        Assert.Throws<Win32Exception>(() => secret.Read());
+    }
+
+    [Fact]
+    public Task ChangingDestinationClearsKeyAndConsent() => StaThread.Run(() =>
+    {
+        var window = new RemoteWindow(null, "text");
+        try
+        {
+            window.Show();
+            Assert.Equal("text", window.Input.Text);
+            Assert.False(window.Copy.IsEnabled);
+            Assert.False(window.Cancel.IsEnabled);
+            window.Secret.Password = "unused";
+            window.Address.Text = "https://example.invalid/v1";
+            Assert.Empty(window.Secret.Password);
+            window.Saved.IsChecked = true;
+            window.Address.Text += "/more";
+            Assert.False(window.Saved.IsChecked);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public async Task RejectsUnsafeDestinationsAndInvalidPayloadBeforeSending()
+    {
+        foreach (var address in new[] { "http://example.invalid", "https://name@host", "https://host/a?token",
+            "https://host/a#fragment", "https://host/../other", "https://127.0.0.1/v1",
+            "https://host/chat/completions/", "https://host/with space", "https://host/%2f" })
+            Assert.Throws<ArgumentException>(() => new RemoteEndpoint(address));
+        var stub = new Stub((_, _) => throw new InvalidOperationException());
+        var service = new RemoteEndpoint("https://example.invalid/v1");
+        foreach (string key in new[] { "", "bad key", "line\r\ninjection" })
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                ModelClient.Remote(service, key, "test", "source", "English", null, default, stub));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            ModelClient.Remote(service, "test", "test", "", "", [1, 2], default, stub));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            ModelClient.Remote(service, "test", "test", "source", "English", null, new(true), stub));
+        Assert.Equal(0, stub.Calls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RemoteRequestSendsOnlyTheChosenContent(bool ocr)
+    {
+        var endpoint = new RemoteEndpoint("https://example.invalid:9443/api/v1/");
+        byte[] signature = [137, 80, 78, 71, 13, 10, 26, 10];
+        var fake = new Stub(async (request, token) =>
+        {
+            Assert.Equal("https://example.invalid:9443/api/v1/chat/completions", request.RequestUri!.AbsoluteUri);
+            Assert.Equal("Bearer synthetic", request.Headers.Authorization!.ToString());
+            string body = await request.Content!.ReadAsStringAsync(token);
+            Assert.Equal(ocr, body.Contains("data:image/png;base64," + Convert.ToBase64String(signature)));
+            Assert.Equal(!ocr, body.Contains("test-source"));
+            Assert.DoesNotContain("synthetic", body);
+            return new HttpResponseMessage { Content = new StringContent(Success) };
+        });
+        Assert.Equal("译文", await ModelClient.Remote(endpoint, "synthetic", "test", "test-source", "English",
+            ocr ? signature : null, default, fake));
+        Assert.Equal(1, fake.Calls);
     }
 }

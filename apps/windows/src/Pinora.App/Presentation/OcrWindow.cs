@@ -51,6 +51,9 @@ internal sealed class OcrWindow : Window
         {
             System.Windows.Automation.AutomationProperties.SetName(languages, "Windows OCR language");
             bar.Children.Add(languages);
+            var remote = new Button { Content = "Remote OCR…", Margin = new Thickness(4), Padding = new Thickness(8, 5, 8, 5) };
+            remote.Click += (_, _) => new RemoteWindow(source, "") { Owner = this }.ShowDialog();
+            bar.Children.Add(remote);
         }
         var translateButton = new Button { Content = "Translate…", IsEnabled = false };
         translateButton.Click += (_, _) => translate(text.SelectionLength == 0 ? text.Text : text.SelectedText);

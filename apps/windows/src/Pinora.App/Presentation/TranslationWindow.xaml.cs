@@ -25,7 +25,7 @@ internal partial class TranslationWindow : Window
         this.settings = settings;
         Port.Text = settings.Port.ToString();
         Model.Text = settings.Model;
-        TargetLanguage.ItemsSource = LocalTranslation.Targets;
+        TargetLanguage.ItemsSource = ModelClient.Targets;
         TargetLanguage.SelectedIndex = settings.Target;
         Input.Text = text;
         Closed += (_, _) =>
@@ -46,6 +46,9 @@ internal partial class TranslationWindow : Window
         Status.Text = "Review the text and local destination before sending.";
     }
 
+    private void RemoteClick(object sender, RoutedEventArgs e) =>
+        new RemoteWindow(null, Input.Text, TargetLanguage.SelectedIndex) { Owner = this }.ShowDialog();
+
     private async void SendClick(object sender, RoutedEventArgs e)
     {
         if (current != null || closed)
@@ -60,12 +63,12 @@ internal partial class TranslationWindow : Window
         using var source = new CancellationTokenSource();
         current = source;
         InvalidateTranslation();
-        Options.IsEnabled = Send.IsEnabled = false;
+        Options.IsEnabled = Remote.IsEnabled = Send.IsEnabled = false;
         Input.IsReadOnly = Cancel.IsEnabled = true;
         Status.Text = $"Sending text to 127.0.0.1:{port}…";
         try
         {
-            string translated = await LocalTranslation.Translate(port, Model.Text.Trim(), Input.Text, target, source.Token);
+            string translated = await ModelClient.Translate(port, Model.Text.Trim(), Input.Text, target, source.Token);
             source.Token.ThrowIfCancellationRequested();
             settings.Model = Model.Text.Trim();
             settings.Port = port;
@@ -94,7 +97,7 @@ internal partial class TranslationWindow : Window
             current = null;
             if (!closed)
             {
-                Options.IsEnabled = Send.IsEnabled = true;
+                Options.IsEnabled = Remote.IsEnabled = Send.IsEnabled = true;
                 Input.IsReadOnly = Cancel.IsEnabled = false;
             }
         }
