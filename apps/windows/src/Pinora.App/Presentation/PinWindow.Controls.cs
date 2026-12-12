@@ -51,7 +51,7 @@ internal sealed partial class PinWindow
     {
         try
         {
-            PinDesktop.PassClicks(Handle, true, Opacity);
+            PinDesktop.PassClicks(Handle, true);
             Title = "Pinora · Restore clicks from tray";
         }
         catch (Win32Exception) { Title = "Pinora · Click through unavailable"; }
@@ -60,7 +60,7 @@ internal sealed partial class PinWindow
     public void RestoreClicks()
     {
         if (PinDesktop.Through(Handle))
-            PinDesktop.PassClicks(Handle, false, Opacity);
+            PinDesktop.PassClicks(Handle, false);
         UpdateTitle();
     }
 

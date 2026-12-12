@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Shell;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Pinora.App.Workflows;
@@ -56,7 +57,14 @@ internal sealed partial class PinWindow : Window
             playback.Attach(this);
         }
         image.Source = original;
-        WindowStyle = WindowStyle.ToolWindow;
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        WindowChrome.SetWindowChrome(this, new WindowChrome
+        {
+            CaptionHeight = 24, ResizeBorderThickness = new Thickness(5),
+            GlassFrameThickness = new Thickness(0), CornerRadius = new CornerRadius(0),
+            UseAeroCaptionButtons = false
+        });
         ShowInTaskbar = ShowActivated = false;
         Topmost = true;
         Background = SystemColors.WindowBrush;
@@ -64,7 +72,21 @@ internal sealed partial class PinWindow : Window
         Height = 180;
         MinWidth = 100;
         MinHeight = 72;
-        Content = new Grid { Children = { viewport, new Canvas { IsHitTestVisible = false, Children = { probe } } } };
+        var close = new Button { Content = "×", Width = 32, ToolTip = "Close pin", Margin = new Thickness(0, 2, 4, 2) };
+        WindowChrome.SetIsHitTestVisibleInChrome(close, true);
+        close.Click += (_, _) => Close();
+        System.Windows.Automation.AutomationProperties.SetName(close, "Close pin");
+        DockPanel.SetDock(close, Dock.Right);
+        var caption = new TextBlock { Margin = new Thickness(7, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center, Foreground = SystemColors.ControlTextBrush };
+        caption.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(Title)) { Source = this });
+        var bar = new DockPanel { Height = 28, Background = SystemColors.ControlBrush, Children = { close, caption } };
+        DockPanel.SetDock(bar, Dock.Top);
+        Content = new Border { BorderThickness = new Thickness(1), BorderBrush = SystemColors.ActiveBorderBrush,
+            Child = new DockPanel { Children = { bar, new Grid
+            {
+                Children = { viewport, new Canvas { IsHitTestVisible = false, Children = { probe } } }
+            } } } };
         viewport.Content = image;
         viewport.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         viewport.VerticalContentAlignment = VerticalAlignment.Stretch;

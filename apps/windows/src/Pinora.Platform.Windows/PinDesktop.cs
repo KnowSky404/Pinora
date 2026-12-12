@@ -10,22 +10,19 @@ public static class PinDesktop
     private const long Layered = 0x80000, Transparent = 0x20;
     public static bool Through(nint handle) => (GetWindowLongPtr(handle, Extended) & Transparent) != 0;
 
-    public static void PassClicks(nint handle, bool enable, double opacity)
+    public static void PassClicks(nint handle, bool enable)
     {
         long before = GetWindowLongPtr(handle, Extended);
         if (before == 0 && Marshal.GetLastPInvokeError() != 0)
             throw new Win32Exception();
-        long next = enable ? before | Transparent | Layered : before & ~Transparent;
-        if (!enable && opacity >= 1)
-            next &= ~Layered;
+        // WPF owns the per-pixel layered surface. SetLayeredWindowAttributes breaks UpdateLayeredWindow.
+        if ((before & Layered) == 0)
+            throw new Win32Exception(87);
+        long next = enable ? before | Transparent : before & ~Transparent;
         if (SetWindowLongPtr(handle, Extended, (nint)next) == 0 && Marshal.GetLastPInvokeError() != 0)
             throw new Win32Exception();
-        if (enable && !SetLayeredWindowAttributes(handle, 0, (byte)Math.Round(255 * opacity), 2))
-        {
-            int error = Marshal.GetLastPInvokeError();
-            SetWindowLongPtr(handle, Extended, (nint)before);
-            throw new Win32Exception(error);
-        }
+        if (Through(handle) != enable)
+            throw new Win32Exception(87);
     }
 
     public static Dictionary<nint, int> Stack()
@@ -63,8 +60,6 @@ public static class PinDesktop
     private static extern nint GetWindowLongPtr(nint window, int index);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
     private static extern nint SetWindowLongPtr(nint window, int index, nint value);
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool SetLayeredWindowAttributes(nint window, uint key, byte alpha, uint flags);
     [DllImport("user32.dll")]
     private static extern nint GetTopWindow(nint parent);
     [DllImport("user32.dll")]
