@@ -12,7 +12,7 @@ internal sealed class TrayIcon : IDisposable
     internal Forms.ContextMenuStrip Menu { get; } = new();
     private readonly Forms.NotifyIcon notification = new();
 
-    public TrayIcon(Action capture, Action exit, int hotkeyError)
+    public TrayIcon(Action capture, Action exit, int hotkeyError, int? digit = 9, Action? settings = null, Action? cancel = null)
     {
         Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
         var resource = new Uri("pack://application:,,,/Pinora;component/pinora.ico");
@@ -22,15 +22,19 @@ internal sealed class TrayIcon : IDisposable
 
         try
         {
-            Menu.Items.Add(hotkeyError == 0 ? "Capture region (Ctrl+Shift+9)" : "Capture region",
+            Menu.Items.Add(hotkeyError == 0 && digit.HasValue ? $"Capture region (Ctrl+Shift+{digit})" : "Capture region",
                 null, (_, _) =>
                 {
                     Menu.Close();
                     dispatcher.InvokeAsync(capture, DispatcherPriority.Background);
                 });
             if (hotkeyError != 0)
-                Menu.Items.Add("Ctrl+Shift+9 unavailable").Enabled = false;
+                Menu.Items.Add($"Ctrl+Shift+{digit} unavailable").Enabled = false;
 
+            if (cancel != null)
+                Menu.Items.Add("Cancel capture", null, (_, _) => cancel());
+            if (settings != null)
+                Menu.Items.Add("Settings…", null, (_, _) => settings());
             Menu.Items.Add(new Forms.ToolStripSeparator());
             Menu.Items.Add("Exit Pinora", null, (_, _) => exit());
             notification.Icon = icon;

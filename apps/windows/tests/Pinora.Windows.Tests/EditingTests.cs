@@ -1,0 +1,118 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Pinora.App.Presentation;
+using Pinora.App.Workflows;
+using Pinora.Core;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Pinora.Windows.Tests;
+
+[Collection("Interactive desktop")]
+public class EditingTests(ITestOutputHelper log)
+{
+    private static BitmapSource WhiteImage()
+    {
+        var bytes = new byte[64 * 48 * 4];
+        Array.Fill(bytes, (byte)255);
+        return FrameBitmap.Create(new CapturedFrame(new(-16, 4, 64, 48), bytes));
+    }
+
+    [Fact]
+    public async Task RedactionAndHistoryUseOriginalPixelsAndExportAnOpaqueImage()
+    {
+        Task<BitmapSource>? export = null;
+        await StaThread.Run(() =>
+        {
+            var layer = new AnnotationLayer(WhiteImage());
+            var mark = layer.Create(MarkTool.Redact, [new(8, 8), new(24, 24)], Brushes.Red, 3, "");
+            layer.Add(MarkTool.Redact, mark);
+            layer.Erase(new Point(12, 12));
+            layer.Undo();
+            layer.Redo();
+            layer.Undo();
+            export = layer.FlattenAsync(CancellationToken.None);
+        });
+        BitmapSource result = await export!.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(result.IsFrozen);
+        Assert.Equal(64, result.PixelWidth);
+        Assert.Equal(48, result.PixelHeight);
+        byte[] pixel = new byte[4];
+        result.CopyPixels(new Int32Rect(12, 12, 1, 1), pixel, 4, 0);
+        Assert.Equal(new byte[] { 0, 0, 0, 255 }, pixel);
+        result.CopyPixels(new Int32Rect(7, 7, 1, 1), pixel, 4, 0);
+        Assert.Equal(new byte[] { 255, 255, 255, 255 }, pixel);
+    }
+
+    [Fact]
+    public Task EditorAndSettingsLoadAndAllMarksAreUndoable() => StaThread.Run(() =>
+    {
+        var editor = new EditorWindow(WhiteImage(), (_, _, _) => Task.FromResult(false));
+        var preferences = new PreferencesWindow(new(), _ => { });
+        try
+        {
+            editor.Show();
+            preferences.Show();
+            foreach (MarkTool tool in Enum.GetValues<MarkTool>().Except([MarkTool.Eraser]))
+            {
+                var layer = editor.Layer;
+                layer.Add(tool, layer.Create(tool, [new(3, 3), new(38, 30)], Brushes.Red, 3, "Test"));
+                Assert.False(layer.CanRedo);
+                layer.Undo();
+                Assert.False(layer.CanUndo);
+                Assert.True(layer.CanRedo);
+            }
+        }
+        finally
+        {
+            preferences.Close();
+            editor.Close();
+        }
+    });
+
+    [Fact]
+    public Task JpegCanBeReplacedAndUnknownExtensionsAreRejected() => StaThread.Run(() =>
+    {
+        DirectoryInfo folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            string file = Path.Combine(folder.FullName, "sample.JPEG");
+            var image = WhiteImage();
+            var stopwatch = Stopwatch.StartNew();
+            for (int index = 0; index < 30; index++)
+                CaptureOutput.Save(image, file, 85);
+            log.WriteLine($"30 JPEG saves at 64x48: {stopwatch.Elapsed.TotalMilliseconds:F1} ms.");
+            Assert.Throws<InvalidOperationException>(() => CaptureOutput.Save(image, file + ".txt"));
+            Assert.Single(folder.GetFiles());
+            using var stream = File.OpenRead(file);
+            var decoder = new JpegBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            Assert.Equal(64, Assert.Single(decoder.Frames).PixelWidth);
+        }
+        finally
+        {
+            folder.Delete(true);
+        }
+    });
+
+    [Fact]
+    public async Task OcrDistinguishesTimeoutFromExplicitCancellation()
+    {
+        using var cancel = new CancellationTokenSource();
+        static async Task<string> Slow(CancellationToken token)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return "late";
+        }
+
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            OcrWindow.RunWithTimeout(Slow, CancellationToken.None, TimeSpan.FromMilliseconds(100)));
+        var pending = OcrWindow.RunWithTimeout(Slow, cancel.Token, TimeSpan.FromSeconds(10));
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        Assert.Equal("ready", await OcrWindow.RunWithTimeout(_ => Task.FromResult("ready"),
+            CancellationToken.None, TimeSpan.FromSeconds(10)));
+    }
+}

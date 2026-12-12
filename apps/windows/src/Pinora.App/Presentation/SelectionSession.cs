@@ -15,7 +15,8 @@ internal sealed class SelectionSession : IDisposable
     private readonly PixelRect desktop;
     private readonly TaskCompletionSource<Selection?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private OverlayWindow? pointerOwner;
-    private PixelPoint origin;
+    private RegionDrag drag;
+    private PixelPoint previousEndpoint;
     private PixelPoint endpoint;
     private PixelRect selection;
     private bool confirmedRegion;
@@ -65,14 +66,20 @@ internal sealed class SelectionSession : IDisposable
 
     private void Press(OverlayWindow window)
     {
-        if (pointerOwner != null || confirmedRegion || completion.Task.IsCompleted)
+        if (pointerOwner != null || completion.Task.IsCompleted)
             return;
 
         try
         {
-            origin = NativeDesktop.CursorPosition();
+            PixelPoint origin = Constrain(NativeDesktop.CursorPosition());
             if (!window.CaptureMouse())
                 return;
+
+            drag = new RegionDrag(selection, origin, desktop, window.GripPixels);
+            previousEndpoint = endpoint;
+            confirmedRegion = false;
+            foreach (OverlayWindow overlay in windows)
+                overlay.HideActions();
 
             pointerOwner = window;
             Update();
@@ -91,7 +98,7 @@ internal sealed class SelectionSession : IDisposable
         try
         {
             endpoint = Constrain(NativeDesktop.CursorPosition());
-            selection = PixelRect.FromPointerDrag(Constrain(origin), endpoint);
+            selection = drag.At(endpoint);
             foreach (OverlayWindow window in windows)
                 window.RenderSelection(selection);
         }
@@ -117,8 +124,13 @@ internal sealed class SelectionSession : IDisposable
         if (completion.Task.IsCompleted)
             return;
 
-        confirmedRegion = true;
-        (windows.FirstOrDefault(window => window.Display.Contains(endpoint)) ?? start).ShowActions(selection);
+        if (!windows.Any(window => !window.Display.Intersect(selection).IsEmpty))
+        {
+            RestoreSelection();
+            return;
+        }
+
+        ShowActions();
         if (shownAt != 0)
             CaptureMetrics.Log.SelectionReady(CaptureMetrics.Elapsed(shownAt));
     }
@@ -129,9 +141,25 @@ internal sealed class SelectionSession : IDisposable
             return;
 
         pointerOwner = null;
-        selection = default;
+        RestoreSelection();
+    }
+
+    private void RestoreSelection()
+    {
+        selection = drag.Original;
+        endpoint = previousEndpoint;
         foreach (OverlayWindow window in windows)
-            window.RenderSelection(default);
+            window.RenderSelection(selection);
+        if (!selection.IsEmpty)
+            ShowActions();
+    }
+
+    private void ShowActions()
+    {
+        confirmedRegion = true;
+        var target = windows.FirstOrDefault(window => window.Display.Contains(endpoint) && selection.Contains(endpoint))
+            ?? windows.First(window => !window.Display.Intersect(selection).IsEmpty);
+        target.ShowActions(selection);
     }
 
     private void Confirm(CaptureAction action)

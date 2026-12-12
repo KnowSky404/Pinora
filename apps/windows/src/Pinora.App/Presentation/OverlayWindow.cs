@@ -11,7 +11,7 @@ using Pinora.Platform.Windows;
 
 namespace Pinora.App.Presentation;
 
-internal enum CaptureAction { Copy, Save, Pin }
+internal enum CaptureAction { Copy, Save, Pin, Edit, Ocr }
 
 internal sealed class OverlayWindow : Window
 {
@@ -58,7 +58,9 @@ internal sealed class OverlayWindow : Window
         copyButton = ActionButton("Copy", "Copy selected image (Enter)", CaptureAction.Copy);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Cursor = Cursors.Arrow };
         buttons.Children.Add(copyButton);
-        buttons.Children.Add(ActionButton("Save PNG", "Save selected image as PNG (S)", CaptureAction.Save));
+        buttons.Children.Add(ActionButton("Edit", "Annotate (E)", CaptureAction.Edit));
+        buttons.Children.Add(ActionButton("Save", "Save image (S)", CaptureAction.Save));
+        buttons.Children.Add(ActionButton("OCR", "Read text locally (O)", CaptureAction.Ocr));
         buttons.Children.Add(ActionButton("Pin", "Pin selected image (P)", CaptureAction.Pin));
         toolbar = new Border
         {
@@ -92,6 +94,10 @@ internal sealed class OverlayWindow : Window
     }
 
     public void RenderSelection(PixelRect selection) => surface.Update(selection);
+
+    public int GripPixels => (int)Math.Ceiling(6 * VisualTreeHelper.GetDpi(this).DpiScaleX);
+
+    public void HideActions() => actions.Visibility = Visibility.Collapsed;
 
     public void ShowActions(PixelRect selection)
     {
@@ -140,6 +146,8 @@ internal sealed class OverlayWindow : Window
         CaptureAction? action = e.Key switch
         {
             Key.Enter or Key.C => CaptureAction.Copy,
+            Key.E => CaptureAction.Edit,
+            Key.O => CaptureAction.Ocr,
             Key.S => CaptureAction.Save,
             Key.P => CaptureAction.Pin,
             _ => null

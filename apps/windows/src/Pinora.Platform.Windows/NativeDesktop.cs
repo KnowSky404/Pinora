@@ -53,10 +53,10 @@ public static class NativeDesktop
             throw new Win32Exception();
     }
 
-    public static int RegisterCaptureHotkey(nint window, int id)
+    public static int RegisterCaptureHotkey(nint window, int id, int digit = 9)
     {
         const uint controlShiftNoRepeat = 0x0002 | 0x0004 | 0x4000;
-        return RegisterHotKey(window, id, controlShiftNoRepeat, '9') ? 0 : Marshal.GetLastPInvokeError();
+        return RegisterHotKey(window, id, controlShiftNoRepeat, (uint)('0' + digit)) ? 0 : Marshal.GetLastPInvokeError();
     }
 
     public static void ReleaseHotkey(nint window, int id) => UnregisterHotKey(window, id);

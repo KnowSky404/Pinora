@@ -12,7 +12,7 @@ using Xunit;
 namespace Pinora.Windows.Tests;
 
 [Collection("Interactive desktop")]
-public sealed class DesktopInteractionTests
+public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper log)
 {
     [Fact]
     public Task HotkeyConflictLeavesTrayAvailableAndExitReleasesRegistration() => StaThread.Run(() =>
@@ -58,26 +58,35 @@ public sealed class DesktopInteractionTests
             new(new(work.X + 160, work.Y, 160, 120), new byte[160 * 120 * 4])
         ];
 
-        OverlayWindow[] overlays;
-        using (SelectionSession session = new(frames, frames.Select(FrameBitmap.Create).ToArray()))
+        using var process = Process.GetCurrentProcess();
+        int handles = process.HandleCount;
+        var elapsed = Stopwatch.StartNew();
+        for (int i = 0; i < 30; i++)
         {
-            var selection = session.Interact(Stopwatch.GetTimestamp());
-            PumpDispatcher();
-            overlays = PresentationSource.CurrentSources.Cast<PresentationSource>()
-                .Where(source => source.Dispatcher == Dispatcher.CurrentDispatcher)
-                .Select(source => source.RootVisual).OfType<OverlayWindow>().ToArray();
-            Assert.Equal(2, overlays.Length);
-            Assert.False(selection.IsCompleted);
-            Assert.All(overlays, window => Assert.True(window.IsVisible));
-            var source = PresentationSource.FromVisual(overlays[0])!;
-            overlays[0].RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Escape)
+            OverlayWindow[] overlays;
+            using (SelectionSession session = new(frames, frames.Select(FrameBitmap.Create).ToArray()))
             {
-                RoutedEvent = Keyboard.PreviewKeyDownEvent
-            });
-            Assert.True(selection.IsCompletedSuccessfully);
-        }
+                var selection = session.Interact(Stopwatch.GetTimestamp());
+                PumpDispatcher();
+                overlays = PresentationSource.CurrentSources.Cast<PresentationSource>()
+                    .Where(source => source.Dispatcher == Dispatcher.CurrentDispatcher)
+                    .Select(source => source.RootVisual).OfType<OverlayWindow>().ToArray();
+                Assert.Equal(2, overlays.Length);
+                Assert.False(selection.IsCompleted);
+                Assert.All(overlays, window => Assert.True(window.IsVisible));
+                var source = PresentationSource.FromVisual(overlays[0])!;
+                overlays[0].RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Escape)
+                {
+                    RoutedEvent = Keyboard.PreviewKeyDownEvent
+                });
+                Assert.True(selection.IsCompletedSuccessfully);
+            }
 
-        Assert.All(overlays, window => Assert.Equal(nint.Zero, new WindowInteropHelper(window).Handle));
+            Assert.All(overlays, window => Assert.Equal(nint.Zero, new WindowInteropHelper(window).Handle));
+        }
+        process.Refresh();
+        log.WriteLine($"30 two-overlay sessions: {elapsed.Elapsed.TotalMilliseconds:F1} ms, " +
+            $"process handles {handles} -> {process.HandleCount}.");
     });
 
     private static void PumpDispatcher() =>
