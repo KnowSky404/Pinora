@@ -12,7 +12,7 @@ using Pinora.Core;
 
 namespace Pinora.App.Presentation;
 
-internal sealed class PinWindow : Window
+internal sealed partial class PinWindow : Window
 {
     private readonly Image image = new() { Stretch = Stretch.Uniform, Cursor = Cursors.SizeAll };
     private readonly ScrollViewer viewport = new();
@@ -28,6 +28,9 @@ internal sealed class PinWindow : Window
     public PinWindow(BitmapSource bitmap, PinWindows manager, Animation? animation, long pixels,
         string? text = null, PixelColor? color = null)
     {
+        original = bitmap;
+        Snapshot = () => new ImportedImage(original, animation, Text: text, Color: color);
+        SetupControls(manager);
         Pixels = pixels;
         AllowDrop = true;
         PreviewDragOver += (_, e) =>
@@ -47,7 +50,6 @@ internal sealed class PinWindow : Window
             }
             catch (Exception) { Title = "Pinora · File unavailable"; }
         };
-        original = bitmap;
         if (animation != null)
         {
             playback = new PinPlayback(animation, image);
@@ -62,7 +64,7 @@ internal sealed class PinWindow : Window
         Height = 180;
         MinWidth = 100;
         MinHeight = 72;
-        Content = viewport;
+        Content = new Grid { Children = { viewport, new Canvas { IsHitTestVisible = false, Children = { probe } } } };
         viewport.Content = image;
         viewport.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         viewport.VerticalContentAlignment = VerticalAlignment.Stretch;
@@ -112,6 +114,7 @@ internal sealed class PinWindow : Window
                 if (!busy)
                     TextPin.EditCard(this, color.Value, updated =>
                     {
+                        RestoreFull();
                         original = updated.Image;
                         image.Source = original;
                         text = updated.Text!;
@@ -123,6 +126,12 @@ internal sealed class PinWindow : Window
             foreach (var format in Enum.GetValues<SampleFormat>())
                 Item("Copy " + format, () => CopyText(color!.Value.Format(format)));
         }
+        Item("Crop, thumbnail or exact size…", () => Region(manager));
+        Item("Restore full pin", RestoreFull);
+        Item("Magnifier     M", ToggleLoupe);
+        Item("Snap to edges on / off", () => { snap = !snap; UpdateTitle(); });
+        Item("Click through · recover from tray", EnableThrough);
+        Item("Always on top on / off", () => Topmost = !Topmost);
         Item("Copy displayed pixels     Ctrl+C", () => Copy(false));
         if (animation != null)
         {
@@ -161,7 +170,18 @@ internal sealed class PinWindow : Window
 
     private void HandleKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape)
+        if (e.Key == Key.M)
+            ToggleLoupe();
+        else if (e.Key == Key.F2 && probing)
+            probe.Copy();
+        else if (e.Key == Key.F3 && probing)
+        {
+            format = (SampleFormat)(((int)format + 1) % Enum.GetValues<SampleFormat>().Length);
+            Probe();
+        }
+        else if (e.Key == Key.Escape && probing)
+            ToggleLoupe();
+        else if (e.Key == Key.Escape)
             Close();
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.C)
             Copy(false);
@@ -190,7 +210,7 @@ internal sealed class PinWindow : Window
     }
 
     private void UpdateTitle() => Title = $"Pinora · {Group} · " + (zoom == 0 ? "Fit" : $"{zoom:P0}") +
-        (appearance.Gray ? " · Gray" : "") + (appearance.Inverted ? " · Invert" : "");
+        (snap ? " · Snap" : "") + (full != null ? " · Thumbnail" : "") + (appearance.Gray ? " · Gray" : "") + (appearance.Inverted ? " · Invert" : "");
 
     private double CurrentScale()
     {
@@ -218,8 +238,11 @@ internal sealed class PinWindow : Window
 
     private void Change(PinChange change)
     {
-        if (playback == null)
+        if (playback == null && !busy)
+        {
+            RestoreFull();
             Run(token => Render(change, token));
+        }
     }
 
     private async Task Render(PinChange change, CancellationToken token)
@@ -246,7 +269,7 @@ internal sealed class PinWindow : Window
                 UpdateTitle();
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-        catch (Exception e) when (e is ExternalException or InvalidOperationException or ArgumentException
+        catch (Exception e) when (e is ExternalException or System.ComponentModel.Win32Exception or InvalidOperationException or ArgumentException
             or NotSupportedException or System.IO.IOException)
         {
             if (!lifetime.IsCancellationRequested)

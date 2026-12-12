@@ -16,13 +16,51 @@ internal sealed class PinWindows
     private const long MaxPinPixels = 24_000_000;
     private readonly List<PinWindow> open = [];
 
+    private ImportedImage? closed;
+    private Window[] order = [];
+    private bool remember;
+    public bool Remember
+    {
+        get => remember;
+        set
+        {
+            remember = value;
+            if (!value)
+                closed = null;
+        }
+    }
+
+    public void Reopen()
+    {
+        if (closed is not { } item)
+            throw new InvalidOperationException("No closed pin retained.");
+        Add(item.Image, NativeDesktop.CursorPosition(), item.Animation, item.Text, item.Color);
+        closed = null;
+    }
+
+    public void RecoverClicks()
+    {
+        foreach (var pin in open.ToArray())
+            pin.RestoreClicks();
+    }
+
+    public IEnumerable<PixelRect> Neighbors(PinWindow pin) => open.Where(p => p != pin && p.IsVisible)
+        .Select(p => PinDesktop.Bounds(new WindowInteropHelper(p).Handle)).OfType<PixelRect>();
+
+    private Window[] Ordered()
+    {
+        var stack = PinDesktop.Stack();
+        return open.OrderByDescending(pin => stack.GetValueOrDefault(new WindowInteropHelper(pin).Handle, int.MaxValue))
+            .Cast<Window>().ToArray();
+    }
+
     public Action<string>? Dropped { get; set; }
 
     public long Available => open.Count >= MaxPins ? 0 : MaxPinPixels - open.Sum(pin => pin.Pixels);
 
     public Window[] HideForCapture()
     {
-        Window[] visible = open.Where(pin => pin.IsVisible).Cast<Window>().ToArray();
+        Window[] visible = Ordered().Where(pin => pin.IsVisible).ToArray();
         foreach (Window window in visible)
         {
             window.ContextMenu.IsOpen = false;
@@ -54,7 +92,12 @@ internal sealed class PinWindows
         int width = Math.Min(work.Width, Math.Max(180, (int)(bitmap.PixelWidth * scale) + 16));
         int height = Math.Min(work.Height, Math.Max(96, (int)(bitmap.PixelHeight * scale) + 48));
         var window = new PinWindow(bitmap, this, animation, pixels, text, color) { Opacity = 0 };
-        window.Closed += (_, _) => open.Remove(window);
+        window.Closed += (_, _) =>
+        {
+            if (open.Remove(window) && remember)
+                closed = window.Snapshot();
+            order = order.Where(item => item != window).ToArray();
+        };
 
         try
         {
@@ -74,6 +117,8 @@ internal sealed class PinWindows
 
     public void Isolate(int group)
     {
+        if (order.Length == 0)
+            order = Ordered();
         foreach (var pin in open.ToArray())
             if (pin.Group == group)
                 pin.Show();
@@ -83,12 +128,18 @@ internal sealed class PinWindows
 
     public void ShowAll()
     {
-        foreach (var pin in open.ToArray())
+        foreach (var pin in order.Concat(open).Distinct().ToArray())
+        {
+            if (pin.IsVisible && order.Length > 0)
+                pin.Hide();
             pin.Show();
+        }
+        order = [];
     }
 
     public void Gather(PixelPoint point)
     {
+        RecoverClicks();
         var monitors = NativeDesktop.EnumerateMonitors();
         var work = (monitors.FirstOrDefault(monitor => monitor.Bounds.Contains(point)) is { Handle: not 0 } match
             ? match : monitors[0]).WorkArea;
@@ -106,6 +157,7 @@ internal sealed class PinWindows
 
     public void CloseAll()
     {
+        Remember = false;
         foreach (Window window in open.ToArray())
             window.Close();
     }

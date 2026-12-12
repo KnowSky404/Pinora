@@ -105,3 +105,9 @@ F5 重新冻结桌面。Ctrl+F6 主动保留整个桌面（含其他屏幕），
 托盘 **Pin clipboard image, file or text** 读取图片、单个文件或 Unicode 文本。文件先询问打开本地图片、贴路径或取消。纯文本路径不自动读取。文字最多 4096 个 UTF-16 单元，去除首尾空白后最多 128 行，排版高度上限 1536。右键 Copy source text 保留原始空白。#RGB、#RRGGBB、rgb(r,g,b) 可生成 160×100 色卡，Edit color 修改，右键复制六种颜色格式。修改色卡后复制的是新色值。
 
 不支持网络文件、目录联接和符号链接。ICO 选择优先高位深、其次大面积的一帧，TIFF 只取首页。TGA 依靠签名或文件扩展名，支持索引色、灰度、真彩和 RLE。
+
+## 贴图窗口控制
+
+右键 Crop, thumbnail or exact size 可拖选或输入像素区域。Crop to new pin 将显示帧的选中像素复制到新窗，原图不变。Thumbnail 在当前静态贴图中缩略显示选区，Restore full pin 或变换会恢复完整图。GIF 先裁一帧到新贴图。Set width / height 等比例缩放到指定物理像素，范围为 1%–1600%。M 切换局部取色，F2 复制，F3 换格式。
+
+Snap to edges 切换贴图和工作区吸附，按住 Shift 暂停。Click through 启用鼠标穿透，从托盘 Pins → Restore mouse interaction 恢复，取回全部也会恢复交互。Keep last closed pin until exit 默认关闭。开启后关闭窗口会暂存最后一张完整源图，包括 GIF 原文件、原文或色卡。Reopen last closed source 在光标处重开原始内容，不恢复变换、缩略区域或分组。取消勾选或退出清空。

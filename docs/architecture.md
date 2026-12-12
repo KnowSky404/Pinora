@@ -38,3 +38,7 @@ Pinora.Platform.Windows ──> Pinora.Core
 ## 文件、文字和色卡贴图
 
 先检查文件类型和目录属性。剪贴板优先读取编码图像、DIBV5、DIB，再处理 CF_HDROP 和 Unicode，不反序列化对象。TGA 在 Core 校验边界和像素预算后解码为顶行优先 BGRA。ICO 隔离选中条目，TIFF 断开下一页目录，DIB 构造 BMP 文件头，交给系统 WIC。纯文本保留原字符串，WPF 在有限布局内渲染。
+
+## 贴图窗口控制
+
+拖动时根据 Win32 WM_MOVING 的物理外框对齐工作区及相邻窗口，吸附范围按当前屏幕 8 DIP 计算。WS_EX_LAYERED 配合 WS_EX_TRANSPARENT 让鼠标穿透，托盘可撤销。按 HWND 顺序从后往前恢复。缩略图使用独立裁剪缓冲，仍保留源图，关闭恢复的额外源内容最多一份，沿用单张输入预算。
