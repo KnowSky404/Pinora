@@ -1,0 +1,201 @@
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Pinora.App.Workflows;
+using Pinora.Core;
+
+namespace Pinora.App.Presentation;
+
+internal sealed class PinWindow : Window
+{
+    private readonly Image image = new() { Stretch = Stretch.Uniform, Cursor = Cursors.SizeAll };
+    private readonly ScrollViewer viewport = new();
+    private readonly BitmapSource original;
+    private readonly CancellationTokenSource lifetime = new();
+    private PinAppearance appearance;
+    private bool busy;
+    private double zoom;
+    public int Group { get; private set; } = 1;
+    public long Pixels => (long)original.PixelWidth * original.PixelHeight;
+
+    public PinWindow(BitmapSource bitmap, PinWindows manager)
+    {
+        original = bitmap;
+        image.Source = original;
+        WindowStyle = WindowStyle.ToolWindow;
+        ShowInTaskbar = ShowActivated = false;
+        Topmost = true;
+        Background = SystemColors.WindowBrush;
+        Width = 280;
+        Height = 180;
+        MinWidth = 100;
+        MinHeight = 72;
+        Content = viewport;
+        viewport.Content = image;
+        viewport.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        viewport.VerticalContentAlignment = VerticalAlignment.Stretch;
+        viewport.Focusable = false;
+        SetZoom(0);
+        image.MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ClickCount == 2)
+                SetZoom(zoom == 0 ? 1 : 0);
+            else if (e.ButtonState == MouseButtonState.Pressed)
+                DragMove();
+        };
+        PreviewMouseWheel += (_, e) =>
+        {
+            if (Keyboard.Modifiers == ModifierKeys.Control)
+                Opacity = Math.Clamp(Opacity + Math.Sign(e.Delta) * .1, .2, 1);
+            else
+                SetZoom(Math.Clamp(CurrentScale() * (e.Delta > 0 ? 1.2 : 1 / 1.2), .05, 8));
+            e.Handled = true;
+        };
+        DpiChanged += (_, _) => Dispatcher.InvokeAsync(() => SetZoom(zoom));
+        PreviewKeyDown += HandleKey;
+        Closed += (_, _) =>
+        {
+            lifetime.Cancel();
+            lifetime.Dispose();
+        };
+
+        var menu = new ContextMenu();
+        void Item(string name, Action action)
+        {
+            var item = new MenuItem { Header = name };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        Item("Copy displayed pixels     Ctrl+C", () => Copy(false));
+        Item("Copy original", () => Copy(true));
+        menu.Items.Add(new Separator());
+        Item("Fit window", () => SetZoom(0));
+        Item("Actual pixels     1", () => SetZoom(1));
+        Item("Rotate right     R", () => Change(PinChange.Clockwise));
+        Item("Rotate left     Shift+R", () => Change(PinChange.Counterclockwise));
+        Item("Flip horizontally     H", () => Change(PinChange.Horizontal));
+        Item("Flip vertically     V", () => Change(PinChange.Vertical));
+        Item("Reset orientation", () => Change(PinChange.ResetOrientation));
+        Item("Grayscale     5", () => Change(PinChange.Grayscale));
+        Item("Invert     6", () => Change(PinChange.Invert));
+        Item("Opacity     Ctrl+wheel", () => Opacity = Opacity == 1 ? .5 : 1);
+        Item("Light / dark background", () => Background = Background == Brushes.Black ? Brushes.White : Brushes.Black);
+        menu.Items.Add(new Separator());
+        foreach (int group in new[] { 1, 2, 3 })
+            Item($"Move to group {group}", () => { Group = group; UpdateTitle(); });
+        Item("Show only this group", () => manager.Isolate(Group));
+        Item("Show all groups", manager.ShowAll);
+        Item("Hide pin", Hide);
+        Item("Close pin     Esc", Close);
+        ContextMenu = menu;
+    }
+
+    private void HandleKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+            Close();
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.C)
+            Copy(false);
+        else if (e.Key == Key.R)
+            Change(Keyboard.Modifiers == ModifierKeys.Shift ? PinChange.Counterclockwise : PinChange.Clockwise);
+        else if (e.Key == Key.H)
+            Change(PinChange.Horizontal);
+        else if (e.Key == Key.V)
+            Change(PinChange.Vertical);
+        else if (e.Key == Key.D5)
+            Change(PinChange.Grayscale);
+        else if (e.Key == Key.D6)
+            Change(PinChange.Invert);
+        else if (e.Key == Key.D1)
+            SetZoom(1);
+        else if (e.Key == Key.D0)
+            SetZoom(0);
+        else
+            return;
+        e.Handled = true;
+    }
+
+    private void UpdateTitle() => Title = $"Pinora · {Group} · " + (zoom == 0 ? "Fit" : $"{zoom:P0}") +
+        (appearance.Gray ? " · Gray" : "") + (appearance.Inverted ? " · Invert" : "");
+
+    private double CurrentScale()
+    {
+        if (zoom != 0)
+            return zoom;
+        var source = (BitmapSource)image.Source;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        return Math.Min(viewport.ActualWidth * dpi.DpiScaleX / source.PixelWidth,
+            viewport.ActualHeight * dpi.DpiScaleY / source.PixelHeight);
+    }
+
+    private void SetZoom(double scale)
+    {
+        zoom = scale;
+        var source = (BitmapSource)image.Source;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        viewport.HorizontalScrollBarVisibility = viewport.VerticalScrollBarVisibility =
+            scale == 0 ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        image.Width = scale == 0 ? double.NaN : source.PixelWidth * scale / dpi.DpiScaleX;
+        image.Height = scale == 0 ? double.NaN : source.PixelHeight * scale / dpi.DpiScaleY;
+        UpdateTitle();
+    }
+
+    private void Copy(bool raw) => Run(token => CaptureOutput.Copy(raw ? original : (BitmapSource)image.Source, token));
+
+    private void Change(PinChange change) => Run(async token =>
+    {
+        var next = appearance.Apply(change);
+        var rendered = next == default ? original :
+            await Task.Run(() => Transform(original, next, token), token);
+        token.ThrowIfCancellationRequested();
+        image.Source = rendered;
+        appearance = next;
+        SetZoom(zoom);
+    });
+
+    private async void Run(Func<CancellationToken, Task> action)
+    {
+        if (busy || lifetime.IsCancellationRequested)
+            return;
+        busy = true;
+        Title = "Pinora · Working…";
+        try
+        {
+            await action(lifetime.Token);
+            if (!lifetime.IsCancellationRequested)
+                UpdateTitle();
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception e) when (e is ExternalException or InvalidOperationException or ArgumentException
+            or NotSupportedException or System.IO.IOException)
+        {
+            if (!lifetime.IsCancellationRequested)
+                Title = "Pinora · Operation failed, retry";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    internal static BitmapSource Transform(BitmapSource source, PinAppearance appearance, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        int width = source.PixelWidth, height = source.PixelHeight;
+        var bytes = new byte[CapturedFrame.ByteCount(new(0, 0, width, height))];
+        BitmapSource bgra = source.Format == PixelFormats.Bgra32
+            ? source : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        bgra.CopyPixels(bytes, width * 4, 0);
+        var pixels = appearance.TransformBgra(bytes, width, height, token);
+        var (w, h) = appearance.Size(width, height);
+        var result = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, pixels, w * 4);
+        result.Freeze();
+        return result;
+    }
+}

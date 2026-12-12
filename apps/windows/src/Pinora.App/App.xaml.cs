@@ -82,7 +82,23 @@ public partial class PinoraApplication : Application
 
     private TrayIcon CreateTray(HotkeyWindow hotkey, CapturePreferences values) =>
         new(StartCapture, () => Shutdown(), hotkey.RegistrationError, values.ShortcutDigit,
-            OpenSettings, capture!.Cancel);
+            OpenSettings, capture!.Cancel, () => ManagePins(p => p.HideForCapture()),
+            () => ManagePins(p => p.ShowAll()),
+            () => ManagePins(p => p.Gather(Pinora.Platform.Windows.NativeDesktop.CursorPosition())));
+
+    private void ManagePins(Action<PinWindows> action)
+    {
+        if (capture!.IsBusy || settings != null)
+            return;
+        try
+        {
+            action(pins!);
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            ShowError("Could not update the pins. Try again.", error);
+        }
+    }
 
     private void StartCapture()
     {
