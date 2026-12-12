@@ -1,3 +1,7 @@
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System;
 using System.Windows;
 using System.Windows.Controls;
@@ -8,11 +12,14 @@ namespace Pinora.App.Presentation;
 internal partial class RecentWindow : Window
 {
     private readonly RecentImages recent;
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly RecentArchive archive = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pinora Native", "History"));
     public (RecentImage Item, CaptureAction Action)? Choice { get; private set; }
 
     internal RecentWindow(RecentImages recent)
     {
         this.recent = recent;
+        Closed += (_, _) => lifetime.Cancel();
         InitializeComponent();
         Keep.IsChecked = recent.Enabled;
         Limit.ItemsSource = System.Linq.Enumerable.Range(1, 20);
@@ -36,6 +43,8 @@ internal partial class RecentWindow : Window
         Preview.Source = entry?.Image;
         Empty.Text = entry != null ? "" : recent.Enabled ? "No recent outputs yet." : "History is off.";
         Clear.IsEnabled = recent.Entries.Count > 0;
+        Snapshot.IsEnabled = Clear.IsEnabled;
+        Restore.IsEnabled = Import.IsEnabled = recent.Enabled;
         Remove.IsEnabled = Copy.IsEnabled = Edit.IsEnabled = Save.IsEnabled = Pin.IsEnabled = entry != null;
     }
 
@@ -83,4 +92,54 @@ internal partial class RecentWindow : Window
     private void SaveClick(object sender, RoutedEventArgs e) => Select(CaptureAction.Save);
     private void PinClick(object sender, RoutedEventArgs e) => Select(CaptureAction.Pin);
     private void EditClick(object sender, RoutedEventArgs e) => Select(CaptureAction.Edit);
+
+    private async Task Apply(string prompt, Func<CancellationToken, RecentImage[]?> operation)
+    {
+        if (MessageBox.Show(this, prompt, Title, MessageBoxButton.YesNo, MessageBoxImage.Warning,
+                MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        var token = lifetime.Token;
+        Panel.IsEnabled = false;
+        Status.Text = "Working…";
+        try
+        {
+            var result = await Task.Run(() => operation(token), token);
+            if (token.IsCancellationRequested) return;
+            if (result != null)
+            {
+                List.ItemsSource = null;
+                recent.Restore(result);
+                Refresh();
+            }
+            Status.Text = "Done.";
+        }
+        catch (Exception)
+        {
+            Status.Text = "Could not complete. Check local storage, snapshot or legacy files.";
+        }
+        finally { Panel.IsEnabled = true; }
+    }
+
+    private async void SnapshotClick(object sender, RoutedEventArgs e)
+    {
+        var items = recent.Entries.ToArray();
+        await Apply("Store these images on disk for this Windows account, replacing any previous snapshot?",
+            token => { archive.Save(items, token); return null; });
+    }
+
+    private async void RestoreClick(object sender, RoutedEventArgs e) =>
+        await Apply("Replace this session list with the saved snapshot up to the selected limit?", archive.Load);
+
+    private async void DeleteClick(object sender, RoutedEventArgs e) =>
+        await Apply("Delete the encrypted snapshot on disk? The session list will stay open.",
+            token => { token.ThrowIfCancellationRequested(); archive.Delete(); return null; });
+
+    private async void ImportClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Legacy recent images|index.json" };
+        if (dialog.ShowDialog(this) != true) return;
+        string index = dialog.FileName;
+        int limit = recent.Limit;
+        await Apply("Read indexed PNGs from this folder and replace the session list with the newest that fit? Original files are unchanged.",
+            token => RecentArchive.Legacy(index, limit, token));
+    }
 }

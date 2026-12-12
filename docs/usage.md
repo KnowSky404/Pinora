@@ -133,3 +133,9 @@ AreaBrush 拖出闭合填色区域。Number 可切换数字和 A、B、C 系列�
 托盘 Capture via Windows Graphics Capture 使用系统图形捕获，可能出现系统边框，保留权限与受保护内容限制。每屏等待帧和读回合计最多 3 秒，失败请重新选用原 Capture region。无 GPU 设备时不保证可用。默认托盘截图、热键与滚动后续采样仍为 Win32。
 
 开始首次滚动前可设置 Fixed top 和 Fixed bottom，单位为物理像素。两段取自起始帧，拼接时各保留一次，中间至少留 32 行。Allow small changes 可容忍重叠区域内少量动态像素，开启后也可能误判。重复内容、滚动条和大幅动画仍需避开，每段后请检查接缝。
+
+## 本机加密历史快照
+
+Recent images 中启用会话列表后，用 Save encrypted snapshot 确认覆盖磁盘快照。重启后重新勾选，再用 Restore snapshot 替换会话列表。导入与恢复均按当前上限截取，修改或清空列表不会改动快照。要持久缩容请再次保存，要单独清除磁盘副本请用 Delete snapshot。卸载前也可主动删除。仅当前 Windows 账户可解密，同账户软件仍可能读取。
+
+Import legacy 由你选择本机旧库的 `index.json`，按序号从新到旧只读导入能放下的记录。跳过隔离项与超过剩余像素预算的项，单文件最多 32 MiB。损坏时保留当前列表。需要迁移更早的图片可单独打开旧 PNG，不写回旧目录。

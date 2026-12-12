@@ -14,7 +14,7 @@ internal sealed record ImportedImage(BitmapSource Image, Animation? Animation = 
 
 internal static class ImageImport
 {
-    internal static byte[] ReadFile(string path)
+    internal static byte[] ReadFile(string path, int maxBytes = GifPlan.MaxBytes)
     {
         if (!Path.IsPathFullyQualified(path) || !char.IsAsciiLetter(path[0]) || path[1] != ':' ||
             path.AsSpan(2).Contains(':') || new DriveInfo(path[..3]).DriveType == DriveType.Network)
@@ -26,7 +26,7 @@ internal static class ImageImport
         if ((info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
             throw new InvalidDataException();
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (file.Length is <= 0 or > GifPlan.MaxBytes)
+        if (file.Length <= 0 || file.Length > maxBytes)
             throw new InvalidDataException("Invalid file length.");
         var data = new byte[(int)file.Length];
         file.ReadExactly(data);
