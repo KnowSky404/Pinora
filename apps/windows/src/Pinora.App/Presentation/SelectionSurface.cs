@@ -9,7 +9,7 @@ internal sealed class SelectionSurface : FrameworkElement
 {
     private static readonly Brush Shade = CreateShade();
     private static readonly Pen Outline = CreateOutline();
-    private readonly BitmapSource image;
+    private BitmapSource image;
     private readonly PixelRect display;
     private PixelRect selection;
 
@@ -19,6 +19,12 @@ internal sealed class SelectionSurface : FrameworkElement
         this.display = display;
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
         SnapsToDevicePixels = true;
+    }
+
+    public void Replace(BitmapSource value)
+    {
+        image = value;
+        InvalidateVisual();
     }
 
     public void Update(PixelRect region)

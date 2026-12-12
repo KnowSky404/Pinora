@@ -23,16 +23,35 @@ internal sealed class OverlayWindow : Window
         VerticalAlignment = VerticalAlignment.Center, Foreground = SystemColors.WindowTextBrush };
     private PixelRect region;
     private readonly WrapPanel buttons = new() { Cursor = Cursors.Arrow };
-    private readonly RegionFields fields = new();
+    private readonly RegionFields fields;
+    private readonly TextBlock note = new() { Background = SystemColors.WindowBrush,
+        Foreground = SystemColors.WindowTextBrush, Padding = new Thickness(6),
+        VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center,
+        IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    public void Note(string text)
+    {
+        note.Text = text;
+        note.Visibility = text == "" ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    public void Replace(BitmapSource image) => surface.Replace(image);
+    public void StyleLoupe(Key key)
+    {
+        if (!loupe.IsValueCreated)
+            probes.Children.Add(loupe.Value);
+        loupe.Value.StyleKey(key);
+    }
+
     private readonly Lazy<PixelLoupe> loupe = new();
     private readonly Canvas probes = new() { IsHitTestVisible = false };
     public event Action<Key>? ToolRequested;
     public event Func<PixelRect, bool>? Resized;
     public bool EditingSize => fields.Visibility == Visibility.Visible;
 
-    public OverlayWindow(PixelRect display, BitmapSource image)
+    public OverlayWindow(PixelRect display, BitmapSource image, SelectionMemory? memory = null)
     {
         Display = display;
+        fields = new RegionFields(memory ?? new(), display);
         Title = "Pinora capture";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -112,7 +131,7 @@ internal sealed class OverlayWindow : Window
             Child = new StackPanel { Children = { buttons, fields } }
         };
         actions.Children.Add(toolbar);
-        Content = new Grid { Children = { surface, actions, probes } };
+        Content = new Grid { Children = { surface, note, actions, probes } };
     }
 
     public PixelRect Display { get; }
@@ -229,7 +248,15 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
-        if (e.Key is Key.M or Key.F2 or Key.F3 or Key.OemComma or Key.OemPeriod)
+        if (e.Key == Key.System && e.SystemKey == Key.F10)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat)
+                ToolRequested?.Invoke(Key.F10);
+            return;
+        }
+        if (e.Key is Key.M or Key.F2 or Key.F3 or Key.OemComma or Key.OemPeriod or Key.W or Key.U
+            or Key.F5 or Key.F6 or Key.F7 or Key.F8 or Key.F9 or Key.F10 or Key.F11 or Key.Add or Key.Subtract)
         {
             e.Handled = true;
             if (!e.IsRepeat)
