@@ -8,6 +8,7 @@ using Xunit;
 
 namespace Pinora.Windows.Tests;
 
+[Collection("Interactive desktop")]
 public sealed class DesktopCaptureTests
 {
     [Fact]

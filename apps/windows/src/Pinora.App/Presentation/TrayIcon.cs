@@ -9,30 +9,32 @@ namespace Pinora.App.Presentation;
 internal sealed class TrayIcon : IDisposable
 {
     private readonly Icon icon;
-    private readonly Forms.ContextMenuStrip menu = new();
+    internal Forms.ContextMenuStrip Menu { get; } = new();
     private readonly Forms.NotifyIcon notification = new();
 
     public TrayIcon(Action capture, Action exit, int hotkeyError)
     {
-        using var stream = Application.GetResourceStream(new Uri("pack://application:,,,/pinora.ico")).Stream;
+        Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+        var resource = new Uri("pack://application:,,,/Pinora;component/pinora.ico");
+        using var stream = Application.GetResourceStream(resource).Stream;
         using Icon embedded = new(stream);
         icon = (Icon)embedded.Clone();
 
         try
         {
-            menu.Items.Add(hotkeyError == 0 ? "Capture region (Ctrl+Shift+9)" : "Capture region",
+            Menu.Items.Add(hotkeyError == 0 ? "Capture region (Ctrl+Shift+9)" : "Capture region",
                 null, (_, _) =>
                 {
-                    menu.Close();
-                    Application.Current.Dispatcher.InvokeAsync(capture, DispatcherPriority.Background);
+                    Menu.Close();
+                    dispatcher.InvokeAsync(capture, DispatcherPriority.Background);
                 });
             if (hotkeyError != 0)
-                menu.Items.Add("Ctrl+Shift+9 unavailable").Enabled = false;
+                Menu.Items.Add("Ctrl+Shift+9 unavailable").Enabled = false;
 
-            menu.Items.Add(new Forms.ToolStripSeparator());
-            menu.Items.Add("Exit Pinora", null, (_, _) => exit());
+            Menu.Items.Add(new Forms.ToolStripSeparator());
+            Menu.Items.Add("Exit Pinora", null, (_, _) => exit());
             notification.Icon = icon;
-            notification.ContextMenuStrip = menu;
+            notification.ContextMenuStrip = Menu;
             notification.Text = "Pinora Native";
             notification.DoubleClick += (_, _) => capture();
             notification.Visible = true;
@@ -51,7 +53,7 @@ internal sealed class TrayIcon : IDisposable
     {
         notification.Visible = false;
         notification.Dispose();
-        menu.Dispose();
+        Menu.Dispose();
         icon.Dispose();
     }
 }

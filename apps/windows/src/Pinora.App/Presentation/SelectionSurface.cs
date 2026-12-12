@@ -41,10 +41,7 @@ internal sealed class SelectionSurface : FrameworkElement
             return;
         }
 
-        DpiScale dpi = VisualTreeHelper.GetDpi(this);
-        Rect opening = new((selection.X - display.X) / dpi.DpiScaleX,
-            (selection.Y - display.Y) / dpi.DpiScaleY,
-            selection.Width / dpi.DpiScaleX, selection.Height / dpi.DpiScaleY);
+        Rect opening = DisplayProjection.ToLocalDips(display, selection, VisualTreeHelper.GetDpi(this));
         drawing.DrawGeometry(Shade, null,
             new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(full), new RectangleGeometry(opening)));
         drawing.DrawRectangle(null, Outline, opening);
