@@ -53,10 +53,13 @@ public static class NativeDesktop
             throw new Win32Exception();
     }
 
-    public static int RegisterCaptureHotkey(nint window, int id, int digit = 9)
+    public static int RegisterCaptureHotkey(nint window, int id, int virtualKey, CaptureShortcut shortcut)
     {
-        const uint controlShiftNoRepeat = 0x0002 | 0x0004 | 0x4000;
-        return RegisterHotKey(window, id, controlShiftNoRepeat, (uint)('0' + digit)) ? 0 : Marshal.GetLastPInvokeError();
+        uint modifiers = 0x4000; // MOD_NOREPEAT
+        if (shortcut.Control) modifiers |= 0x0002;
+        if (shortcut.Alt) modifiers |= 0x0001;
+        if (shortcut.Shift) modifiers |= 0x0004;
+        return RegisterHotKey(window, id, modifiers, (uint)virtualKey) ? 0 : Marshal.GetLastPInvokeError();
     }
 
     public static void ReleaseHotkey(nint window, int id) => UnregisterHotKey(window, id);

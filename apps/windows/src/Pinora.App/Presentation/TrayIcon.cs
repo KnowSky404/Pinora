@@ -12,7 +12,7 @@ internal sealed class TrayIcon : IDisposable
     internal Forms.ContextMenuStrip Menu { get; } = new();
     private readonly Forms.NotifyIcon notification = new();
 
-    public TrayIcon(Action capture, Action exit, int hotkeyError, int? digit = 9, Action? settings = null, Action? cancel = null,
+    public TrayIcon(Action capture, Action exit, int hotkeyError, string? shortcut = "Ctrl+Shift+9", Action? settings = null, Action? cancel = null,
         Action? hidePins = null, Action? showPins = null, Action? gather = null, Action? board = null,
         Action<bool>? import = null, Action? recent = null, Action? translate = null)
     {
@@ -24,14 +24,14 @@ internal sealed class TrayIcon : IDisposable
 
         try
         {
-            Menu.Items.Add(hotkeyError == 0 && digit.HasValue ? $"Capture region (Ctrl+Shift+{digit})" : "Capture region",
+            Menu.Items.Add(hotkeyError == 0 && shortcut != null ? $"Capture region ({shortcut})" : "Capture region",
                 null, (_, _) =>
                 {
                     Menu.Close();
                     dispatcher.InvokeAsync(capture, DispatcherPriority.Background);
                 });
             if (hotkeyError != 0)
-                Menu.Items.Add($"Ctrl+Shift+{digit} unavailable").Enabled = false;
+                Menu.Items.Add($"{shortcut} unavailable").Enabled = false;
 
             if (cancel != null)
                 Menu.Items.Add("Cancel capture", null, (_, _) => cancel());

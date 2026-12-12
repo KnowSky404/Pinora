@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Input;
 using Microsoft.Win32;
 using Pinora.Core;
 
@@ -11,12 +12,16 @@ namespace Pinora.App.Presentation;
 public partial class PreferencesWindow : Window
 {
     private readonly Action<CapturePreferences> save;
+    private bool recording;
 
     internal PreferencesWindow(CapturePreferences current, Action<CapturePreferences> save)
     {
         this.save = save;
         InitializeComponent();
-        Shortcut.ItemsSource = Enumerable.Range(0, 10).Select(n => $"Ctrl+Shift+{n}").Append("Disabled");
+        foreach (var digit in Enumerable.Range(0, 10))
+            Shortcut.Items.Add(CaptureShortcut.Digit(digit));
+        Shortcut.Items.Add("Disabled");
+        Deactivated += StopRecording;
         Format.ItemsSource = new[] { "PNG", "JPEG" };
         Delay.Text = current.DelaySeconds.ToString();
         Populate(current);
@@ -24,11 +29,78 @@ public partial class PreferencesWindow : Window
 
     private void Populate(CapturePreferences settings)
     {
-        Shortcut.SelectedIndex = settings.ShortcutDigit ?? 10;
+        SelectShortcut(settings.Shortcut);
         Format.SelectedIndex = settings.Format == "png" ? 0 : 1;
         Quality.Text = settings.JpegQuality.ToString();
         NamePattern.Text = settings.OutputNameTemplate ?? "";
         PreviewName();
+    }
+
+    private void SelectShortcut(CaptureShortcut? value)
+    {
+        if (value == null)
+            Shortcut.SelectedIndex = 10;
+        else
+        {
+            if (!Shortcut.Items.Contains(value))
+                Shortcut.Items.Add(value);
+            Shortcut.SelectedItem = value;
+        }
+    }
+
+    private void StartRecording(object sender, RoutedEventArgs e)
+    {
+        Record.Focus();
+        recording = true;
+        Status.Text = "Press Ctrl or Alt with a letter or digit, or F1–F24 except F12. Shift is optional. Esc cancels.";
+    }
+
+    private void StopRecording(object? sender, EventArgs e)
+    {
+        if (recording)
+            Status.Text = "";
+        recording = false;
+    }
+
+    private void RecordKey(object sender, KeyEventArgs e)
+    {
+        if (!recording)
+            return;
+        e.Handled = true;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (e.IsRepeat || key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt)
+            return;
+        if (key == Key.Escape)
+        {
+            StopRecording(sender, e);
+            return;
+        }
+        try
+        {
+            SelectShortcut(FromKey(key, Keyboard.Modifiers));
+            StopRecording(sender, e);
+            Status.Text = "Shortcut recorded. Save to apply.";
+        }
+        catch (InvalidDataException)
+        {
+            Status.Text = "Unsupported shortcut. Try Ctrl+Alt+S or press Esc to cancel.";
+        }
+    }
+
+    internal static CaptureShortcut FromKey(Key key, ModifierKeys modifiers)
+    {
+        if (modifiers.HasFlag(ModifierKeys.Windows))
+            throw new InvalidDataException("Windows combinations are reserved.");
+        string code = key switch
+        {
+            >= Key.A and <= Key.Z => $"Key{key}",
+            >= Key.D0 and <= Key.D9 => $"Digit{key - Key.D0}",
+            >= Key.F1 and <= Key.F24 => key.ToString(),
+            _ => throw new InvalidDataException("Unsupported key.")
+        };
+        return CaptureShortcut.Parse((modifiers.HasFlag(ModifierKeys.Control) ? "Ctrl+" : "")
+            + (modifiers.HasFlag(ModifierKeys.Alt) ? "Alt+" : "")
+            + (modifiers.HasFlag(ModifierKeys.Shift) ? "Shift+" : "") + code);
     }
 
     private void PreviewName(object? sender = null, System.Windows.Controls.TextChangedEventArgs? e = null)
@@ -59,7 +131,7 @@ public partial class PreferencesWindow : Window
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
-            Status.Text = "Cannot import. Check permissions, version 1, Ctrl+Shift+digit and PNG/JPEG format.";
+            Status.Text = "Cannot import. Check permissions, version 1, supported shortcut and PNG/JPEG format.";
         }
     }
 
@@ -86,8 +158,9 @@ public partial class PreferencesWindow : Window
                     return;
                 }
             }
-            save(new CapturePreferences(Shortcut.SelectedIndex == 10 ? null : Shortcut.SelectedIndex,
-                Format.SelectedIndex == 0 ? "png" : "jpeg", quality, delay, OutputNameTemplate: pattern));
+            save(new CapturePreferences(null,
+                Format.SelectedIndex == 0 ? "png" : "jpeg", quality, delay, OutputNameTemplate: pattern)
+                .WithShortcut(Shortcut.SelectedItem as CaptureShortcut));
             DialogResult = true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)

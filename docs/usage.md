@@ -24,7 +24,7 @@ OCR 使用 Windows 用户语言，需已安装相应的 OCR 组件。识别结�
 
 ## 设置与数据
 
-托盘 **Settings…** 支持 Ctrl+Shift+数字、禁用热键、0–30 秒延时、PNG／JPEG 默认格式和 JPEG 质量。选择 **Import from Tauri settings.json…** 显式读取旧设置，核对后按 Save。仅导入兼容的快捷键、默认格式、JPEG 质量和快存命名模板。详细边界见[迁移记录](migration/windows-local.md)。
+托盘 **Settings…** 支持 Ctrl+Shift+数字预设、自定义截图热键、禁用热键、0–30 秒延时、PNG／JPEG 默认格式和 JPEG 质量。选择 **Import from Tauri settings.json…** 显式读取旧设置，核对后按 Save。仅导入兼容的快捷键、默认格式、JPEG 质量和快存命名模板。详细边界见[迁移记录](migration/windows-local.md)。
 
 从托盘选择 **Exit Pinora** 退出。反馈问题时使用合成测试图，附版本、系统 build、显示器布局和缩放，移除个人内容。
 
@@ -87,3 +87,9 @@ Settings 中模板留空时默认 `Pinora_$yyyyMMddhhmmss$`。例如 `文稿_$yy
 只有点 **Send text locally** 才会把文本与翻译指令发送到 `http://127.0.0.1:端口/v1/chat/completions`，不会发送图像。仅使用自己信任的服务，其他进程可能占用端口，服务也可能保存或转发内容。Pinora 不安装模型，不读取旧版翻译配置，不保存原文和译文。成功后的模型、端口与目标语言仅保留到退出。
 
 输入最多 32 KiB（UTF-8），模型名最多 192 字节。连接上限 8 秒，总计 50 秒。取消请求或关闭窗口会停止等待，无法收回已发送的数据。编辑输入或改选目标会清空旧结果。需要复制时点 **Copy translation**。
+
+## 录制截图快捷键
+
+在托盘 **Settings…** 点 **Record…**，按 Ctrl 或 Alt 与 A–Z 或主键盘数字 0–9，也可用 Ctrl+Alt，并可加 Shift。F1–F24 可单独使用或配合上述修饰键，Windows 保留的 F12 除外。Esc、移开焦点或切换窗口取消录制。录制仅在按钮取得焦点时工作。已被当前实例或系统截获的键可能无法送达，原组合可直接从列表选择。选择 **Disabled** 可禁用。
+
+按 **Save** 才会尝试注册和写入。冲突时会保留之前的设置。若启动时已有其他程序占用热键，可从托盘截图或重新设置。全局热键会优先于其他应用的同名操作，避免选择常用组合。字母按 Windows 虚拟键处理，非美式布局和 AltGr 需另验。旧版设置中的 Super、标点、导航键等暂不支持，导入失败不会改写原文件。

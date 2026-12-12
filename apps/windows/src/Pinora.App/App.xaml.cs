@@ -54,7 +54,7 @@ public partial class PinoraApplication : Application
                 }
             }
             capture.Preferences = preferences;
-            messages = new HotkeyWindow(StartCapture, capture.LayoutChanged, preferences.ShortcutDigit);
+            messages = new HotkeyWindow(StartCapture, capture.LayoutChanged, preferences.Shortcut);
             tray = CreateTray(messages, preferences);
             if (invalid)
                 tray.ShowMessage("Capture settings unavailable. Using defaults for this session.", Forms.ToolTipIcon.Warning);
@@ -75,7 +75,7 @@ public partial class PinoraApplication : Application
         }
         else if (messages.RegistrationError != 0)
         {
-            tray.ShowMessage($"Ctrl+Shift+{preferences.ShortcutDigit} is unavailable. You can still capture from the tray.",
+            tray.ShowMessage($"{preferences.Shortcut} is unavailable. You can still capture from the tray.",
                 Forms.ToolTipIcon.Warning);
         }
 
@@ -83,7 +83,7 @@ public partial class PinoraApplication : Application
     }
 
     private TrayIcon CreateTray(HotkeyWindow hotkey, CapturePreferences values) =>
-        new(StartCapture, () => Shutdown(), hotkey.RegistrationError, values.ShortcutDigit,
+        new(StartCapture, () => Shutdown(), hotkey.RegistrationError, values.Shortcut?.ToString(),
             OpenSettings, () => { capture?.Cancel(); importer?.Cancel(); }, () => ManagePins(p => p.HideForCapture()),
             () => ManagePins(p => p.ShowAll()),
             () => ManagePins(p => p.Gather(Pinora.Platform.Windows.NativeDesktop.CursorPosition())),
@@ -149,9 +149,9 @@ public partial class PinoraApplication : Application
         // Reserve the new combination before replacing the old binding or settings file.
         if (File.Exists(SettingsPath))
             CapturePreferences.Read(SettingsPath);
-        if (values.ShortcutDigit != preferences.ShortcutDigit || messages!.RegistrationError != 0)
+        if (values.Shortcut != preferences.Shortcut || messages!.RegistrationError != 0)
         {
-            var next = new HotkeyWindow(StartCapture, capture!.LayoutChanged, values.ShortcutDigit);
+            var next = new HotkeyWindow(StartCapture, capture!.LayoutChanged, values.Shortcut);
             TrayIcon? nextTray = null;
             try
             {

@@ -6,7 +6,7 @@ Owner 已接受 [#105](https://github.com/KnowSky404/Pinora/pull/105) 作为 M1�
 
 - `RegionDrag` 按物理像素计算重选、移动和边角调整。跨屏投影沿用每屏 DPI。失去鼠标捕获时还原本次拖动前的选区。已完成裁剪后，显示变化不丢弃正在编辑的图像。
 - `AnnotationLayer` 在原始物理分辨率持有冻结的 WPF 绘制命令，编辑预览和合成共享绘制路径。导出使用独立 STA 线程，编辑器缩放不参与输出。实色遮盖直接绘制黑色矩形。保存、贴图、文字识别和剪贴板消费同一合成结果。剪贴板同时提供位图和 PNG。文件按扩展名编码，同目录临时文件写完后替换，错误时清理。JPEG 有损。
-- `CapturePreferences` 将 v1 JSON 写到 `%LOCALAPPDATA%\Pinora Native\capture.json`。与 Tauri 的 `com.knowsky404.pinora` 以及 `uk.knowsky.pinora` 分离。用户显式选择旧 `settings.json` 时，仅读取 v1 的 `shortcutEnabled`、`shortcut`（启用时限定 `CommandOrControl+Shift+Digit0…9`）、`defaultFormat`（png/jpeg）、`jpegQuality`（1–100，缺省 90）及可选的 `outputNameTemplate`。导入后先预览，选择 Save 才写入。延时来自 Native。远程服务、密钥、路径、历史和启动项均留在旧版。
+- `CapturePreferences` 将 v1 JSON 写到 `%LOCALAPPDATA%\Pinora Native\capture.json`。与 Tauri 的 `com.knowsky404.pinora` 以及 `uk.knowsky.pinora` 分离。用户显式选择旧 `settings.json` 时，仅读取 v1 的 `shortcutEnabled`、`shortcut`（启用时支持 Ctrl 或 Alt 与字母、数字组合，以及 F1–F24 中除 F12 外的功能键组合，详见[用法](../usage.md)）、`defaultFormat`（png/jpeg）、`jpegQuality`（1–100，缺省 90）及可选的 `outputNameTemplate`。导入后先预览，选择 Save 才写入。延时来自 Native。远程服务、密钥、路径、历史和启动项均留在旧版。
 - 配置超过 64 KiB、版本不兼容或格式不支持时拒绝导入。原生配置不可读时启动使用临时默认值，损坏文件会阻止覆盖。退出应用，备份并移开该文件后可重建。保存快捷键时先预注册新组合，冲突或写入失败时释放新注册，保留旧绑定。正常卸载后保留 Native 设置。回退时退出 Native，按[旧版恢复流程](legacy.md)启动原版本并核对原数据。
 - `LocalOcr` 使用 Windows.Media.Ocr 用户语言识别器和本机软件位图，无远程请求。结果按行显示。关闭结果窗取消请求，15 秒超时，迟到结果丢弃。真实识别依赖语言组件和系统最大图像尺寸。
 
