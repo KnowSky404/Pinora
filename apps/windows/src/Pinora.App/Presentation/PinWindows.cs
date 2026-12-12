@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using Pinora.Core;
+using Pinora.App.Workflows;
 using Pinora.Platform.Windows;
 
 namespace Pinora.App.Presentation;
@@ -14,6 +15,8 @@ internal sealed class PinWindows
     private const int MaxPins = 12;
     private const long MaxPinPixels = 24_000_000;
     private readonly List<PinWindow> open = [];
+
+    public long Available => open.Count >= MaxPins ? 0 : MaxPinPixels - open.Sum(pin => pin.Pixels);
 
     public Window[] HideForCapture()
     {
@@ -34,10 +37,11 @@ internal sealed class PinWindows
                 window.Show();
     }
 
-    public void Add(BitmapSource bitmap, PixelPoint endpoint)
+    public void Add(BitmapSource bitmap, PixelPoint endpoint, Animation? animation = null)
     {
-        long pixels = (long)bitmap.PixelWidth * bitmap.PixelHeight;
-        if (open.Count >= MaxPins || open.Sum(pin => pin.Pixels) + pixels > MaxPinPixels)
+        long pixels = (long)bitmap.PixelWidth * bitmap.PixelHeight * (animation?.Frames.Length ?? 1)
+            + ((animation?.Original.Length ?? 0) + 3) / 4;
+        if (pixels > Available)
             throw new InvalidOperationException("Pin limit reached. Close an existing pin or select a smaller region.");
 
         MonitorInfo[] monitors = NativeDesktop.EnumerateMonitors();
@@ -46,7 +50,7 @@ internal sealed class PinWindows
         double scale = Math.Min(1, Math.Min(work.Width * 0.7 / bitmap.PixelWidth, work.Height * 0.7 / bitmap.PixelHeight));
         int width = Math.Min(work.Width, Math.Max(180, (int)(bitmap.PixelWidth * scale) + 16));
         int height = Math.Min(work.Height, Math.Max(96, (int)(bitmap.PixelHeight * scale) + 48));
-        var window = new PinWindow(bitmap, this) { Opacity = 0 };
+        var window = new PinWindow(bitmap, this, animation, pixels) { Opacity = 0 };
         window.Closed += (_, _) => open.Remove(window);
 
         try

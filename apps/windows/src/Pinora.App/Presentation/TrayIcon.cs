@@ -13,7 +13,8 @@ internal sealed class TrayIcon : IDisposable
     private readonly Forms.NotifyIcon notification = new();
 
     public TrayIcon(Action capture, Action exit, int hotkeyError, int? digit = 9, Action? settings = null, Action? cancel = null,
-        Action? hidePins = null, Action? showPins = null, Action? gather = null, Action? board = null)
+        Action? hidePins = null, Action? showPins = null, Action? gather = null, Action? board = null,
+        Action<bool>? import = null)
     {
         Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
         var resource = new Uri("pack://application:,,,/Pinora;component/pinora.ico");
@@ -36,6 +37,11 @@ internal sealed class TrayIcon : IDisposable
                 Menu.Items.Add("Cancel capture", null, (_, _) => cancel());
             if (board != null)
                 Menu.Items.Add("New whiteboard…", null, (_, _) => dispatcher.InvokeAsync(board, DispatcherPriority.Background));
+            if (import != null)
+            {
+                Menu.Items.Add("Pin image file…", null, (_, _) => dispatcher.InvokeAsync(() => import(false)));
+                Menu.Items.Add("Pin clipboard PNG / GIF", null, (_, _) => dispatcher.InvokeAsync(() => import(true)));
+            }
             if (hidePins != null && showPins != null && gather != null)
             {
                 var pins = new Forms.ToolStripMenuItem("Pins");
