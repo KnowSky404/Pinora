@@ -22,11 +22,18 @@ internal sealed class PinWindow : Window
     private bool busy;
     private double zoom;
     public int Group { get; private set; } = 1;
-    public long Pixels => (long)original.PixelWidth * original.PixelHeight;
+    private readonly PinPlayback? playback;
+    public long Pixels { get; }
 
-    public PinWindow(BitmapSource bitmap, PinWindows manager)
+    public PinWindow(BitmapSource bitmap, PinWindows manager, Animation? animation, long pixels)
     {
+        Pixels = pixels;
         original = bitmap;
+        if (animation != null)
+        {
+            playback = new PinPlayback(animation, image);
+            playback.Attach(this);
+        }
         image.Source = original;
         WindowStyle = WindowStyle.ToolWindow;
         ShowInTaskbar = ShowActivated = false;
@@ -73,17 +80,29 @@ internal sealed class PinWindow : Window
             menu.Items.Add(item);
         }
         Item("Copy displayed pixels     Ctrl+C", () => Copy(false));
-        Item("Copy original", () => Copy(true));
+        if (animation != null)
+        {
+            Item("Copy original GIF (includes metadata)", () => Run(token => CaptureOutput.CopyGif(original, animation.Original, token)));
+            Item("Play / pause     Space", playback!.Toggle);
+            Item("Half speed", () => playback.Speed(.5));
+            Item("Normal speed", () => playback.Speed(1));
+            Item("Double speed", () => playback.Speed(2));
+        }
+        else
+            Item("Copy original", () => Copy(true));
         menu.Items.Add(new Separator());
         Item("Fit window", () => SetZoom(0));
         Item("Actual pixels     1", () => SetZoom(1));
-        Item("Rotate right     R", () => Change(PinChange.Clockwise));
-        Item("Rotate left     Shift+R", () => Change(PinChange.Counterclockwise));
-        Item("Flip horizontally     H", () => Change(PinChange.Horizontal));
-        Item("Flip vertically     V", () => Change(PinChange.Vertical));
-        Item("Reset orientation", () => Change(PinChange.ResetOrientation));
-        Item("Grayscale     5", () => Change(PinChange.Grayscale));
-        Item("Invert     6", () => Change(PinChange.Invert));
+        if (animation == null)
+        {
+            Item("Rotate right     R", () => Change(PinChange.Clockwise));
+            Item("Rotate left     Shift+R", () => Change(PinChange.Counterclockwise));
+            Item("Flip horizontally     H", () => Change(PinChange.Horizontal));
+            Item("Flip vertically     V", () => Change(PinChange.Vertical));
+            Item("Reset orientation", () => Change(PinChange.ResetOrientation));
+            Item("Grayscale     5", () => Change(PinChange.Grayscale));
+            Item("Invert     6", () => Change(PinChange.Invert));
+        }
         Item("Opacity     Ctrl+wheel", () => Opacity = Opacity == 1 ? .5 : 1);
         Item("Light / dark background", () => Background = Background == Brushes.Black ? Brushes.White : Brushes.Black);
         menu.Items.Add(new Separator());
@@ -102,6 +121,11 @@ internal sealed class PinWindow : Window
             Close();
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.C)
             Copy(false);
+        else if (e.Key == Key.Space && playback != null)
+        {
+            if (!e.IsRepeat)
+                playback.Toggle();
+        }
         else if (e.Key == Key.R)
             Change(Keyboard.Modifiers == ModifierKeys.Shift ? PinChange.Counterclockwise : PinChange.Clockwise);
         else if (e.Key == Key.H)
@@ -148,7 +172,13 @@ internal sealed class PinWindow : Window
 
     private void Copy(bool raw) => Run(token => CaptureOutput.Copy(raw ? original : (BitmapSource)image.Source, token));
 
-    private void Change(PinChange change) => Run(async token =>
+    private void Change(PinChange change)
+    {
+        if (playback == null)
+            Run(token => Render(change, token));
+    }
+
+    private async Task Render(PinChange change, CancellationToken token)
     {
         var next = appearance.Apply(change);
         var rendered = next == default ? original :
@@ -157,7 +187,7 @@ internal sealed class PinWindow : Window
         image.Source = rendered;
         appearance = next;
         SetZoom(zoom);
-    });
+    }
 
     private async void Run(Func<CancellationToken, Task> action)
     {

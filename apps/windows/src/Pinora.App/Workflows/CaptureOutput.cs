@@ -14,8 +14,20 @@ public static class CaptureOutput
     public static async Task Copy(BitmapSource bitmap, CancellationToken token = default)
     {
         using MemoryStream pngStream = await Task.Run(() => EncodeClipboardPng(bitmap), token);
-        var data = PrepareClipboard(bitmap, pngStream);
+        await WriteClipboard(PrepareClipboard(bitmap, pngStream), token);
+    }
 
+    internal static async Task CopyGif(BitmapSource first, byte[] original, CancellationToken token)
+    {
+        using var stream = new MemoryStream(original, writable: false);
+        var data = new DataObject();
+        data.SetImage(first);
+        data.SetData("image/gif", stream, false);
+        await WriteClipboard(data, token);
+    }
+
+    private static async Task WriteClipboard(DataObject data, CancellationToken token)
+    {
         const int clipboardUnavailable = unchecked((int)0x800401D0);
         for (int attempt = 0; ; attempt++)
         {

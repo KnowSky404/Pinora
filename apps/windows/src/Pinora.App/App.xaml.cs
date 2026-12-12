@@ -23,6 +23,7 @@ public partial class PinoraApplication : Application
     private HotkeyWindow? messages;
     private PinWindows? pins;
     private CaptureController? capture;
+    private ImportController? importer;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -38,6 +39,7 @@ public partial class PinoraApplication : Application
         try
         {
             pins = new PinWindows();
+            importer = new ImportController(pins, ShowError, message => tray?.ShowMessage(message, Forms.ToolTipIcon.Info));
             capture = new CaptureController(pins, ShowError);
             bool invalid = false;
             if (!smokeTest && File.Exists(SettingsPath))
@@ -82,13 +84,18 @@ public partial class PinoraApplication : Application
 
     private TrayIcon CreateTray(HotkeyWindow hotkey, CapturePreferences values) =>
         new(StartCapture, () => Shutdown(), hotkey.RegistrationError, values.ShortcutDigit,
-            OpenSettings, capture!.Cancel, () => ManagePins(p => p.HideForCapture()),
+            OpenSettings, () => { capture?.Cancel(); importer?.Cancel(); }, () => ManagePins(p => p.HideForCapture()),
             () => ManagePins(p => p.ShowAll()),
             () => ManagePins(p => p.Gather(Pinora.Platform.Windows.NativeDesktop.CursorPosition())),
             () =>
             {
-                if (settings == null)
+                if (settings == null && importer?.IsBusy != true)
                     capture?.StartWhiteboard();
+            },
+            clipboard =>
+            {
+                if (settings == null && capture?.IsBusy == false)
+                    importer?.Start(clipboard);
             });
 
     private void ManagePins(Action<PinWindows> action)
@@ -107,13 +114,13 @@ public partial class PinoraApplication : Application
 
     private void StartCapture()
     {
-        if (settings == null)
+        if (settings == null && importer?.IsBusy != true)
             capture!.Start();
     }
 
     private void OpenSettings()
     {
-        if (settings != null || capture!.IsBusy)
+        if (settings != null || capture!.IsBusy || importer?.IsBusy == true)
             return;
 
         settings = new PreferencesWindow(preferences, ApplySettings);
@@ -163,6 +170,7 @@ public partial class PinoraApplication : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        importer?.Cancel();
         capture?.Stop();
         pins?.CloseAll();
         messages?.Dispose();
