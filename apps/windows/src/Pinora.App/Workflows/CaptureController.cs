@@ -1,0 +1,290 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+using Pinora.App.Presentation;
+using Pinora.Core;
+using Pinora.Platform.Windows;
+
+namespace Pinora.App.Workflows;
+
+internal sealed class CaptureController(PinWindows pins, Action<string, Exception> reportError, Action<string>? notice = null)
+{
+    private CancellationTokenSource? current;
+    private SelectionSession? session;
+    private ScrollCapture? scrolling;
+    private readonly TranslationOptions translation = new();
+    private readonly SelectionMemory memory = new();
+    private readonly RegionHistory history = new();
+    internal RecentImages Recent { get; } = new();
+    private bool stopping;
+    private readonly Stack<Window> dialogs = new();
+    public CapturePreferences Preferences { get; set; } = new();
+    public bool IsBusy => current != null;
+
+    public void Start()
+    {
+        if (scrolling != null)
+            scrolling.Pause();
+        else
+            StartSession();
+    }
+
+    public void StartGraphicsCapture() => StartSession(graphics: true);
+    public void StartWhiteboard() => StartSession(whiteboard: true);
+    public void Translate() => StartSession(translate: true);
+    public void ShowRecent() => StartSession(recent: true);
+
+    private async void StartSession(bool whiteboard = false, bool recent = false, bool translate = false, bool graphics = false)
+    {
+        if (current != null || stopping)
+            return;
+
+        using CancellationTokenSource cancellation = new();
+        current = cancellation;
+        try
+        {
+            if (translate)
+            {
+                ShowDialog(new TranslationWindow(translation, ""));
+                return;
+            }
+            if (recent)
+            {
+                var gallery = new RecentWindow(Recent);
+                ShowDialog(gallery);
+                if (gallery.Choice is not { } choice || cancellation.IsCancellationRequested)
+                    return;
+                var image = choice.Item.Image;
+                var selection = new Selection(new(0, 0, image.PixelWidth, image.PixelHeight),
+                    NativeDesktop.CursorPosition(), choice.Action);
+                await Output(selection, image, cancellation.Token);
+                return;
+            }
+            if (whiteboard)
+            {
+                var dialog = new WhiteboardWindow();
+                ShowDialog(dialog);
+                if (dialog.Choice is not { } choice || cancellation.IsCancellationRequested)
+                    return;
+                var bitmap = await Task.Run(choice.Create, cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
+                var board = new Selection(new(0, 0, choice.Width, choice.Height), NativeDesktop.CursorPosition(), CaptureAction.Edit);
+                await Output(board, bitmap, cancellation.Token);
+                return;
+            }
+            if (Preferences.DelaySeconds > 0)
+                await Task.Delay(TimeSpan.FromSeconds(Preferences.DelaySeconds), cancellation.Token);
+            var result = await Select(Stopwatch.GetTimestamp(), cancellation.Token, graphics);
+            if (result != null && !cancellation.IsCancellationRequested)
+                await Output(result.Value.Selection, result.Value.Bitmap, cancellation.Token);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // Display changes and application exit cancel the active capture.
+        }
+        catch (Exception error) when (error is Win32Exception or ExternalException or IOException or InvalidDataException
+                                      or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
+        {
+            if (!stopping)
+            {
+                string message = error is InvalidOperationException or ArgumentOutOfRangeException
+                    ? error.Message : "Pinora could not complete this capture. Try again from the tray.";
+                reportError(message, error);
+            }
+        }
+        finally
+        {
+            current = null;
+        }
+    }
+
+    public void LayoutChanged()
+    {
+        memory.Clear();
+        // Once cropped, an image can still be edited after moving or unplugging a display.
+        if (dialogs.Count == 0 || scrolling != null)
+            Cancel();
+    }
+
+    public void Cancel()
+    {
+        current?.Cancel();
+        session?.Cancel();
+        // Close OCR before its editor. Closing just the child would resume the edit session.
+        foreach (Window dialog in dialogs.ToArray())
+            if (dialog.IsVisible)
+                dialog.Close();
+    }
+
+    public void Stop()
+    {
+        stopping = true;
+        memory.Clear();
+        Recent.Configure(false, Recent.Limit);
+        Cancel();
+    }
+
+    private async Task<(Selection Selection, BitmapSource Bitmap)?> Select(long requestedAt, CancellationToken cancellation, bool graphics)
+    {
+        Window[] hidden = pins.HideForCapture();
+        try
+        {
+            Selection? selected;
+            CapturedFrame[] frames;
+            while (true)
+            {
+                var desktop = await Task.Run(() => PrepareDesktop(cancellation, graphics), cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                using var active = new SelectionSession(desktop.Frames, desktop.Images, history, memory, desktop.Targets);
+                session = active;
+                selected = await active.Interact(requestedAt);
+                cancellation.ThrowIfCancellationRequested();
+                if (active.Refresh)
+                {
+                    requestedAt = Stopwatch.GetTimestamp();
+                    continue;
+                }
+                frames = active.Frames;
+                break;
+            }
+            session = null;
+            if (selected == null)
+                return null;
+
+            var selection = selected.Value;
+            if (selection.Action == CaptureAction.Scroll)
+            {
+                if (!ScrollStitcher.Fits(selection.Bounds))
+                    throw new InvalidOperationException("Select 32 or more rows, up to 16 MP and 16384 pixels per side.");
+                var first = await Task.Run(() => FrameCrop.Compose(frames, selection.Bounds), cancellation);
+                // The sequence retains only the selected region.
+                frames = [];
+                cancellation.ThrowIfCancellationRequested();
+                scrolling = new ScrollCapture(ShowDialog);
+                var stitched = await scrolling.Run(first, cancellation);
+                if (stitched == null)
+                    return null;
+                history.Remember(selection.Bounds);
+                return (selection with { Action = CaptureAction.Edit }, stitched);
+            }
+            BitmapSource cropped = await Task.Run(() => FrameBitmap.Create(FrameCrop.Compose(frames, selection.Bounds)),
+                cancellation);
+            history.Remember(selection.Bounds);
+            return (selection, cropped);
+        }
+        finally
+        {
+            session = null;
+            scrolling = null;
+            if (!stopping)
+                pins.RestoreAfterCapture(hidden);
+        }
+    }
+
+    private static async Task<(CapturedFrame[] Frames, BitmapSource[] Images, ScrollTarget[] Targets)> PrepareDesktop(CancellationToken cancellation, bool graphics)
+    {
+        MonitorInfo[] monitors = NativeDesktop.EnumerateMonitors();
+        long started = Stopwatch.GetTimestamp();
+        NativeDesktop.WaitForComposition();
+        CapturedFrame[] frames = graphics ? await GraphicsCapture.Freeze(monitors, cancellation) : DesktopCapture.Freeze(monitors, cancellation);
+        CaptureMetrics.Log.DesktopFrozen(CaptureMetrics.Elapsed(started), frames.Length);
+
+        var images = new BitmapSource[frames.Length];
+        for (int index = 0; index < frames.Length; index++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            images[index] = FrameBitmap.Create(frames[index]);
+        }
+
+        ScrollTarget[] targets;
+        try { targets = ScrollTarget.Snapshot(); }
+        catch (Exception) { targets = []; }
+        return (frames, images, targets);
+    }
+
+    internal void ShowDialog(Window window)
+    {
+        dialogs.Push(window);
+        try
+        {
+            window.ShowDialog();
+        }
+        finally
+        {
+            dialogs.Pop();
+        }
+    }
+
+    internal async Task<bool> Output(Selection selection, BitmapSource bitmap, CancellationToken token)
+    {
+        long started;
+        switch (selection.Action)
+        {
+            case CaptureAction.Edit:
+                var editor = new EditorWindow(bitmap, (action, rendered, lifetime) =>
+                    Output(selection with { Action = action }, rendered, lifetime));
+                ShowDialog(editor);
+                return true;
+            case CaptureAction.Upload:
+                ShowDialog(new UploadWindow(bitmap));
+                return false;
+            case CaptureAction.Scan:
+            case CaptureAction.Ocr:
+                ShowDialog(new OcrWindow(bitmap, selection.Action == CaptureAction.Scan,
+                    text => ShowDialog(new TranslationWindow(translation, text))));
+                return false;
+            case CaptureAction.Copy:
+                started = Stopwatch.GetTimestamp();
+                await CaptureOutput.Copy(bitmap, token);
+                CaptureMetrics.Log.CopyCompleted(CaptureMetrics.Elapsed(started));
+                break;
+            case CaptureAction.QuickSave:
+                started = Stopwatch.GetTimestamp();
+                var settings = Preferences;
+                var timestamp = DateTime.Now;
+                await Task.Run(() => CaptureOutput.QuickSave(bitmap, settings.SaveDirectory == null ? QuickSaveFolder.Downloads() : "", settings, timestamp, token), token);
+                CaptureMetrics.Log.SaveCompleted(CaptureMetrics.Elapsed(started));
+                if (!stopping)
+                    notice?.Invoke("Quick save complete.");
+                break;
+            case CaptureAction.Save:
+                var dialog = new SaveFileDialog
+                {
+                    Title = "Save Pinora capture",
+                    Filter = "PNG image (*.png)|*.png|JPEG image (*.jpg, *.jpeg)|*.jpg;*.jpeg|Lossless WebP (*.webp)|*.webp",
+                    FilterIndex = Preferences.Format == "webp" ? 3 : Preferences.Format == "jpeg" ? 2 : 1,
+                    DefaultExt = string.Empty,
+                    AddExtension = true,
+                    OverwritePrompt = true,
+                    FileName = $"Pinora-{DateTime.Now:yyyyMMdd-HHmmss}"
+                };
+                if (dialog.ShowDialog() != true || token.IsCancellationRequested)
+                    return false;
+
+                started = Stopwatch.GetTimestamp();
+                string fileName = dialog.FileName;
+                int quality = Preferences.JpegQuality;
+                await Task.Run(() => CaptureOutput.Save(bitmap, fileName, quality, token), token);
+                CaptureMetrics.Log.SaveCompleted(CaptureMetrics.Elapsed(started));
+                break;
+            case CaptureAction.Pin:
+                started = Stopwatch.GetTimestamp();
+                pins.Add(bitmap, selection.Endpoint);
+                CaptureMetrics.Log.PinCreated(CaptureMetrics.Elapsed(started));
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(selection));
+        }
+        if (!stopping && !token.IsCancellationRequested && Recent.Enabled && !Recent.Remember(bitmap))
+            notice?.Invoke("Output complete. Image exceeds the recent images budget.");
+        return true;
+    }
+}

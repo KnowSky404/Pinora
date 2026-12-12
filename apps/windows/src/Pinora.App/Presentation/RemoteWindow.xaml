@@ -1,0 +1,53 @@
+<Window x:ClassModifier="internal" x:Class="Pinora.App.Presentation.RemoteWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="740" Height="660" MinWidth="480" MinHeight="510" WindowStartupLocation="CenterOwner">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Margin" Value="3"/>
+            <Setter Property="Padding" Value="10,5"/>
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="14">
+        <StackPanel x:Name="Options" DockPanel.Dock="Top">
+            <TextBlock x:Name="Notice" TextWrapping="Wrap" Margin="0,0,0,8"/>
+            <DockPanel>
+                <Label Content="HTTPS base URL" Target="{Binding ElementName=Address}"/>
+                <TextBox x:Name="Address" Padding="5" MaxLength="768"/>
+            </DockPanel>
+            <WrapPanel Margin="0,4">
+                <Label Content="Model" Target="{Binding ElementName=Model}" x:Name="ModelLabel"/>
+                <TextBox x:Name="Model" Width="220" Padding="5" MaxLength="192"/>
+                <Label Content="To" Target="{Binding ElementName=Target}" x:Name="ToLabel"/>
+                <ComboBox x:Name="Target" Width="165" Padding="5"/>
+            </WrapPanel>
+            <WrapPanel>
+                <Label x:Name="SecretLabel" Target="{Binding ElementName=Secret}" Content="API key"/>
+                <PasswordBox x:Name="Secret" Width="180" Padding="5" MaxLength="2048"/>
+                <CheckBox x:Name="Saved" VerticalAlignment="Center" Margin="8,0" Content="Use saved key"/>
+                <Button Content="Store…" Click="StoreClick"/>
+                <Button Content="Forget…" Click="ForgetClick"/>
+            </WrapPanel>
+        </StackPanel>
+        <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Right">
+            <Button Content="Close" IsCancel="True"/>
+            <Button Content="Copy result" x:Name="Copy" IsEnabled="False" Click="CopyClick"/>
+            <Button Content="Cancel request" x:Name="Cancel" IsEnabled="False" Click="CancelClick"/>
+            <Button Content="Review and send…" x:Name="Send" Click="SendClick"/>
+        </WrapPanel>
+        <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="0,6" TextWrapping="Wrap"
+                   Text="Only Store writes to Windows Credential Manager. Credentials are scoped to this service and operation."/>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition/>
+            </Grid.RowDefinitions>
+            <TextBox x:Name="Input" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="6"/>
+            <Image x:Name="Picture" Stretch="Uniform" Margin="0,6"/>
+            <Label Grid.Row="1" Content="Result" Target="{Binding ElementName=Result}"/>
+            <TextBox Grid.Row="2" x:Name="Result" IsReadOnly="True" TextWrapping="Wrap" Padding="6"
+                     VerticalScrollBarVisibility="Auto"/>
+        </Grid>
+    </DockPanel>
+</Window>

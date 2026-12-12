@@ -1,0 +1,262 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Pinora.App.Presentation;
+using Pinora.App.Workflows;
+using Pinora.Core;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Pinora.Windows.Tests;
+
+[Collection("Interactive desktop")]
+public class EditingTests(ITestOutputHelper log)
+{
+    private static BitmapSource WhiteImage()
+    {
+        var bytes = new byte[64 * 48 * 4];
+        Array.Fill(bytes, (byte)255);
+        return FrameBitmap.Create(new CapturedFrame(new(-16, 4, 64, 48), bytes));
+    }
+
+    [Fact]
+    public async Task RedactionAndHistoryUseOriginalPixelsAndExportAnOpaqueImage()
+    {
+        Task<BitmapSource>? export = null;
+        await StaThread.Run(() =>
+        {
+            var layer = new AnnotationLayer(WhiteImage());
+            var mark = layer.Create(MarkTool.Redact, [new(8, 8), new(24, 24)], Brushes.Red, 3, "");
+            layer.Add(MarkTool.Redact, mark);
+            layer.Erase(new Point(12, 12));
+            layer.Undo();
+            layer.Redo();
+            layer.Undo();
+            export = layer.FlattenAsync(CancellationToken.None);
+        });
+        BitmapSource result = await export!.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(result.IsFrozen);
+        Assert.Equal(64, result.PixelWidth);
+        Assert.Equal(48, result.PixelHeight);
+        byte[] pixel = new byte[4];
+        result.CopyPixels(new Int32Rect(12, 12, 1, 1), pixel, 4, 0);
+        Assert.Equal(new byte[] { 0, 0, 0, 255 }, pixel);
+        result.CopyPixels(new Int32Rect(7, 7, 1, 1), pixel, 4, 0);
+        Assert.Equal(new byte[] { 255, 255, 255, 255 }, pixel);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PixelEffectsUsePriorMarksAndSupportUndo(bool blur)
+    {
+        var layer = new AnnotationLayer(WhiteImage());
+        layer.Add(MarkTool.Redact, layer.Create(MarkTool.Redact, [new(0, 0), new(16, 32)], Brushes.Blue, 1, ""));
+        var kind = blur ? MarkTool.Blur : MarkTool.Mosaic;
+        await layer.ApplyEffect(kind, new Rect(8, 8, 16, 16), 16, false, default);
+        static byte Sample(BitmapSource image, int x)
+        {
+            var pixel = new byte[4];
+            image.CopyPixels(new Int32Rect(x, 12, 1, 1), pixel, 4, 0);
+            return pixel[0];
+        }
+        var rendered = await layer.FlattenAsync(default);
+        Assert.InRange(Sample(rendered, 10), (byte)127, (byte)129);
+        Assert.Equal(0, Sample(rendered, 7));
+        Assert.Equal(255, Sample(rendered, 24));
+        Assert.Throws<InvalidOperationException>(() => layer.Erase(new Point(3, 3)));
+        layer.Undo();
+        Assert.Equal(0, Sample(await layer.FlattenAsync(default), 10));
+        layer.Redo();
+        Assert.Equal(Sample(rendered, 10), Sample(await layer.FlattenAsync(default), 10));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            layer.ApplyEffect(kind, new Rect(8, 8, 16, 16), 8, true, new(true)));
+        layer.Erase(new Point(10, 10));
+        layer.Erase(new Point(3, 3));
+        Assert.Equal(255, Sample(await layer.FlattenAsync(default), 10));
+    }
+
+    [Fact]
+    public Task RemovingAnEarlierStepNeverDuplicatesRemainingLabels() => StaThread.Run(() =>
+    {
+        var layer = new AnnotationLayer(WhiteImage());
+        foreach (int x in new[] { 10, 32, 54 })
+            layer.Add(MarkTool.Number, layer.Create(MarkTool.Number, [new(x, 20)], Brushes.Red, 2, ""));
+        layer.Erase(new(32, 20));
+        Assert.Equal(4, layer.NextNumber);
+        layer.Undo();
+        Assert.Equal(4, layer.NextNumber);
+        layer.Redo();
+        layer.Erase(new(54, 20));
+        Assert.Equal(2, layer.NextNumber);
+        layer.Undo();
+        Assert.Equal(4, layer.NextNumber);
+    });
+
+    [Fact]
+    public Task EditorZoomPreservesPhysicalScaleAcrossMonitorChanges() => StaThread.Run(() =>
+    {
+        var editor = new EditorWindow(WhiteImage(), (_, _, _) => Task.FromResult(false));
+        try
+        {
+            editor.Show();
+            var surface = Assert.IsType<AnnotationSurface>(editor.Stage.Child);
+            foreach (var (index, expected) in new[] { (1, 0.5), (2, 1.0), (3, 2.0) })
+            {
+                editor.Zoom.SelectedIndex = index;
+                foreach (var dpi in new[] { new DpiScale(1, 1), new DpiScale(1.5, 1.5), new DpiScale(2, 2),
+                    new DpiScale(1.25, 1.5), new DpiScale(1, 1) })
+                {
+                    editor.UpdateZoom(dpi);
+                    var scale = Assert.IsType<ScaleTransform>(surface.LayoutTransform);
+                    Assert.Equal(expected, scale.ScaleX * dpi.DpiScaleX, 8);
+                    Assert.Equal(expected, scale.ScaleY * dpi.DpiScaleY, 8);
+                }
+            }
+            editor.Zoom.SelectedIndex = 0;
+            var fit = Assert.IsType<ScaleTransform>(surface.LayoutTransform);
+            Assert.Equal(fit.ScaleX, fit.ScaleY);
+            Assert.InRange(fit.ScaleX, double.Epsilon, 1.0);
+        }
+        finally { editor.Close(); }
+    });
+
+    [Fact]
+    public Task EditorAndSettingsLoadAndAllMarksAreUndoable() => StaThread.Run(() =>
+    {
+        var editor = new EditorWindow(WhiteImage(), (_, _, _) => Task.FromResult(false));
+        var preferences = new PreferencesWindow(new(), _ => { });
+        try
+        {
+            editor.Show();
+            preferences.Show();
+            foreach (MarkTool tool in Enum.GetValues<MarkTool>().Except([MarkTool.Eraser, MarkTool.Blur, MarkTool.Mosaic, MarkTool.Magnify]))
+            {
+                var layer = editor.Layer;
+                layer.Add(tool, layer.Create(tool, [new(3, 3), new(38, 30)], Brushes.Red, 3, "Test"));
+                Assert.False(layer.CanRedo);
+                layer.Undo();
+                Assert.False(layer.CanUndo);
+                Assert.True(layer.CanRedo);
+            }
+        }
+        finally
+        {
+            preferences.Close();
+            editor.Close();
+        }
+    });
+
+    [Fact]
+    public Task BlankCanvasValidatesLimitsAndKeepsPngAlpha() => StaThread.Run(() =>
+    {
+        Assert.False(new Whiteboard(8193, 1, false).IsValid);
+        Assert.False(new Whiteboard(8192, 8192, true).IsValid);
+        var clear = new Whiteboard(2, 1, true).Create();
+        var pixels = new byte[8];
+        using var png = CaptureOutput.EncodeClipboardPng(clear);
+        var decoded = new PngBitmapDecoder(png, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        new FormatConvertedBitmap(decoded.Frames[0], PixelFormats.Bgra32, null, 0).CopyPixels(pixels, 8, 0);
+        Assert.All(pixels, value => Assert.Equal(0, value));
+        FrameBitmap.OnWhite(clear).CopyPixels(pixels, 8, 0);
+        Assert.Equal(255, pixels[0]);
+        Assert.Equal(255, pixels[1]);
+        Assert.Equal(255, pixels[2]);
+        new Whiteboard(2, 1, false).Create().CopyPixels(pixels, 8, 0);
+        Assert.All(pixels, value => Assert.Equal(255, value));
+    });
+
+    [Fact]
+    public Task ClipboardCarriesBitmapAndReadablePngAtTheSameResolution() => StaThread.Run(() =>
+    {
+        var image = WhiteImage();
+        using var bytes = CaptureOutput.EncodeClipboardPng(image);
+        var data = CaptureOutput.PrepareClipboard(image, bytes);
+        Assert.True(data.ContainsImage());
+        Assert.Equal(image.PixelWidth, data.GetImage()!.PixelWidth);
+        var stream = Assert.IsAssignableFrom<Stream>(data.GetData("PNG", false));
+        var decoder = new PngBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        var decoded = Assert.Single(decoder.Frames);
+        Assert.Equal(image.PixelHeight, decoded.PixelHeight);
+        Assert.Equal(image.PixelWidth, decoded.PixelWidth);
+    });
+
+    [Fact]
+    public Task JpegCanBeReplacedAndUnknownExtensionsAreRejected() => StaThread.Run(() =>
+    {
+        DirectoryInfo folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            string file = Path.Combine(folder.FullName, "sample.JPEG");
+            var image = WhiteImage();
+            var stopwatch = Stopwatch.StartNew();
+            for (int index = 0; index < 30; index++)
+                CaptureOutput.Save(image, file, 85);
+            log.WriteLine($"30 JPEG saves at 64x48: {stopwatch.Elapsed.TotalMilliseconds:F1} ms.");
+            Assert.Throws<InvalidOperationException>(() => CaptureOutput.Save(image, file + ".txt"));
+            Assert.Single(folder.GetFiles());
+            using var stream = File.OpenRead(file);
+            var decoder = new JpegBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            Assert.Equal(64, Assert.Single(decoder.Frames).PixelWidth);
+        }
+        finally
+        {
+            folder.Delete(true);
+        }
+    });
+
+    [Fact]
+    public async Task LateResultsCannotReplaceARetry()
+    {
+        var stale = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            OcrWindow.RunWithTimeout(_ => stale.Task, CancellationToken.None, TimeSpan.FromMilliseconds(80)));
+        string current = await OcrWindow.RunWithTimeout(_ => Task.FromResult("retry"), default, TimeSpan.FromSeconds(2));
+        stale.SetResult("stale");
+        Assert.Equal("retry", current);
+    }
+
+    [Fact]
+    public async Task OfflineOcrHandlesBlankInputOrReportsMissingLanguages()
+    {
+        var engine = global::Windows.Media.Ocr.OcrEngine.TryCreateFromUserProfileLanguages();
+        byte[] pixels = new byte[256 * 120 * 4];
+        Array.Fill(pixels, (byte)255);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        Task<string> recognition = Pinora.Platform.Windows.LocalOcr.RecognizeAsync(pixels, 256, 120, timeout.Token);
+        if (engine == null)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => recognition);
+            log.WriteLine("Windows OCR language missing. Verified failure path only.");
+            return;
+        }
+
+        Assert.Empty(await recognition);
+        string language = Assert.IsType<string>(engine.RecognizerLanguage.LanguageTag);
+        var result = await Pinora.Platform.Windows.LocalOcr.ReadAsync(pixels, 256, 120, language, timeout.Token);
+        Assert.Empty(result.Words);
+        Assert.Equal(language, result.Language);
+        log.WriteLine("Windows OCR recognized a synthetic blank image with default and explicit languages.");
+    }
+
+    [Fact]
+    public async Task OcrDistinguishesTimeoutFromExplicitCancellation()
+    {
+        using var cancel = new CancellationTokenSource();
+        static async Task<string> Slow(CancellationToken token)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return "late";
+        }
+
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            OcrWindow.RunWithTimeout(Slow, CancellationToken.None, TimeSpan.FromMilliseconds(100)));
+        var pending = OcrWindow.RunWithTimeout(Slow, cancel.Token, TimeSpan.FromSeconds(10));
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        Assert.Equal("ready", await OcrWindow.RunWithTimeout(_ => Task.FromResult("ready"),
+            CancellationToken.None, TimeSpan.FromSeconds(10)));
+    }
+}

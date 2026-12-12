@@ -1,12 +1,27 @@
-# 下载与校验
+# Windows 原生分发契约
 
-请从 [GitHub Releases](https://github.com/KnowSky404/Pinora/releases) 下载同一版本的安装包和 `SHA256SUMS`。预发行版的平台范围以该版本资产为准。
+正式支持处于服务期的 **Windows 11 x64，24H2 / Build 26100 起**。安装器最小系统版本、SDK API 编译目标和当前候选面向 Build 26100，产品支持依据见 [ADR](decisions/0001-windows-native.md)。Windows 10、ARM64、x86 和 Windows Server 尚未列入正式支持。现有 CI 使用 Windows Server 2025 x64 验证构建和自动化。
 
-| 平台                | 选择                  | 要求                                                                  |
-| ------------------- | --------------------- | --------------------------------------------------------------------- |
-| Windows x64         | NSIS 安装包或便携 ZIP | Windows 10 1903 或更新版本，Microsoft Edge WebView2 Evergreen Runtime |
-| macOS Apple Silicon | DMG                   | macOS 12.3 或更新版本。系统翻译功能需要 macOS 26 或更新版本           |
+## 每个版本需要的资产
 
-便携版需要先安装 [WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。切换安装渠道或更新前，从托盘退出 Pinora。升级与常规卸载保留用户设置，安装器的显式删除选项需另行确认。Scoop 与 Homebrew 接入需在对应渠道完成真实安装验证后才能发布。
+- `Pinora-{version}-windows-x64-setup.exe`（自包含安装器）
+- `Pinora-{version}-windows-x64-setup-lite.exe`（轻量安装器）
+- `Pinora-{version}-windows-x64-portable.zip`（自包含便携包）
+- `SHA256SUMS`
 
-在 Linux 运行 `sha256sum -c SHA256SUMS`，在 macOS 运行 `shasum -a 256 -c SHA256SUMS`。在 Windows PowerShell 用 `Get-FileHash -LiteralPath <安装包路径> -Algorithm SHA256` 并与清单核对。发行资产的完整规则由 [分发脚本](../scripts/distribution.py) 和 [发布工作流](../.github/workflows/release.yml) 定义。
+两个安装器与便携包使用同一源提交、版本和 `win-x64` RID。自包含 Setup 和 ZIP 取同一份 `dotnet publish` 输出，附带 .NET 10 和 Windows Desktop 运行时（当前补丁 10.0.16）及微软许可证通知。轻量 Setup 使用 framework-dependent 输出，共享系统已安装的 **x64 .NET 10 Desktop Runtime（10.0.x）**。缺少运行时会提示用户安装运行时或选用自包含版。[Microsoft .NET 10 下载](https://dotnet.microsoft.com/download/dotnet/10.0)
+
+原生安装器使用固定版本 Inno Setup 7.1.1 x64。应用许可与所分发组件的许可通知随包附带。默认不启用单文件、AOT 或裁剪。整个链路不包含其他平台包或外部分发门禁。
+
+ZIP 解压后运行 `Pinora.exe`。用户保存的截图偏好位于 `%LOCALAPPDATA%\Pinora Native\capture.json`。安装版和 ZIP 共用该文件，卸载后保留。安装器按用户安装到 `%LOCALAPPDATA%\Programs\Pinora Native`，独立于 Tauri ID 与目录。两种安装器共用安装标识，升级前终止托盘进程。从自包含版换到轻量版时，先卸载自包含版以清理已捆绑的运行时。卸载删除已登记的安装文件与快捷方式。用户显式保存的截图和旧 Tauri 目录不在卸载范围。
+
+构建时核对 EXE 版本、Setup 版本、x64 PE、必需桌面运行时、Win-x64 依赖描述、版本/源提交元数据、ZIP CRC 和 publish 文件哈希。Windows CI 分别安装并逐文件比较两种安装包的 payload，验证轻量版依赖共享运行时、从自包含版直接覆盖安装会被拦截，以及两种安装版和 ZIP 都能启动与退出。两种安装版均测试卸载。独立校验时执行 `python3 scripts/distribution.py verify <候选目录> --commit <完整SHA>`。下载包可用 `sha256sum -c SHA256SUMS` 或 Windows `Get-FileHash -Algorithm SHA256` 对照清单。
+
+## 从候选到正式 Release
+
+1. CI 为指定源提交生成候选，并上传通过自动验证的资产。
+2. 在干净的 Windows 11 x64 设备验收同一候选，记录设备、提交、版本、SHA-256 和结果。
+3. Owner 批准后，从 `main` 手动运行 [草稿工作流](../.github/workflows/release.yml)，输入该提交的成功 CI run 和设备验收链接。应为 `windows-native-release` 配置需要 Owner 审批的 GitHub environment。工作流绑定当前 main 的提交和 run attempt，复验完整的 Windows 资产与校验清单并生成 `windows-v{version}` 未发布草稿。
+4. Owner 在 GitHub 中核对草稿源提交、设备证据、校验清单及签名状态，再手动发布。正式签名与更新政策在 Phase 5 完成。
+
+历史 Tauri Release、标签、Scoop bucket 和 Homebrew tap 保留原渠道。Scoop 适配在 Windows 原生正式发布与实装后另做。Homebrew 由未来 macOS Native 单独设计。

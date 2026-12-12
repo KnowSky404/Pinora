@@ -1,6 +1,0 @@
-bun.lock
-Cargo.lock
-target
-dist
-node_modules
-src-tauri/gen

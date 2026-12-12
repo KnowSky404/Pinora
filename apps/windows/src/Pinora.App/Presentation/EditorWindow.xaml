@@ -1,0 +1,68 @@
+<Window x:Class="Pinora.App.Presentation.EditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Pinora · Edit capture" Width="960" Height="660" MinWidth="480" MinHeight="360"
+        Focusable="True" WindowStartupLocation="CenterScreen" PreviewKeyDown="OnKey">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Margin" Value="3"/>
+            <Setter Property="Padding" Value="10,5"/>
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="3"/>
+            <Setter Property="Padding" Value="6,4"/>
+        </Style>
+    </Window.Resources>
+    <DockPanel x:Name="Workspace">
+        <WrapPanel DockPanel.Dock="Top" Margin="8,6">
+            <ComboBox x:Name="Tools" Width="115" AutomationProperties.Name="Drawing tool" SelectionChanged="SelectTool"/>
+            <ComboBox x:Name="ColorsList" Width="90" AutomationProperties.Name="Color"/>
+            <TextBlock Text="Width" VerticalAlignment="Center" Margin="8,0,4,0"/>
+            <Slider x:Name="Stroke" Width="90" Minimum="1" Maximum="16" IsSnapToTickEnabled="True"
+                    Value="3" VerticalAlignment="Center" AutomationProperties.Name="Stroke width"/>
+            <ComboBox x:Name="Pattern" Width="86" AutomationProperties.Name="Line pattern"/>
+            <StackPanel x:Name="EffectOptions" Orientation="Horizontal" Visibility="Collapsed">
+                <TextBlock Text="Effect size" VerticalAlignment="Center" Margin="5,0"/>
+                <Slider x:Name="EffectSize" Width="100" Minimum="2" Maximum="128" Value="12"
+                        AutoToolTipPlacement="TopLeft" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                        AutomationProperties.Name="Block size or blur radius in pixels"/>
+                <CheckBox x:Name="EllipseMask" Content="Ellipse" Margin="6,0" VerticalAlignment="Center"/>
+            </StackPanel>
+            <ComboBox x:Name="Angle" Width="88" AutomationProperties.Name="Mark rotation" ToolTip="Mark rotation"/>
+            <ComboBox x:Name="Series" Width="86" AutomationProperties.Name="Number series" Visibility="Collapsed"/>
+            <Button x:Name="Undo" Content="Undo" ToolTip="Ctrl+Z" Click="UndoClick"/>
+            <Button x:Name="Redo" Content="Redo" ToolTip="Ctrl+Y" Click="RedoClick"/>
+            <ComboBox x:Name="Zoom" AutomationProperties.Name="Zoom" SelectionChanged="ZoomChanged"
+                      Width="85"/>
+        </WrapPanel>
+        <Expander Header="Output style · applied on export" DockPanel.Dock="Top" Margin="10,0,10,6">
+            <WrapPanel>
+                <Label Content="Radius"/><TextBox x:Name="Radius" Text="0" Width="46" Padding="4" MaxLength="5"/>
+                <Label Content="Border"/><TextBox x:Name="Edge" Text="0" Width="42" Padding="4" MaxLength="4"/>
+                <TextBox x:Name="EdgeColor" Width="76" Text="#FFFFFF" Padding="4" MaxLength="7" AutomationProperties.Name="Border color"/>
+                <Label Content="Shadow"/><TextBox x:Name="Shadow" Text="0" Width="42" Padding="4" MaxLength="4"/>
+                <TextBox x:Name="ShadowColor" Width="76" Text="#000000" Padding="4" MaxLength="7" AutomationProperties.Name="Shadow color"/>
+                <Label Content="Opacity %"/><TextBox x:Name="Strength" Width="38" Text="50" Padding="4" MaxLength="3"/>
+                <Label Content="Background"/><TextBox x:Name="Matte" Width="80" Padding="4" MaxLength="7" ToolTip="Blank for transparent or #RRGGBB"/>
+            </WrapPanel>
+        </Expander>
+        <TextBox x:Name="LabelText" DockPanel.Dock="Top" Visibility="Collapsed" Margin="12,0,12,8"
+                 Padding="6" MaxLength="1024" AutomationProperties.Name="Text to place"/>
+        <WrapPanel DockPanel.Dock="Bottom" Margin="8,6" HorizontalAlignment="Right">
+            <Button Content="Cancel" Click="CancelClick"/>
+            <Button Content="OCR" Click="ReadClick"/>
+            <Button Content="Upload…" Click="UploadClick"/>
+            <Button Content="Scan" Click="ScanClick"/>
+            <Button Content="Pin" Click="PinClick"/>
+            <Button Content="Quick save" ToolTip="Quick save to configured folder" Click="QuickSaveClick"/>
+            <Button Content="Save…" Click="SaveClick"/>
+            <Button Content="Copy" Click="CopyClick"/>
+        </WrapPanel>
+        <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="12,6" TextWrapping="Wrap"/>
+        <ScrollViewer x:Name="Viewport" Background="#25282D" HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollBarVisibility="Auto" SizeChanged="ViewportChanged">
+            <Border x:Name="Stage" Background="#C8CBD0" HorizontalAlignment="Center" VerticalAlignment="Center" ClipToBounds="True"/>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

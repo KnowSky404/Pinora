@@ -1,0 +1,58 @@
+# 功能清单与迁移矩阵
+
+路径均基于 [Tauri 基线](legacy.md)。`core` 表示 `crates/pinora-core/src`，`desktop` 表示 `src-tauri/src`。表中 P0–P6 沿用原路线图阶段。当前迁移的 P0/P1/P2 和 M1 进入条件见[基线](baseline.md#优先级与-m1-进入条件)。验收以行为为准。第一批的验证证据、缺陷和待验项见[本地工作流](windows-local.md)。
+
+截至 MicroBin 批次，Windows 应用各行已有实现入口。状态列标明范围及差异，验收列是测试目标。按批次以代码审查和 CI 决定合并，Windows 11 真机、真实服务和正式分发单独记录。详见[操作指南](../usage.md)、[设备与回归记录](../verification.md)和[旧版回退](legacy.md)。
+
+| 功能 | 原实现及行为 | 已知问题或边界 | 用户价值 | Native 方向与优先级 | 验收 | 状态 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 应用、托盘和单实例 | desktop/lifecycle、single_instance、lib。关闭主窗到托盘、重复启动转发 | 旧实例锁依赖数据目录 | 常驻与可靠退出 | P0 WPF 显式生命周期、系统托盘、会话 Mutex | 重复启动只保留一个托盘，退出释放 | P0 实现 |
+| 截图入口与热键 | desktop/settings、core/shortcut、src/ShortcutInput。自定义、多入口 | 冲突、保留按键 | 随时截图 | P0 托盘与 Ctrl+Shift+9，P1 设置与录制 | 占用热键时托盘仍能截图，退出后释放快捷键 | 支持独立截图与贴图组合、录制标点和导航键、交换、禁用、冲突回退。系统保留键、Super 及裸字母数字不接管 |
+| 延时、指定区域 | src/App、CustomCaptureDialog、desktop/lib。取消、地域与精确尺寸 | 跨 DPI 与显示配置改变 | 可复现取景 | P1 延时及区域用例 | 取消后无残留遮罩，尺寸像素准确 | 已支持 0–30 秒延时和托盘取消，支持选区物理坐标和尺寸输入 |
+| 冻结屏幕、设备刷新 | desktop/platform/windows_capture、device_cache、desktop。WGC/D3D、xcap | 设备失效、逐屏帧差 | 捕获真实底图 | P0 Win32 DIB。P1 评估 WGC | 4K 和重复抓取、显示变更与异常恢复 | 默认 Win32 DIB，另有显式 WGC/D3D11 逐屏捕获和设备重建，GPU 与真实显示变化待验 |
+| 显示布局及坐标 | core/geometry、capture、composition。desktop/platform/session | DPI、负坐标、显示器空洞 | 跨屏准确裁剪 | P0 物理坐标与每屏 WPF DIP 投影 | 混合 DPI、负原点、跨屏颜色与尺寸 | 已有分屏裁剪和 100%／150%／200% 合成投影测试，物理多屏待验 |
+| 矩形选区与遮罩 | src/SelectionOverlay、SelectionWindow。desktop/selection | WebView 显示比例、遮罩交接 | 精确截图 | P0 WPF 冻结遮罩与拖选，P1 尺寸调整 | 正反拖动及 Esc，取消后可重做 | 已支持移动、重选、边角调整，物理多屏待验 |
+| 窗口与 UI 元素吸附 | desktop/platform/ui_elements、window_bounds、selection_poll。core/selection | UIA 延迟、边界变化 | 单击精确取景 | P1 DWM 分层、异步 UIA | 稳定回退、慢 UIA 不阻塞拖动 | 已接入 DWM 窗口与异步 UIA 控件取景，超时回退到窗口，真实控件树待验 |
+| 选区与比例预设 | src/SelectionGeometryDialog、selectionGeometryPresets、selectionAspect | 旧配置跟随偏好 | 重复与精确裁图 | P1 可编辑与命名区域 | 比例、单位、边界限制回归 | 支持五种内框比例、像素、相对当前屏幕的 DIP 和按布局隔离的八项会话命名预设 |
+| 冻结画面刷新与重放 | src/SelectionHistoryReplay、desktop/selection、recent | 显示变化使历史失效 | 复用排版 | P1 有界会话历史 | 多个地域循环，失效有反馈 | 支持重新冻结、最近 12 个区域及主动保留和重放一份整屏画面，显示布局变化清空 |
+| 放大镜与取色 | src/SelectionMagnifier、selectionMeasurement、desktop/selection | 缩放和光标边界 | 像素级精度 | P1 读取冻结像素 | RGB/HSL/HSV/HSI、HEX、格线与拷贝回归 | 支持 5/9/15 格、六种颜色格式、复制、三种中心标志及 4–18 倍调节 |
+| 系统剪贴板与 PNG | desktop/output、core/output、src/output | 锁占用与 DIB 格式、磁盘中断 | 快速交付 | P0 Windows Clipboard + PNG、原子保存 | 同源像素和尺寸，失败可重试 | P0 实现 |
+| 快存与输出命名 | core/output/{name,quick_save}、desktop/output | 模板与路径需约束 | 批量输出 | P4 本地输出规则 | 非法模板无写入，默认命名稳定 | 支持系统下载目录、自定义已有本地绝对目录、三种环境变量语法、日期序号和重名保护 |
+| 置顶与关闭 | desktop/image_window、src/ImageWindow、platform/pin_stacking | 焦点、隐藏栈序、回收 | 对照工作 | P0 置顶拖动与关闭，P2 管理 | 多图、关闭、捕获时排除 | P0 基础实现 |
+| 剪贴板贴图和文件导入 | desktop/image_import、core/image_import。GIF/ICO/TGA/TIFF、图片/路径/文字 | 峰值内存、GIF 格式、首帧或首版 | 汇集素材 | P2 WIC/受限专用解码 | 类型边界、垃圾输入、路径/文字行为 | 支持 PNG/JPEG/BMP/GIF/ICO/TGA/TIFF、本机单文件拖入、剪贴板 PNG/GIF/DIB、文件与文字，特殊编码及跨应用交互待验 |
+| 色卡、纯文本贴图 | src/PinColorCardControls、desktop/image_import/text_pin、core/image_import | 系统字体、颜色与剪贴板差异 | 复用颜色与文本 | P2 独立内容模型 | 原文字复制、色卡编辑及转换正确 | 已接入原文复制、色卡编辑及六种格式复制，系统字体待验 |
+| 贴图窗口变换 | desktop/image_window、core/image_transform、src/zoom | 亚像素、透明边缘 | 观察细节 | P2 WPF 渲染层持有缩放/旋转/翻转 | 保持像素、窗口位置和焦点 | 已支持适配、实际像素、滚轮或精确宽高缩放、旋转及双轴翻转 |
+| 贴图外观与过滤 | src/ImageWindow、core/image_transform | 原图与显示态区分 | 透明度、背景、反色灰度 | P2 视图状态和可选输出效果 | 模式切换、保持原始内容 | 已支持透明度、明暗背景、灰度、反色及复制原图或变换像素 |
+| 贴图吸附与鼠标穿透 | desktop/{image_window,platform/window_motion} | 穿透后拾回入口 | 不干扰工作 | P2 Win32 hit test 与操作面板 | 穿透可撤销、双屏换位 | 已接入相邻窗口和工作区吸附、Shift 暂停、穿透与托盘取回，跨屏交互待验 |
+| 分组、隔离与恢复 | desktop/pin_groups、pin_stacking、image_window | 隐藏过程中关闭、恢复栈序、越界窗口 | 管理多图 | P2 pin state 与 HWND 生命周期分离 | 分组切换、关闭恢复、屏幕外取回 | 三组隔离、隐藏、显示、取回、按堆叠顺序恢复和可选的最后关闭源内容重开。真实栈序待验 |
+| 贴图裁剪、缩略图与放大 | src/ImageWindow、PinColorMagnifier | 剪裁透明边缘、小尺寸 | 二次取样与整理 | P2 复用物理 ROI 规则 | 裁剪新图/缩略图、恢复、颜色一致 | 支持区域裁剪到新贴图、可恢复局部缩略图、放大与六种颜色格式复制 |
+| GIF 动画 | core/image_import/gif、desktop/output、windows_gif/macos_gif | 长动画预算、掉帧与剪贴板互通 | 动态资料参考 | P2 帧时间线与有界解码 | 暂停、调速、复制动画及当前帧 | 已支持有限／无限循环、局部帧还原、暂停、三档速度、复制当前帧和原始动图。跨应用粘贴待验 |
+| 编辑工具与历史 | src/AnnotationEditor、annotation。core/annotation、desktop/annotations | Web Canvas 与导出耦合 | 快速表达与打码 | P3 命令栈和领域模型 | 矩形、椭圆、线、箭头、画笔、文本、擦除、撤销/重做 | 已接入独立编辑窗、基础形状、文字、笔迹、整对象擦除及撤销重做 |
+| 进阶标注、样式与白板 | src/AnnotationMenu、AnnotationStyleControls，core/annotation_preferences、recent | 默认样式、打码 与多系列编号 | 规模化标注 | P3 模型、渲染和偏好分离 | 虚线、区域刷、编号、旋转、放大、模糊/马赛克、白板和样式回归 | 支持透明底效果、区域刷、独立系列编号、标注旋转、局部放大、虚线点线、白板及遮盖，真实交互待验 |
+| 滚动截图 | desktop/scroll_capture、core/scroll_capture、src/ScrollCaptureWindow | 内容变化、窗口遮挡、重复纹理 | 长页面输出 | P4 独立采集和拼接 | 小区域、向上/下、停止、裁剪和失败反馈 | 单窗分段、双向择一、暂停、上下裁剪、显式固定栏和可选小范围动态容差。真实页面接缝待验 |
+| 本地 OCR | desktop/ocr、platform/native_ocr、core/ocr。Windows WinRT，macOS Vision | 语言组件、最大图像边长、结果归属 | 离线提取 | P4 Windows.Media.Ocr 验证 | 离线识别、缺失语言包和超大图反馈、像素边界、取消后丢弃结果 | 已接入 WinRT、可选系统语言、汉字间隔规范化与词框预览。真实多语种识别和旋转文本定位待验 |
+| 远程 OCR | desktop/remote_ocr/{client,store}、src/RemoteOcrSettings | 图片传输、并发、密钥更换 | 可选精度 | P4 显式发送和 Credential Manager | 未选择远端时无请求。取消与过时结果隔离。凭据独立并可撤销，日志无敏感字段 | 支持显式图像预览、逐次确认、凭据隔离与撤销、取消和超时。仅模拟传输，真实服务待验 |
+| 二维码/条形码 | core/barcode、desktop/ocr、src/OcrWindow | 编码、旋转和资源预算 | 直接读取凭证/链接 | P4 兼容解码器评估 | 多码、空结果、限制和文字复制 | 已接入离线十种格式白名单、重扫和文本复制，QR 与 EAN-13 有旧样本回归，其他码制待验 |
+| 翻译 | desktop/translation、apple-translation.swift、src/TranslationSettings | macOS 系统能力和本机模型条件不同 | 阅读截图文字 | P4 Windows 本地优先，远端需明确授权 | 服务切换、取消及上传边界 | 支持本机和独立确认的远程模型、九种目标语言、手工输入及识别预填。真实服务待验 |
+| 图床与回执 | desktop/image_host、src/ImageHostSettings、UploadResultWindow | 凭据、保密链接、请求恢复 | 手工分享 | P4 独立上传用例 | 显式上传、超时恢复和日志脱敏 | 支持 MicroBin 显式上传、三种认证、限定回执路径、附件签名复查、URL 与 Markdown 复制。仅模拟传输，真实服务待验 |
+| 近期图片与存储 | desktop/recent、core/recent、src/RecentImages | 索引恢复、清理、迁移与云同步目录 | 误关闭可恢复 | P4 带配额、原子索引与数据政策 | 中断恢复、缩容、回收和手动导出 | 支持会话限额、明确保存／恢复的 DPAPI 快照、独立删除及只读旧索引导入。真实旧库与跨账户隔离待验 |
+| 图像转换与样式 | core/output、image_transform、src/output。PNG/JPEG/WebP、阴影、圆角、边框、背景 | JPEG 透明度、备份与存储 | 可交付图像 | P4 WIC 与纯像素规则 | 编码质量、透明度、样式和限额 | 支持 PNG、JPEG、无损 WebP，以及编辑器输出边框、圆角、背景与阴影。WebP 以固定码输出，压缩率未优化 |
+| 设置、日志、开机启动 | desktop/settings、diagnostics、login_startup、core/config、src/App | 并发、历史 ID 和启动项所有权 | 定制与排障 | P0 指标事件。P1–4 版本化本地设置 | 退出回收，后续测试原子保存与失败恢复 | v1 设置、只读兼容导入、指标事件、按安装归属管理当前用户登录启动，真实登录和系统策略待验 |
+| 安装、更新、卸载 | src-tauri/windows、scripts/distribution.py | WebView2、旧数据与双版本碰撞 | 无运行时安装前置 | P0 自包含 Setup／ZIP 与轻量 Setup，P5 正式升级 | Windows 11 x64 干净机启动、共享运行时门禁、卸载和旧版并存 | 双安装器与便携包通过候选 CI 烟测。真机并存、卸载和升级待验，正式升级未发布 |
+| 发布、Scoop 与 Homebrew | .github/workflows/release.yml、scripts/github-release.sh、docs/distribution.md | 特定版本白名单及 DMG 耦合 | 可验证分发 | P0 Windows 资产契约，P5 Scoop。P6 macOS 自立 | 缺少必要 Windows 资产拒绝，旧标签(含历史包)仍可取 | 仅 Windows 候选契约及负例回归。发布和渠道变更未授权，保留原状 |
+| Tauri/WebView/CSP/IPC 与 Rust 应用运行时 | src-tauri/capabilities、WebView UI、Bun/Vite/Cargo | 双平台运行和跨窗状态耦合 | 原有运行基础 | 新架构移除，基线保留算法与测试 | Native 可独立构建和运行 | 新分支废弃 |
+
+
+## 后续实现依据
+
+从 `2970dfe`（#116）继续，每项链接含提交、回退点、审查和 CI 结果。以下列出对应的主要实现位置。源码均在 `apps/windows/src` 下。
+
+- [#117](https://github.com/KnowSky404/Pinora/pull/117) 选区与重放。SelectionSession、OverlayWindow 和 Windows 平台窗口探测。
+- [#118](https://github.com/KnowSky404/Pinora/pull/118) 文件、文字与色卡。ImageImport、ImportController 和 Targa。
+- [#119](https://github.com/KnowSky404/Pinora/pull/119) 贴图操作及回收。PinWindows 与贴图窗口。
+- [#120](https://github.com/KnowSky404/Pinora/pull/120) 快捷键、目录和启动。CapturePreferences、设置窗口与安装器归属检查。
+- [#121](https://github.com/KnowSky404/Pinora/pull/121) 标注和样式。AnnotationLayer、EditorWindow 与 WebP 编码。
+- [#122](https://github.com/KnowSky404/Pinora/pull/122) 设备及滚动。GraphicsCapture、ScrollCapture 和 ScrollStitcher。
+- [#123](https://github.com/KnowSky404/Pinora/pull/123) 本地历史。RecentImages、RecentArchive 和 RecentWindow。
+- [#124](https://github.com/KnowSky404/Pinora/pull/124) 远程模型与凭据。ModelClient、RemoteWindow 和 WindowsSecret。
+- 图床由 UploadWindow 和 MicroBin 实现。回退点为 `4d610f7`。

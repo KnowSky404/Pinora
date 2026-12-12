@@ -1,3 +1,9 @@
-# Pinora
+# Pinora Native
 
-发布、签名或外部交付须经 Owner 授权。依平台核验原生行为与设备边界。适用的独立审查可采用覆盖范围等效的审查方式，记录当前 HEAD、范围、结论与处置。
+- 当前工作范围为独立 Windows 原生应用。首版支持处于服务期的 Windows 11 x64（24H2 / Build 26100 起）。macOS 作为未来独立实现。旧 Tauri 代码以 [Legacy 基线](docs/migration/legacy.md) 为参考。
+- 在独立分支工作。核对 `origin/main`、已有检出和范围。保持提交可审查、可回退。应用标识、安装器和任何后续持久化变更先检查隔离、失败恢复及旧数据处置。
+- [模块依赖](docs/architecture.md)适用于新增代码。核心代码保持与 WPF、Win32 解耦。捕获、交互与输出分别验证。图像使用物理像素，WPF 视图使用每屏 DIP。耗时操作离开 UI 线程，native 句柄和可取消会话须明确释放。
+- 截图和处理默认在本机。不记录图像、凭据、用户路径或私人链接。后续外部服务用显式传输边界和 Windows 安全凭据存储。
+- 使用 [global.json](global.json) 中固定 SDK 与 NuGet 锁文件。[CI](.github/workflows/ci.yml) 在 Linux 验证核心及 Windows 交叉编译，在 Windows x64 runner 验证 WPF 与候选包。记录实际测试树、命令、结果和缺失证据。Windows 11 真机交互、兼容性和性能按[验收清单](docs/verification.md)记录。
+- 发布、签名及外部交付需要 Owner 授权。候选验证使用固定 [Windows 资产契约](docs/distribution.md)。保留历史 Release/Tag，不从旧标签触发 Native 发布，不覆盖旧资产，不直接改 Scoop 或 Homebrew。
+- 对安装、发布门禁、隐私和持久化改动执行独立审查，记录实际 HEAD、覆盖范围、结论和处置。应用与规范、迁移状态、设备验收应随行为变更同步。

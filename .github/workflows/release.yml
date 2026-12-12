@@ -1,289 +1,78 @@
-name: Desktop packages
+name: Prepare Windows Native release draft
 
 on:
   workflow_dispatch:
     inputs:
-      publish_tag:
-        description: Tag of the prepared release draft to publish from main.
-        required: true
+      candidate_run:
+        description: Successful Windows Native CI run on main
         type: string
-  push:
-    tags: ["v*"]
+        required: true
+      acceptance_url:
+        description: Windows 11 x64 acceptance record for the candidate checksums
+        type: string
+        required: true
+      device_accepted:
+        description: I approve this candidate and its recorded Windows 11 x64 desktop acceptance
+        type: boolean
+        required: true
+        default: false
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
-  group: desktop-packages-${{ inputs.publish_tag && format('refs/tags/{0}', inputs.publish_tag) || github.ref }}
+  group: windows-native-release
   cancel-in-progress: false
 
 jobs:
-  checks:
-    name: Verify build inputs
+  prepare:
+    if: github.ref == 'refs/heads/main' && inputs.device_accepted
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    outputs:
-      source: ${{ steps.packages.outputs.source }}
-      version: ${{ steps.version.outputs.version }}
-      matrix: ${{ steps.packages.outputs.matrix }}
-      assets: ${{ steps.packages.outputs.assets }}
-    steps:
-      - name: Verify publish request
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          PUBLISH_TAG: ${{ inputs.publish_tag }}
-        run: |
-          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
-            printf 'Run draft publication from main.\n' >&2
-            exit 1
-          fi
-          if [[ -z "$PUBLISH_TAG" ]]; then
-            printf 'Provide the release tag to publish.\n' >&2
-            exit 1
-          fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: github.event_name == 'push'
-        with:
-          bun-version-file: .bun-version
-      - name: Verify package version
-        id: version
-        env:
-          TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
-          PUBLISH_TAG: ${{ inputs.publish_tag }}
-        run: |
-          python3 - "$TAG" "$PUBLISH_TAG" >> "$GITHUB_OUTPUT" <<'PY'
-          import json
-          import re
-          import sys
-          import tomllib
-          from pathlib import Path
-
-          tag, publish_tag = sys.argv[1:]
-          if publish_tag:
-              if not publish_tag.startswith("v"):
-                  raise SystemExit("The publish tag must start with v.")
-              version = publish_tag[1:]
-          else:
-              version = json.loads(Path("package.json").read_text())["version"]
-              cargo = tomllib.loads(Path("src-tauri/Cargo.toml").read_text())["package"]["version"]
-              tauri = json.loads(Path("src-tauri/tauri.conf.json").read_text())["version"]
-              if cargo != version or tauri != version.split("-", 1)[0]:
-                  raise SystemExit("The desktop package versions must agree.")
-
-          if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?", version):
-              raise SystemExit("The package version has an invalid format.")
-          if tag and tag != f"v{version}":
-              raise SystemExit("The release tag and package versions must agree.")
-          print(f"version={version}")
-          PY
-      - name: Verify release source and select package targets
-        id: packages
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          source=$(git rev-parse --verify "refs/tags/v$VERSION^{commit}")
-          git merge-base --is-ancestor "$source" origin/main
-          options=()
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            test "$source" = "$(git rev-parse HEAD)"
-          elif ! git cat-file -e "$source:scripts/distribution.py"; then
-            # A draft built before this contract still uses its original artifact names.
-            options+=(--legacy)
-          fi
-          targets=$(python3 scripts/distribution.py plan "$VERSION" "${options[@]}")
-          assets=$(jq -ce '[.[].files[]]' <<< "$targets")
-          printf 'source=%s\nassets=%s\nmatrix=%s\n' "$source" "$assets" "$targets" >> "$GITHUB_OUTPUT"
-      - name: Verify the package source
-        if: github.event_name == 'push'
-        run: |
-          rustc --version
-          bash scripts/verify-pr.sh HEAD HEAD
-
-  packages:
-    name: ${{ matrix.target }}
-    if: github.event_name == 'push'
-    needs: checks
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.checks.outputs.matrix) }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 15
+    environment: windows-native-release
     permissions:
-      contents: read
       actions: read
-    env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target
-      MACOSX_DEPLOYMENT_TARGET: "12.3"
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - name: Install pinned Rust for the package target
-        shell: bash
-        env:
-          TARGET: ${{ matrix.target }}
-        run: |
-          toolchain=$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust-toolchain.toml)
-          [[ "$toolchain" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          rustup toolchain install "$toolchain" --profile minimal --target "$TARGET"
-      - run: bun install --frozen-lockfile
-      - name: Build the native installer
-        run: bun run tauri build --ci --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} ${{ runner.os == 'Windows' && '--no-binary-patching' || '' }} -- --locked
-      - name: Stage installer
-        shell: bash
-        env:
-          INSTALLER: ${{ matrix.filename }}
-          VERSION: ${{ needs.checks.outputs.version }}
-        run: |
-          shopt -s nullglob
-          files=(target/${{ matrix.target }}/release/bundle/${{ matrix.bundle }}/*.${{ matrix.extension }})
-          if (( ${#files[@]} != 1 )); then
-            printf 'Expected exactly one installer, found %s\n' "${#files[@]}" >&2
-            exit 1
-          fi
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            bash scripts/verify-distribution-dmg.sh "${files[0]}" "$VERSION"
-          fi
-          mkdir release-assets
-          cp -- "${files[0]}" "release-assets/$INSTALLER"
-      - name: Verify the Windows installer payload
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          INSTALLER: ${{ matrix.filename }}
-        run: |
-          $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
-          $installer = Join-Path 'release-assets' $env:INSTALLER
-          $extracted = Join-Path $env:RUNNER_TEMP 'pinora-nsis'
-          & $sevenZip t $installer
-          if ($LASTEXITCODE -ne 0) { throw 'NSIS integrity check failed' }
-          & $sevenZip x "-o$extracted" $installer pinora.exe
-          if ($LASTEXITCODE -ne 0) { throw 'NSIS executable extraction failed' }
-          $packaged = Join-Path $extracted 'pinora.exe'
-          $smokeTested = Join-Path $env:CARGO_TARGET_DIR 'x86_64-pc-windows-msvc/release/pinora.exe'
-          if ((Get-FileHash $packaged).Hash -ne (Get-FileHash $smokeTested).Hash) {
-            throw 'The Windows installer contains an unexpected executable'
-          }
-      - name: Smoke-test the executable extracted from the Windows installer
-        if: runner.os == 'Windows' && matrix.portable == ''
-        shell: pwsh
-        run: |
-          $packaged = Join-Path $env:RUNNER_TEMP 'pinora-nsis/pinora.exe'
-          ./scripts/desktop-window-smoke.ps1 -Executable $packaged
-      - name: Build and smoke-test the extracted Windows Portable ZIP
-        if: runner.os == 'Windows' && matrix.portable != ''
-        shell: pwsh
-        env:
-          PORTABLE: ${{ matrix.portable }}
-        run: |
-          $executable = Join-Path $env:CARGO_TARGET_DIR 'x86_64-pc-windows-msvc/release/pinora.exe'
-          $archive = Join-Path 'release-assets' $env:PORTABLE
-          $extracted = Join-Path $env:RUNNER_TEMP 'Pinora portable smoke'
-          python scripts/distribution.py portable $executable $archive $extracted
-          if ($LASTEXITCODE -ne 0) { throw 'Portable package verification failed' }
-          ./scripts/desktop-window-smoke.ps1 -Executable (Join-Path $extracted 'pinora.exe')
-      - name: Verify Windows login startup behavior
-        if: runner.os == 'Windows'
-        run: cargo test -p pinora --release --locked --target x86_64-pc-windows-msvc --features tauri/custom-protocol --lib login_startup::windows::tests
-      - name: Reuse a finalized artifact on retry
-        if: github.run_attempt > 1
-        id: retry
-        shell: bash
+      - name: Verify and download accepted candidate
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          ARTIFACT: ${{ matrix.artifact }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+          ACCEPTANCE_URL: ${{ inputs.acceptance_url }}
         run: |
-          artifacts=$(gh api --paginate "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" |
-            jq -sc --arg name "$ARTIFACT" '[.[].artifacts[] | select(.name == $name)]')
-          if [[ "$(jq length <<< "$artifacts")" != 0 ]]; then
-            jq -e 'length == 1 and (.[0].expired == false) and (.[0].digest | test("^sha256:[0-9a-f]{64}$"))' \
-              <<< "$artifacts" >/dev/null
-            printf 'exists=true\n' >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.retry.outputs.exists != 'true'
-        with:
-          name: ${{ matrix.artifact }}
-          path: release-assets/*
-          if-no-files-found: error
-          retention-days: 90
-
-  release:
-    name: Prepare GitHub Release
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [checks, packages]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TAG: ${{ github.ref_name }}
-      SOURCE: ${{ needs.checks.outputs.source }}
-      MATRIX: ${{ needs.checks.outputs.matrix }}
-      PACKAGE_ASSETS: ${{ needs.checks.outputs.assets }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Verify the Actions artifact list and digests
-        run: bash scripts/github-release.sh artifacts "$TAG" "$SOURCE" "$PACKAGE_ASSETS"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: Pinora-${{ needs.checks.outputs.version }}-*
-          path: verified-packages
-          digest-mismatch: error
-      - name: Prepare draft with all verified packages
-        shell: bash
+          [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]*$ ]]
+          [[ "$ACCEPTANCE_URL" =~ ^https://[^[:space:]]+$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN")
+          attempt=$(jq -er --arg sha "$GITHUB_SHA" '
+            select(.conclusion == "success" and .head_branch == "main" and .head_sha == $sha
+              and .path == ".github/workflows/ci.yml"
+              and (.event == "push" or .event == "workflow_dispatch"))
+            | .run_attempt | select(type == "number")' <<< "$run")
+          gh run download "$CANDIDATE_RUN" -R "$GITHUB_REPOSITORY" \
+            -n "pinora-windows-x64-$attempt" -D artifacts/windows-x64
+          python3 scripts/distribution.py verify artifacts/windows-x64 --commit "$GITHUB_SHA"
+      - name: Prepare an unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+          ACCEPTANCE_URL: ${{ inputs.acceptance_url }}
         run: |
-          python3 scripts/distribution.py assets "$MATRIX" verified-packages release-assets --prepare
-          bash scripts/github-release.sh draft "$TAG" "$SOURCE" "$PACKAGE_ASSETS" release-assets
-
-  publish:
-    name: Publish verified draft
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_tag
-    needs: checks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TAG: ${{ inputs.publish_tag }}
-      SOURCE: ${{ needs.checks.outputs.source }}
-      VERSION: ${{ needs.checks.outputs.version }}
-      MATRIX: ${{ needs.checks.outputs.matrix }}
-      PACKAGE_ASSETS: ${{ needs.checks.outputs.assets }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Verify the draft and the source build run
-        id: draft
-        run: bash scripts/github-release.sh inspect "$TAG" "$SOURCE" "$PACKAGE_ASSETS"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: Pinora-${{ needs.checks.outputs.version }}-*
-          path: verified-packages
-          digest-mismatch: error
-          github-token: ${{ github.token }}
-          run-id: ${{ steps.draft.outputs.build_run }}
-      - name: Verify draft bytes against the build and publish
-        shell: bash
-        run: |
-          gh release download "$TAG" --pattern "Pinora-$VERSION-*" --pattern SHA256SUMS --dir release-assets
-          python3 scripts/distribution.py assets "$MATRIX" verified-packages release-assets
-          bash scripts/github-release.sh publish "$TAG" "$SOURCE" "$PACKAGE_ASSETS" release-assets
+          version=$(python3 scripts/distribution.py version)
+          tag="windows-v$version"
+          tag_refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag")
+          jq -e --arg ref "refs/tags/$tag" 'all(.[]; .ref != $ref)' <<< "$tag_refs" > /dev/null
+          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          jq -e --arg tag "$tag" 'all(.[][]; .tag_name != $tag)' <<< "$releases" > /dev/null
+          notes="$RUNNER_TEMP/pinora-release-notes.md"
+          printf '%s\n\n' 'Windows 11 x64 (24H2 / build 26100 or newer). Unsigned.' \
+            'Choose setup.exe for the bundled .NET runtime, or setup-lite.exe if the x64 .NET 10 Desktop Runtime is installed. The portable ZIP is self-contained.' \
+            "Source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA" \
+            "Candidate: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" \
+            "Windows desktop acceptance: $ACCEPTANCE_URL" > "$notes"
+          options=()
+          if [[ "$version" == *-* ]]; then options+=(--prerelease); fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "Pinora Native $version" --notes-file "$notes" "${options[@]}" \
+            artifacts/windows-x64/*

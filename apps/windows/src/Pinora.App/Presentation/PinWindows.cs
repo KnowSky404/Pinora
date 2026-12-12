@@ -1,0 +1,164 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media.Imaging;
+using Pinora.Core;
+using Pinora.App.Workflows;
+using Pinora.Platform.Windows;
+
+namespace Pinora.App.Presentation;
+
+internal sealed class PinWindows
+{
+    private const int MaxPins = 12;
+    private const long MaxPinPixels = 24_000_000;
+    private readonly List<PinWindow> open = [];
+
+    private ImportedImage? closed;
+    private Window[] order = [];
+    private bool remember;
+    public bool Remember
+    {
+        get => remember;
+        set
+        {
+            remember = value;
+            if (!value)
+                closed = null;
+        }
+    }
+
+    public void Reopen()
+    {
+        if (closed is not { } item)
+            throw new InvalidOperationException("No closed pin retained.");
+        Add(item.Image, NativeDesktop.CursorPosition(), item.Animation, item.Text, item.Color);
+        closed = null;
+    }
+
+    public void RecoverClicks()
+    {
+        foreach (var pin in open.ToArray())
+            pin.RestoreClicks();
+    }
+
+    public IEnumerable<PixelRect> Neighbors(PinWindow pin) => open.Where(p => p != pin && p.IsVisible)
+        .Select(p => PinDesktop.Bounds(new WindowInteropHelper(p).Handle)).OfType<PixelRect>();
+
+    private Window[] Ordered()
+    {
+        var stack = PinDesktop.Stack();
+        return open.OrderByDescending(pin => stack.GetValueOrDefault(new WindowInteropHelper(pin).Handle, int.MaxValue))
+            .Cast<Window>().ToArray();
+    }
+
+    public Action<string>? Dropped { get; set; }
+
+    public long Available => open.Count >= MaxPins ? 0 : MaxPinPixels - open.Sum(pin => pin.Pixels);
+
+    public Window[] HideForCapture()
+    {
+        Window[] visible = Ordered().Where(pin => pin.IsVisible).ToArray();
+        foreach (Window window in visible)
+        {
+            window.ContextMenu.IsOpen = false;
+            window.Hide();
+        }
+
+        return visible;
+    }
+
+    public void RestoreAfterCapture(IEnumerable<Window> windows)
+    {
+        foreach (Window window in windows)
+            if (open.Any(pin => pin == window))
+                window.Show();
+    }
+
+    public void Add(BitmapSource bitmap, PixelPoint endpoint, Animation? animation = null,
+        string? text = null, PixelColor? color = null)
+    {
+        long pixels = (long)bitmap.PixelWidth * bitmap.PixelHeight * (animation?.Frames.Length ?? 1)
+            + ((animation?.Original.Length ?? 0) + 3) / 4;
+        if (pixels > Available)
+            throw new InvalidOperationException("Pin limit reached. Close an existing pin or select a smaller region.");
+
+        MonitorInfo[] monitors = NativeDesktop.EnumerateMonitors();
+        PixelRect work = (monitors.FirstOrDefault(monitor => monitor.Bounds.Contains(endpoint)) is { Handle: not 0 } match
+            ? match : monitors[0]).WorkArea;
+        double scale = Math.Min(1, Math.Min(work.Width * 0.7 / bitmap.PixelWidth, work.Height * 0.7 / bitmap.PixelHeight));
+        int width = Math.Min(work.Width, Math.Max(180, (int)(bitmap.PixelWidth * scale) + 16));
+        int height = Math.Min(work.Height, Math.Max(96, (int)(bitmap.PixelHeight * scale) + 48));
+        var window = new PinWindow(bitmap, this, animation, pixels, text, color) { Opacity = 0 };
+        window.Closed += (_, _) =>
+        {
+            if (open.Remove(window) && remember)
+                closed = window.Snapshot();
+            order = order.Where(item => item != window).ToArray();
+        };
+
+        try
+        {
+            window.Show();
+            NativeDesktop.PlaceWindow(new WindowInteropHelper(window).Handle, new PixelRect(
+                Math.Clamp(endpoint.X, work.X, work.Right - width),
+                Math.Clamp(endpoint.Y, work.Y, work.Bottom - height), width, height));
+            open.Add(window);
+            window.Opacity = 1;
+        }
+        catch
+        {
+            window.Close();
+            throw;
+        }
+    }
+
+    public void Isolate(int group)
+    {
+        if (order.Length == 0)
+            order = Ordered();
+        foreach (var pin in open.ToArray())
+            if (pin.Group == group)
+                pin.Show();
+            else
+                pin.Hide();
+    }
+
+    public void ShowAll()
+    {
+        foreach (var pin in order.Concat(open).Distinct().ToArray())
+        {
+            if (pin.IsVisible && order.Length > 0)
+                pin.Hide();
+            pin.Show();
+        }
+        order = [];
+    }
+
+    public void Gather(PixelPoint point)
+    {
+        RecoverClicks();
+        var monitors = NativeDesktop.EnumerateMonitors();
+        var work = (monitors.FirstOrDefault(monitor => monitor.Bounds.Contains(point)) is { Handle: not 0 } match
+            ? match : monitors[0]).WorkArea;
+        int w = Math.Min(work.Width, 480), h = Math.Min(work.Height, 320);
+        int offset = 0;
+        foreach (var pin in open.ToArray())
+        {
+            pin.WindowState = WindowState.Normal;
+            pin.Show();
+            NativeDesktop.PlaceWindow(new WindowInteropHelper(pin).Handle, new(
+                work.X + Math.Min(offset, work.Width - w), work.Y + Math.Min(offset, work.Height - h), w, h));
+            offset += 24;
+        }
+    }
+
+    public void CloseAll()
+    {
+        Remember = false;
+        foreach (Window window in open.ToArray())
+            window.Close();
+    }
+}

@@ -1,0 +1,152 @@
+using System;
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Pinora.App.Workflows;
+using Pinora.Core;
+using Pinora.Platform.Windows;
+
+namespace Pinora.App.Presentation;
+
+internal sealed partial class PinWindow
+{
+    public Func<ImportedImage> Snapshot { get; }
+    private bool snap, probing;
+    private BitmapSource? full;
+    private Rect prior;
+    private double priorZoom;
+    private readonly PixelLoupe probe = new();
+    private SampleFormat format;
+    private nint Handle => new WindowInteropHelper(this).Handle;
+
+    private void SetupControls(PinWindows manager)
+    {
+        SourceInitialized += (_, _) =>
+        {
+            HwndSource.FromHwnd(Handle)?.AddHook(Move);
+        };
+        nint Move(nint hwnd, int message, nint wp, nint lp, ref bool handled)
+        {
+            if (snap && message == 0x0216 && lp != 0 && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            {
+                try
+                {
+                    PinDesktop.Magnet(lp, manager.Neighbors(this), (int)Math.Ceiling(8 * VisualTreeHelper.GetDpi(this).DpiScaleX));
+                    handled = true;
+                    return 1;
+                }
+                catch (Exception) { snap = false; }
+            }
+            return 0;
+        }
+        image.MouseMove += (_, _) => { if (probing) Probe(); };
+        image.MouseLeave += (_, _) => probe.Visibility = Visibility.Collapsed;
+    }
+
+    internal void EnableThrough()
+    {
+        try
+        {
+            PinDesktop.PassClicks(Handle, true);
+            Title = "Pinora · Restore clicks from tray";
+        }
+        catch (Win32Exception) { Title = "Pinora · Click through unavailable"; }
+    }
+
+    public void RestoreClicks()
+    {
+        if (PinDesktop.Through(Handle))
+            PinDesktop.PassClicks(Handle, false);
+        UpdateTitle();
+    }
+
+    private void Region(PinWindows manager)
+    {
+        if (busy || lifetime.IsCancellationRequested)
+            return;
+        var source = (BitmapSource)image.Source;
+        var dialog = new PinRegion(source) { Owner = this };
+        if (dialog.ShowDialog() != true || lifetime.IsCancellationRequested)
+            return;
+        if (dialog.Scale is { } scale)
+            SetZoom(scale);
+        if (dialog.Crop is not { } crop)
+            return;
+        if (dialog.Thumbnail && playback != null)
+        {
+            Title = "Pinora · Crop a frame to a new pin first";
+            return;
+        }
+        Run(async token =>
+        {
+            var result = await System.Threading.Tasks.Task.Run(() => PinRegion.Extract(source, crop), token);
+            token.ThrowIfCancellationRequested();
+            if (!dialog.Thumbnail)
+                manager.Add(result, NativeDesktop.CursorPosition());
+            else
+            {
+                if (full == null)
+                {
+                    full = source;
+                    prior = new Rect(Left, Top, ActualWidth, ActualHeight);
+                    priorZoom = zoom;
+                }
+                WindowState = WindowState.Normal;
+                image.Source = result;
+                Width = 180;
+                Height = 124;
+                SetZoom(0);
+            }
+        });
+    }
+
+    private void RestoreFull()
+    {
+        if (full == null)
+            return;
+        image.Source = full;
+        full = null;
+        Left = prior.Left;
+        Top = prior.Top;
+        Width = prior.Width;
+        Height = prior.Height;
+        SetZoom(priorZoom);
+    }
+
+    private void ToggleLoupe()
+    {
+        probing = !probing;
+        if (probing)
+            Probe();
+        else
+            probe.Visibility = Visibility.Collapsed;
+    }
+
+    private void Probe()
+    {
+        var source = (BitmapSource)image.Source;
+        var p = Mouse.GetPosition(image);
+        double scale = Math.Min(image.ActualWidth / source.PixelWidth, image.ActualHeight / source.PixelHeight);
+        if (!(scale > 0))
+            return;
+        int x = (int)Math.Floor((p.X - (image.ActualWidth - source.PixelWidth * scale) / 2) / scale);
+        int y = (int)Math.Floor((p.Y - (image.ActualHeight - source.PixelHeight * scale) / 2) / scale);
+        if (x < 0 || x >= source.PixelWidth || y < 0 || y >= source.PixelHeight)
+        {
+            probe.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var box = new PixelRect(x - 4, y - 4, 9, 9).Intersect(new(0, 0, source.PixelWidth, source.PixelHeight));
+        var data = new byte[box.Width * box.Height * 4];
+        BitmapSource readable = source.Format == PixelFormats.Pbgra32
+            ? new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0) : source;
+        readable.CopyPixels(new Int32Rect(box.X, box.Y, box.Width, box.Height), data, box.Width * 4, 0);
+        probe.Sample(new CapturedFrame(box, data), new(x, y), format, new DpiScale(1, 1), RenderSize);
+        Canvas.SetLeft(probe, 0);
+        Canvas.SetTop(probe, 0);
+    }
+}

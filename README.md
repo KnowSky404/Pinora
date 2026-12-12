@@ -1,26 +1,20 @@
-# Pinora
+# Pinora Native
 
-**简体中文** · [English](README.en.md)
+Pinora 是一款本地优先的桌面截图、图像标注和置顶贴图工具。项目正在重构为独立的 Windows 原生应用。当前 Windows 候选支持区域截图、调整选区、滚动拼接、图像标注、PNG／JPEG／无损 WebP 导出、贴图、历史快照、本地 OCR 和条码识别。远程识别、翻译与图床需主动选择并确认。
 
-Pinora 是面向 Windows 和 macOS 的本地截图工具，支持区域截图、标注、置顶贴图和离线文字识别。
+从托盘选择「Capture region」或按 `Ctrl+Shift+9`，拖出区域，再选择 Copy、Edit、Save、OCR 或 Pin。按 Esc 取消，从托盘可退出。参见[使用指南](docs/usage.md)。
 
-## 下载
+| 首版支持 | 工具链 | 候选包 |
+| --- | --- | --- |
+| Windows 11 x64，24H2 / Build 26100 起，处于服务期 | .NET 10 SDK 与 WPF，Windows SDK API 目标 10.0.26100.0 | 自包含安装器与 ZIP，或使用系统 .NET 10 Desktop Runtime（x64）的轻量安装器 |
 
-已发布的安装包见 [GitHub Releases](https://github.com/KnowSky404/Pinora/releases)。平台和预览状态以各版本说明为准。
+[功能矩阵](docs/migration/matrix.md)和[已知差异](docs/migration/windows-local.md)列出兼容边界。当前候选和设备验证见[验收记录](docs/verification.md)。已发布的 Tauri 版本可在 [GitHub Releases](https://github.com/KnowSky404/Pinora/releases) 获取，历史数据和恢复说明见 [Legacy 基线](docs/migration/legacy.md)。
 
-新版发布流程为 Windows x64 提供 NSIS 安装包和免安装 ZIP，为 Apple Silicon 提供 macOS DMG，并附带 SHA-256 校验清单。Scoop 和 Homebrew 接入计划、系统依赖及校验方法见[分发契约](docs/distribution.md)。
-
-## 截图与隐私
-
-默认使用系统本地 OCR。选用远程 OCR 或点击「上传到图床」时，Pinora 会把当前图片发送到你配置的服务。将远程 OCR 设为默认后，常用的识别操作也会发送图片。「测试模型」发送内置样图。MicroBin 上传结果可以通过生成的链接访问，数据保留由服务端决定。
-
-反馈问题时，请用合成图片复现，并从截图和日志中移除账户、凭据和私人链接。
-
-## 文档
-
-- [使用与问题反馈](docs/usage.md)
 - [开发与构建](docs/development.md)
+- [架构与决策](docs/architecture.md)
+- [路线图](docs/roadmap.md)
+- [原生迁移基线、审计与验收](docs/migration/baseline.md)
+- [Windows 分发契约](docs/distribution.md)
+- [English README](README.en.md)
 
-## 许可证
-
-Pinora 自有源码采用 [AGPL-3.0-only](LICENSE)。第三方组件的许可说明见 [COPYRIGHT](COPYRIGHT)。
+许可为 [AGPL-3.0-only](LICENSE)。
