@@ -47,6 +47,20 @@ public class PinContentTests
     }
 
     [Fact]
+    public void A1R5G5B5AppliesDeclaredAlphaToBothPixelsAndPalette()
+    {
+        byte[] direct = [0,0,2,0,0,0,0,0,0,0,0,0,2,0,1,0,16,1,31,0,0,252];
+        byte[] indexed = [0,1,1,0,0,2,0,16,0,0,0,0,2,0,1,0,8,1,31,0,0,252,0,1];
+        byte[] expected = [255,0,0,0,0,0,255,255];
+        Assert.Equal(expected, Targa.Decode(direct, 2, default).Pixels);
+        Assert.Equal(expected, Targa.Decode(indexed, 2, default).Pixels);
+        direct[17] = 0;
+        Assert.Equal(255, Targa.Decode(direct, 2, default).Pixels[3]);
+        byte[] extended = [..direct,239,1,..new byte[492],3,22,0,0,0,0,0,0,0,.."TRUEVISION-XFILE.\0"u8];
+        Assert.Equal(expected, Targa.Decode(extended, 2, default).Pixels);
+    }
+
+    [Fact]
     public void IsolateIconAndRejectInvalidTiffOrDib()
     {
         byte[] icons = [0,0,1,0,2,0, 1,1,0,0,1,0,8,0,1,0,0,0,38,0,0,0,

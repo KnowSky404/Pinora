@@ -23,7 +23,7 @@ public static class Targa
                 : (colorDepth, attributes) is not ((15, 0) or (16, 0 or 1) or (24, 0) or (32, 0 or 8))))
             throw new InvalidDataException();
 
-        int limit = data.Length, alpha = attributes == 8 ? 3 : 0;
+        int limit = data.Length, alpha = attributes is 1 or 8 ? 3 : 0;
         if (data.AsSpan().EndsWith("TRUEVISION-XFILE.\0"u8))
         {
             limit -= 26;
@@ -90,6 +90,7 @@ public static class Targa
             if ((descriptor & 32) == 0) y = height - 1 - y;
             int dest = (y * width + x) * 4;
             int a = alpha < 3 ? 255 : gray && depth == 16 ? data[source + 1] :
+                colorDepth == 16 ? (Short(source) & 0x8000) == 0 ? 0 : 255 :
                 colorDepth == 32 ? data[source + 3] : 255;
             for (int c = 0; c < 3; c++)
             {
