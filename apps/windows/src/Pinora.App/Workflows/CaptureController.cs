@@ -255,8 +255,8 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 var dialog = new SaveFileDialog
                 {
                     Title = "Save Pinora capture",
-                    Filter = "PNG image (*.png)|*.png|JPEG image (*.jpg, *.jpeg)|*.jpg;*.jpeg",
-                    FilterIndex = Preferences.Format == "jpeg" ? 2 : 1,
+                    Filter = "PNG image (*.png)|*.png|JPEG image (*.jpg, *.jpeg)|*.jpg;*.jpeg|Lossless WebP (*.webp)|*.webp",
+                    FilterIndex = Preferences.Format == "webp" ? 3 : Preferences.Format == "jpeg" ? 2 : 1,
                     DefaultExt = string.Empty,
                     AddExtension = true,
                     OverwritePrompt = true,
@@ -268,7 +268,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 started = Stopwatch.GetTimestamp();
                 string fileName = dialog.FileName;
                 int quality = Preferences.JpegQuality;
-                await Task.Run(() => CaptureOutput.Save(bitmap, fileName, quality), token);
+                await Task.Run(() => CaptureOutput.Save(bitmap, fileName, quality, token), token);
                 CaptureMetrics.Log.SaveCompleted(CaptureMetrics.Elapsed(started));
                 break;
             case CaptureAction.Pin:

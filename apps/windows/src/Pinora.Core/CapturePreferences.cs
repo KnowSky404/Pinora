@@ -62,7 +62,7 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
             throw new InvalidDataException("Ambiguous shortcut.");
         if (OutputNameTemplate != null)
             OutputName.Render(OutputNameTemplate, new DateTime(2000, 1, 2, 13, 4, 5), 1000);
-        if (Version != 1 || ShortcutDigit is < 0 or > 9 || Format is not ("png" or "jpeg")
+        if (Version != 1 || ShortcutDigit is < 0 or > 9 || Format is not ("png" or "jpeg" or "webp")
             || JpegQuality is < 1 or > 100 || DelaySeconds is < 0 or > 30)
             throw new InvalidDataException("Unsupported capture settings.");
     }

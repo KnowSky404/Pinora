@@ -46,16 +46,17 @@ public static class CaptureOutput
         }
     }
 
-    public static void Save(BitmapSource bitmap, string path, int quality = 90)
+    public static void Save(BitmapSource bitmap, string path, int quality = 90, CancellationToken token = default)
     {
         string destination = Path.GetFullPath(path);
-        BitmapEncoder encoder = Path.GetExtension(destination).ToLowerInvariant() switch
+        BitmapEncoder? encoder = Path.GetExtension(destination).ToLowerInvariant() switch
         {
             ".jpg" or ".jpeg" => new JpegBitmapEncoder { QualityLevel = quality },
             ".png" => new PngBitmapEncoder(),
-            _ => throw new InvalidOperationException("Use a .png, .jpg or .jpeg extension.")
+            ".webp" => null,
+            _ => throw new InvalidOperationException("Use a .png, .jpg, .jpeg or .webp extension.")
         };
-        Encode(bitmap, encoder, Path.GetDirectoryName(destination)!, temp => File.Move(temp, destination, overwrite: true));
+        Encode(bitmap, encoder, Path.GetDirectoryName(destination)!, temp => File.Move(temp, destination, overwrite: true), token);
     }
 
     internal static void QuickSave(BitmapSource bitmap, string downloads, CapturePreferences preferences,
@@ -65,8 +66,8 @@ public static class CaptureOutput
         string template = preferences.OutputNameTemplate ?? OutputName.Default;
         OutputName.Render(template, local, 1000);
         bool jpeg = preferences.Format == "jpeg";
-        string extension = jpeg ? ".jpg" : ".png";
-        BitmapEncoder encoder = jpeg ? new JpegBitmapEncoder { QualityLevel = preferences.JpegQuality } : new PngBitmapEncoder();
+        string extension = jpeg ? ".jpg" : preferences.Format == "webp" ? ".webp" : ".png";
+        BitmapEncoder? encoder = preferences.Format == "webp" ? null : jpeg ? new JpegBitmapEncoder { QualityLevel = preferences.JpegQuality } : new PngBitmapEncoder();
         void Write(string directory) => Encode(bitmap, encoder, directory, temp =>
         {
             for (int number = 1; number <= 1000; number++)
@@ -84,14 +85,14 @@ public static class CaptureOutput
                 }
             }
             throw new IOException("No available quick save name.");
-        });
+        }, token);
         if (preferences.SaveDirectory is { } pattern)
             QuickSaveFolder.WriteConfigured(pattern, Write);
         else
             QuickSaveFolder.Write(downloads, Write);
     }
 
-    private static void Encode(BitmapSource bitmap, BitmapEncoder encoder, string folder, Action<string> publish)
+    private static void Encode(BitmapSource bitmap, BitmapEncoder? encoder, string folder, Action<string> publish, CancellationToken token)
     {
         string temp = Path.Combine(folder, $".pinora-{Guid.NewGuid():N}.tmp");
         bool created = false;
@@ -100,11 +101,26 @@ public static class CaptureOutput
             using (FileStream stream = new(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 created = true;
-                encoder.Frames.Add(BitmapFrame.Create(encoder is JpegBitmapEncoder ? FrameBitmap.OnWhite(bitmap) : bitmap));
-                encoder.Save(stream);
+                if (encoder == null)
+                {
+                    int w = bitmap.PixelWidth, h = bitmap.PixelHeight;
+                    if (w > 16384 || h > 16384)
+                        throw new InvalidOperationException("WebP dimensions cannot exceed 16384.");
+                    var pixels = new byte[CapturedFrame.ByteCount(new(0, 0, w, h))];
+                    BitmapSource source = bitmap.Format == System.Windows.Media.PixelFormats.Bgra32
+                        ? bitmap : new FormatConvertedBitmap(bitmap, System.Windows.Media.PixelFormats.Bgra32, null, 0);
+                    source.CopyPixels(pixels, w * 4, 0);
+                    WebpLossless.Write(stream, w, h, pixels, token);
+                }
+                else
+                {
+                    encoder.Frames.Add(BitmapFrame.Create(encoder is JpegBitmapEncoder ? FrameBitmap.OnWhite(bitmap) : bitmap));
+                    encoder.Save(stream);
+                }
                 stream.Flush(flushToDisk: true);
             }
 
+            token.ThrowIfCancellationRequested();
             publish(temp);
             created = false;
         }

@@ -11,23 +11,24 @@ using Pinora.Core;
 
 namespace Pinora.App.Presentation;
 
-internal enum MarkTool { Arrow, Rectangle, Ellipse, Line, Pencil, Highlight, Text, Number, Redact, Eraser, Mosaic, Blur }
+internal enum MarkTool { Arrow, Rectangle, Ellipse, Line, Pencil, Highlight, Text, Number, Redact, Eraser, Mosaic, Blur, Magnify, AreaBrush }
 internal enum LinePattern { Solid, Dashed, Dotted }
 
 internal sealed class AnnotationLayer(BitmapSource source)
 {
-    private sealed record Mark(DrawingGroup Drawing, int Number, int EffectPixels = 0);
+    private sealed record Mark(DrawingGroup Drawing, int Number, int EffectPixels = 0, string Series = "", Geometry? Replace = null);
     private sealed record Change(Mark Mark, int Index, bool Added);
     private readonly List<Mark> marks = [];
     private readonly LinkedList<Change> undo = new();
     private readonly Stack<Change> redo = new();
 
-    internal int NextNumber => marks.Select(mark => mark.Number).DefaultIfEmpty(0).Max() + 1;
+    internal string Series { get; set; } = "";
+    internal int NextNumber => marks.Where(mark => mark.Series == Series).Select(mark => mark.Number).DefaultIfEmpty(0).Max() + 1;
     public bool CanUndo => undo.Count != 0;
     public bool CanRedo => redo.Count != 0;
 
     public DrawingGroup Create(MarkTool tool, List<Point> points, Brush color, double width, string text,
-        LinePattern pattern = LinePattern.Solid, bool ellipse = false)
+        LinePattern pattern = LinePattern.Solid, bool ellipse = false, double angle = 0)
     {
         Point start = points[0];
         Point end = points[^1];
@@ -54,6 +55,9 @@ internal sealed class AnnotationLayer(BitmapSource source)
                     else
                         context.DrawRectangle(null, outline, area);
                     break;
+                case MarkTool.Magnify:
+                    context.DrawRectangle(null, new Pen(Brushes.DeepSkyBlue, 2), area);
+                    break;
                 case MarkTool.Redact:
                     context.DrawRectangle(Brushes.Black, null, PixelBounds(area));
                     break;
@@ -75,6 +79,15 @@ internal sealed class AnnotationLayer(BitmapSource source)
                         context.DrawLine(pen, end, end - direction + normal);
                         context.DrawLine(pen, end, end - direction - normal);
                     }
+                    break;
+                case MarkTool.AreaBrush:
+                    var pathFill = new StreamGeometry();
+                    using (var trace = pathFill.Open())
+                    {
+                        trace.BeginFigure(start, true, true);
+                        trace.PolyLineTo(points, true, false);
+                    }
+                    context.DrawGeometry(color, null, pathFill);
                     break;
                 case MarkTool.Pencil:
                 case MarkTool.Highlight:
@@ -101,7 +114,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
                     break;
                 case MarkTool.Number:
                     int number = NextNumber;
-                    var label = Label(number.ToString(CultureInfo.InvariantCulture), Brushes.White, 14 + width);
+                    var label = Label(Series + number.ToString(CultureInfo.InvariantCulture), Brushes.White, 14 + width);
                     double radius = Math.Max(label.Width, label.Height) / 2 + 4;
                     context.DrawEllipse(color, null, start, radius, radius);
                     context.DrawText(label, start - new Vector(label.Width / 2, label.Height / 2));
@@ -109,6 +122,12 @@ internal sealed class AnnotationLayer(BitmapSource source)
                 default:
                     throw new ArgumentOutOfRangeException(nameof(tool));
             }
+        }
+        if (angle != 0 && !drawing.Bounds.IsEmpty &&
+            tool is not (MarkTool.Redact or MarkTool.Mosaic or MarkTool.Blur or MarkTool.Magnify))
+        {
+            var bounds = drawing.Bounds;
+            drawing.Transform = new RotateTransform(angle, bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
         }
         drawing.Freeze();
         return drawing;
@@ -119,11 +138,11 @@ internal sealed class AnnotationLayer(BitmapSource source)
 
     public void Add(MarkTool tool, DrawingGroup drawing)
     {
-        if (tool is MarkTool.Mosaic or MarkTool.Blur)
+        if (tool is MarkTool.Mosaic or MarkTool.Blur or MarkTool.Magnify)
             throw new InvalidOperationException("Apply the effect before adding a mark.");
         if (marks.Count >= 512)
             throw new InvalidOperationException("Annotation limit reached. Remove a mark before adding another.");
-        var mark = new Mark(drawing, tool == MarkTool.Number ? NextNumber : 0);
+        var mark = new Mark(drawing, tool == MarkTool.Number ? NextNumber : 0, Series: Series);
         Change change = new(mark, marks.Count, true);
         Apply(change, true);
         redo.Clear();
@@ -182,9 +201,17 @@ internal sealed class AnnotationLayer(BitmapSource source)
 
     public void Draw(DrawingContext context)
     {
+        // A translucent patch replaces its sampled area. Drawing it over the source would double the alpha.
+        foreach (var mark in marks.AsEnumerable().Reverse())
+            if (mark.Replace != null)
+                context.PushClip(mark.Replace);
         context.DrawImage(source, new Rect(0, 0, source.PixelWidth, source.PixelHeight));
         foreach (Mark mark in marks)
+        {
+            if (mark.Replace != null)
+                context.Pop();
             context.DrawDrawing(mark.Drawing);
+        }
     }
 
     private static Rect PixelBounds(Rect area) => new(new Point(Math.Floor(area.Left), Math.Floor(area.Top)),
@@ -196,6 +223,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
         {
             MarkTool.Mosaic => EffectKind.Mosaic,
             MarkTool.Blur => EffectKind.Blur,
+            MarkTool.Magnify => (EffectKind?)null,
             _ => throw new ArgumentOutOfRangeException(nameof(tool))
         };
         if (area.IsEmpty || area.Width <= 0 || area.Height <= 0)
@@ -209,7 +237,16 @@ internal sealed class AnnotationLayer(BitmapSource source)
         if (marks.Count >= 512 || marks.Sum(m => m.EffectPixels) + count > 24_000_000)
             throw new InvalidOperationException("Effect limit reached. Remove a mark or use a smaller region.");
 
-        var patch = await RenderAsync(box, kind, size, token);
+        Rect sample = box;
+        if (tool == MarkTool.Magnify)
+        {
+            double factor = Math.Clamp(size, 2, 8);
+            double width = Math.Max(1, Math.Round(box.Width / factor));
+            double height = Math.Max(1, Math.Round(box.Height / factor));
+            sample = new Rect(box.X + Math.Floor((box.Width - width) / 2), box.Y + Math.Floor((box.Height - height) / 2),
+                width, height);
+        }
+        var patch = await RenderAsync(sample, kind, size, token);
         token.ThrowIfCancellationRequested();
         var drawing = new DrawingGroup();
         using (var context = drawing.Open())
@@ -221,7 +258,11 @@ internal sealed class AnnotationLayer(BitmapSource source)
                 context.Pop();
         }
         drawing.Freeze();
-        var mark = new Mark(drawing, 0, count);
+        var outside = new CombinedGeometry(GeometryCombineMode.Exclude,
+            new RectangleGeometry(new Rect(0, 0, source.PixelWidth, source.PixelHeight)),
+            ellipse ? new EllipseGeometry(box) : new RectangleGeometry(box));
+        outside.Freeze();
+        var mark = new Mark(drawing, 0, count, Replace: outside);
         Apply(new Change(mark, marks.Count, true), true);
         redo.Clear();
         // Erased patches retained for undo share the live pixel budget.
@@ -263,9 +304,6 @@ internal sealed class AnnotationLayer(BitmapSource source)
                 {
                     var pixels = new byte[width * height * 4];
                     result.CopyPixels(pixels, width * 4, 0);
-                    for (int i = 3; i < pixels.Length; i += 4)
-                        if (pixels[i] != 255)
-                            throw new InvalidOperationException("This effect requires an opaque background.");
                     RegionEffect.Apply(pixels, width, height, effect.Value, size, token);
                     output = BitmapSource.Create(width, height, 96, 96, PixelFormats.Pbgra32, null, pixels, width * 4);
                 }
