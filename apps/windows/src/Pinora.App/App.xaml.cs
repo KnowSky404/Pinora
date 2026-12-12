@@ -84,7 +84,12 @@ public partial class PinoraApplication : Application
         new(StartCapture, () => Shutdown(), hotkey.RegistrationError, values.ShortcutDigit,
             OpenSettings, capture!.Cancel, () => ManagePins(p => p.HideForCapture()),
             () => ManagePins(p => p.ShowAll()),
-            () => ManagePins(p => p.Gather(Pinora.Platform.Windows.NativeDesktop.CursorPosition())));
+            () => ManagePins(p => p.Gather(Pinora.Platform.Windows.NativeDesktop.CursorPosition())),
+            () =>
+            {
+                if (settings == null)
+                    capture?.StartWhiteboard();
+            });
 
     private void ManagePins(Action<PinWindows> action)
     {

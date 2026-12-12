@@ -25,6 +25,7 @@ internal sealed class AnnotationSurface(AnnotationLayer layer) : FrameworkElemen
 public partial class EditorWindow : Window
 {
     private readonly AnnotationSurface surface;
+    private CancellationTokenSource? pendingEffect;
     private readonly List<Point> points = [];
     private static readonly Brush[] Palette =
         [Brushes.Crimson, Brushes.Gold, Brushes.DodgerBlue, Brushes.LimeGreen, Brushes.White, Brushes.Black];
@@ -52,6 +53,8 @@ public partial class EditorWindow : Window
         surface.MouseRightButtonDown += (_, _) => surface.ReleaseMouseCapture();
         ColorsList.ItemsSource = new[] { "Red", "Yellow", "Blue", "Green", "White", "Black" };
         ColorsList.SelectedIndex = 0;
+        Pattern.ItemsSource = Enum.GetValues<LinePattern>();
+        Pattern.SelectedIndex = 0;
         Tools.ItemsSource = Enum.GetValues<MarkTool>();
         Tools.SelectedIndex = 0;
         Zoom.ItemsSource = new[] { "Fit", "50%", "100%", "200%" };
@@ -61,12 +64,18 @@ public partial class EditorWindow : Window
 
     private void SelectTool(object sender, SelectionChangedEventArgs e)
     {
+        bool effect = Tool is MarkTool.Blur or MarkTool.Mosaic;
+        EffectOptions.Visibility = effect ? Visibility.Visible : Visibility.Collapsed;
+        Pattern.Visibility = Tool is MarkTool.Line or MarkTool.Arrow or MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Pencil
+            ? Visibility.Visible : Visibility.Collapsed;
+        Stroke.IsEnabled = ColorsList.IsEnabled = !effect;
         LabelText.Visibility = Tool == MarkTool.Text ? Visibility.Visible : Visibility.Collapsed;
         Status.Text = Tool switch
         {
             MarkTool.Text => "Type above, then click the image to place text.",
             MarkTool.Eraser => "Click a mark to remove it.",
             MarkTool.Number => "Click to place the next number.",
+            MarkTool.Blur or MarkTool.Mosaic => "Drag to apply. For sensitive data, use solid Redact instead.",
             MarkTool.Redact => "Drag to cover pixels with solid black.",
             _ => "Drag on the image to draw. Right-click to discard the current stroke."
         };
@@ -94,7 +103,15 @@ public partial class EditorWindow : Window
         var point = Position(e);
         if (Tool == MarkTool.Eraser)
         {
-            Layer.Erase(point);
+            try
+            {
+                Layer.Erase(point);
+                Status.Text = "Click a mark to remove it.";
+            }
+            catch (InvalidOperationException error)
+            {
+                Status.Text = error.Message;
+            }
             RefreshHistory();
             return;
         }
@@ -132,7 +149,9 @@ public partial class EditorWindow : Window
 
     private void Preview()
     {
-        surface.Preview = Layer.Create(Tool, points, Palette[ColorsList.SelectedIndex], Stroke.Value, LabelText.Text);
+        surface.Preview = Layer.Create(Tool, points, Palette[ColorsList.SelectedIndex], Stroke.Value, LabelText.Text,
+            Pattern.Visibility == Visibility.Visible ? (LinePattern)Pattern.SelectedItem : LinePattern.Solid,
+            EllipseMask.IsChecked == true);
         surface.InvalidateVisual();
     }
 
@@ -143,7 +162,13 @@ public partial class EditorWindow : Window
         try
         {
             Move(sender, e);
-            if (surface.Preview is { } mark && !mark.Bounds.IsEmpty)
+            if (Tool is MarkTool.Blur or MarkTool.Mosaic)
+            {
+                var area = new Rect(points[0], points[^1]);
+                surface.ReleaseMouseCapture();
+                ApplyEffect(area);
+            }
+            else if (surface.Preview is { } mark && !mark.Bounds.IsEmpty)
                 Layer.Add(Tool, mark);
         }
         catch (InvalidOperationException error)
@@ -153,6 +178,40 @@ public partial class EditorWindow : Window
         finally
         {
             surface.ReleaseMouseCapture();
+            RefreshHistory();
+        }
+    }
+
+    private async void ApplyEffect(Rect area)
+    {
+        if (pendingEffect != null || area.Width <= 0 || area.Height <= 0)
+            return;
+        using var request = new CancellationTokenSource();
+        pendingEffect = request;
+        void Cancel(object? sender, EventArgs e) => request.Cancel();
+        Closed += Cancel;
+        Focus();
+        Workspace.IsEnabled = false;
+        Status.Text = "Applying effect… Esc to cancel.";
+        try
+        {
+            await Layer.ApplyEffect(Tool, area, (int)EffectSize.Value, EllipseMask.IsChecked == true, request.Token);
+            Status.Text = "Effect applied. For sensitive content use solid Redact.";
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+            Status.Text = "Effect cancelled.";
+        }
+        catch (Exception error)
+        {
+            CaptureMetrics.Log.OperationFailed(error.HResult);
+            Status.Text = error is InvalidOperationException ? error.Message : "Could not apply effect. Try a smaller region.";
+        }
+        finally
+        {
+            Closed -= Cancel;
+            pendingEffect = null;
+            Workspace.IsEnabled = true;
             RefreshHistory();
         }
     }
@@ -173,6 +232,13 @@ public partial class EditorWindow : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
+        if (pendingEffect != null)
+        {
+            if (e.Key == Key.Escape)
+                pendingEffect.Cancel();
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape)
         {
             if (surface.IsMouseCaptured)
@@ -199,7 +265,7 @@ public partial class EditorWindow : Window
 
     private async void Finish(CaptureAction action)
     {
-        if (!IsEnabled)
+        if (!IsEnabled || pendingEffect != null)
             return;
 
         using var lifetime = new CancellationTokenSource();

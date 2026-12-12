@@ -25,7 +25,10 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     public CapturePreferences Preferences { get; set; } = new();
     public bool IsBusy => current != null;
 
-    public async void Start()
+    public void Start() => StartSession(false);
+    public void StartWhiteboard() => StartSession(true);
+
+    private async void StartSession(bool whiteboard)
     {
         if (current != null || stopping)
             return;
@@ -34,6 +37,18 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         current = cancellation;
         try
         {
+            if (whiteboard)
+            {
+                var dialog = new WhiteboardWindow();
+                ShowDialog(dialog);
+                if (dialog.Choice is not { } choice || cancellation.IsCancellationRequested)
+                    return;
+                var bitmap = await Task.Run(choice.Create, cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
+                var board = new Selection(new(0, 0, choice.Width, choice.Height), NativeDesktop.CursorPosition(), CaptureAction.Edit);
+                await Output(board, bitmap, cancellation.Token);
+                return;
+            }
             if (Preferences.DelaySeconds > 0)
                 await Task.Delay(TimeSpan.FromSeconds(Preferences.DelaySeconds), cancellation.Token);
             var result = await Select(Stopwatch.GetTimestamp(), cancellation.Token);

@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media.Imaging;
+using Pinora.App.Presentation;
 
 namespace Pinora.App.Workflows;
 
@@ -47,7 +48,7 @@ public static class CaptureOutput
             using (FileStream stream = new(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 created = true;
-                encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                encoder.Frames.Add(BitmapFrame.Create(encoder is JpegBitmapEncoder ? FrameBitmap.OnWhite(bitmap) : bitmap));
                 encoder.Save(stream);
                 stream.Flush(flushToDisk: true);
             }

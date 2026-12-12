@@ -47,6 +47,37 @@ public class EditingTests(ITestOutputHelper log)
         Assert.Equal(new byte[] { 255, 255, 255, 255 }, pixel);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PixelEffectsUsePriorMarksAndSupportUndo(bool blur)
+    {
+        var layer = new AnnotationLayer(WhiteImage());
+        layer.Add(MarkTool.Redact, layer.Create(MarkTool.Redact, [new(0, 0), new(16, 32)], Brushes.Blue, 1, ""));
+        var kind = blur ? MarkTool.Blur : MarkTool.Mosaic;
+        await layer.ApplyEffect(kind, new Rect(8, 8, 16, 16), 16, false, default);
+        static byte Sample(BitmapSource image, int x)
+        {
+            var pixel = new byte[4];
+            image.CopyPixels(new Int32Rect(x, 12, 1, 1), pixel, 4, 0);
+            return pixel[0];
+        }
+        var rendered = await layer.FlattenAsync(default);
+        Assert.InRange(Sample(rendered, 10), (byte)127, (byte)129);
+        Assert.Equal(0, Sample(rendered, 7));
+        Assert.Equal(255, Sample(rendered, 24));
+        Assert.Throws<InvalidOperationException>(() => layer.Erase(new Point(3, 3)));
+        layer.Undo();
+        Assert.Equal(0, Sample(await layer.FlattenAsync(default), 10));
+        layer.Redo();
+        Assert.Equal(Sample(rendered, 10), Sample(await layer.FlattenAsync(default), 10));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            layer.ApplyEffect(kind, new Rect(8, 8, 16, 16), 8, true, new(true)));
+        layer.Erase(new Point(10, 10));
+        layer.Erase(new Point(3, 3));
+        Assert.Equal(255, Sample(await layer.FlattenAsync(default), 10));
+    }
+
     [Fact]
     public Task RemovingAnEarlierStepNeverDuplicatesRemainingLabels() => StaThread.Run(() =>
     {
@@ -73,7 +104,7 @@ public class EditingTests(ITestOutputHelper log)
         {
             editor.Show();
             preferences.Show();
-            foreach (MarkTool tool in Enum.GetValues<MarkTool>().Except([MarkTool.Eraser]))
+            foreach (MarkTool tool in Enum.GetValues<MarkTool>().Except([MarkTool.Eraser, MarkTool.Blur, MarkTool.Mosaic]))
             {
                 var layer = editor.Layer;
                 layer.Add(tool, layer.Create(tool, [new(3, 3), new(38, 30)], Brushes.Red, 3, "Test"));
@@ -88,6 +119,25 @@ public class EditingTests(ITestOutputHelper log)
             preferences.Close();
             editor.Close();
         }
+    });
+
+    [Fact]
+    public Task BlankCanvasValidatesLimitsAndKeepsPngAlpha() => StaThread.Run(() =>
+    {
+        Assert.False(new Whiteboard(8193, 1, false).IsValid);
+        Assert.False(new Whiteboard(8192, 8192, true).IsValid);
+        var clear = new Whiteboard(2, 1, true).Create();
+        var pixels = new byte[8];
+        using var png = CaptureOutput.EncodeClipboardPng(clear);
+        var decoded = new PngBitmapDecoder(png, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        new FormatConvertedBitmap(decoded.Frames[0], PixelFormats.Bgra32, null, 0).CopyPixels(pixels, 8, 0);
+        Assert.All(pixels, value => Assert.Equal(0, value));
+        FrameBitmap.OnWhite(clear).CopyPixels(pixels, 8, 0);
+        Assert.Equal(255, pixels[0]);
+        Assert.Equal(255, pixels[1]);
+        Assert.Equal(255, pixels[2]);
+        new Whiteboard(2, 1, false).Create().CopyPixels(pixels, 8, 0);
+        Assert.All(pixels, value => Assert.Equal(255, value));
     });
 
     [Fact]
