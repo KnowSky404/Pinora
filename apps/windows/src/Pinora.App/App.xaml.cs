@@ -41,6 +41,11 @@ public partial class PinoraApplication : Application
             pins = new PinWindows();
             importer = new ImportController(pins, ShowError, message => tray?.ShowMessage(message, Forms.ToolTipIcon.Info));
             capture = new CaptureController(pins, ShowError, message => tray?.ShowMessage(message, Forms.ToolTipIcon.Info));
+            pins.Dropped = path =>
+            {
+                if (settings == null && capture?.IsBusy == false)
+                    importer.Start(false, path);
+            };
             bool invalid = false;
             if (!smokeTest && File.Exists(SettingsPath))
             {

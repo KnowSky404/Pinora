@@ -44,7 +44,7 @@ internal sealed class TrayIcon : IDisposable
             if (import != null)
             {
                 Menu.Items.Add("Pin image file…", null, (_, _) => dispatcher.InvokeAsync(() => import(false)));
-                Menu.Items.Add("Pin clipboard PNG / GIF", null, (_, _) => dispatcher.InvokeAsync(() => import(true)));
+                Menu.Items.Add("Pin clipboard image, file or text", null, (_, _) => dispatcher.InvokeAsync(() => import(true)));
             }
             if (hidePins != null && showPins != null && gather != null)
             {
