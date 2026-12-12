@@ -14,7 +14,7 @@
 | 测试 | Rust 源码中 459 处测试属性，19 个 Vitest 文件覆盖 React、输出、色卡、测量与坐标等。Python 测试绑定 IPC/CSP、分发和日志。Unix 支持构建核心。真实桌面由包烟测和设备验收覆盖 | 本次执行旧版 Python 套件 13 项通过、旧 scope shell 用例通过。测试属性计数包含平台条件。这些结果只描述旧脚本 |
 | docs/及自动化 | 精简后的 README、usage/development/distribution、AGENTS、PR 模板。基线只含 Release Actions。旧版校验脚本用于 release，`scripts/verify-pr.sh` 执行 Bun、Rust 与桌面契约审计 | 旧说明已弱化部分高级交互，迁移优先参照实现和测试。Native 恢复 PR CI，此阶段候选独立于发布 |
 | 安装与发行 | NSIS per-user，WebView2，卸载选项、登录项归属和历史目录迁移。`distribution.py` 规划 NSIS/便携与 arm64 DMG，`WINDOWS_ONLY` / `WINDOWS_SETUP_ONLY` 给特定版本豁免。旧 ZIP 主要为 EXE 加 Tauri 资源。`github-release.sh` 绑定标签、构建 run、草稿资产和 SHA | Windows 独立发行要移除版本例外和 DMG 前置。新安装器只管理原生安装，保留标签与旧 Release |
-| Scoop / Homebrew | 旧发行和分发文档记录渠道入口。Scoop 依赖旧 Windows 资产、哈希和安装行为。Homebrew Cask/DMG 依赖旧 macOS 包。渠道位于各自仓库 | 外部清单维持既有来源。待 Native 正式发行与渠道安装验收后再适配 |
+| Scoop / Homebrew | 旧发行和分发文档记录渠道入口。Scoop 清单锁定旧 Windows ZIP、哈希和登录项行为。已核对的 Homebrew tap 尚无 Pinora Cask，旧 macOS DMG 通过 Releases 下载 | 见[渠道快照](baseline.md#ci候选与渠道)。Native 正式发行与渠道安装验收后再适配 |
 
 ## 缺陷与实验边界
 

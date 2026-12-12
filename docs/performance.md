@@ -6,7 +6,7 @@ CPU 裁剪基准以已冻结的合成图像运行，预热 5 次并采样 40 次
 dotnet run --project apps/windows/benchmarks/Pinora.Benchmarks -c Release
 ```
 
-在 Windows 11 x64 用 PerfView/ETW 捕获 `Pinora-Native`。采集 AppReady、DesktopFrozen、OverlayReady、SelectionReady、CopyCompleted、SaveCompleted 和 PinCreated。AppReady 从应用对象创建计时。冷/热启动从启动进程到 AppReady 用外部计时补全。OverlayReady 从捕获回调开始，以最后一块遮罩 ContentRendered 计时。SelectionReady 含实际鼠标操作时间。复制、保存和贴图阶段的事件计时从对应动作开始。只记录时长、数量以及失败 HRESULT。
+在 Windows 11 x64 用 PerfView/ETW 捕获 `Pinora-Native`。采集 AppReady、DesktopFrozen、OverlayReady、SelectionReady、CopyCompleted、SaveCompleted 和 PinCreated。AppReady 从应用对象创建计时。冷/热启动从启动进程到 AppReady 用外部计时补全。OverlayReady 从捕获入口开始，以最后一块遮罩 ContentRendered 计时。SelectionReady 从首块遮罩 ContentRendered 到选区确认，包含实际鼠标操作时间。复制、保存和贴图阶段的事件计时从对应动作开始。只记录时长、数量以及失败 HRESULT。
 
 ```powershell
 ./scripts/sample-windows-process.ps1 -ProcessId (Get-Process Pinora).Id -Samples 120 |
