@@ -13,7 +13,7 @@ Pinora 是一款本地优先的桌面截图、图像标注和置顶贴图工具�
 - [开发与构建](docs/development.md)
 - [架构与决策](docs/architecture.md)
 - [路线图](docs/roadmap.md)
-- [审计与迁移矩阵](docs/migration/audit.md)
+- [原生迁移基线、审计与验收](docs/migration/baseline.md)
 - [Windows 分发契约](docs/distribution.md)
 - [English README](README.en.md)
 

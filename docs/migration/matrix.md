@@ -1,11 +1,11 @@
 # 功能清单与迁移矩阵
 
-路径均基于 [Tauri 基线](legacy.md)。`core` 表示 `crates/pinora-core/src`，`desktop` 表示 `src-tauri/src`。阶段代表计划优先级，验收以行为为准。Phase 0 Windows 桌面项目的验证状态见 [验收记录](../verification.md)。
+路径均基于 [Tauri 基线](legacy.md)。`core` 表示 `crates/pinora-core/src`，`desktop` 表示 `src-tauri/src`。表中 P0–P6 沿用原路线图阶段。当前迁移的 P0/P1/P2 和 M1 进入条件见[基线](baseline.md#优先级与-m1-进入条件)。验收以行为为准。Phase 0 Windows 桌面项目的验证状态见 [验收记录](../verification.md)。
 
 | 功能 | 原实现及行为 | 已知问题或边界 | 用户价值 | Native 方向与优先级 | 验收 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 应用、托盘和单实例 | desktop/lifecycle、single_instance、lib。关闭主窗到托盘、重复启动转发 | 旧实例锁依赖数据目录 | 常驻与可靠退出 | P0 WPF 显式生命周期、系统托盘、会话 Mutex | 重复启动只保留一个托盘，退出释放 | P0 实现 |
-| 截图入口与热键 | desktop/settings、core/shortcut、src/ShortcutInput。自定义、多入口 | 冲突、保留按键 | 随时截图 | P0 托盘与 Ctrl+Shift+9，P1 设置与录制 | 系统冲突可见，托盘始终可启动 | P0 固定快捷键 |
+| 截图入口与热键 | desktop/settings、core/shortcut、src/ShortcutInput。自定义、多入口 | 冲突、保留按键 | 随时截图 | P0 托盘与 Ctrl+Shift+9，P1 设置与录制 | 占用热键时托盘仍能截图，退出后释放快捷键 | P0 固定快捷键 |
 | 延时、指定区域 | src/App、CustomCaptureDialog、desktop/lib。取消、地域与精确尺寸 | 跨 DPI 与显示配置改变 | 可复现取景 | P1 延时及区域用例 | 取消后无残留遮罩，尺寸像素准确 | 待迁 |
 | 冻结屏幕、设备刷新 | desktop/platform/windows_capture、device_cache、desktop。WGC/D3D、xcap | 设备失效、逐屏帧差 | 捕获真实底图 | P0 Win32 DIB。P1 评估 WGC | 4K 和重复抓取、显示变更与异常恢复 | P0 DIB 实现，WGC 待选型 |
 | 显示布局及坐标 | core/geometry、capture、composition。desktop/platform/session | DPI、负坐标、显示器空洞 | 跨屏准确裁剪 | P0 物理坐标与每屏 WPF DIP 投影 | 混合 DPI、负原点、跨屏颜色与尺寸 | P0 实现 |
@@ -28,14 +28,14 @@
 | 编辑工具与历史 | src/AnnotationEditor、annotation。core/annotation、desktop/annotations | Web Canvas 与导出耦合 | 快速表达与打码 | P3 命令栈和领域模型 | 矩形、椭圆、线、箭头、画笔、文本、擦除、撤销/重做 | 待迁 |
 | 进阶标注、样式与白板 | src/AnnotationMenu、AnnotationStyleControls，core/annotation_preferences、recent | 默认样式、打码 与多系列编号 | 规模化标注 | P3 模型、渲染和偏好分离 | 虚线、区域刷、编号、旋转、放大、模糊/马赛克、白板和样式回归 | 待迁 |
 | 滚动截图 | desktop/scroll_capture、core/scroll_capture、src/ScrollCaptureWindow | 内容变化、窗口遮挡、重复纹理 | 长页面输出 | P4 独立采集和拼接 | 小区域、向上/下、停止、裁剪和失败反馈 | 待迁 |
-| 本地 OCR | desktop/ocr、platform/native_ocr、core/ocr | 系统语言组件、异步取消 | 离线提取 | P4 Windows.Media.Ocr 验证 | 无网络、语言和取消流程 | 待迁 |
-| 远程 OCR | desktop/remote_ocr/{client,store}、src/RemoteOcrSettings | 图片传输、并发、密钥更换 | 可选精度 | P4 显式发送和 Credential Manager | 未选择远端时无请求，敏感字段不可写日志 | 待迁 |
+| 本地 OCR | desktop/ocr、platform/native_ocr、core/ocr。Windows WinRT，macOS Vision | 语言组件、最大图像边长、结果归属 | 离线提取 | P4 Windows.Media.Ocr 验证 | 离线识别、缺失语言包和超大图反馈、像素边界、取消后丢弃结果 | 待迁 |
+| 远程 OCR | desktop/remote_ocr/{client,store}、src/RemoteOcrSettings | 图片传输、并发、密钥更换 | 可选精度 | P4 显式发送和 Credential Manager | 未选择远端时无请求。取消与过时结果隔离。凭据独立并可撤销，日志无敏感字段 | 待迁 |
 | 二维码/条形码 | core/barcode、desktop/ocr、src/OcrWindow | 编码、旋转和资源预算 | 直接读取凭证/链接 | P4 兼容解码器评估 | 多码、空结果、限制和文字复制 | 待迁 |
 | 翻译 | desktop/translation、apple-translation.swift、src/TranslationSettings | macOS 系统能力和本机模型条件不同 | 阅读截图文字 | P4 Windows 本地优先，远端需明确授权 | 服务切换、取消及上传边界 | 待迁 |
 | 图床与回执 | desktop/image_host、src/ImageHostSettings、UploadResultWindow | 凭据、保密链接、请求恢复 | 手工分享 | P4 独立上传用例 | 显式上传、超时恢复和日志脱敏 | 待迁 |
 | 近期图片与存储 | desktop/recent、core/recent、src/RecentImages | 索引恢复、清理、迁移与云同步目录 | 误关闭可恢复 | P4 带配额、原子索引与数据政策 | 中断恢复、缩容、回收和手动导出 | 待迁 |
 | 图像转换与样式 | core/output、image_transform、src/output。PNG/JPEG/WebP、阴影、圆角、边框、背景 | JPEG 透明度、备份与存储 | 可交付图像 | P4 WIC 与纯像素规则 | 编码质量、透明度、样式和限额 | 待迁 |
 | 设置、日志、开机启动 | desktop/settings、diagnostics、login_startup、core/config、src/App | 并发、历史 ID 和启动项所有权 | 定制与排障 | P0 指标事件。P1–4 版本化本地设置 | 退出回收，后续测试原子保存与失败恢复 | P0 无持久设置 |
-| 安装、更新、卸载 | src-tauri/windows、scripts/distribution.py | WebView2、旧数据与双版本碰撞 | 无运行时安装前置 | P0 自包含候选，P5 正式升级 | Windows 11 x64 干净机与候选一致性 | P0 独立候选 |
+| 安装、更新、卸载 | src-tauri/windows、scripts/distribution.py | WebView2、旧数据与双版本碰撞 | 无运行时安装前置 | P0 自包含 Setup／ZIP 与轻量 Setup，P5 正式升级 | Windows 11 x64 干净机启动、共享运行时门禁、卸载和旧版并存 | P0 候选已有 CI 烟测，真机待验 |
 | 发布、Scoop 与 Homebrew | .github/workflows/release.yml、scripts/github-release.sh、docs/distribution.md | 特定版本白名单及 DMG 耦合 | 可验证分发 | P0 Windows 资产契约，P5 Scoop。P6 macOS 自立 | 缺少必要 Windows 资产拒绝，旧标签(含历史包)仍可取 | P0 重设契约 |
 | Tauri/WebView/CSP/IPC 与 Rust 应用运行时 | src-tauri/capabilities、WebView UI、Bun/Vite/Cargo | 双平台运行和跨窗状态耦合 | 原有运行基础 | 新架构移除，基线保留算法与测试 | Native 可独立构建和运行 | 新分支废弃 |
