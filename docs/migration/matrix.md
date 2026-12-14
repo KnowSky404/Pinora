@@ -11,11 +11,11 @@
 | 延时、指定区域 | src/App、CustomCaptureDialog、desktop/lib。取消、地域与精确尺寸 | 跨 DPI 与显示配置改变 | 可复现取景 | P1 延时及区域用例 | 取消后无残留遮罩，尺寸像素准确 | 已支持 0–30 秒延时和托盘取消，支持选区物理坐标和尺寸输入 |
 | 冻结屏幕、设备刷新 | desktop/platform/windows_capture、device_cache、desktop。WGC/D3D、xcap | 设备失效、逐屏帧差 | 捕获真实底图 | P0 Win32 DIB。P1 评估 WGC | 4K 和重复抓取、显示变更与异常恢复 | 默认 Win32 DIB，另有显式 WGC/D3D11 逐屏捕获和设备重建，GPU 与真实显示变化待验 |
 | 显示布局及坐标 | core/geometry、capture、composition。desktop/platform/session | DPI、负坐标、显示器空洞 | 跨屏准确裁剪 | P0 物理坐标与每屏 WPF DIP 投影 | 混合 DPI、负原点、跨屏颜色与尺寸 | 已有分屏裁剪和 100%／150%／200% 合成投影测试，物理多屏待验 |
-| 矩形选区与遮罩 | src/SelectionOverlay、SelectionWindow。desktop/selection | WebView 显示比例、遮罩交接 | 精确截图 | P0 WPF 冻结遮罩与拖选，P1 尺寸调整 | 正反拖动及 Esc，取消后可重做 | 支持移动、重选、边角调整、方向键移动及逐边微调、Ctrl+A 单屏及桌面选择，物理多屏待验 |
+| 矩形选区与遮罩 | src/SelectionOverlay、SelectionWindow。desktop/selection | WebView 显示比例、遮罩交接 | 精确截图 | P0 WPF 冻结遮罩与拖选，P1 尺寸调整 | 正反拖动及 Esc，取消后可重做 | 支持自定义选区边框颜色及宽度、移动、重选、边角调整、方向键移动及逐边微调、Ctrl+A 单屏及桌面选择，物理多屏待验 |
 | 窗口与 UI 元素吸附 | desktop/platform/ui_elements、window_bounds、selection_poll。core/selection | UIA 延迟、边界变化 | 单击精确取景 | P1 DWM 分层、异步 UIA | 稳定回退、慢 UIA 不阻塞拖动 | 已接入 DWM 窗口与异步 UIA 控件取景，超时回退到窗口，真实控件树待验 |
 | 选区与比例预设 | src/SelectionGeometryDialog、selectionGeometryPresets、selectionAspect | 旧配置跟随偏好 | 重复与精确裁图 | P1 可编辑与命名区域 | 比例、单位、边界限制回归 | 支持五种内框比例、像素、相对当前屏幕的 DIP 和按布局隔离的八项会话命名预设 |
 | 冻结画面刷新与重放 | src/SelectionHistoryReplay、desktop/selection、recent | 显示变化使历史失效 | 复用排版 | P1 有界会话历史 | 多个地域循环，失效有反馈 | 支持重新冻结、最近 12 个区域及主动保留和重放一份整屏画面，显示布局变化清空 |
-| 放大镜与取色 | src/SelectionMagnifier、selectionMeasurement、desktop/selection | 缩放和光标边界 | 像素级精度 | P1 读取冻结像素 | RGB/HSL/HSV/HSI、HEX、格线与拷贝回归 | 支持 5/9/15 格、六种颜色格式、复制、三种中心标志及 4–18 倍调节 |
+| 放大镜与取色 | src/SelectionMagnifier、selectionMeasurement、desktop/selection | 缩放和光标边界 | 像素级精度 | P1 读取冻结像素 | RGB/HSL/HSV/HSI、HEX、格线与拷贝回归 | 支持 5/9/15 格、六种颜色格式、复制、三种中心标志及 4–18 倍调节，可保存开关模式、倍率、范围、标记、格线、坐标和提示 |
 | 系统剪贴板与 PNG | desktop/output、core/output、src/output | 锁占用与 DIB 格式、磁盘中断 | 快速交付 | P0 Windows Clipboard + PNG、原子保存 | 同源像素和尺寸，失败可重试 | P0 实现 |
 | 快存与输出命名 | core/output/{name,quick_save}、desktop/output | 模板与路径需约束 | 批量输出 | P4 本地输出规则 | 非法模板无写入，默认命名稳定 | 支持系统下载目录、自定义已有本地绝对目录、三种环境变量语法、日期序号和重名保护 |
 | 置顶与关闭 | desktop/image_window、src/ImageWindow、platform/pin_stacking | 焦点、隐藏栈序、回收 | 对照工作 | P0 置顶拖动与关闭，P2 管理 | 多图、关闭、捕获时排除 | P0 基础实现 |
@@ -36,7 +36,7 @@
 | 翻译 | desktop/translation、apple-translation.swift、src/TranslationSettings | macOS 系统能力和本机模型条件不同 | 阅读截图文字 | P4 Windows 本地优先，远端需明确授权 | 服务切换、取消及上传边界 | 支持本机和独立确认的远程模型、九种目标语言、手工输入、选区预填、原文与译文选段复制和字节计数。真实服务待验 |
 | 图床与回执 | desktop/image_host、src/ImageHostSettings、UploadResultWindow | 凭据、保密链接、请求恢复 | 手工分享 | P4 独立上传用例 | 显式上传、超时恢复和日志脱敏 | 支持 MicroBin 显式上传、三种认证、限定回执路径、附件签名复查、URL 与 Markdown 复制。仅模拟传输，真实服务待验 |
 | 近期图片与存储 | desktop/recent、core/recent、src/RecentImages | 索引恢复、清理、迁移与云同步目录 | 误关闭可恢复 | P4 带配额、原子索引与数据政策 | 中断恢复、缩容、回收和手动导出 | 支持缩略图与实际像素预览、日期和尺寸及操作搜索、方向筛选、排序、批量贴图和移除、会话限额、明确保存／恢复的 DPAPI 快照、独立删除及只读旧索引导入。真实旧库与跨账户隔离待验 |
-| 图像转换与样式 | core/output、image_transform、src/output。PNG/JPEG/WebP、阴影、圆角、边框、背景 | JPEG 透明度、备份与存储 | 可交付图像 | P4 WIC 与纯像素规则 | 编码质量、透明度、样式和限额 | 支持 PNG、JPEG、无损 WebP，以及编辑器输出边框、圆角、背景与阴影。WebP 以固定码输出，压缩率未优化 |
+| 图像转换与样式 | core/output、image_transform、src/output。PNG/JPEG/WebP、阴影、圆角、边框、背景 | JPEG 透明度、备份与存储 | 可交付图像 | P4 WIC 与纯像素规则 | 编码质量、透明度、样式和限额 | 支持 PNG、JPEG、无损 WebP，以及新截图和编辑器共享的边框、圆角、背景与阴影默认值。WebP 以固定码输出，压缩率未优化 |
 | 设置、日志、开机启动 | desktop/settings、diagnostics、login_startup、core/config、src/App | 并发、历史 ID 和启动项所有权 | 定制与排障 | P0 指标事件。P1–4 版本化本地设置 | 退出回收，后续测试原子保存与失败恢复 | v1 分类设置、截图操作栏左右对齐、贴图边框和默认行为、浅色与深色及跟随系统、标注默认样式与可选的分工具记忆、快捷键互换与冲突提示、智能选窗与放大镜和双击偏好、只读兼容导入、指标事件、按安装归属管理当前用户登录启动，真实登录和系统策略待验 |
 | 安装、更新、卸载 | src-tauri/windows、scripts/distribution.py | WebView2、旧数据与双版本碰撞 | 无运行时安装前置 | P0 自包含 Setup／ZIP 与轻量 Setup，P5 正式升级 | Windows 11 x64 干净机启动、共享运行时门禁、卸载和旧版并存 | 双安装器与便携包通过候选 CI 烟测。真机并存、卸载和升级待验，正式升级未发布 |
 | 发布、Scoop 与 Homebrew | .github/workflows/release.yml、scripts/github-release.sh、docs/distribution.md | 特定版本白名单及 DMG 耦合 | 可验证分发 | P0 Windows 资产契约，P5 Scoop。P6 macOS 自立 | 缺少必要 Windows 资产拒绝，旧标签(含历史包)仍可取 | 仅 Windows 候选契约及负例回归。发布和渠道变更未授权，保留原状 |

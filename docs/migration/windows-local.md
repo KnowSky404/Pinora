@@ -56,3 +56,9 @@ Owner 已接受 [#105](https://github.com/KnowSky404/Pinora/pull/105) 作为 M1�
 ### 贴图恢复与显示偏好
 
 原生 v1 新增 recoverableClosedPins、pinThumbnailSize、pinBorderWidth、pinBorderColor、pinBorderDashed、toolbarAlignment。缺省分别为 1、160、1、#286447、false、right。仅持久化数量和样式，保留开关、内容和关闭顺序不写入磁盘。关闭内容缓存与打开窗口分别限制在 2400 万像素，恢复成功才移除对应记录。旧版可读取公共字段，旧版重存后新字段回到默认值。
+
+### 截图辅助与导出样式
+
+原生 v1 沿用 `startWithLoupe`，新字段 `loupe` 记录禁用状态、采样范围、倍率、标记、网格、坐标及提示。禁用和自动开启不能同时生效。缺省为 9 格、12 倍、方框、显示格线和坐标、自动提示。旧版只识别是否自动开启。运行时快捷键不改写偏好。
+
+`selectionBorderWidth` 和 `selectionBorderColor` 只用于选区显示。独立的 `export` 对象记录圆角、边框和阴影尺寸、颜色、阴影不透明度及可空背景。缺省无装饰，识别和扫码使用未装饰像素。没有新增图片、文字、坐标或路径存储。仅显式保存设置会修改这些默认值。回退后旧版重存会丢弃新字段，旧版样式自动保存可能因检测到未知字段而拒绝写入。
