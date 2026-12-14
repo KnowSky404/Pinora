@@ -92,7 +92,38 @@ internal sealed class PinWindows
                 window.Show();
     }
 
-    public void Add(BitmapSource bitmap, PixelPoint endpoint, Animation? animation = null,
+    internal bool CanAdd(RecentImage[] images) =>
+        images.Length > 0 && images.Length <= MaxPins - open.Count && images.Sum(item => item.Pixels) <= Available;
+
+    internal void AddBatch(RecentImage[] images, PixelPoint endpoint)
+    {
+        if (!CanAdd(images))
+            throw new InvalidOperationException(Ui.PinLimitReachedCloseAnExisting);
+        var added = new List<PinWindow>();
+        var retained = closed;
+        try
+        {
+            var monitors = NativeDesktop.EnumerateMonitors();
+            var work = (monitors.FirstOrDefault(m => m.Bounds.Contains(endpoint)) is { Handle: not 0 } match
+                ? match : monitors[0]).WorkArea;
+            int last = Math.Max(1, images.Length - 1);
+            int dx = Math.Clamp((work.Width * 3 / 10 - 16) / last, 0, 26);
+            int dy = Math.Clamp((work.Height * 3 / 10 - 48) / last, 0, 26);
+            int x = Math.Clamp(endpoint.X, work.X, work.X + Math.Max(0, work.Width * 3 / 10 - 16 - dx * last));
+            int y = Math.Clamp(endpoint.Y, work.Y, work.Y + Math.Max(0, work.Height * 3 / 10 - 48 - dy * last));
+            for (int i = 0; i < images.Length; i++)
+                added.Add(Add(images[i].Image, new(x + i * dx, y + i * dy)));
+        }
+        catch
+        {
+            foreach (var pin in added)
+                pin.Close();
+            closed = retained;
+            throw;
+        }
+    }
+
+    public PinWindow Add(BitmapSource bitmap, PixelPoint endpoint, Animation? animation = null,
         string? text = null, PixelColor? color = null)
     {
         long pixels = (long)bitmap.PixelWidth * bitmap.PixelHeight * (animation?.Frames.Length ?? 1)
@@ -123,6 +154,7 @@ internal sealed class PinWindows
                 Math.Clamp(endpoint.Y, work.Y, work.Bottom - height), width, height));
             open.Add(window);
             window.Opacity = 1;
+            return window;
         }
         catch
         {

@@ -213,6 +213,14 @@ public static class Ui
     public static string UseALocalAbsoluteDirectory => Chinese ? "请使用本地绝对路径。" : "Use a local absolute directory.";
     public static string UnableToSaveCheckPermissionsAnd => Chinese ? "无法保存，请检查权限和现有设置文件。" : "Unable to save. Check permissions and the existing settings file.";
     public static string ShortcutUnavailableChooseAnotherShortcutOr => Chinese ? "快捷键不可用，请更换或禁用。" : "Shortcut unavailable. Choose another shortcut or disable it.";
+    public static string HistoryStorage => Chinese ? "加密快照与旧版导入" : "Encrypted snapshots and import";
+    public static string WholeHistorySnapshot => Chinese ? "保存快照包含完整列表，筛选不影响保存范围。" : "Snapshots include the entire list, regardless of filters.";
+    public static string GallerySearch => Chinese ? "日期、尺寸或操作" : "Date, size or action";
+    public static string GalleryShape => Chinese ? "图片方向" : "Orientation";
+    public static string GallerySort => Chinese ? "排序方式" : "Sort by";
+    public static string SelectVisible => Chinese ? "全选结果" : "Select results";
+    public static string GalleryOcr => Chinese ? "识别文字" : "OCR";
+    public static string GalleryActual => Chinese ? "实际像素" : "Actual pixels";
     public static string PinoraRecentImages => Chinese ? "Pinora · 最近图片" : "Pinora · Recent images";
     public static string RememberOutputsUntilExit => Chinese ? "退出前记住输出图片" : "Remember outputs until exit";
     public static string MaximumImages => Chinese ? "最多保留" : "Maximum images";
