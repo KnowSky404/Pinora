@@ -182,6 +182,16 @@ public static class Ui
     public static string CopiedLabel => Chinese ? "已复制" : "Copied";
     public static string ClipboardBusyFToRetry => Chinese ? "剪贴板忙 · 按 F2 重试" : "Clipboard busy · F2 to retry";
     public static string PinoraCaptureSettings => Chinese ? "Pinora · 截图设置" : "Pinora · Capture settings";
+    public static string Shortcuts => Chinese ? "快捷键" : "Shortcuts";
+    public static string SwapShortcuts => Chinese ? "互换快捷键" : "Swap shortcuts";
+    public static string DefaultShortcuts => Chinese ? "恢复默认快捷键" : "Reset shortcuts";
+    public static string ShortcutHint => Chinese ? "保存后生效。启用贴图快捷键后，按下它会读取剪贴板。两个快捷键都可禁用，仍可使用托盘菜单。" : "Save to apply. The pin shortcut reads the clipboard when pressed. You can disable both shortcuts and use the tray menu.";
+    public static string SmartWindowSelection => Chinese ? "悬停预览窗口，单击选中" : "Preview windows on hover and select with a click";
+    public static string StartWithLoupe => Chinese ? "截图时自动打开放大镜" : "Start capture with the magnifier";
+    public static string DoubleClickCopy => Chinese ? "双击选区复制截图" : "Double-click the selection to copy";
+    public static string CaptureHint => Chinese ? "按 M 切换放大镜。放大镜开启时单击选择单个像素。随时可按 W 选窗口或按 U 选控件。" : "M toggles the magnifier. Click to select a pixel while magnifying. Use W to select a window or U to select a control.";
+    public static string ResetCapture => Chinese ? "恢复截图默认值" : "Reset capture options";
+    public static string NoDelay => Chinese ? "立即" : "Now";
     public static string GlobalShortcut => Chinese ? "全局截图快捷键" : "Global shortcut";
     public static string RecordDialog => Chinese ? "录制…" : "Record…";
     public static string PinClipboardShortcut => Chinese ? "剪贴板贴图快捷键" : "Pin clipboard shortcut";
@@ -207,7 +217,6 @@ public static class Ui
     public static string CannotManageStartupCheckWindowsPermissions => Chinese ? "无法管理开机自启，请检查 Windows 权限。" : "Cannot manage startup. Check Windows permissions.";
     public static string ImportedForReviewSaveToApply => Chinese ? "已导入，请核对后保存。" : "Imported for review. Save to apply.";
     public static string CannotImportCheckPermissionsVersionSupported => Chinese ? "导入失败，请检查权限、版本号（1）、快捷键及格式（PNG/JPEG/WebP）。" : "Cannot import. Check permissions, version 1, supported shortcut and PNG/JPEG/WebP format.";
-    public static string EnterADelayFromToAnd => Chinese ? "延迟范围为 0–30 秒，质量范围为 1–100。" : "Enter a delay from 0 to 30 and quality from 1 to 100.";
     public static string CheckQuickSaveNameUseA => Chinese ? "请检查快速保存文件名，模板不能包含路径或扩展名。" : "Check quick save name. Use a valid template without a path or extension.";
     public static string UseDifferentShortcutsForCaptureAnd => Chinese ? "截图与剪贴板贴图的快捷键不能相同。" : "Use different shortcuts for capture and clipboard pins.";
     public static string UseALocalAbsoluteDirectory => Chinese ? "请使用本地绝对路径。" : "Use a local absolute directory.";

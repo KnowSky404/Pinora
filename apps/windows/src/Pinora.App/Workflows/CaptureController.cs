@@ -153,7 +153,8 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             {
                 var desktop = await Task.Run(() => PrepareDesktop(cancellation, graphics), cancellation);
                 cancellation.ThrowIfCancellationRequested();
-                using var active = new SelectionSession(desktop.Frames, desktop.Images, history, memory, desktop.Targets);
+                using var active = new SelectionSession(desktop.Frames, desktop.Images, history, memory, desktop.Targets,
+                    preferences: Preferences);
                 session = active;
                 selected = await active.Interact(requestedAt);
                 cancellation.ThrowIfCancellationRequested();

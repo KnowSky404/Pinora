@@ -9,6 +9,23 @@ public sealed class PreferenceTests : IDisposable
     private string FileName => Path.Combine(folder.FullName, "capture.json");
 
     [Fact]
+    public void MissingV1FlagsKeepOldBehaviorAndNewFlagsRoundTrip()
+    {
+        File.WriteAllText(FileName, """{"version":1,"delaySeconds":4,"shortcutDigit":5}""");
+        var previous = CapturePreferences.Read(FileName);
+        Assert.Equal(new CapturePreferences(5, DelaySeconds: 4), previous);
+        Assert.True(previous.SmartWindowSelection);
+        Assert.True(previous.DoubleClickCopy);
+        Assert.False(previous.StartWithLoupe);
+        var next = previous with { SmartWindowSelection = false, StartWithLoupe = true, DoubleClickCopy = false };
+        next.Save(FileName);
+        Assert.Equal(next, CapturePreferences.Read(FileName));
+        Assert.Throws<InvalidDataException>(() => (previous with { DelaySeconds = 31 }).Save(FileName));
+        Assert.Equal(next, CapturePreferences.Read(FileName));
+        Assert.Single(folder.GetFiles());
+    }
+
+    [Fact]
     public void ReplacingPreferencesPreservesTheDisabledShortcut()
     {
         new CapturePreferences().Save(FileName);
@@ -23,7 +40,7 @@ public sealed class PreferenceTests : IDisposable
     {
         const string json = """
             {"version":1,"shortcutEnabled":true,"shortcut":"CommandOrControl+Shift+Digit3",
-             "defaultFormat":"jpeg","remoteOcrEnabled":true,"ocrEngine":"remote"}
+             "defaultFormat":"jpeg","remoteOcrEnabled":true,"ocrEngine":"remote","smartWindowSelection":false,"startWithLoupe":true,"doubleClickCopy":false}
             """;
         File.WriteAllText(FileName, json);
         Assert.Equal(new CapturePreferences(3, "jpeg"), CapturePreferences.Read(FileName, true));
