@@ -3,7 +3,7 @@
         xmlns:view="clr-namespace:Pinora.App.Presentation"
         xmlns:ui="clr-namespace:Pinora.App"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="{x:Static ui:Ui.PinoraTranslateTextLocally}" Width="670" Height="510" MinWidth="470" MinHeight="390"
+        Title="{x:Static ui:Ui.PinoraTranslateTextLocally}" Width="760" Height="550" MinWidth="470" MinHeight="390"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <view:ChoiceLabel x:Key="LabelConverter"/>
@@ -40,11 +40,16 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition/>
             </Grid.RowDefinitions>
-            <Label Content="{x:Static ui:Ui.SourceText}" Target="{Binding ElementName=Input}"/>
-            <TextBox Grid.Row="1" x:Name="Input" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="262144"
+            <DockPanel LastChildFill="False">
+                <Label Content="{x:Static ui:Ui.SourceText}" Target="{Binding ElementName=Input}"/>
+                <Button DockPanel.Dock="Right" x:Name="CopySource" Click="CopyClick"
+                        Content="{x:Static ui:Ui.CopySourceText}"/>
+                <TextBlock x:Name="Bytes" VerticalAlignment="Center" Margin="6,0"/>
+            </DockPanel>
+            <TextBox Grid.Row="1" x:Name="Input" IsInactiveSelectionHighlightEnabled="True" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="262144"
                      Padding="8" VerticalScrollBarVisibility="Auto"/>
             <Label Grid.Row="2" Content="{x:Static ui:Ui.Translation}" Target="{Binding ElementName=Result}"/>
-            <TextBox Grid.Row="3" x:Name="Result" IsReadOnly="True" TextWrapping="Wrap"
+            <TextBox Grid.Row="3" x:Name="Result" IsInactiveSelectionHighlightEnabled="True" IsReadOnly="True" TextWrapping="Wrap"
                      Padding="8" VerticalScrollBarVisibility="Auto"/>
         </Grid>
     </DockPanel>

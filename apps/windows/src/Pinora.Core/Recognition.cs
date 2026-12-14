@@ -2,7 +2,7 @@ using System.Text;
 
 namespace Pinora.Core;
 
-public sealed record TextFragment(string Text, PixelRect Bounds);
+public sealed record TextFragment(string Text, PixelRect Bounds, int Line = 0);
 public sealed record Recognition(string Text, string? Language, IReadOnlyList<TextFragment> Words)
 {
     public const int MaxBytes = 256 * 1024;

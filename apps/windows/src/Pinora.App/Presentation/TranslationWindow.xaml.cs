@@ -1,6 +1,8 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Text;
+using System.Windows.Controls;
 using System.Windows;
 using Pinora.App.Workflows;
 
@@ -33,10 +35,33 @@ internal partial class TranslationWindow : Window
             closed = true;
             current?.Cancel();
         };
-        Input.TextChanged += (_, _) => InvalidateTranslation();
+        Input.TextChanged += (_, _) => { InvalidateTranslation(); UpdateSource(); };
+        Input.SelectionChanged += (_, _) => UpdateCopyLabels();
+        Result.SelectionChanged += (_, _) => UpdateCopyLabels();
+        UpdateSource();
         Model.TextChanged += (_, _) => InvalidateTranslation();
         Port.TextChanged += (_, _) => InvalidateTranslation();
         TargetLanguage.SelectionChanged += (_, _) => InvalidateTranslation();
+    }
+
+    private void UpdateSource()
+    {
+        int bytes = Encoding.UTF8.GetByteCount(Input.Text);
+        Bytes.Text = Ui.Chinese ? $"{bytes} / 32768 字节" : $"{bytes} / 32768 bytes";
+        Bytes.Foreground = bytes > 32768 ? System.Windows.Media.Brushes.Firebrick : SystemColors.ControlTextBrush;
+        CopySource.IsEnabled = bytes > 0;
+        if (current == null)
+            Send.IsEnabled = bytes is > 0 and <= 32768 && !string.IsNullOrWhiteSpace(Input.Text);
+    }
+
+    internal static string CopyValue(TextBox box) => box.SelectionLength > 0 ? box.SelectedText : box.Text;
+
+    private void UpdateCopyLabels()
+    {
+        CopySource.Content = Input.SelectionLength > 0
+            ? (Ui.Chinese ? "复制选中原文" : "Copy source selection") : Ui.CopySourceText;
+        Copy.Content = Result.SelectionLength > 0
+            ? (Ui.Chinese ? "复制选中译文" : "Copy translated selection") : Ui.CopyTranslation;
     }
 
     private void InvalidateTranslation()
@@ -109,7 +134,7 @@ internal partial class TranslationWindow : Window
     {
         try
         {
-            Clipboard.SetText(Result.Text);
+            Clipboard.SetText(CopyValue(sender == CopySource ? Input : Result));
             Status.Text = Ui.Copied;
         }
         catch (ExternalException)
