@@ -9,6 +9,20 @@ namespace Pinora.App.Presentation;
 internal sealed class TrayIcon : IDisposable
 {
     private readonly Icon icon;
+    private readonly Font symbols = new("Segoe MDL2 Assets", 12);
+
+    private Forms.ToolStripMenuItem Command(string glyph, string label, Action? action = null)
+    {
+        var item = new Forms.ToolStripMenuItem(glyph)
+        {
+            Font = symbols, AccessibleName = label, AutoToolTip = false, ToolTipText = label,
+            Padding = new Forms.Padding(6, 6, 6, 6)
+        };
+        if (action != null)
+            item.Click += (_, _) => action();
+        return item;
+    }
+
     internal Forms.ContextMenuStrip Menu { get; } = new();
     private readonly Forms.NotifyIcon notification = new();
 
@@ -23,6 +37,7 @@ internal sealed class TrayIcon : IDisposable
             Menu.ForeColor = Color.FromArgb(32, 56, 47);
             Menu.ShowImageMargin = false;
         }
+        Menu.ShowItemToolTips = true;
         Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
         var resource = new Uri("pack://application:,,,/Pinora;component/pinora.ico");
         using var stream = Application.GetResourceStream(resource).Stream;
@@ -31,56 +46,55 @@ internal sealed class TrayIcon : IDisposable
 
         try
         {
-            Menu.Items.Add(hotkeyError == 0 && shortcut != null ? (Ui.Chinese ? $"区域截图 ({shortcut})" : $"Capture region ({shortcut})") : Ui.CaptureRegion,
-                null, (_, _) =>
-                {
-                    Menu.Close();
-                    dispatcher.InvokeAsync(capture, DispatcherPriority.Background);
-                });
-            if (hotkeyError != 0)
-                Menu.Items.Add((Ui.Chinese ? $"{shortcut} 不可用" : $"{shortcut} unavailable")).Enabled = false;
+            void Add(string glyph, string label, Action handler) =>
+                Menu.Items.Add(Command(glyph, label, handler));
+            void Later(Action handler) => dispatcher.InvokeAsync(handler, DispatcherPriority.Background);
 
+            var captureLabel = hotkeyError == 0 && shortcut != null ? $"{Ui.CaptureRegion} ({shortcut})" : Ui.CaptureRegion;
+            Add("\uE722", captureLabel, () => { Menu.Close(); Later(capture); });
+            if (hotkeyError != 0)
+            {
+                var warning = Command("\uE7BA", Ui.Chinese ? $"{shortcut} 不可用" : $"{shortcut} unavailable");
+                warning.Enabled = false;
+                Menu.Items.Add(warning);
+            }
             if (graphics != null)
-                Menu.Items.Add(Ui.CaptureViaWindowsGraphicsCapture, null, (_, _) =>
-                    dispatcher.InvokeAsync(graphics, DispatcherPriority.Background));
+                Add("\uE7F4", Ui.CaptureViaWindowsGraphicsCapture, () => Later(graphics));
             if (cancel != null)
-                Menu.Items.Add(Ui.CancelCapture, null, (_, _) => cancel());
+                Add("\uE711", Ui.CancelCapture, cancel);
             if (translate != null)
-                Menu.Items.Add(Ui.TranslateTextLocallyDialog, null, (_, _) => dispatcher.InvokeAsync(translate, DispatcherPriority.Background));
+                Add("\uE8C1", Ui.TranslateTextLocallyDialog, () => Later(translate));
             if (recent != null)
-                Menu.Items.Add(Ui.RecentImagesDialog, null, (_, _) => dispatcher.InvokeAsync(recent, DispatcherPriority.Background));
+                Add("\uE81C", Ui.RecentImagesDialog, () => Later(recent));
             if (board != null)
-                Menu.Items.Add(Ui.NewWhiteboardDialog, null, (_, _) => dispatcher.InvokeAsync(board, DispatcherPriority.Background));
+                Add("\uE710", Ui.NewWhiteboardDialog, () => Later(board));
             if (import != null)
             {
-                Menu.Items.Add(Ui.PinImageFileDialog, null, (_, _) => dispatcher.InvokeAsync(() => import(false)));
-                Menu.Items.Add(Ui.PinClipboardImageFileOrText, null, (_, _) => dispatcher.InvokeAsync(() => import(true)));
+                Add("\uE8B7", Ui.PinImageFileDialog, () => Later(() => import(false)));
+                Add("\uE77F", Ui.PinClipboardImageFileOrText, () => Later(() => import(true)));
             }
             if (hidePins != null && showPins != null && gather != null)
             {
-                var pins = new Forms.ToolStripMenuItem(Ui.Pins);
-                pins.DropDownItems.Add(Ui.HideAll, null, (_, _) => hidePins());
-                pins.DropDownItems.Add(Ui.ShowAll, null, (_, _) => showPins());
-                pins.DropDownItems.Add(Ui.BringAllToThisDisplay, null, (_, _) => gather());
+                var pins = Command("\uE718", Ui.Pins);
+                pins.DropDown.ShowItemToolTips = true;
+                pins.DropDownItems.Add(Command("\uED1A", Ui.HideAll, hidePins));
+                pins.DropDownItems.Add(Command("\uE890", Ui.ShowAll, showPins));
+                pins.DropDownItems.Add(Command("\uE7F8", Ui.BringAllToThisDisplay, gather));
                 if (recover != null)
-                    pins.DropDownItems.Add(Ui.RestoreMouseInteraction, null, (_, _) => recover());
+                    pins.DropDownItems.Add(Command("\uE962", Ui.RestoreMouseInteraction, recover));
                 if (retain != null && toggleRetain != null && reopen != null)
                 {
-                    var remember = new Forms.ToolStripMenuItem(Ui.KeepLastClosedPinUntilExit);
-                    remember.Click += (_, _) => toggleRetain();
+                    var remember = Command("\uE74E", Ui.KeepLastClosedPinUntilExit, toggleRetain);
                     pins.DropDownOpening += (_, _) => remember.Checked = retain();
                     pins.DropDownItems.Add(remember);
-                    pins.DropDownItems.Add(Ui.ReopenLastClosedSource, null, (_, _) => reopen());
+                    pins.DropDownItems.Add(Command("\uE7A7", Ui.ReopenLastClosedSource, reopen));
                 }
                 Menu.Items.Add(pins);
             }
             if (settings != null)
-                Menu.Items.Add(Ui.SettingsDialog, null, (_, _) => settings());
+                Add("\uE713", Ui.SettingsDialog, settings);
             Menu.Items.Add(new Forms.ToolStripSeparator());
-            Menu.Items.Add(Ui.ExitPinora, null, (_, _) => exit());
-            foreach (Forms.ToolStripItem item in Menu.Items)
-                if (item is Forms.ToolStripMenuItem)
-                    item.Padding = new Forms.Padding(6, 5, 6, 5);
+            Add("\uE7E8", Ui.ExitPinora, exit);
             notification.Icon = icon;
             notification.ContextMenuStrip = Menu;
             notification.Text = "Pinora Native";
@@ -110,6 +124,7 @@ internal sealed class TrayIcon : IDisposable
         notification.Visible = false;
         notification.Dispose();
         Menu.Dispose();
+        symbols.Dispose();
         icon.Dispose();
     }
 }

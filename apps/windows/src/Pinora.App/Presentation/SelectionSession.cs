@@ -51,6 +51,7 @@ internal sealed class SelectionSession : IDisposable
         foreach (OverlayWindow window in windows)
         {
             window.ToolRequested += Tool;
+            window.AdjustRequested += Adjust;
             window.Resized += Resize;
             window.PointerPressed += Press;
             window.PointerMoved += Update;
@@ -164,6 +165,43 @@ internal sealed class SelectionSession : IDisposable
         finally { loading = false; }
     }
 
+    internal void Adjust(Key key, ModifierKeys modifiers)
+    {
+        if (pointerOwner != null || loading || completion.Task.IsCompleted || windows.Any(w => w.EditingSize))
+            return;
+        if (key is Key.A or Key.D)
+        {
+            if (key == Key.A || !confirmedRegion)
+            {
+                PixelPoint point;
+                try { point = NativeDesktop.CursorPosition(); }
+                catch (System.ComponentModel.Win32Exception) { return; }
+                var display = (windows.FirstOrDefault(w => w.Display.Contains(point)) ?? windows[0]).Display;
+                if (!Resize(key == Key.A && selection == display ? desktop : display))
+                {
+                    Note(Ui.CheckDesktopBoundsDisplayOverlapAnd);
+                    return;
+                }
+            }
+            if (key == Key.D)
+                ActionWindow().ToggleSize();
+            return;
+        }
+
+        if (!confirmedRegion)
+            return;
+        var (dx, dy) = key switch
+        {
+            Key.Left => (-1, 0), Key.Right => (1, 0),
+            Key.Up => (0, -1), Key.Down => (0, 1),
+            _ => (0, 0)
+        };
+        var box = SelectionTools.Adjust(selection, desktop, dx, dy,
+            modifiers.HasFlag(ModifierKeys.Control), modifiers.HasFlag(ModifierKeys.Shift));
+        if (box != selection)
+            Resize(box);
+    }
+
     private void Tool(Key key)
     {
         if (completion.Task.IsCompleted)
@@ -188,7 +226,7 @@ internal sealed class SelectionSession : IDisposable
         }
         if (key is Key.OemComma or Key.OemPeriod)
         {
-            if (pointerOwner != null || recent.Count == 0)
+            if (loading || pointerOwner != null || recent.Count == 0)
                 return;
             cursorIndex = cursorIndex < 0 ? 0 : (cursorIndex + (key == Key.OemComma ? 1 : -1) + recent.Count) % recent.Count;
             Resize(recent[cursorIndex]);
@@ -323,10 +361,12 @@ internal sealed class SelectionSession : IDisposable
     private void ShowActions()
     {
         confirmedRegion = true;
-        var target = windows.FirstOrDefault(window => window.Display.Contains(endpoint) && selection.Contains(endpoint))
-            ?? windows.First(window => !window.Display.Intersect(selection).IsEmpty);
-        target.ShowActions(selection);
+        ActionWindow().ShowActions(selection);
     }
+
+    private OverlayWindow ActionWindow() =>
+        windows.FirstOrDefault(window => window.Display.Contains(endpoint) && selection.Contains(endpoint))
+            ?? windows.First(window => !window.Display.Intersect(selection).IsEmpty);
 
     private void Confirm(CaptureAction action)
     {

@@ -39,6 +39,18 @@ public partial class EditorWindow : Window
     {
         this.output = output;
         InitializeComponent();
+        CommandIcon.Apply(Undo, "\uE7A7", $"{Ui.Undo} (Ctrl+Z)");
+        CommandIcon.Apply(Redo, "\uE7A6", $"{Ui.Redo} (Ctrl+Y / Ctrl+Shift+Z)");
+        CommandIcon.Apply(OptionsButton, "\uE713", Ui.Chinese ? "画笔样式与缩放" : "Tool options and zoom");
+        CommandIcon.Apply(ExportButton, "\uE790", Ui.OutputStyleAppliedOnExport);
+        CommandIcon.Apply(CancelCommand, "\uE711", $"{Ui.Cancel} (Esc)");
+        CommandIcon.Apply(ReadCommand, "\uE8D2", Ui.Chinese ? "文字识别 (OCR)" : "Read text (OCR)");
+        CommandIcon.Apply(UploadCommand, "\uE898", Ui.ReviewBeforeUploadingToMicroBin);
+        CommandIcon.Apply(ScanCommand, "\uE8FE", Ui.Scan);
+        CommandIcon.Apply(PinCommand, "\uE718", $"{Ui.Pin} (Ctrl+T)");
+        CommandIcon.Apply(QuickSaveCommand, "\uE896", $"{Ui.QuickSaveToConfiguredFolder} (Ctrl+Shift+S)");
+        CommandIcon.Apply(SaveCommand, "\uE74E", $"{Ui.SaveDialog} (Ctrl+S)");
+        CommandIcon.Apply(CopyCommand, "\uE8C8", $"{Ui.Copy} (Ctrl+C)");
         Layer = new AnnotationLayer(bitmap);
         surface = new AnnotationSurface(Layer)
         {
@@ -73,6 +85,12 @@ public partial class EditorWindow : Window
         Zoom.SelectedIndex = 0;
         RefreshHistory();
     }
+
+    private void ToggleOptions(object sender, RoutedEventArgs e) =>
+        Options.Visibility = Options.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+
+    private void ToggleExport(object sender, RoutedEventArgs e) =>
+        ExportOptions.Visibility = ExportOptions.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
 
     private void SelectTool(MarkTool tool)
     {
@@ -276,13 +294,32 @@ public partial class EditorWindow : Window
             e.Handled = true;
             return;
         }
-        if (Keyboard.Modifiers != ModifierKeys.Control || Keyboard.FocusedElement is TextBox || surface.IsMouseCaptured)
+        var modifiers = Keyboard.Modifiers;
+        if (Keyboard.FocusedElement is TextBox || surface.IsMouseCaptured || !Workspace.IsEnabled)
+            return;
+        if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            if (e.Key == Key.Z)
+            {
+                Layer.Redo();
+                RefreshHistory();
+            }
+            else if (e.Key == Key.S)
+            {
+                if (!e.IsRepeat) Finish(CaptureAction.QuickSave);
+            }
+            else return;
+            e.Handled = true;
+            return;
+        }
+        if (modifiers != ModifierKeys.Control)
             return;
 
         switch (e.Key)
         {
             case Key.Z: Layer.Undo(); break;
             case Key.Y: Layer.Redo(); break;
+            case Key.T: if (!e.IsRepeat) Finish(CaptureAction.Pin); break;
             case Key.C: Finish(CaptureAction.Copy); break;
             case Key.S: Finish(CaptureAction.Save); break;
             default: return;

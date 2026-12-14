@@ -8,6 +8,31 @@ public static class SelectionTools
         (long)region.X + region.Width <= desktop.Right && (long)region.Y + region.Height <= desktop.Bottom &&
         displays.Any(display => !display.Intersect(region).IsEmpty);
 
+    // dx/dy identify a physical edge. Shift moves ten pixels or reverses a one-pixel resize.
+    public static PixelRect Adjust(PixelRect box, PixelRect desktop, int dx, int dy, bool resize, bool shift)
+    {
+        if (box.IsEmpty || (dx, dy) is not ((-1, 0) or (1, 0) or (0, -1) or (0, 1)))
+            return box;
+        if (!resize)
+        {
+            int step = shift ? 10 : 1;
+            return box with
+            {
+                X = (int)Math.Clamp((long)box.X + dx * step, desktop.X, desktop.Right - box.Width),
+                Y = (int)Math.Clamp((long)box.Y + dy * step, desktop.Y, desktop.Bottom - box.Height)
+            };
+        }
+        if (shift && (dx != 0 ? box.Width : box.Height) == 1)
+            return box;
+        if (!shift && (dx < 0 && box.X == desktop.X || dx > 0 && box.Right == desktop.Right ||
+                       dy < 0 && box.Y == desktop.Y || dy > 0 && box.Bottom == desktop.Bottom))
+            return box;
+
+        int stepSize = shift ? -1 : 1;
+        return new PixelRect(box.X - (dx < 0 ? stepSize : 0), box.Y - (dy < 0 ? stepSize : 0),
+            box.Width + (dx != 0 ? stepSize : 0), box.Height + (dy != 0 ? stepSize : 0));
+    }
+
     public static PixelRect? FitAspect(PixelRect box, int width, int height)
     {
         if (width <= 0 || height <= 0 || box.IsEmpty)

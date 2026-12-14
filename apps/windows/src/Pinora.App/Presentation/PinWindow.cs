@@ -115,10 +115,11 @@ internal sealed partial class PinWindow : Window
             lifetime.Dispose();
         };
 
-        var menu = new ContextMenu();
-        void Item(string name, Action action)
+        var menu = new ContextMenu { Padding = new Thickness(5) };
+        menu.SetResourceReference(ItemsControl.ItemsPanelProperty, "PinGrid");
+        void Item(string glyph, string name, Action action)
         {
-            var item = new MenuItem { Header = name };
+            var item = CommandIcon.Menu(glyph, name);
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
@@ -128,10 +129,10 @@ internal sealed partial class PinWindow : Window
             catch (ExternalException) { Title = Ui.PinoraClipboardUnavailable; }
         }
         if (text != null)
-            Item(Ui.CopySourceText, () => CopyText(text));
+            Item("\uE8C8", Ui.CopySourceText, () => CopyText(text));
         if (color.HasValue)
         {
-            Item(Ui.EditColorDialog, () =>
+            Item("\uE790", Ui.EditColorDialog, () =>
             {
                 if (!busy)
                     TextPin.EditCard(this, color.Value, updated =>
@@ -146,47 +147,53 @@ internal sealed partial class PinWindow : Window
                     });
             });
             foreach (var format in Enum.GetValues<SampleFormat>())
-                Item(Ui.CopyLabel + format, () => CopyText(color!.Value.Format(format)));
+                Item(format switch
+                {
+                    SampleFormat.Hex => "\uE943", SampleFormat.LowerHex => "\uE944",
+                    SampleFormat.Rgb => "\uE2B1", SampleFormat.Hsl => "\uE81E",
+                    SampleFormat.Hsv => "\uE809", _ => "\uE9E6"
+                }, Ui.CopyLabel + format, () => CopyText(color!.Value.Format(format)));
         }
-        Item(Ui.CropThumbnailOrExactSizeDialog, () => Region(manager));
-        Item(Ui.RestoreFullPin, RestoreFull);
-        Item(Ui.MagnifierM, ToggleLoupe);
-        Item(Ui.SnapToEdgesOnOff, () => { snap = !snap; UpdateTitle(); });
-        Item(Ui.ClickThroughRecoverFromTray, EnableThrough);
-        Item(Ui.AlwaysOnTopOnOff, () => Topmost = !Topmost);
-        Item(Ui.CopyDisplayedPixelsCtrlC, () => Copy(false));
+        Item("\uE7A8", Ui.CropThumbnailOrExactSizeDialog, () => Region(manager));
+        Item("\uE923", Ui.RestoreFullPin, RestoreFull);
+        Item("\uE721", Ui.MagnifierM, ToggleLoupe);
+        Item("\uE7C9", Ui.SnapToEdgesOnOff, () => { snap = !snap; UpdateTitle(); });
+        Item("\uE962", Ui.ClickThroughRecoverFromTray, EnableThrough);
+        Item("\uE718", Ui.AlwaysOnTopOnOff, () => Topmost = !Topmost);
+        Item("\uE8B9", Ui.CopyDisplayedPixelsCtrlC, () => Copy(false));
         if (animation != null)
         {
-            Item(Ui.CopyOriginalGIFIncludesMetadata, () => Run(token => CaptureOutput.CopyGif(original, animation.Original, token)));
-            Item(Ui.PlayPauseSpace, playback!.Toggle);
-            Item(Ui.HalfSpeed, () => playback.Speed(.5));
-            Item(Ui.NormalSpeed, () => playback.Speed(1));
-            Item(Ui.DoubleSpeed, () => playback.Speed(2));
+            Item("\uE8B2", Ui.CopyOriginalGIFIncludesMetadata, () => Run(token => CaptureOutput.CopyGif(original, animation.Original, token)));
+            Item("\uE768", Ui.PlayPauseSpace, playback!.Toggle);
+            Item("\uE892", Ui.Chinese ? "上一帧 (1)" : "Previous frame (1)", () => playback.Step(-1));
+            Item("\uE893", Ui.Chinese ? "下一帧 (2)" : "Next frame (2)", () => playback.Step(1));
+            Item("\uE738", Ui.HalfSpeed, () => { playback.Speed(.5); UpdateTitle(); });
+            Item("\uE916", Ui.NormalSpeed, () => { playback.Speed(1); UpdateTitle(); });
+            Item("\uE710", Ui.DoubleSpeed, () => { playback.Speed(2); UpdateTitle(); });
         }
         else
-            Item(Ui.CopyOriginal, () => Copy(true));
-        menu.Items.Add(new Separator());
-        Item(Ui.FitWindow, () => SetZoom(0));
-        Item(Ui.ActualPixels, () => SetZoom(1));
+            Item("\uE8A5", Ui.CopyOriginal, () => Copy(true));
+        Item("\uE9A6", Ui.FitWindow, () => SetZoom(0));
+        Item("\uE9A8", playback == null ? Ui.ActualPixels : (Ui.Chinese ? "实际像素" : "Actual pixels"), () => SetZoom(1));
         if (animation == null)
         {
-            Item(Ui.RotateRightR, () => Change(PinChange.Clockwise));
-            Item(Ui.RotateLeftShiftR, () => Change(PinChange.Counterclockwise));
-            Item(Ui.FlipHorizontallyH, () => Change(PinChange.Horizontal));
-            Item(Ui.FlipVerticallyV, () => Change(PinChange.Vertical));
-            Item(Ui.ResetOrientation, () => Change(PinChange.ResetOrientation));
-            Item(Ui.Grayscale, () => Change(PinChange.Grayscale));
-            Item(Ui.Invert, () => Change(PinChange.Invert));
+            Item("\uE7AD", Ui.RotateRightR, () => Change(PinChange.Clockwise));
+            Item("\uE7A7", Ui.RotateLeftShiftR, () => Change(PinChange.Counterclockwise));
+            Item("\uE8AB", Ui.FlipHorizontallyH, () => Change(PinChange.Horizontal));
+            Item("\uE8AA", Ui.FlipVerticallyV, () => Change(PinChange.Vertical));
+            Item("\uE72C", Ui.ResetOrientation, () => Change(PinChange.ResetOrientation));
+            Item("\uE7F4", Ui.Grayscale, () => Change(PinChange.Grayscale));
+            Item("\uE793", Ui.Invert, () => Change(PinChange.Invert));
         }
-        Item(Ui.OpacityCtrlWheel, () => Opacity = Opacity == 1 ? .5 : 1);
-        Item(Ui.LightDarkBackground, () => Background = Background == Brushes.Black ? Brushes.White : Brushes.Black);
-        menu.Items.Add(new Separator());
+        Item("\uE790", Ui.OpacityCtrlWheel, () => Opacity = Opacity == 1 ? .5 : 1);
+        Item("\uE706", Ui.LightDarkBackground, () => Background = Background == Brushes.Black ? Brushes.White : Brushes.Black);
         foreach (int group in new[] { 1, 2, 3 })
-            Item((Ui.Chinese ? $"移至分组 {group}" : $"Move to group {group}"), () => { Group = group; UpdateTitle(); });
-        Item(Ui.ShowOnlyThisGroup, () => manager.Isolate(Group));
-        Item(Ui.ShowAllGroups, manager.ShowAll);
-        Item(Ui.HidePin, Hide);
-        Item(Ui.ClosePinEsc, Close);
+            Item(group switch { 1 => "①", 2 => "②", _ => "③" },
+                (Ui.Chinese ? $"移至分组 {group}" : $"Move to group {group}"), () => { Group = group; UpdateTitle(); });
+        Item("\uE890", Ui.ShowOnlyThisGroup, () => manager.Isolate(Group));
+        Item("\uE902", Ui.ShowAllGroups, manager.ShowAll);
+        Item("\uED1A", Ui.HidePin, Hide);
+        Item("\uE711", Ui.ClosePinEsc, Close);
         ContextMenu = menu;
     }
 
@@ -207,6 +214,16 @@ internal sealed partial class PinWindow : Window
             Close();
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.C)
             Copy(false);
+        else if (playback != null && !busy && Keyboard.Modifiers == ModifierKeys.None &&
+                 e.Key is Key.D1 or Key.D2 or Key.NumPad1 or Key.NumPad2)
+            playback.Step(e.Key is Key.D1 or Key.NumPad1 ? -1 : 1);
+        else if (playback != null && !busy &&
+                 (Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Add or Key.Subtract or Key.OemMinus ||
+                  Keyboard.Modifiers == ModifierKeys.Shift && e.Key == Key.OemPlus))
+        {
+            playback.ChangeRate(e.Key is Key.OemMinus or Key.Subtract ? -1 : 1);
+            UpdateTitle();
+        }
         else if (e.Key == Key.Space && playback != null)
         {
             if (!e.IsRepeat)
@@ -232,7 +249,7 @@ internal sealed partial class PinWindow : Window
     }
 
     private void UpdateTitle() => Title = $"Pinora · {Group} · " + (zoom == 0 ? Ui.Fit : $"{zoom:P0}") +
-        (snap ? Ui.Snap : "") + (full != null ? Ui.ThumbnailLabel : "") + (appearance.Gray ? Ui.Gray : "") + (appearance.Inverted ? Ui.InvertLabel : "");
+        (playback == null ? "" : $" · {playback.Rate:0.##}×") + (snap ? Ui.Snap : "") + (full != null ? Ui.ThumbnailLabel : "") + (appearance.Gray ? Ui.Gray : "") + (appearance.Inverted ? Ui.InvertLabel : "");
 
     private double CurrentScale()
     {

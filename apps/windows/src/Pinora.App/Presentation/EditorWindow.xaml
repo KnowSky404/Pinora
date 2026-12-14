@@ -15,6 +15,7 @@
         <Border DockPanel.Dock="Top" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}"
                 BorderThickness="1" CornerRadius="9" Margin="12,10" Padding="6">
             <StackPanel>
+                <WrapPanel HorizontalAlignment="Center">
                 <WrapPanel x:Name="Tools" AutomationProperties.Name="{x:Static ui:Ui.DrawingTool}" HorizontalAlignment="Center">
                     <WrapPanel.Resources>
                         <Style TargetType="RadioButton">
@@ -50,8 +51,13 @@
                         </Style>
                     </WrapPanel.Resources>
                 </WrapPanel>
-                <Border Height="1" Background="#DCE6DF" Margin="4,5"/>
-                <WrapPanel HorizontalAlignment="Center">
+                <Border Width="1" Height="22" Background="#DCE6DF" Margin="6,0"/>
+                <Button x:Name="Undo" Click="UndoClick"/>
+                <Button x:Name="Redo" Click="RedoClick"/>
+                <Button x:Name="OptionsButton" Click="ToggleOptions"/>
+                <Button x:Name="ExportButton" Click="ToggleExport"/>
+                </WrapPanel>
+                <WrapPanel x:Name="Options" HorizontalAlignment="Center" Visibility="Collapsed" Margin="0,6,0,0">
                     <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="ColorsList" Width="106" AutomationProperties.Name="{x:Static ui:Ui.Color}"/>
                     <TextBlock Text="{x:Static ui:Ui.Width}" VerticalAlignment="Center" Margin="8,0,4,0"/>
                     <Slider x:Name="Stroke" Width="90" Minimum="1" Maximum="16" IsSnapToTickEnabled="True"
@@ -66,15 +72,12 @@
                     </StackPanel>
                     <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="Angle" Width="94" AutomationProperties.Name="{x:Static ui:Ui.MarkRotation}" ToolTip="{x:Static ui:Ui.MarkRotation}"/>
                     <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="Series" Width="98" AutomationProperties.Name="{x:Static ui:Ui.NumberSeries}" Visibility="Collapsed"/>
-                    <Button x:Name="Undo" Content="{x:Static ui:Ui.Undo}" ToolTip="Ctrl+Z" Click="UndoClick"/>
-                    <Button x:Name="Redo" Content="{x:Static ui:Ui.Redo}" ToolTip="Ctrl+Y" Click="RedoClick"/>
                     <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="Zoom" AutomationProperties.Name="{x:Static ui:Ui.Zoom}" SelectionChanged="ZoomChanged"
                               Width="98"/>
                 </WrapPanel>
             </StackPanel>
         </Border>
-        <Expander Header="{x:Static ui:Ui.OutputStyleAppliedOnExport}" DockPanel.Dock="Top" Margin="10,0,10,6">
-            <WrapPanel>
+        <WrapPanel x:Name="ExportOptions" Visibility="Collapsed" DockPanel.Dock="Top" Margin="10,0,10,6">
                 <Label Content="{x:Static ui:Ui.Radius}"/><TextBox x:Name="Radius" Text="0" Width="46" Padding="4" MaxLength="5"/>
                 <Label Content="{x:Static ui:Ui.Border}"/><TextBox x:Name="Edge" Text="0" Width="42" Padding="4" MaxLength="4"/>
                 <TextBox x:Name="EdgeColor" Width="76" Text="#FFFFFF" Padding="4" MaxLength="7" AutomationProperties.Name="{x:Static ui:Ui.BorderColor}"/>
@@ -82,19 +85,18 @@
                 <TextBox x:Name="ShadowColor" Width="76" Text="#000000" Padding="4" MaxLength="7" AutomationProperties.Name="{x:Static ui:Ui.ShadowColor}"/>
                 <Label Content="{x:Static ui:Ui.Opacity}"/><TextBox x:Name="Strength" Width="38" Text="50" Padding="4" MaxLength="3"/>
                 <Label Content="{x:Static ui:Ui.Background}"/><TextBox x:Name="Matte" Width="80" Padding="4" MaxLength="7" ToolTip="{x:Static ui:Ui.BlankForTransparentOrRRGGBB}"/>
-            </WrapPanel>
-        </Expander>
+        </WrapPanel>
         <TextBox x:Name="LabelText" DockPanel.Dock="Top" Visibility="Collapsed" Margin="12,0,12,8"
                  Padding="6" MaxLength="1024" AutomationProperties.Name="{x:Static ui:Ui.TextToPlace}"/>
-        <WrapPanel DockPanel.Dock="Bottom" Margin="8,6" HorizontalAlignment="Right">
-            <Button Content="{x:Static ui:Ui.Cancel}" Click="CancelClick"/>
-            <Button Content="OCR" Click="ReadClick"/>
-            <Button Content="{x:Static ui:Ui.UploadDialog}" Click="UploadClick"/>
-            <Button Content="{x:Static ui:Ui.Scan}" Click="ScanClick"/>
-            <Button Content="{x:Static ui:Ui.Pin}" Click="PinClick"/>
-            <Button Content="{x:Static ui:Ui.QuickSave}" ToolTip="{x:Static ui:Ui.QuickSaveToConfiguredFolder}" Click="QuickSaveClick"/>
-            <Button Content="{x:Static ui:Ui.SaveDialog}" Click="SaveClick"/>
-            <Button Style="{DynamicResource Primary}" Content="{x:Static ui:Ui.Copy}" Click="CopyClick"/>
+        <WrapPanel x:Name="Commands" DockPanel.Dock="Bottom" Margin="8,6" HorizontalAlignment="Right">
+            <Button x:Name="CancelCommand" Click="CancelClick"/>
+            <Button x:Name="ReadCommand" Click="ReadClick"/>
+            <Button x:Name="UploadCommand" Click="UploadClick"/>
+            <Button x:Name="ScanCommand" Click="ScanClick"/>
+            <Button x:Name="PinCommand" Click="PinClick"/>
+            <Button x:Name="QuickSaveCommand" Click="QuickSaveClick"/>
+            <Button x:Name="SaveCommand" Click="SaveClick"/>
+            <Button Style="{DynamicResource Primary}" x:Name="CopyCommand" Click="CopyClick"/>
         </WrapPanel>
         <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="12,6" TextWrapping="Wrap"/>
         <ScrollViewer x:Name="Viewport" Background="#21342D" HorizontalScrollBarVisibility="Auto"
