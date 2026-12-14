@@ -6,17 +6,38 @@ public readonly record struct OutputStyle(int Radius, int Border, int Shadow, Pi
 {
     public (byte[] Pixels, int Width, int Height) Apply(byte[] source, int width, int height, CancellationToken token)
     {
+        if (source.Length != CapturedFrame.ByteCount(new(0, 0, width, height)))
+            throw new InvalidDataException("Invalid source.");
+        return Render(width, height, token, source, null);
+    }
+
+    public (byte[] Pixels, int Width, int Height) ApplyRows(int width, int height, CancellationToken token,
+        Action<int, int, byte[]> readRows) =>
+        Render(width, height, token, null, readRows ?? throw new ArgumentNullException(nameof(readRows)));
+
+    private (byte[] Pixels, int Width, int Height) Render(int width, int height, CancellationToken token,
+        byte[]? full, Action<int, int, byte[]>? readRows)
+    {
         if (Radius is < 0 or > 16384 || Border is < 0 or > 1024 || Shadow is < 0 or > 1024 ||
-            Opacity is < 0 or > 100 || source.Length != CapturedFrame.ByteCount(new(0, 0, width, height)))
+            Opacity is < 0 or > 100)
             throw new InvalidDataException("Invalid style.");
+        _ = CapturedFrame.ByteCount(new(0, 0, width, height));
         int pad = Border + Shadow;
         int w = width + 2 * pad, h = height + 2 * pad;
         token.ThrowIfCancellationRequested();
         var result = new byte[CapturedFrame.ByteCount(new(0, 0, w, h))];
+        int rows = full != null ? height : Math.Min(height, Math.Max(1, 262144 / width));
+        var source = full ?? new byte[width * rows * 4];
         double r = Math.Min(Radius, Math.Min(width, height) / 2.0);
         for (int y = 0; y < h; y++)
         {
             token.ThrowIfCancellationRequested();
+            int row = y - pad;
+            if (readRows != null && row >= 0 && row < height && row % rows == 0)
+            {
+                readRows(row, Math.Min(rows, height - row), source);
+                token.ThrowIfCancellationRequested();
+            }
             double dy = Math.Abs(y + 0.5 - h / 2.0) - height / 2.0 + r;
             for (int x = 0; x < w; x++)
             {
@@ -28,7 +49,7 @@ public readonly record struct OutputStyle(int Radius, int Border, int Shadow, Pi
                 double shadow = Shadow == 0 ? 0 : (1 - fill - edge) * Opacity / 100 *
                     Math.Clamp(1 - (distance - Border) / Shadow, 0, 1);
                 int i = (y * w + x) * 4;
-                int p = ((y - pad) * width + x - pad) * 4;
+                int p = ((row % rows) * width + x - pad) * 4;
                 bool inside = x >= pad && y >= pad && x < w - pad && y < h - pad;
                 double alpha = (inside ? source[p + 3] * fill / 255 : 0) + edge + shadow;
                 var bg = Background.GetValueOrDefault();

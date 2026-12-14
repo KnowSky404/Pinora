@@ -94,7 +94,9 @@ internal partial class TranslationWindow : Window
         Status.Text = (Ui.Chinese ? $"正在发送文字至 127.0.0.1:{port}…" : $"Sending text to 127.0.0.1:{port}…");
         try
         {
-            string translated = await ModelClient.Translate(port, Model.Text.Trim(), Input.Text, target, source.Token);
+            string model = Model.Text.Trim(), input = Input.Text;
+            string translated = await RequestDeadline.Run(token =>
+                ModelClient.Translate(port, model, input, target, token), source.Token, RequestDeadline.Model);
             source.Token.ThrowIfCancellationRequested();
             settings.Model = Model.Text.Trim();
             settings.Port = port;
@@ -103,7 +105,7 @@ internal partial class TranslationWindow : Window
             Copy.IsEnabled = true;
             Status.Text = Ui.TranslationComplete;
         }
-        catch (OperationCanceledException)
+        catch (Exception error) when (error is OperationCanceledException or TimeoutException)
         {
             if (!closed)
                 Status.Text = source.IsCancellationRequested ? Ui.RequestCancelled : Ui.TranslationTimedOut;

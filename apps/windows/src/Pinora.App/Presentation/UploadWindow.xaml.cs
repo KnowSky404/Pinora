@@ -78,12 +78,12 @@ internal partial class UploadWindow : Window
             }
             attempt = service;
             Cancel.IsEnabled = true;
-            Uri receipt = await Task.Run(async () =>
+            Uri receipt = await RequestDeadline.Run(async lifetime =>
             {
-                var png = checking ? null : RemoteEndpoint.Png(image);
-                token.ThrowIfCancellationRequested();
-                return await service.Send(saved ? service.Credential.Read() : password, png, token);
-            }, token);
+                var png = checking ? null : RemoteEndpoint.Png(image, lifetime);
+                lifetime.ThrowIfCancellationRequested();
+                return await service.Send(saved ? service.Credential.Read() : password, png, lifetime);
+            }, token, RequestDeadline.Upload, waitForSubmission: true);
             token.ThrowIfCancellationRequested();
             Link.Text = receipt.AbsoluteUri;
             Copy.IsEnabled = Markdown.IsEnabled = true;
@@ -93,7 +93,7 @@ internal partial class UploadWindow : Window
         catch (Exception error)
         {
             if (closed) return;
-            string reason = error is OperationCanceledException
+            string reason = error is OperationCanceledException or TimeoutException
                 ? (token.IsCancellationRequested ? Ui.Cancelled : Ui.TimedOut) : Ui.OperationFailed;
             Status.Text = reason + (attempt?.Receipt != null ? Ui.CheckTheAttachmentAgainWithoutUploading
                 : attempt?.Submitted == true ? Ui.UploadStatusUnknownCheckTheServer

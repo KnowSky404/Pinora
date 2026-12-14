@@ -27,4 +27,35 @@ public class OutputStyleTests
         Assert.Throws<InvalidDataException>(() => WebpLossless.Write(stream, 16385, 1, [], default));
         Assert.Throws<OperationCanceledException>(() => WebpLossless.Write(stream, 1, 1, new byte[4], new(true)));
     }
+
+    [Fact]
+    public void StripsReuseOneBufferAndMatchFullSourceAcrossPartialLastStrip()
+    {
+        const int width = 1024, height = 513;
+        var input = new byte[width * height * 4];
+        new Random(123).NextBytes(input);
+        var style = new OutputStyle(15, 3, 8, new(1,2,3), null, new(50,60,70), 70);
+        var expected = style.Apply(input, width, height, default);
+        byte[]? first = null;
+        int reads = 0;
+        var actual = style.ApplyRows(width, height, default, (y, count, buffer) =>
+        {
+            Assert.Same(first ??= buffer, buffer);
+            Assert.Equal(1024 * 1024, buffer.Length);
+            Assert.Equal(256 * reads++, y);
+            input.AsSpan(y * width * 4, count * width * 4).CopyTo(buffer);
+        });
+        Assert.Equal(3, reads);
+        Assert.True(expected.Pixels.AsSpan().SequenceEqual(actual.Pixels));
+    }
+
+    [Fact]
+    public void CancelBetweenStripsDoesNotReadMorePixels()
+    {
+        using var cancel = new CancellationTokenSource();
+        int reads = 0;
+        Assert.Throws<OperationCanceledException>(() => default(OutputStyle).ApplyRows(1024, 512,
+            cancel.Token, (_, _, _) => { reads++; cancel.Cancel(); }));
+        Assert.Equal(1, reads);
+    }
 }

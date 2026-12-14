@@ -428,11 +428,12 @@ public partial class EditorWindow : Window
     internal static BitmapSource Decorate(BitmapSource bitmap, OutputStyle style, CancellationToken token)
     {
         int w = bitmap.PixelWidth, h = bitmap.PixelHeight;
-        var bytes = new byte[CapturedFrame.ByteCount(new(0, 0, w, h))];
+        token.ThrowIfCancellationRequested();
         BitmapSource source = bitmap.Format == PixelFormats.Pbgra32 ? bitmap :
             new FormatConvertedBitmap(bitmap, PixelFormats.Pbgra32, null, 0);
-        source.CopyPixels(bytes, w * 4, 0);
-        var result = style.Apply(bytes, w, h, token);
+        var result = style.ApplyRows(w, h, token, (y, rows, buffer) =>
+            source.CopyPixels(new Int32Rect(0, y, w, rows), buffer, w * 4, 0));
+        token.ThrowIfCancellationRequested();
         var output = BitmapSource.Create(result.Width, result.Height, 96, 96, PixelFormats.Pbgra32, null,
             result.Pixels, result.Width * 4);
         output.Freeze();
