@@ -1,0 +1,73 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Media;
+using Windows.UI.ViewManagement;
+
+namespace Pinora.App.Presentation;
+
+internal sealed class Appearance : IDisposable
+{
+    private readonly Application app;
+    private readonly Action<bool> updateTray;
+    private readonly UISettings system = new();
+    private string mode = "light";
+    private bool disposed;
+
+    internal Appearance(Application app, Action<bool> updateTray)
+    {
+        this.app = app;
+        this.updateTray = updateTray;
+        system.ColorValuesChanged += ColorsChanged;
+    }
+
+    private void ColorsChanged(UISettings sender, object args) =>
+        app.Dispatcher.InvokeAsync(() =>
+        {
+            if (!disposed && mode == "system") Apply(mode);
+        });
+
+    internal static bool IsDark(string mode, byte background) =>
+        mode == "dark" || mode == "system" && background < 128;
+
+    internal static Dictionary<string, string> Palette(bool dark) => new()
+    {
+        ["Ink"] = dark ? "#E2F1E8" : "#20382F",
+        ["Surface"] = dark ? "#24312C" : "#FCFDFC",
+        ["CanvasBrush"] = dark ? "#17211D" : "#F5F7F5",
+        ["Outline"] = dark ? "#4A6156" : "#CBD8CF",
+        ["Sidebar"] = dark ? "#1C2923" : "#EDF2EF",
+        ["Hover"] = dark ? "#32483D" : "#EDF3EE",
+        ["Selected"] = dark ? "#375745" : "#D4E7DA",
+        ["Muted"] = dark ? "#B6CCBF" : "#50685A",
+        ["Emphasis"] = dark ? "#99E9BB" : "#205138",
+        ["Warning"] = dark ? "#FFC292" : "#874B14"
+    };
+
+    internal void Apply(string theme)
+    {
+        mode = theme;
+        bool dark = IsDark(mode, mode == "system" ? system.GetColorValue(UIColorType.Background).R : (byte)255);
+#pragma warning disable WPF0001
+        app.ThemeMode = mode switch
+        {
+            "system" => ThemeMode.System,
+            "dark" => ThemeMode.Dark,
+            _ => ThemeMode.Light
+        };
+#pragma warning restore WPF0001
+        foreach (var (key, value) in Palette(dark))
+        {
+            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
+            brush.Freeze();
+            app.Resources[key] = brush;
+        }
+        updateTray(dark);
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        system.ColorValuesChanged -= ColorsChanged;
+    }
+}

@@ -7,9 +7,9 @@
         MaxWidth="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Width}"
         WindowStartupLocation="CenterScreen">
     <DockPanel Background="{DynamicResource CanvasBrush}">
-        <Border DockPanel.Dock="Left" Background="#EDF2EF" BorderBrush="#DCE6DF" BorderThickness="0,0,1,0" Width="174">
-            <StackPanel Margin="12,24,12,16">
-                <StackPanel Orientation="Horizontal" Margin="8,0,0,24">
+        <Border DockPanel.Dock="Left" Background="{DynamicResource Sidebar}" BorderBrush="{DynamicResource Outline}" BorderThickness="0,0,1,0" Width="174">
+            <DockPanel Margin="12,24,12,16">
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,0,24">
                     <Border Background="#286447" Width="34" Height="34" CornerRadius="10">
                         <TextBlock Text="P" Foreground="White" FontWeight="Bold" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
@@ -27,11 +27,11 @@
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Row" Property="Background" Value="#E3EFE7"/>
+                                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Hover}"/>
                                             </Trigger>
                                             <Trigger Property="IsSelected" Value="True">
-                                                <Setter TargetName="Row" Property="Background" Value="#D4E7DA"/>
-                                                <Setter Property="Foreground" Value="#205138"/>
+                                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Selected}"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource Emphasis}"/>
                                                 <Setter Property="FontWeight" Value="SemiBold"/>
                                             </Trigger>
                                         </ControlTemplate.Triggers>
@@ -43,22 +43,25 @@
                     <ListBoxItem x:Name="KeysPage" Content="{x:Static ui:Ui.Shortcuts}"/>
                     <ListBoxItem x:Name="CapturePage" Content="{x:Static ui:Ui.Capture}"/>
                     <ListBoxItem x:Name="OutputPage" Content="{x:Static ui:Ui.Output}"/>
+                    <ListBoxItem x:Name="PinsPage" Content="{x:Static ui:Ui.PinDefaults}"/>
+                    <ListBoxItem x:Name="StylesPage" Content="{x:Static ui:Ui.StyleDefaults}"/>
+                    <ListBoxItem x:Name="ThemePage" Content="{x:Static ui:Ui.AppearancePageTitle}"/>
                     <ListBoxItem x:Name="SystemPage" Content="{x:Static ui:Ui.System}"/>
                 </ListBox>
-            </StackPanel>
+            </DockPanel>
         </Border>
         <DockPanel Margin="24,20">
             <TextBlock DockPanel.Dock="Top" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,16"
                        Text="{Binding ElementName=Navigation, Path=SelectedItem.Content}"/>
             <StackPanel DockPanel.Dock="Bottom">
-                <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,8" Foreground="#874B14"/>
+                <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,8" Foreground="{DynamicResource Warning}"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button IsCancel="True" Content="{x:Static ui:Ui.Cancel}" MinWidth="84"/>
                     <Button Style="{DynamicResource Primary}" Content="{x:Static ui:Ui.Save}" MinWidth="84" x:Name="SaveButton" IsDefault="True" Click="SaveClick"/>
                 </StackPanel>
             </StackPanel>
             <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto">
-                <Border Background="White" BorderBrush="#DCE6DF" BorderThickness="1" CornerRadius="12" Padding="18,8,18,18" VerticalAlignment="Top">
+                <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}" BorderThickness="1" CornerRadius="12" Padding="18,8,18,18" VerticalAlignment="Top">
                     <Grid>
                         <Grid.Resources>
                             <Style TargetType="Label">
@@ -90,13 +93,13 @@
                                 <ComboBox x:Name="PinKey" Padding="6"/>
                             </DockPanel>
                             <TextBlock x:Name="Conflict" Text="{x:Static ui:Ui.UseDifferentShortcutsForCaptureAnd}"
-                                       TextWrapping="Wrap" Foreground="#A43826" Margin="0,8,0,0" Visibility="Collapsed"
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Warning}" Margin="0,8,0,0" Visibility="Collapsed"
                                        AutomationProperties.LiveSetting="Polite"/>
                             <WrapPanel Margin="0,14,0,0">
                                 <Button x:Name="Swap" Content="{x:Static ui:Ui.SwapShortcuts}" Click="SwapKeys"/>
                                 <Button x:Name="Defaults" Content="{x:Static ui:Ui.DefaultShortcuts}" Click="ResetKeys"/>
                             </WrapPanel>
-                            <TextBlock Text="{x:Static ui:Ui.ShortcutHint}" TextWrapping="Wrap" Margin="0,12,0,0" Foreground="#50685A"/>
+                            <TextBlock Text="{x:Static ui:Ui.ShortcutHint}" TextWrapping="Wrap" Margin="0,12,0,0" Foreground="{DynamicResource Muted}"/>
                         </StackPanel>
                         <StackPanel>
                             <StackPanel.Style>
@@ -120,7 +123,7 @@
                             <CheckBox x:Name="Smart" Content="{x:Static ui:Ui.SmartWindowSelection}" Margin="0,18,0,0"/>
                             <CheckBox x:Name="Loupe" Content="{x:Static ui:Ui.StartWithLoupe}" Margin="0,12,0,0"/>
                             <CheckBox x:Name="DoubleCopy" Content="{x:Static ui:Ui.DoubleClickCopy}" Margin="0,12,0,0"/>
-                            <TextBlock Text="{x:Static ui:Ui.CaptureHint}" TextWrapping="Wrap" Foreground="#50685A" Margin="0,12,0,0"/>
+                            <TextBlock Text="{x:Static ui:Ui.CaptureHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
                             <Button x:Name="CaptureDefaults" Content="{x:Static ui:Ui.ResetCapture}" Click="ResetCapture"
                                     HorizontalAlignment="Left" Margin="0,18,0,0"/>
                         </StackPanel>
@@ -141,14 +144,79 @@
                             <TextBox x:Name="Quality" MaxLength="3" Padding="6"/>
                             <Label Target="{Binding ElementName=NamePattern}" Content="{x:Static ui:Ui.QuickSaveName}"/>
                             <TextBox x:Name="NamePattern" MaxLength="480" Padding="6" TextChanged="PreviewName"/>
-                            <TextBlock x:Name="Sample" Foreground="#286447" Margin="0,6,0,0" TextWrapping="Wrap" MaxHeight="44" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Text="{x:Static ui:Ui.UseYyyyMMDdHHmmssSeq}" Margin="0,5,0,0" FontSize="13" Foreground="#50685A" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="Sample" Foreground="{DynamicResource Emphasis}" Margin="0,6,0,0" TextWrapping="Wrap" MaxHeight="44" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{x:Static ui:Ui.UseYyyyMMDdHHmmssSeq}" Margin="0,5,0,0" FontSize="13" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
                             <Label Target="{Binding ElementName=DirectoryField}" Content="{x:Static ui:Ui.ExistingFolderBlankForDownloadsPinora}"/>
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Content="{x:Static ui:Ui.BrowseDialog}" Click="Browse" Padding="6"/>
                                 <TextBox x:Name="DirectoryField" MaxLength="4096" Padding="6"/>
                             </DockPanel>
-                            <TextBlock Text="{x:Static ui:Ui.LocalAbsolutePathOrEnvironmentTemplate}" Margin="0,5,0,0" FontSize="13" Foreground="#50685A" TextWrapping="Wrap"/>
+                            <TextBlock Text="{x:Static ui:Ui.LocalAbsolutePathOrEnvironmentTemplate}" Margin="0,5,0,0" FontSize="13" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ElementName=PinsPage, Path=IsSelected}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <CheckBox x:Name="Above" Content="{x:Static ui:Ui.PinAbove}" Margin="0,12,0,0"/>
+                            <CheckBox x:Name="Edges" Content="{x:Static ui:Ui.PinEdges}" Margin="0,12,0,0"/>
+                            <CheckBox x:Name="FreezePin" Content="{x:Static ui:Ui.PinFreeze}" Margin="0,12,0,0"/>
+                            <CheckBox x:Name="Actual" Content="{x:Static ui:Ui.GalleryActual}" Margin="0,12,0,0"/>
+                            <Label Target="{Binding ElementName=Alpha}" Content="{x:Static ui:Ui.Opacity}"/>
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Width="40" TextAlignment="Right" Text="{Binding ElementName=Alpha, Path=Value}"/>
+                                <Slider x:Name="Alpha" Minimum="20" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1"/>
+                            </DockPanel>
+                            <TextBlock Text="{x:Static ui:Ui.PinHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
+                            <Button x:Name="ResetPinsButton" Click="ResetPins" Content="{x:Static ui:Ui.ResetPage}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ElementName=StylesPage, Path=IsSelected}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <Label Target="{Binding ElementName=DefaultColor}" Content="{x:Static ui:Ui.Color}"/>
+                            <ComboBox x:Name="DefaultColor" Padding="6"/>
+                            <Label Target="{Binding ElementName=DefaultWidth}" Content="{x:Static ui:Ui.StrokeWidth}"/>
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Width="40" TextAlignment="Right" Text="{Binding ElementName=DefaultWidth, Path=Value}"/>
+                                <Slider x:Name="DefaultWidth" Minimum="1" Maximum="16" IsSnapToTickEnabled="True" TickFrequency="1"/>
+                            </DockPanel>
+                            <Label Target="{Binding ElementName=DefaultPattern}" Content="{x:Static ui:Ui.LinePattern}"/>
+                            <ComboBox x:Name="DefaultPattern" Padding="6"/>
+                            <CheckBox x:Name="KeepStyles" Content="{x:Static ui:Ui.RememberTools}" Margin="0,12,0,0"/>
+                            <TextBlock Text="{x:Static ui:Ui.StyleHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
+                            <WrapPanel>
+                                <Button x:Name="ClearStylesButton" Click="ClearStyles" Content="{x:Static ui:Ui.ForgetTools}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+                                <Button x:Name="ResetStylesButton" Click="ResetStyles" Content="{x:Static ui:Ui.ResetPage}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+                            </WrapPanel>
+                        </StackPanel>
+                        <StackPanel>
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ElementName=ThemePage, Path=IsSelected}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <Label Target="{Binding ElementName=ThemeChoice}" Content="{x:Static ui:Ui.AppTheme}"/>
+                            <ComboBox x:Name="ThemeChoice" Padding="6"/>
+                            <TextBlock Text="{x:Static ui:Ui.ThemeHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
                         </StackPanel>
                         <StackPanel>
                             <StackPanel.Style>
@@ -163,7 +231,7 @@
                             </StackPanel.Style>
                             <Button x:Name="StartupButton" Content="{x:Static ui:Ui.ManageStartupAtSignInDialog}" Click="Startup" Margin="0,12,0,0"/>
                             <Button Content="{x:Static ui:Ui.ImportFromTauriSettingsJsonDialog}" Click="ImportClick" Margin="0,16,0,4"/>
-                            <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.ImportsBothShortcutsFormatJPEGQuality}" Margin="0,5,0,0" FontSize="13" Foreground="#50685A"/>
+                            <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.ImportsBothShortcutsFormatJPEGQuality}" Margin="0,5,0,0" FontSize="13" Foreground="{DynamicResource Muted}"/>
                         </StackPanel>
                     </Grid>
                 </Border>

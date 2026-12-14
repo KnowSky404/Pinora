@@ -12,6 +12,16 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
     public bool StartWithLoupe { get; init; }
     public bool DoubleClickCopy { get; init; } = true;
 
+    public string Theme { get; init; } = "light";
+    public bool PinTopmost { get; init; } = true;
+    public bool PinSnap { get; init; }
+    public bool PinLocked { get; init; }
+    public bool PinActualSize { get; init; }
+    public int PinOpacity { get; init; } = 100;
+    public AnnotationPreset DefaultStyle { get; init; } = new();
+    public bool RememberStyles { get; init; }
+    public Dictionary<string, AnnotationPreset>? ToolStyles { get; init; }
+
     [JsonIgnore]
     public CaptureShortcut? Shortcut => CustomShortcut != null ? CaptureShortcut.Parse(CustomShortcut)
         : ShortcutDigit.HasValue ? CaptureShortcut.Digit(ShortcutDigit.Value) : null;
@@ -59,6 +69,10 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
 
     private void Validate()
     {
+        if (Theme is not ("light" or "dark" or "system") || PinOpacity is < 20 or > 100 ||
+            DefaultStyle is not { Valid: true } || ToolStyles != null && (!RememberStyles ||
+            ToolStyles.Any(pair => !AnnotationPreset.KnownTool(pair.Key) || pair.Value is not { Valid: true })))
+            throw new InvalidDataException("Invalid appearance settings.");
         if (SaveDirectory != null)
             DirectoryPattern.Expand(SaveDirectory, _ => "x");
         if (PinShortcut != null && PinShortcut == Shortcut)
@@ -72,6 +86,25 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
             throw new InvalidDataException("Unsupported capture settings.");
     }
 
+    public CapturePreferences SaveStyles(string path, Dictionary<string, AnnotationPreset> styles)
+    {
+        if (!RememberStyles || (ToolStyles?.Count ?? 0) == styles.Count &&
+            styles.All(pair => ToolStyles?.GetValueOrDefault(pair.Key) == pair.Value))
+            return this;
+
+        // Background updates must not silently replace externally edited or newer settings.
+        using (var stream = File.OpenRead(path))
+        {
+            if (stream.Length > 65536) throw new InvalidDataException("Settings too large.");
+            using var disk = JsonDocument.Parse(stream);
+            if (!JsonElement.DeepEquals(disk.RootElement, JsonSerializer.SerializeToElement(this, JsonSerializerOptions.Web)))
+                throw new InvalidDataException("Settings changed.");
+        }
+        var next = this with { ToolStyles = styles.Count == 0 ? null : new(styles) };
+        next.Save(path);
+        return next;
+    }
+
     public void Save(string path)
     {
         Validate();
@@ -83,6 +116,7 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
             using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 JsonSerializer.Serialize(stream, this, JsonSerializerOptions.Web);
+                if (stream.Length > 65536) throw new InvalidDataException("Settings too large.");
                 stream.Flush(flushToDisk: true);
             }
             File.Move(temporary, path, overwrite: true);

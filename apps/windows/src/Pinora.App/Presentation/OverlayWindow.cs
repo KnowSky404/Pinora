@@ -138,6 +138,8 @@ internal sealed class OverlayWindow : Window
             Padding = new Thickness(4),
             Child = new StackPanel { Children = { buttons, fields } }
         };
+        toolbar.SetResourceReference(Border.BackgroundProperty, "Surface");
+        toolbar.SetResourceReference(Border.BorderBrushProperty, "Outline");
         actions.Children.Add(toolbar);
         Content = new Grid { Children = { surface, note, actions, probes } };
     }

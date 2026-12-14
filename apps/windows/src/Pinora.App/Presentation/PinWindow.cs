@@ -67,7 +67,8 @@ internal sealed partial class PinWindow : Window
             UseAeroCaptionButtons = false
         });
         ShowInTaskbar = ShowActivated = false;
-        Topmost = true;
+        Topmost = manager.Preferences.PinTopmost;
+        snap = manager.Preferences.PinSnap;
         Background = SystemColors.WindowBrush;
         Width = 280;
         Height = 180;
@@ -82,6 +83,9 @@ internal sealed partial class PinWindow : Window
             VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Color.FromRgb(32, 56, 47)) };
         caption.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(Title)) { Source = this });
         var bar = new DockPanel { Height = 28, Background = new SolidColorBrush(Color.FromRgb(237, 242, 239)), Children = { close, caption } };
+        bar.SetResourceReference(Panel.BackgroundProperty, "Sidebar");
+        caption.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
+        SetResourceReference(BackgroundProperty, "Surface");
         DockPanel.SetDock(bar, Dock.Top);
         Content = new Border { BorderThickness = new Thickness(1), BorderBrush = SystemColors.ActiveBorderBrush,
             Child = new DockPanel { Children = { bar, new Grid
@@ -92,7 +96,9 @@ internal sealed partial class PinWindow : Window
         viewport.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         viewport.VerticalContentAlignment = VerticalAlignment.Stretch;
         viewport.Focusable = false;
-        SetZoom(0);
+        SetZoom(manager.Preferences.PinActualSize ? 1 : 0);
+        if (manager.Preferences.PinLocked)
+            ToggleLock(false);
         image.MouseLeftButtonDown += (_, e) =>
         {
             if (e.ClickCount == 2)

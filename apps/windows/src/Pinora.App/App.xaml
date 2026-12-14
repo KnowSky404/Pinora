@@ -8,17 +8,23 @@
         <SolidColorBrush x:Key="Outline" Color="#CBD8CF"/>
         <SolidColorBrush x:Key="Surface" Color="#FCFDFC"/>
         <SolidColorBrush x:Key="CanvasBrush" Color="#F5F7F5"/>
+        <SolidColorBrush x:Key="Sidebar" Color="#EDF2EF"/>
+        <SolidColorBrush x:Key="Hover" Color="#EDF3EE"/>
+        <SolidColorBrush x:Key="Selected" Color="#D4E7DA"/>
+        <SolidColorBrush x:Key="Muted" Color="#50685A"/>
+        <SolidColorBrush x:Key="Emphasis" Color="#205138"/>
+        <SolidColorBrush x:Key="Warning" Color="#874B14"/>
         <Style x:Key="Dialog" TargetType="Window">
             <Setter Property="FontFamily" Value="Microsoft YaHei UI, Segoe UI"/>
             <Setter Property="FontSize" Value="14"/>
-            <Setter Property="Background" Value="{StaticResource CanvasBrush}"/>
-            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="Background" Value="{DynamicResource CanvasBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="UseLayoutRounding" Value="True"/>
         </Style>
         <Style TargetType="Button">
-            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-            <Setter Property="Background" Value="{StaticResource Surface}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="Background" Value="{DynamicResource Surface}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Outline}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="12,6"/>
             <Setter Property="Margin" Value="3"/>
@@ -36,11 +42,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Face" Property="Background" Value="#EDF3EE"/>
-                                <Setter Property="Foreground" Value="#174D32"/>
+                                <Setter TargetName="Face" Property="Background" Value="{DynamicResource Hover}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Emphasis}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Face" Property="Background" Value="#D6E9DD"/>
+                                <Setter TargetName="Face" Property="Background" Value="{DynamicResource Selected}"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Face" Property="BorderBrush" Value="#48936B"/>
@@ -59,15 +65,15 @@
             <Setter Property="Foreground" Value="White"/>
         </Style>
         <ControlTemplate x:Key="PinGrid" TargetType="ContextMenu">
-            <Border CornerRadius="9" Padding="6" BorderThickness="1" Background="{StaticResource Surface}"
-                    BorderBrush="{StaticResource Outline}" SnapsToDevicePixels="True">
+            <Border CornerRadius="9" Padding="6" BorderThickness="1" Background="{DynamicResource Surface}"
+                    BorderBrush="{DynamicResource Outline}" SnapsToDevicePixels="True">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <UniformGrid Columns="6" IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
                 </ScrollViewer>
             </Border>
         </ControlTemplate>
         <Style x:Key="PinCommand" TargetType="MenuItem">
-            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="MenuItem">
@@ -76,7 +82,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="Tile" Property="Background" Value="#D4E7DA"/>
+                                <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Selected}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

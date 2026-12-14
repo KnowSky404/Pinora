@@ -34,7 +34,7 @@ internal sealed class TrayIcon : IDisposable
     {
         if (!SystemParameters.HighContrast)
         {
-            Menu.Renderer = new Forms.ToolStripProfessionalRenderer(new TrayColors());
+            Menu.Renderer = new Forms.ToolStripProfessionalRenderer(new TrayColors(false));
             Menu.ForeColor = Color.FromArgb(32, 56, 47);
             Menu.ShowImageMargin = false;
         }
@@ -132,12 +132,22 @@ internal sealed class TrayIcon : IDisposable
         }
     }
 
-    private sealed class TrayColors : Forms.ProfessionalColorTable
+    internal void SetTheme(bool dark)
     {
-        public override Color ToolStripDropDownBackground => Color.FromArgb(252, 253, 252);
-        public override Color MenuItemSelected => Color.FromArgb(227, 239, 231);
+        if (SystemParameters.HighContrast) return;
+        Menu.Renderer = new Forms.ToolStripProfessionalRenderer(new TrayColors(dark));
+        Menu.ForeColor = dark ? Color.FromArgb(226, 241, 232) : Color.FromArgb(32, 56, 47);
+        foreach (Forms.ToolStripItem item in Menu.Items)
+            if (item is Forms.ToolStripMenuItem menu && menu.HasDropDownItems)
+                menu.DropDown.ForeColor = Menu.ForeColor;
+    }
+
+    private sealed class TrayColors(bool dark) : Forms.ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground => dark ? Color.FromArgb(36, 49, 44) : Color.FromArgb(252, 253, 252);
+        public override Color MenuItemSelected => dark ? Color.FromArgb(55, 87, 69) : Color.FromArgb(227, 239, 231);
         public override Color MenuItemBorder => MenuItemSelected;
-        public override Color MenuBorder => Color.FromArgb(203, 216, 207);
+        public override Color MenuBorder => dark ? Color.FromArgb(74, 97, 86) : Color.FromArgb(203, 216, 207);
     }
 
     public void ShowMessage(string message, Forms.ToolTipIcon kind) =>

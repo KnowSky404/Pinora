@@ -32,7 +32,7 @@ internal sealed partial class PinWindow
         hideFeedback.Start();
     }
 
-    internal void ToggleLock()
+    internal void ToggleLock(bool notify = true)
     {
         PositionLocked = !PositionLocked;
         var chrome = WindowChrome.GetWindowChrome(this);
@@ -43,7 +43,7 @@ internal sealed partial class PinWindow
         ((TextBlock)position.Header).Text = PositionLocked ? "\uE785" : "\uE72E";
         CommandIcon.Describe(position, PositionLocked ? Ui.UnlockPosition : Ui.LockPosition);
         UpdateTitle();
-        Hint(PositionLocked ? Ui.Locked : Ui.Unlocked);
+        if (notify) Hint(PositionLocked ? Ui.Locked : Ui.Unlocked);
     }
 
     private void SetOpacity(int percent)

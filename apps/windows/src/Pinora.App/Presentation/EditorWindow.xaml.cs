@@ -55,8 +55,11 @@ public partial class EditorWindow : Window
     private readonly Func<CaptureAction, BitmapSource, CancellationToken, Task<bool>> output;
     private MarkTool Tool { get; set; }
 
-    internal EditorWindow(BitmapSource bitmap, Func<CaptureAction, BitmapSource, CancellationToken, Task<bool>> output)
+    internal EditorWindow(BitmapSource bitmap, Func<CaptureAction, BitmapSource, CancellationToken, Task<bool>> output,
+        CapturePreferences? preferences = null)
     {
+        defaults = preferences?.DefaultStyle ?? new();
+        styles = preferences is { RememberStyles: true, ToolStyles: { } saved } ? new(saved) : new();
         this.output = output;
         InitializeComponent();
         CommandIcon.Apply(Undo, "\uE7A7", $"{Ui.Undo} (Ctrl+Z)");
@@ -120,6 +123,7 @@ public partial class EditorWindow : Window
             SelectButton.IsChecked = true;
             return;
         }
+        RememberTool();
         ClearSelection();
         Tool = tool;
         surface.Cursor = tool == MarkTool.Select ? Cursors.Arrow : Cursors.Cross;
@@ -128,6 +132,7 @@ public partial class EditorWindow : Window
         if (tool == MarkTool.Select) surface.Focus();
         bool effect = Tool is MarkTool.Blur or MarkTool.Mosaic or MarkTool.Magnify;
         EffectSize.Maximum = Tool == MarkTool.Magnify ? 8 : 128;
+        RestoreTool(tool);
         EffectSize.ToolTip = Tool == MarkTool.Magnify ? Ui.Magnification : Ui.SizeInPixels;
         Angle.IsEnabled = !effect && Tool is not (MarkTool.Redact or MarkTool.Eraser);
         Series.Visibility = Tool == MarkTool.Number ? Visibility.Visible : Visibility.Collapsed;

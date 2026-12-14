@@ -41,6 +41,8 @@ internal static class CommandIcon
             StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round, StrokeThickness = 1.5
         } : Symbol(glyph);
+        if (icon is System.Windows.Shapes.Path path)
+            path.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Ink");
         var item = new MenuItem { Header = icon };
         Describe(item, label);
         item.SetResourceReference(FrameworkElement.StyleProperty, "PinCommand");
