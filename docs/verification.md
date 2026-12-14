@@ -153,3 +153,9 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 ## 设置中心（Windows 11 真机待验）
 
 核对四页切换时保留草稿，互换含禁用的组合、同键提示、全局热键被占用后的回退，取消后旧值仍在。确认带延迟的截图、自动放大镜与 M 切换、关闭智能选窗后的 W 和 U、关闭双击复制后的 Enter。重启后复核，旧 v1 文件缺少新字段时行为不变。
+
+### 设置文件兼容性复核
+
+应用提交 `0da99894c3d4a8f58681077445828c6240f8ce5f`，基线 `6fdf13c857c38a45682c08e8c7531209c42599af`。[测试运行](https://github.com/KnowSky404/Pinora/actions/runs/49259550306) 使用相同源码，仅调整 CI 触发条件并去除安装包步骤。锁定依赖后运行 `dotnet build apps/windows/Pinora.sln -c Release --no-restore`、`dotnet test apps/windows/Pinora.sln -c Release --no-build` 及 `python -m unittest discover -s scripts -p 'test_*.py'`，核心 66 项、Windows 98 项、脚本 11 项通过。
+
+另用独立 .NET 控制台程序在临时目录编译基线 CapturePreferences（仅重命名类型）并引用新核心程序集。基线写入 WebP、质量 78、延迟 7、Ctrl+Q 与 F19 以及示例目录，新版读取默认开关符合预期。枚举三个开关全部 8 种组合逐一保存，新版读取与写入一致，基线读回原有字段相等。JSON 仅新增三个布尔字段，无临时文件残留。旧版若再次保存将丢弃新开关，升级后恢复其默认值。未更改配置路径、旧版导入白名单、原子替换方式或登录启动行为。未接触用户真实设置。
