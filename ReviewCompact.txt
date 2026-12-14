@@ -1,0 +1,58 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Pinora.App;
+using Pinora.App.Presentation;
+using Pinora.App.Workflows;
+using Xunit;
+
+namespace Pinora.Windows.Tests;
+public class ReviewCompact
+{
+    [Fact]
+    public Task RenderDialogs() => StaThread.Run(() =>
+    {
+        var app = new PinoraApplication();
+        app.InitializeComponent();
+        using var theme = new Appearance(app, _ => {});
+        var bitmap = new Whiteboard(320,180,false).Create();
+        foreach(var lang in new[]{"zh-CN","en-US"})
+        foreach(var mode in new[]{"dark","light"})
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(lang);
+            theme.Apply(mode);
+            var editor = new EditorWindow(bitmap,(_,_,_)=>Task.FromResult(false));
+            var history = new RecentImages();
+            history.Configure(true,5);
+            history.Remember(bitmap);
+            var gallery = new RecentWindow(history);
+            var upload = new UploadWindow(bitmap);
+            var remote = new RemoteWindow(bitmap,"");
+            var translation = new TranslationWindow(new(),"Demo");
+            foreach (Window window in new Window[]{editor,gallery,upload,remote,translation,new PreferencesWindow(new(), _=>{})})
+            {
+                window.Width = window.MinWidth;
+                window.Height = window.MinHeight;
+                window.Show();
+                if (window==editor)
+                {
+                    editor.OptionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    editor.ExportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                window.UpdateLayout();
+                var content=(FrameworkElement)window.Content;
+                var result = new RenderTargetBitmap((int)content.ActualWidth,(int)content.ActualHeight,96,96,PixelFormats.Pbgra32);
+                result.Render(content);
+                Assert.Same(app.Resources["CanvasBrush"],window.Background);
+                if(window==editor) Assert.True(editor.Viewport.ActualHeight>0);
+                if(window==gallery) Assert.True(gallery.Viewport.ActualHeight>0);
+                if(window==upload) Assert.True(upload.Picture.ActualHeight>0);
+                if(window==remote) Assert.True(remote.Picture.ActualHeight>0);
+                if(window==translation) Assert.True(translation.Input.ActualHeight>0);
+                window.Close();
+            }
+        }
+    });
+}
