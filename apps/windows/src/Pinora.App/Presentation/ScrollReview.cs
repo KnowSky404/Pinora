@@ -22,6 +22,7 @@ internal sealed class ScrollReview : Window
     public ScrollReview(BitmapSource preview, int frames, string message, bool allowed, bool setup = false, int direction = 0, int undoCount = 0, int speed = 1)
     {
         SetResourceReference(StyleProperty, "Dialog");
+        DialogLayout.Track(this);
         Title = Ui.PinoraScrollCapture;
         Width = 540;
         Height = 620;

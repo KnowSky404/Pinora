@@ -28,6 +28,7 @@ internal partial class RecentWindow : Window
         this.canPin = canPin ?? (_ => true);
         Closed += (_, _) => lifetime.Cancel();
         InitializeComponent();
+        DialogLayout.Track(this, HeaderScroll);
         Shape.ItemsSource = Ui.Chinese ? new[] { "全部方向", "横图", "竖图", "方图" } :
             new[] { "All shapes", "Landscape", "Portrait", "Square" };
         Sort.ItemsSource = Ui.Chinese ? new[] { "最新优先", "最早优先", "像素从多到少", "像素从少到多" } :
@@ -140,6 +141,13 @@ internal partial class RecentWindow : Window
 
     private void NameKey(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            EntryName.Text = (List.SelectedItem as RecentImage)?.Name ?? "";
+            List.Focus();
+            return;
+        }
         if (e.Key != Key.Enter) return;
         e.Handled = true;
         RenameClick(sender, e);
@@ -163,8 +171,18 @@ internal partial class RecentWindow : Window
             Query.Focus();
             Query.SelectAll();
         }
+        else if (e.Key == Key.Escape && Query.IsKeyboardFocusWithin)
+        {
+            Query.Clear();
+            List.Focus();
+        }
         else if (!List.IsKeyboardFocusWithin || e.IsRepeat)
             return;
+        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.F2 && EntryName.IsEnabled)
+        {
+            EntryName.Focus();
+            EntryName.SelectAll();
+        }
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.C && Copy.IsEnabled)
             Select(CaptureAction.Copy);
         else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.Enter && Edit.IsEnabled)

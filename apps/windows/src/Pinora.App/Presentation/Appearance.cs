@@ -19,19 +19,28 @@ internal sealed class Appearance : IDisposable
         this.app = app;
         this.updateTray = updateTray;
         system.ColorValuesChanged += ColorsChanged;
+        SystemParameters.StaticPropertyChanged += SystemChanged;
     }
 
-    private void ColorsChanged(UISettings sender, object args) =>
-        app.Dispatcher.InvokeAsync(() =>
-        {
-            if (!disposed && mode == "system") Apply(mode);
-        });
+    private void SystemChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SystemParameters.HighContrast)) Refresh(true);
+    }
+
+    private void ColorsChanged(UISettings sender, object args) => Refresh(false);
+
+    private void Refresh(bool force) => app.Dispatcher.InvokeAsync(() =>
+    {
+        if (!disposed && (force || mode == "system" || SystemParameters.HighContrast)) Apply(mode);
+    });
 
     internal static bool IsDark(string mode, byte background) =>
         mode == "dark" || mode == "system" && background < 128;
 
     internal static Dictionary<string, string> Palette(bool dark) => new()
     {
+        ["Accent"] = "#286447",
+        ["OnAccent"] = "#FFFFFF",
         ["Ink"] = dark ? "#E2F1E8" : "#20382F",
         ["Surface"] = dark ? "#24312C" : "#FCFDFC",
         ["CanvasBrush"] = dark ? "#17211D" : "#F5F7F5",
@@ -42,6 +51,14 @@ internal sealed class Appearance : IDisposable
         ["Muted"] = dark ? "#B6CCBF" : "#50685A",
         ["Emphasis"] = dark ? "#99E9BB" : "#205138",
         ["Warning"] = dark ? "#FFC292" : "#874B14"
+    };
+
+    internal static Brush ContrastBrush(string key) => key switch
+    {
+        "Accent" => SystemColors.HighlightBrush,
+        "OnAccent" => SystemColors.HighlightTextBrush,
+        "Surface" or "Sidebar" or "CanvasBrush" or "Hover" or "Selected" => SystemColors.WindowBrush,
+        _ => SystemColors.WindowTextBrush
     };
 
     internal void Apply(string theme)
@@ -58,6 +75,11 @@ internal sealed class Appearance : IDisposable
 #pragma warning restore WPF0001
         foreach (var (key, value) in Palette(dark))
         {
+            if (SystemParameters.HighContrast)
+            {
+                app.Resources[key] = ContrastBrush(key);
+                continue;
+            }
             var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
             brush.Freeze();
             app.Resources[key] = brush;
@@ -68,6 +90,7 @@ internal sealed class Appearance : IDisposable
     public void Dispose()
     {
         disposed = true;
+        SystemParameters.StaticPropertyChanged -= SystemChanged;
         system.ColorValuesChanged -= ColorsChanged;
     }
 }

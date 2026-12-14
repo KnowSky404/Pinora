@@ -5,27 +5,30 @@
         Title="Pinora · MicroBin" Width="750" Height="650" MinWidth="530" MinHeight="520"
         WindowStartupLocation="CenterScreen">
     <DockPanel Margin="14">
-        <StackPanel DockPanel.Dock="Top" x:Name="Options">
-            <TextBlock TextWrapping="Wrap" Margin="0,0,0,8"
-                       Text="{x:Static ui:Ui.ReviewTheEntireImageBeforeSharing}"/>
-            <DockPanel>
-                <Label Content="{x:Static ui:Ui.MicroBinHTTPSBaseURL}" Target="{Binding ElementName=Address}"/>
-                <TextBox x:Name="Address" Padding="5" MaxLength="768"/>
-            </DockPanel>
-            <WrapPanel Margin="0,5">
-                <Label Content="{x:Static ui:Ui.AdminUsernameOptional}" Target="{Binding ElementName=User}"/>
-                <TextBox x:Name="User" Width="180" Padding="5" MaxLength="256"/>
-                <Label Content="{x:Static ui:Ui.Password}" Target="{Binding ElementName=Secret}"/>
-                <PasswordBox x:Name="Secret" Width="180" Padding="5" MaxLength="2048"/>
-            </WrapPanel>
-            <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.WithoutAnAdminUsernameThePassword}"/>
-            <WrapPanel>
-                <CheckBox x:Name="Saved" Content="{x:Static ui:Ui.UseSavedPassword}" VerticalAlignment="Center"/>
-                <Button Content="{x:Static ui:Ui.StoreDialog}" Click="StoreClick"/>
-                <Button Content="{x:Static ui:Ui.ForgetDialog}" Click="ForgetClick"/>
-                <CheckBox x:Name="AutoCopy" Margin="10,0" VerticalAlignment="Center" Content="{x:Static ui:Ui.CopyVerifiedURLOnSuccess}"/>
-            </WrapPanel>
-        </StackPanel>
+        <ScrollViewer x:Name="HeaderScroll" DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel x:Name="Options">
+                <TextBlock TextWrapping="Wrap" Margin="0,0,0,8"
+                           Text="{x:Static ui:Ui.ReviewTheEntireImageBeforeSharing}"/>
+                <DockPanel>
+                    <Label Content="{x:Static ui:Ui.MicroBinHTTPSBaseURL}" Target="{Binding ElementName=Address}"/>
+                    <TextBox x:Name="Address" Padding="5" MaxLength="768"/>
+                </DockPanel>
+                <WrapPanel Margin="0,5">
+                    <Label Content="{x:Static ui:Ui.AdminUsernameOptional}" Target="{Binding ElementName=User}"/>
+                    <TextBox x:Name="User" Width="180" Padding="5" MaxLength="256"/>
+                    <Label Content="{x:Static ui:Ui.Password}" Target="{Binding ElementName=Secret}"/>
+                    <PasswordBox x:Name="Secret" Width="180" Padding="5" MaxLength="2048"/>
+                </WrapPanel>
+                <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.WithoutAnAdminUsernameThePassword}"/>
+                <WrapPanel>
+                    <CheckBox x:Name="Saved" Content="{x:Static ui:Ui.UseSavedPassword}" VerticalAlignment="Center"/>
+                    <Button Content="{x:Static ui:Ui.StoreDialog}" Click="StoreClick"/>
+                    <Button Content="{x:Static ui:Ui.ForgetDialog}" Click="ForgetClick"/>
+                    <CheckBox x:Name="AutoCopy" Margin="10,0" VerticalAlignment="Center" Content="{x:Static ui:Ui.CopyVerifiedURLOnSuccess}"/>
+                </WrapPanel>
+            </StackPanel>
+        </ScrollViewer>
         <StackPanel DockPanel.Dock="Bottom">
             <TextBlock TextWrapping="Wrap" Margin="0,6" x:Name="Status"/>
             <TextBox x:Name="Link" Padding="5" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="{x:Static ui:Ui.VerifiedAttachmentLink}"/>

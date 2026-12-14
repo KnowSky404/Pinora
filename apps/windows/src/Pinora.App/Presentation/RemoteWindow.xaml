@@ -11,26 +11,29 @@
         </DataTemplate>
     </Window.Resources>
     <DockPanel Margin="14">
-        <StackPanel x:Name="Options" DockPanel.Dock="Top">
-            <TextBlock x:Name="Notice" TextWrapping="Wrap" Margin="0,0,0,8"/>
-            <DockPanel>
-                <Label Content="{x:Static ui:Ui.HTTPSBaseURL}" Target="{Binding ElementName=Address}"/>
-                <TextBox x:Name="Address" Padding="5" MaxLength="768"/>
-            </DockPanel>
-            <WrapPanel Margin="0,4">
-                <Label Content="{x:Static ui:Ui.Model}" Target="{Binding ElementName=Model}" x:Name="ModelLabel"/>
-                <TextBox x:Name="Model" Width="220" Padding="5" MaxLength="192"/>
-                <Label Content="{x:Static ui:Ui.To}" Target="{Binding ElementName=Target}" x:Name="ToLabel"/>
-                <ComboBox x:Name="Target" ItemTemplate="{StaticResource Choice}" Width="165" Padding="5"/>
-            </WrapPanel>
-            <WrapPanel>
-                <Label x:Name="SecretLabel" Target="{Binding ElementName=Secret}" Content="{x:Static ui:Ui.APIKey}"/>
-                <PasswordBox x:Name="Secret" Width="180" Padding="5" MaxLength="2048"/>
-                <CheckBox x:Name="Saved" VerticalAlignment="Center" Margin="8,0" Content="{x:Static ui:Ui.UseSavedKey}"/>
-                <Button Content="{x:Static ui:Ui.StoreDialog}" Click="StoreClick"/>
-                <Button Content="{x:Static ui:Ui.ForgetDialog}" Click="ForgetClick"/>
-            </WrapPanel>
-        </StackPanel>
+        <ScrollViewer x:Name="HeaderScroll" DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel x:Name="Options">
+                <TextBlock x:Name="Notice" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                <DockPanel>
+                    <Label Content="{x:Static ui:Ui.HTTPSBaseURL}" Target="{Binding ElementName=Address}"/>
+                    <TextBox x:Name="Address" Padding="5" MaxLength="768"/>
+                </DockPanel>
+                <WrapPanel Margin="0,4">
+                    <Label Content="{x:Static ui:Ui.Model}" Target="{Binding ElementName=Model}" x:Name="ModelLabel"/>
+                    <TextBox x:Name="Model" Width="220" Padding="5" MaxLength="192"/>
+                    <Label Content="{x:Static ui:Ui.To}" Target="{Binding ElementName=Target}" x:Name="ToLabel"/>
+                    <ComboBox x:Name="Target" ItemTemplate="{StaticResource Choice}" Width="165" Padding="5"/>
+                </WrapPanel>
+                <WrapPanel>
+                    <Label x:Name="SecretLabel" Target="{Binding ElementName=Secret}" Content="{x:Static ui:Ui.APIKey}"/>
+                    <PasswordBox x:Name="Secret" Width="180" Padding="5" MaxLength="2048"/>
+                    <CheckBox x:Name="Saved" VerticalAlignment="Center" Margin="8,0" Content="{x:Static ui:Ui.UseSavedKey}"/>
+                    <Button Content="{x:Static ui:Ui.StoreDialog}" Click="StoreClick"/>
+                    <Button Content="{x:Static ui:Ui.ForgetDialog}" Click="ForgetClick"/>
+                </WrapPanel>
+            </StackPanel>
+        </ScrollViewer>
         <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Right">
             <Button Content="{x:Static ui:Ui.Close}" IsCancel="True"/>
             <Button Content="{x:Static ui:Ui.CopyResult}" x:Name="Copy" IsEnabled="False" Click="CopyClick"/>

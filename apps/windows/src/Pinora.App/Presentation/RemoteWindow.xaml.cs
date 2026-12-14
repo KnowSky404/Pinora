@@ -18,6 +18,7 @@ internal partial class RemoteWindow : Window
     public RemoteWindow(BitmapSource? image, string text, int target = 0)
     {
         InitializeComponent();
+        DialogLayout.Track(this, HeaderScroll);
         this.image = image;
         purpose = image == null ? "Remote translation" : "Remote OCR";
         displayPurpose = image == null ? Ui.RemoteTranslation : Ui.RemoteOCR;

@@ -5,41 +5,44 @@
         Title="{x:Static ui:Ui.PinoraRecentImages}" Width="960" Height="650" MinWidth="620" MinHeight="480"
         WindowStartupLocation="CenterScreen" PreviewKeyDown="HandleKey">
     <DockPanel x:Name="Panel" Margin="16">
-        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-            <WrapPanel>
-                <CheckBox x:Name="Keep" Content="{x:Static ui:Ui.RememberOutputsUntilExit}" VerticalAlignment="Center"
-                          Margin="0,0,12,0" Click="Configure"/>
-                <Label Target="{Binding ElementName=Limit}" Content="{x:Static ui:Ui.MaximumImages}"/>
-                <ComboBox x:Name="Limit" Width="72" Padding="6,4" SelectionChanged="LimitChanged"/>
-                <TextBlock x:Name="Usage" Margin="16,0,0,0" VerticalAlignment="Center"/>
-            </WrapPanel>
-            <TextBlock Margin="0,4,0,6" TextWrapping="Wrap" Text="{x:Static ui:Ui.KeepsTheImageSentToCopy}"/>
-            <Expander Header="{x:Static ui:Ui.HistoryStorage}" Margin="0,0,0,6">
-                <StackPanel>
-                    <WrapPanel>
-                        <Button Content="{x:Static ui:Ui.SaveEncryptedSnapshotDialog}" Click="SnapshotClick" x:Name="Snapshot"/>
-                        <Button Content="{x:Static ui:Ui.RestoreSnapshotDialog}" Click="RestoreClick" x:Name="Restore"/>
-                        <Button Content="{x:Static ui:Ui.ImportLegacyDialog}" Click="ImportClick" x:Name="Import"/>
-                        <Button Content="{x:Static ui:Ui.DeleteSnapshotDialog}" Click="DeleteClick"/>
-                    </WrapPanel>
-                    <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.TheSnapshotIsSeparateChangesHere}"/>
-                    <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.WholeHistorySnapshot}"/>
-                </StackPanel>
-            </Expander>
-            <TextBlock TextWrapping="Wrap" x:Name="Status"/>
-            <WrapPanel VerticalAlignment="Center">
-                <Label Content="{x:Static ui:Ui.GallerySearch}" Target="{Binding ElementName=Query}" VerticalAlignment="Center"/>
-                <TextBox x:Name="Query" Width="184" MaxLength="100" Padding="6" VerticalAlignment="Center"
-                         ToolTip="{x:Static ui:Ui.GallerySearch}" IsUndoEnabled="False"/>
-                <ComboBox x:Name="Shape" MinWidth="108" VerticalAlignment="Center" Margin="8,0,0,0"
-                          AutomationProperties.Name="{x:Static ui:Ui.GalleryShape}"/>
-                <ComboBox x:Name="Sort" MinWidth="112" VerticalAlignment="Center" Margin="8,0"
-                          AutomationProperties.Name="{x:Static ui:Ui.GallerySort}"/>
-                <CheckBox x:Name="StarredOnly" VerticalAlignment="Center" Margin="0,0,8,0" Content="{x:Static ui:Ui.StarredOnly}" Click="FilterStars"/>
-                <Button x:Name="Reset" Click="ResetClick"/>
-                <Button Content="{x:Static ui:Ui.SelectVisible}" x:Name="SelectVisible" Click="SelectVisibleClick"/>
-            </WrapPanel>
-        </StackPanel>
+        <ScrollViewer x:Name="HeaderScroll" DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel Margin="0,0,0,10">
+                <WrapPanel>
+                    <CheckBox x:Name="Keep" Content="{x:Static ui:Ui.RememberOutputsUntilExit}" VerticalAlignment="Center"
+                              Margin="0,0,12,0" Click="Configure"/>
+                    <Label Target="{Binding ElementName=Limit}" Content="{x:Static ui:Ui.MaximumImages}"/>
+                    <ComboBox x:Name="Limit" Width="72" Padding="6,4" SelectionChanged="LimitChanged"/>
+                    <TextBlock x:Name="Usage" Margin="16,0,0,0" VerticalAlignment="Center"/>
+                </WrapPanel>
+                <TextBlock Margin="0,4,0,6" TextWrapping="Wrap" Text="{x:Static ui:Ui.KeepsTheImageSentToCopy}"/>
+                <Expander Header="{x:Static ui:Ui.HistoryStorage}" Margin="0,0,0,6">
+                    <StackPanel>
+                        <WrapPanel>
+                            <Button Content="{x:Static ui:Ui.SaveEncryptedSnapshotDialog}" Click="SnapshotClick" x:Name="Snapshot"/>
+                            <Button Content="{x:Static ui:Ui.RestoreSnapshotDialog}" Click="RestoreClick" x:Name="Restore"/>
+                            <Button Content="{x:Static ui:Ui.ImportLegacyDialog}" Click="ImportClick" x:Name="Import"/>
+                            <Button Content="{x:Static ui:Ui.DeleteSnapshotDialog}" Click="DeleteClick"/>
+                        </WrapPanel>
+                        <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.TheSnapshotIsSeparateChangesHere}"/>
+                        <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.WholeHistorySnapshot}"/>
+                    </StackPanel>
+                </Expander>
+                <TextBlock TextWrapping="Wrap" x:Name="Status"/>
+                <WrapPanel VerticalAlignment="Center">
+                    <Label Content="{x:Static ui:Ui.GallerySearch}" Target="{Binding ElementName=Query}" VerticalAlignment="Center"/>
+                    <TextBox x:Name="Query" Width="184" MaxLength="100" Padding="6" VerticalAlignment="Center"
+                             ToolTip="{x:Static ui:Ui.GallerySearch}" IsUndoEnabled="False"/>
+                    <ComboBox x:Name="Shape" MinWidth="108" VerticalAlignment="Center" Margin="8,0,0,0"
+                              AutomationProperties.Name="{x:Static ui:Ui.GalleryShape}"/>
+                    <ComboBox x:Name="Sort" MinWidth="112" VerticalAlignment="Center" Margin="8,0"
+                              AutomationProperties.Name="{x:Static ui:Ui.GallerySort}"/>
+                    <CheckBox x:Name="StarredOnly" VerticalAlignment="Center" Margin="0,0,8,0" Content="{x:Static ui:Ui.StarredOnly}" Click="FilterStars"/>
+                    <Button x:Name="Reset" Click="ResetClick"/>
+                    <Button Content="{x:Static ui:Ui.SelectVisible}" x:Name="SelectVisible" Click="SelectVisibleClick"/>
+                </WrapPanel>
+            </StackPanel>
+        </ScrollViewer>
         <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="0,10,0,0">
             <Button Content="{x:Static ui:Ui.Remove}" x:Name="Remove" Click="RemoveClick"/>
             <Button Content="{x:Static ui:Ui.ClearList}" x:Name="Clear" Click="ClearClick"/>

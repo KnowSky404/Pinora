@@ -41,6 +41,7 @@ internal sealed class OcrWindow : Window
         this.source = source;
         this.scan = scan;
         SetResourceReference(StyleProperty, "Dialog");
+        DialogLayout.Track(this);
         Title = scan ? Ui.PinoraOfflineBarcodeScan : Ui.PinoraWindowsOCR;
         Width = 760;
         Height = scan ? 360 : 640;

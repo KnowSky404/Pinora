@@ -32,6 +32,7 @@ internal sealed class WhiteboardWindow : Window
     public WhiteboardWindow()
     {
         SetResourceReference(StyleProperty, "Dialog");
+        DialogLayout.Track(this);
         Title = Ui.PinoraNewWhiteboard;
         Width = 360;
         SizeToContent = SizeToContent.Height;

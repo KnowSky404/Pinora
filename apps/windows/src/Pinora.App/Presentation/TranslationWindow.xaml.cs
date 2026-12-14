@@ -24,6 +24,7 @@ internal partial class TranslationWindow : Window
     public TranslationWindow(TranslationOptions settings, string text)
     {
         InitializeComponent();
+        DialogLayout.Track(this, HeaderScroll);
         this.settings = settings;
         Port.Text = settings.Port.ToString();
         Model.Text = settings.Model;

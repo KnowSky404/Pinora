@@ -43,6 +43,23 @@ public sealed class FrameCropTests
     }
 
     [Fact]
+    public void FullDisplayReuseRespectsLayerOrderAndPartialCropsHaveOwnedStorage()
+    {
+        var screen = new CapturedFrame(new(-1, -1, 1, 3), [1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0]);
+        var other = new CapturedFrame(new(0, 0, 1, 1), [10, 20, 30, 0]);
+        var overlay = new CapturedFrame(new(-1, 0, 1, 1), [11, 22, 33, 0]);
+        Assert.Same(screen, FrameCrop.Compose([screen, other], screen.Bounds));
+        Assert.Same(screen, FrameCrop.Compose([overlay, screen], screen.Bounds));
+        var layered = FrameCrop.Compose([screen, overlay], screen.Bounds);
+        Assert.NotSame(screen, layered);
+        Assert.Equal(11, layered.Pixels.Span[4]);
+        Assert.Equal(4, screen.Pixels.Span[4]);
+        var part = FrameCrop.Compose([screen], new(-1, 0, 1, 2));
+        Assert.Equal([4, 5, 6, 0, 7, 8, 9, 0], part.Pixels.ToArray());
+        Assert.False(part.Pixels.Equals(screen.Pixels[4..]));
+    }
+
+    [Fact]
     public void EmptyAndOversizedSelectionsAreRejected()
     {
         CapturedFrame frame = new(new(0, 0, 1, 1), new byte[4]);

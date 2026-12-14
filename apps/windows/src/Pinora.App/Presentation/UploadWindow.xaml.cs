@@ -17,6 +17,7 @@ internal partial class UploadWindow : Window
     public UploadWindow(BitmapSource image)
     {
         InitializeComponent();
+        DialogLayout.Track(this, HeaderScroll);
         Picture.Source = this.image = image;
         Status.Text = (Ui.Chinese ? $"PNG · {image.PixelWidth} × {image.PixelHeight} · 申请不公开列出并保留一周。" : $"PNG · {image.PixelWidth} × {image.PixelHeight} · Requests unlisted access and one week of storage.");
         Address.TextChanged += (_, _) => ResetSecret();

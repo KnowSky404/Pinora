@@ -62,6 +62,7 @@ public partial class EditorWindow : Window
         styles = preferences is { RememberStyles: true, ToolStyles: { } saved } ? new(saved) : new();
         this.output = output;
         InitializeComponent();
+        DialogLayout.Track(this, HeaderScroll);
         var export = preferences?.Export ?? new();
         Radius.Text = export.Radius.ToString();
         Edge.Text = export.Border.ToString();
@@ -118,11 +119,14 @@ public partial class EditorWindow : Window
         RefreshHistory();
     }
 
-    private void ToggleOptions(object sender, RoutedEventArgs e) =>
-        Options.Visibility = Options.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    private void ToggleOptions(object sender, RoutedEventArgs e) => TogglePanel(Options);
+    private void ToggleExport(object sender, RoutedEventArgs e) => TogglePanel(ExportOptions);
 
-    private void ToggleExport(object sender, RoutedEventArgs e) =>
-        ExportOptions.Visibility = ExportOptions.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    private void TogglePanel(FrameworkElement panel)
+    {
+        panel.Visibility = panel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        if (panel.Visibility == Visibility.Visible) panel.BringIntoView();
+    }
 
     private void SelectTool(MarkTool tool)
     {

@@ -5,6 +5,7 @@
     <Application.Resources>
         <SolidColorBrush x:Key="Ink" Color="#20382F"/>
         <SolidColorBrush x:Key="Accent" Color="#286447"/>
+        <SolidColorBrush x:Key="OnAccent" Color="White"/>
         <SolidColorBrush x:Key="Outline" Color="#CBD8CF"/>
         <SolidColorBrush x:Key="Surface" Color="#FCFDFC"/>
         <SolidColorBrush x:Key="CanvasBrush" Color="#F5F7F5"/>
@@ -21,6 +22,21 @@
             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="UseLayoutRounding" Value="True"/>
         </Style>
+        <Style TargetType="ToolTip">
+            <Setter Property="Background" Value="{DynamicResource Surface}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Outline}"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="MaxWidth" Value="420"/>
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="FontFamily" Value="Microsoft YaHei UI, Segoe UI"/>
+        </Style>
         <Style TargetType="Button">
             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="Background" Value="{DynamicResource Surface}"/>
@@ -34,12 +50,16 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Face" CornerRadius="7" Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/>
-                        </Border>
+                        <Grid>
+                            <Border x:Name="Face" CornerRadius="7" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/>
+                            </Border>
+                            <Border x:Name="FocusRing" IsHitTestVisible="False" CornerRadius="7" BorderThickness="2"
+                                    BorderBrush="{DynamicResource Emphasis}" Visibility="Hidden"/>
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Face" Property="Background" Value="{DynamicResource Hover}"/>
@@ -49,7 +69,7 @@
                                 <Setter TargetName="Face" Property="Background" Value="{DynamicResource Selected}"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Face" Property="BorderBrush" Value="#48936B"/>
+                                <Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Face" Property="Opacity" Value="0.48"/>
@@ -60,9 +80,9 @@
             </Setter>
         </Style>
         <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Background" Value="{StaticResource Accent}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="{DynamicResource Accent}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
         </Style>
         <ControlTemplate x:Key="PinGrid" TargetType="ContextMenu">
             <Border CornerRadius="9" Padding="6" BorderThickness="1" Background="{DynamicResource Surface}"
@@ -83,6 +103,8 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsHighlighted" Value="True">
                                 <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Selected}"/>
+                                <Setter TargetName="Tile" Property="BorderThickness" Value="1"/>
+                                <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Emphasis}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
