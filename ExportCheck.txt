@@ -1,0 +1,36 @@
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Pinora.App.Presentation;
+using Pinora.Core;
+using Xunit;
+namespace Pinora.Windows.Tests;
+public class ExportCheck
+{
+    [Fact]
+    public Task Compare() => StaThread.Run(() =>
+    {
+        var style = new OutputStyle(24, 3, 6, new(240,240,240), null, new(0,0,0), 60);
+        foreach (var (w,h) in new[]{(64,64),(3840,2160)})
+        {
+            var pixels = new byte[w*h*4];
+            new Random(42).NextBytes(pixels);
+            var source = BitmapSource.Create(w,h,96,96,PixelFormats.Bgra32,null,pixels,w*4);
+            source.Freeze();
+            var start = GC.GetAllocatedBytesForCurrentThread();
+            var bytes = new byte[w*h*4];
+            new FormatConvertedBitmap(source, PixelFormats.Pbgra32, null, 0).CopyPixels(bytes, w*4, 0);
+            var result = style.Apply(bytes,w,h,default);
+            var old = BitmapSource.Create(result.Width,result.Height,96,96,PixelFormats.Pbgra32,null,result.Pixels,result.Width*4);
+            old.Freeze();
+            var before = GC.GetAllocatedBytesForCurrentThread()-start;
+            start = GC.GetAllocatedBytesForCurrentThread();
+            var next = EditorWindow.Decorate(source,style,default);
+            var after = GC.GetAllocatedBytesForCurrentThread()-start;
+            Console.WriteLine($"ExportCheck width={w} before={before} after={after}");
+            var copy = new byte[result.Pixels.Length];
+            next.CopyPixels(copy,result.Width*4,0);
+            Assert.True(copy.AsSpan().SequenceEqual(result.Pixels));
+            if (w==3840) Assert.True(before-after > 30000000);
+        }
+    });
+}
