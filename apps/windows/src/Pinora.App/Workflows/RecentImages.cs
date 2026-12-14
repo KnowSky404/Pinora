@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows.Media.Imaging;
 
 namespace Pinora.App.Workflows;
@@ -7,8 +8,25 @@ namespace Pinora.App.Workflows;
 internal sealed record RecentImage(BitmapSource Image, DateTime Created)
 {
     public long Pixels => (long)Image.PixelWidth * Image.PixelHeight;
-    public string Label => $"{Created:T}    {Image.PixelWidth} × {Image.PixelHeight}";
+    public string Output { get; init; } = Ui.Chinese ? "已载入" : "Loaded";
+    public string Dimensions => $"{Image.PixelWidth} × {Image.PixelHeight}";
+    public string Timestamp => $"{Created:yyyy-MM-dd HH:mm:ss}";
+    public string Label => $"{Output} · {Dimensions} · {Timestamp}";
+
+    public bool Matches(string query, RecentShape shape)
+    {
+        int w = Image.PixelWidth, h = Image.PixelHeight;
+        if (shape == RecentShape.Landscape && w <= h || shape == RecentShape.Portrait && w >= h ||
+            shape == RecentShape.Square && w != h)
+            return false;
+        string key = $"{Output} {Timestamp} {w}x{h}";
+        return query.Replace('×', 'x').Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .All(term => key.Contains(term, StringComparison.OrdinalIgnoreCase));
+    }
 }
+
+internal enum RecentShape { All, Landscape, Portrait, Square }
+internal enum RecentSort { Latest, Oldest, Largest, Smallest }
 
 /// <summary>Opt-in, UI-thread-only references to completed outputs. Never retains a desktop or editor session.</summary>
 internal sealed class RecentImages
@@ -32,11 +50,31 @@ internal sealed class RecentImages
             Trim();
     }
 
-    public bool Remember(BitmapSource image)
+    public RecentImage[] Filter(string query, RecentShape shape, RecentSort sort)
+    {
+        var matches = entries.Where(item => item.Matches(query, shape));
+        return (sort switch
+        {
+            RecentSort.Oldest => matches.OrderBy(item => item.Created),
+            RecentSort.Largest => matches.OrderByDescending(item => item.Pixels),
+            RecentSort.Smallest => matches.OrderBy(item => item.Pixels),
+            _ => matches.OrderByDescending(item => item.Created)
+        }).ToArray();
+    }
+
+    public void RemoveSelected(IEnumerable<RecentImage> selected)
+    {
+        var targets = new HashSet<RecentImage>(selected, ReferenceEqualityComparer.Instance);
+        for (int i = entries.Count - 1; i >= 0; i--)
+            if (targets.Contains(entries[i]))
+                Remove(i);
+    }
+
+    public bool Remember(BitmapSource image, string? output = null)
     {
         if (!Enabled)
             return false;
-        var entry = new RecentImage(image, DateTime.Now);
+        var entry = new RecentImage(image, DateTime.Now) { Output = output ?? Ui.RecentImages };
         if (!image.IsFrozen || entry.Pixels > Capacity)
             return false;
         int current = entries.FindIndex(item => ReferenceEquals(item.Image, image));

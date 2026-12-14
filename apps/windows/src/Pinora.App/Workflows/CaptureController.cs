@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -58,9 +59,18 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             }
             if (recent)
             {
-                var gallery = new RecentWindow(Recent);
+                var gallery = new RecentWindow(Recent, pins.CanAdd);
                 ShowDialog(gallery);
-                if (gallery.Choice is not { } choice || cancellation.IsCancellationRequested)
+                if (cancellation.IsCancellationRequested)
+                    return;
+                if (gallery.Batch is { } batch)
+                {
+                    pins.AddBatch(batch, NativeDesktop.CursorPosition());
+                    foreach (var item in batch.Reverse())
+                        Recent.Remember(item.Image, Ui.Pin);
+                    return;
+                }
+                if (gallery.Choice is not { } choice)
                     return;
                 var image = choice.Item.Image;
                 var selection = new Selection(new(0, 0, image.PixelWidth, image.PixelHeight),
@@ -283,7 +293,13 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             default:
                 throw new ArgumentOutOfRangeException(nameof(selection));
         }
-        if (!stopping && !token.IsCancellationRequested && Recent.Enabled && !Recent.Remember(bitmap))
+        if (!stopping && !token.IsCancellationRequested && Recent.Enabled && !Recent.Remember(bitmap, selection.Action switch
+        {
+            CaptureAction.Copy => Ui.Copy,
+            CaptureAction.Pin => Ui.Pin,
+            CaptureAction.QuickSave => Ui.QuickSave,
+            _ => Ui.Save
+        }))
             notice?.Invoke(Ui.OutputCompleteImageExceedsTheRecent);
         return true;
     }
