@@ -14,7 +14,6 @@ public class ReviewViews
     public Task RenderViews() => StaThread.Run(() =>
     {
         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
-        Application.ResourceAssembly = typeof(PinoraApplication).Assembly;
         var app = new PinoraApplication();
         app.InitializeComponent();
         void Render(Window w, string name)
