@@ -186,3 +186,10 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 - Linux 完成锁定还原、Release 交叉编译和核心测试。Windows x64 执行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，核心 76 项、Windows 111 项通过。两端各 11 项脚本测试通过。覆盖旋转图形两端拖动、复制编号与遮盖限制、历史图片命名和星标筛选、双向撤销后继续拼接、速度选择。
 - 隐私复核单独检查 RecentArchive 的写入与加载流程。快照仍只保存版本、条目数、时间、尺寸和像素，未新增名称、星标或持久化开关。关闭历史时清空会话列表，滚动撤销队列独立限制为 8 帧且不超过 1600 万像素。
 - 待 Windows 11 真机检查混合 DPI 与高倍率编辑手柄、中文输入法命名、真实网页在不同速度下的拼接接缝和回滚定位。
+
+## 第四阶段窗口、键盘与裁剪
+
+- 基线 `484766d`，被测代码 `44a7824a550e2f33f199d6bf8a33f49b9033629a`。[运行 49316423872](https://github.com/KnowSky404/Pinora/actions/runs/49316423872) 使用临时提交 `8fbe1a9922f629644d48171fd9eb64091434d225`。测试前 apps 与 scripts 树一致，跳过打包，产物为零。
+- Linux 完成锁定还原、Release 交叉编译和 77 项核心测试。Windows x64 执行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，77 项核心测试和 116 项 Windows 测试通过。两端各通过 11 项脚本测试。裁剪分配见[性能记录](performance.md)。
+- 临时测试将该提交的 ReviewCompact.txt 复制为 apps/windows/tests/Pinora.Windows.Tests/ReviewCompact.cs，独立执行 `dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-restore --filter FullyQualifiedName~ReviewCompact`。1 项通过，覆盖中英文与深浅主题下的编辑器、历史、上传、远程 OCR、翻译和设置共 24 组最小尺寸渲染。检查背景资源及前五个窗口的预览或输入区高度，编辑器展开两组选项。
+- Windows 11 真机待验包括跨不同缩放比例的屏幕拖动窗口、运行中切换高对比度、讲述人焦点朗读及实际截图的延迟和内存变化。
