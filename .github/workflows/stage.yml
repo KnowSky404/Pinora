@@ -1,0 +1,27 @@
+name: Stage Windows preview assets
+on:
+  push:
+    branches: [staging/windows-native-481246497]
+permissions: {}
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 03c79de16a5461da243e58055f4b778e558aaa63
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha=03c79de16a5461da243e58055f4b778e558aaa63
+          gh api repos/KnowSky404/Pinora/releases/481246497 | jq -e --arg sha "$sha" '.draft and .prerelease and .target_commitish == $sha and .tag_name == "windows-v0.8.0-native.2"'
+          gh api repos/KnowSky404/Pinora/actions/artifacts/16611358780/zip > candidate.zip
+          echo 'e8a2613a3737e090878586f920dbd72c0dc7f38e7992a336b6b8914163817024  candidate.zip' | sha256sum -c -
+          unzip -q candidate.zip -d packages
+          python3 scripts/distribution.py verify packages --commit "$sha"
+          gh release upload windows-v0.8.0-native.2 packages/*
