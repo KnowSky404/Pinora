@@ -193,3 +193,20 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 - Linux 完成锁定还原、Release 交叉编译和 77 项核心测试。Windows x64 执行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，77 项核心测试和 116 项 Windows 测试通过。两端各通过 11 项脚本测试。裁剪分配见[性能记录](performance.md)。
 - 临时测试将该提交的 ReviewCompact.txt 复制为 apps/windows/tests/Pinora.Windows.Tests/ReviewCompact.cs，独立执行 `dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-restore --filter FullyQualifiedName~ReviewCompact`。1 项通过，覆盖中英文与深浅主题下的编辑器、历史、上传、远程 OCR、翻译和设置共 24 组最小尺寸渲染。检查背景资源及前五个窗口的预览或输入区高度，编辑器展开两组选项。
 - Windows 11 真机待验包括跨不同缩放比例的屏幕拖动窗口、运行中切换高对比度、讲述人焦点朗读及实际截图的延迟和内存变化。
+
+## 第五阶段贴图恢复与资源回收
+
+- 基线 `8a09344`，被测代码 `f2209136b31b511ba6ba32d44483108edbc05978`。[运行 49317778368](https://github.com/KnowSky404/Pinora/actions/runs/49317778368) 使用临时提交 `3727494020fcc5648d61e0daa3fd0b86d593abe5`，apps、scripts 树一致，未打包，产物为零。
+- Linux 锁定还原、Release 交叉编译和核心测试通过。Windows x64 运行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，核心 77 项、Windows 120 项通过。两端各 11 项脚本测试通过。新增覆盖标题栏可达性、重复隐藏后单独找回与关闭、最小化和暂停、10 轮满额贴图关闭后 HWND 与预算回收。
+- 临时提交的 Churn.txt 复制为 apps/windows/tests/Pinora.Windows.Tests/Churn.cs 后独立运行 `dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-restore --filter FullyQualifiedName~Churn --logger "console;verbosity=detailed"`。共 51 轮，每轮 12 窗共享 320 × 180 合成图及双帧动画，隐藏、显示、等待调度器空闲、关闭。采样前主动执行垃圾回收并等待终结器。
+
+| 轮数 | GDI | USER | 进程句柄 | 托管内存（字节） |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 38 | 9 | 535 | 3,764,128 |
+| 11 | 38 | 12 | 544 | 4,808,848 |
+| 21 | 38 | 12 | 550 | 5,127,920 |
+| 31 | 38 | 14 | 558 | 5,128,080 |
+| 41 | 38 | 14 | 556 | 5,128,144 |
+| 51 | 38 | 14 | 556 | 5,128,144 |
+
+最后三次采样趋稳。数据包含测试宿主，未覆盖实际 GIF 解码、长时间驻留或独立大图的峰值。Windows 11 真机仍需验证混合 DPI 热插拔、不同置顶状态的堆叠顺序、隐藏途中系统调用失败和自然回收下的长期资源变化。
