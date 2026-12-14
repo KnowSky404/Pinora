@@ -107,7 +107,7 @@ internal sealed class SelectionSession : IDisposable
         return completion.Task;
     }
 
-    public void Cancel() { if (completion.TrySetResult(null)) Console.WriteLine(Environment.StackTrace); }
+    public void Cancel() => completion.TrySetResult(null);
 
     internal bool Resize(PixelRect box)
     {
