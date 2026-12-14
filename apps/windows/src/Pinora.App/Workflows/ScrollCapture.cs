@@ -12,7 +12,7 @@ namespace Pinora.App.Workflows;
 
 internal sealed class ScrollCapture(Action<Window> showDialog)
 {
-    private bool pause;
+    private volatile bool pause;
 
     public void Pause() => pause = true;
 
@@ -28,14 +28,21 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
 
         string message = Ui.SetFixedBarsInPixelsExclude;
         int remaining = 15;
-        bool stopped = false;
+        PixelPoint center = new(area.X + area.Width / 2, area.Y + area.Height / 2);
         while (true)
         {
             var preview = await Task.Run(() => FrameBitmap.Create(stitcher.Compose(token)), token);
             token.ThrowIfCancellationRequested();
-            var review = new ScrollReview(preview, stitcher.Count, message, remaining > 0, remaining == 15);
+            var review = new ScrollReview(preview, stitcher.Count, message, remaining > 0, remaining == 15,
+                stitcher.Direction, stitcher.CanUndo && (remaining > 0 || stitcher.Count > 2));
             showDialog(review);
             token.ThrowIfCancellationRequested();
+            if (review.Undo && stitcher.Undo())
+            {
+                message = Ui.Chinese ? "已撤销。请将页面滚回预览中的位置后继续。" :
+                    "Join undone. Scroll back to the previewed position before continuing.";
+                continue;
+            }
             if (!review.Resume)
             {
                 if (review.Crop is not { } crop)
@@ -52,10 +59,25 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
             if (remaining == 15 && (review.FixedTop != 0 || review.FixedBottom != 0 || review.Tolerant))
                 stitcher = await Task.Run(() => new ScrollStitcher(first, token, review.FixedTop,
                     review.FixedBottom, review.Tolerant), token);
+            if (remaining == 15)
+                center = center with { Y = area.Y + review.FixedTop +
+                    (area.Height - review.FixedTop - review.FixedBottom) / 2 };
             pause = false;
             remaining--;
             message = Ui.PausedInspectTheJoinBeforeContinuing;
+            using var progress = ScrollProgress.Open(area, Pause);
+            async Task Refresh()
+            {
+                if (progress != null)
+                {
+                    var thumbnail = await Task.Run(() => FrameBitmap.Create(stitcher.Thumbnail(token)), token);
+                    progress.Update(thumbnail, stitcher.Count, stitcher.Height);
+                }
+            }
+            await Refresh();
             await Task.Run(NativeDesktop.WaitForComposition, token);
+            var pacer = new ScrollPacer();
+            int auto = review.AutoDirection;
             var period = Stopwatch.StartNew();
             while (!pause && period.Elapsed < TimeSpan.FromSeconds(8))
             {
@@ -67,13 +89,41 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
                         var frame = DesktopCapture.Sample(target, area, token);
                         return stitcher.Append(frame, token);
                     }, token);
+                    if (step == ScrollStep.Added)
+                        await Refresh();
+                    if (auto != 0 && !pause && step is ScrollStep.Added or ScrollStep.Unchanged)
+                    {
+                        if (stitcher.Direction != 0 && stitcher.Direction != auto)
+                            break;
+                        var decision = pacer.Observe(step);
+                        if (decision == ScrollDecision.Wait)
+                        {
+                            await Task.Delay(160, token);
+                            continue;
+                        }
+                        if (decision == ScrollDecision.Pause)
+                        {
+                            message = Ui.Chinese ? "画面未变化，可能已到边界。可切换手动滚动。" :
+                                "No change. The page may have ended. Try manual scrolling.";
+                            break;
+                        }
+                        if (period.Elapsed >= TimeSpan.FromSeconds(7.4))
+                            break;
+                        if (!await Task.Run(() => !pause && target.Wheel(area, center, auto, token), token))
+                        {
+                            if (!pause)
+                                message = Ui.Chinese ? "自动滚动不可用，请改用手动滚动。" :
+                                    "Automatic scrolling unavailable. Try manual scrolling.";
+                            break;
+                        }
+                        await Task.Delay(320, token);
+                        continue;
+                    }
                 }
                 catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
                 {
                     CaptureMetrics.Log.OperationFailed(error.HResult);
                     message = Ui.TargetUnavailableOrCoveredSamplingStopped;
-                    stopped = true;
-                    remaining = 0;
                     break;
                 }
                 if (step == ScrollStep.Limit)
@@ -88,7 +138,7 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
                 }
                 await Task.Delay(160, token);
             }
-            if (!stopped && remaining == 0)
+            if (remaining == 0)
                 message = Ui.CaptureLimitReachedCheckTheAccepted;
         }
     }

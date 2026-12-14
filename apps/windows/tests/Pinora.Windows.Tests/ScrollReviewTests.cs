@@ -13,6 +13,43 @@ namespace Pinora.Windows.Tests;
 public class ScrollReviewTests
 {
     [Fact]
+    public void ProgressStaysOutsideTheSelectionOrFallsBackToReview()
+    {
+        PixelRect work = new(-1200, -80, 1200, 800);
+        Assert.Null(ScrollProgress.Position(work, work, 160, 286));
+        PixelRect area = new(-1100, 0, 740, 600);
+        var box = Assert.IsType<PixelRect>(ScrollProgress.Position(area, work, 240, 429));
+        Assert.Equal(box, work.Intersect(box));
+        Assert.True(area.Intersect(box).IsEmpty);
+    }
+
+    [Fact]
+    public Task ProgressWindowAndAutomaticModeRespectBoundsAndDirection() => StaThread.Run(() =>
+    {
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        var area = new PixelRect(work.X, work.Y, 40, 64);
+        var bitmap = new Whiteboard(40, 64, false).Create();
+        using var progress = ScrollProgress.Open(area, () => { });
+        Assert.NotNull(progress);
+        progress.Update(bitmap, 2, 64);
+        Assert.True(PinDesktop.Bounds(new WindowInteropHelper(progress).Handle)!.Value.Intersect(area).IsEmpty);
+        var review = new ScrollReview(bitmap, 2, "Paused", true, direction: -1, canUndo: true);
+        var panel = (System.Windows.Controls.DockPanel)review.Content;
+        var actions = panel.Children.OfType<System.Windows.Controls.WrapPanel>().First();
+        var mode = actions.Children.OfType<System.Windows.Controls.ComboBox>().Single();
+        Assert.Equal(0, mode.SelectedIndex);
+        Assert.Equal(2, mode.Items.Count);
+        mode.SelectedIndex = 1;
+        review.Loaded += (_, _) => review.Dispatcher.InvokeAsync(() =>
+            actions.Children.OfType<System.Windows.Controls.Button>().First().RaiseEvent(
+                new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)));
+        review.ShowDialog();
+        Assert.True(review.Resume);
+        Assert.Equal(-1, review.AutoDirection);
+        Assert.Throws<OperationCanceledException>(() => default(ScrollTarget).Wheel(area, default, 1, new(true)));
+    });
+
+    [Fact]
     public Task ReviewTrimBoundsAndTrayCancelReleaseTheDialog() => StaThread.Run(() =>
     {
         var bitmap = new Whiteboard(40, 64, false).Create();
