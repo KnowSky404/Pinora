@@ -96,6 +96,49 @@ public sealed class PinControlTests
     });
 
     [Fact]
+    public Task ReopenNewestFirstAndTrimOnSettingsChange() => StaThread.Run(() =>
+    {
+        var pins = new PinWindows { Remember = true, Preferences = new()
+        {
+            RecoverableClosedPins = 3, PinBorderWidth = 5, PinBorderDashed = true, PinBorderColor = "#123456"
+        } };
+        try
+        {
+            var point = NativeDesktop.CursorPosition();
+            var image = new Whiteboard(64, 48, false).Create();
+            foreach (string text in new[] { "A", "B", "C", "D" })
+                pins.Add(image, point, text: text).Close();
+            pins.Preferences = pins.Preferences with { RecoverableClosedPins = 2 };
+            foreach (string expected in new[] { "D", "C" })
+            {
+                pins.Reopen();
+                var pin = Assert.IsType<PinWindow>(Assert.Single(pins.HideForCapture()));
+                Assert.Equal(expected, pin.Snapshot().Text);
+                var grid = Assert.IsType<System.Windows.Controls.Grid>(pin.Content);
+                var border = Assert.IsType<System.Windows.Shapes.Rectangle>(grid.Children[1]);
+                Assert.Equal(5d, border.StrokeThickness);
+                Assert.Equal("#FF123456", border.Stroke.ToString());
+                Assert.Equal(2, border.StrokeDashArray.Count);
+                Assert.False(border.IsHitTestVisible);
+            }
+            Assert.Throws<InvalidOperationException>(pins.Reopen);
+        }
+        finally { pins.CloseAll(); }
+    });
+
+    [Fact]
+    public void ThumbnailPreservesAspectAndToolbarStaysOnScreen()
+    {
+        Assert.Equal(new Size(164, 112), PinWindow.ThumbnailBounds(400, 200, 160, 2));
+        Assert.Equal(new Size(84, 192), PinWindow.ThumbnailBounds(200, 400, 160, 2));
+        var area = new Rect(120, 30, 400, 90);
+        Assert.Equal(120, OverlayWindow.ToolbarLeft(area, 150, 800, true));
+        Assert.Equal(370, OverlayWindow.ToolbarLeft(area, 150, 800, false));
+        Assert.Equal(0, OverlayWindow.ToolbarLeft(area, 600, 800, false));
+        Assert.Equal(50, OverlayWindow.ToolbarLeft(area, 150, 200, true));
+    }
+
+    [Fact]
     public Task ReopenIsExplicitAndMousePassThroughHasAnEscape() => StaThread.Run(() =>
     {
         var pins = new PinWindows();

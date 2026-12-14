@@ -12,6 +12,12 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
     public bool StartWithLoupe { get; init; }
     public bool DoubleClickCopy { get; init; } = true;
 
+    public int RecoverableClosedPins { get; init; } = 1;
+    public int PinThumbnailSize { get; init; } = 160;
+    public int PinBorderWidth { get; init; } = 1;
+    public string PinBorderColor { get; init; } = "#286447";
+    public bool PinBorderDashed { get; init; }
+    public string ToolbarAlignment { get; init; } = "right";
     public string Theme { get; init; } = "light";
     public bool PinTopmost { get; init; } = true;
     public bool PinSnap { get; init; }
@@ -69,6 +75,11 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
 
     private void Validate()
     {
+        if (RecoverableClosedPins is < 1 or > 10 || PinThumbnailSize is < 32 or > 1024 ||
+            PinBorderWidth is < 1 or > 12 || PinBorderColor is not { Length: 7 } ||
+            PinBorderColor[0] != '#' || !PinBorderColor.Skip(1).All(char.IsAsciiHexDigit) ||
+            ToolbarAlignment is not ("left" or "right"))
+            throw new InvalidDataException("Invalid pin or toolbar settings.");
         if (Theme is not ("light" or "dark" or "system") || PinOpacity is < 20 or > 100 ||
             DefaultStyle is not { Valid: true } || ToolStyles != null && (!RememberStyles ||
             ToolStyles.Any(pair => !AnnotationPreset.KnownTool(pair.Key) || pair.Value is not { Valid: true })))
@@ -97,7 +108,16 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
         {
             if (stream.Length > 65536) throw new InvalidDataException("Settings too large.");
             using var disk = JsonDocument.Parse(stream);
-            if (!JsonElement.DeepEquals(disk.RootElement, JsonSerializer.SerializeToElement(this, JsonSerializerOptions.Web)))
+            // Earlier v1 files omit optional settings. Compare their effective defaults, never discard unknown fields.
+            var options = new JsonSerializerOptions(JsonSerializerOptions.Web)
+            {
+                UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+            };
+            if (disk.RootElement.ValueKind != JsonValueKind.Object ||
+                !disk.RootElement.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
+                !version.TryGetInt32(out int v) || v != Version ||
+                !JsonElement.DeepEquals(JsonSerializer.SerializeToElement(disk.RootElement.Deserialize<CapturePreferences>(options), options),
+                    JsonSerializer.SerializeToElement(this, options)))
                 throw new InvalidDataException("Settings changed.");
         }
         var next = this with { ToolStyles = styles.Count == 0 ? null : new(styles) };

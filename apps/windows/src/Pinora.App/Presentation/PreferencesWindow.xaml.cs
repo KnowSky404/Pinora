@@ -44,6 +44,7 @@ public partial class PreferencesWindow : Window
         DefaultPattern.ItemsSource = new[] { Ui.Solid, Ui.Dashed, Ui.Dotted };
         SetPins(current);
         SetStyles(current);
+        AlignmentChoice.ItemsSource = Ui.Chinese ? new[] { "右对齐", "左对齐" } : new[] { "Right", "Left" };
         SetCapture(current);
         Populate(current);
     }
@@ -55,6 +56,11 @@ public partial class PreferencesWindow : Window
         FreezePin.IsChecked = settings.PinLocked;
         Actual.IsChecked = settings.PinActualSize;
         Alpha.Value = settings.PinOpacity;
+        FrameWidthBox.Text = settings.PinBorderWidth.ToString();
+        FrameColor.Text = settings.PinBorderColor;
+        DashFrame.IsChecked = settings.PinBorderDashed;
+        ThumbSize.Text = settings.PinThumbnailSize.ToString();
+        HistoryCount.Text = settings.RecoverableClosedPins.ToString();
     }
 
     private void SetStyles(CapturePreferences settings)
@@ -82,6 +88,7 @@ public partial class PreferencesWindow : Window
 
     private void SetCapture(CapturePreferences settings)
     {
+        AlignmentChoice.SelectedIndex = settings.ToolbarAlignment == "left" ? 1 : 0;
         Delay.Text = settings.DelaySeconds.ToString();
         Smart.IsChecked = settings.SmartWindowSelection;
         Loupe.IsChecked = settings.StartWithLoupe;
@@ -281,6 +288,26 @@ public partial class PreferencesWindow : Window
             Report(CapturePage, Delay, Ui.Chinese ? "请输入 0–30 秒的整数延迟。" : "Enter a whole number from 0 to 30 seconds.");
             return;
         }
+        if (!int.TryParse(FrameWidthBox.Text, out int border) || border is < 1 or > 12)
+        {
+            Report(PinsPage, FrameWidthBox, Ui.FrameWidth);
+            return;
+        }
+        if (FrameColor.Text.Length != 7 || !FrameColor.Text.StartsWith('#') || !FrameColor.Text.Skip(1).All(char.IsAsciiHexDigit))
+        {
+            Report(PinsPage, FrameColor, Ui.BorderColor + " · #RRGGBB");
+            return;
+        }
+        if (!int.TryParse(ThumbSize.Text, out int thumb) || thumb is < 32 or > 1024)
+        {
+            Report(PinsPage, ThumbSize, Ui.PinThumb);
+            return;
+        }
+        if (!int.TryParse(HistoryCount.Text, out int count) || count is < 1 or > 10)
+        {
+            Report(PinsPage, HistoryCount, Ui.PinHistoryLimit);
+            return;
+        }
         if (!int.TryParse(Quality.Text, out int quality) || quality is < 1 or > 100)
         {
             Report(OutputPage, Quality, Ui.Chinese ? "JPEG 质量须为 1–100 的整数。" : "Enter a JPEG quality from 1 to 100.");
@@ -326,6 +353,12 @@ public partial class PreferencesWindow : Window
                 PinBinding: (PinKey.SelectedItem as CaptureShortcut)?.Serialize(), SaveDirectory: directory)
                 {
                     Theme = ThemeChoice.SelectedIndex switch { 1 => "dark", 2 => "system", _ => "light" },
+                    ToolbarAlignment = AlignmentChoice.SelectedIndex == 1 ? "left" : "right",
+                    PinBorderWidth = border,
+                    PinBorderColor = FrameColor.Text,
+                    PinBorderDashed = DashFrame.IsChecked == true,
+                    PinThumbnailSize = thumb,
+                    RecoverableClosedPins = count,
                     PinTopmost = Above.IsChecked == true,
                     PinSnap = Edges.IsChecked == true,
                     PinLocked = FreezePin.IsChecked == true,

@@ -71,7 +71,8 @@ internal sealed class SelectionSession : IDisposable
         this.targets = targets ?? [];
         recent = history?.ForLayout(frames.Select(frame => frame.Bounds)) ?? [];
         desktop = PixelRect.Enclose(frames.Select(frame => frame.Bounds));
-        windows = frames.Select((frame, index) => new OverlayWindow(frame.Bounds, images[index], this.memory)).ToArray();
+        windows = frames.Select((frame, index) => new OverlayWindow(frame.Bounds, images[index], this.memory)
+            { AlignLeft = this.preferences.ToolbarAlignment == "left" }).ToArray();
         foreach (OverlayWindow window in windows)
         {
             window.ToolRequested += Tool;

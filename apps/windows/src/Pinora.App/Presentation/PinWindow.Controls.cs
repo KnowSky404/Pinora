@@ -104,11 +104,18 @@ internal sealed partial class PinWindow
                 }
                 WindowState = WindowState.Normal;
                 image.Source = result;
-                Width = 180;
-                Height = 124;
+                var size = ThumbnailBounds(result.PixelWidth, result.PixelHeight, thumbnailSize, borderWidth);
+                Width = Math.Max(MinWidth, size.Width);
+                Height = Math.Max(MinHeight, size.Height);
                 SetZoom(0);
             }
         });
+    }
+
+    internal static Size ThumbnailBounds(int width, int height, int longestSide, int border)
+    {
+        double scale = (double)longestSide / Math.Max(width, height);
+        return new Size(Math.Max(1, width * scale) + 2 * border, Math.Max(1, height * scale) + 28 + 2 * border);
     }
 
     private void RestoreFull()

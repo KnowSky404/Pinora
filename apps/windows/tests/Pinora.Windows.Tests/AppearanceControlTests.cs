@@ -81,6 +81,12 @@ public sealed class AppearanceControlTests
             window.ThemeChoice.SelectedIndex = 2;
             window.PinsPage.IsSelected = true;
             window.Alpha.Value = 65;
+            window.HistoryCount.Text = "7";
+            window.ThumbSize.Text = "240";
+            window.FrameColor.Text = "#AABBCC";
+            window.FrameWidthBox.Text = "3";
+            window.DashFrame.IsChecked = true;
+            window.AlignmentChoice.SelectedIndex = 1;
             window.FreezePin.IsChecked = true;
             window.StylesPage.IsSelected = true;
             window.ClearStylesButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -92,6 +98,12 @@ public sealed class AppearanceControlTests
         Assert.Equal("system", saved.Theme);
         Assert.True(saved.PinLocked);
         Assert.Equal(65, saved.PinOpacity);
+        Assert.Equal(7, saved.RecoverableClosedPins);
+        Assert.Equal(240, saved.PinThumbnailSize);
+        Assert.Equal("#AABBCC", saved.PinBorderColor);
+        Assert.Equal(3, saved.PinBorderWidth);
+        Assert.True(saved.PinBorderDashed);
+        Assert.Equal("left", saved.ToolbarAlignment);
         Assert.True(saved.RememberStyles);
         Assert.Null(saved.ToolStyles);
     });

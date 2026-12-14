@@ -196,6 +196,11 @@ public static class Ui
     public static string PinAbove => Chinese ? "置顶显示" : "Keep on top";
     public static string PinEdges => Chinese ? "靠近边缘时吸附" : "Snap to edges";
     public static string PinFreeze => Chinese ? "锁定位置和大小" : "Lock position and size";
+    public static string ToolbarPlacement => Chinese ? "操作栏对齐" : "Toolbar alignment";
+    public static string PinHistoryLimit => Chinese ? "可恢复贴图数量（1–10）" : "Closed pin limit (1–10)";
+    public static string HistoryHelp => Chinese ? "在托盘的贴图菜单开启保留。缩小数量并保存会立即移除较早的记录。" : "Enable retention in the tray’s Pins menu. Saving a smaller limit drops older pins immediately.";
+    public static string PinThumb => Chinese ? "缩略图长边（32–1024 DIP）" : "Thumbnail long edge (32–1024 DIP)";
+    public static string FrameWidth => Chinese ? "边框宽度（1–12 DIP）" : "Border width (1–12 DIP)";
     public static string PinHint => Chinese ? "仅对新贴图生效，现有贴图保持原样。" : "Only new pins use these settings.";
     public static string RememberTools => Chinese ? "跨会话记住每个工具的样式" : "Remember each tool’s style across sessions";
     public static string ForgetTools => Chinese ? "清除已记忆的样式" : "Clear saved styles";
@@ -348,8 +353,8 @@ public static class Ui
     public static string ShowAll => Chinese ? "显示全部" : "Show all";
     public static string BringAllToThisDisplay => Chinese ? "全部移至当前显示器" : "Bring all to this display";
     public static string RestoreMouseInteraction => Chinese ? "恢复鼠标操作" : "Restore mouse interaction";
-    public static string KeepLastClosedPinUntilExit => Chinese ? "退出前保留最后关闭的贴图" : "Keep last closed pin until exit";
-    public static string ReopenLastClosedSource => Chinese ? "重新打开上次关闭的内容" : "Reopen last closed source";
+    public static string KeepLastClosedPinUntilExit => Chinese ? "本次运行保留已关闭的贴图（取消即清空）" : "Keep closed pins until exit (uncheck to clear)";
+    public static string ReopenLastClosedSource => Chinese ? "恢复最近关闭的贴图（可连续操作）" : "Reopen last closed pin (repeat for older pins)";
     public static string SettingsDialog => Chinese ? "设置…" : "Settings…";
     public static string ExitPinora => Chinese ? "退出 Pinora" : "Exit Pinora";
     public static string ReviewTheEntireImageBeforeSharing => Chinese ? "分享前请检查整张图片。获得链接的人可能看到图片。访问、保留与删除由服务端控制。" : "Review the entire image before sharing. Anyone with the link may see it. The service controls access, retention and deletion.";

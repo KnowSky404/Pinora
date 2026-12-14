@@ -12,12 +12,27 @@ namespace Pinora.App.Presentation;
 
 internal sealed class PinWindows
 {
-    internal CapturePreferences Preferences { get; set; } = new();
+    private CapturePreferences preferences = new();
+    internal CapturePreferences Preferences
+    {
+        get => preferences;
+        set
+        {
+            preferences = value;
+            TrimClosed();
+        }
+    }
     private const int MaxPins = 12;
     private const long MaxPinPixels = 24_000_000;
     private readonly List<PinWindow> open = [];
 
-    private ImportedImage? closed;
+    // Charge GIF frames and original bytes just like open pins. Keep a separate bounded session cache.
+    private readonly List<(ImportedImage Source, long Pixels)> closed = [];
+    private void TrimClosed()
+    {
+        while (closed.Count > preferences.RecoverableClosedPins || closed.Sum(entry => entry.Pixels) > MaxPinPixels)
+            closed.RemoveAt(0);
+    }
     private Window[] order = [];
     private bool remember;
     public bool Remember
@@ -27,16 +42,17 @@ internal sealed class PinWindows
         {
             remember = value;
             if (!value)
-                closed = null;
+                closed.Clear();
         }
     }
 
     public void Reopen()
     {
-        if (closed is not { } item)
+        if (closed.Count == 0)
             throw new InvalidOperationException(Ui.NoClosedPinRetained);
+        var item = closed[^1].Source;
         Add(item.Image, NativeDesktop.CursorPosition(), item.Animation, item.Text, item.Color);
-        closed = null;
+        closed.RemoveAt(closed.Count - 1);
     }
 
     internal (int Number, string Label, Guid Id)[] Entries() =>
@@ -101,7 +117,7 @@ internal sealed class PinWindows
         if (!CanAdd(images))
             throw new InvalidOperationException(Ui.PinLimitReachedCloseAnExisting);
         var added = new List<PinWindow>();
-        var retained = closed;
+        var retained = closed.ToArray();
         try
         {
             var monitors = NativeDesktop.EnumerateMonitors();
@@ -119,7 +135,8 @@ internal sealed class PinWindows
         {
             foreach (var pin in added)
                 pin.Close();
-            closed = retained;
+            closed.Clear();
+            closed.AddRange(retained);
             throw;
         }
     }
@@ -143,7 +160,10 @@ internal sealed class PinWindows
         window.Closed += (_, _) =>
         {
             if (open.Remove(window) && remember)
-                closed = window.Snapshot();
+            {
+                closed.Add((window.Snapshot(), window.Pixels));
+                TrimClosed();
+            }
             order = order.Where(item => item != window).ToArray();
         };
 
