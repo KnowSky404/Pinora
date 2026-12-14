@@ -54,7 +54,7 @@ public static class CaptureOutput
             ".jpg" or ".jpeg" => new JpegBitmapEncoder { QualityLevel = quality },
             ".png" => new PngBitmapEncoder(),
             ".webp" => null,
-            _ => throw new InvalidOperationException("Use a .png, .jpg, .jpeg or .webp extension.")
+            _ => throw new InvalidOperationException(Ui.UseAPngJpgJpegOr)
         };
         Encode(bitmap, encoder, Path.GetDirectoryName(destination)!, temp => File.Move(temp, destination, overwrite: true), token);
     }
@@ -84,7 +84,7 @@ public static class CaptureOutput
                     // Another writer may have claimed this candidate since encoding started.
                 }
             }
-            throw new IOException("No available quick save name.");
+            throw new IOException(Ui.NoAvailableQuickSaveName);
         }, token);
         if (preferences.SaveDirectory is { } pattern)
             QuickSaveFolder.WriteConfigured(pattern, Write);

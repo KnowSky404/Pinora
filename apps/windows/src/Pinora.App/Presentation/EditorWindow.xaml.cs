@@ -53,7 +53,7 @@ public partial class EditorWindow : Window
         surface.MouseLeftButtonUp += End;
         surface.LostMouseCapture += (_, _) => ResetPreview();
         surface.MouseRightButtonDown += (_, _) => surface.ReleaseMouseCapture();
-        ColorsList.ItemsSource = new[] { "Red", "Yellow", "Blue", "Green", "White", "Black" };
+        ColorsList.ItemsSource = new[] { Ui.Red, Ui.Yellow, Ui.Blue, Ui.Green, Ui.White, Ui.Black };
         ColorsList.SelectedIndex = 0;
         Pattern.ItemsSource = Enum.GetValues<LinePattern>();
         Pattern.SelectedIndex = 0;
@@ -62,7 +62,7 @@ public partial class EditorWindow : Window
         Angle.SelectedIndex = Series.SelectedIndex = 0;
         Tools.ItemsSource = Enum.GetValues<MarkTool>();
         Tools.SelectedIndex = 0;
-        Zoom.ItemsSource = new[] { "Fit", "50%", "100%", "200%" };
+        Zoom.ItemsSource = new[] { Ui.Fit, "50%", "100%", "200%" };
         Zoom.SelectedIndex = 0;
         RefreshHistory();
     }
@@ -71,7 +71,7 @@ public partial class EditorWindow : Window
     {
         bool effect = Tool is MarkTool.Blur or MarkTool.Mosaic or MarkTool.Magnify;
         EffectSize.Maximum = Tool == MarkTool.Magnify ? 8 : 128;
-        EffectSize.ToolTip = Tool == MarkTool.Magnify ? "Magnification 2–8×" : "Size in pixels";
+        EffectSize.ToolTip = Tool == MarkTool.Magnify ? Ui.Magnification : Ui.SizeInPixels;
         Angle.IsEnabled = !effect && Tool is not (MarkTool.Redact or MarkTool.Eraser);
         Series.Visibility = Tool == MarkTool.Number ? Visibility.Visible : Visibility.Collapsed;
         EffectOptions.Visibility = effect ? Visibility.Visible : Visibility.Collapsed;
@@ -81,14 +81,14 @@ public partial class EditorWindow : Window
         LabelText.Visibility = Tool == MarkTool.Text ? Visibility.Visible : Visibility.Collapsed;
         Status.Text = Tool switch
         {
-            MarkTool.Text => "Type above, then click the image to place text.",
-            MarkTool.Eraser => "Click a mark to remove it.",
-            MarkTool.Magnify => "Drag to magnify the center of the selected area.",
-            MarkTool.AreaBrush => "Draw a closed area to fill it with the current color.",
-            MarkTool.Number => "Click to place the next number.",
-            MarkTool.Blur or MarkTool.Mosaic => "Drag to apply. For sensitive data, use solid Redact instead.",
-            MarkTool.Redact => "Drag to cover pixels with solid black.",
-            _ => "Drag on the image to draw. Right-click to discard the current stroke."
+            MarkTool.Text => Ui.TypeAboveThenClickTheImage,
+            MarkTool.Eraser => Ui.ClickAMarkToRemoveIt,
+            MarkTool.Magnify => Ui.DragToMagnifyTheCenterOf,
+            MarkTool.AreaBrush => Ui.DrawAClosedAreaToFill,
+            MarkTool.Number => Ui.ClickToPlaceTheNextNumber,
+            MarkTool.Blur or MarkTool.Mosaic => Ui.DragToApplyForSensitiveData,
+            MarkTool.Redact => Ui.DragToCoverPixelsWithSolid,
+            _ => Ui.DragOnTheImageToDraw
         };
     }
 
@@ -125,7 +125,7 @@ public partial class EditorWindow : Window
             try
             {
                 Layer.Erase(point);
-                Status.Text = "Click a mark to remove it.";
+                Status.Text = Ui.ClickAMarkToRemoveIt;
             }
             catch (InvalidOperationException error)
             {
@@ -212,20 +212,20 @@ public partial class EditorWindow : Window
         Closed += Cancel;
         Focus();
         Workspace.IsEnabled = false;
-        Status.Text = "Applying effect… Esc to cancel.";
+        Status.Text = Ui.ApplyingEffectEscToCancel;
         try
         {
             await Layer.ApplyEffect(Tool, area, (int)EffectSize.Value, EllipseMask.IsChecked == true, request.Token);
-            Status.Text = "Effect applied. For sensitive content use solid Redact.";
+            Status.Text = Ui.EffectAppliedForSensitiveContentUse;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
-            Status.Text = "Effect cancelled.";
+            Status.Text = Ui.EffectCancelled;
         }
         catch (Exception error)
         {
             CaptureMetrics.Log.OperationFailed(error.HResult);
-            Status.Text = error is InvalidOperationException ? error.Message : "Could not apply effect. Try a smaller region.";
+            Status.Text = error is InvalidOperationException ? error.Message : Ui.CouldNotApplyEffectTryA;
         }
         finally
         {
@@ -332,13 +332,13 @@ public partial class EditorWindow : Window
         }
         catch (FormatException)
         {
-            Status.Text = "Check output style. Use #RRGGBB, radius 0–16384, border and shadow 0–1024, opacity 0–100.";
+            Status.Text = Ui.CheckOutputStyleUseRRGGBBRadius;
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception error)
         {
             CaptureMetrics.Log.OperationFailed(error.HResult);
-            Status.Text = "Output failed. Check the file extension, folder permissions or clipboard and try again.";
+            Status.Text = Ui.OutputFailedCheckTheFileExtension;
         }
         finally
         {

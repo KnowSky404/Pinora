@@ -28,8 +28,8 @@ internal sealed class ImportController(PinWindows pins, Action<string, Exception
             {
                 var picker = new OpenFileDialog
                 {
-                    Title = "Pin an image",
-                    Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico;*.tga;*.tif;*.tiff",
+                    Title = Ui.PinAnImage,
+                    Filter = Ui.ImagesPngJpgJpegBmpGif,
                     AddToRecent = false
                 };
                 if (picker.ShowDialog() != true)
@@ -39,14 +39,14 @@ internal sealed class ImportController(PinWindows pins, Action<string, Exception
             var point = NativeDesktop.CursorPosition();
             long budget = pins.Available;
             if (budget <= 0)
-                throw new InvalidOperationException("Pin limit reached.");
+                throw new InvalidOperationException(Ui.PinLimitReached);
             ClipboardPin? content = clipboard ? await Task.Run(ImageClipboard.Read, request.Token) : null;
             request.Token.ThrowIfCancellationRequested();
             string? text = content?.Text;
             if (content?.File is { } file)
             {
-                var answer = MessageBox.Show("Open this clipboard file as a local image? Choose No to pin the path as text.\n\n" + file,
-                    "Pinora · Clipboard file", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+                var answer = MessageBox.Show(Ui.OpenThisClipboardFileAsA + file,
+                    Ui.PinoraClipboardFile, MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
                 if (answer == MessageBoxResult.Cancel)
                     return;
                 if (answer == MessageBoxResult.Yes)
@@ -64,14 +64,14 @@ internal sealed class ImportController(PinWindows pins, Action<string, Exception
             request.Token.ThrowIfCancellationRequested();
             pins.Add(imported.Image, point, imported.Animation, imported.Text, imported.Color);
             if (imported.FirstOnly)
-                notice("GIF exceeds the animation budget. Showing the first frame.");
+                notice(Ui.GIFExceedsTheAnimationBudgetShowing);
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception error)
         {
             if (!request.IsCancellationRequested)
-                report(clipboard ? "Cannot pin clipboard content. Check clipboard access and pin limits."
-                    : "Could not import image. Check format, access, file size and pin limits.", error);
+                report(clipboard ? Ui.CannotPinClipboardContentCheckClipboard
+                    : Ui.CouldNotImportImageCheckFormat, error);
         }
         finally
         {

@@ -52,7 +52,7 @@ internal sealed class OverlayWindow : Window
     {
         Display = display;
         fields = new RegionFields(memory ?? new(), display);
-        Title = "Pinora capture";
+        Title = Ui.PinoraCapture;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.Manual;
@@ -103,30 +103,35 @@ internal sealed class OverlayWindow : Window
         MouseRightButtonUp += (_, _) => Cancelled?.Invoke();
         PreviewKeyDown += HandleKey;
 
-        copyButton = ActionButton("Copy", "Copy selected image (Enter)", CaptureAction.Copy);
+        copyButton = ActionButton(Ui.Copy, Ui.CopySelectedImageEnter, CaptureAction.Copy);
         buttons.Children.Add(dimensions);
         buttons.Children.Add(copyButton);
-        buttons.Children.Add(ActionButton("Edit", "Annotate (E)", CaptureAction.Edit));
-        buttons.Children.Add(ActionButton("Save", "Save image (S)", CaptureAction.Save));
-        buttons.Children.Add(ActionButton("Quick save", @"Quick save (Q)", CaptureAction.QuickSave));
-        buttons.Children.Add(ActionButton("OCR", "Read text locally (O)", CaptureAction.Ocr));
-        buttons.Children.Add(ActionButton("Scan", "Read QR and barcodes offline (B)", CaptureAction.Scan));
-        buttons.Children.Add(ActionButton("Scroll", "Capture a scrolling window (L)", CaptureAction.Scroll));
-        buttons.Children.Add(ActionButton("Pin", "Pin selected image (P)", CaptureAction.Pin));
-        buttons.Children.Add(ActionButton("Upload…", "Review before uploading to MicroBin", CaptureAction.Upload));
-        var size = new Button { Content = "Size", ToolTip = "Exact position and dimensions (G)", Margin = new Thickness(2), Padding = new Thickness(8, 5, 8, 5) };
+        buttons.Children.Add(ActionButton(Ui.Edit, Ui.AnnotateE, CaptureAction.Edit));
+        buttons.Children.Add(ActionButton(Ui.Save, Ui.SaveImageS, CaptureAction.Save));
+        buttons.Children.Add(ActionButton(Ui.QuickSave, Ui.QuickSaveQ, CaptureAction.QuickSave));
+        buttons.Children.Add(ActionButton("OCR", Ui.ReadTextLocallyO, CaptureAction.Ocr));
+        buttons.Children.Add(ActionButton(Ui.Scan, Ui.ReadQRAndBarcodesOfflineB, CaptureAction.Scan));
+        buttons.Children.Add(ActionButton(Ui.Scroll, Ui.CaptureAScrollingWindowL, CaptureAction.Scroll));
+        buttons.Children.Add(ActionButton(Ui.Pin, Ui.PinSelectedImageP, CaptureAction.Pin));
+        buttons.Children.Add(ActionButton(Ui.UploadDialog, Ui.ReviewBeforeUploadingToMicroBin, CaptureAction.Upload));
+        var size = new Button { Content = Ui.Size, ToolTip = Ui.ExactPositionAndDimensionsG, Margin = new Thickness(2), Padding = new Thickness(8, 5, 8, 5) };
         size.Click += (_, _) => ToggleSize();
+        SetIcon(size, "\uE740", Ui.Size);
         buttons.Children.Add(size);
         fields.Dismissed += ToggleSize;
         fields.Submitted += box => Resized?.Invoke(box) == true;
-        var sample = new Button { Content = "Loupe", ToolTip = "Magnify (M), copy color (F2), change format (F3)",
+        var sample = new Button { Content = Ui.Loupe, ToolTip = Ui.MagnifyMCopyColorFChange,
             Margin = new Thickness(2), Padding = new Thickness(8, 5, 8, 5) };
         sample.Click += (_, _) => ToolRequested?.Invoke(Key.M);
+        SetIcon(sample, "\uE721", Ui.Loupe);
         buttons.Children.Add(sample);
         toolbar = new Border
         {
-            Background = SystemColors.WindowBrush,
-            BorderBrush = SystemColors.ActiveBorderBrush,
+            Background = new SolidColorBrush(Color.FromRgb(252, 253, 252)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(203, 216, 207)),
+            CornerRadius = new CornerRadius(9),
+            Effect = new System.Windows.Media.Effects.DropShadowEffect
+                { BlurRadius = 9, ShadowDepth = 3, Direction = 270, Opacity = .2 },
             BorderThickness = new Thickness(1),
             Padding = new Thickness(4),
             Child = new StackPanel { Children = { buttons, fields } }
@@ -203,7 +208,7 @@ internal sealed class OverlayWindow : Window
     {
         DpiScale dpi = VisualTreeHelper.GetDpi(this);
         dimensions.Text = $"{selection.X}, {selection.Y}   {selection.Width} × {selection.Height} px";
-        dimensions.ToolTip = "Previous region (,) · Next region (.)";
+        dimensions.ToolTip = Ui.PreviousRegionNextRegion;
         toolbar.MaxWidth = ActualWidth;
         toolbar.Measure(new Size(ActualWidth, double.PositiveInfinity));
         double width = toolbar.DesiredSize.Width;
@@ -221,16 +226,48 @@ internal sealed class OverlayWindow : Window
             copyButton.Focus();
     }
 
+    private static void SetIcon(Button button, string glyph, string name, bool showName = false)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new TextBlock
+        {
+            Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+            FontSize = 16, VerticalAlignment = VerticalAlignment.Center
+        });
+        if (showName)
+            row.Children.Add(new TextBlock { Text = name, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        button.Content = row;
+        button.MinWidth = 34;
+        button.Height = 34;
+        button.Padding = new Thickness(8, 0, 8, 0);
+        button.BorderThickness = new Thickness(0);
+        button.Margin = new Thickness(1);
+        AutomationProperties.SetName(button, button.ToolTip as string ?? name);
+        ToolTipService.SetInitialShowDelay(button, 250);
+    }
+
     private Button ActionButton(string caption, string accessibleName, CaptureAction action)
     {
         Button button = new()
         {
-            Content = caption,
-            Padding = new Thickness(10, 5, 10, 5),
-            Margin = new Thickness(2),
             ToolTip = accessibleName
         };
-        AutomationProperties.SetName(button, accessibleName);
+        var glyph = action switch
+        {
+            CaptureAction.Copy => "\uE8C8",
+            CaptureAction.Edit => "\uE70F",
+            CaptureAction.Save => "\uE74E",
+            CaptureAction.QuickSave => "\uE896",
+            CaptureAction.Ocr => "\uE8D2",
+            CaptureAction.Scan => "\uE8FE",
+            CaptureAction.Scroll => "\uE74B",
+            CaptureAction.Pin => "\uE718",
+            CaptureAction.Upload => "\uE898",
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
+        };
+        SetIcon(button, glyph, caption, action is CaptureAction.Copy or CaptureAction.Edit or CaptureAction.Pin or CaptureAction.Ocr);
+        if (action == CaptureAction.Copy)
+            button.SetResourceReference(StyleProperty, "Primary");
         button.Click += (_, _) => Confirmed?.Invoke(action);
         return button;
     }

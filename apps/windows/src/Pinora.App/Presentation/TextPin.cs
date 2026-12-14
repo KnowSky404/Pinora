@@ -49,17 +49,17 @@ internal static class TextPin
     {
         var input = new TextBox { Text = current.Format(SampleFormat.Hex), Padding = new Thickness(5) };
         var output = new TextBlock { Margin = new Thickness(0, 8, 0, 8) };
-        var save = new Button { Content = "Apply", IsDefault = true };
+        var save = new Button { Content = Ui.Apply, IsDefault = true };
         var dialog = new Window
         {
-            Title = "Pinora · Edit color", Owner = owner, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Title = Ui.PinoraEditColor, Owner = owner, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Width = 320, SizeToContent = SizeToContent.Height,
             Content = new StackPanel { Margin = new Thickness(16), Children = { input, output, save } }
         };
         void Preview()
         {
             save.IsEnabled = PinContent.Color(input.Text) != null;
-            output.Text = "Enter #RGB, #RRGGBB or rgb(r,g,b)";
+            output.Text = Ui.EnterRGBRRGGBBOrRgbR;
             if (PinContent.Color(input.Text) is not { } rgb)
                 return;
             output.Text = "";

@@ -24,7 +24,7 @@ internal sealed class RegionFields : StackPanel
         this.memory = memory;
         this.display = display;
         Visibility = Visibility.Collapsed;
-        string[] names = ["X", "Y", "Width", "Height"];
+        string[] names = ["X", "Y", Ui.Width, Ui.Height];
         var inputs = new WrapPanel();
         for (int i = 0; i < names.Length; i++)
         {
@@ -44,44 +44,44 @@ internal sealed class RegionFields : StackPanel
                 if (Read() is { } rect && SelectionTools.FitAspect(rect, w, h) is { } fit)
                     Populate(fit);
                 else
-                    status.Text = "Enter a larger pixel box for this ratio.";
+                    status.Text = Ui.EnterALargerPixelBoxFor;
             };
             buttons.Children.Add(aspect);
         }
-        var apply = new Button { Content = "Apply", Margin = new Thickness(2), Padding = new Thickness(8, 3, 8, 3) };
+        var apply = new Button { Content = Ui.Apply, Margin = new Thickness(2), Padding = new Thickness(8, 3, 8, 3) };
         apply.Click += (_, _) => Apply();
         buttons.Children.Add(apply);
-        var cancel = new Button { Content = "Cancel", Margin = new Thickness(2), Padding = new Thickness(8, 3, 8, 3) };
+        var cancel = new Button { Content = Ui.Cancel, Margin = new Thickness(2), Padding = new Thickness(8, 3, 8, 3) };
         cancel.Click += (_, _) => Dismissed?.Invoke();
         buttons.Children.Add(cancel);
         Children.Add(buttons);
         var options = new WrapPanel();
         options.Children.Add(presets);
-        AutomationProperties.SetName(presets, "Preset name");
+        AutomationProperties.SetName(presets, Ui.PresetName);
         void Button(string caption, Action action)
         {
             var button = new Button { Content = caption, Margin = new Thickness(2), Padding = new Thickness(5, 3, 5, 3) };
             button.Click += (_, _) => action();
             options.Children.Add(button);
         }
-        Button("Store", () =>
+        Button(Ui.Store, () =>
         {
             if (Read() is not { } value || !memory.Store(presets.Text, value))
-                status.Text = "Check bounds or name (1–40 characters, 8 presets).";
+                status.Text = Ui.CheckBoundsOrNameCharactersPresets;
             else
             {
                 RefreshNames();
-                status.Text = "Saved for this display layout until exit.";
+                status.Text = Ui.SavedForThisDisplayLayoutUntil;
             }
         });
-        Button("Load", () =>
+        Button(Ui.Load, () =>
         {
             if (memory.Presets.TryGetValue(presets.Text.Trim(), out var value))
                 Populate(value);
             else
-                status.Text = "Choose a preset.";
+                status.Text = Ui.ChooseAPreset;
         });
-        Button("Remove", () =>
+        Button(Ui.Remove, () =>
         {
             memory.Presets.Remove(presets.Text.Trim());
             presets.Text = "";
@@ -114,7 +114,7 @@ internal sealed class RegionFields : StackPanel
         fields[1].Text = dip ? ((box.Y - (double)display.Y) / dpi.DpiScaleY).ToString("0.###") : box.Y.ToString();
         fields[2].Text = dip ? (box.Width / dpi.DpiScaleX).ToString("0.###") : box.Width.ToString();
         fields[3].Text = dip ? (box.Height / dpi.DpiScaleY).ToString("0.###") : box.Height.ToString();
-        status.Text = dip ? "DIP relative to this display · Esc to dismiss" : "Desktop pixels · Esc to dismiss";
+        status.Text = dip ? Ui.DIPRelativeToThisDisplayEsc : Ui.DesktopPixelsEscToDismiss;
     }
 
     public void FocusFirst()
@@ -145,6 +145,6 @@ internal sealed class RegionFields : StackPanel
     public void Apply()
     {
         if (Read() is not { } value || Submitted?.Invoke(value) != true)
-            status.Text = "Check desktop bounds, display overlap and 48 MP limit.";
+            status.Text = Ui.CheckDesktopBoundsDisplayOverlapAnd;
     }
 }

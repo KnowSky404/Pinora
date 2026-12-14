@@ -137,7 +137,7 @@ internal sealed class SelectionSession : IDisposable
             return;
         if (memory.Replay is not { } stored)
         {
-            Note("No stored desktop for this layout.");
+            Note(Ui.NoStoredDesktopForThisLayout);
             return;
         }
         revision++;
@@ -154,12 +154,12 @@ internal sealed class SelectionSession : IDisposable
                 windows[i].HideProbe();
                 windows[i].Replace(images[i]);
             }
-            Note("Stored desktop · F5 for live capture");
+            Note(Ui.StoredDesktopFForLiveCapture);
         }
         catch (Exception)
         {
             if (!disposed)
-                Note("Replay unavailable.");
+                Note(Ui.ReplayUnavailable);
         }
         finally { loading = false; }
     }
@@ -176,13 +176,13 @@ internal sealed class SelectionSession : IDisposable
                 case Key.F5: Refresh = true; Cancel(); return;
                 case Key.F6:
                     if (!replay && Keyboard.Modifiers == ModifierKeys.Control)
-                        Note(memory.Remember(frames) ? "Full desktop retained in memory · F7 replay · F8 forget" :
-                            "Desktop exceeds 24 MP. No new snapshot stored.");
+                        Note(memory.Remember(frames) ? Ui.FullDesktopRetainedInMemoryF :
+                            Ui.DesktopExceedsMPNoNewSnapshot);
                     return;
                 case Key.F7: Replay(); return;
                 case Key.F8:
                     memory.Forget();
-                    Note(replay ? "Stored desktop removed · F5 for live capture" : "Stored desktop removed");
+                    Note(replay ? Ui.StoredDesktopRemovedFForLive : Ui.StoredDesktopRemoved);
                     return;
             }
         }
@@ -334,7 +334,7 @@ internal sealed class SelectionSession : IDisposable
             return;
         if (replay && action == CaptureAction.Scroll)
         {
-            Note("Scroll needs a live capture. Press F5.");
+            Note(Ui.ScrollNeedsALiveCapturePress);
             return;
         }
         if (confirmedRegion)

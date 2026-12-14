@@ -62,7 +62,7 @@ internal sealed class SelectionSurface : FrameworkElement
 
     private static Pen CreateOutline()
     {
-        var pen = new Pen(Brushes.DeepSkyBlue, 1);
+        var pen = new Pen(new SolidColorBrush(Color.FromRgb(40, 100, 71)), 2);
         pen.Freeze();
         return pen;
     }

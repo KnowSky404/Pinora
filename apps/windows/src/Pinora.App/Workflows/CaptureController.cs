@@ -96,7 +96,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             if (!stopping)
             {
                 string message = error is InvalidOperationException or ArgumentOutOfRangeException
-                    ? error.Message : "Pinora could not complete this capture. Try again from the tray.";
+                    ? error.Message : Ui.PinoraCouldNotCompleteThisCapture;
                 reportError(message, error);
             }
         }
@@ -163,7 +163,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             if (selection.Action == CaptureAction.Scroll)
             {
                 if (!ScrollStitcher.Fits(selection.Bounds))
-                    throw new InvalidOperationException("Select 32 or more rows, up to 16 MP and 16384 pixels per side.");
+                    throw new InvalidOperationException(Ui.SelectOrMoreRowsUpTo);
                 var first = await Task.Run(() => FrameCrop.Compose(frames, selection.Bounds), cancellation);
                 // The sequence retains only the selected region.
                 frames = [];
@@ -253,13 +253,13 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 await Task.Run(() => CaptureOutput.QuickSave(bitmap, settings.SaveDirectory == null ? QuickSaveFolder.Downloads() : "", settings, timestamp, token), token);
                 CaptureMetrics.Log.SaveCompleted(CaptureMetrics.Elapsed(started));
                 if (!stopping)
-                    notice?.Invoke("Quick save complete.");
+                    notice?.Invoke(Ui.QuickSaveComplete);
                 break;
             case CaptureAction.Save:
                 var dialog = new SaveFileDialog
                 {
-                    Title = "Save Pinora capture",
-                    Filter = "PNG image (*.png)|*.png|JPEG image (*.jpg, *.jpeg)|*.jpg;*.jpeg|Lossless WebP (*.webp)|*.webp",
+                    Title = Ui.SavePinoraCapture,
+                    Filter = Ui.PNGImagePngPngJPEGImage,
                     FilterIndex = Preferences.Format == "webp" ? 3 : Preferences.Format == "jpeg" ? 2 : 1,
                     DefaultExt = string.Empty,
                     AddExtension = true,
@@ -284,7 +284,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 throw new ArgumentOutOfRangeException(nameof(selection));
         }
         if (!stopping && !token.IsCancellationRequested && Recent.Enabled && !Recent.Remember(bitmap))
-            notice?.Invoke("Output complete. Image exceeds the recent images budget.");
+            notice?.Invoke(Ui.OutputCompleteImageExceedsTheRecent);
         return true;
     }
 }

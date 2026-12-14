@@ -26,7 +26,7 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
             return (window, new ScrollStitcher(first, token));
         }, token);
 
-        string message = "Set fixed bars in pixels. Exclude scroll bars and moving overlays.";
+        string message = Ui.SetFixedBarsInPixelsExclude;
         int remaining = 15;
         bool stopped = false;
         while (true)
@@ -54,7 +54,7 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
                     review.FixedBottom, review.Tolerant), token);
             pause = false;
             remaining--;
-            message = "Paused. Inspect the join before continuing.";
+            message = Ui.PausedInspectTheJoinBeforeContinuing;
             await Task.Run(NativeDesktop.WaitForComposition, token);
             var period = Stopwatch.StartNew();
             while (!pause && period.Elapsed < TimeSpan.FromSeconds(8))
@@ -71,7 +71,7 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
                 catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
                 {
                     CaptureMetrics.Log.OperationFailed(error.HResult);
-                    message = "Target unavailable or covered. Sampling stopped. Check the accepted frames.";
+                    message = Ui.TargetUnavailableOrCoveredSamplingStopped;
                     stopped = true;
                     remaining = 0;
                     break;
@@ -83,13 +83,13 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
                 }
                 if (step == ScrollStep.Unmatched)
                 {
-                    message = "No unique overlap. Return to the last matching area and scroll less.";
+                    message = Ui.NoUniqueOverlapReturnToThe;
                     break;
                 }
                 await Task.Delay(160, token);
             }
             if (!stopped && remaining == 0)
-                message = "Capture limit reached. Check the accepted frames.";
+                message = Ui.CaptureLimitReachedCheckTheAccepted;
         }
     }
 }

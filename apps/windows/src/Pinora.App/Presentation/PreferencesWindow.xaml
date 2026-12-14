@@ -1,46 +1,140 @@
-<Window x:Class="Pinora.App.Presentation.PreferencesWindow"
+<Window Style="{DynamicResource Dialog}" x:Class="Pinora.App.Presentation.PreferencesWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:ui="clr-namespace:Pinora.App"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Pinora · Capture settings" Width="456" SizeToContent="Height" MaxHeight="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height}"
-        ResizeMode="NoResize" WindowStartupLocation="CenterScreen">
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-    <StackPanel Margin="20">
-        <Label Target="{Binding ElementName=Shortcut}">Global shortcut</Label>
-        <DockPanel>
-            <Button DockPanel.Dock="Right" x:Name="Record" Content="Record…" Click="StartRecording"
-                    PreviewKeyDown="RecordKey" LostKeyboardFocus="StopRecording" Padding="10,5" Margin="6,0,0,0"/>
-            <ComboBox x:Name="Shortcut" Padding="6"/>
+        Title="{x:Static ui:Ui.PinoraCaptureSettings}" Width="740" Height="590" MinWidth="540" MinHeight="360"
+        MaxHeight="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height}"
+        MaxWidth="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Width}"
+        WindowStartupLocation="CenterScreen">
+    <DockPanel>
+        <Border DockPanel.Dock="Left" Background="#EDF2EF" BorderBrush="#DCE6DF" BorderThickness="0,0,1,0" Width="174">
+            <StackPanel Margin="12,24,12,16">
+                <StackPanel Orientation="Horizontal" Margin="8,0,0,24">
+                    <Border Background="#286447" Width="34" Height="34" CornerRadius="10">
+                        <TextBlock Text="P" Foreground="White" FontWeight="Bold" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="Pinora" FontWeight="SemiBold" FontSize="21" VerticalAlignment="Center" Margin="10,0"/>
+                </StackPanel>
+                <ListBox x:Name="Navigation" Background="Transparent" BorderThickness="0" SelectedIndex="0"
+                         AutomationProperties.Name="{x:Static ui:Ui.Settings}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border Name="Row" Padding="14,10" Margin="0,2" CornerRadius="8" Background="Transparent">
+                                            <ContentPresenter/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Row" Property="Background" Value="#E3EFE7"/>
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Row" Property="Background" Value="#D4E7DA"/>
+                                                <Setter Property="Foreground" Value="#205138"/>
+                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBoxItem Content="{x:Static ui:Ui.Capture}"/>
+                    <ListBoxItem Content="{x:Static ui:Ui.Output}"/>
+                    <ListBoxItem Content="{x:Static ui:Ui.System}"/>
+                </ListBox>
+            </StackPanel>
+        </Border>
+        <DockPanel Margin="24,20">
+            <TextBlock DockPanel.Dock="Top" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,16"
+                       Text="{Binding ElementName=Navigation, Path=SelectedItem.Content}"/>
+            <StackPanel DockPanel.Dock="Bottom">
+                <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,8" Foreground="#874B14"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button IsCancel="True" Content="{x:Static ui:Ui.Cancel}" MinWidth="84"/>
+                    <Button Style="{DynamicResource Primary}" Content="{x:Static ui:Ui.Save}" MinWidth="84" IsDefault="True" Click="SaveClick"/>
+                </StackPanel>
+            </StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <Border Background="White" BorderBrush="#DCE6DF" BorderThickness="1" CornerRadius="12" Padding="18,8,18,18" VerticalAlignment="Top">
+                    <Grid>
+                        <Grid.Resources>
+                            <Style TargetType="Label">
+                                <Setter Property="Padding" Value="0,10,0,6"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Style>
+                        </Grid.Resources>
+                        <StackPanel>
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ElementName=Navigation, Path=SelectedIndex}" Value="0">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <Label Target="{Binding ElementName=Shortcut}" Content="{x:Static ui:Ui.GlobalShortcut}"/>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" x:Name="Record" Content="{x:Static ui:Ui.RecordDialog}" Click="StartRecording"
+                                        PreviewKeyDown="RecordKey" LostKeyboardFocus="StopRecording" Padding="10,5" Margin="6,0,0,0"/>
+                                <ComboBox x:Name="Shortcut" Padding="6"/>
+                            </DockPanel>
+                            <Label Target="{Binding ElementName=PinKey}" Content="{x:Static ui:Ui.PinClipboardShortcut}"/>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" x:Name="RecordPin" Content="{x:Static ui:Ui.RecordDialog}" Click="StartRecording"
+                                        PreviewKeyDown="RecordKey" LostKeyboardFocus="StopRecording" Padding="10,5" Margin="6,0,0,0"/>
+                                <ComboBox x:Name="PinKey" Padding="6"/>
+                            </DockPanel>
+                            <Label Target="{Binding ElementName=Delay}" Content="{x:Static ui:Ui.DelayBeforeCaptureSeconds}"/>
+                            <TextBox x:Name="Delay" MaxLength="2" Padding="6"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ElementName=Navigation, Path=SelectedIndex}" Value="1">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <Label Target="{Binding ElementName=Format}" Content="{x:Static ui:Ui.DefaultFileFormat}"/>
+                            <ComboBox x:Name="Format" Padding="6"/>
+                            <Label Target="{Binding ElementName=Quality}" Content="{x:Static ui:Ui.JPEGQuality}"/>
+                            <TextBox x:Name="Quality" MaxLength="3" Padding="6"/>
+                            <Label Target="{Binding ElementName=NamePattern}" Content="{x:Static ui:Ui.QuickSaveName}"/>
+                            <TextBox x:Name="NamePattern" MaxLength="480" Padding="6" TextChanged="PreviewName"/>
+                            <TextBlock x:Name="Sample" TextWrapping="Wrap" MaxHeight="44" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{x:Static ui:Ui.UseYyyyMMDdHHmmssSeq}" TextWrapping="Wrap"/>
+                            <Label Target="{Binding ElementName=DirectoryField}" Content="{x:Static ui:Ui.ExistingFolderBlankForDownloadsPinora}"/>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="{x:Static ui:Ui.BrowseDialog}" Click="Browse" Padding="6"/>
+                                <TextBox x:Name="DirectoryField" MaxLength="4096" Padding="6"/>
+                            </DockPanel>
+                            <TextBlock Text="{x:Static ui:Ui.LocalAbsolutePathOrEnvironmentTemplate}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ElementName=Navigation, Path=SelectedIndex}" Value="2">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <Button x:Name="StartupButton" Content="{x:Static ui:Ui.ManageStartupAtSignInDialog}" Click="Startup" Margin="0,12,0,0"/>
+                            <Button Content="{x:Static ui:Ui.ImportFromTauriSettingsJsonDialog}" Click="ImportClick" Margin="0,16,0,4"/>
+                            <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.ImportsBothShortcutsFormatJPEGQuality}"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </ScrollViewer>
         </DockPanel>
-        <Label Target="{Binding ElementName=PinKey}">Pin clipboard shortcut</Label>
-        <DockPanel>
-            <Button DockPanel.Dock="Right" x:Name="RecordPin" Content="Record…" Click="StartRecording"
-                    PreviewKeyDown="RecordKey" LostKeyboardFocus="StopRecording" Padding="10,5" Margin="6,0,0,0"/>
-            <ComboBox x:Name="PinKey" Padding="6"/>
-        </DockPanel>
-        <Label Target="{Binding ElementName=Delay}">Delay before capture (0–30 seconds)</Label>
-        <TextBox x:Name="Delay" MaxLength="2" Padding="6"/>
-        <Label Target="{Binding ElementName=Format}">Default file format</Label>
-        <ComboBox x:Name="Format" Padding="6"/>
-        <Label Target="{Binding ElementName=Quality}">JPEG quality (1–100)</Label>
-        <TextBox x:Name="Quality" MaxLength="3" Padding="6"/>
-        <Label Target="{Binding ElementName=NamePattern}">Quick save name</Label>
-        <TextBox x:Name="NamePattern" MaxLength="480" Padding="6" TextChanged="PreviewName"/>
-        <TextBlock x:Name="Sample" TextWrapping="Wrap" MaxHeight="44" TextTrimming="CharacterEllipsis"/>
-        <TextBlock Text="Use $yyyy-MM-dd$, $HHmmss$, $seq$ or $$ for a literal $. Leave blank for default." TextWrapping="Wrap"/>
-        <Label Target="{Binding ElementName=DirectoryField}">Existing folder (blank for Downloads\Pinora)</Label>
-        <DockPanel>
-            <Button DockPanel.Dock="Right" Content="Browse…" Click="Browse" Padding="6"/>
-            <TextBox x:Name="DirectoryField" MaxLength="4096" Padding="6"/>
-        </DockPanel>
-        <TextBlock Text="Local absolute path or environment template. Check cloud sync before saving." TextWrapping="Wrap"/>
-        <Button Content="Manage startup at sign-in…" Click="Startup" Margin="0,12,0,0" Padding="6"/>
-        <Button Content="Import from Tauri settings.json…" Click="ImportClick" Margin="0,16,0,4" Padding="6"/>
-        <TextBlock TextWrapping="Wrap" Text="Imports both shortcuts, format, JPEG quality and name template. No paths. Review them before saving."/>
-        <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,8"/>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button IsCancel="True" Content="Cancel" Padding="12,5"/>
-            <Button Content="Save" IsDefault="True" Click="SaveClick" Margin="8,0,0,0" Padding="12,5"/>
-        </StackPanel>
-    </StackPanel>
-    </ScrollViewer>
+    </DockPanel>
 </Window>

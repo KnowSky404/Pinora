@@ -47,9 +47,9 @@ internal sealed partial class PinWindow : Window
                 if (e.Data.GetData(DataFormats.FileDrop, false) is string[] { Length: 1 } files)
                     manager.Dropped?.Invoke(files[0]);
                 else
-                    Title = "Pinora · Drop one image file";
+                    Title = Ui.PinoraDropOneImageFile;
             }
-            catch (Exception) { Title = "Pinora · File unavailable"; }
+            catch (Exception) { Title = Ui.PinoraFileUnavailable; }
         };
         if (animation != null)
         {
@@ -72,15 +72,15 @@ internal sealed partial class PinWindow : Window
         Height = 180;
         MinWidth = 100;
         MinHeight = 72;
-        var close = new Button { Content = "×", Width = 32, ToolTip = "Close pin", Margin = new Thickness(0, 2, 4, 2) };
+        var close = new Button { Content = "×", Width = 32, Padding = new Thickness(0), ToolTip = Ui.ClosePin, Margin = new Thickness(0, 2, 4, 2) };
         WindowChrome.SetIsHitTestVisibleInChrome(close, true);
         close.Click += (_, _) => Close();
-        System.Windows.Automation.AutomationProperties.SetName(close, "Close pin");
+        System.Windows.Automation.AutomationProperties.SetName(close, Ui.ClosePin);
         DockPanel.SetDock(close, Dock.Right);
         var caption = new TextBlock { Margin = new Thickness(7, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center, Foreground = SystemColors.ControlTextBrush };
+            VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Color.FromRgb(32, 56, 47)) };
         caption.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(Title)) { Source = this });
-        var bar = new DockPanel { Height = 28, Background = SystemColors.ControlBrush, Children = { close, caption } };
+        var bar = new DockPanel { Height = 28, Background = new SolidColorBrush(Color.FromRgb(237, 242, 239)), Children = { close, caption } };
         DockPanel.SetDock(bar, Dock.Top);
         Content = new Border { BorderThickness = new Thickness(1), BorderBrush = SystemColors.ActiveBorderBrush,
             Child = new DockPanel { Children = { bar, new Grid
@@ -125,13 +125,13 @@ internal sealed partial class PinWindow : Window
         void CopyText(string value)
         {
             try { Clipboard.SetText(value); }
-            catch (ExternalException) { Title = "Pinora · Clipboard unavailable"; }
+            catch (ExternalException) { Title = Ui.PinoraClipboardUnavailable; }
         }
         if (text != null)
-            Item("Copy source text", () => CopyText(text));
+            Item(Ui.CopySourceText, () => CopyText(text));
         if (color.HasValue)
         {
-            Item("Edit color…", () =>
+            Item(Ui.EditColorDialog, () =>
             {
                 if (!busy)
                     TextPin.EditCard(this, color.Value, updated =>
@@ -146,47 +146,47 @@ internal sealed partial class PinWindow : Window
                     });
             });
             foreach (var format in Enum.GetValues<SampleFormat>())
-                Item("Copy " + format, () => CopyText(color!.Value.Format(format)));
+                Item(Ui.CopyLabel + format, () => CopyText(color!.Value.Format(format)));
         }
-        Item("Crop, thumbnail or exact size…", () => Region(manager));
-        Item("Restore full pin", RestoreFull);
-        Item("Magnifier     M", ToggleLoupe);
-        Item("Snap to edges on / off", () => { snap = !snap; UpdateTitle(); });
-        Item("Click through · recover from tray", EnableThrough);
-        Item("Always on top on / off", () => Topmost = !Topmost);
-        Item("Copy displayed pixels     Ctrl+C", () => Copy(false));
+        Item(Ui.CropThumbnailOrExactSizeDialog, () => Region(manager));
+        Item(Ui.RestoreFullPin, RestoreFull);
+        Item(Ui.MagnifierM, ToggleLoupe);
+        Item(Ui.SnapToEdgesOnOff, () => { snap = !snap; UpdateTitle(); });
+        Item(Ui.ClickThroughRecoverFromTray, EnableThrough);
+        Item(Ui.AlwaysOnTopOnOff, () => Topmost = !Topmost);
+        Item(Ui.CopyDisplayedPixelsCtrlC, () => Copy(false));
         if (animation != null)
         {
-            Item("Copy original GIF (includes metadata)", () => Run(token => CaptureOutput.CopyGif(original, animation.Original, token)));
-            Item("Play / pause     Space", playback!.Toggle);
-            Item("Half speed", () => playback.Speed(.5));
-            Item("Normal speed", () => playback.Speed(1));
-            Item("Double speed", () => playback.Speed(2));
+            Item(Ui.CopyOriginalGIFIncludesMetadata, () => Run(token => CaptureOutput.CopyGif(original, animation.Original, token)));
+            Item(Ui.PlayPauseSpace, playback!.Toggle);
+            Item(Ui.HalfSpeed, () => playback.Speed(.5));
+            Item(Ui.NormalSpeed, () => playback.Speed(1));
+            Item(Ui.DoubleSpeed, () => playback.Speed(2));
         }
         else
-            Item("Copy original", () => Copy(true));
+            Item(Ui.CopyOriginal, () => Copy(true));
         menu.Items.Add(new Separator());
-        Item("Fit window", () => SetZoom(0));
-        Item("Actual pixels     1", () => SetZoom(1));
+        Item(Ui.FitWindow, () => SetZoom(0));
+        Item(Ui.ActualPixels, () => SetZoom(1));
         if (animation == null)
         {
-            Item("Rotate right     R", () => Change(PinChange.Clockwise));
-            Item("Rotate left     Shift+R", () => Change(PinChange.Counterclockwise));
-            Item("Flip horizontally     H", () => Change(PinChange.Horizontal));
-            Item("Flip vertically     V", () => Change(PinChange.Vertical));
-            Item("Reset orientation", () => Change(PinChange.ResetOrientation));
-            Item("Grayscale     5", () => Change(PinChange.Grayscale));
-            Item("Invert     6", () => Change(PinChange.Invert));
+            Item(Ui.RotateRightR, () => Change(PinChange.Clockwise));
+            Item(Ui.RotateLeftShiftR, () => Change(PinChange.Counterclockwise));
+            Item(Ui.FlipHorizontallyH, () => Change(PinChange.Horizontal));
+            Item(Ui.FlipVerticallyV, () => Change(PinChange.Vertical));
+            Item(Ui.ResetOrientation, () => Change(PinChange.ResetOrientation));
+            Item(Ui.Grayscale, () => Change(PinChange.Grayscale));
+            Item(Ui.Invert, () => Change(PinChange.Invert));
         }
-        Item("Opacity     Ctrl+wheel", () => Opacity = Opacity == 1 ? .5 : 1);
-        Item("Light / dark background", () => Background = Background == Brushes.Black ? Brushes.White : Brushes.Black);
+        Item(Ui.OpacityCtrlWheel, () => Opacity = Opacity == 1 ? .5 : 1);
+        Item(Ui.LightDarkBackground, () => Background = Background == Brushes.Black ? Brushes.White : Brushes.Black);
         menu.Items.Add(new Separator());
         foreach (int group in new[] { 1, 2, 3 })
-            Item($"Move to group {group}", () => { Group = group; UpdateTitle(); });
-        Item("Show only this group", () => manager.Isolate(Group));
-        Item("Show all groups", manager.ShowAll);
-        Item("Hide pin", Hide);
-        Item("Close pin     Esc", Close);
+            Item((Ui.Chinese ? $"移至分组 {group}" : $"Move to group {group}"), () => { Group = group; UpdateTitle(); });
+        Item(Ui.ShowOnlyThisGroup, () => manager.Isolate(Group));
+        Item(Ui.ShowAllGroups, manager.ShowAll);
+        Item(Ui.HidePin, Hide);
+        Item(Ui.ClosePinEsc, Close);
         ContextMenu = menu;
     }
 
@@ -231,8 +231,8 @@ internal sealed partial class PinWindow : Window
         e.Handled = true;
     }
 
-    private void UpdateTitle() => Title = $"Pinora · {Group} · " + (zoom == 0 ? "Fit" : $"{zoom:P0}") +
-        (snap ? " · Snap" : "") + (full != null ? " · Thumbnail" : "") + (appearance.Gray ? " · Gray" : "") + (appearance.Inverted ? " · Invert" : "");
+    private void UpdateTitle() => Title = $"Pinora · {Group} · " + (zoom == 0 ? Ui.Fit : $"{zoom:P0}") +
+        (snap ? Ui.Snap : "") + (full != null ? Ui.ThumbnailLabel : "") + (appearance.Gray ? Ui.Gray : "") + (appearance.Inverted ? Ui.InvertLabel : "");
 
     private double CurrentScale()
     {
@@ -283,7 +283,7 @@ internal sealed partial class PinWindow : Window
         if (busy || lifetime.IsCancellationRequested)
             return;
         busy = true;
-        Title = "Pinora · Working…";
+        Title = Ui.PinoraWorkingDialog;
         try
         {
             await action(lifetime.Token);
@@ -295,7 +295,7 @@ internal sealed partial class PinWindow : Window
             or NotSupportedException or System.IO.IOException)
         {
             if (!lifetime.IsCancellationRequested)
-                Title = "Pinora · Operation failed, retry";
+                Title = Ui.PinoraOperationFailedRetry;
         }
         finally
         {

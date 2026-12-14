@@ -18,7 +18,7 @@ internal partial class UploadWindow : Window
     {
         InitializeComponent();
         Picture.Source = this.image = image;
-        Status.Text = $"PNG · {image.PixelWidth} × {image.PixelHeight} · Requests unlisted access and one week of storage.";
+        Status.Text = (Ui.Chinese ? $"PNG · {image.PixelWidth} × {image.PixelHeight} · 申请不公开列出并保留一周。" : $"PNG · {image.PixelWidth} × {image.PixelHeight} · Requests unlisted access and one week of storage.");
         Address.TextChanged += (_, _) => ResetSecret();
         User.TextChanged += (_, _) => ResetSecret();
         Saved.Checked += (_, _) => { Secret.Clear(); Secret.IsEnabled = false; };
@@ -49,19 +49,19 @@ internal partial class UploadWindow : Window
             bool checking = service.Receipt != null;
             bool saved = Saved.IsChecked == true;
             string password = Secret.Password;
-            string auth = service.User.Length != 0 ? "Admin login" : saved || password.Length > 0 ? "Uploader password" : "Anonymous";
+            string auth = service.User.Length != 0 ? Ui.AdminLogin : saved || password.Length > 0 ? Ui.UploaderPassword : Ui.Anonymous;
             string prompt = action switch
             {
-                "Store" => "Store or replace the password for this service and user in Windows Credential Manager?",
-                "Forget" => "Remove the saved password for this service and user?",
-                _ when checking => "Check the attachment again without re-uploading the image?",
-                _ => "Upload the displayed PNG as an unlisted attachment for one week? Cancelling cannot recall it."
+                "Store" => Ui.StoreOrReplaceThePasswordFor,
+                "Forget" => Ui.RemoveTheSavedPasswordForThis,
+                _ when checking => Ui.CheckTheAttachmentAgainWithoutRe,
+                _ => Ui.UploadTheDisplayedPNGAsAn
             };
-            if (action == "Send" && AutoCopy.IsChecked == true) prompt += "\nThe verified URL will be copied to your system clipboard.";
+            if (action == "Send" && AutoCopy.IsChecked == true) prompt += Ui.NTheVerifiedURLWillBeCopied;
             if (MessageBox.Show(this, $"{prompt}\n\n{auth}\n{service.UploadUri.AbsoluteUri}", Title, MessageBoxButton.YesNo,
                 MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes || closed) return;
             Options.IsEnabled = Send.IsEnabled = false;
-            Status.Text = "Working…";
+            Status.Text = Ui.WorkingDialog;
             if (action != "Send")
             {
                 await Task.Run(() =>
@@ -72,7 +72,7 @@ internal partial class UploadWindow : Window
                 token.ThrowIfCancellationRequested();
                 Secret.Clear();
                 Saved.IsChecked = action == "Store";
-                Status.Text = action == "Store" ? "Password stored." : "Saved password removed.";
+                Status.Text = action == "Store" ? Ui.PasswordStored : Ui.SavedPasswordRemoved;
                 return;
             }
             attempt = service;
@@ -86,17 +86,17 @@ internal partial class UploadWindow : Window
             token.ThrowIfCancellationRequested();
             Link.Text = receipt.AbsoluteUri;
             Copy.IsEnabled = Markdown.IsEnabled = true;
-            Status.Text = "PNG signature verified. Keep this link private.";
+            Status.Text = Ui.PNGSignatureVerifiedKeepThisLink;
             if (AutoCopy.IsChecked == true) CopyText(Link.Text);
         }
         catch (Exception error)
         {
             if (closed) return;
             string reason = error is OperationCanceledException
-                ? (token.IsCancellationRequested ? "Cancelled." : "Timed out.") : "Operation failed.";
-            Status.Text = reason + (attempt?.Receipt != null ? " Check the attachment again without uploading."
-                : attempt?.Submitted == true ? " Upload status unknown. Check the server before starting a new upload."
-                : " Check HTTPS URL, credentials and PNG limits (16 MiB, 8192 per side, 16 Mi pixels).");
+                ? (token.IsCancellationRequested ? Ui.Cancelled : Ui.TimedOut) : Ui.OperationFailed;
+            Status.Text = reason + (attempt?.Receipt != null ? Ui.CheckTheAttachmentAgainWithoutUploading
+                : attempt?.Submitted == true ? Ui.UploadStatusUnknownCheckTheServer
+                : Ui.CheckHTTPSURLCredentialsAndPNG);
         }
         finally
         {
@@ -104,7 +104,7 @@ internal partial class UploadWindow : Window
             if (attempt?.Submitted != true) attempt = null;
             Options.IsEnabled = attempt == null;
             Send.IsEnabled = attempt == null || (attempt.Receipt != null && Link.Text.Length == 0);
-            if (attempt != null) Send.Content = "Check attachment…";
+            if (attempt != null) Send.Content = Ui.CheckAttachmentDialog;
             Cancel.IsEnabled = false;
         }
     }
@@ -114,7 +114,7 @@ internal partial class UploadWindow : Window
 
     private void CopyText(string value)
     {
-        try { Clipboard.SetText(value); Status.Text = "Copied. Keep this link private."; }
-        catch (Exception) { Status.Text = "Clipboard unavailable. Copy again when ready."; }
+        try { Clipboard.SetText(value); Status.Text = Ui.CopiedKeepThisLinkPrivate; }
+        catch (Exception) { Status.Text = Ui.ClipboardUnavailableCopyAgainWhenReady; }
     }
 }

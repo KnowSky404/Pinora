@@ -139,9 +139,9 @@ internal sealed class AnnotationLayer(BitmapSource source)
     public void Add(MarkTool tool, DrawingGroup drawing)
     {
         if (tool is MarkTool.Mosaic or MarkTool.Blur or MarkTool.Magnify)
-            throw new InvalidOperationException("Apply the effect before adding a mark.");
+            throw new InvalidOperationException(Ui.ApplyTheEffectBeforeAddingA);
         if (marks.Count >= 512)
-            throw new InvalidOperationException("Annotation limit reached. Remove a mark before adding another.");
+            throw new InvalidOperationException(Ui.AnnotationLimitReachedRemoveAMark);
         var mark = new Mark(drawing, tool == MarkTool.Number ? NextNumber : 0, Series: Series);
         Change change = new(mark, marks.Count, true);
         Apply(change, true);
@@ -160,7 +160,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
 
             // Later pixel patches contain the previous appearance of overlapping marks.
             if (marks.Skip(i + 1).Any(m => m.EffectPixels > 0 && m.Drawing.Bounds.IntersectsWith(marks[i].Drawing.Bounds)))
-                throw new InvalidOperationException("Remove the overlapping pixel effect first.");
+                throw new InvalidOperationException(Ui.RemoveTheOverlappingPixelEffectFirst);
 
             Apply(new Change(marks[i], i, false), true);
             redo.Clear();
@@ -232,10 +232,10 @@ internal sealed class AnnotationLayer(BitmapSource source)
         if (box.IsEmpty || box.Width <= 0 || box.Height <= 0)
             return;
         if (box.Width * box.Height > RegionEffect.MaxPixels || box.Width > 16384 || box.Height > 16384)
-            throw new InvalidOperationException("Effect too large. Use a smaller region (up to 16 MP).");
+            throw new InvalidOperationException(Ui.EffectTooLargeUseASmaller);
         int count = (int)(box.Width * box.Height);
         if (marks.Count >= 512 || marks.Sum(m => m.EffectPixels) + count > 24_000_000)
-            throw new InvalidOperationException("Effect limit reached. Remove a mark or use a smaller region.");
+            throw new InvalidOperationException(Ui.EffectLimitReachedRemoveAMark);
 
         Rect sample = box;
         if (tool == MarkTool.Magnify)

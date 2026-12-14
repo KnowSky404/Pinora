@@ -33,7 +33,7 @@ internal sealed class PinWindows
     public void Reopen()
     {
         if (closed is not { } item)
-            throw new InvalidOperationException("No closed pin retained.");
+            throw new InvalidOperationException(Ui.NoClosedPinRetained);
         Add(item.Image, NativeDesktop.CursorPosition(), item.Animation, item.Text, item.Color);
         closed = null;
     }
@@ -83,7 +83,7 @@ internal sealed class PinWindows
         long pixels = (long)bitmap.PixelWidth * bitmap.PixelHeight * (animation?.Frames.Length ?? 1)
             + ((animation?.Original.Length ?? 0) + 3) / 4;
         if (pixels > Available)
-            throw new InvalidOperationException("Pin limit reached. Close an existing pin or select a smaller region.");
+            throw new InvalidOperationException(Ui.PinLimitReachedCloseAnExisting);
 
         MonitorInfo[] monitors = NativeDesktop.EnumerateMonitors();
         PixelRect work = (monitors.FirstOrDefault(monitor => monitor.Bounds.Contains(endpoint)) is { Handle: not 0 } match

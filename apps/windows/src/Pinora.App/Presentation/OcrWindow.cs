@@ -20,10 +20,10 @@ internal sealed class OcrWindow : Window
         IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(12)
     };
-    private readonly Button copy = new() { Content = "Copy text", IsEnabled = false };
+    private readonly Button copy = new() { Content = Ui.CopyText, IsEnabled = false };
     private readonly Button retry = new() { IsEnabled = false };
     private readonly ComboBox languages = new() { Width = 138, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock status = new() { Text = "Recognizing locally…", TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock status = new() { Text = Ui.RecognizingLocallyDialog, TextWrapping = TextWrapping.Wrap };
     private readonly BitmapSource source;
     private readonly bool scan;
     private readonly WordPreview preview;
@@ -36,26 +36,27 @@ internal sealed class OcrWindow : Window
     {
         this.source = source;
         this.scan = scan;
-        Title = scan ? "Pinora · Offline barcode scan" : "Pinora · Windows OCR";
+        SetResourceReference(StyleProperty, "Dialog");
+        Title = scan ? Ui.PinoraOfflineBarcodeScan : Ui.PinoraWindowsOCR;
         Width = 640;
         Height = scan ? 360 : 560;
         MinWidth = 360;
         MinHeight = 300;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var bar = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        var close = new Button { Content = "Close", IsCancel = true };
-        retry.Content = scan ? "Scan again" : "Recognize";
-        languages.Items.Add("User languages");
+        var close = new Button { Content = Ui.Close, IsCancel = true };
+        retry.Content = scan ? Ui.ScanAgain : Ui.Recognize;
+        languages.Items.Add(Ui.UserLanguages);
         languages.SelectedIndex = 0;
         if (!scan)
         {
-            System.Windows.Automation.AutomationProperties.SetName(languages, "Windows OCR language");
+            System.Windows.Automation.AutomationProperties.SetName(languages, Ui.WindowsOCRLanguage);
             bar.Children.Add(languages);
-            var remote = new Button { Content = "Remote OCR…", Margin = new Thickness(4), Padding = new Thickness(8, 5, 8, 5) };
+            var remote = new Button { Content = Ui.RemoteOCRDialog, Margin = new Thickness(4), Padding = new Thickness(8, 5, 8, 5) };
             remote.Click += (_, _) => new RemoteWindow(source, "") { Owner = this }.ShowDialog();
             bar.Children.Add(remote);
         }
-        var translateButton = new Button { Content = "Translate…", IsEnabled = false };
+        var translateButton = new Button { Content = Ui.TranslateDialog, IsEnabled = false };
         translateButton.Click += (_, _) => translate(text.SelectionLength == 0 ? text.Text : text.SelectedText);
         text.TextChanged += (_, _) => translateButton.IsEnabled = !string.IsNullOrWhiteSpace(text.Text);
         foreach (Button button in new[] { retry, translateButton, copy, close })
@@ -84,11 +85,11 @@ internal sealed class OcrWindow : Window
             try
             {
                 Clipboard.SetText(text.Text);
-                status.Text = "Copied.";
+                status.Text = Ui.Copied;
             }
             catch (System.Runtime.InteropServices.ExternalException)
             {
-                status.Text = "Clipboard unavailable. Try again.";
+                status.Text = Ui.ClipboardUnavailableTryAgain;
             }
         };
         retry.Click += async (_, _) => await Recognize();
@@ -126,7 +127,7 @@ internal sealed class OcrWindow : Window
             return;
         if (!Recognition.Fits(source.PixelWidth, source.PixelHeight))
         {
-            status.Text = "Select a smaller image (up to 8192 pixels per side and 16 MP total).";
+            status.Text = Ui.SelectASmallerImageUpTo;
             return;
         }
         using var lifetime = new CancellationTokenSource();
@@ -134,7 +135,7 @@ internal sealed class OcrWindow : Window
         retry.IsEnabled = languages.IsEnabled = copy.IsEnabled = false;
         text.Clear();
         preview.SetWords([]);
-        status.Text = scan ? "Scanning locally…" : "Recognizing locally…";
+        status.Text = scan ? Ui.ScanningLocallyDialog : Ui.RecognizingLocallyDialog;
         string? tag = languages.SelectedIndex > 0 ? (string)languages.SelectedItem : null;
         try
         {
@@ -146,25 +147,25 @@ internal sealed class OcrWindow : Window
             preview.SetWords(result.Words);
             copy.IsEnabled = result.Text.Length > 0;
             status.Text = scan
-                ? copy.IsEnabled ? "Scanned locally. Check the text before using it." : "No code found."
-                : copy.IsEnabled ? $"{result.Language} · {result.Words.Count} word boxes · Hover to inspect." : "No text found.";
+                ? copy.IsEnabled ? Ui.ScannedLocallyCheckTheTextBefore : Ui.NoCodeFound
+                : copy.IsEnabled ? (Ui.Chinese ? $"{result.Language} · {result.Words.Count} 个文字框 · 悬停查看" : $"{result.Language} · {result.Words.Count} word boxes · Hover to inspect.") : Ui.NoTextFound;
         }
         catch (OperationCanceledException) when (closed) { }
         catch (TimeoutException)
         {
             if (!closed)
-                status.Text = "Recognition timed out. Try a smaller selection.";
+                status.Text = Ui.RecognitionTimedOutTryASmaller;
         }
         catch (InvalidDataException)
         {
             if (!closed)
-                status.Text = "Too many results. Select a smaller area.";
+                status.Text = Ui.TooManyResultsSelectASmaller;
         }
         catch (Exception)
         {
             if (!closed)
-                status.Text = scan ? "Scanner busy or unavailable. Retry with a smaller area."
-                    : "Windows OCR unavailable. Check installed OCR languages and image dimensions.";
+                status.Text = scan ? Ui.ScannerBusyOrUnavailableRetryWith
+                    : Ui.WindowsOCRUnavailableCheckInstalledOCR;
         }
         finally
         {
@@ -178,9 +179,9 @@ internal sealed class OcrWindow : Window
     {
         token.ThrowIfCancellationRequested();
         if (!Recognition.Fits(bitmap.PixelWidth, bitmap.PixelHeight))
-            throw new ArgumentException("Invalid image dimensions.", nameof(bitmap));
+            throw new ArgumentException(Ui.InvalidImageDimensions, nameof(bitmap));
         if (scan && Interlocked.CompareExchange(ref decoding, 1, 0) != 0)
-            throw new InvalidOperationException("A previous scan is still finishing.");
+            throw new InvalidOperationException(Ui.APreviousScanIsStillFinishing);
         try
         {
             var input = FrameBitmap.OnWhite(bitmap);
