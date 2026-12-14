@@ -19,6 +19,33 @@ public class ScrollTests
         return new CapturedFrame(new(-100, -50, 8, height), data);
     }
 
+    [Fact]
+    public void AutomaticWheelWaitsForNewContentAndStopsOnStalls()
+    {
+        var pacer = new ScrollPacer();
+        Assert.Equal(ScrollDecision.Advance, pacer.Observe(ScrollStep.Unchanged));
+        Assert.Equal(ScrollDecision.Wait, pacer.Observe(ScrollStep.Unchanged));
+        Assert.Equal(ScrollDecision.Advance, pacer.Observe(ScrollStep.Added));
+        Assert.Equal(ScrollDecision.Wait, pacer.Observe(ScrollStep.Unchanged));
+        Assert.Equal(ScrollDecision.Wait, pacer.Observe(ScrollStep.Unchanged));
+        Assert.Equal(ScrollDecision.Pause, pacer.Observe(ScrollStep.Unchanged));
+        Assert.Equal(ScrollDecision.Pause, pacer.Observe(ScrollStep.Unmatched));
+        Assert.Equal(ScrollDecision.Pause, pacer.Observe(ScrollStep.Limit));
+    }
+
+    [Fact]
+    public void PreviewSamplesAcrossStripsWithoutChangingOutput()
+    {
+        var stitcher = new ScrollStitcher(View(0, 240), default);
+        Assert.Equal(ScrollStep.Added, stitcher.Append(View(100, 240), default));
+        var small = stitcher.Thumbnail(default);
+        Assert.Equal(256, small.Bounds.Height);
+        for (int y = 0; y < 256; y++)
+            Assert.Equal((byte)(y * 340 / 256), small.Pixels.Span[y * small.Stride]);
+        Assert.Equal(View(0, 340).Pixels.ToArray(), stitcher.Compose(default).Pixels.ToArray());
+        Assert.Throws<OperationCanceledException>(() => stitcher.Thumbnail(new(true)));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(-1)]

@@ -29,7 +29,7 @@
 | GIF 动画 | core/image_import/gif、desktop/output、windows_gif/macos_gif | 长动画预算、掉帧与剪贴板互通 | 动态资料参考 | P2 帧时间线与有界解码 | 暂停、调速、复制动画及当前帧 | 已支持有限／无限循环、局部帧还原、暂停、逐帧浏览、九档键盘调速、复制当前帧和原始动图。跨应用粘贴待验 |
 | 编辑工具与历史 | src/AnnotationEditor、annotation。core/annotation、desktop/annotations | Web Canvas 与导出耦合 | 快速表达与打码 | P3 命令栈和领域模型 | 矩形、椭圆、线、箭头、画笔、文本、擦除、撤销/重做 | 已接入独立编辑窗、基础形状、文字、笔迹、对象选择、移动、样式与文字重编辑、未旋转形状端点调整、整对象删除及撤销重做。像素效果仍需删除重绘 |
 | 进阶标注、样式与白板 | src/AnnotationMenu、AnnotationStyleControls，core/annotation_preferences、recent | 默认样式、打码 与多系列编号 | 规模化标注 | P3 模型、渲染和偏好分离 | 虚线、区域刷、编号、旋转、放大、模糊/马赛克、白板和样式回归 | 支持透明底效果、区域刷、独立系列编号、标注旋转、局部放大、虚线点线、白板及遮盖，真实交互待验 |
-| 滚动截图 | desktop/scroll_capture、core/scroll_capture、src/ScrollCaptureWindow | 内容变化、窗口遮挡、重复纹理 | 长页面输出 | P4 独立采集和拼接 | 小区域、向上/下、停止、裁剪和失败反馈 | 单窗分段、双向择一、暂停、上下裁剪、显式固定栏和可选小范围动态容差。真实页面接缝待验 |
+| 滚动截图 | desktop/scroll_capture、core/scroll_capture、src/ScrollCaptureWindow | 内容变化、窗口遮挡、重复纹理 | 长页面输出 | P4 独立采集和拼接 | 小区域、向上/下、停止、裁剪和失败反馈 | 单窗分段、手动或自动单向滚动、选区外实时缩略图、单步撤销、暂停、上下裁剪、显式固定栏和可选小范围动态容差。真实页面接缝待验 |
 | 本地 OCR | desktop/ocr、platform/native_ocr、core/ocr。Windows WinRT，macOS Vision | 语言组件、最大图像边长、结果归属 | 离线提取 | P4 Windows.Media.Ocr 验证 | 离线识别、缺失语言包和超大图反馈、像素边界、取消后丢弃结果 | 已接入 WinRT、可选系统语言、汉字间隔规范化与词框预览。真实多语种识别和旋转文本定位待验 |
 | 远程 OCR | desktop/remote_ocr/{client,store}、src/RemoteOcrSettings | 图片传输、并发、密钥更换 | 可选精度 | P4 显式发送和 Credential Manager | 未选择远端时无请求。取消与过时结果隔离。凭据独立并可撤销，日志无敏感字段 | 支持显式图像预览、逐次确认、凭据隔离与撤销、取消和超时。仅模拟传输，真实服务待验 |
 | 二维码/条形码 | core/barcode、desktop/ocr、src/OcrWindow | 编码、旋转和资源预算 | 直接读取凭证/链接 | P4 兼容解码器评估 | 多码、空结果、限制和文字复制 | 已接入离线十种格式白名单、重扫和文本复制，QR 与 EAN-13 有旧样本回归，其他码制待验 |

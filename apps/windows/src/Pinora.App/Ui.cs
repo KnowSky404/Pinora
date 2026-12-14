@@ -268,7 +268,7 @@ public static class Ui
     public static string OperationFailedCheckTheServiceCredential => Chinese ? "操作失败，请检查服务、凭据和响应格式。" : "Operation failed. Check the service, credential and response format.";
     public static string ClipboardUnavailable => Chinese ? "剪贴板不可用。" : "Clipboard unavailable.";
     public static string PinoraScrollCapture => Chinese ? "Pinora · 滚动截图" : "Pinora · Scroll capture";
-    public static string CaptureHidesThisWindowForUp => Chinese ? "截图期间本窗口最多隐藏 8 秒。请在选区内沿同一方向缓慢滚动。" : "Capture hides this window for up to 8 seconds. Scroll slowly in one direction in the selected area. ";
+    public static string CaptureHidesThisWindowForUp => Chinese ? "每段最多 8 秒。手动时请缓慢滚动，自动模式会向选区中部发送滚轮消息。" : "Up to 8 seconds per segment. Scroll slowly or choose automatic wheel input at the center of the region. ";
     public static string UseTheCaptureShortcutToPause => Chinese ? "按截图快捷键暂停，或从托盘取消。预览将在 60 秒后关闭。" : "Use the capture shortcut to pause or cancel from the tray. Review closes after 60 seconds.";
     public static string TrimTopPx => Chinese ? "裁去顶部 (px)" : "Trim top (px)";
     public static string BottomPx => Chinese ? "底部 (px)" : "Bottom (px)";
@@ -383,7 +383,7 @@ public static class Ui
     public static string Russian => Chinese ? "俄语" : "Russian";
     public static string SetFixedBarsInPixelsExclude => Chinese ? "请按像素设置固定栏，避开滚动条和浮动内容。" : "Set fixed bars in pixels. Exclude scroll bars and moving overlays.";
     public static string PausedInspectTheJoinBeforeContinuing => Chinese ? "已暂停，请检查拼接处后继续。" : "Paused. Inspect the join before continuing.";
-    public static string TargetUnavailableOrCoveredSamplingStopped => Chinese ? "目标不可用或被遮挡，已停止采样。请检查已采集的画面。" : "Target unavailable or covered. Sampling stopped. Check the accepted frames.";
+    public static string TargetUnavailableOrCoveredSamplingStopped => Chinese ? "目标不可用或被遮挡。请恢复原窗口及位置后重试，或检查已有画面。" : "Target unavailable or covered. Restore the original window and retry, or review accepted frames.";
     public static string NoUniqueOverlapReturnToThe => Chinese ? "未找到唯一重叠区域，请回到上次匹配的位置并减小滚动幅度。" : "No unique overlap. Return to the last matching area and scroll less.";
     public static string CaptureLimitReachedCheckTheAccepted => Chinese ? "截图已达上限，请检查已采集的画面。" : "Capture limit reached. Check the accepted frames.";
     public static string To => Chinese ? "译为" : "To";

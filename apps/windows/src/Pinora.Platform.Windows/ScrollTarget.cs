@@ -55,6 +55,39 @@ public readonly record struct ScrollTarget(nint Window, uint Process, PixelRect 
             throw new InvalidOperationException("The target changed. Start a new scroll capture.");
     }
 
+    // Target a verified child at the scrolling body's center, without moving
+    // the system pointer or injecting input into the foreground application.
+    public bool Wheel(PixelRect area, PixelPoint point, int direction, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        Verify(area);
+        if (!area.Contains(point) || direction is not (-1 or 1) ||
+            point.X is < short.MinValue or > short.MaxValue || point.Y is < short.MinValue or > short.MaxValue ||
+            (GetAsyncKeyState(0x11) & 0x8000) != 0 || (GetAsyncKeyState(0x10) & 0x8000) != 0 ||
+            (GetAsyncKeyState(0x12) & 0x8000) != 0)
+            return false;
+        var child = WindowFromPoint(new NativePoint { X = point.X, Y = point.Y });
+        if (child == 0 || GetAncestor(child, 2) != Window ||
+            GetWindowThreadProcessId(child, out uint pid) == 0 || pid != Process)
+            return false;
+        token.ThrowIfCancellationRequested();
+        int coords = (point.Y << 16) | (ushort)point.X;
+        return SendMessageTimeoutW(child, 0x020A, (nuint)(uint)(-120 * direction << 16),
+            coords, 0x0002 | 0x0020, 200, out _) != 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint { public int X, Y; }
+    [DllImport("user32.dll")]
+    private static extern nint WindowFromPoint(NativePoint point);
+    [DllImport("user32.dll")]
+    private static extern nint GetAncestor(nint hwnd, uint flags);
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint SendMessageTimeoutW(nint hwnd, uint message, nuint wp, nint lp,
+        uint flags, uint timeout, out nuint result);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct WindowRect { public int Left, Top, Right, Bottom; }
 

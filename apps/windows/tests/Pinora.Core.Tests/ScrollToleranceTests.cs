@@ -19,6 +19,26 @@ public sealed class ScrollToleranceTests
     }
 
     [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void UndoRestoresExactAnchorAndSingleFixedBars(int sign)
+    {
+        var capture = new ScrollStitcher(Rows(100), default, 8, 4, true);
+        Assert.False(capture.Undo());
+        Assert.Equal(ScrollStep.Added, capture.Append(Rows(100 + sign * 12, noise: 1), default));
+        Assert.Equal(capture.Compose(default).Pixels.ToArray(), capture.Thumbnail(default).Pixels.ToArray());
+        Assert.True(capture.Undo());
+        Assert.Equal(0, capture.Direction);
+        Assert.Equal(Rows(100).Pixels.ToArray(), capture.Compose(default).Pixels.ToArray());
+        Assert.Equal(ScrollStep.Added, capture.Append(Rows(100 - sign * 10), default));
+        Assert.Equal(ScrollStep.Added, capture.Append(Rows(100 - sign * 20), default));
+        Assert.True(capture.Undo());
+        Assert.Equal(-sign, capture.Direction);
+        Assert.False(capture.Undo());
+        Assert.Equal(ScrollStep.Unchanged, capture.Append(Rows(100 - sign * 10), default));
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(-1)]
     public void FixedBarsAppearOnceAndSparseMotionRequiresOptIn(int sign)

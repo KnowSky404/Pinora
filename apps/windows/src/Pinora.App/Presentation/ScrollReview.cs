@@ -12,10 +12,12 @@ internal sealed class ScrollReview : Window
     public int FixedTop { get; private set; }
     public int FixedBottom { get; private set; }
     public bool Tolerant { get; private set; }
+    public int AutoDirection { get; private set; }
+    public bool Undo { get; private set; }
     public bool Resume { get; private set; }
     public Int32Rect? Crop { get; private set; }
 
-    public ScrollReview(BitmapSource preview, int frames, string message, bool allowed, bool setup = false)
+    public ScrollReview(BitmapSource preview, int frames, string message, bool allowed, bool setup = false, int direction = 0, bool canUndo = false)
     {
         SetResourceReference(StyleProperty, "Dialog");
         Title = Ui.PinoraScrollCapture;
@@ -49,10 +51,20 @@ internal sealed class ScrollReview : Window
         options.Children.Add(footer);
         options.Children.Add(tolerate);
         trim.Visibility = frames > 1 ? Visibility.Visible : Visibility.Collapsed;
+        var mode = new ComboBox { MinWidth = 110, Margin = new Thickness(3), SelectedIndex = 0,
+            IsEnabled = allowed };
+        mode.Items.Add(Ui.Chinese ? "手动滚动" : "Manual scroll");
+        if (direction >= 0) mode.Items.Add(Ui.Chinese ? "自动向下" : "Auto down");
+        if (direction <= 0) mode.Items.Add(Ui.Chinese ? "自动向上" : "Auto up");
+        mode.SelectedIndex = 0;
+        controls.Children.Add(mode);
+        var undo = new Button { Content = Ui.Chinese ? "撤销上次拼接" : "Undo last join",
+            Visibility = canUndo ? Visibility.Visible : Visibility.Collapsed };
+        undo.Click += (_, _) => { Undo = true; DialogResult = true; };
         var record = new Button { Content = Ui.CaptureS, IsEnabled = allowed };
         var edit = new Button { Content = Ui.ReviewInEditor, IsEnabled = frames > 1 };
         var cancel = new Button { Content = Ui.Cancel, IsCancel = true };
-        foreach (var button in new[] { record, edit, cancel })
+        foreach (var button in new[] { record, undo, edit, cancel })
         {
             button.Padding = new Thickness(10, 5, 10, 5);
             button.Margin = new Thickness(3);
@@ -72,6 +84,8 @@ internal sealed class ScrollReview : Window
                 FixedBottom = preview.PixelHeight - middle.Y - middle.Height;
                 Tolerant = tolerate.IsChecked == true;
             }
+            AutoDirection = mode.SelectedIndex <= 0 ? 0 :
+                direction < 0 || mode.SelectedIndex == 2 ? -1 : 1;
             Resume = true;
             DialogResult = true;
         };

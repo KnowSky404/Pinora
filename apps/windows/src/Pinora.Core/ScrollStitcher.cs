@@ -14,6 +14,53 @@ public sealed class ScrollStitcher
     private CapturedFrame previous;
     private ulong[] rows;
     private int direction;
+    private (CapturedFrame Frame, ulong[] Rows)? checkpoint;
+    public bool CanUndo => checkpoint != null;
+    public int Direction => direction;
+
+    public bool Undo()
+    {
+        if (checkpoint is not { } state)
+            return false;
+        var added = direction > 0 ? strips.Last! : strips.First!;
+        Height -= added.Value.Length / previous.Stride;
+        strips.Remove(added);
+        previous = state.Frame;
+        rows = state.Rows;
+        checkpoint = null;
+        if (Count == 1)
+            direction = 0;
+        return true;
+    }
+
+    // Sample strips directly so live updates never allocate a full composite.
+    public CapturedFrame Thumbnail(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        double scale = Math.Min(1, Math.Min(144d / Width, 256d / Height));
+        int w = Math.Max(1, (int)(Width * scale)), h = Math.Max(1, (int)(Height * scale));
+        var pixels = new byte[w * h * 4];
+        int first = 0, y = 0;
+        void Sample(ReadOnlyMemory<byte> part)
+        {
+            int end = first + part.Length / previous.Stride;
+            while (y < h && y * Height / h < end)
+            {
+                token.ThrowIfCancellationRequested();
+                int row = (y * Height / h - first) * previous.Stride;
+                for (int x = 0; x < w; x++)
+                    part.Span.Slice(row + (x * Width / w) * 4, 4).CopyTo(pixels.AsSpan((y * w + x) * 4));
+                y++;
+            }
+            first = end;
+        }
+        Sample(header);
+        foreach (var strip in strips)
+            Sample(strip);
+        Sample(footer);
+        return new CapturedFrame(new(0, 0, w, h), pixels);
+    }
+
     private readonly ReadOnlyMemory<byte> header, footer;
     private readonly bool tolerant;
     private ReadOnlyMemory<byte> Body(CapturedFrame frame) =>
@@ -86,6 +133,7 @@ public sealed class ScrollStitcher
         // Do not retain the entire backing frame for a small appended strip.
         var strip = after.Slice(down * stride, added * stride).ToArray();
         token.ThrowIfCancellationRequested();
+        checkpoint = (previous, rows);
         if (down > 0)
             strips.AddLast(strip);
         else
