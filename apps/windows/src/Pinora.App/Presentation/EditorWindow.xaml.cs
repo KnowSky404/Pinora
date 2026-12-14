@@ -13,13 +13,33 @@ namespace Pinora.App.Presentation;
 
 internal sealed class AnnotationSurface(AnnotationLayer layer) : FrameworkElement
 {
-    public DrawingGroup? Preview { get; set; }
+    internal AnnotationLayer.Mark? Preview { get; set; }
+    internal AnnotationLayer.Mark? Selected { get; set; }
+    internal AnnotationLayer.Mark? Draft { get; set; }
+    internal Vector Offset { get; set; }
+    internal double Scale => Math.Max(0.001, LayoutTransform.Value.M11);
 
     protected override void OnRender(DrawingContext drawingContext)
     {
-        layer.Draw(drawingContext);
+        layer.Draw(drawingContext, Selected, Draft, Offset);
         if (Preview != null)
-            drawingContext.DrawDrawing(Preview);
+            drawingContext.DrawDrawing(Preview.Drawing);
+        if (Selected != null)
+        {
+            // The selection frame belongs only to the interactive surface, never to the export.
+            var bounds = (Draft ?? Selected).Bounds;
+            bounds.Offset(Offset);
+            bounds.Inflate(3 / Scale, 3 / Scale);
+            bounds.Intersect(new Rect(1 / Scale, 1 / Scale, Math.Max(0, Width - 2 / Scale), Math.Max(0, Height - 2 / Scale)));
+            if (bounds.IsEmpty) return;
+            drawingContext.DrawRectangle(null, new Pen(Brushes.White, 2 / Scale), bounds);
+            var pen = new Pen(Brushes.SeaGreen, 1.5 / Scale) { DashStyle = DashStyles.Dash };
+            drawingContext.DrawRectangle(null, pen, bounds);
+            if ((Draft ?? Selected) is { HasHandles: true } shape)
+                foreach (var point in shape.Points)
+                    drawingContext.DrawEllipse(Brushes.White, new Pen(Brushes.SeaGreen, 1.5 / Scale),
+                        point + Offset, 4 / Scale, 4 / Scale);
+        }
     }
 }
 
@@ -56,7 +76,7 @@ public partial class EditorWindow : Window
         {
             Width = bitmap.PixelWidth,
             Height = bitmap.PixelHeight,
-            Cursor = Cursors.Cross
+            Focusable = true, Cursor = Cursors.Cross
         };
         Stage.Child = surface;
         DpiChanged += (_, e) => UpdateZoom(e.NewDpi);
@@ -72,6 +92,7 @@ public partial class EditorWindow : Window
         Angle.ItemsSource = new[] { "0°", "15°", "30°", "45°", "90°", "180°", "270°", "315°", "330°", "345°" };
         Series.ItemsSource = new[] { "1, 2…", "A1…", "B1…", "C1…" };
         Angle.SelectedIndex = Series.SelectedIndex = 0;
+        InitializeSelection();
         foreach (var tool in Enum.GetValues<MarkTool>())
         {
             string label = Ui.Choice(tool.ToString());
@@ -94,7 +115,17 @@ public partial class EditorWindow : Window
 
     private void SelectTool(MarkTool tool)
     {
+        if (Tool == MarkTool.Select && !CommitSelection())
+        {
+            SelectButton.IsChecked = true;
+            return;
+        }
+        ClearSelection();
         Tool = tool;
+        surface.Cursor = tool == MarkTool.Select ? Cursors.Arrow : Cursors.Cross;
+        if (tool == MarkTool.Select) Options.Visibility = Visibility.Collapsed;
+        SelectionSlot.Visibility = tool == MarkTool.Select ? Visibility.Visible : Visibility.Collapsed;
+        if (tool == MarkTool.Select) surface.Focus();
         bool effect = Tool is MarkTool.Blur or MarkTool.Mosaic or MarkTool.Magnify;
         EffectSize.Maximum = Tool == MarkTool.Magnify ? 8 : 128;
         EffectSize.ToolTip = Tool == MarkTool.Magnify ? Ui.Magnification : Ui.SizeInPixels;
@@ -104,9 +135,11 @@ public partial class EditorWindow : Window
         Pattern.Visibility = Tool is MarkTool.Line or MarkTool.Arrow or MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Pencil
             ? Visibility.Visible : Visibility.Collapsed;
         Stroke.IsEnabled = ColorsList.IsEnabled = !effect;
+        DrawingOptions.Visibility = tool == MarkTool.Select ? Visibility.Collapsed : Visibility.Visible;
         LabelText.Visibility = Tool == MarkTool.Text ? Visibility.Visible : Visibility.Collapsed;
         Status.Text = Tool switch
         {
+            MarkTool.Select => "",
             MarkTool.Text => Ui.TypeAboveThenClickTheImage,
             MarkTool.Eraser => Ui.ClickAMarkToRemoveIt,
             MarkTool.Magnify => Ui.DragToMagnifyTheCenterOf,
@@ -146,6 +179,14 @@ public partial class EditorWindow : Window
     private void Begin(object sender, MouseButtonEventArgs e)
     {
         var point = Position(e);
+        surface.Focus();
+        if (Tool == MarkTool.Select || (Tool == MarkTool.Text && Layer.Hit(point)?.Tool == MarkTool.Text))
+        {
+            SelectButton.IsChecked = true;
+            BeginSelection(point, e.GetPosition(this), e.ClickCount);
+            e.Handled = true;
+            return;
+        }
         if (Tool == MarkTool.Eraser)
         {
             try
@@ -174,6 +215,12 @@ public partial class EditorWindow : Window
 
     private void Move(object sender, MouseEventArgs e)
     {
+        if (Tool == MarkTool.Select)
+        {
+            if (surface.IsMouseCaptured)
+                PreviewMove(e.GetPosition(this));
+            return;
+        }
         if (!surface.IsMouseCaptured || points.Count == 0)
             return;
 
@@ -208,6 +255,16 @@ public partial class EditorWindow : Window
         try
         {
             Move(sender, e);
+            if (Tool == MarkTool.Select)
+            {
+                if (handle >= 0)
+                {
+                    handle = -1;
+                    if (!CommitSelection()) surface.Draft = null;
+                }
+                else MoveSelection(surface.Offset);
+                return;
+            }
             if (Tool is MarkTool.Blur or MarkTool.Mosaic or MarkTool.Magnify)
             {
                 var area = new Rect(points[0], points[^1]);
@@ -264,6 +321,9 @@ public partial class EditorWindow : Window
 
     private void ResetPreview()
     {
+        if (handle >= 0) surface.Draft = null;
+        handle = -1;
+        surface.Offset = default;
         points.Clear();
         surface.Preview = null;
         surface.InvalidateVisual();
@@ -289,8 +349,15 @@ public partial class EditorWindow : Window
         {
             if (surface.IsMouseCaptured)
                 surface.ReleaseMouseCapture();
+            else if (surface.Selected != null)
+                ClearSelection();
             else
                 Close();
+            e.Handled = true;
+            return;
+        }
+        if (HandleSelectionKey(e))
+        {
             e.Handled = true;
             return;
         }
@@ -301,7 +368,7 @@ public partial class EditorWindow : Window
         {
             if (e.Key == Key.Z)
             {
-                Layer.Redo();
+                History(true);
                 RefreshHistory();
             }
             else if (e.Key == Key.S)
@@ -317,8 +384,8 @@ public partial class EditorWindow : Window
 
         switch (e.Key)
         {
-            case Key.Z: Layer.Undo(); break;
-            case Key.Y: Layer.Redo(); break;
+            case Key.Z: History(false); break;
+            case Key.Y: History(true); break;
             case Key.T: if (!e.IsRepeat) Finish(CaptureAction.Pin); break;
             case Key.C: Finish(CaptureAction.Copy); break;
             case Key.S: Finish(CaptureAction.Save); break;
@@ -357,7 +424,7 @@ public partial class EditorWindow : Window
 
     private async void Finish(CaptureAction action)
     {
-        if (!IsEnabled || pendingEffect != null)
+        if (!IsEnabled || pendingEffect != null || !CommitSelection())
             return;
 
         using var lifetime = new CancellationTokenSource();
@@ -394,13 +461,13 @@ public partial class EditorWindow : Window
 
     private void UndoClick(object sender, RoutedEventArgs e)
     {
-        Layer.Undo();
+        History(false);
         RefreshHistory();
     }
 
     private void RedoClick(object sender, RoutedEventArgs e)
     {
-        Layer.Redo();
+        History(true);
         RefreshHistory();
     }
 

@@ -203,7 +203,7 @@ public class EditingTests(ITestOutputHelper log)
                 Assert.Single(buttons, item => item.IsChecked == true);
                 Assert.Equal(tool == MarkTool.Text, editor.LabelText.IsVisible);
             }
-            foreach (MarkTool tool in Enum.GetValues<MarkTool>().Except([MarkTool.Eraser, MarkTool.Blur, MarkTool.Mosaic, MarkTool.Magnify]))
+            foreach (MarkTool tool in Enum.GetValues<MarkTool>().Except([MarkTool.Select, MarkTool.Eraser, MarkTool.Blur, MarkTool.Mosaic, MarkTool.Magnify]))
             {
                 var layer = editor.Layer;
                 layer.Add(tool, layer.Create(tool, [new(3, 3), new(38, 30)], Brushes.Red, 3, "Test"));

@@ -58,6 +58,7 @@
                 <Button x:Name="ExportButton" Click="ToggleExport"/>
                 </WrapPanel>
                 <WrapPanel x:Name="Options" HorizontalAlignment="Center" Visibility="Collapsed" Margin="0,6,0,0">
+                    <WrapPanel x:Name="DrawingOptions">
                     <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="ColorsList" Width="106" AutomationProperties.Name="{x:Static ui:Ui.Color}"/>
                     <TextBlock Text="{x:Static ui:Ui.Width}" VerticalAlignment="Center" Margin="8,0,4,0"/>
                     <Slider x:Name="Stroke" Width="90" Minimum="1" Maximum="16" IsSnapToTickEnabled="True"
@@ -72,11 +73,41 @@
                     </StackPanel>
                     <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="Angle" Width="94" AutomationProperties.Name="{x:Static ui:Ui.MarkRotation}" ToolTip="{x:Static ui:Ui.MarkRotation}"/>
                     <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="Series" Width="98" AutomationProperties.Name="{x:Static ui:Ui.NumberSeries}" Visibility="Collapsed"/>
+                    </WrapPanel>
                     <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="Zoom" AutomationProperties.Name="{x:Static ui:Ui.Zoom}" SelectionChanged="ZoomChanged"
                               Width="98"/>
                 </WrapPanel>
             </StackPanel>
         </Border>
+        <Grid x:Name="SelectionSlot" Visibility="Collapsed" DockPanel.Dock="Top" Margin="10,0,10,6" MinHeight="40">
+            <TextBlock Text="{x:Static ui:Ui.PickMark}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#50685A">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ElementName=SelectionBar, Path=Visibility}" Value="Visible">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <WrapPanel x:Name="SelectionBar" Visibility="Collapsed" HorizontalAlignment="Center">
+            <TextBox x:Name="EditText" Width="210" Padding="6" Margin="3" MaxLength="1024"
+                     AutomationProperties.Name="{x:Static ui:Ui.TextToPlace}" VerticalAlignment="Center"/>
+            <ComboBox x:Name="EditColor" Width="102" Margin="3" VerticalAlignment="Center"
+                      AutomationProperties.Name="{x:Static ui:Ui.Color}"/>
+            <Slider x:Name="EditWidth" Minimum="1" Maximum="16" Width="100" IsSnapToTickEnabled="True"
+                    AutoToolTipPlacement="TopLeft" VerticalAlignment="Center" Margin="5,0"
+                    AutomationProperties.Name="{x:Static ui:Ui.StrokeWidth}" ToolTip="{x:Static ui:Ui.StrokeWidth}"/>
+            <ComboBox x:Name="EditPattern" Width="98" Margin="3" VerticalAlignment="Center" ItemTemplate="{StaticResource Choice}"
+                      AutomationProperties.Name="{x:Static ui:Ui.LinePattern}"/>
+            <ComboBox x:Name="EditAngle" Width="90" Margin="3" VerticalAlignment="Center"
+                      AutomationProperties.Name="{x:Static ui:Ui.MarkRotation}"/>
+            <Button x:Name="DeleteMark"/>
+            <Button x:Name="CancelEdit"/>
+            <Button x:Name="ApplyEdit" Style="{DynamicResource Primary}"/>
+            </WrapPanel>
+        </Grid>
         <WrapPanel x:Name="ExportOptions" Visibility="Collapsed" DockPanel.Dock="Top" Margin="10,0,10,6">
                 <Label Content="{x:Static ui:Ui.Radius}"/><TextBox x:Name="Radius" Text="0" Width="46" Padding="4" MaxLength="5"/>
                 <Label Content="{x:Static ui:Ui.Border}"/><TextBox x:Name="Edge" Text="0" Width="42" Padding="4" MaxLength="4"/>

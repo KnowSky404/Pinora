@@ -1,0 +1,126 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Pinora.App.Presentation;
+using Xunit;
+
+namespace Pinora.Windows.Tests;
+
+[Collection("Interactive desktop")]
+public sealed class AnnotationSelectionTests
+{
+    private static BitmapSource Sheet() => new Whiteboard(320, 200, false).Create();
+
+    [Fact]
+    public Task ReplacementKeepsOrderNumberAndHistory() => StaThread.Run(() =>
+    {
+        var layer = new AnnotationLayer(Sheet()) { Series = "A" };
+        var first = layer.Create(MarkTool.Number, [new(40, 40)], Brushes.Red, 3, "");
+        layer.Add(first.Tool, first);
+        var top = layer.Create(MarkTool.Number, [new(90, 40)], Brushes.Blue, 3, "");
+        layer.Add(top.Tool, top);
+        layer.Series = "B";
+        var moved = layer.Move(first, new Vector(50, 0));
+        layer.ReplaceMark(first, moved);
+        Assert.Same(top, layer.Hit(new(90, 40)));
+        Assert.Null(layer.Hit(new(40, 40)));
+        Assert.Equal(1, moved.Number);
+        Assert.Equal("A", moved.Series);
+        layer.Undo();
+        Assert.Same(first, layer.Hit(new(40, 40)));
+        layer.Redo();
+        layer.ReplaceMark(top, null);
+        Assert.Same(moved, layer.Hit(new(90, 40)));
+        layer.Undo();
+        Assert.Same(top, layer.Hit(new(90, 40)));
+        layer.ReplaceMark(top, layer.Restyle(top, top.Appearance! with { Color = Brushes.Green, Angle = 90 }));
+        Assert.False(layer.CanRedo);
+        Assert.Equal(2, layer.Hit(new(90, 40))!.Number);
+    });
+
+    [Fact]
+    public Task EndpointsAndMovementAreBoundedAndReversible() => StaThread.Run(() =>
+    {
+        var layer = new AnnotationLayer(Sheet());
+        var shape = layer.Create(MarkTool.Rectangle, [new(10, 10), new(100, 80)], Brushes.Blue, 2, "");
+        layer.Add(shape.Tool, shape);
+        Assert.Null(layer.Hit(new(50, 45)));
+        Assert.Same(shape, layer.Hit(new(12, 50), 3));
+        var resized = layer.Resize(shape, 1, new(350, 150));
+        Assert.Equal(new Point(320, 150), resized.Points[1]);
+        Assert.Same(resized, layer.Resize(resized, 0, new(320, 20)));
+        layer.ReplaceMark(shape, resized);
+        Assert.Same(resized, layer.Hit(new(170, 150)));
+        layer.Undo();
+        Assert.Same(shape, layer.Hit(new(50, 80)));
+        var moved = layer.Move(shape, new(-500, -500));
+        Assert.Equal(0, moved.Bounds.Left, 4);
+        Assert.Equal(0, moved.Bounds.Top, 4);
+    });
+
+    [Fact]
+    public async Task CannotMoveIntoOrOutOfLaterPixelEffects()
+    {
+        var layer = new AnnotationLayer(Sheet());
+        var mark = layer.Create(MarkTool.Redact, [new(10, 10), new(50, 50)], Brushes.Black, 3, "");
+        layer.Add(mark.Tool, mark);
+        await layer.ApplyEffect(MarkTool.Blur, new Rect(80, 10, 40, 40), 3, false, default);
+        Assert.Throws<InvalidOperationException>(() => layer.ReplaceMark(mark, layer.Move(mark, new(70, 0))));
+        await layer.ApplyEffect(MarkTool.Mosaic, new Rect(40, 40, 20, 20), 4, false, default);
+        Assert.Throws<InvalidOperationException>(() => layer.ReplaceMark(mark, layer.Move(mark, new(120, 0))));
+        Assert.Throws<InvalidOperationException>(() => layer.ReplaceMark(mark, null));
+        layer.Undo();
+        layer.Undo();
+        layer.ReplaceMark(mark, layer.Move(mark, new(70, 0)));
+        var result = await layer.FlattenAsync(default);
+        var pixel = new byte[4];
+        result.CopyPixels(new Int32Rect(90, 20, 1, 1), pixel, 4, 0);
+        Assert.Equal(new byte[] { 0, 0, 0, 255 }, pixel);
+        result.CopyPixels(new Int32Rect(20, 20, 1, 1), pixel, 4, 0);
+        Assert.Equal(new byte[] { 255, 255, 255, 255 }, pixel);
+    }
+
+    [Fact]
+    public Task EditorChangesChineseTextAsOneEditAndCancelsInvalidInput() => StaThread.Run(() =>
+    {
+        var editor = new EditorWindow(Sheet(), (_, _, _) => Task.FromResult(false));
+        void Press(Key key) => editor.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(editor)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            editor.Show();
+            var layer = editor.Layer;
+            var mark = layer.Create(MarkTool.Text, [new(20, 40)], Brushes.Crimson, 3, "第一版");
+            layer.Add(mark.Tool, mark);
+            var point = new Point(mark.Bounds.Left + 2, mark.Bounds.Top + 2);
+            Press(Key.V);
+            editor.SelectAt(point);
+            Assert.Equal("第一版", editor.EditText.Text);
+            editor.EditText.Text = "修改后的标注";
+            editor.EditWidth.Value = 5;
+            editor.EditColor.SelectedIndex = 2;
+            Click(editor.ApplyEdit);
+            var edited = layer.Hit(new(35, 58))!;
+            Assert.Equal("修改后的标注", edited.Appearance!.Text);
+            Assert.Same(Brushes.DodgerBlue, edited.Appearance.Color);
+            Assert.Equal(5, edited.Appearance.Width);
+            Click(editor.Undo);
+            Assert.Same(mark, layer.Hit(point));
+            Click(editor.Redo);
+            editor.SelectAt(new(35, 58));
+            editor.EditText.Text = " ";
+            Assert.False(editor.ApplyEdit.IsEnabled);
+            Press(Key.Escape);
+            Assert.Same(edited, layer.Hit(new(35, 58)));
+            editor.SelectAt(new(35, 58));
+            Press(Key.Delete);
+            Assert.Null(layer.Hit(new(35, 58)));
+            Click(editor.Undo);
+            Assert.Same(edited, layer.Hit(new(35, 58)));
+        }
+        finally { editor.Close(); }
+    });
+}

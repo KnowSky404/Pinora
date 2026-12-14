@@ -27,7 +27,7 @@
 | 分组、隔离与恢复 | desktop/pin_groups、pin_stacking、image_window | 隐藏过程中关闭、恢复栈序、越界窗口 | 管理多图 | P2 pin state 与 HWND 生命周期分离 | 分组切换、关闭恢复、屏幕外取回 | 三组隔离、隐藏、显示、取回、按堆叠顺序恢复和可选的最后关闭源内容重开。真实栈序待验 |
 | 贴图裁剪、缩略图与放大 | src/ImageWindow、PinColorMagnifier | 剪裁透明边缘、小尺寸 | 二次取样与整理 | P2 复用物理 ROI 规则 | 裁剪新图/缩略图、恢复、颜色一致 | 支持区域裁剪到新贴图、可恢复局部缩略图、放大与六种颜色格式复制 |
 | GIF 动画 | core/image_import/gif、desktop/output、windows_gif/macos_gif | 长动画预算、掉帧与剪贴板互通 | 动态资料参考 | P2 帧时间线与有界解码 | 暂停、调速、复制动画及当前帧 | 已支持有限／无限循环、局部帧还原、暂停、逐帧浏览、九档键盘调速、复制当前帧和原始动图。跨应用粘贴待验 |
-| 编辑工具与历史 | src/AnnotationEditor、annotation。core/annotation、desktop/annotations | Web Canvas 与导出耦合 | 快速表达与打码 | P3 命令栈和领域模型 | 矩形、椭圆、线、箭头、画笔、文本、擦除、撤销/重做 | 已接入独立编辑窗、基础形状、文字、笔迹、整对象擦除及撤销重做 |
+| 编辑工具与历史 | src/AnnotationEditor、annotation。core/annotation、desktop/annotations | Web Canvas 与导出耦合 | 快速表达与打码 | P3 命令栈和领域模型 | 矩形、椭圆、线、箭头、画笔、文本、擦除、撤销/重做 | 已接入独立编辑窗、基础形状、文字、笔迹、对象选择、移动、样式与文字重编辑、未旋转形状端点调整、整对象删除及撤销重做。像素效果仍需删除重绘 |
 | 进阶标注、样式与白板 | src/AnnotationMenu、AnnotationStyleControls，core/annotation_preferences、recent | 默认样式、打码 与多系列编号 | 规模化标注 | P3 模型、渲染和偏好分离 | 虚线、区域刷、编号、旋转、放大、模糊/马赛克、白板和样式回归 | 支持透明底效果、区域刷、独立系列编号、标注旋转、局部放大、虚线点线、白板及遮盖，真实交互待验 |
 | 滚动截图 | desktop/scroll_capture、core/scroll_capture、src/ScrollCaptureWindow | 内容变化、窗口遮挡、重复纹理 | 长页面输出 | P4 独立采集和拼接 | 小区域、向上/下、停止、裁剪和失败反馈 | 单窗分段、双向择一、暂停、上下裁剪、显式固定栏和可选小范围动态容差。真实页面接缝待验 |
 | 本地 OCR | desktop/ocr、platform/native_ocr、core/ocr。Windows WinRT，macOS Vision | 语言组件、最大图像边长、结果归属 | 离线提取 | P4 Windows.Media.Ocr 验证 | 离线识别、缺失语言包和超大图反馈、像素边界、取消后丢弃结果 | 已接入 WinRT、可选系统语言、汉字间隔规范化与词框预览。真实多语种识别和旋转文本定位待验 |

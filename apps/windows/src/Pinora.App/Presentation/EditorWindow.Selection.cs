@@ -1,0 +1,242 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using Mark = Pinora.App.Presentation.AnnotationLayer.Mark;
+
+namespace Pinora.App.Presentation;
+
+public partial class EditorWindow
+{
+    private int handle = -1;
+    private Point dragStart;
+    private double dragScale;
+    private bool fillingSelection;
+    private RadioButton SelectButton => (RadioButton)Tools.Children[(int)MarkTool.Select];
+
+    private void InitializeSelection()
+    {
+        CommandIcon.Apply(DeleteMark, "\uE74D", Ui.DeleteMark);
+        CommandIcon.Apply(CancelEdit, "\uE711", $"{Ui.Cancel} (Esc)");
+        CommandIcon.Apply(ApplyEdit, "\uE73E", $"{Ui.Apply} (Enter)");
+        EditColor.ItemsSource = ColorsList.ItemsSource;
+        EditAngle.ItemsSource = Angle.ItemsSource;
+        EditPattern.ItemsSource = Pattern.ItemsSource;
+        EditColor.SelectionChanged += (_, _) => PreviewStyle();
+        EditPattern.SelectionChanged += (_, _) => PreviewStyle();
+        EditAngle.SelectionChanged += (_, _) => PreviewStyle();
+        EditWidth.ValueChanged += (_, _) => PreviewStyle();
+        EditText.TextChanged += (_, _) => PreviewStyle();
+        DeleteMark.Click += (_, _) => DeleteSelection();
+        CancelEdit.Click += (_, _) => ClearSelection();
+        ApplyEdit.Click += (_, _) => { if (CommitSelection()) ClearSelection(); };
+    }
+
+    internal void SelectAt(Point point)
+    {
+        if (!CommitSelection()) return;
+        var mark = Layer.Hit(point, 3 / surface.Scale);
+        if (mark == null)
+        {
+            ClearSelection();
+            return;
+        }
+        surface.Selected = mark;
+        surface.Cursor = Cursors.SizeAll;
+        SelectionBar.Visibility = Visibility.Visible;
+        var style = mark.Appearance;
+        bool editable = style != null && mark.Tool != MarkTool.Redact;
+        EditText.Visibility = mark.Tool == MarkTool.Text ? Visibility.Visible : Visibility.Collapsed;
+        EditColor.Visibility = EditAngle.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
+        EditWidth.Visibility = editable && mark.Tool != MarkTool.AreaBrush ? Visibility.Visible : Visibility.Collapsed;
+        EditPattern.Visibility = mark.Tool is MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Arrow or MarkTool.Line or MarkTool.Pencil
+            ? Visibility.Visible : Visibility.Collapsed;
+        fillingSelection = true;
+        try
+        {
+            EditText.Text = style?.Text ?? "";
+            EditText.IsUndoEnabled = false;
+            EditText.IsUndoEnabled = true;
+            if (style != null)
+            {
+                EditWidth.Value = style.Width;
+                EditPattern.SelectedItem = style.Pattern;
+                EditAngle.SelectedItem = $"{style.Angle}°";
+                EditColor.SelectedIndex = Array.IndexOf(Palette, style.Color);
+            }
+        }
+        finally { fillingSelection = false; }
+        if (style == null) surface.Cursor = Cursors.Arrow;
+        Status.Text = style == null ? Ui.FixedEffect : Ui.EditMark;
+        surface.InvalidateVisual();
+    }
+
+    private void BeginSelection(Point point, Point windowPoint, int clicks)
+    {
+        if (!CommitSelection()) return;
+        dragStart = windowPoint;
+        dragScale = surface.Scale;
+        if (surface.Selected is { HasHandles: true } shape)
+        {
+            for (int i = 0; i < shape.Points.Length; i++)
+            {
+                if ((shape.Points[i] - point).Length * surface.Scale > 6) continue;
+                if (surface.CaptureMouse()) handle = i;
+                return;
+            }
+        }
+        SelectAt(point);
+        if (surface.Selected?.Appearance == null) return;
+        if (clicks >= 2 && surface.Selected.Tool == MarkTool.Text)
+        {
+            EditText.Focus();
+            EditText.SelectAll();
+            return;
+        }
+        surface.CaptureMouse();
+    }
+
+    private void PreviewMove(Point windowPoint)
+    {
+        if (surface.Selected is not { } mark) return;
+        var delta = windowPoint - dragStart;
+        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance)
+            delta = default;
+        if (handle >= 0)
+        {
+            Point point = mark.Points[handle] + delta / dragScale;
+            surface.Draft = Layer.Resize(mark, handle, point);
+        }
+        else surface.Offset = Layer.Constrain(mark, delta / dragScale);
+        surface.InvalidateVisual();
+    }
+
+    private void PreviewStyle()
+    {
+        if (fillingSelection || surface.Selected is not { Appearance: { } style } mark || EditColor.SelectedIndex < 0)
+            return;
+        try
+        {
+            var next = Layer.Restyle(mark, style with
+            {
+                Text = EditText.Text,
+                Color = Palette[EditColor.SelectedIndex],
+                Width = EditWidth.Value,
+                Pattern = (LinePattern)EditPattern.SelectedItem,
+                Angle = int.Parse(((string)EditAngle.SelectedItem)[..^1])
+            });
+            surface.Draft = ReferenceEquals(next, mark) ? null : next;
+            ApplyEdit.IsEnabled = true;
+            Status.Text = Ui.EditMark;
+        }
+        catch (InvalidOperationException error)
+        {
+            surface.Draft = null;
+            ApplyEdit.IsEnabled = false;
+            Status.Text = error.Message;
+        }
+        surface.InvalidateVisual();
+    }
+
+    private bool CommitSelection()
+    {
+        if (surface.Selected == null) return true;
+        if (!ApplyEdit.IsEnabled) return false;
+        return surface.Draft == null || ReplaceSelection(surface.Draft);
+    }
+
+    private bool ReplaceSelection(Mark? updated)
+    {
+        if (surface.Selected is not { } current) return false;
+        try
+        {
+            Layer.ReplaceMark(current, updated);
+            surface.Selected = updated;
+            surface.Draft = null;
+            surface.Offset = default;
+            RefreshHistory();
+            return true;
+        }
+        catch (InvalidOperationException error)
+        {
+            Status.Text = error.Message;
+            surface.Offset = default;
+            surface.InvalidateVisual();
+            return false;
+        }
+    }
+
+    internal void MoveSelection(Vector delta)
+    {
+        if (delta == default || !CommitSelection() || surface.Selected is not { Appearance: not null } mark) return;
+        ReplaceSelection(Layer.Move(mark, delta));
+    }
+
+    private void DeleteSelection()
+    {
+        if (ReplaceSelection(null)) ClearSelection();
+    }
+
+    private void ClearSelection()
+    {
+        if (surface.IsMouseCaptured) surface.ReleaseMouseCapture();
+        surface.Selected = surface.Draft = null;
+        surface.Offset = default;
+        SelectionBar.Visibility = Visibility.Collapsed;
+        ApplyEdit.IsEnabled = true;
+        EditText.Clear();
+        if (Tool == MarkTool.Select)
+        {
+            surface.Cursor = Cursors.Arrow;
+            Status.Text = "";
+            surface.Focus();
+        }
+        surface.InvalidateVisual();
+    }
+
+    private void History(bool forward)
+    {
+        bool discard = surface.Draft != null || !ApplyEdit.IsEnabled;
+        ClearSelection();
+        if (discard) return;
+        if (forward) Layer.Redo();
+        else Layer.Undo();
+    }
+
+    private bool HandleSelectionKey(KeyEventArgs e)
+    {
+        if (surface.IsMouseCaptured || !Workspace.IsEnabled) return false;
+        var modifiers = Keyboard.Modifiers;
+        if (surface.Selected != null && e.Key == Key.Enter && modifiers == ModifierKeys.None &&
+            (Keyboard.FocusedElement == EditText || Keyboard.FocusedElement == surface))
+        {
+            if (CommitSelection()) ClearSelection();
+            return true;
+        }
+        if (Keyboard.FocusedElement is TextBox) return false;
+        if (e.Key == Key.V && modifiers == ModifierKeys.None)
+        {
+            SelectButton.IsChecked = true;
+            surface.Focus();
+            return true;
+        }
+        if (surface.Selected == null) return false;
+        if (e.Key is Key.Delete or Key.Back && modifiers == ModifierKeys.None)
+        {
+            DeleteSelection();
+            return true;
+        }
+        if (Keyboard.FocusedElement != surface || modifiers is not (ModifierKeys.None or ModifierKeys.Shift)) return false;
+        int step = modifiers == ModifierKeys.Shift ? 10 : 1;
+        switch (e.Key)
+        {
+            case Key.Left: MoveSelection(new(-step, 0)); break;
+            case Key.Right: MoveSelection(new(step, 0)); break;
+            case Key.Up: MoveSelection(new(0, -step)); break;
+            case Key.Down: MoveSelection(new(0, step)); break;
+            default: return false;
+        }
+        return true;
+    }
+}

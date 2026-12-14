@@ -39,7 +39,7 @@ public class AdvancedEditorTests
         var source = new Whiteboard(64, 48, true).Create();
         var layer = new AnnotationLayer(source) { Series = "A" };
         var mark = layer.Create(MarkTool.Number, [new Point(20, 20)], Brushes.Red, 3, "", angle: 90);
-        Assert.IsType<RotateTransform>(mark.Transform);
+        Assert.IsType<RotateTransform>(mark.Drawing.Transform);
         layer.Add(MarkTool.Number, mark);
         Assert.Equal(2, layer.NextNumber);
         layer.Series = "B";

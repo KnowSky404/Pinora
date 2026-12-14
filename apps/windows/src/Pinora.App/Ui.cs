@@ -405,6 +405,12 @@ public static class Ui
     public static string Mosaic => Chinese ? "马赛克" : "Mosaic";
     public static string Blur => Chinese ? "模糊" : "Blur";
     public static string Magnify => Chinese ? "放大" : "Magnify";
+    public static string Select => Chinese ? "选择标注 (V)" : "Select annotation (V)";
+    public static string PickMark => Chinese ? "单击选择，拖动移动，双击文字修改内容。" : "Click to select, drag to move, or double-click text to edit.";
+    public static string EditMark => Chinese ? "方向键微调，Enter 应用，Esc 取消选择，Delete 删除。" : "Arrow keys to move, Enter to apply, Esc to deselect, Delete to remove.";
+    public static string FixedEffect => Chinese ? "像素效果只能删除后重新绘制。" : "Delete and redraw this pixel effect to change it.";
+    public static string EmptyAnnotation => Chinese ? "请输入文字，或使用删除按钮移除标注。" : "Enter text or use Delete to remove this annotation.";
+    public static string DeleteMark => Chinese ? "删除标注 (Delete)" : "Delete annotation (Delete)";
     public static string AreaBrush => Chinese ? "区域填充" : "AreaBrush";
     public static string Solid => Chinese ? "实线" : "Solid";
     public static string Dashed => Chinese ? "虚线" : "Dashed";
@@ -449,6 +455,7 @@ public static class Ui
         "Blur" => Blur,
         "Magnify" => Magnify,
         "AreaBrush" => AreaBrush,
+        "Select" => Select,
         "Solid" => Solid,
         "Dashed" => Dashed,
         "Dotted" => Dotted,

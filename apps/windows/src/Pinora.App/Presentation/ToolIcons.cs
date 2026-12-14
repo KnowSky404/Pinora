@@ -10,6 +10,7 @@ internal static class ToolIcons
     {
         var geometry = Geometry.Parse(tool switch
         {
+            MarkTool.Select => "M3,2 L17,10 L11,11 L15,17 L12,19 L8,12 L4,17 Z",
             MarkTool.Arrow => "M3,17 L17,3 M7,3 H17 V13",
             MarkTool.Rectangle => "M2,4 H18 V16 H2 Z",
             MarkTool.Ellipse => "M2,10 A8,6 0 1 1 18,10 A8,6 0 1 1 2,10",
