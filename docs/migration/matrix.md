@@ -27,15 +27,15 @@
 | 分组、隔离与恢复 | desktop/pin_groups、pin_stacking、image_window | 隐藏过程中关闭、恢复栈序、越界窗口 | 管理多图 | P2 pin state 与 HWND 生命周期分离 | 分组切换、关闭恢复、屏幕外取回 | 三组隔离、隐藏、显示、取回、按堆叠顺序恢复和可选的最近 1–10 张贴图源内容依次重开。真实栈序待验 |
 | 贴图裁剪、缩略图与放大 | src/ImageWindow、PinColorMagnifier | 剪裁透明边缘、小尺寸 | 二次取样与整理 | P2 复用物理 ROI 规则 | 裁剪新图/缩略图、恢复、颜色一致 | 支持区域裁剪到新贴图、可恢复局部缩略图（32–1024 DIP）、放大与六种颜色格式复制 |
 | GIF 动画 | core/image_import/gif、desktop/output、windows_gif/macos_gif | 长动画预算、掉帧与剪贴板互通 | 动态资料参考 | P2 帧时间线与有界解码 | 暂停、调速、复制动画及当前帧 | 已支持有限／无限循环、局部帧还原、暂停、逐帧浏览、九档键盘调速、复制当前帧和原始动图。跨应用粘贴待验 |
-| 编辑工具与历史 | src/AnnotationEditor、annotation。core/annotation、desktop/annotations | Web Canvas 与导出耦合 | 快速表达与打码 | P3 命令栈和领域模型 | 矩形、椭圆、线、箭头、画笔、文本、擦除、撤销/重做 | 已接入独立编辑窗、基础形状、文字、笔迹、对象选择、移动、样式与文字重编辑、未旋转形状端点调整、整对象删除及撤销重做。像素效果仍需删除重绘 |
+| 编辑工具与历史 | src/AnnotationEditor、annotation。core/annotation、desktop/annotations | Web Canvas 与导出耦合 | 快速表达与打码 | P3 命令栈和领域模型 | 矩形、椭圆、线、箭头、画笔、文本、擦除、撤销/重做 | 已接入独立编辑窗、基础形状、文字、笔迹、对象选择、移动、样式与文字重编辑、旋转后端点调整、标注副本与编号续排、整对象删除及撤销重做。像素效果仍需删除重绘 |
 | 进阶标注、样式与白板 | src/AnnotationMenu、AnnotationStyleControls，core/annotation_preferences、recent | 默认样式、打码 与多系列编号 | 规模化标注 | P3 模型、渲染和偏好分离 | 虚线、区域刷、编号、旋转、放大、模糊/马赛克、白板和样式回归 | 支持透明底效果、区域刷、独立系列编号、标注旋转、局部放大、虚线点线、白板及遮盖，真实交互待验 |
-| 滚动截图 | desktop/scroll_capture、core/scroll_capture、src/ScrollCaptureWindow | 内容变化、窗口遮挡、重复纹理 | 长页面输出 | P4 独立采集和拼接 | 小区域、向上/下、停止、裁剪和失败反馈 | 单窗分段、手动或自动单向滚动、选区外实时缩略图、单步撤销、暂停、上下裁剪、显式固定栏和可选小范围动态容差。真实页面接缝待验 |
+| 滚动截图 | desktop/scroll_capture、core/scroll_capture、src/ScrollCaptureWindow | 内容变化、窗口遮挡、重复纹理 | 长页面输出 | P4 独立采集和拼接 | 小区域、向上/下、停止、裁剪和失败反馈 | 单窗分段、手动或自动单向滚动、选区外实时缩略图、最多八步撤销、三档自动滚动速度、暂停、上下裁剪、显式固定栏和可选小范围动态容差。真实页面接缝待验 |
 | 本地 OCR | desktop/ocr、platform/native_ocr、core/ocr。Windows WinRT，macOS Vision | 语言组件、最大图像边长、结果归属 | 离线提取 | P4 Windows.Media.Ocr 验证 | 离线识别、缺失语言包和超大图反馈、像素边界、取消后丢弃结果 | 已接入 WinRT、可选系统语言、汉字间隔规范化、词框点选和框选、合并段落与按位置分列。真实多语种识别和旋转文本定位待验 |
 | 远程 OCR | desktop/remote_ocr/{client,store}、src/RemoteOcrSettings | 图片传输、并发、密钥更换 | 可选精度 | P4 显式发送和 Credential Manager | 未选择远端时无请求。取消与过时结果隔离。凭据独立并可撤销，日志无敏感字段 | 支持显式图像预览、逐次确认、凭据隔离与撤销、取消和超时。仅模拟传输，真实服务待验 |
 | 二维码/条形码 | core/barcode、desktop/ocr、src/OcrWindow | 编码、旋转和资源预算 | 直接读取凭证/链接 | P4 兼容解码器评估 | 多码、空结果、限制和文字复制 | 已接入离线十种格式白名单、重扫和文本复制，QR 与 EAN-13 有旧样本回归，其他码制待验 |
 | 翻译 | desktop/translation、apple-translation.swift、src/TranslationSettings | macOS 系统能力和本机模型条件不同 | 阅读截图文字 | P4 Windows 本地优先，远端需明确授权 | 服务切换、取消及上传边界 | 支持本机和独立确认的远程模型、九种目标语言、手工输入、选区预填、原文与译文选段复制和字节计数。真实服务待验 |
 | 图床与回执 | desktop/image_host、src/ImageHostSettings、UploadResultWindow | 凭据、保密链接、请求恢复 | 手工分享 | P4 独立上传用例 | 显式上传、超时恢复和日志脱敏 | 支持 MicroBin 显式上传、三种认证、限定回执路径、附件签名复查、URL 与 Markdown 复制。仅模拟传输，真实服务待验 |
-| 近期图片与存储 | desktop/recent、core/recent、src/RecentImages | 索引恢复、清理、迁移与云同步目录 | 误关闭可恢复 | P4 带配额、原子索引与数据政策 | 中断恢复、缩容、回收和手动导出 | 支持缩略图与实际像素预览、日期和尺寸及操作搜索、方向筛选、排序、批量贴图和移除、会话限额、明确保存／恢复的 DPAPI 快照、独立删除及只读旧索引导入。真实旧库与跨账户隔离待验 |
+| 近期图片与存储 | desktop/recent、core/recent、src/RecentImages | 索引恢复、清理、迁移与云同步目录 | 误关闭可恢复 | P4 带配额、原子索引与数据政策 | 中断恢复、缩容、回收和手动导出 | 支持缩略图与实际像素预览、会话名称与星标、名称和日期及尺寸和操作搜索、方向筛选、排序、批量贴图和移除、会话限额、明确保存／恢复的 DPAPI 快照、独立删除及只读旧索引导入。真实旧库与跨账户隔离待验 |
 | 图像转换与样式 | core/output、image_transform、src/output。PNG/JPEG/WebP、阴影、圆角、边框、背景 | JPEG 透明度、备份与存储 | 可交付图像 | P4 WIC 与纯像素规则 | 编码质量、透明度、样式和限额 | 支持 PNG、JPEG、无损 WebP，以及新截图和编辑器共享的边框、圆角、背景与阴影默认值。WebP 以固定码输出，压缩率未优化 |
 | 设置、日志、开机启动 | desktop/settings、diagnostics、login_startup、core/config、src/App | 并发、历史 ID 和启动项所有权 | 定制与排障 | P0 指标事件。P1–4 版本化本地设置 | 退出回收，后续测试原子保存与失败恢复 | v1 分类设置、截图操作栏左右对齐、贴图边框和默认行为、浅色与深色及跟随系统、标注默认样式与可选的分工具记忆、快捷键互换与冲突提示、智能选窗与放大镜和双击偏好、只读兼容导入、指标事件、按安装归属管理当前用户登录启动，真实登录和系统策略待验 |
 | 安装、更新、卸载 | src-tauri/windows、scripts/distribution.py | WebView2、旧数据与双版本碰撞 | 无运行时安装前置 | P0 自包含 Setup／ZIP 与轻量 Setup，P5 正式升级 | Windows 11 x64 干净机启动、共享运行时门禁、卸载和旧版并存 | 双安装器与便携包通过候选 CI 烟测。真机并存、卸载和升级待验，正式升级未发布 |
