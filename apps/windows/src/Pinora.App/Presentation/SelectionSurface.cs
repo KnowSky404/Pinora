@@ -8,15 +8,25 @@ namespace Pinora.App.Presentation;
 internal sealed class SelectionSurface : FrameworkElement
 {
     private static readonly Brush Shade = CreateShade();
-    private static readonly Pen Outline = CreateOutline();
+    internal Pen Outline { get; }
+    private readonly Pen grip;
+    private readonly Brush labelInk;
     private BitmapSource image;
     private readonly PixelRect display;
     private PixelRect selection;
     private bool preview;
     private static readonly Typeface Face = new("Segoe UI");
 
-    public SelectionSurface(BitmapSource image, PixelRect display)
+    public SelectionSurface(BitmapSource image, PixelRect display, CapturePreferences? preferences = null)
     {
+        preferences ??= new();
+        var color = (Color)ColorConverter.ConvertFromString(preferences.SelectionBorderColor);
+        var brush = new SolidColorBrush(color);
+        Outline = new Pen(brush, preferences.SelectionBorderWidth);
+        Outline.Freeze();
+        grip = new Pen(brush, 2);
+        grip.Freeze();
+        labelInk = color.ScR * .2126 + color.ScG * .7152 + color.ScB * .0722 > .179 ? Brushes.Black : Brushes.White;
         this.image = image;
         this.display = display;
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
@@ -62,13 +72,13 @@ internal sealed class SelectionSurface : FrameworkElement
                     continue;
                 Point center = new((pixel.X - display.X + .5) / dpi.DpiScaleX,
                     (pixel.Y - display.Y + .5) / dpi.DpiScaleY);
-                drawing.DrawEllipse(Brushes.White, Outline, center, 3, 3);
+                drawing.DrawEllipse(Brushes.White, grip, center, 3, 3);
             }
         }
 
         var label = new FormattedText($"{selection.Width} × {selection.Height} px",
             System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            Face, 12, Brushes.White, dpi.PixelsPerDip);
+            Face, 12, labelInk, dpi.PixelsPerDip);
         double width = label.Width + 16, height = label.Height + 8;
         double x = System.Math.Clamp(opening.Left, 0, System.Math.Max(0, full.Width - width));
         double y = opening.Top >= height + 7 ? opening.Top - height - 7 :
@@ -82,12 +92,5 @@ internal sealed class SelectionSurface : FrameworkElement
         var shade = new SolidColorBrush(Color.FromArgb(120, 0, 0, 0));
         shade.Freeze();
         return shade;
-    }
-
-    private static Pen CreateOutline()
-    {
-        var pen = new Pen(new SolidColorBrush(Color.FromRgb(40, 100, 71)), 2);
-        pen.Freeze();
-        return pen;
     }
 }

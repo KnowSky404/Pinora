@@ -95,7 +95,12 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 await Task.Delay(TimeSpan.FromSeconds(Preferences.DelaySeconds), cancellation.Token);
             var result = await Select(Stopwatch.GetTimestamp(), cancellation.Token, graphics);
             if (result != null && !cancellation.IsCancellationRequested)
-                await Output(result.Value.Selection, result.Value.Bitmap, cancellation.Token);
+            {
+                var (selection, bitmap) = result.Value;
+                var image = await StyleCapture(selection.Action, bitmap, Preferences.Export, cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
+                await Output(selection, image, cancellation.Token);
+            }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -233,6 +238,16 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         {
             dialogs.Pop();
         }
+    }
+
+    // Only fresh captures pass through here. Editor output and history are already rendered.
+    internal static Task<BitmapSource> StyleCapture(CaptureAction action, BitmapSource bitmap,
+        ExportPreset preset, CancellationToken token)
+    {
+        if (action is not (CaptureAction.Copy or CaptureAction.QuickSave or CaptureAction.Save or CaptureAction.Pin)
+            || preset.ToStyle() is not { } style)
+            return Task.FromResult(bitmap);
+        return Task.Run(() => EditorWindow.Decorate(bitmap, style, token), token);
     }
 
     internal async Task<bool> Output(Selection selection, BitmapSource bitmap, CancellationToken token)

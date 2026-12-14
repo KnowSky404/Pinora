@@ -42,7 +42,9 @@
                     </ListBox.ItemContainerStyle>
                     <ListBoxItem x:Name="KeysPage" Content="{x:Static ui:Ui.Shortcuts}"/>
                     <ListBoxItem x:Name="CapturePage" Content="{x:Static ui:Ui.Capture}"/>
+                    <ListBoxItem x:Name="LoupePage" Content="{x:Static ui:Ui.Loupe}"/>
                     <ListBoxItem x:Name="OutputPage" Content="{x:Static ui:Ui.Output}"/>
+                    <ListBoxItem x:Name="ExportPage" Content="{x:Static ui:Ui.ExportDefaults}"/>
                     <ListBoxItem x:Name="PinsPage" Content="{x:Static ui:Ui.PinDefaults}"/>
                     <ListBoxItem x:Name="StylesPage" Content="{x:Static ui:Ui.StyleDefaults}"/>
                     <ListBoxItem x:Name="ThemePage" Content="{x:Static ui:Ui.AppearancePageTitle}"/>
@@ -121,13 +123,50 @@
                                 <Button Content="10 s" Tag="10" Click="SetDelay"/>
                             </WrapPanel>
                             <CheckBox x:Name="Smart" Content="{x:Static ui:Ui.SmartWindowSelection}" Margin="0,18,0,0"/>
-                            <CheckBox x:Name="Loupe" Content="{x:Static ui:Ui.StartWithLoupe}" Margin="0,12,0,0"/>
+                            <Label Target="{Binding ElementName=SelectionWidthBox}" Content="{x:Static ui:Ui.SelectionWidth}"/>
+                            <TextBox x:Name="SelectionWidthBox" MaxLength="2" Padding="6" Width="132" HorizontalAlignment="Left"/>
+                            <Label Target="{Binding ElementName=SelectionColorBox}" Content="{x:Static ui:Ui.SelectionColor}"/>
+                            <TextBox x:Name="SelectionColorBox" MaxLength="7" Padding="6" Width="132" HorizontalAlignment="Left"/>
                             <Label Target="{Binding ElementName=AlignmentChoice}" Content="{x:Static ui:Ui.ToolbarPlacement}"/>
                             <ComboBox x:Name="AlignmentChoice" Padding="6"/>
                             <CheckBox x:Name="DoubleCopy" Content="{x:Static ui:Ui.DoubleClickCopy}" Margin="0,12,0,0"/>
                             <TextBlock Text="{x:Static ui:Ui.CaptureHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
                             <Button x:Name="CaptureDefaults" Content="{x:Static ui:Ui.ResetCapture}" Click="ResetCapture"
                                     HorizontalAlignment="Left" Margin="0,18,0,0"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ElementName=LoupePage, Path=IsSelected}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <Label Target="{Binding ElementName=LoupeMode}" Content="{x:Static ui:Ui.LoupeMode}"/>
+                            <ComboBox x:Name="LoupeMode" Padding="6"/>
+                            <Label Target="{Binding ElementName=GridSize}" Content="{x:Static ui:Ui.LoupeGrid}"/>
+                            <ComboBox x:Name="GridSize" Padding="6"/>
+                            <Label Target="{Binding ElementName=CenterMarker}" Content="{x:Static ui:Ui.LoupeMarker}"/>
+                            <ComboBox x:Name="CenterMarker" Padding="6"/>
+                            <Label Target="{Binding ElementName=LoupeScale}" Content="{x:Static ui:Ui.LoupeSize}"/>
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Width="40" TextAlignment="Right" Text="{Binding ElementName=LoupeScale, Path=Value}"/>
+                                <Slider x:Name="LoupeScale" Minimum="4" Maximum="18" IsSnapToTickEnabled="True" TickFrequency="1"/>
+                            </DockPanel>
+                            <WrapPanel>
+                                <Button Content="{x:Static ui:Ui.CompactZoom}" Tag="7" Click="SetScale"/>
+                                <Button Content="{x:Static ui:Ui.StandardZoom}" Tag="9" Click="SetScale"/>
+                                <Button Content="{x:Static ui:Ui.LargeZoom}" Tag="13" Click="SetScale"/>
+                            </WrapPanel>
+                            <CheckBox x:Name="Guides" Content="{x:Static ui:Ui.LoupeGuides}" Margin="0,12,0,0"/>
+                            <CheckBox x:Name="Coordinates" Content="{x:Static ui:Ui.LoupeCoords}" Margin="0,12,0,0"/>
+                            <Label Target="{Binding ElementName=TipMode}" Content="{x:Static ui:Ui.LoupeTips}"/>
+                            <ComboBox x:Name="TipMode" Padding="6"/>
+                            <TextBlock Text="{x:Static ui:Ui.LoupeHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
+                            <Button x:Name="LoupeDefaults" Content="{x:Static ui:Ui.ResetPage}" Click="ResetLoupe" HorizontalAlignment="Left" Margin="0,16,0,0"/>
                         </StackPanel>
                         <StackPanel>
                             <StackPanel.Style>
@@ -154,6 +193,34 @@
                                 <TextBox x:Name="DirectoryField" MaxLength="4096" Padding="6"/>
                             </DockPanel>
                             <TextBlock Text="{x:Static ui:Ui.LocalAbsolutePathOrEnvironmentTemplate}" Margin="0,5,0,0" FontSize="13" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ElementName=ExportPage, Path=IsSelected}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <TextBlock Text="{x:Static ui:Ui.ExportHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
+                            <Label Target="{Binding ElementName=Corner}" Content="{x:Static ui:Ui.ExportRadius}"/>
+                            <TextBox x:Name="Corner" MaxLength="5" Padding="6" Width="132" HorizontalAlignment="Left"/>
+                            <Label Target="{Binding ElementName=EdgeSize}" Content="{x:Static ui:Ui.ExportEdge}"/>
+                            <TextBox x:Name="EdgeSize" MaxLength="4" Padding="6" Width="132" HorizontalAlignment="Left"/>
+                            <Label Target="{Binding ElementName=EdgeTint}" Content="{x:Static ui:Ui.BorderColor}"/>
+                            <TextBox x:Name="EdgeTint" MaxLength="7" Padding="6" Width="132" HorizontalAlignment="Left"/>
+                            <Label Target="{Binding ElementName=ShadeSize}" Content="{x:Static ui:Ui.ExportShade}"/>
+                            <TextBox x:Name="ShadeSize" MaxLength="4" Padding="6" Width="132" HorizontalAlignment="Left"/>
+                            <Label Target="{Binding ElementName=ShadeTint}" Content="{x:Static ui:Ui.ShadowColor}"/>
+                            <TextBox x:Name="ShadeTint" MaxLength="7" Padding="6" Width="132" HorizontalAlignment="Left"/>
+                            <Label Target="{Binding ElementName=ShadeOpacity}" Content="{x:Static ui:Ui.ExportStrength}"/>
+                            <TextBox x:Name="ShadeOpacity" MaxLength="3" Padding="6" Width="132" HorizontalAlignment="Left"/>
+                            <Label Target="{Binding ElementName=Backdrop}" Content="{x:Static ui:Ui.Background}"/>
+                            <TextBox x:Name="Backdrop" MaxLength="7" Padding="6" Width="132" HorizontalAlignment="Left"/>
+                            <Button x:Name="ExportDefaults" Content="{x:Static ui:Ui.ResetPage}" Click="ResetExport" HorizontalAlignment="Left" Margin="0,16,0,0"/>
                         </StackPanel>
                         <StackPanel>
                             <StackPanel.Style>

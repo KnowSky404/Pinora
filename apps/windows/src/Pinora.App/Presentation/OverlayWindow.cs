@@ -41,15 +41,19 @@ internal sealed class OverlayWindow : Window
         loupe.Value.StyleKey(key);
     }
 
-    private readonly Lazy<PixelLoupe> loupe = new();
+    private readonly Lazy<PixelLoupe> loupe;
     private readonly Canvas probes = new() { IsHitTestVisible = false };
     public event Action<Key>? ToolRequested;
     public event Action<Key, ModifierKeys>? AdjustRequested;
     public event Func<PixelRect, bool>? Resized;
     public bool EditingSize => fields.Visibility == Visibility.Visible;
 
-    public OverlayWindow(PixelRect display, BitmapSource image, SelectionMemory? memory = null)
+    public OverlayWindow(PixelRect display, BitmapSource image, SelectionMemory? memory = null,
+        CapturePreferences? preferences = null)
     {
+        preferences ??= new();
+        loupe = new(() => new PixelLoupe(preferences.Loupe));
+        AlignLeft = preferences.ToolbarAlignment == "left";
         Display = display;
         fields = new RegionFields(memory ?? new(), display);
         Title = Ui.PinoraCapture;
@@ -64,7 +68,7 @@ internal sealed class OverlayWindow : Window
         UseLayoutRounding = true;
         SetValue(AutomationProperties.NameProperty, Title);
 
-        surface = new SelectionSurface(image, display);
+        surface = new SelectionSurface(image, display, preferences);
         surface.MouseLeftButtonDown += (_, e) =>
         {
             e.Handled = true;
@@ -126,7 +130,7 @@ internal sealed class OverlayWindow : Window
         var sample = new Button();
         sample.Click += (_, _) => ToolRequested?.Invoke(Key.M);
         CommandIcon.Apply(sample, "\uE721", Ui.MagnifyMCopyColorFChange);
-        buttons.Children.Add(sample);
+        if (!preferences.Loupe.Disabled) buttons.Children.Add(sample);
         toolbar = new Border
         {
             Background = new SolidColorBrush(Color.FromRgb(252, 253, 252)),
@@ -215,7 +219,7 @@ internal sealed class OverlayWindow : Window
             fields.FocusFirst();
     }
 
-    internal bool AlignLeft { get; init; }
+    private bool AlignLeft { get; }
 
     internal static double ToolbarLeft(Rect visible, double width, double available, bool alignLeft) =>
         Math.Clamp(alignLeft ? visible.Left : visible.Right - width, 0, Math.Max(0, available - width));
