@@ -34,6 +34,7 @@ public static class LocalOcr
         var text = new StringBuilder();
         List<TextFragment> words = [];
         int bytes = 0;
+        int lineIndex = 0;
         foreach (var line in result.Lines)
         {
             token.ThrowIfCancellationRequested();
@@ -51,8 +52,9 @@ public static class LocalOcr
                     continue;
                 if (words.Count >= Recognition.MaxWords)
                     throw new InvalidDataException("Too many OCR words.");
-                words.Add(new(word.Text, box));
+                words.Add(new(word.Text, box, lineIndex));
             }
+            lineIndex++;
         }
         return new(text.ToString().Trim(), engine.RecognizerLanguage.LanguageTag, words);
     }
