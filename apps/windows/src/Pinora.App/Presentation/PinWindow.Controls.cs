@@ -52,9 +52,9 @@ internal sealed partial class PinWindow
         try
         {
             PinDesktop.PassClicks(Handle, true);
-            Title = "Pinora · Restore clicks from tray";
+            Title = Ui.PinoraRestoreClicksFromTray;
         }
-        catch (Win32Exception) { Title = "Pinora · Click through unavailable"; }
+        catch (Win32Exception) { Title = Ui.PinoraClickThroughUnavailable; }
     }
 
     public void RestoreClicks()
@@ -78,7 +78,7 @@ internal sealed partial class PinWindow
             return;
         if (dialog.Thumbnail && playback != null)
         {
-            Title = "Pinora · Crop a frame to a new pin first";
+            Title = Ui.PinoraCropAFrameToA;
             return;
         }
         Run(async token =>

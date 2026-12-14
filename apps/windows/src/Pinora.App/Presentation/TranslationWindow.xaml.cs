@@ -43,7 +43,7 @@ internal partial class TranslationWindow : Window
     {
         Result.Clear();
         Copy.IsEnabled = false;
-        Status.Text = "Review the text and local destination before sending.";
+        Status.Text = Ui.ReviewTheTextAndLocalDestination;
     }
 
     private void RemoteClick(object sender, RoutedEventArgs e) =>
@@ -56,7 +56,7 @@ internal partial class TranslationWindow : Window
         if (!int.TryParse(Port.Text, out int port) || port is < 1 or > 65535 ||
             TargetLanguage.SelectedItem is not string target || string.IsNullOrWhiteSpace(Model.Text))
         {
-            Status.Text = "Enter a model and port from 1 to 65535.";
+            Status.Text = Ui.EnterAModelAndPortFrom;
             return;
         }
 
@@ -65,7 +65,7 @@ internal partial class TranslationWindow : Window
         InvalidateTranslation();
         Options.IsEnabled = Remote.IsEnabled = Send.IsEnabled = false;
         Input.IsReadOnly = Cancel.IsEnabled = true;
-        Status.Text = $"Sending text to 127.0.0.1:{port}…";
+        Status.Text = (Ui.Chinese ? $"正在发送文字至 127.0.0.1:{port}…" : $"Sending text to 127.0.0.1:{port}…");
         try
         {
             string translated = await ModelClient.Translate(port, Model.Text.Trim(), Input.Text, target, source.Token);
@@ -75,22 +75,22 @@ internal partial class TranslationWindow : Window
             settings.Target = TargetLanguage.SelectedIndex;
             Result.Text = translated;
             Copy.IsEnabled = true;
-            Status.Text = "Translation complete.";
+            Status.Text = Ui.TranslationComplete;
         }
         catch (OperationCanceledException)
         {
             if (!closed)
-                Status.Text = source.IsCancellationRequested ? "Request cancelled." : "Translation timed out.";
+                Status.Text = source.IsCancellationRequested ? Ui.RequestCancelled : Ui.TranslationTimedOut;
         }
         catch (ArgumentException)
         {
             if (!closed)
-                Status.Text = "Check the model (192 bytes) and source text (1–32768 bytes).";
+                Status.Text = Ui.CheckTheModelBytesAndSource;
         }
         catch (Exception)
         {
             if (!closed)
-                Status.Text = "Translation failed. Check the local model service and response.";
+                Status.Text = Ui.TranslationFailedCheckTheLocalModel;
         }
         finally
         {
@@ -110,11 +110,11 @@ internal partial class TranslationWindow : Window
         try
         {
             Clipboard.SetText(Result.Text);
-            Status.Text = "Copied.";
+            Status.Text = Ui.Copied;
         }
         catch (ExternalException)
         {
-            Status.Text = "Clipboard unavailable. Try again.";
+            Status.Text = Ui.ClipboardUnavailableTryAgain;
         }
     }
 }

@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Pinora.App.Presentation;
@@ -20,6 +22,65 @@ public class EditingTests(ITestOutputHelper log)
         Array.Fill(bytes, (byte)255);
         return FrameBitmap.Create(new CapturedFrame(new(-16, 4, 64, 48), bytes));
     }
+
+    [Fact]
+    public Task GifSteppingPausesWrapsAndUsesTheLegacyRateRange() => StaThread.Run(() =>
+    {
+        var first = WhiteImage();
+        var second = WhiteImage();
+        var image = new Image { Source = first };
+        var step = new GifStep(new(0, 0, 64, 48), 100, 0, false);
+        var plan = new GifPlan(64, 48, 0, [step, step], 0, 0, false);
+        var player = new PinPlayback(new Animation([first, second], plan, []), image);
+        player.Step(-1);
+        Assert.True(player.Paused);
+        Assert.Same(second, image.Source);
+        player.Step(1);
+        Assert.Same(first, image.Source);
+        player.Toggle();
+        Assert.False(player.Paused);
+        player.ChangeRate(1);
+        Assert.Equal(1.25, player.Rate);
+        for (int i = 0; i < 12; i++) player.ChangeRate(1);
+        Assert.Equal(4, player.Rate);
+        for (int i = 0; i < 12; i++) player.ChangeRate(-1);
+        Assert.Equal(.25, player.Rate);
+    });
+
+    [Fact]
+    public Task IconCommandsKeepNamesAndOptionsCanBeReopened() => StaThread.Run(() =>
+    {
+        var editor = new EditorWindow(WhiteImage(), (_, _, _) => Task.FromResult(false));
+        var pin = new PinWindow(WhiteImage(), new PinWindows(), null, 64 * 48);
+        try
+        {
+            foreach (var button in editor.Commands.Children.Cast<Button>().Concat(
+                         new[] { editor.Undo, editor.Redo, editor.OptionsButton, editor.ExportButton }))
+            {
+                Assert.Single(Assert.IsType<TextBlock>(button.Content).Text);
+                Assert.False(string.IsNullOrEmpty(AutomationProperties.GetName(button)));
+                Assert.Equal(button.ToolTip, AutomationProperties.GetName(button));
+            }
+            foreach (MenuItem item in pin.ContextMenu!.Items)
+            {
+                if (item.Header is TextBlock symbol)
+                    Assert.Single(symbol.Text);
+                else
+                    Assert.IsType<System.Windows.Shapes.Path>(item.Header);
+                Assert.Equal(item.ToolTip, AutomationProperties.GetName(item));
+            }
+            Assert.Equal(Visibility.Collapsed, editor.Options.Visibility);
+            editor.OptionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(Visibility.Visible, editor.Options.Visibility);
+            editor.ExportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(Visibility.Visible, editor.ExportOptions.Visibility);
+        }
+        finally
+        {
+            pin.Close();
+            editor.Close();
+        }
+    });
 
     [Fact]
     public async Task RedactionAndHistoryUseOriginalPixelsAndExportAnOpaqueImage()
@@ -132,7 +193,17 @@ public class EditingTests(ITestOutputHelper log)
         {
             editor.Show();
             preferences.Show();
-            foreach (MarkTool tool in Enum.GetValues<MarkTool>().Except([MarkTool.Eraser, MarkTool.Blur, MarkTool.Mosaic, MarkTool.Magnify]))
+            var buttons = editor.Tools.Children.Cast<System.Windows.Controls.RadioButton>().ToArray();
+            Assert.Equal(Enum.GetValues<MarkTool>().Length, buttons.Length);
+            foreach (var tool in Enum.GetValues<MarkTool>())
+            {
+                var button = buttons[(int)tool];
+                Assert.Equal(Pinora.App.Ui.Choice(tool.ToString()), button.ToolTip);
+                button.IsChecked = true;
+                Assert.Single(buttons, item => item.IsChecked == true);
+                Assert.Equal(tool == MarkTool.Text, editor.LabelText.IsVisible);
+            }
+            foreach (MarkTool tool in Enum.GetValues<MarkTool>().Except([MarkTool.Select, MarkTool.Eraser, MarkTool.Blur, MarkTool.Mosaic, MarkTool.Magnify]))
             {
                 var layer = editor.Layer;
                 layer.Add(tool, layer.Create(tool, [new(3, 3), new(38, 30)], Brushes.Red, 3, "Test"));

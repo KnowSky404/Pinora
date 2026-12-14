@@ -33,7 +33,7 @@ internal partial class RecentWindow : Window
         List.ItemsSource = recent.Entries;
         List.SelectedIndex = Math.Min(selected, recent.Entries.Count - 1);
         Limit.IsEnabled = recent.Enabled;
-        Usage.Text = $"{recent.Entries.Count} of {recent.Limit} images · {recent.Pixels:N0} of {RecentImages.Capacity:N0} pixels";
+        Usage.Text = (Ui.Chinese ? $"{recent.Entries.Count} / {recent.Limit} 张 · {recent.Pixels:N0} / {RecentImages.Capacity:N0} 像素" : $"{recent.Entries.Count} of {recent.Limit} images · {recent.Pixels:N0} of {RecentImages.Capacity:N0} pixels");
         UpdatePreview();
     }
 
@@ -41,7 +41,7 @@ internal partial class RecentWindow : Window
     {
         var entry = List.SelectedItem as RecentImage;
         Preview.Source = entry?.Image;
-        Empty.Text = entry != null ? "" : recent.Enabled ? "No recent outputs yet." : "History is off.";
+        Empty.Text = entry != null ? "" : recent.Enabled ? Ui.NoRecentOutputsYet : Ui.HistoryIsOff;
         Clear.IsEnabled = recent.Entries.Count > 0;
         Snapshot.IsEnabled = Clear.IsEnabled;
         Restore.IsEnabled = Import.IsEnabled = recent.Enabled;
@@ -99,7 +99,7 @@ internal partial class RecentWindow : Window
                 MessageBoxResult.No) != MessageBoxResult.Yes) return;
         var token = lifetime.Token;
         Panel.IsEnabled = false;
-        Status.Text = "Working…";
+        Status.Text = Ui.WorkingDialog;
         try
         {
             var result = await Task.Run(() => operation(token), token);
@@ -110,11 +110,11 @@ internal partial class RecentWindow : Window
                 recent.Restore(result);
                 Refresh();
             }
-            Status.Text = "Done.";
+            Status.Text = Ui.Done;
         }
         catch (Exception)
         {
-            Status.Text = "Could not complete. Check local storage, snapshot or legacy files.";
+            Status.Text = Ui.CouldNotCompleteCheckLocalStorage;
         }
         finally { Panel.IsEnabled = true; }
     }
@@ -122,24 +122,24 @@ internal partial class RecentWindow : Window
     private async void SnapshotClick(object sender, RoutedEventArgs e)
     {
         var items = recent.Entries.ToArray();
-        await Apply("Store these images on disk for this Windows account, replacing any previous snapshot?",
+        await Apply(Ui.StoreTheseImagesOnDiskFor,
             token => { archive.Save(items, token); return null; });
     }
 
     private async void RestoreClick(object sender, RoutedEventArgs e) =>
-        await Apply("Replace this session list with the saved snapshot up to the selected limit?", archive.Load);
+        await Apply(Ui.ReplaceThisSessionListWithThe, archive.Load);
 
     private async void DeleteClick(object sender, RoutedEventArgs e) =>
-        await Apply("Delete the encrypted snapshot on disk? The session list will stay open.",
+        await Apply(Ui.DeleteTheEncryptedSnapshotOnDisk,
             token => { token.ThrowIfCancellationRequested(); archive.Delete(); return null; });
 
     private async void ImportClick(object sender, RoutedEventArgs e)
     {
-        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Legacy recent images|index.json" };
+        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = Ui.LegacyRecentImagesIndexJson };
         if (dialog.ShowDialog(this) != true) return;
         string index = dialog.FileName;
         int limit = recent.Limit;
-        await Apply("Read indexed PNGs from this folder and replace the session list with the newest that fit? Original files are unchanged.",
+        await Apply(Ui.ReadIndexedPNGsFromThisFolder,
             token => RecentArchive.Legacy(index, limit, token));
     }
 }

@@ -37,6 +37,17 @@ public sealed class SelectionMemoryTests
     }
 
     [Fact]
+    public void PreviewUsesFrontmostFrozenBoundsClippedToDesktop()
+    {
+        PixelRect desktop = new(-120, -20, 220, 100);
+        ScrollTarget[] targets = [new(1, 1, new(-150, -30, 180, 60)), new(2, 2, desktop)];
+        Assert.Equal(new PixelRect(-120, -20, 150, 50), WindowSnap.Preview(targets, default, desktop));
+        Assert.Equal(desktop, WindowSnap.Preview(targets, new(30, 0), desktop));
+        Assert.True(WindowSnap.Preview(targets, new(100, 0), desktop).IsEmpty);
+        Assert.True(WindowSnap.Preview([], default, desktop).IsEmpty);
+    }
+
+    [Fact]
     public async Task SlowOrUnavailableProvidersFallBackToWindow()
     {
         var target = new ScrollTarget(1, 1, new(-50, 0, 100, 100));

@@ -63,14 +63,14 @@ public partial class PinoraApplication : Application
             pinKey = new HotkeyWindow(PinClipboard, capture.LayoutChanged, preferences.PinShortcut);
             tray = CreateTray(messages, preferences);
             if (pinKey.RegistrationError != 0)
-                tray.ShowMessage("Pin shortcut unavailable. Use the tray or change settings.", Forms.ToolTipIcon.Warning);
+                tray.ShowMessage(Ui.PinShortcutUnavailableUseTheTray, Forms.ToolTipIcon.Warning);
             if (invalid)
-                tray.ShowMessage("Capture settings unavailable. Using defaults for this session.", Forms.ToolTipIcon.Warning);
+                tray.ShowMessage(Ui.CaptureSettingsUnavailableUsingDefaultsFor, Forms.ToolTipIcon.Warning);
         }
         catch (Exception exception)
         {
             if (!smokeTest)
-                ShowError("Pinora could not start.", exception);
+                ShowError(Ui.PinoraCouldNotStart, exception);
 
             Shutdown(1);
             return;
@@ -83,7 +83,7 @@ public partial class PinoraApplication : Application
         }
         else if (messages.RegistrationError != 0)
         {
-            tray.ShowMessage($"{preferences.Shortcut} is unavailable. You can still capture from the tray.",
+            tray.ShowMessage((Ui.Chinese ? $"{preferences.Shortcut} 不可用，仍可从托盘截图。" : $"{preferences.Shortcut} is unavailable. You can still capture from the tray."),
                 Forms.ToolTipIcon.Warning);
         }
 
@@ -133,7 +133,7 @@ public partial class PinoraApplication : Application
         }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            ShowError("Could not update the pins. Try again.", error);
+            ShowError(Ui.CouldNotUpdateThePinsTry, error);
         }
     }
 

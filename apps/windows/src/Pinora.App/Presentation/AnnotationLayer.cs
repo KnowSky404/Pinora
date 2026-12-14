@@ -11,13 +11,22 @@ using Pinora.Core;
 
 namespace Pinora.App.Presentation;
 
-internal enum MarkTool { Arrow, Rectangle, Ellipse, Line, Pencil, Highlight, Text, Number, Redact, Eraser, Mosaic, Blur, Magnify, AreaBrush }
+internal enum MarkTool { Arrow, Rectangle, Ellipse, Line, Pencil, Highlight, Text, Number, Redact, Eraser, Mosaic, Blur, Magnify, AreaBrush, Select }
 internal enum LinePattern { Solid, Dashed, Dotted }
 
 internal sealed class AnnotationLayer(BitmapSource source)
 {
-    private sealed record Mark(DrawingGroup Drawing, int Number, int EffectPixels = 0, string Series = "", Geometry? Replace = null);
-    private sealed record Change(Mark Mark, int Index, bool Added);
+    internal sealed record Style(Brush Color, double Width, string Text, LinePattern Pattern, double Angle);
+    internal sealed record Mark(MarkTool Tool, DrawingGroup Drawing, Point[] Points, Style? Appearance,
+        int Number = 0, string Series = "", int EffectPixels = 0, Geometry? Replace = null)
+    {
+        public Rect Bounds => Drawing.Bounds;
+        internal bool HasHandles => Appearance?.Angle == 0 && Points.Length == 2 &&
+            Tool is MarkTool.Line or MarkTool.Arrow or MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Redact;
+    }
+
+    // A replacement keeps the original stacking position and is a single undo step.
+    private sealed record Change(int Index, Mark? Before, Mark? After);
     private readonly List<Mark> marks = [];
     private readonly LinkedList<Change> undo = new();
     private readonly Stack<Change> redo = new();
@@ -27,9 +36,17 @@ internal sealed class AnnotationLayer(BitmapSource source)
     public bool CanUndo => undo.Count != 0;
     public bool CanRedo => redo.Count != 0;
 
-    public DrawingGroup Create(MarkTool tool, List<Point> points, Brush color, double width, string text,
+    public Mark Create(MarkTool tool, List<Point> points, Brush color, double width, string text,
         LinePattern pattern = LinePattern.Solid, bool ellipse = false, double angle = 0)
     {
+        int number = tool == MarkTool.Number ? NextNumber : 0;
+        var style = new Style(color, width, tool == MarkTool.Text ? text : "", pattern, tool == MarkTool.Redact ? 0 : angle);
+        return Build(tool, points.ToArray(), style, number, number == 0 ? "" : Series, ellipse);
+    }
+
+    private static Mark Build(MarkTool tool, Point[] points, Style style, int number, string series, bool ellipse = false)
+    {
+        var (color, width, text, pattern, angle) = style;
         Point start = points[0];
         Point end = points[^1];
         Rect area = new(start, end);
@@ -96,7 +113,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
                         drawing.Opacity = 0.4;
                         pen.Thickness *= 5;
                     }
-                    if (points.Count == 1)
+                    if (points.Length == 1)
                         context.DrawEllipse(color, null, start, pen.Thickness / 2, pen.Thickness / 2);
                     else
                     {
@@ -113,8 +130,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
                     context.DrawText(Label(text, color, 12 + width * 4), start);
                     break;
                 case MarkTool.Number:
-                    int number = NextNumber;
-                    var label = Label(Series + number.ToString(CultureInfo.InvariantCulture), Brushes.White, 14 + width);
+                    var label = Label(series + number.ToString(CultureInfo.InvariantCulture), Brushes.White, 14 + width);
                     double radius = Math.Max(label.Width, label.Height) / 2 + 4;
                     context.DrawEllipse(color, null, start, radius, radius);
                     context.DrawText(label, start - new Vector(label.Width / 2, label.Height / 2));
@@ -130,42 +146,108 @@ internal sealed class AnnotationLayer(BitmapSource source)
             drawing.Transform = new RotateTransform(angle, bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
         }
         drawing.Freeze();
-        return drawing;
+        return new Mark(tool, drawing, points, style, number, series);
     }
 
     private static FormattedText Label(string value, Brush brush, double size) =>
         new(value, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), size, brush, 1);
 
-    public void Add(MarkTool tool, DrawingGroup drawing)
+    public void Add(MarkTool tool, Mark mark)
     {
-        if (tool is MarkTool.Mosaic or MarkTool.Blur or MarkTool.Magnify)
-            throw new InvalidOperationException("Apply the effect before adding a mark.");
+        if (mark.Tool != tool || tool is MarkTool.Mosaic or MarkTool.Blur or MarkTool.Magnify)
+            throw new InvalidOperationException(Ui.ApplyTheEffectBeforeAddingA);
         if (marks.Count >= 512)
-            throw new InvalidOperationException("Annotation limit reached. Remove a mark before adding another.");
-        var mark = new Mark(drawing, tool == MarkTool.Number ? NextNumber : 0, Series: Series);
-        Change change = new(mark, marks.Count, true);
-        Apply(change, true);
-        redo.Clear();
+            throw new InvalidOperationException(Ui.AnnotationLimitReachedRemoveAMark);
+        Commit(new Change(marks.Count, null, mark));
+    }
+
+    internal Mark? Hit(Point point, double tolerance = 0)
+    {
+        var probe = new Rect(point.X - tolerance, point.Y - tolerance, tolerance * 2, tolerance * 2);
+        for (int i = marks.Count - 1; i >= 0; i--)
+        {
+            var mark = marks[i];
+            if (!mark.Bounds.IntersectsWith(probe)) continue;
+            if (mark.Tool == MarkTool.Text && mark.Bounds.Contains(point)) return mark;
+            var visual = new DrawingVisual();
+            using (var context = visual.RenderOpen())
+                context.DrawDrawing(mark.Drawing);
+            if (VisualTreeHelper.HitTest(visual, point) != null) return mark;
+            if (tolerance <= 0) continue;
+            bool hit = false;
+            VisualTreeHelper.HitTest(visual, null, _ =>
+            {
+                hit = true;
+                return HitTestResultBehavior.Stop;
+            }, new GeometryHitTestParameters(new EllipseGeometry(point, tolerance, tolerance)));
+            if (hit) return mark;
+        }
+        return null;
     }
 
     public void Erase(Point point)
     {
-        for (int i = marks.Count - 1; i >= 0; i--)
-        {
-            var visual = new DrawingVisual();
-            using (var context = visual.RenderOpen())
-                context.DrawDrawing(marks[i].Drawing);
-            if (VisualTreeHelper.HitTest(visual, point) == null)
-                continue;
+        if (Hit(point) is { } mark) ReplaceMark(mark, null);
+    }
 
-            // Later pixel patches contain the previous appearance of overlapping marks.
-            if (marks.Skip(i + 1).Any(m => m.EffectPixels > 0 && m.Drawing.Bounds.IntersectsWith(marks[i].Drawing.Bounds)))
-                throw new InvalidOperationException("Remove the overlapping pixel effect first.");
+    internal Mark Restyle(Mark original, Style style)
+    {
+        if (original.Appearance == null || original.Tool == MarkTool.Redact || style == original.Appearance)
+            return original;
+        if (original.Tool == MarkTool.Text && string.IsNullOrWhiteSpace(style.Text))
+            throw new InvalidOperationException(Ui.EmptyAnnotation);
+        return Build(original.Tool, original.Points, style, original.Number, original.Series);
+    }
 
-            Apply(new Change(marks[i], i, false), true);
-            redo.Clear();
-            return;
-        }
+    // Keep existing clipped margins, but never push a mark farther out of the frame.
+    internal Vector Constrain(Mark mark, Vector delta)
+    {
+        var bounds = mark.Bounds;
+        return new Vector(
+            Math.Clamp(Math.Round(delta.X), Math.Min(0, Math.Ceiling(-bounds.Left)), Math.Max(0, Math.Floor(source.PixelWidth - bounds.Right))),
+            Math.Clamp(Math.Round(delta.Y), Math.Min(0, Math.Ceiling(-bounds.Top)), Math.Max(0, Math.Floor(source.PixelHeight - bounds.Bottom))));
+    }
+
+    internal Mark Resize(Mark mark, int endpoint, Point point)
+    {
+        if (!mark.HasHandles || endpoint is not (0 or 1)) return mark;
+        point = new Point(Math.Clamp(point.X, 0, source.PixelWidth), Math.Clamp(point.Y, 0, source.PixelHeight));
+        var opposite = mark.Points[1 - endpoint];
+        if (point == mark.Points[endpoint] || point == opposite ||
+            mark.Tool is not (MarkTool.Line or MarkTool.Arrow) && (point.X == opposite.X || point.Y == opposite.Y))
+            return mark;
+        var points = (Point[])mark.Points.Clone();
+        points[endpoint] = point;
+        return Build(mark.Tool, points, mark.Appearance!, mark.Number, mark.Series);
+    }
+
+    internal Mark Move(Mark mark, Vector delta)
+    {
+        if (mark.Appearance == null) throw new InvalidOperationException(Ui.FixedEffect);
+        delta = Constrain(mark, delta);
+        if (delta == default) return mark;
+        return Build(mark.Tool, mark.Points.Select(p => p + delta).ToArray(), mark.Appearance, mark.Number, mark.Series);
+    }
+
+    internal void ReplaceMark(Mark original, Mark? replacement)
+    {
+        if (ReferenceEquals(original, replacement)) return;
+        int index = marks.FindIndex(m => ReferenceEquals(m, original));
+        if (index < 0) throw new InvalidOperationException();
+        if (replacement != null && (original.EffectPixels > 0 || replacement.Tool != original.Tool))
+            throw new InvalidOperationException(Ui.FixedEffect);
+
+        // Later pixel patches already contain a snapshot of the previous appearance.
+        if (marks.Skip(index + 1).Any(m => m.EffectPixels > 0 &&
+            (m.Bounds.IntersectsWith(original.Bounds) || replacement != null && m.Bounds.IntersectsWith(replacement.Bounds))))
+            throw new InvalidOperationException(Ui.RemoveTheOverlappingPixelEffectFirst);
+        Commit(new Change(index, original, replacement));
+    }
+
+    private void Commit(Change change)
+    {
+        Apply(change, true);
+        redo.Clear();
     }
 
     public void Undo()
@@ -185,10 +267,10 @@ internal sealed class AnnotationLayer(BitmapSource source)
 
     private void Apply(Change change, bool forward)
     {
-        if (change.Added == forward)
-            marks.Insert(change.Index, change.Mark);
-        else
+        if ((forward ? change.Before : change.After) != null)
             marks.RemoveAt(change.Index);
+        if ((forward ? change.After : change.Before) is { } mark)
+            marks.Insert(change.Index, mark);
         if (forward)
         {
             undo.AddLast(change);
@@ -199,7 +281,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
             redo.Push(change);
     }
 
-    public void Draw(DrawingContext context)
+    public void Draw(DrawingContext context, Mark? selected = null, Mark? preview = null, Vector offset = default)
     {
         // A translucent patch replaces its sampled area. Drawing it over the source would double the alpha.
         foreach (var mark in marks.AsEnumerable().Reverse())
@@ -210,7 +292,14 @@ internal sealed class AnnotationLayer(BitmapSource source)
         {
             if (mark.Replace != null)
                 context.Pop();
-            context.DrawDrawing(mark.Drawing);
+            if (ReferenceEquals(mark, selected))
+            {
+                context.PushTransform(new TranslateTransform(offset.X, offset.Y));
+                context.DrawDrawing((preview ?? mark).Drawing);
+                context.Pop();
+            }
+            else
+                context.DrawDrawing(mark.Drawing);
         }
     }
 
@@ -232,10 +321,10 @@ internal sealed class AnnotationLayer(BitmapSource source)
         if (box.IsEmpty || box.Width <= 0 || box.Height <= 0)
             return;
         if (box.Width * box.Height > RegionEffect.MaxPixels || box.Width > 16384 || box.Height > 16384)
-            throw new InvalidOperationException("Effect too large. Use a smaller region (up to 16 MP).");
+            throw new InvalidOperationException(Ui.EffectTooLargeUseASmaller);
         int count = (int)(box.Width * box.Height);
         if (marks.Count >= 512 || marks.Sum(m => m.EffectPixels) + count > 24_000_000)
-            throw new InvalidOperationException("Effect limit reached. Remove a mark or use a smaller region.");
+            throw new InvalidOperationException(Ui.EffectLimitReachedRemoveAMark);
 
         Rect sample = box;
         if (tool == MarkTool.Magnify)
@@ -262,11 +351,10 @@ internal sealed class AnnotationLayer(BitmapSource source)
             new RectangleGeometry(new Rect(0, 0, source.PixelWidth, source.PixelHeight)),
             ellipse ? new EllipseGeometry(box) : new RectangleGeometry(box));
         outside.Freeze();
-        var mark = new Mark(drawing, 0, count, Replace: outside);
-        Apply(new Change(mark, marks.Count, true), true);
-        redo.Clear();
+        var mark = new Mark(tool, drawing, [], null, EffectPixels: count, Replace: outside);
+        Commit(new Change(marks.Count, null, mark));
         // Erased patches retained for undo share the live pixel budget.
-        while (undo.Count > 0 && marks.Concat(undo.Select(change => change.Mark))
+        while (undo.Count > 0 && marks.Concat(undo.SelectMany(change => new[] { change.Before, change.After }).OfType<Mark>())
                    .Distinct().Sum(m => (long)m.EffectPixels) > 24_000_000)
             undo.RemoveFirst();
     }

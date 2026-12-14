@@ -31,17 +31,18 @@ internal sealed class WhiteboardWindow : Window
 
     public WhiteboardWindow()
     {
-        Title = "Pinora · New whiteboard";
+        SetResourceReference(StyleProperty, "Dialog");
+        Title = Ui.PinoraNewWhiteboard;
         Width = 360;
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         ResizeMode = ResizeMode.NoResize;
         var width = new TextBox { Text = "800", MaxLength = 4, Padding = new Thickness(5) };
         var height = new TextBox { Text = "600", MaxLength = 4, Padding = new Thickness(5) };
-        var transparent = new CheckBox { Content = "Transparent background", Margin = new Thickness(0, 12, 0, 8) };
+        var transparent = new CheckBox { Content = Ui.TransparentBackground, Margin = new Thickness(0, 12, 0, 8) };
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var cancel = new Button { Content = "Cancel", IsCancel = true, Padding = new Thickness(12, 5, 12, 5) };
-        var create = new Button { Content = "Create and edit", IsDefault = true, Padding = new Thickness(12, 5, 12, 5) };
+        var cancel = new Button { Content = Ui.Cancel, IsCancel = true, Padding = new Thickness(12, 5, 12, 5) };
+        var create = new Button { Content = Ui.CreateAndEdit, IsDefault = true, Padding = new Thickness(12, 5, 12, 5) };
         create.Click += (_, _) =>
         {
             if (int.TryParse(width.Text, out int w) && int.TryParse(height.Text, out int h) &&
@@ -51,15 +52,15 @@ internal sealed class WhiteboardWindow : Window
                 DialogResult = true;
             }
             else
-                error.Text = "Enter 1–8192 pixels per side and at most 48 million pixels.";
+                error.Text = Ui.EnterPixelsPerSideAndAt;
         };
         Content = new StackPanel
         {
             Margin = new Thickness(16),
             Children =
             {
-                new Label { Content = "_Width (px)", Target = width }, width,
-                new Label { Content = "_Height (px)", Target = height }, height,
+                new Label { Content = Ui.WidthPx, Target = width }, width,
+                new Label { Content = Ui.HeightPx, Target = height }, height,
                 transparent, error,
                 new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
                     Margin = new Thickness(0, 12, 0, 0), Children = { cancel, create } }

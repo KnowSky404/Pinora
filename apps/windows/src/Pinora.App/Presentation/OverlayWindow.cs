@@ -19,8 +19,7 @@ internal sealed class OverlayWindow : Window
     private readonly Canvas actions = new() { Visibility = Visibility.Collapsed };
     private readonly Border toolbar;
     private readonly Button copyButton;
-    private readonly TextBlock dimensions = new() { Margin = new Thickness(6, 0, 6, 0),
-        VerticalAlignment = VerticalAlignment.Center, Foreground = SystemColors.WindowTextBrush };
+    private readonly Button size = new();
     private PixelRect region;
     private readonly WrapPanel buttons = new() { Cursor = Cursors.Arrow };
     private readonly RegionFields fields;
@@ -45,6 +44,7 @@ internal sealed class OverlayWindow : Window
     private readonly Lazy<PixelLoupe> loupe = new();
     private readonly Canvas probes = new() { IsHitTestVisible = false };
     public event Action<Key>? ToolRequested;
+    public event Action<Key, ModifierKeys>? AdjustRequested;
     public event Func<PixelRect, bool>? Resized;
     public bool EditingSize => fields.Visibility == Visibility.Visible;
 
@@ -52,7 +52,7 @@ internal sealed class OverlayWindow : Window
     {
         Display = display;
         fields = new RegionFields(memory ?? new(), display);
-        Title = "Pinora capture";
+        Title = Ui.PinoraCapture;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.Manual;
@@ -68,7 +68,7 @@ internal sealed class OverlayWindow : Window
         surface.MouseLeftButtonDown += (_, e) =>
         {
             e.Handled = true;
-            PointerPressed?.Invoke(this);
+            PointerPressed?.Invoke(this, e.ClickCount == 2);
         };
         surface.MouseMove += (_, e) =>
         {
@@ -94,6 +94,11 @@ internal sealed class OverlayWindow : Window
             if (e.LeftButton == MouseButtonState.Pressed && IsMouseCaptured)
                 PointerMoved?.Invoke();
         };
+        surface.MouseWheel += (_, e) =>
+        {
+            if (!EditingSize && e.Delta != 0)
+                ToolRequested?.Invoke(e.Delta > 0 ? Key.Add : Key.Subtract);
+        };
         MouseLeftButtonUp += (_, _) =>
         {
             if (IsMouseCaptured)
@@ -103,30 +108,32 @@ internal sealed class OverlayWindow : Window
         MouseRightButtonUp += (_, _) => Cancelled?.Invoke();
         PreviewKeyDown += HandleKey;
 
-        copyButton = ActionButton("Copy", "Copy selected image (Enter)", CaptureAction.Copy);
-        buttons.Children.Add(dimensions);
+        copyButton = ActionButton(Ui.CopySelectedImageEnter, CaptureAction.Copy);
         buttons.Children.Add(copyButton);
-        buttons.Children.Add(ActionButton("Edit", "Annotate (E)", CaptureAction.Edit));
-        buttons.Children.Add(ActionButton("Save", "Save image (S)", CaptureAction.Save));
-        buttons.Children.Add(ActionButton("Quick save", @"Quick save (Q)", CaptureAction.QuickSave));
-        buttons.Children.Add(ActionButton("OCR", "Read text locally (O)", CaptureAction.Ocr));
-        buttons.Children.Add(ActionButton("Scan", "Read QR and barcodes offline (B)", CaptureAction.Scan));
-        buttons.Children.Add(ActionButton("Scroll", "Capture a scrolling window (L)", CaptureAction.Scroll));
-        buttons.Children.Add(ActionButton("Pin", "Pin selected image (P)", CaptureAction.Pin));
-        buttons.Children.Add(ActionButton("Upload…", "Review before uploading to MicroBin", CaptureAction.Upload));
-        var size = new Button { Content = "Size", ToolTip = "Exact position and dimensions (G)", Margin = new Thickness(2), Padding = new Thickness(8, 5, 8, 5) };
+        buttons.Children.Add(ActionButton(Ui.AnnotateE, CaptureAction.Edit));
+        buttons.Children.Add(ActionButton(Ui.SaveImageS, CaptureAction.Save));
+        buttons.Children.Add(ActionButton(Ui.QuickSaveQ, CaptureAction.QuickSave));
+        buttons.Children.Add(ActionButton(Ui.ReadTextLocallyO, CaptureAction.Ocr));
+        buttons.Children.Add(ActionButton(Ui.ReadQRAndBarcodesOfflineB, CaptureAction.Scan));
+        buttons.Children.Add(ActionButton(Ui.CaptureAScrollingWindowL, CaptureAction.Scroll));
+        buttons.Children.Add(ActionButton(Ui.PinSelectedImageP, CaptureAction.Pin));
+        buttons.Children.Add(ActionButton(Ui.ReviewBeforeUploadingToMicroBin, CaptureAction.Upload));
         size.Click += (_, _) => ToggleSize();
+        CommandIcon.Apply(size, "\uE740", Ui.ExactPositionAndDimensionsG);
         buttons.Children.Add(size);
         fields.Dismissed += ToggleSize;
         fields.Submitted += box => Resized?.Invoke(box) == true;
-        var sample = new Button { Content = "Loupe", ToolTip = "Magnify (M), copy color (F2), change format (F3)",
-            Margin = new Thickness(2), Padding = new Thickness(8, 5, 8, 5) };
+        var sample = new Button();
         sample.Click += (_, _) => ToolRequested?.Invoke(Key.M);
+        CommandIcon.Apply(sample, "\uE721", Ui.MagnifyMCopyColorFChange);
         buttons.Children.Add(sample);
         toolbar = new Border
         {
-            Background = SystemColors.WindowBrush,
-            BorderBrush = SystemColors.ActiveBorderBrush,
+            Background = new SolidColorBrush(Color.FromRgb(252, 253, 252)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(203, 216, 207)),
+            CornerRadius = new CornerRadius(9),
+            Effect = new System.Windows.Media.Effects.DropShadowEffect
+                { BlurRadius = 9, ShadowDepth = 3, Direction = 270, Opacity = .2 },
             BorderThickness = new Thickness(1),
             Padding = new Thickness(4),
             Child = new StackPanel { Children = { buttons, fields } }
@@ -136,7 +143,7 @@ internal sealed class OverlayWindow : Window
     }
 
     public PixelRect Display { get; }
-    public event Action<OverlayWindow>? PointerPressed;
+    public event Action<OverlayWindow, bool>? PointerPressed;
     public event Action? PointerMoved;
     public event Action? PointerReleased;
     public event Action? PointerLost;
@@ -150,9 +157,16 @@ internal sealed class OverlayWindow : Window
         Show();
         NativeDesktop.PlaceWindow(new WindowInteropHelper(this).Handle, Display);
         // The initial move to this display may itself change the window DPI.
-        DpiChanged += (_, _) => Cancelled?.Invoke();
+        // A newly mounted loupe image can raise a routed DPI event of its own.
+        DpiChanged += (_, e) =>
+        {
+            if (ReferenceEquals(e.OriginalSource, this))
+                Cancelled?.Invoke();
+        };
         Opacity = 1;
     }
+
+    public void PreviewWindow(PixelRect box) => surface.Update(box, true);
 
     public void RenderSelection(PixelRect selection)
     {
@@ -188,7 +202,7 @@ internal sealed class OverlayWindow : Window
             loupe.Value.Visibility = Visibility.Collapsed;
     }
 
-    private void ToggleSize()
+    internal void ToggleSize()
     {
         fields.Visibility = EditingSize ? Visibility.Collapsed : Visibility.Visible;
         buttons.Visibility = EditingSize ? Visibility.Collapsed : Visibility.Visible;
@@ -202,8 +216,7 @@ internal sealed class OverlayWindow : Window
     public void ShowActions(PixelRect selection)
     {
         DpiScale dpi = VisualTreeHelper.GetDpi(this);
-        dimensions.Text = $"{selection.X}, {selection.Y}   {selection.Width} × {selection.Height} px";
-        dimensions.ToolTip = "Previous region (,) · Next region (.)";
+        CommandIcon.Describe(size, $"{Ui.ExactPositionAndDimensionsG} · {selection.X}, {selection.Y}   {selection.Width} × {selection.Height} px\n{Ui.PreviousRegionNextRegion}");
         toolbar.MaxWidth = ActualWidth;
         toolbar.Measure(new Size(ActualWidth, double.PositiveInfinity));
         double width = toolbar.DesiredSize.Width;
@@ -221,16 +234,25 @@ internal sealed class OverlayWindow : Window
             copyButton.Focus();
     }
 
-    private Button ActionButton(string caption, string accessibleName, CaptureAction action)
+    private Button ActionButton(string accessibleName, CaptureAction action)
     {
-        Button button = new()
+        Button button = new();
+        var glyph = action switch
         {
-            Content = caption,
-            Padding = new Thickness(10, 5, 10, 5),
-            Margin = new Thickness(2),
-            ToolTip = accessibleName
+            CaptureAction.Copy => "\uE8C8",
+            CaptureAction.Edit => "\uE70F",
+            CaptureAction.Save => "\uE74E",
+            CaptureAction.QuickSave => "\uE896",
+            CaptureAction.Ocr => "\uE8D2",
+            CaptureAction.Scan => "\uE8FE",
+            CaptureAction.Scroll => "\uE74B",
+            CaptureAction.Pin => "\uE718",
+            CaptureAction.Upload => "\uE898",
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
         };
-        AutomationProperties.SetName(button, accessibleName);
+        CommandIcon.Apply(button, glyph, accessibleName);
+        if (action == CaptureAction.Copy)
+            button.SetResourceReference(StyleProperty, "Primary");
         button.Click += (_, _) => Confirmed?.Invoke(action);
         return button;
     }
@@ -249,6 +271,24 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
+        var modifiers = Keyboard.Modifiers;
+        if ((modifiers & (ModifierKeys.Alt | ModifierKeys.Windows)) == 0 &&
+            (e.Key is Key.Left or Key.Right or Key.Up or Key.Down ||
+             e.Key == Key.A && modifiers == ModifierKeys.Control ||
+             e.Key == Key.D && modifiers == ModifierKeys.None))
+        {
+            e.Handled = true;
+            if (!e.IsRepeat || e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
+                AdjustRequested?.Invoke(e.Key, modifiers);
+            return;
+        }
+        if (e.Key == Key.R && modifiers is ModifierKeys.None or ModifierKeys.Shift)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat)
+                ToolRequested?.Invoke(modifiers == ModifierKeys.Shift ? Key.OemPeriod : Key.OemComma);
+            return;
+        }
         if (e.Key == Key.System && e.SystemKey == Key.F10)
         {
             e.Handled = true;
@@ -256,7 +296,7 @@ internal sealed class OverlayWindow : Window
                 ToolRequested?.Invoke(Key.F10);
             return;
         }
-        if (e.Key is Key.M or Key.F2 or Key.F3 or Key.OemComma or Key.OemPeriod or Key.W or Key.U
+        if (e.Key is Key.Back or Key.M or Key.F2 or Key.F3 or Key.OemComma or Key.OemPeriod or Key.W or Key.U
             or Key.F5 or Key.F6 or Key.F7 or Key.F8 or Key.F9 or Key.F10 or Key.F11 or Key.Add or Key.Subtract)
         {
             e.Handled = true;
@@ -288,14 +328,17 @@ internal sealed class OverlayWindow : Window
             Key.B => CaptureAction.Scan,
             Key.O => CaptureAction.Ocr,
             Key.Q => CaptureAction.QuickSave,
+            Key.S when modifiers == (ModifierKeys.Control | ModifierKeys.Shift) => CaptureAction.QuickSave,
             Key.S => CaptureAction.Save,
             Key.P => CaptureAction.Pin,
+            Key.T when modifiers == ModifierKeys.Control => CaptureAction.Pin,
             _ => null
         };
         if (action.HasValue && (e.Key != Key.Enter || Keyboard.FocusedElement == copyButton))
         {
             e.Handled = true;
-            Confirmed?.Invoke(action.Value);
+            if (!e.IsRepeat)
+                Confirmed?.Invoke(action.Value);
         }
     }
 }

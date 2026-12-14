@@ -16,7 +16,8 @@ internal sealed class PinRegion : Window
 
     public PinRegion(BitmapSource source)
     {
-        Title = "Pinora · Select pixels or scale";
+        SetResourceReference(StyleProperty, "Dialog");
+        Title = Ui.PinoraSelectPixelsOrScale;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Topmost = true;
         Width = 620;
@@ -26,8 +27,8 @@ internal sealed class PinRegion : Window
         int w = source.PixelWidth, h = source.PixelHeight;
         var view = new Image { Source = source, Stretch = Stretch.Fill, Width = w, Height = h, Cursor = Cursors.Cross };
         var canvas = new Canvas { Width = w, Height = h, Children = { view } };
-        var border = new Border { IsHitTestVisible = false, BorderBrush = Brushes.DeepSkyBlue,
-            Background = new SolidColorBrush(Color.FromArgb(48, 0, 128, 255)) };
+        var border = new Border { IsHitTestVisible = false, BorderBrush = new SolidColorBrush(Color.FromRgb(40, 100, 71)),
+            Background = new SolidColorBrush(Color.FromArgb(48, 40, 100, 71)) };
         canvas.Children.Add(border);
         var panel = new DockPanel { Margin = new Thickness(12) };
         var bar = new WrapPanel();
@@ -41,10 +42,10 @@ internal sealed class PinRegion : Window
         }
         var x = Field(inputs, "X", 0);
         var y = Field(inputs, "Y", 0);
-        var width = Field(inputs, "Width", w);
-        var height = Field(inputs, "Height", h);
-        var status = new TextBlock { Text = "Drag to select. Crops open a new pin from the displayed frame.", Margin = new Thickness(4) };
-        var pixels = Field(bar, "Pixels", w);
+        var width = Field(inputs, Ui.Width, w);
+        var height = Field(inputs, Ui.Height, h);
+        var status = new TextBlock { Text = Ui.DragToSelectCropsOpenA, Margin = new Thickness(4) };
+        var pixels = Field(bar, Ui.Pixels, w);
         void Button(Panel parent, string label, Action click)
         {
             var button = new Button { Content = label, Padding = new Thickness(6, 3, 6, 3), Margin = new Thickness(2) };
@@ -55,7 +56,7 @@ internal sealed class PinRegion : Window
         {
             if (!int.TryParse(pixels.Text, out int value) || value / (double)basis is < .01 or > 16)
             {
-                status.Text = "Enter a dimension within 1%–1600%.";
+                status.Text = Ui.EnterADimensionWithin;
                 return;
             }
             Scale = value / (double)basis;
@@ -69,7 +70,7 @@ internal sealed class PinRegion : Window
         {
             if (Read() is not { } region)
             {
-                status.Text = "Check pixel bounds.";
+                status.Text = Ui.CheckPixelBounds;
                 return;
             }
             Thumbnail = thumbnail;
@@ -109,11 +110,11 @@ internal sealed class PinRegion : Window
         view.MouseLeftButtonDown += (_, e) => { start = Point(e); view.CaptureMouse(); Select(e); };
         view.MouseMove += (_, e) => { if (view.IsMouseCaptured) Select(e); };
         view.MouseLeftButtonUp += (_, e) => { if (view.IsMouseCaptured) { Select(e); view.ReleaseMouseCapture(); } };
-        Button(bar, "Set width", () => Zoom(w));
-        Button(bar, "Set height", () => Zoom(h));
-        Button(bar, "Crop to new pin", () => Apply(false));
-        Button(bar, "Thumbnail", () => Apply(true));
-        bar.Children.Add(new Button { Content = "Cancel", IsCancel = true });
+        Button(bar, Ui.SetWidth, () => Zoom(w));
+        Button(bar, Ui.SetHeight, () => Zoom(h));
+        Button(bar, Ui.CropToNewPin, () => Apply(false));
+        Button(bar, Ui.Thumbnail, () => Apply(true));
+        bar.Children.Add(new Button { Content = Ui.Cancel, IsCancel = true });
         foreach (var element in new FrameworkElement[] { bar, inputs, status })
         {
             DockPanel.SetDock(element, Dock.Bottom);

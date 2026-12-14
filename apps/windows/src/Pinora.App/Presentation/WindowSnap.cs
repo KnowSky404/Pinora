@@ -9,6 +9,21 @@ namespace Pinora.App.Presentation;
 
 internal static class WindowSnap
 {
+    public static ScrollTarget At(ScrollTarget[] targets, PixelPoint point)
+    {
+        // The frozen snapshot is already in front-to-back order.
+        foreach (var target in targets)
+            if (target.Bounds.Contains(point))
+                return target;
+        return default;
+    }
+
+    public static PixelRect Preview(ScrollTarget[] targets, PixelPoint point, PixelRect desktop)
+    {
+        var box = At(targets, point).Bounds.Intersect(desktop);
+        return box.Area <= CapturedFrame.MaxPixels ? box : default;
+    }
+
     // A provider can hang even after the caller times out. Never queue more work behind it.
     private static int busy;
 

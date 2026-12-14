@@ -12,6 +12,8 @@ internal sealed class SelectionSurface : FrameworkElement
     private BitmapSource image;
     private readonly PixelRect display;
     private PixelRect selection;
+    private bool preview;
+    private static readonly Typeface Face = new("Segoe UI");
 
     public SelectionSurface(BitmapSource image, PixelRect display)
     {
@@ -27,13 +29,13 @@ internal sealed class SelectionSurface : FrameworkElement
         InvalidateVisual();
     }
 
-    public void Update(PixelRect region)
+    public void Update(PixelRect region, bool preview = false)
     {
-        PixelRect clipped = display.Intersect(region);
-        if (clipped == selection)
+        if (selection == region && this.preview == preview)
             return;
 
-        selection = clipped;
+        selection = region;
+        this.preview = preview;
         InvalidateVisual();
     }
 
@@ -41,7 +43,7 @@ internal sealed class SelectionSurface : FrameworkElement
     {
         Rect full = new(RenderSize);
         drawing.DrawImage(image, full);
-        if (selection.IsEmpty)
+        if (display.Intersect(selection).IsEmpty)
         {
             drawing.DrawRectangle(Shade, null, full);
             return;
@@ -51,6 +53,28 @@ internal sealed class SelectionSurface : FrameworkElement
         drawing.DrawGeometry(Shade, null,
             new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(full), new RectangleGeometry(opening)));
         drawing.DrawRectangle(null, Outline, opening);
+        var dpi = VisualTreeHelper.GetDpi(this);
+        if (!preview)
+        {
+            foreach (var pixel in SelectionTools.Grips(selection))
+            {
+                if (!display.Contains(pixel))
+                    continue;
+                Point center = new((pixel.X - display.X + .5) / dpi.DpiScaleX,
+                    (pixel.Y - display.Y + .5) / dpi.DpiScaleY);
+                drawing.DrawEllipse(Brushes.White, Outline, center, 3, 3);
+            }
+        }
+
+        var label = new FormattedText($"{selection.Width} × {selection.Height} px",
+            System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            Face, 12, Brushes.White, dpi.PixelsPerDip);
+        double width = label.Width + 16, height = label.Height + 8;
+        double x = System.Math.Clamp(opening.Left, 0, System.Math.Max(0, full.Width - width));
+        double y = opening.Top >= height + 7 ? opening.Top - height - 7 :
+            opening.Bottom + height + 7 <= full.Height ? opening.Bottom + 7 : 7;
+        drawing.DrawRoundedRectangle(Outline.Brush, null, new Rect(x, y, width, height), 5, 5);
+        drawing.DrawText(label, new Point(x + 8, y + 4));
     }
 
     private static Brush CreateShade()
@@ -62,7 +86,7 @@ internal sealed class SelectionSurface : FrameworkElement
 
     private static Pen CreateOutline()
     {
-        var pen = new Pen(Brushes.DeepSkyBlue, 1);
+        var pen = new Pen(new SolidColorBrush(Color.FromRgb(40, 100, 71)), 2);
         pen.Freeze();
         return pen;
     }

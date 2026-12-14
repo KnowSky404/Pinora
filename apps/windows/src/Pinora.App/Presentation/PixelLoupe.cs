@@ -94,7 +94,7 @@ internal sealed class PixelLoupe : Border
         }
         tile.WritePixels(new Int32Rect(0, 0, side, side), pixels, side * 4, 0);
         value.Text = $"{point.X}, {point.Y}   {color}";
-        hint.Text = "F2 Copy · F3 Format · F9–11 Style";
+        hint.Text = Ui.FCopyFFormatFStyle;
         Visibility = Visibility.Visible;
         Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         static double Place(double p, double length, double limit) =>
@@ -110,11 +110,11 @@ internal sealed class PixelLoupe : Border
         try
         {
             Clipboard.SetText(color);
-            hint.Text = "Copied";
+            hint.Text = Ui.CopiedLabel;
         }
         catch (ExternalException)
         {
-            hint.Text = "Clipboard busy · F2 to retry";
+            hint.Text = Ui.ClipboardBusyFToRetry;
         }
     }
 }

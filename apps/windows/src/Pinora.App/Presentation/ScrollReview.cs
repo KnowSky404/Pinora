@@ -17,7 +17,8 @@ internal sealed class ScrollReview : Window
 
     public ScrollReview(BitmapSource preview, int frames, string message, bool allowed, bool setup = false)
     {
-        Title = "Pinora · Scroll capture";
+        SetResourceReference(StyleProperty, "Dialog");
+        Title = Ui.PinoraScrollCapture;
         Width = 540;
         Height = 620;
         MinWidth = 380;
@@ -25,32 +26,32 @@ internal sealed class ScrollReview : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Topmost = true;
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8),
-            Text = $"{preview.PixelWidth} × {preview.PixelHeight} px · {frames} frame(s)\n{message}" };
+            Text = (Ui.Chinese ? $"{preview.PixelWidth} × {preview.PixelHeight} px · {frames} 帧\n{message}" : $"{preview.PixelWidth} × {preview.PixelHeight} px · {frames} frame(s)\n{message}") };
         var help = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10),
-            Text = "Capture hides this window for up to 8 seconds. Scroll slowly in one direction in the selected area. " +
-                "Use the capture shortcut to pause or cancel from the tray. Review closes after 60 seconds." };
+            Text = Ui.CaptureHidesThisWindowForUp +
+                Ui.UseTheCaptureShortcutToPause };
         var picture = new Image { Source = preview, Stretch = Stretch.Uniform };
         var controls = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
         var trim = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 4) };
         var top = new TextBox { Width = 60, Text = "0", MaxLength = 5 };
         var bottom = new TextBox { Width = 60, Text = "0", MaxLength = 5 };
-        trim.Children.Add(new Label { Content = "Trim top (px)", Target = top });
+        trim.Children.Add(new Label { Content = Ui.TrimTopPx, Target = top });
         trim.Children.Add(top);
-        trim.Children.Add(new Label { Content = "Bottom (px)", Target = bottom });
+        trim.Children.Add(new Label { Content = Ui.BottomPx, Target = bottom });
         trim.Children.Add(bottom);
         var options = new WrapPanel { Visibility = setup ? Visibility.Visible : Visibility.Collapsed };
         var header = new TextBox { Width = 45, MaxLength = 5, Text = "0" };
         var footer = new TextBox { Width = 45, MaxLength = 5, Text = "0" };
-        var tolerate = new CheckBox { Content = "Allow small changes (≤2%)", VerticalAlignment = VerticalAlignment.Center };
-        options.Children.Add(new Label { Content = "Fixed top", Target = header });
+        var tolerate = new CheckBox { Content = Ui.AllowSmallChanges, VerticalAlignment = VerticalAlignment.Center };
+        options.Children.Add(new Label { Content = Ui.FixedTop, Target = header });
         options.Children.Add(header);
-        options.Children.Add(new Label { Content = "Fixed bottom", Target = footer });
+        options.Children.Add(new Label { Content = Ui.FixedBottom, Target = footer });
         options.Children.Add(footer);
         options.Children.Add(tolerate);
         trim.Visibility = frames > 1 ? Visibility.Visible : Visibility.Collapsed;
-        var record = new Button { Content = "Capture 8 s", IsEnabled = allowed };
-        var edit = new Button { Content = "Review in editor", IsEnabled = frames > 1 };
-        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        var record = new Button { Content = Ui.CaptureS, IsEnabled = allowed };
+        var edit = new Button { Content = Ui.ReviewInEditor, IsEnabled = frames > 1 };
+        var cancel = new Button { Content = Ui.Cancel, IsCancel = true };
         foreach (var button in new[] { record, edit, cancel })
         {
             button.Padding = new Thickness(10, 5, 10, 5);
@@ -64,7 +65,7 @@ internal sealed class ScrollReview : Window
             {
                 if (TryTrim(preview, header.Text, footer.Text) is not { Height: >= 32 } middle)
                 {
-                    status.Text = "Leave at least 32 scrolling rows between the fixed bars.";
+                    status.Text = Ui.LeaveAtLeastScrollingRowsBetween;
                     return;
                 }
                 FixedTop = middle.Y;
@@ -78,7 +79,7 @@ internal sealed class ScrollReview : Window
         {
             if (TryTrim(preview, top.Text, bottom.Text) is not { } area)
             {
-                status.Text = "Trim must leave at least one row. Use non-negative whole pixels.";
+                status.Text = Ui.TrimMustLeaveAtLeastOne;
                 return;
             }
             Crop = area;

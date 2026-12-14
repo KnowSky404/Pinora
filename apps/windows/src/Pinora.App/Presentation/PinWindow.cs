@@ -47,9 +47,9 @@ internal sealed partial class PinWindow : Window
                 if (e.Data.GetData(DataFormats.FileDrop, false) is string[] { Length: 1 } files)
                     manager.Dropped?.Invoke(files[0]);
                 else
-                    Title = "Pinora · Drop one image file";
+                    Title = Ui.PinoraDropOneImageFile;
             }
-            catch (Exception) { Title = "Pinora · File unavailable"; }
+            catch (Exception) { Title = Ui.PinoraFileUnavailable; }
         };
         if (animation != null)
         {
@@ -72,15 +72,15 @@ internal sealed partial class PinWindow : Window
         Height = 180;
         MinWidth = 100;
         MinHeight = 72;
-        var close = new Button { Content = "×", Width = 32, ToolTip = "Close pin", Margin = new Thickness(0, 2, 4, 2) };
+        var close = new Button { Content = "×", Width = 32, Padding = new Thickness(0), ToolTip = Ui.ClosePin, Margin = new Thickness(0, 2, 4, 2) };
         WindowChrome.SetIsHitTestVisibleInChrome(close, true);
         close.Click += (_, _) => Close();
-        System.Windows.Automation.AutomationProperties.SetName(close, "Close pin");
+        System.Windows.Automation.AutomationProperties.SetName(close, Ui.ClosePin);
         DockPanel.SetDock(close, Dock.Right);
         var caption = new TextBlock { Margin = new Thickness(7, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center, Foreground = SystemColors.ControlTextBrush };
+            VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Color.FromRgb(32, 56, 47)) };
         caption.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(Title)) { Source = this });
-        var bar = new DockPanel { Height = 28, Background = SystemColors.ControlBrush, Children = { close, caption } };
+        var bar = new DockPanel { Height = 28, Background = new SolidColorBrush(Color.FromRgb(237, 242, 239)), Children = { close, caption } };
         DockPanel.SetDock(bar, Dock.Top);
         Content = new Border { BorderThickness = new Thickness(1), BorderBrush = SystemColors.ActiveBorderBrush,
             Child = new DockPanel { Children = { bar, new Grid
@@ -116,22 +116,23 @@ internal sealed partial class PinWindow : Window
         };
 
         var menu = new ContextMenu();
-        void Item(string name, Action action)
+        menu.SetResourceReference(TemplateProperty, "PinGrid");
+        void Item(string glyph, string name, Action action)
         {
-            var item = new MenuItem { Header = name };
+            var item = CommandIcon.Menu(glyph, name);
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
         void CopyText(string value)
         {
             try { Clipboard.SetText(value); }
-            catch (ExternalException) { Title = "Pinora · Clipboard unavailable"; }
+            catch (ExternalException) { Title = Ui.PinoraClipboardUnavailable; }
         }
         if (text != null)
-            Item("Copy source text", () => CopyText(text));
+            Item("\uE8C8", Ui.CopySourceText, () => CopyText(text));
         if (color.HasValue)
         {
-            Item("Edit color…", () =>
+            Item("\uE790", Ui.EditColorDialog, () =>
             {
                 if (!busy)
                     TextPin.EditCard(this, color.Value, updated =>
@@ -146,47 +147,53 @@ internal sealed partial class PinWindow : Window
                     });
             });
             foreach (var format in Enum.GetValues<SampleFormat>())
-                Item("Copy " + format, () => CopyText(color!.Value.Format(format)));
+                Item(format switch
+                {
+                    SampleFormat.Hex => "\uE943", SampleFormat.LowerHex => "\uE944",
+                    SampleFormat.Rgb => "\uE2B1", SampleFormat.Hsl => "\uE81E",
+                    SampleFormat.Hsv => "\uE809", _ => "\uE9E6"
+                }, Ui.CopyLabel + format, () => CopyText(color!.Value.Format(format)));
         }
-        Item("Crop, thumbnail or exact size…", () => Region(manager));
-        Item("Restore full pin", RestoreFull);
-        Item("Magnifier     M", ToggleLoupe);
-        Item("Snap to edges on / off", () => { snap = !snap; UpdateTitle(); });
-        Item("Click through · recover from tray", EnableThrough);
-        Item("Always on top on / off", () => Topmost = !Topmost);
-        Item("Copy displayed pixels     Ctrl+C", () => Copy(false));
+        Item("\uE7A8", Ui.CropThumbnailOrExactSizeDialog, () => Region(manager));
+        Item("\uE923", Ui.RestoreFullPin, RestoreFull);
+        Item("\uE721", Ui.MagnifierM, ToggleLoupe);
+        Item("M2,2 V18 M18,2 V18 M5,6 H15 V14 H5 Z", Ui.SnapToEdgesOnOff, () => { snap = !snap; UpdateTitle(); });
+        Item("\uE962", Ui.ClickThroughRecoverFromTray, EnableThrough);
+        Item("\uE718", Ui.AlwaysOnTopOnOff, () => Topmost = !Topmost);
+        Item("\uE8B9", Ui.CopyDisplayedPixelsCtrlC, () => Copy(false));
         if (animation != null)
         {
-            Item("Copy original GIF (includes metadata)", () => Run(token => CaptureOutput.CopyGif(original, animation.Original, token)));
-            Item("Play / pause     Space", playback!.Toggle);
-            Item("Half speed", () => playback.Speed(.5));
-            Item("Normal speed", () => playback.Speed(1));
-            Item("Double speed", () => playback.Speed(2));
+            Item("\uE8B2", Ui.CopyOriginalGIFIncludesMetadata, () => Run(token => CaptureOutput.CopyGif(original, animation.Original, token)));
+            Item("\uE768", Ui.PlayPauseSpace, playback!.Toggle);
+            Item("\uE892", Ui.Chinese ? "上一帧 (1)" : "Previous frame (1)", () => playback.Step(-1));
+            Item("\uE893", Ui.Chinese ? "下一帧 (2)" : "Next frame (2)", () => playback.Step(1));
+            Item("M10,4 L3,10 L10,16 Z M17,4 L10,10 L17,16 Z", Ui.HalfSpeed, () => { playback.Speed(.5); UpdateTitle(); });
+            Item("M2,15 A8,8 0 1 1 18,15 Z M10,12 L14,7", Ui.NormalSpeed, () => { playback.Speed(1); UpdateTitle(); });
+            Item("M3,4 L10,10 L3,16 Z M10,4 L17,10 L10,16 Z", Ui.DoubleSpeed, () => { playback.Speed(2); UpdateTitle(); });
         }
         else
-            Item("Copy original", () => Copy(true));
-        menu.Items.Add(new Separator());
-        Item("Fit window", () => SetZoom(0));
-        Item("Actual pixels     1", () => SetZoom(1));
+            Item("M6,6 H17 V18 H6 Z M3,14 V2 H13 M9,12 H14 M11.5,9.5 V14.5", Ui.CopyOriginal, () => Copy(true));
+        Item("\uE9A6", Ui.FitWindow, () => SetZoom(0));
+        Item("M2,7 V2 H7 M13,2 H18 V7 M18,13 V18 H13 M7,18 H2 V13 M8,9 L10,7 V13 M8,13 H12", playback == null ? Ui.ActualPixels : (Ui.Chinese ? "实际像素" : "Actual pixels"), () => SetZoom(1));
         if (animation == null)
         {
-            Item("Rotate right     R", () => Change(PinChange.Clockwise));
-            Item("Rotate left     Shift+R", () => Change(PinChange.Counterclockwise));
-            Item("Flip horizontally     H", () => Change(PinChange.Horizontal));
-            Item("Flip vertically     V", () => Change(PinChange.Vertical));
-            Item("Reset orientation", () => Change(PinChange.ResetOrientation));
-            Item("Grayscale     5", () => Change(PinChange.Grayscale));
-            Item("Invert     6", () => Change(PinChange.Invert));
+            Item("M17,9 A7,7 0 1 0 15,15 M12,9 H17 V4", Ui.RotateRightR, () => Change(PinChange.Clockwise));
+            Item("M3,9 A7,7 0 1 1 5,15 M8,9 H3 V4", Ui.RotateLeftShiftR, () => Change(PinChange.Counterclockwise));
+            Item("M10,1 V19 M7,4 L2,16 H7 Z M13,4 L18,16 H13 Z", Ui.FlipHorizontallyH, () => Change(PinChange.Horizontal));
+            Item("M1,10 H19 M4,7 L16,2 V7 Z M4,13 L16,18 V13 Z", Ui.FlipVerticallyV, () => Change(PinChange.Vertical));
+            Item("\uE72C", Ui.ResetOrientation, () => Change(PinChange.ResetOrientation));
+            Item("M2,4 H18 V16 H2 Z M6,4 V16 M10,4 V16 M12,4 V16 M14,4 V16 M16,4 V16", Ui.Grayscale, () => Change(PinChange.Grayscale));
+            Item("M10,2 A8,8 0 1 1 10,18 A8,8 0 1 1 10,2 M10,2 V18 M12,3 V17 M14,4 V16 M16,6 V14", Ui.Invert, () => Change(PinChange.Invert));
         }
-        Item("Opacity     Ctrl+wheel", () => Opacity = Opacity == 1 ? .5 : 1);
-        Item("Light / dark background", () => Background = Background == Brushes.Black ? Brushes.White : Brushes.Black);
-        menu.Items.Add(new Separator());
+        Item("M10,2 C7,6 4,9 4,12 A6,6 0 0 0 16,12 C16,9 13,6 10,2 Z M10,3 V18", Ui.OpacityCtrlWheel, () => Opacity = Opacity == 1 ? .5 : 1);
+        Item("\uE706", Ui.LightDarkBackground, () => Background = Background == Brushes.Black ? Brushes.White : Brushes.Black);
         foreach (int group in new[] { 1, 2, 3 })
-            Item($"Move to group {group}", () => { Group = group; UpdateTitle(); });
-        Item("Show only this group", () => manager.Isolate(Group));
-        Item("Show all groups", manager.ShowAll);
-        Item("Hide pin", Hide);
-        Item("Close pin     Esc", Close);
+            Item(group switch { 1 => "①", 2 => "②", _ => "③" },
+                (Ui.Chinese ? $"移至分组 {group}" : $"Move to group {group}"), () => { Group = group; UpdateTitle(); });
+        Item("M2,10 Q10,-1 18,10 Q10,21 2,10 Z M7,10 A3,3 0 1 1 13,10 A3,3 0 1 1 7,10", Ui.ShowOnlyThisGroup, () => manager.Isolate(Group));
+        Item("M2,3 H8 V9 H2 Z M12,3 H18 V9 H12 Z M7,12 H13 V18 H7 Z", Ui.ShowAllGroups, manager.ShowAll);
+        Item("\uED1A", Ui.HidePin, Hide);
+        Item("\uE711", Ui.ClosePinEsc, Close);
         ContextMenu = menu;
     }
 
@@ -207,6 +214,16 @@ internal sealed partial class PinWindow : Window
             Close();
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.C)
             Copy(false);
+        else if (playback != null && !busy && Keyboard.Modifiers == ModifierKeys.None &&
+                 e.Key is Key.D1 or Key.D2 or Key.NumPad1 or Key.NumPad2)
+            playback.Step(e.Key is Key.D1 or Key.NumPad1 ? -1 : 1);
+        else if (playback != null && !busy &&
+                 (Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Add or Key.Subtract or Key.OemMinus ||
+                  Keyboard.Modifiers == ModifierKeys.Shift && e.Key == Key.OemPlus))
+        {
+            playback.ChangeRate(e.Key is Key.OemMinus or Key.Subtract ? -1 : 1);
+            UpdateTitle();
+        }
         else if (e.Key == Key.Space && playback != null)
         {
             if (!e.IsRepeat)
@@ -231,8 +248,8 @@ internal sealed partial class PinWindow : Window
         e.Handled = true;
     }
 
-    private void UpdateTitle() => Title = $"Pinora · {Group} · " + (zoom == 0 ? "Fit" : $"{zoom:P0}") +
-        (snap ? " · Snap" : "") + (full != null ? " · Thumbnail" : "") + (appearance.Gray ? " · Gray" : "") + (appearance.Inverted ? " · Invert" : "");
+    private void UpdateTitle() => Title = $"Pinora · {Group} · " + (zoom == 0 ? Ui.Fit : $"{zoom:P0}") +
+        (playback == null ? "" : $" · {playback.Rate:0.##}×") + (snap ? Ui.Snap : "") + (full != null ? Ui.ThumbnailLabel : "") + (appearance.Gray ? Ui.Gray : "") + (appearance.Inverted ? Ui.InvertLabel : "");
 
     private double CurrentScale()
     {
@@ -283,7 +300,7 @@ internal sealed partial class PinWindow : Window
         if (busy || lifetime.IsCancellationRequested)
             return;
         busy = true;
-        Title = "Pinora · Working…";
+        Title = Ui.PinoraWorkingDialog;
         try
         {
             await action(lifetime.Token);
@@ -295,7 +312,7 @@ internal sealed partial class PinWindow : Window
             or NotSupportedException or System.IO.IOException)
         {
             if (!lifetime.IsCancellationRequested)
-                Title = "Pinora · Operation failed, retry";
+                Title = Ui.PinoraOperationFailedRetry;
         }
         finally
         {

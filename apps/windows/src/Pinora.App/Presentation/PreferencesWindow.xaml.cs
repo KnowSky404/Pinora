@@ -24,7 +24,7 @@ public partial class PreferencesWindow : Window
         {
             foreach (var digit in Enumerable.Range(0, 10))
                 box.Items.Add(CaptureShortcut.Digit(digit));
-            box.Items.Add("Disabled");
+            box.Items.Add(Ui.Disabled);
         }
         DirectoryField.Text = current.SaveDirectory ?? "";
         Deactivated += StopRecording;
@@ -59,7 +59,7 @@ public partial class PreferencesWindow : Window
     {
         ((Button)sender).Focus();
         recording = true;
-        Status.Text = "Use Ctrl or Alt with letters, digits, punctuation or navigation keys, or F1–F24 except F12. Shift is optional. Esc cancels.";
+        Status.Text = Ui.UseCtrlOrAltWithLetters;
     }
 
     private void StopRecording(object? sender, EventArgs e)
@@ -86,11 +86,11 @@ public partial class PreferencesWindow : Window
         {
             SelectShortcut(sender == Record ? Shortcut : PinKey, FromKey(key, Keyboard.Modifiers));
             StopRecording(sender, e);
-            Status.Text = "Shortcut recorded. Save to apply.";
+            Status.Text = Ui.ShortcutRecordedSaveToApply;
         }
         catch (InvalidDataException)
         {
-            Status.Text = "Unsupported shortcut. Try Ctrl+Alt+S or press Esc to cancel.";
+            Status.Text = Ui.UnsupportedShortcutTryCtrlAltS;
         }
     }
 
@@ -121,7 +121,7 @@ public partial class PreferencesWindow : Window
         }
         catch (InvalidDataException)
         {
-            Sample.Text = "Invalid file name template.";
+            Sample.Text = Ui.InvalidFileNameTemplate;
         }
     }
 
@@ -141,33 +141,34 @@ public partial class PreferencesWindow : Window
             var state = await System.Threading.Tasks.Task.Run(() => LoginStartup.Change());
             if (!IsVisible)
                 return;
-            Status.Text = state.Status;
+            Status.Text = Ui.StartupState(state.Status);
             if (state.Enabled is not bool active)
                 return;
-            string question = active ? "Remove this installation from startup now?" :
-                "Start this installation when you sign in? Applies immediately.";
-            if (MessageBox.Show(this, state.Status + "\n" + question, "Pinora · Startup",
+            string question = active ? Ui.RemoveThisInstallationFromStartupNow :
+                Ui.StartThisInstallationWhenYouSign;
+            if (MessageBox.Show(this, Ui.StartupState(state.Status) + "\n" + question, Ui.PinoraStartup,
                 MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
-                Status.Text = (await System.Threading.Tasks.Task.Run(() => LoginStartup.Change(!active))).Status;
+                Status.Text = Ui.StartupState((await System.Threading.Tasks.Task.Run(() => LoginStartup.Change(!active))).Status);
         }
-        catch (Exception) { Status.Text = "Cannot manage startup. Check Windows permissions."; }
+        catch (Exception) { Status.Text = Ui.CannotManageStartupCheckWindowsPermissions; }
         finally { button.IsEnabled = true; }
     }
 
     private void ImportClick(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Filter = "Tauri settings (settings.json)|settings.json" };
+        var dialog = new OpenFileDialog { Filter = Ui.TauriSettingsSettingsJsonSettingsJson };
         if (dialog.ShowDialog(this) != true)
             return;
 
         try
         {
             Populate(CapturePreferences.Read(dialog.FileName, legacy: true));
-            Status.Text = "Imported for review. Save to apply.";
+            Navigation.SelectedIndex = 0;
+            Status.Text = Ui.ImportedForReviewSaveToApply;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
-            Status.Text = "Cannot import. Check permissions, version 1, supported shortcut and PNG/JPEG/WebP format.";
+            Status.Text = Ui.CannotImportCheckPermissionsVersionSupported;
         }
     }
 
@@ -176,7 +177,7 @@ public partial class PreferencesWindow : Window
         if (!int.TryParse(Quality.Text, out int quality) || quality is < 1 or > 100
             || !int.TryParse(Delay.Text, out int delay) || delay is < 0 or > 30)
         {
-            Status.Text = "Enter a delay from 0 to 30 and quality from 1 to 100.";
+            Status.Text = Ui.EnterADelayFromToAnd;
             return;
         }
         try
@@ -190,13 +191,13 @@ public partial class PreferencesWindow : Window
                 }
                 catch (InvalidDataException)
                 {
-                    Status.Text = "Check quick save name. Use a valid template without a path or extension.";
+                    Status.Text = Ui.CheckQuickSaveNameUseA;
                     return;
                 }
             }
             if (PinKey.SelectedItem is CaptureShortcut pin && pin == Shortcut.SelectedItem as CaptureShortcut)
             {
-                Status.Text = "Use different shortcuts for capture and clipboard pins.";
+                Status.Text = Ui.UseDifferentShortcutsForCaptureAnd;
                 return;
             }
             string? directory = DirectoryField.Text.Length == 0 ? null : DirectoryField.Text;
@@ -205,7 +206,7 @@ public partial class PreferencesWindow : Window
                 string expanded = DirectoryPattern.Expand(directory, Environment.GetEnvironmentVariable);
                 if (!Path.IsPathFullyQualified(expanded) || !char.IsAsciiLetter(expanded[0]))
                 {
-                    Status.Text = "Use a local absolute directory.";
+                    Status.Text = Ui.UseALocalAbsoluteDirectory;
                     return;
                 }
             }
@@ -217,11 +218,11 @@ public partial class PreferencesWindow : Window
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
         {
-            Status.Text = "Unable to save. Check permissions and the existing settings file.";
+            Status.Text = Ui.UnableToSaveCheckPermissionsAnd;
         }
         catch (InvalidOperationException)
         {
-            Status.Text = "Shortcut unavailable. Choose another shortcut or disable it.";
+            Status.Text = Ui.ShortcutUnavailableChooseAnotherShortcutOr;
         }
     }
 }

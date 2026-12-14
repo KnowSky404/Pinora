@@ -13,13 +13,33 @@ namespace Pinora.App.Presentation;
 
 internal sealed class AnnotationSurface(AnnotationLayer layer) : FrameworkElement
 {
-    public DrawingGroup? Preview { get; set; }
+    internal AnnotationLayer.Mark? Preview { get; set; }
+    internal AnnotationLayer.Mark? Selected { get; set; }
+    internal AnnotationLayer.Mark? Draft { get; set; }
+    internal Vector Offset { get; set; }
+    internal double Scale => Math.Max(0.001, LayoutTransform.Value.M11);
 
     protected override void OnRender(DrawingContext drawingContext)
     {
-        layer.Draw(drawingContext);
+        layer.Draw(drawingContext, Selected, Draft, Offset);
         if (Preview != null)
-            drawingContext.DrawDrawing(Preview);
+            drawingContext.DrawDrawing(Preview.Drawing);
+        if (Selected != null)
+        {
+            // The selection frame belongs only to the interactive surface, never to the export.
+            var bounds = (Draft ?? Selected).Bounds;
+            bounds.Offset(Offset);
+            bounds.Inflate(3 / Scale, 3 / Scale);
+            bounds.Intersect(new Rect(1 / Scale, 1 / Scale, Math.Max(0, Width - 2 / Scale), Math.Max(0, Height - 2 / Scale)));
+            if (bounds.IsEmpty) return;
+            drawingContext.DrawRectangle(null, new Pen(Brushes.White, 2 / Scale), bounds);
+            var pen = new Pen(Brushes.SeaGreen, 1.5 / Scale) { DashStyle = DashStyles.Dash };
+            drawingContext.DrawRectangle(null, pen, bounds);
+            if ((Draft ?? Selected) is { HasHandles: true } shape)
+                foreach (var point in shape.Points)
+                    drawingContext.DrawEllipse(Brushes.White, new Pen(Brushes.SeaGreen, 1.5 / Scale),
+                        point + Offset, 4 / Scale, 4 / Scale);
+        }
     }
 }
 
@@ -33,18 +53,30 @@ public partial class EditorWindow : Window
 
     internal AnnotationLayer Layer { get; }
     private readonly Func<CaptureAction, BitmapSource, CancellationToken, Task<bool>> output;
-    private MarkTool Tool => (MarkTool)Tools.SelectedItem;
+    private MarkTool Tool { get; set; }
 
     internal EditorWindow(BitmapSource bitmap, Func<CaptureAction, BitmapSource, CancellationToken, Task<bool>> output)
     {
         this.output = output;
         InitializeComponent();
+        CommandIcon.Apply(Undo, "\uE7A7", $"{Ui.Undo} (Ctrl+Z)");
+        CommandIcon.Apply(Redo, "\uE7A6", $"{Ui.Redo} (Ctrl+Y / Ctrl+Shift+Z)");
+        CommandIcon.Apply(OptionsButton, "\uE713", Ui.Chinese ? "画笔样式与缩放" : "Tool options and zoom");
+        CommandIcon.Apply(ExportButton, "\uE790", Ui.OutputStyleAppliedOnExport);
+        CommandIcon.Apply(CancelCommand, "\uE711", $"{Ui.Cancel} (Esc)");
+        CommandIcon.Apply(ReadCommand, "\uE8D2", Ui.Chinese ? "文字识别 (OCR)" : "Read text (OCR)");
+        CommandIcon.Apply(UploadCommand, "\uE898", Ui.ReviewBeforeUploadingToMicroBin);
+        CommandIcon.Apply(ScanCommand, "\uE8FE", Ui.Scan);
+        CommandIcon.Apply(PinCommand, "\uE718", $"{Ui.Pin} (Ctrl+T)");
+        CommandIcon.Apply(QuickSaveCommand, "\uE896", $"{Ui.QuickSaveToConfiguredFolder} (Ctrl+Shift+S)");
+        CommandIcon.Apply(SaveCommand, "\uE74E", $"{Ui.SaveDialog} (Ctrl+S)");
+        CommandIcon.Apply(CopyCommand, "\uE8C8", $"{Ui.Copy} (Ctrl+C)");
         Layer = new AnnotationLayer(bitmap);
         surface = new AnnotationSurface(Layer)
         {
             Width = bitmap.PixelWidth,
             Height = bitmap.PixelHeight,
-            Cursor = Cursors.Cross
+            Focusable = true, Cursor = Cursors.Cross
         };
         Stage.Child = surface;
         DpiChanged += (_, e) => UpdateZoom(e.NewDpi);
@@ -53,42 +85,69 @@ public partial class EditorWindow : Window
         surface.MouseLeftButtonUp += End;
         surface.LostMouseCapture += (_, _) => ResetPreview();
         surface.MouseRightButtonDown += (_, _) => surface.ReleaseMouseCapture();
-        ColorsList.ItemsSource = new[] { "Red", "Yellow", "Blue", "Green", "White", "Black" };
+        ColorsList.ItemsSource = new[] { Ui.Red, Ui.Yellow, Ui.Blue, Ui.Green, Ui.White, Ui.Black };
         ColorsList.SelectedIndex = 0;
         Pattern.ItemsSource = Enum.GetValues<LinePattern>();
         Pattern.SelectedIndex = 0;
         Angle.ItemsSource = new[] { "0°", "15°", "30°", "45°", "90°", "180°", "270°", "315°", "330°", "345°" };
         Series.ItemsSource = new[] { "1, 2…", "A1…", "B1…", "C1…" };
         Angle.SelectedIndex = Series.SelectedIndex = 0;
-        Tools.ItemsSource = Enum.GetValues<MarkTool>();
-        Tools.SelectedIndex = 0;
-        Zoom.ItemsSource = new[] { "Fit", "50%", "100%", "200%" };
+        InitializeSelection();
+        foreach (var tool in Enum.GetValues<MarkTool>())
+        {
+            string label = Ui.Choice(tool.ToString());
+            var button = new RadioButton { ToolTip = label, Tag = ToolIcons.For(tool) };
+            System.Windows.Automation.AutomationProperties.SetName(button, label);
+            button.Checked += (_, _) => SelectTool(tool);
+            Tools.Children.Add(button);
+            button.IsChecked = tool == MarkTool.Arrow;
+        }
+        Zoom.ItemsSource = new[] { Ui.Fit, "50%", "100%", "200%" };
         Zoom.SelectedIndex = 0;
         RefreshHistory();
     }
 
-    private void SelectTool(object sender, SelectionChangedEventArgs e)
+    private void ToggleOptions(object sender, RoutedEventArgs e) =>
+        Options.Visibility = Options.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+
+    private void ToggleExport(object sender, RoutedEventArgs e) =>
+        ExportOptions.Visibility = ExportOptions.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+
+    private void SelectTool(MarkTool tool)
     {
+        if (Tool == MarkTool.Select && !CommitSelection())
+        {
+            SelectButton.IsChecked = true;
+            return;
+        }
+        ClearSelection();
+        Tool = tool;
+        surface.Cursor = tool == MarkTool.Select ? Cursors.Arrow : Cursors.Cross;
+        if (tool == MarkTool.Select) Options.Visibility = Visibility.Collapsed;
+        SelectionSlot.Visibility = tool == MarkTool.Select ? Visibility.Visible : Visibility.Collapsed;
+        if (tool == MarkTool.Select) surface.Focus();
         bool effect = Tool is MarkTool.Blur or MarkTool.Mosaic or MarkTool.Magnify;
         EffectSize.Maximum = Tool == MarkTool.Magnify ? 8 : 128;
-        EffectSize.ToolTip = Tool == MarkTool.Magnify ? "Magnification 2–8×" : "Size in pixels";
+        EffectSize.ToolTip = Tool == MarkTool.Magnify ? Ui.Magnification : Ui.SizeInPixels;
         Angle.IsEnabled = !effect && Tool is not (MarkTool.Redact or MarkTool.Eraser);
         Series.Visibility = Tool == MarkTool.Number ? Visibility.Visible : Visibility.Collapsed;
         EffectOptions.Visibility = effect ? Visibility.Visible : Visibility.Collapsed;
         Pattern.Visibility = Tool is MarkTool.Line or MarkTool.Arrow or MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Pencil
             ? Visibility.Visible : Visibility.Collapsed;
         Stroke.IsEnabled = ColorsList.IsEnabled = !effect;
+        DrawingOptions.Visibility = tool == MarkTool.Select ? Visibility.Collapsed : Visibility.Visible;
         LabelText.Visibility = Tool == MarkTool.Text ? Visibility.Visible : Visibility.Collapsed;
         Status.Text = Tool switch
         {
-            MarkTool.Text => "Type above, then click the image to place text.",
-            MarkTool.Eraser => "Click a mark to remove it.",
-            MarkTool.Magnify => "Drag to magnify the center of the selected area.",
-            MarkTool.AreaBrush => "Draw a closed area to fill it with the current color.",
-            MarkTool.Number => "Click to place the next number.",
-            MarkTool.Blur or MarkTool.Mosaic => "Drag to apply. For sensitive data, use solid Redact instead.",
-            MarkTool.Redact => "Drag to cover pixels with solid black.",
-            _ => "Drag on the image to draw. Right-click to discard the current stroke."
+            MarkTool.Select => "",
+            MarkTool.Text => Ui.TypeAboveThenClickTheImage,
+            MarkTool.Eraser => Ui.ClickAMarkToRemoveIt,
+            MarkTool.Magnify => Ui.DragToMagnifyTheCenterOf,
+            MarkTool.AreaBrush => Ui.DrawAClosedAreaToFill,
+            MarkTool.Number => Ui.ClickToPlaceTheNextNumber,
+            MarkTool.Blur or MarkTool.Mosaic => Ui.DragToApplyForSensitiveData,
+            MarkTool.Redact => Ui.DragToCoverPixelsWithSolid,
+            _ => Ui.DragOnTheImageToDraw
         };
     }
 
@@ -120,12 +179,20 @@ public partial class EditorWindow : Window
     private void Begin(object sender, MouseButtonEventArgs e)
     {
         var point = Position(e);
+        surface.Focus();
+        if (Tool == MarkTool.Select || (Tool == MarkTool.Text && Layer.Hit(point)?.Tool == MarkTool.Text))
+        {
+            SelectButton.IsChecked = true;
+            BeginSelection(point, e.GetPosition(this), e.ClickCount);
+            e.Handled = true;
+            return;
+        }
         if (Tool == MarkTool.Eraser)
         {
             try
             {
                 Layer.Erase(point);
-                Status.Text = "Click a mark to remove it.";
+                Status.Text = Ui.ClickAMarkToRemoveIt;
             }
             catch (InvalidOperationException error)
             {
@@ -148,6 +215,12 @@ public partial class EditorWindow : Window
 
     private void Move(object sender, MouseEventArgs e)
     {
+        if (Tool == MarkTool.Select)
+        {
+            if (surface.IsMouseCaptured)
+                PreviewMove(e.GetPosition(this));
+            return;
+        }
         if (!surface.IsMouseCaptured || points.Count == 0)
             return;
 
@@ -182,6 +255,16 @@ public partial class EditorWindow : Window
         try
         {
             Move(sender, e);
+            if (Tool == MarkTool.Select)
+            {
+                if (handle >= 0)
+                {
+                    handle = -1;
+                    if (!CommitSelection()) surface.Draft = null;
+                }
+                else MoveSelection(surface.Offset);
+                return;
+            }
             if (Tool is MarkTool.Blur or MarkTool.Mosaic or MarkTool.Magnify)
             {
                 var area = new Rect(points[0], points[^1]);
@@ -212,20 +295,20 @@ public partial class EditorWindow : Window
         Closed += Cancel;
         Focus();
         Workspace.IsEnabled = false;
-        Status.Text = "Applying effect… Esc to cancel.";
+        Status.Text = Ui.ApplyingEffectEscToCancel;
         try
         {
             await Layer.ApplyEffect(Tool, area, (int)EffectSize.Value, EllipseMask.IsChecked == true, request.Token);
-            Status.Text = "Effect applied. For sensitive content use solid Redact.";
+            Status.Text = Ui.EffectAppliedForSensitiveContentUse;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
-            Status.Text = "Effect cancelled.";
+            Status.Text = Ui.EffectCancelled;
         }
         catch (Exception error)
         {
             CaptureMetrics.Log.OperationFailed(error.HResult);
-            Status.Text = error is InvalidOperationException ? error.Message : "Could not apply effect. Try a smaller region.";
+            Status.Text = error is InvalidOperationException ? error.Message : Ui.CouldNotApplyEffectTryA;
         }
         finally
         {
@@ -238,6 +321,9 @@ public partial class EditorWindow : Window
 
     private void ResetPreview()
     {
+        if (handle >= 0) surface.Draft = null;
+        handle = -1;
+        surface.Offset = default;
         points.Clear();
         surface.Preview = null;
         surface.InvalidateVisual();
@@ -263,18 +349,44 @@ public partial class EditorWindow : Window
         {
             if (surface.IsMouseCaptured)
                 surface.ReleaseMouseCapture();
+            else if (surface.Selected != null)
+                ClearSelection();
             else
                 Close();
             e.Handled = true;
             return;
         }
-        if (Keyboard.Modifiers != ModifierKeys.Control || Keyboard.FocusedElement is TextBox || surface.IsMouseCaptured)
+        if (HandleSelectionKey(e))
+        {
+            e.Handled = true;
+            return;
+        }
+        var modifiers = Keyboard.Modifiers;
+        if (Keyboard.FocusedElement is TextBox || surface.IsMouseCaptured || !Workspace.IsEnabled)
+            return;
+        if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            if (e.Key == Key.Z)
+            {
+                History(true);
+                RefreshHistory();
+            }
+            else if (e.Key == Key.S)
+            {
+                if (!e.IsRepeat) Finish(CaptureAction.QuickSave);
+            }
+            else return;
+            e.Handled = true;
+            return;
+        }
+        if (modifiers != ModifierKeys.Control)
             return;
 
         switch (e.Key)
         {
-            case Key.Z: Layer.Undo(); break;
-            case Key.Y: Layer.Redo(); break;
+            case Key.Z: History(false); break;
+            case Key.Y: History(true); break;
+            case Key.T: if (!e.IsRepeat) Finish(CaptureAction.Pin); break;
             case Key.C: Finish(CaptureAction.Copy); break;
             case Key.S: Finish(CaptureAction.Save); break;
             default: return;
@@ -312,7 +424,7 @@ public partial class EditorWindow : Window
 
     private async void Finish(CaptureAction action)
     {
-        if (!IsEnabled || pendingEffect != null)
+        if (!IsEnabled || pendingEffect != null || !CommitSelection())
             return;
 
         using var lifetime = new CancellationTokenSource();
@@ -332,13 +444,13 @@ public partial class EditorWindow : Window
         }
         catch (FormatException)
         {
-            Status.Text = "Check output style. Use #RRGGBB, radius 0–16384, border and shadow 0–1024, opacity 0–100.";
+            Status.Text = Ui.CheckOutputStyleUseRRGGBBRadius;
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception error)
         {
             CaptureMetrics.Log.OperationFailed(error.HResult);
-            Status.Text = "Output failed. Check the file extension, folder permissions or clipboard and try again.";
+            Status.Text = Ui.OutputFailedCheckTheFileExtension;
         }
         finally
         {
@@ -349,13 +461,13 @@ public partial class EditorWindow : Window
 
     private void UndoClick(object sender, RoutedEventArgs e)
     {
-        Layer.Undo();
+        History(false);
         RefreshHistory();
     }
 
     private void RedoClick(object sender, RoutedEventArgs e)
     {
-        Layer.Redo();
+        History(true);
         RefreshHistory();
     }
 

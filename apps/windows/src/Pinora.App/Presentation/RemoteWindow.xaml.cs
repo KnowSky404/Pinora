@@ -11,7 +11,7 @@ namespace Pinora.App.Presentation;
 internal partial class RemoteWindow : Window
 {
     private readonly BitmapSource? image;
-    private readonly string purpose;
+    private readonly string purpose, displayPurpose;
     private CancellationTokenSource? current;
     private bool closed;
 
@@ -20,20 +20,21 @@ internal partial class RemoteWindow : Window
         InitializeComponent();
         this.image = image;
         purpose = image == null ? "Remote translation" : "Remote OCR";
-        Title = "Pinora · " + purpose;
+        displayPurpose = image == null ? Ui.RemoteTranslation : Ui.RemoteOCR;
+        Title = "Pinora · " + displayPurpose;
         Target.ItemsSource = ModelClient.Targets;
         Target.SelectedIndex = target;
         if (image != null)
         {
             Input.Visibility = Target.Visibility = ToLabel.Visibility = Visibility.Collapsed;
             Picture.Source = image;
-            Notice.Text = $"Review this {image.PixelWidth} × {image.PixelHeight} image. The service will receive the entire PNG and may retain it.";
+            Notice.Text = (Ui.Chinese ? $"请检查这张 {image.PixelWidth} × {image.PixelHeight} 的图片。服务将收到完整 PNG 并可能保留它。" : $"Review this {image.PixelWidth} × {image.PixelHeight} image. The service will receive the entire PNG and may retain it.");
         }
         else
         {
             Picture.Visibility = Visibility.Collapsed;
             Input.Text = text;
-            Notice.Text = "Review the text before sending. The service may retain it. No image will be sent.";
+            Notice.Text = Ui.ReviewTheTextBeforeSendingThe;
         }
         Address.TextChanged += (_, _) =>
         {
@@ -54,7 +55,7 @@ internal partial class RemoteWindow : Window
     {
         Result.Clear();
         Copy.IsEnabled = false;
-        Status.Text = "Check the service and content before sending.";
+        Status.Text = Ui.CheckTheServiceAndContentBefore;
     }
 
     private async void StoreClick(object sender, RoutedEventArgs e) => await Execute("Store");
@@ -76,17 +77,18 @@ internal partial class RemoteWindow : Window
             string model = Model.Text.Trim(), text = Input.Text, target = (string)Target.SelectedItem;
             string prompt = action switch
             {
-                "Store" => "Store or replace the key for this destination in Windows Credential Manager?",
-                "Forget" => "Delete the saved key for this destination?",
+                "Store" => Ui.StoreOrReplaceTheKeyFor,
+                "Forget" => Ui.DeleteTheSavedKeyForThis,
+                _ when Ui.Chinese => $"将当前{(image == null ? "文字" : "PNG 图片")}和{(saved ? "已保存" : "本次输入")}的密钥发送到此服务吗？取消无法撤回已发送的数据。",
                 _ => $"Send the displayed {(image == null ? "text" : "PNG")} and {(saved ? "saved" : "entered")} key to this service? Cancelling cannot recall sent data."
             };
-            if (MessageBox.Show(this, $"{prompt}\n\n{purpose}\n{endpoint.Chat.AbsoluteUri}", Title,
+            if (MessageBox.Show(this, $"{prompt}\n\n{displayPurpose}\n{endpoint.Chat.AbsoluteUri}", Title,
                 MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes || closed) return;
 
             Options.IsEnabled = Send.IsEnabled = false;
             Input.IsReadOnly = true;
             InvalidateResult();
-            Status.Text = "Working…";
+            Status.Text = Ui.WorkingDialog;
             var vault = new WindowsSecret(purpose, endpoint.Chat);
             if (action != "Send")
             {
@@ -98,7 +100,7 @@ internal partial class RemoteWindow : Window
                 token.ThrowIfCancellationRequested();
                 Secret.Clear();
                 Saved.IsChecked = action == "Store";
-                Status.Text = action == "Store" ? "Key stored." : "Saved key removed.";
+                Status.Text = action == "Store" ? Ui.KeyStored : Ui.SavedKeyRemoved;
                 return;
             }
             Cancel.IsEnabled = true;
@@ -111,19 +113,19 @@ internal partial class RemoteWindow : Window
             token.ThrowIfCancellationRequested();
             Result.Text = result;
             Copy.IsEnabled = result.Length != 0;
-            Status.Text = result.Length == 0 ? "No text found." : "Complete.";
+            Status.Text = result.Length == 0 ? Ui.NoTextFound : Ui.Complete;
         }
         catch (OperationCanceledException)
         {
-            if (!closed) Status.Text = token.IsCancellationRequested ? "Cancelled." : "Request timed out.";
+            if (!closed) Status.Text = token.IsCancellationRequested ? Ui.Cancelled : Ui.RequestTimedOut;
         }
         catch (ArgumentException)
         {
-            Status.Text = "Check HTTPS base URL, key, model and input limits (32 KiB text or 16 MiB PNG).";
+            Status.Text = Ui.CheckHTTPSBaseURLKeyModel;
         }
         catch (Exception)
         {
-            Status.Text = "Operation failed. Check the service, credential and response format.";
+            Status.Text = Ui.OperationFailedCheckTheServiceCredential;
         }
         finally
         {
@@ -135,7 +137,7 @@ internal partial class RemoteWindow : Window
 
     private void CopyClick(object sender, RoutedEventArgs e)
     {
-        try { Clipboard.SetText(Result.Text); Status.Text = "Copied."; }
-        catch (Exception) { Status.Text = "Clipboard unavailable."; }
+        try { Clipboard.SetText(Result.Text); Status.Text = Ui.Copied; }
+        catch (Exception) { Status.Text = Ui.ClipboardUnavailable; }
     }
 }

@@ -99,6 +99,8 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             Assert.NotEqual(0, conflict.RegistrationError);
             using TrayIcon tray = new(() => captures++, () => exited = true, conflict.RegistrationError);
             Assert.False(tray.Menu.Items[1].Enabled);
+            Assert.Single(tray.Menu.Items[0].Text!);
+            Assert.Equal(tray.Menu.Items[0].AccessibleName, tray.Menu.Items[0].ToolTipText);
 
             tray.Menu.Items[0].PerformClick();
             PumpDispatcher();
@@ -151,7 +153,9 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
         var bounds = new PixelRect(work.X, work.Y, 480, 240);
         var frame = new CapturedFrame(bounds, new byte[CapturedFrame.ByteCount(bounds)]);
-        using var session = new SelectionSession([frame], [FrameBitmap.Create(frame)]);
+        var cursor = new PixelPoint(bounds.X + 50, bounds.Y + 60);
+        using var session = new SelectionSession([frame], [FrameBitmap.Create(frame)],
+            targets: [new(1, 1, bounds)], cursorPosition: () => cursor);
         var result = session.Interact(Stopwatch.GetTimestamp());
         PumpDispatcher();
         var overlay = PresentationSource.CurrentSources.Cast<PresentationSource>()
@@ -159,6 +163,27 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             .Select(s => s.RootVisual).OfType<OverlayWindow>().Single();
         void Press(Key key) => overlay.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
             PresentationSource.FromVisual(overlay)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+
+        Press(Key.M);
+        var point = Assert.IsType<PixelPoint>(session.ProbePoint);
+        Press(Key.Right);
+        var adjusted = point with { X = Math.Min(bounds.Right - 1, point.X + 1) };
+        Assert.Equal(adjusted, session.ProbePoint);
+        Press(Key.F3);
+        Assert.Equal(adjusted, session.ProbePoint);
+        Press(Key.M);
+        Assert.Null(session.ProbePoint);
+        var surface = ((System.Windows.Controls.Grid)overlay.Content).Children.OfType<SelectionSurface>().Single();
+        surface.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+            { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
+        overlay.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 1, MouseButton.Left)
+            { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+        Press(Key.G);
+        Assert.True(overlay.EditingSize);
+        Press(Key.Escape);
+        Press(Key.Back);
+        Press(Key.C);
+        Assert.False(result.IsCompleted);
 
         var box = new PixelRect(work.X + 10, work.Y + 10, 1, 1);
         Assert.True(session.Resize(box));
@@ -168,6 +193,12 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         Press(Key.Escape);
         Assert.False(overlay.EditingSize);
         Assert.False(result.IsCompleted);
+        Press(Key.D);
+        Assert.True(overlay.EditingSize);
+        Press(Key.Escape);
+        Press(Key.Right);
+        session.Adjust(Key.Down, ModifierKeys.Control);
+        box = box with { X = box.X + 1, Height = 2 };
         Press(Key.C);
         Assert.True(result.IsCompletedSuccessfully);
         Assert.Equal(box, result.GetAwaiter().GetResult()?.Bounds);
