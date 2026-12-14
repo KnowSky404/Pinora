@@ -1,0 +1,40 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows.Threading;
+using Pinora.App.Presentation;
+using Pinora.App.Workflows;
+using Pinora.Core;
+using Pinora.Platform.Windows;
+using Xunit;
+namespace Pinora.Windows.Tests;
+public class Churn
+{
+    [DllImport("user32.dll")] static extern uint GetGuiResources(IntPtr process, uint kind);
+    [Fact]
+    public Task Measure() => StaThread.Run(() =>
+    {
+        using var process = Process.GetCurrentProcess();
+        var pins = new PinWindows();
+        var source = FrameBitmap.Create(new(new(0, 0, 320, 180), new byte[320 * 180 * 4]));
+        var point = NativeDesktop.CursorPosition();
+        var step = new GifStep(new(0, 0, 320, 180), 100, 0, false);
+        var animation = new Animation([source, source], new GifPlan(320,180,0,[step, step],0,0,false), []);
+        for (int batch=1;batch<=51;batch++)
+        {
+            for (int i=0;i<12;i++) pins.Add(source, point, animation);
+            pins.HideAll();
+            pins.ShowAll();
+            Dispatcher.CurrentDispatcher.Invoke(()=>{}, DispatcherPriority.ApplicationIdle);
+            pins.CloseAll();
+            Dispatcher.CurrentDispatcher.Invoke(()=>{}, DispatcherPriority.ApplicationIdle);
+            if (batch%10==1)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+                process.Refresh();
+                Console.WriteLine($"Churn batch={batch} GDI={GetGuiResources(process.Handle,0)} USER={GetGuiResources(process.Handle,1)} handles={process.HandleCount} managed={GC.GetTotalMemory(false)}");
+            }
+        }
+    });
+}
