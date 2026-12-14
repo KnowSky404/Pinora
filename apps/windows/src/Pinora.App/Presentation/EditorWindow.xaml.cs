@@ -36,9 +36,9 @@ internal sealed class AnnotationSurface(AnnotationLayer layer) : FrameworkElemen
             var pen = new Pen(Brushes.SeaGreen, 1.5 / Scale) { DashStyle = DashStyles.Dash };
             drawingContext.DrawRectangle(null, pen, bounds);
             if ((Draft ?? Selected) is { HasHandles: true } shape)
-                foreach (var point in shape.Points)
+                for (int i = 0; i < shape.Points.Length; i++)
                     drawingContext.DrawEllipse(Brushes.White, new Pen(Brushes.SeaGreen, 1.5 / Scale),
-                        point + Offset, 4 / Scale, 4 / Scale);
+                        shape.Handle(i) + Offset, 4 / Scale, 4 / Scale);
         }
     }
 }

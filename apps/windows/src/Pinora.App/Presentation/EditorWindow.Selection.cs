@@ -16,6 +16,8 @@ public partial class EditorWindow
 
     private void InitializeSelection()
     {
+        CommandIcon.Apply(DuplicateMark, "\uE8C8", Ui.Chinese ? "创建标注副本 (Ctrl+D)" : "Duplicate annotation (Ctrl+D)");
+        DuplicateMark.Click += (_, _) => DuplicateSelection();
         CommandIcon.Apply(DeleteMark, "\uE74D", Ui.DeleteMark);
         CommandIcon.Apply(CancelEdit, "\uE711", $"{Ui.Cancel} (Esc)");
         CommandIcon.Apply(ApplyEdit, "\uE73E", $"{Ui.Apply} (Enter)");
@@ -45,6 +47,7 @@ public partial class EditorWindow
         surface.Cursor = Cursors.SizeAll;
         SelectionBar.Visibility = Visibility.Visible;
         var style = mark.Appearance;
+        DuplicateMark.IsEnabled = style != null;
         bool editable = style != null && mark.Tool != MarkTool.Redact;
         EditText.Visibility = mark.Tool == MarkTool.Text ? Visibility.Visible : Visibility.Collapsed;
         EditColor.Visibility = EditAngle.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
@@ -80,7 +83,7 @@ public partial class EditorWindow
         {
             for (int i = 0; i < shape.Points.Length; i++)
             {
-                if ((shape.Points[i] - point).Length * surface.Scale > 6) continue;
+                if ((shape.Handle(i) - point).Length * surface.Scale > 6) continue;
                 if (surface.CaptureMouse()) handle = i;
                 return;
             }
@@ -105,7 +108,7 @@ public partial class EditorWindow
             delta = default;
         if (handle >= 0)
         {
-            Point point = mark.Points[handle] + delta / dragScale;
+            Point point = mark.Handle(handle) + delta / dragScale;
             surface.Draft = Layer.Resize(mark, handle, point);
         }
         else surface.Offset = Layer.Constrain(mark, delta / dragScale);
@@ -173,6 +176,18 @@ public partial class EditorWindow
         ReplaceSelection(Layer.Move(mark, delta));
     }
 
+    private void DuplicateSelection()
+    {
+        if (!CommitSelection() || surface.Selected is not { Appearance: not null } mark) return;
+        try
+        {
+            surface.Selected = Layer.Duplicate(mark);
+            surface.Focus();
+            RefreshHistory();
+        }
+        catch (InvalidOperationException error) { Status.Text = error.Message; }
+    }
+
     private void DeleteSelection()
     {
         if (ReplaceSelection(null)) ClearSelection();
@@ -222,6 +237,11 @@ public partial class EditorWindow
             return true;
         }
         if (surface.Selected == null) return false;
+        if (e.Key == Key.D && modifiers == ModifierKeys.Control)
+        {
+            if (!e.IsRepeat) DuplicateSelection();
+            return true;
+        }
         if (e.Key is Key.Delete or Key.Back && modifiers == ModifierKeys.None)
         {
             DeleteSelection();

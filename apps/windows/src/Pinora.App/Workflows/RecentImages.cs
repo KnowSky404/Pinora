@@ -11,7 +11,10 @@ internal sealed record RecentImage(BitmapSource Image, DateTime Created)
     public string Output { get; init; } = Ui.Chinese ? "已载入" : "Loaded";
     public string Dimensions => $"{Image.PixelWidth} × {Image.PixelHeight}";
     public string Timestamp => $"{Created:yyyy-MM-dd HH:mm:ss}";
-    public string Label => $"{Output} · {Dimensions} · {Timestamp}";
+    public string Name { get; init; } = "";
+    public bool Starred { get; init; }
+    public string Caption => (Starred ? "★ " : "") + (Name.Length == 0 ? Output : Name + " · " + Output);
+    public string Label => $"{Caption} · {Dimensions} · {Timestamp}";
 
     public bool Matches(string query, RecentShape shape)
     {
@@ -19,7 +22,7 @@ internal sealed record RecentImage(BitmapSource Image, DateTime Created)
         if (shape == RecentShape.Landscape && w <= h || shape == RecentShape.Portrait && w >= h ||
             shape == RecentShape.Square && w != h)
             return false;
-        string key = $"{Output} {Timestamp} {w}x{h}";
+        string key = $"{Name} {Output} {Timestamp} {w}x{h}";
         return query.Replace('×', 'x').Split(' ', StringSplitOptions.RemoveEmptyEntries)
             .All(term => key.Contains(term, StringComparison.OrdinalIgnoreCase));
     }
@@ -50,9 +53,9 @@ internal sealed class RecentImages
             Trim();
     }
 
-    public RecentImage[] Filter(string query, RecentShape shape, RecentSort sort)
+    public RecentImage[] Filter(string query, RecentShape shape, RecentSort sort, bool starredOnly = false)
     {
-        var matches = entries.Where(item => item.Matches(query, shape));
+        var matches = entries.Where(item => (!starredOnly || item.Starred) && item.Matches(query, shape));
         return (sort switch
         {
             RecentSort.Oldest => matches.OrderBy(item => item.Created),
@@ -60,6 +63,21 @@ internal sealed class RecentImages
             RecentSort.Smallest => matches.OrderBy(item => item.Pixels),
             _ => matches.OrderByDescending(item => item.Created)
         }).ToArray();
+    }
+
+    // Session-only metadata. Archive records contain only the original timestamps and pixels.
+    public void Rename(RecentImage entry, string name)
+    {
+        int index = entries.FindIndex(item => ReferenceEquals(item, entry));
+        if (index >= 0 && name.Length <= 60 && !name.Any(char.IsControl))
+            entries[index] = entry with { Name = name.Trim() };
+    }
+
+    public void SetStarred(IEnumerable<RecentImage> selected, bool starred)
+    {
+        var targets = new HashSet<RecentImage>(selected, ReferenceEqualityComparer.Instance);
+        for (int i = 0; i < entries.Count; i++)
+            if (targets.Contains(entries[i])) entries[i] = entries[i] with { Starred = starred };
     }
 
     public void RemoveSelected(IEnumerable<RecentImage> selected)
@@ -79,7 +97,10 @@ internal sealed class RecentImages
             return false;
         int current = entries.FindIndex(item => ReferenceEquals(item.Image, image));
         if (current >= 0)
+        {
+            entry = entry with { Name = entries[current].Name, Starred = entries[current].Starred };
             Remove(current);
+        }
         entries.Insert(0, entry);
         Pixels += entry.Pixels;
         Trim();

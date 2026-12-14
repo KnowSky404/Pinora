@@ -103,6 +103,7 @@
                       AutomationProperties.Name="{x:Static ui:Ui.LinePattern}"/>
             <ComboBox x:Name="EditAngle" Width="90" Margin="3" VerticalAlignment="Center"
                       AutomationProperties.Name="{x:Static ui:Ui.MarkRotation}"/>
+            <Button x:Name="DuplicateMark"/>
             <Button x:Name="DeleteMark"/>
             <Button x:Name="CancelEdit"/>
             <Button x:Name="ApplyEdit" Style="{DynamicResource Primary}"/>

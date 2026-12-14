@@ -21,7 +21,8 @@ internal sealed class AnnotationLayer(BitmapSource source)
         int Number = 0, string Series = "", int EffectPixels = 0, Geometry? Replace = null)
     {
         public Rect Bounds => Drawing.Bounds;
-        internal bool HasHandles => Appearance?.Angle == 0 && Points.Length == 2 &&
+        internal Point Handle(int index) => Drawing.Transform?.Transform(Points[index]) ?? Points[index];
+        internal bool HasHandles => Appearance != null && Points.Length == 2 &&
             Tool is MarkTool.Line or MarkTool.Arrow or MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Redact;
     }
 
@@ -212,13 +213,45 @@ internal sealed class AnnotationLayer(BitmapSource source)
     {
         if (!mark.HasHandles || endpoint is not (0 or 1)) return mark;
         point = new Point(Math.Clamp(point.X, 0, source.PixelWidth), Math.Clamp(point.Y, 0, source.PixelHeight));
+        if (point == mark.Handle(endpoint)) return mark;
+        // Convert the dragged vector to the unrotated drawing's local coordinates.
+        var anchor = mark.Handle(1 - endpoint);
         var opposite = mark.Points[1 - endpoint];
+        double angle = mark.Appearance!.Angle;
+        if (angle != 0)
+        {
+            var local = new RotateTransform(-angle).Value.Transform(point - anchor);
+            if (local.Length < .001 || mark.Tool is not (MarkTool.Line or MarkTool.Arrow) &&
+                (Math.Abs(local.X) < .001 || Math.Abs(local.Y) < .001)) return mark;
+            point = opposite + local;
+        }
         if (point == mark.Points[endpoint] || point == opposite ||
             mark.Tool is not (MarkTool.Line or MarkTool.Arrow) && (point.X == opposite.X || point.Y == opposite.Y))
             return mark;
         var points = (Point[])mark.Points.Clone();
         points[endpoint] = point;
-        return Build(mark.Tool, points, mark.Appearance!, mark.Number, mark.Series);
+        var resized = Build(mark.Tool, points, mark.Appearance, mark.Number, mark.Series);
+        if (angle == 0) return resized;
+        // Rebuilding moves the rotation pivot, especially for asymmetric arrowheads.
+        var offset = anchor - resized.Handle(1 - endpoint);
+        return Build(mark.Tool, points.Select(p => p + offset).ToArray(), mark.Appearance, mark.Number, mark.Series);
+    }
+
+    internal Mark Duplicate(Mark mark)
+    {
+        if (mark.Appearance == null) throw new InvalidOperationException(Ui.FixedEffect);
+        int index = marks.FindIndex(item => ReferenceEquals(item, mark));
+        if (index < 0) throw new InvalidOperationException();
+        if (marks.Skip(index + 1).Any(item => (item.EffectPixels > 0 || item.Tool == MarkTool.Redact)
+            && item.Bounds.IntersectsWith(mark.Bounds)))
+            throw new InvalidOperationException(Ui.Chinese ? "无法创建被遮盖标注的副本。" : "Cannot duplicate an obscured annotation.");
+        var delta = Constrain(mark, new(12, 12));
+        if (delta == default) delta = Constrain(mark, new(-12, -12));
+        int number = mark.Tool == MarkTool.Number
+            ? marks.Where(m => m.Series == mark.Series).Select(m => m.Number).DefaultIfEmpty().Max() + 1 : 0;
+        var copy = Build(mark.Tool, mark.Points.Select(p => p + delta).ToArray(), mark.Appearance, number, mark.Series);
+        Add(mark.Tool, copy);
+        return copy;
     }
 
     internal Mark Move(Mark mark, Vector delta)

@@ -27,15 +27,18 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
         }, token);
 
         string message = Ui.SetFixedBarsInPixelsExclude;
-        int remaining = 15;
+        int remaining = 15, speed = 1;
         PixelPoint center = new(area.X + area.Width / 2, area.Y + area.Height / 2);
         while (true)
         {
             var preview = await Task.Run(() => FrameBitmap.Create(stitcher.Compose(token)), token);
             token.ThrowIfCancellationRequested();
+            // Without a remaining capture segment, preserve at least one join for export.
+            int undoCount = remaining > 0 ? stitcher.UndoCount : Math.Min(stitcher.UndoCount, Math.Max(0, stitcher.Count - 2));
             var review = new ScrollReview(preview, stitcher.Count, message, remaining > 0, remaining == 15,
-                stitcher.Direction, stitcher.CanUndo && (remaining > 0 || stitcher.Count > 2));
+                stitcher.Direction, undoCount, speed);
             showDialog(review);
+            speed = review.Speed.SelectedIndex;
             token.ThrowIfCancellationRequested();
             if (review.Undo && stitcher.Undo())
             {
@@ -78,6 +81,7 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
             await Task.Run(NativeDesktop.WaitForComposition, token);
             var pacer = new ScrollPacer();
             int auto = review.AutoDirection;
+            int wheelDelay = review.WheelDelay;
             var period = Stopwatch.StartNew();
             while (!pause && period.Elapsed < TimeSpan.FromSeconds(8))
             {
@@ -107,7 +111,7 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
                                 "No change. The page may have ended. Try manual scrolling.";
                             break;
                         }
-                        if (period.Elapsed >= TimeSpan.FromSeconds(7.4))
+                        if (period.ElapsedMilliseconds >= 8000 - wheelDelay - 280)
                             break;
                         if (!await Task.Run(() => !pause && target.Wheel(area, center, auto, token), token))
                         {
@@ -116,7 +120,7 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
                                     "Automatic scrolling unavailable. Try manual scrolling.";
                             break;
                         }
-                        await Task.Delay(320, token);
+                        await Task.Delay(wheelDelay, token);
                         continue;
                     }
                 }

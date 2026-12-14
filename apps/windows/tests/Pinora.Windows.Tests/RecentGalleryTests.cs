@@ -25,6 +25,43 @@ public sealed class RecentGalleryTests
     }
 
     [Fact]
+    public Task SessionNamesAndStarsSurviveReuseAndClearOnDisable() => StaThread.Run(() =>
+    {
+        var history = History();
+        var image = history.Entries[0].Image;
+        var pixels = history.Pixels;
+        var gallery = new RecentWindow(history);
+        try
+        {
+            gallery.Show();
+            gallery.EntryName.Text = "  版本对比  ";
+            gallery.Rename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            gallery.Query.Text = "版本 120x40";
+            Assert.Same(image, gallery.Preview.Source);
+            gallery.Star.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            gallery.Query.Clear();
+            gallery.StarredOnly.IsChecked = true;
+            gallery.StarredOnly.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Single(gallery.List.Items.Cast<RecentImage>());
+            Assert.Equal("版本对比", gallery.EntryName.Text);
+            gallery.Reset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(3, gallery.List.Items.Count);
+        }
+        finally { gallery.Close(); }
+        history.Remember(image);
+        Assert.Equal(pixels, history.Pixels);
+        var match = Assert.Single(history.Filter("版本", RecentShape.All, RecentSort.Latest, true));
+        Assert.Same(image, match.Image);
+        history.SetStarred(history.Entries, true);
+        Assert.Equal(3, history.Filter("", RecentShape.All, RecentSort.Latest, true).Length);
+        history.Configure(false, 5);
+        history.Configure(true, 5);
+        history.Remember(image);
+        Assert.False(history.Entries[0].Starred);
+        Assert.Empty(history.Entries[0].Name);
+    });
+
+    [Fact]
     public Task FiltersAndSortedRemovalKeepUnselectedEntriesAndPixelBudget() => StaThread.Run(() =>
     {
         var history = History();

@@ -35,6 +35,7 @@
                           AutomationProperties.Name="{x:Static ui:Ui.GalleryShape}"/>
                 <ComboBox x:Name="Sort" MinWidth="112" VerticalAlignment="Center" Margin="8,0"
                           AutomationProperties.Name="{x:Static ui:Ui.GallerySort}"/>
+                <CheckBox x:Name="StarredOnly" VerticalAlignment="Center" Margin="0,0,8,0" Content="{x:Static ui:Ui.StarredOnly}" Click="FilterStars"/>
                 <Button x:Name="Reset" Click="ResetClick"/>
                 <Button Content="{x:Static ui:Ui.SelectVisible}" x:Name="SelectVisible" Click="SelectVisibleClick"/>
             </WrapPanel>
@@ -71,7 +72,7 @@
                                 </Border>
                                 <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Dimensions}" FontWeight="SemiBold"/>
-                                    <TextBlock Text="{Binding Output}" FontSize="12"/>
+                                    <TextBlock Text="{Binding Caption}" FontSize="12" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding Timestamp}" FontSize="12"/>
                                 </StackPanel>
                             </Grid>
@@ -84,11 +85,20 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
-                <DockPanel Margin="0,0,0,6">
-                    <CheckBox x:Name="Actual" DockPanel.Dock="Right" Content="{x:Static ui:Ui.GalleryActual}"
-                              VerticalAlignment="Center" Click="ZoomClick"/>
-                    <TextBlock x:Name="Details" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                </DockPanel>
+                <StackPanel>
+                    <WrapPanel Margin="0,0,0,6">
+                        <Button x:Name="Star" Click="StarClick"/>
+                        <Label Target="{Binding ElementName=EntryName}" Content="{x:Static ui:Ui.SessionName}"/>
+                        <TextBox x:Name="EntryName" MaxLength="60" IsUndoEnabled="False" Width="150" Padding="5"
+                                 ToolTip="{x:Static ui:Ui.SessionHint}" KeyDown="NameKey"/>
+                        <Button x:Name="Rename" Click="RenameClick"/>
+                    </WrapPanel>
+                    <DockPanel Margin="0,0,0,6">
+                        <CheckBox x:Name="Actual" DockPanel.Dock="Right" Content="{x:Static ui:Ui.GalleryActual}"
+                                  VerticalAlignment="Center" Click="ZoomClick"/>
+                        <TextBlock x:Name="Details" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </StackPanel>
                 <Border Grid.Row="1" Background="#26342F" CornerRadius="8" Padding="6">
                     <Grid>
                         <TextBlock x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center"

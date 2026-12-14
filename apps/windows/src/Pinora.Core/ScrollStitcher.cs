@@ -14,20 +14,24 @@ public sealed class ScrollStitcher
     private CapturedFrame previous;
     private ulong[] rows;
     private int direction;
-    private (CapturedFrame Frame, ulong[] Rows)? checkpoint;
-    public bool CanUndo => checkpoint != null;
+    // Keep exact anchor frames even for tolerant joins, bounded by one full output pixel budget.
+    private readonly LinkedList<(CapturedFrame Frame, ulong[] Rows)> checkpoints = new();
+    private readonly int undoLimit;
+    public int UndoCount => checkpoints.Count;
+    public bool CanUndo => UndoCount > 0;
     public int Direction => direction;
 
     public bool Undo()
     {
-        if (checkpoint is not { } state)
+        if (checkpoints.Last is not { } last)
             return false;
+        var state = last.Value;
+        checkpoints.RemoveLast();
         var added = direction > 0 ? strips.Last! : strips.First!;
         Height -= added.Value.Length / previous.Stride;
         strips.Remove(added);
         previous = state.Frame;
         rows = state.Rows;
-        checkpoint = null;
         if (Count == 1)
             direction = 0;
         return true;
@@ -78,6 +82,7 @@ public sealed class ScrollStitcher
         if (!Fits(first.Bounds) || top < 0 || bottom < 0 || (long)top + bottom > first.Bounds.Height - 32)
             throw new ArgumentException("Invalid scrolling capture area.", nameof(first));
 
+        undoLimit = (int)Math.Min(8, MaxPixels / first.Bounds.Area);
         this.tolerant = tolerant;
         header = first.Pixels[..(top * first.Stride)];
         footer = first.Pixels[(first.Pixels.Length - bottom * first.Stride)..];
@@ -133,7 +138,8 @@ public sealed class ScrollStitcher
         // Do not retain the entire backing frame for a small appended strip.
         var strip = after.Slice(down * stride, added * stride).ToArray();
         token.ThrowIfCancellationRequested();
-        checkpoint = (previous, rows);
+        if (checkpoints.Count == undoLimit) checkpoints.RemoveFirst();
+        checkpoints.AddLast((previous, rows));
         if (down > 0)
             strips.AddLast(strip);
         else

@@ -34,6 +34,7 @@ internal partial class RecentWindow : Window
             new[] { "Newest first", "Oldest first", "Largest first", "Smallest first" };
         Shape.SelectedIndex = Sort.SelectedIndex = 0;
         CommandIcon.Apply(Reset, "\uE72C", Ui.Chinese ? "重置搜索与排序" : "Reset search and sort");
+        CommandIcon.Apply(Rename, "\uE73E", Ui.SessionHint);
         Query.TextChanged += (_, _) => Refresh();
         Shape.SelectionChanged += (_, _) => Refresh();
         Sort.SelectionChanged += (_, _) => Refresh();
@@ -52,7 +53,7 @@ internal partial class RecentWindow : Window
 
     private void Refresh(int selected = 0)
     {
-        var visible = recent.Filter(Query.Text, (RecentShape)Shape.SelectedIndex, (RecentSort)Sort.SelectedIndex);
+        var visible = recent.Filter(Query.Text, (RecentShape)Shape.SelectedIndex, (RecentSort)Sort.SelectedIndex, StarredOnly.IsChecked == true);
         List.ItemsSource = visible;
         List.SelectedIndex = Math.Min(selected, visible.Length - 1);
         if (List.SelectedItem != null)
@@ -86,6 +87,12 @@ internal partial class RecentWindow : Window
         Details.ToolTip = entry?.Label;
         Count.Text = Ui.Chinese ? $"{List.Items.Count} 张结果 · 已选 {n} 张" : $"{List.Items.Count} results · {n} selected";
         Actual.IsEnabled = entry != null;
+        Star.IsEnabled = n > 0;
+        bool removeStar = n > 0 && List.SelectedItems.Cast<RecentImage>().All(item => item.Starred);
+        CommandIcon.Apply(Star, removeStar ? "\uE735" : "\uE734", removeStar
+            ? (Ui.Chinese ? "取消星标" : "Unstar selected") : (Ui.Chinese ? "添加星标" : "Star selected"));
+        EntryName.IsEnabled = Rename.IsEnabled = n == 1;
+        EntryName.Text = n == 1 ? entry?.Name ?? "" : "";
         UpdateZoom();
         Empty.Text = entry != null ? "" : !recent.Enabled ? Ui.HistoryIsOff :
             recent.Entries.Count == 0 ? Ui.NoRecentOutputsYet :
@@ -110,11 +117,40 @@ internal partial class RecentWindow : Window
 
     private void ResetFilters()
     {
+        StarredOnly.IsChecked = false;
         Query.Clear();
         Shape.SelectedIndex = Sort.SelectedIndex = 0;
     }
 
-    private void ResetClick(object sender, RoutedEventArgs e) => ResetFilters();
+    private void ResetClick(object sender, RoutedEventArgs e)
+    {
+        ResetFilters();
+        Refresh();
+    }
+
+    private void FilterStars(object sender, RoutedEventArgs e) => Refresh();
+
+    private void StarClick(object sender, RoutedEventArgs e)
+    {
+        var selected = List.SelectedItems.Cast<RecentImage>().ToArray();
+        if (selected.Length == 0) return;
+        recent.SetStarred(selected, selected.Any(item => !item.Starred));
+        Refresh(List.SelectedIndex);
+    }
+
+    private void NameKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        RenameClick(sender, e);
+    }
+
+    private void RenameClick(object sender, RoutedEventArgs e)
+    {
+        if (List.SelectedItem is not RecentImage entry || List.SelectedItems.Count != 1) return;
+        recent.Rename(entry, EntryName.Text);
+        Refresh(List.SelectedIndex);
+    }
     private void SelectVisibleClick(object sender, RoutedEventArgs e) => List.SelectAll();
     private void LimitChanged(object sender, SelectionChangedEventArgs e) => Configure(sender, e);
     private void SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdatePreview();

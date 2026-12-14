@@ -34,8 +34,11 @@ public sealed class ScrollToleranceTests
         Assert.Equal(ScrollStep.Added, capture.Append(Rows(100 - sign * 20), default));
         Assert.True(capture.Undo());
         Assert.Equal(-sign, capture.Direction);
-        Assert.False(capture.Undo());
         Assert.Equal(ScrollStep.Unchanged, capture.Append(Rows(100 - sign * 10), default));
+        Assert.True(capture.Undo());
+        Assert.Equal(0, capture.Direction);
+        Assert.False(capture.Undo());
+        Assert.Equal(Rows(100).Pixels.ToArray(), capture.Compose(default).Pixels.ToArray());
     }
 
     [Theory]
@@ -55,6 +58,26 @@ public sealed class ScrollToleranceTests
         Assert.Equal(2, elastic.Count);
         Assert.Equal(255, elastic.Compose(default).Pixels.Span[0]);
         Assert.Equal(254, elastic.Compose(default).Pixels.Span[^4]);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void UndoRetainsEightAnchorsAndResumesAtTheRestoredFrame(int sign)
+    {
+        var capture = new ScrollStitcher(Rows(100), default, 8, 4);
+        for (int i = 1; i <= 10; i++)
+            Assert.Equal(ScrollStep.Added, capture.Append(Rows(100 + sign * i * 8), default));
+        Assert.Equal(8, capture.UndoCount);
+        for (int i = 9; i >= 2; i--)
+        {
+            Assert.True(capture.Undo());
+            Assert.Equal(76 + i * 8, capture.Height);
+            Assert.Equal(ScrollStep.Unchanged, capture.Append(Rows(100 + sign * i * 8), default));
+        }
+        Assert.False(capture.CanUndo);
+        Assert.Equal(ScrollStep.Added, capture.Append(Rows(100 + sign * 24), default));
+        Assert.Equal(Rows(sign > 0 ? 100 : 76, 88).Pixels.ToArray(), capture.Compose(default).Pixels.ToArray());
     }
 
     [Fact]
