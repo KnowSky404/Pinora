@@ -122,6 +122,8 @@
                             </WrapPanel>
                             <CheckBox x:Name="Smart" Content="{x:Static ui:Ui.SmartWindowSelection}" Margin="0,18,0,0"/>
                             <CheckBox x:Name="Loupe" Content="{x:Static ui:Ui.StartWithLoupe}" Margin="0,12,0,0"/>
+                            <Label Target="{Binding ElementName=AlignmentChoice}" Content="{x:Static ui:Ui.ToolbarPlacement}"/>
+                            <ComboBox x:Name="AlignmentChoice" Padding="6"/>
                             <CheckBox x:Name="DoubleCopy" Content="{x:Static ui:Ui.DoubleClickCopy}" Margin="0,12,0,0"/>
                             <TextBlock Text="{x:Static ui:Ui.CaptureHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
                             <Button x:Name="CaptureDefaults" Content="{x:Static ui:Ui.ResetCapture}" Click="ResetCapture"
@@ -174,6 +176,18 @@
                                 <Slider x:Name="Alpha" Minimum="20" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1"/>
                             </DockPanel>
                             <TextBlock Text="{x:Static ui:Ui.PinHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
+                            <Label Target="{Binding ElementName=FrameWidthBox}" Content="{x:Static ui:Ui.FrameWidth}"/>
+                            <WrapPanel>
+                                <TextBox x:Name="FrameWidthBox" MaxLength="2" Width="76" Padding="6" Margin="0,0,12,0"/>
+                                <CheckBox x:Name="DashFrame" Content="{x:Static ui:Ui.Dashed}" VerticalAlignment="Center"/>
+                            </WrapPanel>
+                            <Label Target="{Binding ElementName=FrameColor}" Content="{x:Static ui:Ui.BorderColor}"/>
+                            <TextBox x:Name="FrameColor" MaxLength="7" Width="120" Padding="6" HorizontalAlignment="Left" ToolTip="#RRGGBB"/>
+                            <Label Target="{Binding ElementName=ThumbSize}" Content="{x:Static ui:Ui.PinThumb}"/>
+                            <TextBox x:Name="ThumbSize" MaxLength="4" Width="76" Padding="6" HorizontalAlignment="Left"/>
+                            <Label Target="{Binding ElementName=HistoryCount}" Content="{x:Static ui:Ui.PinHistoryLimit}"/>
+                            <TextBox x:Name="HistoryCount" MaxLength="2" Width="76" Padding="6" HorizontalAlignment="Left"/>
+                            <TextBlock Text="{x:Static ui:Ui.HistoryHelp}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
                             <Button x:Name="ResetPinsButton" Click="ResetPins" Content="{x:Static ui:Ui.ResetPage}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
                         </StackPanel>
                         <StackPanel>

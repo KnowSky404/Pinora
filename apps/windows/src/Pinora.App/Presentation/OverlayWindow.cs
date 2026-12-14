@@ -215,6 +215,11 @@ internal sealed class OverlayWindow : Window
             fields.FocusFirst();
     }
 
+    internal bool AlignLeft { get; init; }
+
+    internal static double ToolbarLeft(Rect visible, double width, double available, bool alignLeft) =>
+        Math.Clamp(alignLeft ? visible.Left : visible.Right - width, 0, Math.Max(0, available - width));
+
     public void ShowActions(PixelRect selection)
     {
         DpiScale dpi = VisualTreeHelper.GetDpi(this);
@@ -224,10 +229,9 @@ internal sealed class OverlayWindow : Window
         double width = toolbar.DesiredSize.Width;
         double height = toolbar.DesiredSize.Height;
         Rect visible = DisplayProjection.ToLocalDips(Display, selection, dpi);
-        double left = visible.Right - width;
         double below = visible.Bottom + 8;
         double above = visible.Top - height - 8;
-        Canvas.SetLeft(toolbar, Math.Clamp(left, 0, Math.Max(0, ActualWidth - width)));
+        Canvas.SetLeft(toolbar, ToolbarLeft(visible, width, ActualWidth, AlignLeft));
         Canvas.SetTop(toolbar, Math.Clamp(below + height <= ActualHeight ? below : above,
             0, Math.Max(0, ActualHeight - height)));
         actions.Visibility = Visibility.Visible;

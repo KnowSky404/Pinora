@@ -22,6 +22,8 @@ internal sealed partial class PinWindow : Window
     private PinAppearance appearance;
     private bool busy;
     private double zoom;
+    private readonly int thumbnailSize;
+    private readonly int borderWidth;
     public int Group { get; private set; } = 1;
     private readonly PinPlayback? playback;
     public long Pixels { get; }
@@ -87,11 +89,21 @@ internal sealed partial class PinWindow : Window
         caption.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
         SetResourceReference(BackgroundProperty, "Surface");
         DockPanel.SetDock(bar, Dock.Top);
-        Content = new Border { BorderThickness = new Thickness(1), BorderBrush = SystemColors.ActiveBorderBrush,
-            Child = new DockPanel { Children = { bar, new Grid
+        var settings = manager.Preferences;
+        thumbnailSize = settings.PinThumbnailSize;
+        borderWidth = settings.PinBorderWidth;
+        var frame = new System.Windows.Shapes.Rectangle
+        {
+            Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString(settings.PinBorderColor)),
+            StrokeThickness = borderWidth,
+            IsHitTestVisible = false
+        };
+        if (settings.PinBorderDashed) frame.StrokeDashArray = new DoubleCollection { 4, 2 };
+        var body = new DockPanel { Margin = new Thickness(borderWidth), Children = { bar, new Grid
             {
                 Children = { viewport, feedback, new Canvas { IsHitTestVisible = false, Children = { probe } } }
-            } } } };
+        } } };
+        Content = new Grid { Children = { body, frame } };
         viewport.Content = image;
         viewport.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         viewport.VerticalContentAlignment = VerticalAlignment.Stretch;
@@ -282,6 +294,7 @@ internal sealed partial class PinWindow : Window
     private void SetZoom(double scale)
     {
         zoom = scale;
+        image.MaxWidth = image.MaxHeight = full != null && scale == 0 ? thumbnailSize : double.PositiveInfinity;
         var source = (BitmapSource)image.Source;
         var dpi = VisualTreeHelper.GetDpi(this);
         viewport.HorizontalScrollBarVisibility = viewport.VerticalScrollBarVisibility =

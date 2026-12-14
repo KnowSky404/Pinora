@@ -52,3 +52,7 @@ Owner 已接受 [#105](https://github.com/KnowSky404/Pinora/pull/105) 作为 M1�
 - [ ] 以旧配置副本验证导入预览、取消、保存、重启、未知版本、损坏与不可写，核对源文件哈希、历史和凭据隔离。
 - [ ] 离线识别中英文合成图，覆盖缺少语言包、无文本、超大图、关闭、15 秒超时以及重新发起后的结果归属。
 - [ ] 按[性能规范](../performance.md)采集同机旧版与候选的 30 次截图、反复编辑导出、12 个贴图及关闭恢复，核对卡顿、句柄与工作集。完成干净安装、卸载与旧版回退。
+
+### 贴图恢复与显示偏好
+
+原生 v1 新增 recoverableClosedPins、pinThumbnailSize、pinBorderWidth、pinBorderColor、pinBorderDashed、toolbarAlignment。缺省分别为 1、160、1、#286447、false、right。仅持久化数量和样式，保留开关、内容和关闭顺序不写入磁盘。关闭内容缓存与打开窗口分别限制在 2400 万像素，恢复成功才移除对应记录。旧版可读取公共字段，旧版重存后新字段回到默认值。

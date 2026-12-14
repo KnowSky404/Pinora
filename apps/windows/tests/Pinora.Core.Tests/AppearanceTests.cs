@@ -39,11 +39,38 @@ public sealed class AppearanceTests : IDisposable
     }
 
     [Fact]
+    public void PreviousStyleMemoryAcceptsMissingDefaultsButPreservesUnknownSettings()
+    {
+        const string old = """{"version":1,"rememberStyles":true,"format":"png","jpegQuality":90}""";
+        File.WriteAllText(FileName, old);
+        var prefs = CapturePreferences.Read(FileName);
+        var next = prefs.SaveStyles(FileName, new() { ["Line"] = new(2) });
+        Assert.Equal(2, next.ToolStyles!["Line"].Color);
+        string future = old.Replace("}", ",\"future\":true}");
+        File.WriteAllText(FileName, future);
+        Assert.Throws<System.Text.Json.JsonException>(() => prefs.SaveStyles(FileName, new() { ["Line"] = new(2) }));
+        Assert.Equal(future, File.ReadAllText(FileName));
+    }
+
+    [Fact]
+    public void PinAndToolbarLimitsRoundTrip()
+    {
+        var settings = new CapturePreferences { RecoverableClosedPins = 10, PinThumbnailSize = 1024,
+            PinBorderWidth = 12, PinBorderColor = "#abCD12", PinBorderDashed = true, ToolbarAlignment = "left" };
+        settings.Save(FileName);
+        Assert.Equal(settings, CapturePreferences.Read(FileName));
+    }
+
+    [Fact]
     public void InvalidDataCannotReplaceGoodSettings()
     {
         var valid = new CapturePreferences();
         valid.Save(FileName);
         foreach (var bad in new[] {
+            valid with { RecoverableClosedPins = 0 }, valid with { RecoverableClosedPins = 11 },
+            valid with { PinBorderWidth = 13 }, valid with { PinBorderColor = "#AAZZAA" },
+            valid with { PinThumbnailSize = 31 }, valid with { PinThumbnailSize = 1025 },
+            valid with { ToolbarAlignment = "up" },
             valid with { Theme = "unknown" }, valid with { PinOpacity = 19 },
             valid with { DefaultStyle = new(Width: 17) },
             valid with { ToolStyles = new() { ["Arrow"] = new() } },
