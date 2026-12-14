@@ -163,6 +163,10 @@ public static class Ui
     public static string ResetOrientation => Chinese ? "重置方向" : "Reset orientation";
     public static string Grayscale => Chinese ? "灰度     5" : "Grayscale     5";
     public static string Invert => Chinese ? "反色     6" : "Invert     6";
+    public static string LockPosition => Chinese ? "锁定位置和窗口大小 (L)" : "Lock position and window size (L)";
+    public static string UnlockPosition => Chinese ? "解锁位置和窗口大小 (L)" : "Unlock position and window size (L)";
+    public static string Locked => Chinese ? "已锁定" : "Locked";
+    public static string Unlocked => Chinese ? "已解锁" : "Unlocked";
     public static string OpacityCtrlWheel => Chinese ? "不透明度     Ctrl+滚轮" : "Opacity     Ctrl+wheel";
     public static string LightDarkBackground => Chinese ? "浅色 / 深色背景" : "Light / dark background";
     public static string ShowOnlyThisGroup => Chinese ? "仅显示此组" : "Show only this group";

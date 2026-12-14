@@ -29,7 +29,8 @@ internal sealed class TrayIcon : IDisposable
     public TrayIcon(Action capture, Action exit, int hotkeyError, string? shortcut = "Ctrl+Shift+9", Action? settings = null, Action? cancel = null,
         Action? hidePins = null, Action? showPins = null, Action? gather = null, Action? board = null,
         Action<bool>? import = null, Action? recent = null, Action? translate = null, Action? recover = null,
-        Func<bool>? retain = null, Action? toggleRetain = null, Action? reopen = null, Action? graphics = null)
+        Func<bool>? retain = null, Action? toggleRetain = null, Action? reopen = null, Action? graphics = null,
+        Func<(int Number, string Label, Guid Id)[]>? entries = null, Action<Guid>? recoverPin = null)
     {
         if (!SystemParameters.HighContrast)
         {
@@ -88,6 +89,29 @@ internal sealed class TrayIcon : IDisposable
                     pins.DropDownOpening += (_, _) => remember.Checked = retain();
                     pins.DropDownItems.Add(remember);
                     pins.DropDownItems.Add(Command("\uE7A7", Ui.ReopenLastClosedSource, reopen));
+                }
+                if (entries != null && recoverPin != null)
+                {
+                    int fixedCount = pins.DropDownItems.Count;
+                    pins.DropDownOpening += (_, _) =>
+                    {
+                        while (pins.DropDownItems.Count > fixedCount)
+                        {
+                            var last = pins.DropDownItems[fixedCount];
+                            pins.DropDownItems.RemoveAt(fixedCount);
+                            last.Dispose();
+                        }
+                        var current = entries();
+                        if (current.Length > 0)
+                            pins.DropDownItems.Add(new Forms.ToolStripSeparator());
+                        foreach (var entry in current)
+                        {
+                            var item = Command(((char)('①' + entry.Number - 1)).ToString(), entry.Label,
+                                () => Later(() => recoverPin(entry.Id)));
+                            item.Font = Menu.Font;
+                            pins.DropDownItems.Add(item);
+                        }
+                    };
                 }
                 Menu.Items.Add(pins);
             }

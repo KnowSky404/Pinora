@@ -38,6 +38,21 @@ internal sealed class PinWindows
         closed = null;
     }
 
+    internal (int Number, string Label, Guid Id)[] Entries() =>
+        open.OrderBy(pin => pin.Number).Select(pin => (pin.Number, pin.RecoveryLabel(), pin.Id)).ToArray();
+
+    internal void Recover(Guid id)
+    {
+        var pin = open.FirstOrDefault(item => item.Id == id);
+        if (pin == null)
+            return;
+        pin.RestoreClicks();
+        pin.Show();
+        if (pin.WindowState == WindowState.Minimized)
+            pin.WindowState = WindowState.Normal;
+        pin.Activate();
+    }
+
     public void RecoverClicks()
     {
         foreach (var pin in open.ToArray())
@@ -91,7 +106,8 @@ internal sealed class PinWindows
         double scale = Math.Min(1, Math.Min(work.Width * 0.7 / bitmap.PixelWidth, work.Height * 0.7 / bitmap.PixelHeight));
         int width = Math.Min(work.Width, Math.Max(180, (int)(bitmap.PixelWidth * scale) + 16));
         int height = Math.Min(work.Height, Math.Max(96, (int)(bitmap.PixelHeight * scale) + 48));
-        var window = new PinWindow(bitmap, this, animation, pixels, text, color) { Opacity = 0 };
+        int number = Enumerable.Range(1, MaxPins).First(n => open.All(pin => pin.Number != n));
+        var window = new PinWindow(bitmap, this, animation, pixels, text, color, number) { Opacity = 0 };
         window.Closed += (_, _) =>
         {
             if (open.Remove(window) && remember)

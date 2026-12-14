@@ -27,8 +27,9 @@ internal sealed partial class PinWindow : Window
     public long Pixels { get; }
 
     public PinWindow(BitmapSource bitmap, PinWindows manager, Animation? animation, long pixels,
-        string? text = null, PixelColor? color = null)
+        string? text = null, PixelColor? color = null, int number = 1)
     {
+        Number = number;
         original = bitmap;
         Snapshot = () => new ImportedImage(original, animation, Text: text, Color: color);
         SetupControls(manager);
@@ -85,7 +86,7 @@ internal sealed partial class PinWindow : Window
         Content = new Border { BorderThickness = new Thickness(1), BorderBrush = SystemColors.ActiveBorderBrush,
             Child = new DockPanel { Children = { bar, new Grid
             {
-                Children = { viewport, new Canvas { IsHitTestVisible = false, Children = { probe } } }
+                Children = { viewport, feedback, new Canvas { IsHitTestVisible = false, Children = { probe } } }
             } } } };
         viewport.Content = image;
         viewport.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -96,21 +97,24 @@ internal sealed partial class PinWindow : Window
         {
             if (e.ClickCount == 2)
                 SetZoom(zoom == 0 ? 1 : 0);
-            else if (e.ButtonState == MouseButtonState.Pressed)
+            else if (!PositionLocked && e.ButtonState == MouseButtonState.Pressed)
                 DragMove();
         };
         PreviewMouseWheel += (_, e) =>
         {
-            if (Keyboard.Modifiers == ModifierKeys.Control)
-                Opacity = Math.Clamp(Opacity + Math.Sign(e.Delta) * .1, .2, 1);
-            else
-                SetZoom(Math.Clamp(CurrentScale() * (e.Delta > 0 ? 1.2 : 1 / 1.2), .05, 8));
+            Wheel(e.Delta, Keyboard.Modifiers, e.GetPosition(viewport));
             e.Handled = true;
         };
         DpiChanged += (_, _) => Dispatcher.InvokeAsync(() => SetZoom(zoom));
+        hideFeedback.Tick += (_, _) =>
+        {
+            hideFeedback.Stop();
+            feedback.Visibility = Visibility.Collapsed;
+        };
         PreviewKeyDown += HandleKey;
         Closed += (_, _) =>
         {
+            hideFeedback.Stop();
             lifetime.Cancel();
             lifetime.Dispose();
         };
@@ -158,6 +162,8 @@ internal sealed partial class PinWindow : Window
         Item("\uE923", Ui.RestoreFullPin, RestoreFull);
         Item("\uE721", Ui.MagnifierM, ToggleLoupe);
         Item("M2,2 V18 M18,2 V18 M5,6 H15 V14 H5 Z", Ui.SnapToEdgesOnOff, () => { snap = !snap; UpdateTitle(); });
+        position.Click += (_, _) => ToggleLock();
+        menu.Items.Add(position);
         Item("\uE962", Ui.ClickThroughRecoverFromTray, EnableThrough);
         Item("\uE718", Ui.AlwaysOnTopOnOff, () => Topmost = !Topmost);
         Item("\uE8B9", Ui.CopyDisplayedPixelsCtrlC, () => Copy(false));
@@ -185,7 +191,7 @@ internal sealed partial class PinWindow : Window
             Item("M2,4 H18 V16 H2 Z M6,4 V16 M10,4 V16 M12,4 V16 M14,4 V16 M16,4 V16", Ui.Grayscale, () => Change(PinChange.Grayscale));
             Item("M10,2 A8,8 0 1 1 10,18 A8,8 0 1 1 10,2 M10,2 V18 M12,3 V17 M14,4 V16 M16,6 V14", Ui.Invert, () => Change(PinChange.Invert));
         }
-        Item("M10,2 C7,6 4,9 4,12 A6,6 0 0 0 16,12 C16,9 13,6 10,2 Z M10,3 V18", Ui.OpacityCtrlWheel, () => Opacity = Opacity == 1 ? .5 : 1);
+        Item("M10,2 C7,6 4,9 4,12 A6,6 0 0 0 16,12 C16,9 13,6 10,2 Z M10,3 V18", Ui.OpacityCtrlWheel, () => SetOpacity(Opacity == 1 ? 50 : 100));
         Item("\uE706", Ui.LightDarkBackground, () => Background = Background == Brushes.Black ? Brushes.White : Brushes.Black);
         foreach (int group in new[] { 1, 2, 3 })
             Item(group switch { 1 => "①", 2 => "②", _ => "③" },
@@ -199,7 +205,12 @@ internal sealed partial class PinWindow : Window
 
     private void HandleKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.M)
+        if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            if (!e.IsRepeat)
+                ToggleLock();
+        }
+        else if (e.Key == Key.M)
             ToggleLoupe();
         else if (e.Key == Key.F2 && probing)
             probe.Copy();
@@ -248,7 +259,8 @@ internal sealed partial class PinWindow : Window
         e.Handled = true;
     }
 
-    private void UpdateTitle() => Title = $"Pinora · {Group} · " + (zoom == 0 ? Ui.Fit : $"{zoom:P0}") +
+    private void UpdateTitle() => Title = $"#{Number} · " + (PositionLocked ? Ui.Locked + " · " : "") +
+        $"Pinora · {Group} · " + (zoom == 0 ? Ui.Fit : $"{zoom:P0}") +
         (playback == null ? "" : $" · {playback.Rate:0.##}×") + (snap ? Ui.Snap : "") + (full != null ? Ui.ThumbnailLabel : "") + (appearance.Gray ? Ui.Gray : "") + (appearance.Inverted ? Ui.InvertLabel : "");
 
     private double CurrentScale()

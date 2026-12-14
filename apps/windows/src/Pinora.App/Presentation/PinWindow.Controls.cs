@@ -31,7 +31,13 @@ internal sealed partial class PinWindow
         };
         nint Move(nint hwnd, int message, nint wp, nint lp, ref bool handled)
         {
-            if (snap && message == 0x0216 && lp != 0 && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            // Block system-menu move/resize as well as caption and image dragging.
+            if (PositionLocked && message == 0x0112 && ((int)wp & 0xFFF0) is 0xF000 or 0xF010 or 0xF030)
+            {
+                handled = true;
+                return 0;
+            }
+            if (!PositionLocked && snap && message == 0x0216 && lp != 0 && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
             {
                 try
                 {
@@ -51,8 +57,9 @@ internal sealed partial class PinWindow
     {
         try
         {
+            if (probing) ToggleLoupe();
             PinDesktop.PassClicks(Handle, true);
-            Title = Ui.PinoraRestoreClicksFromTray;
+            Title = $"#{Number} · " + Ui.PinoraRestoreClicksFromTray;
         }
         catch (Win32Exception) { Title = Ui.PinoraClickThroughUnavailable; }
     }
