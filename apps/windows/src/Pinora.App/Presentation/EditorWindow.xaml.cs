@@ -33,7 +33,7 @@ public partial class EditorWindow : Window
 
     internal AnnotationLayer Layer { get; }
     private readonly Func<CaptureAction, BitmapSource, CancellationToken, Task<bool>> output;
-    private MarkTool Tool => (MarkTool)Tools.SelectedItem;
+    private MarkTool Tool { get; set; }
 
     internal EditorWindow(BitmapSource bitmap, Func<CaptureAction, BitmapSource, CancellationToken, Task<bool>> output)
     {
@@ -60,15 +60,23 @@ public partial class EditorWindow : Window
         Angle.ItemsSource = new[] { "0°", "15°", "30°", "45°", "90°", "180°", "270°", "315°", "330°", "345°" };
         Series.ItemsSource = new[] { "1, 2…", "A1…", "B1…", "C1…" };
         Angle.SelectedIndex = Series.SelectedIndex = 0;
-        Tools.ItemsSource = Enum.GetValues<MarkTool>();
-        Tools.SelectedIndex = 0;
+        foreach (var tool in Enum.GetValues<MarkTool>())
+        {
+            string label = Ui.Choice(tool.ToString());
+            var button = new RadioButton { ToolTip = label, Tag = ToolIcons.For(tool) };
+            System.Windows.Automation.AutomationProperties.SetName(button, label);
+            button.Checked += (_, _) => SelectTool(tool);
+            Tools.Children.Add(button);
+            button.IsChecked = tool == MarkTool.Arrow;
+        }
         Zoom.ItemsSource = new[] { Ui.Fit, "50%", "100%", "200%" };
         Zoom.SelectedIndex = 0;
         RefreshHistory();
     }
 
-    private void SelectTool(object sender, SelectionChangedEventArgs e)
+    private void SelectTool(MarkTool tool)
     {
+        Tool = tool;
         bool effect = Tool is MarkTool.Blur or MarkTool.Mosaic or MarkTool.Magnify;
         EffectSize.Maximum = Tool == MarkTool.Magnify ? 8 : 128;
         EffectSize.ToolTip = Tool == MarkTool.Magnify ? Ui.Magnification : Ui.SizeInPixels;

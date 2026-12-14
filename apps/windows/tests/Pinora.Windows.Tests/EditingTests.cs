@@ -132,6 +132,16 @@ public class EditingTests(ITestOutputHelper log)
         {
             editor.Show();
             preferences.Show();
+            var buttons = editor.Tools.Children.Cast<System.Windows.Controls.RadioButton>().ToArray();
+            Assert.Equal(Enum.GetValues<MarkTool>().Length, buttons.Length);
+            foreach (var tool in Enum.GetValues<MarkTool>())
+            {
+                var button = buttons[(int)tool];
+                Assert.Equal(Pinora.App.Ui.Choice(tool.ToString()), button.ToolTip);
+                button.IsChecked = true;
+                Assert.Single(buttons, item => item.IsChecked == true);
+                Assert.Equal(tool == MarkTool.Text, editor.LabelText.IsVisible);
+            }
             foreach (MarkTool tool in Enum.GetValues<MarkTool>().Except([MarkTool.Eraser, MarkTool.Blur, MarkTool.Mosaic, MarkTool.Magnify]))
             {
                 var layer = editor.Layer;

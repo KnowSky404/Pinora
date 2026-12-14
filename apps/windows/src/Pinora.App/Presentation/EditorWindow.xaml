@@ -14,34 +14,71 @@
     <DockPanel x:Name="Workspace">
         <Border DockPanel.Dock="Top" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}"
                 BorderThickness="1" CornerRadius="9" Margin="12,10" Padding="6">
-        <WrapPanel>
-            <WrapPanel.Resources>
-                <Style TargetType="ComboBox">
-                    <Setter Property="Margin" Value="3"/>
-                    <Setter Property="VerticalAlignment" Value="Center"/>
-                    <Setter Property="Padding" Value="7,4"/>
-                </Style>
-            </WrapPanel.Resources>
-            <ComboBox x:Name="Tools" ItemTemplate="{StaticResource Choice}" Width="130" AutomationProperties.Name="{x:Static ui:Ui.DrawingTool}" SelectionChanged="SelectTool"/>
-            <ComboBox x:Name="ColorsList" Width="90" AutomationProperties.Name="{x:Static ui:Ui.Color}"/>
-            <TextBlock Text="{x:Static ui:Ui.Width}" VerticalAlignment="Center" Margin="8,0,4,0"/>
-            <Slider x:Name="Stroke" Width="90" Minimum="1" Maximum="16" IsSnapToTickEnabled="True"
-                    Value="3" VerticalAlignment="Center" AutomationProperties.Name="{x:Static ui:Ui.StrokeWidth}"/>
-            <ComboBox x:Name="Pattern" ItemTemplate="{StaticResource Choice}" Width="98" AutomationProperties.Name="{x:Static ui:Ui.LinePattern}"/>
-            <StackPanel x:Name="EffectOptions" Orientation="Horizontal" Visibility="Collapsed">
-                <TextBlock Text="{x:Static ui:Ui.EffectSize}" VerticalAlignment="Center" Margin="5,0"/>
-                <Slider x:Name="EffectSize" Width="100" Minimum="2" Maximum="128" Value="12"
-                        AutoToolTipPlacement="TopLeft" IsSnapToTickEnabled="True" VerticalAlignment="Center"
-                        AutomationProperties.Name="{x:Static ui:Ui.BlockSizeOrBlurRadiusIn}"/>
-                <CheckBox x:Name="EllipseMask" Content="{x:Static ui:Ui.Ellipse}" Margin="6,0" VerticalAlignment="Center"/>
+            <StackPanel>
+                <WrapPanel x:Name="Tools" AutomationProperties.Name="{x:Static ui:Ui.DrawingTool}" HorizontalAlignment="Center">
+                    <WrapPanel.Resources>
+                        <Style TargetType="RadioButton">
+                            <Setter Property="Margin" Value="1"/>
+                            <Setter Property="Cursor" Value="Hand"/>
+                            <Setter Property="ToolTipService.InitialShowDelay" Value="250"/>
+                            <Setter Property="Foreground" Value="#20382F"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="RadioButton">
+                                        <Border x:Name="Tile" Width="36" Height="34" CornerRadius="7" Background="Transparent"
+                                                BorderThickness="1" BorderBrush="Transparent">
+                                            <Path Width="20" Height="20" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.65"
+                                                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Tile" Property="Background" Value="#EDF3EE"/>
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Tile" Property="Background" Value="#E3EFE7"/>
+                                                <Setter Property="Foreground" Value="#286447"/>
+                                                <Setter TargetName="Tile" Property="BorderBrush" Value="#9EBDAB"/>
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="Tile" Property="BorderBrush" Value="#286447"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </WrapPanel.Resources>
+                </WrapPanel>
+                <Border Height="1" Background="#DCE6DF" Margin="4,5"/>
+                <WrapPanel HorizontalAlignment="Center">
+                    <WrapPanel.Resources>
+                        <Style TargetType="ComboBox">
+                            <Setter Property="Margin" Value="3"/>
+                            <Setter Property="VerticalAlignment" Value="Center"/>
+                            <Setter Property="Padding" Value="7,4"/>
+                        </Style>
+                    </WrapPanel.Resources>
+                    <ComboBox x:Name="ColorsList" Width="90" AutomationProperties.Name="{x:Static ui:Ui.Color}"/>
+                    <TextBlock Text="{x:Static ui:Ui.Width}" VerticalAlignment="Center" Margin="8,0,4,0"/>
+                    <Slider x:Name="Stroke" Width="90" Minimum="1" Maximum="16" IsSnapToTickEnabled="True"
+                            Value="3" VerticalAlignment="Center" AutomationProperties.Name="{x:Static ui:Ui.StrokeWidth}"/>
+                    <ComboBox x:Name="Pattern" ItemTemplate="{StaticResource Choice}" Width="98" AutomationProperties.Name="{x:Static ui:Ui.LinePattern}"/>
+                    <StackPanel x:Name="EffectOptions" Orientation="Horizontal" Visibility="Collapsed">
+                        <TextBlock Text="{x:Static ui:Ui.EffectSize}" VerticalAlignment="Center" Margin="5,0"/>
+                        <Slider x:Name="EffectSize" Width="100" Minimum="2" Maximum="128" Value="12"
+                                AutoToolTipPlacement="TopLeft" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                AutomationProperties.Name="{x:Static ui:Ui.BlockSizeOrBlurRadiusIn}"/>
+                        <CheckBox x:Name="EllipseMask" Content="{x:Static ui:Ui.Ellipse}" Margin="6,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ComboBox x:Name="Angle" Width="88" AutomationProperties.Name="{x:Static ui:Ui.MarkRotation}" ToolTip="{x:Static ui:Ui.MarkRotation}"/>
+                    <ComboBox x:Name="Series" Width="98" AutomationProperties.Name="{x:Static ui:Ui.NumberSeries}" Visibility="Collapsed"/>
+                    <Button x:Name="Undo" Content="{x:Static ui:Ui.Undo}" ToolTip="Ctrl+Z" Click="UndoClick"/>
+                    <Button x:Name="Redo" Content="{x:Static ui:Ui.Redo}" ToolTip="Ctrl+Y" Click="RedoClick"/>
+                    <ComboBox x:Name="Zoom" AutomationProperties.Name="{x:Static ui:Ui.Zoom}" SelectionChanged="ZoomChanged"
+                              Width="98"/>
+                </WrapPanel>
             </StackPanel>
-            <ComboBox x:Name="Angle" Width="88" AutomationProperties.Name="{x:Static ui:Ui.MarkRotation}" ToolTip="{x:Static ui:Ui.MarkRotation}"/>
-            <ComboBox x:Name="Series" Width="98" AutomationProperties.Name="{x:Static ui:Ui.NumberSeries}" Visibility="Collapsed"/>
-            <Button x:Name="Undo" Content="{x:Static ui:Ui.Undo}" ToolTip="Ctrl+Z" Click="UndoClick"/>
-            <Button x:Name="Redo" Content="{x:Static ui:Ui.Redo}" ToolTip="Ctrl+Y" Click="RedoClick"/>
-            <ComboBox x:Name="Zoom" AutomationProperties.Name="{x:Static ui:Ui.Zoom}" SelectionChanged="ZoomChanged"
-                      Width="98"/>
-        </WrapPanel>
         </Border>
         <Expander Header="{x:Static ui:Ui.OutputStyleAppliedOnExport}" DockPanel.Dock="Top" Margin="10,0,10,6">
             <WrapPanel>
