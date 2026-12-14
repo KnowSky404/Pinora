@@ -115,8 +115,8 @@ internal sealed partial class PinWindow : Window
             lifetime.Dispose();
         };
 
-        var menu = new ContextMenu { Padding = new Thickness(5) };
-        menu.SetResourceReference(ItemsControl.ItemsPanelProperty, "PinGrid");
+        var menu = new ContextMenu();
+        menu.SetResourceReference(TemplateProperty, "PinGrid");
         void Item(string glyph, string name, Action action)
         {
             var item = CommandIcon.Menu(glyph, name);
@@ -157,7 +157,7 @@ internal sealed partial class PinWindow : Window
         Item("\uE7A8", Ui.CropThumbnailOrExactSizeDialog, () => Region(manager));
         Item("\uE923", Ui.RestoreFullPin, RestoreFull);
         Item("\uE721", Ui.MagnifierM, ToggleLoupe);
-        Item("\uE7C9", Ui.SnapToEdgesOnOff, () => { snap = !snap; UpdateTitle(); });
+        Item("M2,2 V18 M18,2 V18 M5,6 H15 V14 H5 Z", Ui.SnapToEdgesOnOff, () => { snap = !snap; UpdateTitle(); });
         Item("\uE962", Ui.ClickThroughRecoverFromTray, EnableThrough);
         Item("\uE718", Ui.AlwaysOnTopOnOff, () => Topmost = !Topmost);
         Item("\uE8B9", Ui.CopyDisplayedPixelsCtrlC, () => Copy(false));
@@ -167,31 +167,31 @@ internal sealed partial class PinWindow : Window
             Item("\uE768", Ui.PlayPauseSpace, playback!.Toggle);
             Item("\uE892", Ui.Chinese ? "上一帧 (1)" : "Previous frame (1)", () => playback.Step(-1));
             Item("\uE893", Ui.Chinese ? "下一帧 (2)" : "Next frame (2)", () => playback.Step(1));
-            Item("\uE738", Ui.HalfSpeed, () => { playback.Speed(.5); UpdateTitle(); });
-            Item("\uE916", Ui.NormalSpeed, () => { playback.Speed(1); UpdateTitle(); });
-            Item("\uE710", Ui.DoubleSpeed, () => { playback.Speed(2); UpdateTitle(); });
+            Item("M10,4 L3,10 L10,16 Z M17,4 L10,10 L17,16 Z", Ui.HalfSpeed, () => { playback.Speed(.5); UpdateTitle(); });
+            Item("M2,15 A8,8 0 1 1 18,15 Z M10,12 L14,7", Ui.NormalSpeed, () => { playback.Speed(1); UpdateTitle(); });
+            Item("M3,4 L10,10 L3,16 Z M10,4 L17,10 L10,16 Z", Ui.DoubleSpeed, () => { playback.Speed(2); UpdateTitle(); });
         }
         else
-            Item("\uE8A5", Ui.CopyOriginal, () => Copy(true));
+            Item("M6,6 H17 V18 H6 Z M3,14 V2 H13 M9,12 H14 M11.5,9.5 V14.5", Ui.CopyOriginal, () => Copy(true));
         Item("\uE9A6", Ui.FitWindow, () => SetZoom(0));
-        Item("\uE9A8", playback == null ? Ui.ActualPixels : (Ui.Chinese ? "实际像素" : "Actual pixels"), () => SetZoom(1));
+        Item("M2,7 V2 H7 M13,2 H18 V7 M18,13 V18 H13 M7,18 H2 V13 M8,9 L10,7 V13 M8,13 H12", playback == null ? Ui.ActualPixels : (Ui.Chinese ? "实际像素" : "Actual pixels"), () => SetZoom(1));
         if (animation == null)
         {
-            Item("\uE7AD", Ui.RotateRightR, () => Change(PinChange.Clockwise));
-            Item("\uE7A7", Ui.RotateLeftShiftR, () => Change(PinChange.Counterclockwise));
-            Item("\uE8AB", Ui.FlipHorizontallyH, () => Change(PinChange.Horizontal));
-            Item("\uE8AA", Ui.FlipVerticallyV, () => Change(PinChange.Vertical));
+            Item("M17,9 A7,7 0 1 0 15,15 M12,9 H17 V4", Ui.RotateRightR, () => Change(PinChange.Clockwise));
+            Item("M3,9 A7,7 0 1 1 5,15 M8,9 H3 V4", Ui.RotateLeftShiftR, () => Change(PinChange.Counterclockwise));
+            Item("M10,1 V19 M7,4 L2,16 H7 Z M13,4 L18,16 H13 Z", Ui.FlipHorizontallyH, () => Change(PinChange.Horizontal));
+            Item("M1,10 H19 M4,7 L16,2 V7 Z M4,13 L16,18 V13 Z", Ui.FlipVerticallyV, () => Change(PinChange.Vertical));
             Item("\uE72C", Ui.ResetOrientation, () => Change(PinChange.ResetOrientation));
-            Item("\uE7F4", Ui.Grayscale, () => Change(PinChange.Grayscale));
-            Item("\uE793", Ui.Invert, () => Change(PinChange.Invert));
+            Item("M2,4 H18 V16 H2 Z M6,4 V16 M10,4 V16 M12,4 V16 M14,4 V16 M16,4 V16", Ui.Grayscale, () => Change(PinChange.Grayscale));
+            Item("M10,2 A8,8 0 1 1 10,18 A8,8 0 1 1 10,2 M10,2 V18 M12,3 V17 M14,4 V16 M16,6 V14", Ui.Invert, () => Change(PinChange.Invert));
         }
-        Item("\uE790", Ui.OpacityCtrlWheel, () => Opacity = Opacity == 1 ? .5 : 1);
+        Item("M10,2 C7,6 4,9 4,12 A6,6 0 0 0 16,12 C16,9 13,6 10,2 Z M10,3 V18", Ui.OpacityCtrlWheel, () => Opacity = Opacity == 1 ? .5 : 1);
         Item("\uE706", Ui.LightDarkBackground, () => Background = Background == Brushes.Black ? Brushes.White : Brushes.Black);
         foreach (int group in new[] { 1, 2, 3 })
             Item(group switch { 1 => "①", 2 => "②", _ => "③" },
                 (Ui.Chinese ? $"移至分组 {group}" : $"Move to group {group}"), () => { Group = group; UpdateTitle(); });
-        Item("\uE890", Ui.ShowOnlyThisGroup, () => manager.Isolate(Group));
-        Item("\uE902", Ui.ShowAllGroups, manager.ShowAll);
+        Item("M2,10 Q10,-1 18,10 Q10,21 2,10 Z M7,10 A3,3 0 1 1 13,10 A3,3 0 1 1 7,10", Ui.ShowOnlyThisGroup, () => manager.Isolate(Group));
+        Item("M2,3 H8 V9 H2 Z M12,3 H18 V9 H12 Z M7,12 H13 V18 H7 Z", Ui.ShowAllGroups, manager.ShowAll);
         Item("\uED1A", Ui.HidePin, Hide);
         Item("\uE711", Ui.ClosePinEsc, Close);
         ContextMenu = menu;

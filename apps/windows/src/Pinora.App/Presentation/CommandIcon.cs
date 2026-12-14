@@ -35,7 +35,13 @@ internal static class CommandIcon
 
     internal static MenuItem Menu(string glyph, string label)
     {
-        var item = new MenuItem { Header = Symbol(glyph) };
+        FrameworkElement icon = glyph.StartsWith('M') ? new System.Windows.Shapes.Path
+        {
+            Width = 20, Height = 20, Data = Geometry.Parse(glyph), Stroke = SystemColors.MenuTextBrush,
+            StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round, StrokeThickness = 1.5
+        } : Symbol(glyph);
+        var item = new MenuItem { Header = icon };
         Describe(item, label);
         item.SetResourceReference(FrameworkElement.StyleProperty, "PinCommand");
         return item;
