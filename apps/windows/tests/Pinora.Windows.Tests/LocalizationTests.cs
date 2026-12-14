@@ -31,11 +31,16 @@ public class LocalizationTests
             Assert.Equal("录制…", window.Record.Content);
             Assert.True(window.Shortcut.IsVisible);
             Assert.False(window.Format.IsVisible);
-            window.Navigation.SelectedIndex = 1;
+            window.CapturePage.IsSelected = true;
+            window.UpdateLayout();
+            Assert.True(window.Delay.IsVisible);
+            Assert.True(window.Smart.IsVisible);
+            Assert.False(window.Shortcut.IsVisible);
+            window.OutputPage.IsSelected = true;
             window.UpdateLayout();
             Assert.True(window.Format.IsVisible);
             Assert.False(window.Shortcut.IsVisible);
-            window.Navigation.SelectedIndex = 2;
+            window.SystemPage.IsSelected = true;
             window.UpdateLayout();
             Assert.True(window.StartupButton.IsVisible);
             Assert.Equal("箭头", Ui.Choice(nameof(MarkTool.Arrow)));

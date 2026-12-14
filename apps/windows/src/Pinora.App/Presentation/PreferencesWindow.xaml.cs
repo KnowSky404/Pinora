@@ -25,12 +25,54 @@ public partial class PreferencesWindow : Window
             foreach (var digit in Enumerable.Range(0, 10))
                 box.Items.Add(CaptureShortcut.Digit(digit));
             box.Items.Add(Ui.Disabled);
+            box.SelectionChanged += (_, _) => UpdateShortcutState();
         }
         DirectoryField.Text = current.SaveDirectory ?? "";
         Deactivated += StopRecording;
         Format.ItemsSource = new[] { "PNG", "JPEG", "WebP" };
-        Delay.Text = current.DelaySeconds.ToString();
+        Navigation.SelectionChanged += (_, _) =>
+        {
+            StopRecording(this, EventArgs.Empty);
+            PageScroll.ScrollToTop();
+        };
+        SetCapture(current);
         Populate(current);
+    }
+
+    private void SetCapture(CapturePreferences settings)
+    {
+        Delay.Text = settings.DelaySeconds.ToString();
+        Smart.IsChecked = settings.SmartWindowSelection;
+        Loupe.IsChecked = settings.StartWithLoupe;
+        DoubleCopy.IsChecked = settings.DoubleClickCopy;
+    }
+
+    private void ResetCapture(object sender, RoutedEventArgs e) => SetCapture(new());
+    private void SetDelay(object sender, RoutedEventArgs e) => Delay.Text = (string)((Button)sender).Tag;
+
+    private bool HasConflict => Shortcut.SelectedItem is CaptureShortcut capture &&
+        capture == PinKey.SelectedItem as CaptureShortcut;
+
+    private void UpdateShortcutState()
+    {
+        Conflict.Visibility = HasConflict ? Visibility.Visible : Visibility.Collapsed;
+        Swap.IsEnabled = !Equals(Shortcut.SelectedItem, PinKey.SelectedItem);
+        Status.Text = "";
+    }
+
+    private void SwapKeys(object sender, RoutedEventArgs e)
+    {
+        var capture = Shortcut.SelectedItem as CaptureShortcut;
+        var pin = PinKey.SelectedItem as CaptureShortcut;
+        SelectShortcut(Shortcut, pin);
+        SelectShortcut(PinKey, capture);
+    }
+
+    private void ResetKeys(object sender, RoutedEventArgs e)
+    {
+        var defaults = new CapturePreferences();
+        SelectShortcut(Shortcut, defaults.Shortcut);
+        SelectShortcut(PinKey, defaults.PinShortcut);
     }
 
     private void Populate(CapturePreferences settings)
@@ -46,7 +88,7 @@ public partial class PreferencesWindow : Window
     private static void SelectShortcut(ComboBox box, CaptureShortcut? value)
     {
         if (value == null)
-            box.SelectedIndex = 10;
+            box.SelectedItem = Ui.Disabled;
         else
         {
             if (!box.Items.Contains(value))
@@ -86,7 +128,7 @@ public partial class PreferencesWindow : Window
         {
             SelectShortcut(sender == Record ? Shortcut : PinKey, FromKey(key, Keyboard.Modifiers));
             StopRecording(sender, e);
-            Status.Text = Ui.ShortcutRecordedSaveToApply;
+            Status.Text = HasConflict ? "" : Ui.ShortcutRecordedSaveToApply;
         }
         catch (InvalidDataException)
         {
@@ -163,7 +205,7 @@ public partial class PreferencesWindow : Window
         try
         {
             Populate(CapturePreferences.Read(dialog.FileName, legacy: true));
-            Navigation.SelectedIndex = 0;
+            KeysPage.IsSelected = true;
             Status.Text = Ui.ImportedForReviewSaveToApply;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
@@ -172,12 +214,35 @@ public partial class PreferencesWindow : Window
         }
     }
 
+    private void Report(ListBoxItem page, Control field, string message)
+    {
+        page.IsSelected = true;
+        Status.Text = message;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!IsVisible || !page.IsSelected) return;
+            field.BringIntoView();
+            field.Focus();
+            if (field is TextBox box)
+                box.SelectAll();
+        });
+    }
+
     private void SaveClick(object sender, RoutedEventArgs e)
     {
-        if (!int.TryParse(Quality.Text, out int quality) || quality is < 1 or > 100
-            || !int.TryParse(Delay.Text, out int delay) || delay is < 0 or > 30)
+        if (HasConflict)
         {
-            Status.Text = Ui.EnterADelayFromToAnd;
+            Report(KeysPage, PinKey, Ui.UseDifferentShortcutsForCaptureAnd);
+            return;
+        }
+        if (!int.TryParse(Delay.Text, out int delay) || delay is < 0 or > 30)
+        {
+            Report(CapturePage, Delay, Ui.Chinese ? "请输入 0–30 秒的整数延迟。" : "Enter a whole number from 0 to 30 seconds.");
+            return;
+        }
+        if (!int.TryParse(Quality.Text, out int quality) || quality is < 1 or > 100)
+        {
+            Report(OutputPage, Quality, Ui.Chinese ? "JPEG 质量须为 1–100 的整数。" : "Enter a JPEG quality from 1 to 100.");
             return;
         }
         try
@@ -191,29 +256,34 @@ public partial class PreferencesWindow : Window
                 }
                 catch (InvalidDataException)
                 {
-                    Status.Text = Ui.CheckQuickSaveNameUseA;
+                    Report(OutputPage, NamePattern, Ui.CheckQuickSaveNameUseA);
                     return;
                 }
-            }
-            if (PinKey.SelectedItem is CaptureShortcut pin && pin == Shortcut.SelectedItem as CaptureShortcut)
-            {
-                Status.Text = Ui.UseDifferentShortcutsForCaptureAnd;
-                return;
             }
             string? directory = DirectoryField.Text.Length == 0 ? null : DirectoryField.Text;
             if (directory != null)
             {
-                string expanded = DirectoryPattern.Expand(directory, Environment.GetEnvironmentVariable);
+                string expanded;
+                try { expanded = DirectoryPattern.Expand(directory, Environment.GetEnvironmentVariable); }
+                catch (InvalidDataException)
+                {
+                    Report(OutputPage, DirectoryField, Ui.UseALocalAbsoluteDirectory);
+                    return;
+                }
                 if (!Path.IsPathFullyQualified(expanded) || !char.IsAsciiLetter(expanded[0]))
                 {
-                    Status.Text = Ui.UseALocalAbsoluteDirectory;
+                    Report(OutputPage, DirectoryField, Ui.UseALocalAbsoluteDirectory);
                     return;
                 }
             }
             save(new CapturePreferences(null,
                 Format.SelectedIndex == 2 ? "webp" : Format.SelectedIndex == 0 ? "png" : "jpeg", quality, delay, OutputNameTemplate: pattern,
                 PinBinding: (PinKey.SelectedItem as CaptureShortcut)?.Serialize(), SaveDirectory: directory)
-                .WithShortcut(Shortcut.SelectedItem as CaptureShortcut));
+                {
+                    SmartWindowSelection = Smart.IsChecked == true,
+                    StartWithLoupe = Loupe.IsChecked == true,
+                    DoubleClickCopy = DoubleCopy.IsChecked == true
+                }.WithShortcut(Shortcut.SelectedItem as CaptureShortcut));
             DialogResult = true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
@@ -222,7 +292,7 @@ public partial class PreferencesWindow : Window
         }
         catch (InvalidOperationException)
         {
-            Status.Text = Ui.ShortcutUnavailableChooseAnotherShortcutOr;
+            Report(KeysPage, Shortcut, Ui.ShortcutUnavailableChooseAnotherShortcutOr);
         }
     }
 }

@@ -30,6 +30,7 @@ internal sealed class SelectionSession : IDisposable
     private readonly SelectionMemory memory;
     private readonly ScrollTarget[] targets;
     private readonly Func<PixelPoint> cursorPosition;
+    private readonly CapturePreferences preferences;
     private int revision;
     private bool replay;
     private bool loading;
@@ -44,11 +45,13 @@ internal sealed class SelectionSession : IDisposable
     private bool moved;
     private PixelRect preview;
 
+    private bool CanPreviewWindow => preferences.SmartWindowSelection && !replay && !probing && !loading;
+
     private void Hover(PixelPoint point)
     {
         if (confirmedRegion || pointerOwner != null)
             return;
-        var box = replay || probing || loading ? default : WindowSnap.Preview(targets, point, desktop);
+        var box = CanPreviewWindow ? WindowSnap.Preview(targets, point, desktop) : default;
         if (preview == box)
             return;
         preview = box;
@@ -58,8 +61,10 @@ internal sealed class SelectionSession : IDisposable
 
 
     public SelectionSession(CapturedFrame[] frames, BitmapSource[] images, RegionHistory? history = null,
-        SelectionMemory? memory = null, ScrollTarget[]? targets = null, Func<PixelPoint>? cursorPosition = null)
+        SelectionMemory? memory = null, ScrollTarget[]? targets = null, Func<PixelPoint>? cursorPosition = null,
+        CapturePreferences? preferences = null)
     {
+        this.preferences = preferences ?? new();
         this.cursorPosition = cursorPosition ?? NativeDesktop.CursorPosition;
         this.frames = frames;
         this.memory = memory ?? new();
@@ -103,7 +108,10 @@ internal sealed class SelectionSession : IDisposable
         memory.CheckLayout(windows.Select(w => (w.Display, VisualTreeHelper.GetDpi(w).DpiScaleX)).ToArray());
         PixelPoint cursor = cursorPosition();
         (windows.FirstOrDefault(window => window.Display.Contains(cursor)) ?? windows[0]).Activate();
-        Hover(cursor);
+        if (preferences.StartWithLoupe)
+            Tool(Key.M);
+        else
+            Hover(cursor);
         return completion.Task;
     }
 
@@ -324,7 +332,7 @@ internal sealed class SelectionSession : IDisposable
             windows[i].Probe(frames[i], point, format, copy);
     }
 
-    private void Press(OverlayWindow window, bool doubleClick)
+    internal void Press(OverlayWindow window, bool doubleClick)
     {
         if (pointerOwner != null || completion.Task.IsCompleted)
             return;
@@ -340,7 +348,7 @@ internal sealed class SelectionSession : IDisposable
             }
             revision++;
             PixelPoint origin = Constrain(cursorPosition());
-            if (doubleClick && confirmedRegion && selection.Contains(origin) &&
+            if (preferences.DoubleClickCopy && doubleClick && confirmedRegion && selection.Contains(origin) &&
                 Keyboard.Modifiers == ModifierKeys.None && !windows.Any(w => w.EditingSize))
             {
                 Confirm(CaptureAction.Copy);
@@ -403,7 +411,7 @@ internal sealed class SelectionSession : IDisposable
         if (completion.Task.IsCompleted)
             return;
 
-        if (!moved && drag.Original.IsEmpty && !replay && !probing &&
+        if (!moved && drag.Original.IsEmpty && CanPreviewWindow &&
             WindowSnap.Preview(targets, drag.Origin, desktop) is { IsEmpty: false } box)
         {
             selection = box;

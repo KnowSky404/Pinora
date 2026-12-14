@@ -7,6 +7,11 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
     int DelaySeconds = 0, int Version = 1, string? OutputNameTemplate = null,
     string? CustomShortcut = null, string? PinBinding = null, string? SaveDirectory = null)
 {
+    // Initializers also supply the original behavior for existing v1 files.
+    public bool SmartWindowSelection { get; init; } = true;
+    public bool StartWithLoupe { get; init; }
+    public bool DoubleClickCopy { get; init; } = true;
+
     [JsonIgnore]
     public CaptureShortcut? Shortcut => CustomShortcut != null ? CaptureShortcut.Parse(CustomShortcut)
         : ShortcutDigit.HasValue ? CaptureShortcut.Digit(ShortcutDigit.Value) : null;

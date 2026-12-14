@@ -1,0 +1,170 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Pinora.App;
+using Pinora.App.Presentation;
+using Pinora.Core;
+using Pinora.Platform.Windows;
+using Xunit;
+
+namespace Pinora.Windows.Tests;
+
+[Collection("Interactive desktop")]
+public sealed class SettingsCenterTests
+{
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    [Fact]
+    public Task SwapAndResetAreScopedAndCancelDoesNotApply() => StaThread.Run(() =>
+    {
+        var settings = new CapturePreferences(null, "jpeg", 78, 8, PinBinding: "F23") { StartWithLoupe = true };
+        bool saved = false;
+        var window = new PreferencesWindow(settings, _ => saved = true);
+        try
+        {
+            window.Show();
+            Click(window.Swap);
+            Assert.Equal(CaptureShortcut.Parse("F23"), window.Shortcut.SelectedItem);
+            Assert.Equal(Ui.Disabled, window.PinKey.SelectedItem);
+            Click(window.Defaults);
+            Assert.Equal(CaptureShortcut.Digit(9), window.Shortcut.SelectedItem);
+            Assert.Equal(Ui.Disabled, window.PinKey.SelectedItem);
+            Assert.True(window.Loupe.IsChecked);
+            Assert.Equal("8", window.Delay.Text);
+            window.CapturePage.IsSelected = true;
+            Click(window.CaptureDefaults);
+            Assert.False(window.Loupe.IsChecked);
+            Assert.Equal("0", window.Delay.Text);
+            Assert.Equal("78", window.Quality.Text);
+        }
+        finally { window.Close(); }
+        Assert.False(saved);
+    });
+
+    [Fact]
+    public Task ConflictsAndInvalidFieldsReturnToTheRightPage() => StaThread.Run(() =>
+    {
+        bool saved = false;
+        var window = new PreferencesWindow(new(), _ => saved = true);
+        try
+        {
+            window.Show();
+            window.PinKey.SelectedItem = CaptureShortcut.Digit(9);
+            Assert.Equal(Visibility.Visible, window.Conflict.Visibility);
+            window.SystemPage.IsSelected = true;
+            Click(window.SaveButton);
+            Assert.True(window.KeysPage.IsSelected);
+            Click(window.Defaults);
+            Assert.Equal(Visibility.Collapsed, window.Conflict.Visibility);
+            window.Delay.Text = "31";
+            Click(window.SaveButton);
+            Assert.True(window.CapturePage.IsSelected);
+            window.Delay.Text = "5";
+            window.Quality.Text = "101";
+            Click(window.SaveButton);
+            Assert.True(window.OutputPage.IsSelected);
+            Assert.False(saved);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task SaveIncludesSwappedBindingsAndCaptureBehavior() => StaThread.Run(() =>
+    {
+        CapturePreferences? saved = null;
+        var window = new PreferencesWindow(new(PinBinding: "F23"), value => saved = value);
+        window.Loaded += (_, _) => window.Dispatcher.InvokeAsync(() =>
+        {
+            Click(window.Swap);
+            window.CapturePage.IsSelected = true;
+            window.Delay.Text = "3";
+            window.Loupe.IsChecked = true;
+            window.Smart.IsChecked = window.DoubleCopy.IsChecked = false;
+            Click(window.SaveButton);
+            if (window.IsVisible) window.Close();
+        });
+        window.ShowDialog();
+        Assert.NotNull(saved);
+        Assert.Equal(CaptureShortcut.Parse("F23"), saved.Shortcut);
+        Assert.Equal(CaptureShortcut.Digit(9), saved.PinShortcut);
+        Assert.Equal(3, saved.DelaySeconds);
+        Assert.True(saved.StartWithLoupe);
+        Assert.False(saved.SmartWindowSelection);
+        Assert.False(saved.DoubleClickCopy);
+    });
+
+    [Fact]
+    public Task ExplicitWindowSelectionWorksWithSmartSelectionOff() => StaThread.Run(() =>
+    {
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        PixelRect bounds = new(work.X, work.Y, 480, 240);
+        var frame = new CapturedFrame(bounds, new byte[CapturedFrame.ByteCount(bounds)]);
+        using var session = new SelectionSession([frame], [FrameBitmap.Create(frame)],
+            targets: [new(1, 1, bounds)], cursorPosition: () => new(bounds.X + 40, bounds.Y + 50),
+            preferences: new() { SmartWindowSelection = false });
+        var result = session.Interact(Stopwatch.GetTimestamp());
+        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        var overlay = PresentationSource.CurrentSources.Cast<PresentationSource>()
+            .Where(s => s.Dispatcher == Dispatcher.CurrentDispatcher)
+            .Select(s => s.RootVisual).OfType<OverlayWindow>().Single();
+        foreach (var key in new[] { Key.W, Key.C })
+            overlay.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(overlay)!, 0, key)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        Assert.True(result.IsCompletedSuccessfully);
+        Assert.Equal(bounds, result.GetAwaiter().GetResult()?.Bounds);
+    });
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public Task CaptureBehaviorUsesSavedOptions(bool smart, bool doubleCopy) =>
+        StaThread.Run(() =>
+        {
+            var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+            PixelRect bounds = new(work.X, work.Y, 480, 240);
+            var frame = new CapturedFrame(bounds, new byte[CapturedFrame.ByteCount(bounds)]);
+            PixelPoint cursor = new(bounds.X + 60, bounds.Y + 70);
+            var preferences = new CapturePreferences
+            {
+                SmartWindowSelection = smart, StartWithLoupe = true, DoubleClickCopy = doubleCopy
+            };
+            using var session = new SelectionSession([frame], [FrameBitmap.Create(frame)],
+                targets: [new(1, 1, bounds)], cursorPosition: () => cursor, preferences: preferences);
+            var result = session.Interact(Stopwatch.GetTimestamp());
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            var overlay = PresentationSource.CurrentSources.Cast<PresentationSource>()
+                .Where(s => s.Dispatcher == Dispatcher.CurrentDispatcher)
+                .Select(s => s.RootVisual).OfType<OverlayWindow>().Single();
+            void Press(Key key) => overlay.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(overlay)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            void Release() => overlay.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 1, MouseButton.Left)
+                { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+            Assert.Equal(cursor, session.ProbePoint);
+            Press(Key.M);
+            Assert.Null(session.ProbePoint);
+            session.Press(overlay, false);
+            Release();
+            if (!smart)
+            {
+                session.Press(overlay, true);
+                Assert.False(result.IsCompleted);
+                Release();
+                Press(Key.C);
+                Assert.True(result.IsCompletedSuccessfully);
+                Assert.Equal(new PixelRect(cursor.X, cursor.Y, 1, 1), result.GetAwaiter().GetResult()?.Bounds);
+                return;
+            }
+            session.Press(overlay, true);
+            if (!doubleCopy)
+            {
+                Assert.False(result.IsCompleted);
+                Release();
+                Press(Key.C);
+            }
+            Assert.True(result.IsCompletedSuccessfully);
+            Assert.Equal(bounds, result.GetAwaiter().GetResult()?.Bounds);
+        });
+}
