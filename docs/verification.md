@@ -159,3 +159,10 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 应用提交 `0da99894c3d4a8f58681077445828c6240f8ce5f`，基线 `6fdf13c857c38a45682c08e8c7531209c42599af`。[测试运行](https://github.com/KnowSky404/Pinora/actions/runs/49259550306) 使用相同源码，仅调整 CI 触发条件并去除安装包步骤。锁定依赖后运行 `dotnet build apps/windows/Pinora.sln -c Release --no-restore`、`dotnet test apps/windows/Pinora.sln -c Release --no-build` 及 `python -m unittest discover -s scripts -p 'test_*.py'`，核心 66 项、Windows 98 项、脚本 11 项通过。
 
 另用独立 .NET 控制台程序在临时目录编译基线 CapturePreferences（仅重命名类型）并引用新核心程序集。基线写入 WebP、质量 78、延迟 7、Ctrl+Q 与 F19 以及示例目录，新版读取默认开关符合预期。枚举三个开关全部 8 种组合逐一保存，新版读取与写入一致，基线读回原有字段相等。JSON 仅新增三个布尔字段，无临时文件残留。旧版若再次保存将丢弃新开关，升级后恢复其默认值。未更改配置路径、旧版导入白名单、原子替换方式或登录启动行为。未接触用户真实设置。
+
+## 贴图默认值、外观与工具记忆
+
+- 基线 `cc9d2ee`（#131），应用及测试提交 `3bf1e6d2d9f34ce709e7058c875bcb25ed0edc7f`。[验证运行 49263372652](https://github.com/KnowSky404/Pinora/actions/runs/49263372652) 使用 `446e8b88eade9622b752fb4427cfc80d8f2cda8e`，应用和脚本目录与被测提交一致。临时工作流只运行编译和测试，未打包，产物数量为零。
+- Linux 执行锁定还原、Release 交叉编译和核心测试。Windows x64 执行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，核心 69 项、Windows 102 项通过。两端脚本测试各 11 项通过。新增覆盖设置页保存与清除、贴图隔离与解锁、主题选择逻辑、标注切换和文件保护。
+- 持久化专项复核采用独立临时控制台，编入基线 CapturePreferences 并引用被测核心库。旧文件默认值、三种主题与五个布尔选项的 96 种组合、旧版回读公共字段、损坏文件保留和正常写入后临时文件清理通过。样式只允许已知工具和有限范围的参数。关闭记忆不会自动写盘。旧版重存丢失新增字段及外部并发修改风险已记录在迁移说明。
+- 待 Windows 11 24H2+ 真机检查。保持贴图开启，切换系统应用模式并检查托盘、菜单、贴图、历史和编辑器的对比度。在不同 DPI 的屏幕上验证实际像素、吸附和锁定。重启应用检查样式恢复与清除。自动化未验证真实系统主题变化事件和视觉效果。
