@@ -99,7 +99,7 @@ public partial class PinoraApplication : Application
 
     private TrayIcon CreateTray(HotkeyWindow hotkey, CapturePreferences values) =>
         new(StartCapture, () => Shutdown(), hotkey.RegistrationError, values.Shortcut?.ToString(),
-            OpenSettings, () => { capture?.Cancel(); importer?.Cancel(); }, () => ManagePins(p => p.HideForCapture()),
+            OpenSettings, () => { capture?.Cancel(); importer?.Cancel(); }, () => ManagePins(p => p.HideAll()),
             () => ManagePins(p => p.ShowAll()),
             () => ManagePins(p => p.Gather(Pinora.Platform.Windows.NativeDesktop.CursorPosition())),
             () =>
