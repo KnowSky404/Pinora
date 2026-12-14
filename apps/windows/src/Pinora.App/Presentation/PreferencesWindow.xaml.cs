@@ -45,6 +45,12 @@ public partial class PreferencesWindow : Window
         SetPins(current);
         SetStyles(current);
         AlignmentChoice.ItemsSource = Ui.Chinese ? new[] { "右对齐", "左对齐" } : new[] { "Right", "Left" };
+        LoupeMode.ItemsSource = Ui.Chinese ? new[] { "手动开启 (M)", "自动开启", "禁用" } : new[] { "Manual (M)", "Automatic", "Disabled" };
+        GridSize.ItemsSource = new[] { "5 × 5", "9 × 9", "15 × 15" };
+        CenterMarker.ItemsSource = Ui.Chinese ? new[] { "方框", "十字线", "隐藏" } : new[] { "Outline", "Crosshair", "Hidden" };
+        TipMode.ItemsSource = Ui.Chinese ? new[] { "自动（紧凑时隐藏）", "显示", "隐藏" } : new[] { "Auto (hide at 7× or below)", "Show", "Hide" };
+        SetLoupe(current);
+        SetExport(current.Export);
         SetCapture(current);
         Populate(current);
     }
@@ -91,9 +97,44 @@ public partial class PreferencesWindow : Window
         AlignmentChoice.SelectedIndex = settings.ToolbarAlignment == "left" ? 1 : 0;
         Delay.Text = settings.DelaySeconds.ToString();
         Smart.IsChecked = settings.SmartWindowSelection;
-        Loupe.IsChecked = settings.StartWithLoupe;
+        SelectionWidthBox.Text = settings.SelectionBorderWidth.ToString();
+        SelectionColorBox.Text = settings.SelectionBorderColor;
         DoubleCopy.IsChecked = settings.DoubleClickCopy;
     }
+
+    private void SetLoupe(CapturePreferences settings)
+    {
+        var loupe = settings.Loupe;
+        LoupeMode.SelectedIndex = loupe.Disabled ? 2 : settings.StartWithLoupe ? 1 : 0;
+        GridSize.SelectedIndex = loupe.GridSize switch { 5 => 0, 15 => 2, _ => 1 };
+        LoupeScale.Value = loupe.Scale;
+        CenterMarker.SelectedIndex = loupe.Marker switch { "crosshair" => 1, "hidden" => 2, _ => 0 };
+        Guides.IsChecked = loupe.GridLines;
+        Coordinates.IsChecked = loupe.Coordinates;
+        TipMode.SelectedIndex = loupe.Tips switch { "show" => 1, "hide" => 2, _ => 0 };
+    }
+
+    private LoupePreferences ReadLoupe() => new(LoupeMode.SelectedIndex == 2,
+        GridSize.SelectedIndex switch { 0 => 5, 2 => 15, _ => 9 }, (int)LoupeScale.Value,
+        CenterMarker.SelectedIndex switch { 1 => "crosshair", 2 => "hidden", _ => "outline" },
+        Guides.IsChecked == true, Coordinates.IsChecked == true,
+        TipMode.SelectedIndex switch { 1 => "show", 2 => "hide", _ => "auto" });
+
+    private void SetScale(object sender, RoutedEventArgs e) => LoupeScale.Value = int.Parse((string)((Button)sender).Tag);
+    private void ResetLoupe(object sender, RoutedEventArgs e) => SetLoupe(new());
+
+    private void SetExport(ExportPreset style)
+    {
+        Corner.Text = style.Radius.ToString();
+        EdgeSize.Text = style.Border.ToString();
+        EdgeTint.Text = style.EdgeColor;
+        ShadeSize.Text = style.Shadow.ToString();
+        ShadeTint.Text = style.ShadowColor;
+        ShadeOpacity.Text = style.Opacity.ToString();
+        Backdrop.Text = style.Background ?? "";
+    }
+
+    private void ResetExport(object sender, RoutedEventArgs e) => SetExport(new());
 
     private void ResetCapture(object sender, RoutedEventArgs e) => SetCapture(new());
     private void SetDelay(object sender, RoutedEventArgs e) => Delay.Text = (string)((Button)sender).Tag;
@@ -288,12 +329,22 @@ public partial class PreferencesWindow : Window
             Report(CapturePage, Delay, Ui.Chinese ? "请输入 0–30 秒的整数延迟。" : "Enter a whole number from 0 to 30 seconds.");
             return;
         }
+        if (!int.TryParse(SelectionWidthBox.Text, out int width) || width is < 1 or > 12)
+        {
+            Report(CapturePage, SelectionWidthBox, Ui.SelectionWidth);
+            return;
+        }
+        if (!ExportPreset.IsHex(SelectionColorBox.Text))
+        {
+            Report(CapturePage, SelectionColorBox, Ui.SelectionColor + " · #RRGGBB");
+            return;
+        }
         if (!int.TryParse(FrameWidthBox.Text, out int border) || border is < 1 or > 12)
         {
             Report(PinsPage, FrameWidthBox, Ui.FrameWidth);
             return;
         }
-        if (FrameColor.Text.Length != 7 || !FrameColor.Text.StartsWith('#') || !FrameColor.Text.Skip(1).All(char.IsAsciiHexDigit))
+        if (!ExportPreset.IsHex(FrameColor.Text))
         {
             Report(PinsPage, FrameColor, Ui.BorderColor + " · #RRGGBB");
             return;
@@ -311,6 +362,22 @@ public partial class PreferencesWindow : Window
         if (!int.TryParse(Quality.Text, out int quality) || quality is < 1 or > 100)
         {
             Report(OutputPage, Quality, Ui.Chinese ? "JPEG 质量须为 1–100 的整数。" : "Enter a JPEG quality from 1 to 100.");
+            return;
+        }
+        bool InRange(TextBox box, int max, string label, out int value)
+        {
+            if (int.TryParse(box.Text, out value) && value >= 0 && value <= max) return true;
+            Report(ExportPage, box, label);
+            return false;
+        }
+        if (!InRange(Corner, 16384, Ui.ExportRadius, out int radius) ||
+            !InRange(EdgeSize, 1024, Ui.ExportEdge, out int edge) ||
+            !InRange(ShadeSize, 1024, Ui.ExportShade, out int shadow) ||
+            !InRange(ShadeOpacity, 100, Ui.ExportStrength, out int opacity)) return;
+        foreach (var box in new[] { EdgeTint, ShadeTint, Backdrop })
+        {
+            if (box == Backdrop && box.Text.Length == 0 || ExportPreset.IsHex(box.Text)) continue;
+            Report(ExportPage, box, Ui.Color + " · #RRGGBB");
             return;
         }
         try
@@ -368,7 +435,12 @@ public partial class PreferencesWindow : Window
                     RememberStyles = KeepStyles.IsChecked == true,
                     ToolStyles = KeepStyles.IsChecked == true && !clearStyles && style == current.DefaultStyle ? current.ToolStyles : null,
                     SmartWindowSelection = Smart.IsChecked == true,
-                    StartWithLoupe = Loupe.IsChecked == true,
+                    StartWithLoupe = LoupeMode.SelectedIndex == 1,
+                    Loupe = ReadLoupe(),
+                    SelectionBorderWidth = width,
+                    SelectionBorderColor = SelectionColorBox.Text,
+                    Export = new(radius, edge, EdgeTint.Text, shadow, ShadeTint.Text, opacity,
+                        Backdrop.Text.Length == 0 ? null : Backdrop.Text),
                     DoubleClickCopy = DoubleCopy.IsChecked == true
                 }.WithShortcut(Shortcut.SelectedItem as CaptureShortcut));
             DialogResult = true;

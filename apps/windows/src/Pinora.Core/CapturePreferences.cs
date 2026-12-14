@@ -10,6 +10,10 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
     // Initializers also supply the original behavior for existing v1 files.
     public bool SmartWindowSelection { get; init; } = true;
     public bool StartWithLoupe { get; init; }
+    public LoupePreferences Loupe { get; init; } = new();
+    public int SelectionBorderWidth { get; init; } = 2;
+    public string SelectionBorderColor { get; init; } = "#286447";
+    public ExportPreset Export { get; init; } = new();
     public bool DoubleClickCopy { get; init; } = true;
 
     public int RecoverableClosedPins { get; init; } = 1;
@@ -75,9 +79,12 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
 
     private void Validate()
     {
+        if (Loupe is not { Valid: true } || Loupe.Disabled && StartWithLoupe ||
+            SelectionBorderWidth is < 1 or > 12 || !ExportPreset.IsHex(SelectionBorderColor) ||
+            Export is not { Valid: true })
+            throw new InvalidDataException("Invalid capture or export settings.");
         if (RecoverableClosedPins is < 1 or > 10 || PinThumbnailSize is < 32 or > 1024 ||
-            PinBorderWidth is < 1 or > 12 || PinBorderColor is not { Length: 7 } ||
-            PinBorderColor[0] != '#' || !PinBorderColor.Skip(1).All(char.IsAsciiHexDigit) ||
+            PinBorderWidth is < 1 or > 12 || !ExportPreset.IsHex(PinBorderColor) ||
             ToolbarAlignment is not ("left" or "right"))
             throw new InvalidDataException("Invalid pin or toolbar settings.");
         if (Theme is not ("light" or "dark" or "system") || PinOpacity is < 20 or > 100 ||

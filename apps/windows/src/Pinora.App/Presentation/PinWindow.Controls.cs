@@ -19,7 +19,7 @@ internal sealed partial class PinWindow
     private BitmapSource? full;
     private Rect prior;
     private double priorZoom;
-    private readonly PixelLoupe probe = new();
+    private readonly PixelLoupe probe;
     private SampleFormat format;
     private nint Handle => new WindowInteropHelper(this).Handle;
 
@@ -154,7 +154,8 @@ internal sealed partial class PinWindow
             probe.Visibility = Visibility.Collapsed;
             return;
         }
-        var box = new PixelRect(x - 4, y - 4, 9, 9).Intersect(new(0, 0, source.PixelWidth, source.PixelHeight));
+        int side = probe.Side;
+        var box = new PixelRect(x - side / 2, y - side / 2, side, side).Intersect(new(0, 0, source.PixelWidth, source.PixelHeight));
         var data = new byte[box.Width * box.Height * 4];
         BitmapSource readable = source.Format == PixelFormats.Pbgra32
             ? new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0) : source;

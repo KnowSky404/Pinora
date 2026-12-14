@@ -31,11 +31,13 @@ public sealed class SettingsCenterTests
             Click(window.Defaults);
             Assert.Equal(CaptureShortcut.Digit(9), window.Shortcut.SelectedItem);
             Assert.Equal(Ui.Disabled, window.PinKey.SelectedItem);
-            Assert.True(window.Loupe.IsChecked);
+            Assert.Equal(1, window.LoupeMode.SelectedIndex);
             Assert.Equal("8", window.Delay.Text);
             window.CapturePage.IsSelected = true;
             Click(window.CaptureDefaults);
-            Assert.False(window.Loupe.IsChecked);
+            Assert.Equal(1, window.LoupeMode.SelectedIndex);
+            Click(window.LoupeDefaults);
+            Assert.Equal(0, window.LoupeMode.SelectedIndex);
             Assert.Equal("0", window.Delay.Text);
             Assert.Equal("78", window.Quality.Text);
         }
@@ -80,7 +82,7 @@ public sealed class SettingsCenterTests
             Click(window.Swap);
             window.CapturePage.IsSelected = true;
             window.Delay.Text = "3";
-            window.Loupe.IsChecked = true;
+            window.LoupeMode.SelectedIndex = 1;
             window.Smart.IsChecked = window.DoubleCopy.IsChecked = false;
             Click(window.SaveButton);
             if (window.IsVisible) window.Close();
@@ -103,12 +105,15 @@ public sealed class SettingsCenterTests
         var frame = new CapturedFrame(bounds, new byte[CapturedFrame.ByteCount(bounds)]);
         using var session = new SelectionSession([frame], [FrameBitmap.Create(frame)],
             targets: [new(1, 1, bounds)], cursorPosition: () => new(bounds.X + 40, bounds.Y + 50),
-            preferences: new() { SmartWindowSelection = false });
+            preferences: new() { SmartWindowSelection = false, Loupe = new(Disabled: true) });
         var result = session.Interact(Stopwatch.GetTimestamp());
         Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
         var overlay = PresentationSource.CurrentSources.Cast<PresentationSource>()
             .Where(s => s.Dispatcher == Dispatcher.CurrentDispatcher)
             .Select(s => s.RootVisual).OfType<OverlayWindow>().Single();
+        overlay.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(overlay)!, 0, Key.M)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        Assert.Null(session.ProbePoint);
         foreach (var key in new[] { Key.W, Key.C })
             overlay.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(overlay)!, 0, key)
                 { RoutedEvent = Keyboard.PreviewKeyDownEvent });

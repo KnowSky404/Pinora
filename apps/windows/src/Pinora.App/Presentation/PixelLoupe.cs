@@ -13,14 +13,23 @@ internal sealed class PixelLoupe : Border
 {
     private readonly TextBlock value = new() { HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock hint = new() { FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
-    private int side = 9, scale = 12, marker;
+    private readonly LoupePreferences settings;
+    private int side, scale, marker;
+    internal int Side => side;
     private WriteableBitmap tile = null!;
+    private readonly ScaleTransform fit = new();
     private readonly Grid grid = new();
     private readonly byte[] pixels = new byte[15 * 15 * 4];
     private string? color;
 
-    public PixelLoupe()
+    public PixelLoupe(LoupePreferences? preferences = null)
     {
+        settings = preferences ?? new();
+        side = settings.GridSize;
+        scale = settings.Scale;
+        marker = settings.Marker switch { "crosshair" => 1, "hidden" => 2, _ => 0 };
+        System.Windows.Documents.TextElement.SetForeground(this, SystemColors.WindowTextBrush);
+        grid.LayoutTransform = fit;
         IsHitTestVisible = false;
         Visibility = Visibility.Collapsed;
         Background = SystemColors.WindowBrush;
@@ -52,7 +61,7 @@ internal sealed class PixelLoupe : Border
         var image = new Image { Source = tile };
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.NearestNeighbor);
         grid.Children.Add(image);
-        for (int i = 1; i < side; i++)
+        for (int i = 1; settings.GridLines && i < side; i++)
         {
             grid.Children.Add(new Border { Background = Brushes.Gray, Opacity = .5, Width = 1,
                 HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(i * scale, 0, 0, 0) });
@@ -93,7 +102,13 @@ internal sealed class PixelLoupe : Border
             pixels[offset + 3] = 255;
         }
         tile.WritePixels(new Int32Rect(0, 0, side, side), pixels, side * 4, 0);
-        value.Text = $"{point.X}, {point.Y}   {color}";
+        value.Text = settings.Coordinates ? $"{point.X}, {point.Y}   {color}" : color;
+        hint.Visibility = settings.Tips == "show" || settings.Tips == "auto" && scale > 7
+            ? Visibility.Visible : Visibility.Collapsed;
+        // Keep the sample center and text visible on small displays and in short pins.
+        double available = Math.Min(size.Width - 14, size.Height - (hint.Visibility == Visibility.Visible ? 60 : 40));
+        double factor = Math.Clamp(available / grid.Width, .1, 1);
+        if (fit.ScaleX != factor) fit.ScaleX = fit.ScaleY = factor;
         hint.Text = Ui.FCopyFFormatFStyle;
         Visibility = Visibility.Visible;
         Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -107,6 +122,7 @@ internal sealed class PixelLoupe : Border
     {
         if (Visibility != Visibility.Visible || color == null)
             return;
+        hint.Visibility = Visibility.Visible;
         try
         {
             Clipboard.SetText(color);

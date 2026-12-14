@@ -62,6 +62,14 @@ public partial class EditorWindow : Window
         styles = preferences is { RememberStyles: true, ToolStyles: { } saved } ? new(saved) : new();
         this.output = output;
         InitializeComponent();
+        var export = preferences?.Export ?? new();
+        Radius.Text = export.Radius.ToString();
+        Edge.Text = export.Border.ToString();
+        EdgeColor.Text = export.EdgeColor;
+        Shadow.Text = export.Shadow.ToString();
+        ShadowColor.Text = export.ShadowColor;
+        Strength.Text = export.Opacity.ToString();
+        Matte.Text = export.Background ?? "";
         CommandIcon.Apply(Undo, "\uE7A7", $"{Ui.Undo} (Ctrl+Z)");
         CommandIcon.Apply(Redo, "\uE7A6", $"{Ui.Redo} (Ctrl+Y / Ctrl+Shift+Z)");
         CommandIcon.Apply(OptionsButton, "\uE713", Ui.Chinese ? "画笔样式与缩放" : "Tool options and zoom");
