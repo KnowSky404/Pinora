@@ -16,6 +16,42 @@
                 BorderThickness="1" CornerRadius="9" Margin="12,10" Padding="6">
             <StackPanel>
                 <WrapPanel x:Name="Tools" AutomationProperties.Name="{x:Static ui:Ui.DrawingTool}" HorizontalAlignment="Center">
+                    <WrapPanel.Resources>
+                        <Style TargetType="RadioButton">
+                            <Setter Property="Margin" Value="1"/>
+                            <Setter Property="Cursor" Value="Hand"/>
+                            <Setter Property="ToolTipService.InitialShowDelay" Value="250"/>
+                            <Setter Property="Foreground" Value="#20382F"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="RadioButton">
+                                        <Border x:Name="Tile" Width="36" Height="34" CornerRadius="7" Background="Transparent"
+                                                BorderThickness="1" BorderBrush="Transparent">
+                                            <Path Width="20" Height="20" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.65"
+                                                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Tile" Property="Background" Value="#EDF3EE"/>
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Tile" Property="Background" Value="#E3EFE7"/>
+                                                <Setter Property="Foreground" Value="#286447"/>
+                                                <Setter TargetName="Tile" Property="BorderBrush" Value="#9EBDAB"/>
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="Tile" Property="BorderBrush" Value="#286447"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </WrapPanel.Resources>
+                </WrapPanel>
+                <Border Height="1" Background="#DCE6DF" Margin="4,5"/>
+                <WrapPanel HorizontalAlignment="Center">
                     <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="ColorsList" Width="106" AutomationProperties.Name="{x:Static ui:Ui.Color}"/>
                     <TextBlock Text="{x:Static ui:Ui.Width}" VerticalAlignment="Center" Margin="8,0,4,0"/>
                     <Slider x:Name="Stroke" Width="90" Minimum="1" Maximum="16" IsSnapToTickEnabled="True"
