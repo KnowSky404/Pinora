@@ -153,7 +153,9 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
         var bounds = new PixelRect(work.X, work.Y, 480, 240);
         var frame = new CapturedFrame(bounds, new byte[CapturedFrame.ByteCount(bounds)]);
-        using var session = new SelectionSession([frame], [FrameBitmap.Create(frame)]);
+        var cursor = new PixelPoint(bounds.X + 50, bounds.Y + 60);
+        using var session = new SelectionSession([frame], [FrameBitmap.Create(frame)],
+            targets: [new(1, 1, bounds)], cursorPosition: () => cursor);
         var result = session.Interact(Stopwatch.GetTimestamp());
         PumpDispatcher();
         var overlay = PresentationSource.CurrentSources.Cast<PresentationSource>()
@@ -161,6 +163,27 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             .Select(s => s.RootVisual).OfType<OverlayWindow>().Single();
         void Press(Key key) => overlay.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
             PresentationSource.FromVisual(overlay)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+
+        Press(Key.M);
+        var point = Assert.IsType<PixelPoint>(session.ProbePoint);
+        Press(Key.Right);
+        var adjusted = point with { X = Math.Min(bounds.Right - 1, point.X + 1) };
+        Assert.Equal(adjusted, session.ProbePoint);
+        Press(Key.F3);
+        Assert.Equal(adjusted, session.ProbePoint);
+        Press(Key.M);
+        Assert.Null(session.ProbePoint);
+        var surface = ((System.Windows.Controls.Grid)overlay.Content).Children.OfType<SelectionSurface>().Single();
+        surface.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+            { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
+        overlay.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 1, MouseButton.Left)
+            { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+        Press(Key.G);
+        Assert.True(overlay.EditingSize);
+        Press(Key.Escape);
+        Press(Key.Back);
+        Press(Key.C);
+        Assert.False(result.IsCompleted);
 
         var box = new PixelRect(work.X + 10, work.Y + 10, 1, 1);
         Assert.True(session.Resize(box));

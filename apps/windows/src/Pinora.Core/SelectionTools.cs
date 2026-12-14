@@ -2,6 +2,30 @@ namespace Pinora.Core;
 
 public static class SelectionTools
 {
+    public static IEnumerable<PixelPoint> Grips(PixelRect box)
+    {
+        if (box.IsEmpty)
+            yield break;
+        int cx = box.X + box.Width / 2, cy = box.Y + box.Height / 2;
+        if (box.Width >= 3 && box.Height >= 3)
+        {
+            yield return new(box.X, box.Y);
+            yield return new(box.Right - 1, box.Y);
+            yield return new(box.X, box.Bottom - 1);
+            yield return new(box.Right - 1, box.Bottom - 1);
+        }
+        if (box.Width >= 3 && box.Height >= 24)
+        {
+            yield return new(box.X, cy);
+            yield return new(box.Right - 1, cy);
+        }
+        if (box.Height >= 3 && box.Width >= 24)
+        {
+            yield return new(cx, box.Y);
+            yield return new(cx, box.Bottom - 1);
+        }
+    }
+
     public static bool Fits(PixelRect region, PixelRect desktop, IEnumerable<PixelRect> displays) =>
         region.Area is > 0 and <= CapturedFrame.MaxPixels &&
         region.X >= desktop.X && region.Y >= desktop.Y &&

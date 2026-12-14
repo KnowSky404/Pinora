@@ -6,6 +6,20 @@ namespace Pinora.Core.Tests;
 public class SelectionToolTests
 {
     [Fact]
+    public void GripsMatchPhysicalDragHandlesAcrossDisplayOrigins()
+    {
+        PixelRect desktop = new(-120, -80, 240, 160);
+        PixelRect box = new(-40, -30, 80, 60);
+        var grips = SelectionTools.Grips(box).ToArray();
+        Assert.Equal(8, grips.Length);
+        var handles = grips.Select(p => new RegionDrag(box, p, desktop, 9).Handle).ToArray();
+        Assert.Equal(8, handles.Distinct().Count());
+        Assert.DoesNotContain(RegionHandle.New, handles);
+        Assert.DoesNotContain(RegionHandle.Move, handles);
+        Assert.Empty(SelectionTools.Grips(new(0, 0, 1, 1)));
+    }
+
+    [Fact]
     public void KeyboardAdjustmentClampsMovementAndResizesOnlyTheChosenEdge()
     {
         PixelRect desktop = new(-100, -20, 200, 80);

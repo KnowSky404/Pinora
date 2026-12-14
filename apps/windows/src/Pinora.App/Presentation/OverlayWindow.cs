@@ -68,7 +68,7 @@ internal sealed class OverlayWindow : Window
         surface.MouseLeftButtonDown += (_, e) =>
         {
             e.Handled = true;
-            PointerPressed?.Invoke(this);
+            PointerPressed?.Invoke(this, e.ClickCount == 2);
         };
         surface.MouseMove += (_, e) =>
         {
@@ -93,6 +93,11 @@ internal sealed class OverlayWindow : Window
             ToolRequested?.Invoke(Key.None);
             if (e.LeftButton == MouseButtonState.Pressed && IsMouseCaptured)
                 PointerMoved?.Invoke();
+        };
+        surface.MouseWheel += (_, e) =>
+        {
+            if (!EditingSize && e.Delta != 0)
+                ToolRequested?.Invoke(e.Delta > 0 ? Key.Add : Key.Subtract);
         };
         MouseLeftButtonUp += (_, _) =>
         {
@@ -138,7 +143,7 @@ internal sealed class OverlayWindow : Window
     }
 
     public PixelRect Display { get; }
-    public event Action<OverlayWindow>? PointerPressed;
+    public event Action<OverlayWindow, bool>? PointerPressed;
     public event Action? PointerMoved;
     public event Action? PointerReleased;
     public event Action? PointerLost;
@@ -155,6 +160,8 @@ internal sealed class OverlayWindow : Window
         DpiChanged += (_, _) => Cancelled?.Invoke();
         Opacity = 1;
     }
+
+    public void PreviewWindow(PixelRect box) => surface.Update(box, true);
 
     public void RenderSelection(PixelRect selection)
     {
@@ -261,7 +268,7 @@ internal sealed class OverlayWindow : Window
 
         var modifiers = Keyboard.Modifiers;
         if ((modifiers & (ModifierKeys.Alt | ModifierKeys.Windows)) == 0 &&
-            (e.Key is Key.Left or Key.Right or Key.Up or Key.Down && actions.Visibility == Visibility.Visible ||
+            (e.Key is Key.Left or Key.Right or Key.Up or Key.Down ||
              e.Key == Key.A && modifiers == ModifierKeys.Control ||
              e.Key == Key.D && modifiers == ModifierKeys.None))
         {
@@ -284,7 +291,7 @@ internal sealed class OverlayWindow : Window
                 ToolRequested?.Invoke(Key.F10);
             return;
         }
-        if (e.Key is Key.M or Key.F2 or Key.F3 or Key.OemComma or Key.OemPeriod or Key.W or Key.U
+        if (e.Key is Key.Back or Key.M or Key.F2 or Key.F3 or Key.OemComma or Key.OemPeriod or Key.W or Key.U
             or Key.F5 or Key.F6 or Key.F7 or Key.F8 or Key.F9 or Key.F10 or Key.F11 or Key.Add or Key.Subtract)
         {
             e.Handled = true;

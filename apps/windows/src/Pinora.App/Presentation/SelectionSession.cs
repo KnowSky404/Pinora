@@ -29,6 +29,7 @@ internal sealed class SelectionSession : IDisposable
     private CapturedFrame[] frames;
     private readonly SelectionMemory memory;
     private readonly ScrollTarget[] targets;
+    private readonly Func<PixelPoint> cursorPosition;
     private int revision;
     private bool replay;
     private bool loading;
@@ -38,10 +39,28 @@ internal sealed class SelectionSession : IDisposable
     private int cursorIndex = -1;
     private bool probing;
     private SampleFormat format;
+    internal PixelPoint? ProbePoint { get; private set; }
+    private PixelPoint? lastPointer;
+    private bool moved;
+    private PixelRect preview;
+
+    private void Hover(PixelPoint point)
+    {
+        if (confirmedRegion || pointerOwner != null)
+            return;
+        var box = replay || probing || loading ? default : WindowSnap.Preview(targets, point, desktop);
+        if (preview == box)
+            return;
+        preview = box;
+        foreach (var overlay in windows)
+            overlay.PreviewWindow(box);
+    }
+
 
     public SelectionSession(CapturedFrame[] frames, BitmapSource[] images, RegionHistory? history = null,
-        SelectionMemory? memory = null, ScrollTarget[]? targets = null)
+        SelectionMemory? memory = null, ScrollTarget[]? targets = null, Func<PixelPoint>? cursorPosition = null)
     {
+        this.cursorPosition = cursorPosition ?? NativeDesktop.CursorPosition;
         this.frames = frames;
         this.memory = memory ?? new();
         this.targets = targets ?? [];
@@ -82,8 +101,9 @@ internal sealed class SelectionSession : IDisposable
         }
 
         memory.CheckLayout(windows.Select(w => (w.Display, VisualTreeHelper.GetDpi(w).DpiScaleX)).ToArray());
-        PixelPoint cursor = NativeDesktop.CursorPosition();
+        PixelPoint cursor = cursorPosition();
         (windows.FirstOrDefault(window => window.Display.Contains(cursor)) ?? windows[0]).Activate();
+        Hover(cursor);
         return completion.Task;
     }
 
@@ -96,6 +116,7 @@ internal sealed class SelectionSession : IDisposable
             return false;
 
         revision++;
+        preview = default;
         selection = box;
         var visible = windows.Select(w => w.Display.Intersect(box)).First(r => !r.IsEmpty);
         endpoint = new(visible.Right - 1, visible.Bottom - 1);
@@ -121,8 +142,8 @@ internal sealed class SelectionSession : IDisposable
         int id = ++revision;
         try
         {
-            var point = NativeDesktop.CursorPosition();
-            var target = targets.FirstOrDefault(t => t.Bounds.Contains(point));
+            var point = cursorPosition();
+            var target = WindowSnap.At(targets, point);
             if (target.Window == 0)
                 return;
             var box = element ? await WindowSnap.Resolve(target, point) : target.Bounds;
@@ -150,11 +171,15 @@ internal sealed class SelectionSession : IDisposable
                 return;
             frames = stored;
             replay = true;
+            ProbePoint = null;
+            Hover(default);
             for (int i = 0; i < windows.Length; i++)
             {
                 windows[i].HideProbe();
                 windows[i].Replace(images[i]);
             }
+            if (probing)
+                Tool(Key.None);
             Note(Ui.StoredDesktopFForLiveCapture);
         }
         catch (Exception)
@@ -174,7 +199,7 @@ internal sealed class SelectionSession : IDisposable
             if (key == Key.A || !confirmedRegion)
             {
                 PixelPoint point;
-                try { point = NativeDesktop.CursorPosition(); }
+                try { point = cursorPosition(); }
                 catch (System.ComponentModel.Win32Exception) { return; }
                 var display = (windows.FirstOrDefault(w => w.Display.Contains(point)) ?? windows[0]).Display;
                 if (!Resize(key == Key.A && selection == display ? desktop : display))
@@ -188,14 +213,28 @@ internal sealed class SelectionSession : IDisposable
             return;
         }
 
-        if (!confirmedRegion)
-            return;
         var (dx, dy) = key switch
         {
             Key.Left => (-1, 0), Key.Right => (1, 0),
             Key.Up => (0, -1), Key.Down => (0, 1),
             _ => (0, 0)
         };
+        if (!confirmedRegion)
+        {
+            if (probing && ProbePoint is { } point && !modifiers.HasFlag(ModifierKeys.Control))
+            {
+                int step = modifiers.HasFlag(ModifierKeys.Shift) ? 10 : 1;
+                for (int i = 0; i < step; i++)
+                {
+                    PixelPoint next = new(point.X + dx, point.Y + dy);
+                    if (!windows.Any(w => w.Display.Contains(next)))
+                        break;
+                    point = next;
+                }
+                Probe(point, false);
+            }
+            return;
+        }
         var box = SelectionTools.Adjust(selection, desktop, dx, dy,
             modifiers.HasFlag(ModifierKeys.Control), modifiers.HasFlag(ModifierKeys.Shift));
         if (box != selection)
@@ -210,6 +249,17 @@ internal sealed class SelectionSession : IDisposable
         {
             switch (key)
             {
+                case Key.Back:
+                    revision++;
+                    confirmedRegion = false;
+                    selection = preview = default;
+                    foreach (var overlay in windows)
+                    {
+                        overlay.HideActions();
+                        overlay.RenderSelection(default);
+                    }
+                    Tool(Key.None);
+                    return;
                 case Key.W: case Key.U: Snap(key == Key.U); return;
                 case Key.F5: Refresh = true; Cancel(); return;
                 case Key.F6:
@@ -235,9 +285,25 @@ internal sealed class SelectionSession : IDisposable
         if (key == Key.M)
         {
             probing = !probing;
+            ProbePoint = null;
             if (!probing)
                 foreach (var overlay in windows)
                     overlay.HideProbe();
+        }
+        if (key is Key.None or Key.M)
+        {
+            if (!probing && key == Key.None && (confirmedRegion || pointerOwner != null))
+                return;
+            try
+            {
+                var cursor = cursorPosition();
+                Hover(cursor);
+                if (probing && (cursor != lastPointer || ProbePoint == null))
+                    Probe(cursor, false);
+                lastPointer = cursor;
+            }
+            catch (System.ComponentModel.Win32Exception exception) { completion.TrySetException(exception); }
+            return;
         }
         if (!probing)
             return;
@@ -247,19 +313,18 @@ internal sealed class SelectionSession : IDisposable
         if (key == Key.F3)
             format = (SampleFormat)(((int)format + 1) % Enum.GetValues<SampleFormat>().Length);
 
-        try
-        {
-            var point = NativeDesktop.CursorPosition();
-            for (int i = 0; i < windows.Length; i++)
-                windows[i].Probe(frames[i], point, format, key == Key.F2);
-        }
-        catch (System.ComponentModel.Win32Exception exception)
-        {
-            completion.TrySetException(exception);
-        }
+        if (ProbePoint is { } point)
+            Probe(point, key == Key.F2);
     }
 
-    private void Press(OverlayWindow window)
+    private void Probe(PixelPoint point, bool copy)
+    {
+        ProbePoint = point;
+        for (int i = 0; i < windows.Length; i++)
+            windows[i].Probe(frames[i], point, format, copy);
+    }
+
+    private void Press(OverlayWindow window, bool doubleClick)
     {
         if (pointerOwner != null || completion.Task.IsCompleted)
             return;
@@ -274,11 +339,19 @@ internal sealed class SelectionSession : IDisposable
                 return;
             }
             revision++;
-            PixelPoint origin = Constrain(NativeDesktop.CursorPosition());
+            PixelPoint origin = Constrain(cursorPosition());
+            if (doubleClick && confirmedRegion && selection.Contains(origin) &&
+                Keyboard.Modifiers == ModifierKeys.None && !windows.Any(w => w.EditingSize))
+            {
+                Confirm(CaptureAction.Copy);
+                return;
+            }
             if (!window.CaptureMouse())
                 return;
 
             cursorIndex = -1;
+            moved = false;
+            preview = default;
             drag = new RegionDrag(selection, origin, desktop, window.GripPixels);
             previousEndpoint = endpoint;
             confirmedRegion = false;
@@ -301,8 +374,10 @@ internal sealed class SelectionSession : IDisposable
 
         try
         {
-            endpoint = Constrain(NativeDesktop.CursorPosition());
-            selection = drag.At(endpoint);
+            endpoint = Constrain(cursorPosition());
+            moved |= endpoint != drag.Origin;
+            selection = !moved && !drag.Original.IsEmpty && drag.Handle != RegionHandle.New
+                ? drag.Original : drag.At(endpoint);
             foreach (OverlayWindow window in windows)
                 window.RenderSelection(selection);
         }
@@ -327,6 +402,14 @@ internal sealed class SelectionSession : IDisposable
         start.ReleaseMouseCapture();
         if (completion.Task.IsCompleted)
             return;
+
+        if (!moved && drag.Original.IsEmpty && !replay && !probing &&
+            WindowSnap.Preview(targets, drag.Origin, desktop) is { IsEmpty: false } box)
+        {
+            selection = box;
+            foreach (var overlay in windows)
+                overlay.RenderSelection(box);
+        }
 
         if (!windows.Any(window => !window.Display.Intersect(selection).IsEmpty))
         {

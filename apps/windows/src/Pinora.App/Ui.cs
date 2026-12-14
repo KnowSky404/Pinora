@@ -174,7 +174,7 @@ public static class Ui
     public static string PinoraOperationFailedRetry => Chinese ? "Pinora · 操作失败，请重试" : "Pinora · Operation failed, retry";
     public static string NoClosedPinRetained => Chinese ? "没有保留的贴图。" : "No closed pin retained.";
     public static string PinLimitReachedCloseAnExisting => Chinese ? "贴图已达上限，请关闭已有贴图或缩小选区。" : "Pin limit reached. Close an existing pin or select a smaller region.";
-    public static string FCopyFFormatFStyle => Chinese ? "F2 复制 · F3 格式 · F9–11 样式" : "F2 Copy · F3 Format · F9–11 Style";
+    public static string FCopyFFormatFStyle => Chinese ? "F2 复制 · F3 格式 · 滚轮缩放" : "F2 Copy · F3 Format · Wheel zoom";
     public static string CopiedLabel => Chinese ? "已复制" : "Copied";
     public static string ClipboardBusyFToRetry => Chinese ? "剪贴板忙 · 按 F2 重试" : "Clipboard busy · F2 to retry";
     public static string PinoraCaptureSettings => Chinese ? "Pinora · 截图设置" : "Pinora · Capture settings";
