@@ -121,7 +121,7 @@ public partial class PinoraApplication : Application
             {
                 if (settings == null && importer?.IsBusy != true)
                     capture?.StartGraphicsCapture();
-            });
+            }, () => pins?.Entries() ?? [], id => ManagePins(p => p.Recover(id)));
 
     private void ManagePins(Action<PinWindows> action)
     {
