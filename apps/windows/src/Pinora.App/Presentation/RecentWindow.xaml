@@ -66,7 +66,7 @@
                                     <ColumnDefinition Width="78"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <Border Background="#E7EDE9" CornerRadius="5" Height="58">
+                                <Border Background="{DynamicResource Sidebar}" CornerRadius="5" Height="58">
                                     <Image Source="{Binding Image}" Stretch="Uniform" Margin="3" RenderOptions.BitmapScalingMode="LowQuality"/>
                                 </Border>
                                 <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">

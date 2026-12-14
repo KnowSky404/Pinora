@@ -14,10 +14,13 @@ namespace Pinora.App.Presentation;
 public partial class PreferencesWindow : Window
 {
     private readonly Action<CapturePreferences> save;
+    private readonly CapturePreferences current;
+    private bool clearStyles;
     private bool recording;
 
     internal PreferencesWindow(CapturePreferences current, Action<CapturePreferences> save)
     {
+        this.current = current;
         this.save = save;
         InitializeComponent();
         foreach (var box in new[] { Shortcut, PinKey })
@@ -35,8 +38,46 @@ public partial class PreferencesWindow : Window
             StopRecording(this, EventArgs.Empty);
             PageScroll.ScrollToTop();
         };
+        ThemeChoice.ItemsSource = Ui.Chinese ? new[] { "浅色", "深色", "跟随系统" } : new[] { "Light", "Dark", "System" };
+        ThemeChoice.SelectedIndex = current.Theme switch { "dark" => 1, "system" => 2, _ => 0 };
+        DefaultColor.ItemsSource = new[] { Ui.Red, Ui.Yellow, Ui.Blue, Ui.Green, Ui.White, Ui.Black };
+        DefaultPattern.ItemsSource = new[] { Ui.Solid, Ui.Dashed, Ui.Dotted };
+        SetPins(current);
+        SetStyles(current);
         SetCapture(current);
         Populate(current);
+    }
+
+    private void SetPins(CapturePreferences settings)
+    {
+        Above.IsChecked = settings.PinTopmost;
+        Edges.IsChecked = settings.PinSnap;
+        FreezePin.IsChecked = settings.PinLocked;
+        Actual.IsChecked = settings.PinActualSize;
+        Alpha.Value = settings.PinOpacity;
+    }
+
+    private void SetStyles(CapturePreferences settings)
+    {
+        DefaultColor.SelectedIndex = settings.DefaultStyle.Color;
+        DefaultWidth.Value = settings.DefaultStyle.Width;
+        DefaultPattern.SelectedIndex = settings.DefaultStyle.Pattern;
+        KeepStyles.IsChecked = settings.RememberStyles;
+        ClearStylesButton.IsEnabled = settings.ToolStyles?.Count > 0 && !clearStyles;
+    }
+
+    private void ResetPins(object sender, RoutedEventArgs e) => SetPins(new());
+    private void ResetStyles(object sender, RoutedEventArgs e)
+    {
+        clearStyles = true;
+        SetStyles(new());
+    }
+
+    private void ClearStyles(object sender, RoutedEventArgs e)
+    {
+        clearStyles = true;
+        ClearStylesButton.IsEnabled = false;
+        Status.Text = Ui.Chinese ? "保存后清除已记忆的样式。" : "Save to clear remembered styles.";
     }
 
     private void SetCapture(CapturePreferences settings)
@@ -276,10 +317,23 @@ public partial class PreferencesWindow : Window
                     return;
                 }
             }
+            var style = current.DefaultStyle with
+            {
+                Color = DefaultColor.SelectedIndex, Width = (int)DefaultWidth.Value, Pattern = DefaultPattern.SelectedIndex
+            };
             save(new CapturePreferences(null,
                 Format.SelectedIndex == 2 ? "webp" : Format.SelectedIndex == 0 ? "png" : "jpeg", quality, delay, OutputNameTemplate: pattern,
                 PinBinding: (PinKey.SelectedItem as CaptureShortcut)?.Serialize(), SaveDirectory: directory)
                 {
+                    Theme = ThemeChoice.SelectedIndex switch { 1 => "dark", 2 => "system", _ => "light" },
+                    PinTopmost = Above.IsChecked == true,
+                    PinSnap = Edges.IsChecked == true,
+                    PinLocked = FreezePin.IsChecked == true,
+                    PinActualSize = Actual.IsChecked == true,
+                    PinOpacity = (int)Alpha.Value,
+                    DefaultStyle = style,
+                    RememberStyles = KeepStyles.IsChecked == true,
+                    ToolStyles = KeepStyles.IsChecked == true && !clearStyles && style == current.DefaultStyle ? current.ToolStyles : null,
                     SmartWindowSelection = Smart.IsChecked == true,
                     StartWithLoupe = Loupe.IsChecked == true,
                     DoubleClickCopy = DoubleCopy.IsChecked == true

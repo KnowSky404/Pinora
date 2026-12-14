@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
@@ -19,6 +21,7 @@ public partial class PinoraApplication : Application
     private CapturePreferences preferences = new();
     private PreferencesWindow? settings;
     private Mutex? instance;
+    private Appearance? appearance;
     private TrayIcon? tray;
     private HotkeyWindow? messages, pinKey;
     private PinWindows? pins;
@@ -62,6 +65,10 @@ public partial class PinoraApplication : Application
             messages = new HotkeyWindow(StartCapture, capture.LayoutChanged, preferences.Shortcut);
             pinKey = new HotkeyWindow(PinClipboard, capture.LayoutChanged, preferences.PinShortcut);
             tray = CreateTray(messages, preferences);
+            appearance = new Appearance(this, dark => tray?.SetTheme(dark));
+            appearance.Apply(preferences.Theme);
+            pins.Preferences = preferences;
+            capture.StylesChanged = RememberStyles;
             if (pinKey.RegistrationError != 0)
                 tray.ShowMessage(Ui.PinShortcutUnavailableUseTheTray, Forms.ToolTipIcon.Warning);
             if (invalid)
@@ -216,13 +223,31 @@ public partial class PinoraApplication : Application
         pinKey = nextPin;
         tray = nextTray;
         preferences = values;
-        capture!.Preferences = values;
+        capture!.Preferences = pins!.Preferences = values;
+        appearance!.Apply(values.Theme);
+    }
+
+    private async Task RememberStyles(Dictionary<string, AnnotationPreset> styles)
+    {
+        var current = preferences;
+        try
+        {
+            var next = await Task.Run(() => current.SaveStyles(SettingsPath, styles));
+            if (ReferenceEquals(current, preferences))
+                preferences = capture!.Preferences = pins!.Preferences = next;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        {
+            tray?.ShowMessage(Ui.Chinese ? "未保存标注样式，请检查设置文件。" :
+                "Could not save annotation styles. Check the settings file.", Forms.ToolTipIcon.Warning);
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         importer?.Cancel();
         capture?.Stop();
+        appearance?.Dispose();
         pins?.CloseAll();
         messages?.Dispose();
         pinKey?.Dispose();

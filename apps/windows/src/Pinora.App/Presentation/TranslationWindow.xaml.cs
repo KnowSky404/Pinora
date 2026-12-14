@@ -48,7 +48,7 @@ internal partial class TranslationWindow : Window
     {
         int bytes = Encoding.UTF8.GetByteCount(Input.Text);
         Bytes.Text = Ui.Chinese ? $"{bytes} / 32768 字节" : $"{bytes} / 32768 bytes";
-        Bytes.Foreground = bytes > 32768 ? System.Windows.Media.Brushes.Firebrick : SystemColors.ControlTextBrush;
+        Bytes.SetResourceReference(TextBlock.ForegroundProperty, bytes > 32768 ? "Warning" : "Muted");
         CopySource.IsEnabled = bytes > 0;
         if (current == null)
             Send.IsEnabled = bytes is > 0 and <= 32768 && !string.IsNullOrWhiteSpace(Input.Text);

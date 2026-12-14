@@ -28,6 +28,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     private bool stopping;
     private readonly Stack<Window> dialogs = new();
     public CapturePreferences Preferences { get; set; } = new();
+    internal Func<Dictionary<string, AnnotationPreset>, Task>? StylesChanged { get; set; }
     public bool IsBusy => current != null;
 
     public void Start()
@@ -241,8 +242,10 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         {
             case CaptureAction.Edit:
                 var editor = new EditorWindow(bitmap, (action, rendered, lifetime) =>
-                    Output(selection with { Action = action }, rendered, lifetime));
+                    Output(selection with { Action = action }, rendered, lifetime), Preferences);
                 ShowDialog(editor);
+                if (!stopping && Preferences.RememberStyles && StylesChanged != null)
+                    await StylesChanged(editor.StyleSnapshot());
                 return true;
             case CaptureAction.Upload:
                 ShowDialog(new UploadWindow(bitmap));

@@ -12,6 +12,7 @@ namespace Pinora.App.Presentation;
 
 internal sealed class PinWindows
 {
+    internal CapturePreferences Preferences { get; set; } = new();
     private const int MaxPins = 12;
     private const long MaxPinPixels = 24_000_000;
     private readonly List<PinWindow> open = [];
@@ -153,7 +154,7 @@ internal sealed class PinWindows
                 Math.Clamp(endpoint.X, work.X, work.Right - width),
                 Math.Clamp(endpoint.Y, work.Y, work.Bottom - height), width, height));
             open.Add(window);
-            window.Opacity = 1;
+            window.Opacity = Preferences.PinOpacity / 100d;
             return window;
         }
         catch
