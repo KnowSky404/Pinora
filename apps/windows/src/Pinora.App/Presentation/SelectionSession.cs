@@ -192,6 +192,7 @@ internal sealed class SelectionSession : IDisposable
 
     internal void Adjust(Key key, ModifierKeys modifiers)
     {
+        Console.WriteLine($"Adjust {key} {modifiers} {pointerOwner != null} {loading} {completion.Task.Status} {confirmedRegion} {probing} {ProbePoint} {windows[0].Display}");
         if (pointerOwner != null || loading || completion.Task.IsCompleted || windows.Any(w => w.EditingSize))
             return;
         if (key is Key.A or Key.D)
@@ -319,6 +320,7 @@ internal sealed class SelectionSession : IDisposable
 
     private void Probe(PixelPoint point, bool copy)
     {
+        Console.WriteLine($"Probe {point}");
         ProbePoint = point;
         for (int i = 0; i < windows.Length; i++)
             windows[i].Probe(frames[i], point, format, copy);
