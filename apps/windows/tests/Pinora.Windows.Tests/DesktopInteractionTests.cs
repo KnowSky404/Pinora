@@ -166,8 +166,6 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
 
         Press(Key.M);
         var point = Assert.IsType<PixelPoint>(session.ProbePoint);
-        log.WriteLine($"Modifiers {Keyboard.Modifiers} {result.Status} {overlay.EditingSize}");
-        overlay.AdjustRequested += (k,m) => log.WriteLine($"event {k} {m} {session.ProbePoint}");
         Press(Key.Right);
         var adjusted = point with { X = Math.Min(bounds.Right - 1, point.X + 1) };
         Assert.Equal(adjusted, session.ProbePoint);

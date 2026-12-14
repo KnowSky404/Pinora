@@ -157,7 +157,12 @@ internal sealed class OverlayWindow : Window
         Show();
         NativeDesktop.PlaceWindow(new WindowInteropHelper(this).Handle, Display);
         // The initial move to this display may itself change the window DPI.
-        DpiChanged += (_, _) => Cancelled?.Invoke();
+        // A newly mounted loupe image can raise a routed DPI event of its own.
+        DpiChanged += (_, e) =>
+        {
+            if (ReferenceEquals(e.OriginalSource, this))
+                Cancelled?.Invoke();
+        };
         Opacity = 1;
     }
 
