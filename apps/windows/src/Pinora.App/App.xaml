@@ -58,9 +58,14 @@
             <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
             <Setter Property="Foreground" Value="White"/>
         </Style>
-        <ItemsPanelTemplate x:Key="PinGrid">
-            <UniformGrid Columns="6"/>
-        </ItemsPanelTemplate>
+        <ControlTemplate x:Key="PinGrid" TargetType="ContextMenu">
+            <Border CornerRadius="9" Padding="6" BorderThickness="1" Background="{StaticResource Surface}"
+                    BorderBrush="{StaticResource Outline}" SnapsToDevicePixels="True">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <UniformGrid Columns="6" IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                </ScrollViewer>
+            </Border>
+        </ControlTemplate>
         <Style x:Key="PinCommand" TargetType="MenuItem">
             <Setter Property="Foreground" Value="{StaticResource Ink}"/>
             <Setter Property="Template">

@@ -99,6 +99,8 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             Assert.NotEqual(0, conflict.RegistrationError);
             using TrayIcon tray = new(() => captures++, () => exited = true, conflict.RegistrationError);
             Assert.False(tray.Menu.Items[1].Enabled);
+            Assert.Single(tray.Menu.Items[0].Text!);
+            Assert.Equal(tray.Menu.Items[0].AccessibleName, tray.Menu.Items[0].ToolTipText);
 
             tray.Menu.Items[0].PerformClick();
             PumpDispatcher();
@@ -168,6 +170,12 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         Press(Key.Escape);
         Assert.False(overlay.EditingSize);
         Assert.False(result.IsCompleted);
+        Press(Key.D);
+        Assert.True(overlay.EditingSize);
+        Press(Key.Escape);
+        Press(Key.Right);
+        session.Adjust(Key.Down, ModifierKeys.Control);
+        box = box with { X = box.X + 1, Height = 2 };
         Press(Key.C);
         Assert.True(result.IsCompletedSuccessfully);
         Assert.Equal(box, result.GetAwaiter().GetResult()?.Bounds);
