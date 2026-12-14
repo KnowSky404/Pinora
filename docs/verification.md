@@ -210,3 +210,10 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 | 51 | 38 | 14 | 556 | 5,128,144 |
 
 最后三次采样趋稳。数据包含测试宿主，未覆盖实际 GIF 解码、长时间驻留或独立大图的峰值。Windows 11 真机仍需验证混合 DPI 热插拔、不同置顶状态的堆叠顺序、隐藏途中系统调用失败和自然回收下的长期资源变化。
+
+## 第五阶段输出恢复、导出与请求取消
+
+- 基线 `6dd3d08`，应用及测试代码 `335cc39f854d9cd2795c2456fab7e64c4e80a87a`。[运行 49407604463](https://github.com/KnowSky404/Pinora/actions/runs/49407604463) 使用临时提交 `7b2451b666928f622383c7a9fc57af3912c5e794`，apps、scripts 树一致，未打包，产物为零。
+- Linux 锁定还原、Release 交叉编译及 79 项核心测试通过。Windows x64 运行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，核心 79 项和 Windows 126 项通过。两端各通过 11 项脚本测试。新增覆盖分块边界、取消、剪贴板重试次数、已取消保存的目标保护、恢复窗口样式、迟到结果和上传取消顺序。
+- 将临时提交中的 ExportCheck.txt 复制为 apps/windows/tests/Pinora.Windows.Tests/ExportCheck.cs，运行 `dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-restore --filter FullyQualifiedName~ExportCheck --logger "console;verbosity=detailed"`。使用固定随机种子和带透明度的 BGRA 画面，64 × 64 预热后测量 3840 × 2160。旧整图读取与新分块路径共用合成算法，输出逐像素相同。单次样式合成所在线程的托管分配由 66,797,240 降为 34,656,920 字节，减少约 48.1%。未测 WPF 非托管内存、进程峰值及完整保存时延。
+- 尚需 Windows 11 真机复验第三方剪贴板锁、磁盘空间耗尽、系统 OCR 语言包及真实服务断网与慢响应。CI 使用合成图和模拟传输，未提交真实服务请求。旧版差异见[第五阶段审计](migration/audit.md)。
