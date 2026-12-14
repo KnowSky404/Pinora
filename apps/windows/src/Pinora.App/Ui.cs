@@ -391,10 +391,6 @@ public static class Ui
     public static string NoRecentOutputsYet => Chinese ? "暂无最近图片。" : "No recent outputs yet.";
     public static string Capture => Chinese ? "截图" : "Capture";
     public static string Output => Chinese ? "输出" : "Output";
-    public static string General => Chinese ? "常规" : "General";
-    public static string CaptureSettings => Chinese ? "截图设置" : "Capture settings";
-    public static string Shortcuts => Chinese ? "快捷键" : "Shortcuts";
-    public static string FileSettings => Chinese ? "文件设置" : "File settings";
     public static string System => Chinese ? "系统" : "System";
     public static string Settings => Chinese ? "设置" : "Settings";
     public static string Arrow => Chinese ? "箭头" : "Arrow";

@@ -6,7 +6,7 @@
         MaxHeight="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height}"
         MaxWidth="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Width}"
         WindowStartupLocation="CenterScreen">
-    <DockPanel>
+    <DockPanel Background="{DynamicResource CanvasBrush}">
         <Border DockPanel.Dock="Left" Background="#EDF2EF" BorderBrush="#DCE6DF" BorderThickness="0,0,1,0" Width="174">
             <StackPanel Margin="12,24,12,16">
                 <StackPanel Orientation="Horizontal" Margin="8,0,0,24">
@@ -108,14 +108,14 @@
                             <TextBox x:Name="Quality" MaxLength="3" Padding="6"/>
                             <Label Target="{Binding ElementName=NamePattern}" Content="{x:Static ui:Ui.QuickSaveName}"/>
                             <TextBox x:Name="NamePattern" MaxLength="480" Padding="6" TextChanged="PreviewName"/>
-                            <TextBlock x:Name="Sample" TextWrapping="Wrap" MaxHeight="44" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Text="{x:Static ui:Ui.UseYyyyMMDdHHmmssSeq}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="Sample" Foreground="#286447" Margin="0,6,0,0" TextWrapping="Wrap" MaxHeight="44" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{x:Static ui:Ui.UseYyyyMMDdHHmmssSeq}" Margin="0,5,0,0" FontSize="13" Foreground="#50685A" TextWrapping="Wrap"/>
                             <Label Target="{Binding ElementName=DirectoryField}" Content="{x:Static ui:Ui.ExistingFolderBlankForDownloadsPinora}"/>
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Content="{x:Static ui:Ui.BrowseDialog}" Click="Browse" Padding="6"/>
                                 <TextBox x:Name="DirectoryField" MaxLength="4096" Padding="6"/>
                             </DockPanel>
-                            <TextBlock Text="{x:Static ui:Ui.LocalAbsolutePathOrEnvironmentTemplate}" TextWrapping="Wrap"/>
+                            <TextBlock Text="{x:Static ui:Ui.LocalAbsolutePathOrEnvironmentTemplate}" Margin="0,5,0,0" FontSize="13" Foreground="#50685A" TextWrapping="Wrap"/>
                         </StackPanel>
                         <StackPanel>
                             <StackPanel.Style>
@@ -130,7 +130,7 @@
                             </StackPanel.Style>
                             <Button x:Name="StartupButton" Content="{x:Static ui:Ui.ManageStartupAtSignInDialog}" Click="Startup" Margin="0,12,0,0"/>
                             <Button Content="{x:Static ui:Ui.ImportFromTauriSettingsJsonDialog}" Click="ImportClick" Margin="0,16,0,4"/>
-                            <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.ImportsBothShortcutsFormatJPEGQuality}"/>
+                            <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.ImportsBothShortcutsFormatJPEGQuality}" Margin="0,5,0,0" FontSize="13" Foreground="#50685A"/>
                         </StackPanel>
                     </Grid>
                 </Border>
