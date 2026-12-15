@@ -281,8 +281,10 @@ internal sealed partial class OverlayWindow : Window
         Rect visible = DisplayProjection.ToLocalDips(Display, region, VisualTreeHelper.GetDpi(this));
         double below = visible.Bottom + 8;
         double above = visible.Top - height - 8;
-        Canvas.SetLeft(toolbar, ToolbarLeft(visible, width, ActualWidth, AlignLeft));
-        Canvas.SetTop(toolbar, Math.Clamp(below + height <= ActualHeight ? below : above,
+        Canvas.SetLeft(toolbar, toolbarPosition is { } manual
+            ? Math.Clamp(manual.X, 0, Math.Max(0, ActualWidth - width))
+            : ToolbarLeft(visible, width, ActualWidth, AlignLeft));
+        Canvas.SetTop(toolbar, Math.Clamp(toolbarPosition?.Y ?? (below + height <= ActualHeight ? below : above),
             0, Math.Max(0, ActualHeight - height)));
     }
 

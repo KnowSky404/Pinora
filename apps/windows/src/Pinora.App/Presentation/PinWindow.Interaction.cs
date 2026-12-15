@@ -67,9 +67,12 @@ internal sealed partial class PinWindow
         double width = source.PixelWidth * scale, height = source.PixelHeight * scale;
         var origin = image.TranslatePoint(new Point((image.ActualWidth - width) / 2,
             (image.ActualHeight - height) / 2), viewport);
-        frame.Width = selectionRing.Width = width;
-        frame.Height = selectionRing.Height = height;
-        frame.RenderTransform = selectionRing.RenderTransform = new TranslateTransform(origin.X, origin.Y);
+        var visible = Rect.Intersect(new Rect(origin, new Size(width, height)),
+            new Rect(0, 0, viewport.ViewportWidth, viewport.ViewportHeight));
+        if (visible.IsEmpty) return;
+        frame.Width = selectionRing.Width = visible.Width;
+        frame.Height = selectionRing.Height = visible.Height;
+        frame.RenderTransform = selectionRing.RenderTransform = new TranslateTransform(visible.X, visible.Y);
     }
 
     private void ResizeAroundPointer(double scale, Point pointer)

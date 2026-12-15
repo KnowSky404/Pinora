@@ -26,7 +26,12 @@ public sealed class InlineInteractionTests
     {
         var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
         var box = new PixelRect(work.X, work.Y, 640, 340);
-        CapturedFrame Frame(int x) => new(new(x, work.Y, 640, 340), new byte[640 * 340 * 4]);
+        CapturedFrame Frame(int x)
+        {
+            var pixels = new byte[640 * 340 * 4];
+            Array.Fill(pixels, (byte)255);
+            return new(new(x, work.Y, 640, 340), pixels);
+        }
         CapturedFrame[] frames = split ? [Frame(work.X), Frame(work.X + 640)] : [Frame(work.X)];
         var area = split ? box with { Width = 800 } : box;
         using var session = new SelectionSession(frames, frames.Select(FrameBitmap.Create).ToArray());
@@ -67,7 +72,14 @@ public sealed class InlineInteractionTests
                     .SelectMany(c => c.Children.OfType<AnnotationSurface>())));
         }
         Open();
-        editor!.CancelCommand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void Toggle() => owner.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(owner)!, 0, Key.E) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        Toggle();
+        Assert.Equal(Visibility.Collapsed, editor!.HeaderScroll.Visibility);
+        Toggle();
+        Assert.Equal(Visibility.Visible, editor.HeaderScroll.Visibility);
+        Assert.False(session.Resize(area with { Width = 120 }));
+        editor.CancelCommand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.False(selected.IsCompleted);
         Open();
         editor!.ReadCommand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -82,6 +94,8 @@ public sealed class InlineInteractionTests
         Assert.Equal(area.Width, result.PixelWidth);
         var pixel = new byte[4];
         result.CopyPixels(new Int32Rect(20,20,1,1), pixel, 4, 0);
+        Assert.Equal(new byte[] { 0, 0, 0, 255 }, pixel);
+        result.CopyPixels(new Int32Rect(50,50,1,1), pixel, 4, 0);
         Assert.Equal(255, pixel[2]);
     });
 

@@ -84,6 +84,7 @@ internal sealed partial class OverlayWindow
 {
     private EditorWindow? inlineEditor;
     private readonly Canvas annotations = new() { ClipToBounds = true, UseLayoutRounding = false };
+    private Point? toolbarPosition;
     private StackPanel ToolbarItems => (StackPanel)((ScrollViewer)toolbar.Child).Content;
 
     internal void BeginAnnotation(EditorWindow editor, PixelRect area, bool host)
@@ -113,7 +114,29 @@ internal sealed partial class OverlayWindow
         if (!host) return;
         buttons.Visibility = Visibility.Collapsed;
         ToolbarItems.Children.Add(editor.InlineTools());
-        toolbar.MaxWidth = Math.Min(ActualWidth, 700);
+        // A full-screen selection leaves no free space outside the image.
+        var grip = new TextBlock
+        {
+            Text = "\uE759", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+            FontSize = 16, Padding = new Thickness(6, 8, 6, 8), Cursor = Cursors.SizeAll,
+            Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center
+        };
+        CommandIcon.Describe(grip, Ui.Chinese ? "拖动标注栏" : "Drag annotation toolbar");
+        Point start = default;
+        grip.MouseLeftButtonDown += (_, e) =>
+        {
+            if (grip.CaptureMouse()) start = e.GetPosition(toolbar);
+            e.Handled = true;
+        };
+        grip.MouseMove += (_, e) =>
+        {
+            if (!grip.IsMouseCaptured) return;
+            toolbarPosition = e.GetPosition(this) - (Vector)start;
+            PositionToolbar(toolbar.RenderSize);
+        };
+        grip.MouseLeftButtonUp += (_, _) => grip.ReleaseMouseCapture();
+        editor.Commands.Children.Insert(0, grip);
+        toolbar.MaxWidth = Math.Min(ActualWidth, 810);
         toolbar.Measure(RenderSize);
         PositionToolbar(toolbar.DesiredSize);
     }
@@ -121,7 +144,8 @@ internal sealed partial class OverlayWindow
     internal void EndAnnotation()
     {
         if (inlineEditor == null) return;
-        ToolbarItems.Children.Remove(inlineEditor.Workspace);
+        toolbarPosition = null;
+        if (inlineEditor.Workspace.Parent == ToolbarItems) ToolbarItems.Children.Remove(inlineEditor.Workspace);
         annotations.Children.Clear();
         ((Grid)Content).Children.Remove(annotations);
         inlineEditor = null;
@@ -192,16 +216,37 @@ public partial class EditorWindow
         commands.BorderThickness = new Thickness(0);
         HeaderScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         Status.Margin = new Thickness(6, 0, 6, 4);
+        var toggle = new Button();
+        CommandIcon.Apply(toggle, "\uE70F", Ui.Chinese ? "展开或收起标注工具 (E)" : "Toggle annotation tools (E)");
+        toggle.Click += (_, _) => ToggleInlineTools();
+        Commands.Children.Insert(1, toggle);
         CommandIcon.Apply(CancelCommand, "\uE72B", Ui.Chinese ? "返回选区，放弃标注 (Esc)" : "Discard annotations and return (Esc)");
         CommandIcon.Apply(CopyCommand, "\uE73E", Ui.Chinese ? "完成并复制 (Enter)" : "Done and copy (Enter)");
         CommandIcon.MakePrimary(CopyCommand);
-        IsEnabledChanged += (_, _) => Workspace.IsEnabled = IsEnabled;
+        IsEnabledChanged += (_, _) =>
+        {
+            Workspace.IsEnabled = IsEnabled;
+            if (IsEnabled && !Accepted && surface.IsVisible) FocusDrawing();
+        };
         return Workspace;
+    }
+
+    private void ToggleInlineTools()
+    {
+        HeaderScroll.Visibility = HeaderScroll.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        FocusDrawing();
     }
 
     internal void InlineKey(KeyEventArgs e)
     {
         if (!IsEnabled) { e.Handled = true; return; }
+        if (e.Key == Key.E && Keyboard.Modifiers == ModifierKeys.None && Keyboard.FocusedElement is not TextBox &&
+            pendingEffect == null && !surface.IsMouseCaptured)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) ToggleInlineTools();
+            return;
+        }
         OnKey(this, e);
         if (e.Handled || e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None ||
             Keyboard.FocusedElement is TextBox or Button or ComboBox || surface.IsMouseCaptured) return;

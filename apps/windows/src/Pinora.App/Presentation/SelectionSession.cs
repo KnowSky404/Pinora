@@ -160,7 +160,7 @@ internal sealed partial class SelectionSession : IDisposable
 
     internal bool Resize(PixelRect box)
     {
-        if (pointerOwner != null || completion.Task.IsCompleted ||
+        if (loading || pointerOwner != null || completion.Task.IsCompleted ||
             !SelectionTools.Fits(box, desktop, frames.Select(frame => frame.Bounds)))
             return false;
 
@@ -293,7 +293,7 @@ internal sealed partial class SelectionSession : IDisposable
 
     private void Tool(Key key)
     {
-        if (completion.Task.IsCompleted)
+        if (completion.Task.IsCompleted || inlineEditor != null)
             return;
         if (pointerOwner == null && !loading)
         {
