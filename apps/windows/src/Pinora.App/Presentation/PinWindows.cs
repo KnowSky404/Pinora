@@ -135,7 +135,7 @@ internal sealed partial class PinWindows
         {
             foreach (Window window in visible)
             {
-                window.ContextMenu.IsOpen = false;
+                if (window.ContextMenu is { } menu) menu.IsOpen = false;
                 window.Hide();
             }
             return visible;

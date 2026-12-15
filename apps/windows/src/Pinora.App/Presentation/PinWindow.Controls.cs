@@ -59,9 +59,9 @@ internal sealed partial class PinWindow
         {
             if (probing) ToggleLoupe();
             PinDesktop.PassClicks(Handle, true);
-            Title = $"#{Number} · " + Ui.PinoraRestoreClicksFromTray;
+            Hint(Ui.PinoraRestoreClicksFromTray);
         }
-        catch (Win32Exception) { Title = Ui.PinoraClickThroughUnavailable; }
+        catch (Win32Exception) { Hint(Ui.PinoraClickThroughUnavailable); }
     }
 
     public void RestoreClicks()
@@ -85,7 +85,7 @@ internal sealed partial class PinWindow
             return;
         if (dialog.Thumbnail && playback != null)
         {
-            Title = Ui.PinoraCropAFrameToA;
+            Hint(Ui.PinoraCropAFrameToA);
             return;
         }
         Run(async token =>

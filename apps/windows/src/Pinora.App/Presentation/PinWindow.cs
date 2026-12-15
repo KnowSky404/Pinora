@@ -60,9 +60,9 @@ internal sealed partial class PinWindow : Window
                 if (e.Data.GetData(DataFormats.FileDrop, false) is string[] { Length: 1 } files)
                     manager.Dropped?.Invoke(files[0]);
                 else
-                    Title = Ui.PinoraDropOneImageFile;
+                    Hint(Ui.PinoraDropOneImageFile);
             }
-            catch (Exception) { Title = Ui.PinoraFileUnavailable; }
+            catch (Exception) { Hint(Ui.PinoraFileUnavailable); }
         };
         if (animation != null)
         {
@@ -138,11 +138,12 @@ internal sealed partial class PinWindow : Window
 
         var menu = new ContextMenu();
         ItemCollection items = menu.Items;
-        void Section(string label)
+        MenuItem Section(string label)
         {
             var section = new MenuItem { Header = label };
             menu.Items.Add(section);
             items = section.Items;
+            return section;
         }
         void Item(string name, Action action)
         {
@@ -153,7 +154,7 @@ internal sealed partial class PinWindow : Window
         void CopyText(string value)
         {
             try { Clipboard.SetText(value); }
-            catch (ExternalException) { Title = Ui.PinoraClipboardUnavailable; }
+            catch (ExternalException) { Hint(Ui.PinoraClipboardUnavailable); }
         }
         Item(Ui.Chinese ? "原位标注 (E)" : "Annotate in place (E)", EditPin);
         Item(Ui.CopyDisplayedPixelsCtrlC, () => Copy(false));
@@ -219,8 +220,7 @@ internal sealed partial class PinWindow : Window
         if (animation == null) Item(Ui.CopyOriginal, () => Copy(true));
         Item(Ui.FitWindow, () => SetZoom(0));
         Item(playback == null ? Ui.ActualPixels : (Ui.Chinese ? "实际像素" : "Actual pixels"), () => SetZoom(1));
-        Section(Ui.Chinese ? "旋转与滤镜" : "Rotation and filters");
-        var transforms = (MenuItem)menu.Items[menu.Items.Count - 1];
+        var transforms = Section(Ui.Chinese ? "旋转与滤镜" : "Rotation and filters");
         menu.Opened += (_, _) => transforms.IsEnabled = playback == null;
         {
             Item(Ui.RotateRightR, () => Change(PinChange.Clockwise));

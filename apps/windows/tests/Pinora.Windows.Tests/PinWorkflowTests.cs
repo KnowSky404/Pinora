@@ -105,6 +105,10 @@ public sealed class PinWorkflowTests
             pin.EditPin();
             var editor = Assert.IsType<EditorWindow>(Assert.Single(pin.OwnedWindows.Cast<Window>()));
             Assert.Null(editor.Stage.Child);
+            var hidden = pins.HideForCapture();
+            Assert.False(editor.IsVisible);
+            pins.RestoreAfterCapture(hidden);
+            Assert.True(editor.IsVisible);
             var layer = editor.Layer;
             layer.Add(MarkTool.Redact, layer.Create(MarkTool.Redact, [new(10,10),new(50,50)], Brushes.Black, 2, ""));
             // Dispatch as a WPF input turn so async rendering resumes on this STA.

@@ -22,7 +22,7 @@ internal sealed partial class PinWindow
         Background = SystemColors.InfoBrush, Foreground = SystemColors.InfoTextBrush,
         IsHitTestVisible = false, Visibility = Visibility.Collapsed
     };
-    private readonly DispatcherTimer hideFeedback = new() { Interval = TimeSpan.FromMilliseconds(700) };
+    private readonly DispatcherTimer hideFeedback = new() { Interval = TimeSpan.FromMilliseconds(1400) };
 
     private void Hint(string text)
     {
