@@ -241,3 +241,21 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 [PR 138](https://github.com/KnowSky404/Pinora/pull/138) 的检查页记录各次提交及候选包烟测。首轮 13dec83 在新测试中直接调用按钮导致异步延续离开 STA，改由 Dispatcher 调度输入。PinWorkflowTests 使用合成图片检查实际选区边缘像素和对勾输出、分组隔离、原位标注写回与放弃修改、GIF 单帧转发与定帧。桌面测试不代表真实混合 DPI、热插拔、中文输入和 GIF 跨应用验收。
 
 本地执行 dotnet build apps/windows/Pinora.sln -p:EnableWindowsTargeting=true -c Release --no-restore、dotnet test apps/windows/tests/Pinora.Core.Tests -c Release --no-build、python3 -m unittest discover -s scripts -p 'test_*.py'。交叉编译无警告，82 项核心和 11 项脚本通过。另核对旧版读取设置的宽度约束，为零时省略字段，测试覆盖往返和负值拒绝。未更改安装归属或分发工作流。20 个旧验证分支按历史合并，应用源文件逐个匹配主线已有版本，保留主线的 CI 配置。
+
+## 第七阶段第三至五批 · 合并前验证
+
+- 基线为 f302c219e379e76223d887dd8bf153c6c9157471。首轮 20d3d7bb7d9ed70d6e1f209e1087e19a64198785 对应[运行 49445894741](https://github.com/KnowSky404/Pinora/actions/runs/49445894741)，83 项核心、145 项 Windows、11 项脚本及一次独立持久化复核通过。
+- 本地执行 `dotnet build apps/windows/Pinora.sln -p:EnableWindowsTargeting=true -c Release --no-restore`、`dotnet test apps/windows/tests/Pinora.Core.Tests -c Release --no-build`、`python3 -m unittest discover -s scripts -p 'test_*.py'`。编译无警告，83 项核心和 11 项脚本通过。合成性能见[性能基准](performance.md)。
+- 临时验证树追加 ReviewHistory.txt 和一次性 CI 步骤，未向分支加入临时工作流或上传候选资产。独立测试使用直接写入的 v1 二进制结构和 DPAPI 加密生成旧数据，核对无名称和星标的旧记录、取消写入保留原字节、保存历史不改动分组文件及删除分组不影响新快照。未使用真实私人图片或旧用户目录。正式测试另覆盖损坏文件和不合法的分组数据。
+- 在 Windows 干净运行器上先执行 `./scripts/test-windows-candidate.ps1`，再执行 `./scripts/test-windows-candidate.ps1 -Native7Directory <旧安装包目录>`。仅接受已发布的两份 native.7 EXE，先核对各自 SHA-256，再安装旧版并启动，覆盖为相同类型的分支构建。复核卸载注册版本、安装目录文件摘要、启动退出及卸载保留无关文件。预览版号沿用 native.8 供测试，未更新公开安装包或标签。
+
+### 尚待 Windows 11 实机确认
+
+| 环境 | 操作及通过标准 |
+| --- | --- |
+| 125% 与 150%、175% 与 200% 混合缩放 | 跨屏拖选至左侧仅余一列像素，检查上下边框和手柄，复制后对比物理像素宽高。热插拔时应取消旧选区，下一次可正常截取 |
+| 中文输入法与小屏贴图 | 输入步骤说明后切换系列，旋转折线后移动中间顶点，拖动放大框并撤销，导出时无控制点、无多余文字 |
+| 浏览器或文档长页 | 固定顶栏、慢滚、停顿、撤销、动态广告和重复行，逐段检查接缝。用 ETW 记录长期运行内存与端到端时延 |
+| 不同账户及升级 | 合成图片验证账户隔离，跨盘迁移时拔盘恢复，已安装 native.8 的个人设置及开机启动项在后续正式升级时仍有效 |
+
+最终应用提交 `d77095bbf3abb88b64e7305268aef9fa2ce20fe3` 与[运行 49446178072](https://github.com/KnowSky404/Pinora/actions/runs/49446178072) 的验证树 `539e16b71e5566ddc4a31341ce51761cdc36ded0` 对比，apps、scripts 无差异。83 项核心、147 项 Windows、11 项脚本、1 项独立兼容性检查通过。两种安装版的全新安装及同类型覆盖升级、便携版启动、卸载检查均通过。独立检查在候选包构建后复制 ReviewHistory.txt 为 Windows 测试项目下的 ReviewHistory.cs，执行 `dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-restore --filter FullyQualifiedName~ReviewHistory`。不更改安装器规则、包识别信息或正式发布流程。
