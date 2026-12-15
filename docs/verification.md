@@ -280,3 +280,14 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 - [运行 49451232978](https://github.com/KnowSky404/Pinora/actions/runs/49451232978) 的检出为 `1ec4063aa36a6ae71c0a16b8a471ba813d5f68d4`，与 `f3fdf9cb73fc54f1fe8f632117161554eeb85b7d` 的 apps 和 scripts 一致。83 项核心、150 项 Windows、11 项脚本与 1 项独立历史兼容检查通过。新增 F7 同坐标回放、带偏移及跨屏像素对照和大图托管分配测试。自包含、轻量安装和便携启动通过，两个安装器分别从 native.7 同类型升级到仍使用 native.8 版本号的测试构建并卸载。没有覆盖已有发布资产。
 - [运行 49451526841](https://github.com/KnowSky404/Pinora/actions/runs/49451526841) 的检出为 `546c0613b463fdddc06866498530f6350a449c0f`，与 `25a55b33fe5c3d1a4ef19066cb352de548bc5dd2` 的 apps 和 scripts 一致。Windows Release 编译、13 项脚本测试和[空闲采样](performance.md)通过。两个验证分支只用于测试，临时工作流未纳入交付分支。
 - 本地 Linux 使用固定 SDK 10.0.405，执行 `dotnet build apps/windows/Pinora.sln -p:EnableWindowsTargeting=true -c Release --no-restore`、`dotnet test apps/windows/tests/Pinora.Core.Tests -c Release --no-build` 和 `python3 -m unittest discover -s scripts -p 'test_*.py'`，零警告、零错误，83 项核心与 13 项脚本测试通过。
+
+## 第八阶段稳定性复核
+
+[PR #140](https://github.com/KnowSky404/Pinora/pull/140) 的合并提交为 `9789344172a99047748341aaf8e94ade89c2ae9f`，[主线运行](https://github.com/KnowSky404/Pinora/actions/runs/49453658846) 通过。以下工作以此为基线。
+
+- 源提交 `fb9a3b3611106b52c063d029839c576d4bb8e0d9`。本地用固定 SDK 10.0.405 执行首轮相同的 Release 交叉编译、核心和脚本测试，零警告、零错误，85 项核心和 13 项脚本测试通过。
+- [初次 Windows 回归](https://github.com/KnowSky404/Pinora/actions/runs/49454095053) 发现异步效果编辑和移动放大框两项失败。原缓存按图层复用 DrawingVisual，任务切换线程后触发 WPF 访问异常。已改成每线程弱键缓存，并用两个独立 STA 线程操作同一冻结绘图对象，确定性覆盖线程切换。
+- 安装验证脚本复核范围为 `e2923e8`、`3285fb7`。对照公开 Release 的 SHA256SUMS、GitHub 资产摘要和脚本中固定的两种 native.8 EXE 哈希。复核发现测试文件会与严格文件清单冲突，已在核实文件内容后临时移出再恢复。保持原有安装器、分发校验器、产品标识和发布流程不变。
+- [最终 Windows 与 Linux 验证](https://github.com/KnowSky404/Pinora/actions/runs/49454442705) 检出 `a3ef3948afb6c419ec9a66a5afc2f0026529ff81`，与上述源提交相比，apps 和 scripts 仅有 Directory.Build.props 中的临时测试版本号不同。85 项核心、155 项 Windows、13 项脚本及 1 项独立历史兼容检查通过。便携启动、两种全新安装、错误哈希拒绝、跨类型覆盖拦截、两个旧版的轻量和自包含同类型升级、安装文件逐项比较、卸载与无关文件内容保留全部通过。临时版本号 0.8.0-native.9 仅用于判断升级是否生效，没有发布、打标签或修改开发分支版本。
+- [中文界面复测](https://github.com/KnowSky404/Pinora/actions/runs/49454865720) 检出 `cfeb209048b6612c3fc0a866bbb893ae9da6909a`，apps、scripts 与源提交一致。临时工作流设置 PINORA_LANGUAGE=zh-CN，将 Stress24.txt 加入 Windows 测试项目，执行小屏面板、分组、贴图和连续取消等 13 项专项测试，全部通过。[资源结果](performance.md)单列记录。
+- 以上验证使用 Windows Server 2025 托管运行器。Windows 11 实体混合 DPI 双屏、真实用户账户升级后的快捷键与开机启动状态、长期内存曲线仍按首轮现场清单待验。

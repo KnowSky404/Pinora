@@ -17,6 +17,12 @@ ZIP 解压后运行 `Pinora.exe`。用户保存的截图偏好位于 `%LOCALAPPD
 
 构建时核对 EXE 版本、Setup 版本、x64 PE、必需桌面运行时、Win-x64 依赖描述、版本/源提交元数据、ZIP CRC 和 publish 文件哈希。Windows CI 分别安装并逐文件比较两种安装包的 payload，验证轻量版依赖共享运行时、从自包含版直接覆盖安装会被拦截，以及两种安装版和 ZIP 都能启动与退出。两种安装版均测试卸载。独立校验时执行 `python3 scripts/distribution.py verify <候选目录> --commit <完整SHA>`。下载包可用 `sha256sum -c SHA256SUMS` 或 Windows `Get-FileHash -Algorithm SHA256` 对照清单。
 
+## 安装升级回归
+
+在干净的 Windows 测试环境完成候选构建后，使用 `./scripts/test-windows-candidate.ps1 -Native8Directory <旧安装包目录>`。目录放置来自 [native.8](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.8.0-native.8) 的两种原名 EXE。另可单独运行 `-Native7Directory` 验证 native.7。两个参数互斥，省略时检查全新安装。
+
+脚本按版本和类型比对固定 SHA-256 后启动旧安装器。覆盖安装前创建无关测试文件，覆盖后检查内容并临时移出安装目录，严格比对发布文件后再放回，卸载后再次核对内容。整个过程只在本次测试的临时目录内创建和移动该文件。已有安装注册项时拒绝执行。启动烟测不读取用户偏好，仍需在隔离设备验证用户设置和历史数据。
+
 ## 从候选到正式 Release
 
 1. CI 为指定源提交生成候选，并上传通过自动验证的资产。
