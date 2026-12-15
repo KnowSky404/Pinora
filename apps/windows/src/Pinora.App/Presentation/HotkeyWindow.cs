@@ -11,7 +11,9 @@ internal sealed class HotkeyWindow : IDisposable
 {
     private const int CaptureId = 1;
     private readonly HwndSource source;
-    private readonly bool registered;
+    private bool registered;
+    private DispatcherTimer? retry;
+    internal event Action? Restored;
     public Action Trigger { get; set; }
     public CaptureShortcut? Shortcut { get; }
     private bool disposed;
@@ -29,17 +31,42 @@ internal sealed class HotkeyWindow : IDisposable
             WindowStyle = unchecked((int)0x80000000)
         });
         source.AddHook(HandleMessage);
-        if (shortcut != null)
+        if (shortcut != null && !TryRegister())
         {
-            var key = ShortcutKeys.ToKey(shortcut);
-            RegistrationError = NativeDesktop.RegisterCaptureHotkey(source.Handle, CaptureId,
-                KeyInterop.VirtualKeyFromKey(key), shortcut);
-            registered = RegistrationError == 0;
+            retry = new DispatcherTimer(DispatcherPriority.Background, source.Dispatcher)
+                { Interval = TimeSpan.FromSeconds(3) };
+            retry.Tick += Retry;
+            retry.Start();
         }
     }
 
+    private void Retry(object? sender, EventArgs e) => TryRegister();
+
+    internal bool TryRegister()
+    {
+        if (disposed || Shortcut == null) return false;
+        if (registered) return true;
+        RegistrationError = NativeDesktop.RegisterCaptureHotkey(source.Handle, CaptureId,
+            KeyInterop.VirtualKeyFromKey(ShortcutKeys.ToKey(Shortcut)), Shortcut);
+        registered = RegistrationError == 0;
+        if (registered && retry != null)
+        {
+            StopRetry();
+            Restored?.Invoke();
+        }
+        return registered;
+    }
+
+    private void StopRetry()
+    {
+        if (retry == null) return;
+        retry.Stop();
+        retry.Tick -= Retry;
+        retry = null;
+    }
+
     internal nint Handle => source.Handle;
-    public int RegistrationError { get; }
+    public int RegistrationError { get; private set; }
 
     private nint HandleMessage(nint window, int message, nint parameter, nint data, ref bool handled)
     {
@@ -71,6 +98,7 @@ internal sealed class HotkeyWindow : IDisposable
         if (disposed)
             return;
         disposed = true;
+        StopRetry();
         if (registered)
             NativeDesktop.ReleaseHotkey(source.Handle, CaptureId);
 

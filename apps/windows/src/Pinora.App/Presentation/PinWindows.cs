@@ -197,7 +197,7 @@ internal sealed partial class PinWindows
     }
 
     public PinWindow Add(BitmapSource bitmap, PixelPoint endpoint, Animation? animation = null,
-        string? text = null, PixelColor? color = null)
+        string? text = null, PixelColor? color = null, PixelRect? captureBounds = null)
     {
         long pixels = (long)bitmap.PixelWidth * bitmap.PixelHeight * (animation?.Frames.Length ?? 1)
             + ((animation?.Original.Length ?? 0) + 3) / 4;
@@ -227,9 +227,16 @@ internal sealed partial class PinWindows
         {
             window.MoveTo(CurrentGroup);
             window.Show();
-            NativeDesktop.PlaceWindow(new WindowInteropHelper(window).Handle, new PixelRect(
-                Math.Clamp(endpoint.X, work.X, work.Right - width),
-                Math.Clamp(endpoint.Y, work.Y, work.Bottom - height), width, height));
+            // Live captures already carry physical desktop coordinates, including negative origins.
+            var target = new PixelRect(Math.Clamp(endpoint.X, work.X, work.Right - width),
+                Math.Clamp(endpoint.Y, work.Y, work.Bottom - height), width, height);
+            if (captureBounds is { IsEmpty: false } area && monitors.Any(m => !m.Bounds.Intersect(area).IsEmpty))
+            {
+                target = bitmap.PixelWidth == area.Width && bitmap.PixelHeight == area.Height
+                    ? area : DialogLayout.Fit(new PixelRect(area.X, area.Y, width, height),
+                        monitors.MaxBy(m => m.Bounds.Intersect(area).Area).WorkArea);
+            }
+            NativeDesktop.PlaceWindow(new WindowInteropHelper(window).Handle, target);
             open.Add(window);
             window.Opacity = Preferences.PinOpacity / 100d;
             return window;

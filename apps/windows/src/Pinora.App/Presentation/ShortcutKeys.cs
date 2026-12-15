@@ -21,6 +21,13 @@ internal static class ShortcutKeys
         ["Slash"] = Key.OemQuestion, ["Backquote"] = Key.OemTilde
     };
 
+    internal static Key EventKey(KeyEventArgs e) => e.Key switch
+    {
+        Key.ImeProcessed => e.ImeProcessedKey,
+        Key.System => e.SystemKey,
+        _ => e.Key
+    };
+
     internal static Key ToKey(CaptureShortcut shortcut) => Special.TryGetValue(shortcut.Code, out var key)
         ? key : shortcut.Code[0] switch
         {

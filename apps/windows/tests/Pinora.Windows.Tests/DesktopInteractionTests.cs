@@ -96,6 +96,10 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             record.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Press(Key.F23);
             Assert.Equal(CaptureShortcut.Parse("F23"), settings.Shortcut.SelectedItem);
+            settings.RecordPin.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert.True(settings.RecordRegistered(shortcut));
+            Assert.Equal(shortcut, settings.PinKey.SelectedItem);
+            Assert.False(settings.RecordRegistered(shortcut));
             Assert.False(saved);
         }
         finally

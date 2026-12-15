@@ -16,7 +16,19 @@ public partial class PreferencesWindow : Window
     private readonly Action<CapturePreferences> save;
     private readonly CapturePreferences current;
     private bool clearStyles;
-    private bool recording;
+    private ComboBox? recording;
+    // RegisterHotKey can consume a combination before the focused recorder receives KeyDown.
+    internal bool RecordRegistered(CaptureShortcut? shortcut)
+    {
+        if (recording == null) return false;
+        if (shortcut != null)
+        {
+            SelectShortcut(recording, shortcut);
+            StopRecording(this, EventArgs.Empty);
+            Status.Text = HasConflict ? "" : Ui.ShortcutRecordedSaveToApply;
+        }
+        return true;
+    }
 
     internal PreferencesWindow(CapturePreferences current, Action<CapturePreferences> save)
     {
@@ -65,7 +77,7 @@ public partial class PreferencesWindow : Window
     private void NavigateSettings(object sender, KeyEventArgs e)
     {
         var modifiers = Keyboard.Modifiers;
-        if (recording || e.Key != Key.Tab ||
+        if (recording != null || e.Key != Key.Tab ||
             (modifiers != ModifierKeys.Control && modifiers != (ModifierKeys.Control | ModifierKeys.Shift))) return;
         e.Handled = true;
         if (!e.IsRepeat) CyclePage(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
@@ -235,26 +247,28 @@ public partial class PreferencesWindow : Window
         }
     }
 
+    private void CancelSettings(object sender, RoutedEventArgs e) => Close();
+
     private void StartRecording(object sender, RoutedEventArgs e)
     {
         ((Button)sender).Focus();
-        recording = true;
+        recording = sender == Record ? Shortcut : PinKey;
         Status.Text = Ui.UseCtrlOrAltWithLetters;
     }
 
     private void StopRecording(object? sender, EventArgs e)
     {
-        if (recording)
+        if (recording != null)
             Status.Text = "";
-        recording = false;
+        recording = null;
     }
 
     private void RecordKey(object sender, KeyEventArgs e)
     {
-        if (!recording)
+        if (recording == null)
             return;
         e.Handled = true;
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var key = ShortcutKeys.EventKey(e);
         if (e.IsRepeat || key is Key.LWin or Key.RWin or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt)
             return;
         if (key == Key.Escape)
@@ -264,9 +278,7 @@ public partial class PreferencesWindow : Window
         }
         try
         {
-            SelectShortcut(sender == Record ? Shortcut : PinKey, FromKey(key, Keyboard.Modifiers));
-            StopRecording(sender, e);
-            Status.Text = HasConflict ? "" : Ui.ShortcutRecordedSaveToApply;
+            RecordRegistered(FromKey(key, Keyboard.Modifiers));
         }
         catch (InvalidDataException)
         {
@@ -496,7 +508,7 @@ public partial class PreferencesWindow : Window
                         Backdrop.Text.Length == 0 ? null : Backdrop.Text),
                     DoubleClickCopy = DoubleCopy.IsChecked == true
                 }.WithShortcut(Shortcut.SelectedItem as CaptureShortcut));
-            DialogResult = true;
+            Close();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
         {

@@ -10,10 +10,28 @@ internal sealed class TrayIcon : IDisposable
 {
     private readonly Icon icon;
     private readonly Font menuFont = new(Ui.Chinese ? "Microsoft YaHei UI" : "Segoe UI", 10);
-    private readonly Action? openHome;
+    private readonly Action? openSettings;
+    private Forms.ToolStripMenuItem? unavailable, clipboardCommand;
+
+    internal void UpdatePinShortcut(string? shortcut, int error)
+    {
+        if (clipboardCommand == null) return;
+        clipboardCommand.ShortcutKeyDisplayString = error == 0 ? shortcut ?? ""
+            : (Ui.Chinese ? $"{shortcut} 不可用" : $"{shortcut} unavailable");
+    }
+
+    internal void CaptureShortcutRestored(string shortcut)
+    {
+        if (unavailable == null) return;
+        Menu.Items.Remove(unavailable);
+        unavailable.Dispose();
+        unavailable = null;
+        ((Forms.ToolStripMenuItem)Menu.Items[0]).ShortcutKeyDisplayString = shortcut;
+    }
+
     internal void DoubleClick(Forms.MouseButtons button)
     {
-        if (button == Forms.MouseButtons.Left) openHome?.Invoke();
+        if (button == Forms.MouseButtons.Left) openSettings?.Invoke();
     }
 
     private Forms.ToolStripMenuItem Command(string label, Action? action = null)
@@ -35,10 +53,9 @@ internal sealed class TrayIcon : IDisposable
         Action? hidePins = null, Action? showPins = null, Action? gather = null, Action? board = null,
         Action<bool>? import = null, Action? recent = null, Action? translate = null, Action? recover = null,
         Func<bool>? retain = null, Action? toggleRetain = null, Action? reopen = null, Action? graphics = null,
-        Func<(int Number, string Label, Guid Id)[]>? entries = null, Action<Guid>? recoverPin = null, Action? groups = null,
-        Action? home = null)
+        Func<(int Number, string Label, Guid Id)[]>? entries = null, Action<Guid>? recoverPin = null, Action? groups = null)
     {
-        openHome = home;
+        openSettings = settings;
         Menu.Font = menuFont;
         Menu.Padding = new Forms.Padding(4, 5, 4, 5);
         Menu.ShowImageMargin = false;
@@ -62,7 +79,7 @@ internal sealed class TrayIcon : IDisposable
             {
                 var warning = Command(Ui.Chinese ? $"{shortcut} 不可用" : $"{shortcut} unavailable");
                 warning.Enabled = false;
-                Menu.Items.Add(warning);
+                Menu.Items.Add(unavailable = warning);
             }
             if (graphics != null)
                 Add(Ui.CaptureViaWindowsGraphicsCapture, () => Later(graphics));
@@ -80,7 +97,8 @@ internal sealed class TrayIcon : IDisposable
             {
                 Menu.Items.Add(new Forms.ToolStripSeparator());
                 Add(Ui.PinImageFileDialog, () => Later(() => import(false)));
-                Add(Ui.PinClipboardImageFileOrText, () => Later(() => import(true)));
+                clipboardCommand = Command(Ui.PinClipboardImageFileOrText, () => Later(() => import(true)));
+                Menu.Items.Add(clipboardCommand);
             }
             if (hidePins != null && showPins != null && gather != null)
             {
@@ -127,7 +145,6 @@ internal sealed class TrayIcon : IDisposable
                 Menu.Items.Add(pins);
             }
             Menu.Items.Add(new Forms.ToolStripSeparator());
-            if (home != null) Add(Ui.Chinese ? "打开主页" : "Open home", () => Later(home));
             if (settings != null) Add(Ui.SettingsDialog, () => Later(settings));
             Add(Ui.ExitPinora, exit);
             notification.Icon = icon;

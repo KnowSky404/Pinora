@@ -145,25 +145,7 @@ internal sealed partial class OverlayWindow : Window
         CommandIcon.Apply(sample, "\uE721", Ui.MagnifyMCopyColorFChange);
         if (!preferences.Loupe.Disabled) buttons.Children.Add(sample);
         buttons.Children.Add(copyButton);
-        toolbar = new Border
-        {
-            Background = new SolidColorBrush(Color.FromRgb(252, 253, 252)),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(203, 216, 207)),
-            CornerRadius = new CornerRadius(9),
-            Effect = new System.Windows.Media.Effects.DropShadowEffect
-                { BlurRadius = 9, ShadowDepth = 3, Direction = 270, Opacity = .2 },
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(4),
-            Child = new ScrollViewer
-            {
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Focusable = false,
-                Content = new StackPanel { Children = { buttons, fields } }
-            }
-        };
-        toolbar.SetResourceReference(Border.BackgroundProperty, "Surface");
-        toolbar.SetResourceReference(Border.BorderBrushProperty, "Outline");
+        toolbar = ToolbarFrame(new StackPanel { Children = { buttons, fields } });
         toolbar.SizeChanged += (_, e) => PositionToolbar(e.NewSize);
         actions.Children.Add(toolbar);
         Content = new Grid { Children = { surface, note, actions, probes } };
@@ -257,6 +239,31 @@ internal sealed partial class OverlayWindow : Window
 
     private bool AlignLeft { get; }
 
+    internal static Border ToolbarFrame(FrameworkElement content)
+    {
+        var toolbar = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(252, 253, 252)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(203, 216, 207)),
+            CornerRadius = new CornerRadius(13),
+            Effect = new System.Windows.Media.Effects.DropShadowEffect
+                { BlurRadius = 14, ShadowDepth = 3, Direction = 270, Opacity = .16 },
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(5),
+            Child = new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Focusable = false,
+                Content = content
+            }
+        };
+        toolbar.SetResourceReference(Border.BackgroundProperty, "Surface");
+        toolbar.SetResourceReference(Border.BorderBrushProperty, "Outline");
+        toolbar.Cursor = Cursors.Arrow;
+        return toolbar;
+    }
+
     internal static double ToolbarLeft(Rect visible, double width, double available, bool alignLeft) =>
         Math.Clamp(alignLeft ? visible.Left : visible.Right - width, 0, Math.Max(0, available - width));
 
@@ -323,18 +330,20 @@ internal sealed partial class OverlayWindow : Window
 
     private void HandleKey(object sender, KeyEventArgs e)
     {
+        var key = ShortcutKeys.EventKey(e);
         if (inlineEditor != null)
         {
             inlineEditor.InlineKey(e);
             return;
         }
         var modifiers = Keyboard.Modifiers;
-        if (!AcceptShortcut(e.Key, modifiers)) return;
+        if (EditingSize && e.Key == Key.ImeProcessed) return;
+        if (!AcceptShortcut(key, modifiers)) return;
         if (EditingSize)
         {
-            if (e.Key == Key.Escape || e.Key == Key.G && Keyboard.FocusedElement is not TextBox)
+            if (key == Key.Escape || key == Key.G && Keyboard.FocusedElement is not TextBox)
                 ToggleSize();
-            else if (e.Key == Key.Enter && Keyboard.FocusedElement is TextBox)
+            else if (key == Key.Enter && Keyboard.FocusedElement is TextBox)
                 fields.Apply();
             else
                 return;
@@ -342,15 +351,15 @@ internal sealed partial class OverlayWindow : Window
             return;
         }
 
-        if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.D ||
-            e.Key == Key.A && modifiers == ModifierKeys.Control)
+        if (key is Key.Left or Key.Right or Key.Up or Key.Down or Key.D ||
+            key == Key.A && modifiers == ModifierKeys.Control)
         {
             e.Handled = true;
-            if (!e.IsRepeat || e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
-                AdjustRequested?.Invoke(e.Key, modifiers);
+            if (!e.IsRepeat || key is Key.Left or Key.Right or Key.Up or Key.Down)
+                AdjustRequested?.Invoke(key, modifiers);
             return;
         }
-        if (e.Key == Key.R && modifiers is ModifierKeys.None or ModifierKeys.Shift)
+        if (key == Key.R && modifiers is ModifierKeys.None or ModifierKeys.Shift)
         {
             e.Handled = true;
             if (!e.IsRepeat)
@@ -364,21 +373,21 @@ internal sealed partial class OverlayWindow : Window
                 ToolRequested?.Invoke(Key.F10);
             return;
         }
-        if (e.Key is Key.PageUp or Key.Back or Key.M or Key.F2 or Key.F3 or Key.OemComma or Key.OemPeriod or Key.W or Key.U
+        if (key is Key.PageUp or Key.Back or Key.M or Key.F2 or Key.F3 or Key.OemComma or Key.OemPeriod or Key.W or Key.U
             or Key.F5 or Key.F6 or Key.F7 or Key.F8 or Key.F9 or Key.F10 or Key.F11 or Key.Add or Key.Subtract)
         {
             e.Handled = true;
             if (!e.IsRepeat)
-                ToolRequested?.Invoke(e.Key);
+                ToolRequested?.Invoke(key);
             return;
         }
-        if (e.Key == Key.G && actions.Visibility == Visibility.Visible)
+        if (key == Key.G && actions.Visibility == Visibility.Visible)
         {
             e.Handled = true;
             ToggleSize();
             return;
         }
-        if (e.Key == Key.Escape)
+        if (key == Key.Escape)
         {
             e.Handled = true;
             Cancelled?.Invoke();
@@ -388,7 +397,7 @@ internal sealed partial class OverlayWindow : Window
         if (actions.Visibility != Visibility.Visible)
             return;
 
-        CaptureAction? action = e.Key switch
+        CaptureAction? action = key switch
         {
             Key.Enter => done,
             Key.C => CaptureAction.Copy,
@@ -403,7 +412,7 @@ internal sealed partial class OverlayWindow : Window
             Key.T when modifiers == ModifierKeys.Control => CaptureAction.Pin,
             _ => null
         };
-        if (action.HasValue && (e.Key != Key.Enter || Keyboard.FocusedElement == copyButton))
+        if (action.HasValue && (key != Key.Enter || Keyboard.FocusedElement == copyButton))
         {
             e.Handled = true;
             if (!e.IsRepeat)
