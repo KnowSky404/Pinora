@@ -84,7 +84,7 @@ public sealed class ReviewProfiles
             window.UpdateLayout();
             var bar = panel.Children.OfType<WrapPanel>().Last();
             var button = bar.Children.OfType<Button>().First();
-            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.Dispatcher.Invoke(() => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)), DispatcherPriority.Normal);
             var clock = Stopwatch.StartNew();
             while (!window.IsEnabled && clock.Elapsed < TimeSpan.FromSeconds(5))
             {
