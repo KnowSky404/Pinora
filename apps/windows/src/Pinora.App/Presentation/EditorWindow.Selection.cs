@@ -68,10 +68,10 @@ public partial class EditorWindow
         }
         DuplicateMark.IsEnabled = style != null;
         bool editable = style != null && mark.Tool != MarkTool.Redact;
-        EditText.Visibility = mark.Tool == MarkTool.Text ? Visibility.Visible : Visibility.Collapsed;
+        EditText.Visibility = mark.Tool is MarkTool.Text or MarkTool.Number ? Visibility.Visible : Visibility.Collapsed;
         EditColor.Visibility = EditAngle.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
         EditWidth.Visibility = editable && mark.Tool != MarkTool.AreaBrush ? Visibility.Visible : Visibility.Collapsed;
-        EditPattern.Visibility = mark.Tool is MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Arrow or MarkTool.Line or MarkTool.Pencil
+        EditPattern.Visibility = mark.Tool is MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Arrow or MarkTool.Line or MarkTool.Polyline or MarkTool.Pencil
             ? Visibility.Visible : Visibility.Collapsed;
         fillingSelection = true;
         try
@@ -84,12 +84,14 @@ public partial class EditorWindow
                 EditWidth.Value = style.Width;
                 EditPattern.SelectedItem = style.Pattern;
                 EditAngle.SelectedItem = $"{style.Angle}°";
-                EditColor.SelectedIndex = Array.IndexOf(Palette, style.Color);
+                EditColor.SelectedIndex = paletteOrder.IndexOf((char)('0' + Array.IndexOf(Palette, style.Color)));
             }
         }
         finally { fillingSelection = false; }
-        if (style == null) surface.Cursor = Cursors.Arrow;
-        Status.Text = style == null ? Ui.FixedEffect : Ui.EditMark;
+        if (style == null && mark.Tool != MarkTool.Magnify) surface.Cursor = Cursors.Arrow;
+        Status.Text = mark.Tool == MarkTool.Magnify
+            ? (Ui.Chinese ? "拖动放大框或用方向键移动，松开后重新取样。" : "Drag the lens or use arrow keys to resample at a new position.")
+            : style == null ? Ui.FixedEffect : Ui.EditMark;
         surface.InvalidateVisual();
     }
 
@@ -108,8 +110,13 @@ public partial class EditorWindow
             }
         }
         SelectAt(point);
+        if (surface.Selected?.Tool == MarkTool.Magnify)
+        {
+            surface.CaptureMouse();
+            return;
+        }
         if (surface.Selected?.Appearance == null) return;
-        if (clicks >= 2 && surface.Selected.Tool == MarkTool.Text)
+        if (clicks >= 2 && surface.Selected.Tool is MarkTool.Text or MarkTool.Number)
         {
             EditText.Focus();
             EditText.SelectAll();
@@ -143,7 +150,7 @@ public partial class EditorWindow
             var next = Layer.Restyle(mark, style with
             {
                 Text = EditText.Text,
-                Color = Palette[EditColor.SelectedIndex],
+                Color = Palette[paletteOrder[EditColor.SelectedIndex] - '0'],
                 Width = EditWidth.Value,
                 Pattern = (LinePattern)EditPattern.SelectedItem,
                 Angle = int.Parse(((string)EditAngle.SelectedItem)[..^1])
@@ -191,6 +198,12 @@ public partial class EditorWindow
 
     internal void MoveSelection(Vector delta)
     {
+        if (surface.Selected is { Tool: MarkTool.Magnify } lens && delta != default)
+        {
+            surface.Offset = default;
+            ApplyEffect(lens.Bounds, lens, delta);
+            return;
+        }
         if (delta == default || !CommitSelection() || surface.Selected is not { Appearance: not null } mark) return;
         ReplaceSelection(Layer.Move(mark, delta));
     }
@@ -231,6 +244,7 @@ public partial class EditorWindow
 
     private void History(bool forward)
     {
+        if (Tool == MarkTool.Polyline && points.Count > 0) { if (!forward) RemoveVertex(); return; }
         bool discard = surface.Draft != null || !ApplyEdit.IsEnabled;
         ClearSelection();
         if (discard) return;

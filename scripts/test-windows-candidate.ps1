@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([string]$Native7Directory)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -59,7 +59,28 @@ try {
         $uninstaller = Join-Path $installed 'unins000.exe'
         $installArguments = @('/SP-', ('/DIR="{0}"' -f $installed))
         $setup = (Resolve-Path -LiteralPath (Join-Path $candidate "Pinora-$version-windows-x64-$($edition.Suffix).exe")).Path
+        if ($Native7Directory) {
+            # Use only the two verified public native.7 fixtures, on a clean runner.
+            $previous = Join-Path $Native7Directory "Pinora-0.8.0-native.7-windows-x64-$($edition.Suffix).exe"
+            $digest = if ($name -eq 'self-contained') {
+                'e9c5739f36b7ad0012ecd0bb58148fb927ab953ca73e03724639b784e29b8dda'
+            } else {
+                '58775430a17a65843fae2ecf6ed2ba627c44e303a4865eaf81c307024c7264dd'
+            }
+            if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne $digest) {
+                throw 'Unexpected previous installer hash.'
+            }
+            Invoke-InnoOperation $previous "$name-baseline.log" $installArguments
+            Invoke-SmokeProcess (Join-Path $installed 'Pinora.exe') @('--startup-smoke-test')
+            if ((Get-ItemPropertyValue -LiteralPath $installKey -Name DisplayVersion) -ne '0.8.0-native.7') {
+                throw 'Unexpected baseline registration.'
+            }
+        }
         Invoke-InnoOperation $setup "$name-install.log" $installArguments
+        if ((Get-ItemPropertyValue -LiteralPath $installKey -Name DisplayVersion) -ne $version) {
+            throw 'Setup registered the wrong version.'
+        }
+        if ($Native7Directory) { Write-Host "$name upgraded from native.7 to $version" }
 
         if ($name -eq 'self-contained') {
             # PrepareToInstall returns exit code 7 when it rejects a flavor switch.

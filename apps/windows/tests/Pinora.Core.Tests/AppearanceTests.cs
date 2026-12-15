@@ -56,6 +56,7 @@ public sealed class AppearanceTests : IDisposable
     public void PinAndToolbarLimitsRoundTrip()
     {
         var settings = new CapturePreferences { RecoverableClosedPins = 10, PinThumbnailSize = 1024,
+            PaletteOrder = "321054", FilePathAsText = true, StartTool = "Polyline", ShowToolOptions = true, EditOnDone = true,
             PinBorderWidth = 12, PinBorderColor = "#abCD12", PinBorderDashed = true, ToolbarAlignment = "left" };
         settings.Save(FileName);
         Assert.Equal(settings, CapturePreferences.Read(FileName));
@@ -81,6 +82,7 @@ public sealed class AppearanceTests : IDisposable
             valid with { PinBorderWidth = 13 }, valid with { PinBorderColor = "#AAZZAA" },
             valid with { PinThumbnailSize = 31 }, valid with { PinThumbnailSize = 1025 },
             valid with { ToolbarAlignment = "up" },
+            valid with { PaletteOrder = "000123" }, valid with { StartTool = "not-a-tool" },
             valid with { Theme = "unknown" }, valid with { PinOpacity = 19 },
             valid with { DefaultStyle = new(Width: 17) },
             valid with { ToolStyles = new() { ["Arrow"] = new() } },

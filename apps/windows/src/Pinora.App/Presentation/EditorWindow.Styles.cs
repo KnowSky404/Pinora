@@ -15,7 +15,7 @@ public partial class EditorWindow
     private void RememberTool()
     {
         if (!initializedTool || !HasStyle(Tool)) return;
-        var style = new AnnotationPreset(ColorsList.SelectedIndex, (int)Math.Round(Stroke.Value),
+        var style = new AnnotationPreset(paletteOrder[ColorsList.SelectedIndex] - '0', (int)Math.Round(Stroke.Value),
             Pattern.SelectedIndex, int.Parse(((string)Angle.SelectedItem)[..^1]),
             (int)Math.Round(EffectSize.Value), EllipseMask.IsChecked == true, Series.SelectedIndex);
         if (style == DefaultFor(Tool))
@@ -31,7 +31,7 @@ public partial class EditorWindow
     {
         initializedTool = true;
         var style = styles.GetValueOrDefault(tool.ToString(), DefaultFor(tool));
-        ColorsList.SelectedIndex = style.Color;
+        ColorsList.SelectedIndex = paletteOrder.IndexOf((char)('0' + style.Color));
         Stroke.Value = style.Width;
         Pattern.SelectedIndex = style.Pattern;
         Angle.SelectedItem = $"{style.Angle}°";

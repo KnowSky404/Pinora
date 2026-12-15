@@ -66,19 +66,26 @@ internal sealed class RecentImages
         }).ToArray();
     }
 
-    // Session-only metadata. Archive records contain only the original timestamps and pixels.
+    // Metadata changes must also invalidate an opted-in automatic snapshot.
     public void Rename(RecentImage entry, string name)
     {
         int index = entries.FindIndex(item => ReferenceEquals(item, entry));
-        if (index >= 0 && name.Length <= 60 && !name.Any(char.IsControl))
+        if (index >= 0 && name.Length <= 60 && !name.Any(char.IsControl) && entry.Name != name.Trim())
+        {
             entries[index] = entry with { Name = name.Trim() };
+            Revision++;
+        }
     }
 
     public void SetStarred(IEnumerable<RecentImage> selected, bool starred)
     {
         var targets = new HashSet<RecentImage>(selected, ReferenceEqualityComparer.Instance);
         for (int i = 0; i < entries.Count; i++)
-            if (targets.Contains(entries[i])) entries[i] = entries[i] with { Starred = starred };
+            if (targets.Contains(entries[i]) && entries[i].Starred != starred)
+            {
+                entries[i] = entries[i] with { Starred = starred };
+                Revision++;
+            }
     }
 
     public void RemoveSelected(IEnumerable<RecentImage> selected)

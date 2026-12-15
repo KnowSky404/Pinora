@@ -45,7 +45,7 @@ internal sealed class ImportController(PinWindows pins, Action<string, Exception
             string? text = content?.Text;
             if (content?.File is { } file)
             {
-                var answer = MessageBox.Show(Ui.OpenThisClipboardFileAsA + file,
+                var answer = pins.Preferences.FilePathAsText ? MessageBoxResult.No : MessageBox.Show(Ui.OpenThisClipboardFileAsA + file,
                     Ui.PinoraClipboardFile, MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
                 if (answer == MessageBoxResult.Cancel)
                     return;

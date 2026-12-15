@@ -131,6 +131,7 @@
                             <TextBox x:Name="SelectionColorBox" MaxLength="7" Padding="6" Width="132" HorizontalAlignment="Left"/>
                             <Label Target="{Binding ElementName=AlignmentChoice}" Content="{x:Static ui:Ui.ToolbarPlacement}"/>
                             <ComboBox x:Name="AlignmentChoice" Padding="6"/>
+                            <CheckBox x:Name="EditDone" Margin="0,10,0,0"/>
                             <CheckBox x:Name="DoubleCopy" Content="{x:Static ui:Ui.DoubleClickCopy}" Margin="0,12,0,0"/>
                             <TextBlock Text="{x:Static ui:Ui.CaptureHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
                             <Button x:Name="CaptureDefaults" Content="{x:Static ui:Ui.ResetCapture}" Click="ResetCapture"
@@ -235,6 +236,7 @@
                                     </Style.Triggers>
                                 </Style>
                             </StackPanel.Style>
+                            <CheckBox x:Name="PathAsText" Margin="0,10,0,0"/>
                             <CheckBox x:Name="Above" Content="{x:Static ui:Ui.PinAbove}" Margin="0,12,0,0"/>
                             <CheckBox x:Name="Edges" Content="{x:Static ui:Ui.PinEdges}" Margin="0,12,0,0"/>
                             <CheckBox x:Name="FreezePin" Content="{x:Static ui:Ui.PinFreeze}" Margin="0,12,0,0"/>
@@ -271,7 +273,11 @@
                                 </Style>
                             </StackPanel.Style>
                             <Label Target="{Binding ElementName=DefaultColor}" Content="{x:Static ui:Ui.Color}"/>
-                            <ComboBox x:Name="DefaultColor" Padding="6"/>
+                            <DockPanel>
+                                <Button x:Name="ColorDown" DockPanel.Dock="Right" Content="↓" Click="MoveColor"/>
+                                <Button x:Name="ColorUp" DockPanel.Dock="Right" Content="↑" Click="MoveColor"/>
+                                <ComboBox x:Name="DefaultColor" Padding="6"/>
+                            </DockPanel>
                             <Label Target="{Binding ElementName=DefaultWidth}" Content="{x:Static ui:Ui.StrokeWidth}"/>
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Right" Width="40" TextAlignment="Right" Text="{Binding ElementName=DefaultWidth, Path=Value}"/>
@@ -279,6 +285,9 @@
                             </DockPanel>
                             <Label Target="{Binding ElementName=DefaultPattern}" Content="{x:Static ui:Ui.LinePattern}"/>
                             <ComboBox x:Name="DefaultPattern" Padding="6"/>
+                            <Label x:Name="ToolCaption" Target="{Binding ElementName=StartTool}"/>
+                            <ComboBox x:Name="StartTool" Padding="6"/>
+                            <CheckBox x:Name="ShowOptions" Margin="0,10,0,0"/>
                             <CheckBox x:Name="KeepStyles" Content="{x:Static ui:Ui.RememberTools}" Margin="0,12,0,0"/>
                             <TextBlock Text="{x:Static ui:Ui.StyleHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
                             <WrapPanel>

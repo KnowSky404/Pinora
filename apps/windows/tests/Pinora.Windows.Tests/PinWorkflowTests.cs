@@ -15,13 +15,15 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class PinWorkflowTests
 {
-    [Fact]
-    public Task FullResolutionSelectionKeepsOutlineAfterShowingDone() => StaThread.Run(() =>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task FullResolutionSelectionKeepsOutlineAfterShowingDone(bool edit) => StaThread.Run(() =>
     {
         var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
         var bounds = new PixelRect(work.X, work.Y, 640, 360);
         var image = new Whiteboard(640, 360, false).Create();
-        var overlay = new OverlayWindow(bounds, image, preferences: new() { SelectionBorderColor = "#FF0000" });
+        var overlay = new OverlayWindow(bounds, image, preferences: new() { SelectionBorderColor = "#FF0000", EditOnDone = edit });
         try
         {
             overlay.ShowOnDisplay();
@@ -47,7 +49,7 @@ public sealed class PinWorkflowTests
             CaptureAction? result = null;
             overlay.Confirmed += action => result = action;
             done.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.Equal(CaptureAction.Copy, result);
+            Assert.Equal(edit ? CaptureAction.Edit : CaptureAction.Copy, result);
         }
         finally { overlay.Close(); }
     });

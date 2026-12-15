@@ -9,5 +9,5 @@ public sealed record AnnotationPreset(int Color = 0, int Width = 3, int Pattern 
         Size is >= 2 and <= 128 && Series is >= 0 and <= 3;
 
     internal static bool KnownTool(string name) => name is "Arrow" or "Rectangle" or "Ellipse" or "Line"
-        or "Pencil" or "Highlight" or "Text" or "Number" or "Mosaic" or "Blur" or "Magnify" or "AreaBrush";
+        or "Pencil" or "Highlight" or "Text" or "Number" or "Mosaic" or "Blur" or "Magnify" or "AreaBrush" or "Polyline";
 }

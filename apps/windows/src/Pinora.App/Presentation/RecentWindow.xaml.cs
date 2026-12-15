@@ -152,8 +152,8 @@ internal partial class RecentWindow : Window
             ? (automatic.Failed ? (Ui.Chinese ? "忘记失效的暂存位置？磁盘文件将保留。" : "Forget the unavailable location? Files will remain.")
                 : (Ui.Chinese ? "关闭自动暂存并删除加密暂存文件？保留本次列表和手动快照。" :
                     "Disable automatic history and delete its cache? The session list and manual snapshot will remain."))
-            : (Ui.Chinese ? "将完整列表及后续输出加密暂存到以下目录，并在下次截图或打开历史时恢复？清空和移除也会同步。迁移成功后将删除旧暂存。同步目录可能上传文件。" :
-                "Cache the entire list and future outputs here, encrypted, and restore on next capture or history access? Removals sync too. A successful move deletes the previous cache. Synced folders may upload files.") + "\n\n" + folder;
+            : (Ui.Chinese ? "将完整列表（含名称和星标）及后续输出加密暂存到以下目录，并在下次截图或打开历史时恢复？清空和移除也会同步。迁移成功后将删除旧暂存。同步目录可能上传文件。" :
+                "Cache the entire list (including names and stars) and future outputs here, encrypted, and restore on next capture or history access? Removals sync too. A successful move deletes the previous cache. Synced folders may upload files.") + "\n\n" + folder;
         if (!Confirm(prompt)) return;
         changingStorage = true;
         Panel.IsEnabled = false;

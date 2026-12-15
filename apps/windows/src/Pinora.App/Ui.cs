@@ -262,8 +262,8 @@ public static class Ui
     public static string HistoryStorage => Chinese ? "自动暂存、加密快照与旧版导入" : "Automatic history, snapshots and import";
     public static string WholeHistorySnapshot => Chinese ? "保存快照包含完整列表，筛选不影响保存范围。" : "Snapshots include the entire list, regardless of filters.";
     public static string StarredOnly => Chinese ? "仅星标" : "Starred only";
-    public static string SessionName => Chinese ? "会话名称" : "Session name";
-    public static string SessionHint => Chinese ? "回车保存，留空清除。名称和星标不写入快照，不阻止淘汰。" : "Enter to save, blank to clear. Names and stars are session-only and do not prevent eviction.";
+    public static string SessionName => Chinese ? "图片名称" : "Image name";
+    public static string SessionHint => Chinese ? "回车保存，留空清除。名称和星标随图片加密保存，不阻止淘汰。" : "Enter to save, blank to clear. Names and stars follow encrypted images and do not prevent eviction.";
     public static string GallerySearch => Chinese ? "日期、尺寸或操作" : "Date, size or action";
     public static string GalleryShape => Chinese ? "图片方向" : "Orientation";
     public static string GallerySort => Chinese ? "排序方式" : "Sort by";
@@ -285,7 +285,7 @@ public static class Ui
     public static string WorkingDialog => Chinese ? "处理中…" : "Working…";
     public static string Done => Chinese ? "已完成。" : "Done.";
     public static string CouldNotCompleteCheckLocalStorage => Chinese ? "操作失败，请检查本地存储、快照或旧版文件。" : "Could not complete. Check local storage, snapshot or legacy files.";
-    public static string StoreTheseImagesOnDiskFor => Chinese ? "为当前 Windows 账户将这些图片保存到磁盘并覆盖旧快照吗？" : "Store these images on disk for this Windows account, replacing any previous snapshot?";
+    public static string StoreTheseImagesOnDiskFor => Chinese ? "为当前 Windows 账户将这些图片、名称及星标保存到磁盘并覆盖旧快照吗？" : "Store these images, names and stars on disk for this Windows account, replacing any previous snapshot?";
     public static string ReplaceThisSessionListWithThe => Chinese ? "按当前数量上限，用已保存的快照替换本次会话列表吗？" : "Replace this session list with the saved snapshot up to the selected limit?";
     public static string DeleteTheEncryptedSnapshotOnDisk => Chinese ? "删除磁盘上的加密快照吗？当前列表将保留。" : "Delete the encrypted snapshot on disk? The session list will stay open.";
     public static string ReadIndexedPNGsFromThisFolder => Chinese ? "读取此目录中已索引的 PNG，并用最近的图片替换本次列表吗？原文件不会更改。" : "Read indexed PNGs from this folder and replace the session list with the newest that fit? Original files are unchanged.";
@@ -505,6 +505,7 @@ public static class Ui
         "Arrow" => Arrow,
         "Rectangle" => Rectangle,
         "Ellipse" => Ellipse,
+        "Polyline" => Chinese ? "折线" : "Polyline",
         "Line" => Line,
         "Pencil" => Pencil,
         "Highlight" => Highlight,

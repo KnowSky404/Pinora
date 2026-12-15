@@ -78,11 +78,8 @@ internal sealed class SelectionSurface : FrameworkElement
         if (opening.Right < full.Width)
             drawing.DrawRectangle(Shade, null, new Rect(opening.Right, opening.Top, full.Width - opening.Right, opening.Height));
         // Keep a contrast keyline and the entire selection pen inside the desktop at screen edges.
-        double inset = System.Math.Min(Outline.Thickness / 2, System.Math.Min(opening.Width, opening.Height) / 3);
-        // Project the original edges rather than drawing a false boundary at monitor seams.
-        Rect edge = new((selection.X - display.X) / dpi.DpiScaleX, (selection.Y - display.Y) / dpi.DpiScaleY,
-            selection.Width / dpi.DpiScaleX, selection.Height / dpi.DpiScaleY);
-        edge.Inflate(-inset, -inset);
+        // Use the whole selection even if this monitor only contains one column.
+        var edge = DisplayProjection.Outline(display, selection, dpi, Outline.Thickness);
         drawing.DrawRectangle(null, outer, edge);
         drawing.DrawRectangle(null, inner, edge);
         drawing.DrawRectangle(null, Outline, edge);

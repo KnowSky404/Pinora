@@ -14,6 +14,7 @@ internal static class ToolIcons
             MarkTool.Arrow => "M3,17 L17,3 M7,3 H17 V13",
             MarkTool.Rectangle => "M2,4 H18 V16 H2 Z",
             MarkTool.Ellipse => "M2,10 A8,6 0 1 1 18,10 A8,6 0 1 1 2,10",
+            MarkTool.Polyline => "M2,16 L7,5 L12,14 L18,3",
             MarkTool.Line => "M3,17 L17,3",
             MarkTool.Pencil => "M3,13 L14,2 L18,6 L7,17 L2,18 Z M11,5 L15,9",
             MarkTool.Highlight => "M14,2 L5,11 L9,15 L18,6 M6,12 L3,15 L5,17 L8,14 M2,18 H16",

@@ -34,8 +34,8 @@ public sealed class HistoryEffectTests
             var next = new AutoHistory(slot);
             var restored = Assert.Single(next.Open(default)!);
             Assert.Equal(56, restored.Pixels);
-            Assert.Empty(restored.Name);
-            Assert.False(restored.Starred);
+            Assert.Equal(item.Name, restored.Name);
+            Assert.True(restored.Starred);
             Assert.Equal(1, next.Current!.Limit);
             var target = root.CreateSubdirectory("move");
             Assert.Throws<OperationCanceledException>(() => next.EnableOrMove(target.FullName, [item], 1, new(true)));

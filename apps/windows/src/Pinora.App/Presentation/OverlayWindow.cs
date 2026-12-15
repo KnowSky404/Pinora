@@ -19,6 +19,7 @@ internal sealed class OverlayWindow : Window
     private readonly Canvas actions = new() { Visibility = Visibility.Collapsed };
     private readonly Border toolbar;
     private readonly Button copyButton;
+    private readonly CaptureAction done;
     private readonly Button size = new();
     private PixelRect region;
     private readonly WrapPanel buttons = new() { Cursor = Cursors.Arrow };
@@ -118,9 +119,14 @@ internal sealed class OverlayWindow : Window
         MouseRightButtonUp += (_, _) => Cancelled?.Invoke();
         PreviewKeyDown += HandleKey;
 
-        copyButton = ActionButton(Ui.Chinese ? "完成并复制 (Enter)" : "Done and copy (Enter)", CaptureAction.Copy);
+        done = preferences.EditOnDone ? CaptureAction.Edit : CaptureAction.Copy;
+        copyButton = ActionButton(preferences.EditOnDone
+            ? (Ui.Chinese ? "完成并编辑 (Enter)" : "Done and edit (Enter)")
+            : (Ui.Chinese ? "完成并复制 (Enter)" : "Done and copy (Enter)"), done, true);
 
-        buttons.Children.Add(ActionButton(Ui.AnnotateE, CaptureAction.Edit));
+        buttons.Children.Add(preferences.EditOnDone
+            ? ActionButton(Ui.Copy + " (C)", CaptureAction.Copy)
+            : ActionButton(Ui.AnnotateE, CaptureAction.Edit));
         buttons.Children.Add(ActionButton(Ui.SaveImageS, CaptureAction.Save));
         buttons.Children.Add(ActionButton(Ui.QuickSaveQ, CaptureAction.QuickSave));
         buttons.Children.Add(ActionButton(Ui.ReadTextLocallyO, CaptureAction.Ocr));
@@ -267,12 +273,12 @@ internal sealed class OverlayWindow : Window
             copyButton.Focus();
     }
 
-    private Button ActionButton(string accessibleName, CaptureAction action)
+    private Button ActionButton(string accessibleName, CaptureAction action, bool primary = false)
     {
         Button button = new();
         var glyph = action switch
         {
-            CaptureAction.Copy => "\uE73E",
+            CaptureAction.Copy => "\uE8C8",
             CaptureAction.Edit => "\uE70F",
             CaptureAction.Save => "\uE74E",
             CaptureAction.QuickSave => "\uE896",
@@ -283,8 +289,8 @@ internal sealed class OverlayWindow : Window
             CaptureAction.Upload => "\uE898",
             _ => throw new ArgumentOutOfRangeException(nameof(action))
         };
-        CommandIcon.Apply(button, glyph, accessibleName);
-        if (action == CaptureAction.Copy)
+        CommandIcon.Apply(button, primary ? "\uE73E" : glyph, accessibleName);
+        if (primary)
             button.SetResourceReference(StyleProperty, "Primary");
         button.Click += (_, _) => Confirmed?.Invoke(action);
         return button;
@@ -355,7 +361,8 @@ internal sealed class OverlayWindow : Window
 
         CaptureAction? action = e.Key switch
         {
-            Key.Enter or Key.C => CaptureAction.Copy,
+            Key.Enter => done,
+            Key.C => CaptureAction.Copy,
             Key.E => CaptureAction.Edit,
             Key.L => CaptureAction.Scroll,
             Key.B => CaptureAction.Scan,

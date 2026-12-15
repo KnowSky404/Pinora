@@ -31,7 +31,7 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
         PixelPoint center = new(area.X + area.Width / 2, area.Y + area.Height / 2);
         while (true)
         {
-            var preview = await Task.Run(() => FrameBitmap.Create(stitcher.Compose(token)), token);
+            var preview = await Task.Run(() => FrameBitmap.Create(stitcher.Count == 1 ? first : stitcher.Compose(token)), token);
             token.ThrowIfCancellationRequested();
             // Without a remaining capture segment, preserve at least one join for export.
             int undoCount = remaining > 0 ? stitcher.UndoCount : Math.Min(stitcher.UndoCount, Math.Max(0, stitcher.Count - 2));
@@ -50,6 +50,7 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
             {
                 if (review.Crop is not { } crop)
                     return null;
+                if (crop.Width == preview.PixelWidth && crop.Height == preview.PixelHeight) return preview;
                 return await Task.Run(() =>
                 {
                     // Detach the trimmed output so a pin or recent item cannot retain discarded rows.
