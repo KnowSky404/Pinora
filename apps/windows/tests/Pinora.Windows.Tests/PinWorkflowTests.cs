@@ -46,6 +46,14 @@ public sealed class PinWorkflowTests
             var buttons = (WrapPanel)((StackPanel)toolbar.Child).Children[0];
             var done = (Button)buttons.Children[buttons.Children.Count - 1];
             Assert.Equal("\uE73E", ((TextBlock)done.Content).Text);
+            Assert.All(buttons.Children.Cast<Button>(), button =>
+            {
+                Assert.Single(Assert.IsType<TextBlock>(button.Content).Text);
+                Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(button.ToolTip)));
+                Assert.Equal(button.ToolTip, System.Windows.Automation.AutomationProperties.GetName(button));
+            });
+            Assert.True(done.Margin.Left > done.Margin.Right);
+            Assert.True(toolbar.ActualWidth <= overlay.ActualWidth);
             CaptureAction? result = null;
             overlay.Confirmed += action => result = action;
             done.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -107,6 +115,9 @@ public sealed class PinWorkflowTests
             pin.EditPin();
             var editor = Assert.IsType<EditorWindow>(Assert.Single(pin.OwnedWindows.Cast<Window>()));
             Assert.Null(editor.Stage.Child);
+            Assert.Same(editor.PinCommand, editor.Commands.Children.Cast<Button>().Last());
+            Assert.Equal(new Thickness(1), editor.PinCommand.BorderThickness);
+            Assert.Equal(new Thickness(0), editor.CopyCommand.BorderThickness);
             var hidden = pins.HideForCapture();
             Assert.False(editor.IsVisible);
             pins.RestoreAfterCapture(hidden);

@@ -103,11 +103,26 @@ public class EditingTests(ITestOutputHelper log)
                 Assert.False(string.IsNullOrEmpty(AutomationProperties.GetName(button)));
                 Assert.Equal(button.ToolTip, AutomationProperties.GetName(button));
             }
-            foreach (MenuItem item in pin.ContextMenu!.Items)
+            static void CheckTextMenu(ItemCollection items)
             {
-                Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(item.Header)));
-                Assert.Null(item.Icon);
+                foreach (var entry in items)
+                {
+                    if (entry is Separator) continue;
+                    var item = Assert.IsType<MenuItem>(entry);
+                    Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(item.Header)));
+                    Assert.Null(item.Icon);
+                    CheckTextMenu(item.Items);
+                }
             }
+            var menu = pin.ContextMenu!;
+            Assert.Contains(menu.Items.Cast<object>(), entry => entry is Separator);
+            CheckTextMenu(menu.Items);
+            menu.Resources["Surface"] = Brushes.Beige;
+            Assert.Same(Brushes.Beige, menu.Background);
+            editor.Resources["EditorCanvas"] = Brushes.Black;
+            Assert.Same(Brushes.Black, editor.Viewport.Background);
+            editor.Resources["EditorCanvas"] = Brushes.White;
+            Assert.Same(Brushes.White, editor.Viewport.Background);
             Assert.Equal(Visibility.Collapsed, editor.Options.Visibility);
             editor.OptionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(Visibility.Visible, editor.Options.Visibility);

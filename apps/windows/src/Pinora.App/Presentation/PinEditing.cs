@@ -116,6 +116,11 @@ public partial class EditorWindow
         };
         ExportButton.Visibility = Zoom.Visibility = Visibility.Collapsed;
         CommandIcon.Apply(PinCommand, "\uE73E", Ui.Chinese ? "应用到当前贴图 (Ctrl+T)" : "Apply to pin (Ctrl+T)");
+        CopyCommand.ClearValue(StyleProperty);
+        CopyCommand.BorderThickness = new Thickness(0);
+        CopyCommand.Margin = new Thickness(1);
+        CommandIcon.StartGroup(QuickSaveCommand);
+        CommandIcon.MakePrimary(PinCommand);
         Commands.Children.Remove(PinCommand);
         Commands.Children.Add(PinCommand);
         Stage.Child = null;

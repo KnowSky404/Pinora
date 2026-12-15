@@ -132,20 +132,23 @@
                          Padding="6" MaxLength="1024" AutomationProperties.Name="{x:Static ui:Ui.TextToPlace}"/>
             </StackPanel>
         </ScrollViewer>
-        <WrapPanel x:Name="Commands" DockPanel.Dock="Bottom" Margin="8,6" HorizontalAlignment="Right">
-            <Button x:Name="CancelCommand" Click="CancelClick"/>
-            <Button x:Name="ReadCommand" Click="ReadClick"/>
-            <Button x:Name="UploadCommand" Click="UploadClick"/>
-            <Button x:Name="ScanCommand" Click="ScanClick"/>
-            <Button x:Name="PinCommand" Click="PinClick"/>
-            <Button x:Name="QuickSaveCommand" Click="QuickSaveClick"/>
-            <Button x:Name="SaveCommand" Click="SaveClick"/>
-            <Button Style="{DynamicResource Primary}" x:Name="CopyCommand" Click="CopyClick"/>
-        </WrapPanel>
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}"
+                BorderThickness="1" CornerRadius="9" Padding="4" Margin="12,8" HorizontalAlignment="Right">
+            <WrapPanel x:Name="Commands">
+                <Button x:Name="CancelCommand" Click="CancelClick"/>
+                <Button x:Name="ReadCommand" Click="ReadClick"/>
+                <Button x:Name="UploadCommand" Click="UploadClick"/>
+                <Button x:Name="ScanCommand" Click="ScanClick"/>
+                <Button x:Name="PinCommand" Click="PinClick"/>
+                <Button x:Name="QuickSaveCommand" Click="QuickSaveClick"/>
+                <Button x:Name="SaveCommand" Click="SaveClick"/>
+                <Button x:Name="CopyCommand" Click="CopyClick"/>
+            </WrapPanel>
+        </Border>
         <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="12,6" TextWrapping="Wrap"/>
-        <ScrollViewer x:Name="Viewport" Background="#21342D" HorizontalScrollBarVisibility="Auto"
+        <ScrollViewer x:Name="Viewport" Background="{DynamicResource EditorCanvas}" HorizontalScrollBarVisibility="Auto"
                       VerticalScrollBarVisibility="Auto" SizeChanged="ViewportChanged">
-            <Border x:Name="Stage" Background="#C8CBD0" HorizontalAlignment="Center" VerticalAlignment="Center" ClipToBounds="True"/>
+            <Border x:Name="Stage" Background="{DynamicResource EditorMat}" HorizontalAlignment="Center" VerticalAlignment="Center" ClipToBounds="True"/>
         </ScrollViewer>
     </DockPanel>
 </Window>

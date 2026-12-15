@@ -92,6 +92,9 @@ public partial class EditorWindow : Window
         CommandIcon.Apply(QuickSaveCommand, "\uE896", $"{Ui.QuickSaveToConfiguredFolder} (Ctrl+Shift+S)");
         CommandIcon.Apply(SaveCommand, "\uE74E", $"{Ui.SaveDialog} (Ctrl+S)");
         CommandIcon.Apply(CopyCommand, "\uE8C8", $"{Ui.Copy} (Ctrl+C)");
+        CommandIcon.StartGroup(ReadCommand);
+        CommandIcon.StartGroup(PinCommand);
+        CommandIcon.MakePrimary(CopyCommand);
         Layer = existing ?? new AnnotationLayer(bitmap);
         surface = new AnnotationSurface(Layer)
         {
