@@ -89,7 +89,9 @@ public partial class EditorWindow
         }
         finally { fillingSelection = false; }
         if (style == null && mark.Tool != MarkTool.Magnify) surface.Cursor = Cursors.Arrow;
-        Status.Text = style == null ? Ui.FixedEffect : Ui.EditMark;
+        Status.Text = mark.Tool == MarkTool.Magnify
+            ? (Ui.Chinese ? "拖动放大框或用方向键移动，松开后重新取样。" : "Drag the lens or use arrow keys to resample at a new position.")
+            : style == null ? Ui.FixedEffect : Ui.EditMark;
         surface.InvalidateVisual();
     }
 
@@ -114,7 +116,7 @@ public partial class EditorWindow
             return;
         }
         if (surface.Selected?.Appearance == null) return;
-        if (clicks >= 2 && surface.Selected.Tool == MarkTool.Text)
+        if (clicks >= 2 && surface.Selected.Tool is MarkTool.Text or MarkTool.Number)
         {
             EditText.Focus();
             EditText.SelectAll();
@@ -242,7 +244,7 @@ public partial class EditorWindow
 
     private void History(bool forward)
     {
-        if (Tool == MarkTool.Polyline && points.Count > 0) { RemoveVertex(); return; }
+        if (Tool == MarkTool.Polyline && points.Count > 0) { if (!forward) RemoveVertex(); return; }
         bool discard = surface.Draft != null || !ApplyEdit.IsEnabled;
         ClearSelection();
         if (discard) return;

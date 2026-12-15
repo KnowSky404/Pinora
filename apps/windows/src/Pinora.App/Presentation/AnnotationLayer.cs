@@ -22,8 +22,8 @@ internal sealed class AnnotationLayer(BitmapSource source)
     {
         public Rect Bounds => Drawing.Bounds;
         internal Point Handle(int index) => Drawing.Transform?.Transform(Points[index]) ?? Points[index];
-        internal bool HasHandles => Appearance != null && Points.Length == 2 &&
-            Tool is MarkTool.Line or MarkTool.Arrow or MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Redact;
+        internal bool HasHandles => Appearance != null && (Tool == MarkTool.Polyline ||
+            Points.Length == 2 && Tool is MarkTool.Line or MarkTool.Arrow or MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Redact);
     }
 
     // A replacement keeps the original stacking position and is a single undo step.
@@ -248,9 +248,19 @@ internal sealed class AnnotationLayer(BitmapSource source)
 
     internal Mark Resize(Mark mark, int endpoint, Point point)
     {
-        if (!mark.HasHandles || endpoint is not (0 or 1)) return mark;
+        if (!mark.HasHandles || endpoint < 0 || endpoint >= mark.Points.Length) return mark;
         point = new Point(Math.Clamp(point.X, 0, source.PixelWidth), Math.Clamp(point.Y, 0, source.PixelHeight));
         if (point == mark.Handle(endpoint)) return mark;
+        if (mark.Tool == MarkTool.Polyline)
+        {
+            var vertices = (Point[])mark.Points.Clone();
+            var rotation = new RotateTransform(-mark.Appearance!.Angle);
+            vertices[endpoint] += rotation.Value.Transform(point - mark.Handle(endpoint));
+            int fixedIndex = endpoint == 0 ? 1 : 0;
+            var rebuilt = Build(mark.Tool, vertices, mark.Appearance, 0, "");
+            var drift = mark.Handle(fixedIndex) - rebuilt.Handle(fixedIndex);
+            return Build(mark.Tool, vertices.Select(vertex => vertex + drift).ToArray(), mark.Appearance, 0, "");
+        }
         // Convert the dragged vector to the unrotated drawing's local coordinates.
         var anchor = mark.Handle(1 - endpoint);
         var opposite = mark.Points[1 - endpoint];

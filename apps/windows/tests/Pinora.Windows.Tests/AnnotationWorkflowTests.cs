@@ -27,6 +27,11 @@ public sealed class AnnotationWorkflowTests
             editor.Vertex(new(110,20), true);
             var path = editor.Layer.Hit(new(40,50), 2)!;
             Assert.Equal(3, path.Points.Length);
+            var rotated = editor.Layer.Restyle(path, path.Appearance! with { Angle = 45 });
+            var moved = editor.Layer.Resize(rotated, 1, new Point(100,100));
+            Assert.True((moved.Handle(1) - new Point(100,100)).Length < .001);
+            Assert.True((rotated.Handle(0) - moved.Handle(0)).Length < .001);
+            Assert.True((rotated.Handle(2) - moved.Handle(2)).Length < .001);
             Assert.Equal(Brushes.Crimson, path.Appearance!.Color);
             editor.Layer.Undo();
             Assert.False(editor.Layer.CanUndo);
@@ -36,6 +41,22 @@ public sealed class AnnotationWorkflowTests
             var copy = editor.Layer.Duplicate(step);
             Assert.Equal("保存图片", copy.Appearance!.Text);
             Assert.Equal(2, copy.Number);
+        }
+        finally { editor.Close(); }
+    });
+
+    [Fact]
+    public Task StartupToolAndPaletteCanBeRestoredWithoutRecoloringSavedStyles() => StaThread.Run(() =>
+    {
+        var prefs = new CapturePreferences { StartTool = "Number", ShowToolOptions = true, PaletteOrder = "432105",
+            RememberStyles = true, ToolStyles = new() { ["Number"] = new(3, 5) } };
+        var editor = new EditorWindow(new Whiteboard(320,160,false).Create(), (_,_,_) => Task.FromResult(false), prefs);
+        try
+        {
+            Assert.True(((RadioButton)editor.Tools.Children[(int)MarkTool.Number]).IsChecked);
+            Assert.Equal(Visibility.Visible, editor.Options.Visibility);
+            Assert.Equal(1, editor.ColorsList.SelectedIndex);
+            Assert.Equal(3, editor.StyleSnapshot()["Number"].Color);
         }
         finally { editor.Close(); }
     });

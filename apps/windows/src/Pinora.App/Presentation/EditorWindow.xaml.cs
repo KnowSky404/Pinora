@@ -24,7 +24,8 @@ internal sealed class AnnotationSurface(AnnotationLayer layer) : FrameworkElemen
 
     protected override void OnRender(DrawingContext drawingContext)
     {
-        layer.Draw(drawingContext, Selected, Draft, Offset);
+        // Move only the outline during lens drag. The old alpha mask belongs to the old patch.
+        layer.Draw(drawingContext, Selected, Draft, Selected?.Tool == MarkTool.Magnify ? default : Offset);
         if (Preview != null)
             drawingContext.DrawDrawing(Preview.Drawing);
         if (Selected != null)
@@ -289,8 +290,14 @@ public partial class EditorWindow : Window
 
     internal void Vertex(Point point, bool finish)
     {
-        if (points.Count == 0 || (points[^1] != point && !finish && points.Count < 8192))
+        if (!finish && points.Count >= 512)
+        {
+            Status.Text = Ui.Chinese ? "已达 512 个顶点，请按 Enter 完成。" : "512 vertices reached. Press Enter to finish.";
+            return;
+        }
+        if (points.Count == 0 || (points[^1] != point && !finish))
             points.Add(point);
+        Undo.IsEnabled = true;
         if (finish) FinishPath();
         else Preview();
     }
@@ -304,7 +311,11 @@ public partial class EditorWindow : Window
     private bool FinishPath()
     {
         if (Tool != MarkTool.Polyline || points.Count == 0) return true;
-        if (points.Count < 2) return false;
+        if (points.Count < 2)
+        {
+            Status.Text = Ui.Chinese ? "折线需要至少两个顶点。按 Esc 取消。" : "Add a second point or press Esc to cancel.";
+            return false;
+        }
         try
         {
             Preview();
@@ -413,13 +424,14 @@ public partial class EditorWindow : Window
         handle = -1;
         surface.Offset = default;
         points.Clear();
+        if (Tool == MarkTool.Polyline) Undo.IsEnabled = Layer.CanUndo;
         surface.Preview = null;
         surface.InvalidateVisual();
     }
 
     private void RefreshHistory()
     {
-        Undo.IsEnabled = Layer.CanUndo;
+        Undo.IsEnabled = Layer.CanUndo || (Tool == MarkTool.Polyline && points.Count > 0);
         Redo.IsEnabled = Layer.CanRedo;
         surface.InvalidateVisual();
     }

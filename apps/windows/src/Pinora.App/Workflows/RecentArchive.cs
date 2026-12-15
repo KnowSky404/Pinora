@@ -126,6 +126,7 @@ internal sealed class RecentArchive(string root, Guid? cacheId = null)
             if (version == 2)
             {
                 int length = reader.ReadByte();
+                if (length >= stream.Length - stream.Position) throw new InvalidDataException();
                 name = Utf8.GetString(raw.AsSpan((int)stream.Position, length));
                 stream.Position += length;
                 int flag = reader.ReadByte();
