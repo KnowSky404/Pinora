@@ -15,6 +15,34 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class PinWorkflowTests
 {
+    [Fact]
+    public Task NarrowOverlayScrollsExactFieldsWithoutMovingTheCrop() => StaThread.Run(() =>
+    {
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        var bounds = new PixelRect(work.X, work.Y, 280, 140);
+        var overlay = new OverlayWindow(bounds, new Whiteboard(280, 140, false).Create());
+        try
+        {
+            overlay.ShowOnDisplay();
+            overlay.ShowActions(bounds);
+            overlay.ToggleSize();
+            overlay.UpdateLayout();
+            var toolbar = (Border)((Canvas)((Grid)overlay.Content).Children[2]).Children[0];
+            var scroll = (ScrollViewer)toolbar.Child;
+            Assert.True(scroll.ScrollableHeight > 0);
+            scroll.ScrollToBottom();
+            overlay.UpdateLayout();
+            Assert.True(scroll.VerticalOffset > 0);
+            Assert.InRange(Canvas.GetTop(toolbar) + toolbar.ActualHeight, 1, overlay.ActualHeight + 1);
+            Assert.InRange(Canvas.GetLeft(toolbar) + toolbar.ActualWidth, 1, overlay.ActualWidth + 1);
+            PixelRect? submitted = null;
+            overlay.Resized += box => { submitted = box; return true; };
+            ((RegionFields)((StackPanel)scroll.Content).Children[1]).Apply();
+            Assert.Equal(bounds, submitted);
+        }
+        finally { overlay.Close(); }
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -43,7 +71,7 @@ public sealed class PinWorkflowTests
             output.CopyPixels(new Int32Rect(140, 51, 1, 1), pixel, 4, 0);
             Assert.True(pixel[2] > 180 && pixel[1] < 100);
             var toolbar = (Border)((Canvas)root.Children[2]).Children[0];
-            var buttons = (WrapPanel)((StackPanel)toolbar.Child).Children[0];
+            var buttons = (WrapPanel)((StackPanel)((ScrollViewer)toolbar.Child).Content).Children[0];
             var done = (Button)buttons.Children[buttons.Children.Count - 1];
             Assert.Equal("\uE73E", ((TextBlock)done.Content).Text);
             Assert.All(buttons.Children.Cast<Button>(), button =>

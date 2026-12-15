@@ -199,6 +199,11 @@ internal sealed class AnnotationLayer(BitmapSource source)
         Commit(new Change(marks.Count, null, mark));
     }
 
+    // Only frozen drawings can cross threads. Their hit visuals belong to the creating
+    // dispatcher, even when an async edit resumes on a different thread.
+    [ThreadStatic]
+    private static System.Runtime.CompilerServices.ConditionalWeakTable<DrawingGroup, DrawingVisual>? hitVisuals;
+
     internal Mark? Hit(Point point, double tolerance = 0)
     {
         var probe = new Rect(point.X - tolerance, point.Y - tolerance, tolerance * 2, tolerance * 2);
@@ -207,9 +212,13 @@ internal sealed class AnnotationLayer(BitmapSource source)
             var mark = marks[i];
             if (!mark.Bounds.IntersectsWith(probe)) continue;
             if (mark.Tool == MarkTool.Text && mark.Bounds.Contains(point)) return mark;
-            var visual = new DrawingVisual();
-            using (var context = visual.RenderOpen())
-                context.DrawDrawing(mark.Drawing);
+            var visual = (hitVisuals ??= new()).GetValue(mark.Drawing, static drawing =>
+            {
+                var target = new DrawingVisual();
+                using var context = target.RenderOpen();
+                context.DrawDrawing(drawing);
+                return target;
+            });
             if (VisualTreeHelper.HitTest(visual, point) != null) return mark;
             if (tolerance <= 0) continue;
             bool hit = false;

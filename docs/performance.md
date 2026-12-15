@@ -52,3 +52,13 @@ python scripts/process_report.py pinora-process.csv --window 10
 [Windows Server 2025 裁剪对照](https://github.com/KnowSky404/Pinora/actions/runs/49451232978) 使用应用树 `f3fdf9c` 和 1920 × 1080 合成画面，选区从 (100, 100) 开始，尺寸 1600 × 900。EditingTests.LargeCropAvoidsAnIntermediateManagedPixelArray 预热直接裁剪后，用 GC.GetAllocatedBytesForCurrentThread 各测一次。先合成再创建位图的路径分配 5,760,608 B，直接写入位图分配 760 B。此数值只覆盖当前线程的托管分配，不含 WPF 原生像素存储和屏幕采集，不代表端到端提速比例。
 
 [托盘空闲抽样](https://github.com/KnowSky404/Pinora/actions/runs/49451526841) 使用 `25a55b3` 对应的 Release 构建。Windows Server 2025 干净 runner 正常启动 5 秒后，以 500 ms 间隔采集 60 次，实际 30.41 秒。首末各 10 次采样的工作集中位数分别为 87.77 和 87.70 MiB，私有字节为 24.88 和 24.76 MiB，句柄数为 483 和 481，GDI 对象数均为 19，USER 对象数为 21 和 20。单核 CPU 采样峰值在报告精度内为 0.00%。这是短时空闲基线，未操作截图或加载历史，仍需 Windows 11 真机对照与长时压力测试。
+
+## 第八阶段稳定性复核
+
+Windows 贴图变换使用一份完整输出数组和分行输入缓冲。以 1920 × 1080、每像素 4 字节为例，原来两个完整数组共 16,588,800 B。新输入每批 136 行，最后一批 128 行，两份数组合计 9,338,880 B，均不计对象头与原生位图。核心测试按逆向坐标逐像素核对四个旋转方向与镜像，Windows 测试另查最后一行的透明度和像素位置。
+
+[中文压力测试](https://github.com/KnowSky404/Pinora/actions/runs/49454532395) 使用 Windows Server 2025、Release、合成 3840 × 2160 帧和关闭恢复缓存的 PinWindows。预热一轮再执行 60 轮，每轮生成 12 张独立的 800 × 450 局部图，逐张打开，批量隐藏、恢复、关闭并核对所有 HWND 已失效。每 10 轮记录关闭后测试进程私有字节，第 10–60 轮为 158.1、160.8、166.4、171.7、167.6、157.8 MiB。GDI 对象数维持 38，USER 对象数从预热后的 9 增到 13。另执行 3 组每组 30 次双遮罩取消，组末 GDI 和 USER 分别保持 138、33。数值来自测试宿主进程，不能直接与空闲托盘数据比较。
+
+首轮诊断回收后仍有 12 个窗口对象可访问。将创建窗口和保存临时窗口数组的代码放入独立的非内联方法，待方法返回后再检查弱引用。[复测](https://github.com/KnowSky404/Pinora/actions/runs/49454865720) 在相同应用树上执行 1 轮预热和 60 轮操作，末轮私有字节 150.5 MiB。测试宿主排空调度队列并执行三次诊断回收后，存活贴图对象 0/732，私有字节 130.4 MiB，GDI 38、USER 14。应用本身没有强制回收。这个结果覆盖短时窗口生命周期，仍需在用户设备上观察长时间运行、历史缓存及 GIF 同时启用时的表现。
+
+[贴图旋转回归](https://github.com/KnowSky404/Pinora/actions/runs/49454442705) 的单次当前线程托管分配为 9,339,464 B。统计不含预先构造的输入图及 WPF 原生内存。

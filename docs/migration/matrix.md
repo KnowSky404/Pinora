@@ -2,7 +2,7 @@
 
 路径均基于 [Tauri 基线](legacy.md)。`core` 表示 `crates/pinora-core/src`，`desktop` 表示 `src-tauri/src`。表中 P0–P6 沿用原路线图阶段。当前迁移的 P0/P1/P2 和 M1 进入条件见[基线](baseline.md#优先级与-m1-进入条件)。验收以行为为准。第一批的验证证据、缺陷和待验项见[本地工作流](windows-local.md)。
 
-截至第八阶段首轮，Windows 应用各行已有实现入口。状态列标明范围及差异，验收列是测试目标。按批次以代码审查和 CI 决定合并，Windows 11 真机、真实服务和正式分发单独记录。详见[操作指南](../usage.md)、[设备与回归记录](../verification.md)和[旧版回退](legacy.md)。
+截至第八阶段稳定性复核，Windows 应用各行已有实现入口。状态列标明范围及差异，验收列是测试目标。按批次以代码审查和 CI 决定合并，Windows 11 真机、真实服务和正式分发单独记录。详见[操作指南](../usage.md)、[设备与回归记录](../verification.md)和[旧版回退](legacy.md)。
 
 | 功能 | 原实现及行为 | 已知问题或边界 | 用户价值 | Native 方向与优先级 | 验收 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -11,7 +11,7 @@
 | 延时、指定区域 | src/App、CustomCaptureDialog、desktop/lib。取消、地域与精确尺寸 | 跨 DPI 与显示配置改变 | 可复现取景 | P1 延时及区域用例 | 取消后无残留遮罩，尺寸像素准确 | 已支持 0–30 秒延时和托盘取消，支持选区物理坐标和尺寸输入 |
 | 冻结屏幕、设备刷新 | desktop/platform/windows_capture、device_cache、desktop。WGC/D3D、xcap | 设备失效、逐屏帧差 | 捕获真实底图 | P0 Win32 DIB。P1 评估 WGC | 4K 和重复抓取、显示变更与异常恢复 | 默认 Win32 DIB，另有显式 WGC/D3D11 逐屏捕获和设备重建，GPU 与真实显示变化待验 |
 | 显示布局及坐标 | core/geometry、capture、composition。desktop/platform/session | DPI、负坐标、显示器空洞 | 跨屏准确裁剪 | P0 物理坐标与每屏 WPF DIP 投影 | 混合 DPI、负原点、跨屏颜色与尺寸 | 整屏复用当前冻结位图，单屏局部直接复制到目标位图，跨屏按重叠顺序合成。已有分屏裁剪和 100%／150%／200% 合成投影测试，物理多屏待验 |
-| 矩形选区与遮罩 | src/SelectionOverlay、SelectionWindow。desktop/selection | WebView 显示比例、遮罩交接 | 精确截图 | P0 WPF 冻结遮罩与拖选，P1 尺寸调整 | 正反拖动及 Esc，取消后可重做 | 支持自定义选区边框颜色及宽度、移动、重选、边角调整、方向键移动及逐边微调、Ctrl+A 单屏及桌面选择，物理多屏待验 |
+| 矩形选区与遮罩 | src/SelectionOverlay、SelectionWindow。desktop/selection | WebView 显示比例、遮罩交接 | 精确截图 | P0 WPF 冻结遮罩与拖选，P1 尺寸调整 | 正反拖动及 Esc，取消后可重做 | 支持自定义选区边框颜色及宽度、移动、重选、边角调整、方向键移动及逐边微调、Ctrl+A 单屏及桌面选择，小屏精确面板支持滚动，物理多屏待验 |
 | 窗口与 UI 元素吸附 | desktop/platform/ui_elements、window_bounds、selection_poll。core/selection | UIA 延迟、边界变化 | 单击精确取景 | P1 DWM 分层、异步 UIA | 稳定回退、慢 UIA 不阻塞拖动 | 已接入 DWM 窗口与异步 UIA 控件取景，超时回退到窗口，真实控件树待验 |
 | 选区与比例预设 | src/SelectionGeometryDialog、selectionGeometryPresets、selectionAspect | 旧配置跟随偏好 | 重复与精确裁图 | P1 可编辑与命名区域 | 比例、单位、边界限制回归 | 支持五种内框比例、像素、相对当前屏幕的 DIP 和按布局隔离的八项会话命名预设 |
 | 冻结画面刷新与重放 | src/SelectionHistoryReplay、desktop/selection、recent | 显示变化使历史失效 | 复用排版 | P1 有界会话历史 | 多个地域循环，失效有反馈 | 支持在选区内连续回放最近图片、局部提取和返回原选区，另支持重新冻结、最近 12 个区域及主动保留和重放一份整屏画面，显示布局变化清空 |

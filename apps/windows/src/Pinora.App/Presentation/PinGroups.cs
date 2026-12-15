@@ -61,6 +61,14 @@ internal sealed partial class PinWindows
         foreach (var pin in stack.Where(pin => !pin.Selected)) pin.Hide();
     }
 
+    internal void LeaveFocus(PinWindow window)
+    {
+        if (!isolated.TryGetValue(window.Group, out var stack) || !stack.Contains(window)) return;
+        var remaining = stack.Where(pin => pin != window).ToArray();
+        if (remaining.Length == 0) isolated.Remove(window.Group);
+        else isolated[window.Group] = remaining;
+    }
+
     internal void RestoreGroup(int id)
     {
         if (!isolated.Remove(id, out var stack)) return;
@@ -74,8 +82,17 @@ internal sealed partial class PinWindows
         string T(string zh, string en) => Ui.Chinese ? zh : en;
         var panel = new StackPanel { Margin = new Thickness(16) };
         var dialog = new Window { Title = T("贴图分组", "Pin groups"),
-            Width = 410, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen, Content = panel, Topmost = true };
+            Width = 440, Height = 520, MinWidth = 300, MinHeight = 220,
+            WindowStartupLocation = WindowStartupLocation.CenterScreen, Topmost = true,
+            Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled } };
+        dialog.SetResourceReference(FrameworkElement.StyleProperty, "Dialog");
+        dialog.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != System.Windows.Input.Key.Escape) return;
+            e.Handled = true;
+            dialog.Close();
+        };
         var list = new ListBox { Height = 176, DisplayMemberPath = nameof(Folder.Name) };
         var name = new TextBox { MaxLength = 32, Padding = new Thickness(6), Margin = new Thickness(0,8,0,8) };
         var row = new WrapPanel();
@@ -159,6 +176,7 @@ internal sealed partial class PinWindow
 
     internal void MoveTo(int id)
     {
+        if (Group != id) manager.LeaveFocus(this);
         Selected = false;
         Group = id;
         UpdateTitle();

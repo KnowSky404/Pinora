@@ -21,6 +21,41 @@ public class PinAppearanceTests
     }
 
     [Fact]
+    public void RowBandsMatchInverseMappingForEveryRotationAndMirror()
+    {
+        byte[] input = Enumerable.Range(0, 60).Select(i => (byte)i).ToArray();
+        for (int turns = 0; turns < 4; turns++)
+        foreach (bool mirror in new[] { false, true })
+        {
+            var view = new PinAppearance(turns, mirror, false, true);
+            var output = new byte[60];
+            view.TransformRows(input.AsSpan(0, 40), 5, 3, 0, output, default);
+            view.TransformRows(input.AsSpan(40), 5, 3, 2, output, default);
+            var (w, h) = view.Size(5, 3);
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                var (sx, sy) = turns switch { 0 => (x,y), 1 => (y,2-x), 2 => (4-x,2-y), _ => (4-y,x) };
+                int i = (sy * 5 + (mirror ? 4 - sx : sx)) * 4;
+                int j = (y * w + x) * 4;
+                Assert.Equal(255 - input[i], output[j]);
+                Assert.Equal(input[i + 3], output[j + 3]);
+            }
+        }
+    }
+
+    [Fact]
+    public void InvalidRowBandsCannotOverwriteTheInput()
+    {
+        var view = new PinAppearance();
+        byte[] input = new byte[24];
+        Assert.Throws<ArgumentException>(() => view.TransformRows(input, 2, 3, 0, input, default));
+        Assert.Throws<ArgumentException>(() => view.TransformRows(new byte[7], 2, 3, 0, input, default));
+        Assert.Throws<ArgumentException>(() => view.TransformRows(new byte[8], 2, 3, 3, input, default));
+        Assert.Throws<OperationCanceledException>(() => view.TransformRows(new byte[8], 2, 3, 2, input, new(true)));
+    }
+
+    [Fact]
     public void LegacyWeightsPreserveAlphaAndCancellation()
     {
         var gray = new PinAppearance().Apply(PinChange.Grayscale);

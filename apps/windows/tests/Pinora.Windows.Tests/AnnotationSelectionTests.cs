@@ -14,6 +14,25 @@ public sealed class AnnotationSelectionTests
     private static BitmapSource Sheet() => new Whiteboard(320, 200, false).Create();
 
     [Fact]
+    public async Task SameFrozenMarkCanBeHitOnTwoDifferentDispatchers()
+    {
+        AnnotationLayer? layer = null;
+        AnnotationLayer.Mark? mark = null;
+        await StaThread.Run(() =>
+        {
+            layer = new AnnotationLayer(Sheet());
+            mark = layer.Create(MarkTool.Redact, [new(8, 8), new(32, 32)], Brushes.Black, 2, "");
+            layer.Add(mark.Tool, mark);
+            Assert.Same(mark, layer.Hit(new(12, 12)));
+        });
+        await StaThread.Run(() =>
+        {
+            Assert.Same(mark, layer!.Hit(new(12, 12)));
+            Assert.Same(mark, layer.Hit(new(14, 14)));
+        });
+    }
+
+    [Fact]
     public Task ReplacementKeepsOrderNumberAndHistory() => StaThread.Run(() =>
     {
         var layer = new AnnotationLayer(Sheet()) { Series = "A" };
