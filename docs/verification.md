@@ -10,7 +10,7 @@ M1 后新增选区调整、标注、导出、设置与 OCR 的[缺陷及现场�
 | --- | --- | --- |
 | 干净 Windows 11 x64（最低 24H2 / Build 26100） | 未预装 .NET Desktop Runtime 时，安装与解压 ZIP 均可启动。两者 tray 可见，退出后无进程，安装器卸载管理文件和快捷方式。旧 Tauri 和已保存图片仍可用 | 未验证 |
 | 轻量安装器 | 在没有 x64 .NET 10 Desktop Runtime 的系统上提示依赖并停止。在装有 10.0.x 的设备上可安装、启动与卸载。从自包含版切换时先卸载旧版，清理已捆绑的运行时 | 未验证 |
-| 双实例与热键 | 同会话仅一个 Pinora Native。占用 Ctrl+Shift+9 时托盘可发起。退出释放快捷键。高频触发仅有一套遮罩 | 未验证 |
+| 双实例与热键 | 同会话仅一个 Pinora。占用 Ctrl+Shift+9 时托盘可发起。退出释放快捷键。高频触发仅有一套遮罩 | 未验证 |
 | 捕获与取消 | 现代浏览器、普通桌面程序、普通视频与全屏应用捕获。Esc/右键/显示变化后无悬挂窗。单像素、全屏及反向框选准确 | 未验证 |
 | 混合 DPI、多屏 | 100%/150%/200% 用例，屏放主屏左侧或上方，跨屏与空洞裁剪准确，无视觉位移 | 未验证 |
 | 色彩与输出 | 用合成 RGB 方块比对 PNG 和剪贴板的尺寸、角落像素和通道。剪贴板占用和保存目录不可写时能够恢复 | 未验证 |
@@ -291,3 +291,10 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 - [最终 Windows 与 Linux 验证](https://github.com/KnowSky404/Pinora/actions/runs/49454442705) 检出 `a3ef3948afb6c419ec9a66a5afc2f0026529ff81`，与上述源提交相比，apps 和 scripts 仅有 Directory.Build.props 中的临时测试版本号不同。85 项核心、155 项 Windows、13 项脚本及 1 项独立历史兼容检查通过。便携启动、两种全新安装、错误哈希拒绝、跨类型覆盖拦截、两个旧版的轻量和自包含同类型升级、安装文件逐项比较、卸载与无关文件内容保留全部通过。临时版本号 0.8.0-native.9 仅用于判断升级是否生效，没有发布、打标签或修改开发分支版本。
 - [中文界面复测](https://github.com/KnowSky404/Pinora/actions/runs/49454865720) 检出 `cfeb209048b6612c3fc0a866bbb893ae9da6909a`，apps、scripts 与源提交一致。临时工作流设置 PINORA_LANGUAGE=zh-CN，将 Stress24.txt 加入 Windows 测试项目，执行小屏面板、分组、贴图和连续取消等 13 项专项测试，全部通过。[资源结果](performance.md)单列记录。
 - 以上验证使用 Windows Server 2025 托管运行器。Windows 11 实体混合 DPI 双屏、真实用户账户升级后的快捷键与开机启动状态、长期内存曲线仍按首轮现场清单待验。
+
+## 截图二级栏、主页和贴图边框
+
+- 基线 `084800c6cb523da23be6f122e1bfed1c3f15a4ec`，应用与测试树 `564cb27a7eb1a2c5e5fd751e2354927b5c51f94f`。本地执行 `dotnet build apps/windows/Pinora.sln -p:EnableWindowsTargeting=true -c Release --no-restore`，零警告、零错误。
+- 设置兼容性单独复核。将基线和本批 Pinora.Core 分别编译到临时目录，用独立控制台逐项断言 CapturePreferences.Save / Read，未访问真实用户目录。基线默认文件升级后贴图与选区宽度为 1/2，自定义 7/4 保持不变。新版显式无框保存为 0/1，新版和基线均可读回。旧版省略的 0 无法与缺失字段区分，升级后如需无框须重新选 0。更早仅允许正数的读取器可能拒绝显式 0。沿用 v1、原子替换和原有校验，无自动重写、目录迁移或安装器变更。
+- 设备待验。在 Windows 11 24H2 及以上，主副屏分别设 100% 和 150% 或 200%，检查跨屏绘制与实际复制坐标，拖动和收起工具栏后再撤销，取消保存并返回选区。检查真实托盘双击、深浅色和高对比度子菜单，贴图在工作区边缘滚轮缩放、锁定、双击关闭及恢复。确认屏幕边线为单像素且不进入输出。
+- [Windows CI](https://github.com/KnowSky404/Pinora/actions/runs/49478516478) 验证提交 `d51dbe18bab9604c61e461e0c27faa2d22288b2d` 与上述应用提交仅工作流不同。Windows x64 执行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，核心 85 项、Windows 159 项通过。`PINORA_LANGUAGE=zh-CN` 复跑 InlineInteractionTests 和 PinWorkflowTests 共 10 项通过。`python -m unittest discover -s scripts -p 'test_*.py'` 通过 13 项。临时工作流跳过打包与安装冒烟，未发布。

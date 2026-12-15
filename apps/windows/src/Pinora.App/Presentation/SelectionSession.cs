@@ -13,7 +13,7 @@ namespace Pinora.App.Presentation;
 
 internal readonly record struct Selection(PixelRect Bounds, PixelPoint Endpoint, CaptureAction Action);
 
-internal sealed class SelectionSession : IDisposable
+internal sealed partial class SelectionSession : IDisposable
 {
     private OverlayWindow[] windows;
     private readonly PixelRect desktop;
@@ -160,7 +160,7 @@ internal sealed class SelectionSession : IDisposable
 
     internal bool Resize(PixelRect box)
     {
-        if (pointerOwner != null || completion.Task.IsCompleted ||
+        if (loading || pointerOwner != null || completion.Task.IsCompleted ||
             !SelectionTools.Fits(box, desktop, frames.Select(frame => frame.Bounds)))
             return false;
 
@@ -196,7 +196,7 @@ internal sealed class SelectionSession : IDisposable
             if (target.Window == 0)
                 return;
             var box = element ? await WindowSnap.Resolve(target, point) : target.Bounds;
-            if (revision == id && !disposed && !windows.Any(w => w.EditingSize))
+            if (revision == id && !disposed && !loading && !windows.Any(w => w.EditingSize))
                 Resize(box.Intersect(desktop));
         }
         catch (Exception) { /* Manual drag remains available when a provider disappears. */ }
@@ -293,7 +293,7 @@ internal sealed class SelectionSession : IDisposable
 
     private void Tool(Key key)
     {
-        if (completion.Task.IsCompleted)
+        if (completion.Task.IsCompleted || inlineEditor != null)
             return;
         if (pointerOwner == null && !loading)
         {
@@ -515,8 +515,12 @@ internal sealed class SelectionSession : IDisposable
             Note(Ui.ScrollNeedsALiveCapturePress);
             return;
         }
-        if (confirmedRegion)
-            completion.TrySetResult(new Selection(selection, endpoint, action));
+        if (!confirmedRegion || completion.Task.IsCompleted) return;
+        var choice = new Selection(selection, endpoint, action);
+        if (action == CaptureAction.Edit && CreateEditor != null)
+            BeginAnnotation(choice, CreateEditor);
+        else
+            completion.TrySetResult(choice);
     }
 
     public void Dispose()
@@ -525,6 +529,7 @@ internal sealed class SelectionSession : IDisposable
         disposed = true;
         pointerOwner = null;
         Cancel();
+        inlineEditor?.Close();
         // A pending UI Automation lookup may outlive cancellation. Detach session-owned
         // references without clearing arrays also owned by the caller or Ctrl+F6 memory.
         var overlays = windows;

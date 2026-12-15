@@ -13,7 +13,7 @@ namespace Pinora.App.Presentation;
 
 internal enum CaptureAction { Copy, Save, Pin, Edit, Ocr, Scan, Scroll, QuickSave, Upload }
 
-internal sealed class OverlayWindow : Window
+internal sealed partial class OverlayWindow : Window
 {
     private readonly SelectionSurface surface;
     private readonly Canvas actions = new() { Visibility = Visibility.Collapsed };
@@ -101,6 +101,7 @@ internal sealed class OverlayWindow : Window
         };
         MouseMove += (_, e) =>
         {
+            if (inlineEditor != null) return;
             ToolRequested?.Invoke(Key.None);
             if (e.LeftButton == MouseButtonState.Pressed && IsMouseCaptured)
                 PointerMoved?.Invoke();
@@ -116,12 +117,12 @@ internal sealed class OverlayWindow : Window
                 PointerReleased?.Invoke();
         };
         LostMouseCapture += (_, _) => PointerLost?.Invoke();
-        MouseRightButtonUp += (_, _) => Cancelled?.Invoke();
+        MouseRightButtonUp += (_, _) => { if (inlineEditor == null) Cancelled?.Invoke(); };
         PreviewKeyDown += HandleKey;
 
         done = preferences.EditOnDone ? CaptureAction.Edit : CaptureAction.Copy;
         copyButton = ActionButton(preferences.EditOnDone
-            ? (Ui.Chinese ? "完成并编辑 (Enter)" : "Done and edit (Enter)")
+            ? (Ui.Chinese ? "展开标注栏 (Enter)" : "Show annotation tools (Enter)")
             : (Ui.Chinese ? "完成并复制 (Enter)" : "Done and copy (Enter)"), done, true);
 
         buttons.Children.Add(preferences.EditOnDone
@@ -280,8 +281,10 @@ internal sealed class OverlayWindow : Window
         Rect visible = DisplayProjection.ToLocalDips(Display, region, VisualTreeHelper.GetDpi(this));
         double below = visible.Bottom + 8;
         double above = visible.Top - height - 8;
-        Canvas.SetLeft(toolbar, ToolbarLeft(visible, width, ActualWidth, AlignLeft));
-        Canvas.SetTop(toolbar, Math.Clamp(below + height <= ActualHeight ? below : above,
+        Canvas.SetLeft(toolbar, toolbarPosition is { } manual
+            ? Math.Clamp(manual.X, 0, Math.Max(0, ActualWidth - width))
+            : ToolbarLeft(visible, width, ActualWidth, AlignLeft));
+        Canvas.SetTop(toolbar, Math.Clamp(toolbarPosition?.Y ?? (below + height <= ActualHeight ? below : above),
             0, Math.Max(0, ActualHeight - height)));
     }
 
@@ -320,6 +323,11 @@ internal sealed class OverlayWindow : Window
 
     private void HandleKey(object sender, KeyEventArgs e)
     {
+        if (inlineEditor != null)
+        {
+            inlineEditor.InlineKey(e);
+            return;
+        }
         var modifiers = Keyboard.Modifiers;
         if (!AcceptShortcut(e.Key, modifiers)) return;
         if (EditingSize)

@@ -78,7 +78,7 @@ public static class Ui
     public static string CouldNotApplyEffectTryA => Chinese ? "无法应用效果，请缩小区域。" : "Could not apply effect. Try a smaller region.";
     public static string CheckOutputStyleUseRRGGBBRadius => Chinese ? "请检查导出样式。颜色使用 #RRGGBB，圆角 0–16384，边框和阴影 0–1024，不透明度 0–100。" : "Check output style. Use #RRGGBB, radius 0–16384, border and shadow 0–1024, opacity 0–100.";
     public static string OutputFailedCheckTheFileExtension => Chinese ? "输出失败，请检查扩展名、文件夹权限或剪贴板后重试。" : "Output failed. Check the file extension, folder permissions or clipboard and try again.";
-    public static string PinoraNativeNotifications => Chinese ? "Pinora 原生版通知" : "Pinora Native notifications";
+    public static string PinoraNotifications => Chinese ? "Pinora 通知" : "Pinora notifications";
     public static string CopyText => Chinese ? "复制文字" : "Copy text";
     public static string RecognizingLocallyDialog => Chinese ? "正在本地识别…" : "Recognizing locally…";
     public static string PinoraOfflineBarcodeScan => Chinese ? "Pinora · 离线扫码" : "Pinora · Offline barcode scan";
@@ -187,7 +187,7 @@ public static class Ui
     public static string DefaultShortcuts => Chinese ? "恢复默认快捷键" : "Reset shortcuts";
     public static string ShortcutHint => Chinese ? "保存后生效。启用贴图快捷键后，按下它会读取剪贴板。两个快捷键都可禁用，仍可使用托盘菜单。" : "Save to apply. The pin shortcut reads the clipboard when pressed. You can disable both shortcuts and use the tray menu.";
     public static string SmartWindowSelection => Chinese ? "悬停预览窗口，单击选中" : "Preview windows on hover and select with a click";
-    public static string SelectionWidth => Chinese ? "选区边框宽度（1–12 DIP）" : "Selection width (1–12 DIP)";
+    public static string SelectionWidth => Chinese ? "选区边框宽度（1–12 px）" : "Selection width (1–12 px)";
     public static string SelectionColor => Chinese ? "选区边框颜色" : "Selection color";
     public static string LoupeMode => Chinese ? "截图放大镜" : "Capture magnifier";
     public static string LoupeGrid => Chinese ? "取样范围" : "Sample area";
@@ -218,7 +218,7 @@ public static class Ui
     public static string PinHistoryLimit => Chinese ? "可恢复贴图数量（1–10）" : "Closed pin limit (1–10)";
     public static string HistoryHelp => Chinese ? "在托盘的贴图菜单开启保留。缩小数量并保存会立即移除较早的记录。" : "Enable retention in the tray’s Pins menu. Saving a smaller limit drops older pins immediately.";
     public static string PinThumb => Chinese ? "缩略图长边（32–1024 DIP）" : "Thumbnail long edge (32–1024 DIP)";
-    public static string FrameWidth => Chinese ? "边框宽度（0–12 DIP）" : "Border width (0–12 DIP)";
+    public static string FrameWidth => Chinese ? "边框宽度（0–12 px）" : "Border width (0–12 px)";
     public static string PinHint => Chinese ? "仅对新贴图生效，现有贴图保持原样。" : "Only new pins use these settings.";
     public static string RememberTools => Chinese ? "跨会话记住每个工具的样式" : "Remember each tool’s style across sessions";
     public static string ForgetTools => Chinese ? "清除已记忆的样式" : "Clear saved styles";
@@ -483,7 +483,7 @@ public static class Ui
 
     internal static string StartupState(string status) => !Chinese ? status : status switch
     {
-        "Requires the installed Native application." => "此功能需要安装版 Pinora Native。",
+        "Requires the installed version of Pinora." => "此功能需要安装版 Pinora。",
         "A different installation owns this entry." => "其他安装版本正在使用此启动项。",
         "Start at sign-in is off." => "开机自启已关闭。",
         "Registered but disabled by Windows. Check Startup apps." => "已注册，但 Windows 禁用了此启动项，请检查启动应用设置。",

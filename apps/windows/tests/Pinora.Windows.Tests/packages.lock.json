@@ -98,7 +98,7 @@
         "resolved": "0.16.11",
         "contentHash": "OZfAVu88hl87BffQ+rlWCj/vLvAhhCK4QnFaoveeF/MY8SjHNSYBQ3qyUEWlPKNgBQGh1syXhCDg10vUnCsqkg=="
       },
-      "Pinora": {
+      "com.knowsky404.pinora": {
         "type": "Project",
         "dependencies": {
           "Pinora.Platform.Windows": "[1.0.0, )"

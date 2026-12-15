@@ -166,7 +166,7 @@ internal sealed partial class PinWindows
 
 internal sealed partial class PinWindow
 {
-    private readonly Border selectionRing = new() { IsHitTestVisible = false, BorderThickness = new Thickness(3),
+    private readonly Border selectionRing = new() { IsHitTestVisible = false, BorderThickness = new Thickness(1),
         BorderBrush = Brushes.DeepSkyBlue, Visibility = Visibility.Collapsed };
     internal bool Selected
     {

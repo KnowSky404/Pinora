@@ -16,6 +16,7 @@ namespace Pinora.App.Presentation;
 internal sealed partial class PinWindow : Window
 {
     private readonly Image image = new() { Stretch = Stretch.Uniform, Cursor = Cursors.SizeAll };
+    private readonly System.Windows.Shapes.Rectangle frame = new();
     private readonly ScrollViewer viewport = new();
     private BitmapSource original;
     private readonly CancellationTokenSource lifetime = new();
@@ -89,12 +90,14 @@ internal sealed partial class PinWindow : Window
         var settings = manager.Preferences;
         thumbnailSize = settings.PinThumbnailSize;
         borderWidth = settings.PinBorderWidth;
-        var frame = new System.Windows.Shapes.Rectangle
-        {
-            Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString(settings.PinBorderColor)),
-            StrokeThickness = borderWidth,
-            IsHitTestVisible = false
-        };
+        frame.Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString(settings.PinBorderColor));
+        frame.IsHitTestVisible = false;
+        frame.SnapsToDevicePixels = true;
+        frame.HorizontalAlignment = selectionRing.HorizontalAlignment = HorizontalAlignment.Left;
+        frame.VerticalAlignment = selectionRing.VerticalAlignment = VerticalAlignment.Top;
+        image.SizeChanged += (_, _) => AlignFrame();
+        viewport.ScrollChanged += (_, _) => AlignFrame();
+        Loaded += (_, _) => AlignFrame();
         if (settings.PinBorderDashed) frame.StrokeDashArray = new DoubleCollection { 4, 2 };
         var body = new Grid
         {
@@ -108,11 +111,16 @@ internal sealed partial class PinWindow : Window
         SetZoom(manager.Preferences.PinActualSize ? 1 : 0);
         if (manager.Preferences.PinLocked)
             ToggleLock(false);
+        viewport.PreviewMouseDoubleClick += (_, e) =>
+        {
+            if (editing != null || Keyboard.Modifiers != ModifierKeys.None ||
+                e.ChangedButton != MouseButton.Left || e.OriginalSource != image) return;
+            e.Handled = true;
+            Close();
+        };
         image.MouseLeftButtonDown += (_, e) =>
         {
             if (Keyboard.Modifiers == ModifierKeys.Control) Selected = !Selected;
-            else if (e.ClickCount == 2)
-                SetZoom(zoom == 0 ? 1 : 0);
             else if (!PositionLocked && e.ButtonState == MouseButtonState.Pressed)
                 DragMove();
         };
@@ -122,7 +130,12 @@ internal sealed partial class PinWindow : Window
             Wheel(e.Delta, Keyboard.Modifiers, e.GetPosition(viewport));
             e.Handled = true;
         };
-        DpiChanged += (_, _) => Dispatcher.InvokeAsync(() => SetZoom(zoom));
+        DpiChanged += (_, _) => Dispatcher.InvokeAsync(() =>
+        {
+            if (lifetime.IsCancellationRequested) return;
+            SetZoom(zoom);
+            AlignFrame();
+        });
         hideFeedback.Tick += (_, _) =>
         {
             hideFeedback.Stop();
@@ -340,6 +353,7 @@ internal sealed partial class PinWindow : Window
             scale == 0 ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         image.Width = scale == 0 ? double.NaN : source.PixelWidth * scale / dpi.DpiScaleX;
         image.Height = scale == 0 ? double.NaN : source.PixelHeight * scale / dpi.DpiScaleY;
+        AlignFrame();
         UpdateTitle();
     }
 

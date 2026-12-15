@@ -2,7 +2,9 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Linq;
 using System.Windows.Shell;
 using System.Windows.Threading;
 using Pinora.Platform.Windows;
@@ -54,6 +56,38 @@ internal sealed partial class PinWindow
         UpdateTitle();
     }
 
+    private void AlignFrame()
+    {
+        var dpi = VisualTreeHelper.GetDpi(this);
+        frame.StrokeThickness = borderWidth / dpi.DpiScaleX;
+        selectionRing.BorderThickness = new Thickness(1 / dpi.DpiScaleX);
+        if (viewport.Content != image || image.ActualWidth <= 0 || image.ActualHeight <= 0) return;
+        var source = (BitmapSource)image.Source;
+        double scale = Math.Min(image.ActualWidth / source.PixelWidth, image.ActualHeight / source.PixelHeight);
+        double width = source.PixelWidth * scale, height = source.PixelHeight * scale;
+        var origin = image.TranslatePoint(new Point((image.ActualWidth - width) / 2,
+            (image.ActualHeight - height) / 2), viewport);
+        var visible = Rect.Intersect(new Rect(origin, new Size(width, height)),
+            new Rect(0, 0, viewport.ViewportWidth, viewport.ViewportHeight));
+        if (visible.IsEmpty) return;
+        frame.Width = selectionRing.Width = visible.Width;
+        frame.Height = selectionRing.Height = visible.Height;
+        frame.RenderTransform = selectionRing.RenderTransform = new TranslateTransform(visible.X, visible.Y);
+    }
+
+    private void ResizeAroundPointer(double scale, Point pointer)
+    {
+        if (PositionLocked || WindowState != WindowState.Normal || PinDesktop.Bounds(Handle) is not { } bounds) return;
+        var work = NativeDesktop.EnumerateMonitors().MaxBy(m => m.Bounds.Intersect(bounds).Area).WorkArea;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var source = (BitmapSource)image.Source;
+        int width = Math.Min(work.Width, Math.Max((int)Math.Ceiling(MinWidth * dpi.DpiScaleX), (int)Math.Round(source.PixelWidth * scale)));
+        int height = Math.Min(work.Height, Math.Max((int)Math.Ceiling(MinHeight * dpi.DpiScaleY), (int)Math.Round(source.PixelHeight * scale)));
+        int x = bounds.X + (int)Math.Round(pointer.X * dpi.DpiScaleX * (1 - (double)width / bounds.Width));
+        int y = bounds.Y + (int)Math.Round(pointer.Y * dpi.DpiScaleY * (1 - (double)height / bounds.Height));
+        NativeDesktop.PlaceWindow(Handle, DialogLayout.Fit(new(x, y, width, height), work));
+    }
+
     internal void Wheel(int delta, ModifierKeys modifiers, Point pointer)
     {
         if (delta == 0 || (modifiers & (ModifierKeys.Windows | ModifierKeys.Alt)) != 0)
@@ -79,6 +113,13 @@ internal sealed partial class PinWindow
         var relative = viewport.TranslatePoint(before, image);
         double w = image.ActualWidth, h = image.ActualHeight;
         double scale = Math.Clamp(CurrentScale() * (delta > 0 ? 1.2 : 1 / 1.2), .01, 16);
+        if (IsVisible && w > 0 && h > 0)
+        {
+            var screen = viewport.PointToScreen(pointer);
+            try { ResizeAroundPointer(scale, pointer); }
+            catch (System.ComponentModel.Win32Exception) { /* Keep zoom inside the current window. */ }
+            before = viewport.PointFromScreen(screen);
+        }
         SetZoom(scale);
         if (w > 0 && h > 0 && IsVisible)
         {

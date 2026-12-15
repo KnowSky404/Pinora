@@ -48,7 +48,7 @@ public partial class PreferencesWindow : Window
         StartTool.ItemsSource = InitialTools.Select(Ui.Choice).ToArray();
         ShowOptions.Content = Ui.Chinese ? "默认展开标注选项" : "Open tool options by default";
         PathAsText.Content = Ui.Chinese ? "剪贴板文件直接贴为路径文字" : "Pin clipboard files as path text";
-        EditDone.Content = Ui.Chinese ? "完成截图后进入编辑器，暂不复制" : "Open editor on Done without copying";
+        EditDone.Content = Ui.Chinese ? "完成截图后展开标注栏，暂不复制" : "Show annotation tools on Done without copying";
         SetPins(current);
         SetStyles(current);
         AlignmentChoice.ItemsSource = Ui.Chinese ? new[] { "右对齐", "左对齐" } : new[] { "Right", "Left" };

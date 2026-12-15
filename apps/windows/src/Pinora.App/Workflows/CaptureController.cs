@@ -208,8 +208,15 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 cancellation.ThrowIfCancellationRequested();
                 using var active = new SelectionSession(desktop.Frames, desktop.Images, history, memory, desktop.Targets,
                     preferences: Preferences, imagesToReplay: Recent.Entries);
+                active.CreateEditor = (choice, source) => new EditorWindow(source,
+                    (action, rendered, token) => active.WithoutOverlays(() =>
+                        Output(choice with { Action = action }, rendered, token)), Preferences);
                 session = active;
                 selected = await active.Interact(requestedAt);
+                if (active.EditedBounds is { } bounds)
+                    history.Remember(bounds);
+                if (!stopping && active.EditedStyles != null && Preferences.RememberStyles && StylesChanged != null)
+                    await StylesChanged(active.EditedStyles);
                 cancellation.ThrowIfCancellationRequested();
                 if (active.Refresh)
                 {

@@ -63,11 +63,12 @@ public sealed class AppearanceTests : IDisposable
     }
 
     [Fact]
-    public void NoPinFrameKeepsSettingsReadableByOlderVersions()
+    public void ExplicitBorderlessPinsSurviveTheOnePixelDefault()
     {
         var settings = new CapturePreferences { PinBorderWidth = 0 };
         settings.Save(FileName);
-        Assert.DoesNotContain("pinBorderWidth", File.ReadAllText(FileName));
+        Assert.Equal(1, new CapturePreferences().PinBorderWidth);
+        Assert.Contains("pinBorderWidth", File.ReadAllText(FileName));
         Assert.Equal(settings, CapturePreferences.Read(FileName));
         Assert.Throws<InvalidDataException>(() => (settings with { PinBorderWidth = -1 }).Save(FileName));
     }

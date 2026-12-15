@@ -27,7 +27,7 @@ public sealed class WindowsSecret
         {
             var entry = new Credential
             {
-                Type = 1, TargetName = target, Persist = 2, UserName = "Pinora Native",
+                Type = 1, TargetName = target, Persist = 2, UserName = "Pinora",
                 Blob = handle.AddrOfPinnedObject(), Size = (uint)bytes.Length
             };
             if (!CredWriteW(ref entry, 0)) throw new Win32Exception(Marshal.GetLastWin32Error());

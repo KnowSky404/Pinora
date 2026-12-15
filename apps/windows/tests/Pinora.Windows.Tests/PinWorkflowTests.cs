@@ -68,8 +68,10 @@ public sealed class PinWorkflowTests
             var output = new RenderTargetBitmap(640, 360, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
             output.Render(surface);
             byte[] pixel = new byte[4];
-            output.CopyPixels(new Int32Rect(140, 51, 1, 1), pixel, 4, 0);
+            output.CopyPixels(new Int32Rect(140, 50, 1, 1), pixel, 4, 0);
             Assert.True(pixel[2] > 180 && pixel[1] < 100);
+            output.CopyPixels(new Int32Rect(140, 51, 1, 1), pixel, 4, 0);
+            Assert.True(pixel[1] > 240);
             var toolbar = (Border)((Canvas)root.Children[2]).Children[0];
             var buttons = (WrapPanel)((StackPanel)((ScrollViewer)toolbar.Child).Content).Children[0];
             var done = (Button)buttons.Children[buttons.Children.Count - 1];

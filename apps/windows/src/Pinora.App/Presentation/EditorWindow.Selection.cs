@@ -92,7 +92,7 @@ public partial class EditorWindow
         Status.Text = mark.Tool == MarkTool.Magnify
             ? (Ui.Chinese ? "拖动放大框或用方向键移动，松开后重新取样。" : "Drag the lens or use arrow keys to resample at a new position.")
             : style == null ? Ui.FixedEffect : Ui.EditMark;
-        surface.InvalidateVisual();
+        surface.Refresh();
     }
 
     private void BeginSelection(Point point, Point windowPoint, int clicks)
@@ -138,7 +138,7 @@ public partial class EditorWindow
             surface.Draft = Layer.Resize(mark, handle, point);
         }
         else surface.Offset = Layer.Constrain(mark, delta / dragScale);
-        surface.InvalidateVisual();
+        surface.Refresh();
     }
 
     private void PreviewStyle()
@@ -165,7 +165,7 @@ public partial class EditorWindow
             ApplyEdit.IsEnabled = false;
             Status.Text = error.Message;
         }
-        surface.InvalidateVisual();
+        surface.Refresh();
     }
 
     private bool CommitSelection()
@@ -191,7 +191,7 @@ public partial class EditorWindow
         {
             Status.Text = error.Message;
             surface.Offset = default;
-            surface.InvalidateVisual();
+            surface.Refresh();
             return false;
         }
     }
@@ -239,7 +239,7 @@ public partial class EditorWindow
             Status.Text = "";
             surface.Focus();
         }
-        surface.InvalidateVisual();
+        surface.Refresh();
     }
 
     private void History(bool forward)
