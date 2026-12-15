@@ -298,3 +298,11 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 - 设置兼容性单独复核。将基线和本批 Pinora.Core 分别编译到临时目录，用独立控制台逐项断言 CapturePreferences.Save / Read，未访问真实用户目录。基线默认文件升级后贴图与选区宽度为 1/2，自定义 7/4 保持不变。新版显式无框保存为 0/1，新版和基线均可读回。旧版省略的 0 无法与缺失字段区分，升级后如需无框须重新选 0。更早仅允许正数的读取器可能拒绝显式 0。沿用 v1、原子替换和原有校验，无自动重写、目录迁移或安装器变更。
 - 设备待验。在 Windows 11 24H2 及以上，主副屏分别设 100% 和 150% 或 200%，检查跨屏绘制与实际复制坐标，拖动和收起工具栏后再撤销，取消保存并返回选区。检查真实托盘双击、深浅色和高对比度子菜单，贴图在工作区边缘滚轮缩放、锁定、双击关闭及恢复。确认屏幕边线为单像素且不进入输出。
 - [Windows CI](https://github.com/KnowSky404/Pinora/actions/runs/49478516478) 验证提交 `d51dbe18bab9604c61e461e0c27faa2d22288b2d` 与上述应用提交仅工作流不同。Windows x64 执行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，核心 85 项、Windows 159 项通过。`PINORA_LANGUAGE=zh-CN` 复跑 InlineInteractionTests 和 PinWorkflowTests 共 10 项通过。`python -m unittest discover -s scripts -p 'test_*.py'` 通过 13 项。临时工作流跳过打包与安装冒烟，未发布。
+
+## 设置入口、热键恢复与共用标注栏
+
+基线 `5f9b9c4382493fcb264c9456df928d473e3c0854`，应用与测试提交 `f5190470f4a11e5754cb66481b01d05ed6e94c1d`。本地执行 `dotnet build apps/windows/Pinora.sln -c Release --no-restore -p:EnableWindowsTargeting=true` 零警告零错误，核心测试 85 项、Python 分发测试 13 项通过。
+
+- [Windows 回归](https://github.com/KnowSky404/Pinora/actions/runs/49490711121) 在 `8487c886b312c7ee9eb8f4472a6052eb8c58411d` 执行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，核心 85 项、Windows 161 项通过。zh-CN 重跑 InlineInteractionTests、DesktopInteractionTests、PinWorkflowTests 共 19 项通过。实际发送 Ctrl+Shift+9 后截图遮罩在前台，Esc 后退出。相同按键在[上一版便携包](https://github.com/KnowSky404/Pinora/actions/runs/49489268381)也能成功，未复现用户环境中所有组合失效的情况。
+- [冲突恢复](https://github.com/KnowSky404/Pinora/actions/runs/49490773093) 在 `7bc71c0c259a9c4a7248623631d8e441b30b9378` 预占自定义 Ctrl+Alt+K，再启动应用并释放占用。无需重启即可截图。Ctrl+Alt+J 触发剪贴板文字贴图。两次测试提交与应用提交仅临时工作流和按键脚本不同。
+- [工具栏预览](https://github.com/KnowSky404/Pinora/actions/runs/49490713750) 用测试入口渲染合成白板上的中文浅色工具栏，核对命令、折叠、颜色与贴图应用按钮。设备待验包括不同中文输入法、混合 DPI 跨屏选区、贴图贴边展开和深色模式。未打包或发布。

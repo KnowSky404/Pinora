@@ -29,7 +29,7 @@ Pinora.Platform.Windows ──> Pinora.Core
 
 本机翻译与识别共用互斥会话。识别结果仅预填文字。每次点击发送时固定端口、目标语、模型和文本，禁用重复提交。ModelClient 的本机分支只允许 HTTP POST 到 `127.0.0.1` 的指定端口，禁用代理、重定向、Cookie 和跟踪头传播。不附凭据，响应体最多 1 MiB。仅接收唯一完整结果，译文限 256 KiB。请求计时覆盖连接和正文读取。取消或关闭后丢弃迟到结果。错误提示不含正文和服务返回的错误详情。
 
-截图快捷键由 Core 按旧版键名规范化。WPF 只在设置窗录制按钮上处理按键，无全局键盘钩子。Win32 RegisterHotKey 使用 MOD_NOREPEAT。修改时先在新消息窗注册、创建托盘并原子保存，失败时释放新窗与新托盘，成功后释放旧对象。Native v1 继续用 shortcutDigit 表示数字预设，其他组合写入 customShortcut 并将 shortcutDigit 置空。两项都为空表示禁用。回退到不认识扩展字段的 Native 版本时，自定义组合会显示为禁用，旧版重新保存会丢弃扩展字段。
+截图快捷键由 Core 按旧版键名规范化。WPF 只在设置窗录制按钮上处理按键，无全局键盘钩子。Win32 RegisterHotKey 使用 MOD_NOREPEAT。启动时注册失败的消息窗通过 DispatcherTimer 重试，注册成功或窗口释放时停止。托盘双击复用非模态设置窗口，录制期间不执行全局动作。修改时先在新消息窗注册、创建托盘并原子保存，失败时释放新窗与新托盘，成功后释放旧对象。Native v1 继续用 shortcutDigit 表示数字预设，其他组合写入 customShortcut 并将 shortcutDigit 置空。两项都为空表示禁用。回退到不认识扩展字段的 Native 版本时，自定义组合会显示为禁用，旧版重新保存会丢弃扩展字段。
 
 ## 窗口吸附和冻结画面
 
