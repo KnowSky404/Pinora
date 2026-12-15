@@ -199,9 +199,10 @@ internal sealed class AnnotationLayer(BitmapSource source)
         Commit(new Change(marks.Count, null, mark));
     }
 
-    // A hit visual belongs to this dispatcher. Undo and redo can reuse it while the
-    // immutable drawing is alive, without retaining discarded effect bitmaps.
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<DrawingGroup, DrawingVisual> hitVisuals = new();
+    // Only frozen drawings can cross threads. Their hit visuals belong to the creating
+    // dispatcher, even when an async edit resumes on a different thread.
+    [ThreadStatic]
+    private static System.Runtime.CompilerServices.ConditionalWeakTable<DrawingGroup, DrawingVisual>? hitVisuals;
 
     internal Mark? Hit(Point point, double tolerance = 0)
     {
@@ -211,7 +212,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
             var mark = marks[i];
             if (!mark.Bounds.IntersectsWith(probe)) continue;
             if (mark.Tool == MarkTool.Text && mark.Bounds.Contains(point)) return mark;
-            var visual = hitVisuals.GetValue(mark.Drawing, static drawing =>
+            var visual = (hitVisuals ??= new()).GetValue(mark.Drawing, static drawing =>
             {
                 var target = new DrawingVisual();
                 using var context = target.RenderOpen();
