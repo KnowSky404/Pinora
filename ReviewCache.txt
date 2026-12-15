@@ -1,0 +1,56 @@
+using System.IO;
+using System.Windows.Controls;
+using System.Windows;
+using Pinora.App.Presentation;
+using Pinora.App.Workflows;
+using Pinora.Platform.Windows;
+using Xunit;
+namespace Pinora.Windows.Tests;
+public class ReviewCache
+{
+    [Fact]
+    public Task CacheBoundary() => StaThread.Run(() =>
+    {
+        var scope = new Uri($"https://example.invalid/{Guid.NewGuid():N}");
+        var store = new WindowsSecret("review",scope);
+        var unrelated = new WindowsSecret("unrelated",scope);
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            unrelated.Store("unchanged");
+            var cache = new AutoHistory(store);
+            Assert.Null(cache.Open(default));
+            var recent = new RecentImages();
+            recent.Configure(true, 5);
+            recent.Remember(new Whiteboard(200, 120, true).Create());
+            var items = recent.Entries.ToArray();
+            var gallery = new RecentWindow(recent, null, cache);
+            gallery.Show();
+            Assert.True(gallery.ToggleAuto.IsEnabled);
+            Assert.False(gallery.MoveAuto.IsEnabled);
+            gallery.Close();
+            cache.EnableOrMove(root.FullName, items, 5, default);
+            var original = store.Read();
+            var path = Assert.Single(root.GetFiles()).FullName;
+            var bytes = File.ReadAllBytes(path);
+            Assert.False(bytes.AsSpan().StartsWith(new byte[]{137,80,78,71}));
+            var next = new RecentWindow(recent, null, cache);
+            next.Show();
+            Assert.False(next.Keep.IsEnabled);
+            Assert.True(next.MoveAuto.IsEnabled);
+            next.Close();
+            var blocked = Path.Combine(root.FullName,"blocked");
+            File.WriteAllText(blocked, "unchanged");
+            Assert.ThrowsAny<IOException>(()=>cache.EnableOrMove(blocked,items,5,default));
+            Assert.Equal("unchanged",File.ReadAllText(blocked));
+            Assert.Equal(original,store.Read());
+            Assert.Equal(bytes, File.ReadAllBytes(path));
+            var current = new AutoHistory(store);
+            Assert.Single(current.Open(default)!);
+            Assert.True(current.Disable());
+            Assert.False(File.Exists(path));
+            Assert.Equal("unchanged",unrelated.Read());
+        }
+        finally { store.Forget(); unrelated.Forget(); root.Delete(true); }
+    });
+}
