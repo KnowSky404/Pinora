@@ -1,0 +1,33 @@
+name: Stage Windows preview assets
+on:
+  push:
+    branches: [staging/windows-native-482535442]
+permissions: {}
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 941902999e38e4f048c220b3893c51fb8140ec9b
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha=941902999e38e4f048c220b3893c51fb8140ec9b
+          gh api repos/KnowSky404/Pinora/releases/482535442 | jq -e --arg sha "$sha" '.draft and .prerelease and .target_commitish == $sha and .tag_name == "windows-v0.8.0-native.7"'
+          gh api repos/KnowSky404/Pinora/actions/artifacts/16831604582/zip > candidate.zip
+          echo 'd87cd0048e15f1876699e0ef8bbe79c073707861f22d2db2b900312f718f2439  candidate.zip' | sha256sum -c -
+          unzip -q candidate.zip -d packages
+          python3 scripts/distribution.py verify packages --commit "$sha"
+          gh api repos/KnowSky404/Pinora/actions/artifacts/16830799775/zip > lite.zip
+          echo '8bbfdcc6f304c2ef20cf49985e0039892b5db753f04b2d897b47fc536e7b670d  lite.zip' | sha256sum -c -
+          unzip -q lite.zip -d lite
+          cmp packages/SHA256SUMS lite/SHA256SUMS
+          cmp packages/*-setup-lite.exe lite/*-setup-lite.exe
+          (cd packages && sha256sum -c SHA256SUMS && sha256sum *)
+          gh release upload windows-v0.8.0-native.7 packages/*
