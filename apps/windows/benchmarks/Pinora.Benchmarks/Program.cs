@@ -36,3 +36,23 @@ static void Run(string label, CapturedFrame[] frames, PixelRect selection)
     Console.WriteLine(FormattableString.Invariant(
         $"{label}: {times.Length} samples, median {median:0.00} ms, p95 {times[(int)Math.Ceiling(times.Length * .95) - 1]:0.00} ms, {allocated / times.Length:N0} B/op"));
 }
+
+static void ScrollIdle()
+{
+    var first = Create(new(0,0,1920,1080));
+    var next = new CapturedFrame(first.Bounds, first.Pixels.ToArray());
+    var stitcher = new ScrollStitcher(first, default);
+    var times = new double[80];
+    for (int i = 0; i < 10; i++) stitcher.Append(next, default);
+    long start = GC.GetAllocatedBytesForCurrentThread();
+    for (int i = 0; i < times.Length; i++)
+    {
+        long t = Stopwatch.GetTimestamp();
+        if (stitcher.Append(next, default) != ScrollStep.Unchanged) throw new InvalidOperationException();
+        times[i] = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+    }
+    long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+    Array.Sort(times);
+    Console.WriteLine($"1080p idle scroll median {times[40]:F3} ms, {allocated / times.Length} B/frame");
+}
+ScrollIdle();

@@ -17,6 +17,7 @@ public sealed class ScrollStitcher
     // Keep exact anchor frames even for tolerant joins, bounded by one full output pixel budget.
     private readonly LinkedList<(CapturedFrame Frame, ulong[] Rows)> checkpoints = new();
     private readonly int undoLimit;
+    private readonly int[] prefix;
     public int UndoCount => checkpoints.Count;
     public bool CanUndo => UndoCount > 0;
     public int Direction => direction;
@@ -89,6 +90,7 @@ public sealed class ScrollStitcher
         previous = first;
         Height = first.Bounds.Height;
         rows = HashRows(first, token);
+        prefix = new int[rows.Length];
         strips.AddLast(Body(first));
     }
 
@@ -100,11 +102,13 @@ public sealed class ScrollStitcher
         if (Count >= MaxFrames)
             return ScrollStep.Limit;
 
-        var current = HashRows(next, token);
         var before = Body(previous);
         var after = Body(next);
-        if (rows.AsSpan().SequenceEqual(current))
-            return EqualRgb(before.Span, after.Span, token) ? ScrollStep.Unchanged : ScrollStep.Unmatched;
+        // Most samples while paused or waiting for a wheel event have identical bytes.
+        // Compare bounded blocks first so unchanged frames need neither hashing nor a new row array.
+        if (EqualRgb(before.Span, after.Span, token)) return ScrollStep.Unchanged;
+        var current = HashRows(next, token);
+        if (rows.AsSpan().SequenceEqual(current)) return ScrollStep.Unmatched;
 
         int down = Overlap(rows, current), up = Overlap(current, rows);
         if (down < 0 || up < 0 || (down > 0 && up > 0))
@@ -185,21 +189,24 @@ public sealed class ScrollStitcher
 
     private static bool EqualRgb(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, CancellationToken token)
     {
-        var left = MemoryMarshal.Cast<byte, uint>(a);
-        var right = MemoryMarshal.Cast<byte, uint>(b);
-        for (int i = 0; i < left.Length; i++)
+        const int block = 64 * 1024;
+        for (int offset = 0; offset < a.Length; offset += block)
         {
-            if ((i & 16383) == 0)
-                token.ThrowIfCancellationRequested();
-            if (((left[i] ^ right[i]) & 0xffffff) != 0)
-                return false;
+            token.ThrowIfCancellationRequested();
+            int length = Math.Min(block, a.Length - offset);
+            var left = MemoryMarshal.Cast<byte, uint>(a.Slice(offset, length));
+            var right = MemoryMarshal.Cast<byte, uint>(b.Slice(offset, length));
+            if (left.SequenceEqual(right)) continue;
+            // The reserved BGRX byte does not contribute to visible pixels.
+            for (int i = 0; i < left.Length; i++)
+                if (((left[i] ^ right[i]) & 0xffffff) != 0) return false;
         }
         return true;
     }
 
     // KMP prefix links enumerate all valid suffix lengths, including periodic content.
     // Return -1 for ambiguity, 0 for no sufficiently detailed match.
-    private static int Overlap(ulong[] left, ulong[] right)
+    private int Overlap(ulong[] left, ulong[] right)
     {
         int minimum = Math.Max(16, (right.Length + 3) / 4);
         var distinct = new HashSet<ulong>();
@@ -209,7 +216,7 @@ public sealed class ScrollStitcher
         if (distinct.Count < 4)
             return 0;
         minimum = Math.Max(minimum, end);
-        var prefix = new int[right.Length];
+        prefix[0] = 0;
         int Advance(int matched, ulong value)
         {
             while (matched > 0 && (matched == right.Length || right[matched] != value))

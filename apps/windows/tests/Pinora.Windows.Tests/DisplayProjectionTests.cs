@@ -25,6 +25,25 @@ public sealed class DisplayProjectionTests
         Assert.Equal(12, first.Width * scale + second.Width);
     }
 
+    [Theory]
+    [InlineData(1.25, 1.5)]
+    [InlineData(1.75, 2.0)]
+    [InlineData(2.0, 1.0)]
+    public void ThinMonitorSliverDoesNotMoveTheHorizontalOutline(double leftScale, double rightScale)
+    {
+        PixelRect left = new(-1920, -120, 1920, 1080), right = new(0, 0, 2560, 1440);
+        PixelRect drag = new(-1, 17, 301, 85);
+        var edge = DisplayProjection.Outline(left, drag, new(leftScale, leftScale), 2);
+        Assert.Equal(137 / leftScale + 1, edge.Top, 6);
+        Assert.True(edge.Right > left.Width / leftScale);
+        var second = DisplayProjection.Outline(right, drag, new(rightScale, rightScale), 2);
+        Assert.Equal(17 / rightScale + 1, second.Top, 6);
+        Assert.Equal(300, (second.Right + 1) * rightScale, 6);
+        var a = DisplayProjection.ToLocalDips(left, drag, new(leftScale,leftScale));
+        var b = DisplayProjection.ToLocalDips(right, drag, new(rightScale,rightScale));
+        Assert.Equal(drag.Width, a.Width * leftScale + b.Width * rightScale, 6);
+    }
+
     [Fact]
     public void SharedEdgePixelAppearsOnOnlyOneDisplay()
     {

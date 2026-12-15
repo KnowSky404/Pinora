@@ -34,6 +34,22 @@ public class ScrollTests
     }
 
     [Fact]
+    public void IdleChecksAllBlocksAndDoesNotConsumeAnUndoSlot()
+    {
+        var frame = View(0, 4100);
+        var join = new ScrollStitcher(frame, default);
+        Assert.Equal(ScrollStep.Unchanged, join.Append(View(0, 4100, reserved: 77), default));
+        var changed = frame.Pixels.ToArray();
+        changed[^2] ^= 1;
+        Assert.Equal(ScrollStep.Unmatched, join.Append(new(frame.Bounds, changed), default));
+        Assert.Equal(0, join.UndoCount);
+        Assert.Equal(ScrollStep.Added, join.Append(View(4,4100), default));
+        Assert.True(join.Undo());
+        Assert.Equal(ScrollStep.Added, join.Append(View(10,4100), default));
+        Assert.Equal(View(0,4110).Pixels.ToArray(), join.Compose(default).Pixels.ToArray());
+    }
+
+    [Fact]
     public void PreviewSamplesAcrossStripsWithoutChangingOutput()
     {
         var stitcher = new ScrollStitcher(View(0, 240), default);
