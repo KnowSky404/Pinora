@@ -115,13 +115,7 @@ internal sealed partial class OverlayWindow
         buttons.Visibility = Visibility.Collapsed;
         ToolbarItems.Children.Add(editor.InlineTools());
         // A full-screen selection leaves no free space outside the image.
-        var grip = new TextBlock
-        {
-            Text = "\uE759", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-            FontSize = 16, Padding = new Thickness(6, 8, 6, 8), Cursor = Cursors.SizeAll,
-            Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center
-        };
-        CommandIcon.Describe(grip, Ui.Chinese ? "拖动标注栏" : "Drag annotation toolbar");
+        var grip = editor.AddToolbarGrip();
         Point start = default;
         grip.MouseLeftButtonDown += (_, e) =>
         {
@@ -135,7 +129,6 @@ internal sealed partial class OverlayWindow
             PositionToolbar(toolbar.RenderSize);
         };
         grip.MouseLeftButtonUp += (_, _) => grip.ReleaseMouseCapture();
-        editor.Commands.Children.Insert(0, grip);
         toolbar.MaxWidth = Math.Min(ActualWidth, 810);
         toolbar.Measure(RenderSize);
         PositionToolbar(toolbar.DesiredSize);
@@ -200,8 +193,26 @@ public partial class EditorWindow
         return view;
     }
 
-    internal FrameworkElement InlineTools()
+    private bool applyToPin;
+    private readonly Button toolsToggle = new();
+
+    internal TextBlock AddToolbarGrip()
     {
+        var grip = new TextBlock
+        {
+            Text = "\uE759", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+            FontSize = 16, Padding = new Thickness(6, 8, 6, 8), Cursor = Cursors.SizeAll,
+            Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center
+        };
+        CommandIcon.Describe(grip, Ui.Chinese ? "拖动标注栏" : "Drag annotation toolbar");
+        Commands.Children.Insert(0, grip);
+        return grip;
+    }
+
+    internal FrameworkElement InlineTools(bool pin = false)
+    {
+        inline = true;
+        applyToPin = pin;
         Content = null;
         Viewport.Visibility = Zoom.Visibility = Visibility.Collapsed;
         Workspace.LastChildFill = false;
@@ -215,6 +226,22 @@ public partial class EditorWindow
         commands.Margin = commands.Padding = new Thickness(0);
         commands.BorderThickness = new Thickness(0);
         HeaderScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        ToolStripFrame.Margin = new Thickness(0, 4, 0, 0);
+        ToolStripFrame.Padding = new Thickness(3);
+        ToolStripFrame.CornerRadius = new CornerRadius(9);
+        ToolStripFrame.BorderThickness = new Thickness(0);
+        ToolStripFrame.SetResourceReference(Border.BackgroundProperty, "CanvasBrush");
+        // Keep utility commands together when the drawing row wraps on smaller screens.
+        var utilities = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var button in new[] { Undo, Redo, OptionsButton, ExportButton })
+        {
+            DrawingRow.Children.Remove(button);
+            utilities.Children.Add(button);
+        }
+        DrawingRow.Children.Add(utilities);
+        CommandIcon.Describe(OptionsButton, Ui.Chinese ? "画笔样式" : "Drawing options");
+        Options.IsVisibleChanged += (_, _) => UpdatePanelState(OptionsButton, Options);
+        ExportOptions.IsVisibleChanged += (_, _) => UpdatePanelState(ExportButton, ExportOptions);
         Status.Margin = new Thickness(6, 0, 6, 4);
         Status.Text = "";
         Status.Style = new Style(typeof(TextBlock))
@@ -226,15 +253,30 @@ public partial class EditorWindow
         foreach (var tool in Enum.GetValues<MarkTool>())
         {
             var button = (RadioButton)Tools.Children[index++];
+            button.Margin = new Thickness(tool is MarkTool.Pencil or MarkTool.Text or MarkTool.Redact or MarkTool.Select ? 6 : 1, 1, 1, 1);
             if (ToolHint(tool) is { Length: > 0 } hint) button.ToolTip = $"{button.ToolTip}\n{hint}";
         }
-        var toggle = new Button();
-        CommandIcon.Apply(toggle, "\uE70F", Ui.Chinese ? "展开或收起标注工具 (E)" : "Toggle annotation tools (E)");
-        toggle.Click += (_, _) => ToggleInlineTools();
-        Commands.Children.Insert(1, toggle);
-        CommandIcon.Apply(CancelCommand, "\uE72B", Ui.Chinese ? "返回选区，放弃标注 (Esc)" : "Discard annotations and return (Esc)");
-        CommandIcon.Apply(CopyCommand, "\uE73E", Ui.Chinese ? "完成并复制 (Enter)" : "Done and copy (Enter)");
-        CommandIcon.MakePrimary(CopyCommand);
+        toolsToggle.Click += (_, _) => ToggleInlineTools();
+        Commands.Children.Insert(1, toolsToggle);
+        UpdateToolsToggle();
+        if (pin)
+        {
+            ExportButton.Visibility = Visibility.Collapsed;
+            CommandIcon.Apply(PinCommand, "\uE73E", Ui.Chinese ? "应用到当前贴图 (Enter / Ctrl+T)" : "Apply to pin (Enter / Ctrl+T)");
+            CopyCommand.ClearValue(StyleProperty);
+            CopyCommand.BorderThickness = new Thickness(0);
+            CopyCommand.Margin = new Thickness(1);
+            CommandIcon.StartGroup(QuickSaveCommand);
+            CommandIcon.MakePrimary(PinCommand);
+            Commands.Children.Remove(PinCommand);
+            Commands.Children.Add(PinCommand);
+        }
+        else
+        {
+            CommandIcon.Apply(CancelCommand, "\uE72B", Ui.Chinese ? "返回选区，放弃标注 (Esc)" : "Discard annotations and return (Esc)");
+            CommandIcon.Apply(CopyCommand, "\uE73E", Ui.Chinese ? "完成并复制 (Enter)" : "Done and copy (Enter)");
+            CommandIcon.MakePrimary(CopyCommand);
+        }
         IsEnabledChanged += (_, _) =>
         {
             Workspace.IsEnabled = IsEnabled;
@@ -243,16 +285,34 @@ public partial class EditorWindow
         return Workspace;
     }
 
+    private static void UpdatePanelState(Button button, FrameworkElement panel)
+    {
+        if (panel.Visibility == Visibility.Visible)
+            button.SetResourceReference(BackgroundProperty, "Selected");
+        else
+            button.ClearValue(BackgroundProperty);
+    }
+
+    private void UpdateToolsToggle()
+    {
+        bool expanded = HeaderScroll.Visibility == Visibility.Visible;
+        CommandIcon.Apply(toolsToggle, expanded ? "\uE70E" : "\uE70D", expanded
+            ? (Ui.Chinese ? "收起标注工具 (E)" : "Collapse tools (E)")
+            : (Ui.Chinese ? "展开标注工具 (E)" : "Expand tools (E)"));
+        UpdatePanelState(toolsToggle, HeaderScroll);
+    }
+
     private void ToggleInlineTools()
     {
         HeaderScroll.Visibility = HeaderScroll.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        UpdateToolsToggle();
         FocusDrawing();
     }
 
     internal void InlineKey(KeyEventArgs e)
     {
         if (!IsEnabled) { e.Handled = true; return; }
-        if (e.Key == Key.E && Keyboard.Modifiers == ModifierKeys.None && Keyboard.FocusedElement is not TextBox &&
+        if (ShortcutKeys.EventKey(e) == Key.E && Keyboard.Modifiers == ModifierKeys.None && Keyboard.FocusedElement is not TextBox &&
             pendingEffect == null && !surface.IsMouseCaptured)
         {
             e.Handled = true;
@@ -263,6 +323,6 @@ public partial class EditorWindow
         if (e.Handled || e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None ||
             Keyboard.FocusedElement is TextBox or Button or ComboBox || surface.IsMouseCaptured) return;
         e.Handled = true;
-        if (!e.IsRepeat) Finish(CaptureAction.Copy);
+        if (!e.IsRepeat) Finish(applyToPin ? CaptureAction.Pin : CaptureAction.Copy);
     }
 }

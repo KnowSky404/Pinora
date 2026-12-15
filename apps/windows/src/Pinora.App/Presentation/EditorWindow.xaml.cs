@@ -148,7 +148,10 @@ public partial class EditorWindow : Window
     private void TogglePanel(FrameworkElement panel)
     {
         panel.Visibility = panel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-        if (panel.Visibility == Visibility.Visible) panel.BringIntoView();
+        if (panel.Visibility != Visibility.Visible) return;
+        if (inline)
+            (panel == Options ? ExportOptions : Options).Visibility = Visibility.Collapsed;
+        panel.BringIntoView();
     }
 
     private void SelectTool(MarkTool tool)

@@ -91,40 +91,55 @@ internal sealed partial class PinWindow
 
 public partial class EditorWindow
 {
-    internal void PinKey(object sender, KeyEventArgs e) => OnKey(sender, e);
+    internal void PinKey(object sender, KeyEventArgs e) => InlineKey(e);
 
-    // Keep the canvas in the pin. Only the editing controls live in the owned tool window.
     internal void AttachToPin(ScrollViewer host)
     {
         Title = Ui.Chinese ? "贴图标注" : "Annotate pin";
         ShowInTaskbar = false;
-        WindowStyle = WindowStyle.ToolWindow;
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        MinHeight = 150;
-        Height = 225;
-        Width = 760;
+        SizeToContent = SizeToContent.WidthAndHeight;
+        MinHeight = MinWidth = 0;
+        Width = Height = double.NaN;
+        MaxWidth = 830;
         Left = Owner.Left;
         Top = Owner.Top + Owner.ActualHeight;
-        Loaded += (_, _) =>
+        PreviewKeyDown -= OnKey;
+        PreviewKeyDown += (_, e) => InlineKey(e);
+        var frame = OverlayWindow.ToolbarFrame(InlineTools(pin: true));
+        frame.Margin = new Thickness(9);
+        Content = frame;
+        bool moved = false;
+        AddToolbarGrip().MouseLeftButtonDown += (_, e) =>
         {
+            moved = true;
+            e.Handled = true;
+            DragMove();
+        };
+        void Position()
+        {
+            if (!IsLoaded || !IsVisible) return;
             var handle = new WindowInteropHelper(this).Handle;
             if (PinDesktop.Bounds(new WindowInteropHelper(Owner).Handle) is not { } pin ||
                 PinDesktop.Bounds(handle) is not { } tools) return;
             var work = NativeDesktop.EnumerateMonitors().MaxBy(m => m.Bounds.Intersect(pin).Area).WorkArea;
-            int y = pin.Bottom + tools.Height + 6 <= work.Bottom ? pin.Bottom + 6 : pin.Y - tools.Height - 6;
-            NativeDesktop.PlaceWindow(handle, DialogLayout.Fit(tools with { X = pin.X, Y = y }, work));
-        };
-        ExportButton.Visibility = Zoom.Visibility = Visibility.Collapsed;
-        CommandIcon.Apply(PinCommand, "\uE73E", Ui.Chinese ? "应用到当前贴图 (Ctrl+T)" : "Apply to pin (Ctrl+T)");
-        CopyCommand.ClearValue(StyleProperty);
-        CopyCommand.BorderThickness = new Thickness(0);
-        CopyCommand.Margin = new Thickness(1);
-        CommandIcon.StartGroup(QuickSaveCommand);
-        CommandIcon.MakePrimary(PinCommand);
-        Commands.Children.Remove(PinCommand);
-        Commands.Children.Add(PinCommand);
+            var dpi = VisualTreeHelper.GetDpi(this);
+            MaxWidth = Math.Min(830, work.Width / dpi.DpiScaleX);
+            MaxHeight = work.Height / dpi.DpiScaleY;
+            if (!moved)
+            {
+                int y = pin.Bottom + tools.Height <= work.Bottom ? pin.Bottom : pin.Y - tools.Height;
+                tools = tools with { X = pin.X + (pin.Width - tools.Width) / 2, Y = y };
+            }
+            NativeDesktop.PlaceWindow(handle, DialogLayout.Fit(tools, work));
+        }
+        Loaded += (_, _) => Position();
+        SizeChanged += (_, _) => Dispatcher.InvokeAsync(Position);
         Stage.Child = null;
-        Viewport.Visibility = Visibility.Collapsed;
         surface.SetBinding(IsEnabledProperty, new System.Windows.Data.Binding(nameof(IsEnabled)) { Source = Workspace });
         var box = new Viewbox { Stretch = Stretch.Uniform, Child = surface };
         var previous = host.Content as Image;

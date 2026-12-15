@@ -65,7 +65,7 @@
             <StackPanel DockPanel.Dock="Bottom">
                 <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,8" Foreground="{DynamicResource Warning}"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button IsCancel="True" Content="{x:Static ui:Ui.Cancel}" MinWidth="84"/>
+                    <Button IsCancel="True" Click="CancelSettings" Content="{x:Static ui:Ui.Cancel}" MinWidth="84"/>
                     <Button Style="{DynamicResource Primary}" Content="{x:Static ui:Ui.Save}" MinWidth="84" x:Name="SaveButton" IsDefault="True" Click="SaveClick"/>
                 </StackPanel>
             </StackPanel>

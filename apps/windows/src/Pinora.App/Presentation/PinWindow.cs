@@ -264,65 +264,66 @@ internal sealed partial class PinWindow : Window
 
     private void HandleKey(object sender, KeyEventArgs e)
     {
+        var key = ShortcutKeys.EventKey(e);
         if (editing != null) { editing.PinKey(sender, e); return; }
         var modifiers = Keyboard.Modifiers;
         if (modifiers != ModifierKeys.None &&
-            !(modifiers == ModifierKeys.Control && e.Key is Key.C or Key.S) &&
-            !(modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.S) &&
-            !(modifiers == ModifierKeys.Shift && e.Key is Key.R or Key.OemPlus)) return;
-        if (e.IsRepeat && e.Key is Key.S or Key.C or Key.M or Key.E or Key.Escape or Key.F3) return;
-        if (e.Key == Key.S && Keyboard.Modifiers is ModifierKeys.Control or (ModifierKeys.Control | ModifierKeys.Shift))
+            !(modifiers == ModifierKeys.Control && key is Key.C or Key.S) &&
+            !(modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.S) &&
+            !(modifiers == ModifierKeys.Shift && key is Key.R or Key.OemPlus)) return;
+        if (e.IsRepeat && key is Key.S or Key.C or Key.M or Key.E or Key.Escape or Key.F3) return;
+        if (key == Key.S && Keyboard.Modifiers is ModifierKeys.Control or (ModifierKeys.Control | ModifierKeys.Shift))
             Send(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? CaptureAction.QuickSave : CaptureAction.Save);
-        else if (e.Key == Key.E && Keyboard.Modifiers == ModifierKeys.None)
+        else if (key == Key.E && Keyboard.Modifiers == ModifierKeys.None)
             EditPin();
-        else if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.None)
+        else if (key == Key.L && Keyboard.Modifiers == ModifierKeys.None)
         {
             if (!e.IsRepeat)
                 ToggleLock();
         }
-        else if (e.Key == Key.M)
+        else if (key == Key.M)
             ToggleLoupe();
-        else if (e.Key == Key.F2 && probing)
+        else if (key == Key.F2 && probing)
             probe.Copy();
-        else if (e.Key == Key.F3 && probing)
+        else if (key == Key.F3 && probing)
         {
             format = (SampleFormat)(((int)format + 1) % Enum.GetValues<SampleFormat>().Length);
             Probe();
         }
-        else if (e.Key == Key.Escape && probing)
+        else if (key == Key.Escape && probing)
             ToggleLoupe();
-        else if (e.Key == Key.Escape)
+        else if (key == Key.Escape)
             Close();
-        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.C)
+        else if (Keyboard.Modifiers == ModifierKeys.Control && key == Key.C)
             Copy(false);
         else if (playback != null && !busy && Keyboard.Modifiers == ModifierKeys.None &&
-                 e.Key is Key.D1 or Key.D2 or Key.NumPad1 or Key.NumPad2)
-            playback.Step(e.Key is Key.D1 or Key.NumPad1 ? -1 : 1);
+                 key is Key.D1 or Key.D2 or Key.NumPad1 or Key.NumPad2)
+            playback.Step(key is Key.D1 or Key.NumPad1 ? -1 : 1);
         else if (playback != null && !busy &&
-                 (Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Add or Key.Subtract or Key.OemMinus ||
-                  Keyboard.Modifiers == ModifierKeys.Shift && e.Key == Key.OemPlus))
+                 (Keyboard.Modifiers == ModifierKeys.None && key is Key.Add or Key.Subtract or Key.OemMinus ||
+                  Keyboard.Modifiers == ModifierKeys.Shift && key == Key.OemPlus))
         {
-            playback.ChangeRate(e.Key is Key.OemMinus or Key.Subtract ? -1 : 1);
+            playback.ChangeRate(key is Key.OemMinus or Key.Subtract ? -1 : 1);
             UpdateTitle();
         }
-        else if (e.Key == Key.Space && playback != null)
+        else if (key == Key.Space && playback != null)
         {
             if (!e.IsRepeat)
                 playback.Toggle();
         }
-        else if (e.Key == Key.R)
+        else if (key == Key.R)
             Change(Keyboard.Modifiers == ModifierKeys.Shift ? PinChange.Counterclockwise : PinChange.Clockwise);
-        else if (e.Key == Key.H)
+        else if (key == Key.H)
             Change(PinChange.Horizontal);
-        else if (e.Key == Key.V)
+        else if (key == Key.V)
             Change(PinChange.Vertical);
-        else if (e.Key == Key.D5)
+        else if (key == Key.D5)
             Change(PinChange.Grayscale);
-        else if (e.Key == Key.D6)
+        else if (key == Key.D6)
             Change(PinChange.Invert);
-        else if (e.Key == Key.D1)
+        else if (key == Key.D1)
             SetZoom(1);
-        else if (e.Key == Key.D0)
+        else if (key == Key.D0)
             SetZoom(0);
         else
             return;

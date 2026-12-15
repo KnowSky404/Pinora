@@ -11,7 +11,10 @@ using Pinora.Platform.Windows;
 
 namespace Pinora.App.Presentation;
 
-internal readonly record struct Selection(PixelRect Bounds, PixelPoint Endpoint, CaptureAction Action);
+internal readonly record struct Selection(PixelRect Bounds, PixelPoint Endpoint, CaptureAction Action)
+{
+    internal bool FromDesktop { get; init; }
+}
 
 internal sealed partial class SelectionSession : IDisposable
 {
@@ -516,7 +519,7 @@ internal sealed partial class SelectionSession : IDisposable
             return;
         }
         if (!confirmedRegion || completion.Task.IsCompleted) return;
-        var choice = new Selection(selection, endpoint, action);
+        var choice = new Selection(selection, endpoint, action) { FromDesktop = true };
         if (action == CaptureAction.Edit && CreateEditor != null)
             BeginAnnotation(choice, CreateEditor);
         else

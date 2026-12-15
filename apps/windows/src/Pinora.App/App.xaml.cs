@@ -24,7 +24,6 @@ public partial class PinoraApplication : Application
     private Mutex? instance;
     private Appearance? appearance;
     private TrayIcon? tray;
-    private HomeWindow? home;
     private HotkeyWindow? messages, pinKey;
     private PinWindows? pins;
     private CaptureController? capture;
@@ -65,7 +64,7 @@ public partial class PinoraApplication : Application
             pins.Output = capture.PinOutput;
             pins.Dropped = path =>
             {
-                if (settings == null && capture?.IsBusy == false)
+                if (!SettingsActive && capture?.IsBusy == false)
                     importer.Start(false, path);
             };
             bool invalid = false;
@@ -84,6 +83,9 @@ public partial class PinoraApplication : Application
             messages = new HotkeyWindow(StartCapture, capture.LayoutChanged, preferences.Shortcut);
             pinKey = new HotkeyWindow(PinClipboard, capture.LayoutChanged, preferences.PinShortcut);
             tray = CreateTray(messages, preferences);
+            messages.Restored += () => tray?.CaptureShortcutRestored(messages.Shortcut!.ToString());
+            pinKey.Restored += () => tray?.ShowMessage(
+                Ui.Chinese ? "贴图快捷键已恢复" : "Pin shortcut restored", Forms.ToolTipIcon.Info);
             appearance = new Appearance(this, dark => tray?.SetTheme(dark));
             appearance.Apply(preferences.Theme);
             pins.Preferences = preferences;
@@ -126,55 +128,40 @@ public partial class PinoraApplication : Application
             () => ManagePins(p => p.Gather(Pinora.Platform.Windows.NativeDesktop.CursorPosition())),
             () =>
             {
-                if (settings == null && importer?.IsBusy != true)
+                if (!SettingsActive && importer?.IsBusy != true)
                     capture?.StartWhiteboard();
             },
             clipboard =>
             {
-                if (settings == null && capture?.IsBusy == false)
+                if (!SettingsActive && capture?.IsBusy == false)
                     importer?.Start(clipboard);
             },
             () =>
             {
-                if (settings == null && importer?.IsBusy != true)
+                if (!SettingsActive && importer?.IsBusy != true)
                     capture?.ShowRecent();
             },
             () =>
             {
-                if (settings == null && importer?.IsBusy != true)
+                if (!SettingsActive && importer?.IsBusy != true)
                     capture?.Translate();
             },
             () => ManagePins(p => p.RecoverClicks()), () => pins?.Remember == true,
             () => ManagePins(p => p.Remember = !p.Remember), () => ManagePins(p => p.Reopen()),
             () =>
             {
-                if (settings == null && importer?.IsBusy != true)
+                if (!SettingsActive && importer?.IsBusy != true)
                 {
-                    home?.Close();
                     capture?.StartGraphicsCapture();
                 }
             }, () => pins?.Entries() ?? [], id => ManagePins(p => p.Recover(id)),
-            () => ManagePins(p => p.ManageGroups()), OpenHome);
+            () => ManagePins(p => p.ManageGroups()));
 
-    private void OpenHome()
-    {
-        if (settings != null) { settings.Activate(); return; }
-        if (capture!.IsBusy || importer!.IsBusy) return;
-        if (home == null)
-        {
-            home = new HomeWindow(messages?.RegistrationError == 0 ? preferences.Shortcut?.ToString() : null,
-                StartCapture, capture.ShowRecent, capture.StartWhiteboard, PinClipboard,
-                () => importer.Start(false), OpenSettings);
-            home.Closed += (_, _) => home = null;
-            home.Show();
-        }
-        if (home.WindowState == WindowState.Minimized) home.WindowState = WindowState.Normal;
-        home.Activate();
-    }
+    private bool SettingsActive => settings is { WindowState: not WindowState.Minimized };
 
     private void ManagePins(Action<PinWindows> action)
     {
-        if (capture!.IsBusy || settings != null)
+        if (capture!.IsBusy || SettingsActive)
             return;
         try
         {
@@ -188,34 +175,30 @@ public partial class PinoraApplication : Application
 
     private void PinClipboard()
     {
-        if (settings == null && capture?.IsBusy == false)
+        if (capture?.IsBusy == false && settings?.IsRecording != true)
             importer?.Start(true);
     }
 
     private void StartCapture()
     {
-        if (settings == null && importer?.IsBusy != true)
-        {
-            home?.Close();
-            capture!.Start();
-        }
+        if (settings?.IsRecording == true || importer?.IsBusy == true) return;
+        if (settings != null) settings.WindowState = WindowState.Minimized;
+        capture!.Start();
     }
 
     private void OpenSettings()
     {
-        if (settings != null || capture!.IsBusy || importer?.IsBusy == true)
+        if (capture!.IsBusy || importer?.IsBusy == true) return;
+        if (settings != null)
+        {
+            if (settings.WindowState == WindowState.Minimized) settings.WindowState = WindowState.Normal;
+            settings.Activate();
             return;
+        }
 
-        home?.Close();
         settings = new PreferencesWindow(preferences, ApplySettings);
-        try
-        {
-            settings.ShowDialog();
-        }
-        finally
-        {
-            settings = null;
-        }
+        settings.Closed += (_, _) => settings = null;
+        settings.Show();
     }
 
     private void ApplySettings(CapturePreferences values)

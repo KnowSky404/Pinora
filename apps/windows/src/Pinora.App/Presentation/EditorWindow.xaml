@@ -15,10 +15,10 @@
         <ScrollViewer x:Name="HeaderScroll" DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <StackPanel>
-                <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}"
+                <Border x:Name="ToolStripFrame" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}"
                         BorderThickness="1" CornerRadius="9" Margin="12,10" Padding="6">
                     <StackPanel>
-                        <WrapPanel HorizontalAlignment="Center">
+                        <WrapPanel x:Name="DrawingRow" HorizontalAlignment="Center">
                         <WrapPanel x:Name="Tools" AutomationProperties.Name="{x:Static ui:Ui.DrawingTool}" HorizontalAlignment="Center">
                             <WrapPanel.Resources>
                                 <Style TargetType="RadioButton">

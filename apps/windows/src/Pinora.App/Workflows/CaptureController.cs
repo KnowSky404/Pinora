@@ -416,7 +416,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 break;
             case CaptureAction.Pin:
                 started = Stopwatch.GetTimestamp();
-                pins.Add(bitmap, selection.Endpoint);
+                pins.Add(bitmap, selection.Endpoint, captureBounds: selection.FromDesktop ? selection.Bounds : null);
                 CaptureMetrics.Log.PinCreated(CaptureMetrics.Elapsed(started));
                 break;
             default:

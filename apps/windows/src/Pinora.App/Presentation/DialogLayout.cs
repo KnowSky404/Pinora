@@ -25,7 +25,8 @@ internal static class DialogLayout
         if (header != null)
         {
             // Keep space for the preview and bottom commands when controls wrap.
-            window.SizeChanged += (_, _) => header.MaxHeight = Math.Max(80, window.ActualHeight * .46);
+            window.SizeChanged += (_, _) => header.MaxHeight = window.SizeToContent == SizeToContent.Manual
+                ? Math.Max(80, window.ActualHeight * .46) : double.PositiveInfinity;
         }
 
         double? minWidth = null, minHeight = null;

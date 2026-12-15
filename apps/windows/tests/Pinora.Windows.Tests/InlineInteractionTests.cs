@@ -19,6 +19,42 @@ public sealed class InlineInteractionTests
 {
     private static void Pump() => Dispatcher.CurrentDispatcher.Invoke(() => {}, DispatcherPriority.ApplicationIdle);
 
+    [Fact]
+    public Task OccupiedShortcutRecoversWithoutRestart() => StaThread.Run(() =>
+    {
+        var key = CaptureShortcut.Parse("Ctrl+Alt+F21");
+        using var owner = new HotkeyWindow(() => {}, () => {}, key);
+        using var waiting = new HotkeyWindow(() => {}, () => {}, key);
+        Assert.Equal(0, owner.RegistrationError);
+        Assert.NotEqual(0, waiting.RegistrationError);
+        int restored = 0;
+        waiting.Restored += () => restored++;
+        Assert.False(waiting.TryRegister());
+        owner.Dispose();
+        Assert.True(waiting.TryRegister());
+        Assert.True(waiting.TryRegister());
+        Assert.Equal(1, restored);
+        Assert.Equal(0, waiting.RegistrationError);
+        waiting.Dispose();
+        Assert.False(waiting.TryRegister());
+    });
+
+    [Fact]
+    public Task LargeCapturePinsAtTheSelectionEvenWhenEndpointIsBottomRight() => StaThread.Run(() =>
+    {
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        var area = new PixelRect(work.X + 32, work.Y + 48, work.Width * 4 / 5, 160);
+        var pins = new PinWindows();
+        try
+        {
+            var pin = pins.Add(new Whiteboard(area.Width, area.Height, false).Create(),
+                new PixelPoint(area.Right - 1, area.Bottom - 1), captureBounds: area);
+            Pump();
+            Assert.Equal(area, PinDesktop.Bounds(new WindowInteropHelper(pin).Handle));
+        }
+        finally { pins.CloseAll(); }
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -80,6 +116,11 @@ public sealed class InlineInteractionTests
         Assert.Equal(Visibility.Collapsed, editor!.HeaderScroll.Visibility);
         Toggle();
         Assert.Equal(Visibility.Visible, editor.HeaderScroll.Visibility);
+        editor.OptionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(Visibility.Visible, editor.Options.Visibility);
+        editor.ExportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(Visibility.Collapsed, editor.Options.Visibility);
+        Assert.Equal(Visibility.Visible, editor.ExportOptions.Visibility);
         Assert.False(session.Resize(area with { Width = 120 }));
         editor.CancelCommand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.False(selected.IsCompleted);
@@ -102,10 +143,10 @@ public sealed class InlineInteractionTests
     });
 
     [Fact]
-    public Task TrayDoubleClickOpensHomeOnlyForLeftButton() => StaThread.Run(() =>
+    public Task TrayDoubleClickOpensSettingsOnlyForLeftButton() => StaThread.Run(() =>
     {
         int opened = 0, captures = 0;
-        using var tray = new TrayIcon(() => captures++, () => {}, 0, home: () => opened++);
+        using var tray = new TrayIcon(() => captures++, () => {}, 0, settings: () => opened++);
         tray.DoubleClick(Forms.MouseButtons.Right);
         Assert.Equal(0, opened);
         tray.DoubleClick(Forms.MouseButtons.Left);
@@ -117,13 +158,6 @@ public sealed class InlineInteractionTests
         Assert.False(tray.Menu.ShowImageMargin);
         Assert.All(tray.Menu.Items.OfType<Forms.ToolStripMenuItem>(), item => Assert.Null(item.Image));
         tray.Menu.Close();
-        var home = new HomeWindow(null, () => captures++, () => {}, () => {}, () => {}, () => {}, () => {});
-        home.Show();
-        var panel = (StackPanel)((ScrollViewer)home.Content).Content;
-        panel.Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Pump();
-        Assert.False(home.IsVisible);
-        Assert.Equal(1, captures);
     });
 
     [Fact]

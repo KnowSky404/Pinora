@@ -17,6 +17,7 @@ public partial class PreferencesWindow : Window
     private readonly CapturePreferences current;
     private bool clearStyles;
     private bool recording;
+    internal bool IsRecording => recording;
 
     internal PreferencesWindow(CapturePreferences current, Action<CapturePreferences> save)
     {
@@ -235,6 +236,8 @@ public partial class PreferencesWindow : Window
         }
     }
 
+    private void CancelSettings(object sender, RoutedEventArgs e) => Close();
+
     private void StartRecording(object sender, RoutedEventArgs e)
     {
         ((Button)sender).Focus();
@@ -254,7 +257,7 @@ public partial class PreferencesWindow : Window
         if (!recording)
             return;
         e.Handled = true;
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var key = ShortcutKeys.EventKey(e);
         if (e.IsRepeat || key is Key.LWin or Key.RWin or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt)
             return;
         if (key == Key.Escape)
@@ -496,7 +499,7 @@ public partial class PreferencesWindow : Window
                         Backdrop.Text.Length == 0 ? null : Backdrop.Text),
                     DoubleClickCopy = DoubleCopy.IsChecked == true
                 }.WithShortcut(Shortcut.SelectedItem as CaptureShortcut));
-            DialogResult = true;
+            Close();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
         {

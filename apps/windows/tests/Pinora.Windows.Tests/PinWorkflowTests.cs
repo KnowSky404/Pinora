@@ -145,7 +145,20 @@ public sealed class PinWorkflowTests
             pin.EditPin();
             var editor = Assert.IsType<EditorWindow>(Assert.Single(pin.OwnedWindows.Cast<Window>()));
             Assert.Null(editor.Stage.Child);
-            Assert.Same(editor.PinCommand, editor.Commands.Children.Cast<Button>().Last());
+            Assert.Equal(WindowStyle.None, editor.WindowStyle);
+            Assert.IsType<Border>(editor.Content);
+            Assert.Same(editor, Window.GetWindow(editor.Tools));
+            Assert.True(editor.AllowsTransparency);
+            Assert.Equal(Visibility.Collapsed, editor.Zoom.Visibility);
+            Assert.Equal(Visibility.Collapsed, editor.ExportButton.Visibility);
+            void Press(System.Windows.Input.Key key) => editor.RaiseEvent(new System.Windows.Input.KeyEventArgs(
+                System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(editor)!, 0, key)
+                { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent });
+            Press(System.Windows.Input.Key.E);
+            Assert.Equal(Visibility.Collapsed, editor.HeaderScroll.Visibility);
+            Press(System.Windows.Input.Key.E);
+            Assert.Equal(Visibility.Visible, editor.HeaderScroll.Visibility);
+            Assert.Same(editor.PinCommand, editor.Commands.Children.OfType<Button>().Last());
             Assert.Equal(new Thickness(1), editor.PinCommand.BorderThickness);
             Assert.Equal(new Thickness(0), editor.CopyCommand.BorderThickness);
             var hidden = pins.HideForCapture();
@@ -156,7 +169,7 @@ public sealed class PinWorkflowTests
             layer.Add(MarkTool.Redact, layer.Create(MarkTool.Redact, [new(10,10),new(50,50)], Brushes.Black, 2, ""));
             // Dispatch as a WPF input turn so async rendering resumes on this STA.
             Dispatcher.CurrentDispatcher.InvokeAsync(() =>
-                editor.PinCommand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+                Press(System.Windows.Input.Key.Enter));
             var timeout = DateTime.UtcNow.AddSeconds(5);
             while (editor.IsVisible && DateTime.UtcNow < timeout)
                 Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
