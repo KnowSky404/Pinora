@@ -2,11 +2,16 @@ using System.ComponentModel;
 using Pinora.App.Workflows;
 using Pinora.Platform.Windows;
 using Xunit;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using Pinora.App.Presentation;
+using System.Diagnostics;
 namespace Pinora.Windows.Tests;
 public sealed class ReviewProfiles
 {
     [Fact]
-    public void InspectIsolatedWindowsSlots()
+    public Task InspectIsolatedWindowsSlots() => StaThread.Run(() =>
     {
         Assert.Equal("true",Environment.GetEnvironmentVariable("GITHUB_ACTIONS"));
         ServiceProfile[] profiles = [
@@ -23,6 +28,34 @@ public sealed class ReviewProfiles
         {
             keys.Store("test-only-key");
             for(int i=0;i<4;i++) slots[i].Store(profiles[i].Encode(profiles[i].Kind));
+            var source = new Whiteboard(80,80,false).Create();
+            var local = new TranslationWindow(new(), "synthetic text");
+            Load(local, local.Options, () => {
+                Assert.Equal("local",local.Model.Text);
+                Assert.Equal("synthetic text",local.Input.Text);
+                Assert.Empty(local.Result.Text);
+            });
+            foreach(bool ocr in new[]{true,false})
+            {
+                var remote = new RemoteWindow(ocr ? source : null, "synthetic text");
+                remote.Secret.Password = "synthetic";
+                var commands = remote.Options.Children.OfType<WrapPanel>().Last();
+                Load(remote, commands, () => {
+                    Assert.Equal(ocr ? "vision" : "translate",remote.Model.Text);
+                    Assert.Empty(remote.Secret.Password);
+                    Assert.False(remote.Saved.IsChecked);
+                    Assert.Empty(remote.Result.Text);
+                    if (ocr) Assert.Same(source, remote.Picture.Source);
+                });
+            }
+            var upload = new UploadWindow(source);
+            upload.Saved.IsChecked = true;
+            Load(upload, upload.Options, () => {
+                Assert.True(upload.AutoCopy.IsChecked);
+                Assert.False(upload.Saved.IsChecked);
+                Assert.Equal("sample",upload.User.Text);
+                Assert.Empty(upload.Link.Text);
+            });
             for(int i=0;i<4;i++)
             {
                 var value = slots[i].Read();
@@ -39,5 +72,28 @@ public sealed class ReviewProfiles
         {
             foreach(var slot in slots.Append(keys)) slot.Forget();
         }
+        });
+
+    private static void Load(Window window, Panel panel, Action verify)
+    {
+        try
+        {
+            window.Width = window.MinWidth;
+            window.Height = window.MinHeight;
+            window.Show();
+            window.UpdateLayout();
+            var bar = panel.Children.OfType<WrapPanel>().Last();
+            var button = bar.Children.OfType<Button>().First();
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var clock = Stopwatch.StartNew();
+            while (!window.IsEnabled && clock.Elapsed < TimeSpan.FromSeconds(5))
+            {
+                Dispatcher.CurrentDispatcher.Invoke(() => {}, DispatcherPriority.ApplicationIdle);
+                Thread.Sleep(5);
+            }
+            Assert.True(window.IsEnabled);
+            verify();
+        }
+        finally { window.Close(); }
     }
 }
