@@ -100,8 +100,9 @@ try {
                 throw 'Upgrade modified an unrelated file.'
             }
             Write-Host "$name upgraded from $($baseline.Version) to $version"
-        } else {
-            Set-Content -LiteralPath $unowned -Value $marker
+            # The payload verifier intentionally rejects every unexpected file.
+            $savedMarker = Join-Path $scratch.FullName "$name-marker.txt"
+            Move-Item -LiteralPath $unowned -Destination $savedMarker
         }
 
         if ($name -eq 'self-contained') {
@@ -118,6 +119,11 @@ try {
         Invoke-SmokeProcess (Join-Path $installed 'Pinora.exe') @('--startup-smoke-test')
         Write-Host "$name payload matched published files and the app started and exited."
 
+        if ($baseline) {
+            Move-Item -LiteralPath $savedMarker -Destination $unowned
+        } else {
+            Set-Content -LiteralPath $unowned -Value $marker
+        }
         Invoke-InnoOperation $uninstaller "$name-uninstall.log"
         if ((Test-Path -LiteralPath (Join-Path $installed 'Pinora.exe')) -or
             (Test-Path -LiteralPath $uninstaller) -or (Get-Content -LiteralPath $unowned -Raw).TrimEnd() -cne $marker) {
