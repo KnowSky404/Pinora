@@ -243,7 +243,7 @@ public static class Ui
     public static string ImportFromTauriSettingsJsonDialog => Chinese ? "导入旧版 settings.json…" : "Import from Tauri settings.json…";
     public static string ImportsBothShortcutsFormatJPEGQuality => Chinese ? "导入两个快捷键、图片格式、JPEG 质量和命名模板，不包括路径。请核对后保存。" : "Imports both shortcuts, format, JPEG quality and name template. No paths. Review them before saving.";
     public static string Disabled => Chinese ? "已禁用" : "Disabled";
-    public static string UseCtrlOrAltWithLetters => Chinese ? "使用 Ctrl 或 Alt 搭配字母、数字、标点或导航键，也可用 F1–F24（F12 除外）。可加 Shift，按 Esc 取消。" : "Use Ctrl or Alt with letters, digits, punctuation or navigation keys, or F1–F24 except F12. Shift is optional. Esc cancels.";
+    public static string UseCtrlOrAltWithLetters => Chinese ? "使用 Ctrl、Alt 或 Win 搭配字母、数字、标点或导航键，也可用 F1–F24（F12 除外）。可加 Shift，按 Esc 取消。" : "Use Ctrl, Alt or Win with letters, digits, punctuation or navigation keys, or F1–F24 except F12. Shift is optional. Esc cancels.";
     public static string ShortcutRecordedSaveToApply => Chinese ? "已录制快捷键，保存后生效。" : "Shortcut recorded. Save to apply.";
     public static string UnsupportedShortcutTryCtrlAltS => Chinese ? "不支持该组合，请尝试 Ctrl+Alt+S 或按 Esc 取消。" : "Unsupported shortcut. Try Ctrl+Alt+S or press Esc to cancel.";
     public static string InvalidFileNameTemplate => Chinese ? "文件名模板无效。" : "Invalid file name template.";
@@ -258,7 +258,8 @@ public static class Ui
     public static string UseALocalAbsoluteDirectory => Chinese ? "请使用本地绝对路径。" : "Use a local absolute directory.";
     public static string UnableToSaveCheckPermissionsAnd => Chinese ? "无法保存，请检查权限和现有设置文件。" : "Unable to save. Check permissions and the existing settings file.";
     public static string ShortcutUnavailableChooseAnotherShortcutOr => Chinese ? "快捷键不可用，请更换或禁用。" : "Shortcut unavailable. Choose another shortcut or disable it.";
-    public static string HistoryStorage => Chinese ? "加密快照与旧版导入" : "Encrypted snapshots and import";
+    public static string AutoHistoryFailure => Chinese ? "加密暂存读写失败，请检查最近图片中的目录。更改可能未保存。" : "Encrypted cache unavailable. Check the folder in Recent images. Changes may not be saved.";
+    public static string HistoryStorage => Chinese ? "自动暂存、加密快照与旧版导入" : "Automatic history, snapshots and import";
     public static string WholeHistorySnapshot => Chinese ? "保存快照包含完整列表，筛选不影响保存范围。" : "Snapshots include the entire list, regardless of filters.";
     public static string StarredOnly => Chinese ? "仅星标" : "Starred only";
     public static string SessionName => Chinese ? "会话名称" : "Session name";
@@ -468,7 +469,7 @@ public static class Ui
     public static string Select => Chinese ? "选择标注 (V)" : "Select annotation (V)";
     public static string PickMark => Chinese ? "单击选择，拖动移动，双击文字修改内容。" : "Click to select, drag to move, or double-click text to edit.";
     public static string EditMark => Chinese ? "方向键微调，Ctrl+D 创建副本，Enter 应用，Esc 取消选择，Delete 删除。" : "Arrow keys to move, Ctrl+D to duplicate, Enter to apply, Esc to deselect, Delete to remove.";
-    public static string FixedEffect => Chinese ? "像素效果只能删除后重新绘制。" : "Delete and redraw this pixel effect to change it.";
+    public static string FixedEffect => Chinese ? "像素效果的位置固定，请用上方控件调整。" : "Adjust the effect above. Its position is fixed.";
     public static string EmptyAnnotation => Chinese ? "请输入文字，或使用删除按钮移除标注。" : "Enter text or use Delete to remove this annotation.";
     public static string DeleteMark => Chinese ? "删除标注 (Delete)" : "Delete annotation (Delete)";
     public static string AreaBrush => Chinese ? "区域填充" : "AreaBrush";

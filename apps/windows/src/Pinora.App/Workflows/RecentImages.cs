@@ -37,6 +37,7 @@ internal sealed class RecentImages
     internal const long Capacity = 24_000_000;
     private readonly List<RecentImage> entries = [];
     public IReadOnlyList<RecentImage> Entries => entries;
+    internal long Revision { get; private set; }
     public long Pixels { get; private set; }
     public int Limit { get; private set; } = 10;
     public bool Enabled { get; private set; }
@@ -101,6 +102,7 @@ internal sealed class RecentImages
             entry = entry with { Name = entries[current].Name, Starred = entries[current].Starred };
             Remove(current);
         }
+        Revision++;
         entries.Insert(0, entry);
         Pixels += entry.Pixels;
         Trim();
@@ -128,11 +130,13 @@ internal sealed class RecentImages
     {
         Pixels -= entries[index].Pixels;
         entries.RemoveAt(index);
+        Revision++;
     }
 
     public void Clear()
     {
         entries.Clear();
+        Revision++;
         Pixels = 0;
     }
 }

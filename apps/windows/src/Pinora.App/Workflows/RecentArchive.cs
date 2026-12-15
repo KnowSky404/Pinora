@@ -11,9 +11,9 @@ using System.Windows.Media.Imaging;
 namespace Pinora.App.Workflows;
 
 // A single authenticated snapshot. No filenames, clipboard text or source paths are serialized.
-internal sealed class RecentArchive(string root)
+internal sealed class RecentArchive(string root, Guid? cacheId = null)
 {
-    private string FileName => Path.Combine(root, "recent-v1.dpapi");
+    private string FileName => Path.Combine(root, cacheId.HasValue ? $"Pinora-auto-{cacheId:N}.dpapi" : "recent-v1.dpapi");
     private string Pending => FileName + ".pending";
     private const int Version = 1;
     private const int MaximumBytes = (int)RecentImages.Capacity * 4 + 65536;
@@ -22,6 +22,8 @@ internal sealed class RecentArchive(string root)
     {
         if (!Path.IsPathFullyQualified(root) || !char.IsAsciiLetter(root[0]) || root[1] != ':' ||
             new DriveInfo(root[..3]).DriveType != DriveType.Fixed)
+            throw new IOException();
+        if (File.Exists(FileName) && File.GetAttributes(FileName).HasFlag(FileAttributes.ReparsePoint))
             throw new IOException();
         for (DirectoryInfo? d = new(root); d != null; d = d.Parent)
             if (d.Exists && d.Attributes.HasFlag(FileAttributes.ReparsePoint))
@@ -38,7 +40,7 @@ internal sealed class RecentArchive(string root)
     private void SaveLocked(RecentImage[] images, CancellationToken token)
     {
         CheckFolder();
-        if (images.Length is < 1 or > 20 || images.Sum(x => x.Pixels) > RecentImages.Capacity)
+        if (images.Length < (cacheId.HasValue ? 0 : 1) || images.Length > 20 || images.Sum(x => x.Pixels) > RecentImages.Capacity)
             throw new InvalidDataException();
         using var stream = new MemoryStream(checked((int)images.Sum(x => x.Pixels) * 4 + 512));
         using var writer = new BinaryWriter(stream);
@@ -98,7 +100,7 @@ internal sealed class RecentArchive(string root)
         using var reader = new BinaryReader(stream);
         if (reader.ReadInt32() != Version) throw new InvalidDataException();
         int count = reader.ReadInt32();
-        if (count is < 1 or > 20) throw new InvalidDataException();
+        if (count < (cacheId.HasValue ? 0 : 1) || count > 20) throw new InvalidDataException();
         var entries = new RecentImage[count];
         long remaining = RecentImages.Capacity;
         for (int i = 0; i < count; i++)

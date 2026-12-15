@@ -56,6 +56,7 @@ public static class NativeDesktop
     public static int RegisterCaptureHotkey(nint window, int id, int virtualKey, CaptureShortcut shortcut)
     {
         uint modifiers = 0x4000; // MOD_NOREPEAT
+        if (shortcut.Windows) modifiers |= 0x0008; // MOD_WIN
         if (shortcut.Control) modifiers |= 0x0002;
         if (shortcut.Alt) modifiers |= 0x0001;
         if (shortcut.Shift) modifiers |= 0x0004;

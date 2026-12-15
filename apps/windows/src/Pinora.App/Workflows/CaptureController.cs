@@ -24,6 +24,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     private readonly TranslationOptions translation = new();
     private readonly SelectionMemory memory = new();
     private readonly RegionHistory history = new();
+    private readonly AutoHistory automatic = new();
     internal RecentImages Recent { get; } = new();
     private bool stopping;
     private readonly Stack<Window> dialogs = new();
@@ -51,8 +52,32 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
 
         using CancellationTokenSource cancellation = new();
         current = cancellation;
+        long before = Recent.Revision;
+        int previousLimit = Recent.Limit;
         try
         {
+            if (!automatic.Initialized && !translate)
+            {
+                try
+                {
+                    var stored = await Task.Run(() => automatic.Open(CancellationToken.None));
+                    if (!stopping && stored != null)
+                    {
+                        Recent.Configure(true, automatic.Current!.Limit);
+                        Recent.Restore(stored);
+                    }
+                }
+                catch (Exception)
+                {
+                    if (!stopping) notice?.Invoke(Ui.AutoHistoryFailure);
+                }
+                cancellation.Token.ThrowIfCancellationRequested();
+            }
+            if (automatic.Enabled)
+            {
+                before = Recent.Revision;
+                previousLimit = Recent.Limit;
+            }
             if (translate)
             {
                 ShowDialog(new TranslationWindow(translation, ""));
@@ -60,7 +85,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             }
             if (recent)
             {
-                var gallery = new RecentWindow(Recent, pins.CanAdd);
+                var gallery = new RecentWindow(Recent, pins.CanAdd, automatic);
                 ShowDialog(gallery);
                 if (cancellation.IsCancellationRequested)
                     return;
@@ -116,7 +141,21 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         }
         finally
         {
-            current = null;
+            try
+            {
+                if (!stopping && automatic.Enabled && Recent.Enabled &&
+                    (previousLimit != Recent.Limit || before != Recent.Revision))
+                {
+                    var entries = Recent.Entries.ToArray();
+                    int limit = Recent.Limit;
+                    await Task.Run(() => automatic.Save(entries, limit, CancellationToken.None));
+                }
+            }
+            catch (Exception)
+            {
+                if (!stopping) notice?.Invoke(Ui.AutoHistoryFailure);
+            }
+            finally { current = null; }
         }
     }
 

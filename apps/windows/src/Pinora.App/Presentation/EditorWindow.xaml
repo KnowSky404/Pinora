@@ -106,6 +106,13 @@
                               AutomationProperties.Name="{x:Static ui:Ui.LinePattern}"/>
                     <ComboBox x:Name="EditAngle" Width="90" Margin="3" VerticalAlignment="Center"
                               AutomationProperties.Name="{x:Static ui:Ui.MarkRotation}"/>
+                    <StackPanel x:Name="EditEffectPanel" Orientation="Horizontal" Visibility="Collapsed">
+                        <Slider x:Name="EditEffectSize" Width="115" Minimum="2" Maximum="128" IsSnapToTickEnabled="True"
+                                AutoToolTipPlacement="TopLeft" VerticalAlignment="Center" Margin="6,0"
+                                AutomationProperties.Name="{x:Static ui:Ui.EffectSize}"/>
+                        <TextBlock Text="{Binding ElementName=EditEffectSize, Path=Value}" VerticalAlignment="Center"/>
+                        <CheckBox x:Name="EditEllipse" Content="{x:Static ui:Ui.Ellipse}" Margin="8,0" VerticalAlignment="Center"/>
+                    </StackPanel>
                     <Button x:Name="DuplicateMark"/>
                     <Button x:Name="DeleteMark"/>
                     <Button x:Name="CancelEdit"/>
