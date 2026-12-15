@@ -36,9 +36,9 @@ internal sealed class AnnotationSurface(AnnotationLayer layer) : FrameworkElemen
             var pen = new Pen(Brushes.SeaGreen, 1.5 / Scale) { DashStyle = DashStyles.Dash };
             drawingContext.DrawRectangle(null, pen, bounds);
             if ((Draft ?? Selected) is { HasHandles: true } shape)
-                foreach (var point in shape.Points)
+                for (int i = 0; i < shape.Points.Length; i++)
                     drawingContext.DrawEllipse(Brushes.White, new Pen(Brushes.SeaGreen, 1.5 / Scale),
-                        point + Offset, 4 / Scale, 4 / Scale);
+                        shape.Handle(i) + Offset, 4 / Scale, 4 / Scale);
         }
     }
 }
@@ -62,6 +62,7 @@ public partial class EditorWindow : Window
         styles = preferences is { RememberStyles: true, ToolStyles: { } saved } ? new(saved) : new();
         this.output = output;
         InitializeComponent();
+        DialogLayout.Track(this, HeaderScroll);
         var export = preferences?.Export ?? new();
         Radius.Text = export.Radius.ToString();
         Edge.Text = export.Border.ToString();
@@ -118,11 +119,14 @@ public partial class EditorWindow : Window
         RefreshHistory();
     }
 
-    private void ToggleOptions(object sender, RoutedEventArgs e) =>
-        Options.Visibility = Options.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    private void ToggleOptions(object sender, RoutedEventArgs e) => TogglePanel(Options);
+    private void ToggleExport(object sender, RoutedEventArgs e) => TogglePanel(ExportOptions);
 
-    private void ToggleExport(object sender, RoutedEventArgs e) =>
-        ExportOptions.Visibility = ExportOptions.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    private void TogglePanel(FrameworkElement panel)
+    {
+        panel.Visibility = panel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        if (panel.Visibility == Visibility.Visible) panel.BringIntoView();
+    }
 
     private void SelectTool(MarkTool tool)
     {
@@ -424,11 +428,12 @@ public partial class EditorWindow : Window
     internal static BitmapSource Decorate(BitmapSource bitmap, OutputStyle style, CancellationToken token)
     {
         int w = bitmap.PixelWidth, h = bitmap.PixelHeight;
-        var bytes = new byte[CapturedFrame.ByteCount(new(0, 0, w, h))];
+        token.ThrowIfCancellationRequested();
         BitmapSource source = bitmap.Format == PixelFormats.Pbgra32 ? bitmap :
             new FormatConvertedBitmap(bitmap, PixelFormats.Pbgra32, null, 0);
-        source.CopyPixels(bytes, w * 4, 0);
-        var result = style.Apply(bytes, w, h, token);
+        var result = style.ApplyRows(w, h, token, (y, rows, buffer) =>
+            source.CopyPixels(new Int32Rect(0, y, w, rows), buffer, w * 4, 0));
+        token.ThrowIfCancellationRequested();
         var output = BitmapSource.Create(result.Width, result.Height, 96, 96, PixelFormats.Pbgra32, null,
             result.Pixels, result.Width * 4);
         output.Freeze();

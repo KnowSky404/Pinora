@@ -76,7 +76,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 var image = choice.Item.Image;
                 var selection = new Selection(new(0, 0, image.PixelWidth, image.PixelHeight),
                     NativeDesktop.CursorPosition(), choice.Action);
-                await Output(selection, image, cancellation.Token);
+                await Deliver(selection, image, cancellation.Token);
                 return;
             }
             if (whiteboard)
@@ -97,9 +97,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             if (result != null && !cancellation.IsCancellationRequested)
             {
                 var (selection, bitmap) = result.Value;
-                var image = await StyleCapture(selection.Action, bitmap, Preferences.Export, cancellation.Token);
-                cancellation.Token.ThrowIfCancellationRequested();
-                await Output(selection, image, cancellation.Token);
+                await Deliver(selection, bitmap, cancellation.Token, Preferences.Export);
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -211,7 +209,15 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         MonitorInfo[] monitors = NativeDesktop.EnumerateMonitors();
         long started = Stopwatch.GetTimestamp();
         NativeDesktop.WaitForComposition();
-        CapturedFrame[] frames = graphics ? await GraphicsCapture.Freeze(monitors, cancellation) : DesktopCapture.Freeze(monitors, cancellation);
+        CapturedFrame[] frames;
+        try
+        {
+            frames = graphics ? await GraphicsCapture.Freeze(monitors, cancellation) : DesktopCapture.Freeze(monitors, cancellation);
+        }
+        catch (InvalidOperationException error) when (graphics && Ui.Chinese)
+        {
+            throw new InvalidOperationException("Windows 图形捕获失败。请检查权限和显示器布局，或从托盘选择普通区域截图。", error);
+        }
         CaptureMetrics.Log.DesktopFrozen(CaptureMetrics.Elapsed(started), frames.Length);
 
         var images = new BitmapSource[frames.Length];
@@ -248,6 +254,41 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             || preset.ToStyle() is not { } style)
             return Task.FromResult(bitmap);
         return Task.Run(() => EditorWindow.Decorate(bitmap, style, token), token);
+    }
+
+    // Direct output has no editor to return to on failure. Keep the original crop for retry.
+    internal async Task Deliver(Selection selection, BitmapSource bitmap, CancellationToken token,
+        ExportPreset? preset = null)
+    {
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            var image = preset == null ? bitmap : await StyleCapture(selection.Action, bitmap, preset, token);
+            token.ThrowIfCancellationRequested();
+            await Output(selection, image, token);
+        }
+        catch (Exception error) when (selection.Action is (CaptureAction.Copy or CaptureAction.Save or CaptureAction.QuickSave)
+            && error is (ExternalException or IOException or InvalidDataException or InvalidOperationException
+                or ArgumentException or UnauthorizedAccessException or NotSupportedException or Win32Exception))
+        {
+            token.ThrowIfCancellationRequested();
+            if (stopping) return;
+            CaptureMetrics.Log.OperationFailed(error.HResult);
+            ShowDialog(RecoveryEditor(selection, bitmap, preset));
+        }
+    }
+
+    internal EditorWindow RecoveryEditor(Selection selection, BitmapSource bitmap, ExportPreset? preset)
+    {
+        var editor = new EditorWindow(bitmap, (action, rendered, lifetime) =>
+            Output(selection with { Action = action }, rendered, lifetime),
+            Preferences with { Export = preset ?? new() });
+        editor.Status.Text = selection.Action == CaptureAction.Copy
+            ? (Ui.Chinese ? "复制失败。截图已保留，请检查输出样式和剪贴板后重试。" :
+                "Copy failed. Check export options and clipboard availability, then retry.")
+            : (Ui.Chinese ? "保存失败。截图已保留，请检查输出样式或换一个位置保存。" :
+                "Save failed. Check export options or choose a different location.");
+        return editor;
     }
 
     internal async Task<bool> Output(Selection selection, BitmapSource bitmap, CancellationToken token)

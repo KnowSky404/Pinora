@@ -41,6 +41,50 @@ public sealed class AnnotationSelectionTests
     });
 
     [Fact]
+    public Task RotatedResizeKeepsOppositeHandleFixedAndSupportsUndo() => StaThread.Run(() =>
+    {
+        foreach (var tool in new[] { MarkTool.Arrow, MarkTool.Line, MarkTool.Rectangle, MarkTool.Ellipse })
+        foreach (int angle in new[] { 30, 90, 315 })
+        foreach (int endpoint in new[] { 0, 1 })
+        {
+            var layer = new AnnotationLayer(Sheet());
+            var mark = layer.Create(tool, [new(90, 60), new(160, 120)], Brushes.Red, 4, "", angle: angle);
+            layer.Add(tool, mark);
+            Assert.True(mark.HasHandles);
+            var target = mark.Handle(endpoint) + new Vector(25, 8);
+            var resized = layer.Resize(mark, endpoint, target);
+            Assert.InRange((resized.Handle(endpoint) - target).Length, 0, .01);
+            Assert.InRange((resized.Handle(1 - endpoint) - mark.Handle(1 - endpoint)).Length, 0, .01);
+            layer.ReplaceMark(mark, resized);
+            layer.Undo();
+            Assert.True(layer.CanRedo);
+            layer.Redo();
+            Assert.Equal(angle, resized.Appearance!.Angle);
+        }
+    });
+
+    [Fact]
+    public Task DuplicateNumberUsesOriginalSeriesAndDoesNotExposeRedactedMarks() => StaThread.Run(() =>
+    {
+        var layer = new AnnotationLayer(Sheet()) { Series = "A" };
+        var number = layer.Create(MarkTool.Number, [new(50, 50)], Brushes.Blue, 3, "");
+        layer.Add(number.Tool, number);
+        layer.Series = "B";
+        var copy = layer.Duplicate(number);
+        Assert.Equal("A", copy.Series);
+        Assert.Equal(2, copy.Number);
+        Assert.Equal(1, layer.NextNumber);
+        Assert.Same(copy, layer.Hit(new(62, 62)));
+        layer.Undo();
+        Assert.Same(number, layer.Hit(new(50, 50)));
+        layer.Redo();
+        Assert.Same(copy, layer.Hit(new(62, 62)));
+        var cover = layer.Create(MarkTool.Redact, [new(40, 40), new(70, 70)], Brushes.Black, 2, "");
+        layer.Add(cover.Tool, cover);
+        Assert.Throws<InvalidOperationException>(() => layer.Duplicate(number));
+    });
+
+    [Fact]
     public Task EndpointsAndMovementAreBoundedAndReversible() => StaThread.Run(() =>
     {
         var layer = new AnnotationLayer(Sheet());

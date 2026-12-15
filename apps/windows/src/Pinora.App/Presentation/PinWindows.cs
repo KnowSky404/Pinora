@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Interop;
@@ -67,7 +68,31 @@ internal sealed class PinWindows
         pin.Show();
         if (pin.WindowState == WindowState.Minimized)
             pin.WindowState = WindowState.Normal;
+        // A monitor may have disappeared while this pin was hidden. Keep reachable pins in place.
+        var handle = new WindowInteropHelper(pin).Handle;
+        if (PinDesktop.Bounds(handle) is { IsEmpty: false } bounds)
+        {
+            var monitors = NativeDesktop.EnumerateMonitors();
+            var point = NativeDesktop.CursorPosition();
+            var work = (monitors.FirstOrDefault(m => m.Bounds.Contains(point)) is { Handle: not 0 } match
+                ? match : monitors[0]).WorkArea;
+            var fitted = RecoveryBounds(bounds, monitors.Select(m => m.WorkArea), work);
+            if (fitted != bounds)
+                NativeDesktop.PlaceWindow(handle, fitted);
+        }
         pin.Activate();
+    }
+
+    internal static PixelRect RecoveryBounds(PixelRect bounds, IEnumerable<PixelRect> screens, PixelRect fallback)
+    {
+        var caption = bounds with { Height = Math.Min(32, bounds.Height) };
+        foreach (var screen in screens)
+        {
+            var intersection = screen.Intersect(caption);
+            if (intersection.Width >= Math.Min(64, caption.Width) && intersection.Height >= Math.Min(16, caption.Height))
+                return bounds;
+        }
+        return DialogLayout.Fit(bounds, fallback);
     }
 
     public void RecoverClicks()
@@ -90,23 +115,53 @@ internal sealed class PinWindows
 
     public long Available => open.Count >= MaxPins ? 0 : MaxPinPixels - open.Sum(pin => pin.Pixels);
 
-    public Window[] HideForCapture()
+    public void HideAll()
     {
-        Window[] visible = Ordered().Where(pin => pin.IsVisible).ToArray();
-        foreach (Window window in visible)
-        {
-            window.ContextMenu.IsOpen = false;
-            window.Hide();
-        }
+        // A second hide, or a hide during group isolation, must not replace the original stack.
+        var stack = Ordered();
+        HideVisible(stack);
+        if (order.Length == 0)
+            order = stack.Where(IsOpen).ToArray();
+    }
 
-        return visible;
+    private bool IsOpen(Window window) => open.Any(pin => pin == window);
+
+    public Window[] HideForCapture() => HideVisible(Ordered());
+
+    private Window[] HideVisible(Window[] stack)
+    {
+        var visible = stack.Where(pin => pin.IsVisible).ToArray();
+        try
+        {
+            foreach (Window window in visible)
+            {
+                window.ContextMenu.IsOpen = false;
+                window.Hide();
+            }
+            return visible;
+        }
+        catch
+        {
+            // Capture has no snapshot to restore until this method returns.
+            RestoreAfterCapture(visible);
+            throw;
+        }
     }
 
     public void RestoreAfterCapture(IEnumerable<Window> windows)
     {
+        Exception? failure = null;
         foreach (Window window in windows)
-            if (open.Any(pin => pin == window))
-                window.Show();
+        {
+            if (!IsOpen(window)) continue;
+            try { window.Show(); }
+            catch (Exception error) when (error is Win32Exception or InvalidOperationException)
+            {
+                failure ??= error;
+            }
+        }
+        if (failure != null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
     }
 
     internal bool CanAdd(RecentImage[] images) =>
@@ -197,12 +252,10 @@ internal sealed class PinWindows
 
     public void ShowAll()
     {
-        foreach (var pin in order.Concat(open).Distinct().ToArray())
-        {
-            if (pin.IsVisible && order.Length > 0)
-                pin.Hide();
-            pin.Show();
-        }
+        var stack = order.Concat(open).Distinct().ToArray();
+        if (order.Length > 0)
+            HideVisible(stack);
+        RestoreAfterCapture(stack);
         order = [];
     }
 
@@ -222,6 +275,7 @@ internal sealed class PinWindows
                 work.X + Math.Min(offset, work.Width - w), work.Y + Math.Min(offset, work.Height - h), w, h));
             offset += 24;
         }
+        order = [];
     }
 
     public void CloseAll()

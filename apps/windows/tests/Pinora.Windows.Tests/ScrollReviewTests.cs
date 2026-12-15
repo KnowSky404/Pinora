@@ -33,13 +33,20 @@ public class ScrollReviewTests
         Assert.NotNull(progress);
         progress.Update(bitmap, 2, 64);
         Assert.True(PinDesktop.Bounds(new WindowInteropHelper(progress).Handle)!.Value.Intersect(area).IsEmpty);
-        var review = new ScrollReview(bitmap, 2, "Paused", true, direction: -1, canUndo: true);
+        var review = new ScrollReview(bitmap, 2, "Paused", true, direction: -1, undoCount: 1);
         var panel = (System.Windows.Controls.DockPanel)review.Content;
         var actions = panel.Children.OfType<System.Windows.Controls.WrapPanel>().First();
         var mode = actions.Children.OfType<System.Windows.Controls.ComboBox>().Single();
         Assert.Equal(0, mode.SelectedIndex);
         Assert.Equal(2, mode.Items.Count);
+        Assert.False(review.Speed.IsEnabled);
+        Assert.Equal(320, review.WheelDelay);
         mode.SelectedIndex = 1;
+        Assert.True(review.Speed.IsEnabled);
+        review.Speed.SelectedIndex = 0;
+        Assert.Equal(640, review.WheelDelay);
+        review.Speed.SelectedIndex = 2;
+        Assert.Equal(200, review.WheelDelay);
         review.Loaded += (_, _) => review.Dispatcher.InvokeAsync(() =>
             actions.Children.OfType<System.Windows.Controls.Button>().First().RaiseEvent(
                 new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)));

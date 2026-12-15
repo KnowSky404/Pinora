@@ -23,8 +23,8 @@ internal sealed class ScrollProgress : Window, IDisposable
         Topmost = true;
         Width = 160;
         Height = 286;
-        Background = SystemColors.WindowBrush;
-        Foreground = SystemColors.WindowTextBrush;
+        SetResourceReference(BackgroundProperty, "Surface");
+        SetResourceReference(ForegroundProperty, "Ink");
         var button = new Button();
         CommandIcon.Apply(button, "\uE769", Ui.Chinese ? "暂停滚动截图" : "Pause scrolling capture");
         button.Click += (_, _) => pause();

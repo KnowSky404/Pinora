@@ -21,6 +21,7 @@ internal sealed class OcrWindow : Window
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(12)
     };
     private readonly Button copy = new() { Content = Ui.CopyText, IsEnabled = false };
+    internal readonly Button StopRequest = new() { Content = Ui.CancelRequest, Visibility = Visibility.Collapsed };
     private readonly Button retry = new() { IsEnabled = false };
     private readonly ComboBox languages = new() { Width = 138, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock status = new() { Text = Ui.RecognizingLocallyDialog, TextWrapping = TextWrapping.Wrap };
@@ -41,6 +42,7 @@ internal sealed class OcrWindow : Window
         this.source = source;
         this.scan = scan;
         SetResourceReference(StyleProperty, "Dialog");
+        DialogLayout.Track(this);
         Title = scan ? Ui.PinoraOfflineBarcodeScan : Ui.PinoraWindowsOCR;
         Width = 760;
         Height = scan ? 360 : 640;
@@ -74,7 +76,7 @@ internal sealed class OcrWindow : Window
         }
         text.TextChanged += (_, _) => UpdateActions();
         text.SelectionChanged += (_, _) => UpdateActions();
-        foreach (Button button in new[] { retry, translateButton, copy, close })
+        foreach (Button button in new[] { retry, StopRequest, translateButton, copy, close })
         {
             button.Margin = new Thickness(4);
             button.Padding = new Thickness(12, 5, 12, 5);
@@ -136,6 +138,7 @@ internal sealed class OcrWindow : Window
         grid.Children.Add(text);
         Content = new DockPanel { Margin = new Thickness(12), Children = { bar, status, grid } };
         copy.Click += (_, _) => CopyOutput();
+        StopRequest.Click += (_, _) => request?.Cancel();
         retry.Click += async (_, _) => await Recognize();
         Closed += (_, _) =>
         {
@@ -225,6 +228,7 @@ internal sealed class OcrWindow : Window
         }
         using var lifetime = new CancellationTokenSource();
         request = lifetime;
+        StopRequest.Visibility = Visibility.Visible;
         retry.IsEnabled = languages.IsEnabled = copy.IsEnabled = false;
         text.Clear();
         result = null;
@@ -236,11 +240,13 @@ internal sealed class OcrWindow : Window
         {
             var result = await RunWithTimeout(token => Decode(source, scan, tag, token), lifetime.Token,
                 TimeSpan.FromSeconds(15));
-            if (closed)
-                return;
-            ShowResult(result);
+            lifetime.Token.ThrowIfCancellationRequested();
+            if (!closed) ShowResult(result);
         }
-        catch (OperationCanceledException) when (closed) { }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+        {
+            if (!closed) status.Text = Ui.Cancelled;
+        }
         catch (TimeoutException)
         {
             if (!closed)
@@ -260,6 +266,7 @@ internal sealed class OcrWindow : Window
         finally
         {
             request = null;
+            StopRequest.Visibility = Visibility.Collapsed;
             if (!closed)
                 retry.IsEnabled = languages.IsEnabled = true;
         }
@@ -274,12 +281,10 @@ internal sealed class OcrWindow : Window
             throw new InvalidOperationException(Ui.APreviousScanIsStillFinishing);
         try
         {
-            var input = FrameBitmap.OnWhite(bitmap);
-            int stride = checked(input.PixelWidth * 4);
-            var pixels = new byte[checked(stride * input.PixelHeight)];
-            input.CopyPixels(pixels, stride, 0);
-            return scan ? OfflineCodes.Scan(pixels, input.PixelWidth, input.PixelHeight, token) :
-                await LocalOcr.ReadAsync(pixels, input.PixelWidth, input.PixelHeight, language, token).ConfigureAwait(false);
+            var pixels = FrameBitmap.WhitePixels(bitmap, token);
+            token.ThrowIfCancellationRequested();
+            return scan ? OfflineCodes.Scan(pixels, bitmap.PixelWidth, bitmap.PixelHeight, token) :
+                await LocalOcr.ReadAsync(pixels, bitmap.PixelWidth, bitmap.PixelHeight, language, token).ConfigureAwait(false);
         }
         finally
         {

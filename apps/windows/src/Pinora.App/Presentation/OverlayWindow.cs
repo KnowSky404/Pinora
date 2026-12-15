@@ -55,6 +55,9 @@ internal sealed class OverlayWindow : Window
         loupe = new(() => new PixelLoupe(preferences.Loupe));
         AlignLeft = preferences.ToolbarAlignment == "left";
         Display = display;
+        KeyboardNavigation.SetTabNavigation(buttons, KeyboardNavigationMode.Cycle);
+        note.SetResourceReference(TextBlock.BackgroundProperty, "Surface");
+        note.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
         fields = new RegionFields(memory ?? new(), display);
         Title = Ui.PinoraCapture;
         WindowStyle = WindowStyle.None;

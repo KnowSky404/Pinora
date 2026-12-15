@@ -32,10 +32,10 @@ internal sealed class RemoteEndpoint
             ActivityHeadersPropagator = null
         }) { Timeout = Timeout.InfiniteTimeSpan };
 
-    public static byte[] Png(BitmapSource source)
+    public static byte[] Png(BitmapSource source, CancellationToken token = default)
     {
         if (!Recognition.Fits(source.PixelWidth, source.PixelHeight)) throw new ArgumentException();
-        using var stream = CaptureOutput.EncodeClipboardPng(source);
+        using var stream = CaptureOutput.EncodeClipboardPng(source, token);
         if (stream.Length > 16 * 1024 * 1024) throw new ArgumentException();
         return stream.ToArray();
     }

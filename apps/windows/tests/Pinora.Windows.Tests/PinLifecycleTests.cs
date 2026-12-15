@@ -1,0 +1,110 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media.Imaging;
+using Pinora.App.Presentation;
+using Pinora.App.Workflows;
+using Pinora.Core;
+using Pinora.Platform.Windows;
+using Xunit;
+
+namespace Pinora.Windows.Tests;
+
+[Collection("Interactive desktop")]
+public sealed class PinLifecycleTests
+{
+    private static BitmapSource Source() => FrameBitmap.Create(new(new(0, 0, 64, 48), new byte[64 * 48 * 4]));
+
+    [Fact]
+    public void RecoverOnlyWhenCaptionIsUnreachable()
+    {
+        PixelRect left = new(-1600, -100, 1600, 900), right = new(0, 0, 1280, 680);
+        PixelRect pin = new(-900, 10, 320, 180);
+        Assert.Equal(pin, PinWindows.RecoveryBounds(pin, [left, right], right));
+        Assert.Equal(new(0, 10, 320, 180), PinWindows.RecoveryBounds(pin, [right], right));
+        Assert.Equal(new(0, 0, 1280, 680), PinWindows.RecoveryBounds(new(10, -90, 1900, 900), [right], right));
+        Assert.Equal(new(-320, 620, 320, 180), PinWindows.RecoveryBounds(new(500, 900, 320, 180), [left], left));
+    }
+
+    [Fact]
+    public Task TrayHidePreservesStackAcrossCaptureAndIndividualRecovery() => StaThread.Run(() =>
+    {
+        var pins = new PinWindows();
+        try
+        {
+            var point = NativeDesktop.CursorPosition();
+            var first = pins.Add(Source(), point);
+            var second = pins.Add(Source(), point);
+            var third = pins.Add(Source(), point);
+            first.Activate();
+            var stack = PinDesktop.Stack();
+            var expected = new[] { first, second, third }.OrderByDescending(p => stack[new WindowInteropHelper(p).Handle]).ToArray();
+            pins.HideAll();
+            pins.HideAll();
+            pins.Recover(expected[0].Id);
+            var visible = pins.HideForCapture();
+            Assert.Same(expected[0], Assert.Single(visible));
+            pins.RestoreAfterCapture(visible);
+            expected[1].Close();
+            pins.ShowAll();
+            Assert.Equal(new Window[] { expected[0], expected[2] }, pins.HideForCapture());
+        }
+        finally { pins.CloseAll(); }
+    });
+
+    [Fact]
+    public Task MinimizeAndHideSuspendTimerWithoutLosingManualPause() => StaThread.Run(() =>
+    {
+        var source = Source();
+        var step = new GifStep(new(0, 0, 64, 48), 100, 0, false);
+        var plan = new GifPlan(64, 48, 0, [step, step], 0, 0, false);
+        var player = new PinPlayback(new Animation([source, source], plan, []), new Image());
+        var pin = new PinWindow(source, new PinWindows(), null, 3072);
+        player.Attach(pin);
+        try
+        {
+            pin.Show();
+            Assert.True(player.Scheduled);
+            pin.WindowState = WindowState.Minimized;
+            Assert.False(player.Scheduled);
+            pin.WindowState = WindowState.Normal;
+            Assert.True(player.Scheduled);
+            pin.Hide();
+            Assert.False(player.Scheduled);
+            player.Step(1);
+            pin.Show();
+            Assert.False(player.Scheduled);
+            Assert.Equal(1, player.Frame);
+            player.Toggle();
+            Assert.True(player.Scheduled);
+        }
+        finally { pin.Close(); }
+        Assert.False(player.Scheduled);
+    });
+
+    [Fact]
+    public Task RepeatedBatchesReleaseSlotsAndIgnoreClosedCaptureSnapshots() => StaThread.Run(() =>
+    {
+        var pins = new PinWindows();
+        long budget = pins.Available;
+        var source = Source();
+        var point = NativeDesktop.CursorPosition();
+        try
+        {
+            for (int batch = 0; batch < 10; batch++)
+            {
+                for (int i = 0; i < 12; i++) pins.Add(source, point);
+                Assert.Equal(0, pins.Available);
+                Assert.Throws<InvalidOperationException>(() => pins.Add(source, point));
+                var snapshot = pins.HideForCapture();
+                Assert.Equal(12, snapshot.Length);
+                pins.CloseAll();
+                pins.RestoreAfterCapture(snapshot);
+                Assert.Empty(pins.Entries());
+                Assert.Equal(budget, pins.Available);
+                Assert.All(snapshot, window => Assert.Equal(IntPtr.Zero, new WindowInteropHelper(window).Handle));
+            }
+        }
+        finally { pins.CloseAll(); }
+    });
+}

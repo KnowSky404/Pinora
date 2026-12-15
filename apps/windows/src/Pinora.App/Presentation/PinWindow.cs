@@ -34,6 +34,8 @@ internal sealed partial class PinWindow : Window
         Number = number;
         original = bitmap;
         Snapshot = () => new ImportedImage(original, animation, Text: text, Color: color);
+        feedback.SetResourceReference(TextBlock.BackgroundProperty, "Surface");
+        feedback.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
         probe = new PixelLoupe(manager.Preferences.Loupe);
         SetupControls(manager);
         Pixels = pixels;

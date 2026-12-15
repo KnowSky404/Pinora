@@ -28,12 +28,13 @@ internal sealed class PixelLoupe : Border
         side = settings.GridSize;
         scale = settings.Scale;
         marker = settings.Marker switch { "crosshair" => 1, "hidden" => 2, _ => 0 };
-        System.Windows.Documents.TextElement.SetForeground(this, SystemColors.WindowTextBrush);
+        SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "Ink");
         grid.LayoutTransform = fit;
         IsHitTestVisible = false;
         Visibility = Visibility.Collapsed;
-        Background = SystemColors.WindowBrush;
-        BorderBrush = SystemColors.ActiveBorderBrush;
+        SetResourceReference(BackgroundProperty, "Surface");
+        SetResourceReference(BorderBrushProperty, "Outline");
+        CornerRadius = new CornerRadius(8);
         BorderThickness = new Thickness(1);
         Padding = new Thickness(6);
         Child = new StackPanel { Children = { grid, value, hint } };

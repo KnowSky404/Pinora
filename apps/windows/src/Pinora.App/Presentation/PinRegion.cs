@@ -17,6 +17,7 @@ internal sealed class PinRegion : Window
     public PinRegion(BitmapSource source)
     {
         SetResourceReference(StyleProperty, "Dialog");
+        DialogLayout.Track(this);
         Title = Ui.PinoraSelectPixelsOrScale;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Topmost = true;

@@ -12,14 +12,17 @@ internal sealed class ScrollReview : Window
     public int FixedTop { get; private set; }
     public int FixedBottom { get; private set; }
     public bool Tolerant { get; private set; }
+    internal ComboBox Speed { get; } = new() { MinWidth = 90, Margin = new Thickness(3) };
+    internal int WheelDelay => Speed.SelectedIndex switch { 0 => 640, 2 => 200, _ => 320 };
     public int AutoDirection { get; private set; }
     public bool Undo { get; private set; }
     public bool Resume { get; private set; }
     public Int32Rect? Crop { get; private set; }
 
-    public ScrollReview(BitmapSource preview, int frames, string message, bool allowed, bool setup = false, int direction = 0, bool canUndo = false)
+    public ScrollReview(BitmapSource preview, int frames, string message, bool allowed, bool setup = false, int direction = 0, int undoCount = 0, int speed = 1)
     {
         SetResourceReference(StyleProperty, "Dialog");
+        DialogLayout.Track(this);
         Title = Ui.PinoraScrollCapture;
         Width = 540;
         Height = 620;
@@ -58,8 +61,15 @@ internal sealed class ScrollReview : Window
         if (direction <= 0) mode.Items.Add(Ui.Chinese ? "自动向上" : "Auto up");
         mode.SelectedIndex = 0;
         controls.Children.Add(mode);
-        var undo = new Button { Content = Ui.Chinese ? "撤销上次拼接" : "Undo last join",
-            Visibility = canUndo ? Visibility.Visible : Visibility.Collapsed };
+        Speed.ItemsSource = Ui.Chinese ? new[] { "慢速", "标准", "快速" } : new[] { "Slow", "Normal", "Fast" };
+        Speed.SelectedIndex = speed;
+        Speed.IsEnabled = false;
+        mode.SelectionChanged += (_, _) => Speed.IsEnabled = mode.SelectedIndex > 0;
+        var pace = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Visibility = allowed ? Visibility.Visible : Visibility.Collapsed };
+        pace.Children.Add(new Label { Content = Ui.Chinese ? "自动滚动速度" : "Auto-scroll speed", Target = Speed });
+        pace.Children.Add(Speed);
+        var undo = new Button { Content = Ui.Chinese ? $"撤销拼接（剩余 {undoCount}）" : $"Undo join ({undoCount} left)",
+            Visibility = undoCount > 0 ? Visibility.Visible : Visibility.Collapsed };
         undo.Click += (_, _) => { Undo = true; DialogResult = true; };
         var record = new Button { Content = Ui.CaptureS, IsEnabled = allowed };
         var edit = new Button { Content = Ui.ReviewInEditor, IsEnabled = frames > 1 };
@@ -102,9 +112,10 @@ internal sealed class ScrollReview : Window
         DockPanel.SetDock(status, Dock.Top);
         DockPanel.SetDock(help, Dock.Top);
         DockPanel.SetDock(controls, Dock.Bottom);
+        DockPanel.SetDock(pace, Dock.Bottom);
         DockPanel.SetDock(trim, Dock.Bottom);
         DockPanel.SetDock(options, Dock.Bottom);
-        Content = new DockPanel { Margin = new Thickness(14), Children = { status, help, controls, trim, options, picture } };
+        Content = new DockPanel { Margin = new Thickness(14), Children = { status, help, controls, pace, trim, options, picture } };
 
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         timer.Tick += (_, _) => Close();

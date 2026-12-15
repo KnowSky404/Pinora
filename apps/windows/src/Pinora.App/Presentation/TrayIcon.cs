@@ -134,9 +134,10 @@ internal sealed class TrayIcon : IDisposable
 
     internal void SetTheme(bool dark)
     {
-        if (SystemParameters.HighContrast) return;
-        Menu.Renderer = new Forms.ToolStripProfessionalRenderer(new TrayColors(dark));
-        Menu.ForeColor = dark ? Color.FromArgb(226, 241, 232) : Color.FromArgb(32, 56, 47);
+        Menu.Renderer = SystemParameters.HighContrast ? new Forms.ToolStripSystemRenderer() :
+            new Forms.ToolStripProfessionalRenderer(new TrayColors(dark));
+        Menu.ForeColor = SystemParameters.HighContrast ? System.Drawing.SystemColors.MenuText :
+            dark ? Color.FromArgb(226, 241, 232) : Color.FromArgb(32, 56, 47);
         foreach (Forms.ToolStripItem item in Menu.Items)
             if (item is Forms.ToolStripMenuItem menu && menu.HasDropDownItems)
                 menu.DropDown.ForeColor = Menu.ForeColor;

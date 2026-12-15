@@ -22,3 +22,20 @@
 - 滚动拼接依赖可匹配内容。重复纹理、变化内容、小区域和全屏控制窗遮挡是已知边界。导入 GIF 长动画、TIFF 页数、解码内存和剪贴板动画格式含平台特例。
 - 启动项所有权、配置迁移恢复、正使用的剪贴板、透明边缘、贴图隐藏后的栈序和屏幕外恢复属于高影响行为。旧回归样例从基线提取。
 - 审计时 GitHub open issue 查询为空。旧 UI、Windows/macOS 性能及安装升级未在本环境重新执行，不能据此推断现场没有缺陷。
+
+## 第五阶段 Windows 差异复核
+
+旧版 `1df2a54` 对照原生版 `335cc39`。沿用[迁移矩阵](matrix.md)的 35 项范围，以下按用户可见的差异归并。对照依据为源码、使用指南和回归测试。两版尚未在同一台 Windows 11 设备上逐项实操。
+
+| 工作流 | 旧版依据 | 当前行为与剩余差异 |
+| --- | --- | --- |
+| 启动与快捷键 | docs/usage.md、src/ShortcutInput.tsx | 原生版以托盘为入口。截图默认 Ctrl+Shift+9，贴图快捷键默认禁用。旧版可录入 Super，原生版不接管 Win 组合键。 |
+| 历史画面 | src/SelectionHistoryReplay.tsx、src-tauri/src/selection.rs | 旧版可在选区切换多张历史截图并返回。原生版支持最近 12 个区域坐标、单份手动保留的桌面和独立的最近图片窗口。仍缺选区内多图连续回放。 |
+| 历史存储 | src/RecentImages.tsx | 旧版自动暂存、可选目录及迁移。原生版默认关闭，仅显式保存与恢复加密快照，支持只读导入。名称和星标限会话。没有启用自动落盘。 |
+| 编辑与输出 | src/AnnotationEditor.tsx、src/output.ts | 原生版独立编辑窗，支持撤销、样式与重新输出。旧版标注上限 100，原生版 512。像素效果修改仍须删除重绘。 |
+| 长截图与贴图 | src/ScrollCaptureWindow.tsx、src/ImageWindow.tsx | 支持手动和自动分段、暂停、固定栏、回退与贴图管理。跨屏层级、动态网页接缝、GIF 跨应用粘贴待实测。 |
+| OCR 与翻译 | src/RemoteOcrSettings.tsx、src/TranslationSettings.tsx | 原生版可显式保存服务密钥。本机翻译模型和端口限会话。旧版的远程 OCR 样图测试与整套配置保存尚未对齐。 |
+| 图床 | src/ImageHostSettings.tsx、src/UploadResultWindow.tsx | 两版支持 MicroBin、七天有效期及 URL、Markdown。原生版每次确认，凭据可独立保存，未沿用旧版整套地址与自动复制偏好的持久化。 |
+| 分发与系统 | docs/usage.md、src-tauri/src | 此次限 Windows x64。macOS、旧渠道更新与安装升级验收单列。 |
+
+建议下一轮先补选区内历史回放与远程模型样图验证。涉及自动写盘、服务配置记忆及默认快捷键的行为需另行评估。真实多屏、OCR 语言包、远程服务和长期运行验收见[验证记录](../verification.md)。

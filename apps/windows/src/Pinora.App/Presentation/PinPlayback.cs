@@ -18,20 +18,28 @@ internal sealed class PinPlayback(Animation animation, Image image)
     private bool paused;
     private bool finished;
     private bool visible;
+    internal bool Scheduled => timer.IsEnabled;
 
     public void Attach(PinWindow window)
     {
         timer.Tick += (_, _) => Advance();
-        window.IsVisibleChanged += (_, _) =>
+        void UpdateVisibility()
         {
-            visible = window.IsVisible;
+            visible = window.IsVisible && window.WindowState != System.Windows.WindowState.Minimized;
             Schedule();
-        };
+        }
+        void VisibilityChanged(object sender, System.Windows.DependencyPropertyChangedEventArgs e) => UpdateVisibility();
+        void StateChanged(object? sender, EventArgs e) => UpdateVisibility();
+        window.IsVisibleChanged += VisibilityChanged;
+        window.StateChanged += StateChanged;
         window.Closed += (_, _) =>
         {
+            window.IsVisibleChanged -= VisibilityChanged;
+            window.StateChanged -= StateChanged;
             visible = false;
             timer.Stop();
         };
+        UpdateVisibility();
     }
 
     public void Toggle()

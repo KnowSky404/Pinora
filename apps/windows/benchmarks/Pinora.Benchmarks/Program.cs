@@ -3,7 +3,8 @@ using System.Runtime.InteropServices;
 using Pinora.Core;
 
 Console.WriteLine($"{RuntimeInformation.OSDescription}; {RuntimeInformation.FrameworkDescription}; {RuntimeInformation.ProcessArchitecture}");
-Run("1080p crop", [Create(new(0, 0, 1920, 1080))], new(0, 0, 1920, 1080));
+Run("1080p full display", [Create(new(0, 0, 1920, 1080))], new(0, 0, 1920, 1080));
+Run("1080p partial crop", [Create(new(0, 0, 1920, 1080))], new(160, 90, 1600, 900));
 Run("two 4K displays", [Create(new(-3840, 0, 3840, 2160)), Create(new(0, 0, 3840, 2160))],
     new(-3840, 0, 7680, 2160));
 

@@ -179,3 +179,41 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 - Linux 锁定还原、Release Windows 交叉编译及核心测试通过。Windows x64 执行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，核心 74 项和 Windows 108 项通过，两端脚本测试各 11 项通过。覆盖禁用快捷键、倍率与格线、坐标及提示、页面校验、独立选区画笔、导出尺寸和识别原图路径。
 - 独立配置检查使用 native.6 的配置和标注类型及新核心程序集。324 组范围、倍率、标记、提示、坐标和开关组合双向读写通过。旧配置保留自动开启状态，未设置导出样式时不修改源像素。确认样式记忆可以更新，非法透明度不会替换原文件，正常保存无临时文件残留。
 - Windows 11 真机待验包括不同 DPI 屏幕交界处的取色、极小贴图的提示排布、浅色选区尺寸文字对比度及剪贴板透明度的跨应用表现。
+
+## 标注调整、会话历史和滚动截图
+
+- 基线 `e9fb973`（#134），被测代码 `f58cb3b693670dacc2f7b5e645166dfd8ac60abb`。[运行 49299189532](https://github.com/KnowSky404/Pinora/actions/runs/49299189532) 使用临时测试提交 `632c02eb8af9d7f986200e5403cf11351d0617b2`。apps 与 scripts 比较一致，未打包，产物数量为零。
+- Linux 完成锁定还原、Release 交叉编译和核心测试。Windows x64 执行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，核心 76 项、Windows 111 项通过。两端各 11 项脚本测试通过。覆盖旋转图形两端拖动、复制编号与遮盖限制、历史图片命名和星标筛选、双向撤销后继续拼接、速度选择。
+- 隐私复核单独检查 RecentArchive 的写入与加载流程。快照仍只保存版本、条目数、时间、尺寸和像素，未新增名称、星标或持久化开关。关闭历史时清空会话列表，滚动撤销队列独立限制为 8 帧且不超过 1600 万像素。
+- 待 Windows 11 真机检查混合 DPI 与高倍率编辑手柄、中文输入法命名、真实网页在不同速度下的拼接接缝和回滚定位。
+
+## 第四阶段窗口、键盘与裁剪
+
+- 基线 `484766d`，被测代码 `44a7824a550e2f33f199d6bf8a33f49b9033629a`。[运行 49316423872](https://github.com/KnowSky404/Pinora/actions/runs/49316423872) 使用临时提交 `8fbe1a9922f629644d48171fd9eb64091434d225`。测试前 apps 与 scripts 树一致，跳过打包，产物为零。
+- Linux 完成锁定还原、Release 交叉编译和 77 项核心测试。Windows x64 执行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，77 项核心测试和 116 项 Windows 测试通过。两端各通过 11 项脚本测试。裁剪分配见[性能记录](performance.md)。
+- 临时测试将该提交的 ReviewCompact.txt 复制为 apps/windows/tests/Pinora.Windows.Tests/ReviewCompact.cs，独立执行 `dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-restore --filter FullyQualifiedName~ReviewCompact`。1 项通过，覆盖中英文与深浅主题下的编辑器、历史、上传、远程 OCR、翻译和设置共 24 组最小尺寸渲染。检查背景资源及前五个窗口的预览或输入区高度，编辑器展开两组选项。
+- Windows 11 真机待验包括跨不同缩放比例的屏幕拖动窗口、运行中切换高对比度、讲述人焦点朗读及实际截图的延迟和内存变化。
+
+## 第五阶段贴图恢复与资源回收
+
+- 基线 `8a09344`，被测代码 `f2209136b31b511ba6ba32d44483108edbc05978`。[运行 49317778368](https://github.com/KnowSky404/Pinora/actions/runs/49317778368) 使用临时提交 `3727494020fcc5648d61e0daa3fd0b86d593abe5`，apps、scripts 树一致，未打包，产物为零。
+- Linux 锁定还原、Release 交叉编译和核心测试通过。Windows x64 运行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，核心 77 项、Windows 120 项通过。两端各 11 项脚本测试通过。新增覆盖标题栏可达性、重复隐藏后单独找回与关闭、最小化和暂停、10 轮满额贴图关闭后 HWND 与预算回收。
+- 临时提交的 Churn.txt 复制为 apps/windows/tests/Pinora.Windows.Tests/Churn.cs 后独立运行 `dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-restore --filter FullyQualifiedName~Churn --logger "console;verbosity=detailed"`。共 51 轮，每轮 12 窗共享 320 × 180 合成图及双帧动画，隐藏、显示、等待调度器空闲、关闭。采样前主动执行垃圾回收并等待终结器。
+
+| 轮数 | GDI | USER | 进程句柄 | 托管内存（字节） |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 38 | 9 | 535 | 3,764,128 |
+| 11 | 38 | 12 | 544 | 4,808,848 |
+| 21 | 38 | 12 | 550 | 5,127,920 |
+| 31 | 38 | 14 | 558 | 5,128,080 |
+| 41 | 38 | 14 | 556 | 5,128,144 |
+| 51 | 38 | 14 | 556 | 5,128,144 |
+
+最后三次采样趋稳。数据包含测试宿主，未覆盖实际 GIF 解码、长时间驻留或独立大图的峰值。Windows 11 真机仍需验证混合 DPI 热插拔、不同置顶状态的堆叠顺序、隐藏途中系统调用失败和自然回收下的长期资源变化。
+
+## 第五阶段输出恢复、导出与请求取消
+
+- 基线 `6dd3d08`，应用及测试代码 `335cc39f854d9cd2795c2456fab7e64c4e80a87a`。[运行 49407604463](https://github.com/KnowSky404/Pinora/actions/runs/49407604463) 使用临时提交 `7b2451b666928f622383c7a9fc57af3912c5e794`，apps、scripts 树一致，未打包，产物为零。
+- Linux 锁定还原、Release 交叉编译及 79 项核心测试通过。Windows x64 运行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，核心 79 项和 Windows 126 项通过。两端各通过 11 项脚本测试。新增覆盖分块边界、取消、剪贴板重试次数、已取消保存的目标保护、恢复窗口样式、迟到结果和上传取消顺序。
+- 将临时提交中的 ExportCheck.txt 复制为 apps/windows/tests/Pinora.Windows.Tests/ExportCheck.cs，运行 `dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-restore --filter FullyQualifiedName~ExportCheck --logger "console;verbosity=detailed"`。使用固定随机种子和带透明度的 BGRA 画面，64 × 64 预热后测量 3840 × 2160。旧整图读取与新分块路径共用合成算法，输出逐像素相同。单次样式合成所在线程的托管分配由 66,797,240 降为 34,656,920 字节，减少约 48.1%。未测 WPF 非托管内存、进程峰值及完整保存时延。
+- 尚需 Windows 11 真机复验第三方剪贴板锁、磁盘空间耗尽、系统 OCR 语言包及真实服务断网与慢响应。CI 使用合成图和模拟传输，未提交真实服务请求。旧版差异见[第五阶段审计](migration/audit.md)。

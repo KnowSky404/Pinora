@@ -260,6 +260,9 @@ public static class Ui
     public static string ShortcutUnavailableChooseAnotherShortcutOr => Chinese ? "快捷键不可用，请更换或禁用。" : "Shortcut unavailable. Choose another shortcut or disable it.";
     public static string HistoryStorage => Chinese ? "加密快照与旧版导入" : "Encrypted snapshots and import";
     public static string WholeHistorySnapshot => Chinese ? "保存快照包含完整列表，筛选不影响保存范围。" : "Snapshots include the entire list, regardless of filters.";
+    public static string StarredOnly => Chinese ? "仅星标" : "Starred only";
+    public static string SessionName => Chinese ? "会话名称" : "Session name";
+    public static string SessionHint => Chinese ? "回车保存，留空清除。名称和星标不写入快照，不阻止淘汰。" : "Enter to save, blank to clear. Names and stars are session-only and do not prevent eviction.";
     public static string GallerySearch => Chinese ? "日期、尺寸或操作" : "Date, size or action";
     public static string GalleryShape => Chinese ? "图片方向" : "Orientation";
     public static string GallerySort => Chinese ? "排序方式" : "Sort by";
@@ -464,7 +467,7 @@ public static class Ui
     public static string Magnify => Chinese ? "放大" : "Magnify";
     public static string Select => Chinese ? "选择标注 (V)" : "Select annotation (V)";
     public static string PickMark => Chinese ? "单击选择，拖动移动，双击文字修改内容。" : "Click to select, drag to move, or double-click text to edit.";
-    public static string EditMark => Chinese ? "方向键微调，Enter 应用，Esc 取消选择，Delete 删除。" : "Arrow keys to move, Enter to apply, Esc to deselect, Delete to remove.";
+    public static string EditMark => Chinese ? "方向键微调，Ctrl+D 创建副本，Enter 应用，Esc 取消选择，Delete 删除。" : "Arrow keys to move, Ctrl+D to duplicate, Enter to apply, Esc to deselect, Delete to remove.";
     public static string FixedEffect => Chinese ? "像素效果只能删除后重新绘制。" : "Delete and redraw this pixel effect to change it.";
     public static string EmptyAnnotation => Chinese ? "请输入文字，或使用删除按钮移除标注。" : "Enter text or use Delete to remove this annotation.";
     public static string DeleteMark => Chinese ? "删除标注 (Delete)" : "Delete annotation (Delete)";

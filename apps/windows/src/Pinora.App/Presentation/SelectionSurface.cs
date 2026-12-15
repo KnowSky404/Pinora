@@ -15,6 +15,8 @@ internal sealed class SelectionSurface : FrameworkElement
     private readonly PixelRect display;
     private PixelRect selection;
     private bool preview;
+    private FormattedText? cachedLabel;
+    private (int Width, int Height, double Dpi) labelKey;
     private static readonly Typeface Face = new("Segoe UI");
 
     public SelectionSurface(BitmapSource image, PixelRect display, CapturePreferences? preferences = null)
@@ -59,11 +61,18 @@ internal sealed class SelectionSurface : FrameworkElement
             return;
         }
 
-        Rect opening = DisplayProjection.ToLocalDips(display, selection, VisualTreeHelper.GetDpi(this));
-        drawing.DrawGeometry(Shade, null,
-            new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(full), new RectangleGeometry(opening)));
-        drawing.DrawRectangle(null, Outline, opening);
         var dpi = VisualTreeHelper.GetDpi(this);
+        Rect opening = DisplayProjection.ToLocalDips(display, selection, dpi);
+        // Four non-overlapping bands avoid a geometry boolean operation on every drag frame.
+        if (opening.Top > 0)
+            drawing.DrawRectangle(Shade, null, new Rect(0, 0, full.Width, opening.Top));
+        if (opening.Bottom < full.Height)
+            drawing.DrawRectangle(Shade, null, new Rect(0, opening.Bottom, full.Width, full.Height - opening.Bottom));
+        if (opening.Left > 0)
+            drawing.DrawRectangle(Shade, null, new Rect(0, opening.Top, opening.Left, opening.Height));
+        if (opening.Right < full.Width)
+            drawing.DrawRectangle(Shade, null, new Rect(opening.Right, opening.Top, full.Width - opening.Right, opening.Height));
+        drawing.DrawRectangle(null, Outline, opening);
         if (!preview)
         {
             foreach (var pixel in SelectionTools.Grips(selection))
@@ -76,9 +85,15 @@ internal sealed class SelectionSurface : FrameworkElement
             }
         }
 
-        var label = new FormattedText($"{selection.Width} × {selection.Height} px",
-            System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            Face, 12, labelInk, dpi.PixelsPerDip);
+        var key = (selection.Width, selection.Height, dpi.PixelsPerDip);
+        if (cachedLabel == null || key != labelKey)
+        {
+            cachedLabel = new FormattedText($"{selection.Width} × {selection.Height} px",
+                System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                Face, 12, labelInk, dpi.PixelsPerDip);
+            labelKey = key;
+        }
+        var label = cachedLabel;
         double width = label.Width + 16, height = label.Height + 8;
         double x = System.Math.Clamp(opening.Left, 0, System.Math.Max(0, full.Width - width));
         double y = opening.Top >= height + 7 ? opening.Top - height - 7 :

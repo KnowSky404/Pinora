@@ -17,6 +17,7 @@ internal partial class UploadWindow : Window
     public UploadWindow(BitmapSource image)
     {
         InitializeComponent();
+        DialogLayout.Track(this, HeaderScroll);
         Picture.Source = this.image = image;
         Status.Text = (Ui.Chinese ? $"PNG · {image.PixelWidth} × {image.PixelHeight} · 申请不公开列出并保留一周。" : $"PNG · {image.PixelWidth} × {image.PixelHeight} · Requests unlisted access and one week of storage.");
         Address.TextChanged += (_, _) => ResetSecret();
@@ -77,12 +78,12 @@ internal partial class UploadWindow : Window
             }
             attempt = service;
             Cancel.IsEnabled = true;
-            Uri receipt = await Task.Run(async () =>
+            Uri receipt = await RequestDeadline.Run(async lifetime =>
             {
-                var png = checking ? null : RemoteEndpoint.Png(image);
-                token.ThrowIfCancellationRequested();
-                return await service.Send(saved ? service.Credential.Read() : password, png, token);
-            }, token);
+                var png = checking ? null : RemoteEndpoint.Png(image, lifetime);
+                lifetime.ThrowIfCancellationRequested();
+                return await service.Send(saved ? service.Credential.Read() : password, png, lifetime);
+            }, token, RequestDeadline.Upload, waitForSubmission: true);
             token.ThrowIfCancellationRequested();
             Link.Text = receipt.AbsoluteUri;
             Copy.IsEnabled = Markdown.IsEnabled = true;
@@ -92,7 +93,7 @@ internal partial class UploadWindow : Window
         catch (Exception error)
         {
             if (closed) return;
-            string reason = error is OperationCanceledException
+            string reason = error is OperationCanceledException or TimeoutException
                 ? (token.IsCancellationRequested ? Ui.Cancelled : Ui.TimedOut) : Ui.OperationFailed;
             Status.Text = reason + (attempt?.Receipt != null ? Ui.CheckTheAttachmentAgainWithoutUploading
                 : attempt?.Submitted == true ? Ui.UploadStatusUnknownCheckTheServer

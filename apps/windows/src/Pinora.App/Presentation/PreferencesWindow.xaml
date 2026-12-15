@@ -3,15 +3,13 @@
         xmlns:ui="clr-namespace:Pinora.App"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="{x:Static ui:Ui.PinoraCaptureSettings}" Width="780" Height="610" MinWidth="540" MinHeight="360"
-        MaxHeight="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height}"
-        MaxWidth="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Width}"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen" PreviewKeyDown="NavigateSettings">
     <DockPanel Background="{DynamicResource CanvasBrush}">
         <Border DockPanel.Dock="Left" Background="{DynamicResource Sidebar}" BorderBrush="{DynamicResource Outline}" BorderThickness="0,0,1,0" Width="174">
             <DockPanel Margin="12,24,12,16">
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,0,24">
-                    <Border Background="#286447" Width="34" Height="34" CornerRadius="10">
-                        <TextBlock Text="P" Foreground="White" FontWeight="Bold" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Border Background="{DynamicResource Accent}" Width="34" Height="34" CornerRadius="10">
+                        <TextBlock Text="P" Foreground="{DynamicResource OnAccent}" FontWeight="Bold" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <TextBlock Text="Pinora" FontWeight="SemiBold" FontSize="21" VerticalAlignment="Center" Margin="10,0"/>
                 </StackPanel>
@@ -22,7 +20,7 @@
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
-                                        <Border Name="Row" Padding="14,10" Margin="0,2" CornerRadius="8" Background="Transparent">
+                                        <Border Name="Row" BorderThickness="1" BorderBrush="Transparent" Padding="13,9" Margin="0,2" CornerRadius="8" Background="Transparent">
                                             <ContentPresenter/>
                                         </Border>
                                         <ControlTemplate.Triggers>
@@ -31,8 +29,12 @@
                                             </Trigger>
                                             <Trigger Property="IsSelected" Value="True">
                                                 <Setter TargetName="Row" Property="Background" Value="{DynamicResource Selected}"/>
+                                                <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Outline}"/>
                                                 <Setter Property="Foreground" Value="{DynamicResource Emphasis}"/>
                                                 <Setter Property="FontWeight" Value="SemiBold"/>
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Emphasis}"/>
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>

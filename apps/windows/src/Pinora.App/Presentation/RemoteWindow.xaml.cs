@@ -18,6 +18,7 @@ internal partial class RemoteWindow : Window
     public RemoteWindow(BitmapSource? image, string text, int target = 0)
     {
         InitializeComponent();
+        DialogLayout.Track(this, HeaderScroll);
         this.image = image;
         purpose = image == null ? "Remote translation" : "Remote OCR";
         displayPurpose = image == null ? Ui.RemoteTranslation : Ui.RemoteOCR;
@@ -104,18 +105,18 @@ internal partial class RemoteWindow : Window
                 return;
             }
             Cancel.IsEnabled = true;
-            var result = await Task.Run(async () =>
+            var result = await RequestDeadline.Run(async lifetime =>
             {
-                var png = image == null ? null : RemoteEndpoint.Png(image);
-                token.ThrowIfCancellationRequested();
-                return await ModelClient.Remote(endpoint, saved ? vault.Read() : key, model, text, target, png, token);
-            }, token);
+                var png = image == null ? null : RemoteEndpoint.Png(image, lifetime);
+                lifetime.ThrowIfCancellationRequested();
+                return await ModelClient.Remote(endpoint, saved ? vault.Read() : key, model, text, target, png, lifetime);
+            }, token, RequestDeadline.Model);
             token.ThrowIfCancellationRequested();
             Result.Text = result;
             Copy.IsEnabled = result.Length != 0;
             Status.Text = result.Length == 0 ? Ui.NoTextFound : Ui.Complete;
         }
-        catch (OperationCanceledException)
+        catch (Exception error) when (error is OperationCanceledException or TimeoutException)
         {
             if (!closed) Status.Text = token.IsCancellationRequested ? Ui.Cancelled : Ui.RequestTimedOut;
         }

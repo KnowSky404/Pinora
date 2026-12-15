@@ -15,7 +15,8 @@ public static class CaptureOutput
 {
     public static async Task Copy(BitmapSource bitmap, CancellationToken token = default)
     {
-        using MemoryStream pngStream = await Task.Run(() => EncodeClipboardPng(bitmap), token);
+        using MemoryStream pngStream = await Task.Run(() => EncodeClipboardPng(bitmap, token), token);
+        token.ThrowIfCancellationRequested();
         await WriteClipboard(PrepareClipboard(bitmap, pngStream), token);
     }
 
@@ -28,7 +29,10 @@ public static class CaptureOutput
         await WriteClipboard(data, token);
     }
 
-    private static async Task WriteClipboard(DataObject data, CancellationToken token)
+    private static Task WriteClipboard(DataObject data, CancellationToken token) =>
+        RetryClipboard(() => Clipboard.SetDataObject(data, copy: true), token);
+
+    internal static async Task RetryClipboard(Action write, CancellationToken token)
     {
         const int clipboardUnavailable = unchecked((int)0x800401D0);
         for (int attempt = 0; ; attempt++)
@@ -36,10 +40,10 @@ public static class CaptureOutput
             try
             {
                 token.ThrowIfCancellationRequested();
-                Clipboard.SetDataObject(data, copy: true);
+                write();
                 return;
             }
-            catch (COMException error) when (error.HResult == clipboardUnavailable && attempt < 4)
+            catch (ExternalException error) when (error.HResult == clipboardUnavailable && attempt < 4)
             {
                 await Task.Delay(40, token);
             }
@@ -94,6 +98,7 @@ public static class CaptureOutput
 
     private static void Encode(BitmapSource bitmap, BitmapEncoder? encoder, string folder, Action<string> publish, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         string temp = Path.Combine(folder, $".pinora-{Guid.NewGuid():N}.tmp");
         bool created = false;
         try
@@ -114,9 +119,10 @@ public static class CaptureOutput
                 }
                 else
                 {
-                    encoder.Frames.Add(BitmapFrame.Create(encoder is JpegBitmapEncoder ? FrameBitmap.OnWhite(bitmap) : bitmap));
+                    encoder.Frames.Add(BitmapFrame.Create(encoder is JpegBitmapEncoder ? FrameBitmap.OnWhite(bitmap, token) : bitmap));
                     encoder.Save(stream);
                 }
+                token.ThrowIfCancellationRequested();
                 stream.Flush(flushToDisk: true);
             }
 
@@ -131,13 +137,16 @@ public static class CaptureOutput
         }
     }
 
-    internal static MemoryStream EncodeClipboardPng(BitmapSource bitmap)
+    internal static MemoryStream EncodeClipboardPng(BitmapSource bitmap, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         using var bytes = new MemoryStream();
         PngBitmapEncoder encoder = new();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         encoder.Save(bytes);
-        return new MemoryStream(bytes.ToArray(), writable: false);
+        token.ThrowIfCancellationRequested();
+        // Share only the encoded range. The returned view cannot write or expose the backing array.
+        return new MemoryStream(bytes.GetBuffer(), 0, checked((int)bytes.Length), writable: false);
     }
 
     internal static DataObject PrepareClipboard(BitmapSource bitmap, MemoryStream pngStream)

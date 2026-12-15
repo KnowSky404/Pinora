@@ -12,18 +12,21 @@
         </DataTemplate>
     </Window.Resources>
     <DockPanel Margin="14">
-        <StackPanel DockPanel.Dock="Top">
-            <TextBlock TextWrapping="Wrap" Margin="0,0,0,10"
-                       Text="{x:Static ui:Ui.ReviewTheSourceTextBeforeSending}"/>
-            <WrapPanel x:Name="Options">
-                <Label Content="{x:Static ui:Ui.Port}" Target="{Binding ElementName=Port}"/>
-                <TextBox x:Name="Port" Width="65" MaxLength="5" Padding="5"/>
-                <Label Content="{x:Static ui:Ui.Model}" Target="{Binding ElementName=Model}"/>
-                <TextBox x:Name="Model" Width="165" MaxLength="192" Padding="5"/>
-                <Label Content="{x:Static ui:Ui.To}" Target="{Binding ElementName=TargetLanguage}"/>
-                <ComboBox x:Name="TargetLanguage" ItemTemplate="{StaticResource Choice}" Width="155" Padding="5"/>
-            </WrapPanel>
-        </StackPanel>
+        <ScrollViewer x:Name="HeaderScroll" DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel>
+                <TextBlock TextWrapping="Wrap" Margin="0,0,0,10"
+                           Text="{x:Static ui:Ui.ReviewTheSourceTextBeforeSending}"/>
+                <WrapPanel x:Name="Options">
+                    <Label Content="{x:Static ui:Ui.Port}" Target="{Binding ElementName=Port}"/>
+                    <TextBox x:Name="Port" Width="65" MaxLength="5" Padding="5"/>
+                    <Label Content="{x:Static ui:Ui.Model}" Target="{Binding ElementName=Model}"/>
+                    <TextBox x:Name="Model" Width="165" MaxLength="192" Padding="5"/>
+                    <Label Content="{x:Static ui:Ui.To}" Target="{Binding ElementName=TargetLanguage}"/>
+                    <ComboBox x:Name="TargetLanguage" ItemTemplate="{StaticResource Choice}" Width="155" Padding="5"/>
+                </WrapPanel>
+            </StackPanel>
+        </ScrollViewer>
         <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Right">
             <Button Content="{x:Static ui:Ui.Close}" IsCancel="True"/>
             <Button Content="{x:Static ui:Ui.CopyTranslation}" x:Name="Copy" Click="CopyClick" IsEnabled="False"/>

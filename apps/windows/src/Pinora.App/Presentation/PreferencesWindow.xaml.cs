@@ -23,6 +23,7 @@ public partial class PreferencesWindow : Window
         this.current = current;
         this.save = save;
         InitializeComponent();
+        DialogLayout.Track(this);
         foreach (var box in new[] { Shortcut, PinKey })
         {
             foreach (var digit in Enumerable.Range(0, 10))
@@ -53,6 +54,24 @@ public partial class PreferencesWindow : Window
         SetExport(current.Export);
         SetCapture(current);
         Populate(current);
+    }
+
+    private void NavigateSettings(object sender, KeyEventArgs e)
+    {
+        var modifiers = Keyboard.Modifiers;
+        if (recording || e.Key != Key.Tab ||
+            (modifiers != ModifierKeys.Control && modifiers != (ModifierKeys.Control | ModifierKeys.Shift))) return;
+        e.Handled = true;
+        if (!e.IsRepeat) CyclePage(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+    }
+
+    internal void CyclePage(bool reverse)
+    {
+        int count = Navigation.Items.Count;
+        Navigation.SelectedIndex = (Navigation.SelectedIndex + (reverse ? count - 1 : 1)) % count;
+        var page = (ListBoxItem)Navigation.SelectedItem;
+        page.BringIntoView();
+        page.Focus();
     }
 
     private void SetPins(CapturePreferences settings)
