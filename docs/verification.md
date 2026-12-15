@@ -217,3 +217,11 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 - Linux 锁定还原、Release 交叉编译及 79 项核心测试通过。Windows x64 运行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，核心 79 项和 Windows 126 项通过。两端各通过 11 项脚本测试。新增覆盖分块边界、取消、剪贴板重试次数、已取消保存的目标保护、恢复窗口样式、迟到结果和上传取消顺序。
 - 将临时提交中的 ExportCheck.txt 复制为 apps/windows/tests/Pinora.Windows.Tests/ExportCheck.cs，运行 `dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-restore --filter FullyQualifiedName~ExportCheck --logger "console;verbosity=detailed"`。使用固定随机种子和带透明度的 BGRA 画面，64 × 64 预热后测量 3840 × 2160。旧整图读取与新分块路径共用合成算法，输出逐像素相同。单次样式合成所在线程的托管分配由 66,797,240 降为 34,656,920 字节，减少约 48.1%。未测 WPF 非托管内存、进程峰值及完整保存时延。
 - 尚需 Windows 11 真机复验第三方剪贴板锁、磁盘空间耗尽、系统 OCR 语言包及真实服务断网与慢响应。CI 使用合成图和模拟传输，未提交真实服务请求。旧版差异见[第五阶段审计](migration/audit.md)。
+
+## 第六阶段首批回放和服务配置
+
+- [PR #135 检查](https://github.com/KnowSky404/Pinora/actions/runs/49434295837) 与 [main 合并后检查](https://github.com/KnowSky404/Pinora/actions/runs/49434827691) 通过。合并点 `854e0e8b3fa0e56e5befa2ff53142e4e9843fda7` 与被合并的 `e73b376` 文件树一致。默认 CI 执行安装包和便携包烟测，未发布版本。
+- 第一轮应用代码 `00a45e787dba4a0a53c32965ed0e1f9e0a020d0d` 的[运行 49435394617](https://github.com/KnowSky404/Pinora/actions/runs/49435394617) 通过。回放验证覆盖打开后返回、重新打开并选取较早图片、原桌面帧保留、反向裁剪、透明通道和切图重置。模拟 HTTP 处理器核对发送的 PNG 与合成图一致、识别提示中无答案、取消时不发送、错误答案不通过。
+- 持久化与隐私专项复核覆盖 ServiceProfile、ProfileCommands、WindowsSecret 的原有隔离方式及远程 OCR 请求。使用独立于产品测试的 ReviewProfiles.txt，在一次性 Windows runner 上先断言合成服务的密钥和四个配置槽为空，写入合成数据后逐一回读，检查超限写入保留原值、删除配置不影响其余槽和密钥，最后清理测试数据。未接入实际服务，未使用用户数据。发现并修订旧提示中对凭据管理器写入范围的描述。
+- 最终代码 `91b8c974c6b9634625b3f3db893b33f45146a0ce` 对应[运行 49435712174](https://github.com/KnowSky404/Pinora/actions/runs/49435712174)，临时提交 `6016d390a4edc107a79215939875f6e8110cd448`。apps 与 scripts 树比较一致，产物为零。Linux 锁定还原、交叉编译和核心测试通过。Windows 运行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，79 项核心和 130 项 Windows 测试通过。两端各 11 项脚本测试通过。
+- 临时测试将该提交的 ReviewProfiles.txt 复制为 apps/windows/tests/Pinora.Windows.Tests/ReviewProfiles.cs，执行 `dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-restore --filter FullyQualifiedName~ReviewProfiles`，1 项通过。在四种服务窗口的最小尺寸下通过 WPF 调度器点击载入，核对模型、用户名、自动复制偏好、凭据清空及结果区状态。真实模型识别、网络异常、混合 DPI 回放和不同 Windows 账户策略下的凭据可用性仍待验。
