@@ -28,6 +28,14 @@ internal sealed class SelectionSession : IDisposable
     private long shownAt;
 
     private CapturedFrame[] frames;
+    private BitmapSource[] previews;
+
+    internal BitmapSource? WholeDisplay(PixelRect area)
+    {
+        int index = FrameCrop.LastVisibleIndex(frames, area);
+        return frames[index].Bounds == area ? previews[index] : null;
+    }
+
     private readonly SelectionMemory memory;
     private readonly ScrollTarget[] targets;
     private readonly Func<PixelPoint> cursorPosition;
@@ -70,6 +78,7 @@ internal sealed class SelectionSession : IDisposable
         this.preferences = preferences ?? new();
         this.cursorPosition = cursorPosition ?? NativeDesktop.CursorPosition;
         this.frames = frames;
+        previews = images;
         this.memory = memory ?? new();
         this.targets = targets ?? [];
         recent = history?.ForLayout(frames.Select(frame => frame.Bounds)) ?? [];
@@ -210,6 +219,7 @@ internal sealed class SelectionSession : IDisposable
             if (disposed || completion.Task.IsCompleted)
                 return;
             frames = stored;
+            previews = images;
             replay = true;
             ProbePoint = null;
             Hover(default);

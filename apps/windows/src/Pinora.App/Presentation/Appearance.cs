@@ -43,6 +43,8 @@ internal sealed class Appearance : IDisposable
         ["OnAccent"] = "#FFFFFF",
         ["Ink"] = dark ? "#E2F1E8" : "#20382F",
         ["Surface"] = dark ? "#24312C" : "#FCFDFC",
+        ["EditorCanvas"] = dark ? "#111A16" : "#E1E9E4",
+        ["EditorMat"] = dark ? "#59645F" : "#C8CBD0",
         ["CanvasBrush"] = dark ? "#17211D" : "#F5F7F5",
         ["Outline"] = dark ? "#4A6156" : "#CBD8CF",
         ["Sidebar"] = dark ? "#1C2923" : "#EDF2EF",
@@ -57,7 +59,7 @@ internal sealed class Appearance : IDisposable
     {
         "Accent" => SystemColors.HighlightBrush,
         "OnAccent" => SystemColors.HighlightTextBrush,
-        "Surface" or "Sidebar" or "CanvasBrush" or "Hover" or "Selected" => SystemColors.WindowBrush,
+        "EditorCanvas" or "EditorMat" or "Surface" or "Sidebar" or "CanvasBrush" or "Hover" or "Selected" => SystemColors.WindowBrush,
         _ => SystemColors.WindowTextBrush
     };
 

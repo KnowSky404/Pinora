@@ -24,6 +24,48 @@ public class EditingTests(ITestOutputHelper log)
     }
 
     [Fact]
+    public Task DirectCropMatchesCompositionAcrossOffsetsGapsAndOverlaps() => StaThread.Run(() =>
+    {
+        var frame = new CapturedFrame(new(-5, -2, 5, 4), Enumerable.Range(0, 80).Select(i => (byte)i).ToArray());
+        var other = new CapturedFrame(new(1, 0, 1, 1), [3, 4, 5, 0]);
+        var overlap = new CapturedFrame(new(-2, 0, 1, 1), [7, 8, 9, 0]);
+        void Compare(CapturedFrame[] frames, PixelRect box)
+        {
+            var expected = FrameCrop.Compose(frames, box);
+            var crop = FrameBitmap.Crop(frames, box);
+            Assert.True(crop.IsFrozen);
+            Assert.Equal(PixelFormats.Bgr32, crop.Format);
+            Assert.Equal((box.Width, box.Height), (crop.PixelWidth, crop.PixelHeight));
+            var bytes = new byte[expected.Pixels.Length];
+            crop.CopyPixels(bytes, expected.Stride, 0);
+            Assert.Equal(expected.Pixels.ToArray(), bytes);
+        }
+        Compare([frame, other], new(-4, -1, 3, 3));
+        Compare([frame], new(-1, 1, 1, 1));
+        Compare([frame, other], new(-3, -1, 5, 3));
+        Compare([frame, overlap], frame.Bounds);
+        Compare([overlap, frame], overlap.Bounds);
+    });
+
+    [Fact]
+    public Task LargeCropAvoidsAnIntermediateManagedPixelArray() => StaThread.Run(() =>
+    {
+        var frame = new CapturedFrame(new(0, 0, 1920, 1080), new byte[1920 * 1080 * 4]);
+        CapturedFrame[] frames = [frame];
+        PixelRect area = new(100, 100, 1600, 900);
+        _ = FrameBitmap.Crop(frames, area);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        var baseline = FrameBitmap.Create(FrameCrop.Compose(frames, area));
+        long middle = GC.GetAllocatedBytesForCurrentThread();
+        var output = FrameBitmap.Crop(frames, area);
+        long end = GC.GetAllocatedBytesForCurrentThread();
+        log.WriteLine($"Managed crop bytes: compose {middle - start}, direct {end - middle}");
+        Assert.True(end - middle < CapturedFrame.ByteCount(area));
+        GC.KeepAlive(baseline);
+        GC.KeepAlive(output);
+    });
+
+    [Fact]
     public Task GifSteppingPausesWrapsAndUsesTheLegacyRateRange() => StaThread.Run(() =>
     {
         var first = WhiteImage();
@@ -61,11 +103,26 @@ public class EditingTests(ITestOutputHelper log)
                 Assert.False(string.IsNullOrEmpty(AutomationProperties.GetName(button)));
                 Assert.Equal(button.ToolTip, AutomationProperties.GetName(button));
             }
-            foreach (MenuItem item in pin.ContextMenu!.Items)
+            static void CheckTextMenu(ItemCollection items)
             {
-                Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(item.Header)));
-                Assert.Null(item.Icon);
+                foreach (var entry in items)
+                {
+                    if (entry is Separator) continue;
+                    var item = Assert.IsType<MenuItem>(entry);
+                    Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(item.Header)));
+                    Assert.Null(item.Icon);
+                    CheckTextMenu(item.Items);
+                }
             }
+            var menu = pin.ContextMenu!;
+            Assert.Contains(menu.Items.Cast<object>(), entry => entry is Separator);
+            CheckTextMenu(menu.Items);
+            menu.Resources["Surface"] = Brushes.Beige;
+            Assert.Same(Brushes.Beige, menu.Background);
+            editor.Resources["EditorCanvas"] = Brushes.Black;
+            Assert.Same(Brushes.Black, editor.Viewport.Background);
+            editor.Resources["EditorCanvas"] = Brushes.White;
+            Assert.Same(Brushes.White, editor.Viewport.Background);
             Assert.Equal(Visibility.Collapsed, editor.Options.Visibility);
             editor.OptionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(Visibility.Visible, editor.Options.Visibility);

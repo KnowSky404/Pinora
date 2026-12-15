@@ -21,13 +21,18 @@
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
                                         <Border Name="Row" BorderThickness="1" BorderBrush="Transparent" Padding="13,9" Margin="0,2" CornerRadius="8" Background="Transparent">
-                                            <ContentPresenter/>
+                                            <Grid>
+                                                <Border Name="Indicator" Background="{DynamicResource Accent}" Width="3" CornerRadius="2"
+                                                        HorizontalAlignment="Left" Margin="-9,0,0,0" Visibility="Hidden"/>
+                                                <ContentPresenter/>
+                                            </Grid>
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
                                                 <Setter TargetName="Row" Property="Background" Value="{DynamicResource Hover}"/>
                                             </Trigger>
                                             <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Indicator" Property="Visibility" Value="Visible"/>
                                                 <Setter TargetName="Row" Property="Background" Value="{DynamicResource Selected}"/>
                                                 <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Outline}"/>
                                                 <Setter Property="Foreground" Value="{DynamicResource Emphasis}"/>

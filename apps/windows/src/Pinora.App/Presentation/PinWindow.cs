@@ -136,7 +136,14 @@ internal sealed partial class PinWindow : Window
             lifetime.Dispose();
         };
 
-        var menu = new ContextMenu();
+        var menu = new ContextMenu
+        {
+            FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
+            FontSize = 14, Padding = new Thickness(4), UseLayoutRounding = true
+        };
+        menu.SetResourceReference(BackgroundProperty, "Surface");
+        menu.SetResourceReference(ForegroundProperty, "Ink");
+        menu.SetResourceReference(BorderBrushProperty, "Outline");
         ItemCollection items = menu.Items;
         MenuItem Section(string label)
         {
@@ -162,6 +169,7 @@ internal sealed partial class PinWindow : Window
         Item(Ui.QuickSaveToConfiguredFolder + " · Ctrl+Shift+S", () => Send(CaptureAction.QuickSave));
         Item(Ui.Chinese ? "文字识别" : "Read text", () => Send(CaptureAction.Ocr));
         Item(Ui.Scan, () => Send(CaptureAction.Scan));
+        menu.Items.Add(new Separator());
         Section(Ui.Chinese ? "图像与缩放" : "Image and zoom");
         var imageItems = items;
         if (text != null)

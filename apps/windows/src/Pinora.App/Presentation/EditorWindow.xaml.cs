@@ -31,18 +31,22 @@ internal sealed class AnnotationSurface(AnnotationLayer layer) : FrameworkElemen
         if (Selected != null)
         {
             // The selection frame belongs only to the interactive surface, never to the export.
+            double scale = Scale;
             var bounds = (Draft ?? Selected).Bounds;
             bounds.Offset(Offset);
-            bounds.Inflate(3 / Scale, 3 / Scale);
-            bounds.Intersect(new Rect(1 / Scale, 1 / Scale, Math.Max(0, Width - 2 / Scale), Math.Max(0, Height - 2 / Scale)));
+            bounds.Inflate(3 / scale, 3 / scale);
+            bounds.Intersect(new Rect(1 / scale, 1 / scale, Math.Max(0, Width - 2 / scale), Math.Max(0, Height - 2 / scale)));
             if (bounds.IsEmpty) return;
-            drawingContext.DrawRectangle(null, new Pen(Brushes.White, 2 / Scale), bounds);
-            var pen = new Pen(Brushes.SeaGreen, 1.5 / Scale) { DashStyle = DashStyles.Dash };
+            drawingContext.DrawRectangle(null, new Pen(Brushes.White, 2 / scale), bounds);
+            var pen = new Pen(Brushes.SeaGreen, 1.5 / scale) { DashStyle = DashStyles.Dash };
             drawingContext.DrawRectangle(null, pen, bounds);
             if ((Draft ?? Selected) is { HasHandles: true } shape)
+            {
+                var handlePen = new Pen(Brushes.SeaGreen, 1.5 / scale);
                 for (int i = 0; i < shape.Points.Length; i++)
-                    drawingContext.DrawEllipse(Brushes.White, new Pen(Brushes.SeaGreen, 1.5 / Scale),
-                        shape.Handle(i) + Offset, 4 / Scale, 4 / Scale);
+                    drawingContext.DrawEllipse(Brushes.White, handlePen,
+                        shape.Handle(i) + Offset, 4 / scale, 4 / scale);
+            }
         }
     }
 }
@@ -88,6 +92,9 @@ public partial class EditorWindow : Window
         CommandIcon.Apply(QuickSaveCommand, "\uE896", $"{Ui.QuickSaveToConfiguredFolder} (Ctrl+Shift+S)");
         CommandIcon.Apply(SaveCommand, "\uE74E", $"{Ui.SaveDialog} (Ctrl+S)");
         CommandIcon.Apply(CopyCommand, "\uE8C8", $"{Ui.Copy} (Ctrl+C)");
+        CommandIcon.StartGroup(ReadCommand);
+        CommandIcon.StartGroup(PinCommand);
+        CommandIcon.MakePrimary(CopyCommand);
         Layer = existing ?? new AnnotationLayer(bitmap);
         surface = new AnnotationSurface(Layer)
         {

@@ -217,6 +217,12 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                     continue;
                 }
                 historical = active.HistoryImage;
+                if (historical == null && selected is { Action: not CaptureAction.Scroll } choice &&
+                    active.WholeDisplay(choice.Bounds) is { } frozen)
+                {
+                    history.Remember(choice.Bounds);
+                    return (choice, frozen, false);
+                }
                 frames = historical == null ? active.Frames : [];
                 break;
             }
@@ -245,7 +251,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 history.Remember(selection.Bounds);
                 return (selection with { Action = CaptureAction.Edit }, stitched, false);
             }
-            BitmapSource cropped = await Task.Run(() => FrameBitmap.Create(FrameCrop.Compose(frames, selection.Bounds)),
+            BitmapSource cropped = await Task.Run(() => FrameBitmap.Crop(frames, selection.Bounds),
                 cancellation);
             history.Remember(selection.Bounds);
             return (selection, cropped, false);

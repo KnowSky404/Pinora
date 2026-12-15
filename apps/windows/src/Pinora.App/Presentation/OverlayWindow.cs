@@ -129,14 +129,14 @@ internal sealed class OverlayWindow : Window
             : ActionButton(Ui.AnnotateE, CaptureAction.Edit));
         buttons.Children.Add(ActionButton(Ui.SaveImageS, CaptureAction.Save));
         buttons.Children.Add(ActionButton(Ui.QuickSaveQ, CaptureAction.QuickSave));
-        buttons.Children.Add(ActionButton(Ui.ReadTextLocallyO, CaptureAction.Ocr));
+        buttons.Children.Add(CommandIcon.StartGroup(ActionButton(Ui.ReadTextLocallyO, CaptureAction.Ocr)));
         buttons.Children.Add(ActionButton(Ui.ReadQRAndBarcodesOfflineB, CaptureAction.Scan));
         buttons.Children.Add(ActionButton(Ui.CaptureAScrollingWindowL, CaptureAction.Scroll));
-        buttons.Children.Add(ActionButton(Ui.PinSelectedImageP, CaptureAction.Pin));
+        buttons.Children.Add(CommandIcon.StartGroup(ActionButton(Ui.PinSelectedImageP, CaptureAction.Pin)));
         buttons.Children.Add(ActionButton(Ui.ReviewBeforeUploadingToMicroBin, CaptureAction.Upload));
         size.Click += (_, _) => ToggleSize();
         CommandIcon.Apply(size, "\uE740", Ui.ExactPositionAndDimensionsG);
-        buttons.Children.Add(size);
+        buttons.Children.Add(CommandIcon.StartGroup(size));
         fields.Dismissed += ToggleSize;
         fields.Submitted += box => Resized?.Invoke(box) == true;
         var sample = new Button();
@@ -291,7 +291,7 @@ internal sealed class OverlayWindow : Window
         };
         CommandIcon.Apply(button, primary ? "\uE73E" : glyph, accessibleName);
         if (primary)
-            button.SetResourceReference(StyleProperty, "Primary");
+            CommandIcon.MakePrimary(button);
         button.Click += (_, _) => Confirmed?.Invoke(action);
         return button;
     }

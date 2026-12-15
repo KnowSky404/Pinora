@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Pinora.Core;
@@ -44,7 +45,7 @@ public static class FrameBitmap
         return pixels;
     }
 
-    public static BitmapSource Create(CapturedFrame frame)
+    private static byte[] Buffer(CapturedFrame frame)
     {
         if (!MemoryMarshal.TryGetArray(frame.Pixels, out ArraySegment<byte> pixels) ||
             pixels.Array == null || pixels.Offset != 0)
@@ -52,8 +53,28 @@ public static class FrameBitmap
             throw new InvalidOperationException("Capture frame is not backed by a complete pixel array.");
         }
 
+        return pixels.Array;
+    }
+
+    internal static BitmapSource Crop(CapturedFrame[] frames, PixelRect area)
+    {
+        var frame = frames[FrameCrop.LastVisibleIndex(frames, area)];
+        var bounds = frame.Bounds;
+        if (bounds.Intersect(area) != area)
+            return Create(FrameCrop.Compose(frames, area));
+
+        // Copy just the selected rows into WPF storage. Do not retain a larger source via CroppedBitmap.
+        var bitmap = new WriteableBitmap(area.Width, area.Height, 96, 96, PixelFormats.Bgr32, null);
+        var source = new Int32Rect(area.X - bounds.X, area.Y - bounds.Y, area.Width, area.Height);
+        bitmap.WritePixels(source, Buffer(frame), frame.Stride, 0, 0);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    public static BitmapSource Create(CapturedFrame frame)
+    {
         var bitmap = BitmapSource.Create(frame.Bounds.Width, frame.Bounds.Height, 96, 96,
-            PixelFormats.Bgr32, null, pixels.Array, frame.Stride);
+            PixelFormats.Bgr32, null, Buffer(frame), frame.Stride);
         bitmap.Freeze();
         return bitmap;
     }

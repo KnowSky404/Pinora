@@ -8,6 +8,8 @@
         <SolidColorBrush x:Key="OnAccent" Color="White"/>
         <SolidColorBrush x:Key="Outline" Color="#CBD8CF"/>
         <SolidColorBrush x:Key="Surface" Color="#FCFDFC"/>
+        <SolidColorBrush x:Key="EditorCanvas" Color="#E1E9E4"/>
+        <SolidColorBrush x:Key="EditorMat" Color="#C8CBD0"/>
         <SolidColorBrush x:Key="CanvasBrush" Color="#F5F7F5"/>
         <SolidColorBrush x:Key="Sidebar" Color="#EDF2EF"/>
         <SolidColorBrush x:Key="Hover" Color="#EDF3EE"/>

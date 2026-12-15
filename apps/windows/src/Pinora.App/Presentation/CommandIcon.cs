@@ -23,6 +23,19 @@ internal static class CommandIcon
         ToolTipService.SetShowOnDisabled(control, true);
     }
 
+    internal static Button StartGroup(Button button)
+    {
+        button.Margin = new Thickness(9, 1, 1, 1);
+        return button;
+    }
+
+    internal static void MakePrimary(Button button)
+    {
+        StartGroup(button);
+        button.BorderThickness = new Thickness(1);
+        button.SetResourceReference(FrameworkElement.StyleProperty, "Primary");
+    }
+
     internal static void Apply(Button button, string glyph, string label)
     {
         button.Content = Symbol(glyph);
