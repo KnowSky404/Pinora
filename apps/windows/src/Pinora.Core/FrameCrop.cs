@@ -2,14 +2,19 @@ namespace Pinora.Core;
 
 public static class FrameCrop
 {
+    // The last intersecting display wins where monitors overlap.
+    public static int LastVisibleIndex(IReadOnlyList<CapturedFrame> frames, PixelRect selection)
+    {
+        for (int i = frames.Count - 1; i >= 0; i--)
+            if (!frames[i].Bounds.Intersect(selection).IsEmpty) return i;
+        throw new ArgumentException("The selection does not overlap a captured display.", nameof(selection));
+    }
+
     public static CapturedFrame Compose(IReadOnlyList<CapturedFrame> frames, PixelRect selection)
     {
         // A full display is already an immutable, tightly packed capture. Only reuse it
         // when no later display could overwrite its pixels. Never retain a larger desktop for a crop.
-        int last = frames.Count - 1;
-        while (last >= 0 && frames[last].Bounds.Intersect(selection).IsEmpty) last--;
-        if (last < 0)
-            throw new ArgumentException("The selection does not overlap a captured display.", nameof(selection));
+        int last = LastVisibleIndex(frames, selection);
         if (frames[last].Bounds == selection) return frames[last];
 
         // Zeroed BGRX fills gaps between monitors with opaque black at the rendering boundary.

@@ -16,6 +16,39 @@ namespace Pinora.Windows.Tests;
 public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper log)
 {
     [Fact]
+    public Task FullDisplayReuseFollowsF7EvenWhenBoundsAreIdentical() => StaThread.Run(() =>
+    {
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        var bounds = new PixelRect(work.X, work.Y, 480, 320);
+        var live = new CapturedFrame(bounds, new byte[CapturedFrame.ByteCount(bounds)]);
+        var preview = FrameBitmap.Create(live);
+        var memory = new SelectionMemory();
+        using var session = new SelectionSession([live], [preview], memory: memory);
+        _ = session.Interact(Stopwatch.GetTimestamp());
+        PumpDispatcher();
+        Assert.Same(preview, session.WholeDisplay(bounds));
+        Assert.Null(session.WholeDisplay(bounds with { Width = 200 }));
+        var pixels = new byte[CapturedFrame.ByteCount(bounds)];
+        pixels[0] = 57;
+        var stored = new CapturedFrame(bounds, pixels);
+        Assert.True(memory.Remember([stored]));
+        var source = PresentationSource.CurrentSources.Cast<PresentationSource>()
+            .Single(s => s.Dispatcher == Dispatcher.CurrentDispatcher && s.RootVisual is OverlayWindow);
+        Dispatcher.CurrentDispatcher.InvokeAsync(() =>
+            ((OverlayWindow)source.RootVisual!).RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.F7)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent }));
+        var timeout = Stopwatch.StartNew();
+        while (session.Frames[0] != stored && timeout.Elapsed < TimeSpan.FromSeconds(5)) PumpDispatcher();
+        var replay = session.WholeDisplay(bounds);
+        Assert.NotNull(replay);
+        Assert.NotSame(preview, replay);
+        Assert.True(replay.IsFrozen);
+        var sample = new byte[4];
+        replay.CopyPixels(new Int32Rect(0, 0, 1, 1), sample, 4, 0);
+        Assert.Equal(57, sample[0]);
+    });
+
+    [Fact]
     public Task CaptureCancellationClosesNestedDialogsAndAllowsReopening() => StaThread.Run(() =>
     {
         var controller = new CaptureController(new PinWindows(), (_, error) => throw error);

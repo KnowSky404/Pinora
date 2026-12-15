@@ -124,6 +124,8 @@ public sealed class PinWorkflowTests
             Assert.Equal(240, result.PixelWidth);
             pin.EditPin();
             var next = Assert.IsType<EditorWindow>(Assert.Single(pin.OwnedWindows.Cast<Window>()));
+            Assert.False(next.Layer.CanUndo);
+            Assert.False(next.Layer.CanRedo);
             Assert.NotNull(next.Layer.Hit(new(25,25)));
             next.Layer.Erase(new(25,25));
             next.Close();

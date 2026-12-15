@@ -57,7 +57,8 @@ internal sealed partial class PinWindow
                 return Task.FromResult(false);
             }
             token.ThrowIfCancellationRequested();
-            annotation = draft;
+            // Reopening starts a fresh undo stack. Keep only live marks and their source.
+            annotation = draft.DraftCopy();
             appearance = default;
             image.Source = original = result;
             return Task.FromResult(true);
