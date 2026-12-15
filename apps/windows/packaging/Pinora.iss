@@ -1,17 +1,19 @@
-[Setup]
+﻿[Setup]
 AppId={{C904CA8C-9F4D-4EF4-81BE-33BF7BA557F2}
-AppName=Pinora Native
+AppName=Pinora
 AppVersion={#AppVersion}
 AppPublisher=Pinora
-DefaultDirName={localappdata}\Programs\Pinora Native
-DefaultGroupName=Pinora Native
+DefaultDirName={localappdata}\Programs\com.knowsky404.pinora
+DefaultGroupName=Pinora
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 MinVersion=10.0.26100
 SetupArchitecture=x64
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-AppMutex=Local\KnowSky404.Pinora.Native
+SetupMutex=Local\com.knowsky404.pinora.installer
+UsePreviousAppDir=yes
+UninstallDisplayName=Pinora
 CloseApplications=no
 RestartApplications=no
 OutputDir={#OutputDir}
@@ -32,13 +34,15 @@ WizardStyle=modern
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Pinora Native"; Filename: "{app}\Pinora.exe"; WorkingDir: "{app}"
+Name: "{autoprograms}\Pinora"; Filename: "{app}\Pinora.exe"; WorkingDir: "{app}"; AppUserModelID: "com.knowsky404.pinora"
 
-#ifdef LiteInstaller
 [Code]
 const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{C904CA8C-9F4D-4EF4-81BE-33BF7BA557F2}_is1';
-  SwitchMessage = 'Uninstall the self-contained edition of Pinora Native before installing the lightweight edition.';
+  InstanceMutex = 'Local\KnowSky404.Pinora.Native';
+  BusyMessage = 'Pinora is running. Exit it from the tray, then retry.';
+#ifdef LiteInstaller
+  SwitchMessage = 'Uninstall the self-contained edition of Pinora before installing the lightweight edition.';
   RuntimeMessage = 'The lightweight edition requires the x64 .NET 10 Desktop Runtime. ' +
     'Install it from https://dotnet.microsoft.com/download/dotnet/10.0, or use the self-contained Pinora installer.';
 
@@ -97,25 +101,138 @@ begin
     HasRuntime(Output.StdOut, 'Microsoft.WindowsDesktop.App');
 end;
 
+#endif
+
+function WindowProcess(Wnd: HWND; var PID: Cardinal): Cardinal;
+  external 'GetWindowThreadProcessId@user32.dll stdcall';
+function OpenProcess(Access: Cardinal; Inherit: Boolean; PID: Cardinal): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function QueryPath(Process: THandle; Flags: Cardinal; Buffer: String; var Size: Cardinal): Boolean;
+  external 'QueryFullProcessImageNameW@kernel32.dll stdcall';
+function TerminateProcess(Process: THandle; Code: Cardinal): Boolean;
+  external 'TerminateProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Process: THandle; Timeout: Cardinal): Cardinal;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function LocalText(English, Chinese: String): String;
+begin
+  if (GetUILanguage and $3FF) = 4 then Result := Chinese else Result := English;
+end;
+
+function InstalledProcess(const Dir: String): THandle;
+var
+  Wnd: HWND;
+  PID, Size: Cardinal;
+  Image: String;
+  Handle: THandle;
+begin
+  Result := 0;
+  { The notification HWND is session-local. Never terminate by name or PID alone. }
+  Wnd := FindWindowByWindowName('Pinora notifications');
+  if Wnd = 0 then Wnd := FindWindowByWindowName('Pinora 通知');
+  if Wnd = 0 then Wnd := FindWindowByWindowName('Pinora Native notifications');
+  if Wnd = 0 then Wnd := FindWindowByWindowName('Pinora 原生版通知');
+  if Wnd = 0 then Exit;
+  if WindowProcess(Wnd, PID) = 0 then Exit;
+  Handle := OpenProcess($101001, False, PID);
+  if Handle = 0 then Exit;
+  Size := 32768;
+  SetLength(Image, Size);
+  if QueryPath(Handle, 0, Image, Size) and
+    PathSame(Copy(Image, 1, Size), AddBackslash(Dir) + 'Pinora.exe') then
+    Result := Handle
+  else
+    CloseHandle(Handle);
+end;
+
+function StopInstalled(const Dir: String): Boolean;
+var
+  Handle: THandle;
+begin
+  Result := False;
+  Handle := InstalledProcess(Dir);
+  if Handle = 0 then Exit;
+  try
+    if MsgBox(LocalText(
+      'Pinora is running. End it and continue upgrading? Unsaved work will be lost. Choose No to save your work and exit from the tray first.',
+      'Pinora 正在运行。是否强制结束并继续升级？未保存的内容将丢失。选择“否”可先保存内容，再从托盘退出。'),
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+    begin
+      if (WaitForSingleObject(Handle, 0) = 0) or TerminateProcess(Handle, 0) then
+        Result := WaitForSingleObject(Handle, 10000) = 0;
+    end;
+  finally
+    CloseHandle(Handle);
+  end;
+end;
+
+function PreviousDirectory: String;
+begin
+  if not RegQueryStringValue(HKCU, UninstallKey, 'InstallLocation', Result) then Result := '';
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   PreviousPath: String;
 begin
   Result := '';
-  if (RegQueryStringValue(HKCU, UninstallKey, 'InstallLocation', PreviousPath) and
-      (PreviousPath <> '') and FileExists(AddBackslash(PreviousPath) + 'coreclr.dll')) or
-    FileExists(ExpandConstant('{app}\coreclr.dll')) then
-    Result := SwitchMessage
-  else if not HasDesktopRuntime then
-    Result := RuntimeMessage;
-  if Result <> '' then
-    Log(Result);
+  PreviousPath := PreviousDirectory;
+  if (PreviousPath <> '') and not PathSame(RemoveBackslashUnlessRoot(PreviousPath),
+      RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) then
+    Result := LocalText('Upgrade in the existing folder or uninstall Pinora first.',
+      '请使用原安装目录升级，或先卸载 Pinora。')
+  else if (PreviousPath = '') and FileExists(ExpandConstant('{app}\Pinora.exe')) then
+    Result := LocalText('The folder contains another copy of Pinora. Choose an empty folder.',
+      '此目录中已有其他 Pinora 程序，请选择空目录。');
+#ifdef LiteInstaller
+  if Result = '' then
+  begin
+    if FileExists(ExpandConstant('{app}\coreclr.dll')) then
+      Result := SwitchMessage
+    else if not HasDesktopRuntime then
+      Result := RuntimeMessage;
+  end;
+#endif
+  if (Result = '') and CheckForMutexes(InstanceMutex) then
+  begin
+    Result := LocalText(BusyMessage, 'Pinora 正在运行，请从托盘退出后重试。');
+    if not WizardSilent and (PreviousPath <> '') then
+      if StopInstalled(PreviousPath) then Result := '';
+  end;
+  if Result = '' then
+  begin
+    CreateMutex('Local\com.knowsky404.pinora.setup');
+    if CheckForMutexes(InstanceMutex) then Result := BusyMessage;
+  end;
+  if Result <> '' then Log(Result);
 end;
-#endif
 
-#ifndef LiteInstaller
-[Code]
-#endif
+function InitializeUninstall: Boolean;
+begin
+  Result := not CheckForMutexes(InstanceMutex);
+  if not Result and not UninstallSilent then
+    MsgBox(LocalText(BusyMessage, '请从托盘退出 Pinora 后再卸载。'), mbError, MB_OK);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Link: String;
+  Shell, Shortcut: Variant;
+begin
+  if CurStep <> ssPostInstall then Exit;
+  Link := ExpandConstant('{autoprograms}\Pinora Native.lnk');
+  if not FileExists(Link) then Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Shortcut := Shell.CreateShortcut(Link);
+    if PathSame(Shortcut.TargetPath, ExpandConstant('{app}\Pinora.exe')) then
+      DeleteFile(Link);
+  except
+    Log('Could not verify the previous shortcut. Kept it.');
+  end;
+end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var

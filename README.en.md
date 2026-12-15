@@ -1,4 +1,4 @@
-# Pinora Native
+# Pinora
 
 Pinora is a local-first desktop tool for screenshots, image annotation, and pinned images. Development has moved to an independent Windows native app. The Windows candidate supports adjustable regions, annotations, clipboard copy, PNG/JPEG export, topmost pins and local Windows OCR.
 

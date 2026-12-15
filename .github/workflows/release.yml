@@ -74,5 +74,5 @@ jobs:
           options=()
           if [[ "$version" == *-* ]]; then options+=(--prerelease); fi
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
-            --title "Pinora Native $version" --notes-file "$notes" "${options[@]}" \
+            --title "Pinora $version" --notes-file "$notes" "${options[@]}" \
             artifacts/windows-x64/*

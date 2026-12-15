@@ -23,7 +23,7 @@ public static class LoginStartup
         using var receipt = Registry.CurrentUser.OpenSubKey(Receipt);
         var command = Command(Environment.ProcessPath, receipt?.GetValue("InstallLocation") as string);
         if (command == null)
-            return (null, "Requires the installed Native application.");
+            return (null, "Requires the installed version of Pinora.");
         using var run = enabled.HasValue ? Registry.CurrentUser.CreateSubKey(Run) : Registry.CurrentUser.OpenSubKey(Run);
         var value = run?.GetValue(Name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
         if (value != null && (run!.GetValueKind(Name) != RegistryValueKind.String ||

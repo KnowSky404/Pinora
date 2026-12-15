@@ -1,12 +1,20 @@
 [CmdletBinding(DefaultParameterSetName = 'Native7')]
 param(
     [Parameter(ParameterSetName = 'Native7')][string]$Native7Directory,
-    [Parameter(ParameterSetName = 'Native8')][string]$Native8Directory
+    [Parameter(ParameterSetName = 'Native8')][string]$Native8Directory,
+    [Parameter(ParameterSetName = 'Native9')][string]$Native9Directory
 )
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-$baseline = if ($Native8Directory) {
+$baseline = if ($Native9Directory) {
+    @{
+        Directory = $Native9Directory
+        Version = '0.8.0-native.9'
+        setup = 'd82946c5684bd23ee9537130e688c637df9ba43f53c84912c4c3f9fa8189cd54'
+        'setup-lite' = 'e951b708e1da2afcd8f1252df2a07ad9b57eba8849f8ed9132beaace7c0188b0'
+    }
+} elseif ($Native8Directory) {
     @{
         Directory = $Native8Directory
         Version = '0.8.0-native.8'
@@ -91,7 +99,26 @@ try {
             }
             Set-Content -LiteralPath $unowned -Value $marker
         }
-        Invoke-InnoOperation $setup "$name-install.log" $installArguments
+        if ($baseline) {
+            Invoke-InnoOperation $setup "$name-install.log" @('/SP-')
+        } else {
+            Invoke-InnoOperation $setup "$name-install.log" $installArguments
+        }
+        if ((Get-ItemPropertyValue -LiteralPath $installKey -Name DisplayName) -cne 'Pinora' -or
+            (Get-Item -LiteralPath (Join-Path $installed 'Pinora.exe')).VersionInfo.ProductName -cne 'Pinora') {
+            throw 'Unexpected Pinora display name or installation location.'
+        }
+        $programs = [Environment]::GetFolderPath('Programs')
+        if (!(Test-Path -LiteralPath (Join-Path $programs 'Pinora.lnk')) -or
+            ($baseline -and (Test-Path -LiteralPath (Join-Path $programs 'Pinora Native.lnk')))) {
+            throw 'Start menu shortcut migration failed.'
+        }
+        Invoke-InnoOperation $setup "$name-redirect.log" @('/SP-', ('/DIR="{0}-other"' -f $installed)) -ExpectedExitCode 7
+        $mutex = [Threading.Mutex]::new($false, 'Local\KnowSky404.Pinora.Native')
+        try {
+            Invoke-InnoOperation $setup "$name-busy.log" $installArguments -ExpectedExitCode 7
+        } finally { $mutex.Dispose() }
+        Write-Host "$name refused a parallel installation and a silent upgrade while busy."
         if ((Get-ItemPropertyValue -LiteralPath $installKey -Name DisplayVersion) -ne $version) {
             throw 'Setup registered the wrong version.'
         }
@@ -108,7 +135,7 @@ try {
         if ($name -eq 'self-contained') {
             # PrepareToInstall returns exit code 7 when it rejects a flavor switch.
             Invoke-InnoOperation $liteSetup 'switch.log' $installArguments -ExpectedExitCode 7
-            $reason = 'Uninstall the self-contained edition of Pinora Native before installing the lightweight edition.'
+            $reason = 'Uninstall the self-contained edition of Pinora before installing the lightweight edition.'
             if (!(Select-String -LiteralPath (Join-Path $scratch.FullName 'switch.log') -SimpleMatch $reason)) {
                 throw 'Expected the lightweight installer to report a blocked flavor switch.'
             }

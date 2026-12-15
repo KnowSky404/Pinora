@@ -11,7 +11,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <Version>$(PinoraVersion)</Version>
-    <Product>Pinora Native</Product>
+    <Product>Pinora</Product>
+    <PackageId>com.knowsky404.pinora</PackageId>
     <Copyright>Copyright © 2026 Pinora</Copyright>
   </PropertyGroup>
   <ItemGroup>

@@ -24,7 +24,7 @@ internal sealed class HotkeyWindow : IDisposable
         Trigger = capture;
         Shortcut = shortcut;
         this.cancel = cancel;
-        source = new HwndSource(new HwndSourceParameters(Ui.PinoraNativeNotifications)
+        source = new HwndSource(new HwndSourceParameters(Ui.PinoraNotifications)
         {
             WindowStyle = unchecked((int)0x80000000)
         });

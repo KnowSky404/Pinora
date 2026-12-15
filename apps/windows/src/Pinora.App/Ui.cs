@@ -78,7 +78,7 @@ public static class Ui
     public static string CouldNotApplyEffectTryA => Chinese ? "无法应用效果，请缩小区域。" : "Could not apply effect. Try a smaller region.";
     public static string CheckOutputStyleUseRRGGBBRadius => Chinese ? "请检查导出样式。颜色使用 #RRGGBB，圆角 0–16384，边框和阴影 0–1024，不透明度 0–100。" : "Check output style. Use #RRGGBB, radius 0–16384, border and shadow 0–1024, opacity 0–100.";
     public static string OutputFailedCheckTheFileExtension => Chinese ? "输出失败，请检查扩展名、文件夹权限或剪贴板后重试。" : "Output failed. Check the file extension, folder permissions or clipboard and try again.";
-    public static string PinoraNativeNotifications => Chinese ? "Pinora 原生版通知" : "Pinora Native notifications";
+    public static string PinoraNotifications => Chinese ? "Pinora 通知" : "Pinora notifications";
     public static string CopyText => Chinese ? "复制文字" : "Copy text";
     public static string RecognizingLocallyDialog => Chinese ? "正在本地识别…" : "Recognizing locally…";
     public static string PinoraOfflineBarcodeScan => Chinese ? "Pinora · 离线扫码" : "Pinora · Offline barcode scan";
@@ -483,7 +483,7 @@ public static class Ui
 
     internal static string StartupState(string status) => !Chinese ? status : status switch
     {
-        "Requires the installed Native application." => "此功能需要安装版 Pinora Native。",
+        "Requires the installed version of Pinora." => "此功能需要安装版 Pinora。",
         "A different installation owns this entry." => "其他安装版本正在使用此启动项。",
         "Start at sign-in is off." => "开机自启已关闭。",
         "Registered but disabled by Windows. Check Startup apps." => "已注册，但 Windows 禁用了此启动项，请检查启动应用设置。",

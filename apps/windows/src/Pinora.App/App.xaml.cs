@@ -5,6 +5,7 @@ using System.IO;
 using System.Text.Json;
 using System.Threading;
 using Pinora.Core;
+using Pinora.Platform.Windows;
 using System.Windows;
 using System.Windows.Threading;
 using Pinora.App.Presentation;
@@ -32,6 +33,12 @@ public partial class PinoraApplication : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (Mutex.TryOpenExisting(@"Local\com.knowsky404.pinora.setup", out var setup))
+        {
+            setup.Dispose();
+            Shutdown(4);
+            return;
+        }
         bool smokeTest = Array.Exists(e.Args, argument => argument == "--startup-smoke-test");
         instance = new Mutex(false, @"Local\KnowSky404.Pinora.Native", out bool first);
         if (!first)
@@ -42,6 +49,7 @@ public partial class PinoraApplication : Application
 
         try
         {
+            ShellIdentity.Apply();
             pins = new PinWindows();
             bool groupError = false;
             if (!smokeTest)
@@ -300,6 +308,6 @@ public partial class PinoraApplication : Application
         if (tray != null)
             tray.ShowMessage(message, Forms.ToolTipIcon.Error);
         else
-            MessageBox.Show(message, "Pinora Native", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(message, "Pinora", MessageBoxButton.OK, MessageBoxImage.Error);
     }
 }
