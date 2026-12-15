@@ -1,8 +1,26 @@
-[CmdletBinding()]
-param([string]$Native7Directory)
+[CmdletBinding(DefaultParameterSetName = 'Native7')]
+param(
+    [Parameter(ParameterSetName = 'Native7')][string]$Native7Directory,
+    [Parameter(ParameterSetName = 'Native8')][string]$Native8Directory
+)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+$baseline = if ($Native8Directory) {
+    @{
+        Directory = $Native8Directory
+        Version = '0.8.0-native.8'
+        setup = 'c797e701eb3d1cd309c0b35a4d92941a3deb0a532e3428117a669141ac8983db'
+        'setup-lite' = '86ed284b9cabbe7e407c845b7a05d3a6e58e01cd922968a39cbf3a5fe954eedf'
+    }
+} elseif ($Native7Directory) {
+    @{
+        Directory = $Native7Directory
+        Version = '0.8.0-native.7'
+        setup = 'e9c5739f36b7ad0012ecd0bb58148fb927ab953ca73e03724639b784e29b8dda'
+        'setup-lite' = '58775430a17a65843fae2ecf6ed2ba627c44e303a4865eaf81c307024c7264dd'
+    }
+}
 $installKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{C904CA8C-9F4D-4EF4-81BE-33BF7BA557F2}_is1'
 if (Test-Path -LiteralPath $installKey) { throw 'Use a clean runner or VM for installer smoke testing.' }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -59,28 +77,32 @@ try {
         $uninstaller = Join-Path $installed 'unins000.exe'
         $installArguments = @('/SP-', ('/DIR="{0}"' -f $installed))
         $setup = (Resolve-Path -LiteralPath (Join-Path $candidate "Pinora-$version-windows-x64-$($edition.Suffix).exe")).Path
-        if ($Native7Directory) {
-            # Use only the two verified public native.7 fixtures, on a clean runner.
-            $previous = Join-Path $Native7Directory "Pinora-0.8.0-native.7-windows-x64-$($edition.Suffix).exe"
-            $digest = if ($name -eq 'self-contained') {
-                'e9c5739f36b7ad0012ecd0bb58148fb927ab953ca73e03724639b784e29b8dda'
-            } else {
-                '58775430a17a65843fae2ecf6ed2ba627c44e303a4865eaf81c307024c7264dd'
-            }
-            if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne $digest) {
+        $unowned = Join-Path $installed 'keep-for-uninstall-test.txt'
+        $marker = 'Preserve this file across upgrade and uninstall.'
+        if ($baseline) {
+            $previous = Join-Path $baseline.Directory "Pinora-$($baseline.Version)-windows-x64-$($edition.Suffix).exe"
+            if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne $baseline[$edition.Suffix]) {
                 throw 'Unexpected previous installer hash.'
             }
             Invoke-InnoOperation $previous "$name-baseline.log" $installArguments
             Invoke-SmokeProcess (Join-Path $installed 'Pinora.exe') @('--startup-smoke-test')
-            if ((Get-ItemPropertyValue -LiteralPath $installKey -Name DisplayVersion) -ne '0.8.0-native.7') {
+            if ((Get-ItemPropertyValue -LiteralPath $installKey -Name DisplayVersion) -ne $baseline.Version) {
                 throw 'Unexpected baseline registration.'
             }
+            Set-Content -LiteralPath $unowned -Value $marker
         }
         Invoke-InnoOperation $setup "$name-install.log" $installArguments
         if ((Get-ItemPropertyValue -LiteralPath $installKey -Name DisplayVersion) -ne $version) {
             throw 'Setup registered the wrong version.'
         }
-        if ($Native7Directory) { Write-Host "$name upgraded from native.7 to $version" }
+        if ($baseline) {
+            if ((Get-Content -LiteralPath $unowned -Raw).TrimEnd() -cne $marker) {
+                throw 'Upgrade modified an unrelated file.'
+            }
+            Write-Host "$name upgraded from $($baseline.Version) to $version"
+        } else {
+            Set-Content -LiteralPath $unowned -Value $marker
+        }
 
         if ($name -eq 'self-contained') {
             # PrepareToInstall returns exit code 7 when it rejects a flavor switch.
@@ -96,11 +118,9 @@ try {
         Invoke-SmokeProcess (Join-Path $installed 'Pinora.exe') @('--startup-smoke-test')
         Write-Host "$name payload matched published files and the app started and exited."
 
-        $unowned = Join-Path $installed 'keep-for-uninstall-test.txt'
-        Set-Content -LiteralPath $unowned -Value 'The uninstaller must preserve this file.'
         Invoke-InnoOperation $uninstaller "$name-uninstall.log"
         if ((Test-Path -LiteralPath (Join-Path $installed 'Pinora.exe')) -or
-            (Test-Path -LiteralPath $uninstaller) -or !(Test-Path -LiteralPath $unowned)) {
+            (Test-Path -LiteralPath $uninstaller) -or (Get-Content -LiteralPath $unowned -Raw).TrimEnd() -cne $marker) {
             throw "$name uninstall did not remove the app and preserve the unrelated file."
         }
         Write-Host "$name uninstall removed its payload and preserved the unowned file."
