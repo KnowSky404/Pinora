@@ -259,3 +259,24 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 | 不同账户及升级 | 合成图片验证账户隔离，跨盘迁移时拔盘恢复，已安装 native.8 的个人设置及开机启动项在后续正式升级时仍有效 |
 
 最终应用提交 `d77095bbf3abb88b64e7305268aef9fa2ce20fe3` 与[运行 49446178072](https://github.com/KnowSky404/Pinora/actions/runs/49446178072) 的验证树 `539e16b71e5566ddc4a31341ce51761cdc36ded0` 对比，apps、scripts 无差异。83 项核心、147 项 Windows、11 项脚本、1 项独立兼容性检查通过。两种安装版的全新安装及同类型覆盖升级、便携版启动、卸载检查均通过。独立检查在候选包构建后复制 ReviewHistory.txt 为 Windows 测试项目下的 ReviewHistory.cs，执行 `dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-restore --filter FullyQualifiedName~ReviewHistory`。不更改安装器规则、包识别信息或正式发布流程。
+
+## 第八阶段首轮
+
+第七阶段经 [PR #139](https://github.com/KnowSky404/Pinora/pull/139) 合并。[主线检查](https://github.com/KnowSky404/Pinora/actions/runs/49450946717) 对应 `bc2609c69501acae3306984e6c57ed1e316701ca`。本轮未调整产品版本、安装器、存储格式或发布工作流。
+
+### Windows 11 现场验收
+
+以下均待真机复核。使用合成测试图，记录候选 SHA、安装类型、系统 build、显示器排列与缩放、语言、主题、操作、预期及实际结果。证据只保留不含私人信息的局部画面或汇总数据。
+
+| 场景 | 验收方法 |
+| --- | --- |
+| 选区和回放 | 在主屏左侧放一块不同缩放的屏幕。分别截取整屏、右下角一个像素、跨屏空隙。保存桌面后切换测试图，用 F7 回放并确认整屏，核对颜色、尺寸和边缘。刷新后应输出新图 |
+| 小屏和键盘 | 在 200% 缩放下切换中英文、浅深色及高对比度。检查设置选中条、截图栏换行、悬停提示、Tab 焦点与 Enter。右键菜单仅有文字，菜单各级能用键盘操作 |
+| 贴图及大图 | 在 4K 图片上绘制长折线和多块模糊，删除部分效果并撤销。原位编辑按 Ctrl+T 应用，再打开并取消，图像保持不变。用[资源报告](performance.md)记录前后窗口，分别测试启用和关闭最近图片 |
+| 升级与恢复 | 在隔离账户从已安装的 native.8 升到下一候选，复查快捷键、开机自启、分组、自动暂存及加密快照。回退前备份重要图像，旧版不支持 v2 历史和新增工具设置。记录失败后的可恢复性 |
+
+### 自动化证据
+
+- [运行 49451232978](https://github.com/KnowSky404/Pinora/actions/runs/49451232978) 的检出为 `1ec4063aa36a6ae71c0a16b8a471ba813d5f68d4`，与 `f3fdf9cb73fc54f1fe8f632117161554eeb85b7d` 的 apps 和 scripts 一致。83 项核心、150 项 Windows、11 项脚本与 1 项独立历史兼容检查通过。新增 F7 同坐标回放、带偏移及跨屏像素对照和大图托管分配测试。自包含、轻量安装和便携启动通过，两个安装器分别从 native.7 同类型升级到仍使用 native.8 版本号的测试构建并卸载。没有覆盖已有发布资产。
+- [运行 49451526841](https://github.com/KnowSky404/Pinora/actions/runs/49451526841) 的检出为 `546c0613b463fdddc06866498530f6350a449c0f`，与 `25a55b33fe5c3d1a4ef19066cb352de548bc5dd2` 的 apps 和 scripts 一致。Windows Release 编译、13 项脚本测试和[空闲采样](performance.md)通过。两个验证分支只用于测试，临时工作流未纳入交付分支。
+- 本地 Linux 使用固定 SDK 10.0.405，执行 `dotnet build apps/windows/Pinora.sln -p:EnableWindowsTargeting=true -c Release --no-restore`、`dotnet test apps/windows/tests/Pinora.Core.Tests -c Release --no-build` 和 `python3 -m unittest discover -s scripts -p 'test_*.py'`，零警告、零错误，83 项核心与 13 项脚本测试通过。
