@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
+using System.Threading.Tasks;
 using System.Windows.Controls;
 using System.Windows.Media;
 
@@ -72,7 +73,7 @@ internal sealed partial class PinWindows
     {
         string T(string zh, string en) => Ui.Chinese ? zh : en;
         var panel = new StackPanel { Margin = new Thickness(16) };
-        var dialog = new Window { Title = T("贴图分组 · 本次运行", "Pin groups · this session"),
+        var dialog = new Window { Title = T("贴图分组", "Pin groups"),
             Width = 410, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterScreen, Content = panel, Topmost = true };
         var list = new ListBox { Height = 176, DisplayMemberPath = nameof(Folder.Name) };
@@ -115,6 +116,31 @@ internal sealed partial class PinWindows
         });
         Button(T("切换到此组","Switch to group"), () => { Isolate(Id()); dialog.Close(); });
         Button(Ui.ShowAllGroups, () => { ShowAll(); dialog.Close(); });
+        bool writing = false;
+        dialog.Closing += (_, e) => e.Cancel = writing;
+        async void Store(bool forget)
+        {
+            if (writing) return;
+            string message = forget
+                ? T("删除本机保存的分组？本次运行不受影响。", "Delete the saved groups? Current groups will stay open.")
+                : T("加密保存当前组、名称和顺序，下次启动时恢复？不保存贴图。", "Save names, order and active group encrypted for next startup? No images are stored.");
+            if (MessageBox.Show(dialog, message, dialog.Title, MessageBoxButton.YesNo,
+                MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            var snapshot = Layout();
+            writing = true;
+            panel.IsEnabled = false;
+            try
+            {
+                if (forget) await Task.Run(SavedGroups.Forget);
+                else await Task.Run(() => SavedGroups.Save(snapshot));
+                note.Text = forget ? T("已删除保存的分组。","Saved groups deleted.") :
+                    T("已保存。再次修改后请重新保存。","Saved. Save again after changes.");
+            }
+            catch (Exception) { note.Text = T("无法更新分组文件。请检查权限和已有文件。","Cannot update saved groups. Check permissions and the existing file."); }
+            finally { panel.IsEnabled = true; writing = false; }
+        }
+        Button(T("保存分组…","Save groups…"), () => Store(false));
+        Button(T("删除已保存分组…","Forget saved groups…"), () => Store(true));
         Refresh(CurrentGroup);
         DialogLayout.Track(dialog);
         dialog.ShowDialog();

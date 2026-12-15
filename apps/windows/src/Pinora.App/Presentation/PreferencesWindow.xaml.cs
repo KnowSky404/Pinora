@@ -44,6 +44,11 @@ public partial class PreferencesWindow : Window
         CommandIcon.Describe(ColorUp, Ui.Chinese ? "在调色板中前移此色" : "Move color earlier");
         CommandIcon.Describe(ColorDown, Ui.Chinese ? "在调色板中后移此色" : "Move color later");
         DefaultPattern.ItemsSource = new[] { Ui.Solid, Ui.Dashed, Ui.Dotted };
+        ToolCaption.Content = Ui.Chinese ? "打开编辑器时的工具" : "Initial editor tool";
+        StartTool.ItemsSource = InitialTools.Select(Ui.Choice).ToArray();
+        ShowOptions.Content = Ui.Chinese ? "默认展开标注选项" : "Open tool options by default";
+        PathAsText.Content = Ui.Chinese ? "剪贴板文件直接贴为路径文字" : "Pin clipboard files as path text";
+        EditDone.Content = Ui.Chinese ? "完成截图后进入编辑器，暂不复制" : "Open editor on Done without copying";
         SetPins(current);
         SetStyles(current);
         AlignmentChoice.ItemsSource = Ui.Chinese ? new[] { "右对齐", "左对齐" } : new[] { "Right", "Left" };
@@ -82,6 +87,7 @@ public partial class PreferencesWindow : Window
         FreezePin.IsChecked = settings.PinLocked;
         Actual.IsChecked = settings.PinActualSize;
         Alpha.Value = settings.PinOpacity;
+        PathAsText.IsChecked = settings.FilePathAsText;
         FrameWidthBox.Text = settings.PinBorderWidth.ToString();
         FrameColor.Text = settings.PinBorderColor;
         DashFrame.IsChecked = settings.PinBorderDashed;
@@ -89,6 +95,8 @@ public partial class PreferencesWindow : Window
         HistoryCount.Text = settings.RecoverableClosedPins.ToString();
     }
 
+    private static readonly string[] InitialTools = Enum.GetNames<MarkTool>()
+        .Where(tool => tool is not ("Select" or "Eraser" or "Redact")).ToArray();
     private char[] palette = [];
 
     private void MoveColor(object sender, RoutedEventArgs e)
@@ -108,6 +116,8 @@ public partial class PreferencesWindow : Window
 
     private void SetStyles(CapturePreferences settings)
     {
+        StartTool.SelectedIndex = Array.IndexOf(InitialTools, settings.StartTool);
+        ShowOptions.IsChecked = settings.ShowToolOptions;
         palette = settings.PaletteOrder.ToCharArray();
         ShowColors(Array.IndexOf(palette, (char)('0' + settings.DefaultStyle.Color)));
         DefaultWidth.Value = settings.DefaultStyle.Width;
@@ -137,6 +147,7 @@ public partial class PreferencesWindow : Window
         Smart.IsChecked = settings.SmartWindowSelection;
         SelectionWidthBox.Text = settings.SelectionBorderWidth.ToString();
         SelectionColorBox.Text = settings.SelectionBorderColor;
+        EditDone.IsChecked = settings.EditOnDone;
         DoubleCopy.IsChecked = settings.DoubleClickCopy;
     }
 
@@ -468,6 +479,10 @@ public partial class PreferencesWindow : Window
                     PinLocked = FreezePin.IsChecked == true,
                     PinActualSize = Actual.IsChecked == true,
                     PinOpacity = (int)Alpha.Value,
+                    FilePathAsText = PathAsText.IsChecked == true,
+                    EditOnDone = EditDone.IsChecked == true,
+                    StartTool = InitialTools[StartTool.SelectedIndex],
+                    ShowToolOptions = ShowOptions.IsChecked == true,
                     PaletteOrder = new string(palette),
                     DefaultStyle = style,
                     RememberStyles = KeepStyles.IsChecked == true,

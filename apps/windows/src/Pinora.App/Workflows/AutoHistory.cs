@@ -65,8 +65,8 @@ internal sealed class AutoHistory
         try
         {
             // Validate decryption before committing the new location, including cross-volume moves.
-            if (!archive.Load(token).Select(x => (x.Created.Ticks, x.Pixels))
-                .SequenceEqual(images.Select(x => (x.Created.Ticks, x.Pixels)))) throw new InvalidDataException();
+            if (!archive.Load(token).Select(x => (x.Created.Ticks, x.Pixels, x.Name, x.Starred))
+                .SequenceEqual(images.Select(x => (x.Created.Ticks, x.Pixels, x.Name, x.Starred)))) throw new InvalidDataException();
             token.ThrowIfCancellationRequested();
             settings.Store(JsonSerializer.Serialize(next));
         }

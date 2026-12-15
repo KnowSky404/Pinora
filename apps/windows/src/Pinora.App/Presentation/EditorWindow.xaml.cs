@@ -122,8 +122,9 @@ public partial class EditorWindow : Window
             System.Windows.Automation.AutomationProperties.SetName(button, label);
             button.Checked += (_, _) => SelectTool(tool);
             Tools.Children.Add(button);
-            button.IsChecked = tool == MarkTool.Arrow;
+            button.IsChecked = tool.ToString() == (preferences?.StartTool ?? "Arrow");
         }
+        if (preferences?.ShowToolOptions == true) Options.Visibility = Visibility.Visible;
         Zoom.ItemsSource = new[] { Ui.Fit, "50%", "100%", "200%" };
         Zoom.SelectedIndex = 0;
         RefreshHistory();

@@ -28,7 +28,7 @@ public partial class PinoraApplication : Application
     private CaptureController? capture;
     private ImportController? importer;
 
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         bool smokeTest = Array.Exists(e.Args, argument => argument == "--startup-smoke-test");
@@ -42,6 +42,15 @@ public partial class PinoraApplication : Application
         try
         {
             pins = new PinWindows();
+            bool groupError = false;
+            if (!smokeTest)
+            {
+                try
+                {
+                    if (await Task.Run(PinWindows.SavedGroups.Read) is { } layout) pins.RestoreLayout(layout);
+                }
+                catch (Exception) { groupError = true; }
+            }
             importer = new ImportController(pins, ShowError, message => tray?.ShowMessage(message, Forms.ToolTipIcon.Info));
             capture = new CaptureController(pins, ShowError, message => tray?.ShowMessage(message, Forms.ToolTipIcon.Info));
             pins.Output = capture.PinOutput;
@@ -72,6 +81,9 @@ public partial class PinoraApplication : Application
             capture.StylesChanged = RememberStyles;
             if (pinKey.RegistrationError != 0)
                 tray.ShowMessage(Ui.PinShortcutUnavailableUseTheTray, Forms.ToolTipIcon.Warning);
+            if (groupError)
+                tray.ShowMessage(Ui.Chinese ? "无法读取已保存分组。使用默认分组，原文件未更改。" :
+                    "Cannot load pin groups. Using defaults without changing the file.", Forms.ToolTipIcon.Warning);
             if (invalid)
                 tray.ShowMessage(Ui.CaptureSettingsUnavailableUsingDefaultsFor, Forms.ToolTipIcon.Warning);
         }
@@ -86,7 +98,7 @@ public partial class PinoraApplication : Application
 
         if (smokeTest)
         {
-            Dispatcher.InvokeAsync(() => Shutdown(messages.RegistrationError == 0 ? 0 : 3),
+            _ = Dispatcher.InvokeAsync(() => Shutdown(messages.RegistrationError == 0 ? 0 : 3),
                 DispatcherPriority.ApplicationIdle);
         }
         else if (messages.RegistrationError != 0)

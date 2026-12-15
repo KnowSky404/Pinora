@@ -15,15 +15,17 @@ internal sealed class RecentArchive(string root, Guid? cacheId = null)
 {
     private string FileName => Path.Combine(root, cacheId.HasValue ? $"Pinora-auto-{cacheId:N}.dpapi" : "recent-v1.dpapi");
     private string Pending => FileName + ".pending";
-    private const int Version = 1;
+    private static readonly System.Text.UTF8Encoding Utf8 = new(false, true);
     private const int MaximumBytes = (int)RecentImages.Capacity * 4 + 65536;
 
-    private void CheckFolder()
+    private void CheckFolder() => CheckLocation(root, FileName);
+
+    internal static void CheckLocation(string root, string file)
     {
         if (!Path.IsPathFullyQualified(root) || !char.IsAsciiLetter(root[0]) || root[1] != ':' ||
             new DriveInfo(root[..3]).DriveType != DriveType.Fixed)
             throw new IOException();
-        if (File.Exists(FileName) && File.GetAttributes(FileName).HasFlag(FileAttributes.ReparsePoint))
+        if (File.Exists(file) && File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint))
             throw new IOException();
         for (DirectoryInfo? d = new(root); d != null; d = d.Parent)
             if (d.Exists && d.Attributes.HasFlag(FileAttributes.ReparsePoint))
@@ -42,9 +44,10 @@ internal sealed class RecentArchive(string root, Guid? cacheId = null)
         CheckFolder();
         if (images.Length < (cacheId.HasValue ? 0 : 1) || images.Length > 20 || images.Sum(x => x.Pixels) > RecentImages.Capacity)
             throw new InvalidDataException();
-        using var stream = new MemoryStream(checked((int)images.Sum(x => x.Pixels) * 4 + 512));
+        bool metadata = images.Any(x => x.Name.Length > 0 || x.Starred);
+        using var stream = new MemoryStream(checked((int)images.Sum(x => x.Pixels) * 4 + 8192));
         using var writer = new BinaryWriter(stream);
-        writer.Write(Version);
+        writer.Write(metadata ? 2 : 1);
         writer.Write(images.Length);
         foreach (var item in images)
         {
@@ -54,6 +57,14 @@ internal sealed class RecentArchive(string root, Guid? cacheId = null)
             writer.Write(item.Created.ToUniversalTime().Ticks);
             writer.Write(w);
             writer.Write(h);
+            if (metadata)
+            {
+                if (item.Name.Length > 60 || item.Name.Any(char.IsControl)) throw new InvalidDataException();
+                var name = Utf8.GetBytes(item.Name);
+                writer.Write((byte)name.Length);
+                writer.Write(name);
+                writer.Write(item.Starred);
+            }
             if (image.Format != PixelFormats.Bgra32)
                 image = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
             int offset = (int)stream.Position;
@@ -98,7 +109,8 @@ internal sealed class RecentArchive(string root, Guid? cacheId = null)
         var raw = ProtectedData.Unprotect(ImageImport.ReadFile(FileName, MaximumBytes), null, DataProtectionScope.CurrentUser);
         using var stream = new MemoryStream(raw, false);
         using var reader = new BinaryReader(stream);
-        if (reader.ReadInt32() != Version) throw new InvalidDataException();
+        int version = reader.ReadInt32();
+        if (version is not (1 or 2)) throw new InvalidDataException();
         int count = reader.ReadInt32();
         if (count < (cacheId.HasValue ? 0 : 1) || count > 20) throw new InvalidDataException();
         var entries = new RecentImage[count];
@@ -109,11 +121,22 @@ internal sealed class RecentArchive(string root, Guid? cacheId = null)
             var created = new DateTime(reader.ReadInt64(), DateTimeKind.Utc).ToLocalTime();
             int w = reader.ReadInt32(), h = reader.ReadInt32();
             if (w <= 0 || h <= 0 || (remaining -= (long)w * h) < 0) throw new InvalidDataException();
+            string name = "";
+            bool starred = false;
+            if (version == 2)
+            {
+                int length = reader.ReadByte();
+                name = Utf8.GetString(raw.AsSpan((int)stream.Position, length));
+                stream.Position += length;
+                int flag = reader.ReadByte();
+                if (name.Length > 60 || name.Any(char.IsControl) || flag > 1) throw new InvalidDataException();
+                starred = flag == 1;
+            }
             byte[] pixels = new byte[w * h * 4];
             stream.ReadExactly(pixels);
             var image = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, pixels, w * 4);
             image.Freeze();
-            entries[i] = new(image, created);
+            entries[i] = new(image, created) { Name = name, Starred = starred };
         }
         if (stream.Position != stream.Length) throw new InvalidDataException();
         return entries;
