@@ -216,6 +216,18 @@ public partial class EditorWindow
         commands.BorderThickness = new Thickness(0);
         HeaderScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         Status.Margin = new Thickness(6, 0, 6, 4);
+        Status.Text = "";
+        Status.Style = new Style(typeof(TextBlock))
+        {
+            Triggers = { new Trigger { Property = TextBlock.TextProperty, Value = "",
+                Setters = { new Setter(VisibilityProperty, Visibility.Collapsed) } } }
+        };
+        int index = 0;
+        foreach (var tool in Enum.GetValues<MarkTool>())
+        {
+            var button = (RadioButton)Tools.Children[index++];
+            if (ToolHint(tool) is { Length: > 0 } hint) button.ToolTip = $"{button.ToolTip}\n{hint}";
+        }
         var toggle = new Button();
         CommandIcon.Apply(toggle, "\uE70F", Ui.Chinese ? "展开或收起标注工具 (E)" : "Toggle annotation tools (E)");
         toggle.Click += (_, _) => ToggleInlineTools();

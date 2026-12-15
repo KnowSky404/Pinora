@@ -182,20 +182,22 @@ public partial class EditorWindow : Window
         DrawingOptions.Visibility = tool == MarkTool.Select ? Visibility.Collapsed : Visibility.Visible;
         LabelText.Visibility = Tool is MarkTool.Text or MarkTool.Number ? Visibility.Visible : Visibility.Collapsed;
         LabelText.Text = Tool == MarkTool.Number ? stepText : textDraft;
-        Status.Text = Tool switch
-        {
-            MarkTool.Select => "",
-            MarkTool.Text => Ui.TypeAboveThenClickTheImage,
-            MarkTool.Eraser => Ui.ClickAMarkToRemoveIt,
-            MarkTool.Magnify => Ui.DragToMagnifyTheCenterOf,
-            MarkTool.AreaBrush => Ui.DrawAClosedAreaToFill,
-            MarkTool.Polyline => Ui.Chinese ? "单击添加顶点，双击或回车完成，退格撤回，Esc 取消" : "Click vertices, double-click or Enter to finish, Backspace to undo, Esc to cancel",
-            MarkTool.Number => Ui.Chinese ? "可先输入步骤说明，再单击放置编号" : "Enter an optional description, then click to place a step",
-            MarkTool.Blur or MarkTool.Mosaic => Ui.DragToApplyForSensitiveData,
-            MarkTool.Redact => Ui.DragToCoverPixelsWithSolid,
-            _ => Ui.DragOnTheImageToDraw
-        };
+        Status.Text = inline ? "" : ToolHint(tool);
     }
+
+    private static string ToolHint(MarkTool tool) => tool switch
+    {
+        MarkTool.Select => "",
+        MarkTool.Text => Ui.TypeAboveThenClickTheImage,
+        MarkTool.Eraser => Ui.ClickAMarkToRemoveIt,
+        MarkTool.Magnify => Ui.DragToMagnifyTheCenterOf,
+        MarkTool.AreaBrush => Ui.DrawAClosedAreaToFill,
+        MarkTool.Polyline => Ui.Chinese ? "单击添加顶点，双击或回车完成，退格撤回，Esc 取消" : "Click vertices, double-click or Enter to finish, Backspace to undo, Esc to cancel",
+        MarkTool.Number => Ui.Chinese ? "可先输入步骤说明，再单击放置编号" : "Enter an optional description, then click to place a step",
+        MarkTool.Blur or MarkTool.Mosaic => Ui.DragToApplyForSensitiveData,
+        MarkTool.Redact => Ui.DragToCoverPixelsWithSolid,
+        _ => Ui.DragOnTheImageToDraw
+    };
 
     private void ZoomChanged(object sender, SelectionChangedEventArgs e) => UpdateZoom();
     private void ViewportChanged(object sender, SizeChangedEventArgs e) => UpdateZoom();

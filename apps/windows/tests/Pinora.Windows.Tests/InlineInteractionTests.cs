@@ -67,6 +67,8 @@ public sealed class InlineInteractionTests
             Assert.Equal(nint.Zero, new WindowInteropHelper(editor!).Handle);
             Assert.Same(owner, Window.GetWindow(editor!.Tools));
             Assert.Same(owner, Window.GetWindow(editor.CopyCommand));
+            Assert.Equal(Visibility.Collapsed, editor.Status.Visibility);
+            Assert.Contains(editor.Tools.Children.OfType<RadioButton>(), b => b.ToolTip is string tip && tip.Contains('\n'));
             Assert.All(overlays, overlay =>
                 Assert.Single(((Grid)overlay.Content).Children.OfType<Canvas>()
                     .SelectMany(c => c.Children.OfType<AnnotationSurface>())));
