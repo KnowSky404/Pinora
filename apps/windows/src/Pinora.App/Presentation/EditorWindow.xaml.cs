@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -50,6 +51,7 @@ public partial class EditorWindow : Window
     private readonly AnnotationSurface surface;
     private CancellationTokenSource? pendingEffect;
     private readonly List<Point> points = [];
+    private readonly string paletteOrder;
     private static readonly Brush[] Palette =
         [Brushes.Crimson, Brushes.Gold, Brushes.DodgerBlue, Brushes.LimeGreen, Brushes.White, Brushes.Black];
 
@@ -98,8 +100,14 @@ public partial class EditorWindow : Window
         surface.MouseMove += Move;
         surface.MouseLeftButtonUp += End;
         surface.LostMouseCapture += (_, _) => ResetPreview();
-        surface.MouseRightButtonDown += (_, _) => surface.ReleaseMouseCapture();
-        ColorsList.ItemsSource = new[] { Ui.Red, Ui.Yellow, Ui.Blue, Ui.Green, Ui.White, Ui.Black };
+        surface.MouseRightButtonDown += (_, _) =>
+        {
+            if (Tool == MarkTool.Polyline) ResetPreview();
+            else surface.ReleaseMouseCapture();
+        };
+        paletteOrder = preferences?.PaletteOrder ?? "012345";
+        string[] names = [Ui.Red, Ui.Yellow, Ui.Blue, Ui.Green, Ui.White, Ui.Black];
+        ColorsList.ItemsSource = paletteOrder.Select(i => names[i - '0']).ToArray();
         ColorsList.SelectedIndex = 0;
         Pattern.ItemsSource = Enum.GetValues<LinePattern>();
         Pattern.SelectedIndex = 0;
@@ -137,8 +145,11 @@ public partial class EditorWindow : Window
             SelectButton.IsChecked = true;
             return;
         }
+        if (Tool == MarkTool.Polyline) ResetPreview();
         RememberTool();
         ClearSelection();
+        if (Tool == MarkTool.Number) stepText = LabelText.Text;
+        else if (Tool == MarkTool.Text) textDraft = LabelText.Text;
         Tool = tool;
         surface.Cursor = tool == MarkTool.Select ? Cursors.Arrow : Cursors.Cross;
         if (tool == MarkTool.Select) Options.Visibility = Visibility.Collapsed;
@@ -151,11 +162,12 @@ public partial class EditorWindow : Window
         Angle.IsEnabled = !effect && Tool is not (MarkTool.Redact or MarkTool.Eraser);
         Series.Visibility = Tool == MarkTool.Number ? Visibility.Visible : Visibility.Collapsed;
         EffectOptions.Visibility = effect ? Visibility.Visible : Visibility.Collapsed;
-        Pattern.Visibility = Tool is MarkTool.Line or MarkTool.Arrow or MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Pencil
+        Pattern.Visibility = Tool is MarkTool.Line or MarkTool.Arrow or MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Polyline or MarkTool.Pencil
             ? Visibility.Visible : Visibility.Collapsed;
         Stroke.IsEnabled = ColorsList.IsEnabled = !effect;
         DrawingOptions.Visibility = tool == MarkTool.Select ? Visibility.Collapsed : Visibility.Visible;
-        LabelText.Visibility = Tool == MarkTool.Text ? Visibility.Visible : Visibility.Collapsed;
+        LabelText.Visibility = Tool is MarkTool.Text or MarkTool.Number ? Visibility.Visible : Visibility.Collapsed;
+        LabelText.Text = Tool == MarkTool.Number ? stepText : textDraft;
         Status.Text = Tool switch
         {
             MarkTool.Select => "",
@@ -163,7 +175,8 @@ public partial class EditorWindow : Window
             MarkTool.Eraser => Ui.ClickAMarkToRemoveIt,
             MarkTool.Magnify => Ui.DragToMagnifyTheCenterOf,
             MarkTool.AreaBrush => Ui.DrawAClosedAreaToFill,
-            MarkTool.Number => Ui.ClickToPlaceTheNextNumber,
+            MarkTool.Polyline => Ui.Chinese ? "单击添加顶点，双击或回车完成，退格撤回，Esc 取消" : "Click vertices, double-click or Enter to finish, Backspace to undo, Esc to cancel",
+            MarkTool.Number => Ui.Chinese ? "可先输入步骤说明，再单击放置编号" : "Enter an optional description, then click to place a step",
             MarkTool.Blur or MarkTool.Mosaic => Ui.DragToApplyForSensitiveData,
             MarkTool.Redact => Ui.DragToCoverPixelsWithSolid,
             _ => Ui.DragOnTheImageToDraw
@@ -199,6 +212,12 @@ public partial class EditorWindow : Window
     {
         var point = Position(e);
         surface.Focus();
+        if (Tool == MarkTool.Polyline)
+        {
+            Vertex(point, e.ClickCount > 1);
+            e.Handled = true;
+            return;
+        }
         if (Tool == MarkTool.Select || (Tool == MarkTool.Text && Layer.Hit(point)?.Tool == MarkTool.Text))
         {
             SelectButton.IsChecked = true;
@@ -234,6 +253,13 @@ public partial class EditorWindow : Window
 
     private void Move(object sender, MouseEventArgs e)
     {
+        if (Tool == MarkTool.Polyline && points.Count > 0)
+        {
+            points.Add(Position(e));
+            try { Preview(); }
+            finally { points.RemoveAt(points.Count - 1); }
+            return;
+        }
         if (Tool == MarkTool.Select)
         {
             if (surface.IsMouseCaptured)
@@ -258,10 +284,41 @@ public partial class EditorWindow : Window
         Preview();
     }
 
+    private string stepText = "", textDraft = "";
+
+    internal void Vertex(Point point, bool finish)
+    {
+        if (points.Count == 0 || (points[^1] != point && !finish && points.Count < 8192))
+            points.Add(point);
+        if (finish) FinishPath();
+        else Preview();
+    }
+
+    private void RemoveVertex()
+    {
+        if (points.Count <= 1) ResetPreview();
+        else { points.RemoveAt(points.Count - 1); Preview(); }
+    }
+
+    private bool FinishPath()
+    {
+        if (Tool != MarkTool.Polyline || points.Count == 0) return true;
+        if (points.Count < 2) return false;
+        try
+        {
+            Preview();
+            Layer.Add(Tool, surface.Preview!);
+            ResetPreview();
+            RefreshHistory();
+            return true;
+        }
+        catch (InvalidOperationException error) { Status.Text = error.Message; return false; }
+    }
+
     private void Preview()
     {
         Layer.Series = Series.SelectedIndex > 0 ? ((char)('A' + Series.SelectedIndex - 1)).ToString() : "";
-        surface.Preview = Layer.Create(Tool, points, Palette[ColorsList.SelectedIndex], Stroke.Value, LabelText.Text,
+        surface.Preview = Layer.Create(Tool, points, Palette[paletteOrder[ColorsList.SelectedIndex] - '0'], Stroke.Value, LabelText.Text,
             Pattern.Visibility == Visibility.Visible ? (LinePattern)Pattern.SelectedItem : LinePattern.Solid,
             EllipseMask.IsChecked == true, int.Parse(((string)Angle.SelectedItem)[..^1]));
         surface.InvalidateVisual();
@@ -291,7 +348,10 @@ public partial class EditorWindow : Window
                 ApplyEffect(area);
             }
             else if (surface.Preview is { } mark && !mark.Bounds.IsEmpty)
+            {
                 Layer.Add(Tool, mark);
+                if (Tool == MarkTool.Number) LabelText.Clear();
+            }
         }
         catch (InvalidOperationException error)
         {
@@ -304,7 +364,7 @@ public partial class EditorWindow : Window
         }
     }
 
-    private async void ApplyEffect(Rect area, AnnotationLayer.Mark? original = null)
+    private async void ApplyEffect(Rect area, AnnotationLayer.Mark? original = null, Vector movement = default)
     {
         if (pendingEffect != null || area.Width <= 0 || area.Height <= 0)
             return;
@@ -321,7 +381,9 @@ public partial class EditorWindow : Window
                 await Layer.ApplyEffect(Tool, area, (int)EffectSize.Value, EllipseMask.IsChecked == true, request.Token);
             else
             {
-                await Layer.EditEffect(original, (int)EditEffectSize.Value, EditEllipse.IsChecked == true, request.Token);
+                if (movement != default)
+                    await Layer.MoveLens(original, movement, (int)EditEffectSize.Value, EditEllipse.IsChecked == true, request.Token);
+                else await Layer.EditEffect(original, (int)EditEffectSize.Value, EditEllipse.IsChecked == true, request.Token);
                 ClearSelection();
             }
             Status.Text = Ui.EffectAppliedForSensitiveContentUse;
@@ -367,6 +429,14 @@ public partial class EditorWindow : Window
         {
             if (e.Key == Key.Escape)
                 pendingEffect.Cancel();
+            e.Handled = true;
+            return;
+        }
+        if (Tool == MarkTool.Polyline && points.Count > 0 && e.Key is Key.Escape or Key.Back or Key.Enter)
+        {
+            if (e.Key == Key.Escape) ResetPreview();
+            else if (e.Key == Key.Back) RemoveVertex();
+            else FinishPath();
             e.Handled = true;
             return;
         }
@@ -450,7 +520,7 @@ public partial class EditorWindow : Window
 
     private async void Finish(CaptureAction action)
     {
-        if (!IsEnabled || pendingEffect != null || !CommitSelection())
+        if (!IsEnabled || pendingEffect != null || !CommitSelection() || !FinishPath())
             return;
 
         using var lifetime = new CancellationTokenSource();

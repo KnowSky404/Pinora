@@ -505,6 +505,7 @@ public static class Ui
         "Arrow" => Arrow,
         "Rectangle" => Rectangle,
         "Ellipse" => Ellipse,
+        "Polyline" => Chinese ? "折线" : "Polyline",
         "Line" => Line,
         "Pencil" => Pencil,
         "Highlight" => Highlight,

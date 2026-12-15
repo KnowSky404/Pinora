@@ -14,6 +14,7 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
     public int SelectionBorderWidth { get; init; } = 2;
     public string SelectionBorderColor { get; init; } = "#286447";
     public ExportPreset Export { get; init; } = new();
+    public string PaletteOrder { get; init; } = "012345";
     public bool DoubleClickCopy { get; init; } = true;
 
     public int RecoverableClosedPins { get; init; } = 1;
@@ -90,6 +91,7 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
             ToolbarAlignment is not ("left" or "right"))
             throw new InvalidDataException("Invalid pin or toolbar settings.");
         if (Theme is not ("light" or "dark" or "system") || PinOpacity is < 20 or > 100 ||
+            PaletteOrder is not { Length: 6 } || !PaletteOrder.Order().SequenceEqual("012345") ||
             DefaultStyle is not { Valid: true } || ToolStyles != null && (!RememberStyles ||
             ToolStyles.Any(pair => !AnnotationPreset.KnownTool(pair.Key) || pair.Value is not { Valid: true })))
             throw new InvalidDataException("Invalid appearance settings.");

@@ -198,7 +198,7 @@ public class EditingTests(ITestOutputHelper log)
                 Assert.Equal(Pinora.App.Ui.Choice(tool.ToString()), button.ToolTip);
                 button.IsChecked = true;
                 Assert.Single(buttons, item => item.IsChecked == true);
-                Assert.Equal(tool == MarkTool.Text, editor.LabelText.IsVisible);
+                Assert.Equal(tool is MarkTool.Text or MarkTool.Number, editor.LabelText.IsVisible);
             }
             foreach (MarkTool tool in Enum.GetValues<MarkTool>().Except([MarkTool.Select, MarkTool.Eraser, MarkTool.Blur, MarkTool.Mosaic, MarkTool.Magnify]))
             {

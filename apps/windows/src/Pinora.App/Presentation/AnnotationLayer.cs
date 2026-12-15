@@ -11,7 +11,7 @@ using Pinora.Core;
 
 namespace Pinora.App.Presentation;
 
-internal enum MarkTool { Arrow, Rectangle, Ellipse, Line, Pencil, Highlight, Text, Number, Redact, Eraser, Mosaic, Blur, Magnify, AreaBrush, Select }
+internal enum MarkTool { Arrow, Rectangle, Ellipse, Line, Pencil, Highlight, Text, Number, Redact, Eraser, Mosaic, Blur, Magnify, AreaBrush, Select, Polyline }
 internal enum LinePattern { Solid, Dashed, Dotted }
 
 internal sealed class AnnotationLayer(BitmapSource source)
@@ -48,11 +48,11 @@ internal sealed class AnnotationLayer(BitmapSource source)
         LinePattern pattern = LinePattern.Solid, bool ellipse = false, double angle = 0)
     {
         int number = tool == MarkTool.Number ? NextNumber : 0;
-        var style = new Style(color, width, tool == MarkTool.Text ? text : "", pattern, tool == MarkTool.Redact ? 0 : angle);
+        var style = new Style(color, width, tool is MarkTool.Text or MarkTool.Number ? text : "", pattern, tool == MarkTool.Redact ? 0 : angle);
         return Build(tool, points.ToArray(), style, number, number == 0 ? "" : Series, ellipse);
     }
 
-    private static Mark Build(MarkTool tool, Point[] points, Style style, int number, string series, bool ellipse = false)
+    private Mark Build(MarkTool tool, Point[] points, Style style, int number, string series, bool ellipse = false)
     {
         var (color, width, text, pattern, angle) = style;
         Point start = points[0];
@@ -114,6 +114,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
                     }
                     context.DrawGeometry(color, null, pathFill);
                     break;
+                case MarkTool.Polyline:
                 case MarkTool.Pencil:
                 case MarkTool.Highlight:
                     if (tool == MarkTool.Highlight)
@@ -140,6 +141,8 @@ internal sealed class AnnotationLayer(BitmapSource source)
                 case MarkTool.Number:
                     var label = Label(series + number.ToString(CultureInfo.InvariantCulture), Brushes.White, 14 + width);
                     double radius = Math.Max(label.Width, label.Height) / 2 + 4;
+                    if (!string.IsNullOrWhiteSpace(text))
+                        DrawDescription(context, start, radius, text, color, width);
                     context.DrawEllipse(color, null, start, radius, radius);
                     context.DrawText(label, start - new Vector(label.Width / 2, label.Height / 2));
                     break;
@@ -155,6 +158,33 @@ internal sealed class AnnotationLayer(BitmapSource source)
         }
         drawing.Freeze();
         return new Mark(tool, drawing, points, style, number, series);
+    }
+
+    private void DrawDescription(DrawingContext context, Point center, double radius, string text, Brush color, double width)
+    {
+        var caption = Label(text, Brushes.Black, 13 + width);
+        const double gap = 16;
+        double w = Math.Min(source.PixelWidth, Math.Min(320, caption.Width + 16));
+        if (w < 24) return;
+        caption.MaxTextWidth = w - 14;
+        caption.Trimming = TextTrimming.CharacterEllipsis;
+        caption.MaxLineCount = 4;
+        double h = caption.Height + 8;
+        if (h > source.PixelHeight) return;
+        double right = center.X + radius + gap, left = center.X - radius - gap - w;
+        double x = right + w <= source.PixelWidth ? right : left >= 0 ? left : center.X - w / 2;
+        double y = center.Y - h / 2;
+        if (right + w > source.PixelWidth && left < 0)
+        {
+            y = center.Y + radius + gap;
+            if (y + h > source.PixelHeight) y = center.Y - radius - gap - h;
+            if (y < 0) return;
+        }
+        var box = new Rect(Math.Clamp(x, 0, source.PixelWidth - w), Math.Clamp(y, 0, source.PixelHeight - h), w, h);
+        var line = new Pen(color, 2);
+        context.DrawLine(line, center, new Point(box.X + w / 2, box.Y + h / 2));
+        context.DrawRoundedRectangle(Brushes.White, line, box, 5, 5);
+        context.DrawText(caption, new Point(box.X + 7, box.Y + 4));
     }
 
     private static FormattedText Label(string value, Brush brush, double size) =>
@@ -355,12 +385,20 @@ internal sealed class AnnotationLayer(BitmapSource source)
     internal Task EditEffect(Mark mark, int size, bool ellipse, CancellationToken token) =>
         RenderEffect(mark.Tool, mark.Bounds, size, ellipse, token, mark);
 
+    internal Task MoveLens(Mark mark, Vector delta, int size, bool ellipse, CancellationToken token)
+    {
+        if (mark.Tool != MarkTool.Magnify) throw new InvalidOperationException(Ui.FixedEffect);
+        var box = mark.Bounds;
+        box.Offset(Constrain(mark, delta));
+        return RenderEffect(mark.Tool, box, size, ellipse, token, mark);
+    }
+
     private async Task RenderEffect(MarkTool tool, Rect area, int size, bool ellipse, CancellationToken token, Mark? original)
     {
         token.ThrowIfCancellationRequested();
         int index = original == null ? marks.Count : marks.FindIndex(m => ReferenceEquals(m, original));
         if (index < 0 || original is { EffectPixels: 0 }) throw new InvalidOperationException(Ui.FixedEffect);
-        if (original != null && marks.Skip(index + 1).Any(m => m.EffectPixels > 0 && m.Bounds.IntersectsWith(area)))
+        if (original != null && marks.Skip(index + 1).Any(m => m.EffectPixels > 0 && (m.Bounds.IntersectsWith(area) || m.Bounds.IntersectsWith(original.Bounds))))
             throw new InvalidOperationException(Ui.RemoveTheOverlappingPixelEffectFirst);
         var kind = tool switch
         {

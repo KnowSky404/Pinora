@@ -41,7 +41,8 @@ public partial class PreferencesWindow : Window
         };
         ThemeChoice.ItemsSource = Ui.Chinese ? new[] { "浅色", "深色", "跟随系统" } : new[] { "Light", "Dark", "System" };
         ThemeChoice.SelectedIndex = current.Theme switch { "dark" => 1, "system" => 2, _ => 0 };
-        DefaultColor.ItemsSource = new[] { Ui.Red, Ui.Yellow, Ui.Blue, Ui.Green, Ui.White, Ui.Black };
+        CommandIcon.Describe(ColorUp, Ui.Chinese ? "在调色板中前移此色" : "Move color earlier");
+        CommandIcon.Describe(ColorDown, Ui.Chinese ? "在调色板中后移此色" : "Move color later");
         DefaultPattern.ItemsSource = new[] { Ui.Solid, Ui.Dashed, Ui.Dotted };
         SetPins(current);
         SetStyles(current);
@@ -88,9 +89,27 @@ public partial class PreferencesWindow : Window
         HistoryCount.Text = settings.RecoverableClosedPins.ToString();
     }
 
+    private char[] palette = [];
+
+    private void MoveColor(object sender, RoutedEventArgs e)
+    {
+        int index = DefaultColor.SelectedIndex, to = index + (sender == ColorUp ? -1 : 1);
+        if (index < 0 || to < 0 || to >= palette.Length) return;
+        (palette[index], palette[to]) = (palette[to], palette[index]);
+        ShowColors(to);
+    }
+
+    private void ShowColors(int index)
+    {
+        string[] colors = [Ui.Red, Ui.Yellow, Ui.Blue, Ui.Green, Ui.White, Ui.Black];
+        DefaultColor.ItemsSource = palette.Select(i => colors[i - '0']).ToArray();
+        DefaultColor.SelectedIndex = index;
+    }
+
     private void SetStyles(CapturePreferences settings)
     {
-        DefaultColor.SelectedIndex = settings.DefaultStyle.Color;
+        palette = settings.PaletteOrder.ToCharArray();
+        ShowColors(Array.IndexOf(palette, (char)('0' + settings.DefaultStyle.Color)));
         DefaultWidth.Value = settings.DefaultStyle.Width;
         DefaultPattern.SelectedIndex = settings.DefaultStyle.Pattern;
         KeepStyles.IsChecked = settings.RememberStyles;
@@ -431,7 +450,7 @@ public partial class PreferencesWindow : Window
             }
             var style = current.DefaultStyle with
             {
-                Color = DefaultColor.SelectedIndex, Width = (int)DefaultWidth.Value, Pattern = DefaultPattern.SelectedIndex
+                Color = palette[DefaultColor.SelectedIndex] - '0', Width = (int)DefaultWidth.Value, Pattern = DefaultPattern.SelectedIndex
             };
             save(new CapturePreferences(null,
                 Format.SelectedIndex == 2 ? "webp" : Format.SelectedIndex == 0 ? "png" : "jpeg", quality, delay, OutputNameTemplate: pattern,
@@ -449,6 +468,7 @@ public partial class PreferencesWindow : Window
                     PinLocked = FreezePin.IsChecked == true,
                     PinActualSize = Actual.IsChecked == true,
                     PinOpacity = (int)Alpha.Value,
+                    PaletteOrder = new string(palette),
                     DefaultStyle = style,
                     RememberStyles = KeepStyles.IsChecked == true,
                     ToolStyles = KeepStyles.IsChecked == true && !clearStyles && style == current.DefaultStyle ? current.ToolStyles : null,

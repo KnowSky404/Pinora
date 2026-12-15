@@ -271,7 +271,11 @@
                                 </Style>
                             </StackPanel.Style>
                             <Label Target="{Binding ElementName=DefaultColor}" Content="{x:Static ui:Ui.Color}"/>
-                            <ComboBox x:Name="DefaultColor" Padding="6"/>
+                            <DockPanel>
+                                <Button x:Name="ColorDown" DockPanel.Dock="Right" Content="↓" Click="MoveColor"/>
+                                <Button x:Name="ColorUp" DockPanel.Dock="Right" Content="↑" Click="MoveColor"/>
+                                <ComboBox x:Name="DefaultColor" Padding="6"/>
+                            </DockPanel>
                             <Label Target="{Binding ElementName=DefaultWidth}" Content="{x:Static ui:Ui.StrokeWidth}"/>
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Right" Width="40" TextAlignment="Right" Text="{Binding ElementName=DefaultWidth, Path=Value}"/>
