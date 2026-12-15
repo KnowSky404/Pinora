@@ -1,0 +1,43 @@
+using System.ComponentModel;
+using Pinora.App.Workflows;
+using Pinora.Platform.Windows;
+using Xunit;
+namespace Pinora.Windows.Tests;
+public sealed class ReviewProfiles
+{
+    [Fact]
+    public void InspectIsolatedWindowsSlots()
+    {
+        Assert.Equal("true",Environment.GetEnvironmentVariable("GITHUB_ACTIONS"));
+        ServiceProfile[] profiles = [
+            new(ServiceKind.LocalTranslation, Model:"local", Port:11434),
+            new(ServiceKind.RemoteTranslation, "https://example.invalid/v1", "translate"),
+            new(ServiceKind.RemoteOcr, "https://example.invalid/v1", "vision"),
+            new(ServiceKind.MicroBin, "https://example.invalid/images", User:"sample", AutoCopy:true)
+        ];
+        var keys = new WindowsSecret("Remote OCR",new Uri("https://example.invalid/v1/chat/completions"));
+        var slots = profiles.Select(p=>ServiceProfile.Slot(p.Kind)).ToArray();
+        foreach(var slot in slots.Append(keys))
+            Assert.Equal(1168,Assert.Throws<Win32Exception>(()=>slot.Read()).NativeErrorCode);
+        try
+        {
+            keys.Store("test-only-key");
+            for(int i=0;i<4;i++) slots[i].Store(profiles[i].Encode(profiles[i].Kind));
+            for(int i=0;i<4;i++)
+            {
+                var value = slots[i].Read();
+                Assert.DoesNotContain("test-only-key",value);
+                Assert.Equal(profiles[i], ServiceProfile.Decode(profiles[i].Kind,value));
+                Assert.Throws<ArgumentException>(()=>slots[i].Store(new string('a',2561)));
+                Assert.Equal(value,slots[i].Read());
+                slots[i].Forget();
+                Assert.Equal(1168,Assert.Throws<Win32Exception>(()=>slots[i].Read()).NativeErrorCode);
+                Assert.Equal("test-only-key",keys.Read());
+            }
+        }
+        finally
+        {
+            foreach(var slot in slots.Append(keys)) slot.Forget();
+        }
+    }
+}
