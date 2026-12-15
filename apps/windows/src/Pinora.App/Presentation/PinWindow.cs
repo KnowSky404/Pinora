@@ -395,11 +395,20 @@ internal sealed partial class PinWindow : Window
     {
         token.ThrowIfCancellationRequested();
         int width = source.PixelWidth, height = source.PixelHeight;
-        var bytes = new byte[CapturedFrame.ByteCount(new(0, 0, width, height))];
+        var pixels = new byte[CapturedFrame.ByteCount(new(0, 0, width, height))];
+        int stride = width * 4;
+        int rows = Math.Min(height, Math.Max(1, 1024 * 1024 / stride));
+        var band = new byte[rows * stride];
         BitmapSource bgra = source.Format == PixelFormats.Bgra32
             ? source : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
-        bgra.CopyPixels(bytes, width * 4, 0);
-        var pixels = appearance.TransformBgra(bytes, width, height, token);
+        for (int y = 0; y < height; y += rows)
+        {
+            token.ThrowIfCancellationRequested();
+            int count = Math.Min(rows, height - y);
+            bgra.CopyPixels(new Int32Rect(0, y, width, count), band, stride, 0);
+            appearance.TransformRows(band.AsSpan(0, count * stride), width, height, y, pixels, token);
+        }
+        token.ThrowIfCancellationRequested();
         var (w, h) = appearance.Size(width, height);
         var result = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, pixels, w * 4);
         result.Freeze();

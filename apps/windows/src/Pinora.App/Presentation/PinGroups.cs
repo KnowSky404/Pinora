@@ -61,6 +61,14 @@ internal sealed partial class PinWindows
         foreach (var pin in stack.Where(pin => !pin.Selected)) pin.Hide();
     }
 
+    internal void LeaveFocus(PinWindow window)
+    {
+        if (!isolated.TryGetValue(window.Group, out var stack) || !stack.Contains(window)) return;
+        var remaining = stack.Where(pin => pin != window).ToArray();
+        if (remaining.Length == 0) isolated.Remove(window.Group);
+        else isolated[window.Group] = remaining;
+    }
+
     internal void RestoreGroup(int id)
     {
         if (!isolated.Remove(id, out var stack)) return;
@@ -168,6 +176,7 @@ internal sealed partial class PinWindow
 
     internal void MoveTo(int id)
     {
+        if (Group != id) manager.LeaveFocus(this);
         Selected = false;
         Group = id;
         UpdateTitle();

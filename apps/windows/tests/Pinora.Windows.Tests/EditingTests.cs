@@ -66,6 +66,26 @@ public class EditingTests(ITestOutputHelper log)
     });
 
     [Fact]
+    public Task LargePinRotationUsesBoundedInputAndIncludesLastPartialBand() => StaThread.Run(() =>
+    {
+        const int width = 1920, height = 1080;
+        var bytes = new byte[width * height * 4];
+        bytes[^4] = 71;
+        bytes[^1] = 255;
+        var source = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, bytes, width * 4);
+        source.Freeze();
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        var output = PinWindow.Transform(source, new(1, false, false, false), default);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        log.WriteLine($"Managed pin rotation bytes: {allocated}");
+        Assert.True(allocated < bytes.Length + 2 * 1024 * 1024);
+        Assert.Equal((height, width), (output.PixelWidth, output.PixelHeight));
+        var pixel = new byte[4];
+        output.CopyPixels(new Int32Rect(0, width - 1, 1, 1), pixel, 4, 0);
+        Assert.Equal(new byte[] { 71, 0, 0, 255 }, pixel);
+    });
+
+    [Fact]
     public Task GifSteppingPausesWrapsAndUsesTheLegacyRateRange() => StaThread.Run(() =>
     {
         var first = WhiteImage();

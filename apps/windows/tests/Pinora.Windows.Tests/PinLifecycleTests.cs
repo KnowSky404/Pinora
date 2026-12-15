@@ -83,6 +83,29 @@ public sealed class PinLifecycleTests
     });
 
     [Fact]
+    public Task MovingTheOnlyFocusedPinDoesNotBlockTheNextFocusSession() => StaThread.Run(() =>
+    {
+        var pins = new PinWindows();
+        try
+        {
+            var cursor = NativeDesktop.CursorPosition();
+            var moved = pins.Add(Source(), cursor);
+            moved.Selected = true;
+            pins.FocusSelected(1);
+            moved.MoveTo(2);
+            moved.Close();
+            var first = pins.Add(Source(), cursor);
+            var second = pins.Add(Source(), cursor);
+            first.Selected = true;
+            pins.FocusSelected(1);
+            Assert.False(second.IsVisible);
+            pins.RestoreGroup(1);
+            Assert.True(second.IsVisible);
+        }
+        finally { pins.CloseAll(); }
+    });
+
+    [Fact]
     public Task RepeatedBatchesReleaseSlotsAndIgnoreClosedCaptureSnapshots() => StaThread.Run(() =>
     {
         var pins = new PinWindows();

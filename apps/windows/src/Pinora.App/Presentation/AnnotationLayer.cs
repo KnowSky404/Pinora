@@ -199,6 +199,10 @@ internal sealed class AnnotationLayer(BitmapSource source)
         Commit(new Change(marks.Count, null, mark));
     }
 
+    // A hit visual belongs to this dispatcher. Undo and redo can reuse it while the
+    // immutable drawing is alive, without retaining discarded effect bitmaps.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<DrawingGroup, DrawingVisual> hitVisuals = new();
+
     internal Mark? Hit(Point point, double tolerance = 0)
     {
         var probe = new Rect(point.X - tolerance, point.Y - tolerance, tolerance * 2, tolerance * 2);
@@ -207,9 +211,13 @@ internal sealed class AnnotationLayer(BitmapSource source)
             var mark = marks[i];
             if (!mark.Bounds.IntersectsWith(probe)) continue;
             if (mark.Tool == MarkTool.Text && mark.Bounds.Contains(point)) return mark;
-            var visual = new DrawingVisual();
-            using (var context = visual.RenderOpen())
-                context.DrawDrawing(mark.Drawing);
+            var visual = hitVisuals.GetValue(mark.Drawing, static drawing =>
+            {
+                var target = new DrawingVisual();
+                using var context = target.RenderOpen();
+                context.DrawDrawing(drawing);
+                return target;
+            });
             if (VisualTreeHelper.HitTest(visual, point) != null) return mark;
             if (tolerance <= 0) continue;
             bool hit = false;

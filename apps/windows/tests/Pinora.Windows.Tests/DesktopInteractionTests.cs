@@ -46,6 +46,9 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         var sample = new byte[4];
         replay.CopyPixels(new Int32Rect(0, 0, 1, 1), sample, 4, 0);
         Assert.Equal(57, sample[0]);
+        session.Dispose();
+        Assert.Empty(session.Frames);
+        Assert.Same(stored, Assert.Single(memory.Replay!));
     });
 
     [Fact]

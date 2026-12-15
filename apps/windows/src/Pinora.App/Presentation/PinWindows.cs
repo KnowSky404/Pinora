@@ -219,8 +219,7 @@ internal sealed partial class PinWindows
                 closed.Add((window.Snapshot(), window.Pixels));
                 TrimClosed();
             }
-            if (isolated.TryGetValue(window.Group, out var stack))
-                isolated[window.Group] = stack.Where(pin => pin != window).ToArray();
+            LeaveFocus(window);
             order = order.Where(item => item != window).ToArray();
         };
 

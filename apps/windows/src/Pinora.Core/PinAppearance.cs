@@ -25,23 +25,38 @@ public readonly record struct PinAppearance(int Turns, bool Mirror, bool Gray, b
             throw new ArgumentException("Unexpected BGRA length.", nameof(source));
         token.ThrowIfCancellationRequested();
         var result = new byte[source.Length];
-        var (w, h) = Size(width, height);
-        for (int y = 0; y < h; y++)
+        TransformRows(source, width, height, 0, result, token);
+        return result;
+    }
+
+    // Source is a contiguous band of complete rows. Destination always represents
+    // the whole transformed image, including when a band becomes a column.
+    public void TransformRows(ReadOnlySpan<byte> source, int width, int height, int firstRow,
+        Span<byte> result, CancellationToken token)
+    {
+        if (result.Length != CapturedFrame.ByteCount(new(0, 0, width, height)) || source.Overlaps(result))
+            throw new ArgumentException("Expected a separate full-size destination.", nameof(result));
+        int stride = width * 4;
+        int rows = source.Length / stride;
+        if (source.Length % stride != 0 || rows == 0 || firstRow < 0 || firstRow > height - rows)
+            throw new ArgumentException("Expected complete rows within the source image.", nameof(source));
+        int w = Size(width, height).Width;
+        for (int row = 0; row < rows; row++)
         {
             token.ThrowIfCancellationRequested();
-            for (int x = 0; x < w; x++)
+            int sy = firstRow + row;
+            for (int column = 0; column < width; column++)
             {
-                var (sx, sy) = Turns switch
+                int sx = Mirror ? width - 1 - column : column;
+                var (x, y) = Turns switch
                 {
-                    0 => (x, y),
-                    1 => (y, height - 1 - x),
-                    2 => (width - 1 - x, height - 1 - y),
-                    3 => (width - 1 - y, x),
+                    0 => (sx, sy),
+                    1 => (height - 1 - sy, sx),
+                    2 => (width - 1 - sx, height - 1 - sy),
+                    3 => (sy, width - 1 - sx),
                     _ => throw new InvalidOperationException("Invalid rotation.")
                 };
-                if (Mirror)
-                    sx = width - 1 - sx;
-                int i = (sy * width + sx) * 4;
+                int i = (row * width + column) * 4;
                 int j = (y * w + x) * 4;
                 byte b = source[i], g = source[i + 1], r = source[i + 2];
                 if (Gray)
@@ -52,6 +67,5 @@ public readonly record struct PinAppearance(int Turns, bool Mirror, bool Gray, b
                 result[j + 3] = source[i + 3];
             }
         }
-        return result;
     }
 }

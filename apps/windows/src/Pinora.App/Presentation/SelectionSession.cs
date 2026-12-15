@@ -15,7 +15,7 @@ internal readonly record struct Selection(PixelRect Bounds, PixelPoint Endpoint,
 
 internal sealed class SelectionSession : IDisposable
 {
-    private readonly OverlayWindow[] windows;
+    private OverlayWindow[] windows;
     private readonly PixelRect desktop;
     private readonly TaskCompletionSource<Selection?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private OverlayWindow? pointerOwner;
@@ -46,7 +46,7 @@ internal sealed class SelectionSession : IDisposable
     public bool Refresh { get; private set; }
     public CapturedFrame[] Frames => frames;
     private readonly IReadOnlyList<PixelRect> recent;
-    private readonly IReadOnlyList<RecentImage> entries;
+    private IReadOnlyList<RecentImage> entries;
     private int cursorIndex = -1;
     private bool probing;
     private SampleFormat format;
@@ -521,10 +521,20 @@ internal sealed class SelectionSession : IDisposable
 
     public void Dispose()
     {
+        if (disposed) return;
         disposed = true;
         pointerOwner = null;
         Cancel();
-        foreach (OverlayWindow window in windows.Where(window => new System.Windows.Interop.WindowInteropHelper(window).Handle != 0))
-            window.Close();
+        // A pending UI Automation lookup may outlive cancellation. Detach session-owned
+        // references without clearing arrays also owned by the caller or Ctrl+F6 memory.
+        var overlays = windows;
+        windows = [];
+        frames = [];
+        previews = [];
+        entries = [];
+        HistoryImage = null;
+        foreach (var window in overlays)
+            if (new System.Windows.Interop.WindowInteropHelper(window).Handle != 0)
+                window.Close();
     }
 }
