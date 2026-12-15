@@ -11,7 +11,14 @@ internal sealed class TrayIcon : IDisposable
     private readonly Icon icon;
     private readonly Font menuFont = new(Ui.Chinese ? "Microsoft YaHei UI" : "Segoe UI", 10);
     private readonly Action? openSettings;
-    private Forms.ToolStripMenuItem? unavailable;
+    private Forms.ToolStripMenuItem? unavailable, clipboardCommand;
+
+    internal void UpdatePinShortcut(string? shortcut, int error)
+    {
+        if (clipboardCommand == null) return;
+        clipboardCommand.ShortcutKeyDisplayString = error == 0 ? shortcut ?? ""
+            : (Ui.Chinese ? $"{shortcut} 不可用" : $"{shortcut} unavailable");
+    }
 
     internal void CaptureShortcutRestored(string shortcut)
     {
@@ -90,7 +97,8 @@ internal sealed class TrayIcon : IDisposable
             {
                 Menu.Items.Add(new Forms.ToolStripSeparator());
                 Add(Ui.PinImageFileDialog, () => Later(() => import(false)));
-                Add(Ui.PinClipboardImageFileOrText, () => Later(() => import(true)));
+                clipboardCommand = Command(Ui.PinClipboardImageFileOrText, () => Later(() => import(true)));
+                Menu.Items.Add(clipboardCommand);
             }
             if (hidePins != null && showPins != null && gather != null)
             {

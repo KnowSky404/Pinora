@@ -84,8 +84,8 @@ public partial class PinoraApplication : Application
             pinKey = new HotkeyWindow(PinClipboard, capture.LayoutChanged, preferences.PinShortcut);
             tray = CreateTray(messages, preferences);
             messages.Restored += () => tray?.CaptureShortcutRestored(messages.Shortcut!.ToString());
-            pinKey.Restored += () => tray?.ShowMessage(
-                Ui.Chinese ? "贴图快捷键已恢复" : "Pin shortcut restored", Forms.ToolTipIcon.Info);
+            tray.UpdatePinShortcut(pinKey.Shortcut?.ToString(), pinKey.RegistrationError);
+            pinKey.Restored += () => tray?.UpdatePinShortcut(pinKey.Shortcut?.ToString(), 0);
             appearance = new Appearance(this, dark => tray?.SetTheme(dark));
             appearance.Apply(preferences.Theme);
             pins.Preferences = preferences;
@@ -175,13 +175,14 @@ public partial class PinoraApplication : Application
 
     private void PinClipboard()
     {
-        if (capture?.IsBusy == false && settings?.IsRecording != true)
+        if (settings?.RecordRegistered(preferences.PinShortcut) == true) return;
+        if (capture?.IsBusy == false)
             importer?.Start(true);
     }
 
     private void StartCapture()
     {
-        if (settings?.IsRecording == true || importer?.IsBusy == true) return;
+        if (settings?.RecordRegistered(preferences.Shortcut) == true || importer?.IsBusy == true) return;
         if (settings != null) settings.WindowState = WindowState.Minimized;
         capture!.Start();
     }
@@ -233,6 +234,7 @@ public partial class PinoraApplication : Application
             nextCapture = Reserve(values.Shortcut, StartCapture);
             nextPin = Reserve(values.PinShortcut, PinClipboard);
             nextTray = CreateTray(nextCapture, values);
+            nextTray.UpdatePinShortcut(nextPin.Shortcut?.ToString(), nextPin.RegistrationError);
             values.Save(SettingsPath);
         }
         catch

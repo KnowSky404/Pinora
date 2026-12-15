@@ -118,6 +118,14 @@ public sealed class InlineInteractionTests
         Assert.Equal(Visibility.Visible, editor.HeaderScroll.Visibility);
         editor.OptionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(Visibility.Visible, editor.Options.Visibility);
+        var palette = Assert.IsType<StackPanel>(editor.DrawingOptions.Children[0]);
+        Assert.Equal(6, palette.Children.Count);
+        ((Button)palette.Children[2]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(2, editor.ColorsList.SelectedIndex);
+        ((RadioButton)editor.Tools.Children[(int)MarkTool.Blur]).IsChecked = true;
+        Assert.Equal(Visibility.Collapsed, palette.Visibility);
+        ((RadioButton)editor.Tools.Children[(int)MarkTool.Arrow]).IsChecked = true;
+        Assert.Equal(2, editor.ColorsList.SelectedIndex);
         editor.ExportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(Visibility.Collapsed, editor.Options.Visibility);
         Assert.Equal(Visibility.Visible, editor.ExportOptions.Visibility);

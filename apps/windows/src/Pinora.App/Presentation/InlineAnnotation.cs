@@ -193,6 +193,55 @@ public partial class EditorWindow
         return view;
     }
 
+    private readonly StackPanel swatches = new() { Orientation = Orientation.Horizontal };
+    private readonly TextBlock widthValue = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 24 };
+
+    private void AddInlinePalette()
+    {
+        ColorsList.Visibility = Visibility.Collapsed;
+        DrawingOptions.Children.Insert(0, swatches);
+        Stroke.AutoToolTipPlacement = System.Windows.Controls.Primitives.AutoToolTipPlacement.TopLeft;
+        widthValue.SetBinding(TextBlock.TextProperty, new Binding(nameof(Stroke.Value))
+            { Source = Stroke, StringFormat = "{0:0}" });
+        DrawingOptions.Children.Insert(DrawingOptions.Children.IndexOf(Stroke) + 1, widthValue);
+        for (int i = 0; i < paletteOrder.Length; i++)
+        {
+            int index = i;
+            var sample = new System.Windows.Shapes.Ellipse
+            {
+                Width = 16, Height = 16, Fill = Palette[paletteOrder[i] - '0'], StrokeThickness = 1
+            };
+            sample.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Outline");
+            var button = new Button
+            {
+                Width = 28, Height = 28, Padding = new Thickness(0), Margin = new Thickness(1),
+                Background = Brushes.Transparent, Content = sample
+            };
+            CommandIcon.Describe(button, (string)ColorsList.Items[i]);
+            button.Click += (_, _) => { ColorsList.SelectedIndex = index; FocusDrawing(); };
+            void MarkSelected()
+            {
+                bool current = ColorsList.SelectedIndex == index;
+                button.BorderThickness = new Thickness(current ? 1 : 0);
+                button.SetResourceReference(BorderBrushProperty, "Emphasis");
+                System.Windows.Automation.AutomationProperties.SetItemStatus(button,
+                    current ? (Ui.Chinese ? "已选中" : "Selected") : "");
+            }
+            ColorsList.SelectionChanged += (_, _) => MarkSelected();
+            MarkSelected();
+            swatches.Children.Add(button);
+        }
+    }
+
+    private void UpdateInlineOptions()
+    {
+        OptionsButton.IsEnabled = HasStyle(Tool);
+        if (!OptionsButton.IsEnabled) Options.Visibility = Visibility.Collapsed;
+        swatches.Visibility = Stroke.Visibility = WidthLabel.Visibility = widthValue.Visibility =
+            Stroke.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        Angle.Visibility = Angle.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private bool applyToPin;
     private readonly Button toolsToggle = new();
 
@@ -231,14 +280,18 @@ public partial class EditorWindow
         ToolStripFrame.CornerRadius = new CornerRadius(9);
         ToolStripFrame.BorderThickness = new Thickness(0);
         ToolStripFrame.SetResourceReference(Border.BackgroundProperty, "CanvasBrush");
-        // Keep utility commands together when the drawing row wraps on smaller screens.
-        var utilities = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var button in new[] { Undo, Redo, OptionsButton, ExportButton })
+        // The first row stays usable even when the drawing palette is folded.
+        ToolSeparator.Visibility = Visibility.Collapsed;
+        int slot = 1;
+        foreach (var command in new[] { Undo, Redo, OptionsButton, ExportButton })
         {
-            DrawingRow.Children.Remove(button);
-            utilities.Children.Add(button);
+            DrawingRow.Children.Remove(command);
+            Commands.Children.Insert(slot++, command);
         }
-        DrawingRow.Children.Add(utilities);
+        CommandIcon.StartGroup(Undo);
+        CommandIcon.StartGroup(OptionsButton);
+        AddInlinePalette();
+        UpdateInlineOptions();
         CommandIcon.Describe(OptionsButton, Ui.Chinese ? "画笔样式" : "Drawing options");
         Options.IsVisibleChanged += (_, _) => UpdatePanelState(OptionsButton, Options);
         ExportOptions.IsVisibleChanged += (_, _) => UpdatePanelState(ExportButton, ExportOptions);
@@ -287,7 +340,7 @@ public partial class EditorWindow
 
     private static void UpdatePanelState(Button button, FrameworkElement panel)
     {
-        if (panel.Visibility == Visibility.Visible)
+        if (panel.IsVisible || panel is ScrollViewer && panel.Visibility == Visibility.Visible)
             button.SetResourceReference(BackgroundProperty, "Selected");
         else
             button.ClearValue(BackgroundProperty);

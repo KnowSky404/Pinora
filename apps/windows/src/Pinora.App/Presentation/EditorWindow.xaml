@@ -54,7 +54,7 @@
                                 </Style>
                             </WrapPanel.Resources>
                         </WrapPanel>
-                        <Border Width="1" Height="22" Background="{DynamicResource Outline}" Margin="6,0"/>
+                        <Border x:Name="ToolSeparator" Width="1" Height="22" Background="{DynamicResource Outline}" Margin="6,0"/>
                         <Button x:Name="Undo" Click="UndoClick"/>
                         <Button x:Name="Redo" Click="RedoClick"/>
                         <Button x:Name="OptionsButton" Click="ToggleOptions"/>
@@ -63,7 +63,7 @@
                         <WrapPanel x:Name="Options" HorizontalAlignment="Center" Visibility="Collapsed" Margin="0,6,0,0">
                             <WrapPanel x:Name="DrawingOptions">
                             <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="ColorsList" Width="106" AutomationProperties.Name="{x:Static ui:Ui.Color}"/>
-                            <TextBlock Text="{x:Static ui:Ui.Width}" VerticalAlignment="Center" Margin="8,0,4,0"/>
+                            <TextBlock x:Name="WidthLabel" Text="{x:Static ui:Ui.Width}" VerticalAlignment="Center" Margin="8,0,4,0"/>
                             <Slider x:Name="Stroke" Width="90" Minimum="1" Maximum="16" IsSnapToTickEnabled="True"
                                     Value="3" VerticalAlignment="Center" AutomationProperties.Name="{x:Static ui:Ui.StrokeWidth}"/>
                             <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="Pattern" ItemTemplate="{StaticResource Choice}" Width="98" AutomationProperties.Name="{x:Static ui:Ui.LinePattern}"/>

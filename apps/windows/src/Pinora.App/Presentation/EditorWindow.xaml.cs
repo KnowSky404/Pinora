@@ -147,10 +147,15 @@ public partial class EditorWindow : Window
 
     private void TogglePanel(FrameworkElement panel)
     {
-        panel.Visibility = panel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        bool expanded = !inline || HeaderScroll.Visibility == Visibility.Visible;
+        panel.Visibility = expanded && panel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
         if (panel.Visibility != Visibility.Visible) return;
         if (inline)
+        {
             (panel == Options ? ExportOptions : Options).Visibility = Visibility.Collapsed;
+            HeaderScroll.Visibility = Visibility.Visible;
+            UpdateToolsToggle();
+        }
         panel.BringIntoView();
     }
 
@@ -185,6 +190,7 @@ public partial class EditorWindow : Window
         DrawingOptions.Visibility = tool == MarkTool.Select ? Visibility.Collapsed : Visibility.Visible;
         LabelText.Visibility = Tool is MarkTool.Text or MarkTool.Number ? Visibility.Visible : Visibility.Collapsed;
         LabelText.Text = Tool == MarkTool.Number ? stepText : textDraft;
+        if (inline) UpdateInlineOptions();
         Status.Text = inline ? "" : ToolHint(tool);
     }
 
