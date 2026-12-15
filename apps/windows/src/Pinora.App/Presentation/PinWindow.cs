@@ -32,6 +32,12 @@ internal sealed partial class PinWindow : Window
         string? text = null, PixelColor? color = null, int number = 1)
     {
         this.manager = manager;
+        IsVisibleChanged += (_, _) =>
+        {
+            if (editing == null) return;
+            if (IsVisible) editing.Show();
+            else editing.Hide();
+        };
         Number = number;
         original = bitmap;
         Snapshot = () => new ImportedImage(original, playback == null ? null : animation, Text: text, Color: color);
@@ -78,7 +84,8 @@ internal sealed partial class PinWindow : Window
         Width = 280;
         Height = 180;
         MinWidth = MinHeight = 16;
-        Background = Brushes.Transparent;
+        // A tiny non-zero alpha keeps a fully transparent pin reachable for dragging and right-click.
+        Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
         var settings = manager.Preferences;
         thumbnailSize = settings.PinThumbnailSize;
         borderWidth = settings.PinBorderWidth;
@@ -90,8 +97,8 @@ internal sealed partial class PinWindow : Window
         };
         if (settings.PinBorderDashed) frame.StrokeDashArray = new DoubleCollection { 4, 2 };
         var body = new Grid
-            {
-                Children = { viewport, feedback, new Canvas { IsHitTestVisible = false, Children = { probe } } }
+        {
+            Children = { viewport, feedback, new Canvas { IsHitTestVisible = false, Children = { probe } } }
         };
         Content = new Grid { Children = { body, frame, selectionRing } };
         viewport.Content = image;
@@ -111,6 +118,7 @@ internal sealed partial class PinWindow : Window
         };
         PreviewMouseWheel += (_, e) =>
         {
+            if (editing != null) return;
             Wheel(e.Delta, Keyboard.Modifiers, e.GetPosition(viewport));
             e.Handled = true;
         };
@@ -154,6 +162,7 @@ internal sealed partial class PinWindow : Window
         Item(Ui.Chinese ? "文字识别" : "Read text", () => Send(CaptureAction.Ocr));
         Item(Ui.Scan, () => Send(CaptureAction.Scan));
         Section(Ui.Chinese ? "图像与缩放" : "Image and zoom");
+        var imageItems = items;
         if (text != null)
             Item(Ui.CopySourceText, () => CopyText(text));
         if (color.HasValue)
@@ -206,10 +215,11 @@ internal sealed partial class PinWindow : Window
             Item(Ui.NormalSpeed, () => { playback.Speed(1); UpdateTitle(); });
             Item(Ui.DoubleSpeed, () => { playback.Speed(2); UpdateTitle(); });
         }
-        Section(Ui.Chinese ? "变换与外观" : "Transform and appearance");
-        Item(Ui.CopyOriginal, () => Copy(true));
+        items = imageItems;
+        if (animation == null) Item(Ui.CopyOriginal, () => Copy(true));
         Item(Ui.FitWindow, () => SetZoom(0));
         Item(playback == null ? Ui.ActualPixels : (Ui.Chinese ? "实际像素" : "Actual pixels"), () => SetZoom(1));
+        Section(Ui.Chinese ? "旋转与滤镜" : "Rotation and filters");
         var transforms = (MenuItem)menu.Items[menu.Items.Count - 1];
         menu.Opened += (_, _) => transforms.IsEnabled = playback == null;
         {
@@ -221,6 +231,7 @@ internal sealed partial class PinWindow : Window
             Item(Ui.Grayscale, () => Change(PinChange.Grayscale));
             Item(Ui.Invert, () => Change(PinChange.Invert));
         }
+        Section(Ui.Chinese ? "透明度与背景" : "Opacity and background");
         Item(Ui.OpacityCtrlWheel, () => SetOpacity(Opacity == 1 ? 50 : 100));
         Item(Ui.LightDarkBackground, () => Background = Background == Brushes.Black ? Brushes.White : Brushes.Black);
         GroupMenu(menu, manager);

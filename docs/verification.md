@@ -235,3 +235,9 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 应用提交 8d952357b1ee736f3b09bf2e09366a0134311e5c 与[验证树 bec6104](https://github.com/KnowSky404/Pinora/actions/runs/49438835066) 的 apps 和 scripts 无差异。Linux 交叉构建通过，核心 81 项通过。Windows x64 执行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，核心 81 项、Windows 134 项通过。两端执行 unittest discover -s scripts -p 'test_*.py'，各 11 项通过。覆盖损坏暂存保护、迁移、Win 注册冲突、三种效果逐像素对比、取消、撤销与重做。未打包或发布本批内容。
 
 另在临时提交 bec6104d5586ba88e06d0186765f4f0be4d30747 将 ReviewCache.txt 复制为 Windows 测试项目的 ReviewCache.cs，运行 `dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-restore --filter FullyQualifiedName~ReviewCache`，1 项通过。使用合成图和隔离凭据，检查窗口启用状态、目标被文件占用时旧凭据和原文件不变、重新打开及关闭删除、无关凭据保留。未发现该失败路径覆盖旧图。未验证跨账户解密隔离。仍需 Windows 11 真机检查跨盘迁移、断盘和权限变化、非美式键盘、系统热键拦截与混合 DPI 下编辑交互。
+
+## 第七阶段第一、二批 · Windows native.8
+
+[PR 138](https://github.com/KnowSky404/Pinora/pull/138) 的检查页记录各次提交及候选包烟测。首轮 13dec83 在新测试中直接调用按钮导致异步延续离开 STA，改由 Dispatcher 调度输入。PinWorkflowTests 使用合成图片检查实际选区边缘像素和对勾输出、分组隔离、原位标注写回与放弃修改、GIF 单帧转发与定帧。桌面测试不代表真实混合 DPI、热插拔、中文输入和 GIF 跨应用验收。
+
+本地执行 dotnet build apps/windows/Pinora.sln -p:EnableWindowsTargeting=true -c Release --no-restore、dotnet test apps/windows/tests/Pinora.Core.Tests -c Release --no-build、python3 -m unittest discover -s scripts -p 'test_*.py'。交叉编译无警告，82 项核心和 11 项脚本通过。另核对旧版读取设置的宽度约束，为零时省略字段，测试覆盖往返和负值拒绝。未更改安装归属或分发工作流。20 个旧验证分支按历史合并，应用源文件逐个匹配主线已有版本，保留主线的 CI 配置。

@@ -18,6 +18,8 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
 
     public int RecoverableClosedPins { get; init; } = 1;
     public int PinThumbnailSize { get; init; } = 160;
+    // Earlier v1 readers require 1..12 when present. Omit the borderless default.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int PinBorderWidth { get; init; }
     public string PinBorderColor { get; init; } = "#286447";
     public bool PinBorderDashed { get; init; }

@@ -104,10 +104,12 @@ public sealed class PinWorkflowTests
             Assert.Equal(0, System.Windows.Shell.WindowChrome.GetWindowChrome(pin).CaptionHeight);
             pin.EditPin();
             var editor = Assert.IsType<EditorWindow>(Assert.Single(pin.OwnedWindows.Cast<Window>()));
-            Assert.Null(editor.Viewport.Content);
+            Assert.Null(editor.Stage.Child);
             var layer = editor.Layer;
             layer.Add(MarkTool.Redact, layer.Create(MarkTool.Redact, [new(10,10),new(50,50)], Brushes.Black, 2, ""));
-            editor.PinCommand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            // Dispatch as a WPF input turn so async rendering resumes on this STA.
+            Dispatcher.CurrentDispatcher.InvokeAsync(() =>
+                editor.PinCommand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
             var timeout = DateTime.UtcNow.AddSeconds(5);
             while (editor.IsVisible && DateTime.UtcNow < timeout)
                 Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);

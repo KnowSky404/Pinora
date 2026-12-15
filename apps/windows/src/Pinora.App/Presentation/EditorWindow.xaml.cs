@@ -17,7 +17,9 @@ internal sealed class AnnotationSurface(AnnotationLayer layer) : FrameworkElemen
     internal AnnotationLayer.Mark? Selected { get; set; }
     internal AnnotationLayer.Mark? Draft { get; set; }
     internal Vector Offset { get; set; }
-    internal double Scale => Math.Max(0.001, LayoutTransform.Value.M11);
+    internal double Scale => Math.Max(0.001, Window.GetWindow(this) is PinWindow pin
+        ? TransformToAncestor(pin).TransformBounds(new Rect(0, 0, 1, 1)).Width
+        : LayoutTransform.Value.M11);
 
     protected override void OnRender(DrawingContext drawingContext)
     {
@@ -200,7 +202,7 @@ public partial class EditorWindow : Window
         if (Tool == MarkTool.Select || (Tool == MarkTool.Text && Layer.Hit(point)?.Tool == MarkTool.Text))
         {
             SelectButton.IsChecked = true;
-            BeginSelection(point, e.GetPosition(this), e.ClickCount);
+            BeginSelection(point, e.GetPosition(Window.GetWindow(surface) ?? this), e.ClickCount);
             e.Handled = true;
             return;
         }
@@ -235,7 +237,7 @@ public partial class EditorWindow : Window
         if (Tool == MarkTool.Select)
         {
             if (surface.IsMouseCaptured)
-                PreviewMove(e.GetPosition(this));
+                PreviewMove(e.GetPosition(Window.GetWindow(surface) ?? this));
             return;
         }
         if (!surface.IsMouseCaptured || points.Count == 0)

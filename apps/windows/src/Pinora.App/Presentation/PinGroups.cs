@@ -68,14 +68,13 @@ internal sealed partial class PinWindows
         RestoreAfterCapture(active);
     }
 
-    internal void ManageGroups(Window? owner = null)
+    internal void ManageGroups()
     {
         string T(string zh, string en) => Ui.Chinese ? zh : en;
         var panel = new StackPanel { Margin = new Thickness(16) };
         var dialog = new Window { Title = T("贴图分组 · 本次运行", "Pin groups · this session"),
             Width = 410, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
-            Owner = owner, Content = panel, Topmost = true };
+            WindowStartupLocation = WindowStartupLocation.CenterScreen, Content = panel, Topmost = true };
         var list = new ListBox { Height = 176, DisplayMemberPath = nameof(Folder.Name) };
         var name = new TextBox { MaxLength = 32, Padding = new Thickness(6), Margin = new Thickness(0,8,0,8) };
         var row = new WrapPanel();
@@ -91,6 +90,7 @@ internal sealed partial class PinWindows
             list.SelectedItem = groups.FirstOrDefault(g => g.Id == id) ?? groups.First(g => g.Id == CurrentGroup);
             list.ScrollIntoView(list.SelectedItem);
         }
+        System.Windows.Automation.AutomationProperties.SetName(name, T("分组名称","Group name"));
         list.SelectionChanged += (_, _) => name.Text = (list.SelectedItem as Folder)?.Name ?? "";
         void Button(string title, Action action)
         {
@@ -116,6 +116,7 @@ internal sealed partial class PinWindows
         Button(T("切换到此组","Switch to group"), () => { Isolate(Id()); dialog.Close(); });
         Button(Ui.ShowAllGroups, () => { ShowAll(); dialog.Close(); });
         Refresh(CurrentGroup);
+        DialogLayout.Track(dialog);
         dialog.ShowDialog();
     }
 }

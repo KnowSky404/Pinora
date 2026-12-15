@@ -1,5 +1,8 @@
 using System;
 using System.Threading.Tasks;
+using System.Linq;
+using System.Windows.Interop;
+using Pinora.Platform.Windows;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -99,19 +102,25 @@ public partial class EditorWindow
         MinHeight = 150;
         Height = 225;
         Width = 760;
-        var work = SystemParameters.WorkArea;
-        Left = Math.Clamp(Owner.Left, work.Left, Math.Max(work.Left, work.Right - Width));
-        Top = Math.Clamp(Owner.Top + Owner.ActualHeight + 6 + Height <= work.Bottom
-            ? Owner.Top + Owner.ActualHeight + 6 : Owner.Top - Height - 6, work.Top, Math.Max(work.Top, work.Bottom - Height));
+        Left = Owner.Left;
+        Top = Owner.Top + Owner.ActualHeight;
+        Loaded += (_, _) =>
+        {
+            var handle = new WindowInteropHelper(this).Handle;
+            if (PinDesktop.Bounds(new WindowInteropHelper(Owner).Handle) is not { } pin ||
+                PinDesktop.Bounds(handle) is not { } tools) return;
+            var work = NativeDesktop.EnumerateMonitors().MaxBy(m => m.Bounds.Intersect(pin).Area).WorkArea;
+            int y = pin.Bottom + tools.Height + 6 <= work.Bottom ? pin.Bottom + 6 : pin.Y - tools.Height - 6;
+            NativeDesktop.PlaceWindow(handle, DialogLayout.Fit(tools with { X = pin.X, Y = y }, work));
+        };
         ExportButton.Visibility = Zoom.Visibility = Visibility.Collapsed;
         CommandIcon.Apply(PinCommand, "\uE73E", Ui.Chinese ? "应用到当前贴图 (Ctrl+T)" : "Apply to pin (Ctrl+T)");
         Commands.Children.Remove(PinCommand);
         Commands.Children.Add(PinCommand);
-        Viewport.Content = null;
+        Stage.Child = null;
         Viewport.Visibility = Visibility.Collapsed;
-        Stage.Background = Brushes.Transparent;
-        Stage.SetBinding(IsEnabledProperty, new System.Windows.Data.Binding(nameof(IsEnabled)) { Source = Workspace });
-        var box = new Viewbox { Stretch = Stretch.Uniform, Child = Stage };
+        surface.SetBinding(IsEnabledProperty, new System.Windows.Data.Binding(nameof(IsEnabled)) { Source = Workspace });
+        var box = new Viewbox { Stretch = Stretch.Uniform, Child = surface };
         var previous = host.Content as Image;
         if (previous != null && !double.IsNaN(previous.Width))
         {

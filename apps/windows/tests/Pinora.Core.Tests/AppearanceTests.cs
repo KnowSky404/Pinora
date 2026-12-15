@@ -62,6 +62,16 @@ public sealed class AppearanceTests : IDisposable
     }
 
     [Fact]
+    public void NoPinFrameKeepsSettingsReadableByOlderVersions()
+    {
+        var settings = new CapturePreferences { PinBorderWidth = 0 };
+        settings.Save(FileName);
+        Assert.DoesNotContain("pinBorderWidth", File.ReadAllText(FileName));
+        Assert.Equal(settings, CapturePreferences.Read(FileName));
+        Assert.Throws<InvalidDataException>(() => (settings with { PinBorderWidth = -1 }).Save(FileName));
+    }
+
+    [Fact]
     public void InvalidDataCannotReplaceGoodSettings()
     {
         var valid = new CapturePreferences();
