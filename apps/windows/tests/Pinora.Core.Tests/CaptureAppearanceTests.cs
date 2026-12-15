@@ -16,7 +16,7 @@ public sealed class CaptureAppearanceTests : IDisposable
         var old = CapturePreferences.Read(FileName);
         Assert.True(old.StartWithLoupe);
         Assert.Equal(new LoupePreferences(), old.Loupe);
-        Assert.Equal(2, old.SelectionBorderWidth);
+        Assert.Equal(1, old.SelectionBorderWidth);
         Assert.Equal("#286447", old.SelectionBorderColor);
         Assert.Null(old.Export.ToStyle());
     }

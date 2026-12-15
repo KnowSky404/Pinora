@@ -23,6 +23,7 @@ public partial class PinoraApplication : Application
     private Mutex? instance;
     private Appearance? appearance;
     private TrayIcon? tray;
+    private HomeWindow? home;
     private HotkeyWindow? messages, pinKey;
     private PinWindows? pins;
     private CaptureController? capture;
@@ -140,9 +141,28 @@ public partial class PinoraApplication : Application
             () =>
             {
                 if (settings == null && importer?.IsBusy != true)
+                {
+                    home?.Close();
                     capture?.StartGraphicsCapture();
+                }
             }, () => pins?.Entries() ?? [], id => ManagePins(p => p.Recover(id)),
-            () => ManagePins(p => p.ManageGroups()));
+            () => ManagePins(p => p.ManageGroups()), OpenHome);
+
+    private void OpenHome()
+    {
+        if (settings != null) { settings.Activate(); return; }
+        if (capture!.IsBusy || importer!.IsBusy) return;
+        if (home == null)
+        {
+            home = new HomeWindow(messages?.RegistrationError == 0 ? preferences.Shortcut?.ToString() : null,
+                StartCapture, capture.ShowRecent, capture.StartWhiteboard, PinClipboard,
+                () => importer.Start(false), OpenSettings);
+            home.Closed += (_, _) => home = null;
+            home.Show();
+        }
+        if (home.WindowState == WindowState.Minimized) home.WindowState = WindowState.Normal;
+        home.Activate();
+    }
 
     private void ManagePins(Action<PinWindows> action)
     {
@@ -167,7 +187,10 @@ public partial class PinoraApplication : Application
     private void StartCapture()
     {
         if (settings == null && importer?.IsBusy != true)
+        {
+            home?.Close();
             capture!.Start();
+        }
     }
 
     private void OpenSettings()
@@ -175,6 +198,7 @@ public partial class PinoraApplication : Application
         if (settings != null || capture!.IsBusy || importer?.IsBusy == true)
             return;
 
+        home?.Close();
         settings = new PreferencesWindow(preferences, ApplySettings);
         try
         {

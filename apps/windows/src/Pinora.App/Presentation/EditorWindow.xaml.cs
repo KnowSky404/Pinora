@@ -12,12 +12,29 @@ using Pinora.Core;
 
 namespace Pinora.App.Presentation;
 
-internal sealed class AnnotationSurface(AnnotationLayer layer) : FrameworkElement
+internal sealed class AnnotationState
 {
     internal AnnotationLayer.Mark? Preview { get; set; }
     internal AnnotationLayer.Mark? Selected { get; set; }
     internal AnnotationLayer.Mark? Draft { get; set; }
     internal Vector Offset { get; set; }
+    internal readonly List<AnnotationSurface> Views = [];
+}
+
+internal sealed class AnnotationSurface(AnnotationLayer layer, AnnotationState state) : FrameworkElement
+{
+    internal AnnotationLayer.Mark? Preview { get => state.Preview; set => state.Preview = value; }
+    internal AnnotationLayer.Mark? Selected { get => state.Selected; set => state.Selected = value; }
+    internal AnnotationLayer.Mark? Draft { get => state.Draft; set => state.Draft = value; }
+    internal Vector Offset { get => state.Offset; set => state.Offset = value; }
+    internal void Refresh()
+    {
+        foreach (var view in state.Views)
+        {
+            view.Cursor = Cursor;
+            view.InvalidateVisual();
+        }
+    }
     internal double Scale => Math.Max(0.001, Window.GetWindow(this) is PinWindow pin
         ? TransformToAncestor(pin).TransformBounds(new Rect(0, 0, 1, 1)).Width
         : LayoutTransform.Value.M11);
@@ -53,7 +70,8 @@ internal sealed class AnnotationSurface(AnnotationLayer layer) : FrameworkElemen
 
 public partial class EditorWindow : Window
 {
-    private readonly AnnotationSurface surface;
+    private readonly AnnotationState drawing = new();
+    private AnnotationSurface surface;
     private CancellationTokenSource? pendingEffect;
     private readonly List<Point> points = [];
     private readonly string paletteOrder;
@@ -96,23 +114,9 @@ public partial class EditorWindow : Window
         CommandIcon.StartGroup(PinCommand);
         CommandIcon.MakePrimary(CopyCommand);
         Layer = existing ?? new AnnotationLayer(bitmap);
-        surface = new AnnotationSurface(Layer)
-        {
-            Width = bitmap.PixelWidth,
-            Height = bitmap.PixelHeight,
-            Focusable = true, Cursor = Cursors.Cross
-        };
+        surface = CreateSurface(bitmap.PixelWidth, bitmap.PixelHeight);
         Stage.Child = surface;
         DpiChanged += (_, e) => UpdateZoom(e.NewDpi);
-        surface.MouseLeftButtonDown += Begin;
-        surface.MouseMove += Move;
-        surface.MouseLeftButtonUp += End;
-        surface.LostMouseCapture += (_, _) => ResetPreview();
-        surface.MouseRightButtonDown += (_, _) =>
-        {
-            if (Tool == MarkTool.Polyline) ResetPreview();
-            else surface.ReleaseMouseCapture();
-        };
         paletteOrder = preferences?.PaletteOrder ?? "012345";
         string[] names = [Ui.Red, Ui.Yellow, Ui.Blue, Ui.Green, Ui.White, Ui.Black];
         ColorsList.ItemsSource = paletteOrder.Select(i => names[i - '0']).ToArray();
@@ -160,7 +164,8 @@ public partial class EditorWindow : Window
         if (Tool == MarkTool.Number) stepText = LabelText.Text;
         else if (Tool == MarkTool.Text) textDraft = LabelText.Text;
         Tool = tool;
-        surface.Cursor = tool == MarkTool.Select ? Cursors.Arrow : Cursors.Cross;
+        foreach (var view in drawing.Views)
+            view.Cursor = tool == MarkTool.Select ? Cursors.Arrow : Cursors.Cross;
         if (tool == MarkTool.Select) Options.Visibility = Visibility.Collapsed;
         SelectionSlot.Visibility = tool == MarkTool.Select ? Visibility.Visible : Visibility.Collapsed;
         if (tool == MarkTool.Select) surface.Focus();
@@ -199,6 +204,7 @@ public partial class EditorWindow : Window
 
     internal void UpdateZoom(DpiScale dpi)
     {
+        if (inline) return;
         // Fit uses the viewport in DIPs. Explicit percentages are physical pixels per image pixel.
         double scale = Zoom.SelectedIndex switch { 1 => 0.5, 2 => 1, 3 => 2, _ => 0 };
         if (scale > 0)
@@ -340,7 +346,7 @@ public partial class EditorWindow : Window
         surface.Preview = Layer.Create(Tool, points, Palette[paletteOrder[ColorsList.SelectedIndex] - '0'], Stroke.Value, LabelText.Text,
             Pattern.Visibility == Visibility.Visible ? (LinePattern)Pattern.SelectedItem : LinePattern.Solid,
             EllipseMask.IsChecked == true, int.Parse(((string)Angle.SelectedItem)[..^1]));
-        surface.InvalidateVisual();
+        surface.Refresh();
     }
 
     private void End(object sender, MouseButtonEventArgs e)
@@ -433,14 +439,14 @@ public partial class EditorWindow : Window
         points.Clear();
         if (Tool == MarkTool.Polyline) Undo.IsEnabled = Layer.CanUndo;
         surface.Preview = null;
-        surface.InvalidateVisual();
+        surface.Refresh();
     }
 
     private void RefreshHistory()
     {
         Undo.IsEnabled = Layer.CanUndo || (Tool == MarkTool.Polyline && points.Count > 0);
         Redo.IsEnabled = Layer.CanRedo;
-        surface.InvalidateVisual();
+        surface.Refresh();
     }
 
     private void OnKey(object sender, KeyEventArgs e)
@@ -556,7 +562,10 @@ public partial class EditorWindow : Window
             lifetime.Token.ThrowIfCancellationRequested();
             bool complete = await output(action, rendered, lifetime.Token);
             if (complete && !lifetime.IsCancellationRequested)
+            {
+                Accepted = true;
                 Close();
+            }
         }
         catch (FormatException)
         {

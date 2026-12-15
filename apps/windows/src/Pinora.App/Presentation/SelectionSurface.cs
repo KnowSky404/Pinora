@@ -9,7 +9,7 @@ internal sealed class SelectionSurface : FrameworkElement
 {
     private static readonly Brush Shade = CreateShade();
     internal Pen Outline { get; }
-    private readonly Pen grip, outer, inner;
+    private Pen? stroke;
     private readonly Brush labelInk;
     private BitmapSource image;
     private readonly PixelRect display;
@@ -26,12 +26,6 @@ internal sealed class SelectionSurface : FrameworkElement
         var brush = new SolidColorBrush(color);
         Outline = new Pen(brush, preferences.SelectionBorderWidth);
         Outline.Freeze();
-        grip = new Pen(brush, 2);
-        grip.Freeze();
-        outer = new Pen(Brushes.White, Outline.Thickness + 4);
-        inner = new Pen(Brushes.Black, Outline.Thickness + 2);
-        outer.Freeze();
-        inner.Freeze();
         labelInk = color.ScR * .2126 + color.ScG * .7152 + color.ScB * .0722 > .179 ? Brushes.Black : Brushes.White;
         this.image = image;
         this.display = display;
@@ -77,12 +71,14 @@ internal sealed class SelectionSurface : FrameworkElement
             drawing.DrawRectangle(Shade, null, new Rect(0, opening.Top, opening.Left, opening.Height));
         if (opening.Right < full.Width)
             drawing.DrawRectangle(Shade, null, new Rect(opening.Right, opening.Top, full.Width - opening.Right, opening.Height));
-        // Keep a contrast keyline and the entire selection pen inside the desktop at screen edges.
-        // Use the whole selection even if this monitor only contains one column.
-        var edge = DisplayProjection.Outline(display, selection, dpi, Outline.Thickness);
-        drawing.DrawRectangle(null, outer, edge);
-        drawing.DrawRectangle(null, inner, edge);
-        drawing.DrawRectangle(null, Outline, edge);
+        // Physical pixels, including on negative-origin displays with fractional DPI.
+        if (stroke == null || stroke.Thickness != Outline.Thickness / dpi.DpiScaleX)
+        {
+            stroke = new Pen(Outline.Brush, Outline.Thickness / dpi.DpiScaleX);
+            stroke.Freeze();
+        }
+        var edge = DisplayProjection.Outline(display, selection, dpi, stroke.Thickness);
+        drawing.DrawRectangle(null, stroke, edge);
         if (!preview)
         {
             foreach (var pixel in SelectionTools.Grips(selection))
@@ -91,7 +87,7 @@ internal sealed class SelectionSurface : FrameworkElement
                     continue;
                 Point center = new((pixel.X - display.X + .5) / dpi.DpiScaleX,
                     (pixel.Y - display.Y + .5) / dpi.DpiScaleY);
-                drawing.DrawEllipse(Brushes.White, grip, center, 3, 3);
+                drawing.DrawEllipse(Brushes.White, stroke, center, 3, 3);
             }
         }
 

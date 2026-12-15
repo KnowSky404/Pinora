@@ -187,7 +187,7 @@ public static class Ui
     public static string DefaultShortcuts => Chinese ? "恢复默认快捷键" : "Reset shortcuts";
     public static string ShortcutHint => Chinese ? "保存后生效。启用贴图快捷键后，按下它会读取剪贴板。两个快捷键都可禁用，仍可使用托盘菜单。" : "Save to apply. The pin shortcut reads the clipboard when pressed. You can disable both shortcuts and use the tray menu.";
     public static string SmartWindowSelection => Chinese ? "悬停预览窗口，单击选中" : "Preview windows on hover and select with a click";
-    public static string SelectionWidth => Chinese ? "选区边框宽度（1–12 DIP）" : "Selection width (1–12 DIP)";
+    public static string SelectionWidth => Chinese ? "选区边框宽度（1–12 px）" : "Selection width (1–12 px)";
     public static string SelectionColor => Chinese ? "选区边框颜色" : "Selection color";
     public static string LoupeMode => Chinese ? "截图放大镜" : "Capture magnifier";
     public static string LoupeGrid => Chinese ? "取样范围" : "Sample area";
@@ -218,7 +218,7 @@ public static class Ui
     public static string PinHistoryLimit => Chinese ? "可恢复贴图数量（1–10）" : "Closed pin limit (1–10)";
     public static string HistoryHelp => Chinese ? "在托盘的贴图菜单开启保留。缩小数量并保存会立即移除较早的记录。" : "Enable retention in the tray’s Pins menu. Saving a smaller limit drops older pins immediately.";
     public static string PinThumb => Chinese ? "缩略图长边（32–1024 DIP）" : "Thumbnail long edge (32–1024 DIP)";
-    public static string FrameWidth => Chinese ? "边框宽度（0–12 DIP）" : "Border width (0–12 DIP)";
+    public static string FrameWidth => Chinese ? "边框宽度（0–12 px）" : "Border width (0–12 px)";
     public static string PinHint => Chinese ? "仅对新贴图生效，现有贴图保持原样。" : "Only new pins use these settings.";
     public static string RememberTools => Chinese ? "跨会话记住每个工具的样式" : "Remember each tool’s style across sessions";
     public static string ForgetTools => Chinese ? "清除已记忆的样式" : "Clear saved styles";

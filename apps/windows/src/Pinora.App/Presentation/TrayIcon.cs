@@ -9,13 +9,19 @@ namespace Pinora.App.Presentation;
 internal sealed class TrayIcon : IDisposable
 {
     private readonly Icon icon;
+    private readonly Font menuFont = new(Ui.Chinese ? "Microsoft YaHei UI" : "Segoe UI", 10);
+    private readonly Action? openHome;
+    internal void DoubleClick(Forms.MouseButtons button)
+    {
+        if (button == Forms.MouseButtons.Left) openHome?.Invoke();
+    }
 
     private Forms.ToolStripMenuItem Command(string label, Action? action = null)
     {
         var item = new Forms.ToolStripMenuItem(label.Replace("&", "&&"))
         {
             AccessibleName = label, AutoToolTip = false, ToolTipText = label,
-            Padding = new Forms.Padding(6, 6, 6, 6)
+            Padding = new Forms.Padding(10, 7, 10, 7)
         };
         if (action != null)
             item.Click += (_, _) => action();
@@ -29,13 +35,12 @@ internal sealed class TrayIcon : IDisposable
         Action? hidePins = null, Action? showPins = null, Action? gather = null, Action? board = null,
         Action<bool>? import = null, Action? recent = null, Action? translate = null, Action? recover = null,
         Func<bool>? retain = null, Action? toggleRetain = null, Action? reopen = null, Action? graphics = null,
-        Func<(int Number, string Label, Guid Id)[]>? entries = null, Action<Guid>? recoverPin = null, Action? groups = null)
+        Func<(int Number, string Label, Guid Id)[]>? entries = null, Action<Guid>? recoverPin = null, Action? groups = null,
+        Action? home = null)
     {
-        if (!SystemParameters.HighContrast)
-        {
-            Menu.Renderer = new Forms.ToolStripProfessionalRenderer(new TrayColors(false));
-            Menu.ForeColor = Color.FromArgb(32, 56, 47);
-        }
+        openHome = home;
+        Menu.Font = menuFont;
+        Menu.Padding = new Forms.Padding(4, 5, 4, 5);
         Menu.ShowImageMargin = false;
         Menu.ShowItemToolTips = false;
         Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
@@ -50,8 +55,9 @@ internal sealed class TrayIcon : IDisposable
                 Menu.Items.Add(Command(label, handler));
             void Later(Action handler) => dispatcher.InvokeAsync(handler, DispatcherPriority.Background);
 
-            var captureLabel = hotkeyError == 0 && shortcut != null ? $"{Ui.CaptureRegion} ({shortcut})" : Ui.CaptureRegion;
-            Add(captureLabel, () => { Menu.Close(); Later(capture); });
+            var start = Command(Ui.CaptureRegion, () => { Menu.Close(); Later(capture); });
+            if (hotkeyError == 0 && shortcut != null) start.ShortcutKeyDisplayString = shortcut;
+            Menu.Items.Add(start);
             if (hotkeyError != 0)
             {
                 var warning = Command(Ui.Chinese ? $"{shortcut} 不可用" : $"{shortcut} unavailable");
@@ -62,6 +68,8 @@ internal sealed class TrayIcon : IDisposable
                 Add(Ui.CaptureViaWindowsGraphicsCapture, () => Later(graphics));
             if (cancel != null)
                 Add(Ui.CancelCapture, cancel);
+            if (translate != null || recent != null || board != null)
+                Menu.Items.Add(new Forms.ToolStripSeparator());
             if (translate != null)
                 Add(Ui.TranslateTextLocallyDialog, () => Later(translate));
             if (recent != null)
@@ -70,6 +78,7 @@ internal sealed class TrayIcon : IDisposable
                 Add(Ui.NewWhiteboardDialog, () => Later(board));
             if (import != null)
             {
+                Menu.Items.Add(new Forms.ToolStripSeparator());
                 Add(Ui.PinImageFileDialog, () => Later(() => import(false)));
                 Add(Ui.PinClipboardImageFileOrText, () => Later(() => import(true)));
             }
@@ -117,14 +126,15 @@ internal sealed class TrayIcon : IDisposable
                 }
                 Menu.Items.Add(pins);
             }
-            if (settings != null)
-                Add(Ui.SettingsDialog, settings);
             Menu.Items.Add(new Forms.ToolStripSeparator());
+            if (home != null) Add(Ui.Chinese ? "打开主页" : "Open home", () => Later(home));
+            if (settings != null) Add(Ui.SettingsDialog, () => Later(settings));
             Add(Ui.ExitPinora, exit);
             notification.Icon = icon;
             notification.ContextMenuStrip = Menu;
             notification.Text = "Pinora Native";
-            notification.DoubleClick += (_, _) => capture();
+            SetTheme(false);
+            notification.MouseDoubleClick += (_, e) => DoubleClick(e.Button);
             notification.Visible = true;
         }
         catch
@@ -137,12 +147,56 @@ internal sealed class TrayIcon : IDisposable
     internal void SetTheme(bool dark)
     {
         Menu.Renderer = SystemParameters.HighContrast ? new Forms.ToolStripSystemRenderer() :
-            new Forms.ToolStripProfessionalRenderer(new TrayColors(dark));
+            new TrayRenderer(new TrayColors(dark));
         Menu.ForeColor = SystemParameters.HighContrast ? System.Drawing.SystemColors.MenuText :
             dark ? Color.FromArgb(226, 241, 232) : Color.FromArgb(32, 56, 47);
         foreach (Forms.ToolStripItem item in Menu.Items)
             if (item is Forms.ToolStripMenuItem menu && menu.HasDropDownItems)
+            {
+                menu.DropDown.Renderer = Menu.Renderer;
                 menu.DropDown.ForeColor = Menu.ForeColor;
+                menu.DropDown.Font = menuFont;
+                menu.DropDown.Padding = Menu.Padding;
+            }
+    }
+
+    private sealed class TrayRenderer(TrayColors colors) : Forms.ToolStripProfessionalRenderer(colors)
+    {
+        protected override void OnRenderToolStripBackground(Forms.ToolStripRenderEventArgs e) =>
+            e.Graphics.Clear(colors.ToolStripDropDownBackground);
+
+        protected override void OnRenderToolStripBorder(Forms.ToolStripRenderEventArgs e)
+        {
+            using var pen = new Pen(colors.MenuBorder);
+            e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+        }
+
+        protected override void OnRenderMenuItemBackground(Forms.ToolStripItemRenderEventArgs e)
+        {
+            if (!e.Item.Enabled || !(e.Item.Selected || e.Item.Pressed)) return;
+            using var path = new System.Drawing.Drawing2D.GraphicsPath();
+            var rect = new Rectangle(3, 1, e.Item.Width - 6, e.Item.Height - 2);
+            if (rect.Width <= 0 || rect.Height <= 0) return;
+            path.AddRoundedRectangle(rect, new System.Drawing.Size(6, 6));
+            using var brush = new SolidBrush(colors.MenuItemSelected);
+            var state = e.Graphics.Save();
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            e.Graphics.FillPath(brush, path);
+            e.Graphics.Restore(state);
+        }
+
+        protected override void OnRenderSeparator(Forms.ToolStripSeparatorRenderEventArgs e)
+        {
+            using var pen = new Pen(colors.MenuBorder);
+            int y = e.Item.Height / 2;
+            e.Graphics.DrawLine(pen, 12, y, e.Item.Width - 12, y);
+        }
+
+        protected override void OnRenderArrow(Forms.ToolStripArrowRenderEventArgs e)
+        {
+            if (e.Item != null) e.ArrowColor = e.Item.ForeColor;
+            base.OnRenderArrow(e);
+        }
     }
 
     private sealed class TrayColors(bool dark) : Forms.ProfessionalColorTable
@@ -161,6 +215,7 @@ internal sealed class TrayIcon : IDisposable
         notification.Visible = false;
         notification.Dispose();
         Menu.Dispose();
+        menuFont.Dispose();
         icon.Dispose();
     }
 }

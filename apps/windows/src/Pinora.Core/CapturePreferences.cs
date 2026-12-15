@@ -11,7 +11,7 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
     public bool SmartWindowSelection { get; init; } = true;
     public bool StartWithLoupe { get; init; }
     public LoupePreferences Loupe { get; init; } = new();
-    public int SelectionBorderWidth { get; init; } = 2;
+    public int SelectionBorderWidth { get; init; } = 1;
     public string SelectionBorderColor { get; init; } = "#286447";
     public ExportPreset Export { get; init; } = new();
     public string PaletteOrder { get; init; } = "012345";
@@ -23,9 +23,8 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
 
     public int RecoverableClosedPins { get; init; } = 1;
     public int PinThumbnailSize { get; init; } = 160;
-    // Earlier v1 readers require 1..12 when present. Omit the borderless default.
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public int PinBorderWidth { get; init; }
+    // Omitted widths use the new default. Persist an explicit zero to keep borderless pins.
+    public int PinBorderWidth { get; init; } = 1;
     public string PinBorderColor { get; init; } = "#286447";
     public bool PinBorderDashed { get; init; }
     public string ToolbarAlignment { get; init; } = "right";

@@ -116,7 +116,7 @@ public sealed class PinControlTests
                 Assert.Equal(expected, pin.Snapshot().Text);
                 var grid = Assert.IsType<System.Windows.Controls.Grid>(pin.Content);
                 var border = Assert.IsType<System.Windows.Shapes.Rectangle>(grid.Children[1]);
-                Assert.Equal(5d, border.StrokeThickness);
+                Assert.Equal(5d, border.StrokeThickness * System.Windows.Media.VisualTreeHelper.GetDpi(pin).DpiScaleX, 5);
                 Assert.Equal("#FF123456", border.Stroke.ToString());
                 Assert.Equal(2, border.StrokeDashArray.Count);
                 Assert.False(border.IsHitTestVisible);
