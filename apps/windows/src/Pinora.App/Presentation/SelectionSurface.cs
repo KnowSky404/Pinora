@@ -53,7 +53,9 @@ internal sealed class SelectionSurface : FrameworkElement
 
     protected override void OnRender(DrawingContext drawing)
     {
-        Rect full = new(RenderSize);
+        var dpi = VisualTreeHelper.GetDpi(this);
+        // Use the same physical origin and scale as the crop, even during toolbar re-layout.
+        Rect full = new(0, 0, display.Width / dpi.DpiScaleX, display.Height / dpi.DpiScaleY);
         drawing.DrawImage(image, full);
         if (display.Intersect(selection).IsEmpty)
         {
@@ -61,7 +63,6 @@ internal sealed class SelectionSurface : FrameworkElement
             return;
         }
 
-        var dpi = VisualTreeHelper.GetDpi(this);
         Rect opening = DisplayProjection.ToLocalDips(display, selection, dpi);
         // Four non-overlapping bands avoid a geometry boolean operation on every drag frame.
         if (opening.Top > 0)
@@ -72,7 +73,13 @@ internal sealed class SelectionSurface : FrameworkElement
             drawing.DrawRectangle(Shade, null, new Rect(0, opening.Top, opening.Left, opening.Height));
         if (opening.Right < full.Width)
             drawing.DrawRectangle(Shade, null, new Rect(opening.Right, opening.Top, full.Width - opening.Right, opening.Height));
-        drawing.DrawRectangle(null, Outline, opening);
+        // Keep a contrast keyline and the entire selection pen inside the desktop at screen edges.
+        double inset = System.Math.Min(Outline.Thickness / 2, System.Math.Min(opening.Width, opening.Height) / 3);
+        var edge = opening;
+        edge.Inflate(-inset, -inset);
+        drawing.DrawRectangle(null, new Pen(Brushes.White, Outline.Thickness + 4), edge);
+        drawing.DrawRectangle(null, new Pen(Brushes.Black, Outline.Thickness + 2), edge);
+        drawing.DrawRectangle(null, Outline, edge);
         if (!preview)
         {
             foreach (var pixel in SelectionTools.Grips(selection))

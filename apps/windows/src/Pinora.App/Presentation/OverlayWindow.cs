@@ -66,6 +66,9 @@ internal sealed class OverlayWindow : Window
         ShowInTaskbar = false;
         ShowActivated = false;
         Topmost = true;
+        Padding = BorderThickness = new Thickness(0);
+        HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        VerticalContentAlignment = VerticalAlignment.Stretch;
         Background = Brushes.Black;
         Cursor = Cursors.Cross;
         UseLayoutRounding = true;
@@ -115,8 +118,8 @@ internal sealed class OverlayWindow : Window
         MouseRightButtonUp += (_, _) => Cancelled?.Invoke();
         PreviewKeyDown += HandleKey;
 
-        copyButton = ActionButton(Ui.CopySelectedImageEnter, CaptureAction.Copy);
-        buttons.Children.Add(copyButton);
+        copyButton = ActionButton(Ui.Chinese ? "完成并复制 (Enter)" : "Done and copy (Enter)", CaptureAction.Copy);
+
         buttons.Children.Add(ActionButton(Ui.AnnotateE, CaptureAction.Edit));
         buttons.Children.Add(ActionButton(Ui.SaveImageS, CaptureAction.Save));
         buttons.Children.Add(ActionButton(Ui.QuickSaveQ, CaptureAction.QuickSave));
@@ -134,6 +137,7 @@ internal sealed class OverlayWindow : Window
         sample.Click += (_, _) => ToolRequested?.Invoke(Key.M);
         CommandIcon.Apply(sample, "\uE721", Ui.MagnifyMCopyColorFChange);
         if (!preferences.Loupe.Disabled) buttons.Children.Add(sample);
+        buttons.Children.Add(copyButton);
         toolbar = new Border
         {
             Background = new SolidColorBrush(Color.FromRgb(252, 253, 252)),
@@ -156,7 +160,7 @@ internal sealed class OverlayWindow : Window
         var history = new Button();
         CommandIcon.Apply(history, "\uE81C", Ui.Chinese ? "回放历史截图 (Page Up)" : "Replay recent images (Page Up)");
         history.Click += (_, _) => ToolRequested?.Invoke(Key.PageUp);
-        buttons.Children.Add(history);
+        buttons.Children.Insert(buttons.Children.Count - 1, history);
     }
 
     public PixelRect Display { get; }
@@ -173,6 +177,13 @@ internal sealed class OverlayWindow : Window
         // Set the final bounds in physical coordinates before the first visible paint.
         Show();
         NativeDesktop.PlaceWindow(new WindowInteropHelper(this).Handle, Display);
+        // A cross-monitor WM_DPICHANGED can replace the requested bounds with a scaled suggestion.
+        // Lay out the client using the destination scale before the first visible frame.
+        var dpi = VisualTreeHelper.GetDpi(this);
+        Width = Display.Width / dpi.DpiScaleX;
+        Height = Display.Height / dpi.DpiScaleY;
+        NativeDesktop.PlaceWindow(new WindowInteropHelper(this).Handle, Display);
+        UpdateLayout();
         // The initial move to this display may itself change the window DPI.
         // A newly mounted loupe image can raise a routed DPI event of its own.
         DpiChanged += (_, e) =>
@@ -237,6 +248,7 @@ internal sealed class OverlayWindow : Window
 
     public void ShowActions(PixelRect selection)
     {
+        RenderSelection(selection);
         DpiScale dpi = VisualTreeHelper.GetDpi(this);
         CommandIcon.Describe(size, $"{Ui.ExactPositionAndDimensionsG} · {selection.X}, {selection.Y}   {selection.Width} × {selection.Height} px\n{Ui.PreviousRegionNextRegion}");
         toolbar.MaxWidth = ActualWidth;
@@ -260,7 +272,7 @@ internal sealed class OverlayWindow : Window
         Button button = new();
         var glyph = action switch
         {
-            CaptureAction.Copy => "\uE8C8",
+            CaptureAction.Copy => "\uE73E",
             CaptureAction.Edit => "\uE70F",
             CaptureAction.Save => "\uE74E",
             CaptureAction.QuickSave => "\uE896",

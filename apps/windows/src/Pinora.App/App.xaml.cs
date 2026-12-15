@@ -44,6 +44,7 @@ public partial class PinoraApplication : Application
             pins = new PinWindows();
             importer = new ImportController(pins, ShowError, message => tray?.ShowMessage(message, Forms.ToolTipIcon.Info));
             capture = new CaptureController(pins, ShowError, message => tray?.ShowMessage(message, Forms.ToolTipIcon.Info));
+            pins.Output = capture.PinOutput;
             pins.Dropped = path =>
             {
                 if (settings == null && capture?.IsBusy == false)
@@ -128,7 +129,8 @@ public partial class PinoraApplication : Application
             {
                 if (settings == null && importer?.IsBusy != true)
                     capture?.StartGraphicsCapture();
-            }, () => pins?.Entries() ?? [], id => ManagePins(p => p.Recover(id)));
+            }, () => pins?.Entries() ?? [], id => ManagePins(p => p.Recover(id)),
+            () => ManagePins(p => p.ManageGroups()));
 
     private void ManagePins(Action<PinWindows> action)
     {

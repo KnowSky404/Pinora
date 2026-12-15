@@ -115,7 +115,7 @@ internal sealed partial class PinWindow
     internal static Size ThumbnailBounds(int width, int height, int longestSide, int border)
     {
         double scale = (double)longestSide / Math.Max(width, height);
-        return new Size(Math.Max(1, width * scale) + 2 * border, Math.Max(1, height * scale) + 28 + 2 * border);
+        return new Size(Math.Max(1, width * scale) + 2 * border, Math.Max(1, height * scale) + 2 * border);
     }
 
     private void RestoreFull()

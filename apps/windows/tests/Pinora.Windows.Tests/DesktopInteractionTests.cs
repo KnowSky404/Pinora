@@ -99,7 +99,8 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             Assert.NotEqual(0, conflict.RegistrationError);
             using TrayIcon tray = new(() => captures++, () => exited = true, conflict.RegistrationError);
             Assert.False(tray.Menu.Items[1].Enabled);
-            Assert.Single(tray.Menu.Items[0].Text!);
+            Assert.Equal(tray.Menu.Items[0].AccessibleName, tray.Menu.Items[0].Text);
+            Assert.Null(tray.Menu.Items[0].Image);
             Assert.Equal(tray.Menu.Items[0].AccessibleName, tray.Menu.Items[0].ToolTipText);
 
             tray.Menu.Items[0].PerformClick();

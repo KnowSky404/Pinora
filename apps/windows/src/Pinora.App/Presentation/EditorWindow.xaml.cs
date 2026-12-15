@@ -56,7 +56,7 @@ public partial class EditorWindow : Window
     private MarkTool Tool { get; set; }
 
     internal EditorWindow(BitmapSource bitmap, Func<CaptureAction, BitmapSource, CancellationToken, Task<bool>> output,
-        CapturePreferences? preferences = null)
+        CapturePreferences? preferences = null, AnnotationLayer? existing = null)
     {
         defaults = preferences?.DefaultStyle ?? new();
         styles = preferences is { RememberStyles: true, ToolStyles: { } saved } ? new(saved) : new();
@@ -83,7 +83,7 @@ public partial class EditorWindow : Window
         CommandIcon.Apply(QuickSaveCommand, "\uE896", $"{Ui.QuickSaveToConfiguredFolder} (Ctrl+Shift+S)");
         CommandIcon.Apply(SaveCommand, "\uE74E", $"{Ui.SaveDialog} (Ctrl+S)");
         CommandIcon.Apply(CopyCommand, "\uE8C8", $"{Ui.Copy} (Ctrl+C)");
-        Layer = new AnnotationLayer(bitmap);
+        Layer = existing ?? new AnnotationLayer(bitmap);
         surface = new AnnotationSurface(Layer)
         {
             Width = bitmap.PixelWidth,

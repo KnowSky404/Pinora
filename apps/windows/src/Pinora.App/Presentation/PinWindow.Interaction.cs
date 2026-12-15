@@ -14,7 +14,7 @@ internal sealed partial class PinWindow
     internal Guid Id { get; } = Guid.NewGuid();
     internal int Number { get; }
     internal bool PositionLocked { get; private set; }
-    private readonly MenuItem position = CommandIcon.Menu("\uE72E", Ui.LockPosition);
+    private readonly MenuItem position = new() { Header = Ui.LockPosition };
     private readonly TextBlock feedback = new()
     {
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
@@ -36,11 +36,11 @@ internal sealed partial class PinWindow
     {
         PositionLocked = !PositionLocked;
         var chrome = WindowChrome.GetWindowChrome(this);
-        chrome.CaptionHeight = PositionLocked ? 0 : 24;
+        chrome.CaptionHeight = 0;
         chrome.ResizeBorderThickness = new Thickness(PositionLocked ? 0 : 5);
         ResizeMode = PositionLocked ? ResizeMode.NoResize : ResizeMode.CanResize;
         image.Cursor = PositionLocked ? Cursors.Arrow : Cursors.SizeAll;
-        ((TextBlock)position.Header).Text = PositionLocked ? "\uE785" : "\uE72E";
+        position.Header = PositionLocked ? Ui.UnlockPosition : Ui.LockPosition;
         CommandIcon.Describe(position, PositionLocked ? Ui.UnlockPosition : Ui.LockPosition);
         UpdateTitle();
         if (notify) Hint(PositionLocked ? Ui.Locked : Ui.Unlocked);

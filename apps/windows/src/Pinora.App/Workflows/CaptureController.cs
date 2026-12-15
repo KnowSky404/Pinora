@@ -45,7 +45,10 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     public void Translate() => StartSession(translate: true);
     public void ShowRecent() => StartSession(recent: true);
 
-    private async void StartSession(bool whiteboard = false, bool recent = false, bool translate = false, bool graphics = false)
+    internal void PinOutput(CaptureAction action, BitmapSource source) => StartSession(pin: source, operation: action);
+
+    private async void StartSession(bool whiteboard = false, bool recent = false, bool translate = false, bool graphics = false,
+        BitmapSource? pin = null, CaptureAction operation = CaptureAction.Copy)
     {
         if (current != null || stopping)
             return;
@@ -77,6 +80,12 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             {
                 before = Recent.Revision;
                 previousLimit = Recent.Limit;
+            }
+            if (pin != null)
+            {
+                await Output(new Selection(new(0, 0, pin.PixelWidth, pin.PixelHeight), NativeDesktop.CursorPosition(), operation),
+                    pin, cancellation.Token);
+                return;
             }
             if (translate)
             {
