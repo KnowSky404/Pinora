@@ -441,6 +441,8 @@ internal sealed class SelectionSession : IDisposable
         Update();
         OverlayWindow start = pointerOwner;
         pointerOwner = null;
+        // Mouse release can synchronously dispatch a hover before the toolbar is shown.
+        confirmedRegion = true;
         start.ReleaseMouseCapture();
         if (completion.Task.IsCompleted)
             return;
@@ -476,6 +478,7 @@ internal sealed class SelectionSession : IDisposable
     private void RestoreSelection()
     {
         selection = drag.Original;
+        confirmedRegion = !selection.IsEmpty;
         endpoint = previousEndpoint;
         foreach (OverlayWindow window in windows)
             window.RenderSelection(selection);

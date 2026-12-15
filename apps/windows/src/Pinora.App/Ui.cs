@@ -218,7 +218,7 @@ public static class Ui
     public static string PinHistoryLimit => Chinese ? "可恢复贴图数量（1–10）" : "Closed pin limit (1–10)";
     public static string HistoryHelp => Chinese ? "在托盘的贴图菜单开启保留。缩小数量并保存会立即移除较早的记录。" : "Enable retention in the tray’s Pins menu. Saving a smaller limit drops older pins immediately.";
     public static string PinThumb => Chinese ? "缩略图长边（32–1024 DIP）" : "Thumbnail long edge (32–1024 DIP)";
-    public static string FrameWidth => Chinese ? "边框宽度（1–12 DIP）" : "Border width (1–12 DIP)";
+    public static string FrameWidth => Chinese ? "边框宽度（0–12 DIP）" : "Border width (0–12 DIP)";
     public static string PinHint => Chinese ? "仅对新贴图生效，现有贴图保持原样。" : "Only new pins use these settings.";
     public static string RememberTools => Chinese ? "跨会话记住每个工具的样式" : "Remember each tool’s style across sessions";
     public static string ForgetTools => Chinese ? "清除已记忆的样式" : "Clear saved styles";

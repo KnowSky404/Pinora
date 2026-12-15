@@ -25,15 +25,22 @@ internal sealed partial class PinWindow : Window
     private readonly int thumbnailSize;
     private readonly int borderWidth;
     public int Group { get; private set; } = 1;
-    private readonly PinPlayback? playback;
-    public long Pixels { get; }
+    private PinPlayback? playback;
+    public long Pixels { get; private set; }
 
     public PinWindow(BitmapSource bitmap, PinWindows manager, Animation? animation, long pixels,
         string? text = null, PixelColor? color = null, int number = 1)
     {
+        this.manager = manager;
+        IsVisibleChanged += (_, _) =>
+        {
+            if (editing == null) return;
+            if (IsVisible) editing.Show();
+            else editing.Hide();
+        };
         Number = number;
         original = bitmap;
-        Snapshot = () => new ImportedImage(original, animation, Text: text, Color: color);
+        Snapshot = () => new ImportedImage(original, playback == null ? null : animation, Text: text, Color: color);
         feedback.SetResourceReference(TextBlock.BackgroundProperty, "Surface");
         feedback.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
         probe = new PixelLoupe(manager.Preferences.Loupe);
@@ -53,9 +60,9 @@ internal sealed partial class PinWindow : Window
                 if (e.Data.GetData(DataFormats.FileDrop, false) is string[] { Length: 1 } files)
                     manager.Dropped?.Invoke(files[0]);
                 else
-                    Title = Ui.PinoraDropOneImageFile;
+                    Hint(Ui.PinoraDropOneImageFile);
             }
-            catch (Exception) { Title = Ui.PinoraFileUnavailable; }
+            catch (Exception) { Hint(Ui.PinoraFileUnavailable); }
         };
         if (animation != null)
         {
@@ -67,31 +74,18 @@ internal sealed partial class PinWindow : Window
         AllowsTransparency = true;
         WindowChrome.SetWindowChrome(this, new WindowChrome
         {
-            CaptionHeight = 24, ResizeBorderThickness = new Thickness(5),
+            CaptionHeight = 0, ResizeBorderThickness = new Thickness(5),
             GlassFrameThickness = new Thickness(0), CornerRadius = new CornerRadius(0),
             UseAeroCaptionButtons = false
         });
         ShowInTaskbar = ShowActivated = false;
         Topmost = manager.Preferences.PinTopmost;
         snap = manager.Preferences.PinSnap;
-        Background = SystemColors.WindowBrush;
         Width = 280;
         Height = 180;
-        MinWidth = 100;
-        MinHeight = 72;
-        var close = new Button { Content = "×", Width = 32, Padding = new Thickness(0), ToolTip = Ui.ClosePin, Margin = new Thickness(0, 2, 4, 2) };
-        WindowChrome.SetIsHitTestVisibleInChrome(close, true);
-        close.Click += (_, _) => Close();
-        System.Windows.Automation.AutomationProperties.SetName(close, Ui.ClosePin);
-        DockPanel.SetDock(close, Dock.Right);
-        var caption = new TextBlock { Margin = new Thickness(7, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Color.FromRgb(32, 56, 47)) };
-        caption.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(Title)) { Source = this });
-        var bar = new DockPanel { Height = 28, Background = new SolidColorBrush(Color.FromRgb(237, 242, 239)), Children = { close, caption } };
-        bar.SetResourceReference(Panel.BackgroundProperty, "Sidebar");
-        caption.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
-        SetResourceReference(BackgroundProperty, "Surface");
-        DockPanel.SetDock(bar, Dock.Top);
+        MinWidth = MinHeight = 16;
+        // A tiny non-zero alpha keeps a fully transparent pin reachable for dragging and right-click.
+        Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
         var settings = manager.Preferences;
         thumbnailSize = settings.PinThumbnailSize;
         borderWidth = settings.PinBorderWidth;
@@ -102,11 +96,11 @@ internal sealed partial class PinWindow : Window
             IsHitTestVisible = false
         };
         if (settings.PinBorderDashed) frame.StrokeDashArray = new DoubleCollection { 4, 2 };
-        var body = new DockPanel { Margin = new Thickness(borderWidth), Children = { bar, new Grid
-            {
-                Children = { viewport, feedback, new Canvas { IsHitTestVisible = false, Children = { probe } } }
-        } } };
-        Content = new Grid { Children = { body, frame } };
+        var body = new Grid
+        {
+            Children = { viewport, feedback, new Canvas { IsHitTestVisible = false, Children = { probe } } }
+        };
+        Content = new Grid { Children = { body, frame, selectionRing } };
         viewport.Content = image;
         viewport.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         viewport.VerticalContentAlignment = VerticalAlignment.Stretch;
@@ -116,13 +110,15 @@ internal sealed partial class PinWindow : Window
             ToggleLock(false);
         image.MouseLeftButtonDown += (_, e) =>
         {
-            if (e.ClickCount == 2)
+            if (Keyboard.Modifiers == ModifierKeys.Control) Selected = !Selected;
+            else if (e.ClickCount == 2)
                 SetZoom(zoom == 0 ? 1 : 0);
             else if (!PositionLocked && e.ButtonState == MouseButtonState.Pressed)
                 DragMove();
         };
         PreviewMouseWheel += (_, e) =>
         {
+            if (editing != null) return;
             Wheel(e.Delta, Keyboard.Modifiers, e.GetPosition(viewport));
             e.Handled = true;
         };
@@ -141,28 +137,44 @@ internal sealed partial class PinWindow : Window
         };
 
         var menu = new ContextMenu();
-        menu.SetResourceReference(TemplateProperty, "PinGrid");
-        void Item(string glyph, string name, Action action)
+        ItemCollection items = menu.Items;
+        MenuItem Section(string label)
         {
-            var item = CommandIcon.Menu(glyph, name);
+            var section = new MenuItem { Header = label };
+            menu.Items.Add(section);
+            items = section.Items;
+            return section;
+        }
+        void Item(string name, Action action)
+        {
+            var item = new MenuItem { Header = name };
             item.Click += (_, _) => action();
-            menu.Items.Add(item);
+            items.Add(item);
         }
         void CopyText(string value)
         {
             try { Clipboard.SetText(value); }
-            catch (ExternalException) { Title = Ui.PinoraClipboardUnavailable; }
+            catch (ExternalException) { Hint(Ui.PinoraClipboardUnavailable); }
         }
+        Item(Ui.Chinese ? "原位标注 (E)" : "Annotate in place (E)", EditPin);
+        Item(Ui.CopyDisplayedPixelsCtrlC, () => Copy(false));
+        Item(Ui.SaveDialog + " · Ctrl+S", () => Send(CaptureAction.Save));
+        Item(Ui.QuickSaveToConfiguredFolder + " · Ctrl+Shift+S", () => Send(CaptureAction.QuickSave));
+        Item(Ui.Chinese ? "文字识别" : "Read text", () => Send(CaptureAction.Ocr));
+        Item(Ui.Scan, () => Send(CaptureAction.Scan));
+        Section(Ui.Chinese ? "图像与缩放" : "Image and zoom");
+        var imageItems = items;
         if (text != null)
-            Item("\uE8C8", Ui.CopySourceText, () => CopyText(text));
+            Item(Ui.CopySourceText, () => CopyText(text));
         if (color.HasValue)
         {
-            Item("\uE790", Ui.EditColorDialog, () =>
+            Item(Ui.EditColorDialog, () =>
             {
                 if (!busy)
                     TextPin.EditCard(this, color.Value, updated =>
                     {
                         RestoreFull();
+                        annotation = null;
                         original = updated.Image;
                         image.Source = original;
                         text = updated.Text!;
@@ -172,61 +184,71 @@ internal sealed partial class PinWindow : Window
                     });
             });
             foreach (var format in Enum.GetValues<SampleFormat>())
-                Item(format switch
-                {
-                    SampleFormat.Hex => "\uE943", SampleFormat.LowerHex => "\uE944",
-                    SampleFormat.Rgb => "\uE2B1", SampleFormat.Hsl => "\uE81E",
-                    SampleFormat.Hsv => "\uE809", _ => "\uE9E6"
-                }, Ui.CopyLabel + format, () => CopyText(color!.Value.Format(format)));
+                Item(Ui.CopyLabel + format, () => CopyText(color!.Value.Format(format)));
         }
-        Item("\uE7A8", Ui.CropThumbnailOrExactSizeDialog, () => Region(manager));
-        Item("\uE923", Ui.RestoreFullPin, RestoreFull);
-        Item("\uE721", Ui.MagnifierM, ToggleLoupe);
-        Item("M2,2 V18 M18,2 V18 M5,6 H15 V14 H5 Z", Ui.SnapToEdgesOnOff, () => { snap = !snap; UpdateTitle(); });
+        Item(Ui.CropThumbnailOrExactSizeDialog, () => Region(manager));
+        Item(Ui.RestoreFullPin, RestoreFull);
+        Item(Ui.MagnifierM, ToggleLoupe);
+        Section(Ui.Chinese ? "窗口与贴靠" : "Window and snapping");
+        Item(Ui.SnapToEdgesOnOff, () => { snap = !snap; UpdateTitle(); });
         position.Click += (_, _) => ToggleLock();
-        menu.Items.Add(position);
-        Item("\uE962", Ui.ClickThroughRecoverFromTray, EnableThrough);
-        Item("\uE718", Ui.AlwaysOnTopOnOff, () => Topmost = !Topmost);
-        Item("\uE8B9", Ui.CopyDisplayedPixelsCtrlC, () => Copy(false));
+        items.Add(position);
+        Item(Ui.ClickThroughRecoverFromTray, EnableThrough);
+        Item(Ui.AlwaysOnTopOnOff, () => Topmost = !Topmost);
+        var gif = new MenuItem { Header = "GIF" };
         if (animation != null)
         {
-            Item("\uE8B2", Ui.CopyOriginalGIFIncludesMetadata, () => Run(token => CaptureOutput.CopyGif(original, animation.Original, token)));
-            Item("\uE768", Ui.PlayPauseSpace, playback!.Toggle);
-            Item("\uE892", Ui.Chinese ? "上一帧 (1)" : "Previous frame (1)", () => playback.Step(-1));
-            Item("\uE893", Ui.Chinese ? "下一帧 (2)" : "Next frame (2)", () => playback.Step(1));
-            Item("M10,4 L3,10 L10,16 Z M17,4 L10,10 L17,16 Z", Ui.HalfSpeed, () => { playback.Speed(.5); UpdateTitle(); });
-            Item("M2,15 A8,8 0 1 1 18,15 Z M10,12 L14,7", Ui.NormalSpeed, () => { playback.Speed(1); UpdateTitle(); });
-            Item("M3,4 L10,10 L3,16 Z M10,4 L17,10 L10,16 Z", Ui.DoubleSpeed, () => { playback.Speed(2); UpdateTitle(); });
+            menu.Items.Add(gif);
+            items = gif.Items;
+            Item(Ui.Chinese ? "固定当前帧" : "Freeze current frame", () =>
+            {
+                if (busy) return;
+                FreezeFrame();
+                animation = null;
+                menu.Items.Remove(gif);
+                gif.Items.Clear();
+            });
+            Item(Ui.CopyOriginalGIFIncludesMetadata, () => Run(token => CaptureOutput.CopyGif(original, animation.Original, token)));
+            Item(Ui.PlayPauseSpace, playback!.Toggle);
+            Item(Ui.Chinese ? "上一帧 (1)" : "Previous frame (1)", () => playback.Step(-1));
+            Item(Ui.Chinese ? "下一帧 (2)" : "Next frame (2)", () => playback.Step(1));
+            Item(Ui.HalfSpeed, () => { playback.Speed(.5); UpdateTitle(); });
+            Item(Ui.NormalSpeed, () => { playback.Speed(1); UpdateTitle(); });
+            Item(Ui.DoubleSpeed, () => { playback.Speed(2); UpdateTitle(); });
         }
-        else
-            Item("M6,6 H17 V18 H6 Z M3,14 V2 H13 M9,12 H14 M11.5,9.5 V14.5", Ui.CopyOriginal, () => Copy(true));
-        Item("\uE9A6", Ui.FitWindow, () => SetZoom(0));
-        Item("M2,7 V2 H7 M13,2 H18 V7 M18,13 V18 H13 M7,18 H2 V13 M8,9 L10,7 V13 M8,13 H12", playback == null ? Ui.ActualPixels : (Ui.Chinese ? "实际像素" : "Actual pixels"), () => SetZoom(1));
-        if (animation == null)
+        items = imageItems;
+        if (animation == null) Item(Ui.CopyOriginal, () => Copy(true));
+        Item(Ui.FitWindow, () => SetZoom(0));
+        Item(playback == null ? Ui.ActualPixels : (Ui.Chinese ? "实际像素" : "Actual pixels"), () => SetZoom(1));
+        var transforms = Section(Ui.Chinese ? "旋转与滤镜" : "Rotation and filters");
+        menu.Opened += (_, _) => transforms.IsEnabled = playback == null;
         {
-            Item("M17,9 A7,7 0 1 0 15,15 M12,9 H17 V4", Ui.RotateRightR, () => Change(PinChange.Clockwise));
-            Item("M3,9 A7,7 0 1 1 5,15 M8,9 H3 V4", Ui.RotateLeftShiftR, () => Change(PinChange.Counterclockwise));
-            Item("M10,1 V19 M7,4 L2,16 H7 Z M13,4 L18,16 H13 Z", Ui.FlipHorizontallyH, () => Change(PinChange.Horizontal));
-            Item("M1,10 H19 M4,7 L16,2 V7 Z M4,13 L16,18 V13 Z", Ui.FlipVerticallyV, () => Change(PinChange.Vertical));
-            Item("\uE72C", Ui.ResetOrientation, () => Change(PinChange.ResetOrientation));
-            Item("M2,4 H18 V16 H2 Z M6,4 V16 M10,4 V16 M12,4 V16 M14,4 V16 M16,4 V16", Ui.Grayscale, () => Change(PinChange.Grayscale));
-            Item("M10,2 A8,8 0 1 1 10,18 A8,8 0 1 1 10,2 M10,2 V18 M12,3 V17 M14,4 V16 M16,6 V14", Ui.Invert, () => Change(PinChange.Invert));
+            Item(Ui.RotateRightR, () => Change(PinChange.Clockwise));
+            Item(Ui.RotateLeftShiftR, () => Change(PinChange.Counterclockwise));
+            Item(Ui.FlipHorizontallyH, () => Change(PinChange.Horizontal));
+            Item(Ui.FlipVerticallyV, () => Change(PinChange.Vertical));
+            Item(Ui.ResetOrientation, () => Change(PinChange.ResetOrientation));
+            Item(Ui.Grayscale, () => Change(PinChange.Grayscale));
+            Item(Ui.Invert, () => Change(PinChange.Invert));
         }
-        Item("M10,2 C7,6 4,9 4,12 A6,6 0 0 0 16,12 C16,9 13,6 10,2 Z M10,3 V18", Ui.OpacityCtrlWheel, () => SetOpacity(Opacity == 1 ? 50 : 100));
-        Item("\uE706", Ui.LightDarkBackground, () => Background = Background == Brushes.Black ? Brushes.White : Brushes.Black);
-        foreach (int group in new[] { 1, 2, 3 })
-            Item(group switch { 1 => "①", 2 => "②", _ => "③" },
-                (Ui.Chinese ? $"移至分组 {group}" : $"Move to group {group}"), () => { Group = group; UpdateTitle(); });
-        Item("M2,10 Q10,-1 18,10 Q10,21 2,10 Z M7,10 A3,3 0 1 1 13,10 A3,3 0 1 1 7,10", Ui.ShowOnlyThisGroup, () => manager.Isolate(Group));
-        Item("M2,3 H8 V9 H2 Z M12,3 H18 V9 H12 Z M7,12 H13 V18 H7 Z", Ui.ShowAllGroups, manager.ShowAll);
-        Item("\uED1A", Ui.HidePin, Hide);
-        Item("\uE711", Ui.ClosePinEsc, Close);
+        Section(Ui.Chinese ? "透明度与背景" : "Opacity and background");
+        Item(Ui.OpacityCtrlWheel, () => SetOpacity(Opacity == 1 ? 50 : 100));
+        Item(Ui.LightDarkBackground, () => Background = Background == Brushes.Black ? Brushes.White : Brushes.Black);
+        GroupMenu(menu, manager);
+        items = menu.Items;
+        Item(Ui.HidePin, Hide);
+        Item(Ui.ClosePinEsc, Close);
         ContextMenu = menu;
     }
 
     private void HandleKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.None)
+        if (editing != null) { editing.PinKey(sender, e); return; }
+        if (e.Key == Key.S && Keyboard.Modifiers is ModifierKeys.Control or (ModifierKeys.Control | ModifierKeys.Shift))
+            Send(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? CaptureAction.QuickSave : CaptureAction.Save);
+        else if (e.Key == Key.E && Keyboard.Modifiers == ModifierKeys.None)
+            EditPin();
+        else if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.None)
         {
             if (!e.IsRepeat)
                 ToggleLock();
@@ -325,6 +347,7 @@ internal sealed partial class PinWindow : Window
             await Task.Run(() => Transform(original, next, token), token);
         token.ThrowIfCancellationRequested();
         image.Source = rendered;
+        annotation = null;
         appearance = next;
         SetZoom(zoom);
     }
@@ -346,7 +369,7 @@ internal sealed partial class PinWindow : Window
             or NotSupportedException or System.IO.IOException)
         {
             if (!lifetime.IsCancellationRequested)
-                Title = Ui.PinoraOperationFailedRetry;
+                Hint(Ui.PinoraOperationFailedRetry);
         }
         finally
         {

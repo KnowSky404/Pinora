@@ -16,6 +16,8 @@ internal sealed class PinPlayback(Animation animation, Image image)
     internal int Frame => index;
     internal bool Paused => paused;
     private bool paused;
+    private Action? detach;
+    public void Detach() => detach?.Invoke();
     private bool finished;
     private bool visible;
     internal bool Scheduled => timer.IsEnabled;
@@ -32,13 +34,16 @@ internal sealed class PinPlayback(Animation animation, Image image)
         void StateChanged(object? sender, EventArgs e) => UpdateVisibility();
         window.IsVisibleChanged += VisibilityChanged;
         window.StateChanged += StateChanged;
-        window.Closed += (_, _) =>
+        void Stop(object? sender, EventArgs args)
         {
+            window.Closed -= Stop;
             window.IsVisibleChanged -= VisibilityChanged;
             window.StateChanged -= StateChanged;
             visible = false;
             timer.Stop();
-        };
+        }
+        window.Closed += Stop;
+        detach = () => Stop(null, EventArgs.Empty);
         UpdateVisibility();
     }
 

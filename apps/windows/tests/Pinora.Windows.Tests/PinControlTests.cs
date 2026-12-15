@@ -129,8 +129,8 @@ public sealed class PinControlTests
     [Fact]
     public void ThumbnailPreservesAspectAndToolbarStaysOnScreen()
     {
-        Assert.Equal(new Size(164, 112), PinWindow.ThumbnailBounds(400, 200, 160, 2));
-        Assert.Equal(new Size(84, 192), PinWindow.ThumbnailBounds(200, 400, 160, 2));
+        Assert.Equal(new Size(164, 84), PinWindow.ThumbnailBounds(400, 200, 160, 2));
+        Assert.Equal(new Size(84, 164), PinWindow.ThumbnailBounds(200, 400, 160, 2));
         var area = new Rect(120, 30, 400, 90);
         Assert.Equal(120, OverlayWindow.ToolbarLeft(area, 150, 800, true));
         Assert.Equal(370, OverlayWindow.ToolbarLeft(area, 150, 800, false));

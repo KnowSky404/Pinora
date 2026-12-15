@@ -357,7 +357,7 @@ public partial class PreferencesWindow : Window
             Report(CapturePage, SelectionColorBox, Ui.SelectionColor + " · #RRGGBB");
             return;
         }
-        if (!int.TryParse(FrameWidthBox.Text, out int border) || border is < 1 or > 12)
+        if (!int.TryParse(FrameWidthBox.Text, out int border) || border is < 0 or > 12)
         {
             Report(PinsPage, FrameWidthBox, Ui.FrameWidth);
             return;

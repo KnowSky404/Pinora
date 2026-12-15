@@ -63,11 +63,8 @@ public class EditingTests(ITestOutputHelper log)
             }
             foreach (MenuItem item in pin.ContextMenu!.Items)
             {
-                if (item.Header is TextBlock symbol)
-                    Assert.Single(symbol.Text);
-                else
-                    Assert.IsType<System.Windows.Shapes.Path>(item.Header);
-                Assert.Equal(item.ToolTip, AutomationProperties.GetName(item));
+                Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(item.Header)));
+                Assert.Null(item.Icon);
             }
             Assert.Equal(Visibility.Collapsed, editor.Options.Visibility);
             editor.OptionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

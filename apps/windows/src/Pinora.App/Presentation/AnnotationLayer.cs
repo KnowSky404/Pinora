@@ -32,6 +32,13 @@ internal sealed class AnnotationLayer(BitmapSource source)
     private readonly LinkedList<Change> undo = new();
     private readonly Stack<Change> redo = new();
 
+    internal AnnotationLayer DraftCopy()
+    {
+        var draft = new AnnotationLayer(source) { Series = Series };
+        draft.marks.AddRange(marks);
+        return draft;
+    }
+
     internal string Series { get; set; } = "";
     internal int NextNumber => marks.Where(mark => mark.Series == Series).Select(mark => mark.Number).DefaultIfEmpty(0).Max() + 1;
     public bool CanUndo => undo.Count != 0;

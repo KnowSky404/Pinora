@@ -11,7 +11,7 @@ using Pinora.Platform.Windows;
 
 namespace Pinora.App.Presentation;
 
-internal sealed class PinWindows
+internal sealed partial class PinWindows
 {
     private CapturePreferences preferences = new();
     internal CapturePreferences Preferences
@@ -135,7 +135,7 @@ internal sealed class PinWindows
         {
             foreach (Window window in visible)
             {
-                window.ContextMenu.IsOpen = false;
+                if (window.ContextMenu is { } menu) menu.IsOpen = false;
                 window.Hide();
             }
             return visible;
@@ -208,8 +208,8 @@ internal sealed class PinWindows
         PixelRect work = (monitors.FirstOrDefault(monitor => monitor.Bounds.Contains(endpoint)) is { Handle: not 0 } match
             ? match : monitors[0]).WorkArea;
         double scale = Math.Min(1, Math.Min(work.Width * 0.7 / bitmap.PixelWidth, work.Height * 0.7 / bitmap.PixelHeight));
-        int width = Math.Min(work.Width, Math.Max(180, (int)(bitmap.PixelWidth * scale) + 16));
-        int height = Math.Min(work.Height, Math.Max(96, (int)(bitmap.PixelHeight * scale) + 48));
+        int width = Math.Min(work.Width, Math.Max(16, (int)Math.Round(bitmap.PixelWidth * scale)));
+        int height = Math.Min(work.Height, Math.Max(16, (int)Math.Round(bitmap.PixelHeight * scale)));
         int number = Enumerable.Range(1, MaxPins).First(n => open.All(pin => pin.Number != n));
         var window = new PinWindow(bitmap, this, animation, pixels, text, color, number) { Opacity = 0 };
         window.Closed += (_, _) =>
@@ -219,11 +219,14 @@ internal sealed class PinWindows
                 closed.Add((window.Snapshot(), window.Pixels));
                 TrimClosed();
             }
+            if (isolated.TryGetValue(window.Group, out var stack))
+                isolated[window.Group] = stack.Where(pin => pin != window).ToArray();
             order = order.Where(item => item != window).ToArray();
         };
 
         try
         {
+            window.MoveTo(CurrentGroup);
             window.Show();
             NativeDesktop.PlaceWindow(new WindowInteropHelper(window).Handle, new PixelRect(
                 Math.Clamp(endpoint.X, work.X, work.Right - width),
@@ -241,6 +244,9 @@ internal sealed class PinWindows
 
     public void Isolate(int group)
     {
+        if (!groups.Any(g => g.Id == group)) return;
+        CurrentGroup = group;
+        isolated.Clear();
         if (order.Length == 0)
             order = Ordered();
         foreach (var pin in open.ToArray())
@@ -256,6 +262,7 @@ internal sealed class PinWindows
         if (order.Length > 0)
             HideVisible(stack);
         RestoreAfterCapture(stack);
+        isolated.Clear();
         order = [];
     }
 
@@ -275,6 +282,7 @@ internal sealed class PinWindows
                 work.X + Math.Min(offset, work.Width - w), work.Y + Math.Min(offset, work.Height - h), w, h));
             offset += 24;
         }
+        isolated.Clear();
         order = [];
     }
 

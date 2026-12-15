@@ -18,7 +18,9 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
 
     public int RecoverableClosedPins { get; init; } = 1;
     public int PinThumbnailSize { get; init; } = 160;
-    public int PinBorderWidth { get; init; } = 1;
+    // Earlier v1 readers require 1..12 when present. Omit the borderless default.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int PinBorderWidth { get; init; }
     public string PinBorderColor { get; init; } = "#286447";
     public bool PinBorderDashed { get; init; }
     public string ToolbarAlignment { get; init; } = "right";
@@ -84,7 +86,7 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
             Export is not { Valid: true })
             throw new InvalidDataException("Invalid capture or export settings.");
         if (RecoverableClosedPins is < 1 or > 10 || PinThumbnailSize is < 32 or > 1024 ||
-            PinBorderWidth is < 1 or > 12 || !ExportPreset.IsHex(PinBorderColor) ||
+            PinBorderWidth is < 0 or > 12 || !ExportPreset.IsHex(PinBorderColor) ||
             ToolbarAlignment is not ("left" or "right"))
             throw new InvalidDataException("Invalid pin or toolbar settings.");
         if (Theme is not ("light" or "dark" or "system") || PinOpacity is < 20 or > 100 ||
