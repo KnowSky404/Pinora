@@ -13,6 +13,18 @@ namespace Pinora.Windows.Tests;
 public sealed class DialogPolishTests
 {
     [Fact]
+    public void ModifiedKeysCannotAccidentallyTriggerSingleLetterActions()
+    {
+        Assert.False(OverlayWindow.AcceptShortcut(Key.P, ModifierKeys.Control));
+        Assert.False(OverlayWindow.AcceptShortcut(Key.S, ModifierKeys.Windows | ModifierKeys.Shift));
+        Assert.False(OverlayWindow.AcceptShortcut(Key.F8, ModifierKeys.Alt));
+        Assert.True(OverlayWindow.AcceptShortcut(Key.F6, ModifierKeys.Control));
+        Assert.True(OverlayWindow.AcceptShortcut(Key.S, ModifierKeys.Control | ModifierKeys.Shift));
+        Assert.True(OverlayWindow.AcceptShortcut(Key.R, ModifierKeys.Shift));
+        Assert.True(OverlayWindow.AcceptShortcut(Key.Down, ModifierKeys.Control | ModifierKeys.Shift));
+    }
+
+    [Fact]
     public void WorkAreaIncludesNegativeOriginsAndExcludesTaskbar()
     {
         PixelRect work = new(-1920, -400, 1920, 1040);

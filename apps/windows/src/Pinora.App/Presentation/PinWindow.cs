@@ -252,6 +252,12 @@ internal sealed partial class PinWindow : Window
     private void HandleKey(object sender, KeyEventArgs e)
     {
         if (editing != null) { editing.PinKey(sender, e); return; }
+        var modifiers = Keyboard.Modifiers;
+        if (modifiers != ModifierKeys.None &&
+            !(modifiers == ModifierKeys.Control && e.Key is Key.C or Key.S) &&
+            !(modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.S) &&
+            !(modifiers == ModifierKeys.Shift && e.Key is Key.R or Key.OemPlus)) return;
+        if (e.IsRepeat && e.Key is Key.S or Key.C or Key.M or Key.E or Key.Escape or Key.F3) return;
         if (e.Key == Key.S && Keyboard.Modifiers is ModifierKeys.Control or (ModifierKeys.Control | ModifierKeys.Shift))
             Send(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? CaptureAction.QuickSave : CaptureAction.Save);
         else if (e.Key == Key.E && Keyboard.Modifiers == ModifierKeys.None)

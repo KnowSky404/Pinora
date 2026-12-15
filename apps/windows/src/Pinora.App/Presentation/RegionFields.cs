@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Automation;
+using System.Windows.Documents;
 using System.Windows.Media;
 using Pinora.Core;
 
@@ -31,8 +32,10 @@ internal sealed class RegionFields : StackPanel
             var field = new TextBox { Width = 70, MaxLength = 11, Padding = new Thickness(3) };
             AutomationProperties.SetName(field, names[i]);
             fields[i] = field;
-            inputs.Children.Add(new Label { Content = names[i], Target = field });
-            inputs.Children.Add(field);
+            var pair = new StackPanel { Orientation = Orientation.Horizontal };
+            pair.Children.Add(new Label { Content = names[i], Target = field });
+            pair.Children.Add(field);
+            inputs.Children.Add(pair);
         }
         Children.Add(inputs);
         var buttons = new WrapPanel();
@@ -96,6 +99,7 @@ internal sealed class RegionFields : StackPanel
             }
         });
         Children.Add(options);
+        SetResourceReference(TextElement.ForegroundProperty, "Ink");
         Children.Add(status);
     }
 

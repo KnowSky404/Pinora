@@ -153,10 +153,17 @@ internal sealed class OverlayWindow : Window
                 { BlurRadius = 9, ShadowDepth = 3, Direction = 270, Opacity = .2 },
             BorderThickness = new Thickness(1),
             Padding = new Thickness(4),
-            Child = new StackPanel { Children = { buttons, fields } }
+            Child = new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Focusable = false,
+                Content = new StackPanel { Children = { buttons, fields } }
+            }
         };
         toolbar.SetResourceReference(Border.BackgroundProperty, "Surface");
         toolbar.SetResourceReference(Border.BorderBrushProperty, "Outline");
+        toolbar.SizeChanged += (_, e) => PositionToolbar(e.NewSize);
         actions.Children.Add(toolbar);
         Content = new Grid { Children = { surface, note, actions, probes } };
     }
@@ -255,22 +262,27 @@ internal sealed class OverlayWindow : Window
     public void ShowActions(PixelRect selection)
     {
         RenderSelection(selection);
-        DpiScale dpi = VisualTreeHelper.GetDpi(this);
         CommandIcon.Describe(size, $"{Ui.ExactPositionAndDimensionsG} · {selection.X}, {selection.Y}   {selection.Width} × {selection.Height} px\n{Ui.PreviousRegionNextRegion}");
         toolbar.MaxWidth = ActualWidth;
-        toolbar.Measure(new Size(ActualWidth, double.PositiveInfinity));
-        double width = toolbar.DesiredSize.Width;
-        double height = toolbar.DesiredSize.Height;
-        Rect visible = DisplayProjection.ToLocalDips(Display, selection, dpi);
+        toolbar.MaxHeight = ActualHeight;
+        toolbar.Measure(RenderSize);
+        PositionToolbar(toolbar.DesiredSize);
+        actions.Visibility = Visibility.Visible;
+        Activate();
+        if (!EditingSize)
+            copyButton.Focus();
+    }
+
+    private void PositionToolbar(Size measured)
+    {
+        if (region.IsEmpty) return;
+        double width = measured.Width, height = measured.Height;
+        Rect visible = DisplayProjection.ToLocalDips(Display, region, VisualTreeHelper.GetDpi(this));
         double below = visible.Bottom + 8;
         double above = visible.Top - height - 8;
         Canvas.SetLeft(toolbar, ToolbarLeft(visible, width, ActualWidth, AlignLeft));
         Canvas.SetTop(toolbar, Math.Clamp(below + height <= ActualHeight ? below : above,
             0, Math.Max(0, ActualHeight - height)));
-        actions.Visibility = Visibility.Visible;
-        Activate();
-        if (!EditingSize)
-            copyButton.Focus();
     }
 
     private Button ActionButton(string accessibleName, CaptureAction action, bool primary = false)
@@ -296,8 +308,20 @@ internal sealed class OverlayWindow : Window
         return button;
     }
 
+    internal static bool AcceptShortcut(Key key, ModifierKeys modifiers) => modifiers switch
+    {
+        ModifierKeys.None => true,
+        ModifierKeys.Shift => key is Key.R or Key.Left or Key.Right or Key.Up or Key.Down,
+        ModifierKeys.Control => key is Key.A or Key.C or Key.S or Key.T or Key.F6
+            or Key.Left or Key.Right or Key.Up or Key.Down,
+        ModifierKeys.Control | ModifierKeys.Shift => key is Key.S or Key.Left or Key.Right or Key.Up or Key.Down,
+        _ => false
+    };
+
     private void HandleKey(object sender, KeyEventArgs e)
     {
+        var modifiers = Keyboard.Modifiers;
+        if (!AcceptShortcut(e.Key, modifiers)) return;
         if (EditingSize)
         {
             if (e.Key == Key.Escape || e.Key == Key.G && Keyboard.FocusedElement is not TextBox)
@@ -310,11 +334,8 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
-        var modifiers = Keyboard.Modifiers;
-        if ((modifiers & (ModifierKeys.Alt | ModifierKeys.Windows)) == 0 &&
-            (e.Key is Key.Left or Key.Right or Key.Up or Key.Down ||
-             e.Key == Key.A && modifiers == ModifierKeys.Control ||
-             e.Key == Key.D && modifiers == ModifierKeys.None))
+        if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.D ||
+            e.Key == Key.A && modifiers == ModifierKeys.Control)
         {
             e.Handled = true;
             if (!e.IsRepeat || e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
