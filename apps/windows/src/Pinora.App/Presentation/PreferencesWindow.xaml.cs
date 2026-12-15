@@ -225,7 +225,7 @@ public partial class PreferencesWindow : Window
             return;
         e.Handled = true;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (e.IsRepeat || key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt)
+        if (e.IsRepeat || key is Key.LWin or Key.RWin or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt)
             return;
         if (key == Key.Escape)
         {
@@ -246,8 +246,6 @@ public partial class PreferencesWindow : Window
 
     internal static CaptureShortcut FromKey(Key key, ModifierKeys modifiers)
     {
-        if (modifiers.HasFlag(ModifierKeys.Windows))
-            throw new InvalidDataException("Windows combinations are reserved.");
         string code = key switch
         {
             >= Key.A and <= Key.Z => $"Key{key}",
@@ -255,7 +253,8 @@ public partial class PreferencesWindow : Window
             >= Key.F1 and <= Key.F24 => key.ToString(),
             _ => ShortcutKeys.FromKey(key)
         };
-        return CaptureShortcut.Parse((modifiers.HasFlag(ModifierKeys.Control) ? "Ctrl+" : "")
+        return CaptureShortcut.Parse((modifiers.HasFlag(ModifierKeys.Windows) ? "Win+" : "")
+            + (modifiers.HasFlag(ModifierKeys.Control) ? "Ctrl+" : "")
             + (modifiers.HasFlag(ModifierKeys.Alt) ? "Alt+" : "")
             + (modifiers.HasFlag(ModifierKeys.Shift) ? "Shift+" : "") + code);
     }

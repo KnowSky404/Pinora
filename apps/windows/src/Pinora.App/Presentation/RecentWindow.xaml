@@ -15,9 +15,17 @@
                     <ComboBox x:Name="Limit" Width="72" Padding="6,4" SelectionChanged="LimitChanged"/>
                     <TextBlock x:Name="Usage" Margin="16,0,0,0" VerticalAlignment="Center"/>
                 </WrapPanel>
-                <TextBlock Margin="0,4,0,6" TextWrapping="Wrap" Text="{x:Static ui:Ui.KeepsTheImageSentToCopy}"/>
+                <TextBlock x:Name="StorageNotice" Margin="0,4,0,6" TextWrapping="Wrap" Text="{x:Static ui:Ui.KeepsTheImageSentToCopy}"/>
                 <Expander Header="{x:Static ui:Ui.HistoryStorage}" Margin="0,0,0,6">
                     <StackPanel>
+                        <StackPanel x:Name="StorageOptions" Margin="0,0,0,8">
+                            <WrapPanel>
+                                <Button x:Name="ToggleAuto" Click="AutoClick"/>
+                                <Button x:Name="MoveAuto" Click="MoveAutoClick"/>
+                                <Button x:Name="DefaultAuto" Click="DefaultAutoClick"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="StorageState" TextWrapping="Wrap" Margin="0,4"/>
+                        </StackPanel>
                         <WrapPanel>
                             <Button Content="{x:Static ui:Ui.SaveEncryptedSnapshotDialog}" Click="SnapshotClick" x:Name="Snapshot"/>
                             <Button Content="{x:Static ui:Ui.RestoreSnapshotDialog}" Click="RestoreClick" x:Name="Restore"/>

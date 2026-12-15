@@ -15,6 +15,8 @@ namespace Pinora.App.Presentation;
 internal partial class RecentWindow : Window
 {
     private readonly RecentImages recent;
+    private readonly AutoHistory? automatic;
+    private bool changingStorage;
     private readonly CancellationTokenSource lifetime = new();
     private readonly RecentArchive archive = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pinora Native", "History"));
     public (RecentImage Item, CaptureAction Action)? Choice { get; private set; }
@@ -22,9 +24,11 @@ internal partial class RecentWindow : Window
     private readonly Func<RecentImage[], bool> canPin;
     public RecentImage[]? Batch { get; private set; }
 
-    internal RecentWindow(RecentImages recent, Func<RecentImage[], bool>? canPin = null)
+    internal RecentWindow(RecentImages recent, Func<RecentImage[], bool>? canPin = null, AutoHistory? automatic = null)
     {
         this.recent = recent;
+        this.automatic = automatic;
+        Closing += (_, e) => { if (changingStorage && !Dispatcher.HasShutdownStarted) e.Cancel = true; };
         this.canPin = canPin ?? (_ => true);
         Closed += (_, _) => lifetime.Cancel();
         InitializeComponent();
@@ -60,6 +64,7 @@ internal partial class RecentWindow : Window
         if (List.SelectedItem != null)
             List.ScrollIntoView(List.SelectedItem);
         Limit.IsEnabled = recent.Enabled;
+        UpdateStorage();
         Usage.Text = Ui.Chinese ? $"{recent.Entries.Count} / {recent.Limit} 张 · {recent.Pixels:N0} / {RecentImages.Capacity:N0} 像素" :
             $"{recent.Entries.Count} of {recent.Limit} images · {recent.Pixels:N0} of {RecentImages.Capacity:N0} pixels";
         UpdatePreview();
@@ -106,6 +111,67 @@ internal partial class RecentWindow : Window
         Copy.IsEnabled = Edit.IsEnabled = Save.IsEnabled = Ocr.IsEnabled = n == 1;
         Pin.Content = n > 1 ? $"{Ui.Pin} ({n})" : Ui.Pin;
         Remove.Content = n > 1 ? $"{Ui.Remove} ({n})" : Ui.Remove;
+    }
+
+    private void UpdateStorage()
+    {
+        if (automatic == null) { StorageOptions.Visibility = Visibility.Collapsed; return; }
+        bool on = automatic.Enabled;
+        Keep.IsEnabled = !on;
+        ToggleAuto.IsEnabled = recent.Enabled || automatic.Failed;
+        ToggleAuto.Content = automatic.Failed ? (Ui.Chinese ? "忘记失效目录…" : "Forget unavailable folder…")
+            : on ? (Ui.Chinese ? "关闭并删除暂存…" : "Disable and delete cache…")
+            : (Ui.Chinese ? "启用自动暂存…" : "Enable automatic history…");
+        MoveAuto.Content = Ui.Chinese ? "迁移到目录…" : "Move cache…";
+        DefaultAuto.Content = Ui.Chinese ? "迁回默认目录…" : "Move to default…";
+        MoveAuto.IsEnabled = on;
+        DefaultAuto.IsEnabled = on && !string.Equals(automatic.Folder, AutoHistory.DefaultFolder, StringComparison.OrdinalIgnoreCase);
+        StorageState.Text = automatic.Failed ? Ui.AutoHistoryFailure : on
+            ? (Ui.Chinese ? "自动加密暂存已开启，重启后自动恢复。目录 " : "Encrypted cache on. Restores on restart. Folder ") + automatic.Folder
+            : (Ui.Chinese ? "默认关闭。勾选记住输出图片后可启用跨会话暂存。" : "Off by default. Enable session history first.");
+        StorageNotice.Text = on ? (Ui.Chinese ? "移除、清空或降低上限也会更新磁盘暂存。手动快照独立保留。" :
+            "Removing images, clearing or lowering the limit also updates the cache. Manual snapshots stay separate.") : Ui.KeepsTheImageSentToCopy;
+        Keep.Content = on ? (Ui.Chinese ? "自动暂存已开启" : "Automatic history on") : Ui.RememberOutputsUntilExit;
+    }
+
+    private async void AutoClick(object sender, RoutedEventArgs e) =>
+        await ChangeStorage(automatic!.Enabled || automatic.Failed ? null : AutoHistory.DefaultFolder);
+
+    private async void DefaultAutoClick(object sender, RoutedEventArgs e) => await ChangeStorage(AutoHistory.DefaultFolder);
+
+    private async void MoveAutoClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog { AddToRecent = false };
+        if (dialog.ShowDialog(this) == true) await ChangeStorage(dialog.FolderName);
+    }
+
+    private async Task ChangeStorage(string? folder)
+    {
+        if (automatic == null || changingStorage) return;
+        string prompt = folder == null
+            ? (automatic.Failed ? (Ui.Chinese ? "忘记失效的暂存位置？磁盘文件将保留。" : "Forget the unavailable location? Files will remain.")
+                : (Ui.Chinese ? "关闭自动暂存并删除加密暂存文件？保留本次列表和手动快照。" :
+                    "Disable automatic history and delete its cache? The session list and manual snapshot will remain."))
+            : (Ui.Chinese ? "将完整列表及后续输出加密暂存到以下目录，并在下次截图或打开历史时恢复？清空和移除也会同步。迁移成功后将删除旧暂存。同步目录可能上传文件。" :
+                "Cache the entire list and future outputs here, encrypted, and restore on next capture or history access? Removals sync too. A successful move deletes the previous cache. Synced folders may upload files.") + "\n\n" + folder;
+        if (!Confirm(prompt)) return;
+        changingStorage = true;
+        Panel.IsEnabled = false;
+        var items = recent.Entries.ToArray();
+        int limit = recent.Limit;
+        try
+        {
+            bool cleaned = await Task.Run(() => folder == null ? automatic.Disable() :
+                automatic.EnableOrMove(folder, items, limit, lifetime.Token));
+            Status.Text = cleaned ? Ui.Done : (Ui.Chinese ? "旧暂存文件可能仍在原目录。" : "The previous cache may remain in its old folder.");
+        }
+        catch (Exception) { Status.Text = Ui.AutoHistoryFailure; }
+        finally
+        {
+            changingStorage = false;
+            Panel.IsEnabled = true;
+            UpdateStorage();
+        }
     }
 
     private void Configure(object sender, RoutedEventArgs e)

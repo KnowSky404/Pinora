@@ -31,7 +31,18 @@ public partial class EditorWindow
         EditText.TextChanged += (_, _) => PreviewStyle();
         DeleteMark.Click += (_, _) => DeleteSelection();
         CancelEdit.Click += (_, _) => ClearSelection();
-        ApplyEdit.Click += (_, _) => { if (CommitSelection()) ClearSelection(); };
+        ApplyEdit.Click += (_, _) => ApplySelected();
+    }
+
+    private void ApplySelected()
+    {
+        if (surface.Selected is { EffectPixels: > 0 } patch)
+        {
+            if (patch.Size != (int)EditEffectSize.Value || patch.Ellipse != (EditEllipse.IsChecked == true))
+                ApplyEffect(patch.Bounds, patch);
+            else ClearSelection();
+        }
+        else if (CommitSelection()) ClearSelection();
     }
 
     internal void SelectAt(Point point)
@@ -47,6 +58,14 @@ public partial class EditorWindow
         surface.Cursor = Cursors.SizeAll;
         SelectionBar.Visibility = Visibility.Visible;
         var style = mark.Appearance;
+        EditEffectPanel.Visibility = mark.EffectPixels > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (mark.EffectPixels > 0)
+        {
+            EditEffectSize.Maximum = mark.Tool == MarkTool.Magnify ? 8 : 128;
+            EditEffectSize.Value = mark.Size;
+            EditEffectSize.ToolTip = mark.Tool == MarkTool.Magnify ? Ui.Magnification : Ui.SizeInPixels;
+            EditEllipse.IsChecked = mark.Ellipse;
+        }
         DuplicateMark.IsEnabled = style != null;
         bool editable = style != null && mark.Tool != MarkTool.Redact;
         EditText.Visibility = mark.Tool == MarkTool.Text ? Visibility.Visible : Visibility.Collapsed;
@@ -226,7 +245,7 @@ public partial class EditorWindow
         if (surface.Selected != null && e.Key == Key.Enter && modifiers == ModifierKeys.None &&
             (Keyboard.FocusedElement == EditText || Keyboard.FocusedElement == surface))
         {
-            if (CommitSelection()) ClearSelection();
+            ApplySelected();
             return true;
         }
         if (Keyboard.FocusedElement is TextBox) return false;

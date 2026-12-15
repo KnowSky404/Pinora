@@ -18,7 +18,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
 {
     internal sealed record Style(Brush Color, double Width, string Text, LinePattern Pattern, double Angle);
     internal sealed record Mark(MarkTool Tool, DrawingGroup Drawing, Point[] Points, Style? Appearance,
-        int Number = 0, string Series = "", int EffectPixels = 0, Geometry? Replace = null)
+        int Number = 0, string Series = "", int EffectPixels = 0, Geometry? Replace = null, int Size = 0, bool Ellipse = false)
     {
         public Rect Bounds => Drawing.Bounds;
         internal Point Handle(int index) => Drawing.Transform?.Transform(Points[index]) ?? Points[index];
@@ -314,15 +314,18 @@ internal sealed class AnnotationLayer(BitmapSource source)
             redo.Push(change);
     }
 
-    public void Draw(DrawingContext context, Mark? selected = null, Mark? preview = null, Vector offset = default)
+    public void Draw(DrawingContext context, Mark? selected = null, Mark? preview = null, Vector offset = default,
+        int? before = null)
     {
+        int end = before ?? marks.Count;
         // A translucent patch replaces its sampled area. Drawing it over the source would double the alpha.
-        foreach (var mark in marks.AsEnumerable().Reverse())
-            if (mark.Replace != null)
-                context.PushClip(mark.Replace);
+        for (int i = end - 1; i >= 0; i--)
+            if (marks[i].Replace is { } clip)
+                context.PushClip(clip);
         context.DrawImage(source, new Rect(0, 0, source.PixelWidth, source.PixelHeight));
-        foreach (Mark mark in marks)
+        for (int i = 0; i < end; i++)
         {
+            Mark mark = marks[i];
             if (mark.Replace != null)
                 context.Pop();
             if (ReferenceEquals(mark, selected))
@@ -339,8 +342,19 @@ internal sealed class AnnotationLayer(BitmapSource source)
     private static Rect PixelBounds(Rect area) => new(new Point(Math.Floor(area.Left), Math.Floor(area.Top)),
         new Point(Math.Ceiling(area.Right), Math.Ceiling(area.Bottom)));
 
-    public async Task ApplyEffect(MarkTool tool, Rect area, int size, bool ellipse, CancellationToken token)
+    public Task ApplyEffect(MarkTool tool, Rect area, int size, bool ellipse, CancellationToken token) =>
+        RenderEffect(tool, area, size, ellipse, token, null);
+
+    internal Task EditEffect(Mark mark, int size, bool ellipse, CancellationToken token) =>
+        RenderEffect(mark.Tool, mark.Bounds, size, ellipse, token, mark);
+
+    private async Task RenderEffect(MarkTool tool, Rect area, int size, bool ellipse, CancellationToken token, Mark? original)
     {
+        token.ThrowIfCancellationRequested();
+        int index = original == null ? marks.Count : marks.FindIndex(m => ReferenceEquals(m, original));
+        if (index < 0 || original is { EffectPixels: 0 }) throw new InvalidOperationException(Ui.FixedEffect);
+        if (original != null && marks.Skip(index + 1).Any(m => m.EffectPixels > 0 && m.Bounds.IntersectsWith(area)))
+            throw new InvalidOperationException(Ui.RemoveTheOverlappingPixelEffectFirst);
         var kind = tool switch
         {
             MarkTool.Mosaic => EffectKind.Mosaic,
@@ -356,7 +370,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
         if (box.Width * box.Height > RegionEffect.MaxPixels || box.Width > 16384 || box.Height > 16384)
             throw new InvalidOperationException(Ui.EffectTooLargeUseASmaller);
         int count = (int)(box.Width * box.Height);
-        if (marks.Count >= 512 || marks.Sum(m => m.EffectPixels) + count > 24_000_000)
+        if ((original == null && marks.Count >= 512) || marks.Sum(m => m.EffectPixels) - (original?.EffectPixels ?? 0) + count > 24_000_000)
             throw new InvalidOperationException(Ui.EffectLimitReachedRemoveAMark);
 
         Rect sample = box;
@@ -368,8 +382,11 @@ internal sealed class AnnotationLayer(BitmapSource source)
             sample = new Rect(box.X + Math.Floor((box.Width - width) / 2), box.Y + Math.Floor((box.Height - height) / 2),
                 width, height);
         }
-        var patch = await RenderAsync(sample, kind, size, token);
+        // Resample only the layers underneath. Never bake the old effect or later marks into its replacement.
+        var snapshot = marks.ToArray();
+        var patch = await RenderAsync(sample, kind, size, token, index);
         token.ThrowIfCancellationRequested();
+        if (!marks.SequenceEqual(snapshot, ReferenceEqualityComparer.Instance)) throw new InvalidOperationException();
         var drawing = new DrawingGroup();
         using (var context = drawing.Open())
         {
@@ -384,8 +401,8 @@ internal sealed class AnnotationLayer(BitmapSource source)
             new RectangleGeometry(new Rect(0, 0, source.PixelWidth, source.PixelHeight)),
             ellipse ? new EllipseGeometry(box) : new RectangleGeometry(box));
         outside.Freeze();
-        var mark = new Mark(tool, drawing, [], null, EffectPixels: count, Replace: outside);
-        Commit(new Change(marks.Count, null, mark));
+        var mark = new Mark(tool, drawing, [], null, EffectPixels: count, Replace: outside, Size: size, Ellipse: ellipse);
+        Commit(new Change(index, original, mark));
         // Erased patches retained for undo share the live pixel budget.
         while (undo.Count > 0 && marks.Concat(undo.SelectMany(change => new[] { change.Before, change.After }).OfType<Mark>())
                    .Distinct().Sum(m => (long)m.EffectPixels) > 24_000_000)
@@ -396,13 +413,13 @@ internal sealed class AnnotationLayer(BitmapSource source)
         marks.Count == 0 ? Task.FromResult(source) :
             RenderAsync(new Rect(0, 0, source.PixelWidth, source.PixelHeight), null, 0, token);
 
-    private Task<BitmapSource> RenderAsync(Rect box, EffectKind? effect, int size, CancellationToken token)
+    private Task<BitmapSource> RenderAsync(Rect box, EffectKind? effect, int size, CancellationToken token, int? before = null)
     {
         int width = (int)box.Width, height = (int)box.Height;
         // Snapshot immutable drawings on the UI thread, then rasterize at physical resolution.
         var snapshot = new DrawingGroup();
         using (var context = snapshot.Open())
-            Draw(context);
+            Draw(context, before: before);
         snapshot.Freeze();
         var completion = new TaskCompletionSource<BitmapSource>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>

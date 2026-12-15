@@ -225,3 +225,13 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 - 持久化与隐私专项复核覆盖 ServiceProfile、ProfileCommands、WindowsSecret 的原有隔离方式及远程 OCR 请求。使用独立于产品测试的 ReviewProfiles.txt，在一次性 Windows runner 上先断言合成服务的密钥和四个配置槽为空，写入合成数据后逐一回读，检查超限写入保留原值、删除配置不影响其余槽和密钥，最后清理测试数据。未接入实际服务，未使用用户数据。发现并修订旧提示中对凭据管理器写入范围的描述。
 - 最终代码 `91b8c974c6b9634625b3f3db893b33f45146a0ce` 对应[运行 49435712174](https://github.com/KnowSky404/Pinora/actions/runs/49435712174)，临时提交 `6016d390a4edc107a79215939875f6e8110cd448`。apps 与 scripts 树比较一致，产物为零。Linux 锁定还原、交叉编译和核心测试通过。Windows 运行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，79 项核心和 130 项 Windows 测试通过。两端各 11 项脚本测试通过。
 - 临时测试将该提交的 ReviewProfiles.txt 复制为 apps/windows/tests/Pinora.Windows.Tests/ReviewProfiles.cs，执行 `dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-restore --filter FullyQualifiedName~ReviewProfiles`，1 项通过。在四种服务窗口的最小尺寸下通过 WPF 调度器点击载入，核对模型、用户名、自动复制偏好、凭据清空及结果区状态。真实模型识别、网络异常、混合 DPI 回放和不同 Windows 账户策略下的凭据可用性仍待验。
+
+## Windows 0.8.0-native.7 预览发布
+
+[PR 136](https://github.com/KnowSky404/Pinora/pull/136) 合并后，[main 构建](https://github.com/KnowSky404/Pinora/actions/runs/49437564147) 对应 941902999e38e4f048c220b3893c51fb8140ec9b。79 项核心、130 项 Windows、11 项脚本及候选安装包和便携版烟测通过。本地下载 Actions 归档返回 403，改在 [GitHub 托管运行器](https://github.com/KnowSky404/Pinora/actions/runs/49438135610) 校验两个归档摘要，执行分发校验、比较两份轻量安装包并生成 SHA256SUMS。通过 GitHub API 核对草稿及[公开预览版](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.8.0-native.7)的四个文件名、大小及摘要，标签指向上述 main 提交。未签名，未在实体设备上安装。
+
+## 第六阶段第二批
+
+应用提交 8d952357b1ee736f3b09bf2e09366a0134311e5c 与[验证树 bec6104](https://github.com/KnowSky404/Pinora/actions/runs/49438835066) 的 apps 和 scripts 无差异。Linux 交叉构建通过，核心 81 项通过。Windows x64 执行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，核心 81 项、Windows 134 项通过。两端执行 unittest discover -s scripts -p 'test_*.py'，各 11 项通过。覆盖损坏暂存保护、迁移、Win 注册冲突、三种效果逐像素对比、取消、撤销与重做。未打包或发布本批内容。
+
+另在临时提交 bec6104d5586ba88e06d0186765f4f0be4d30747 将 ReviewCache.txt 复制为 Windows 测试项目的 ReviewCache.cs，运行 `dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-restore --filter FullyQualifiedName~ReviewCache`，1 项通过。使用合成图和隔离凭据，检查窗口启用状态、目标被文件占用时旧凭据和原文件不变、重新打开及关闭删除、无关凭据保留。未发现该失败路径覆盖旧图。未验证跨账户解密隔离。仍需 Windows 11 真机检查跨盘迁移、断盘和权限变化、非美式键盘、系统热键拦截与混合 DPI 下编辑交互。

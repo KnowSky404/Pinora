@@ -302,7 +302,7 @@ public partial class EditorWindow : Window
         }
     }
 
-    private async void ApplyEffect(Rect area)
+    private async void ApplyEffect(Rect area, AnnotationLayer.Mark? original = null)
     {
         if (pendingEffect != null || area.Width <= 0 || area.Height <= 0)
             return;
@@ -315,7 +315,13 @@ public partial class EditorWindow : Window
         Status.Text = Ui.ApplyingEffectEscToCancel;
         try
         {
-            await Layer.ApplyEffect(Tool, area, (int)EffectSize.Value, EllipseMask.IsChecked == true, request.Token);
+            if (original == null)
+                await Layer.ApplyEffect(Tool, area, (int)EffectSize.Value, EllipseMask.IsChecked == true, request.Token);
+            else
+            {
+                await Layer.EditEffect(original, (int)EditEffectSize.Value, EditEllipse.IsChecked == true, request.Token);
+                ClearSelection();
+            }
             Status.Text = Ui.EffectAppliedForSensitiveContentUse;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
