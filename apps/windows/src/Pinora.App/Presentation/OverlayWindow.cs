@@ -151,6 +151,14 @@ internal sealed class OverlayWindow : Window
         Content = new Grid { Children = { surface, note, actions, probes } };
     }
 
+    public void EnableHistory()
+    {
+        var history = new Button();
+        CommandIcon.Apply(history, "\uE81C", Ui.Chinese ? "回放历史截图 (Page Up)" : "Replay recent images (Page Up)");
+        history.Click += (_, _) => ToolRequested?.Invoke(Key.PageUp);
+        buttons.Children.Add(history);
+    }
+
     public PixelRect Display { get; }
     public event Action<OverlayWindow, bool>? PointerPressed;
     public event Action? PointerMoved;
@@ -309,7 +317,7 @@ internal sealed class OverlayWindow : Window
                 ToolRequested?.Invoke(Key.F10);
             return;
         }
-        if (e.Key is Key.Back or Key.M or Key.F2 or Key.F3 or Key.OemComma or Key.OemPeriod or Key.W or Key.U
+        if (e.Key is Key.PageUp or Key.Back or Key.M or Key.F2 or Key.F3 or Key.OemComma or Key.OemPeriod or Key.W or Key.U
             or Key.F5 or Key.F6 or Key.F7 or Key.F8 or Key.F9 or Key.F10 or Key.F11 or Key.Add or Key.Subtract)
         {
             e.Handled = true;

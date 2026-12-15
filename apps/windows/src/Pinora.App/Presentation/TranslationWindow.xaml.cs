@@ -30,6 +30,16 @@ internal partial class TranslationWindow : Window
         Model.Text = settings.Model;
         TargetLanguage.ItemsSource = ModelClient.Targets;
         TargetLanguage.SelectedIndex = settings.Target;
+        ProfileCommands.Add(this, Options, Status, ServiceKind.LocalTranslation,
+            () => new(ServiceKind.LocalTranslation, Model: Model.Text.Trim(), Port: int.Parse(Port.Text),
+                Target: TargetLanguage.SelectedIndex),
+            profile =>
+            {
+                Model.Text = profile.Model;
+                Port.Text = profile.Port.ToString();
+                TargetLanguage.SelectedIndex = profile.Target;
+                InvalidateTranslation();
+            });
         Input.Text = text;
         Closed += (_, _) =>
         {

@@ -308,7 +308,7 @@ public static class Ui
     public static string CopyResult => Chinese ? "复制结果" : "Copy result";
     public static string CancelRequest => Chinese ? "取消请求" : "Cancel request";
     public static string ReviewAndSendDialog => Chinese ? "确认并发送…" : "Review and send…";
-    public static string OnlyStoreWritesToWindowsCredential => Chinese ? "仅“存储”会写入 Windows 凭据管理器。凭据仅用于此服务和操作。" : "Only Store writes to Windows Credential Manager. Credentials are scoped to this service and operation.";
+    public static string OnlyStoreWritesToWindowsCredential => Chinese ? "服务配置和密钥分开保存。密钥仅用于此服务和操作。" : "Profiles and keys are saved separately. Keys are scoped to this service and operation.";
     public static string Result => Chinese ? "结果" : "Result";
     public static string RemoteTranslation => Chinese ? "远程翻译" : "Remote translation";
     public static string RemoteOCR => Chinese ? "远程文字识别" : "Remote OCR";
