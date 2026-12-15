@@ -13,13 +13,15 @@
 
 原生安装器使用固定版本 Inno Setup 7.1.1 x64。应用许可与所分发组件的许可通知随包附带。默认不启用单文件、AOT 或裁剪。整个链路不包含其他平台包或外部分发门禁。
 
-ZIP 解压后运行 `Pinora.exe`。用户保存的截图偏好位于 `%LOCALAPPDATA%\Pinora Native\capture.json`。安装版和 ZIP 共用该文件，卸载后保留。安装器按用户安装到 `%LOCALAPPDATA%\Programs\Pinora Native`，独立于 Tauri ID 与目录。两种安装器共用安装标识，升级前终止托盘进程。从自包含版换到轻量版时，先卸载自包含版以清理已捆绑的运行时。卸载删除已登记的安装文件与快捷方式。用户显式保存的截图和旧 Tauri 目录不在卸载范围。
+ZIP 解压后运行 `Pinora.exe`。用户保存的截图偏好位于 `%LOCALAPPDATA%\Pinora Native\capture.json`。安装版和 ZIP 共用该文件，卸载后保留。应用显示名为 Pinora，NuGet PackageId、应用清单、运行进程和开始菜单快捷方式的应用标识为 `com.knowsky404.pinora`。新装默认使用 `%LOCALAPPDATA%\Programs\com.knowsky404.pinora`。两种安装器共用既有 Inno AppId，沿用原安装路径和同一卸载记录。不要改写旧数据目录、凭据目标、加密用途或自启动所有权。与旧 Tauri 安装互相隔离。
+
+交互升级检测到本会话中的旧应用时，根据通知窗口定位进程，打开句柄后核对已登记安装目录的可执行文件路径。默认拒绝强制结束。确认后通过该句柄结束并等待退出，再检查实例锁。静默安装、无法核验的进程、不同目录升级和运行中卸载均不会强制关闭应用。新版在安装写入期间阻止重新启动。升级成功后仅移除指向本次安装的旧开始菜单链接。从自包含版换到轻量版时，先卸载自包含版以清理已捆绑的运行时。卸载删除已登记的安装文件与快捷方式。用户显式保存的截图和旧 Tauri 目录不在卸载范围。
 
 构建时核对 EXE 版本、Setup 版本、x64 PE、必需桌面运行时、Win-x64 依赖描述、版本/源提交元数据、ZIP CRC 和 publish 文件哈希。Windows CI 分别安装并逐文件比较两种安装包的 payload，验证轻量版依赖共享运行时、从自包含版直接覆盖安装会被拦截，以及两种安装版和 ZIP 都能启动与退出。两种安装版均测试卸载。独立校验时执行 `python3 scripts/distribution.py verify <候选目录> --commit <完整SHA>`。下载包可用 `sha256sum -c SHA256SUMS` 或 Windows `Get-FileHash -Algorithm SHA256` 对照清单。
 
 ## 安装升级回归
 
-在干净的 Windows 测试环境完成候选构建后，使用 `./scripts/test-windows-candidate.ps1 -Native8Directory <旧安装包目录>`。目录放置来自 [native.8](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.8.0-native.8) 的两种原名 EXE。另可单独运行 `-Native7Directory` 验证 native.7。两个参数互斥，省略时检查全新安装。
+在干净的 Windows 测试环境完成候选构建后，使用 `./scripts/test-windows-candidate.ps1 -Native9Directory <旧安装包目录>`。目录放置来自 [native.9](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.8.0-native.9) 的两种原名 EXE。另可单独运行 `-Native7Directory` 或 `-Native8Directory` 验证更早版本。三个参数互斥，省略时检查全新安装。
 
 脚本按版本和类型比对固定 SHA-256 后启动旧安装器。覆盖安装前创建无关测试文件，覆盖后检查内容并临时移出安装目录，严格比对发布文件后再放回，卸载后再次核对内容。整个过程只在本次测试的临时目录内创建和移动该文件。已有安装注册项时拒绝执行。启动烟测不读取用户偏好，仍需在隔离设备验证用户设置和历史数据。
 
