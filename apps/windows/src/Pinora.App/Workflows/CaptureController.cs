@@ -96,8 +96,8 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             var result = await Select(Stopwatch.GetTimestamp(), cancellation.Token, graphics);
             if (result != null && !cancellation.IsCancellationRequested)
             {
-                var (selection, bitmap) = result.Value;
-                await Deliver(selection, bitmap, cancellation.Token, Preferences.Export);
+                var (selection, bitmap, fromHistory) = result.Value;
+                await Deliver(selection, bitmap, cancellation.Token, fromHistory ? null : Preferences.Export);
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -146,19 +146,20 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         Cancel();
     }
 
-    private async Task<(Selection Selection, BitmapSource Bitmap)?> Select(long requestedAt, CancellationToken cancellation, bool graphics)
+    private async Task<(Selection Selection, BitmapSource Bitmap, bool FromHistory)?> Select(long requestedAt, CancellationToken cancellation, bool graphics)
     {
         Window[] hidden = pins.HideForCapture();
         try
         {
             Selection? selected;
+            BitmapSource? historical;
             CapturedFrame[] frames;
             while (true)
             {
                 var desktop = await Task.Run(() => PrepareDesktop(cancellation, graphics), cancellation);
                 cancellation.ThrowIfCancellationRequested();
                 using var active = new SelectionSession(desktop.Frames, desktop.Images, history, memory, desktop.Targets,
-                    preferences: Preferences);
+                    preferences: Preferences, imagesToReplay: Recent.Entries);
                 session = active;
                 selected = await active.Interact(requestedAt);
                 cancellation.ThrowIfCancellationRequested();
@@ -167,7 +168,8 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                     requestedAt = Stopwatch.GetTimestamp();
                     continue;
                 }
-                frames = active.Frames;
+                historical = active.HistoryImage;
+                frames = historical == null ? active.Frames : [];
                 break;
             }
             session = null;
@@ -175,6 +177,11 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 return null;
 
             var selection = selected.Value;
+            if (historical != null)
+            {
+                var image = await Task.Run(() => HistoryReplay.Crop(historical, selection.Bounds), cancellation);
+                return (selection, image, true);
+            }
             if (selection.Action == CaptureAction.Scroll)
             {
                 if (!ScrollStitcher.Fits(selection.Bounds))
@@ -188,12 +195,12 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 if (stitched == null)
                     return null;
                 history.Remember(selection.Bounds);
-                return (selection with { Action = CaptureAction.Edit }, stitched);
+                return (selection with { Action = CaptureAction.Edit }, stitched, false);
             }
             BitmapSource cropped = await Task.Run(() => FrameBitmap.Create(FrameCrop.Compose(frames, selection.Bounds)),
                 cancellation);
             history.Remember(selection.Bounds);
-            return (selection, cropped);
+            return (selection, cropped, false);
         }
         finally
         {
@@ -265,7 +272,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             token.ThrowIfCancellationRequested();
             var image = preset == null ? bitmap : await StyleCapture(selection.Action, bitmap, preset, token);
             token.ThrowIfCancellationRequested();
-            await Output(selection, image, token);
+            await Output(selection, image, token, fromHistory: preset == null);
         }
         catch (Exception error) when (selection.Action is (CaptureAction.Copy or CaptureAction.Save or CaptureAction.QuickSave)
             && error is (ExternalException or IOException or InvalidDataException or InvalidOperationException
@@ -291,14 +298,15 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         return editor;
     }
 
-    internal async Task<bool> Output(Selection selection, BitmapSource bitmap, CancellationToken token)
+    internal async Task<bool> Output(Selection selection, BitmapSource bitmap, CancellationToken token, bool fromHistory = false)
     {
         long started;
         switch (selection.Action)
         {
             case CaptureAction.Edit:
                 var editor = new EditorWindow(bitmap, (action, rendered, lifetime) =>
-                    Output(selection with { Action = action }, rendered, lifetime), Preferences);
+                    Output(selection with { Action = action }, rendered, lifetime),
+                    fromHistory ? Preferences with { Export = new() } : Preferences);
                 ShowDialog(editor);
                 if (!stopping && Preferences.RememberStyles && StylesChanged != null)
                     await StylesChanged(editor.StyleSnapshot());

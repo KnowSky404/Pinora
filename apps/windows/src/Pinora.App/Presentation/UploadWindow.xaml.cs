@@ -20,6 +20,15 @@ internal partial class UploadWindow : Window
         DialogLayout.Track(this, HeaderScroll);
         Picture.Source = this.image = image;
         Status.Text = (Ui.Chinese ? $"PNG · {image.PixelWidth} × {image.PixelHeight} · 申请不公开列出并保留一周。" : $"PNG · {image.PixelWidth} × {image.PixelHeight} · Requests unlisted access and one week of storage.");
+        ProfileCommands.Add(this, Options, Status, ServiceKind.MicroBin,
+            () => new(ServiceKind.MicroBin, Address.Text.Trim(), User: User.Text, AutoCopy: AutoCopy.IsChecked == true),
+            profile =>
+            {
+                ResetSecret();
+                Address.Text = profile.Address;
+                User.Text = profile.User;
+                AutoCopy.IsChecked = profile.AutoCopy;
+            });
         Address.TextChanged += (_, _) => ResetSecret();
         User.TextChanged += (_, _) => ResetSecret();
         Saved.Checked += (_, _) => { Secret.Clear(); Secret.IsEnabled = false; };

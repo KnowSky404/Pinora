@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media.Imaging;
 using Pinora.App.Workflows;
 using Pinora.Platform.Windows;
@@ -36,6 +37,26 @@ internal partial class RemoteWindow : Window
             Picture.Visibility = Visibility.Collapsed;
             Input.Text = text;
             Notice.Text = Ui.ReviewTheTextBeforeSendingThe;
+        }
+        var kind = image == null ? ServiceKind.RemoteTranslation : ServiceKind.RemoteOcr;
+        var commands = new WrapPanel();
+        Options.Children.Add(commands);
+        ProfileCommands.Add(this, commands, Status, kind,
+            () => new(kind, Address.Text.Trim(), Model.Text.Trim(), Target: image == null ? Target.SelectedIndex : 0),
+            profile =>
+            {
+                Secret.Clear();
+                Saved.IsChecked = false;
+                Address.Text = profile.Address;
+                Model.Text = profile.Model;
+                Target.SelectedIndex = profile.Target;
+                InvalidateResult();
+            });
+        if (image != null)
+        {
+            var test = new Button { Content = Ui.Chinese ? "测试模型（仅样图）" : "Test model with sample" };
+            test.Click += async (_, _) => await Execute("Test");
+            commands.Children.Add(test);
         }
         Address.TextChanged += (_, _) =>
         {
@@ -76,8 +97,12 @@ internal partial class RemoteWindow : Window
             bool saved = Saved.IsChecked == true;
             string key = Secret.Password;
             string model = Model.Text.Trim(), text = Input.Text, target = (string)Target.SelectedItem;
+            var sample = action == "Test" ? OcrSample.Create() : null;
             string prompt = action switch
             {
+                "Test" => Ui.Chinese
+                    ? $"仅发送本机生成的样图「{sample!.Code}」和{(saved ? "已保存" : "输入")}的密钥以测试模型 {model}？不会发送当前截图。"
+                    : $"Test {model} using the generated sample “{sample!.Code}” and the {(saved ? "saved" : "entered")} key? Your screenshot will stay local.",
                 "Store" => Ui.StoreOrReplaceTheKeyFor,
                 "Forget" => Ui.DeleteTheSavedKeyForThis,
                 _ when Ui.Chinese => $"将当前{(image == null ? "文字" : "PNG 图片")}和{(saved ? "已保存" : "本次输入")}的密钥发送到此服务吗？取消无法撤回已发送的数据。",
@@ -91,7 +116,7 @@ internal partial class RemoteWindow : Window
             InvalidateResult();
             Status.Text = Ui.WorkingDialog;
             var vault = new WindowsSecret(purpose, endpoint.Chat);
-            if (action != "Send")
+            if (action is "Store" or "Forget")
             {
                 await Task.Run(() =>
                 {
@@ -105,13 +130,23 @@ internal partial class RemoteWindow : Window
                 return;
             }
             Cancel.IsEnabled = true;
+            if (sample != null) Picture.Source = sample.Image;
             var result = await RequestDeadline.Run(async lifetime =>
             {
+                if (sample != null)
+                    return await sample.Test(endpoint, saved ? vault.Read() : key, model, lifetime);
                 var png = image == null ? null : RemoteEndpoint.Png(image, lifetime);
                 lifetime.ThrowIfCancellationRequested();
-                return await ModelClient.Remote(endpoint, saved ? vault.Read() : key, model, text, target, png, lifetime);
+                return await ModelClient.Remote(endpoint, saved ? vault.Read() : key, model, image == null ? text : "", target, png, lifetime);
             }, token, RequestDeadline.Model);
             token.ThrowIfCancellationRequested();
+            if (sample != null)
+            {
+                Status.Text = sample.Matches(result)
+                    ? (Ui.Chinese ? "测试通过，模型正确识别了样图。" : "Test passed. Sample recognized.")
+                    : (Ui.Chinese ? "样图识别结果不匹配，请检查视觉模型。" : "Sample mismatch. Check the vision model.");
+                return;
+            }
             Result.Text = result;
             Copy.IsEnabled = result.Length != 0;
             Status.Text = result.Length == 0 ? Ui.NoTextFound : Ui.Complete;
@@ -130,6 +165,7 @@ internal partial class RemoteWindow : Window
         }
         finally
         {
+            Picture.Source = image;
             current = null;
             Options.IsEnabled = Send.IsEnabled = true;
             Input.IsReadOnly = Cancel.IsEnabled = false;

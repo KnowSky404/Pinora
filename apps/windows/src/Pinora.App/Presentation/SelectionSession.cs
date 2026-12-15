@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
 using Pinora.Core;
+using Pinora.App.Workflows;
 using Pinora.Platform.Windows;
 
 namespace Pinora.App.Presentation;
@@ -37,6 +38,7 @@ internal sealed class SelectionSession : IDisposable
     public bool Refresh { get; private set; }
     public CapturedFrame[] Frames => frames;
     private readonly IReadOnlyList<PixelRect> recent;
+    private readonly IReadOnlyList<RecentImage> entries;
     private int cursorIndex = -1;
     private bool probing;
     private SampleFormat format;
@@ -62,8 +64,9 @@ internal sealed class SelectionSession : IDisposable
 
     public SelectionSession(CapturedFrame[] frames, BitmapSource[] images, RegionHistory? history = null,
         SelectionMemory? memory = null, ScrollTarget[]? targets = null, Func<PixelPoint>? cursorPosition = null,
-        CapturePreferences? preferences = null)
+        CapturePreferences? preferences = null, IReadOnlyList<RecentImage>? imagesToReplay = null)
     {
+        entries = imagesToReplay?.ToArray() ?? [];
         this.preferences = preferences ?? new();
         this.cursorPosition = cursorPosition ?? NativeDesktop.CursorPosition;
         this.frames = frames;
@@ -74,6 +77,7 @@ internal sealed class SelectionSession : IDisposable
         windows = frames.Select((frame, index) => new OverlayWindow(frame.Bounds, images[index], this.memory, this.preferences)).ToArray();
         foreach (OverlayWindow window in windows)
         {
+            if (entries.Count > 0) window.EnableHistory();
             window.ToolRequested += Tool;
             window.AdjustRequested += Adjust;
             window.Resized += Resize;
@@ -115,7 +119,35 @@ internal sealed class SelectionSession : IDisposable
         return completion.Task;
     }
 
-    public void Cancel() => completion.TrySetResult(null);
+    public void Cancel()
+    {
+        completion.TrySetResult(null);
+        if (viewer?.IsVisible == true) viewer.Close();
+    }
+
+    private HistoryReplay? viewer;
+    internal BitmapSource? HistoryImage { get; private set; }
+    internal void Browse()
+    {
+        if (entries.Count == 0)
+        {
+            Note(Ui.Chinese ? "请先在最近图片中启用并保留截图" : "Enable Recent images and keep a capture first");
+            return;
+        }
+        revision++;
+        var owner = windows.FirstOrDefault(w => w.IsActive) ?? windows[0];
+        var dialog = new HistoryReplay(entries) { Owner = owner };
+        viewer = dialog;
+        try
+        {
+            dialog.ShowDialog();
+            if (completion.Task.IsCompleted || dialog.Choice is not { } action) return;
+            HistoryImage = dialog.SourceImage;
+            completion.TrySetResult(new Selection(dialog.Area, cursorPosition(), action));
+        }
+        catch (System.ComponentModel.Win32Exception error) { completion.TrySetException(error); }
+        finally { viewer = null; }
+    }
 
     internal bool Resize(PixelRect box)
     {
@@ -257,6 +289,7 @@ internal sealed class SelectionSession : IDisposable
         {
             switch (key)
             {
+                case Key.PageUp: Browse(); return;
                 case Key.Back:
                     revision++;
                     confirmedRegion = false;
