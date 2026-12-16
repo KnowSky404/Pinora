@@ -306,3 +306,13 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 - [Windows 回归](https://github.com/KnowSky404/Pinora/actions/runs/49490711121) 在 `8487c886b312c7ee9eb8f4472a6052eb8c58411d` 执行 `dotnet test apps/windows/Pinora.sln -c Release --no-build`，核心 85 项、Windows 161 项通过。zh-CN 重跑 InlineInteractionTests、DesktopInteractionTests、PinWorkflowTests 共 19 项通过。实际发送 Ctrl+Shift+9 后截图遮罩在前台，Esc 后退出。相同按键在[上一版便携包](https://github.com/KnowSky404/Pinora/actions/runs/49489268381)也能成功，未复现用户环境中所有组合失效的情况。
 - [冲突恢复](https://github.com/KnowSky404/Pinora/actions/runs/49490773093) 在 `7bc71c0c259a9c4a7248623631d8e441b30b9378` 预占自定义 Ctrl+Alt+K，再启动应用并释放占用。无需重启即可截图。Ctrl+Alt+J 触发剪贴板文字贴图。两次测试提交与应用提交仅临时工作流和按键脚本不同。
 - [工具栏预览](https://github.com/KnowSky404/Pinora/actions/runs/49490713750) 用测试入口渲染合成白板上的中文浅色工具栏，核对命令、折叠、颜色与贴图应用按钮。设备待验包括不同中文输入法、混合 DPI 跨屏选区、贴图贴边展开和深色模式。未打包或发布。
+
+## 冻结首帧与自定义操作栏
+
+代码 `b18e8e3771430b5cfc917757c7c7354b47020ef3`，基线 `284934622fc8492b0ce6e9c3ab725f1e16ca5c43`。
+
+- Linux 上执行 `dotnet build apps/windows/Pinora.sln -c Release -p:EnableWindowsTargeting=true --no-restore`，无错误和警告。核心测试 86 项、脚本单测 13 项通过。
+- [Windows x64 验证](https://github.com/KnowSky404/Pinora/actions/runs/49710198846) 使用 `f23e8d51ba12e15ab7becf44d8654c5d3f24aba6`，已核对 apps 与 scripts 无差异。锁定还原后 Release 构建及 dotnet test 通过，核心 86 项、Windows 165 项，另以 zh-CN 重跑 23 项。滚动目标测试等待首帧后再验证拒绝本进程遮罩。启动应用并模拟 Ctrl+Shift+9，三秒后窗口在前台且 DWMWA_CLOAKED 为 0，Esc 后不再显示。此检查不度量首帧延迟。
+- [中文控件渲染](https://github.com/KnowSky404/Pinora/actions/runs/49710210020) 使用 `54046e9a005b07dc0560a2c0379b9511aa3bb804` 注入临时白板渲染入口。人工检查识别分组、截图和贴图画笔样式及设置布局，见[使用说明](usage.md)。
+- 独立编译基线和当前 Core 做配置往返。基线写入贴图边框 7、独立编辑器样式收起，新版读取后内嵌样式默认展开。新版写入 Pencil、Pin 层级调整及收起内嵌样式，重读一致。基线仍可读出边框 7，旧版重存不保证保留新增字段。沿用原 v1 文件和保存路径，默认不写新增字段。
+- Windows 11 24H2 实机待验。分别在 100%、150% 和混合 DPI 双屏下从不同屏幕触发热键，检查首帧黑闪、位移与跨屏框选。另从未保存的设置页开始截图，确认无最小化动画、托盘双击后草稿仍在。
