@@ -54,6 +54,7 @@
                     <ListBoxItem x:Name="ExportPage" Content="{x:Static ui:Ui.ExportDefaults}"/>
                     <ListBoxItem x:Name="PinsPage" Content="{x:Static ui:Ui.PinDefaults}"/>
                     <ListBoxItem x:Name="StylesPage" Content="{x:Static ui:Ui.StyleDefaults}"/>
+                    <ListBoxItem x:Name="ToolbarPage"/>
                     <ListBoxItem x:Name="ThemePage" Content="{x:Static ui:Ui.AppearancePageTitle}"/>
                     <ListBoxItem x:Name="SystemPage" Content="{x:Static ui:Ui.System}"/>
                 </ListBox>
@@ -78,6 +79,7 @@
                                 <Setter Property="FontWeight" Value="SemiBold"/>
                             </Style>
                         </Grid.Resources>
+                        <StackPanel x:Name="ToolbarSettings" Visibility="Collapsed"/>
                         <StackPanel>
                             <StackPanel.Style>
                                 <Style TargetType="StackPanel">
@@ -105,6 +107,7 @@
                                        TextWrapping="Wrap" Foreground="{DynamicResource Warning}" Margin="0,8,0,0" Visibility="Collapsed"
                                        AutomationProperties.LiveSetting="Polite"/>
                             <WrapPanel Margin="0,14,0,0">
+                                <Button x:Name="CaptureNow" Style="{DynamicResource Primary}"/>
                                 <Button x:Name="Swap" Content="{x:Static ui:Ui.SwapShortcuts}" Click="SwapKeys"/>
                                 <Button x:Name="Defaults" Content="{x:Static ui:Ui.DefaultShortcuts}" Click="ResetKeys"/>
                             </WrapPanel>
@@ -292,6 +295,7 @@
                             <ComboBox x:Name="DefaultPattern" Padding="6"/>
                             <Label x:Name="ToolCaption" Target="{Binding ElementName=StartTool}"/>
                             <ComboBox x:Name="StartTool" Padding="6"/>
+                            <CheckBox x:Name="ShowInlineStyle" Margin="0,10,0,0"/>
                             <CheckBox x:Name="ShowOptions" Margin="0,10,0,0"/>
                             <CheckBox x:Name="KeepStyles" Content="{x:Static ui:Ui.RememberTools}" Margin="0,12,0,0"/>
                             <TextBlock Text="{x:Static ui:Ui.StyleHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>

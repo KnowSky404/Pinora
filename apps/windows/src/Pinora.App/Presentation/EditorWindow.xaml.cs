@@ -74,6 +74,8 @@ public partial class EditorWindow : Window
     private AnnotationSurface surface;
     private CancellationTokenSource? pendingEffect;
     private readonly List<Point> points = [];
+    private bool expandInlineStyle;
+    private readonly string? toolbarOverrides;
     private readonly string paletteOrder;
     private static readonly Brush[] Palette =
         [Brushes.Crimson, Brushes.Gold, Brushes.DodgerBlue, Brushes.LimeGreen, Brushes.White, Brushes.Black];
@@ -85,6 +87,8 @@ public partial class EditorWindow : Window
     internal EditorWindow(BitmapSource bitmap, Func<CaptureAction, BitmapSource, CancellationToken, Task<bool>> output,
         CapturePreferences? preferences = null, AnnotationLayer? existing = null)
     {
+        toolbarOverrides = preferences?.ToolbarOverrides;
+        expandInlineStyle = preferences?.CollapseInlineStyle != true;
         defaults = preferences?.DefaultStyle ?? new();
         styles = preferences is { RememberStyles: true, ToolStyles: { } saved } ? new(saved) : new();
         this.output = output;
@@ -149,9 +153,11 @@ public partial class EditorWindow : Window
     {
         bool expanded = !inline || HeaderScroll.Visibility == Visibility.Visible;
         panel.Visibility = expanded && panel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        if (inline && panel == Options) expandInlineStyle = panel.Visibility == Visibility.Visible;
         if (panel.Visibility != Visibility.Visible) return;
         if (inline)
         {
+            commandGroups.Close();
             (panel == Options ? ExportOptions : Options).Visibility = Visibility.Collapsed;
             HeaderScroll.Visibility = Visibility.Visible;
             UpdateToolsToggle();

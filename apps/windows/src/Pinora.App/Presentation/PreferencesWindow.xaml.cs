@@ -30,12 +30,20 @@ public partial class PreferencesWindow : Window
         return true;
     }
 
-    internal PreferencesWindow(CapturePreferences current, Action<CapturePreferences> save)
+    internal PreferencesWindow(CapturePreferences current, Action<CapturePreferences> save, Action? capture = null)
     {
         this.current = current;
         this.save = save;
         InitializeComponent();
         DialogLayout.Track(this);
+        CaptureNow.Content = Ui.Chinese ? "开始截图" : "Start capture";
+        CaptureNow.IsEnabled = capture != null;
+        CaptureNow.Click += (_, _) =>
+        {
+            StopRecording(this, EventArgs.Empty);
+            capture?.Invoke();
+        };
+        InitializeToolbar(current);
         foreach (var box in new[] { Shortcut, PinKey })
         {
             foreach (var digit in Enumerable.Range(0, 10))
@@ -49,6 +57,7 @@ public partial class PreferencesWindow : Window
         Navigation.SelectionChanged += (_, _) =>
         {
             StopRecording(this, EventArgs.Empty);
+            ToolbarSettings.Visibility = ToolbarPage.IsSelected ? Visibility.Visible : Visibility.Collapsed;
             PageScroll.ScrollToTop();
         };
         ThemeChoice.ItemsSource = Ui.Chinese ? new[] { "浅色", "深色", "跟随系统" } : new[] { "Light", "Dark", "System" };
@@ -58,7 +67,8 @@ public partial class PreferencesWindow : Window
         DefaultPattern.ItemsSource = new[] { Ui.Solid, Ui.Dashed, Ui.Dotted };
         ToolCaption.Content = Ui.Chinese ? "打开编辑器时的工具" : "Initial editor tool";
         StartTool.ItemsSource = InitialTools.Select(Ui.Choice).ToArray();
-        ShowOptions.Content = Ui.Chinese ? "默认展开标注选项" : "Open tool options by default";
+        ShowInlineStyle.Content = Ui.Chinese ? "截图和贴图标注时展开画笔样式" : "Show drawing options on captures and pins";
+        ShowOptions.Content = Ui.Chinese ? "独立编辑器默认展开标注选项" : "Show options in the standalone editor";
         PathAsText.Content = Ui.Chinese ? "剪贴板文件直接贴为路径文字" : "Pin clipboard files as path text";
         EditDone.Content = Ui.Chinese ? "完成截图后展开标注栏，暂不复制" : "Show annotation tools on Done without copying";
         SetPins(current);
@@ -129,6 +139,7 @@ public partial class PreferencesWindow : Window
     private void SetStyles(CapturePreferences settings)
     {
         StartTool.SelectedIndex = Array.IndexOf(InitialTools, settings.StartTool);
+        ShowInlineStyle.IsChecked = !settings.CollapseInlineStyle;
         ShowOptions.IsChecked = settings.ShowToolOptions;
         palette = settings.PaletteOrder.ToCharArray();
         ShowColors(Array.IndexOf(palette, (char)('0' + settings.DefaultStyle.Color)));
@@ -480,6 +491,7 @@ public partial class PreferencesWindow : Window
                 PinBinding: (PinKey.SelectedItem as CaptureShortcut)?.Serialize(), SaveDirectory: directory)
                 {
                     Theme = ThemeChoice.SelectedIndex switch { 1 => "dark", 2 => "system", _ => "light" },
+                    ToolbarOverrides = ReadToolbar(),
                     ToolbarAlignment = AlignmentChoice.SelectedIndex == 1 ? "left" : "right",
                     PinBorderWidth = border,
                     PinBorderColor = FrameColor.Text,
@@ -494,6 +506,7 @@ public partial class PreferencesWindow : Window
                     FilePathAsText = PathAsText.IsChecked == true,
                     EditOnDone = EditDone.IsChecked == true,
                     StartTool = InitialTools[StartTool.SelectedIndex],
+                    CollapseInlineStyle = ShowInlineStyle.IsChecked != true,
                     ShowToolOptions = ShowOptions.IsChecked == true,
                     PaletteOrder = new string(palette),
                     DefaultStyle = style,

@@ -19,6 +19,11 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
     public bool FilePathAsText { get; init; }
     public string StartTool { get; init; } = "Arrow";
     public bool ShowToolOptions { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CollapseInlineStyle { get; init; }
+    // Only deviations from the default menu levels are persisted. Null keeps v1 files compact.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ToolbarOverrides { get; init; }
     public bool DoubleClickCopy { get; init; } = true;
 
     public int RecoverableClosedPins { get; init; } = 1;
@@ -98,6 +103,13 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
             DefaultStyle is not { Valid: true } || ToolStyles != null && (!RememberStyles ||
             ToolStyles.Any(pair => !AnnotationPreset.KnownTool(pair.Key) || pair.Value is not { Valid: true })))
             throw new InvalidDataException("Invalid appearance settings.");
+        if (ToolbarOverrides != null)
+        {
+            string[] ids = ToolbarOverrides.Split(',');
+            if (ToolbarOverrides.Length > 512 || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length ||
+                ids.Any(id => !ToolbarLayout.Known(id)))
+                throw new InvalidDataException("Invalid toolbar layout.");
+        }
         if (SaveDirectory != null)
             DirectoryPattern.Expand(SaveDirectory, _ => "x");
         if (PinShortcut != null && PinShortcut == Shortcut)

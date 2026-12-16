@@ -116,6 +116,9 @@ public sealed class InlineInteractionTests
         Assert.Equal(Visibility.Collapsed, editor!.HeaderScroll.Visibility);
         Toggle();
         Assert.Equal(Visibility.Visible, editor.HeaderScroll.Visibility);
+        Assert.Equal(Visibility.Visible, editor.Options.Visibility);
+        editor.OptionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(Visibility.Collapsed, editor.Options.Visibility);
         editor.OptionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(Visibility.Visible, editor.Options.Visibility);
         var palette = Assert.IsType<StackPanel>(editor.DrawingOptions.Children[0]);

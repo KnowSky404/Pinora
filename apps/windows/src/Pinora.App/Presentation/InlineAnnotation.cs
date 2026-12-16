@@ -18,7 +18,7 @@ internal sealed partial class SelectionSession
     internal Dictionary<string, AnnotationPreset>? EditedStyles { get; private set; }
     private EditorWindow? inlineEditor;
 
-    private async void BeginAnnotation(Selection choice, Func<Selection, BitmapSource, EditorWindow> create)
+    private async void BeginAnnotation(Selection choice, Func<Selection, BitmapSource, EditorWindow> create, MarkTool? initialTool)
     {
         loading = true;
         revision++;
@@ -29,6 +29,7 @@ internal sealed partial class SelectionSession
             var source = WholeDisplay(choice.Bounds) ?? await Task.Run(() => FrameBitmap.Crop(snapshot, choice.Bounds));
             if (disposed || completion.Task.IsCompleted) return;
             var editor = inlineEditor = create(choice, source);
+            if (initialTool is { } selected) editor.ChooseTool(selected);
             editor.Closed += (_, _) =>
             {
                 inlineEditor = null;
@@ -112,6 +113,7 @@ internal sealed partial class OverlayWindow
             ((Grid)Content).Children.Insert(1, annotations);
         }
         if (!host) return;
+        groups.Close();
         buttons.Visibility = Visibility.Collapsed;
         ToolbarItems.Children.Add(editor.InlineTools());
         // A full-screen selection leaves no free space outside the image.
@@ -236,10 +238,48 @@ public partial class EditorWindow
     private void UpdateInlineOptions()
     {
         OptionsButton.IsEnabled = HasStyle(Tool);
-        if (!OptionsButton.IsEnabled) Options.Visibility = Visibility.Collapsed;
+        Options.Visibility = OptionsButton.IsEnabled && expandInlineStyle && ExportOptions.Visibility != Visibility.Visible
+            ? Visibility.Visible : Visibility.Collapsed;
         swatches.Visibility = Stroke.Visibility = WidthLabel.Visibility = widthValue.Visibility =
             Stroke.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
         Angle.Visibility = Angle.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private readonly ToolbarGroups commandGroups = new();
+    internal void ChooseTool(MarkTool tool) => ((RadioButton)Tools.Children[(int)tool]).IsChecked = true;
+
+    private void ArrangeInlineCommands(bool pin)
+    {
+        commandGroups.Arrange(Commands, toolbarOverrides, ("Back", CancelCommand), ("Undo", Undo), ("Redo", Redo),
+            ("Style", OptionsButton), ("Export", ExportButton), ("Ocr", ReadCommand), ("Scan", ScanCommand),
+            ("Upload", UploadCommand), ("QuickSave", QuickSaveCommand), ("Save", SaveCommand),
+            (pin ? "Copy" : "Pin", pin ? CopyCommand : PinCommand), ("Done", pin ? PinCommand : CopyCommand));
+        DockPanel.SetDock(commandGroups.Panel, Dock.Top);
+        Workspace.Children.Insert(1, commandGroups.Panel);
+        int slot = Commands.Children.IndexOf(toolsToggle) + 1;
+        foreach (var tool in Enum.GetValues<MarkTool>())
+        {
+            if (!ToolbarLayout.Primary(tool.ToString(), toolbarOverrides)) continue;
+            var radio = (RadioButton)Tools.Children[(int)tool];
+            radio.Visibility = Visibility.Collapsed;
+            var shortcut = ToolbarGroups.DrawingButton(tool);
+            shortcut.ToolTip = radio.ToolTip;
+            shortcut.Click += (_, _) =>
+            {
+                commandGroups.Close();
+                ChooseTool(tool);
+                if (HeaderScroll.Visibility != Visibility.Visible) ToggleInlineTools();
+            };
+            void Highlight()
+            {
+                if (radio.IsChecked == true) shortcut.SetResourceReference(BackgroundProperty, "Selected");
+                else shortcut.ClearValue(BackgroundProperty);
+            }
+            radio.Checked += (_, _) => Highlight();
+            radio.Unchecked += (_, _) => Highlight();
+            Highlight();
+            Commands.Children.Insert(slot++, shortcut);
+        }
     }
 
     private bool applyToPin;
@@ -330,6 +370,7 @@ public partial class EditorWindow
             CommandIcon.Apply(CopyCommand, "\uE73E", Ui.Chinese ? "完成并复制 (Enter)" : "Done and copy (Enter)");
             CommandIcon.MakePrimary(CopyCommand);
         }
+        ArrangeInlineCommands(pin);
         IsEnabledChanged += (_, _) =>
         {
             Workspace.IsEnabled = IsEnabled;
@@ -357,6 +398,7 @@ public partial class EditorWindow
 
     private void ToggleInlineTools()
     {
+        commandGroups.Close();
         HeaderScroll.Visibility = HeaderScroll.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
         UpdateToolsToggle();
         FocusDrawing();
@@ -365,6 +407,12 @@ public partial class EditorWindow
     internal void InlineKey(KeyEventArgs e)
     {
         if (!IsEnabled) { e.Handled = true; return; }
+        if (e.Key == Key.Escape && commandGroups.Expanded)
+        {
+            commandGroups.Close();
+            e.Handled = true;
+            return;
+        }
         if (ShortcutKeys.EventKey(e) == Key.E && Keyboard.Modifiers == ModifierKeys.None && Keyboard.FocusedElement is not TextBox &&
             pendingEffect == null && !surface.IsMouseCaptured)
         {

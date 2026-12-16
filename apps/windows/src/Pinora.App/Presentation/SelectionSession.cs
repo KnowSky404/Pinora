@@ -99,6 +99,7 @@ internal sealed partial class SelectionSession : IDisposable
             window.PointerLost += CancelDrag;
             window.Cancelled += Cancel;
             window.Confirmed += Confirm;
+            window.DrawRequested += tool => Confirm(CaptureAction.Edit, tool);
             window.Closed += (_, _) => Cancel();
             window.ContentRendered += (_, _) =>
             {
@@ -110,6 +111,8 @@ internal sealed partial class SelectionSession : IDisposable
 
     public Task<Selection?> Interact(long requestedAt)
     {
+        PixelPoint cursor = cursorPosition();
+        if (!preferences.StartWithLoupe) Hover(cursor);
         int rendered = 0;
         foreach (OverlayWindow window in windows)
         {
@@ -122,12 +125,9 @@ internal sealed partial class SelectionSession : IDisposable
         }
 
         memory.CheckLayout(windows.Select(w => (w.Display, VisualTreeHelper.GetDpi(w).DpiScaleX)).ToArray());
-        PixelPoint cursor = cursorPosition();
         (windows.FirstOrDefault(window => window.Display.Contains(cursor)) ?? windows[0]).Activate();
         if (preferences.StartWithLoupe)
             Tool(Key.M);
-        else
-            Hover(cursor);
         return completion.Task;
     }
 
@@ -509,7 +509,9 @@ internal sealed partial class SelectionSession : IDisposable
         windows.FirstOrDefault(window => window.Display.Contains(endpoint) && selection.Contains(endpoint))
             ?? windows.First(window => !window.Display.Intersect(selection).IsEmpty);
 
-    private void Confirm(CaptureAction action)
+    private void Confirm(CaptureAction action) => Confirm(action, null);
+
+    private void Confirm(CaptureAction action, MarkTool? initialTool)
     {
         if (loading)
             return;
@@ -521,7 +523,7 @@ internal sealed partial class SelectionSession : IDisposable
         if (!confirmedRegion || completion.Task.IsCompleted) return;
         var choice = new Selection(selection, endpoint, action) { FromDesktop = true };
         if (action == CaptureAction.Edit && CreateEditor != null)
-            BeginAnnotation(choice, CreateEditor);
+            BeginAnnotation(choice, CreateEditor, initialTool);
         else
             completion.TrySetResult(choice);
     }

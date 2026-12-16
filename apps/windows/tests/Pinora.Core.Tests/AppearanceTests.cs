@@ -10,6 +10,21 @@ public sealed class AppearanceTests : IDisposable
     public void Dispose() => folder.Delete(true);
 
     [Fact]
+    public void MenuOverridesSurviveStyleSavesAndRejectInvalidChanges()
+    {
+        var prefs = new CapturePreferences { ToolbarOverrides = "Scan,Pin,Pencil", CollapseInlineStyle = true,
+            RememberStyles = true };
+        prefs.Save(FileName);
+        prefs.SaveStyles(FileName, new() { ["Arrow"] = new(3) });
+        var saved = CapturePreferences.Read(FileName);
+        Assert.Equal(prefs.ToolbarOverrides, saved.ToolbarOverrides);
+        Assert.True(saved.CollapseInlineStyle);
+        foreach (var bad in new[] { "Ocr,Ocr", "Unknown", "Arrow,", "" })
+            Assert.Throws<InvalidDataException>(() => (prefs with { ToolbarOverrides = bad }).Save(FileName));
+        Assert.Equal(prefs.ToolbarOverrides, CapturePreferences.Read(FileName).ToolbarOverrides);
+    }
+
+    [Fact]
     public void OldSettingsKeepOriginalAppearanceAndDoNotAutoWrite()
     {
         const string legacy = """{"version":1,"shortcutDigit":9,"format":"png","jpegQuality":90}""";

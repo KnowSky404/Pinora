@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -18,6 +19,9 @@ internal sealed partial class OverlayWindow : Window
     private readonly SelectionSurface surface;
     private readonly Canvas actions = new() { Visibility = Visibility.Collapsed };
     private readonly Border toolbar;
+    private readonly ToolbarGroups groups = new();
+    private readonly string? toolbarOverrides;
+    internal event Action<MarkTool>? DrawRequested;
     private readonly Button copyButton;
     private readonly CaptureAction done;
     private readonly Button size = new();
@@ -54,6 +58,7 @@ internal sealed partial class OverlayWindow : Window
     {
         preferences ??= new();
         loupe = new(() => new PixelLoupe(preferences.Loupe));
+        toolbarOverrides = preferences.ToolbarOverrides;
         AlignLeft = preferences.ToolbarAlignment == "left";
         Display = display;
         KeyboardNavigation.SetTabNavigation(buttons, KeyboardNavigationMode.Cycle);
@@ -128,6 +133,13 @@ internal sealed partial class OverlayWindow : Window
         buttons.Children.Add(preferences.EditOnDone
             ? ActionButton(Ui.Copy + " (C)", CaptureAction.Copy)
             : ActionButton(Ui.AnnotateE, CaptureAction.Edit));
+        foreach (var tool in Enum.GetValues<MarkTool>())
+        {
+            if (!ToolbarLayout.Primary(tool.ToString(), toolbarOverrides)) continue;
+            var shortcut = ToolbarGroups.DrawingButton(tool);
+            shortcut.Click += (_, _) => DrawRequested?.Invoke(tool);
+            buttons.Children.Add(shortcut);
+        }
         buttons.Children.Add(ActionButton(Ui.SaveImageS, CaptureAction.Save));
         buttons.Children.Add(ActionButton(Ui.QuickSaveQ, CaptureAction.QuickSave));
         buttons.Children.Add(CommandIcon.StartGroup(ActionButton(Ui.ReadTextLocallyO, CaptureAction.Ocr)));
@@ -140,12 +152,15 @@ internal sealed partial class OverlayWindow : Window
         buttons.Children.Add(CommandIcon.StartGroup(size));
         fields.Dismissed += ToggleSize;
         fields.Submitted += box => Resized?.Invoke(box) == true;
-        var sample = new Button();
+        size.Tag = "Size";
+        var sample = new Button { Tag = "Loupe" };
         sample.Click += (_, _) => ToolRequested?.Invoke(Key.M);
         CommandIcon.Apply(sample, "\uE721", Ui.MagnifyMCopyColorFChange);
         if (!preferences.Loupe.Disabled) buttons.Children.Add(sample);
         buttons.Children.Add(copyButton);
-        toolbar = ToolbarFrame(new StackPanel { Children = { buttons, fields } });
+        groups.Arrange(buttons, toolbarOverrides, buttons.Children.OfType<Button>()
+            .Where(button => button.Tag is string).Select(button => ((string)button.Tag, button)).ToArray());
+        toolbar = ToolbarFrame(new StackPanel { Children = { buttons, fields, groups.Panel } });
         toolbar.SizeChanged += (_, e) => PositionToolbar(e.NewSize);
         actions.Children.Add(toolbar);
         Content = new Grid { Children = { surface, note, actions, probes } };
@@ -156,7 +171,9 @@ internal sealed partial class OverlayWindow : Window
         var history = new Button();
         CommandIcon.Apply(history, "\uE81C", Ui.Chinese ? "回放历史截图 (Page Up)" : "Replay recent images (Page Up)");
         history.Click += (_, _) => ToolRequested?.Invoke(Key.PageUp);
-        buttons.Children.Insert(buttons.Children.Count - 1, history);
+        int end = buttons.Children.IndexOf(copyButton);
+        buttons.Children.Insert(end < 0 ? buttons.Children.Count : end, history);
+        groups.Arrange(buttons, toolbarOverrides, ("History", history));
     }
 
     public PixelRect Display { get; }
@@ -169,16 +186,25 @@ internal sealed partial class OverlayWindow : Window
 
     public void ShowOnDisplay()
     {
-        Opacity = 0;
-        // Set the final bounds in physical coordinates before the first visible paint.
-        Show();
-        NativeDesktop.PlaceWindow(new WindowInteropHelper(this).Handle, Display);
-        // A cross-monitor WM_DPICHANGED can replace the requested bounds with a scaled suggestion.
-        // Lay out the client using the destination scale before the first visible frame.
+        var handle = new WindowInteropHelper(this).EnsureHandle();
+        bool cloaked = NativeDesktop.PrepareOverlay(handle);
+        NativeDesktop.PlaceWindow(handle, Display);
         var dpi = VisualTreeHelper.GetDpi(this);
         Width = Display.Width / dpi.DpiScaleX;
         Height = Display.Height / dpi.DpiScaleY;
-        NativeDesktop.PlaceWindow(new WindowInteropHelper(this).Handle, Display);
+        // Moving between displays can cause Windows to suggest a new scaled rectangle.
+        if (PinDesktop.Bounds(handle) != Display) NativeDesktop.PlaceWindow(handle, Display);
+        if (cloaked)
+        {
+            void Reveal(object? sender, EventArgs e)
+            {
+                ContentRendered -= Reveal;
+                if (IsVisible && !NativeDesktop.CloakOverlay(handle, false))
+                    Cancelled?.Invoke();
+            }
+            ContentRendered += Reveal;
+        }
+        Show();
         UpdateLayout();
         // The initial move to this display may itself change the window DPI.
         // A newly mounted loupe image can raise a routed DPI event of its own.
@@ -187,7 +213,6 @@ internal sealed partial class OverlayWindow : Window
             if (ReferenceEquals(e.OriginalSource, this))
                 Cancelled?.Invoke();
         };
-        Opacity = 1;
     }
 
     public void PreviewWindow(PixelRect box) => surface.Update(box, true);
@@ -202,6 +227,7 @@ internal sealed partial class OverlayWindow : Window
 
     public void HideActions()
     {
+        groups.Close();
         buttons.Visibility = Visibility.Visible;
         actions.Visibility = fields.Visibility = Visibility.Collapsed;
     }
@@ -228,6 +254,7 @@ internal sealed partial class OverlayWindow : Window
 
     internal void ToggleSize()
     {
+        groups.Close();
         fields.Visibility = EditingSize ? Visibility.Collapsed : Visibility.Visible;
         buttons.Visibility = EditingSize ? Visibility.Collapsed : Visibility.Visible;
         if (EditingSize)
@@ -278,7 +305,10 @@ internal sealed partial class OverlayWindow : Window
         actions.Visibility = Visibility.Visible;
         Activate();
         if (!EditingSize)
-            copyButton.Focus();
+        {
+            if (buttons.Children.Contains(copyButton)) copyButton.Focus();
+            else Focus();
+        }
     }
 
     private void PositionToolbar(Size measured)
@@ -297,7 +327,7 @@ internal sealed partial class OverlayWindow : Window
 
     private Button ActionButton(string accessibleName, CaptureAction action, bool primary = false)
     {
-        Button button = new();
+        Button button = new() { Tag = primary ? "Done" : action.ToString() };
         var glyph = action switch
         {
             CaptureAction.Copy => "\uE8C8",
@@ -337,6 +367,12 @@ internal sealed partial class OverlayWindow : Window
             return;
         }
         var modifiers = Keyboard.Modifiers;
+        if (key == Key.Escape && groups.Expanded)
+        {
+            groups.Close();
+            e.Handled = true;
+            return;
+        }
         if (EditingSize && e.Key == Key.ImeProcessed) return;
         if (!AcceptShortcut(key, modifiers)) return;
         if (EditingSize)
@@ -412,7 +448,7 @@ internal sealed partial class OverlayWindow : Window
             Key.T when modifiers == ModifierKeys.Control => CaptureAction.Pin,
             _ => null
         };
-        if (action.HasValue && (key != Key.Enter || Keyboard.FocusedElement == copyButton))
+        if (action.HasValue && (key != Key.Enter || Keyboard.FocusedElement == copyButton || Keyboard.FocusedElement is not Button))
         {
             e.Handled = true;
             if (!e.IsRepeat)
