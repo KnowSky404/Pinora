@@ -69,6 +69,8 @@ public sealed class ToolbarLayoutTests
             var second = (Border)rows.Children[2];
             CaptureAction? result = null;
             overlay.Confirmed += action => result = action;
+            Assert.Contains(first, b => Equals(b.Tag, "Copy"));
+            Assert.Contains(first, b => Equals(b.Tag, "Edit"));
             if (changes == null)
             {
                 Assert.DoesNotContain(first, b => Equals(b.Tag,"Ocr") || Equals(b.Tag,"Scan"));

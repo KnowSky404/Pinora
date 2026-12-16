@@ -130,9 +130,8 @@ internal sealed partial class OverlayWindow : Window
             ? (Ui.Chinese ? "展开标注栏 (Enter)" : "Show annotation tools (Enter)")
             : (Ui.Chinese ? "完成并复制 (Enter)" : "Done and copy (Enter)"), done, true);
 
-        buttons.Children.Add(preferences.EditOnDone
-            ? ActionButton(Ui.Copy + " (C)", CaptureAction.Copy)
-            : ActionButton(Ui.AnnotateE, CaptureAction.Edit));
+        buttons.Children.Add(ActionButton(Ui.AnnotateE, CaptureAction.Edit));
+        buttons.Children.Add(ActionButton(Ui.Copy + " (C)", CaptureAction.Copy));
         foreach (var tool in Enum.GetValues<MarkTool>())
         {
             if (!ToolbarLayout.Primary(tool.ToString(), toolbarOverrides)) continue;
@@ -199,7 +198,7 @@ internal sealed partial class OverlayWindow : Window
             void Reveal(object? sender, EventArgs e)
             {
                 ContentRendered -= Reveal;
-                if (IsVisible && !NativeDesktop.CloakOverlay(handle, false))
+                if (new WindowInteropHelper(this).Handle == handle && !NativeDesktop.CloakOverlay(handle, false))
                     Cancelled?.Invoke();
             }
             ContentRendered += Reveal;

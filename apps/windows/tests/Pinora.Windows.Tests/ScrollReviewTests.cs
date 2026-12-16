@@ -81,6 +81,9 @@ public class ScrollReviewTests
         var frame = new CapturedFrame(bounds, new byte[CapturedFrame.ByteCount(bounds)]);
         using var session = new SelectionSession([frame], [FrameBitmap.Create(frame)]);
         _ = session.Interact(Stopwatch.GetTimestamp());
+        // The overlay is deliberately not hit-testable until its first rendered frame.
+        System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { },
+            System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         NativeDesktop.WaitForComposition();
         Assert.Throws<InvalidOperationException>(() => ScrollTarget.Find(new(bounds.X + 40, bounds.Y + 40, 80, 40)));
         Assert.Throws<OperationCanceledException>(() => DesktopCapture.Sample(default, bounds, new(true)));
