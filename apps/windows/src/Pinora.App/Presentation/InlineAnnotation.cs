@@ -89,6 +89,8 @@ internal sealed partial class OverlayWindow
     internal void BeginAnnotation(EditorWindow editor, PixelRect area, bool host)
     {
         inlineEditor = editor;
+        CloseCaptureMenus();
+        surface.ReserveToolbar(default);
         Note("");
         surface.IsHitTestVisible = false;
         if (!Display.Intersect(area).IsEmpty)
@@ -128,6 +130,7 @@ internal sealed partial class OverlayWindow
         };
         grip.MouseLeftButtonUp += (_, _) => grip.ReleaseMouseCapture();
         toolbar.MaxWidth = Math.Min(ActualWidth, 810);
+        toolbar.MaxHeight = ActualHeight;
         toolbar.Measure(RenderSize);
         PositionToolbar(toolbar.DesiredSize);
     }
