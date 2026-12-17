@@ -53,7 +53,7 @@ internal sealed class TrayIcon : IDisposable
         Action? hidePins = null, Action? showPins = null, Action? gather = null, Action? board = null,
         Action<bool>? import = null, Action? recent = null, Action? translate = null, Action? recover = null,
         Func<bool>? retain = null, Action? toggleRetain = null, Action? reopen = null, Action? graphics = null,
-        Func<(int Number, string Label, Guid Id)[]>? entries = null, Action<Guid>? recoverPin = null, Action? groups = null)
+        Func<(int Number, string Label, Guid Id)[]>? entries = null, Action<Guid>? recoverPin = null, Action? groups = null, Action? about = null)
     {
         openSettings = settings;
         Menu.Font = menuFont;
@@ -146,6 +146,7 @@ internal sealed class TrayIcon : IDisposable
             }
             Menu.Items.Add(new Forms.ToolStripSeparator());
             if (settings != null) Add(Ui.SettingsDialog, () => Later(settings));
+            if (about != null) Add(Ui.About, () => Later(about));
             Add(Ui.ExitPinora, exit);
             notification.Icon = icon;
             notification.ContextMenuStrip = Menu;
