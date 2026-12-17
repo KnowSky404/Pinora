@@ -38,7 +38,10 @@ def windows_version(version):
     match = WINDOWS.fullmatch(version)
     if match is None:
         raise ValueError("Windows packaging supports stable, pre.N and historical native.N versions without build metadata")
-    iteration = match[2]
+    core, iteration = match.groups()
+    # The .NET assembly version reserves 65535; the installer accepts the same core fields.
+    if any(numeric_key(part) > numeric_key("65534") for part in core.split(".")):
+        raise ValueError("Windows assembly version components must be at most 65534")
     if iteration is not None and numeric_key(iteration) > numeric_key("2147483647"):
         raise ValueError("Windows updater requires a prerelease number that fits Int32")
     return version
