@@ -18,14 +18,17 @@ public sealed class ReleaseCheckTests
     }
 
     [Theory]
-    [InlineData("0.8.0-native.9", "0.8.0-pre.12")]
-    [InlineData("0.8.0-pre.12+build", null)]
+    [InlineData("0.8.0-native.9", "0.8.0-pre.13")]
+    [InlineData("0.8.0-pre.12+build", "0.8.0-pre.13")]
+    [InlineData("0.8.0-pre.13+build", null)]
     [InlineData("0.8.0", null)]
     public async Task OrdersOfficialWindowsReleasesByVersionAndChannel(string running, string? expected)
     {
         using HttpClient client = new(new Transport("""
             [
                 {"tag_name":"windows-v0.8.0-pre.12","draft":false,"prerelease":true},
+                {"tag_name":"windows-v0.8.0-pre.14","draft":true,"prerelease":true},
+                {"tag_name":"windows-v0.8.0-pre.13","draft":false,"prerelease":true},
                 {"tag_name":"windows-v0.8.0-pre.9","draft":false,"prerelease":true},
                 {"tag_name":"windows-v0.8.0-native.10","draft":false,"prerelease":true},
                 {"tag_name":"windows-v0.9.0","draft":true,"prerelease":false},
