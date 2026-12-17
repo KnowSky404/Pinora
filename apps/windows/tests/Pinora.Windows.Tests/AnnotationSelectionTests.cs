@@ -164,11 +164,13 @@ public sealed class AnnotationSelectionTests
             Assert.Equal("第一版", editor.EditText.Text);
             editor.EditText.Text = "修改后的标注";
             editor.EditWidth.Value = 5;
-            editor.EditColor.SelectedIndex = 2;
+            editor.EditColor.Text = "#XYZXYZ";
+            Assert.False(editor.ApplyEdit.IsEnabled);
+            editor.EditColor.Text = "#2468AC";
             Click(editor.ApplyEdit);
             var edited = layer.Hit(new(35, 58))!;
             Assert.Equal("修改后的标注", edited.Appearance!.Text);
-            Assert.Same(Brushes.DodgerBlue, edited.Appearance.Color);
+            Assert.Equal(Color.FromRgb(0x24, 0x68, 0xAC), Assert.IsType<SolidColorBrush>(edited.Appearance.Color).Color);
             Assert.Equal(5, edited.Appearance.Width);
             Click(editor.Undo);
             Assert.Same(mark, layer.Hit(point));

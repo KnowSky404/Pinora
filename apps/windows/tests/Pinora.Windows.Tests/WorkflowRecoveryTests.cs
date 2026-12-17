@@ -57,25 +57,22 @@ public sealed class WorkflowRecoveryTests
     });
 
     [Fact]
-    public Task RecoveryRetainsCropAndDoesNotRestyleHistory() => StaThread.Run(() =>
+    public Task RecoveryRetainsUnstyledCropWithLegacyPreset() => StaThread.Run(() =>
     {
         var source = new Whiteboard(12, 16, false).Create();
         var controller = new CaptureController(new PinWindows(), (_, _) => { });
         var preset = new ExportPreset(Border: 5);
         controller.Preferences = new() { Export = preset };
         var selection = new Selection(new(0,0,12,16), default, CaptureAction.QuickSave);
-        foreach (var style in new ExportPreset?[] { preset, null })
+        var window = controller.RecoveryEditor(selection, source);
+        try
         {
-            var window = controller.RecoveryEditor(selection, source, style);
-            try
-            {
-                Assert.Equal(style == null ? "0" : "5", window.Edge.Text);
-                Assert.Same(source, window.Layer.FlattenAsync(default).GetAwaiter().GetResult());
-                Assert.False(string.IsNullOrEmpty(window.Status.Text));
-                Assert.Empty(controller.Recent.Entries);
-            }
-            finally { window.Close(); }
+            Assert.Equal("0", window.Edge.Text);
+            Assert.Same(source, window.Layer.FlattenAsync(default).GetAwaiter().GetResult());
+            Assert.False(string.IsNullOrEmpty(window.Status.Text));
+            Assert.Empty(controller.Recent.Entries);
         }
+        finally { window.Close(); }
     });
 
     [Fact]

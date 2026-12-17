@@ -130,8 +130,8 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             var result = await Select(Stopwatch.GetTimestamp(), cancellation.Token, graphics);
             if (result != null && !cancellation.IsCancellationRequested)
             {
-                var (selection, bitmap, fromHistory) = result.Value;
-                await Deliver(selection, bitmap, cancellation.Token, fromHistory ? null : Preferences.Export);
+                var (selection, bitmap) = result.Value;
+                await Deliver(selection, bitmap, cancellation.Token);
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -194,7 +194,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         Cancel();
     }
 
-    private async Task<(Selection Selection, BitmapSource Bitmap, bool FromHistory)?> Select(long requestedAt, CancellationToken cancellation, bool graphics)
+    private async Task<(Selection Selection, BitmapSource Bitmap)?> Select(long requestedAt, CancellationToken cancellation, bool graphics)
     {
         Window[] hidden = pins.HideForCapture();
         try
@@ -228,7 +228,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                     active.WholeDisplay(choice.Bounds) is { } frozen)
                 {
                     history.Remember(choice.Bounds);
-                    return (choice, frozen, false);
+                    return (choice, frozen);
                 }
                 frames = historical == null ? active.Frames : [];
                 break;
@@ -241,7 +241,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             if (historical != null)
             {
                 var image = await Task.Run(() => HistoryReplay.Crop(historical, selection.Bounds), cancellation);
-                return (selection, image, true);
+                return (selection, image);
             }
             if (selection.Action == CaptureAction.Scroll)
             {
@@ -256,12 +256,12 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 if (stitched == null)
                     return null;
                 history.Remember(selection.Bounds);
-                return (selection with { Action = CaptureAction.Edit }, stitched, false);
+                return (selection with { Action = CaptureAction.Edit }, stitched);
             }
             BitmapSource cropped = await Task.Run(() => FrameBitmap.Crop(frames, selection.Bounds),
                 cancellation);
             history.Remember(selection.Bounds);
-            return (selection, cropped, false);
+            return (selection, cropped);
         }
         finally
         {
@@ -314,26 +314,13 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         }
     }
 
-    // Only fresh captures pass through here. Editor output and history are already rendered.
-    internal static Task<BitmapSource> StyleCapture(CaptureAction action, BitmapSource bitmap,
-        ExportPreset preset, CancellationToken token)
-    {
-        if (action is not (CaptureAction.Copy or CaptureAction.QuickSave or CaptureAction.Save or CaptureAction.Pin)
-            || preset.ToStyle() is not { } style)
-            return Task.FromResult(bitmap);
-        return Task.Run(() => EditorWindow.Decorate(bitmap, style, token), token);
-    }
-
     // Direct output has no editor to return to on failure. Keep the original crop for retry.
-    internal async Task Deliver(Selection selection, BitmapSource bitmap, CancellationToken token,
-        ExportPreset? preset = null)
+    internal async Task Deliver(Selection selection, BitmapSource bitmap, CancellationToken token)
     {
         try
         {
             token.ThrowIfCancellationRequested();
-            var image = preset == null ? bitmap : await StyleCapture(selection.Action, bitmap, preset, token);
-            token.ThrowIfCancellationRequested();
-            await Output(selection, image, token, fromHistory: preset == null);
+            await Output(selection, bitmap, token);
         }
         catch (Exception error) when (selection.Action is (CaptureAction.Copy or CaptureAction.Save or CaptureAction.QuickSave)
             && error is (ExternalException or IOException or InvalidDataException or InvalidOperationException
@@ -342,15 +329,15 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             token.ThrowIfCancellationRequested();
             if (stopping) return;
             CaptureMetrics.Log.OperationFailed(error.HResult);
-            ShowDialog(RecoveryEditor(selection, bitmap, preset));
+            ShowDialog(RecoveryEditor(selection, bitmap));
         }
     }
 
-    internal EditorWindow RecoveryEditor(Selection selection, BitmapSource bitmap, ExportPreset? preset)
+    internal EditorWindow RecoveryEditor(Selection selection, BitmapSource bitmap)
     {
         var editor = new EditorWindow(bitmap, (action, rendered, lifetime) =>
             Output(selection with { Action = action }, rendered, lifetime),
-            Preferences with { Export = preset ?? new() });
+            Preferences);
         editor.Status.Text = selection.Action == CaptureAction.Copy
             ? (Ui.Chinese ? "复制失败。截图已保留，请检查输出样式和剪贴板后重试。" :
                 "Copy failed. Check export options and clipboard availability, then retry.")
@@ -359,7 +346,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         return editor;
     }
 
-    internal async Task<bool> Output(Selection selection, BitmapSource bitmap, CancellationToken token, bool fromHistory = false)
+    internal async Task<bool> Output(Selection selection, BitmapSource bitmap, CancellationToken token)
     {
         long started;
         switch (selection.Action)
@@ -367,7 +354,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             case CaptureAction.Edit:
                 var editor = new EditorWindow(bitmap, (action, rendered, lifetime) =>
                     Output(selection with { Action = action }, rendered, lifetime),
-                    fromHistory ? Preferences with { Export = new() } : Preferences);
+                    Preferences);
                 ShowDialog(editor);
                 if (!stopping && Preferences.RememberStyles && StylesChanged != null)
                     await StylesChanged(editor.StyleSnapshot());

@@ -75,7 +75,7 @@ public partial class EditorWindow : Window
     private CancellationTokenSource? pendingEffect;
     private readonly List<Point> points = [];
     private readonly string paletteOrder;
-    private static readonly Brush[] Palette =
+    private static readonly SolidColorBrush[] Palette =
         [Brushes.Crimson, Brushes.Gold, Brushes.DodgerBlue, Brushes.LimeGreen, Brushes.White, Brushes.Black];
 
     internal AnnotationLayer Layer { get; }
@@ -90,14 +90,6 @@ public partial class EditorWindow : Window
         this.output = output;
         InitializeComponent();
         DialogLayout.Track(this, HeaderScroll);
-        var export = preferences?.Export ?? new();
-        Radius.Text = export.Radius.ToString();
-        Edge.Text = export.Border.ToString();
-        EdgeColor.Text = export.EdgeColor;
-        Shadow.Text = export.Shadow.ToString();
-        ShadowColor.Text = export.ShadowColor;
-        Strength.Text = export.Opacity.ToString();
-        Matte.Text = export.Background ?? "";
         CommandIcon.Apply(Undo, "\uE7A7", $"{Ui.Undo} (Ctrl+Z)");
         CommandIcon.Apply(Redo, "\uE7A6", $"{Ui.Redo} (Ctrl+Y / Ctrl+Shift+Z)");
         CommandIcon.Apply(OptionsButton, "\uE713", Ui.Chinese ? "画笔样式与缩放" : "Tool options and zoom");
@@ -120,7 +112,13 @@ public partial class EditorWindow : Window
         paletteOrder = preferences?.PaletteOrder ?? "012345";
         string[] names = [Ui.Red, Ui.Yellow, Ui.Blue, Ui.Green, Ui.White, Ui.Black];
         ColorsList.ItemsSource = paletteOrder.Select(i => names[i - '0']).ToArray();
+        var pickerColors = paletteOrder.Select(i => (names[i - '0'], Palette[i - '0'].Color));
+        CustomColor.SetPalette(pickerColors);
+        EditColor.SetPalette(pickerColors);
         ColorsList.SelectedIndex = 0;
+        CustomColor.TextChanged += (_, _) => RefreshCustomColor();
+        UseCustomColor.Checked += (_, _) => RefreshCustomColor();
+        UseCustomColor.Unchecked += (_, _) => RefreshCustomColor();
         Pattern.ItemsSource = Enum.GetValues<LinePattern>();
         Pattern.SelectedIndex = 0;
         Angle.ItemsSource = new[] { "0°", "15°", "30°", "45°", "90°", "180°", "270°", "315°", "330°", "345°" };
@@ -187,6 +185,7 @@ public partial class EditorWindow : Window
         Pattern.Visibility = Tool is MarkTool.Line or MarkTool.Arrow or MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Polyline or MarkTool.Pencil
             ? Visibility.Visible : Visibility.Collapsed;
         Stroke.IsEnabled = ColorsList.IsEnabled = !effect;
+        UseCustomColor.IsEnabled = !effect && tool is not (MarkTool.Redact or MarkTool.Eraser);
         DrawingOptions.Visibility = tool == MarkTool.Select ? Visibility.Collapsed : Visibility.Visible;
         LabelText.Visibility = Tool is MarkTool.Text or MarkTool.Number ? Visibility.Visible : Visibility.Collapsed;
         LabelText.Text = Tool == MarkTool.Number ? stepText : textDraft;
@@ -238,6 +237,13 @@ public partial class EditorWindow : Window
     {
         var point = Position(e);
         surface.Focus();
+        if (UseCustomColor.IsEnabled && UseCustomColor.IsChecked == true && !CustomColor.IsValid &&
+            Tool is not (MarkTool.Select or MarkTool.Eraser or MarkTool.Redact))
+        {
+            CustomColor.FocusInput();
+            e.Handled = true;
+            return;
+        }
         if (Tool == MarkTool.Polyline)
         {
             Vertex(point, e.ClickCount > 1);
@@ -335,6 +341,11 @@ public partial class EditorWindow : Window
     private bool FinishPath()
     {
         if (Tool != MarkTool.Polyline || points.Count == 0) return true;
+        if (UseCustomColor.IsChecked == true && !CustomColor.IsValid)
+        {
+            CustomColor.FocusInput();
+            return false;
+        }
         if (points.Count < 2)
         {
             Status.Text = Ui.Chinese ? "折线需要至少两个顶点。按 Esc 取消。" : "Add a second point or press Esc to cancel.";
@@ -351,10 +362,22 @@ public partial class EditorWindow : Window
         catch (InvalidOperationException error) { Status.Text = error.Message; return false; }
     }
 
+    private void RefreshCustomColor()
+    {
+        if (Tool == MarkTool.Polyline && points.Count > 0 &&
+            (UseCustomColor.IsChecked != true || CustomColor.IsValid))
+        {
+            Preview();
+            surface.Refresh();
+        }
+    }
+
     private void Preview()
     {
         Layer.Series = Series.SelectedIndex > 0 ? ((char)('A' + Series.SelectedIndex - 1)).ToString() : "";
-        surface.Preview = Layer.Create(Tool, points, Palette[paletteOrder[ColorsList.SelectedIndex] - '0'], Stroke.Value, LabelText.Text,
+        var color = UseCustomColor.IsEnabled && UseCustomColor.IsChecked == true && CustomColor.PreviewColor is { } custom
+            ? HexColorField.FrozenBrush(custom) : Palette[paletteOrder[ColorsList.SelectedIndex] - '0'];
+        surface.Preview = Layer.Create(Tool, points, color, Stroke.Value, LabelText.Text,
             Pattern.Visibility == Visibility.Visible ? (LinePattern)Pattern.SelectedItem : LinePattern.Solid,
             EllipseMask.IsChecked == true, int.Parse(((string)Angle.SelectedItem)[..^1]));
         surface.Refresh();
@@ -469,6 +492,7 @@ public partial class EditorWindow : Window
             e.Handled = true;
             return;
         }
+        if (e.OriginalSource is TextBox input && HexColorField.Owns(input) && e.Key != Key.Escape) return;
         if (Tool == MarkTool.Polyline && points.Count > 0 && e.Key is Key.Escape or Key.Back or Key.Enter)
         {
             if (e.Key == Key.Escape) ResetPreview();

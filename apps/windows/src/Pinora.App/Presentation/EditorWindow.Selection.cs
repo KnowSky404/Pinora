@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using Mark = Pinora.App.Presentation.AnnotationLayer.Mark;
 
 namespace Pinora.App.Presentation;
@@ -21,10 +22,9 @@ public partial class EditorWindow
         CommandIcon.Apply(DeleteMark, "\uE74D", Ui.DeleteMark);
         CommandIcon.Apply(CancelEdit, "\uE711", $"{Ui.Cancel} (Esc)");
         CommandIcon.Apply(ApplyEdit, "\uE73E", $"{Ui.Apply} (Enter)");
-        EditColor.ItemsSource = ColorsList.ItemsSource;
         EditAngle.ItemsSource = Angle.ItemsSource;
         EditPattern.ItemsSource = Pattern.ItemsSource;
-        EditColor.SelectionChanged += (_, _) => PreviewStyle();
+        EditColor.TextChanged += (_, _) => PreviewStyle();
         EditPattern.SelectionChanged += (_, _) => PreviewStyle();
         EditAngle.SelectionChanged += (_, _) => PreviewStyle();
         EditWidth.ValueChanged += (_, _) => PreviewStyle();
@@ -84,7 +84,8 @@ public partial class EditorWindow
                 EditWidth.Value = style.Width;
                 EditPattern.SelectedItem = style.Pattern;
                 EditAngle.SelectedItem = $"{style.Angle}°";
-                EditColor.SelectedIndex = paletteOrder.IndexOf((char)('0' + Array.IndexOf(Palette, style.Color)));
+                if (style.Color is SolidColorBrush brush)
+                    EditColor.Text = HexColorField.Format(brush.Color);
             }
         }
         finally { fillingSelection = false; }
@@ -143,14 +144,20 @@ public partial class EditorWindow
 
     private void PreviewStyle()
     {
-        if (fillingSelection || surface.Selected is not { Appearance: { } style } mark || EditColor.SelectedIndex < 0)
+        if (fillingSelection || surface.Selected is not { Appearance: { } style } mark)
             return;
+        if (!EditColor.IsValid || EditColor.PreviewColor is not { } color)
+        {
+            ApplyEdit.IsEnabled = false;
+            return;
+        }
         try
         {
             var next = Layer.Restyle(mark, style with
             {
                 Text = EditText.Text,
-                Color = Palette[paletteOrder[EditColor.SelectedIndex] - '0'],
+                Color = style.Color is SolidColorBrush original && original.Color == color
+                    ? style.Color : HexColorField.FrozenBrush(color),
                 Width = EditWidth.Value,
                 Pattern = (LinePattern)EditPattern.SelectedItem,
                 Angle = int.Parse(((string)EditAngle.SelectedItem)[..^1])
