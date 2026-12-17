@@ -27,9 +27,11 @@ ZIP 解压后运行 `Pinora.exe`。用户保存的截图偏好位于 `%LOCALAPPD
 
 ## 从候选到正式 Release
 
+版本策略与本地预检见 [Windows release policy](windows-release-policy.md)。其中也记录了当前候选与门禁迁移的顺序。
+
 1. CI 为指定源提交生成候选，并上传通过自动验证的资产。
 2. 在干净的 Windows 11 x64 设备验收同一候选，记录设备、提交、版本、SHA-256 和结果。
-3. Owner 批准后，从 `main` 手动运行 [草稿工作流](../.github/workflows/release.yml)，输入该提交的成功 CI run 和设备验收链接。应为 `windows-native-release` 配置需要 Owner 审批的 GitHub environment。工作流绑定当前 main 的提交和 run attempt，复验完整的 Windows 资产与校验清单并生成 `windows-v{version}` 未发布草稿。
+3. Owner 批准后，从 `main` 手动运行 [草稿工作流](../.github/workflows/release.yml)，输入该提交的成功 CI run、设备验收链接与验收记录中的 SHA256SUMS 文件摘要，并确认该候选已通过真机验收。应为 `windows-native-release` 配置需要 Owner 审批的 GitHub environment。工作流绑定当前 main 的提交和 run attempt，复验完整的 Windows 资产与校验清单并生成 `windows-v{version}` 未发布草稿。
 4. Owner 在 GitHub 中核对草稿源提交、设备证据、校验清单及签名状态，再手动发布。正式签名与更新政策在 Phase 5 完成。
 
 历史 Tauri Release、标签、Scoop bucket 和 Homebrew tap 保留原渠道。Scoop 适配在 Windows 原生正式发布与实装后另做。Homebrew 由未来 macOS Native 单独设计。

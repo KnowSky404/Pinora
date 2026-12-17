@@ -7,3 +7,4 @@
 - 使用 [global.json](global.json) 中固定 SDK 与 NuGet 锁文件。[CI](.github/workflows/ci.yml) 在 Linux 验证核心及 Windows 交叉编译，在 Windows x64 runner 验证 WPF 与候选包。记录实际测试树、命令、结果和缺失证据。Windows 11 真机交互、兼容性和性能按[验收清单](docs/verification.md)记录。
 - 发布、签名及外部交付需要 Owner 授权。候选验证使用固定 [Windows 资产契约](docs/distribution.md)。保留历史 Release/Tag，不从旧标签触发 Native 发布，不覆盖旧资产，不直接改 Scoop 或 Homebrew。
 - 对安装、发布门禁、隐私和持久化改动执行独立审查，记录实际 HEAD、覆盖范围、结论和处置。应用与规范、迁移状态、设备验收应随行为变更同步。
+- For Windows releases, follow the [local release policy](docs/windows-release-policy.md) and run its SemVer and artifact preflight. Draft only from verified main with the exact CI artifact, real Windows 11 device acceptance and Owner authorization. Keep published versions immutable and review release-gate changes independently.
