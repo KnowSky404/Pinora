@@ -1,0 +1,86 @@
+using Pinora.Core;
+using Xunit;
+
+namespace Pinora.Core.Tests;
+
+public sealed class CaptureChromeLayoutTests
+{
+    [Theory]
+    [InlineData(1, 65)]
+    [InlineData(1.5, 194.0 / 3)]
+    [InlineData(2, 65)]
+    public void ProjectsClippedSelectionAndSeparatesTopEdgeChrome(double scale, double projectedHeight)
+    {
+        var display = new PixelRect(-2400, -1350, (int)(640 * scale), (int)(360 * scale));
+        var capture = new PixelRect(display.X - 90, display.Y - 40, 90 + (int)(390 * scale), 40 + (int)(65 * scale));
+        var viewport = new DipRect(0, 0, 640, 360);
+        DipRect visible = CaptureChromeLayout.Project(display, capture, scale, scale);
+        Assert.Equal(new DipRect(0, 0, 390, projectedHeight), visible);
+
+        var labelSize = new DipRect(0, 0, 115, 24);
+        var bar = CaptureChromeLayout.Toolbar(viewport, visible, new DipRect(0, 0, 460, 46), alignLeft: false);
+        Assert.Equal(new DipRect(0, projectedHeight + 8, 460, 46), bar);
+        Assert.True(CaptureChromeLayout.Label(viewport, visible, labelSize).Intersects(bar));
+
+        var label = CaptureChromeLayout.Label(viewport, visible, labelSize, bar);
+        var popup = CaptureChromeLayout.Popup(viewport, new DipRect(0, 0, 180, 120), new DipRect(430, 80, 28, 32), bar, label);
+        Assert.False(label.Intersects(bar));
+        Assert.False(popup.Intersects(bar));
+        Assert.False(popup.Intersects(label));
+        AssertInside(viewport, label);
+        AssertInside(viewport, bar);
+        AssertInside(viewport, popup);
+        Assert.Equal(90 + (int)(390 * scale), capture.Width);
+        Assert.Equal(40 + (int)(65 * scale), capture.Height);
+    }
+
+    [Fact]
+    public void ClampsToFarEdgesAndUsesFreeSideForPopup()
+    {
+        var viewport = new DipRect(0, 0, 720, 380);
+        var selection = new DipRect(660, 345, 60, 35);
+        var bar = CaptureChromeLayout.Toolbar(viewport, selection, new DipRect(0, 0, 290, 44), alignLeft: true);
+        var label = CaptureChromeLayout.Label(viewport, selection, new DipRect(0, 0, 96, 24), bar);
+        var popup = CaptureChromeLayout.Popup(viewport, new DipRect(0, 0, 180, 130), new DipRect(683, 305, 30, 30), bar, label);
+        Assert.Equal(720, bar.Right);
+        Assert.Equal(720, label.Right);
+        Assert.True(popup.Right <= bar.X);
+        Assert.False(label.Intersects(bar));
+        Assert.False(popup.Intersects(label));
+        AssertInside(viewport, bar);
+        AssertInside(viewport, label);
+        AssertInside(viewport, popup);
+    }
+
+    [Fact]
+    public void FullDisplayFallbackKeepsChromeInTheViewport()
+    {
+        var viewport = new DipRect(0, 0, 310, 205);
+        var bar = CaptureChromeLayout.Toolbar(viewport, viewport, new DipRect(0, 0, 280, 72), alignLeft: false);
+        var label = CaptureChromeLayout.Label(viewport, viewport, new DipRect(0, 0, 125, 24), bar);
+        var popup = CaptureChromeLayout.Popup(viewport, new DipRect(0, 0, 150, 74), new DipRect(255, 40, 35, 30), bar, label);
+        Assert.Equal(0, bar.Y);
+        Assert.False(bar.Intersects(label));
+        Assert.False(popup.Intersects(bar));
+        Assert.False(popup.Intersects(label));
+        AssertInside(viewport, bar);
+        AssertInside(viewport, label);
+        AssertInside(viewport, popup);
+    }
+
+    [Theory]
+    [InlineData(279.9, false)]
+    [InlineData(280, true)]
+    [InlineData(480, true)]
+    public void WidthThresholdDoesNotDependOnSelection(double viewportWidth, bool fits) =>
+        Assert.Equal(fits, CaptureChromeLayout.FitsExpanded(viewportWidth, expandedWidth: 280));
+
+    private static void AssertInside(DipRect viewport, DipRect item)
+    {
+        Assert.False(item.IsEmpty);
+        Assert.InRange(item.X, 0, viewport.Width);
+        Assert.InRange(item.Y, 0, viewport.Height);
+        Assert.InRange(item.Right, 0, viewport.Width);
+        Assert.InRange(item.Bottom, 0, viewport.Height);
+    }
+}

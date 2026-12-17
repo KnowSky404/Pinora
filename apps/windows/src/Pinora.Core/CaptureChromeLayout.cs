@@ -1,0 +1,97 @@
+namespace Pinora.Core;
+
+public readonly record struct DipRect(double X, double Y, double Width, double Height)
+{
+    public double Right => X + Width;
+    public double Bottom => Y + Height;
+    public bool IsEmpty => Width <= 0 || Height <= 0;
+
+    public bool Intersects(DipRect other) => !IsEmpty && !other.IsEmpty &&
+        X < other.Right && Right > other.X && Y < other.Bottom && Bottom > other.Y;
+}
+
+public static class CaptureChromeLayout
+{
+    public const double Gap = 8;
+
+    public static DipRect Project(PixelRect display, PixelRect selection, double scaleX, double scaleY)
+    {
+        PixelRect visible = display.Intersect(selection);
+        return visible.IsEmpty ? default : new((visible.X - display.X) / scaleX, (visible.Y - display.Y) / scaleY,
+            visible.Width / scaleX, visible.Height / scaleY);
+    }
+
+    public static bool FitsExpanded(double availableWidth, double expandedWidth) =>
+        availableWidth >= expandedWidth;
+
+    public static double ToolbarLeft(double left, double right, double width, double available, bool alignLeft) =>
+        Math.Clamp(alignLeft ? left : right - width, 0, Math.Max(0, available - width));
+
+    // The viewport and every obstacle use the same monitor-local DIP coordinates.
+    public static DipRect Toolbar(DipRect viewport, DipRect selection, DipRect barSize, bool alignLeft)
+    {
+        double below = selection.Bottom + Gap;
+        double above = selection.Y - barSize.Height - Gap;
+        double x = ToolbarLeft(selection.X, selection.Right, barSize.Width, viewport.Width, alignLeft);
+        return Clamp(viewport, barSize with { X = x, Y = below + barSize.Height <= viewport.Height ? below : above });
+    }
+
+    public static DipRect Label(DipRect viewport, DipRect selection, DipRect labelSize, DipRect toolbar = default)
+    {
+        double above = selection.Y - labelSize.Height - Gap;
+        double below = selection.Bottom + Gap;
+        DipRect label = Clamp(viewport, labelSize with { X = selection.X });
+
+        if (Fits(above)) return At(above);
+        if (Fits(below)) return At(below);
+
+        double aboveToolbar = toolbar.Y - label.Height - Gap;
+        double belowToolbar = toolbar.Bottom + Gap;
+        if (!toolbar.IsEmpty)
+        {
+            if (Fits(aboveToolbar) && At(aboveToolbar).Bottom <= selection.Y) return At(aboveToolbar);
+            if (Fits(belowToolbar) && belowToolbar >= selection.Bottom) return At(belowToolbar);
+        }
+
+        ReadOnlySpan<double> fallback = [Gap, belowToolbar, aboveToolbar, 0, viewport.Height - label.Height];
+        foreach (double y in fallback)
+        {
+            if (Fits(y)) return At(y);
+        }
+
+        return Clamp(viewport, At(Gap));
+
+        DipRect At(double y) => label with { Y = y };
+        bool Fits(double y) => y >= 0 && y + label.Height <= viewport.Height && !At(y).Intersects(toolbar);
+    }
+
+    public static DipRect Popup(DipRect viewport, DipRect popupSize, DipRect anchor, DipRect toolbar, DipRect label)
+    {
+        DipRect popup = Clamp(viewport, popupSize with { X = anchor.X, Y = toolbar.Bottom + Gap });
+        DipRect[] candidates =
+        [
+            popup,
+            popup with { Y = toolbar.Y - popup.Height - Gap },
+            popup with { X = toolbar.Right + Gap, Y = anchor.Y },
+            popup with { X = toolbar.X - popup.Width - Gap, Y = anchor.Y },
+            popup with { Y = label.Bottom + Gap },
+            popup with { Y = label.Y - popup.Height - Gap }
+        ];
+        foreach (DipRect position in candidates)
+        {
+            DipRect candidate = Clamp(viewport, position);
+            if (!candidate.Intersects(toolbar) && !candidate.Intersects(label))
+                return candidate;
+        }
+
+        return popup;
+    }
+
+    private static DipRect Clamp(DipRect viewport, DipRect rect)
+    {
+        double width = Math.Min(viewport.Width, rect.Width);
+        double height = Math.Min(viewport.Height, rect.Height);
+        return new(Math.Clamp(rect.X, 0, viewport.Width - width), Math.Clamp(rect.Y, 0, viewport.Height - height),
+            width, height);
+    }
+}

@@ -3,7 +3,6 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using Pinora.Core;
 
@@ -13,34 +12,37 @@ internal sealed partial class OverlayWindow
 {
     private readonly Button loupeButton = new();
     internal ContextMenu LoupeMenu { get; } = new();
-    private readonly TextBlock loupeLabel = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
+    private readonly TextBlock loupeLabel = new()
+        { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
     private LoupePreferences loupeSettings;
     internal event Action<LoupePreferences>? LoupeChanged;
 
     private void AddLoupeControls()
     {
-        var options = new Button();
-        CommandIcon.Apply(loupeButton, "\uE721", Ui.LoupeOff);
+        ConfigureCommand(loupeButton, "\uE721", Ui.LoupeOff, "CaptureMagnifier", () => ToolRequested?.Invoke(Key.M));
         var icon = (TextBlock)loupeButton.Content;
         loupeButton.Content = null;
         loupeButton.Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { icon, loupeLabel } };
-        loupeButton.Width = double.NaN;
+        loupeButton.Width = 112;
         loupeButton.Padding = new Thickness(6, 0, 6, 0);
-        loupeButton.Click += (_, _) => ToolRequested?.Invoke(Key.M);
-        CommandIcon.Apply(options, "\uE70D", Ui.LoupeOptions);
-        options.Width = 25;
-        options.Click += (_, _) =>
-        {
-            PopulateLoupeOptions();
-            LoupeMenu.PlacementTarget = options;
-            LoupeMenu.Placement = PlacementMode.Bottom;
-            LoupeMenu.IsOpen = true;
-        };
-        buttons.Children.Add(new StackPanel
-        {
-            Orientation = Orientation.Horizontal, Children = { loupeButton, options }
-        });
+        loupeButton.BorderThickness = new Thickness(1);
+        buttons.Children.Add(loupeButton);
         SetLoupeState(false, loupeSettings);
+
+        var options = new Button();
+        ConfigureCommand(options, "\uE70D", Ui.LoupeOptions, "CaptureMagnifierOptions", () =>
+        {
+            PopulateLoupeOptions(LoupeMenu);
+            OpenCaptureMenu(LoupeMenu, options);
+        });
+        options.Width = 25;
+        wideTools.Children.Add(options);
+        overflowItems.Add(() =>
+        {
+            var item = OverflowItem(options);
+            PopulateLoupeOptions(item);
+            return item;
+        });
     }
 
     internal void SetLoupeState(bool active, LoupePreferences settings)
@@ -55,29 +57,39 @@ internal sealed partial class OverlayWindow
         loupeButton.ToolTip = Ui.MagnifyMCopyColorFChange;
     }
 
-    private void PopulateLoupeOptions()
+    private void PopulateLoupeOptions(ItemsControl menu)
     {
-        MenuItem Choice(string label, bool selected, Func<LoupePreferences, LoupePreferences> change)
+        MenuItem Choice(string id, string label, bool selected, Func<LoupePreferences, LoupePreferences> change)
         {
-            var choice = new MenuItem { Header = label, IsCheckable = true, IsChecked = selected };
+            var choice = LoupeMenuItem(id, label);
+            choice.IsCheckable = true;
+            choice.IsChecked = selected;
             choice.Click += (_, _) => LoupeChanged?.Invoke(change(loupeSettings));
             return choice;
         }
 
-        LoupeMenu.Items.Clear();
-        var scales = new MenuItem { Header = $"{Ui.LoupeSize} · {loupeSettings.Scale}×" };
+        menu.Items.Clear();
+        var scales = LoupeMenuItem("Zoom", $"{Ui.LoupeSize} · {loupeSettings.Scale}×");
         foreach (int scale in new[] { 4, 7, 9, 12, 13, 18, loupeSettings.Scale }.Distinct().Order())
-            scales.Items.Add(Choice($"{scale}×", loupeSettings.Scale == scale, value => value with { Scale = scale }));
-        var grid = new MenuItem { Header = Ui.LoupeGrid };
+            scales.Items.Add(Choice($"Zoom{scale}", $"{scale}×", loupeSettings.Scale == scale, value => value with { Scale = scale }));
+        var grid = LoupeMenuItem("Grid", Ui.LoupeGrid);
         foreach (int size in new[] { 5, 9, 15 })
-            grid.Items.Add(Choice($"{size} × {size}", loupeSettings.GridSize == size, value => value with { GridSize = size }));
+            grid.Items.Add(Choice($"Grid{size}", $"{size} × {size}", loupeSettings.GridSize == size, value => value with { GridSize = size }));
         grid.Items.Add(new Separator());
-        grid.Items.Add(Choice(Ui.LoupeGuides, loupeSettings.GridLines, value => value with { GridLines = !value.GridLines }));
-        var marker = new MenuItem { Header = Ui.LoupeMarker };
+        grid.Items.Add(Choice("Guides", Ui.LoupeGuides, loupeSettings.GridLines, value => value with { GridLines = !value.GridLines }));
+        var marker = LoupeMenuItem("Marker", Ui.LoupeMarker);
         foreach (var (key, label) in new[] { ("outline", Ui.LoupeOutline), ("crosshair", Ui.LoupeCrosshair), ("hidden", Ui.LoupeHidden) })
-            marker.Items.Add(Choice(label, loupeSettings.Marker == key, value => value with { Marker = key }));
-        LoupeMenu.Items.Add(scales);
-        LoupeMenu.Items.Add(grid);
-        LoupeMenu.Items.Add(marker);
+            marker.Items.Add(Choice($"Marker-{key}", label, loupeSettings.Marker == key, value => value with { Marker = key }));
+        menu.Items.Add(scales);
+        menu.Items.Add(grid);
+        menu.Items.Add(marker);
+    }
+
+    private static MenuItem LoupeMenuItem(string id, string label)
+    {
+        var item = new MenuItem { Header = label };
+        AutomationProperties.SetAutomationId(item, "CaptureMagnifier" + id);
+        AutomationProperties.SetName(item, label);
+        return item;
     }
 }

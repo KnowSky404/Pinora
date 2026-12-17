@@ -46,7 +46,7 @@ public sealed class PinWorkflowTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public Task FullResolutionSelectionKeepsOutlineAfterShowingDone(bool edit) => StaThread.Run(() =>
+    public Task FullResolutionSelectionKeepsOutlineAfterShowingActions(bool edit) => StaThread.Run(() =>
     {
         var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
         var bounds = new PixelRect(work.X, work.Y, 640, 360);
@@ -73,40 +73,13 @@ public sealed class PinWorkflowTests
             output.CopyPixels(new Int32Rect(140, 51, 1, 1), pixel, 4, 0);
             Assert.True(pixel[1] > 240);
             var toolbar = (Border)((Canvas)root.Children[2]).Children[0];
-            var buttons = (WrapPanel)((StackPanel)((ScrollViewer)toolbar.Child).Content).Children[0];
-            var done = (Button)buttons.Children[buttons.Children.Count - 1];
-            Assert.Equal("\uE73E", ((TextBlock)done.Content).Text);
-            var loupeControls = Assert.Single(buttons.Children.OfType<StackPanel>());
-            Assert.Collection(loupeControls.Children.Cast<UIElement>(),
-                control =>
-                {
-                    var toggle = Assert.IsType<Button>(control);
-                    var content = Assert.IsType<StackPanel>(toggle.Content);
-                    Assert.Collection(content.Children.Cast<UIElement>(),
-                        icon => Assert.Equal("\uE721", Assert.IsType<TextBlock>(icon).Text),
-                        label => Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<TextBlock>(label).Text)));
-                    Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(toggle.ToolTip)));
-                    Assert.EndsWith(" (M)", System.Windows.Automation.AutomationProperties.GetName(toggle));
-                },
-                control => AssertIconButton(Assert.IsType<Button>(control)));
-            Assert.All(buttons.Children.Cast<UIElement>().Where(control => control != loupeControls),
-                control => AssertIconButton(Assert.IsType<Button>(control)));
-            Assert.True(done.Margin.Left > done.Margin.Right);
+            var toolbarBounds = new DipRect(Canvas.GetLeft(toolbar), Canvas.GetTop(toolbar),
+                toolbar.ActualWidth, toolbar.ActualHeight);
+            Assert.False(surface.LabelBounds(dpi).Intersects(toolbarBounds));
             Assert.True(toolbar.ActualWidth <= overlay.ActualWidth);
-            CaptureAction? result = null;
-            overlay.Confirmed += action => result = action;
-            done.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.Equal(edit ? CaptureAction.Edit : CaptureAction.Copy, result);
         }
         finally { overlay.Close(); }
     });
-
-    private static void AssertIconButton(Button button)
-    {
-        Assert.Single(Assert.IsType<TextBlock>(button.Content).Text);
-        Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(button.ToolTip)));
-        Assert.Equal(button.ToolTip, System.Windows.Automation.AutomationProperties.GetName(button));
-    }
 
     [Fact]
     public Task GroupIdentitySurvivesRenameAndTemporaryFocusPreservesHiddenPeers() => StaThread.Run(() =>

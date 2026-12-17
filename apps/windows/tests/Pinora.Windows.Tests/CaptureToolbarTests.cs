@@ -1,0 +1,248 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Pinora.App;
+using Pinora.App.Presentation;
+using Pinora.Core;
+using Pinora.Platform.Windows;
+using Xunit;
+
+namespace Pinora.Windows.Tests;
+
+[Collection("Interactive desktop")]
+public sealed class CaptureToolbarTests
+{
+    [Theory]
+    [InlineData(290, true, "en-US")]
+    [InlineData(900, false, "zh-CN")]
+    public Task ShowsPrimaryClusterAndMovesSecondaryCommandsAtNarrowWidths(int width, bool compact, string language) =>
+        StaThread.Run(() =>
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+            using var session = NewSession();
+            var selection = session.Interact(Stopwatch.GetTimestamp());
+            var overlay = ActiveOverlay();
+            overlay.Width = width;
+            PumpLayout(overlay);
+            SelectTopEdge(session, overlay);
+            PumpLayout(overlay);
+
+            var toolbar = Descendants<Border>(overlay).Single(b => AutomationProperties.GetAutomationId(b) == "CaptureToolbar");
+            Point origin = toolbar.TranslatePoint(new Point(), overlay);
+            var barBounds = new DipRect(origin.X, origin.Y, toolbar.ActualWidth, toolbar.ActualHeight);
+            var surface = Descendants<SelectionSurface>(overlay).Single();
+            DipRect labelBounds = surface.LabelBounds(VisualTreeHelper.GetDpi(overlay));
+            Assert.False(labelBounds.IsEmpty);
+            Assert.False(labelBounds.Intersects(barBounds));
+            Assert.InRange(barBounds.Right, 0, overlay.ActualWidth + 1);
+            Assert.InRange(barBounds.Bottom, 0, overlay.ActualHeight + 1);
+
+            var direct = Descendants<Button>(overlay).Where(button => button.IsVisible).ToArray();
+            var ids = direct.Select(AutomationProperties.GetAutomationId).ToArray();
+            Assert.Equal(new[] { "CapturePin", "CaptureSave", "CaptureCopy", "CaptureAnnotate", "CaptureOcr", "CaptureMagnifier" },
+                ids.Take(6));
+            Assert.Equal(ids.Length, ids.Distinct().Count());
+            Assert.All(direct, control => Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(control))));
+            Assert.Equal($"{Ui.Copy} · Enter", Caption(FindButton(overlay, "CaptureCopy")));
+            Assert.Equal(Ui.Annotate, Caption(FindButton(overlay, "CaptureAnnotate")));
+
+            Assert.Equal(compact, FindButton(overlay, "CaptureMore").IsVisible);
+            Assert.Equal(!compact, FindButton(overlay, "CaptureQuickSave").IsVisible);
+            Assert.Equal(!compact, FindButton(overlay, "CaptureMagnifierOptions").IsVisible);
+            if (!compact) return;
+
+            var more = FindButton(overlay, "CaptureMore");
+            Assert.True(more.Focus());
+            Click(more);
+            PumpLayout(overlay);
+            Assert.Equal("CaptureMoreMenu", AutomationProperties.GetAutomationId(overlay.MoreMenu));
+            Assert.True(overlay.MoreMenu.IsOpen);
+            Assert.Equal(new[]
+            {
+                "CaptureMagnifierOptionsMenuItem", "CaptureQuickSaveMenuItem", "CaptureScanMenuItem", "CaptureScrollMenuItem",
+                "CaptureUploadMenuItem", "CaptureSizeMenuItem"
+            }, overlay.MoreMenu.Items.Cast<MenuItem>().Select(AutomationProperties.GetAutomationId));
+            Assert.All(overlay.MoreMenu.Items.Cast<MenuItem>(),
+                control => Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(control))));
+            Press(overlay.MoreMenu, Key.Escape);
+            PumpLayout(overlay);
+            Assert.False(overlay.MoreMenu.IsOpen);
+            Assert.False(selection.IsCompleted);
+            Assert.Same(more, Keyboard.FocusedElement);
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task EnterDispatchesTheActionWithTheVisibleHint(bool editOnEnter) => StaThread.Run(() =>
+    {
+        using var session = NewSession(editOnEnter);
+        var result = session.Interact(Stopwatch.GetTimestamp());
+        var overlay = ActiveOverlay();
+        var box = SelectTopEdge(session, overlay);
+        PumpLayout(overlay);
+        var copy = FindButton(overlay, "CaptureCopy");
+        var annotate = FindButton(overlay, "CaptureAnnotate");
+        Assert.Equal(editOnEnter ? Ui.Copy : $"{Ui.Copy} · Enter", Caption(copy));
+        Assert.Equal(editOnEnter ? $"{Ui.Annotate} · Enter" : Ui.Annotate, Caption(annotate));
+        var initial = editOnEnter ? annotate : copy;
+        Assert.Same(initial, Keyboard.FocusedElement);
+        Press(initial, Key.Enter);
+        AssertSelection(result, box, editOnEnter ? CaptureAction.Edit : CaptureAction.Copy);
+    });
+
+    [Fact]
+    public Task EnterAfterTabTraversalActivatesTheFocusedAction() => StaThread.Run(() =>
+    {
+        using var session = NewSession();
+        var result = session.Interact(Stopwatch.GetTimestamp());
+        var overlay = ActiveOverlay();
+        var box = SelectTopEdge(session, overlay);
+        PumpLayout(overlay);
+        var copy = FindButton(overlay, "CaptureCopy");
+        var annotate = FindButton(overlay, "CaptureAnnotate");
+        Assert.Same(copy, Keyboard.FocusedElement);
+        Assert.True(copy.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
+        Assert.Same(annotate, Keyboard.FocusedElement);
+        Press(annotate, Key.Enter);
+        AssertSelection(result, box, CaptureAction.Edit);
+    });
+
+    [Theory]
+    [InlineData(Key.C, nameof(CaptureAction.Copy))]
+    [InlineData(Key.E, nameof(CaptureAction.Edit))]
+    [InlineData(Key.P, nameof(CaptureAction.Pin))]
+    [InlineData(Key.S, nameof(CaptureAction.Save))]
+    [InlineData(Key.Q, nameof(CaptureAction.QuickSave))]
+    [InlineData(Key.O, nameof(CaptureAction.Ocr))]
+    [InlineData(Key.B, nameof(CaptureAction.Scan))]
+    [InlineData(Key.L, nameof(CaptureAction.Scroll))]
+    public Task CaptureShortcutDispatchPreservesThePhysicalSelection(Key key, string expected) => StaThread.Run(() =>
+    {
+        using var session = NewSession(editOnEnter: true);
+        var result = session.Interact(Stopwatch.GetTimestamp());
+        var overlay = ActiveOverlay();
+        var box = SelectTopEdge(session, overlay);
+        Press(overlay, key);
+        AssertSelection(result, box, Enum.Parse<CaptureAction>(expected));
+    });
+
+    [Fact]
+    public Task MoreDispatchesUploadReviewWithTheSameSelection() => StaThread.Run(() =>
+    {
+        using var session = NewSession();
+        var result = session.Interact(Stopwatch.GetTimestamp());
+        var overlay = ActiveOverlay();
+        var box = SelectTopEdge(session, overlay);
+        PumpLayout(overlay);
+        Click(FindButton(overlay, "CaptureMore"));
+        PumpLayout(overlay);
+        var upload = overlay.MoreMenu.Items.Cast<MenuItem>()
+            .Single(item => AutomationProperties.GetAutomationId(item) == "CaptureUploadMenuItem");
+        upload.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        overlay.MoreMenu.IsOpen = false;
+        AssertSelection(result, box, CaptureAction.Upload);
+    });
+
+    [Fact]
+    public Task MagnifierToggleKeepsToolbarBoundsAndEscapeFirstDismissesExactRegion() => StaThread.Run(() =>
+    {
+        using var session = NewSession();
+        var result = session.Interact(Stopwatch.GetTimestamp());
+        var overlay = ActiveOverlay();
+        SelectTopEdge(session, overlay);
+        PumpLayout(overlay);
+        var toggle = FindButton(overlay, "CaptureMagnifier");
+        var toolbar = Descendants<Border>(overlay).Single(b => AutomationProperties.GetAutomationId(b) == "CaptureToolbar");
+        var before = new Rect(toolbar.TranslatePoint(new Point(), overlay), toolbar.RenderSize);
+        double width = toggle.ActualWidth;
+        Assert.Equal($"{Ui.LoupeOff} (M)", AutomationProperties.GetName(toggle));
+
+        Press(overlay, Key.M);
+        PumpLayout(overlay);
+        Assert.NotNull(session.ProbePoint);
+        Assert.Equal($"{Ui.LoupeOn} (M)", AutomationProperties.GetName(toggle));
+        Assert.Equal(width, toggle.ActualWidth);
+        Assert.Equal(before, new Rect(toolbar.TranslatePoint(new Point(), overlay), toolbar.RenderSize));
+
+        Press(overlay, Key.M);
+        Assert.Null(session.ProbePoint);
+        Press(overlay, Key.G);
+        Assert.True(overlay.EditingSize);
+        Press(overlay, Key.Escape);
+        Assert.False(overlay.EditingSize);
+        Assert.False(result.IsCompleted);
+        Assert.Same(FindButton(overlay, "CaptureCopy"), Keyboard.FocusedElement);
+        Press(overlay, Key.Escape);
+        Assert.True(result.IsCompletedSuccessfully);
+        Assert.Null(result.GetAwaiter().GetResult());
+    });
+
+    private static SelectionSession NewSession(bool editOnEnter = false)
+    {
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        var bounds = new PixelRect(work.X, work.Y, 300, 380);
+        var frame = new CapturedFrame(bounds, new byte[CapturedFrame.ByteCount(bounds)]);
+        return new SelectionSession([frame], [FrameBitmap.Create(frame)],
+            cursorPosition: () => new PixelPoint(bounds.X + 25, bounds.Y + 8),
+            preferences: new CapturePreferences { EditOnDone = editOnEnter });
+    }
+
+    private static OverlayWindow ActiveOverlay() => PresentationSource.CurrentSources.Cast<PresentationSource>()
+        .Where(source => source.Dispatcher == Dispatcher.CurrentDispatcher)
+        .Select(source => source.RootVisual).OfType<OverlayWindow>().Single();
+
+    private static PixelRect SelectTopEdge(SelectionSession session, OverlayWindow overlay)
+    {
+        var box = new PixelRect(overlay.Display.X + 8, overlay.Display.Y, 230, 63);
+        Assert.True(session.Resize(box));
+        return box;
+    }
+
+    private static void AssertSelection(Task<Selection?> result, PixelRect bounds, CaptureAction action)
+    {
+        Assert.True(result.IsCompletedSuccessfully);
+        var selection = result.GetAwaiter().GetResult();
+        Assert.Equal(bounds, selection?.Bounds);
+        Assert.Equal(action, selection?.Action);
+    }
+
+    private static void Press(UIElement target, Key key)
+    {
+        var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target)!, 0, key)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        target.RaiseEvent(args);
+        if (args.Handled) return;
+        args.RoutedEvent = Keyboard.KeyDownEvent;
+        target.RaiseEvent(args);
+    }
+
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static Button FindButton(OverlayWindow overlay, string id) =>
+        Descendants<Button>(overlay).Single(button => AutomationProperties.GetAutomationId(button) == id);
+
+    private static string Caption(Button button) =>
+        Assert.IsType<TextBlock>(Assert.IsType<StackPanel>(button.Content).Children[1]).Text;
+
+    private static void PumpLayout(OverlayWindow overlay)
+    {
+        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        overlay.UpdateLayout();
+    }
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match) yield return match;
+            foreach (var found in Descendants<T>(child)) yield return found;
+        }
+    }
+}

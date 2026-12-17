@@ -121,6 +121,12 @@ public static class Ui
     public static string APreviousScanIsStillFinishing => Chinese ? "上一次扫描仍在结束中。" : "A previous scan is still finishing.";
     public static string PinoraCapture => Chinese ? "Pinora 截图" : "Pinora capture";
     public static string CopySelectedImageEnter => Chinese ? "复制选区 (C / Enter)" : "Copy selected image (C / Enter)";
+    public static string CopySelectedImageC => Chinese ? "复制选区 (C / Ctrl+C)" : "Copy selected image (C / Ctrl+C)";
+    public static string Annotate => Chinese ? "标注" : "Annotate";
+    public static string AnnotateEnter => Chinese ? "标注选区 (E / Enter)" : "Annotate selection (E / Enter)";
+    public static string CaptureMore => Chinese ? "更多" : "More";
+    public static string CaptureMoreActions => Chinese ? "更多截图操作" : "More capture actions";
+    public static string CaptureReplayHistory => Chinese ? "回放历史截图 (Page Up)" : "Replay recent images (Page Up)";
     public static string Edit => Chinese ? "编辑" : "Edit";
     public static string AnnotateE => Chinese ? "编辑标注 (E)" : "Annotate (E)";
     public static string Save => Chinese ? "保存" : "Save";

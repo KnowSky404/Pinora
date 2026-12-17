@@ -16,7 +16,8 @@ internal sealed class SelectionSurface : FrameworkElement
     private PixelRect selection;
     private bool preview;
     private FormattedText? cachedLabel;
-    private (int Width, int Height, double Dpi) labelKey;
+    private (int Width, int Height, double Dpi, bool HighContrast) labelKey;
+    private DipRect toolbar;
     private static readonly Typeface Face = new("Segoe UI");
 
     public SelectionSurface(BitmapSource image, PixelRect display, CapturePreferences? preferences = null)
@@ -91,21 +92,42 @@ internal sealed class SelectionSurface : FrameworkElement
             }
         }
 
-        var key = (selection.Width, selection.Height, dpi.PixelsPerDip);
+        var rect = LabelBounds(dpi);
+        bool highContrast = SystemParameters.HighContrast;
+        var background = highContrast ? SystemColors.WindowBrush : Outline.Brush;
+        var border = highContrast ? new Pen(SystemColors.WindowTextBrush, 1) : null;
+        drawing.DrawRoundedRectangle(background, border, new Rect(rect.X, rect.Y, rect.Width, rect.Height), 5, 5);
+        drawing.DrawText(cachedLabel!, new Point(rect.X + 8, rect.Y + 4));
+    }
+
+    private DipRect LabelSize(DpiScale dpi)
+    {
+        var key = (selection.Width, selection.Height, dpi.PixelsPerDip, SystemParameters.HighContrast);
         if (cachedLabel == null || key != labelKey)
         {
             cachedLabel = new FormattedText($"{selection.Width} × {selection.Height} px",
                 System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                Face, 12, labelInk, dpi.PixelsPerDip);
+                Face, 12, SystemParameters.HighContrast ? SystemColors.WindowTextBrush : labelInk, dpi.PixelsPerDip);
             labelKey = key;
         }
-        var label = cachedLabel;
-        double width = label.Width + 16, height = label.Height + 8;
-        double x = System.Math.Clamp(opening.Left, 0, System.Math.Max(0, full.Width - width));
-        double y = opening.Top >= height + 7 ? opening.Top - height - 7 :
-            opening.Bottom + height + 7 <= full.Height ? opening.Bottom + 7 : 7;
-        drawing.DrawRoundedRectangle(Outline.Brush, null, new Rect(x, y, width, height), 5, 5);
-        drawing.DrawText(label, new Point(x + 8, y + 4));
+        return new DipRect(0, 0, cachedLabel.Width + 16, cachedLabel.Height + 8);
+    }
+
+    internal double LabelHeight(DpiScale dpi) => LabelSize(dpi).Height;
+
+    internal DipRect LabelBounds(DpiScale dpi)
+    {
+        DipRect visible = CaptureChromeLayout.Project(display, selection, dpi.DpiScaleX, dpi.DpiScaleY);
+        if (visible.IsEmpty) return default;
+        DipRect viewport = new(0, 0, display.Width / dpi.DpiScaleX, display.Height / dpi.DpiScaleY);
+        return CaptureChromeLayout.Label(viewport, visible, LabelSize(dpi), toolbar);
+    }
+
+    internal void ReserveToolbar(DipRect bounds)
+    {
+        if (toolbar == bounds) return;
+        toolbar = bounds;
+        InvalidateVisual();
     }
 
     private static Brush CreateShade()

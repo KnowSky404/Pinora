@@ -18,7 +18,7 @@ internal sealed partial class OverlayWindow : Window
     private readonly SelectionSurface surface;
     private readonly Canvas actions = new() { Visibility = Visibility.Collapsed };
     private readonly Border toolbar;
-    private readonly Button copyButton;
+    private readonly Button defaultButton;
     private readonly CaptureAction done;
     private readonly Button size = new();
     private PixelRect region;
@@ -115,39 +115,14 @@ internal sealed partial class OverlayWindow : Window
         PreviewKeyDown += HandleKey;
 
         done = preferences.EditOnDone ? CaptureAction.Edit : CaptureAction.Copy;
-        copyButton = ActionButton(preferences.EditOnDone
-            ? (Ui.Chinese ? "展开标注栏 (Enter)" : "Show annotation tools (Enter)")
-            : (Ui.Chinese ? "完成并复制 (Enter)" : "Done and copy (Enter)"), done, true);
-
-        buttons.Children.Add(preferences.EditOnDone
-            ? ActionButton(Ui.Copy + " (C)", CaptureAction.Copy)
-            : ActionButton(Ui.AnnotateE, CaptureAction.Edit));
-        buttons.Children.Add(ActionButton(Ui.SaveImageS, CaptureAction.Save));
-        buttons.Children.Add(ActionButton(Ui.QuickSaveQ, CaptureAction.QuickSave));
-        buttons.Children.Add(CommandIcon.StartGroup(ActionButton(Ui.ReadTextLocallyO, CaptureAction.Ocr)));
-        buttons.Children.Add(ActionButton(Ui.ReadQRAndBarcodesOfflineB, CaptureAction.Scan));
-        buttons.Children.Add(ActionButton(Ui.CaptureAScrollingWindowL, CaptureAction.Scroll));
-        buttons.Children.Add(CommandIcon.StartGroup(ActionButton(Ui.PinSelectedImageP, CaptureAction.Pin)));
-        buttons.Children.Add(ActionButton(Ui.ReviewBeforeUploadingToMicroBin, CaptureAction.Upload));
-        size.Click += (_, _) => ToggleSize();
-        CommandIcon.Apply(size, "\uE740", Ui.ExactPositionAndDimensionsG);
-        buttons.Children.Add(CommandIcon.StartGroup(size));
+        defaultButton = BuildCaptureBar(!preferences.Loupe.Disabled);
         fields.Dismissed += ToggleSize;
         fields.Submitted += box => Resized?.Invoke(box) == true;
-        if (!preferences.Loupe.Disabled) AddLoupeControls();
-        buttons.Children.Add(copyButton);
         toolbar = ToolbarFrame(new StackPanel { Children = { buttons, fields } });
+        AutomationProperties.SetAutomationId(toolbar, "CaptureToolbar");
         toolbar.SizeChanged += (_, e) => PositionToolbar(e.NewSize);
         actions.Children.Add(toolbar);
         Content = new Grid { Children = { surface, note, actions, probes } };
-    }
-
-    public void EnableHistory()
-    {
-        var history = new Button();
-        CommandIcon.Apply(history, "\uE81C", Ui.Chinese ? "回放历史截图 (Page Up)" : "Replay recent images (Page Up)");
-        history.Click += (_, _) => ToolRequested?.Invoke(Key.PageUp);
-        buttons.Children.Insert(buttons.Children.Count - 1, history);
     }
 
     public PixelRect Display { get; }
@@ -193,9 +168,10 @@ internal sealed partial class OverlayWindow : Window
 
     public void HideActions()
     {
-        if (LoupeMenu.IsOpen) LoupeMenu.IsOpen = false;
         buttons.Visibility = Visibility.Visible;
         actions.Visibility = fields.Visibility = Visibility.Collapsed;
+        CloseCaptureMenus();
+        surface.ReserveToolbar(default);
     }
 
     public void Probe(CapturedFrame frame, PixelPoint point, SampleFormat format, bool copy)
@@ -257,57 +233,48 @@ internal sealed partial class OverlayWindow : Window
     }
 
     internal static double ToolbarLeft(Rect visible, double width, double available, bool alignLeft) =>
-        Math.Clamp(alignLeft ? visible.Left : visible.Right - width, 0, Math.Max(0, available - width));
+        CaptureChromeLayout.ToolbarLeft(visible.Left, visible.Right, width, available, alignLeft);
 
     public void ShowActions(PixelRect selection)
     {
         RenderSelection(selection);
         CommandIcon.Describe(size, $"{Ui.ExactPositionAndDimensionsG} · {selection.X}, {selection.Y}   {selection.Width} × {selection.Height} px\n{Ui.PreviousRegionNextRegion}");
+        actions.Visibility = Visibility.Visible;
         toolbar.MaxWidth = ActualWidth;
-        toolbar.MaxHeight = ActualHeight;
+        double labelRoom = surface.LabelHeight(VisualTreeHelper.GetDpi(this)) + CaptureChromeLayout.Gap;
+        toolbar.MaxHeight = Math.Max(0, ActualHeight - labelRoom);
+        if (!EditingSize) LayoutCaptureBar();
         toolbar.Measure(RenderSize);
         PositionToolbar(toolbar.DesiredSize);
-        actions.Visibility = Visibility.Visible;
         Activate();
         if (!EditingSize)
-            copyButton.Focus();
+            defaultButton.Focus();
     }
 
     private void PositionToolbar(Size measured)
     {
         if (region.IsEmpty) return;
-        double width = measured.Width, height = measured.Height;
-        Rect visible = DisplayProjection.ToLocalDips(Display, region, VisualTreeHelper.GetDpi(this));
-        double below = visible.Bottom + 8;
-        double above = visible.Top - height - 8;
-        Canvas.SetLeft(toolbar, toolbarPosition is { } manual
-            ? Math.Clamp(manual.X, 0, Math.Max(0, ActualWidth - width))
-            : ToolbarLeft(visible, width, ActualWidth, AlignLeft));
-        Canvas.SetTop(toolbar, Math.Clamp(toolbarPosition?.Y ?? (below + height <= ActualHeight ? below : above),
-            0, Math.Max(0, ActualHeight - height)));
-    }
+        var dpi = VisualTreeHelper.GetDpi(this);
+        DipRect selection = CaptureChromeLayout.Project(Display, region, dpi.DpiScaleX, dpi.DpiScaleY);
+        if (selection.IsEmpty) return;
 
-    private Button ActionButton(string accessibleName, CaptureAction action, bool primary = false)
-    {
-        Button button = new();
-        var glyph = action switch
+        if (inlineEditor != null)
         {
-            CaptureAction.Copy => "\uE8C8",
-            CaptureAction.Edit => "\uE70F",
-            CaptureAction.Save => "\uE74E",
-            CaptureAction.QuickSave => "\uE896",
-            CaptureAction.Ocr => "\uE8D2",
-            CaptureAction.Scan => "\uE8FE",
-            CaptureAction.Scroll => "\uE74B",
-            CaptureAction.Pin => "\uE718",
-            CaptureAction.Upload => "\uE898",
-            _ => throw new ArgumentOutOfRangeException(nameof(action))
-        };
-        CommandIcon.Apply(button, primary ? "\uE73E" : glyph, accessibleName);
-        if (primary)
-            CommandIcon.MakePrimary(button);
-        button.Click += (_, _) => Confirmed?.Invoke(action);
-        return button;
+            double width = measured.Width, height = measured.Height;
+            double below = selection.Bottom + 8;
+            double above = selection.Y - height - 8;
+            Canvas.SetLeft(toolbar, toolbarPosition is { } manual
+                ? Math.Clamp(manual.X, 0, Math.Max(0, ActualWidth - width))
+                : ToolbarLeft(new Rect(selection.X, selection.Y, selection.Width, selection.Height), width, ActualWidth, AlignLeft));
+            Canvas.SetTop(toolbar, Math.Clamp(toolbarPosition?.Y ?? (below + height <= ActualHeight ? below : above),
+                0, Math.Max(0, ActualHeight - height)));
+            return;
+        }
+
+        toolbarBounds = CaptureChromeLayout.Toolbar(Viewport, selection, new DipRect(0, 0, measured.Width, measured.Height), AlignLeft);
+        Canvas.SetLeft(toolbar, toolbarBounds.X);
+        Canvas.SetTop(toolbar, toolbarBounds.Y);
+        if (actions.IsVisible) surface.ReserveToolbar(toolbarBounds);
     }
 
     internal static bool AcceptShortcut(Key key, ModifierKeys modifiers) => modifiers switch
@@ -322,7 +289,7 @@ internal sealed partial class OverlayWindow : Window
 
     private void HandleKey(object sender, KeyEventArgs e)
     {
-        if (LoupeMenu.IsOpen) return;
+        if (CaptureMenuOpen) return;
         var key = ShortcutKeys.EventKey(e);
         if (inlineEditor != null)
         {
@@ -405,7 +372,7 @@ internal sealed partial class OverlayWindow : Window
             Key.T when modifiers == ModifierKeys.Control => CaptureAction.Pin,
             _ => null
         };
-        if (action.HasValue && (key != Key.Enter || Keyboard.FocusedElement == copyButton))
+        if (action.HasValue && (key != Key.Enter || Keyboard.FocusedElement == defaultButton))
         {
             e.Handled = true;
             if (!e.IsRepeat)

@@ -297,11 +297,26 @@ public sealed class SettingsCenterTests
         Click(toggle);
         Assert.Equal($"{Ui.LoupeOn} (M)", AutomationProperties.GetName(toggle));
         Assert.Equal(point, session.ProbePoint);
-        Click(Descendants<Button>(overlay).Single(b => AutomationProperties.GetName(b) == Ui.LoupeOptions));
-        var zoom = Assert.IsType<MenuItem>(overlay.LoupeMenu.Items[0]);
-        var option = zoom.Items.Cast<MenuItem>().Single(item => (string)item.Header == "7×");
+        var options = Descendants<Button>(overlay).Single(b => AutomationProperties.GetAutomationId(b) == "CaptureMagnifierOptions");
+        ContextMenu menu;
+        ItemsControl choices;
+        if (options.IsVisible)
+        {
+            Click(options);
+            choices = menu = overlay.LoupeMenu;
+        }
+        else
+        {
+            Click(Descendants<Button>(overlay).Single(b => AutomationProperties.GetAutomationId(b) == "CaptureMore"));
+            menu = overlay.MoreMenu;
+            choices = menu.Items.Cast<MenuItem>()
+                .Single(item => AutomationProperties.GetAutomationId(item) == "CaptureMagnifierOptionsMenuItem");
+        }
+        var zoom = Assert.IsType<MenuItem>(choices.Items[0]);
+        var option = zoom.Items.Cast<MenuItem>()
+            .Single(item => AutomationProperties.GetAutomationId(item) == "CaptureMagnifierZoom7");
         option.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        overlay.LoupeMenu.IsOpen = false;
+        menu.IsOpen = false;
         var loupe = Descendants<PixelLoupe>(overlay).Single();
         var body = Assert.IsType<StackPanel>(loupe.Child);
         Assert.Equal(63, Assert.IsType<Grid>(body.Children[0]).Width);

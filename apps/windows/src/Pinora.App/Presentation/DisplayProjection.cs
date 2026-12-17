@@ -17,12 +17,7 @@ internal static class DisplayProjection
     // Subtract the physical display origin before applying that HWND's DPI.
     public static Rect ToLocalDips(PixelRect display, PixelRect region, DpiScale dpi)
     {
-        PixelRect visible = display.Intersect(region);
-        if (visible.IsEmpty)
-            return Rect.Empty;
-
-        return new Rect((visible.X - display.X) / dpi.DpiScaleX,
-            (visible.Y - display.Y) / dpi.DpiScaleY,
-            visible.Width / dpi.DpiScaleX, visible.Height / dpi.DpiScaleY);
+        DipRect visible = CaptureChromeLayout.Project(display, region, dpi.DpiScaleX, dpi.DpiScaleY);
+        return visible.IsEmpty ? Rect.Empty : new Rect(visible.X, visible.Y, visible.Width, visible.Height);
     }
 }
