@@ -46,6 +46,27 @@ public static class NativeDesktop
         return new(point.X, point.Y);
     }
 
+    // Hide the newly created HWND from composition until WPF has painted the frozen frame.
+    // Unsupported DWM attributes are optional (for example on a remote desktop).
+    public static bool PrepareOverlay(nint handle)
+    {
+        const int disableTransitions = 3, cornerPreference = 33;
+        int enabled = 1, square = 1;
+        _ = DwmSetWindowAttribute(handle, disableTransitions, ref enabled, sizeof(int));
+        _ = DwmSetWindowAttribute(handle, cornerPreference, ref square, sizeof(int));
+        return CloakOverlay(handle, true);
+    }
+
+    public static bool CloakOverlay(nint handle, bool hidden)
+    {
+        const int cloak = 13;
+        int value = hidden ? 1 : 0;
+        return DwmSetWindowAttribute(handle, cloak, ref value, sizeof(int)) >= 0;
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint handle, int attribute, ref int value, int size);
+
     public static void PlaceWindow(nint window, PixelRect bounds)
     {
         const uint noZOrderOrActivation = 0x0004 | 0x0010;
