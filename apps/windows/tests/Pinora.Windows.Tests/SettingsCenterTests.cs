@@ -41,6 +41,27 @@ public sealed class SettingsCenterTests
     });
 
     [Fact]
+    public Task SettingsCaptureKeepsTheOpenDraft() => StaThread.Run(() =>
+    {
+        int captures = 0;
+        var window = new PreferencesWindow(new(), _ => throw new InvalidOperationException(),
+            startCapture: () => captures++);
+        try
+        {
+            window.Show();
+            window.Delay.Text = "17";
+            window.KeysPage.IsSelected = true;
+            window.UpdateLayout();
+            Assert.True(window.CaptureNow.IsVisible);
+            Assert.Equal("SettingsStartCapture", AutomationProperties.GetAutomationId(window.CaptureNow));
+            Click(window.CaptureNow);
+            Assert.Equal(1, captures);
+            Assert.Equal("17", window.Delay.Text);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public Task AboutClearsThePreviousReleaseLinkWhileRetryingAndAfterFailure() => StaThread.Run(() =>
     {
         var response = new TaskCompletionSource<ReleaseCheck.Match?>(TaskCreationOptions.RunContinuationsAsynchronously);

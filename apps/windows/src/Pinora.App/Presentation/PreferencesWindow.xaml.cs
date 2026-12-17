@@ -35,7 +35,7 @@ public partial class PreferencesWindow : Window
 
     internal PreferencesWindow(CapturePreferences current, Action<CapturePreferences> save,
         Func<bool?, LoginStartupState>? changeLoginStartup = null,
-        Func<string, CancellationToken, Task<ReleaseCheck.Match?>>? checkRelease = null)
+        Func<string, CancellationToken, Task<ReleaseCheck.Match?>>? checkRelease = null, Action? startCapture = null)
     {
         this.current = current;
         this.save = save;
@@ -44,6 +44,13 @@ public partial class PreferencesWindow : Window
         InitializeComponent();
         DialogLayout.Track(this);
         InitializeSystemAndAbout();
+        CaptureNow.Content = Ui.Chinese ? "开始截图" : "Start capture";
+        CaptureNow.Visibility = startCapture == null ? Visibility.Collapsed : Visibility.Visible;
+        CaptureNow.Click += (_, _) =>
+        {
+            StopRecording(this, EventArgs.Empty);
+            startCapture?.Invoke();
+        };
         foreach (var box in new[] { Shortcut, PinKey })
         {
             foreach (var digit in Enumerable.Range(0, 10))
