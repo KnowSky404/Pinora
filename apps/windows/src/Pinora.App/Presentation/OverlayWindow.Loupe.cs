@@ -22,6 +22,7 @@ internal sealed partial class OverlayWindow
         var options = new Button();
         CommandIcon.Apply(loupeButton, "\uE721", Ui.LoupeOff);
         var icon = (TextBlock)loupeButton.Content;
+        loupeButton.Content = null;
         loupeButton.Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { icon, loupeLabel } };
         loupeButton.Width = double.NaN;
         loupeButton.Padding = new Thickness(6, 0, 6, 0);
