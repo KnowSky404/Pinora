@@ -218,16 +218,23 @@ public partial class EditorWindow
                 Background = Brushes.Transparent, Content = sample
             };
             CommandIcon.Describe(button, (string)ColorsList.Items[i]);
-            button.Click += (_, _) => { ColorsList.SelectedIndex = index; FocusDrawing(); };
+            button.Click += (_, _) =>
+            {
+                UseCustomColor.IsChecked = false;
+                ColorsList.SelectedIndex = index;
+                FocusDrawing();
+            };
             void MarkSelected()
             {
-                bool current = ColorsList.SelectedIndex == index;
+                bool current = UseCustomColor.IsChecked != true && ColorsList.SelectedIndex == index;
                 button.BorderThickness = new Thickness(current ? 1 : 0);
                 button.SetResourceReference(BorderBrushProperty, "Emphasis");
                 System.Windows.Automation.AutomationProperties.SetItemStatus(button,
                     current ? (Ui.Chinese ? "已选中" : "Selected") : "");
             }
             ColorsList.SelectionChanged += (_, _) => MarkSelected();
+            UseCustomColor.Checked += (_, _) => MarkSelected();
+            UseCustomColor.Unchecked += (_, _) => MarkSelected();
             MarkSelected();
             swatches.Children.Add(button);
         }

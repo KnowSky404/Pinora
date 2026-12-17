@@ -116,6 +116,11 @@ public partial class EditorWindow : Window
         CustomColor.SetPalette(pickerColors);
         EditColor.SetPalette(pickerColors);
         ColorsList.SelectedIndex = 0;
+        ColorsList.SelectionChanged += (_, _) =>
+        {
+            if (ColorsList.IsKeyboardFocusWithin || ColorsList.IsDropDownOpen)
+                UseCustomColor.IsChecked = false;
+        };
         CustomColor.TextChanged += (_, _) => RefreshCustomColor();
         UseCustomColor.Checked += (_, _) => RefreshCustomColor();
         UseCustomColor.Unchecked += (_, _) => RefreshCustomColor();
@@ -492,7 +497,7 @@ public partial class EditorWindow : Window
             e.Handled = true;
             return;
         }
-        if (e.OriginalSource is TextBox input && HexColorField.Owns(input) && e.Key != Key.Escape) return;
+        if (e.OriginalSource is TextBox input && HexColorField.Owns(input) && e.Key is not (Key.Escape or Key.Enter)) return;
         if (Tool == MarkTool.Polyline && points.Count > 0 && e.Key is Key.Escape or Key.Back or Key.Enter)
         {
             if (e.Key == Key.Escape) ResetPreview();
