@@ -248,7 +248,7 @@ internal sealed partial class OverlayWindow : Window
     public void ShowActions(PixelRect selection)
     {
         RenderSelection(selection);
-        CommandIcon.Describe(size, $"{Ui.ExactPositionAndDimensionsG} · {selection.X}, {selection.Y}   {selection.Width} × {selection.Height} px\n{Ui.PreviousRegionNextRegion}");
+        CommandIcon.DescribeAction(size, $"{Ui.ExactPositionAndDimensionsG} · {selection.X}, {selection.Y}   {selection.Width} × {selection.Height} px\n{Ui.PreviousRegionNextRegion}");
         actions.Visibility = Visibility.Visible;
         toolbar.MaxWidth = ActualWidth;
         double labelRoom = surface.LabelHeight(VisualTreeHelper.GetDpi(this)) + CaptureChromeLayout.Gap;

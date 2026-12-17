@@ -8,9 +8,13 @@ This phase follows the [capture toolbar redesign](windows-capture-toolbar.md). I
 - Resolve the configured startup tool, programmatic Select activation and the `V` shortcut by identity. Inline annotation uses the same tool controls and applies its margins and hints by identity.
 - Keep the first code change limited to command and control identity. Preserve the existing tool order, ergonomics, output commands, shortcuts, saved style keys, cancellation and output pixels.
 
+## Command presentation
+
+Use icons for annotation commands in the standalone editor, inline capture and pin editing. Show the localized command label and any shortcut on hover and keyboard focus, and preserve the accessible name, help and control identity. Keep settings and current values visible.
+
 ## Follow-up layout
 
-In a separate change, align the annotation output controls with capture. Keep Pin, Save and Copy together and keep secondary export or recognition actions separate. For an existing pin, preserve Apply to Pin as the primary action and distinguish it from Copy and Save. Make the current Enter action visible wherever Enter finishes editing. Group less frequent drawing tools by purpose while keeping their identities and reachable keyboard order.
+In a separate change, align the annotation output controls with capture. Keep Pin, Save and Copy together and keep secondary export or recognition actions separate. For an existing pin, preserve Apply to Pin as the primary action and distinguish it from Copy and Save. Highlight the primary action and include the current Enter behavior in its tooltip wherever Enter finishes editing. Group less frequent drawing tools by purpose while keeping their identities and reachable keyboard order.
 
 Land this layout only after Windows regressions cover both surfaces and the supported output modes. Compare Tab and Enter routing, Escape at each editing level, undo and redo, output dispatch, and the output pixels for raw capture, inline annotation, the standalone editor and pin editing. Include English and Simplified Chinese, mixed DPI and high contrast in desktop acceptance.
 

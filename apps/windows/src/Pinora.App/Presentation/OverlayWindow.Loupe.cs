@@ -12,8 +12,7 @@ internal sealed partial class OverlayWindow
 {
     private readonly Button loupeButton = new();
     internal ContextMenu LoupeMenu { get; } = new();
-    private readonly TextBlock loupeLabel = new()
-        { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
+    private readonly TextBlock loupeActive = CommandIcon.Symbol("\uE73E");
     private LoupePreferences loupeSettings;
     internal event Action<LoupePreferences>? LoupeChanged;
 
@@ -22,9 +21,10 @@ internal sealed partial class OverlayWindow
         ConfigureCommand(loupeButton, "\uE721", Ui.LoupeOff, "CaptureMagnifier", () => ToolRequested?.Invoke(Key.M));
         var icon = (TextBlock)loupeButton.Content;
         loupeButton.Content = null;
-        loupeButton.Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { icon, loupeLabel } };
-        loupeButton.Width = 112;
-        loupeButton.Padding = new Thickness(6, 0, 6, 0);
+        loupeActive.FontSize = 9;
+        loupeActive.HorizontalAlignment = HorizontalAlignment.Right;
+        loupeActive.VerticalAlignment = VerticalAlignment.Top;
+        loupeButton.Content = new Grid { Width = 30, Height = 26, Children = { icon, loupeActive } };
         loupeButton.BorderThickness = new Thickness(1);
         buttons.Children.Add(loupeButton);
         SetLoupeState(false, loupeSettings);
@@ -39,7 +39,7 @@ internal sealed partial class OverlayWindow
         wideTools.Children.Add(options);
         overflowItems.Add(() =>
         {
-            var item = OverflowItem(options);
+            var item = OverflowItem(options, glyph: "\uE721");
             PopulateLoupeOptions(item);
             return item;
         });
@@ -51,10 +51,10 @@ internal sealed partial class OverlayWindow
         if (loupe.IsValueCreated) loupe.Value.Configure(settings);
         if (settings.Disabled) return;
         string label = active ? Ui.LoupeOn : Ui.LoupeOff;
-        loupeLabel.Text = label;
+        loupeActive.Visibility = active ? Visibility.Visible : Visibility.Hidden;
         loupeButton.SetResourceReference(Control.BackgroundProperty, active ? "Selected" : "Surface");
-        AutomationProperties.SetName(loupeButton, $"{label} (M)");
-        loupeButton.ToolTip = Ui.MagnifyMCopyColorFChange;
+        AutomationProperties.SetItemStatus(loupeButton, label);
+        CommandIcon.DescribeAction(loupeButton, $"{label} (M)", $"{label}\n{Ui.MagnifyMCopyColorFChange}");
     }
 
     private void PopulateLoupeOptions(ItemsControl menu)

@@ -17,11 +17,11 @@ public partial class EditorWindow
 
     private void InitializeSelection()
     {
-        CommandIcon.Apply(DuplicateMark, "\uE8C8", Ui.Chinese ? "创建标注副本 (Ctrl+D)" : "Duplicate annotation (Ctrl+D)");
+        CommandIcon.ApplyAction(DuplicateMark, "\uE8C8", Ui.Chinese ? "创建标注副本 (Ctrl+D)" : "Duplicate annotation (Ctrl+D)");
         DuplicateMark.Click += (_, _) => DuplicateSelection();
-        CommandIcon.Apply(DeleteMark, "\uE74D", Ui.DeleteMark);
-        CommandIcon.Apply(CancelEdit, "\uE711", $"{Ui.Cancel} (Esc)");
-        CommandIcon.Apply(ApplyEdit, "\uE73E", $"{Ui.Apply} (Enter)");
+        CommandIcon.ApplyAction(DeleteMark, "\uE74D", Ui.DeleteMark);
+        CommandIcon.ApplyAction(CancelEdit, "\uE711", $"{Ui.Cancel} (Esc)");
+        CommandIcon.ApplyAction(ApplyEdit, "\uE73E", $"{Ui.Apply} (Enter)");
         EditAngle.ItemsSource = Angle.ItemsSource;
         EditPattern.ItemsSource = Pattern.ItemsSource;
         EditColor.TextChanged += (_, _) => PreviewStyle();

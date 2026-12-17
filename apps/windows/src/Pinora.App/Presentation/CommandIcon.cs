@@ -9,7 +9,7 @@ internal static class CommandIcon
 {
     private static readonly FontFamily Symbols = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
-    private static TextBlock Symbol(string glyph) => new()
+    internal static TextBlock Symbol(string glyph) => new()
     {
         Text = glyph, FontFamily = glyph[0] < 0xE000 ? new FontFamily("Segoe UI Symbol") : Symbols, FontSize = 16,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
@@ -21,6 +21,25 @@ internal static class CommandIcon
         AutomationProperties.SetName(control, label);
         ToolTipService.SetInitialShowDelay(control, 250);
         ToolTipService.SetShowOnDisabled(control, true);
+    }
+
+    internal static void DescribeAction(FrameworkElement control, string label, string? help = null)
+    {
+        Describe(control, label);
+        EnableActionHelp(control, help ?? label);
+    }
+
+    private static void EnableActionHelp(FrameworkElement control, string help)
+    {
+        control.ToolTip = help;
+        AutomationProperties.SetHelpText(control, help);
+        ToolTipService.SetShowsToolTipOnKeyboardFocus(control, true);
+    }
+
+    internal static void ApplyAction(Button button, string glyph, string label)
+    {
+        Apply(button, glyph, label);
+        EnableActionHelp(button, label);
     }
 
     internal static Button StartGroup(Button button)

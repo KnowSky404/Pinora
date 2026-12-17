@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
@@ -218,7 +219,7 @@ public partial class EditorWindow
                 Width = 28, Height = 28, Padding = new Thickness(0), Margin = new Thickness(1),
                 Background = Brushes.Transparent, Content = sample
             };
-            CommandIcon.Describe(button, (string)ColorsList.Items[i]);
+            CommandIcon.DescribeAction(button, (string)ColorsList.Items[i]);
             button.Click += (_, _) =>
             {
                 UseCustomColor.IsChecked = false;
@@ -230,7 +231,7 @@ public partial class EditorWindow
                 bool current = UseCustomColor.IsChecked != true && ColorsList.SelectedIndex == index;
                 button.BorderThickness = new Thickness(current ? 1 : 0);
                 button.SetResourceReference(BorderBrushProperty, "Emphasis");
-                System.Windows.Automation.AutomationProperties.SetItemStatus(button,
+                AutomationProperties.SetItemStatus(button,
                     current ? (Ui.Chinese ? "已选中" : "Selected") : "");
             }
             ColorsList.SelectionChanged += (_, _) => MarkSelected();
@@ -300,7 +301,7 @@ public partial class EditorWindow
         CommandIcon.StartGroup(OptionsButton);
         AddInlinePalette();
         UpdateInlineOptions();
-        CommandIcon.Describe(OptionsButton, Ui.Chinese ? "画笔样式" : "Drawing options");
+        CommandIcon.DescribeAction(OptionsButton, Ui.Chinese ? "画笔样式" : "Drawing options");
         Options.IsVisibleChanged += (_, _) => UpdatePanelState(OptionsButton, Options);
         ExportOptions.IsVisibleChanged += (_, _) => UpdatePanelState(ExportButton, ExportOptions);
         Status.Margin = new Thickness(6, 0, 6, 4);
@@ -313,15 +314,17 @@ public partial class EditorWindow
         foreach (var (tool, button) in toolButtons)
         {
             button.Margin = new Thickness(tool is MarkTool.Pencil or MarkTool.Text or MarkTool.Redact or MarkTool.Select ? 6 : 1, 1, 1, 1);
-            if (ToolHint(tool) is { Length: > 0 } hint) button.ToolTip = $"{button.ToolTip}\n{hint}";
+            if (ToolHint(tool) is { Length: > 0 } hint)
+                CommandIcon.DescribeAction(button, AutomationProperties.GetName(button), $"{button.ToolTip}\n{hint}");
         }
+        AutomationProperties.SetAutomationId(toolsToggle, "AnnotationToolsToggle");
         toolsToggle.Click += (_, _) => ToggleInlineTools();
         Commands.Children.Insert(1, toolsToggle);
         UpdateToolsToggle();
         if (pin)
         {
             ExportButton.Visibility = Visibility.Collapsed;
-            CommandIcon.Apply(PinCommand, "\uE73E", Ui.Chinese ? "应用到当前贴图 (Enter / Ctrl+T)" : "Apply to pin (Enter / Ctrl+T)");
+            CommandIcon.ApplyAction(PinCommand, "\uE73E", Ui.Chinese ? "应用到当前贴图 (Enter / Ctrl+T)" : "Apply to pin (Enter / Ctrl+T)");
             CopyCommand.ClearValue(StyleProperty);
             CopyCommand.BorderThickness = new Thickness(0);
             CopyCommand.Margin = new Thickness(1);
@@ -332,8 +335,8 @@ public partial class EditorWindow
         }
         else
         {
-            CommandIcon.Apply(CancelCommand, "\uE72B", Ui.Chinese ? "返回选区，放弃标注 (Esc)" : "Discard annotations and return (Esc)");
-            CommandIcon.Apply(CopyCommand, "\uE73E", Ui.Chinese ? "完成并复制 (Enter)" : "Done and copy (Enter)");
+            CommandIcon.ApplyAction(CancelCommand, "\uE72B", Ui.Chinese ? "返回选区，放弃标注 (Esc)" : "Discard annotations and return (Esc)");
+            CommandIcon.ApplyAction(CopyCommand, "\uE73E", Ui.Chinese ? "完成并复制 (Enter)" : "Done and copy (Enter)");
             CommandIcon.MakePrimary(CopyCommand);
         }
         IsEnabledChanged += (_, _) =>
@@ -355,7 +358,7 @@ public partial class EditorWindow
     private void UpdateToolsToggle()
     {
         bool expanded = HeaderScroll.Visibility == Visibility.Visible;
-        CommandIcon.Apply(toolsToggle, expanded ? "\uE70E" : "\uE70D", expanded
+        CommandIcon.ApplyAction(toolsToggle, expanded ? "\uE70E" : "\uE70D", expanded
             ? (Ui.Chinese ? "收起标注工具 (E)" : "Collapse tools (E)")
             : (Ui.Chinese ? "展开标注工具 (E)" : "Expand tools (E)"));
         UpdatePanelState(toolsToggle, HeaderScroll);

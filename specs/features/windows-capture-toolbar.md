@@ -11,10 +11,10 @@ Phase 1 covers the toolbar that appears after selecting a region with the Window
 
 ## Controls
 
-- Keep Pin, Save and Copy together in that order. Copy always copies. Annotate always enters inline annotation. Both have distinct, visible labels and icons. Put the visible Enter hint on the initial action specified by the existing preference. The preference controls whether Enter initially copies or opens annotation. After Tab moves focus, Enter activates the focused control as before.
+- Keep Pin, Save and Copy together in that order. Copy always copies. Annotate always enters inline annotation. Use distinct icons. Highlight the initial action and put its Enter hint in its tooltip and accessible help. The preference controls whether Enter initially copies or opens annotation. After Tab moves focus, Enter activates the focused control as before.
 - Keep OCR and the magnifier toggle directly reachable. In wide mode, show secondary controls directly. In compact mode, More contains the existing Quick Save, code scan, scrolling capture, upload review, precise region and magnifier options, plus replay when available. Preserve the loupe-disabled preference and keep magnifier controls out of the tab order when unavailable.
-- Use a fixed-width magnifier button with a visible on/off indicator and a localized accessible state. Preserve M and existing sampling shortcuts. Preserve capture cancellation with Escape, while an open menu or exact-region editor gets its existing local Escape behavior first.
-- Use English and Simplified Chinese text, readable focus and state indicators in high contrast, and stable language-independent AutomationIds for toolbar controls and popup commands. Keep normal Tab order aligned with the visual order.
+- Use a fixed-width magnifier button with a visible checkmark when active. Include the on/off state in the tooltip and accessible name. Keep magnifier setting values visible. Preserve M and existing sampling shortcuts. Preserve capture cancellation with Escape, while an open menu or exact-region editor gets its existing local Escape behavior first.
+- Use icons for the toolbar and More commands. Give each command an English and Simplified Chinese tooltip on hover and keyboard focus, an accessible name and help text, readable focus and state indicators in high contrast, and a stable language-independent AutomationId. Keep normal Tab order aligned with the visual order.
 - Route every action to the existing capture, edit, or output dispatch. Keep pixels, shortcuts, live/replay constraints and existing I/O boundaries. Use existing WPF styling and dependencies.
 
 ## Later annotation work
