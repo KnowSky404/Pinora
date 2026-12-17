@@ -76,12 +76,21 @@ public sealed class PinWorkflowTests
             var buttons = (WrapPanel)((StackPanel)((ScrollViewer)toolbar.Child).Content).Children[0];
             var done = (Button)buttons.Children[buttons.Children.Count - 1];
             Assert.Equal("\uE73E", ((TextBlock)done.Content).Text);
-            Assert.All(buttons.Children.Cast<Button>(), button =>
-            {
-                Assert.Single(Assert.IsType<TextBlock>(button.Content).Text);
-                Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(button.ToolTip)));
-                Assert.Equal(button.ToolTip, System.Windows.Automation.AutomationProperties.GetName(button));
-            });
+            var loupeControls = Assert.Single(buttons.Children.OfType<StackPanel>());
+            Assert.Collection(loupeControls.Children.Cast<UIElement>(),
+                control =>
+                {
+                    var toggle = Assert.IsType<Button>(control);
+                    var content = Assert.IsType<StackPanel>(toggle.Content);
+                    Assert.Collection(content.Children.Cast<UIElement>(),
+                        icon => Assert.Equal("\uE721", Assert.IsType<TextBlock>(icon).Text),
+                        label => Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<TextBlock>(label).Text)));
+                    Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(toggle.ToolTip)));
+                    Assert.EndsWith(" (M)", System.Windows.Automation.AutomationProperties.GetName(toggle));
+                },
+                control => AssertIconButton(Assert.IsType<Button>(control)));
+            Assert.All(buttons.Children.Cast<UIElement>().Where(control => control != loupeControls),
+                control => AssertIconButton(Assert.IsType<Button>(control)));
             Assert.True(done.Margin.Left > done.Margin.Right);
             Assert.True(toolbar.ActualWidth <= overlay.ActualWidth);
             CaptureAction? result = null;
@@ -91,6 +100,13 @@ public sealed class PinWorkflowTests
         }
         finally { overlay.Close(); }
     });
+
+    private static void AssertIconButton(Button button)
+    {
+        Assert.Single(Assert.IsType<TextBlock>(button.Content).Text);
+        Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(button.ToolTip)));
+        Assert.Equal(button.ToolTip, System.Windows.Automation.AutomationProperties.GetName(button));
+    }
 
     [Fact]
     public Task GroupIdentitySurvivesRenameAndTemporaryFocusPreservesHiddenPeers() => StaThread.Run(() =>
