@@ -1,5 +1,4 @@
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Pinora.App.Presentation;
@@ -19,7 +18,7 @@ public sealed class AnnotationWorkflowTests
         var editor = new EditorWindow(new Whiteboard(400, 160, false).Create(), (_,_,_) => Task.FromResult(false), prefs);
         try
         {
-            ((RadioButton)editor.Tools.Children[(int)MarkTool.Polyline]).IsChecked = true;
+            editor.ToolButton(MarkTool.Polyline).IsChecked = true;
             Assert.Equal(2, editor.ColorsList.SelectedIndex);
             editor.Vertex(new(20,20), false);
             editor.Vertex(new(60,80), false);
@@ -53,7 +52,7 @@ public sealed class AnnotationWorkflowTests
         var editor = new EditorWindow(new Whiteboard(320,160,false).Create(), (_,_,_) => Task.FromResult(false), prefs);
         try
         {
-            Assert.True(((RadioButton)editor.Tools.Children[(int)MarkTool.Number]).IsChecked);
+            Assert.True(editor.ToolButton(MarkTool.Number).IsChecked);
             Assert.Equal(Visibility.Visible, editor.Options.Visibility);
             Assert.Equal(1, editor.ColorsList.SelectedIndex);
             Assert.Equal(3, editor.StyleSnapshot()["Number"].Color);

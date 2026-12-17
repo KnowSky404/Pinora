@@ -13,7 +13,7 @@ public partial class EditorWindow
     private Point dragStart;
     private double dragScale;
     private bool fillingSelection;
-    private RadioButton SelectButton => (RadioButton)Tools.Children[(int)MarkTool.Select];
+    private RadioButton SelectButton => ToolButton(MarkTool.Select);
 
     private void InitializeSelection()
     {
