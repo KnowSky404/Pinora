@@ -30,7 +30,9 @@ private final class SelectionView: NSView {
     private var selectedBox: CGRect?
     private var draftBox: CGRect?
     private var drag: SelectionGeometry.Drag?
-    private var geometry: SelectionGeometry { SelectionGeometry(bounds: bounds) }
+    private var geometry: SelectionGeometry {
+        SelectionGeometry(bounds: bounds, imageWidth: imageWidth, imageHeight: imageHeight)
+    }
     private let complete: (SelectionAction, CGRect?) -> Void
     private var currentCrop: CGRect?
     private lazy var toolbar = SelectionToolbar { [weak self] action in
@@ -129,9 +131,9 @@ private final class SelectionView: NSView {
         toolbar.isHidden = false
     }
 
-    private func nudge(x: CGFloat, y: CGFloat) {
+    private func nudge(x: Int, y: Int) {
         guard drag == nil, let selectedBox else { return }
-        self.selectedBox = geometry.moved(selectedBox, dx: x, dy: y)
+        self.selectedBox = geometry.nudged(selectedBox, pixelsX: x, pixelsY: y)
         refreshToolbar()
     }
 

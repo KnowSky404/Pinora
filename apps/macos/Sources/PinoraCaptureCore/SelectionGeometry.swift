@@ -20,9 +20,13 @@ public struct SelectionGeometry: Sendable {
     }
 
     public let bounds: CGRect
-    public var minimum: CGSize { CGSize(width: min(4, bounds.width), height: min(4, bounds.height)) }
+    public let pixelStep: CGSize
 
-    public init(bounds: CGRect) { self.bounds = bounds }
+    public init(bounds: CGRect, imageWidth: Int, imageHeight: Int) {
+        self.bounds = bounds
+        self.pixelStep = CGSize(width: bounds.width / CGFloat(max(1, imageWidth)),
+                                height: bounds.height / CGFloat(max(1, imageHeight)))
+    }
 
     public func begin(at point: CGPoint, selection: CGRect?) -> Drag {
         if let selection {
@@ -51,17 +55,24 @@ public struct SelectionGeometry: Sendable {
             let anchor = corner.point(in: box)
             let x = anchor.x + (point.x - start.x)
             let y = anchor.y + (point.y - start.y)
-            let minX = corner.leads ? bounded(x, lower: bounds.minX, upper: box.maxX - minimum.width) : box.minX
-            let maxX = corner.leads ? box.maxX : bounded(x, lower: box.minX + minimum.width, upper: bounds.maxX)
-            let minY = corner.tops ? bounded(y, lower: bounds.minY, upper: box.maxY - minimum.height) : box.minY
-            let maxY = corner.tops ? box.maxY : bounded(y, lower: box.minY + minimum.height, upper: bounds.maxY)
+            // A crop may already include one pixel with a subpixel point extent. Never inflate it on a click.
+            if point == start { return box }
+            let minimumWidth = min(pixelStep.width, box.width)
+            let minimumHeight = min(pixelStep.height, box.height)
+            let minX = corner.leads ? bounded(x, lower: bounds.minX, upper: box.maxX - minimumWidth) : box.minX
+            let maxX = corner.leads ? box.maxX : bounded(x, lower: box.minX + minimumWidth, upper: bounds.maxX)
+            let minY = corner.tops ? bounded(y, lower: bounds.minY, upper: box.maxY - minimumHeight) : box.minY
+            let maxY = corner.tops ? box.maxY : bounded(y, lower: box.minY + minimumHeight, upper: bounds.maxY)
             return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
         }
     }
 
     public func isValid(_ box: CGRect) -> Bool {
-        box.width > 0 && box.height > 0 && box.width >= minimum.width && box.height >= minimum.height
-            && bounds.contains(box)
+        box.width > 0 && box.height > 0 && bounds.contains(box)
+    }
+
+    public func nudged(_ box: CGRect, pixelsX: Int, pixelsY: Int) -> CGRect {
+        moved(box, dx: CGFloat(pixelsX) * pixelStep.width, dy: CGFloat(pixelsY) * pixelStep.height)
     }
 
     public func moved(_ box: CGRect, dx: CGFloat, dy: CGFloat) -> CGRect {
