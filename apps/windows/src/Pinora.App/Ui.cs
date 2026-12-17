@@ -133,7 +133,8 @@ public static class Ui
     public static string ReviewBeforeUploadingToMicroBin => Chinese ? "上传至 MicroBin 前预览" : "Review before uploading to MicroBin";
     public static string Size => Chinese ? "尺寸" : "Size";
     public static string ExactPositionAndDimensionsG => Chinese ? "精确位置与尺寸 (D / G)" : "Exact position and dimensions (D / G)";
-    public static string Loupe => Chinese ? "放大镜" : "Loupe";
+    public static string AdvancedLoupe => Chinese ? "放大镜高级设置" : "Advanced magnifier options";
+    public static string ResetLoupeOptions => Chinese ? "恢复放大镜默认值" : "Reset magnifier options";
     public static string MagnifyMCopyColorFChange => Chinese ? "放大 (M)、复制颜色 (F2)、切换格式 (F3)" : "Magnify (M), copy color (F2), change format (F3)";
     public static string PreviousRegionNextRegion => Chinese ? "上一选区 (,) · 下一选区 (.)" : "Previous region (,) · Next region (.)";
     public static string PinoraSelectPixelsOrScale => Chinese ? "Pinora · 选择区域或缩放" : "Pinora · Select pixels or scale";

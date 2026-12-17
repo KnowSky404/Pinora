@@ -57,10 +57,22 @@ public sealed class SettingsCenterTests
             Assert.Equal(1, window.LoupeMode.SelectedIndex);
             Assert.Equal("8", window.Delay.Text);
             window.CapturePage.IsSelected = true;
+            Assert.False(window.AdvancedLoupe.IsExpanded);
+            Assert.False(window.LoupeMode.IsVisible);
+            window.AdvancedLoupe.IsExpanded = true;
+            Assert.True(window.LoupeMode.IsVisible);
+            window.LoupeScale.Value = 17;
+            window.OutputPage.IsSelected = true;
+            Assert.False(window.LoupeMode.IsVisible);
+            window.CapturePage.IsSelected = true;
+            Assert.True(window.AdvancedLoupe.IsExpanded);
+            Assert.Equal(17, window.LoupeScale.Value);
             Click(window.CaptureDefaults);
             Assert.Equal(1, window.LoupeMode.SelectedIndex);
+            Assert.Equal(17, window.LoupeScale.Value);
             Click(window.LoupeDefaults);
             Assert.Equal(0, window.LoupeMode.SelectedIndex);
+            Assert.Equal(new LoupePreferences().Scale, window.LoupeScale.Value);
             Assert.Equal("0", window.Delay.Text);
             Assert.Equal("78", window.Quality.Text);
         }

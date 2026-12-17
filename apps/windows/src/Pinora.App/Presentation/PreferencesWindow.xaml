@@ -50,7 +50,6 @@
                     </ListBox.ItemContainerStyle>
                     <ListBoxItem x:Name="KeysPage" Content="{x:Static ui:Ui.Shortcuts}"/>
                     <ListBoxItem x:Name="CapturePage" Content="{x:Static ui:Ui.Capture}"/>
-                    <ListBoxItem x:Name="LoupePage" Content="{x:Static ui:Ui.Loupe}"/>
                     <ListBoxItem x:Name="OutputPage" Content="{x:Static ui:Ui.Output}"/>
                     <ListBoxItem x:Name="PinsPage" Content="{x:Static ui:Ui.PinDefaults}"/>
                     <ListBoxItem x:Name="StylesPage" Content="{x:Static ui:Ui.StyleDefaults}"/>
@@ -148,40 +147,33 @@
                             <TextBlock Text="{x:Static ui:Ui.CaptureHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
                             <Button x:Name="CaptureDefaults" Content="{x:Static ui:Ui.ResetCapture}" Click="ResetCapture"
                                     HorizontalAlignment="Left" Margin="0,18,0,0"/>
-                        </StackPanel>
-                        <StackPanel>
-                            <StackPanel.Style>
-                                <Style TargetType="StackPanel">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding ElementName=LoupePage, Path=IsSelected}" Value="True">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </StackPanel.Style>
-                            <Label Target="{Binding ElementName=LoupeMode}" Content="{x:Static ui:Ui.LoupeMode}"/>
-                            <ComboBox x:Name="LoupeMode" Padding="6"/>
-                            <Label Target="{Binding ElementName=GridSize}" Content="{x:Static ui:Ui.LoupeGrid}"/>
-                            <ComboBox x:Name="GridSize" Padding="6"/>
-                            <Label Target="{Binding ElementName=CenterMarker}" Content="{x:Static ui:Ui.LoupeMarker}"/>
-                            <ComboBox x:Name="CenterMarker" Padding="6"/>
-                            <Label Target="{Binding ElementName=LoupeScale}" Content="{x:Static ui:Ui.LoupeSize}"/>
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Right" Width="40" TextAlignment="Right" Text="{Binding ElementName=LoupeScale, Path=Value}"/>
-                                <Slider x:Name="LoupeScale" Minimum="4" Maximum="18" IsSnapToTickEnabled="True" TickFrequency="1"/>
-                            </DockPanel>
-                            <WrapPanel>
-                                <Button Content="{x:Static ui:Ui.CompactZoom}" Tag="7" Click="SetScale"/>
-                                <Button Content="{x:Static ui:Ui.StandardZoom}" Tag="9" Click="SetScale"/>
-                                <Button Content="{x:Static ui:Ui.LargeZoom}" Tag="13" Click="SetScale"/>
-                            </WrapPanel>
-                            <CheckBox x:Name="Guides" Content="{x:Static ui:Ui.LoupeGuides}" Margin="0,12,0,0"/>
-                            <CheckBox x:Name="Coordinates" Content="{x:Static ui:Ui.LoupeCoords}" Margin="0,12,0,0"/>
-                            <Label Target="{Binding ElementName=TipMode}" Content="{x:Static ui:Ui.LoupeTips}"/>
-                            <ComboBox x:Name="TipMode" Padding="6"/>
-                            <TextBlock Text="{x:Static ui:Ui.LoupeHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
-                            <Button x:Name="LoupeDefaults" Content="{x:Static ui:Ui.ResetPage}" Click="ResetLoupe" HorizontalAlignment="Left" Margin="0,16,0,0"/>
+                            <Expander x:Name="AdvancedLoupe" Header="{x:Static ui:Ui.AdvancedLoupe}"
+                                      Margin="0,18,0,0">
+                                <StackPanel Margin="12,0,0,0">
+                                    <Label Target="{Binding ElementName=LoupeMode}" Content="{x:Static ui:Ui.LoupeMode}"/>
+                                    <ComboBox x:Name="LoupeMode" Padding="6"/>
+                                    <Label Target="{Binding ElementName=GridSize}" Content="{x:Static ui:Ui.LoupeGrid}"/>
+                                    <ComboBox x:Name="GridSize" Padding="6"/>
+                                    <Label Target="{Binding ElementName=CenterMarker}" Content="{x:Static ui:Ui.LoupeMarker}"/>
+                                    <ComboBox x:Name="CenterMarker" Padding="6"/>
+                                    <Label Target="{Binding ElementName=LoupeScale}" Content="{x:Static ui:Ui.LoupeSize}"/>
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Width="40" TextAlignment="Right" Text="{Binding ElementName=LoupeScale, Path=Value}"/>
+                                        <Slider x:Name="LoupeScale" Minimum="4" Maximum="18" IsSnapToTickEnabled="True" TickFrequency="1"/>
+                                    </DockPanel>
+                                    <WrapPanel>
+                                        <Button Content="{x:Static ui:Ui.CompactZoom}" Tag="7" Click="SetScale"/>
+                                        <Button Content="{x:Static ui:Ui.StandardZoom}" Tag="9" Click="SetScale"/>
+                                        <Button Content="{x:Static ui:Ui.LargeZoom}" Tag="13" Click="SetScale"/>
+                                    </WrapPanel>
+                                    <CheckBox x:Name="Guides" Content="{x:Static ui:Ui.LoupeGuides}" Margin="0,12,0,0"/>
+                                    <CheckBox x:Name="Coordinates" Content="{x:Static ui:Ui.LoupeCoords}" Margin="0,12,0,0"/>
+                                    <Label Target="{Binding ElementName=TipMode}" Content="{x:Static ui:Ui.LoupeTips}"/>
+                                    <ComboBox x:Name="TipMode" Padding="6"/>
+                                    <TextBlock Text="{x:Static ui:Ui.LoupeHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
+                                    <Button x:Name="LoupeDefaults" Content="{x:Static ui:Ui.ResetLoupeOptions}" Click="ResetLoupe" HorizontalAlignment="Left" Margin="0,16,0,0"/>
+                                </StackPanel>
+                            </Expander>
                         </StackPanel>
                         <StackPanel>
                             <StackPanel.Style>
