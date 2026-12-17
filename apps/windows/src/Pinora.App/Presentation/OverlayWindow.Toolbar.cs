@@ -28,11 +28,11 @@ internal sealed partial class OverlayWindow
         outputButtons.Children.Add(ActionButton(Ui.SaveImageS, CaptureAction.Save));
         bool copyOnEnter = done == CaptureAction.Copy;
         var copy = ActionButton(copyOnEnter ? Ui.CopySelectedImageEnter : Ui.CopySelectedImageC, CaptureAction.Copy,
-            Caption(Ui.Copy, copyOnEnter), copyOnEnter);
+            primary: copyOnEnter);
         outputButtons.Children.Add(copy);
         buttons.Children.Add(outputButtons);
         var annotate = ActionButton(copyOnEnter ? Ui.AnnotateE : Ui.AnnotateEnter, CaptureAction.Edit,
-            Caption(Ui.Annotate, !copyOnEnter), !copyOnEnter);
+            primary: !copyOnEnter);
         buttons.Children.Add(annotate);
         buttons.Children.Add(CommandIcon.StartGroup(ActionButton(Ui.ReadTextLocallyO, CaptureAction.Ocr)));
 
@@ -45,7 +45,6 @@ internal sealed partial class OverlayWindow
         AddSecondary(size, ToggleSize, Ui.ExactPositionAndDimensionsG);
 
         ConfigureCommand(moreButton, "\uE712", Ui.CaptureMoreActions, "CaptureMore", ShowMore);
-        AddCaption(moreButton, Ui.CaptureMore);
         ConfigureMenu(MoreMenu, "CaptureMoreMenu", Ui.CaptureMoreActions);
         ConfigureMenu(LoupeMenu, "CaptureMagnifierMenu", Ui.LoupeOptions);
         buttons.Children.Add(wideTools);
@@ -61,30 +60,14 @@ internal sealed partial class OverlayWindow
         AddSecondary(history, replay);
     }
 
-    private static string Caption(string action, bool isDefault) => isDefault ? $"{action} · Enter" : action;
-
-    private static void AddCaption(Button button, string caption)
-    {
-        var icon = (TextBlock)button.Content;
-        button.Content = null;
-        button.Content = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Children = { icon, new TextBlock { Text = caption, Margin = new Thickness(5, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center } }
-        };
-        button.Width = double.NaN;
-        button.Padding = new Thickness(7, 0, 7, 0);
-    }
-
     private static void ConfigureCommand(Button button, string icon, string name, string id, Action execute)
     {
-        CommandIcon.Apply(button, icon, name);
+        CommandIcon.ApplyAction(button, icon, name);
         AutomationProperties.SetAutomationId(button, id);
         button.Click += (_, _) => execute();
     }
 
-    private Button ActionButton(string accessibleName, CaptureAction action, string? caption = null, bool primary = false)
+    private Button ActionButton(string accessibleName, CaptureAction action, bool primary = false)
     {
         var (glyph, id) = action switch
         {
@@ -101,7 +84,6 @@ internal sealed partial class OverlayWindow
         };
         var button = new Button();
         ConfigureCommand(button, glyph, accessibleName, id, () => Confirmed?.Invoke(action));
-        if (caption != null) AddCaption(button, caption);
         if (primary)
         {
             CommandIcon.MakePrimary(button);
@@ -116,25 +98,24 @@ internal sealed partial class OverlayWindow
         AddSecondary(button, () => Confirmed?.Invoke(action));
     }
 
-    private void AddSecondary(Button button, Action execute, string? heading = null)
+    private void AddSecondary(Button button, Action execute, string? name = null)
     {
         wideTools.Children.Add(button);
         overflowItems.Add(() =>
         {
-            var item = OverflowItem(button, heading);
+            var item = OverflowItem(button, name);
             item.Click += (_, _) => execute();
             return item;
         });
         expandedWidth = 0;
     }
 
-    private static MenuItem OverflowItem(Button button, string? heading = null)
+    private static MenuItem OverflowItem(Button button, string? name = null, string? glyph = null)
     {
-        string name = AutomationProperties.GetName(button);
-        heading ??= name;
-        var item = new MenuItem { Header = new TextBlock { Text = heading, TextWrapping = TextWrapping.Wrap } };
-        AutomationProperties.SetName(item, heading);
-        if (name != heading) AutomationProperties.SetHelpText(item, name);
+        var icon = CommandIcon.Symbol(glyph ?? ((TextBlock)button.Content).Text);
+        var item = new MenuItem { Header = icon, MinHeight = 30 };
+        CommandIcon.DescribeAction(item, name ?? AutomationProperties.GetName(button),
+            AutomationProperties.GetHelpText(button));
         AutomationProperties.SetAutomationId(item, AutomationProperties.GetAutomationId(button) + "MenuItem");
         return item;
     }

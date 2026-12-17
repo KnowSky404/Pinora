@@ -47,9 +47,14 @@ public sealed class CaptureToolbarTests
             Assert.Equal(new[] { "CapturePin", "CaptureSave", "CaptureCopy", "CaptureAnnotate", "CaptureOcr", "CaptureMagnifier" },
                 ids.Take(6));
             Assert.Equal(ids.Length, ids.Distinct().Count());
-            Assert.All(direct, control => Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(control))));
-            Assert.Equal($"{Ui.Copy} · Enter", Caption(FindButton(overlay, "CaptureCopy")));
-            Assert.Equal(Ui.Annotate, Caption(FindButton(overlay, "CaptureAnnotate")));
+            Assert.All(direct, AssertActionHelp);
+            foreach (var button in direct.Where(button => AutomationProperties.GetAutomationId(button) != "CaptureMagnifier"))
+                AssertIcon(button.Content);
+            var copy = FindButton(overlay, "CaptureCopy");
+            var annotate = FindButton(overlay, "CaptureAnnotate");
+            Assert.Equal(Ui.CopySelectedImageEnter, copy.ToolTip);
+            Assert.Equal(Ui.AnnotateE, annotate.ToolTip);
+            Assert.NotEqual(AssertIcon(copy.Content), AssertIcon(annotate.Content));
 
             Assert.Equal(compact, FindButton(overlay, "CaptureMore").IsVisible);
             Assert.Equal(!compact, FindButton(overlay, "CaptureQuickSave").IsVisible);
@@ -67,8 +72,11 @@ public sealed class CaptureToolbarTests
                 "CaptureMagnifierOptionsMenuItem", "CaptureQuickSaveMenuItem", "CaptureScanMenuItem", "CaptureScrollMenuItem",
                 "CaptureUploadMenuItem", "CaptureSizeMenuItem"
             }, overlay.MoreMenu.Items.Cast<MenuItem>().Select(AutomationProperties.GetAutomationId));
-            Assert.All(overlay.MoreMenu.Items.Cast<MenuItem>(),
-                control => Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(control))));
+            var menuItems = overlay.MoreMenu.Items.Cast<MenuItem>().ToArray();
+            Assert.All(menuItems, AssertActionHelp);
+            Assert.Equal(menuItems.Length, menuItems.Select(item => AssertIcon(item.Header)).Distinct().Count());
+            Assert.Equal(Ui.CaptureMoreActions, more.ToolTip);
+            Assert.Equal(Ui.LoupeOptions, menuItems[0].ToolTip);
             Press(overlay.MoreMenu, Key.Escape);
             PumpLayout(overlay);
             Assert.False(overlay.MoreMenu.IsOpen);
@@ -79,7 +87,7 @@ public sealed class CaptureToolbarTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task EnterDispatchesTheActionWithTheVisibleHint(bool editOnEnter) => StaThread.Run(() =>
+    public Task EnterDispatchesTheActionNamedInTheToolTip(bool editOnEnter) => StaThread.Run(() =>
     {
         using var session = NewSession(editOnEnter);
         var result = session.Interact(Stopwatch.GetTimestamp());
@@ -88,8 +96,8 @@ public sealed class CaptureToolbarTests
         PumpLayout(overlay);
         var copy = FindButton(overlay, "CaptureCopy");
         var annotate = FindButton(overlay, "CaptureAnnotate");
-        Assert.Equal(editOnEnter ? Ui.Copy : $"{Ui.Copy} · Enter", Caption(copy));
-        Assert.Equal(editOnEnter ? $"{Ui.Annotate} · Enter" : Ui.Annotate, Caption(annotate));
+        Assert.Equal(editOnEnter ? Ui.CopySelectedImageC : Ui.CopySelectedImageEnter, copy.ToolTip);
+        Assert.Equal(editOnEnter ? Ui.AnnotateEnter : Ui.AnnotateE, annotate.ToolTip);
         var initial = editOnEnter ? annotate : copy;
         Assert.Same(initial, Keyboard.FocusedElement);
         Press(initial, Key.Enter);
@@ -161,12 +169,20 @@ public sealed class CaptureToolbarTests
         var toolbar = Descendants<Border>(overlay).Single(b => AutomationProperties.GetAutomationId(b) == "CaptureToolbar");
         var before = new Rect(toolbar.TranslatePoint(new Point(), overlay), toolbar.RenderSize);
         double width = toggle.ActualWidth;
+        var magnifier = Assert.IsType<Grid>(toggle.Content);
+        var indicator = magnifier.Children.OfType<TextBlock>().Single(icon => icon.Visibility == Visibility.Hidden);
+        AssertIcon(indicator);
+        AssertActionHelp(toggle);
         Assert.Equal($"{Ui.LoupeOff} (M)", AutomationProperties.GetName(toggle));
+        Assert.Contains(Ui.LoupeOff, Assert.IsType<string>(toggle.ToolTip));
 
         Press(overlay, Key.M);
         PumpLayout(overlay);
         Assert.NotNull(session.ProbePoint);
         Assert.Equal($"{Ui.LoupeOn} (M)", AutomationProperties.GetName(toggle));
+        Assert.Equal(Ui.LoupeOn, AutomationProperties.GetItemStatus(toggle));
+        Assert.Contains(Ui.LoupeOn, Assert.IsType<string>(toggle.ToolTip));
+        Assert.Equal(Visibility.Visible, indicator.Visibility);
         Assert.Equal(width, toggle.ActualWidth);
         Assert.Equal(before, new Rect(toolbar.TranslatePoint(new Point(), overlay), toolbar.RenderSize));
 
@@ -227,8 +243,17 @@ public sealed class CaptureToolbarTests
     private static Button FindButton(OverlayWindow overlay, string id) =>
         Descendants<Button>(overlay).Single(button => AutomationProperties.GetAutomationId(button) == id);
 
-    private static string Caption(Button button) =>
-        Assert.IsType<TextBlock>(Assert.IsType<StackPanel>(button.Content).Children[1]).Text;
+    private static void AssertActionHelp(FrameworkElement control)
+    {
+        Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(control)));
+        Assert.True(ToolTipService.GetShowsToolTipOnKeyboardFocus(control));
+        string help = Assert.IsType<string>(control.ToolTip);
+        Assert.False(string.IsNullOrWhiteSpace(help));
+        Assert.Equal(help, AutomationProperties.GetHelpText(control));
+    }
+
+    private static char AssertIcon(object content) =>
+        Assert.Single(Assert.IsType<TextBlock>(content).Text);
 
     private static void PumpLayout(OverlayWindow overlay)
     {

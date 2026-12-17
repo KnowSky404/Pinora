@@ -122,6 +122,8 @@ public class EditingTests(ITestOutputHelper log)
                 Assert.Single(Assert.IsType<TextBlock>(button.Content).Text);
                 Assert.False(string.IsNullOrEmpty(AutomationProperties.GetName(button)));
                 Assert.Equal(button.ToolTip, AutomationProperties.GetName(button));
+                Assert.Equal(button.ToolTip, AutomationProperties.GetHelpText(button));
+                Assert.True(ToolTipService.GetShowsToolTipOnKeyboardFocus(button));
             }
             static void CheckTextMenu(ItemCollection items)
             {
@@ -276,6 +278,8 @@ public class EditingTests(ITestOutputHelper log)
                 Assert.Equal($"AnnotationTool{tool}", AutomationProperties.GetAutomationId(button));
                 Assert.Equal(Pinora.App.Ui.Choice(tool.ToString()), AutomationProperties.GetName(button));
                 Assert.Equal(AutomationProperties.GetName(button), button.ToolTip);
+                Assert.Equal(button.ToolTip, AutomationProperties.GetHelpText(button));
+                Assert.True(ToolTipService.GetShowsToolTipOnKeyboardFocus(button));
                 button.IsChecked = true;
                 Assert.Single(buttons, item => item.IsChecked == true);
                 Assert.Equal(tool is MarkTool.Text or MarkTool.Number, editor.LabelText.IsVisible);
