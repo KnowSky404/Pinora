@@ -84,6 +84,13 @@ public sealed class SettingsCenterTests
         var settings = new CapturePreferences(null, "jpeg", 78, 8, PinBinding: "F23") { StartWithLoupe = true };
         bool saved = false;
         var window = new PreferencesWindow(settings, _ => saved = true);
+        void ApplyLayout()
+        {
+            // The expander's content visibility is applied by its WPF template.
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        }
+
         try
         {
             window.Show();
@@ -96,15 +103,20 @@ public sealed class SettingsCenterTests
             Assert.Equal(1, window.LoupeMode.SelectedIndex);
             Assert.Equal("8", window.Delay.Text);
             window.CapturePage.IsSelected = true;
+            ApplyLayout();
             Assert.False(window.AdvancedLoupe.IsExpanded);
             Assert.False(window.LoupeMode.IsVisible);
             window.AdvancedLoupe.IsExpanded = true;
+            ApplyLayout();
             Assert.True(window.LoupeMode.IsVisible);
             window.LoupeScale.Value = 17;
             window.OutputPage.IsSelected = true;
+            ApplyLayout();
             Assert.False(window.LoupeMode.IsVisible);
             window.CapturePage.IsSelected = true;
+            ApplyLayout();
             Assert.True(window.AdvancedLoupe.IsExpanded);
+            Assert.True(window.LoupeMode.IsVisible);
             Assert.Equal(17, window.LoupeScale.Value);
             Click(window.CaptureDefaults);
             Assert.Equal(1, window.LoupeMode.SelectedIndex);
@@ -114,6 +126,10 @@ public sealed class SettingsCenterTests
             Assert.Equal(new LoupePreferences().Scale, window.LoupeScale.Value);
             Assert.Equal("0", window.Delay.Text);
             Assert.Equal("78", window.Quality.Text);
+            window.LoupeMode.SelectedIndex = 2;
+            window.LoupeScale.Value = 14;
+            Assert.Equal(2, window.LoupeMode.SelectedIndex);
+            Assert.Equal(14, window.LoupeScale.Value);
         }
         finally { window.Close(); }
         Assert.False(saved);
