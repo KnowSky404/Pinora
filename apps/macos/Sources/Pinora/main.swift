@@ -13,6 +13,15 @@ app.run()
 @MainActor
 private final class SelectionWindow: NSWindow {
     override var canBecomeKey: Bool { true }
+    var cancelSelection: (() -> Void)?
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.keyCode == 53 {
+            cancelSelection?()
+            return
+        }
+        super.sendEvent(event)
+    }
 }
 
 @MainActor
@@ -20,11 +29,17 @@ private final class SelectionView: NSView {
     private let image: NSImage
     private var start: CGPoint?
     private var end: CGPoint?
-    private let complete: (CGRect?) -> Void
+    private let complete: (SelectionAction, CGRect?) -> Void
+    private var currentCrop: CGRect?
+    private var dragging = false
+    private lazy var toolbar = SelectionToolbar { [weak self] action in
+        guard let self else { return }
+        complete(action, currentCrop)
+    }
     private let imageWidth: Int
     private let imageHeight: Int
 
-    init(frame: CGRect, image: CGImage, complete: @escaping (CGRect?) -> Void) {
+    init(frame: CGRect, image: CGImage, complete: @escaping (SelectionAction, CGRect?) -> Void) {
         self.image = NSImage(cgImage: image, size: frame.size)
         self.imageWidth = image.width
         self.imageHeight = image.height
@@ -38,6 +53,7 @@ private final class SelectionView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
+    override func keyDown(with event: NSEvent) { interpretKeyEvents([event]) }
 
     override func draw(_ dirtyRect: NSRect) {
         image.draw(in: bounds, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
@@ -60,24 +76,56 @@ private final class SelectionView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        toolbar.isHidden = true
+        currentCrop = nil
+        dragging = true
         start = convert(event.locationInWindow, from: nil)
         end = start
         needsDisplay = true
     }
 
     override func mouseDragged(with event: NSEvent) {
+        guard dragging else { return }
         end = convert(event.locationInWindow, from: nil)
         needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let start else { return }
+        guard dragging, let start else { return }
+        dragging = false
         let end = convert(event.locationInWindow, from: nil)
-        complete(CaptureImage.pixelCrop(from: start, to: end, displaySize: bounds.size,
-                                        imageWidth: imageWidth, imageHeight: imageHeight))
+        self.end = end
+        guard let crop = CaptureImage.pixelCrop(from: start, to: end, displaySize: bounds.size,
+                                                imageWidth: imageWidth, imageHeight: imageHeight) else {
+            self.start = nil
+            self.end = nil
+            needsDisplay = true
+            return
+        }
+        currentCrop = crop
+        let box = CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
+                         width: abs(end.x - start.x), height: abs(end.y - start.y)).intersection(bounds)
+        toolbar.setFrameOrigin(SelectionToolbarLayout.origin(for: box, within: bounds, size: SelectionToolbar.size))
+        if toolbar.superview == nil {
+            addSubview(toolbar)
+            nextKeyView = toolbar.buttons.first
+            for (button, next) in zip(toolbar.buttons, toolbar.buttons.dropFirst()) { button.nextKeyView = next }
+            toolbar.buttons.last?.nextKeyView = self
+        }
+        toolbar.isHidden = false
+        needsDisplay = true
     }
 
-    override func cancelOperation(_ sender: Any?) { complete(nil) }
+    override func insertTab(_ sender: Any?) {
+        if currentCrop != nil { window?.selectNextKeyView(self) }
+    }
+
+    override func insertBacktab(_ sender: Any?) {
+        if currentCrop != nil { window?.selectPreviousKeyView(self) }
+    }
+
+    override func cancelOperation(_ sender: Any?) { complete(.cancel, nil) }
 }
 
 @MainActor
@@ -175,9 +223,11 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         window.level = .screenSaver
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.delegate = self
-        let view = SelectionView(frame: CGRect(origin: .zero, size: frame.size), image: image) { [weak self] crop in
-            self?.finishSelection(image: image, crop: crop)
+        window.autorecalculatesKeyViewLoop = false
+        let view = SelectionView(frame: CGRect(origin: .zero, size: frame.size), image: image) { [weak self] action, crop in
+            self?.finishSelection(image: image, crop: crop, action: action)
         }
+        window.cancelSelection = { [weak view] in view?.cancelOperation(nil) }
         window.contentView = view
         selection = window
         NSApp.activate()
@@ -205,10 +255,10 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         window?.close()
     }
 
-    private func finishSelection(image: CGImage, crop: CGRect?) {
+    private func finishSelection(image: CGImage, crop: CGRect?, action: SelectionAction) {
         guard selection != nil else { return }
         closeSelection()
-        guard let crop else {
+        guard action != .cancel, let crop else {
             busy = false
             return
         }
@@ -223,33 +273,26 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
                 showAlert("Could not prepare the screenshot", "No screenshot was exported.")
                 return
             }
-            export(png, dimensions: "\(Int(crop.width)) × \(Int(crop.height)) pixels", revision: revision)
+            export(png, action: action, revision: revision)
         }
     }
 
-    private func export(_ png: Data, dimensions: String, revision: UInt64) {
-        let alert = NSAlert()
-        alert.messageText = "Export screenshot?"
-        alert.informativeText = dimensions
-        alert.addButton(withTitle: "Discard").keyEquivalent = "\u{1b}"
-        alert.addButton(withTitle: "Copy PNG").keyEquivalent = ""
-        alert.addButton(withTitle: "Save PNG…").keyEquivalent = ""
-        let action = alert.runModal()
+    private func export(_ png: Data, action: SelectionAction, revision: UInt64) {
         guard displayRevision == revision else { return }
         switch action {
-        case .alertSecondButtonReturn:
+        case .copy:
             NSPasteboard.general.clearContents()
             if !NSPasteboard.general.setData(png, forType: .png) {
                 showAlert("Could not copy the screenshot", "The clipboard did not accept the PNG.")
             }
-        case .alertThirdButtonReturn:
+        case .save:
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.png]
             panel.nameFieldStringValue = "Pinora Screenshot.png"
             guard panel.runModal() == .OK, displayRevision == revision, let url = panel.url else { return }
             do { try png.write(to: url, options: .atomic) }
             catch { showAlert("Could not save the screenshot", "Choose a different destination and try again.") }
-        default:
+        case .cancel:
             break
         }
     }
