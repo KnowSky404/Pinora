@@ -4,6 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Pinora.App.Presentation;
 using Xunit;
 
@@ -171,6 +172,7 @@ public sealed class AnnotationSelectionTests
             Assert.True(editor.EditColor.IsVisible);
             editor.EditText.Text = "Draft";
             editor.UpdateLayout();
+            editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
 
             var field = editor.EditColor;
             var row = Assert.IsType<StackPanel>(field.Content);
@@ -179,7 +181,8 @@ public sealed class AnnotationSelectionTests
             Slider OpenAndChangeColor()
             {
                 swatch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.True(popup.IsOpen);
+                editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                Assert.True(popup.IsOpen, $"Picker on loaded swatch {swatch.IsLoaded}, field loaded {field.IsLoaded}, popup loaded {popup.IsLoaded}.");
                 var options = Assert.IsType<StackPanel>(Assert.IsType<Border>(popup.Child).Child);
                 var red = options.Children.OfType<Slider>().First();
                 red.Value = 42;
