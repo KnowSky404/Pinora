@@ -25,19 +25,22 @@ public final class CaptureShortcutState {
 
     private var active: Lease?
     private var nextID: UInt32 = 0
+    private var retiredIDs: Set<UInt32> = []
 
     public init() {}
 
     public var selected: CaptureShortcut? { active?.choice }
+    public var hasPendingCleanup: Bool { !retiredIDs.isEmpty }
 
     public func configure(_ choice: CaptureShortcut?,
                           register: (CaptureShortcut, UInt32) -> ShortcutRegistration,
-                          unregister: (UInt32) -> Void) -> ShortcutRegistration {
+                          unregister: (UInt32) -> Bool) -> ShortcutRegistration {
+        retryCleanup(unregister: unregister)
         guard choice != active?.choice else { return .registered }
         guard let choice else {
             if let old = active {
                 active = nil
-                unregister(old.id)
+                retire(old.id, unregister: unregister)
             }
             return .registered
         }
@@ -47,8 +50,16 @@ public final class CaptureShortcutState {
         guard outcome == .registered else { return outcome }
         let old = active
         active = Lease(choice: choice, id: nextID)
-        if let old { unregister(old.id) }
+        if let old { retire(old.id, unregister: unregister) }
         return .registered
+    }
+
+    public func retryCleanup(unregister: (UInt32) -> Bool) {
+        retiredIDs = Set(retiredIDs.filter { !unregister($0) })
+    }
+
+    private func retire(_ id: UInt32, unregister: (UInt32) -> Bool) {
+        if !unregister(id) { retiredIDs.insert(id) }
     }
 
     public func owns(id: UInt32) -> Bool { active?.id == id }

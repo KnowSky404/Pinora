@@ -7,6 +7,7 @@ private final class FakeShortcutRegistrar {
     var attempts: [(CaptureShortcut, UInt32)] = []
     var events: [String] = []
     var removed: [UInt32] = []
+    var blockedRemoval: Set<UInt32> = []
 
     func register(_ choice: CaptureShortcut, id: UInt32) -> ShortcutRegistration {
         attempts.append((choice, id))
@@ -14,9 +15,10 @@ private final class FakeShortcutRegistrar {
         return outcomes[choice] ?? .registered
     }
 
-    func unregister(_ id: UInt32) {
+    func unregister(_ id: UInt32) -> Bool {
         removed.append(id)
         events.append("unregister-\(id)")
+        return !blockedRemoval.contains(id)
     }
 }
 
@@ -87,4 +89,31 @@ final class CaptureShortcutTests: XCTestCase {
         XCTAssertNil(state.selected)
         XCTAssertFalse(state.owns(id: fake.attempts[0].1))
     }
+    @MainActor
+    func testReleaseFailureNeverFiresRetiredChordAndCanBeRetried() async {
+        let fake = FakeShortcutRegistrar()
+        let state = CaptureShortcutState()
+        _ = state.configure(.controlCommand6, register: fake.register, unregister: fake.unregister)
+        let old = fake.attempts[0].1
+        fake.blockedRemoval.insert(old)
+        _ = state.configure(.controlCommand8, register: fake.register, unregister: fake.unregister)
+        let current = fake.attempts[1].1
+        XCTAssertEqual(state.selected, .controlCommand8)
+        XCTAssertTrue(state.hasPendingCleanup)
+        XCTAssertFalse(state.owns(id: old))
+        XCTAssertFalse(state.handle(id: old, pressed: true))
+        XCTAssertTrue(state.handle(id: current, pressed: true))
+
+        _ = state.configure(nil, register: fake.register, unregister: fake.unregister)
+        XCTAssertNil(state.selected)
+        XCTAssertTrue(state.hasPendingCleanup)
+        XCTAssertFalse(state.handle(id: current, pressed: true))
+        XCTAssertEqual(fake.removed, [old, old, current])
+
+        fake.blockedRemoval.remove(old)
+        state.retryCleanup(unregister: fake.unregister)
+        XCTAssertEqual(fake.removed, [old, old, current, old])
+        XCTAssertFalse(state.hasPendingCleanup)
+    }
+
 }
