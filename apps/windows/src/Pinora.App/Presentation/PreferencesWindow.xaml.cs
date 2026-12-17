@@ -30,10 +30,12 @@ public partial class PreferencesWindow : Window
         return true;
     }
 
-    internal PreferencesWindow(CapturePreferences current, Action<CapturePreferences> save)
+    internal PreferencesWindow(CapturePreferences current, Action<CapturePreferences> save,
+        Func<bool?, LoginStartupState>? changeLoginStartup = null)
     {
         this.current = current;
         this.save = save;
+        this.changeLoginStartup = changeLoginStartup ?? LoginStartup.Change;
         InitializeComponent();
         DialogLayout.Track(this);
         InitializeSystemAndAbout();
