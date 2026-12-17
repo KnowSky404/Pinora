@@ -342,12 +342,7 @@ internal sealed partial class SelectionSession : IDisposable
         if (key == Key.M)
         {
             if (preferences.Loupe.Disabled) return;
-            probing = !probing;
-            foreach (var overlay in windows) overlay.SetLoupeState(probing, loupeSettings);
-            ProbePoint = null;
-            if (!probing)
-                foreach (var overlay in windows)
-                    overlay.HideProbe();
+            SetProbing(!probing);
         }
         if (key is Key.None or Key.M)
         {
@@ -376,6 +371,17 @@ internal sealed partial class SelectionSession : IDisposable
 
         if (ProbePoint is { } point)
             Probe(point, key == Key.F2);
+    }
+
+    private void SetProbing(bool active)
+    {
+        probing = active;
+        ProbePoint = null;
+        foreach (var overlay in windows)
+        {
+            overlay.SetLoupeState(active, loupeSettings);
+            if (!active) overlay.HideProbe();
+        }
     }
 
     private void ConfigureLoupe(LoupePreferences value)
