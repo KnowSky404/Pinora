@@ -85,6 +85,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     private var status: NSStatusItem?
     private var selection: SelectionWindow?
     private var busy = false
+    private var displayRevision: UInt64 = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -113,9 +114,8 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
 
     private func beginCapture(at point: CGPoint) async {
         guard CGPreflightScreenCaptureAccess() else {
-            busy = false
-            showAlert("Screen recording is not enabled",
-                      "To take screenshots, allow Pinora in System Settings › Privacy & Security › Screen & System Audio Recording, then relaunch Pinora. Nothing was captured.")
+            defer { busy = false }
+            explainPermission()
             return
         }
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }),
@@ -126,6 +126,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         let displayID = id.uint32Value
         let frame = screen.frame
         let scale = screen.backingScaleFactor
+        let revision = displayRevision
         do {
             let sources = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             guard let display = sources.displays.first(where: { $0.displayID == displayID }) else {
@@ -133,7 +134,12 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
                 showAlert("Display unavailable", "Open Pinora on an available display and try again.")
                 return
             }
-            let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
+            guard displayRevision == revision else {
+                busy = false
+                return
+            }
+            let ownProcess = sources.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
+            let filter = SCContentFilter(display: display, excludingApplications: ownProcess, exceptingWindows: [])
             let config = SCStreamConfiguration()
             config.width = Int((filter.contentRect.width * CGFloat(filter.pointPixelScale)).rounded())
             config.height = Int((filter.contentRect.height * CGFloat(filter.pointPixelScale)).rounded())
@@ -143,7 +149,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             }
             config.showsCursor = false
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-            guard NSScreen.screens.contains(where: {
+            guard displayRevision == revision, NSScreen.screens.contains(where: {
                 ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
                     == displayID && $0.frame == frame && $0.backingScaleFactor == scale
             }) else {
@@ -176,6 +182,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
+        displayRevision &+= 1
         guard selection != nil else { return }
         closeSelection()
         busy = false
@@ -218,16 +225,16 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         let alert = NSAlert()
         alert.messageText = "Export screenshot?"
         alert.informativeText = dimensions
-        alert.addButton(withTitle: "Copy PNG")
-        alert.addButton(withTitle: "Save PNG…").keyEquivalent = ""
         alert.addButton(withTitle: "Discard").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: "Copy PNG").keyEquivalent = ""
+        alert.addButton(withTitle: "Save PNG…").keyEquivalent = ""
         switch alert.runModal() {
-        case .alertFirstButtonReturn:
+        case .alertSecondButtonReturn:
             NSPasteboard.general.clearContents()
             if !NSPasteboard.general.setData(png, forType: .png) {
                 showAlert("Could not copy the screenshot", "The clipboard did not accept the PNG.")
             }
-        case .alertSecondButtonReturn:
+        case .alertThirdButtonReturn:
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.png]
             panel.nameFieldStringValue = "Pinora Screenshot.png"
@@ -237,6 +244,21 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         default:
             break
         }
+    }
+
+    private func explainPermission() {
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "Allow screen recording?"
+        alert.informativeText = """
+            Nothing was captured. Allow Pinora in System Settings › Privacy & Security › Screen & System Audio Recording.
+            If it is not listed after requesting access, add the staged Pinora.app manually. Quit and reopen Pinora after granting access.
+            """
+        alert.addButton(withTitle: "Not Now")
+        alert.addButton(withTitle: "Request Permission…").keyEquivalent = ""
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        // The OS dialog may not return a final authorization decision. Never resume capture from here.
+        _ = CGRequestScreenCaptureAccess()
     }
 
     private func showAlert(_ title: String, _ detail: String) {
