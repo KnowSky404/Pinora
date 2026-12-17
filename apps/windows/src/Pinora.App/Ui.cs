@@ -9,7 +9,8 @@ public static class Ui
     public static string StartAtSignIn => Chinese ? "登录时启动（立即生效）" : "Start at sign-in (applies immediately)";
     public static string OpenStartupApps => Chinese ? "打开 Windows 启动应用" : "Open Windows Startup Apps";
     public static string CheckForUpdates => Chinese ? "检查更新" : "Check for updates";
-    public static string GitHubReleases => Chinese ? "在 GitHub 查看发布版本" : "View releases on GitHub";
+    public static string GitHubReleases => Chinese ? "在 GitHub 查看所有发布版本" : "View all releases on GitHub";
+    public static string OpenMatchedRelease => Chinese ? "在 GitHub 查看此更新" : "View this update on GitHub";
     public static string DismissNotice => Chinese ? "关闭通知" : "Dismiss notification";
     public static string PickColor => Chinese ? "打开颜色选择器" : "Open color picker";
     public static string InvalidHexColor => Chinese ? "请输入 #RRGGBB 格式的颜色。" : "Enter a color in #RRGGBB format.";

@@ -19,6 +19,8 @@ public partial class PreferencesWindow
     private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     private CancellationTokenSource? updateRequest;
     private readonly Func<bool?, LoginStartupState> changeLoginStartup;
+    private readonly Func<string, CancellationToken, Task<ReleaseCheck.Match?>> checkRelease;
+    private ReleaseCheck.Match? matchedRelease;
     private bool readingStartup;
     private bool closed;
     private static string RunningVersion { get; } = typeof(PreferencesWindow).Assembly
@@ -104,6 +106,11 @@ public partial class PreferencesWindow
     private void OpenStartupSettings(object sender, RoutedEventArgs e) => OpenLink("ms-settings:startupapps");
     private void OpenReleases(object sender, RoutedEventArgs e) => OpenLink(ReleaseCheck.Page);
 
+    private void OpenMatchedRelease(object sender, RoutedEventArgs e)
+    {
+        if (matchedRelease is { } match) OpenLink(match.Address);
+    }
+
     private void OpenLink(string address)
     {
         try { Process.Start(new ProcessStartInfo(address) { UseShellExecute = true })?.Dispose(); }
@@ -118,13 +125,15 @@ public partial class PreferencesWindow
         CheckUpdate.IsEnabled = false;
         if (Notice.Visibility == Visibility.Visible && NoticeText.Text == Ui.UpdateCheckFailed)
             HideNotice();
+        matchedRelease = null;
+        MatchedReleaseLink.Visibility = Visibility.Collapsed;
         UpdateStatus.Text = Ui.CheckingUpdates;
 
-        string? update = null;
+        ReleaseCheck.Match? update = null;
         bool failed = false;
         try
         {
-            update = await ReleaseCheck.Check(RunningVersion, request.Token).ConfigureAwait(false);
+            update = await checkRelease(RunningVersion, request.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException
             or InvalidOperationException or System.Collections.Generic.KeyNotFoundException)
@@ -142,7 +151,11 @@ public partial class PreferencesWindow
                 ShowNotice(Ui.UpdateCheckFailed, persistent: true);
             }
             else
-                UpdateStatus.Text = update == null ? Ui.NoUpdate : $"{Ui.UpdateAvailable} {update}";
+            {
+                matchedRelease = update;
+                MatchedReleaseLink.Visibility = update == null ? Visibility.Collapsed : Visibility.Visible;
+                UpdateStatus.Text = update == null ? Ui.NoUpdate : $"{Ui.UpdateAvailable} {update.Version}";
+            }
         }).ConfigureAwait(false);
     }
 

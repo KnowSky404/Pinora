@@ -315,6 +315,9 @@
                             <TextBlock x:Name="ProductVersion" Margin="0,12"/>
                             <Button x:Name="CheckUpdate" Content="{x:Static ui:Ui.CheckForUpdates}" Click="CheckForUpdates"/>
                             <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" Margin="0,8" AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock x:Name="MatchedReleaseLink" Margin="0,4" Visibility="Collapsed">
+                                <Hyperlink Click="OpenMatchedRelease"><Run Text="{x:Static ui:Ui.OpenMatchedRelease}"/></Hyperlink>
+                            </TextBlock>
                             <TextBlock Margin="0,4"><Hyperlink Click="OpenReleases"><Run Text="{x:Static ui:Ui.GitHubReleases}"/></Hyperlink></TextBlock>
                         </StackPanel>
                     </Grid>

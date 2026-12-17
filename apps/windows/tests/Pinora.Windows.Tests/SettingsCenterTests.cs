@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using Pinora.App;
 using Pinora.App.Presentation;
+using Pinora.App.Workflows;
 using Pinora.Core;
 using Pinora.Platform.Windows;
 using Xunit;
@@ -35,6 +36,44 @@ public sealed class SettingsCenterTests
             Assert.True(window.AboutPage.IsSelected);
             Assert.StartsWith(Ui.VersionLabel, window.ProductVersion.Text);
             Assert.Equal("17", window.Delay.Text);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task AboutClearsThePreviousReleaseLinkWhileRetryingAndAfterFailure() => StaThread.Run(() =>
+    {
+        var response = new TaskCompletionSource<ReleaseCheck.Match?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var window = new PreferencesWindow(new(), _ => throw new InvalidOperationException(),
+            checkRelease: (_, _) => response.Task);
+
+        void WaitForCheck()
+        {
+            var elapsed = Stopwatch.StartNew();
+            while (!window.CheckUpdate.IsEnabled && elapsed.Elapsed < TimeSpan.FromSeconds(5))
+                window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.True(window.CheckUpdate.IsEnabled);
+        }
+
+        try
+        {
+            window.Show();
+            window.ShowAbout();
+            Assert.False(window.MatchedReleaseLink.IsVisible);
+            Click(window.CheckUpdate);
+            response.SetResult(new ReleaseCheck.Match("99.0.0", "windows-v99.0.0"));
+            WaitForCheck();
+            Assert.True(window.MatchedReleaseLink.IsVisible);
+            Assert.Contains("99.0.0", window.UpdateStatus.Text);
+
+            response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Click(window.CheckUpdate);
+            Assert.False(window.MatchedReleaseLink.IsVisible);
+            Assert.Equal(Ui.CheckingUpdates, window.UpdateStatus.Text);
+            response.SetException(new System.Net.Http.HttpRequestException());
+            WaitForCheck();
+            Assert.False(window.MatchedReleaseLink.IsVisible);
+            Assert.Equal(Ui.UpdateCheckFailed, window.NoticeText.Text);
         }
         finally { window.Close(); }
     });
