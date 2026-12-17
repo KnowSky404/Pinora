@@ -371,6 +371,7 @@ public partial class EditorWindow
 
     internal void InlineKey(KeyEventArgs e)
     {
+        if (HexColorField.HandlePickerInput(e)) return;
         if (!IsEnabled) { e.Handled = true; return; }
         if (ShortcutKeys.EventKey(e) == Key.E && Keyboard.Modifiers == ModifierKeys.None && Keyboard.FocusedElement is not TextBox &&
             pendingEffect == null && !surface.IsMouseCaptured)

@@ -490,6 +490,7 @@ public partial class EditorWindow : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
+        if (HexColorField.HandlePickerInput(e)) return;
         if (pendingEffect != null)
         {
             if (e.Key == Key.Escape)
