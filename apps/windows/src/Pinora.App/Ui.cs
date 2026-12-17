@@ -208,6 +208,12 @@ public static class Ui
     public static string LoupeGuides => Chinese ? "显示网格线" : "Show grid lines";
     public static string LoupeCoords => Chinese ? "显示像素坐标" : "Show pixel coordinates";
     public static string LoupeTips => Chinese ? "快捷键提示" : "Shortcut tips";
+    public static string LoupeOn => Chinese ? "放大镜：开" : "Loupe on";
+    public static string LoupeOff => Chinese ? "放大镜：关" : "Loupe off";
+    public static string LoupeOptions => Chinese ? "放大镜选项" : "Loupe options";
+    public static string LoupeOutline => Chinese ? "方框" : "Outline";
+    public static string LoupeCrosshair => Chinese ? "十字线" : "Crosshair";
+    public static string LoupeHidden => Chinese ? "隐藏" : "Hidden";
     public static string LoupeHint => Chinese ? "截图时按 M 开关，F9 切换范围，F10 切换标记，F11 切换倍率。滚轮微调仅本次生效。外观设置也用于新贴图的取色放大镜。" : "Press M during capture to toggle, F9 for area, F10 for marker and F11 for zoom. Wheel changes last for this capture. New pin magnifiers share these visual settings.";
     public static string ExportDefaults => Chinese ? "导出样式" : "Export style";
     public static string ExportHint => Chinese ? "用于新截图的复制、保存、快存、贴图和编辑器。编辑器内的调整仅用于当前图片。颜色填 #RRGGBB，背景留空保留透明度。" : "Applies to new captures when copying, saving, quick saving, pinning or opening the editor. Editor changes affect only the current image. Use #RRGGBB. Leave the background blank for transparency.";

@@ -35,13 +35,6 @@ internal sealed partial class OverlayWindow : Window
     }
 
     public void Replace(BitmapSource image) => surface.Replace(image);
-    public void StyleLoupe(Key key)
-    {
-        if (!loupe.IsValueCreated)
-            probes.Children.Add(loupe.Value);
-        loupe.Value.StyleKey(key);
-    }
-
     private readonly Lazy<PixelLoupe> loupe;
     private readonly Canvas probes = new() { IsHitTestVisible = false };
     public event Action<Key>? ToolRequested;
@@ -53,7 +46,8 @@ internal sealed partial class OverlayWindow : Window
         CapturePreferences? preferences = null)
     {
         preferences ??= new();
-        loupe = new(() => new PixelLoupe(preferences.Loupe));
+        loupeSettings = preferences.Loupe;
+        loupe = new(() => new PixelLoupe(loupeSettings));
         AlignLeft = preferences.ToolbarAlignment == "left";
         Display = display;
         KeyboardNavigation.SetTabNavigation(buttons, KeyboardNavigationMode.Cycle);
@@ -140,10 +134,7 @@ internal sealed partial class OverlayWindow : Window
         buttons.Children.Add(CommandIcon.StartGroup(size));
         fields.Dismissed += ToggleSize;
         fields.Submitted += box => Resized?.Invoke(box) == true;
-        var sample = new Button();
-        sample.Click += (_, _) => ToolRequested?.Invoke(Key.M);
-        CommandIcon.Apply(sample, "\uE721", Ui.MagnifyMCopyColorFChange);
-        if (!preferences.Loupe.Disabled) buttons.Children.Add(sample);
+        if (!preferences.Loupe.Disabled) AddLoupeControls();
         buttons.Children.Add(copyButton);
         toolbar = ToolbarFrame(new StackPanel { Children = { buttons, fields } });
         toolbar.SizeChanged += (_, e) => PositionToolbar(e.NewSize);
@@ -202,6 +193,7 @@ internal sealed partial class OverlayWindow : Window
 
     public void HideActions()
     {
+        if (LoupeMenu.IsOpen) LoupeMenu.IsOpen = false;
         buttons.Visibility = Visibility.Visible;
         actions.Visibility = fields.Visibility = Visibility.Collapsed;
     }
@@ -330,6 +322,7 @@ internal sealed partial class OverlayWindow : Window
 
     private void HandleKey(object sender, KeyEventArgs e)
     {
+        if (LoupeMenu.IsOpen) return;
         var key = ShortcutKeys.EventKey(e);
         if (inlineEditor != null)
         {
