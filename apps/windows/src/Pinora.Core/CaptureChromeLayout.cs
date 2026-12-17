@@ -65,6 +65,15 @@ public static class CaptureChromeLayout
         bool Fits(double y) => y >= 0 && y + label.Height <= viewport.Height && !At(y).Intersects(toolbar);
     }
 
+    public static double PopupMaxHeight(DipRect viewport, DipRect toolbar, DipRect label)
+    {
+        double above = Math.Min(toolbar.Y, label.Y) - Gap;
+        double below = viewport.Height - Math.Max(toolbar.Bottom, label.Bottom) - Gap;
+        double between = Math.Max(label.Y - toolbar.Bottom, toolbar.Y - label.Bottom) - 2 * Gap;
+        // Leave space for an item and the menu's scroll controls on exceptionally short displays.
+        return Math.Min(viewport.Height, Math.Max(72, Math.Max(above, Math.Max(between, below))));
+    }
+
     public static DipRect Popup(DipRect viewport, DipRect popupSize, DipRect anchor, DipRect toolbar, DipRect label)
     {
         DipRect popup = Clamp(viewport, popupSize with { X = anchor.X, Y = toolbar.Bottom + Gap });

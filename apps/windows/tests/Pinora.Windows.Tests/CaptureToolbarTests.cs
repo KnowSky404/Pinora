@@ -57,7 +57,7 @@ public sealed class CaptureToolbarTests
             if (!compact) return;
 
             var more = FindButton(overlay, "CaptureMore");
-            Assert.True(more.Focus());
+            Assert.Same(FindButton(overlay, "CaptureCopy"), Keyboard.FocusedElement);
             Click(more);
             PumpLayout(overlay);
             Assert.Equal("CaptureMoreMenu", AutomationProperties.GetAutomationId(overlay.MoreMenu));
