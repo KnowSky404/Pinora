@@ -27,11 +27,12 @@ private final class SelectionWindow: NSWindow {
 @MainActor
 private final class SelectionView: NSView {
     private let image: NSImage
-    private var start: CGPoint?
-    private var end: CGPoint?
+    private var selectedBox: CGRect?
+    private var draftBox: CGRect?
+    private var drag: SelectionGeometry.Drag?
+    private var geometry: SelectionGeometry { SelectionGeometry(bounds: bounds) }
     private let complete: (SelectionAction, CGRect?) -> Void
     private var currentCrop: CGRect?
-    private var dragging = false
     private lazy var toolbar = SelectionToolbar { [weak self] action in
         guard let self else { return }
         complete(action, currentCrop)
@@ -45,7 +46,7 @@ private final class SelectionView: NSView {
         self.imageHeight = image.height
         self.complete = complete
         super.init(frame: frame)
-        setAccessibilityLabel("Drag to select a screenshot region. Press Escape to cancel.")
+        setAccessibilityLabel("Drag to select a region. Drag inside to move it or drag a corner to resize. Press Escape to cancel.")
     }
 
     required init?(coder: NSCoder) { nil }
@@ -59,15 +60,23 @@ private final class SelectionView: NSView {
         image.draw(in: bounds, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
         let shade = NSBezierPath(rect: bounds)
         shade.windingRule = .evenOdd
-        if let start, let end {
-            let selection = CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
-                                   width: abs(end.x - start.x), height: abs(end.y - start.y)).intersection(bounds)
-            if !selection.isEmpty { shade.appendRect(selection) }
+        if let box = drag == nil ? selectedBox : draftBox {
+            if !box.isEmpty { shade.appendRect(box) }
             NSColor.black.withAlphaComponent(0.36).setFill()
             shade.fill()
-            if !selection.isEmpty {
+            if !box.isEmpty {
                 NSColor.white.setStroke()
-                NSBezierPath(rect: selection).stroke()
+                NSBezierPath(rect: box).stroke()
+            }
+            if drag == nil, geometry.isValid(box) {
+                NSColor.white.setFill()
+                let marker = min(6, box.width / 2, box.height / 2)
+                for corner in SelectionGeometry.Corner.allCases {
+                    let point = corner.point(in: box)
+                    let dot = CGRect(x: point.x - marker / 2, y: point.y - marker / 2,
+                                     width: marker, height: marker)
+                    NSBezierPath(ovalIn: dot).fill()
+                }
             }
         } else {
             NSColor.black.withAlphaComponent(0.20).setFill()
@@ -79,33 +88,37 @@ private final class SelectionView: NSView {
         window?.makeFirstResponder(self)
         toolbar.isHidden = true
         currentCrop = nil
-        dragging = true
-        start = convert(event.locationInWindow, from: nil)
-        end = start
+        let point = convert(event.locationInWindow, from: nil)
+        let interaction = geometry.begin(at: point, selection: selectedBox)
+        drag = interaction
+        draftBox = geometry.update(interaction, to: point)
         needsDisplay = true
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard dragging else { return }
-        end = convert(event.locationInWindow, from: nil)
+        guard let drag else { return }
+        draftBox = geometry.update(drag, to: convert(event.locationInWindow, from: nil))
         needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard dragging, let start else { return }
-        dragging = false
-        let end = convert(event.locationInWindow, from: nil)
-        self.end = end
-        guard let crop = CaptureImage.pixelCrop(from: start, to: end, displaySize: bounds.size,
-                                                imageWidth: imageWidth, imageHeight: imageHeight) else {
-            self.start = nil
-            self.end = nil
-            needsDisplay = true
-            return
-        }
+        guard let drag else { return }
+        let box = geometry.update(drag, to: convert(event.locationInWindow, from: nil))
+        self.drag = nil
+        draftBox = nil
+        if geometry.isValid(box) { selectedBox = box }
+        refreshToolbar()
+    }
+
+    private func refreshToolbar() {
+        defer { needsDisplay = true }
+        currentCrop = nil
+        toolbar.isHidden = true
+        guard let box = selectedBox,
+              let crop = CaptureImage.pixelCrop(from: box.origin, to: CGPoint(x: box.maxX, y: box.maxY),
+                                                displaySize: bounds.size, imageWidth: imageWidth,
+                                                imageHeight: imageHeight) else { return }
         currentCrop = crop
-        let box = CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
-                         width: abs(end.x - start.x), height: abs(end.y - start.y)).intersection(bounds)
         toolbar.setFrameOrigin(SelectionToolbarLayout.origin(for: box, within: bounds, size: SelectionToolbar.size))
         if toolbar.superview == nil {
             addSubview(toolbar)
@@ -114,8 +127,18 @@ private final class SelectionView: NSView {
             toolbar.buttons.last?.nextKeyView = self
         }
         toolbar.isHidden = false
-        needsDisplay = true
     }
+
+    private func nudge(x: CGFloat, y: CGFloat) {
+        guard drag == nil, let selectedBox else { return }
+        self.selectedBox = geometry.moved(selectedBox, dx: x, dy: y)
+        refreshToolbar()
+    }
+
+    override func moveLeft(_ sender: Any?) { nudge(x: -1, y: 0) }
+    override func moveRight(_ sender: Any?) { nudge(x: 1, y: 0) }
+    override func moveUp(_ sender: Any?) { nudge(x: 0, y: -1) }
+    override func moveDown(_ sender: Any?) { nudge(x: 0, y: 1) }
 
     override func insertTab(_ sender: Any?) {
         if currentCrop != nil { window?.selectNextKeyView(self) }
