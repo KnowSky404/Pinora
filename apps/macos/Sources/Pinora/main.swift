@@ -156,6 +156,12 @@ private final class SelectionView: NSView {
 @MainActor
 private final class CaptureController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var status: NSStatusItem?
+    private let shortcutPreference = "captureShortcut.v1"
+    private var shortcutMenu: NSMenu?
+    private var shortcutStatus: String?
+    private lazy var shortcut = CaptureShortcutController { [weak self] in
+        self?.startCapture(waitForMenu: false)
+    }
     private var selection: SelectionWindow?
     private var busy = false
     private var displayRevision: UInt64 = 0
@@ -169,19 +175,80 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         let capture = NSMenuItem(title: "Capture Region…", action: #selector(captureRegion), keyEquivalent: "")
         capture.target = self
         menu.addItem(capture)
+        let shortcutItem = NSMenuItem(title: "Capture Shortcut", action: nil, keyEquivalent: "")
+        let shortcutMenu = NSMenu(title: "Capture Shortcut")
+        self.shortcutMenu = shortcutMenu
+        shortcutItem.submenu = shortcutMenu
+        menu.addItem(shortcutItem)
+        restoreShortcut()
+        rebuildShortcutMenu()
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Pinora", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         status.menu = menu
     }
 
-    @objc private func captureRegion() {
+    func applicationWillTerminate(_ notification: Notification) {
+        shortcut.stop()
+    }
+
+    private func restoreShortcut() {
+        guard let rawValue = UserDefaults.standard.string(forKey: shortcutPreference),
+              let choice = CaptureShortcut(rawValue: rawValue) else { return }
+        let result = shortcut.configure(choice)
+        shortcutStatus = shortcutMessage(for: result)
+    }
+
+    private func rebuildShortcutMenu() {
+        guard let menu = shortcutMenu else { return }
+        menu.removeAllItems()
+        if let shortcutStatus {
+            let message = NSMenuItem(title: shortcutStatus, action: nil, keyEquivalent: "")
+            message.isEnabled = false
+            menu.addItem(message)
+            menu.addItem(.separator())
+        }
+        for choice in [nil] + CaptureShortcut.allCases.map(Optional.some) {
+            let item = NSMenuItem(title: choice?.label ?? "Off", action: #selector(setCaptureShortcut(_:)),
+                                  keyEquivalent: "")
+            item.target = self
+            item.representedObject = choice?.rawValue
+            item.state = choice == shortcut.selected ? .on : .off
+            menu.addItem(item)
+        }
+    }
+
+    @objc private func setCaptureShortcut(_ sender: NSMenuItem) {
+        let choice = (sender.representedObject as? String).flatMap(CaptureShortcut.init(rawValue:))
+        let result = shortcut.configure(choice)
+        if result == .registered {
+            if let choice { UserDefaults.standard.set(choice.rawValue, forKey: shortcutPreference) }
+            else { UserDefaults.standard.removeObject(forKey: shortcutPreference) }
+        }
+        shortcutStatus = shortcutMessage(for: result)
+        rebuildShortcutMenu()
+        if let shortcutStatus {
+            showAlert("Could not set the capture shortcut", shortcutStatus)
+        }
+    }
+
+    private func shortcutMessage(for result: ShortcutRegistration) -> String? {
+        switch result {
+        case .registered: nil
+        case .conflict: "Shortcut already in use. Choose a different shortcut."
+        case .unavailable: "macOS did not accept the shortcut. Menu capture is still available."
+        }
+    }
+
+    @objc private func captureRegion() { startCapture(waitForMenu: true) }
+
+    private func startCapture(waitForMenu: Bool) {
         guard !busy else { return }
         busy = true
         let pointer = NSEvent.mouseLocation
         let revision = displayRevision
         Task {
             // Let the status-item menu finish closing before requesting the still frame.
-            try? await Task.sleep(for: .milliseconds(180))
+            if waitForMenu { try? await Task.sleep(for: .milliseconds(180)) }
             await beginCapture(at: pointer, revision: revision)
         }
     }
