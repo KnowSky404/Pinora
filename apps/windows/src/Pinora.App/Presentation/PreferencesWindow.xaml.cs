@@ -67,10 +67,9 @@ public partial class PreferencesWindow : Window
         AlignmentChoice.ItemsSource = Ui.Chinese ? new[] { "右对齐", "左对齐" } : new[] { "Right", "Left" };
         LoupeMode.ItemsSource = Ui.Chinese ? new[] { "手动开启 (M)", "自动开启", "禁用" } : new[] { "Manual (M)", "Automatic", "Disabled" };
         GridSize.ItemsSource = new[] { "5 × 5", "9 × 9", "15 × 15" };
-        CenterMarker.ItemsSource = Ui.Chinese ? new[] { "方框", "十字线", "隐藏" } : new[] { "Outline", "Crosshair", "Hidden" };
+        CenterMarker.ItemsSource = new[] { Ui.LoupeOutline, Ui.LoupeCrosshair, Ui.LoupeHidden };
         TipMode.ItemsSource = Ui.Chinese ? new[] { "自动（紧凑时隐藏）", "显示", "隐藏" } : new[] { "Auto (hide at 7× or below)", "Show", "Hide" };
         SetLoupe(current);
-        SetExport(current.Export);
         SetCapture(current);
         Populate(current);
     }
@@ -184,19 +183,6 @@ public partial class PreferencesWindow : Window
 
     private void SetScale(object sender, RoutedEventArgs e) => LoupeScale.Value = int.Parse((string)((Button)sender).Tag);
     private void ResetLoupe(object sender, RoutedEventArgs e) => SetLoupe(new());
-
-    private void SetExport(ExportPreset style)
-    {
-        Corner.Text = style.Radius.ToString();
-        EdgeSize.Text = style.Border.ToString();
-        EdgeTint.Text = style.EdgeColor;
-        ShadeSize.Text = style.Shadow.ToString();
-        ShadeTint.Text = style.ShadowColor;
-        ShadeOpacity.Text = style.Opacity.ToString();
-        Backdrop.Text = style.Background ?? "";
-    }
-
-    private void ResetExport(object sender, RoutedEventArgs e) => SetExport(new());
 
     private void ResetCapture(object sender, RoutedEventArgs e) => SetCapture(new());
     private void SetDelay(object sender, RoutedEventArgs e) => Delay.Text = (string)((Button)sender).Tag;
@@ -335,6 +321,8 @@ public partial class PreferencesWindow : Window
             field.Focus();
             if (field is TextBox box)
                 box.SelectAll();
+            else if (field is HexColorField color)
+                color.FocusInput();
         });
     }
 
@@ -383,22 +371,6 @@ public partial class PreferencesWindow : Window
         if (!int.TryParse(Quality.Text, out int quality) || quality is < 1 or > 100)
         {
             Report(OutputPage, Quality, Ui.Chinese ? "JPEG 质量须为 1–100 的整数。" : "Enter a JPEG quality from 1 to 100.");
-            return;
-        }
-        bool InRange(TextBox box, int max, string label, out int value)
-        {
-            if (int.TryParse(box.Text, out value) && value >= 0 && value <= max) return true;
-            Report(ExportPage, box, label);
-            return false;
-        }
-        if (!InRange(Corner, 16384, Ui.ExportRadius, out int radius) ||
-            !InRange(EdgeSize, 1024, Ui.ExportEdge, out int edge) ||
-            !InRange(ShadeSize, 1024, Ui.ExportShade, out int shadow) ||
-            !InRange(ShadeOpacity, 100, Ui.ExportStrength, out int opacity)) return;
-        foreach (var box in new[] { EdgeTint, ShadeTint, Backdrop })
-        {
-            if (box == Backdrop && box.Text.Length == 0 || ExportPreset.IsHex(box.Text)) continue;
-            Report(ExportPage, box, Ui.Color + " · #RRGGBB");
             return;
         }
         try
@@ -465,8 +437,7 @@ public partial class PreferencesWindow : Window
                     Loupe = ReadLoupe(),
                     SelectionBorderWidth = width,
                     SelectionBorderColor = SelectionColorBox.Text,
-                    Export = new(radius, edge, EdgeTint.Text, shadow, ShadeTint.Text, opacity,
-                        Backdrop.Text.Length == 0 ? null : Backdrop.Text),
+                    Export = current.Export,
                     DoubleClickCopy = DoubleCopy.IsChecked == true
                 }.WithShortcut(Shortcut.SelectedItem as CaptureShortcut));
             Close();

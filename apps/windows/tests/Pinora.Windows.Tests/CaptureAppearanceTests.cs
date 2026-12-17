@@ -1,6 +1,11 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Pinora.Platform.Windows;
 using Pinora.App.Presentation;
 using Pinora.App.Workflows;
 using Pinora.Core;
@@ -35,7 +40,33 @@ public sealed class CaptureAppearanceTests
     });
 
     [Fact]
-    public Task SelectionAndEditorUseIndependentDefaults() => StaThread.Run(() =>
+    public Task PickerPreviewsRgbChangesAndCanRestoreTheDraft() => StaThread.Run(() =>
+    {
+        var field = new HexColorField { Text = "#123456" };
+        var window = new Window { Content = field, Width = 280, Height = 160 };
+        try
+        {
+            window.Show();
+            var row = Assert.IsType<StackPanel>(field.Content);
+            var swatch = Assert.IsType<Button>(row.Children[1]);
+            var popup = Assert.IsType<Popup>(row.Children[2]);
+            Click(swatch);
+            Assert.True(popup.IsOpen);
+            var options = Assert.IsType<StackPanel>(Assert.IsType<Border>(popup.Child).Child);
+            var red = options.Children.OfType<Slider>().First();
+            red.Value = 255;
+            Assert.Equal("#FF3456", field.Text);
+            Assert.Equal(Color.FromRgb(255, 0x34, 0x56), field.PreviewColor);
+            var actions = Assert.IsType<StackPanel>(options.Children[^1]);
+            Click(Assert.IsType<Button>(actions.Children[0]));
+            Assert.False(popup.IsOpen);
+            Assert.Equal("#123456", field.Text);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task SelectionHonorsBorderWhileEditorStartsUndecorated() => StaThread.Run(() =>
     {
         var source = new Whiteboard(64, 48, false).Create();
         var prefs = new CapturePreferences { SelectionBorderWidth = 11, SelectionBorderColor = "#FFFFFF",
@@ -46,42 +77,68 @@ public sealed class CaptureAppearanceTests
         var editor = new EditorWindow(source, (_, _, _) => Task.FromResult(false), prefs);
         try
         {
-            Assert.Equal("8", editor.Radius.Text);
-            Assert.Equal("3", editor.Edge.Text);
-            Assert.Equal("#123456", editor.EdgeColor.Text);
-            Assert.Equal("5", editor.Shadow.Text);
-            Assert.Equal("#654321", editor.ShadowColor.Text);
-            Assert.Equal("45", editor.Strength.Text);
-            Assert.Equal("#ABCDEF", editor.Matte.Text);
-            editor.Edge.Text = "0";
+            Assert.Equal("0", editor.Radius.Text);
+            Assert.Equal("0", editor.Edge.Text);
+            Assert.Equal("#FFFFFF", editor.EdgeColor.Text);
+            Assert.Equal("0", editor.Shadow.Text);
+            Assert.Equal("#000000", editor.ShadowColor.Text);
+            Assert.Equal("50", editor.Strength.Text);
+            Assert.Empty(editor.Matte.Text);
             Assert.Equal(3, prefs.Export.Border);
         }
         finally { editor.Close(); }
     });
 
     [Fact]
-    public async Task OnlyFreshLocalOutputsReceivePadding()
+    public Task DirectCapturePinKeepsSourceDimensionsWithLegacyPreset() => StaThread.Run(() =>
     {
-        var source = new Whiteboard(32, 16, false).Create();
-        var preset = new ExportPreset(Border: 3, Shadow: 2);
-        foreach (var action in new[] { CaptureAction.Edit, CaptureAction.Scan, CaptureAction.Ocr, CaptureAction.Upload })
-            Assert.Same(source, await CaptureController.StyleCapture(action, source, preset, default));
-        foreach (var action in new[] { CaptureAction.Save, CaptureAction.QuickSave, CaptureAction.Copy, CaptureAction.Pin })
+        var image = new Whiteboard(32, 16, false).Create();
+        var pins = new PinWindows();
+        var controller = new CaptureController(pins, (_, _) => { });
+        controller.Preferences = new() { Export = new(Border: 3, Shadow: 2) };
+        controller.Recent.Configure(true, 10);
+        var selection = new Selection(new(0, 0, 32, 16), NativeDesktop.CursorPosition(), CaptureAction.Pin);
+        try
         {
-            Assert.Same(source, await CaptureController.StyleCapture(action, source, new(), default));
-            var rendered = await CaptureController.StyleCapture(action, source, preset, default);
-            Assert.Equal(42, rendered.PixelWidth);
-            Assert.Equal(26, rendered.PixelHeight);
-            Assert.True(rendered.IsFrozen);
+            controller.Deliver(selection, image, default).GetAwaiter().GetResult();
+            Assert.Same(image, Assert.Single(controller.Recent.Entries).Image);
         }
-    }
+        finally { pins.CloseAll(); }
+    });
 
     [Fact]
-    public Task SaveRoundTripsAndInvalidColorSelectsExportPage() => StaThread.Run(() =>
+    public Task DeliberateEditorDecorationIsAppliedByTheOutputCommand() => StaThread.Run(() =>
+    {
+        var source = new Whiteboard(32, 16, false).Create();
+        BitmapSource? result = null;
+        var editor = new EditorWindow(source, (_, image, _) =>
+        {
+            result = image;
+            return Task.FromResult(true);
+        });
+        var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        timeout.Tick += (_, _) => editor.Close();
+        editor.Loaded += (_, _) => editor.Dispatcher.InvokeAsync(() =>
+        {
+            editor.Edge.Text = "3";
+            editor.EdgeColor.Text = "#123456";
+            Click(editor.CopyCommand);
+        });
+        timeout.Start();
+        try { editor.ShowDialog(); }
+        finally { timeout.Stop(); }
+        Assert.NotNull(result);
+        Assert.Equal(38, result.PixelWidth);
+        Assert.Equal(22, result.PixelHeight);
+    });
+
+    [Fact]
+    public Task SavePreservesLegacyPresetAndInvalidBorderStaysWithItsField() => StaThread.Run(() =>
     {
         CapturePreferences? saved = null;
         bool rejected = false;
-        var window = new PreferencesWindow(new(), value => saved = value);
+        var legacy = new ExportPreset(Border: 6, EdgeColor: "#00FF00");
+        var window = new PreferencesWindow(new() { Export = legacy }, value => saved = value);
         window.Loaded += (_, _) => window.Dispatcher.InvokeAsync(() =>
         {
             window.LoupeMode.SelectedIndex = 2;
@@ -92,11 +149,13 @@ public sealed class CaptureAppearanceTests
             window.TipMode.SelectedIndex = 2;
             window.SelectionWidthBox.Text = "9";
             window.SelectionColorBox.Text = "#121212";
-            window.EdgeTint.Text = "bad";
+            Assert.Equal(Color.FromRgb(0x12, 0x12, 0x12), window.SelectionColorBox.PreviewColor);
+            window.SelectionColorBox.Text = "#12121G";
+            Assert.Equal(Color.FromRgb(0x12, 0x12, 0x12), window.SelectionColorBox.PreviewColor);
+            window.SystemPage.IsSelected = true;
             Click(window.SaveButton);
-            rejected = window.ExportPage.IsSelected && saved == null;
-            window.EdgeTint.Text = "#00FF00";
-            window.EdgeSize.Text = "6";
+            rejected = window.CapturePage.IsSelected && saved == null;
+            window.SelectionColorBox.Text = "#121212";
             Click(window.SaveButton);
             if (window.IsVisible) window.Close();
         });
@@ -106,6 +165,6 @@ public sealed class CaptureAppearanceTests
         Assert.Equal(new LoupePreferences(true, 5, 14, "crosshair", false, false, "hide"), saved.Loupe);
         Assert.Equal(9, saved.SelectionBorderWidth);
         Assert.Equal("#121212", saved.SelectionBorderColor);
-        Assert.Equal(new ExportPreset(Border: 6, EdgeColor: "#00FF00"), saved.Export);
+        Assert.Equal(legacy, saved.Export);
     });
 }

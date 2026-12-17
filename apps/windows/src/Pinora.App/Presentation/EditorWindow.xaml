@@ -63,6 +63,23 @@
                         <WrapPanel x:Name="Options" HorizontalAlignment="Center" Visibility="Collapsed" Margin="0,6,0,0">
                             <WrapPanel x:Name="DrawingOptions">
                             <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="ColorsList" Width="106" AutomationProperties.Name="{x:Static ui:Ui.Color}"/>
+                            <CheckBox x:Name="UseCustomColor" Content="{x:Static ui:Ui.CustomColor}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                            <view:HexColorField x:Name="CustomColor" Label="{x:Static ui:Ui.Color}" Text="#DC143C">
+                                <view:HexColorField.Style>
+                                    <Style TargetType="view:HexColorField">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding ElementName=UseCustomColor, Path=IsEnabled}" Value="True"/>
+                                                    <Condition Binding="{Binding ElementName=UseCustomColor, Path=IsChecked}" Value="True"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </view:HexColorField.Style>
+                            </view:HexColorField>
                             <TextBlock x:Name="WidthLabel" Text="{x:Static ui:Ui.Width}" VerticalAlignment="Center" Margin="8,0,4,0"/>
                             <Slider x:Name="Stroke" Width="90" Minimum="1" Maximum="16" IsSnapToTickEnabled="True"
                                     Value="3" VerticalAlignment="Center" AutomationProperties.Name="{x:Static ui:Ui.StrokeWidth}"/>
@@ -97,8 +114,7 @@
                     <WrapPanel x:Name="SelectionBar" Visibility="Collapsed" HorizontalAlignment="Center">
                     <TextBox x:Name="EditText" Width="210" Padding="6" Margin="3" MaxLength="1024"
                              AutomationProperties.Name="{x:Static ui:Ui.TextToPlace}" VerticalAlignment="Center"/>
-                    <ComboBox x:Name="EditColor" Width="102" Margin="3" VerticalAlignment="Center"
-                              AutomationProperties.Name="{x:Static ui:Ui.Color}"/>
+                    <view:HexColorField x:Name="EditColor" Label="{x:Static ui:Ui.Color}"/>
                     <Slider x:Name="EditWidth" Minimum="1" Maximum="16" Width="100" IsSnapToTickEnabled="True"
                             AutoToolTipPlacement="TopLeft" VerticalAlignment="Center" Margin="5,0"
                             AutomationProperties.Name="{x:Static ui:Ui.StrokeWidth}" ToolTip="{x:Static ui:Ui.StrokeWidth}"/>
@@ -122,11 +138,11 @@
                 <WrapPanel x:Name="ExportOptions" Visibility="Collapsed" Margin="10,0,10,6">
                         <Label Content="{x:Static ui:Ui.Radius}"/><TextBox x:Name="Radius" Text="0" Width="46" Padding="4" MaxLength="5"/>
                         <Label Content="{x:Static ui:Ui.Border}"/><TextBox x:Name="Edge" Text="0" Width="42" Padding="4" MaxLength="4"/>
-                        <TextBox x:Name="EdgeColor" Width="76" Text="#FFFFFF" Padding="4" MaxLength="7" AutomationProperties.Name="{x:Static ui:Ui.BorderColor}"/>
+                        <view:HexColorField x:Name="EdgeColor" Text="#FFFFFF" Label="{x:Static ui:Ui.BorderColor}"/>
                         <Label Content="{x:Static ui:Ui.Shadow}"/><TextBox x:Name="Shadow" Text="0" Width="42" Padding="4" MaxLength="4"/>
-                        <TextBox x:Name="ShadowColor" Width="76" Text="#000000" Padding="4" MaxLength="7" AutomationProperties.Name="{x:Static ui:Ui.ShadowColor}"/>
+                        <view:HexColorField x:Name="ShadowColor" Text="#000000" Label="{x:Static ui:Ui.ShadowColor}"/>
                         <Label Content="{x:Static ui:Ui.Opacity}"/><TextBox x:Name="Strength" Width="38" Text="50" Padding="4" MaxLength="3"/>
-                        <Label Content="{x:Static ui:Ui.Background}"/><TextBox x:Name="Matte" Width="80" Padding="4" MaxLength="7" ToolTip="{x:Static ui:Ui.BlankForTransparentOrRRGGBB}"/>
+                        <Label Content="{x:Static ui:Ui.Background}"/><view:HexColorField x:Name="Matte" Text="" Label="{x:Static ui:Ui.Background}" AllowEmpty="True"/>
                 </WrapPanel>
                 <TextBox x:Name="LabelText" Visibility="Collapsed" Margin="12,0,12,8"
                          Padding="6" MaxLength="1024" AutomationProperties.Name="{x:Static ui:Ui.TextToPlace}"/>
