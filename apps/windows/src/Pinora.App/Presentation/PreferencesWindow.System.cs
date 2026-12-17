@@ -88,6 +88,8 @@ public partial class PreferencesWindow
         using var request = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         updateRequest = request;
         CheckUpdate.IsEnabled = false;
+        if (Notice.Visibility == Visibility.Visible && NoticeText.Text == Ui.UpdateCheckFailed)
+            HideNotice();
         UpdateStatus.Text = Ui.CheckingUpdates;
         try
         {
