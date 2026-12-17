@@ -16,6 +16,6 @@ See the [capture foundation](../../specs/features/macos-capture-foundation.md) a
 
 ## Optional capture shortcut
 
-From Pinora's menu, choose **Capture Shortcut** and select one of the listed Control–Command chords. The default is **Off**. A successful choice is kept in Pinora's own preferences and restored when the app opens. Choose **Off** to release it. If macOS rejects a replacement, an already-working chord is retained; if restoration fails, menu capture is still available and the reason appears in the shortcut submenu. The shortcut runs the same permission and active-session checks as the menu command.
+From Pinora's menu, choose **Capture Shortcut** and select one of the listed Control–Command chords. The default is **Off**. A successful choice is kept in Pinora's own preferences and restored when the app opens. Choose **Off** to release it. If macOS rejects a replacement, an already-working chord is retained; if restoration fails, menu capture is still available and the reason appears in the shortcut submenu. If macOS cannot release an old chord, that chord can no longer capture in Pinora; use **Retry Shortcut Cleanup** or quit Pinora. The shortcut runs the same permission and active-session checks as the menu command.
 
 Pinora registers only the chosen chord instead of monitoring the keyboard. This feature does not request Accessibility or Input Monitoring access. Global delivery and system-shortcut conflicts still need interactive testing.

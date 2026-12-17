@@ -158,7 +158,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     private var status: NSStatusItem?
     private let shortcutPreference = "captureShortcut.v1"
     private var shortcutMenu: NSMenu?
-    private var shortcutStatus: String?
+    private var shortcutResult: ShortcutRegistration = .registered
     private lazy var shortcut = CaptureShortcutController { [weak self] in
         self?.startCapture(waitForMenu: false)
     }
@@ -194,17 +194,23 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     private func restoreShortcut() {
         guard let rawValue = UserDefaults.standard.string(forKey: shortcutPreference),
               let choice = CaptureShortcut(rawValue: rawValue) else { return }
-        let result = shortcut.configure(choice)
-        shortcutStatus = shortcutMessage(for: result)
+        shortcutResult = shortcut.configure(choice)
     }
 
     private func rebuildShortcutMenu() {
         guard let menu = shortcutMenu else { return }
         menu.removeAllItems()
-        if let shortcutStatus {
-            let message = NSMenuItem(title: shortcutStatus, action: nil, keyEquivalent: "")
+        if let shortcutStatus = shortcutStatusMessage {
+            let title = shortcut.hasPendingCleanup ? "Previous shortcut not released" : shortcutStatus
+            let message = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             message.isEnabled = false
             menu.addItem(message)
+            if shortcut.hasPendingCleanup {
+                let retry = NSMenuItem(title: "Retry Shortcut Cleanup", action: #selector(retryShortcutCleanup),
+                                       keyEquivalent: "")
+                retry.target = self
+                menu.addItem(retry)
+            }
             menu.addItem(.separator())
         }
         for choice in [nil] + CaptureShortcut.allCases.map(Optional.some) {
@@ -224,19 +230,33 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             if let choice { UserDefaults.standard.set(choice.rawValue, forKey: shortcutPreference) }
             else { UserDefaults.standard.removeObject(forKey: shortcutPreference) }
         }
-        shortcutStatus = shortcutMessage(for: result)
+        shortcutResult = result
         rebuildShortcutMenu()
-        if let shortcutStatus {
-            showAlert("Could not set the capture shortcut", shortcutStatus)
+        if let shortcutStatusMessage {
+            showAlert("Capture shortcut", shortcutStatusMessage)
         }
     }
 
-    private func shortcutMessage(for result: ShortcutRegistration) -> String? {
-        switch result {
-        case .registered: nil
-        case .conflict: "Shortcut already in use. Choose a different shortcut."
-        case .unavailable: "macOS did not accept the shortcut. Menu capture is still available."
+    @objc private func retryShortcutCleanup() {
+        shortcut.retryCleanup()
+        rebuildShortcutMenu()
+        if shortcut.hasPendingCleanup, let shortcutStatusMessage {
+            showAlert("Capture shortcut recovery", shortcutStatusMessage)
         }
+    }
+
+    private var shortcutStatusMessage: String? {
+        let registrationMessage: String?
+        switch shortcutResult {
+        case .registered: registrationMessage = nil
+        case .conflict: registrationMessage = "Shortcut already in use. Choose a different shortcut."
+        case .unavailable: registrationMessage = "macOS did not accept the shortcut. Menu capture is still available."
+        }
+        let cleanupMessage = shortcut.hasPendingCleanup
+            ? "A previous shortcut cannot start a capture, but macOS has not released it. Retry cleanup or quit Pinora to release it."
+            : nil
+        let messages = [registrationMessage, cleanupMessage].compactMap { $0 }
+        return messages.isEmpty ? nil : messages.joined(separator: "\n")
     }
 
     @objc private func captureRegion() { startCapture(waitForMenu: true) }

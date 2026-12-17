@@ -15,18 +15,22 @@ final class CaptureShortcutController {
     }
 
     var selected: CaptureShortcut? { state.selected }
+    var hasPendingCleanup: Bool { state.hasPendingCleanup }
 
     func configure(_ choice: CaptureShortcut?) -> ShortcutRegistration {
         let outcome = state.configure(choice, register: register, unregister: unregister)
-        if selected == nil {
-            for id in Array(registrations.keys) { unregister(id) }
-            removeHandler()
-        }
+        removeUnusedHandler()
         return outcome
+    }
+
+    func retryCleanup() {
+        state.retryCleanup(unregister: unregister)
+        removeUnusedHandler()
     }
 
     func stop() {
         _ = configure(nil)
+        retryCleanup()
     }
 
     private func register(_ choice: CaptureShortcut, id: UInt32) -> ShortcutRegistration {
@@ -48,13 +52,15 @@ final class CaptureShortcutController {
         return .registered
     }
 
-    private func unregister(_ id: UInt32) {
-        guard let reference = registrations[id] else { return }
-        if UnregisterEventHotKey(reference) == noErr { registrations[id] = nil }
+    private func unregister(_ id: UInt32) -> Bool {
+        guard let reference = registrations[id] else { return true }
+        guard UnregisterEventHotKey(reference) == noErr else { return false }
+        registrations[id] = nil
+        return true
     }
 
-    private func removeHandler() {
-        guard let handler else { return }
+    private func removeUnusedHandler() {
+        guard registrations.isEmpty, let handler else { return }
         if RemoveEventHandler(handler) == noErr { self.handler = nil }
     }
 
