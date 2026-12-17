@@ -11,6 +11,10 @@ on:
         description: Windows 11 x64 acceptance record for the candidate checksums
         type: string
         required: true
+      accepted_checksums_sha256:
+        description: Lowercase SHA-256 of the candidate SHA256SUMS file recorded during device acceptance
+        type: string
+        required: true
       device_accepted:
         description: I approve this candidate and its recorded Windows 11 x64 desktop acceptance
         type: boolean
@@ -36,7 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify and download accepted candidate
+      - name: Select and download the exact candidate
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
@@ -44,32 +48,39 @@ jobs:
         run: |
           [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]*$ ]]
           [[ "$ACCEPTANCE_URL" =~ ^https://[^[:space:]]+$ ]]
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN")
-          attempt=$(jq -er --arg sha "$GITHUB_SHA" '
-            select(.conclusion == "success" and .head_branch == "main" and .head_sha == $sha
-              and .path == ".github/workflows/ci.yml"
-              and (.event == "push" or .event == "workflow_dispatch"))
-            | .run_attempt | select(type == "number")' <<< "$run")
+          run="$RUNNER_TEMP/pinora-candidate-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" > "$run"
+          attempt=$(python3 scripts/release_preflight.py candidate-attempt "$run" \
+            --commit "$GITHUB_SHA" --run-id "$CANDIDATE_RUN")
           gh run download "$CANDIDATE_RUN" -R "$GITHUB_REPOSITORY" \
             -n "pinora-windows-x64-$attempt" -D artifacts/windows-x64
-          python3 scripts/distribution.py verify artifacts/windows-x64 --commit "$GITHUB_SHA"
-      - name: Prepare an unpublished draft
+      - name: Validate release inputs and prepare an unpublished draft
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
           ACCEPTANCE_URL: ${{ inputs.acceptance_url }}
+          ACCEPTED_CHECKSUMS_SHA256: ${{ inputs.accepted_checksums_sha256 }}
         run: |
           version=$(python3 scripts/distribution.py version)
           tag="windows-v$version"
-          tag_refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag")
-          jq -e --arg ref "refs/tags/$tag" 'all(.[]; .ref != $ref)' <<< "$tag_refs" > /dev/null
-          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
-          jq -e --arg tag "$tag" 'all(.[][]; .tag_name != $tag)' <<< "$releases" > /dev/null
+          tags="$RUNNER_TEMP/pinora-tags.json"
+          releases="$RUNNER_TEMP/pinora-releases.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/tags?per_page=100" > "$tags"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$releases"
+          python3 scripts/release_preflight.py verify artifacts/windows-x64 \
+            --commit "$GITHUB_SHA" --tag "$tag" --tags "$tags" --releases "$releases" \
+            --checksums-sha256 "$ACCEPTED_CHECKSUMS_SHA256"
+          main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$main" != "$GITHUB_SHA" ]]; then
+            echo 'Main changed after dispatch. Reconcile candidate acceptance before retrying.' >&2
+            exit 1
+          fi
           notes="$RUNNER_TEMP/pinora-release-notes.md"
           printf '%s\n\n' 'Windows 11 x64 (24H2 / build 26100 or newer). Unsigned.' \
             'Choose setup.exe for the bundled .NET runtime, or setup-lite.exe if the x64 .NET 10 Desktop Runtime is installed. The portable ZIP is self-contained.' \
             "Source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA" \
             "Candidate: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" \
+            "SHA-256 of the accepted SHA256SUMS file: $ACCEPTED_CHECKSUMS_SHA256" \
             "Windows desktop acceptance: $ACCEPTANCE_URL" > "$notes"
           options=()
           if [[ "$version" == *-* ]]; then options+=(--prerelease); fi
