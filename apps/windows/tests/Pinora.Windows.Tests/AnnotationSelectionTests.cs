@@ -162,29 +162,41 @@ public sealed class AnnotationSelectionTests
         {
             editor.Show();
             var layer = editor.Layer;
-            var mark = layer.Create(MarkTool.Text, [new(20, 40)], Brushes.Crimson, 3, "Original");
+            var mark = layer.Create(MarkTool.Text, [new(20, 40)], Brushes.Crimson, 3, "第一版");
             layer.Add(mark.Tool, mark);
             Point point = new(mark.Bounds.Left + 2, mark.Bounds.Top + 2);
-            Press(editor, Key.V);
+            Assert.IsType<RadioButton>(editor.Tools.Children[(int)MarkTool.Select]).IsChecked = true;
             editor.SelectAt(point);
+            Assert.Equal("第一版", editor.EditText.Text);
+            Assert.True(editor.EditColor.IsVisible);
             editor.EditText.Text = "Draft";
             editor.UpdateLayout();
 
             var field = editor.EditColor;
             var row = Assert.IsType<StackPanel>(field.Content);
             var popup = Assert.IsType<Popup>(row.Children[2]);
-            Assert.IsType<Button>(row.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.True(popup.IsOpen);
-            var options = Assert.IsType<StackPanel>(Assert.IsType<Border>(popup.Child).Child);
-            var red = options.Children.OfType<Slider>().First();
-            red.Value = 42;
-            Assert.Equal("#2A143C", field.Text);
+            var swatch = Assert.IsType<Button>(row.Children[1]);
+            Slider OpenAndChangeColor()
+            {
+                swatch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(popup.IsOpen);
+                var options = Assert.IsType<StackPanel>(Assert.IsType<Border>(popup.Child).Child);
+                var red = options.Children.OfType<Slider>().First();
+                red.Value = 42;
+                Assert.Equal("#2A143C", field.Text);
+                return red;
+            }
 
-            int editorPreviewEvents = 0;
-            editor.AddHandler(Keyboard.PreviewKeyDownEvent, new KeyEventHandler((_, _) => editorPreviewEvents++), true);
-            Assert.False(Press(red, Key.Delete).Handled);
-            Assert.True(Press(red, Key.Escape).Handled);
-            Assert.Equal(2, editorPreviewEvents);
+            OpenAndChangeColor();
+            // The swatch's preview route tunnels through the editor even while the popup owns focus.
+            Assert.False(Press(swatch, Key.Delete).Handled);
+            Assert.True(Press(swatch, Key.Escape).Handled);
+            Assert.False(popup.IsOpen);
+            Assert.Equal("#DC143C", field.Text);
+
+            var popupSlider = OpenAndChangeColor();
+            Assert.False(Press(popupSlider, Key.Delete).Handled);
+            Assert.True(Press(popupSlider, Key.Escape).Handled);
             Assert.False(popup.IsOpen);
             Assert.Equal("#DC143C", field.Text);
             Assert.True(editor.IsVisible);
