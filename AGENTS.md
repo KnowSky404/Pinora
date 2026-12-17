@@ -1,6 +1,6 @@
 # Pinora Native
 
-- 当前工作范围为独立 Windows 原生应用。首版支持处于服务期的 Windows 11 x64（24H2 / Build 26100 起）。macOS 作为未来独立实现。旧 Tauri 代码以 [Legacy 基线](docs/migration/legacy.md) 为参考。
+- 当前工作范围为独立 Windows 原生应用。首版支持处于服务期的 Windows 11 x64（24H2 / Build 26100 起）。The separate macOS implementation is scoped by the [macOS capture foundation spec](specs/features/macos-capture-foundation.md); Windows scope and release gates remain unchanged.旧 Tauri 代码以 [Legacy 基线](docs/migration/legacy.md) 为参考。
 - 在独立分支工作。核对 `origin/main`、已有检出和范围。保持提交可审查、可回退。应用标识、安装器和任何后续持久化变更先检查隔离、失败恢复及旧数据处置。
 - Assign one lead for scope, integration and delivery. Classify C0–C3 complexity separately from R0–R3 risk. Delegate separable C2/C3 work by default when supported and authorized. Record a sequential fallback and keep all risk gates in force.
 - Share one spec revision, base and stable acceptance IDs. For each assignment, record dependencies, worktree, allowed writes and handoff. Give each file one concurrent writer and have the lead review and verify the integrated result. Self-review cannot satisfy an independent review gate. Follow the [coordination guide](docs/development.md#spec-driven-coordination).
