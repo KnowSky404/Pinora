@@ -13,9 +13,8 @@ internal sealed class PixelLoupe : Border
 {
     private readonly TextBlock value = new() { HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock hint = new() { FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly LoupePreferences settings;
-    private int side, scale, marker;
-    internal int Side => side;
+    private LoupePreferences settings;
+    internal int Side => settings.GridSize;
     private WriteableBitmap tile = null!;
     private readonly ScaleTransform fit = new();
     private readonly Grid grid = new();
@@ -25,9 +24,6 @@ internal sealed class PixelLoupe : Border
     public PixelLoupe(LoupePreferences? preferences = null)
     {
         settings = preferences ?? new();
-        side = settings.GridSize;
-        scale = settings.Scale;
-        marker = settings.Marker switch { "crosshair" => 1, "hidden" => 2, _ => 0 };
         SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "Ink");
         grid.LayoutTransform = fit;
         IsHitTestVisible = false;
@@ -41,21 +37,28 @@ internal sealed class PixelLoupe : Border
         Rebuild();
     }
 
-    public void StyleKey(Key key)
+    public void StyleKey(Key key) => Configure(WithStyleKey(settings, key));
+
+    internal static LoupePreferences WithStyleKey(LoupePreferences value, Key key) => key switch
     {
-        if (key == Key.F9)
-            side = side == 5 ? 9 : side == 9 ? 15 : 5;
-        if (key == Key.F10)
-            marker = (marker + 1) % 3;
-        if (key == Key.F11)
-            scale = scale == 7 ? 9 : scale == 9 ? 13 : 7;
-        if (key is Key.Add or Key.Subtract)
-            scale = Math.Clamp(scale + (key == Key.Add ? 1 : -1), 4, 18);
+        Key.F9 => value with { GridSize = value.GridSize == 5 ? 9 : value.GridSize == 9 ? 15 : 5 },
+        Key.F10 => value with { Marker = value.Marker == "outline" ? "crosshair" : value.Marker == "crosshair" ? "hidden" : "outline" },
+        Key.F11 => value with { Scale = value.Scale == 7 ? 9 : value.Scale == 9 ? 13 : 7 },
+        Key.Add => value with { Scale = Math.Min(value.Scale + 1, 18) },
+        Key.Subtract => value with { Scale = Math.Max(value.Scale - 1, 4) },
+        _ => value
+    };
+
+    internal void Configure(LoupePreferences value)
+    {
+        if (settings == value) return;
+        settings = value;
         Rebuild();
     }
 
     private void Rebuild()
     {
+        int side = settings.GridSize, scale = settings.Scale;
         grid.Children.Clear();
         grid.Width = grid.Height = side * scale;
         tile = new(side, side, 96, 96, PixelFormats.Bgra32, null);
@@ -69,11 +72,11 @@ internal sealed class PixelLoupe : Border
             grid.Children.Add(new Border { Background = Brushes.Gray, Opacity = .5, Height = 1,
                 VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, i * scale, 0, 0) });
         }
-        if (marker == 0)
+        if (settings.Marker == "outline")
             grid.Children.Add(new Border { Width = scale + 2, Height = scale + 2, BorderBrush = Brushes.Black,
                 BorderThickness = new Thickness(1),
                 Child = new Border { BorderBrush = Brushes.White, BorderThickness = new Thickness(1) } });
-        if (marker == 1)
+        if (settings.Marker == "crosshair")
         {
             grid.Children.Add(new Border { Width = 1, Background = Brushes.DeepSkyBlue });
             grid.Children.Add(new Border { Height = 1, Background = Brushes.DeepSkyBlue });
@@ -82,6 +85,7 @@ internal sealed class PixelLoupe : Border
 
     public void Sample(CapturedFrame frame, PixelPoint point, SampleFormat format, DpiScale dpi, Size size)
     {
+        int side = settings.GridSize, scale = settings.Scale;
         var sample = PixelColor.Read(frame, point);
         color = sample?.Format(format);
         if (sample == null)

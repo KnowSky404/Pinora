@@ -52,6 +52,7 @@ internal sealed partial class SelectionSession : IDisposable
     private IReadOnlyList<RecentImage> entries;
     private int cursorIndex = -1;
     private bool probing;
+    private LoupePreferences loupeSettings;
     private SampleFormat format;
     internal PixelPoint? ProbePoint { get; private set; }
     private PixelPoint? lastPointer;
@@ -79,6 +80,7 @@ internal sealed partial class SelectionSession : IDisposable
     {
         entries = imagesToReplay?.ToArray() ?? [];
         this.preferences = preferences ?? new();
+        loupeSettings = this.preferences.Loupe;
         this.cursorPosition = cursorPosition ?? NativeDesktop.CursorPosition;
         this.frames = frames;
         previews = images;
@@ -91,6 +93,7 @@ internal sealed partial class SelectionSession : IDisposable
         {
             if (entries.Count > 0) window.EnableHistory();
             window.ToolRequested += Tool;
+            window.LoupeChanged += ConfigureLoupe;
             window.AdjustRequested += Adjust;
             window.Resized += Resize;
             window.PointerPressed += Press;
@@ -340,6 +343,7 @@ internal sealed partial class SelectionSession : IDisposable
         {
             if (preferences.Loupe.Disabled) return;
             probing = !probing;
+            foreach (var overlay in windows) overlay.SetLoupeState(probing, loupeSettings);
             ProbePoint = null;
             if (!probing)
                 foreach (var overlay in windows)
@@ -363,13 +367,22 @@ internal sealed partial class SelectionSession : IDisposable
         if (!probing)
             return;
         if (key is Key.F9 or Key.F10 or Key.F11 or Key.Add or Key.Subtract)
-            foreach (var window in windows)
-                window.StyleLoupe(key);
+        {
+            ConfigureLoupe(PixelLoupe.WithStyleKey(loupeSettings, key));
+            return;
+        }
         if (key == Key.F3)
             format = (SampleFormat)(((int)format + 1) % Enum.GetValues<SampleFormat>().Length);
 
         if (ProbePoint is { } point)
             Probe(point, key == Key.F2);
+    }
+
+    private void ConfigureLoupe(LoupePreferences value)
+    {
+        loupeSettings = value;
+        foreach (var window in windows) window.SetLoupeState(probing, value);
+        if (probing && ProbePoint is { } point) Probe(point, false);
     }
 
     private void Probe(PixelPoint point, bool copy)

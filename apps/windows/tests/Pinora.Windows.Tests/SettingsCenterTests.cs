@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
+using System.Windows.Media;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Pinora.App;
@@ -141,6 +143,49 @@ public sealed class SettingsCenterTests
         Assert.True(result.IsCompletedSuccessfully);
         Assert.Equal(bounds, result.GetAwaiter().GetResult()?.Bounds);
     });
+
+    [Fact]
+    public Task CaptureToolbarLoupeOptionsUpdateTheExistingSample() => StaThread.Run(() =>
+    {
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        PixelRect bounds = new(work.X, work.Y, 480, 240);
+        PixelPoint point = new(bounds.X + 20, bounds.Y + 20);
+        var frame = new CapturedFrame(bounds, new byte[CapturedFrame.ByteCount(bounds)]);
+        using var session = new SelectionSession([frame], [FrameBitmap.Create(frame)], cursorPosition: () => point);
+        _ = session.Interact(Stopwatch.GetTimestamp());
+        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        var overlay = PresentationSource.CurrentSources.Cast<PresentationSource>()
+            .Where(s => s.Dispatcher == Dispatcher.CurrentDispatcher)
+            .Select(s => s.RootVisual).OfType<OverlayWindow>().Single();
+        overlay.ShowActions(new PixelRect(bounds.X + 10, bounds.Y + 10, 150, 70));
+        overlay.UpdateLayout();
+        var toggle = Descendants<Button>(overlay).Single(b => AutomationProperties.GetName(b) == $"{Ui.LoupeOff} (M)");
+        Click(toggle);
+        Assert.Equal($"{Ui.LoupeOn} (M)", AutomationProperties.GetName(toggle));
+        Assert.Equal(point, session.ProbePoint);
+        Click(Descendants<Button>(overlay).Single(b => AutomationProperties.GetName(b) == Ui.LoupeOptions));
+        var zoom = Assert.IsType<MenuItem>(overlay.LoupeMenu.Items[0]);
+        var option = zoom.Items.Cast<MenuItem>().Single(item => (string)item.Header == "7×");
+        option.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        overlay.LoupeMenu.IsOpen = false;
+        var loupe = Descendants<PixelLoupe>(overlay).Single();
+        var body = Assert.IsType<StackPanel>(loupe.Child);
+        Assert.Equal(63, Assert.IsType<Grid>(body.Children[0]).Width);
+        Assert.Contains("#000000", Assert.IsType<TextBlock>(body.Children[1]).Text);
+        Click(toggle);
+        Assert.Null(session.ProbePoint);
+        Assert.Equal($"{Ui.LoupeOff} (M)", AutomationProperties.GetName(toggle));
+    });
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+    {
+        foreach (int i in Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root)))
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match) yield return match;
+            foreach (var result in Descendants<T>(child)) yield return result;
+        }
+    }
 
     [Theory]
     [InlineData(true, true)]
