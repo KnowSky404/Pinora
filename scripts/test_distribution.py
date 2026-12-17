@@ -9,10 +9,11 @@ import zipfile
 from pathlib import Path
 
 import distribution as dist
+from release_preflight import verify_release
 
 
 class CandidateContract(unittest.TestCase):
-    version = "3.5.1-native.2"
+    version = "3.5.1-pre.2"
     runtime = "10.0.16"
     commit = "a" * 40
 
@@ -160,6 +161,30 @@ class CandidateContract(unittest.TestCase):
             archive.writestr("pinora.exe/extra.dll", b"conflict")
         with self.assertRaisesRegex(ValueError, "conflicts with a file"):
             self.check()
+
+    def test_release_preflight_binds_the_assets_to_the_recorded_manifest(self):
+        self.prepare()
+        manifest = self.assets / dist.CHECKSUMS
+        recorded = dist.sha256(manifest)
+        tag = f"windows-v{self.version}"
+        history = [[{"tag_name": "windows-v3.5.1-pre.1"}]]
+
+        def preflight(source, acceptance_digest):
+            verify_release(self.assets, self.version, self.runtime, source, tag, [[]], history,
+                           acceptance_digest)
+
+        preflight(self.commit, recorded)
+        with self.assertRaisesRegex(ValueError, "identity"):
+            preflight("b" * 40, recorded)
+        with self.assertRaisesRegex(ValueError, "lowercase hex"):
+            preflight(self.commit, "not-a-digest")
+
+        # A matching replacement manifest must still fail the original acceptance.
+        with self.setup.open("ab") as stream:
+            stream.write(b"changed installer")
+        manifest.write_bytes(dist.checksum_bytes(self.assets, set(dist.names(self.version))))
+        with self.assertRaisesRegex(ValueError, "device acceptance record"):
+            preflight(self.commit, recorded)
 
     def test_publish_bytes_must_match(self):
         self.prepare()
