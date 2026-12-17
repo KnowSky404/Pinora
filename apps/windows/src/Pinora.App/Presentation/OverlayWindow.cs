@@ -135,16 +135,26 @@ internal sealed partial class OverlayWindow : Window
 
     public void ShowOnDisplay()
     {
-        Opacity = 0;
-        // Set the final bounds in physical coordinates before the first visible paint.
-        Show();
-        NativeDesktop.PlaceWindow(new WindowInteropHelper(this).Handle, Display);
-        // A cross-monitor WM_DPICHANGED can replace the requested bounds with a scaled suggestion.
-        // Lay out the client using the destination scale before the first visible frame.
+        var handle = new WindowInteropHelper(this).EnsureHandle();
+        bool cloaked = NativeDesktop.PrepareOverlay(handle);
+        if (!cloaked) Opacity = 0;
+        NativeDesktop.PlaceWindow(handle, Display);
         var dpi = VisualTreeHelper.GetDpi(this);
         Width = Display.Width / dpi.DpiScaleX;
         Height = Display.Height / dpi.DpiScaleY;
-        NativeDesktop.PlaceWindow(new WindowInteropHelper(this).Handle, Display);
+        if (cloaked)
+        {
+            void Reveal(object? sender, EventArgs e)
+            {
+                ContentRendered -= Reveal;
+                if (new WindowInteropHelper(this).Handle == handle && !NativeDesktop.CloakOverlay(handle, false))
+                    Cancelled?.Invoke();
+            }
+            ContentRendered += Reveal;
+        }
+        Show();
+        // WPF can apply a scaled rectangle when showing a window on another display.
+        if (PinDesktop.Bounds(handle) != Display) NativeDesktop.PlaceWindow(handle, Display);
         UpdateLayout();
         // The initial move to this display may itself change the window DPI.
         // A newly mounted loupe image can raise a routed DPI event of its own.
@@ -153,7 +163,7 @@ internal sealed partial class OverlayWindow : Window
             if (ReferenceEquals(e.OriginalSource, this))
                 Cancelled?.Invoke();
         };
-        Opacity = 1;
+        if (!cloaked) Opacity = 1;
     }
 
     public void PreviewWindow(PixelRect box) => surface.Update(box, true);

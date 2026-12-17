@@ -113,6 +113,8 @@ internal sealed partial class SelectionSession : IDisposable
 
     public Task<Selection?> Interact(long requestedAt)
     {
+        PixelPoint cursor = cursorPosition();
+        if (!preferences.StartWithLoupe) Hover(cursor);
         int rendered = 0;
         foreach (OverlayWindow window in windows)
         {
@@ -125,12 +127,9 @@ internal sealed partial class SelectionSession : IDisposable
         }
 
         memory.CheckLayout(windows.Select(w => (w.Display, VisualTreeHelper.GetDpi(w).DpiScaleX)).ToArray());
-        PixelPoint cursor = cursorPosition();
         (windows.FirstOrDefault(window => window.Display.Contains(cursor)) ?? windows[0]).Activate();
         if (preferences.StartWithLoupe)
             Tool(Key.M);
-        else
-            Hover(cursor);
         return completion.Task;
     }
 
