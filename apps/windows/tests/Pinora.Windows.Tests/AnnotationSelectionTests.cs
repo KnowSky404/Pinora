@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -144,6 +145,62 @@ public sealed class AnnotationSelectionTests
         result.CopyPixels(new Int32Rect(20, 20, 1, 1), pixel, 4, 0);
         Assert.Equal(new byte[] { 255, 255, 255, 255 }, pixel);
     }
+
+    [Fact]
+    public Task EscapeFromPickerCancelsOnlyTheColorDraft() => StaThread.Run(() =>
+    {
+        var editor = new EditorWindow(Sheet(), (_, _, _) => Task.FromResult(false));
+        static KeyEventArgs Press(Visual source, Key key)
+        {
+            var input = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(source)!, 0, key)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            ((UIElement)source).RaiseEvent(input);
+            return input;
+        }
+
+        try
+        {
+            editor.Show();
+            var layer = editor.Layer;
+            var mark = layer.Create(MarkTool.Text, [new(20, 40)], Brushes.Crimson, 3, "Original");
+            layer.Add(mark.Tool, mark);
+            Point point = new(mark.Bounds.Left + 2, mark.Bounds.Top + 2);
+            Press(editor, Key.V);
+            editor.SelectAt(point);
+            editor.EditText.Text = "Draft";
+            editor.UpdateLayout();
+
+            var field = editor.EditColor;
+            var row = Assert.IsType<StackPanel>(field.Content);
+            var popup = Assert.IsType<Popup>(row.Children[2]);
+            Assert.IsType<Button>(row.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(popup.IsOpen);
+            var options = Assert.IsType<StackPanel>(Assert.IsType<Border>(popup.Child).Child);
+            var red = options.Children.OfType<Slider>().First();
+            red.Value = 42;
+            Assert.Equal("#2A143C", field.Text);
+
+            int editorPreviewEvents = 0;
+            editor.AddHandler(Keyboard.PreviewKeyDownEvent, new KeyEventHandler((_, _) => editorPreviewEvents++), true);
+            Assert.False(Press(red, Key.Delete).Handled);
+            Assert.True(Press(red, Key.Escape).Handled);
+            Assert.Equal(2, editorPreviewEvents);
+            Assert.False(popup.IsOpen);
+            Assert.Equal("#DC143C", field.Text);
+            Assert.True(editor.IsVisible);
+            Assert.True(editor.EditColor.IsVisible);
+            Assert.Equal("Draft", editor.EditText.Text);
+            Assert.Same(mark, layer.Hit(point));
+
+            Assert.True(Press(editor, Key.Escape).Handled);
+            Assert.False(editor.EditColor.IsVisible);
+            Assert.True(editor.IsVisible);
+            editor.SelectAt(point);
+            Assert.True(Press(editor, Key.Delete).Handled);
+            Assert.Null(layer.Hit(point));
+        }
+        finally { if (editor.IsVisible) editor.Close(); }
+    });
 
     [Fact]
     public Task EditorChangesChineseTextAsOneEditAndCancelsInvalidInput() => StaThread.Run(() =>

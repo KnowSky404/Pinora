@@ -47,7 +47,7 @@ public sealed class HexColorField : UserControl
         var cancel = new Button { Content = Ui.Cancel };
         var apply = new Button { Content = Ui.Apply };
         options.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { cancel, apply } });
-        var frame = new Border { Child = options, Padding = new Thickness(8), BorderThickness = new Thickness(1) };
+        var frame = new Border { Tag = this, Child = options, Padding = new Thickness(8), BorderThickness = new Thickness(1) };
         frame.SetResourceReference(Border.BackgroundProperty, "Surface");
         frame.SetResourceReference(Border.BorderBrushProperty, "Outline");
         popup = new Popup { PlacementTarget = open, Placement = PlacementMode.Bottom, StaysOpen = false, Child = frame };
@@ -118,6 +118,23 @@ public sealed class HexColorField : UserControl
     internal Color? PreviewColor { get; private set; }
     internal event EventHandler? TextChanged;
     internal static bool Owns(TextBox field) => field.Tag is HexColorField;
+    internal static bool HandlePickerInput(KeyEventArgs e)
+    {
+        for (var visual = e.OriginalSource as Visual; visual != null; visual = VisualTreeHelper.GetParent(visual) as Visual)
+        {
+            var field = visual as HexColorField ?? (visual as Border)?.Tag as HexColorField;
+            if (field?.popup.IsOpen != true) continue;
+            // The host can see tunneling input before the popup's own handler.
+            if (e.Key == Key.Escape)
+            {
+                field.CancelPicker();
+                e.Handled = true;
+            }
+            return true;
+        }
+        return false;
+    }
+
     internal static SolidColorBrush FrozenBrush(Color color)
     {
         var brush = new SolidColorBrush(color);
