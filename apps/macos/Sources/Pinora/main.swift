@@ -105,14 +105,19 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         guard !busy else { return }
         busy = true
         let pointer = NSEvent.mouseLocation
+        let revision = displayRevision
         Task {
             // Let the status-item menu finish closing before requesting the still frame.
             try? await Task.sleep(for: .milliseconds(180))
-            await beginCapture(at: pointer)
+            await beginCapture(at: pointer, revision: revision)
         }
     }
 
-    private func beginCapture(at point: CGPoint) async {
+    private func beginCapture(at point: CGPoint, revision: UInt64) async {
+        guard displayRevision == revision else {
+            busy = false
+            return
+        }
         guard CGPreflightScreenCaptureAccess() else {
             defer { busy = false }
             explainPermission()
@@ -126,7 +131,6 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         let displayID = id.uint32Value
         let frame = screen.frame
         let scale = screen.backingScaleFactor
-        let revision = displayRevision
         do {
             let sources = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             guard let display = sources.displays.first(where: { $0.displayID == displayID }) else {
@@ -208,27 +212,31 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             busy = false
             return
         }
+        let revision = displayRevision
         Task {
             let png = await Task.detached(priority: .userInitiated) {
                 CaptureImage.png(from: image, crop: crop)
             }.value
             defer { busy = false }
+            guard displayRevision == revision else { return }
             guard let png else {
                 showAlert("Could not prepare the screenshot", "No screenshot was exported.")
                 return
             }
-            export(png, dimensions: "\(Int(crop.width)) × \(Int(crop.height)) pixels")
+            export(png, dimensions: "\(Int(crop.width)) × \(Int(crop.height)) pixels", revision: revision)
         }
     }
 
-    private func export(_ png: Data, dimensions: String) {
+    private func export(_ png: Data, dimensions: String, revision: UInt64) {
         let alert = NSAlert()
         alert.messageText = "Export screenshot?"
         alert.informativeText = dimensions
         alert.addButton(withTitle: "Discard").keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: "Copy PNG").keyEquivalent = ""
         alert.addButton(withTitle: "Save PNG…").keyEquivalent = ""
-        switch alert.runModal() {
+        let action = alert.runModal()
+        guard displayRevision == revision else { return }
+        switch action {
         case .alertSecondButtonReturn:
             NSPasteboard.general.clearContents()
             if !NSPasteboard.general.setData(png, forType: .png) {
@@ -238,7 +246,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.png]
             panel.nameFieldStringValue = "Pinora Screenshot.png"
-            guard panel.runModal() == .OK, let url = panel.url else { return }
+            guard panel.runModal() == .OK, displayRevision == revision, let url = panel.url else { return }
             do { try png.write(to: url, options: .atomic) }
             catch { showAlert("Could not save the screenshot", "Choose a different destination and try again.") }
         default:
