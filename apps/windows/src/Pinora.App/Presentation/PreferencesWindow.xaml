@@ -111,6 +111,7 @@
                                        TextWrapping="Wrap" Foreground="{DynamicResource Warning}" Margin="0,8,0,0" Visibility="Collapsed"
                                        AutomationProperties.LiveSetting="Polite"/>
                             <WrapPanel Margin="0,14,0,0">
+                                <Button x:Name="CaptureNow" Style="{DynamicResource Primary}" AutomationProperties.AutomationId="SettingsStartCapture"/>
                                 <Button x:Name="Swap" Content="{x:Static ui:Ui.SwapShortcuts}" Click="SwapKeys"/>
                                 <Button x:Name="Defaults" Content="{x:Static ui:Ui.DefaultShortcuts}" Click="ResetKeys"/>
                             </WrapPanel>

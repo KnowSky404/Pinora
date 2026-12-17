@@ -157,7 +157,7 @@ public partial class PinoraApplication : Application
             }, () => pins?.Entries() ?? [], id => ManagePins(p => p.Recover(id)),
             () => ManagePins(p => p.ManageGroups()), () => OpenSettings(about: true));
 
-    private bool SettingsActive => settings is { WindowState: not WindowState.Minimized };
+    private bool SettingsActive => settings is { IsVisible: true, WindowState: not WindowState.Minimized };
 
     private void ManagePins(Action<PinWindows> action)
     {
@@ -182,9 +182,10 @@ public partial class PinoraApplication : Application
 
     private void StartCapture()
     {
-        if (settings?.RecordRegistered(preferences.Shortcut) == true || importer?.IsBusy == true) return;
-        if (settings != null) settings.WindowState = WindowState.Minimized;
-        capture!.Start();
+        if (settings?.RecordRegistered(preferences.Shortcut) == true || importer?.IsBusy == true || capture!.IsBusy)
+            return;
+        if (settings?.IsVisible == true) settings.Hide();
+        capture.Start();
     }
 
     private void OpenSettings(bool about = false)
@@ -194,11 +195,12 @@ public partial class PinoraApplication : Application
         {
             if (settings.WindowState == WindowState.Minimized) settings.WindowState = WindowState.Normal;
             if (about) settings.ShowAbout();
+            if (!settings.IsVisible) settings.Show();
             settings.Activate();
             return;
         }
 
-        settings = new PreferencesWindow(preferences, ApplySettings);
+        settings = new PreferencesWindow(preferences, ApplySettings, startCapture: StartCapture);
         settings.Closed += (_, _) => settings = null;
         if (about) settings.ShowAbout();
         settings.Show();
