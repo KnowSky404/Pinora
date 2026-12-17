@@ -2,12 +2,15 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using Pinora.Platform.Windows;
 using System.Windows.Input;
 using Microsoft.Win32;
 using Pinora.Core;
+using Pinora.App.Workflows;
 
 namespace Pinora.App.Presentation;
 
@@ -31,11 +34,13 @@ public partial class PreferencesWindow : Window
     }
 
     internal PreferencesWindow(CapturePreferences current, Action<CapturePreferences> save,
-        Func<bool?, LoginStartupState>? changeLoginStartup = null)
+        Func<bool?, LoginStartupState>? changeLoginStartup = null,
+        Func<string, CancellationToken, Task<ReleaseCheck.Match?>>? checkRelease = null)
     {
         this.current = current;
         this.save = save;
         this.changeLoginStartup = changeLoginStartup ?? LoginStartup.Change;
+        this.checkRelease = checkRelease ?? ReleaseCheck.Check;
         InitializeComponent();
         DialogLayout.Track(this);
         InitializeSystemAndAbout();

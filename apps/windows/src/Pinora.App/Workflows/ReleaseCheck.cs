@@ -11,17 +11,22 @@ namespace Pinora.App.Workflows;
 internal static partial class ReleaseCheck
 {
     internal const string Page = "https://github.com/KnowSky404/Pinora/releases";
+    internal sealed record Match(string Version, string Tag)
+    {
+        internal string Address => $"{Page}/tag/{Uri.EscapeDataString(Tag)}";
+    }
+
     private static readonly HttpClient Client = new(new SocketsHttpHandler
     {
         AllowAutoRedirect = false, UseCookies = false, ActivityHeadersPropagator = null
     }) { MaxResponseContentBufferSize = 4 * 1024 * 1024 };
 
-    [GeneratedRegex(@"^([0-9]+\.[0-9]+\.[0-9]+)(?:-(?:native|pre)\.([0-9]+))?$")]
+    [GeneratedRegex(@"\A([0-9]+\.[0-9]+\.[0-9]+)(?:-(?:native|pre)\.([0-9]+))?\z")]
     private static partial Regex VersionPattern();
 
     private static (Version Number, int Channel, int Iteration)? Parse(string value)
     {
-        var match = VersionPattern().Match(value.Split('+', 2)[0]);
+        var match = VersionPattern().Match(value);
         if (!match.Success || !Version.TryParse(match.Groups[1].Value, out var number))
             return null;
         if (!match.Groups[2].Success) return (number, 1, 0);
@@ -29,14 +34,14 @@ internal static partial class ReleaseCheck
             ? (number, 0, iteration) : null;
     }
 
-    internal static Task<string?> Check(string runningVersion, CancellationToken cancellation) =>
+    internal static Task<Match?> Check(string runningVersion, CancellationToken cancellation) =>
         Check(Client, runningVersion, cancellation);
 
-    internal static async Task<string?> Check(HttpClient client, string runningVersion, CancellationToken cancellation)
+    internal static async Task<Match?> Check(HttpClient client, string runningVersion, CancellationToken cancellation)
     {
-        var running = Parse(runningVersion) ?? throw new InvalidOperationException("Unknown Pinora version.");
+        var running = Parse(runningVersion.Split('+', 2)[0]) ?? throw new InvalidOperationException("Unknown Pinora version.");
         var best = running;
-        string? available = null;
+        Match? available = null;
         for (int page = 1; ; page++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get,
@@ -58,7 +63,7 @@ internal static partial class ReleaseCheck
                     next.Channel == 1 && release.GetProperty("prerelease").GetBoolean() ||
                     next.CompareTo(best) <= 0) continue;
                 best = next;
-                available = version;
+                available = new Match(version, tag);
             }
             if (document.RootElement.GetArrayLength() < 100) return available;
         }

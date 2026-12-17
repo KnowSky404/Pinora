@@ -32,7 +32,9 @@ public sealed class ReleaseCheckTests
                 {"tag_name":"v99.0.0","draft":false,"prerelease":false}
             ]
             """));
-        Assert.Equal(expected, await ReleaseCheck.Check(client, running, CancellationToken.None));
+        var match = await ReleaseCheck.Check(client, running, CancellationToken.None);
+        Assert.Equal(expected, match?.Version);
+        Assert.Equal(expected == null ? null : $"https://github.com/KnowSky404/Pinora/releases/tag/windows-v{expected}", match?.Address);
     }
 
     [Fact]
@@ -42,7 +44,21 @@ public sealed class ReleaseCheckTests
             [{"tag_name":"windows-v0.8.0","draft":false,"prerelease":false},
              {"tag_name":"windows-v0.8.0-pre.100","draft":false,"prerelease":true}]
             """));
-        Assert.Equal("0.8.0", await ReleaseCheck.Check(client, "0.8.0-pre.11", CancellationToken.None));
+        Assert.Equal("0.8.0", (await ReleaseCheck.Check(client, "0.8.0-pre.11", CancellationToken.None))?.Version);
+    }
+
+    [Fact]
+    public async Task ValidatesTheEntireTagAndIgnoresTheApiSuppliedUrl()
+    {
+        using HttpClient client = new(new Transport("""
+            [{"tag_name":"windows-v1.3.0+../other", "draft":false,"prerelease":false},
+             {"tag_name":"windows-v1.2.0\n", "draft":false,"prerelease":false},
+             {"tag_name":"windows-v1.1.0-native.2", "draft":false,"prerelease":true,"html_url":"https://example.org/wrong"}]
+            """));
+        var match = await ReleaseCheck.Check(client, "1.0.0-pre.1+build", CancellationToken.None);
+        Assert.NotNull(match);
+        Assert.Equal("windows-v1.1.0-native.2", match.Tag);
+        Assert.Equal("https://github.com/KnowSky404/Pinora/releases/tag/windows-v1.1.0-native.2", match.Address);
     }
 
     [Fact]
