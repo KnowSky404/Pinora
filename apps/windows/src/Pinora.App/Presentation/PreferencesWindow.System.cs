@@ -18,6 +18,7 @@ public partial class PreferencesWindow
 {
     private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     private CancellationTokenSource? updateRequest;
+    private readonly Func<bool?, LoginStartupState> changeLoginStartup;
     private bool readingStartup;
     private bool closed;
     private static string RunningVersion { get; } = typeof(PreferencesWindow).Assembly
@@ -32,6 +33,7 @@ public partial class PreferencesWindow
             closed = true;
             noticeTimer.Stop();
             updateRequest?.Cancel();
+            updateRequest = null;
         };
         SystemPage.Selected += async (_, _) => await RefreshStartup();
         Activated += async (_, _) =>
@@ -51,26 +53,51 @@ public partial class PreferencesWindow
         if (closed || readingStartup) return;
         readingStartup = true;
         StartupToggle.IsEnabled = false;
+        LoginStartupState? state;
         try
         {
-            var state = await Task.Run(() => LoginStartup.Change(requested));
-            if (closed) return;
-            StartupToggle.IsChecked = state is LoginStartupState.Registered or LoginStartupState.Blocked;
-            StartupToggle.IsEnabled = state is LoginStartupState.Off or LoginStartupState.Registered or LoginStartupState.Blocked;
-            StartupApps.Visibility = state == LoginStartupState.Blocked ? Visibility.Visible : Visibility.Collapsed;
-            StartupStatus.Text = Ui.StartupState(state);
-            if (requested.HasValue && state is LoginStartupState.Off or LoginStartupState.Registered)
-                ShowNotice(StartupStatus.Text);
+            state = await Task.Run(() => changeLoginStartup(requested)).ConfigureAwait(false);
         }
         catch (Exception error) when (error is UnauthorizedAccessException or SecurityException or System.IO.IOException)
         {
-            if (closed) return;
-            StartupToggle.IsChecked = null;
-            StartupApps.Visibility = Visibility.Collapsed;
-            StartupStatus.Text = Ui.CannotManageStartupCheckWindowsPermissions;
-            ShowNotice(StartupStatus.Text, persistent: true);
+            state = null;
         }
-        finally { readingStartup = false; }
+
+        await OnWindowDispatcher(() =>
+        {
+            readingStartup = false;
+            if (state == null)
+            {
+                StartupToggle.IsChecked = null;
+                StartupApps.Visibility = Visibility.Collapsed;
+                StartupStatus.Text = Ui.CannotManageStartupCheckWindowsPermissions;
+                ShowNotice(StartupStatus.Text, persistent: true);
+                return;
+            }
+
+            StartupToggle.IsChecked = state is LoginStartupState.Registered or LoginStartupState.Blocked;
+            StartupToggle.IsEnabled = state is LoginStartupState.Off or LoginStartupState.Registered or LoginStartupState.Blocked;
+            StartupApps.Visibility = state == LoginStartupState.Blocked ? Visibility.Visible : Visibility.Collapsed;
+            StartupStatus.Text = Ui.StartupState(state.Value);
+            if (requested.HasValue && state is LoginStartupState.Off or LoginStartupState.Registered)
+                ShowNotice(StartupStatus.Text);
+        }).ConfigureAwait(false);
+    }
+
+    private async Task OnWindowDispatcher(Action apply)
+    {
+        var dispatcher = Dispatcher;
+        try
+        {
+            await dispatcher.InvokeAsync(() =>
+            {
+                if (!closed) apply();
+            }).Task.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+        {
+            // Dispatcher shutdown can abort a queued completion.
+        }
     }
 
     private async void ChangeStartup(object sender, RoutedEventArgs e) => await RefreshStartup(StartupToggle.IsChecked);
@@ -85,32 +112,38 @@ public partial class PreferencesWindow
 
     private async void CheckForUpdates(object sender, RoutedEventArgs e)
     {
+        if (closed || updateRequest != null) return;
         using var request = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         updateRequest = request;
         CheckUpdate.IsEnabled = false;
         if (Notice.Visibility == Visibility.Visible && NoticeText.Text == Ui.UpdateCheckFailed)
             HideNotice();
         UpdateStatus.Text = Ui.CheckingUpdates;
+
+        string? update = null;
+        bool failed = false;
         try
         {
-            string? update = await ReleaseCheck.Check(RunningVersion, request.Token);
-            if (!closed)
-                UpdateStatus.Text = update == null ? Ui.NoUpdate : $"{Ui.UpdateAvailable} {update}";
+            update = await ReleaseCheck.Check(RunningVersion, request.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException
             or InvalidOperationException or System.Collections.Generic.KeyNotFoundException)
         {
-            if (!closed)
+            failed = true;
+        }
+
+        await OnWindowDispatcher(() =>
+        {
+            updateRequest = null;
+            CheckUpdate.IsEnabled = true;
+            if (failed)
             {
                 UpdateStatus.Text = "";
                 ShowNotice(Ui.UpdateCheckFailed, persistent: true);
             }
-        }
-        finally
-        {
-            updateRequest = null;
-            if (!closed) CheckUpdate.IsEnabled = true;
-        }
+            else
+                UpdateStatus.Text = update == null ? Ui.NoUpdate : $"{Ui.UpdateAvailable} {update}";
+        }).ConfigureAwait(false);
     }
 
     private void ShowNotice(string message, bool persistent = false)

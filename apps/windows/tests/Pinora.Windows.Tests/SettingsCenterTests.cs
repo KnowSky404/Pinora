@@ -72,7 +72,7 @@ public sealed class SettingsCenterTests
     public Task ConflictsAndInvalidFieldsReturnToTheRightPage() => StaThread.Run(() =>
     {
         bool saved = false;
-        var window = new PreferencesWindow(new(), _ => saved = true);
+        var window = new PreferencesWindow(new(), _ => saved = true, _ => LoginStartupState.RequiresInstallation);
         try
         {
             window.Show();
@@ -93,6 +93,73 @@ public sealed class SettingsCenterTests
             Assert.False(saved);
         }
         finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task StartupRefreshAndToggleCompleteOnTheDispatcherWithoutASynchronizationContext() => StaThread.Run(() =>
+    {
+        var allowRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var changes = new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        var window = new PreferencesWindow(new(), _ => throw new InvalidOperationException(), requested =>
+        {
+            if (requested is bool enabled)
+            {
+                changes.Enqueue(enabled);
+                return enabled ? LoginStartupState.Registered : LoginStartupState.Off;
+            }
+            allowRead.Task.GetAwaiter().GetResult();
+            return LoginStartupState.Blocked;
+        });
+
+        void WithoutContext(Action action)
+        {
+            var previous = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(null);
+            try { action(); }
+            finally { SynchronizationContext.SetSynchronizationContext(previous); }
+        }
+
+        void WaitForUpdate()
+        {
+            var frame = new DispatcherFrame();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) };
+            var elapsed = Stopwatch.StartNew();
+            timer.Tick += (_, _) =>
+            {
+                if (window.StartupToggle.IsEnabled || elapsed.Elapsed >= TimeSpan.FromSeconds(5))
+                    frame.Continue = false;
+            };
+            timer.Start();
+            try { Dispatcher.PushFrame(frame); }
+            finally { timer.Stop(); }
+            Assert.True(window.StartupToggle.IsEnabled);
+        }
+
+        try
+        {
+            window.Show();
+            WithoutContext(() => window.SystemPage.IsSelected = true);
+            Assert.False(window.StartupToggle.IsEnabled);
+            allowRead.SetResult();
+            WaitForUpdate();
+            Assert.True(window.StartupToggle.IsChecked);
+            Assert.Equal(Visibility.Visible, window.StartupApps.Visibility);
+
+            WithoutContext(() =>
+            {
+                window.StartupToggle.IsChecked = false;
+                window.StartupToggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            });
+            WaitForUpdate();
+            Assert.False(window.StartupToggle.IsChecked);
+            Assert.Equal(Visibility.Collapsed, window.StartupApps.Visibility);
+            Assert.False(Assert.Single(changes));
+        }
+        finally
+        {
+            allowRead.TrySetResult();
+            window.Close();
+        }
     });
 
     [Fact]
