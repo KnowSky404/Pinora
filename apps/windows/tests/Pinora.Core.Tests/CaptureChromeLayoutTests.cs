@@ -68,6 +68,23 @@ public sealed class CaptureChromeLayoutTests
         AssertInside(viewport, popup);
     }
 
+    [Fact]
+    public void TallMenuUsesItsScrollableAreaWithoutCoveringTheBarOrLabel()
+    {
+        var viewport = new DipRect(0, 0, 300, 280);
+        var toolbar = new DipRect(0, 110, 290, 48);
+        var label = new DipRect(0, 86, 110, 22);
+        var anchor = new DipRect(246, 116, 40, 34);
+
+        double height = CaptureChromeLayout.PopupMaxHeight(viewport, toolbar, label);
+        Assert.Equal(114, height);
+        var popup = CaptureChromeLayout.Popup(viewport, new DipRect(0, 0, 245, height), anchor, toolbar, label);
+        Assert.Equal(toolbar.Bottom + CaptureChromeLayout.Gap, popup.Y);
+        Assert.False(popup.Intersects(toolbar));
+        Assert.False(popup.Intersects(label));
+        AssertInside(viewport, popup);
+    }
+
     [Theory]
     [InlineData(279.9, false)]
     [InlineData(280, true)]

@@ -165,24 +165,19 @@ internal sealed partial class OverlayWindow
         OpenCaptureMenu(MoreMenu, moreButton);
     }
 
-    private void ConfigureMenu(ContextMenu menu, string id, string name)
+    private static void ConfigureMenu(ContextMenu menu, string id, string name)
     {
         menu.Placement = PlacementMode.Custom;
         AutomationProperties.SetAutomationId(menu, id);
         AutomationProperties.SetName(menu, name);
-        menu.Closed += (_, _) =>
-        {
-            if (!EditingSize && inlineEditor == null && actions.IsVisible && IsActive &&
-                menu.PlacementTarget is Button { IsVisible: true } anchor)
-                anchor.Focus();
-        };
     }
 
     private void OpenCaptureMenu(ContextMenu menu, Button anchor)
     {
         menu.PlacementTarget = anchor;
         menu.MaxWidth = ActualWidth;
-        menu.MaxHeight = ActualHeight;
+        menu.MaxHeight = CaptureChromeLayout.PopupMaxHeight(Viewport, toolbarBounds,
+            surface.LabelBounds(VisualTreeHelper.GetDpi(this)));
         menu.CustomPopupPlacementCallback = (popup, _, _) =>
         {
             // WPF evaluates this callback in device pixels relative to the placement target.
@@ -195,6 +190,8 @@ internal sealed partial class OverlayWindow
             var offset = new Point((placed.X - position.X) * dpi.DpiScaleX, (placed.Y - position.Y) * dpi.DpiScaleY);
             return [new CustomPopupPlacement(offset, PopupPrimaryAxis.None)];
         };
+        // ContextMenu captures the current focus and restores it when dismissing the menu.
+        anchor.Focus();
         menu.IsOpen = true;
     }
 
