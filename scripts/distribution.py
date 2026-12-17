@@ -11,6 +11,8 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree
 
+from release_version import windows_version
+
 ROOT = Path(__file__).resolve().parents[1]
 PROPS = ROOT / "apps/windows/Directory.Build.props"
 CHECKSUMS = "SHA256SUMS"
@@ -34,7 +36,6 @@ REQUIRED = APP_FILES | RUNTIME_FILES | {
     "licenses/windowsdesktop-LICENSE.txt", "licenses/wpf-THIRD-PARTY-NOTICES.txt",
     "licenses/winforms-THIRD-PARTY-NOTICES.txt",
 }
-VERSION = re.compile(r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?", re.ASCII)
 COMMIT = re.compile(r"[0-9a-f]{40}")
 PATH_COMPONENT = re.compile(r"[A-Za-z0-9_.-]+", re.ASCII)
 DEVICE_NAME = re.compile(r"CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]", re.IGNORECASE)
@@ -48,12 +49,21 @@ def require(condition, message):
 
 
 def settings():
-    props = ElementTree.parse(PROPS)
-    return props.findtext(".//PinoraVersion"), props.findtext(".//PinoraRuntimeVersion")
+    try:
+        props = ElementTree.parse(PROPS)
+    except ElementTree.ParseError as error:
+        raise ValueError(f"Invalid Windows version source: {error}") from error
+    values = []
+    for name in ("PinoraVersion", "PinoraRuntimeVersion"):
+        entries = props.findall(f".//{name}")
+        require(len(entries) == 1 and entries[0].text, f"Expected exactly one {name} in the Windows version source")
+        values.append(entries[0].text)
+    version, runtime = values
+    return windows_version(version), runtime
 
 
 def names(version):
-    require(VERSION.fullmatch(version), "Invalid candidate version")
+    windows_version(version)
     prefix = f"Pinora-{version}-windows-x64"
     return f"{prefix}-setup.exe", f"{prefix}-setup-lite.exe", f"{prefix}-portable.zip"
 
@@ -225,22 +235,22 @@ def main():
     install.add_argument("publish", type=Path)
     install.add_argument("installed", type=Path)
     args = parser.parse_args()
-    version, runtime = settings()
-    if args.command == "version":
-        print(version)
-        return
     try:
         if args.command == "verify-installed":
             verify_installed(args.publish, args.installed)
+            return
+        version, runtime = settings()
+        if args.command == "version":
+            print(version)
+            return
+        require(COMMIT.fullmatch(args.commit), "Expected a full source commit SHA")
+        if args.command == "prepare":
+            prepare(args.publish, args.directory, version, runtime, args.commit)
+        elif args.command == "verify-lite":
+            verify_lite(args.directory, version, args.commit)
         else:
-            require(COMMIT.fullmatch(args.commit), "Expected a full source commit SHA")
-            if args.command == "prepare":
-                prepare(args.publish, args.directory, version, runtime, args.commit)
-            elif args.command == "verify-lite":
-                verify_lite(args.directory, version, args.commit)
-            else:
-                expected = publish_manifest(args.publish) if args.publish else None
-                verify(args.directory, version, runtime, args.commit, expected)
+            expected = publish_manifest(args.publish) if args.publish else None
+            verify(args.directory, version, runtime, args.commit, expected)
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
         parser.exit(1, f"{error}\n")
 

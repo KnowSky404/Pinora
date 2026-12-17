@@ -41,9 +41,9 @@ try {
     if (git status --porcelain) { throw 'Build candidates from a clean committed checkout.' }
     $app = 'apps/windows/src/Pinora.App/Pinora.App.csproj'
     [xml]$props = Get-Content -LiteralPath 'apps/windows/Directory.Build.props'
-    $version = $props.Project.PropertyGroup.PinoraVersion
+    $version = python scripts/distribution.py version
+    if ($LASTEXITCODE -ne 0) { throw 'Invalid app version.' }
     $runtime = $props.Project.PropertyGroup.PinoraRuntimeVersion
-    if ($version -notmatch '^\d+\.\d+\.\d+(-[a-z0-9]+([.-][a-z0-9]+)*)?$') { throw 'Invalid app version.' }
     $numericVersion = ($version -split '-', 2)[0] + '.0'
 
     $artifactRoot = Join-Path $root 'artifacts'
