@@ -66,13 +66,18 @@ public sealed class DialogPolishTests
     public Task SettingsPageNavigationWrapsWithoutSaving() => StaThread.Run(() =>
     {
         bool saved = false;
-        var window = new PreferencesWindow(new(), _ => saved = true) { Height = 375 };
+        var window = new PreferencesWindow(new(), _ => saved = true,
+            _ => Pinora.Platform.Windows.LoginStartupState.RequiresInstallation) { Height = 375 };
         try
         {
             window.Show();
             window.Delay.Text = "17";
             window.CyclePage(true);
+            Assert.True(window.AboutPage.IsSelected);
+            window.CyclePage(true);
             Assert.True(window.SystemPage.IsSelected);
+            window.CyclePage(false);
+            Assert.True(window.AboutPage.IsSelected);
             window.CyclePage(false);
             Assert.True(window.KeysPage.IsSelected);
             window.CyclePage(false);
