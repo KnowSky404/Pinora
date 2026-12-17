@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Automation;
+using Pinora.App;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -70,7 +72,9 @@ public sealed class InlineInteractionTests
         }
         CapturedFrame[] frames = split ? [Frame(work.X), Frame(work.X + 640)] : [Frame(work.X)];
         var area = split ? box with { Width = 800 } : box;
-        using var session = new SelectionSession(frames, frames.Select(FrameBitmap.Create).ToArray());
+        var samplePoint = new PixelPoint(work.X + 40, work.Y + 40);
+        using var session = new SelectionSession(frames, frames.Select(FrameBitmap.Create).ToArray(),
+            cursorPosition: () => samplePoint, preferences: new() { StartWithLoupe = true });
         EditorWindow? editor = null;
         BitmapSource? result = null;
         session.CreateEditor = (_, image) => editor = new EditorWindow(image, (action, rendered, _) =>
@@ -87,6 +91,22 @@ public sealed class InlineInteractionTests
         var overlays = PresentationSource.CurrentSources.Cast<PresentationSource>()
             .Where(s => s.Dispatcher == dispatcher).Select(s => s.RootVisual).OfType<OverlayWindow>().ToArray();
         var owner = overlays.Single(w => w.Display == box);
+        static IEnumerable<Button> FindButtons(DependencyObject root)
+        {
+            foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+            {
+                if (child is Button button) yield return button;
+                foreach (var nested in FindButtons(child)) yield return nested;
+            }
+        }
+        Button[] toggles = overlays.Select(overlay => FindButtons(overlay)
+            .Single(button => AutomationProperties.GetName(button) == $"{Ui.LoupeOn} (M)")).ToArray();
+        Assert.Equal(samplePoint, session.ProbePoint);
+        void AssertLoupeOff()
+        {
+            Assert.Null(session.ProbePoint);
+            Assert.All(toggles, button => Assert.Equal($"{Ui.LoupeOff} (M)", AutomationProperties.GetName(button)));
+        }
         void Until(Func<bool> condition)
         {
             var watch = Stopwatch.StartNew();
@@ -110,6 +130,7 @@ public sealed class InlineInteractionTests
                     .SelectMany(c => c.Children.OfType<AnnotationSurface>())));
         }
         Open();
+        AssertLoupeOff();
         void Toggle() => owner.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
             PresentationSource.FromVisual(owner)!, 0, Key.E) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
         Toggle();
@@ -132,6 +153,11 @@ public sealed class InlineInteractionTests
         Assert.False(session.Resize(area with { Width = 120 }));
         editor.CancelCommand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.False(selected.IsCompleted);
+        AssertLoupeOff();
+        owner.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(owner)!, 0, Key.M)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        Assert.Equal(samplePoint, session.ProbePoint);
+        Assert.All(toggles, button => Assert.Equal($"{Ui.LoupeOn} (M)", AutomationProperties.GetName(button)));
         Open();
         editor!.ReadCommand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.True(owner.IsVisible);

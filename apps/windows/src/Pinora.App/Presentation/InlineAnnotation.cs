@@ -44,8 +44,7 @@ internal sealed partial class SelectionSession
                 foreach (var window in windows) window.EndAnnotation();
                 ShowActions();
             };
-            probing = false;
-            ProbePoint = null;
+            SetProbing(false);
             foreach (var window in windows)
                 window.BeginAnnotation(editor, choice.Bounds, window == host);
             host.Activate();
@@ -90,7 +89,6 @@ internal sealed partial class OverlayWindow
     internal void BeginAnnotation(EditorWindow editor, PixelRect area, bool host)
     {
         inlineEditor = editor;
-        HideProbe();
         Note("");
         surface.IsHitTestVisible = false;
         if (!Display.Intersect(area).IsEmpty)
