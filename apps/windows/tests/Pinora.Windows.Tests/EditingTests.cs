@@ -271,8 +271,11 @@ public class EditingTests(ITestOutputHelper log)
             Assert.Equal(Enum.GetValues<MarkTool>().Length, buttons.Length);
             foreach (var tool in Enum.GetValues<MarkTool>())
             {
-                var button = buttons[(int)tool];
-                Assert.Equal(Pinora.App.Ui.Choice(tool.ToString()), button.ToolTip);
+                var button = editor.ToolButton(tool);
+                Assert.Contains(button, buttons);
+                Assert.Equal($"AnnotationTool{tool}", AutomationProperties.GetAutomationId(button));
+                Assert.Equal(Pinora.App.Ui.Choice(tool.ToString()), AutomationProperties.GetName(button));
+                Assert.Equal(AutomationProperties.GetName(button), button.ToolTip);
                 button.IsChecked = true;
                 Assert.Single(buttons, item => item.IsChecked == true);
                 Assert.Equal(tool is MarkTool.Text or MarkTool.Number, editor.LabelText.IsVisible);

@@ -166,7 +166,10 @@ public sealed class AnnotationSelectionTests
             var mark = layer.Create(MarkTool.Text, [new(20, 40)], Brushes.Crimson, 3, "第一版");
             layer.Add(mark.Tool, mark);
             Point point = new(mark.Bounds.Left + 2, mark.Bounds.Top + 2);
-            Assert.IsType<RadioButton>(editor.Tools.Children[(int)MarkTool.Select]).IsChecked = true;
+            editor.Tools.Children.Insert(0, new Border { Visibility = Visibility.Collapsed });
+            editor.FocusDrawing();
+            Assert.True(Press(editor, Key.V).Handled);
+            Assert.True(editor.ToolButton(MarkTool.Select).IsChecked);
             editor.SelectAt(point);
             Assert.Equal("第一版", editor.EditText.Text);
             Assert.True(editor.EditColor.IsVisible);

@@ -310,10 +310,8 @@ public partial class EditorWindow
             Triggers = { new Trigger { Property = TextBlock.TextProperty, Value = "",
                 Setters = { new Setter(VisibilityProperty, Visibility.Collapsed) } } }
         };
-        int index = 0;
-        foreach (var tool in Enum.GetValues<MarkTool>())
+        foreach (var (tool, button) in toolButtons)
         {
-            var button = (RadioButton)Tools.Children[index++];
             button.Margin = new Thickness(tool is MarkTool.Pencil or MarkTool.Text or MarkTool.Redact or MarkTool.Select ? 6 : 1, 1, 1, 1);
             if (ToolHint(tool) is { Length: > 0 } hint) button.ToolTip = $"{button.ToolTip}\n{hint}";
         }

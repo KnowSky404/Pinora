@@ -57,10 +57,10 @@ public sealed class AppearanceControlTests
             editor.Show();
             Assert.Equal(2, editor.ColorsList.SelectedIndex);
             editor.Stroke.Value = 9;
-            ((RadioButton)editor.Tools.Children[(int)MarkTool.Rectangle]).IsChecked = true;
+            editor.ToolButton(MarkTool.Rectangle).IsChecked = true;
             Assert.Equal(4, editor.Stroke.Value);
             editor.ColorsList.SelectedIndex = 3;
-            ((RadioButton)editor.Tools.Children[(int)MarkTool.Arrow]).IsChecked = true;
+            editor.ToolButton(MarkTool.Arrow).IsChecked = true;
             Assert.Equal(9, editor.Stroke.Value);
             Assert.Equal(1, editor.Pattern.SelectedIndex);
             Assert.Equal(new AnnotationPreset(3, 4), editor.StyleSnapshot()["Rectangle"]);

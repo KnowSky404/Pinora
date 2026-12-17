@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -70,6 +71,14 @@ internal sealed class AnnotationSurface(AnnotationLayer layer, AnnotationState s
 
 public partial class EditorWindow : Window
 {
+    private static readonly MarkTool[] DrawingToolOrder =
+    [
+        MarkTool.Arrow, MarkTool.Rectangle, MarkTool.Ellipse, MarkTool.Line,
+        MarkTool.Pencil, MarkTool.Highlight, MarkTool.Text, MarkTool.Number,
+        MarkTool.Redact, MarkTool.Eraser, MarkTool.Mosaic, MarkTool.Blur,
+        MarkTool.Magnify, MarkTool.AreaBrush, MarkTool.Select, MarkTool.Polyline
+    ];
+    private readonly Dictionary<MarkTool, RadioButton> toolButtons = new();
     private readonly AnnotationState drawing = new();
     private AnnotationSurface surface;
     private CancellationTokenSource? pendingEffect;
@@ -130,19 +139,31 @@ public partial class EditorWindow : Window
         Series.ItemsSource = new[] { "1, 2…", "A1…", "B1…", "C1…" };
         Angle.SelectedIndex = Series.SelectedIndex = 0;
         InitializeSelection();
-        foreach (var tool in Enum.GetValues<MarkTool>())
-        {
-            string label = Ui.Choice(tool.ToString());
-            var button = new RadioButton { ToolTip = label, Tag = ToolIcons.For(tool) };
-            System.Windows.Automation.AutomationProperties.SetName(button, label);
-            button.Checked += (_, _) => SelectTool(tool);
-            Tools.Children.Add(button);
-            button.IsChecked = tool.ToString() == (preferences?.StartTool ?? "Arrow");
-        }
+        CreateDrawingTools(preferences?.StartTool ?? nameof(MarkTool.Arrow));
         if (preferences?.ShowToolOptions == true) Options.Visibility = Visibility.Visible;
         Zoom.ItemsSource = new[] { Ui.Fit, "50%", "100%", "200%" };
         Zoom.SelectedIndex = 0;
         RefreshHistory();
+    }
+
+    internal RadioButton ToolButton(MarkTool tool) => toolButtons[tool];
+
+    private void CreateDrawingTools(string startTool)
+    {
+        RadioButton? initial = null;
+        foreach (MarkTool tool in DrawingToolOrder)
+        {
+            string key = tool.ToString();
+            string label = Ui.Choice(key);
+            var button = new RadioButton { ToolTip = label, Tag = ToolIcons.For(tool) };
+            AutomationProperties.SetName(button, label);
+            AutomationProperties.SetAutomationId(button, $"AnnotationTool{key}");
+            button.Checked += (_, _) => SelectTool(tool);
+            toolButtons.Add(tool, button);
+            Tools.Children.Add(button);
+            if (key == startTool) initial = button;
+        }
+        if (initial != null) initial.IsChecked = true;
     }
 
     private void ToggleOptions(object sender, RoutedEventArgs e) => TogglePanel(Options);

@@ -77,13 +77,17 @@ public sealed class InlineInteractionTests
             cursorPosition: () => samplePoint, preferences: new() { StartWithLoupe = true });
         EditorWindow? editor = null;
         BitmapSource? result = null;
-        session.CreateEditor = (_, image) => editor = new EditorWindow(image, (action, rendered, _) =>
-            session.WithoutOverlays(() =>
+        session.CreateEditor = (_, image) =>
+        {
+            editor = new EditorWindow(image, (action, rendered, _) => session.WithoutOverlays(() =>
             {
                 if (action != CaptureAction.Copy) return Task.FromResult(false);
                 result = rendered;
                 return Task.FromResult(true);
             }));
+            editor.Tools.Children.Insert(0, new Border { Visibility = Visibility.Collapsed });
+            return editor;
+        };
         var selected = session.Interact(Stopwatch.GetTimestamp());
         Pump();
         Assert.True(session.Resize(area));
@@ -124,13 +128,21 @@ public sealed class InlineInteractionTests
             Assert.Same(owner, Window.GetWindow(editor!.Tools));
             Assert.Same(owner, Window.GetWindow(editor.CopyCommand));
             Assert.Equal(Visibility.Collapsed, editor.Status.Visibility);
-            Assert.Contains(editor.Tools.Children.OfType<RadioButton>(), b => b.ToolTip is string tip && tip.Contains('\n'));
+            var polyline = editor.ToolButton(MarkTool.Polyline);
+            Assert.Equal("AnnotationToolPolyline", AutomationProperties.GetAutomationId(polyline));
+            Assert.Contains('\n', Assert.IsType<string>(polyline.ToolTip));
             Assert.All(overlays, overlay =>
                 Assert.Single(((Grid)overlay.Content).Children.OfType<Canvas>()
                     .SelectMany(c => c.Children.OfType<AnnotationSurface>())));
         }
         Open();
         AssertLoupeOff();
+        var select = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(owner)!, 0, Key.V)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        owner.RaiseEvent(select);
+        Assert.True(select.Handled);
+        Assert.True(editor!.ToolButton(MarkTool.Select).IsChecked);
+        editor.ToolButton(MarkTool.Arrow).IsChecked = true;
         void Toggle() => owner.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
             PresentationSource.FromVisual(owner)!, 0, Key.E) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
         Toggle();
@@ -143,9 +155,9 @@ public sealed class InlineInteractionTests
         Assert.Equal(6, palette.Children.Count);
         ((Button)palette.Children[2]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(2, editor.ColorsList.SelectedIndex);
-        ((RadioButton)editor.Tools.Children[(int)MarkTool.Blur]).IsChecked = true;
+        editor.ToolButton(MarkTool.Blur).IsChecked = true;
         Assert.Equal(Visibility.Collapsed, palette.Visibility);
-        ((RadioButton)editor.Tools.Children[(int)MarkTool.Arrow]).IsChecked = true;
+        editor.ToolButton(MarkTool.Arrow).IsChecked = true;
         Assert.Equal(2, editor.ColorsList.SelectedIndex);
         editor.ExportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(Visibility.Collapsed, editor.Options.Visibility);
