@@ -123,7 +123,7 @@ public partial class PinoraApplication : Application
 
     private TrayIcon CreateTray(HotkeyWindow hotkey, CapturePreferences values) =>
         new(StartCapture, () => Shutdown(), hotkey.RegistrationError, values.Shortcut?.ToString(),
-            OpenSettings, () => { capture?.Cancel(); importer?.Cancel(); }, () => ManagePins(p => p.HideAll()),
+            () => OpenSettings(), () => { capture?.Cancel(); importer?.Cancel(); }, () => ManagePins(p => p.HideAll()),
             () => ManagePins(p => p.ShowAll()),
             () => ManagePins(p => p.Gather(Pinora.Platform.Windows.NativeDesktop.CursorPosition())),
             () =>
@@ -155,7 +155,7 @@ public partial class PinoraApplication : Application
                     capture?.StartGraphicsCapture();
                 }
             }, () => pins?.Entries() ?? [], id => ManagePins(p => p.Recover(id)),
-            () => ManagePins(p => p.ManageGroups()));
+            () => ManagePins(p => p.ManageGroups()), () => OpenSettings(about: true));
 
     private bool SettingsActive => settings is { WindowState: not WindowState.Minimized };
 
@@ -187,18 +187,20 @@ public partial class PinoraApplication : Application
         capture!.Start();
     }
 
-    private void OpenSettings()
+    private void OpenSettings(bool about = false)
     {
         if (capture!.IsBusy || importer?.IsBusy == true) return;
         if (settings != null)
         {
             if (settings.WindowState == WindowState.Minimized) settings.WindowState = WindowState.Normal;
+            if (about) settings.ShowAbout();
             settings.Activate();
             return;
         }
 
         settings = new PreferencesWindow(preferences, ApplySettings);
         settings.Closed += (_, _) => settings = null;
+        if (about) settings.ShowAbout();
         settings.Show();
     }
 

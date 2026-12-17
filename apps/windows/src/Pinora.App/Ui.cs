@@ -5,6 +5,18 @@ namespace Pinora.App;
 
 public static class Ui
 {
+    public static string About => Chinese ? "关于" : "About";
+    public static string StartAtSignIn => Chinese ? "登录时启动（立即生效）" : "Start at sign-in (applies immediately)";
+    public static string OpenStartupApps => Chinese ? "打开 Windows 启动应用" : "Open Windows Startup Apps";
+    public static string CheckForUpdates => Chinese ? "检查更新" : "Check for updates";
+    public static string GitHubReleases => Chinese ? "在 GitHub 查看发布版本" : "View releases on GitHub";
+    public static string DismissNotice => Chinese ? "关闭通知" : "Dismiss notification";
+    public static string CannotOpenLink => Chinese ? "无法打开链接。" : "Could not open the link.";
+    public static string CheckingUpdates => Chinese ? "正在检查更新…" : "Checking for updates…";
+    public static string NoUpdate => Chinese ? "当前已是最新版本。" : "You’re up to date.";
+    public static string UpdateCheckFailed => Chinese ? "无法检查更新，请重试或查看 GitHub 发布页面。" : "Could not check for updates. Retry or visit GitHub Releases.";
+    public static string VersionLabel => Chinese ? "版本" : "Version";
+    public static string UpdateAvailable => Chinese ? "有新版本" : "Update available";
     internal static bool Chinese => IsChinese(Environment.GetEnvironmentVariable("PINORA_LANGUAGE"), CultureInfo.CurrentUICulture);
 
     internal static bool IsChinese(string? language, CultureInfo culture) => language switch
@@ -239,20 +251,12 @@ public static class Ui
     public static string ExistingFolderBlankForDownloadsPinora => Chinese ? "保存目录（留空使用 Downloads\\Pinora）" : "Existing folder (blank for Downloads\\Pinora)";
     public static string BrowseDialog => Chinese ? "浏览…" : "Browse…";
     public static string LocalAbsolutePathOrEnvironmentTemplate => Chinese ? "支持本地绝对路径或环境变量。保存前请确认云同步设置。" : "Local absolute path or environment template. Check cloud sync before saving.";
-    public static string ManageStartupAtSignInDialog => Chinese ? "管理开机自启…" : "Manage startup at sign-in…";
-    public static string ImportFromTauriSettingsJsonDialog => Chinese ? "导入旧版 settings.json…" : "Import from Tauri settings.json…";
-    public static string ImportsBothShortcutsFormatJPEGQuality => Chinese ? "导入两个快捷键、图片格式、JPEG 质量和命名模板，不包括路径。请核对后保存。" : "Imports both shortcuts, format, JPEG quality and name template. No paths. Review them before saving.";
     public static string Disabled => Chinese ? "已禁用" : "Disabled";
     public static string UseCtrlOrAltWithLetters => Chinese ? "使用 Ctrl、Alt 或 Win 搭配字母、数字、标点或导航键，也可用 F1–F24（F12 除外）。可加 Shift，按 Esc 取消。" : "Use Ctrl, Alt or Win with letters, digits, punctuation or navigation keys, or F1–F24 except F12. Shift is optional. Esc cancels.";
     public static string ShortcutRecordedSaveToApply => Chinese ? "已录制快捷键，保存后生效。" : "Shortcut recorded. Save to apply.";
     public static string UnsupportedShortcutTryCtrlAltS => Chinese ? "不支持该组合，请尝试 Ctrl+Alt+S 或按 Esc 取消。" : "Unsupported shortcut. Try Ctrl+Alt+S or press Esc to cancel.";
     public static string InvalidFileNameTemplate => Chinese ? "文件名模板无效。" : "Invalid file name template.";
-    public static string RemoveThisInstallationFromStartupNow => Chinese ? "立即取消当前版本的开机自启吗？" : "Remove this installation from startup now?";
-    public static string StartThisInstallationWhenYouSign => Chinese ? "登录时启动当前版本吗？更改立即生效。" : "Start this installation when you sign in? Applies immediately.";
-    public static string PinoraStartup => Chinese ? "Pinora · 开机自启" : "Pinora · Startup";
     public static string CannotManageStartupCheckWindowsPermissions => Chinese ? "无法管理开机自启，请检查 Windows 权限。" : "Cannot manage startup. Check Windows permissions.";
-    public static string ImportedForReviewSaveToApply => Chinese ? "已导入，请核对后保存。" : "Imported for review. Save to apply.";
-    public static string CannotImportCheckPermissionsVersionSupported => Chinese ? "导入失败，请检查权限、版本号（1）、快捷键及格式（PNG/JPEG/WebP）。" : "Cannot import. Check permissions, version 1, supported shortcut and PNG/JPEG/WebP format.";
     public static string CheckQuickSaveNameUseA => Chinese ? "请检查快速保存文件名，模板不能包含路径或扩展名。" : "Check quick save name. Use a valid template without a path or extension.";
     public static string UseDifferentShortcutsForCaptureAnd => Chinese ? "截图与剪贴板贴图的快捷键不能相同。" : "Use different shortcuts for capture and clipboard pins.";
     public static string UseALocalAbsoluteDirectory => Chinese ? "请使用本地绝对路径。" : "Use a local absolute directory.";
@@ -476,19 +480,17 @@ public static class Ui
     public static string Solid => Chinese ? "实线" : "Solid";
     public static string Dashed => Chinese ? "虚线" : "Dashed";
     public static string Dotted => Chinese ? "点线" : "Dotted";
-    public static string TauriSettingsSettingsJsonSettingsJson => Chinese ? "旧版设置 (settings.json)|settings.json" : "Tauri settings (settings.json)|settings.json";
     public static string LegacyRecentImagesIndexJson => Chinese ? "旧版最近图片|index.json" : "Legacy recent images|index.json";
     public static string PNGImagePngPngJPEGImage => Chinese ? "PNG 图片 (*.png)|*.png|JPEG 图片 (*.jpg, *.jpeg)|*.jpg;*.jpeg|无损 WebP (*.webp)|*.webp" : "PNG image (*.png)|*.png|JPEG image (*.jpg, *.jpeg)|*.jpg;*.jpeg|Lossless WebP (*.webp)|*.webp";
     public static string ImagesPngJpgJpegBmpGif => Chinese ? "图片|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico;*.tga;*.tif;*.tiff" : "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico;*.tga;*.tif;*.tiff";
 
-    internal static string StartupState(string status) => !Chinese ? status : status switch
+    internal static string StartupState(Platform.Windows.LoginStartupState state) => state switch
     {
-        "Requires the installed version of Pinora." => "此功能需要安装版 Pinora。",
-        "A different installation owns this entry." => "其他安装版本正在使用此启动项。",
-        "Start at sign-in is off." => "开机自启已关闭。",
-        "Registered but disabled by Windows. Check Startup apps." => "已注册，但 Windows 禁用了此启动项，请检查启动应用设置。",
-        "Registered. Windows startup policy applies." => "启动项已注册，实际启动受 Windows 策略控制。",
-        _ => status
+        Platform.Windows.LoginStartupState.RequiresInstallation => Chinese ? "仅安装版支持登录时启动。" : "Requires the installed version of Pinora.",
+        Platform.Windows.LoginStartupState.OwnedByAnotherInstallation => Chinese ? "此启动项属于其他安装。" : "A different installation owns this entry.",
+        Platform.Windows.LoginStartupState.Off => Chinese ? "登录启动已关闭。" : "Start at sign-in is off.",
+        Platform.Windows.LoginStartupState.Blocked => Chinese ? "已注册，但被 Windows 禁用。" : "Registered but disabled by Windows.",
+        _ => Chinese ? "已注册，受 Windows 启动策略管理。" : "Registered. Windows startup policy applies."
     };
 
     internal static string Choice(string value) => value switch

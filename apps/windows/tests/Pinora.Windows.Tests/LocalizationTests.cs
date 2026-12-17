@@ -42,7 +42,7 @@ public class LocalizationTests
             Assert.False(window.Shortcut.IsVisible);
             window.SystemPage.IsSelected = true;
             window.UpdateLayout();
-            Assert.True(window.StartupButton.IsVisible);
+            Assert.True(window.StartupToggle.IsVisible);
             Assert.Equal("箭头", Ui.Choice(nameof(MarkTool.Arrow)));
             Assert.Equal("虚线", Ui.Choice(nameof(LinePattern.Dashed)));
             Assert.Equal("简体中文", Ui.Choice("Simplified Chinese"));

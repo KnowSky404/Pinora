@@ -56,6 +56,7 @@
                     <ListBoxItem x:Name="StylesPage" Content="{x:Static ui:Ui.StyleDefaults}"/>
                     <ListBoxItem x:Name="ThemePage" Content="{x:Static ui:Ui.AppearancePageTitle}"/>
                     <ListBoxItem x:Name="SystemPage" Content="{x:Static ui:Ui.System}"/>
+                    <ListBoxItem x:Name="AboutPage" Content="{x:Static ui:Ui.About}"/>
                 </ListBox>
             </DockPanel>
         </Border>
@@ -63,6 +64,12 @@
             <TextBlock DockPanel.Dock="Top" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,16"
                        Text="{Binding ElementName=Navigation, Path=SelectedItem.Content}"/>
             <StackPanel DockPanel.Dock="Bottom">
+                <Border x:Name="Notice" Visibility="Collapsed" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,4">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="×" AutomationProperties.Name="{x:Static ui:Ui.DismissNotice}" Click="DismissNotice"/>
+                        <TextBlock x:Name="NoticeText" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                    </DockPanel>
+                </Border>
                 <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,8" Foreground="{DynamicResource Warning}"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button IsCancel="True" Click="CancelSettings" Content="{x:Static ui:Ui.Cancel}" MinWidth="84"/>
@@ -326,9 +333,25 @@
                                     </Style.Triggers>
                                 </Style>
                             </StackPanel.Style>
-                            <Button x:Name="StartupButton" Content="{x:Static ui:Ui.ManageStartupAtSignInDialog}" Click="Startup" Margin="0,12,0,0"/>
-                            <Button Content="{x:Static ui:Ui.ImportFromTauriSettingsJsonDialog}" Click="ImportClick" Margin="0,16,0,4"/>
-                            <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.ImportsBothShortcutsFormatJPEGQuality}" Margin="0,5,0,0" FontSize="13" Foreground="{DynamicResource Muted}"/>
+                            <CheckBox x:Name="StartupToggle" Content="{x:Static ui:Ui.StartAtSignIn}" Click="ChangeStartup" IsEnabled="False" Margin="0,12,0,0"/>
+                            <TextBlock x:Name="StartupStatus" TextWrapping="Wrap" Margin="0,8"/>
+                            <Button x:Name="StartupApps" Content="{x:Static ui:Ui.OpenStartupApps}" Click="OpenStartupSettings" Visibility="Collapsed"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ElementName=AboutPage, Path=IsSelected}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <TextBlock x:Name="ProductVersion" Margin="0,12"/>
+                            <Button x:Name="CheckUpdate" Content="{x:Static ui:Ui.CheckForUpdates}" Click="CheckForUpdates"/>
+                            <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" Margin="0,8" AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock Margin="0,4"><Hyperlink Click="OpenReleases"><Run Text="{x:Static ui:Ui.GitHubReleases}"/></Hyperlink></TextBlock>
                         </StackPanel>
                     </Grid>
                 </Border>

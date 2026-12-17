@@ -25,7 +25,7 @@ public partial class PreferencesWindow : Window
         {
             SelectShortcut(recording, shortcut);
             StopRecording(this, EventArgs.Empty);
-            Status.Text = HasConflict ? "" : Ui.ShortcutRecordedSaveToApply;
+            if (!HasConflict) ShowNotice(Ui.ShortcutRecordedSaveToApply);
         }
         return true;
     }
@@ -36,6 +36,7 @@ public partial class PreferencesWindow : Window
         this.save = save;
         InitializeComponent();
         DialogLayout.Track(this);
+        InitializeSystemAndAbout();
         foreach (var box in new[] { Shortcut, PinKey })
         {
             foreach (var digit in Enumerable.Range(0, 10))
@@ -149,7 +150,7 @@ public partial class PreferencesWindow : Window
     {
         clearStyles = true;
         ClearStylesButton.IsEnabled = false;
-        Status.Text = Ui.Chinese ? "保存后清除已记忆的样式。" : "Save to clear remembered styles.";
+        ShowNotice(Ui.Chinese ? "保存后清除已记忆的样式。" : "Save to clear remembered styles.");
     }
 
     private void SetCapture(CapturePreferences settings)
@@ -323,46 +324,6 @@ public partial class PreferencesWindow : Window
             DirectoryField.Text = dialog.FolderName.Replace("$", "$$").Replace("%", "%%");
     }
 
-    private async void Startup(object sender, RoutedEventArgs e)
-    {
-        var button = (Button)sender;
-        button.IsEnabled = false;
-        try
-        {
-            var state = await System.Threading.Tasks.Task.Run(() => LoginStartup.Change());
-            if (!IsVisible)
-                return;
-            Status.Text = Ui.StartupState(state.Status);
-            if (state.Enabled is not bool active)
-                return;
-            string question = active ? Ui.RemoveThisInstallationFromStartupNow :
-                Ui.StartThisInstallationWhenYouSign;
-            if (MessageBox.Show(this, Ui.StartupState(state.Status) + "\n" + question, Ui.PinoraStartup,
-                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
-                Status.Text = Ui.StartupState((await System.Threading.Tasks.Task.Run(() => LoginStartup.Change(!active))).Status);
-        }
-        catch (Exception) { Status.Text = Ui.CannotManageStartupCheckWindowsPermissions; }
-        finally { button.IsEnabled = true; }
-    }
-
-    private void ImportClick(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFileDialog { Filter = Ui.TauriSettingsSettingsJsonSettingsJson };
-        if (dialog.ShowDialog(this) != true)
-            return;
-
-        try
-        {
-            Populate(CapturePreferences.Read(dialog.FileName, legacy: true));
-            KeysPage.IsSelected = true;
-            Status.Text = Ui.ImportedForReviewSaveToApply;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
-        {
-            Status.Text = Ui.CannotImportCheckPermissionsVersionSupported;
-        }
-    }
-
     private void Report(ListBoxItem page, Control field, string message)
     {
         page.IsSelected = true;
@@ -512,7 +473,7 @@ public partial class PreferencesWindow : Window
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
         {
-            Status.Text = Ui.UnableToSaveCheckPermissionsAnd;
+            ShowNotice(Ui.UnableToSaveCheckPermissionsAnd, persistent: true);
         }
         catch (InvalidOperationException)
         {

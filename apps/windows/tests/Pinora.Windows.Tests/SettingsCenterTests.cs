@@ -17,6 +17,27 @@ public sealed class SettingsCenterTests
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     [Fact]
+    public Task AboutIsLastAndPreservesTheOpenDraft() => StaThread.Run(() =>
+    {
+        var window = new PreferencesWindow(new(), _ => throw new InvalidOperationException());
+        try
+        {
+            window.Show();
+            window.Delay.Text = "17";
+            using var tray = new TrayIcon(() => { }, () => { }, 0, about: window.ShowAbout);
+            var command = tray.Menu.Items.Cast<System.Windows.Forms.ToolStripItem>()
+                .Single(item => item.AccessibleName == Ui.About);
+            command.PerformClick();
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.Same(window.AboutPage, window.Navigation.Items[^1]);
+            Assert.True(window.AboutPage.IsSelected);
+            Assert.StartsWith(Ui.VersionLabel, window.ProductVersion.Text);
+            Assert.Equal("17", window.Delay.Text);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public Task SwapAndResetAreScopedAndCancelDoesNotApply() => StaThread.Run(() =>
     {
         var settings = new CapturePreferences(null, "jpeg", 78, 8, PinBinding: "F23") { StartWithLoupe = true };
