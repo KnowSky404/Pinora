@@ -16,7 +16,10 @@ public enum CaptureImage {
             let low = min(max(min(a, b), 0), points)
             let high = min(max(max(a, b), 0), points)
             guard high > low else { return nil }
-            return (floor(low / points * CGFloat(pixels)), ceil(high / points * CGFloat(pixels)))
+            let dimension = CGFloat(pixels)
+            let scale = dimension / points
+            guard scale.isFinite else { return nil }
+            return (floor(low * scale), min(dimension, ceil(high * scale)))
         }
 
         guard let (left, right) = pixelBounds(start.x, end.x, points: displaySize.width, pixels: imageWidth),

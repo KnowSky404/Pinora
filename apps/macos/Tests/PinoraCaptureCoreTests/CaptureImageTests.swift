@@ -11,6 +11,13 @@ final class CaptureImageTests: XCTestCase {
         XCTAssertEqual(crop, CGRect(x: 20, y: 4, width: 11, height: 12))
     }
 
+    func testAlignedRetinaEdgesDoNotIncludeAdjacentPixels() {
+        let crop = CaptureImage.pixelCrop(from: CGPoint(x: 123, y: 123), to: CGPoint(x: 124, y: 124),
+                                          displaySize: CGSize(width: 1920, height: 1080),
+                                          imageWidth: 3840, imageHeight: 2160)
+        XCTAssertEqual(crop, CGRect(x: 246, y: 246, width: 2, height: 2))
+    }
+
     func testClippingUsesActualCapturedDimensions() {
         let crop = CaptureImage.pixelCrop(from: CGPoint(x: -25, y: 1), to: CGPoint(x: 999, y: 999),
                                           displaySize: CGSize(width: 100, height: 50), imageWidth: 151, imageHeight: 80)
