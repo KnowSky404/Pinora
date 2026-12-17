@@ -50,6 +50,13 @@ class SemVerTests(unittest.TestCase):
             with self.subTest(version=version), self.assertRaisesRegex(ValueError, "Windows"):
                 windows_version(version)
 
+    def test_windows_core_fits_assembly_metadata(self):
+        version = "65534.65534.65534-pre.2147483647"
+        self.assertEqual(windows_version(version), version)
+        for version in ("65535.1.2", "1.65535.2", "1.2.65535-pre.1", f"{'9' * 5000}.0.0"):
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, "65534"):
+                windows_version(version)
+
     def test_packaging_version_source_is_unique_and_strict(self):
         with tempfile.TemporaryDirectory() as directory:
             props = Path(directory) / "Directory.Build.props"
