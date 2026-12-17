@@ -48,3 +48,35 @@ $compilerDir = Join-Path $env:TEMP 'pinora-inno'
 烟测需要隔离 runner 或 VM，采用临时目录安装。正式设备测试与草稿批准流程见 [验收](verification.md)和[分发规范](distribution.md)。
 
 离线扫码使用 [ZXing.Net 0.16.11](https://www.nuget.org/packages/ZXing.Net/0.16.11) 的托管解码器。依赖固定在平台项目和各消费项目的 NuGet 锁文件中，无新增 UI 框架。Apache-2.0 许可以 `ZXing.Net-LICENSE.txt` 随应用发布。扫码与 Windows OCR 都无需网络、凭据或摄像头权限。
+
+## Spec-driven coordination
+
+This guide adopts the base, native-Windows and distribution profiles for coordination. The documentation profile applies to this guidance. The source is Manifest `7a08e933a59b5ef65061a83779473468bebb269a`. Use these local rules during ordinary development. [Multi-agent standard](https://github.com/KnowSky404/Manifest/blob/7a08e933a59b5ef65061a83779473468bebb269a/docs/MULTI_AGENT_DEVELOPMENT.md) · [Development workflow](https://github.com/KnowSky404/Manifest/blob/7a08e933a59b5ef65061a83779473468bebb269a/docs/AI_NATIVE_DEVELOPMENT_WORKFLOW.md) · [Initialization](https://github.com/KnowSky404/Manifest/blob/7a08e933a59b5ef65061a83779473468bebb269a/docs/PROJECT_INITIALIZATION.md) · [Profiles](https://github.com/KnowSky404/Manifest/blob/7a08e933a59b5ef65061a83779473468bebb269a/docs/PROJECT_PROFILES.md)
+
+Assign one lead for scope, task readiness, integration and delivery, including solo work. Record coordination complexity (C0–C3) and risk (R0–R3) separately in the existing spec, issue or PR and reassess both when scope changes. Apply all risk-based review and acceptance gates to the actual change.
+
+| Complexity | Execution |
+| --- | --- |
+| C0 | One clear edit. The lead works alone. |
+| C1 | One bounded module. The lead can delegate a focused investigation or check. |
+| C2 | Several components. Delegate separable implementation or verification by default where supported and authorized. |
+| C3 | System migration or cross-platform change. Sequence milestones by dependency and delegate independent work within each milestone where supported and authorized. |
+
+Use only roles the work needs. One person or agent can hold compatible roles. The lead normally delegates one level deep within the original authorization.
+
+| Role | Pinora responsibility |
+| --- | --- |
+| Lead, product and architecture | Agree on observable behavior and non-goals, name the owner of each shared contract, and settle integration and risk. Record material design decisions in the spec or an ADR. |
+| Windows UI | Own assigned WPF presentation and interaction files in `Pinora.App`. Specify DPI projection to DIPs, focus, shortcuts, AutomationIds and rendered states where affected. |
+| Capture and Core | Own assigned capture workflows, Windows platform adapters or `Pinora.Core` files. Keep the capture and output contract in physical pixels and preserve Core's independence from WPF and Win32. |
+| Packaging | Own assigned installer, portable package or verification inputs. Keep the version, source SHA, package identity and checksum evidence aligned with the existing release policy. |
+| QA and reviewers | Derive regression and failure cases from the spec. Record Linux/Core, hosted Windows/WPF and package checks separately from real Windows 11 interaction or device acceptance. Apply independent and security review as required. |
+
+### Task handoff and integration
+
+1. Before material implementation, agree on one spec revision, base SHA and shared interfaces. State scope, non-goals, constraints, data units and failure behavior where relevant. Assign stable acceptance IDs for observable outcomes. Small tasks can keep their criteria in the issue or PR. If a shared contract changes, pause dependent work, update the revision and revalidate affected tasks and evidence.
+2. For each assignment, record its ID, owner, dependencies, acceptance IDs, branch/worktree or read-only workspace, allowed file writes (or none), deliverable and verification. Start only ready work. Give each file one concurrent writer, including shared contracts, lockfiles, generated files and workflow definitions. Use separate worktrees for concurrent writers and serialize overlaps across worktrees. Have the lead coordinate staging and commits when a checkout must be shared.
+3. At handoff, return the commit or patch, changed scope, verification commands and results, findings and blockers. The lead reviews the actual diff and affected context, integrates in dependency order, and verifies the combined tree against the actual base and final revision. For each acceptance ID, record its evidence and pass, fail or pending verdict. Record reviewer, reviewed HEAD, scope, conclusion and disposition for independent or required reviews.
+4. If independent tasks or workers are unavailable, or cost or coordination outweighs the benefit, record the constraint and continue eligible work sequentially in dependency order. Record unavailable checks as pending and required gates as blocked until the required evidence is available. An author's second pass remains self-review. A C0/R3 change reviewed only by its author stays blocked until there is independent review or an Owner-approved equivalent.
+
+For rollout, compare similar tasks using elapsed time, first-pass CI and acceptance, conflicts, review rounds and missed criteria. Keep [Windows device evidence](verification.md) linked to its actual source and artifact. The [Windows release policy](windows-release-policy.md) governs release preflight and authorization.
