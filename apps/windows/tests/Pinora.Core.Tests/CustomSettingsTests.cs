@@ -23,18 +23,21 @@ public sealed class CustomSettingsTests
         try
         {
             var path = Path.Combine(temp.FullName, "settings.json");
-            File.WriteAllText(path, """
+            const string legacy = """
                 {"version":1,"shortcutEnabled":true,"shortcut":"Control+ArrowUp","defaultFormat":"png",
                  "pinShortcutEnabled":true,"pinShortcut":"CommandOrControl+Shift+Digit0",
                  "quickSaveDirectory":"sensitive","apiKey":"secret"}
-                """);
-            var settings = CapturePreferences.Read(path, true);
+                """;
+            File.WriteAllText(path, legacy);
+            var settings = new CapturePreferences(null, PinBinding: CaptureShortcut.Parse("CommandOrControl+Shift+Digit0").Serialize())
+                .WithShortcut(CaptureShortcut.Parse("Control+ArrowUp"));
             Assert.Equal("Ctrl+ArrowUp", settings.Shortcut?.ToString());
             Assert.Equal(CaptureShortcut.Digit(0), settings.PinShortcut);
             Assert.Null(settings.SaveDirectory);
             var native = Path.Combine(temp.FullName, "capture.json");
             settings.Save(native);
             Assert.DoesNotContain("secret", File.ReadAllText(native));
+            Assert.Equal(legacy, File.ReadAllText(path));
             Assert.Throws<InvalidDataException>(() => (settings with { PinBinding = "Ctrl+ArrowUp" }).Save(native));
             Assert.Equal(settings, CapturePreferences.Read(native));
         }

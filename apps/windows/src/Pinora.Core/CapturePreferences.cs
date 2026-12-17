@@ -51,7 +51,7 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
         CustomShortcut = shortcut?.Preset == null ? shortcut?.Serialize() : null
     };
 
-    public static CapturePreferences Read(string path, bool legacy = false)
+    public static CapturePreferences Read(string path)
     {
         using FileStream stream = File.OpenRead(path);
         if (stream.Length > 65536)
@@ -62,26 +62,10 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
             || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int value) || value != 1)
             throw new InvalidDataException("Unsupported settings version.");
 
-        CapturePreferences preferences;
-        if (legacy)
-        {
-            var input = root.Deserialize<LegacySettings>(JsonSerializerOptions.Web)!;
-            if (!input.ShortcutEnabled.HasValue)
-                throw new InvalidDataException("Missing legacy shortcut state.");
-            var shortcut = input.ShortcutEnabled.Value ? CaptureShortcut.Parse(input.Shortcut) : null;
-            preferences = new CapturePreferences(null, input.DefaultFormat, input.JpegQuality,
-                OutputNameTemplate: input.OutputNameTemplate,
-                PinBinding: input.PinShortcutEnabled ? CaptureShortcut.Parse(input.PinShortcut!).Serialize() : null).WithShortcut(shortcut);
-        }
-        else
-            preferences = root.Deserialize<CapturePreferences>(JsonSerializerOptions.Web)!;
-
+        var preferences = root.Deserialize<CapturePreferences>(JsonSerializerOptions.Web)!;
         preferences.Validate();
         return preferences;
     }
-
-    private sealed record LegacySettings(bool? ShortcutEnabled, string Shortcut, string DefaultFormat, int JpegQuality = 90,
-        string? OutputNameTemplate = null, bool PinShortcutEnabled = false, string? PinShortcut = null);
 
     private void Validate()
     {

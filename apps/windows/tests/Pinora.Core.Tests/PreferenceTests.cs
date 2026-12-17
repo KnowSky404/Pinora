@@ -36,36 +36,22 @@ public sealed class PreferenceTests : IDisposable
     }
 
     [Fact]
-    public void LegacyImportOnlyReadsSupportedFields()
+    public void UnsupportedNativeVersionLeavesSourceIntact()
     {
-        const string json = """
-            {"version":1,"shortcutEnabled":true,"shortcut":"CommandOrControl+Shift+Digit3",
-             "defaultFormat":"jpeg","remoteOcrEnabled":true,"ocrEngine":"remote","smartWindowSelection":false,"startWithLoupe":true,"doubleClickCopy":false}
-            """;
+        const string json = """{"version":2}""";
         File.WriteAllText(FileName, json);
-        Assert.Equal(new CapturePreferences(3, "jpeg"), CapturePreferences.Read(FileName, true));
-        Assert.Equal(json, File.ReadAllText(FileName));
-    }
-
-    [Theory]
-    [InlineData("{\"version\":2}")]
-    [InlineData("{\"version\":1,\"defaultFormat\":\"webp\"}")]
-    [InlineData("{\"version\":1,\"shortcutEnabled\":true,\"shortcut\":\"Alt+A\",\"defaultFormat\":\"png\"}")]
-    public void IncompatibleImportFailsWithoutChangingSource(string json)
-    {
-        File.WriteAllText(FileName, json);
-        Assert.Throws<InvalidDataException>(() => CapturePreferences.Read(FileName, true));
+        Assert.Throws<InvalidDataException>(() => CapturePreferences.Read(FileName));
         Assert.Equal(json, File.ReadAllText(FileName));
     }
 
     [Fact]
-    public void LegacyNameTemplateRoundTripsWithoutAdoptingDirectory()
+    public void NativeNameTemplateRoundTripsWithoutAdoptingLegacyDirectory()
     {
         File.WriteAllText(FileName, """
-            {"version":1,"shortcutEnabled":false,"defaultFormat":"png","outputNameTemplate":"Doc_$seq$",
+            {"version":1,"shortcutDigit":null,"format":"png","outputNameTemplate":"Doc_$seq$",
              "quickSaveDirectory":"private-path"}
             """);
-        var settings = CapturePreferences.Read(FileName, legacy: true);
+        var settings = CapturePreferences.Read(FileName);
         Assert.Equal("Doc_$seq$", settings.OutputNameTemplate);
         string native = Path.Combine(folder.FullName, "native.json");
         settings.Save(native);
@@ -91,10 +77,7 @@ public sealed class PreferenceTests : IDisposable
     [InlineData("Shift+F1", "Shift+F1")]
     public void LegacyShortcutsNormalizeAndRoundTrip(string shortcut, string display)
     {
-        File.WriteAllText(FileName, $$"""
-            {"version":1,"shortcutEnabled":true,"shortcut":"{{shortcut}}","defaultFormat":"png"}
-            """);
-        var preferences = CapturePreferences.Read(FileName, legacy: true);
+        var preferences = new CapturePreferences(null).WithShortcut(CaptureShortcut.Parse(shortcut));
         Assert.Equal(display, preferences.Shortcut?.ToString());
         string native = Path.Combine(folder.FullName, "native.json");
         preferences.Save(native);
