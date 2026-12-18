@@ -4,7 +4,7 @@ import PinoraCaptureCore
 
 /// The caller retains this controller until completion. The panel never captures, saves or copies.
 @MainActor
-final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
+final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     enum Outcome {
         case applied(CGImage)
         case cancelled
@@ -28,17 +28,24 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
     private let colorControl = NSPopUpButton(frame: .zero, pullsDown: false)
     private let widthControl = NSPopUpButton(frame: .zero, pullsDown: false)
     private let swatch = NSBox()
+    private let labelInput = NSTextField(string: "")
+    private let placeLabelButton = NSButton()
+    private let labelRow = NSStackView()
+    private var canvasBelowStyle: NSLayoutConstraint?
+    private var canvasBelowLabel: NSLayoutConstraint?
+    private var textToolSelected = false
     private let undoButton = NSButton()
     private let redoButton = NSButton()
     private let applyButton = NSButton()
     private let cancelButton = NSButton()
     private let status = NSTextField(labelWithString: "")
-    private static let choices: [(tool: AnnotationDraftSession.Tool, symbol: String, english: String, chinese: String)] = [
+    private static let choices: [(tool: AnnotationDraftSession.Tool?, symbol: String, english: String, chinese: String)] = [
         (.rectangle, "rectangle", "Rectangle", "矩形"),
         (.ellipse, "oval", "Ellipse", "椭圆"),
         (.line, "line.diagonal", "Line", "直线"),
         (.arrow, "arrow.up.right", "Arrow", "箭头"),
-        (.pencil, "pencil", "Pencil", "铅笔")
+        (.pencil, "pencil", "Pencil", "铅笔"),
+        (nil, "textformat", "Text", "文字")
     ]
 
     init?(source: CGImage, completion: @escaping (Outcome) -> Void) {
@@ -89,6 +96,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
         cancelButton.keyEquivalentModifierMask = []
 
         configureStrokeControls()
+        configureLabelControls()
         let editing = NSStackView(views: [tools, undoButton, redoButton])
         let style = NSStackView(views: [
             NSTextField(labelWithString: annotationText("Color", "颜色")), swatch, colorControl,
@@ -101,12 +109,15 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
         ending.orientation = .horizontal
         let content = NSView()
         panel.contentView = content
-        let children: [NSView] = [editing, ending, style, status, canvas]
+        let children: [NSView] = [editing, ending, style, status, labelRow, canvas]
         for child in children {
             child.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(child)
         }
         status.lineBreakMode = .byTruncatingTail
+        canvasBelowStyle = canvas.topAnchor.constraint(equalTo: style.bottomAnchor, constant: 10)
+        canvasBelowLabel = canvas.topAnchor.constraint(equalTo: labelRow.bottomAnchor, constant: 10)
+        canvasBelowStyle?.isActive = true
         NSLayoutConstraint.activate([
             editing.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
             editing.topAnchor.constraint(equalTo: content.topAnchor, constant: 10),
@@ -119,11 +130,16 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
             status.centerYAnchor.constraint(equalTo: style.centerYAnchor),
             canvas.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             canvas.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            canvas.topAnchor.constraint(equalTo: style.bottomAnchor, constant: 10),
+            labelRow.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            labelRow.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+            labelRow.topAnchor.constraint(equalTo: style.bottomAnchor, constant: 6),
             canvas.bottomAnchor.constraint(equalTo: content.bottomAnchor)
         ])
         panel.initialFirstResponder = canvas
         canvas.didChange = { [weak self] in self?.refreshControls() }
+        canvas.didPlaceLabel = { [weak self] in
+            self?.status.stringValue = annotationText("Text placed.", "文字已放置。")
+        }
         canvas.reportInvalidEdit = { [weak self] in
             self?.status.stringValue = annotationText("Cannot add this mark.", "无法添加此标注。")
         }
@@ -138,7 +154,22 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
 
     @objc private func changeTool() {
         guard Self.choices.indices.contains(tools.selectedSegment) else { return }
-        canvas.select(Self.choices[tools.selectedSegment].tool)
+        let tool = Self.choices[tools.selectedSegment].tool
+        textToolSelected = tool == nil
+        canvas.disarmLabel()
+        canvas.textMode = textToolSelected
+        labelRow.isHidden = !textToolSelected
+        if textToolSelected {
+            canvasBelowStyle?.isActive = false
+            canvasBelowLabel?.isActive = true
+            window?.makeFirstResponder(labelInput)
+        } else if let tool {
+            canvasBelowLabel?.isActive = false
+            canvasBelowStyle?.isActive = true
+            canvas.select(tool)
+            window?.makeFirstResponder(canvas)
+        }
+        refreshControls()
     }
 
     @objc private func undoEdit() { canvas.undo() }
@@ -177,6 +208,56 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
         renderTask = nil
         if closeWindow { window?.close() }
         completion(outcome)
+    }
+
+    private func configureLabelControls() {
+        labelInput.placeholderString = annotationText("Type a single-line label", "输入一行标注文字")
+        labelInput.setAccessibilityLabel(annotationText("Annotation text", "标注文字"))
+        labelInput.setAccessibilityHelp(annotationText("Finish typing, choose Place Text, then click the image.",
+                                                     "输入完成后选择放置文字，再点击图像。"))
+        labelInput.usesSingleLineMode = true
+        labelInput.lineBreakMode = .byClipping
+        labelInput.delegate = self
+        labelInput.target = self
+        labelInput.action = #selector(finishTextEditing)
+        configureButton(placeLabelButton, title: annotationText("Place Text", "放置文字"), action: #selector(armLabel))
+        labelRow.orientation = .horizontal
+        labelRow.spacing = 8
+        labelRow.addArrangedSubview(labelInput)
+        labelRow.addArrangedSubview(placeLabelButton)
+        labelInput.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        placeLabelButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        labelRow.isHidden = true
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        if notification.object as? NSTextField === labelInput {
+            canvas.disarmLabel()
+            status.stringValue = ""
+        }
+    }
+
+    @objc private func finishTextEditing() {
+        // Return ends field editing only. A separate button arms the next canvas click.
+        guard !labelEditorHasMarkedText else { return }
+        window?.makeFirstResponder(placeLabelButton)
+    }
+
+    private var labelEditorHasMarkedText: Bool {
+        (labelInput.currentEditor() as? NSTextView)?.hasMarkedText() == true
+    }
+
+    @objc private func armLabel() {
+        guard textToolSelected, renderTask == nil, !canvas.isDrawing, !labelEditorHasMarkedText,
+              window?.makeFirstResponder(canvas) == true else { return }
+        let label = labelInput.stringValue
+        guard AnnotationLabel.accepts(label) else {
+            canvas.disarmLabel()
+            status.stringValue = annotationText("Enter a short, single-line label.", "请输入一行简短文字。")
+            return
+        }
+        canvas.armLabel(label)
+        status.stringValue = annotationText("Click the image to place the label.", "点击图像放置文字。")
     }
 
     private func configureStrokeControls() {
@@ -228,6 +309,8 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
         tools.isEnabled = idle
         colorControl.isEnabled = idle && !canvas.isDrawing
         widthControl.isEnabled = idle && !canvas.isDrawing
+        labelInput.isEnabled = idle && textToolSelected
+        placeLabelButton.isEnabled = idle && textToolSelected
         undoButton.isEnabled = idle && (canvas.isDrawing || canvas.document.canUndo)
         redoButton.isEnabled = idle && canvas.document.canRedo
         applyButton.isEnabled = idle && !canvas.isDrawing
@@ -258,12 +341,15 @@ private final class AnnotationEditorCanvas: NSView {
     private var session: AnnotationDraftSession
     private var tool: AnnotationDraftSession.Tool = .rectangle
     var ink = AnnotationStrokeChoice.defaultStyle
+    var textMode = false { didSet { session.cancel() } }
+    private var armedLabel: String?
     private let previewLayer = AnnotationDraftLayer()
     private var displayRect = CGRect.zero
     private var viewport: AnnotationDraftSession.Viewport?
 
     var acceptsEdits = true
     var didChange: (() -> Void)?
+    var didPlaceLabel: (() -> Void)?
     var reportInvalidEdit: (() -> Void)?
     var isDrawing: Bool { session.isDrawing }
     var document: AnnotationDocument { session.document }
@@ -296,6 +382,7 @@ private final class AnnotationEditorCanvas: NSView {
         viewport = AnnotationDraftSession.Viewport(x: Double(fit.minX), y: Double(fit.minY),
                                                    width: Double(fit.width), height: Double(fit.height))
         session.cancel()
+        disarmLabel()
         window?.invalidateCursorRects(for: self)
         refresh(committed: true)
     }
@@ -310,8 +397,22 @@ private final class AnnotationEditorCanvas: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard acceptsEdits, let viewport,
-              session.begin(tool, style: ink, at: point(event), in: viewport) else { return }
+        guard acceptsEdits, let viewport else { return }
+        if textMode {
+            guard let label = armedLabel else { return }
+            do {
+                if try session.placeLabel(label, style: ink, at: point(event), in: viewport) {
+                    disarmLabel()
+                    refresh(committed: true)
+                    didPlaceLabel?()
+                }
+            } catch {
+                disarmLabel()
+                reportInvalidEdit?()
+            }
+            return
+        }
+        guard session.begin(tool, style: ink, at: point(event), in: viewport) else { return }
         window?.makeFirstResponder(self)
         refresh(committed: false)
     }
@@ -330,6 +431,9 @@ private final class AnnotationEditorCanvas: NSView {
         catch { reportInvalidEdit?() }
         refresh(committed: committed)
     }
+
+    func armLabel(_ text: String) { armedLabel = text }
+    func disarmLabel() { armedLabel = nil }
 
     func select(_ tool: AnnotationDraftSession.Tool) {
         session.cancel()

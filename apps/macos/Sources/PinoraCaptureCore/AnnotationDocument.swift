@@ -35,8 +35,9 @@ public struct AnnotationDocument: Sendable {
         case line(from: Point, to: Point)
         case arrow(from: Point, to: Point)
         case pencil([Point])
+        case text(anchor: Point, plain: String)
 
-        fileprivate enum Kind { case rectangle, ellipse, line, arrow, pencil }
+        fileprivate enum Kind { case rectangle, ellipse, line, arrow, pencil, text }
         fileprivate var kind: Kind {
             switch self {
             case .rectangle: .rectangle
@@ -44,6 +45,7 @@ public struct AnnotationDocument: Sendable {
             case .line: .line
             case .arrow: .arrow
             case .pencil: .pencil
+            case .text: .text
             }
         }
     }
@@ -146,6 +148,9 @@ public struct AnnotationDocument: Sendable {
             valid = contains(start) && contains(end) && start.x != end.x && start.y != end.y
         case .line(let start, let end), .arrow(let start, let end):
             valid = contains(start) && contains(end) && start != end
+        case .text(let anchor, let plain):
+            valid = contains(anchor) && anchor.x < Double(width) && anchor.y < Double(height)
+                && AnnotationLabel.accepts(plain)
         case .pencil(let points):
             valid = (1...Self.maximumPencilPoints).contains(points.count) && points.allSatisfy(contains)
         }

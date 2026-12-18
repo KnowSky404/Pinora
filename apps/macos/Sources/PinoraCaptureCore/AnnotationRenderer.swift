@@ -1,5 +1,7 @@
 #if canImport(CoreGraphics)
 import CoreGraphics
+import CoreText
+import Foundation
 #endif
 
 struct AnnotationRenderExtent {
@@ -101,6 +103,8 @@ public enum AnnotationRenderer {
             context.addLine(to: tip)
             context.addLine(to: cgPoint(head.right))
             context.strokePath()
+        case .text(let anchor, let plain):
+            drawLabel(plain, at: cgPoint(anchor), color: (red, green, blue, alpha), in: context)
         case .pencil(let points):
             guard let first = points.first else { return }
             let origin = cgPoint(first)
@@ -115,6 +119,33 @@ public enum AnnotationRenderer {
             for point in points.dropFirst() { context.addLine(to: cgPoint(point)) }
             context.strokePath()
         }
+    }
+
+    private static func drawLabel(_ plain: String, at anchor: CGPoint,
+                                  color: (CGFloat, CGFloat, CGFloat, CGFloat), in context: CGContext) {
+        let font = CTFontCreateUIFontForLanguage(.system, 20, nil) ?? CTFontCreateWithName("Helvetica" as CFString, 20, nil)
+        let attributes: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true
+        ]
+        let text = NSAttributedString(string: plain, attributes: attributes)
+        let line = CTLineCreateWithAttributedString(text as CFAttributedString)
+        var ascent: CGFloat = 0
+        _ = CTLineGetTypographicBounds(line, &ascent, nil, nil)
+        let textMatrix = context.textMatrix
+        let textPosition = context.textPosition
+        context.saveGState()
+        defer {
+            context.restoreGState()
+            context.textMatrix = textMatrix
+            context.textPosition = textPosition
+        }
+        context.translateBy(x: anchor.x, y: anchor.y + ascent)
+        context.scaleBy(x: 1, y: -1)
+        context.textMatrix = .identity
+        context.textPosition = .zero
+        context.setFillColor(red: color.0, green: color.1, blue: color.2, alpha: color.3)
+        CTLineDraw(line, context)
     }
 
     private static func box(from start: AnnotationDocument.Point, to end: AnnotationDocument.Point) -> CGRect {

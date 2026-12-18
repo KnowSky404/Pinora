@@ -71,6 +71,17 @@ public struct AnnotationDraftSession: Sendable {
         return true
     }
 
+    /// A discrete explicit placement, never a drag or implicit field-submit action.
+    @discardableResult
+    public mutating func placeLabel(_ plain: String, style: AnnotationDocument.Style,
+                                    at point: Point, in viewport: Viewport) throws -> Bool {
+        guard !isDrawing, let anchor = map(point, in: viewport, clamp: false),
+              anchor.x < Double(document.width), anchor.y < Double(document.height),
+              AnnotationLabel.accepts(plain) else { return false }
+        try document.append(.init(geometry: .text(anchor: anchor, plain: plain), style: style))
+        return true
+    }
+
     public mutating func cancel() {
         draft = nil
     }
