@@ -55,7 +55,7 @@ private final class SelectionView: NSView {
         self.imageHeight = image.height
         self.complete = complete
         super.init(frame: frame)
-        setAccessibilityLabel("Drag to select a region. Drag inside to move it or drag a corner to resize. Use arrows to move, Shift plus an arrow to move faster. Control plus an arrow expands an edge; add Shift to shrink it. Press L to toggle the magnifier. Press Escape to cancel.")
+        setAccessibilityLabel("Drag to select a region. Drag inside to move it or drag a corner to resize. Right-click the selection to fit an aspect ratio. Use arrows to move, Shift plus an arrow to move faster. Control plus an arrow expands an edge; add Shift to shrink it. Press L to toggle the magnifier. Press Escape to cancel.")
     }
 
     required init?(coder: NSCoder) { nil }
@@ -255,6 +255,33 @@ private final class SelectionView: NSView {
     private func nudge(x: Int, y: Int, fast: Bool = false) {
         guard drag == nil, let selectedBox else { return }
         self.selectedBox = geometry.keyboardNudged(selectedBox, dx: x, dy: y, fast: fast)
+        refreshToolbar()
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard drag == nil, let box = selectedBox,
+              box.contains(convert(event.locationInWindow, from: nil)),
+              let crop = cropPixels(for: box) else { return super.menu(for: event) }
+        let menu = NSMenu(title: "Fit Selection Aspect Ratio")
+        for aspect in SelectionAspect.allCases where aspect.inscribedCrop(in: crop) != nil {
+            let item = NSMenuItem(title: "Fit " + aspect.title, action: #selector(fitAspect(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = aspect.rawValue
+            item.representedObject = NSValue(rect: crop)
+            menu.addItem(item)
+        }
+        return menu.items.isEmpty ? nil : menu
+    }
+
+    @objc private func fitAspect(_ sender: NSMenuItem) {
+        guard window?.isVisible == true, drag == nil, let selectedBox, let crop = cropPixels(for: selectedBox),
+              (sender.representedObject as? NSValue)?.rectValue == crop,
+              let aspect = SelectionAspect(rawValue: sender.tag),
+              let target = aspect.inscribedCrop(in: crop) else { return }
+        let raster = CGSize(width: imageWidth, height: imageHeight)
+        guard let box = KeyboardSelectionResize.viewBox(for: target, in: bounds, image: raster),
+              cropPixels(for: box) == target else { return }
+        self.selectedBox = box
         refreshToolbar()
     }
 
