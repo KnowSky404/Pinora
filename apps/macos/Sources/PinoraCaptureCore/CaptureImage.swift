@@ -28,6 +28,15 @@ public enum CaptureImage {
         return CGRect(x: left, y: top, width: right - left, height: bottom - top)
     }
 
+    /// Accept the view bounds only when the ordinary crop path yields the exact frozen raster.
+    public static func fullDisplaySelection(in bounds: CGRect, imageWidth: Int, imageHeight: Int) -> CGRect? {
+        guard bounds.origin == .zero,
+              let crop = pixelCrop(from: bounds.origin, to: CGPoint(x: bounds.maxX, y: bounds.maxY),
+                                   displaySize: bounds.size, imageWidth: imageWidth, imageHeight: imageHeight),
+              crop == CGRect(x: 0, y: 0, width: imageWidth, height: imageHeight) else { return nil }
+        return bounds
+    }
+
     public static func png(from image: CGImage, crop: CGRect) -> Data? {
         guard crop == crop.integral,
               crop.width > 0, crop.height > 0,

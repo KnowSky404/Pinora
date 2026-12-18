@@ -33,6 +33,32 @@ final class CaptureImageTests: XCTestCase {
         }
     }
 
+    func testFullDisplaySelectionProducesExactFrozenRaster() throws {
+        for (points, pixels) in [
+            (CGSize(width: 1440, height: 900), CGSize(width: 2880, height: 1800)),
+            (CGSize(width: 100.37, height: 50.81), CGSize(width: 151, height: 80))
+        ] {
+            let bounds = CGRect(origin: .zero, size: points)
+            let box = try XCTUnwrap(CaptureImage.fullDisplaySelection(in: bounds,
+                                                                      imageWidth: Int(pixels.width),
+                                                                      imageHeight: Int(pixels.height)))
+            XCTAssertEqual(box, bounds)
+            XCTAssertEqual(CaptureImage.pixelCrop(from: box.origin, to: CGPoint(x: box.maxX, y: box.maxY),
+                                                  displaySize: points, imageWidth: Int(pixels.width),
+                                                  imageHeight: Int(pixels.height)),
+                           CGRect(origin: .zero, size: pixels))
+        }
+    }
+
+    func testFullDisplaySelectionRejectsInvalidLocalGeometry() {
+        for bounds in [CGRect.zero, CGRect(x: 1, y: 0, width: 100, height: 50),
+                       CGRect(x: 0, y: 0, width: CGFloat.infinity, height: 50)] {
+            XCTAssertNil(CaptureImage.fullDisplaySelection(in: bounds, imageWidth: 200, imageHeight: 100))
+        }
+        XCTAssertNil(CaptureImage.fullDisplaySelection(in: CGRect(x: 0, y: 0, width: 100, height: 50),
+                                                        imageWidth: 0, imageHeight: 100))
+    }
+
     func testPNGCropsTopRowWithoutIncludingBottomRow() throws {
         let pixels: [UInt8] = [255, 0, 0, 255, 0, 255, 0, 255,
                                0, 0, 255, 255, 255, 255, 255, 255]
