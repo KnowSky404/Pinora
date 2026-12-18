@@ -1,0 +1,136 @@
+import Foundation
+
+/// View adapters use top-left points for the displayed image itself, excluding letterboxing.
+/// Each valid drag commits at most one mark in source-image pixels.
+public struct AnnotationDraftSession: Sendable {
+    public typealias Point = AnnotationDocument.Point
+
+    public enum Tool: Sendable { case rectangle, line, pencil }
+    public enum DraftError: Error, Equatable { case tooManyPencilPoints }
+
+    public struct Viewport: Equatable, Sendable {
+        private let left: Double
+        private let top: Double
+        private let right: Double
+        private let bottom: Double
+
+        public init?(x: Double, y: Double, width: Double, height: Double) {
+            let right = x + width
+            let bottom = y + height
+            guard x.isFinite, y.isFinite, right.isFinite, bottom.isFinite,
+                  right > x, bottom > y, (right - x).isFinite, (bottom - y).isFinite else { return nil }
+            self.left = x
+            self.top = y
+            self.right = right
+            self.bottom = bottom
+        }
+
+        fileprivate func imagePoint(_ point: Point, width: Int, height: Int, clamp: Bool) -> Point? {
+            guard point.x.isFinite, point.y.isFinite else { return nil }
+            if !clamp, !(left...right).contains(point.x) || !(top...bottom).contains(point.y) { return nil }
+            let x = min(max(point.x, left), right)
+            let y = min(max(point.y, top), bottom)
+            return Point(x: (x - left) / (right - left) * Double(width),
+                         y: (y - top) / (bottom - top) * Double(height))
+        }
+    }
+
+    public private(set) var document: AnnotationDocument
+    public var isDrawing: Bool { draft != nil }
+    public var preview: AnnotationDocument.Mark? { draft?.mark }
+
+    private var draft: Draft?
+
+    public init(document: AnnotationDocument) {
+        self.document = document
+    }
+
+    @discardableResult
+    public mutating func begin(_ tool: Tool, style: AnnotationDocument.Style, at point: Point, in viewport: Viewport) -> Bool {
+        guard draft == nil, let start = map(point, in: viewport, clamp: false) else { return false }
+        draft = Draft(tool: tool, style: style, viewport: viewport, start: start)
+        return true
+    }
+
+    public mutating func update(to point: Point, in viewport: Viewport) {
+        guard let startedIn = draft?.viewport else { return }
+        guard startedIn == viewport, let mapped = map(point, in: viewport, clamp: true) else {
+            cancel()
+            return
+        }
+        draft?.advance(to: mapped)
+    }
+
+    @discardableResult
+    public mutating func finish(at point: Point, in viewport: Viewport) throws -> Bool {
+        update(to: point, in: viewport)
+        defer { cancel() }
+        if draft?.tooManyPoints == true { throw DraftError.tooManyPencilPoints }
+        guard let mark = preview else { return false }
+        try document.append(mark)
+        return true
+    }
+
+    public mutating func cancel() {
+        draft = nil
+    }
+
+    public mutating func undo() {
+        if isDrawing { cancel() } else { document.undo() }
+    }
+
+    public mutating func redo() {
+        if isDrawing { cancel() } else { document.redo() }
+    }
+
+    private func map(_ point: Point, in viewport: Viewport, clamp: Bool) -> Point? {
+        viewport.imagePoint(point, width: document.width, height: document.height, clamp: clamp)
+    }
+
+    private struct Draft: Sendable {
+        let viewport: Viewport
+        private let id = UUID()
+        private let tool: Tool
+        private let style: AnnotationDocument.Style
+        private let start: Point
+        private var end: Point
+        private var samples: [Point]
+        private(set) var tooManyPoints = false
+
+        init(tool: Tool, style: AnnotationDocument.Style, viewport: Viewport, start: Point) {
+            self.tool = tool
+            self.style = style
+            self.viewport = viewport
+            self.start = start
+            self.end = start
+            self.samples = tool == .pencil ? [start] : []
+        }
+
+        mutating func advance(to point: Point) {
+            end = point
+            if tool == .pencil, !tooManyPoints, samples.last != point {
+                if samples.count == AnnotationDocument.maximumPencilPoints {
+                    tooManyPoints = true
+                } else {
+                    samples.append(point)
+                }
+            }
+        }
+
+        var mark: AnnotationDocument.Mark? {
+            let geometry: AnnotationDocument.Geometry
+            switch tool {
+            case .rectangle:
+                guard start.x != end.x, start.y != end.y else { return nil }
+                geometry = .rectangle(from: start, to: end)
+            case .line:
+                guard start != end else { return nil }
+                geometry = .line(from: start, to: end)
+            case .pencil:
+                guard !tooManyPoints else { return nil }
+                geometry = .pencil(samples)
+            }
+            return AnnotationDocument.Mark(id: id, geometry: geometry, style: style)
+        }
+    }
+}
