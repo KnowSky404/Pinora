@@ -12,3 +12,7 @@ No cross-screen or Return routing changes.
 Synthetic tests cover min/odd/edge/fractional mapping. Native acceptance
 still needs right-click hit routing, context menu focus and Escape, unchanged
 keyboard/output, and Retina PNG dimensions. No permission or history added.
+
+## Exact pixel size presets
+
+An explicit selection context submenu offers Square (512 × 512), HD (1280 × 720) and Full HD (1920 × 1080) where the frozen single-display raster can fit them. Each target is centered on the existing crop, floors a half-pixel tie and moves inward at a boundary; exact size never shrinks. The standard view-to-pixel conversion must return the target exactly before the selection changes. No new capture, export, remembered location or settings. This is not a replacement for editable position or user-defined presets.
