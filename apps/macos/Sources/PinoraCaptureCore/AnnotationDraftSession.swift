@@ -39,8 +39,35 @@ public struct AnnotationDraftSession: Sendable {
     }
 
     public private(set) var document: AnnotationDocument
-    public var isDrawing: Bool { draft != nil }
-    public var preview: AnnotationDocument.Mark? { draft?.mark }
+    public var isDrawing: Bool { draft != nil || !vertices.isEmpty }
+    public var canFinishPolyline: Bool { vertices.count >= 2 }
+    public var preview: AnnotationDocument.Mark? {
+        if canFinishPolyline, let style = pathStyle { return .init(geometry: .polyline(vertices), style: style) }
+        return draft?.mark
+    }
+
+    private var vertices: [Point] = []
+    private var pathStyle: AnnotationDocument.Style?
+    private var pathViewport: Viewport?
+
+    @discardableResult
+    public mutating func addPolylineVertex(style: AnnotationDocument.Style, at point: Point, in viewport: Viewport) -> Bool {
+        guard draft == nil, pathViewport == nil || pathViewport == viewport,
+              vertices.count < 64, let vertex = map(point, in: viewport, clamp: false),
+              vertices.last != vertex else { return false }
+        if vertices.isEmpty { pathViewport = viewport; pathStyle = style }
+        vertices.append(vertex)
+        return true
+    }
+
+    @discardableResult
+    public mutating func finishPolyline(in viewport: Viewport) throws -> Bool {
+        guard pathViewport == viewport else { cancel(); return false }
+        guard canFinishPolyline, let mark = preview else { return false }
+        try document.append(mark)
+        cancel()
+        return true
+    }
 
     private var draft: Draft?
 
@@ -50,7 +77,7 @@ public struct AnnotationDraftSession: Sendable {
 
     @discardableResult
     public mutating func begin(_ tool: Tool, style: AnnotationDocument.Style, at point: Point, in viewport: Viewport) -> Bool {
-        guard draft == nil, let start = map(point, in: viewport, clamp: false) else { return false }
+        guard !isDrawing, let start = map(point, in: viewport, clamp: false) else { return false }
         draft = Draft(tool: tool, style: style, viewport: viewport, start: start)
         return true
     }
@@ -66,6 +93,7 @@ public struct AnnotationDraftSession: Sendable {
 
     @discardableResult
     public mutating func finish(at point: Point, in viewport: Viewport) throws -> Bool {
+        guard draft != nil else { return false }
         update(to: point, in: viewport)
         defer { cancel() }
         if draft?.tooManyPoints == true { throw DraftError.tooManyPencilPoints }
@@ -96,6 +124,9 @@ public struct AnnotationDraftSession: Sendable {
 
     public mutating func cancel() {
         draft = nil
+        vertices.removeAll()
+        pathStyle = nil
+        pathViewport = nil
     }
 
     @discardableResult

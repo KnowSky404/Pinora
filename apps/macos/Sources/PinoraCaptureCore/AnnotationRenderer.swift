@@ -84,7 +84,7 @@ public enum AnnotationRenderer {
         context.setLineWidth(width)
         let lengths: [CGFloat]
         switch mark.geometry {
-        case .rectangle, .ellipse, .line, .arrow, .pencil:
+        case .rectangle, .ellipse, .line, .arrow, .pencil, .polyline:
             lengths = style.linePattern.lengths(width: style.strokeWidth).map { CGFloat($0) }
         default:
             lengths = []
@@ -131,7 +131,7 @@ public enum AnnotationRenderer {
             let digit: CGFloat = AnnotationStepAppearance.usesDarkInk(style: style) ? 0 : 1
             drawLine(line, baseline: CGPoint(x: point.x - labelWidth / 2, y: point.y + (ascent - descent) / 2),
                      color: (digit, digit, digit, alpha), in: context)
-        case .pencil(let points):
+        case .pencil(let points), .polyline(let points):
             drawStroke(points, width: width, color: (red, green, blue, alpha), in: context)
         case .highlight(let points):
             guard let highlight = AnnotationHighlighter(points: points, style: style) else { return }

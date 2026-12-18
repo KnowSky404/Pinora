@@ -66,3 +66,5 @@ Prioritize **multi-click polyline** in the existing annotation editor. It fills 
 | Define a finite open path without screen I/O | X | 0 | 0 |
 | Collect points and cancel without mutation | X | X | 0 |
 | Apply once with reversible preview/export behavior | X | X | X |
+
+The initial polyline slice adds an open path with up to 64 click vertices. The source-pixel geometry and first-click style feed both preview and export. **Finish Path** commits one reversible edit; **Cancel Path**, tool switching, and undo while drafting discard without journaling. The application does not capture or save anything through these controls. Native pointer, focus and button routing remain to be verified.

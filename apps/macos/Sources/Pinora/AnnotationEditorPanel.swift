@@ -6,6 +6,9 @@ private enum AnnotationEditorTool {
     case shape(AnnotationDraftSession.Tool)
     case text
     case step
+    case polyline
+
+    var isPolyline: Bool { if case .polyline = self { true } else { false } }
 }
 
 /// The caller retains this controller until completion. The panel never captures, saves or copies.
@@ -30,6 +33,8 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     private var renderTask: Task<RenderOutcome, Never>?
     private let source: CGImage
     private let canvas: AnnotationEditorCanvas
+    private let finishPathButton = NSButton()
+    private let cancelPathButton = NSButton()
     private let tools = NSSegmentedControl()
     private let colorControl = NSPopUpButton(frame: .zero, pullsDown: false)
     private let patternControl = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -52,6 +57,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         (.shape(.ellipse), "oval", "Ellipse", "椭圆"),
         (.shape(.line), "line.diagonal", "Line", "直线"),
         (.shape(.arrow), "arrow.up.right", "Arrow", "箭头"),
+        (.polyline, "point.topleft.down.to.point.bottomright.curvepath", "Polyline", "折线"),
         (.shape(.pencil), "pencil", "Pencil", "铅笔"),
         (.shape(.highlighter), "highlighter", "Highlighter", "荧光笔"),
         (.text, "textformat", "Text", "文字"),
@@ -116,7 +122,9 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         ])
         style.orientation = .horizontal
         style.spacing = 6
-        let ending = NSStackView(views: [cancelButton, applyButton])
+        configureButton(finishPathButton, title: annotationText("Finish Path", "完成折线"), action: #selector(finishPath))
+        configureButton(cancelPathButton, title: annotationText("Cancel Path", "取消折线"), action: #selector(cancelPath))
+        let ending = NSStackView(views: [cancelPathButton, finishPathButton, cancelButton, applyButton])
         editing.orientation = .horizontal
         ending.orientation = .horizontal
         let content = NSView()
@@ -200,6 +208,9 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     func invalidate() { finish(.cancelled) }
 
     @objc private func cancelEdits() { finish(.cancelled) }
+
+    @objc private func finishPath() { canvas.finishPolyline() }
+    @objc private func cancelPath() { canvas.cancelPolyline() }
 
     @objc private func applyEdits() {
         guard completion != nil, renderTask == nil, !canvas.isDrawing else { return }
@@ -400,6 +411,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         case .line: annotationText("Line", "直线")
         case .arrow: annotationText("Arrow", "箭头")
         case .pencil: annotationText("Pencil", "铅笔")
+        case .polyline: annotationText("Polyline", "折线")
         case .highlight: annotationText("Highlighter", "荧光笔")
         case .text: annotationText("Text", "文字")
         case .step: annotationText("Numbered step", "步骤编号")
@@ -419,6 +431,12 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         undoButton.isEnabled = idle && (canvas.isDrawing || canvas.document.canUndo)
         redoButton.isEnabled = idle && canvas.document.canRedo
         applyButton.isEnabled = idle && !canvas.isDrawing
+        let pathSelected = Self.choices.indices.contains(tools.selectedSegment) &&
+            Self.choices[tools.selectedSegment].tool.isPolyline
+        finishPathButton.isHidden = !pathSelected
+        cancelPathButton.isHidden = !pathSelected
+        finishPathButton.isEnabled = idle && canvas.canFinishPolyline
+        cancelPathButton.isEnabled = idle && canvas.isDrawing
     }
 
     private func configureButton(_ button: NSButton, title: String, action: Selector) {
@@ -456,6 +474,19 @@ private final class AnnotationEditorCanvas: NSView {
     var didPlaceLabel: (() -> Void)?
     var reportInvalidEdit: (() -> Void)?
     var isDrawing: Bool { session.isDrawing }
+    var canFinishPolyline: Bool { session.canFinishPolyline }
+
+    func finishPolyline() {
+        guard acceptsEdits, tool.isPolyline, let viewport else { return }
+        do { refresh(committed: try session.finishPolyline(in: viewport)) }
+        catch { reportInvalidEdit?() }
+    }
+
+    func cancelPolyline() {
+        guard acceptsEdits, tool.isPolyline else { return }
+        session.cancel()
+        refresh(committed: false)
+    }
     var document: AnnotationDocument { session.document }
 
     init(image: CGImage, document: AnnotationDocument) {
@@ -504,6 +535,13 @@ private final class AnnotationEditorCanvas: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard acceptsEdits, let viewport else { return }
+        if tool.isPolyline {
+            if session.addPolylineVertex(style: ink, at: point(event), in: viewport) {
+                window?.makeFirstResponder(self)
+                refresh(committed: false)
+            }
+            return
+        }
         if case .step = tool {
             do {
                 if try session.placeStep(style: ink, at: point(event), in: viewport) {
@@ -534,14 +572,14 @@ private final class AnnotationEditorCanvas: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard acceptsEdits, isDrawing, let viewport else { return }
+        guard acceptsEdits, !tool.isPolyline, isDrawing, let viewport else { return }
         session.update(to: point(event), in: viewport)
         if isDrawing { previewLayer.needsDisplay = true }
         else { refresh(committed: false) }
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard acceptsEdits, let viewport else { return }
+        guard acceptsEdits, !tool.isPolyline, let viewport else { return }
         var committed = false
         do { committed = try session.finish(at: point(event), in: viewport) }
         catch { reportInvalidEdit?() }
