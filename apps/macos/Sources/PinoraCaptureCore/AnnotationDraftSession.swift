@@ -5,7 +5,10 @@ import Foundation
 public struct AnnotationDraftSession: Sendable {
     public typealias Point = AnnotationDocument.Point
 
-    public enum Tool: Sendable { case rectangle, ellipse, line, arrow, pencil }
+    public enum Tool: Sendable {
+        case rectangle, ellipse, line, arrow, pencil, highlighter
+        fileprivate var recordsSamples: Bool { self == .pencil || self == .highlighter }
+    }
     public enum DraftError: Error, Equatable { case tooManyPencilPoints }
 
     public struct Viewport: Equatable, Sendable {
@@ -123,12 +126,12 @@ public struct AnnotationDraftSession: Sendable {
             self.viewport = viewport
             self.start = start
             self.end = start
-            self.samples = tool == .pencil ? [start] : []
+            self.samples = tool.recordsSamples ? [start] : []
         }
 
         mutating func advance(to point: Point) {
             end = point
-            if tool == .pencil, !tooManyPoints, samples.last != point {
+            if tool.recordsSamples, !tooManyPoints, samples.last != point {
                 if samples.count == AnnotationDocument.maximumPencilPoints {
                     tooManyPoints = true
                 } else {
@@ -155,6 +158,9 @@ public struct AnnotationDraftSession: Sendable {
             case .pencil:
                 guard !tooManyPoints else { return nil }
                 geometry = .pencil(samples)
+            case .highlighter:
+                guard !tooManyPoints else { return nil }
+                geometry = .highlight(samples)
             }
             return AnnotationDocument.Mark(id: id, geometry: geometry, style: style)
         }

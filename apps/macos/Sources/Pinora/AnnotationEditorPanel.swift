@@ -51,6 +51,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         (.shape(.line), "line.diagonal", "Line", "直线"),
         (.shape(.arrow), "arrow.up.right", "Arrow", "箭头"),
         (.shape(.pencil), "pencil", "Pencil", "铅笔"),
+        (.shape(.highlighter), "highlighter", "Highlighter", "荧光笔"),
         (.text, "textformat", "Text", "文字"),
         (.step, "number", "Numbered step", "步骤编号")
     ]
@@ -79,7 +80,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             let label = annotationText(choice.english, choice.chinese)
             if let icon = NSImage(systemSymbolName: choice.symbol, accessibilityDescription: label) {
                 tools.setImage(icon, forSegment: index)
-                tools.setWidth(32, forSegment: index)
+                tools.setWidth(30, forSegment: index)
             } else {
                 tools.setLabel(label, forSegment: index)
             }
@@ -176,6 +177,9 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         }
         if case .step = tool {
             status.stringValue = annotationText("Click the image to add the next step.", "点击图像放置下一个编号。")
+        } else if case .shape(.highlighter) = tool {
+            status.stringValue = annotationText("Highlights remain translucent; this is not redaction.",
+                                                "荧光笔为半透明，不用于隐私遮盖。")
         } else { status.stringValue = "" }
         refreshControls()
     }

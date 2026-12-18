@@ -124,19 +124,37 @@ public enum AnnotationRenderer {
             drawLine(line, baseline: CGPoint(x: point.x - labelWidth / 2, y: point.y + (ascent - descent) / 2),
                      color: (digit, digit, digit, alpha), in: context)
         case .pencil(let points):
-            guard let first = points.first else { return }
-            let origin = cgPoint(first)
-            if points.allSatisfy({ $0 == first }) {
-                context.setFillColor(red: red, green: green, blue: blue, alpha: alpha)
-                context.fillEllipse(in: CGRect(x: origin.x - width / 2, y: origin.y - width / 2,
-                                               width: width, height: width))
-                return
-            }
-            context.beginPath()
-            context.move(to: origin)
-            for point in points.dropFirst() { context.addLine(to: cgPoint(point)) }
-            context.strokePath()
+            drawStroke(points, width: width, color: (red, green, blue, alpha), in: context)
+        case .highlight(let points):
+            guard let highlight = AnnotationHighlighter(points: points, style: style) else { return }
+            let layerBounds = context.boundingBoxOfClipPath.intersection(highlight.bounds)
+            guard !layerBounds.isEmpty else { return }
+            context.saveGState()
+            context.clip(to: layerBounds)
+            context.setAlpha(highlight.opacity)
+            context.beginTransparencyLayer(in: layerBounds, auxiliaryInfo: nil)
+            drawStroke(points, width: highlight.width, color: (red, green, blue, 1), in: context)
+            context.endTransparencyLayer()
+            context.restoreGState()
         }
+    }
+
+    private static func drawStroke(_ points: [AnnotationDocument.Point], width: CGFloat,
+                                   color: (CGFloat, CGFloat, CGFloat, CGFloat), in context: CGContext) {
+        guard let first = points.first else { return }
+        let origin = cgPoint(first)
+        if points.allSatisfy({ $0 == first }) {
+            context.setFillColor(red: color.0, green: color.1, blue: color.2, alpha: color.3)
+            context.fillEllipse(in: CGRect(x: origin.x - width / 2, y: origin.y - width / 2,
+                                           width: width, height: width))
+            return
+        }
+        context.setStrokeColor(red: color.0, green: color.1, blue: color.2, alpha: color.3)
+        context.setLineWidth(width)
+        context.beginPath()
+        context.move(to: origin)
+        for point in points.dropFirst() { context.addLine(to: cgPoint(point)) }
+        context.strokePath()
     }
 
     private static func makeLine(_ plain: String, size: CGFloat) -> CTLine {

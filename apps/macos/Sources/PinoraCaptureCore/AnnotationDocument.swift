@@ -35,10 +35,11 @@ public struct AnnotationDocument: Sendable {
         case line(from: Point, to: Point)
         case arrow(from: Point, to: Point)
         case pencil([Point])
+        case highlight([Point])
         case text(anchor: Point, plain: String)
         case step(center: Point, value: Int)
 
-        fileprivate enum Kind { case rectangle, ellipse, line, arrow, pencil, text, step }
+        fileprivate enum Kind { case rectangle, ellipse, line, arrow, pencil, highlight, text, step }
         fileprivate var kind: Kind {
             switch self {
             case .rectangle: .rectangle
@@ -46,6 +47,7 @@ public struct AnnotationDocument: Sendable {
             case .line: .line
             case .arrow: .arrow
             case .pencil: .pencil
+            case .highlight: .highlight
             case .text: .text
             case .step: .step
             }
@@ -169,7 +171,7 @@ public struct AnnotationDocument: Sendable {
         case .text(let anchor, let plain):
             valid = contains(anchor) && anchor.x < Double(width) && anchor.y < Double(height)
                 && AnnotationLabel.accepts(plain)
-        case .pencil(let points):
+        case .pencil(let points), .highlight(let points):
             valid = (1...Self.maximumPencilPoints).contains(points.count) && points.allSatisfy(contains)
         }
         guard valid else { throw EditError.invalidGeometry }
