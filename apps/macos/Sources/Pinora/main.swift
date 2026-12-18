@@ -55,7 +55,7 @@ private final class SelectionView: NSView {
         self.imageHeight = image.height
         self.complete = complete
         super.init(frame: frame)
-        setAccessibilityLabel("Drag to select a region. Drag inside to move it or drag a corner to resize. Right-click or press Command-A to select the entire current display. Right-click the selection to fit an aspect ratio. Use arrows to move, Shift plus an arrow to move faster. Control plus an arrow expands an edge; add Shift to shrink it. Press L to toggle the magnifier. Press Escape to cancel.")
+        setAccessibilityLabel("Drag to select a region. Drag inside to move it or drag a corner to resize. Right-click or press Command-A to select the entire current display. Right-click the selection to fit an aspect ratio or choose an exact size. Use arrows to move, Shift plus an arrow to move faster. Control plus an arrow expands an edge; add Shift to shrink it. Press L to toggle the magnifier. Press Escape to cancel.")
     }
 
     required init?(coder: NSCoder) { nil }
@@ -283,7 +283,33 @@ private final class SelectionView: NSView {
             item.representedObject = NSValue(rect: crop)
             menu.addItem(item)
         }
+        let raster = CGSize(width: imageWidth, height: imageHeight)
+        let sizes = NSMenu(title: "Exact Selection Size")
+        for size in SelectionSizePreset.allCases where size.crop(centeredOn: crop, within: raster) != nil {
+            let item = NSMenuItem(title: size.title, action: #selector(applySelectionSize(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = size.rawValue
+            item.representedObject = NSValue(rect: crop)
+            sizes.addItem(item)
+        }
+        if !sizes.items.isEmpty {
+            let parent = NSMenuItem(title: "Exact Selection Size", action: nil, keyEquivalent: "")
+            parent.submenu = sizes
+            menu.addItem(parent)
+        }
         return menu
+    }
+
+    @objc private func applySelectionSize(_ sender: NSMenuItem) {
+        let raster = CGSize(width: imageWidth, height: imageHeight)
+        guard window?.isVisible == true, drag == nil, let selectedBox, let crop = cropPixels(for: selectedBox),
+              (sender.representedObject as? NSValue)?.rectValue == crop,
+              let size = SelectionSizePreset(rawValue: sender.tag),
+              let target = size.crop(centeredOn: crop, within: raster),
+              let box = KeyboardSelectionResize.viewBox(for: target, in: bounds, image: raster),
+              cropPixels(for: box) == target else { return }
+        self.selectedBox = box
+        refreshToolbar()
     }
 
     @objc private func selectEntireDisplayFromMenu(_ sender: NSMenuItem) {
