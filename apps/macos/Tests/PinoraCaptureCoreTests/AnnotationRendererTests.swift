@@ -108,7 +108,8 @@ final class AnnotationRendererTests: XCTestCase {
     private func pixel(_ image: CGImage, x: Int, y: Int) throws -> [UInt8] {
         let cropped = try XCTUnwrap(image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)))
         let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-        return try [UInt8](repeating: 0, count: 4).withUnsafeMutableBytes { rgba in
+        var bytes = [UInt8](repeating: 0, count: 4)
+        return try bytes.withUnsafeMutableBytes { rgba in
             let context = try XCTUnwrap(CGContext(data: rgba.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
                                                 bytesPerRow: 4, space: colorSpace, bitmapInfo: bitmap))
             context.setBlendMode(.copy)
