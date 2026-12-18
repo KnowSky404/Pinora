@@ -5,7 +5,12 @@ import UniformTypeIdentifiers
 @MainActor
 final class CaptureSavePanel: NSObject {
     private let panel = NSSavePanel()
-    private let formats = NSPopUpButton(frame: CGRect(x: 0, y: 0, width: 200, height: 28), pullsDown: false)
+    private let formats = NSPopUpButton(frame: CGRect(x: 120, y: 35, width: 159, height: 28), pullsDown: false)
+    private let qualityLabel = NSTextField(labelWithString: "")
+    private let quality = NSSlider(value: Double(CaptureSaveOptions.defaultJPEGQuality),
+                                   minValue: Double(CaptureSaveOptions.jpegQualityRange.lowerBound),
+                                   maxValue: Double(CaptureSaveOptions.jpegQualityRange.upperBound),
+                                   target: nil, action: nil)
 
     override init() {
         super.init()
@@ -16,12 +21,37 @@ final class CaptureSavePanel: NSObject {
         formats.setAccessibilityLabel("Image format")
         formats.target = self
         formats.action = #selector(changeFormat)
-        panel.accessoryView = formats
+        let accessory = NSView(frame: CGRect(x: 0, y: 0, width: 286, height: 66))
+        let formatLabel = NSTextField(labelWithString: "Image format")
+        formatLabel.frame = CGRect(x: 0, y: 39, width: 114, height: 20)
+        qualityLabel.frame = CGRect(x: 0, y: 7, width: 114, height: 20)
+        quality.frame = CGRect(x: 120, y: 3, width: 159, height: 28)
+        quality.setAccessibilityLabel("JPEG quality, 1 to 100")
+        quality.isContinuous = true
+        quality.target = self
+        quality.action = #selector(updateQuality)
+        let controls: [NSView] = [formatLabel, formats, qualityLabel, quality]
+        for control in controls { accessory.addSubview(control) }
+        updateQuality()
+        refreshQualityVisibility()
+        panel.accessoryView = accessory
     }
 
-    func selectDestination() -> (URL, CaptureSaveFormat)? {
-        guard panel.runModal() == .OK, let url = panel.url, let format else { return nil }
-        return (url, format)
+    func selectDestination() -> (URL, CaptureSaveOptions)? {
+        guard panel.runModal() == .OK, let url = panel.url, let format,
+              let options = CaptureSaveOptions(format: format, jpegQuality: quality.integerValue) else { return nil }
+        return (url, options)
+    }
+
+    @objc private func updateQuality() {
+        qualityLabel.stringValue = "JPEG quality: \(quality.integerValue)"
+    }
+
+    private func refreshQualityVisibility() {
+        let visible = format == .jpeg
+        qualityLabel.isHidden = !visible
+        quality.isHidden = !visible
+        quality.isEnabled = visible
     }
 
     private var format: CaptureSaveFormat? {
@@ -35,5 +65,6 @@ final class CaptureSavePanel: NSObject {
             panel.nameFieldStringValue = name.deletingPathExtension
         }
         panel.allowedContentTypes = [format == .png ? .png : .jpeg]
+        refreshQualityVisibility()
     }
 }
