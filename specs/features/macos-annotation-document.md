@@ -97,3 +97,29 @@ Run `swift test --package-path apps/macos --filter AnnotationDraftSessionTests`
 for zoom/pan mapping, clamping, letterboxing, cancellation, degenerate tools,
 tap/undo, overflow and invalid viewport fixtures. No live input, capture or
 permissions are used.
+
+## MP-04d: standalone AppKit editor panel
+
+`AnnotationEditorPanel` is isolated from the capture controller and export
+workflow. It accepts only a caller-provided, budgeted `CGImage`, and returns
+either an explicitly applied flattened image or cancellation. The caller
+retains the panel through completion. The panel never reads the desktop,
+changes permissions, writes to disk or touches the clipboard.
+
+| Functional requirement | DP1 Aspect-fit canvas with independent draft overlay | DP2 Panel controls and asynchronous bounded Apply |
+| --- | --- | --- |
+| FR7 Preview three basic tools at their displayed image coordinates without flattening on drag | X | 0 |
+| FR8 Explicitly apply or discard edits; cancel or error returns no edited output | X | X |
+
+The lower triangular dependency separates view mapping/preview from output.
+Committed marks and the current draft draw in separate view layers, keeping
+mouse moves off the committed-preview paint path. Only explicit Apply creates
+a source-sized output bitmap, off the main actor, with the MP-04b pixel gate.
+Closing the panel discards any pending result. The initial fixed stroke style,
+aspect-fit view and three tools are not full editor parity.
+
+Validate the fit geometry on Linux using `AnnotationCanvasFitTests`. Build
+with the Apple SDK and run the native renderer fixtures before integrating the
+controller. Using a synthetic image on macOS, verify tooltips/keyboard focus,
+draw/undo/redo, resize cancelling only the draft, and apply/cancel callbacks.
+This slice does not wire a command to open the panel from captured content.

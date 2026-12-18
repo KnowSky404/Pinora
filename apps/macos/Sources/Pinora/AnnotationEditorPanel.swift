@@ -1,0 +1,325 @@
+import AppKit
+import CoreGraphics
+import PinoraCaptureCore
+
+/// The caller retains this controller until completion. The panel never captures, saves or copies.
+@MainActor
+final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
+    enum Outcome {
+        case applied(CGImage)
+        case cancelled
+    }
+
+    // CGImage is immutable; the detached worker only reads it and returns a new image.
+    private struct RenderInput: @unchecked Sendable {
+        let image: CGImage
+        let document: AnnotationDocument
+    }
+
+    private struct RenderOutcome: @unchecked Sendable {
+        let image: CGImage?
+    }
+
+    private var completion: ((Outcome) -> Void)?
+    private var renderTask: Task<RenderOutcome, Never>?
+    private let source: CGImage
+    private let canvas: AnnotationEditorCanvas
+    private let tools = NSSegmentedControl()
+    private let undoButton = NSButton()
+    private let redoButton = NSButton()
+    private let applyButton = NSButton()
+    private let cancelButton = NSButton()
+    private let status = NSTextField(labelWithString: "")
+    private static let choices: [AnnotationDraftSession.Tool] = [.rectangle, .line, .pencil]
+
+    init?(source: CGImage, completion: @escaping (Outcome) -> Void) {
+        guard AnnotationRenderer.accepts(source),
+              let document = try? AnnotationDocument(width: source.width, height: source.height) else { return nil }
+        self.source = source
+        self.completion = completion
+        self.canvas = AnnotationEditorCanvas(image: source, document: document)
+
+        let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 760, height: 540),
+                            styleMask: [.titled, .closable, .resizable],
+                            backing: .buffered, defer: true)
+        super.init(window: panel)
+        panel.title = annotationText("Annotate", "标注")
+        panel.contentMinSize = CGSize(width: 420, height: 280)
+        panel.contentMaxSize = CGSize(width: 1200, height: 900)
+        panel.isReleasedWhenClosed = false
+        panel.autorecalculatesKeyViewLoop = true
+        panel.delegate = self
+
+        tools.trackingMode = .selectOne
+        tools.segmentCount = Self.choices.count
+        let labels = [annotationText("Rectangle", "矩形"), annotationText("Line", "直线"), annotationText("Pencil", "铅笔")]
+        for (index, symbol) in ["rectangle", "line.diagonal", "pencil"].enumerated() {
+            if let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: labels[index]) {
+                tools.setImage(icon, forSegment: index)
+                tools.setWidth(36, forSegment: index)
+            } else {
+                tools.setLabel(labels[index], forSegment: index)
+            }
+            tools.setToolTip(labels[index], forSegment: index)
+        }
+        tools.selectedSegment = 0
+        tools.target = self
+        tools.action = #selector(changeTool)
+
+        configureIcon(undoButton, symbol: "arrow.uturn.backward", title: annotationText("Undo", "撤销"),
+                      action: #selector(undoEdit))
+        undoButton.keyEquivalent = "z"
+        undoButton.keyEquivalentModifierMask = .command
+        configureIcon(redoButton, symbol: "arrow.uturn.forward", title: annotationText("Redo", "重做"),
+                      action: #selector(redoEdit))
+        redoButton.keyEquivalent = "z"
+        redoButton.keyEquivalentModifierMask = [.command, .shift]
+        configureButton(applyButton, title: annotationText("Apply", "应用"), action: #selector(applyEdits))
+        configureButton(cancelButton, title: annotationText("Cancel", "取消"), action: #selector(cancelEdits))
+        cancelButton.keyEquivalent = "\u{1b}"
+        cancelButton.keyEquivalentModifierMask = []
+
+        let editing = NSStackView(views: [tools, undoButton, redoButton])
+        let ending = NSStackView(views: [cancelButton, applyButton])
+        editing.orientation = .horizontal
+        ending.orientation = .horizontal
+        let content = NSView()
+        panel.contentView = content
+        let children: [NSView] = [editing, ending, status, canvas]
+        for child in children {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(child)
+        }
+        status.lineBreakMode = .byTruncatingTail
+        NSLayoutConstraint.activate([
+            editing.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            editing.topAnchor.constraint(equalTo: content.topAnchor, constant: 10),
+            ending.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+            ending.centerYAnchor.constraint(equalTo: editing.centerYAnchor),
+            status.leadingAnchor.constraint(equalTo: editing.trailingAnchor, constant: 8),
+            status.trailingAnchor.constraint(equalTo: ending.leadingAnchor, constant: -8),
+            status.centerYAnchor.constraint(equalTo: editing.centerYAnchor),
+            canvas.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            canvas.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            canvas.topAnchor.constraint(equalTo: editing.bottomAnchor, constant: 10),
+            canvas.bottomAnchor.constraint(equalTo: content.bottomAnchor)
+        ])
+        panel.initialFirstResponder = canvas
+        canvas.didChange = { [weak self] in self?.refreshControls() }
+        canvas.reportInvalidEdit = { [weak self] in
+            self?.status.stringValue = annotationText("Cannot add this mark.", "无法添加此标注。")
+        }
+        refreshControls()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func windowWillClose(_ notification: Notification) {
+        finish(.cancelled, closeWindow: false)
+    }
+
+    @objc private func changeTool() {
+        guard Self.choices.indices.contains(tools.selectedSegment) else { return }
+        canvas.select(Self.choices[tools.selectedSegment])
+    }
+
+    @objc private func undoEdit() { canvas.undo() }
+    @objc private func redoEdit() { canvas.redo() }
+    @objc private func cancelEdits() { finish(.cancelled) }
+
+    @objc private func applyEdits() {
+        guard completion != nil, renderTask == nil, !canvas.isDrawing else { return }
+        let input = RenderInput(image: source, document: canvas.document)
+        status.stringValue = annotationText("Applying…", "正在应用…")
+        let worker = Task.detached(priority: .userInitiated) {
+            guard !Task.isCancelled else { return RenderOutcome(image: nil) }
+            let image = try? AnnotationRenderer.flatten(input.document, over: input.image)
+            return RenderOutcome(image: Task.isCancelled ? nil : image)
+        }
+        renderTask = worker
+        refreshControls()
+        Task { [weak self] in
+            let outcome = await worker.value
+            guard let self, completion != nil, renderTask != nil else { return }
+            renderTask = nil
+            if let image = outcome.image { finish(.applied(image)) }
+            else {
+                status.stringValue = annotationText("Could not render annotations.", "无法合成标注。")
+                refreshControls()
+            }
+        }
+    }
+
+    private func finish(_ outcome: Outcome, closeWindow: Bool = true) {
+        guard let completion else { return }
+        self.completion = nil
+        renderTask?.cancel()
+        renderTask = nil
+        if closeWindow { window?.close() }
+        completion(outcome)
+    }
+
+    private func refreshControls() {
+        let idle = renderTask == nil
+        canvas.acceptsEdits = idle
+        tools.isEnabled = idle
+        undoButton.isEnabled = idle && (canvas.isDrawing || canvas.document.canUndo)
+        redoButton.isEnabled = idle && canvas.document.canRedo
+        applyButton.isEnabled = idle && !canvas.isDrawing
+    }
+
+    private func configureButton(_ button: NSButton, title: String, action: Selector) {
+        button.title = title
+        button.target = self
+        button.action = action
+        button.bezelStyle = .rounded
+    }
+
+    private func configureIcon(_ button: NSButton, symbol: String, title: String, action: Selector) {
+        configureButton(button, title: title, action: action)
+        if let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: title) {
+            button.image = icon
+            button.imagePosition = .imageOnly
+        }
+        button.toolTip = title
+        button.setAccessibilityLabel(title)
+        button.widthAnchor.constraint(greaterThanOrEqualToConstant: 34).isActive = true
+    }
+}
+
+@MainActor
+private final class AnnotationEditorCanvas: NSView {
+    private let source: NSImage
+    private var session: AnnotationDraftSession
+    private var tool: AnnotationDraftSession.Tool = .rectangle
+    private let ink = AnnotationDocument.Style(red: 239, green: 55, blue: 61, strokeWidth: 4)
+    private let previewLayer = AnnotationDraftLayer()
+    private var displayRect = CGRect.zero
+    private var viewport: AnnotationDraftSession.Viewport?
+
+    var acceptsEdits = true
+    var didChange: (() -> Void)?
+    var reportInvalidEdit: (() -> Void)?
+    var isDrawing: Bool { session.isDrawing }
+    var document: AnnotationDocument { session.document }
+
+    init(image: CGImage, document: AnnotationDocument) {
+        self.source = NSImage(cgImage: image, size: CGSize(width: image.width, height: image.height))
+        self.session = AnnotationDraftSession(document: document)
+        super.init(frame: .zero)
+        wantsLayer = true
+        previewLayer.wantsLayer = true
+        previewLayer.paint = { [weak self] context in
+            guard let self, let mark = session.preview else { return }
+            paint([mark], in: context)
+        }
+        addSubview(previewLayer)
+        setAccessibilityLabel(annotationText("Annotation canvas", "标注画布"))
+    }
+
+    required init?(coder: NSCoder) { nil }
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func resetCursorRects() { addCursorRect(displayRect, cursor: .crosshair) }
+
+    override func layout() {
+        super.layout()
+        previewLayer.frame = bounds
+        let fit = AnnotationCanvasFit.rect(imageWidth: document.width, imageHeight: document.height, in: bounds) ?? .zero
+        guard fit != displayRect else { return }
+        displayRect = fit
+        viewport = AnnotationDraftSession.Viewport(x: Double(fit.minX), y: Double(fit.minY),
+                                                   width: Double(fit.width), height: Double(fit.height))
+        session.cancel()
+        window?.invalidateCursorRects(for: self)
+        refresh(committed: true)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        NSBezierPath(rect: dirtyRect).fill()
+        guard !displayRect.isEmpty, let context = NSGraphicsContext.current?.cgContext else { return }
+        source.draw(in: displayRect, from: .zero, operation: .sourceOver, fraction: 1,
+                    respectFlipped: true, hints: nil)
+        paint(document.marks, in: context)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard acceptsEdits, let viewport,
+              session.begin(tool, style: ink, at: point(event), in: viewport) else { return }
+        window?.makeFirstResponder(self)
+        refresh(committed: false)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard acceptsEdits, isDrawing, let viewport else { return }
+        session.update(to: point(event), in: viewport)
+        if isDrawing { previewLayer.needsDisplay = true }
+        else { refresh(committed: false) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard acceptsEdits, let viewport else { return }
+        var committed = false
+        do { committed = try session.finish(at: point(event), in: viewport) }
+        catch { reportInvalidEdit?() }
+        refresh(committed: committed)
+    }
+
+    func select(_ tool: AnnotationDraftSession.Tool) {
+        session.cancel()
+        self.tool = tool
+        refresh(committed: false)
+    }
+
+    func undo() {
+        let changed = !isDrawing && document.canUndo
+        session.undo()
+        refresh(committed: changed)
+    }
+
+    func redo() {
+        let changed = !isDrawing && document.canRedo
+        session.redo()
+        refresh(committed: changed)
+    }
+
+    private func point(_ event: NSEvent) -> AnnotationDraftSession.Point {
+        let local = convert(event.locationInWindow, from: nil)
+        return .init(x: Double(local.x), y: Double(local.y))
+    }
+
+    private func paint(_ marks: [AnnotationDocument.Mark], in context: CGContext) {
+        guard !displayRect.isEmpty, !marks.isEmpty else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.clip(to: displayRect)
+        context.translateBy(x: displayRect.minX, y: displayRect.minY)
+        context.scaleBy(x: displayRect.width / CGFloat(document.width), y: displayRect.height / CGFloat(document.height))
+        AnnotationRenderer.drawMarks(marks, in: context)
+    }
+
+    private func refresh(committed: Bool) {
+        if committed { needsDisplay = true }
+        previewLayer.needsDisplay = true
+        didChange?()
+    }
+}
+
+@MainActor
+private final class AnnotationDraftLayer: NSView {
+    var paint: ((CGContext) -> Void)?
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.clear(dirtyRect)
+        paint?(context)
+    }
+}
+
+private func annotationText(_ english: String, _ simplifiedChinese: String) -> String {
+    let language = Locale.preferredLanguages.first ?? ""
+    return language.hasPrefix("zh-Hans") || language.hasPrefix("zh-CN") ? simplifiedChinese : english
+}
