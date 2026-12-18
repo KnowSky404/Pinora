@@ -82,6 +82,41 @@ final class DisplayMosaicTests: XCTestCase {
         XCTAssertEqual(plan.sample(x: 2, y: 0, currentRevision: 1), .gap)
     }
 
+    func testRendersAsymmetricMixedScaleWithOpaqueBlackGapAndPreservesAlpha() throws {
+        let left = display(1, -2, 0, 1, 1, scale: 1)
+        let right = display(2, 0, 0, 1, 1, scale: 2)
+        let plan = try XCTUnwrap(DisplayMosaic(region: CGRect(x: -2, y: 0, width: 3, height: 1),
+                                              displays: [right, left], revision: 2))
+        let red: [UInt8] = [200, 0, 0, 72]
+        let black: [UInt8] = [0, 0, 0, 255]
+        let topLeft: [UInt8] = [1, 88, 2, 255]
+        let topRight: [UInt8] = [2, 90, 4, 16]
+        let bottomLeft: [UInt8] = [3, 8, 6, 255]
+        let bottomRight: [UInt8] = [4, 9, 8, 48]
+        let raster = try XCTUnwrap(plan.render(frames: [
+            1: .init(width: 1, height: 1, revision: 2, bytes: red),
+            2: .init(width: 2, height: 2, revision: 2, bytes: topLeft + topRight + bottomLeft + bottomRight)
+        ], currentRevision: 2))
+        XCTAssertEqual(raster.width, 6)
+        XCTAssertEqual(raster.height, 2)
+        let upper = red + red + black + black + topLeft + topRight
+        let lower = red + red + black + black + bottomLeft + bottomRight
+        XCTAssertEqual(raster.bytes, upper + lower)
+    }
+
+    func testRenderRejectsMissingStaleOrMalformedFrames() throws {
+        let tile = display(1, 0, 0, 1, 1, scale: 1)
+        let plan = try XCTUnwrap(DisplayMosaic(region: tile.bounds, displays: [tile], revision: 8))
+        let bytes: [UInt8] = [9, 8, 7, 6]
+        let valid: DisplayMosaic.RGBAFrame = .init(width: 1, height: 1, revision: 8, bytes: bytes)
+        XCTAssertNil(plan.render(frames: [:], currentRevision: 8))
+        XCTAssertNil(plan.render(frames: [1: valid], currentRevision: 9))
+        XCTAssertNil(plan.render(frames: [1: .init(width: 2, height: 1, revision: 8, bytes: bytes)], currentRevision: 8))
+        XCTAssertNil(plan.render(frames: [1: .init(width: 1, height: 1, revision: 7, bytes: bytes)], currentRevision: 8))
+        XCTAssertNil(plan.render(frames: [1: .init(width: 1, height: 1, revision: 8, bytes: [9, 8, 7])], currentRevision: 8))
+        XCTAssertEqual(plan.render(frames: [1: valid], currentRevision: 8)?.bytes, bytes)
+    }
+
     private func display(_ id: UInt32, _ x: Int, _ y: Int, _ w: Int, _ h: Int, scale: Int) -> DisplayMosaic.Display {
         DisplayMosaic.Display(id: id, bounds: CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h)),
                               width: w * scale, height: h * scale)

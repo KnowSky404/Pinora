@@ -87,6 +87,46 @@ struct DisplayMosaic {
                       y: min(display.height - 1, Int(floor(sourceY))))
     }
 
+    struct RGBAFrame {
+        let width: Int
+        let height: Int
+        let revision: UInt64
+        /// Tightly packed, top-left first, straight-alpha RGBA8.
+        let bytes: [UInt8]
+    }
+
+    /// The Apple adapter must normalize source pixels before calling this routine.
+    /// It must recheck the live revision before publishing the returned frame.
+    func render(frames: [UInt32: RGBAFrame], currentRevision: UInt64) -> RGBAFrame? {
+        guard currentRevision == revision else { return nil }
+        var inputPixels = 0
+        for display in displays {
+            let pixelCount = display.width * display.height
+            guard let frame = frames[display.id], frame.revision == revision,
+                  frame.width == display.width, frame.height == display.height,
+                  frame.bytes.count == pixelCount * 4,
+                  pixelCount <= Self.pixelLimit - inputPixels else { return nil }
+            inputPixels += pixelCount
+        }
+        var output = [UInt8](repeating: 0, count: width * height * 4)
+        for y in 0..<height {
+            for x in 0..<width {
+                let index = (y * width + x) * 4
+                switch sample(x: x, y: y, currentRevision: currentRevision) {
+                case .gap:
+                    output[index + 3] = 255
+                case let .pixel(display, sourceX, sourceY):
+                    guard let frame = frames[display] else { return nil }
+                    let source = (sourceY * frame.width + sourceX) * 4
+                    for channel in 0..<4 { output[index + channel] = frame.bytes[source + channel] }
+                case .invalid:
+                    return nil
+                }
+            }
+        }
+        return RGBAFrame(width: width, height: height, revision: revision, bytes: output)
+    }
+
     private static func valid(_ rect: CGRect) -> Bool {
         !rect.isNull && !rect.isInfinite && rect.width > 0 && rect.height > 0 &&
         [rect.minX, rect.minY, rect.maxX, rect.maxY, rect.width, rect.height].allSatisfy(\.isFinite)
