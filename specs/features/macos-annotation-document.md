@@ -1,0 +1,46 @@
+# MP-04a: macOS annotation document
+
+**Status:** C2/R1 isolated core slice, based on `f049e33`. One writer for this spec,
+`AnnotationDocument.swift` and its test file. The parent integrates after an
+independent review. MP-02 capture and MP-03 output remain separate inputs and
+consumers. If parallel work is unavailable, run capture → annotation → output
+adapter integration in that order.
+
+Reference: [parity MP-04](macos-windows-parity.md) and the Windows
+[AnnotationLayer](../../apps/windows/src/Pinora.App/Presentation/AnnotationLayer.cs)
+and [editor controls](../../apps/windows/src/Pinora.App/Presentation/EditorWindow.xaml).
+
+## Functional requirements and design parameters
+
+| Functional requirement | DP1 Validated vector marks in original pixels | DP2 Ordered, bounded edit journal |
+| --- | --- | --- |
+| FR1 Store rectangles, lines and pencil points with a style, without touching source bytes | X | 0 |
+| FR2 Preserve stacking and undo one edit at a time; reject invalid edits without side effects | X | X |
+
+The lower triangular dependency permits testing coordinates and individual
+objects before history. The design uses one in-memory value type and edit
+deltas; it does not put AppKit, pixel copies, persistence or a command
+framework in the core. Coordinate conversion and stroke clipping belong at
+the adapter boundary.
+
+## Acceptance
+
+- FR1: Coordinates are continuous physical image-pixel positions, top-left
+  origin, including image edges. Rectangle drags in either direction remain
+  representable; both extents must be positive. Lines keep their endpoint
+  order and cannot be collapsed into a point. Pencil supports a tap or a path.
+  Non-finite/out-of-canvas coordinates and stroke widths outside 1–16 are
+  rejected. A caller clips input to the canvas and clips painted strokes.
+- FR2: Add, replace in place and remove run as single edits. Undo/redo restores
+  an immutable mark's identity, style and stacking order. Only a successful
+  new change discards redo. Windows' 512 marks and 512 undo entries are the
+  base limits. Pencil input additionally has a provisional 4,096-point guard
+  to bound retained history; real input sampling and any practical behavior
+  difference need evidence before declaring parity.
+- Evidence: run `swift test --package-path apps/macos --filter AnnotationDocumentTests`
+  on macOS. An isolated SwiftPM harness with the same source/test bytes may
+  check this pure slice on Linux before Apple SDK build and adapter integration.
+
+No editor UI or render path is connected in this slice. Flattened pixels,
+secure redaction, other tools, selection/rotation UI, whiteboard, keyboard
+routing and per-tool preference persistence have separate acceptance steps.
