@@ -96,7 +96,7 @@ internal sealed partial class OverlayWindow : Window
         };
         MouseMove += (_, e) =>
         {
-            if (inlineEditor != null) return;
+            if (inlineEditor != null || CaptureMenuOpen) return;
             ToolRequested?.Invoke(Key.None);
             if (e.LeftButton == MouseButtonState.Pressed && IsMouseCaptured)
                 PointerMoved?.Invoke();
