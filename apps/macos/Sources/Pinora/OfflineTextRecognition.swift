@@ -18,22 +18,36 @@ enum OfflineTextRecognition {
         let lines = (request.results ?? []).lazy.compactMap { $0.topCandidates(1).first?.string }
         return CaptureOCRResult.assemble(Array(lines.prefix(513)))
     }
+
+    nonisolated static func scanQR(_ image: CGImage) throws -> CaptureOCRResult {
+        try Task.checkCancellation()
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = [.qr]
+        let handler = VNImageRequestHandler(cgImage: image, orientation: .up, options: [:])
+        try handler.perform([request])
+        try Task.checkCancellation()
+        let payloads = (request.results ?? []).lazy.compactMap { observation in
+            observation.symbology == .qr ? observation.payloadStringValue : nil
+        }
+        return CaptureOCRResult.assembleQR(Array(payloads))
+    }
 }
 
 @MainActor
 final class CaptureOCRProgress: NSWindowController, NSWindowDelegate {
     private var onCancel: (() -> Void)?
 
-    init(onCancel: @escaping () -> Void) {
+    init(title: String = "Recognize Text", message: String = "Recognizing text on this Mac…",
+         onCancel: @escaping () -> Void) {
         self.onCancel = onCancel
         let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 330, height: 100),
                             styleMask: [.titled, .closable], backing: .buffered, defer: true)
         super.init(window: panel)
         panel.isReleasedWhenClosed = false
         panel.delegate = self
-        panel.title = "Recognize Text"
+        panel.title = title
         let content = NSView()
-        let status = NSTextField(labelWithString: "Recognizing text on this Mac…")
+        let status = NSTextField(labelWithString: message)
         let cancel = NSButton(title: "Cancel", target: self, action: #selector(stop))
         cancel.keyEquivalent = "\u{1b}"
         let stack = NSStackView(views: [status, cancel])

@@ -600,6 +600,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         alert.addButton(withTitle: "Quick Save PNG").keyEquivalent = ""
         alert.addButton(withTitle: "Pin Screenshot").keyEquivalent = ""
         alert.addButton(withTitle: "Recognize Text…").keyEquivalent = ""
+        alert.addButton(withTitle: "Scan QR Code…").keyEquivalent = ""
         if allowsAnnotation { alert.addButton(withTitle: "Annotate…").keyEquivalent = "" }
         alert.window.defaultButtonCell = nil
         let response = alert.runModal()
@@ -616,7 +617,10 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         if response.rawValue == firstResponse + 5 {
             await export(png, action: .recognizeText, revision: revision, isCurrent: isCurrent)
         }
-        if allowsAnnotation, response.rawValue == firstResponse + 6 {
+        if response.rawValue == firstResponse + 6 {
+            await export(png, action: .scanQR, revision: revision, isCurrent: isCurrent)
+        }
+        if allowsAnnotation, response.rawValue == firstResponse + 7 {
             await annotate(png, revision: revision, isCurrent: isCurrent)
         }
     }
@@ -661,21 +665,27 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             await pin(png, revision: revision, isCurrent: isCurrent)
         case .recognizeText:
             await recognizeText(png, revision: revision, isCurrent: isCurrent)
+        case .scanQR:
+            await recognizeText(png, revision: revision, isCurrent: isCurrent, qrOnly: true)
         case .annotate, .cancel:
             break
         }
     }
 
-    private func recognizeText(_ png: Data, revision: UInt64, isCurrent: () -> Bool) async {
+    private func recognizeText(_ png: Data, revision: UInt64, isCurrent: () -> Bool,
+                               qrOnly: Bool = false) async {
         let languages = Locale.preferredLanguages
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             guard let image = Self.decodeSelectedPNG(png, maximumPixels: CaptureOCRResult.maximumInputPixels) else {
                 return nil as CaptureOCRResult?
             }
+            if qrOnly { return try OfflineTextRecognition.scanQR(image) }
             return try OfflineTextRecognition.recognize(image, preferredLanguages: languages)
         }
-        let progress = CaptureOCRProgress(onCancel: { worker.cancel() })
+        let progress = CaptureOCRProgress(title: qrOnly ? "Scan QR Code" : "Recognize Text",
+                                          message: qrOnly ? "Scanning QR codes on this Mac…" : "Recognizing text on this Mac…",
+                                          onCancel: { worker.cancel() })
         ocrProgress = progress
         NSApp.activate()
         progress.window?.center()
@@ -686,16 +696,17 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         guard !worker.isCancelled, displayRevision == revision, isCurrent() else { return }
         switch result {
         case .failure:
-            showAlert("Could not recognize text", "Try again with a clearer selection.")
+            showAlert(qrOnly ? "Could not scan QR codes" : "Could not recognize text", "Try again with a clearer selection.")
         case .success(nil):
             showAlert("Cannot recognize this selection", "Choose a smaller screenshot (up to 16 million pixels).")
         case let .success(.some(output)):
             guard !output.text.isEmpty else {
-                showAlert("No text to show", output.truncated ? "The text exceeded the output limit." : "No text was recognized.")
+                let empty = qrOnly ? "No text QR payload was detected." : "No text was recognized."
+                showAlert(qrOnly ? "No QR results" : "No text to show", output.truncated ? "The result exceeded the output limit." : empty)
                 return
             }
             let alert = NSAlert()
-            alert.messageText = "Recognized Text"
+            alert.messageText = qrOnly ? "QR Code Results" : "Recognized Text"
             alert.informativeText = output.truncated ? "Only the first part of the recognized text is shown." : "Recognized on this Mac."
             let area = NSScrollView(frame: CGRect(x: 0, y: 0, width: 460, height: 235))
             area.hasVerticalScroller = true
@@ -704,6 +715,8 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             text.string = output.text
             text.font = .systemFont(ofSize: 13)
             text.isEditable = false
+            text.isRichText = false
+            text.isAutomaticLinkDetectionEnabled = false
             // Keep the clipboard behind the guarded Copy All response, not NSTextView actions.
             text.isSelectable = false
             text.isVerticallyResizable = true
