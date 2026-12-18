@@ -25,6 +25,9 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
     private let source: CGImage
     private let canvas: AnnotationEditorCanvas
     private let tools = NSSegmentedControl()
+    private let colorControl = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let widthControl = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let swatch = NSBox()
     private let undoButton = NSButton()
     private let redoButton = NSButton()
     private let applyButton = NSButton()
@@ -85,13 +88,20 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
         cancelButton.keyEquivalent = "\u{1b}"
         cancelButton.keyEquivalentModifierMask = []
 
+        configureStrokeControls()
         let editing = NSStackView(views: [tools, undoButton, redoButton])
+        let style = NSStackView(views: [
+            NSTextField(labelWithString: annotationText("Color", "颜色")), swatch, colorControl,
+            NSTextField(labelWithString: annotationText("Width", "线宽")), widthControl
+        ])
+        style.orientation = .horizontal
+        style.spacing = 6
         let ending = NSStackView(views: [cancelButton, applyButton])
         editing.orientation = .horizontal
         ending.orientation = .horizontal
         let content = NSView()
         panel.contentView = content
-        let children: [NSView] = [editing, ending, status, canvas]
+        let children: [NSView] = [editing, ending, style, status, canvas]
         for child in children {
             child.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(child)
@@ -102,12 +112,14 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
             editing.topAnchor.constraint(equalTo: content.topAnchor, constant: 10),
             ending.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
             ending.centerYAnchor.constraint(equalTo: editing.centerYAnchor),
-            status.leadingAnchor.constraint(equalTo: editing.trailingAnchor, constant: 8),
-            status.trailingAnchor.constraint(equalTo: ending.leadingAnchor, constant: -8),
-            status.centerYAnchor.constraint(equalTo: editing.centerYAnchor),
+            style.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            style.topAnchor.constraint(equalTo: editing.bottomAnchor, constant: 6),
+            status.leadingAnchor.constraint(equalTo: style.trailingAnchor, constant: 8),
+            status.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+            status.centerYAnchor.constraint(equalTo: style.centerYAnchor),
             canvas.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             canvas.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            canvas.topAnchor.constraint(equalTo: editing.bottomAnchor, constant: 10),
+            canvas.topAnchor.constraint(equalTo: style.bottomAnchor, constant: 10),
             canvas.bottomAnchor.constraint(equalTo: content.bottomAnchor)
         ])
         panel.initialFirstResponder = canvas
@@ -167,10 +179,55 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
         completion(outcome)
     }
 
+    private func configureStrokeControls() {
+        let names = AnnotationStrokeChoice.Color.allCases.map { color -> String in
+            switch color {
+            case .originalRed: annotationText("Pinora Red", "Pinora 红")
+            case .crimson: annotationText("Crimson", "深红")
+            case .gold: annotationText("Gold", "金黄")
+            case .dodgerBlue: annotationText("Dodger Blue", "亮蓝")
+            case .limeGreen: annotationText("Lime Green", "青绿")
+            case .white: annotationText("White", "白色")
+            case .black: annotationText("Black", "黑色")
+            }
+        }
+        colorControl.addItems(withTitles: names)
+        colorControl.selectItem(at: AnnotationStrokeChoice.Color.originalRed.rawValue)
+        colorControl.setAccessibilityLabel(annotationText("Annotation color", "标注颜色"))
+        colorControl.target = self
+        colorControl.action = #selector(changeStroke)
+        widthControl.addItems(withTitles: AnnotationStrokeChoice.widths.map { "\($0) px" })
+        widthControl.selectItem(at: AnnotationStrokeChoice.defaultWidth - 1)
+        widthControl.setAccessibilityLabel(annotationText("Annotation width in pixels", "标注线宽（像素）"))
+        widthControl.target = self
+        widthControl.action = #selector(changeStroke)
+        swatch.boxType = .custom
+        swatch.borderWidth = 1
+        swatch.borderColor = .separatorColor
+        swatch.cornerRadius = 3
+        swatch.setAccessibilityElement(false)
+        swatch.widthAnchor.constraint(equalToConstant: 16).isActive = true
+        swatch.heightAnchor.constraint(equalToConstant: 16).isActive = true
+        changeStroke()
+    }
+
+    @objc private func changeStroke() {
+        guard renderTask == nil, !canvas.isDrawing,
+              let choice = AnnotationStrokeChoice.Color(rawValue: colorControl.indexOfSelectedItem),
+              let style = choice.style(width: widthControl.indexOfSelectedItem + 1)
+        else { return }
+        canvas.ink = style
+        let (red, green, blue) = choice.rgb
+        swatch.fillColor = NSColor(srgbRed: CGFloat(red) / 255, green: CGFloat(green) / 255,
+                                   blue: CGFloat(blue) / 255, alpha: 1)
+    }
+
     private func refreshControls() {
         let idle = renderTask == nil
         canvas.acceptsEdits = idle
         tools.isEnabled = idle
+        colorControl.isEnabled = idle && !canvas.isDrawing
+        widthControl.isEnabled = idle && !canvas.isDrawing
         undoButton.isEnabled = idle && (canvas.isDrawing || canvas.document.canUndo)
         redoButton.isEnabled = idle && canvas.document.canRedo
         applyButton.isEnabled = idle && !canvas.isDrawing
@@ -200,7 +257,7 @@ private final class AnnotationEditorCanvas: NSView {
     private let source: NSImage
     private var session: AnnotationDraftSession
     private var tool: AnnotationDraftSession.Tool = .rectangle
-    private let ink = AnnotationDocument.Style(red: 239, green: 55, blue: 61, strokeWidth: 4)
+    var ink = AnnotationStrokeChoice.defaultStyle
     private let previewLayer = AnnotationDraftLayer()
     private var displayRect = CGRect.zero
     private var viewport: AnnotationDraftSession.Viewport?
