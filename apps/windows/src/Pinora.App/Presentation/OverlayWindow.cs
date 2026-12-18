@@ -46,6 +46,7 @@ internal sealed partial class OverlayWindow : Window
         CapturePreferences? preferences = null)
     {
         preferences ??= new();
+        toolbarPreferences = preferences.Toolbar;
         loupeSettings = preferences.Loupe;
         loupe = new(() => new PixelLoupe(loupeSettings));
         AlignLeft = preferences.ToolbarAlignment == "left";
