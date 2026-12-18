@@ -8,11 +8,12 @@ import Glibc
 /// Publishes encoded bytes as a new file in an existing, explicitly selected directory.
 public enum QuickSavePublisher {
     public enum Operation: String, Equatable, Sendable {
-        case openDirectory, createStage, openStage, createFile, writeFile, syncFile, linkFile
+        case openDirectory, inspectDirectory, createStage, openStage, createFile, writeFile, syncFile, linkFile
     }
 
     public enum Failure: Error, Equatable {
         case invalidDirectory
+        case unsafeDirectory
         case emptyOutput
         case namesExhausted
         case system(Operation, Int32)
@@ -51,6 +52,7 @@ public enum QuickSavePublisher {
         }) else { throw Failure.invalidDirectory }
         guard directoryFD >= 0 else { throw Failure.system(.openDirectory, errno) }
         defer { _ = close(directoryFD) }
+        try verifyPrivateDirectory(directoryFD)
 
         let stage = ".pinora-\(UUID().uuidString).tmp"
         guard mkdirat(directoryFD, stage, mode_t(0o700)) == 0 else { throw Failure.system(.createStage, errno) }
@@ -81,6 +83,41 @@ public enum QuickSavePublisher {
             guard code == EEXIST else { throw Failure.system(.linkFile, code) }
         }
         throw Failure.namesExhausted
+    }
+
+    private static func verifyPrivateDirectory(_ fd: Int32) throws {
+        var status = stat()
+        guard fstat(fd, &status) == 0 else { throw Failure.system(.inspectDirectory, errno) }
+        guard status.st_uid == geteuid(), status.st_mode & 0o022 == 0 else { throw Failure.unsafeDirectory }
+
+        #if canImport(Darwin)
+        var volume = statfs()
+        guard fstatfs(fd, &volume) == 0 else { throw Failure.system(.inspectDirectory, errno) }
+        guard volume.f_flags & UInt32(MNT_LOCAL) != 0,
+              volume.f_flags & UInt32(MNT_IGNORE_OWNERSHIP) == 0 else { throw Failure.unsafeDirectory }
+
+        // Darwin extended ACLs can grant mutation independently of the POSIX mode.
+        // Deny-only ACLs (for example a Finder protection against deleting the folder) do not grant access.
+        guard let acl = acl_get_fd_np(fd, ACL_TYPE_EXTENDED) else {
+            let code = errno
+            if code == ENOENT { return } // Darwin Libc reports an absent descriptor ACL as ENOENT.
+            throw Failure.system(.inspectDirectory, code)
+        }
+        defer { _ = acl_free(UnsafeMutableRawPointer(acl)) }
+        guard acl_valid(acl) == 0 else { throw Failure.system(.inspectDirectory, errno) }
+        var entry: acl_entry_t?
+        var index = ACL_FIRST_ENTRY
+        while acl_get_entry(acl, Int32(index.rawValue), &entry) == 0 {
+            guard let entry else { throw Failure.unsafeDirectory }
+            var tag = ACL_UNDEFINED_TAG
+            guard acl_get_tag_type(entry, &tag) == 0 else { throw Failure.system(.inspectDirectory, errno) }
+            guard tag == ACL_EXTENDED_DENY else { throw Failure.unsafeDirectory }
+            index = ACL_NEXT_ENTRY
+        }
+        // For a valid ACL, Darwin Libc terminates iteration with EINVAL.
+        let code = errno
+        guard code == EINVAL else { throw Failure.system(.inspectDirectory, code) }
+        #endif
     }
 
     private static func writeAll(_ data: Data, to file: Int32, checkCancellation: () throws -> Void) throws {
