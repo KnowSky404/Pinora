@@ -82,6 +82,14 @@ public enum AnnotationRenderer {
 
         let width = CGFloat(style.strokeWidth)
         context.setLineWidth(width)
+        let lengths: [CGFloat]
+        switch mark.geometry {
+        case .rectangle, .ellipse, .line, .arrow, .pencil:
+            lengths = style.linePattern.lengths(width: style.strokeWidth).map { CGFloat($0) }
+        default:
+            lengths = []
+        }
+        context.setLineDash(phase: 0, lengths: lengths)
         context.setStrokeColor(red: red, green: green, blue: blue, alpha: alpha)
         switch mark.geometry {
         case .rectangle(let start, let end):

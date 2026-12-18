@@ -14,10 +14,10 @@ public enum AnnotationStrokeChoice {
             }
         }
 
-        public func style(width: Int) -> AnnotationDocument.Style? {
+        public func style(width: Int, linePattern: AnnotationDocument.LinePattern = .solid) -> AnnotationDocument.Style? {
             guard AnnotationStrokeChoice.widths.contains(width) else { return nil }
             let (red, green, blue) = rgb
-            return .init(red: red, green: green, blue: blue, strokeWidth: Double(width))
+            return .init(red: red, green: green, blue: blue, strokeWidth: Double(width), linePattern: linePattern)
         }
     }
 

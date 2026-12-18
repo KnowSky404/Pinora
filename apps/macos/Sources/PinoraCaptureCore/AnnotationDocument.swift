@@ -13,19 +13,34 @@ public struct AnnotationDocument: Sendable {
         }
     }
 
+    public enum LinePattern: Int, CaseIterable, Sendable {
+        case solid, dashed, dotted
+
+        public func lengths(width: Double) -> [Double] {
+            switch self {
+            case .solid: []
+            case .dashed: [4 * width, 3 * width]
+            case .dotted: [0.02 * width, max(3, 2 * width)]
+            }
+        }
+    }
+
     public struct Style: Equatable, Sendable {
         public let red: UInt8
         public let green: UInt8
         public let blue: UInt8
         public let alpha: UInt8
         public let strokeWidth: Double
+        public let linePattern: LinePattern
 
-        public init(red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8 = 255, strokeWidth: Double) {
+        public init(red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8 = 255, strokeWidth: Double,
+                    linePattern: LinePattern = .solid) {
             self.red = red
             self.green = green
             self.blue = blue
             self.alpha = alpha
             self.strokeWidth = strokeWidth
+            self.linePattern = linePattern
         }
     }
 

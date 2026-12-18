@@ -32,6 +32,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     private let canvas: AnnotationEditorCanvas
     private let tools = NSSegmentedControl()
     private let colorControl = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let patternControl = NSPopUpButton(frame: .zero, pullsDown: false)
     private let widthControl = NSPopUpButton(frame: .zero, pullsDown: false)
     private let swatch = NSBox()
     private let labelInput = NSTextField(string: "")
@@ -111,7 +112,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         let editing = NSStackView(views: [tools, undoButton, redoButton])
         let style = NSStackView(views: [
             NSTextField(labelWithString: annotationText("Color", "颜色")), swatch, colorControl,
-            NSTextField(labelWithString: annotationText("Width", "线宽")), widthControl, objectsButton
+            NSTextField(labelWithString: annotationText("Width", "线宽")), widthControl, patternControl, objectsButton
         ])
         style.orientation = .horizontal
         style.spacing = 6
@@ -324,6 +325,17 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         widthControl.setAccessibilityLabel(annotationText("Annotation width in pixels", "标注线宽（像素）"))
         widthControl.target = self
         widthControl.action = #selector(changeStroke)
+        patternControl.addItems(withTitles: AnnotationDocument.LinePattern.allCases.map {
+            switch $0 {
+            case .solid: annotationText("Solid", "实线")
+            case .dashed: annotationText("Dashed", "虚线")
+            case .dotted: annotationText("Dotted", "点线")
+            }
+        })
+        patternControl.selectItem(at: AnnotationDocument.LinePattern.solid.rawValue)
+        patternControl.setAccessibilityLabel(annotationText("Annotation line pattern", "标注线型"))
+        patternControl.target = self
+        patternControl.action = #selector(changeStroke)
         swatch.boxType = .custom
         swatch.borderWidth = 1
         swatch.borderColor = .separatorColor
@@ -337,7 +349,8 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     @objc private func changeStroke() {
         guard renderTask == nil, !canvas.isDrawing,
               let choice = AnnotationStrokeChoice.Color(rawValue: colorControl.indexOfSelectedItem),
-              let style = choice.style(width: widthControl.indexOfSelectedItem + 1)
+              let pattern = AnnotationDocument.LinePattern(rawValue: patternControl.indexOfSelectedItem),
+              let style = choice.style(width: widthControl.indexOfSelectedItem + 1, linePattern: pattern)
         else { return }
         canvas.ink = style
         let (red, green, blue) = choice.rgb
@@ -391,6 +404,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         objectsButton.isEnabled = idle && !canvas.isDrawing && !canvas.document.marks.isEmpty
         colorControl.isEnabled = idle && !canvas.isDrawing
         widthControl.isEnabled = idle && !canvas.isDrawing
+        patternControl.isEnabled = idle && !canvas.isDrawing
         labelInput.isEnabled = idle && textToolSelected
         placeLabelButton.isEnabled = idle && textToolSelected
         undoButton.isEnabled = idle && (canvas.isDrawing || canvas.document.canUndo)
