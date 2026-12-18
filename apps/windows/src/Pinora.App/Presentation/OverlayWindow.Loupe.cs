@@ -11,7 +11,6 @@ namespace Pinora.App.Presentation;
 internal sealed partial class OverlayWindow
 {
     private readonly Button loupeButton = new();
-    internal ContextMenu LoupeMenu { get; } = new();
     private readonly TextBlock loupeActive = CommandIcon.Symbol("\uE73E");
     private LoupePreferences loupeSettings;
     internal event Action<LoupePreferences>? LoupeChanged;
@@ -25,24 +24,18 @@ internal sealed partial class OverlayWindow
         loupeActive.HorizontalAlignment = HorizontalAlignment.Right;
         loupeActive.VerticalAlignment = VerticalAlignment.Top;
         loupeButton.Content = new Grid { Width = 30, Height = 26, Children = { icon, loupeActive } };
-        loupeButton.BorderThickness = new Thickness(1);
+        loupeButton.BorderThickness = new Thickness(0);
         buttons.Children.Add(loupeButton);
         SetLoupeState(false, loupeSettings);
 
         var options = new Button();
-        ConfigureCommand(options, "\uE70D", Ui.LoupeOptions, "CaptureMagnifierOptions", () =>
+        ConfigureCommand(options, "\uE721", Ui.LoupeOptions, "CaptureMagnifierOptions", () => { });
+        loupeOptions = () =>
         {
-            PopulateLoupeOptions(LoupeMenu);
-            OpenCaptureMenu(LoupeMenu, options);
-        });
-        options.Width = 25;
-        wideTools.Children.Add(options);
-        overflowItems.Add(() =>
-        {
-            var item = OverflowItem(options, glyph: "\uE721");
+            var item = OverflowItem(options);
             PopulateLoupeOptions(item);
             return item;
-        });
+        };
     }
 
     internal void SetLoupeState(bool active, LoupePreferences settings)

@@ -56,10 +56,10 @@ public sealed class CaptureToolbarTests
             Assert.Equal(Ui.AnnotateE, annotate.ToolTip);
             Assert.NotEqual(AssertIcon(copy.Content), AssertIcon(annotate.Content));
 
-            Assert.Equal(compact, FindButton(overlay, "CaptureMore").IsVisible);
+            Assert.True(FindButton(overlay, "CaptureMore").IsVisible);
             Assert.Equal(!compact, FindButton(overlay, "CaptureQuickSave").IsVisible);
-            Assert.Equal(!compact, FindButton(overlay, "CaptureMagnifierOptions").IsVisible);
-            if (!compact) return;
+            Assert.DoesNotContain("CaptureMagnifierOptions", ids);
+            Assert.Equal(new Thickness(0), FindButton(overlay, "CaptureMagnifier").BorderThickness);
 
             var more = FindButton(overlay, "CaptureMore");
             Assert.Same(FindButton(overlay, "CaptureCopy"), Keyboard.FocusedElement);
@@ -67,11 +67,11 @@ public sealed class CaptureToolbarTests
             PumpLayout(overlay);
             Assert.Equal("CaptureMoreMenu", AutomationProperties.GetAutomationId(overlay.MoreMenu));
             Assert.True(overlay.MoreMenu.IsOpen);
-            Assert.Equal(new[]
+            Assert.Equal(compact ? new[]
             {
                 "CaptureMagnifierOptionsMenuItem", "CaptureQuickSaveMenuItem", "CaptureScanMenuItem", "CaptureScrollMenuItem",
                 "CaptureUploadMenuItem", "CaptureSizeMenuItem"
-            }, overlay.MoreMenu.Items.Cast<MenuItem>().Select(AutomationProperties.GetAutomationId));
+            } : new[] { "CaptureMagnifierOptionsMenuItem" }, overlay.MoreMenu.Items.Cast<MenuItem>().Select(AutomationProperties.GetAutomationId));
             var menuItems = overlay.MoreMenu.Items.Cast<MenuItem>().ToArray();
             Assert.All(menuItems, AssertActionHelp);
             Assert.Equal(menuItems.Length, menuItems.Select(item => AssertIcon(item.Header)).Distinct().Count());
