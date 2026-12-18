@@ -148,6 +148,11 @@ public struct AnnotationDraftSession: Sendable {
         return document.moveLayer(id: id, direction: direction)
     }
 
+    public mutating func moveCommittedShape(id: UUID, direction: AnnotationDocument.ShapeDirection) -> Bool {
+        guard !isDrawing else { return false }
+        return (try? document.moveShape(id: id, direction: direction)) ?? false
+    }
+
     public mutating func undo() {
         if isDrawing { cancel() } else { document.undo() }
     }
