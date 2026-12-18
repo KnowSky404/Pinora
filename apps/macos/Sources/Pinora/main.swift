@@ -164,6 +164,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     }
     private var selection: SelectionWindow?
     private var annotationEditor: AnnotationEditorPanel?
+    private var ocrProgress: CaptureOCRProgress?
     private var pins: [UUID: (panel: PinnedCapturePanel, pixels: Int)] = [:]
     private var quickSaveFolder: URL?
     private var quickSaveTask: Task<URL, Error>?
@@ -205,6 +206,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         shortcut.stop()
         quickSaveTask?.cancel()
         annotationEditor?.invalidate()
+        ocrProgress?.stop()
         for pin in Array(pins.values) { pin.panel.close() }
         pins.removeAll()
     }
@@ -484,6 +486,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         displayRevision &+= 1
         quickSaveTask?.cancel()
         annotationEditor?.invalidate()
+        ocrProgress?.stop()
         cancelCrossDisplay()
         guard selection != nil else { return }
         closeSelection()
@@ -596,6 +599,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         alert.addButton(withTitle: "Save…").keyEquivalent = ""
         alert.addButton(withTitle: "Quick Save PNG").keyEquivalent = ""
         alert.addButton(withTitle: "Pin Screenshot").keyEquivalent = ""
+        alert.addButton(withTitle: "Recognize Text…").keyEquivalent = ""
         if allowsAnnotation { alert.addButton(withTitle: "Annotate…").keyEquivalent = "" }
         alert.window.defaultButtonCell = nil
         let response = alert.runModal()
@@ -609,7 +613,10 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         if response.rawValue == firstResponse + 4 {
             await export(png, action: .pin, revision: revision, isCurrent: isCurrent)
         }
-        if allowsAnnotation, response.rawValue == firstResponse + 5 {
+        if response.rawValue == firstResponse + 5 {
+            await export(png, action: .recognizeText, revision: revision, isCurrent: isCurrent)
+        }
+        if allowsAnnotation, response.rawValue == firstResponse + 6 {
             await annotate(png, revision: revision, isCurrent: isCurrent)
         }
     }
@@ -652,8 +659,65 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             await quickSave(png, revision: revision, isCurrent: isCurrent)
         case .pin:
             await pin(png, revision: revision, isCurrent: isCurrent)
+        case .recognizeText:
+            await recognizeText(png, revision: revision, isCurrent: isCurrent)
         case .annotate, .cancel:
             break
+        }
+    }
+
+    private func recognizeText(_ png: Data, revision: UInt64, isCurrent: () -> Bool) async {
+        let languages = Locale.preferredLanguages
+        let worker = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            guard let image = Self.decodeSelectedPNG(png, maximumPixels: CaptureOCRResult.maximumInputPixels) else {
+                return nil as CaptureOCRResult?
+            }
+            return try OfflineTextRecognition.recognize(image, preferredLanguages: languages)
+        }
+        let progress = CaptureOCRProgress(onCancel: { worker.cancel() })
+        ocrProgress = progress
+        NSApp.activate()
+        progress.window?.center()
+        progress.showWindow(nil)
+        let result = await worker.result
+        progress.dismiss()
+        ocrProgress = nil
+        guard !worker.isCancelled, displayRevision == revision, isCurrent() else { return }
+        switch result {
+        case .failure:
+            showAlert("Could not recognize text", "Try again with a clearer selection.")
+        case .success(nil):
+            showAlert("Cannot recognize this selection", "Choose a smaller screenshot (up to 16 million pixels).")
+        case let .success(.some(output)):
+            guard !output.text.isEmpty else {
+                showAlert("No text to show", output.truncated ? "The text exceeded the output limit." : "No text was recognized.")
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "Recognized Text"
+            alert.informativeText = output.truncated ? "Only the first part of the recognized text is shown." : "Recognized on this Mac."
+            let area = NSScrollView(frame: CGRect(x: 0, y: 0, width: 460, height: 235))
+            area.hasVerticalScroller = true
+            area.borderType = .bezelBorder
+            let text = NSTextView(frame: area.contentView.bounds)
+            text.string = output.text
+            text.font = .systemFont(ofSize: 13)
+            text.isEditable = false
+            text.isSelectable = true
+            text.isVerticallyResizable = true
+            text.autoresizingMask = [.width]
+            text.textContainer?.widthTracksTextView = true
+            area.documentView = text
+            alert.accessoryView = area
+            alert.addButton(withTitle: "Close").keyEquivalent = "\u{1b}"
+            alert.addButton(withTitle: "Copy All").keyEquivalent = ""
+            alert.window.defaultButtonCell = nil
+            guard alert.runModal() == .alertSecondButtonReturn, displayRevision == revision, isCurrent() else { return }
+            NSPasteboard.general.clearContents()
+            if !NSPasteboard.general.setString(output.text, forType: .string) {
+                showAlert("Could not copy recognized text", "The clipboard did not accept the text.")
+            }
         }
     }
 
