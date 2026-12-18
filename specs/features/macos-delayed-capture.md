@@ -40,3 +40,14 @@ the normal selection cancellation applies once dispatch starts.
   countdown visibility, immediate shortcut supersession, sleep and session
   changes; confirm no capture after cancellation. Then verify the selected
   region and all output actions are unchanged. Native UI needs separate validation.
+
+## Capture Region menu default delay
+
+The **Default Delay for Capture Region Menu** setting applies to **Capture Region…** only and can be set to any whole second from 0 to 30. **Immediately** clears the local preference; missing and malformed preferences do not delay. One-shot menu presets use their explicit delay, never the sum of two delays. The shortcut, Magnifier and Across Displays retain their existing immediate behavior. Changing the preference does not arm a capture or alter a pending countdown.
+
+| Requirement | Validated local preference | Entry-scoped scheduling |
+|---|---|---|
+| Select and retain a valid default | X | 0 |
+| Use it only for regular menu capture, never stack | X | X |
+
+Native check: restart/reset, set without capture, ordinary menu countdown, cancellation, one-shot override, unaffected alternate entry points, discard after display/sleep/session/termination changes. Use synthetic content only; portable tests do not prove AppKit menu routing or preference persistence.
