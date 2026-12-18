@@ -1,0 +1,100 @@
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
+
+struct AnnotationRenderExtent {
+    static let maximumPixels = 48_000_000
+
+    let rowBytes: Int
+
+    init?(width: Int, height: Int, sourceWidth: Int, sourceHeight: Int) {
+        guard width > 0, height > 0, width == sourceWidth, height == sourceHeight,
+              width <= Self.maximumPixels / height else { return nil }
+        rowBytes = width * 4
+    }
+}
+
+#if canImport(CoreGraphics)
+public enum AnnotationRenderer {
+    public enum RenderError: Error, Equatable {
+        case invalidExtent, contextUnavailable, outputUnavailable
+    }
+
+    /// Flattens the current mark order onto the caller's image without modifying the source.
+    /// An empty document returns the source itself. Non-empty output is 8-bit premultiplied sRGB.
+    public static func flatten(_ document: AnnotationDocument, over source: CGImage) throws -> CGImage {
+        let width = document.width
+        let height = document.height
+        guard let extent = AnnotationRenderExtent(
+            width: width, height: height, sourceWidth: source.width, sourceHeight: source.height
+        ) else { throw RenderError.invalidExtent }
+        if document.marks.isEmpty { return source }
+
+        let bitmap = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: extent.rowBytes, space: colorSpace, bitmapInfo: bitmap) else {
+            throw RenderError.contextUnavailable
+        }
+
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        context.clip(to: bounds)
+        context.setBlendMode(.copy)
+        context.interpolationQuality = .none
+        context.draw(source, in: bounds)
+        context.setBlendMode(.normal)
+
+        // CGImage draws upright in Quartz coordinates. Flip only the top-left document layer.
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: 1, y: -1)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        for mark in document.marks { draw(mark, in: context) }
+
+        guard let output = context.makeImage() else { throw RenderError.outputUnavailable }
+        return output
+    }
+
+    private static func draw(_ mark: AnnotationDocument.Mark, in context: CGContext) {
+        let style = mark.style
+        let red = CGFloat(style.red) / 255
+        let green = CGFloat(style.green) / 255
+        let blue = CGFloat(style.blue) / 255
+        let alpha = CGFloat(style.alpha) / 255
+        if alpha == 0 { return }
+
+        let width = CGFloat(style.strokeWidth)
+        context.setLineWidth(width)
+        context.setStrokeColor(red: red, green: green, blue: blue, alpha: alpha)
+        switch mark.geometry {
+        case .rectangle(let start, let end):
+            let a = cgPoint(start)
+            let b = cgPoint(end)
+            context.stroke(CGRect(x: min(a.x, b.x), y: min(a.y, b.y),
+                                  width: abs(a.x - b.x), height: abs(a.y - b.y)))
+        case .line(let start, let end):
+            context.beginPath()
+            context.move(to: cgPoint(start))
+            context.addLine(to: cgPoint(end))
+            context.strokePath()
+        case .pencil(let points):
+            guard let first = points.first else { return }
+            let origin = cgPoint(first)
+            if points.allSatisfy({ $0 == first }) {
+                context.setFillColor(red: red, green: green, blue: blue, alpha: alpha)
+                context.fillEllipse(in: CGRect(x: origin.x - width / 2, y: origin.y - width / 2,
+                                               width: width, height: width))
+                return
+            }
+            context.beginPath()
+            context.move(to: origin)
+            for point in points.dropFirst() { context.addLine(to: cgPoint(point)) }
+            context.strokePath()
+        }
+    }
+
+    private static func cgPoint(_ point: AnnotationDocument.Point) -> CGPoint {
+        CGPoint(x: CGFloat(point.x), y: CGFloat(point.y))
+    }
+}
+#endif
