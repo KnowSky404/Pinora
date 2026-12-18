@@ -194,8 +194,9 @@ private final class SelectionView: NSView {
         let rim: CGFloat = 3
         let size = CGSize(width: sample.sample.width * cell + 2 * rim,
                           height: sample.sample.height * cell + 2 * rim)
-        let blockers = [selection?.insetBy(dx: -8, dy: -8), badge, toolbar.isHidden ? nil : toolbar.frame].compactMap { $0 }
-        guard let frame = SelectionLoupe.frame(around: point, within: bounds, size: size, avoiding: blockers),
+        let blockers = [badge, toolbar.isHidden ? nil : toolbar.frame].compactMap { $0 }
+        guard let frame = SelectionLoupe.frame(around: point, within: bounds, size: size,
+                                              selection: selection, avoiding: blockers),
               let nearest = source.cropping(to: sample.sample),
               let context = NSGraphicsContext.current else { return }
         NSColor.black.setFill()

@@ -7,8 +7,9 @@ overlay. It reuses the one frozen frame: no second capture, permission,
 clipboard, disk or network action.
 
 Draw up to 11 × 11 known physical pixels as nearest-neighbor cells and mark
-the actual pointer pixel. Try alternate quadrants, avoiding the selection,
-size badge and toolbar; hide if they make the placement too tight. The
+the actual pointer pixel. Try exterior quadrants first, then a sufficiently
+inset interior clear of the selection edges and handles. Avoid the size badge
+and toolbar in either case. Hide when no candidate fits. The
 preview cannot receive input or change the selection/export.
 
 | | DP1: session entry/tracking | DP2: bounded sample geometry | DP3: draw-only placement |

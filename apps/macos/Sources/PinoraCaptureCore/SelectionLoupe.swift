@@ -25,17 +25,21 @@ public struct SelectionLoupe: Equatable {
     }
 
     public static func frame(around pointer: CGPoint, within bounds: CGRect, size: CGSize,
-                             avoiding blockers: [CGRect]) -> CGRect? {
+                             selection: CGRect? = nil, avoiding blockers: [CGRect]) -> CGRect? {
         let safe = bounds.insetBy(dx: 8, dy: 8)
         let gap: CGFloat = 30
+        var interior: CGRect?
+        let protectedSelection = selection?.insetBy(dx: -8, dy: -8)
+        let safeInterior = selection?.insetBy(dx: 8, dy: 8)
         for x in [pointer.x + gap, pointer.x - gap - size.width] {
             for y in [pointer.y + gap, pointer.y - gap - size.height] {
                 let frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
-                if safe.contains(frame), !blockers.contains(where: { $0.intersects(frame) }) {
-                    return frame
-                }
+                guard safe.contains(frame), !blockers.contains(where: { $0.intersects(frame) }) else { continue }
+                if protectedSelection?.intersects(frame) != true { return frame }
+                // An interior fallback must leave all four corners and selection edges clear.
+                if interior == nil, safeInterior?.contains(frame) == true { interior = frame }
             }
         }
-        return nil
+        return interior
     }
 }

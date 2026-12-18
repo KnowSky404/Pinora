@@ -41,4 +41,29 @@ final class SelectionLoupeTests: XCTestCase {
         XCTAssertTrue(space.contains(frame))
         XCTAssertNil(SelectionLoupe.frame(around: pointer, within: space, size: size, avoiding: [space]))
     }
+
+    func testFullScreenSelectionFallsBackToSafeInterior() throws {
+        let space = CGRect(x: 0, y: 0, width: 360, height: 340)
+        let pointer = CGPoint(x: 160, y: 160)
+        let size = CGSize(width: 88, height: 88)
+        let badge = CGRect(x: 190, y: 190, width: 95, height: 24)
+        let frame = try XCTUnwrap(SelectionLoupe.frame(around: pointer, within: space, size: size,
+                                                     selection: space, avoiding: [badge]))
+        XCTAssertTrue(space.insetBy(dx: 8, dy: 8).contains(frame))
+        XCTAssertFalse(frame.intersects(badge))
+        XCTAssertFalse(frame.contains(pointer))
+    }
+
+    func testExteriorWinsAndTightSelectionStillHides() throws {
+        let space = CGRect(x: 0, y: 0, width: 320, height: 300)
+        let region = CGRect(x: 0, y: 0, width: 320, height: 185)
+        let pointer = CGPoint(x: 140, y: 165)
+        let size = CGSize(width: 80, height: 80)
+        let outside = try XCTUnwrap(SelectionLoupe.frame(around: pointer, within: space, size: size,
+                                                       selection: region, avoiding: []))
+        XCTAssertFalse(outside.intersects(region))
+        let tight = CGRect(x: 0, y: 0, width: 150, height: 150)
+        XCTAssertNil(SelectionLoupe.frame(around: CGPoint(x: 75, y: 75), within: tight, size: size,
+                                         selection: tight, avoiding: []))
+    }
 }
