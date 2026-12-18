@@ -1,0 +1,25 @@
+# macOS plain-text annotation
+
+MP-04 add-only slice. Choose Text, enter a single line, choose Place Text, then
+click the image. Return only ends field editing; it does not insert a label,
+apply changes or output. Do not arm while the field still has marked IME text.
+Editing again, a tool change or viewport change invalidates the armed value.
+One successful image click consumes it. Clicks outside the image do not place.
+
+| | DP1: separate typed/armed/placed states | DP2: bounded plain-label document value | DP3: existing undo and clipped renderer |
+|---|---|---|---|
+| FR1: explicit committed input and placement | X | 0 | 0 |
+| FR2: retain allowed Unicode without interpretation or unbounded content | X | X | 0 |
+| FR3: preview and Apply draw the same clipped label; cancel never outputs | 0 | X | X |
+
+Limits: 160 grapheme clusters and 512 UTF-8 bytes, no line breaks, controls,
+bidi controls, or whitespace-only/format-only labels. Preserve meaningful
+spaces, CJK, emoji joiners and combining marks; text is literal, never markup
+or a link action. Fixed 20 source pixels and current color; local CoreText
+fallback and top-left upright rendering with existing image clipping. Existing
+Apply, undo/redo, canvas limits, output and cancellation remain. Windows
+variable size and editing existing labels are not claimed here.
+
+Portable tests cover policy, Unicode and coordinates, no-op invalid placement,
+and one reversible document entry. Native acceptance remains for field Return,
+IME composition, focus, keyboard/VoiceOver and visual/raster rendering.

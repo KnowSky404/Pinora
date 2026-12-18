@@ -1,0 +1,27 @@
+public enum AnnotationLabel {
+    public static let maximumUTF8Bytes = 512
+    public static let maximumCharacters = 160
+
+    /// Keep meaningful spaces and Unicode grapheme clusters; never interpret labels as markup.
+    public static func accepts(_ text: String) -> Bool {
+        guard text.utf8.prefix(maximumUTF8Bytes + 1).count <= maximumUTF8Bytes,
+              text.prefix(maximumCharacters + 1).count <= maximumCharacters else { return false }
+        var visible = false
+        for scalar in text.unicodeScalars {
+            switch scalar.properties.generalCategory {
+            case .control, .lineSeparator, .paragraphSeparator:
+                return false
+            case .format:
+                // Preserve joiners and emoji tags, not bidi controls or invisible separators.
+                if scalar.value != 0x200C && scalar.value != 0x200D && !(0xE0020...0xE007F).contains(scalar.value) {
+                    return false
+                }
+            case .nonspacingMark, .enclosingMark, .spacingMark:
+                break
+            default:
+                if !scalar.properties.isWhitespace { visible = true }
+            }
+        }
+        return visible
+    }
+}
