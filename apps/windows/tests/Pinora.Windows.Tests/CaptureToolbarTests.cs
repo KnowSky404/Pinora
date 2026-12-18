@@ -56,27 +56,28 @@ public sealed class CaptureToolbarTests
             Assert.Equal(Ui.AnnotateE, annotate.ToolTip);
             Assert.NotEqual(AssertIcon(copy.Content), AssertIcon(annotate.Content));
 
-            Assert.True(FindButton(overlay, "CaptureMore").IsVisible);
+            Assert.Equal(compact, FindButton(overlay, "CaptureMore").IsVisible);
             Assert.Equal(!compact, FindButton(overlay, "CaptureQuickSave").IsVisible);
             Assert.DoesNotContain("CaptureMagnifierOptions", ids);
             Assert.Equal(new Thickness(0), FindButton(overlay, "CaptureMagnifier").BorderThickness);
 
+            if (!compact) return;
             var more = FindButton(overlay, "CaptureMore");
             Assert.Same(FindButton(overlay, "CaptureCopy"), Keyboard.FocusedElement);
             Click(more);
             PumpLayout(overlay);
             Assert.Equal("CaptureMoreMenu", AutomationProperties.GetAutomationId(overlay.MoreMenu));
             Assert.True(overlay.MoreMenu.IsOpen);
-            Assert.Equal(compact ? new[]
+            Assert.Equal(new[]
             {
-                "CaptureMagnifierOptionsMenuItem", "CaptureQuickSaveMenuItem", "CaptureScanMenuItem", "CaptureScrollMenuItem",
+                "CaptureQuickSaveMenuItem", "CaptureScanMenuItem", "CaptureScrollMenuItem",
                 "CaptureUploadMenuItem", "CaptureSizeMenuItem"
-            } : new[] { "CaptureMagnifierOptionsMenuItem" }, overlay.MoreMenu.Items.Cast<MenuItem>().Select(AutomationProperties.GetAutomationId));
+            }, overlay.MoreMenu.Items.Cast<MenuItem>().Select(AutomationProperties.GetAutomationId));
             var menuItems = overlay.MoreMenu.Items.Cast<MenuItem>().ToArray();
             Assert.All(menuItems, AssertActionHelp);
             Assert.Equal(menuItems.Length, menuItems.Select(item => AssertIcon(item.Header)).Distinct().Count());
             Assert.Equal(Ui.CaptureMoreActions, more.ToolTip);
-            Assert.Equal(Ui.LoupeOptions, menuItems[0].ToolTip);
+            Assert.DoesNotContain(menuItems, item => AutomationProperties.GetName(item) == Ui.LoupeOptions);
             Press(overlay.MoreMenu, Key.Escape);
             PumpLayout(overlay);
             Assert.False(overlay.MoreMenu.IsOpen);

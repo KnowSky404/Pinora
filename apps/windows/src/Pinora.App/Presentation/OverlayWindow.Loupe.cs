@@ -11,13 +11,15 @@ namespace Pinora.App.Presentation;
 internal sealed partial class OverlayWindow
 {
     private readonly Button loupeButton = new();
+    internal ContextMenu LoupeMenu { get; } = new();
+    private bool loupeEnabled;
     private readonly TextBlock loupeActive = CommandIcon.Symbol("\uE73E");
     private LoupePreferences loupeSettings;
     internal event Action<LoupePreferences>? LoupeChanged;
 
     private void AddLoupeControls()
     {
-        ConfigureCommand(loupeButton, "\uE721", Ui.LoupeOff, "CaptureMagnifier", () => ToolRequested?.Invoke(Key.M));
+        ConfigureCommand(loupeButton, "\uE721", Ui.LoupeOff, "CaptureMagnifier", ToggleLoupeFromToolbar);
         var icon = (TextBlock)loupeButton.Content;
         loupeButton.Content = null;
         loupeActive.FontSize = 9;
@@ -28,19 +30,22 @@ internal sealed partial class OverlayWindow
         buttons.Children.Add(loupeButton);
         SetLoupeState(false, loupeSettings);
 
-        var options = new Button();
-        ConfigureCommand(options, "\uE721", Ui.LoupeOptions, "CaptureMagnifierOptions", () => { });
-        loupeOptions = () =>
-        {
-            var item = OverflowItem(options);
-            PopulateLoupeOptions(item);
-            return item;
-        };
+    }
+
+    private void ToggleLoupeFromToolbar()
+    {
+        if (LoupeMenu.IsOpen) return;
+        ToolRequested?.Invoke(Key.M);
+        if (!loupeEnabled) return;
+        PopulateLoupeOptions(LoupeMenu);
+        OpenCaptureMenu(LoupeMenu, loupeButton);
     }
 
     internal void SetLoupeState(bool active, LoupePreferences settings)
     {
         loupeSettings = settings;
+        loupeEnabled = active && !settings.Disabled;
+        if (!loupeEnabled && LoupeMenu.IsOpen) LoupeMenu.IsOpen = false;
         if (loupe.IsValueCreated) loupe.Value.Configure(settings);
         if (settings.Disabled) return;
         string label = active ? Ui.LoupeOn : Ui.LoupeOff;

@@ -318,15 +318,16 @@ public sealed class SettingsCenterTests
         Click(toggle);
         Assert.Equal($"{Ui.LoupeOn} (M)", AutomationProperties.GetName(toggle));
         Assert.Equal(point, session.ProbePoint);
-        Click(Descendants<Button>(overlay).Single(b => AutomationProperties.GetAutomationId(b) == "CaptureMore"));
-        var menu = overlay.MoreMenu;
-        var choices = menu.Items.Cast<MenuItem>()
-            .Single(item => AutomationProperties.GetAutomationId(item) == "CaptureMagnifierOptionsMenuItem");
-        var zoom = Assert.IsType<MenuItem>(choices.Items[0]);
+        var menu = overlay.LoupeMenu;
+        Assert.True(menu.IsOpen);
+        Assert.Same(toggle, menu.PlacementTarget);
+        Assert.False(overlay.MoreMenu.IsOpen);
+        var zoom = Assert.IsType<MenuItem>(menu.Items[0]);
         var option = zoom.Items.Cast<MenuItem>()
             .Single(item => AutomationProperties.GetAutomationId(item) == "CaptureMagnifierZoom7");
         option.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         menu.IsOpen = false;
+        Assert.Equal(point, session.ProbePoint);
         var loupe = Descendants<PixelLoupe>(overlay).Single();
         var body = Assert.IsType<StackPanel>(loupe.Child);
         Assert.Equal(63, Assert.IsType<Grid>(body.Children[0]).Width);
