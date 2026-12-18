@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -15,38 +16,37 @@ internal sealed partial class OverlayWindow
     private readonly WrapPanel outputButtons = new();
     private readonly StackPanel wideTools = new() { Orientation = Orientation.Horizontal };
     private readonly Button moreButton = new() { Visibility = Visibility.Collapsed };
-    private readonly List<Func<MenuItem>> overflowItems = [];
+    private readonly Dictionary<string, (Button Button, Func<MenuItem> MakeMenuItem)> secondaryActions = [];
+    private readonly CaptureToolbarPreferences toolbarPreferences;
+    private Func<MenuItem>? loupeOptions;
     private double expandedWidth;
     private DipRect toolbarBounds;
     internal ContextMenu MoreMenu { get; } = new();
     private DipRect Viewport => new(0, 0, ActualWidth, ActualHeight);
-    private bool CaptureMenuOpen => MoreMenu.IsOpen || LoupeMenu.IsOpen;
+    private bool CaptureMenuOpen => MoreMenu.IsOpen;
 
     private Button BuildCaptureBar(bool showLoupe)
     {
         outputButtons.Children.Add(ActionButton(Ui.PinSelectedImageP, CaptureAction.Pin));
         outputButtons.Children.Add(ActionButton(Ui.SaveImageS, CaptureAction.Save));
         bool copyOnEnter = done == CaptureAction.Copy;
-        var copy = ActionButton(copyOnEnter ? Ui.CopySelectedImageEnter : Ui.CopySelectedImageC, CaptureAction.Copy,
-            primary: copyOnEnter);
+        var copy = ActionButton(copyOnEnter ? Ui.CopySelectedImageEnter : Ui.CopySelectedImageC, CaptureAction.Copy);
         outputButtons.Children.Add(copy);
         buttons.Children.Add(outputButtons);
-        var annotate = ActionButton(copyOnEnter ? Ui.AnnotateE : Ui.AnnotateEnter, CaptureAction.Edit,
-            primary: !copyOnEnter);
+        var annotate = ActionButton(copyOnEnter ? Ui.AnnotateE : Ui.AnnotateEnter, CaptureAction.Edit);
         buttons.Children.Add(annotate);
         buttons.Children.Add(CommandIcon.StartGroup(ActionButton(Ui.ReadTextLocallyO, CaptureAction.Ocr)));
 
         if (showLoupe) AddLoupeControls();
-        AddSecondaryAction(Ui.QuickSaveQ, CaptureAction.QuickSave);
-        AddSecondaryAction(Ui.ReadQRAndBarcodesOfflineB, CaptureAction.Scan);
-        AddSecondaryAction(Ui.CaptureAScrollingWindowL, CaptureAction.Scroll);
-        AddSecondaryAction(Ui.ReviewBeforeUploadingToMicroBin, CaptureAction.Upload);
+        AddSecondaryAction("quick-save", Ui.QuickSaveQ, CaptureAction.QuickSave);
+        AddSecondaryAction("scan", Ui.ReadQRAndBarcodesOfflineB, CaptureAction.Scan);
+        AddSecondaryAction("scroll", Ui.CaptureAScrollingWindowL, CaptureAction.Scroll);
+        AddSecondaryAction("upload", Ui.ReviewBeforeUploadingToMicroBin, CaptureAction.Upload);
         ConfigureCommand(size, "\uE740", Ui.ExactPositionAndDimensionsG, "CaptureSize", ToggleSize);
-        AddSecondary(size, ToggleSize, Ui.ExactPositionAndDimensionsG);
+        AddSecondary("size", size, ToggleSize, Ui.ExactPositionAndDimensionsG);
 
         ConfigureCommand(moreButton, "\uE712", Ui.CaptureMoreActions, "CaptureMore", ShowMore);
         ConfigureMenu(MoreMenu, "CaptureMoreMenu", Ui.CaptureMoreActions);
-        ConfigureMenu(LoupeMenu, "CaptureMagnifierMenu", Ui.LoupeOptions);
         buttons.Children.Add(wideTools);
         buttons.Children.Add(moreButton);
         return copyOnEnter ? copy : annotate;
@@ -57,7 +57,7 @@ internal sealed partial class OverlayWindow
         var history = new Button();
         Action replay = () => ToolRequested?.Invoke(Key.PageUp);
         ConfigureCommand(history, "\uE81C", Ui.CaptureReplayHistory, "CaptureHistory", replay);
-        AddSecondary(history, replay);
+        AddSecondary("history", history, replay);
     }
 
     private static void ConfigureCommand(Button button, string icon, string name, string id, Action execute)
@@ -67,7 +67,7 @@ internal sealed partial class OverlayWindow
         button.Click += (_, _) => execute();
     }
 
-    private Button ActionButton(string accessibleName, CaptureAction action, bool primary = false)
+    private Button ActionButton(string accessibleName, CaptureAction action)
     {
         var (glyph, id) = action switch
         {
@@ -84,31 +84,32 @@ internal sealed partial class OverlayWindow
         };
         var button = new Button();
         ConfigureCommand(button, glyph, accessibleName, id, () => Confirmed?.Invoke(action));
-        if (primary)
-        {
-            CommandIcon.MakePrimary(button);
-            button.Margin = new Thickness(1);
-        }
         return button;
     }
 
-    private void AddSecondaryAction(string label, CaptureAction action)
+    private void AddSecondaryAction(string id, string label, CaptureAction action)
     {
         var button = ActionButton(label, action);
-        AddSecondary(button, () => Confirmed?.Invoke(action));
+        AddSecondary(id, button, () => Confirmed?.Invoke(action));
     }
 
-    private void AddSecondary(Button button, Action execute, string? name = null)
+    private void AddSecondary(string id, Button button, Action execute, string? name = null)
     {
-        wideTools.Children.Add(button);
-        overflowItems.Add(() =>
+        secondaryActions.Add(id, (button, () =>
         {
             var item = OverflowItem(button, name);
             item.Click += (_, _) => execute();
             return item;
-        });
+        }));
+        wideTools.Children.Clear();
+        foreach (var key in toolbarPreferences.OrderedActions())
+            if (!toolbarPreferences.IsOverflowOnly(key) && secondaryActions.TryGetValue(key, out var action))
+                wideTools.Children.Add(action.Button);
         expandedWidth = 0;
     }
+
+    private bool HasPersistentMore => loupeOptions != null ||
+        secondaryActions.Keys.Any(toolbarPreferences.IsOverflowOnly);
 
     private static MenuItem OverflowItem(Button button, string? name = null, string? glyph = null)
     {
@@ -127,7 +128,7 @@ internal sealed partial class OverlayWindow
         if (expandedWidth == 0)
         {
             wideTools.Visibility = Visibility.Visible;
-            moreButton.Visibility = Visibility.Collapsed;
+            moreButton.Visibility = HasPersistentMore ? Visibility.Visible : Visibility.Collapsed;
             outputButtons.MaxWidth = double.PositiveInfinity;
             buttons.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             expandedWidth = Math.Ceiling(buttons.DesiredSize.Width + frameWidth) + 2;
@@ -135,14 +136,18 @@ internal sealed partial class OverlayWindow
 
         bool compact = !CaptureChromeLayout.FitsExpanded(ActualWidth, expandedWidth);
         wideTools.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        moreButton.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        moreButton.Visibility = compact || HasPersistentMore ? Visibility.Visible : Visibility.Collapsed;
         outputButtons.MaxWidth = Math.Max(0, ActualWidth - frameWidth);
     }
 
     private void ShowMore()
     {
         MoreMenu.Items.Clear();
-        foreach (var create in overflowItems) MoreMenu.Items.Add(create());
+        if (loupeOptions != null) MoreMenu.Items.Add(loupeOptions());
+        foreach (var id in toolbarPreferences.OrderedActions())
+            if ((wideTools.Visibility != Visibility.Visible || toolbarPreferences.IsOverflowOnly(id)) &&
+                secondaryActions.TryGetValue(id, out var action))
+                MoreMenu.Items.Add(action.MakeMenuItem());
         OpenCaptureMenu(MoreMenu, moreButton);
     }
 
@@ -179,6 +184,5 @@ internal sealed partial class OverlayWindow
     private void CloseCaptureMenus()
     {
         if (MoreMenu.IsOpen) MoreMenu.IsOpen = false;
-        if (LoupeMenu.IsOpen) LoupeMenu.IsOpen = false;
     }
 }

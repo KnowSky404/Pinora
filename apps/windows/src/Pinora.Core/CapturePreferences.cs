@@ -28,6 +28,7 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
     public string PinBorderColor { get; init; } = "#286447";
     public bool PinBorderDashed { get; init; }
     public string ToolbarAlignment { get; init; } = "right";
+    public CaptureToolbarPreferences Toolbar { get; init; } = new();
     public string Theme { get; init; } = "light";
     public bool PinTopmost { get; init; } = true;
     public bool PinSnap { get; init; }
@@ -63,6 +64,7 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
             throw new InvalidDataException("Unsupported settings version.");
 
         var preferences = root.Deserialize<CapturePreferences>(JsonSerializerOptions.Web)!;
+        preferences = preferences with { Toolbar = CaptureToolbarPreferences.Normalize(preferences.Toolbar) };
         preferences.Validate();
         return preferences;
     }
@@ -75,7 +77,7 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
             throw new InvalidDataException("Invalid capture or export settings.");
         if (RecoverableClosedPins is < 1 or > 10 || PinThumbnailSize is < 32 or > 1024 ||
             PinBorderWidth is < 0 or > 12 || !ExportPreset.IsHex(PinBorderColor) ||
-            ToolbarAlignment is not ("left" or "right"))
+            ToolbarAlignment is not ("left" or "right") || Toolbar is not { Valid: true })
             throw new InvalidDataException("Invalid pin or toolbar settings.");
         if (Theme is not ("light" or "dark" or "system") || PinOpacity is < 20 or > 100 ||
             !AnnotationPreset.KnownTool(StartTool) || PaletteOrder is not { Length: 6 } || !PaletteOrder.Order().SequenceEqual("012345") ||

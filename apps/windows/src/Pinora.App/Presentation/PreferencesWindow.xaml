@@ -143,6 +143,8 @@
                             <view:HexColorField x:Name="SelectionColorBox" HorizontalAlignment="Left" Label="{x:Static ui:Ui.SelectionColor}"/>
                             <Label Target="{Binding ElementName=AlignmentChoice}" Content="{x:Static ui:Ui.ToolbarPlacement}"/>
                             <ComboBox x:Name="AlignmentChoice" Padding="6"/>
+                            <Button x:Name="ToolbarLayoutChoice" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                            <Button x:Name="RemoteProfileChoice" HorizontalAlignment="Left" Margin="0,8,0,0"/>
                             <CheckBox x:Name="EditDone" Margin="0,10,0,0"/>
                             <CheckBox x:Name="DoubleCopy" Content="{x:Static ui:Ui.DoubleClickCopy}" Margin="0,12,0,0"/>
                             <TextBlock Text="{x:Static ui:Ui.CaptureHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
