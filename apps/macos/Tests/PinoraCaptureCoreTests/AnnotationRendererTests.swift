@@ -70,6 +70,25 @@ final class AnnotationRendererTests: XCTestCase {
         XCTAssertEqual(try pixel(output, x: 2, y: 14), [0, 0, 0, 0])
     }
 
+    func testHighlighterUsesWholeMarkOpacityAndCompoundsDistinctMarks() throws {
+        let source = try makeSource()
+        let ink = AnnotationDocument.Style(red: 255, green: 225, blue: 0, strokeWidth: 1)
+        var document = try AnnotationDocument(width: 16, height: 16)
+        let stroke: AnnotationDocument.Geometry = .highlight([
+            .init(x: 2, y: 8), .init(x: 14, y: 8), .init(x: 2, y: 8)
+        ])
+        try document.append(.init(geometry: stroke, style: ink))
+        let first = try AnnotationRenderer.flatten(document, over: source)
+        XCTAssertLessThanOrEqual(abs(Int(try pixel(first, x: 8, y: 8)[3]) - 102), 2)
+        XCTAssertEqual(try pixel(first, x: 8, y: 14), [0, 0, 0, 0])
+        try document.append(.init(geometry: stroke, style: ink))
+        try document.append(.init(geometry: .highlight([.init(x: 0, y: 0)]), style: ink))
+        let second = try AnnotationRenderer.flatten(document, over: source)
+        XCTAssertLessThanOrEqual(abs(Int(try pixel(second, x: 8, y: 8)[3]) - 163), 2)
+        XCTAssertEqual(try pixel(second, x: 0, y: 0)[3], 255)
+        XCTAssertEqual(try pixel(source, x: 8, y: 8), [0, 0, 0, 0])
+    }
+
     private var bitmap: UInt32 {
         CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
     }
