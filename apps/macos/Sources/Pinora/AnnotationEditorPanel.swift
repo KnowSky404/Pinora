@@ -33,6 +33,8 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     private var renderTask: Task<RenderOutcome, Never>?
     private let source: CGImage
     private let canvas: AnnotationEditorCanvas
+    private var pathRow: NSStackView?
+    private var hiddenPathRowHeight: NSLayoutConstraint?
     private let finishPathButton = NSButton()
     private let cancelPathButton = NSButton()
     private let tools = NSSegmentedControl()
@@ -124,27 +126,36 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         style.spacing = 6
         configureButton(finishPathButton, title: annotationText("Finish Path", "完成折线"), action: #selector(finishPath))
         configureButton(cancelPathButton, title: annotationText("Cancel Path", "取消折线"), action: #selector(cancelPath))
-        let ending = NSStackView(views: [cancelPathButton, finishPathButton, cancelButton, applyButton])
+        let ending = NSStackView(views: [cancelButton, applyButton])
+        let polylineRow = NSStackView(views: [cancelPathButton, finishPathButton])
+        polylineRow.orientation = .horizontal
+        pathRow = polylineRow
+        hiddenPathRowHeight = polylineRow.heightAnchor.constraint(equalToConstant: 0)
         editing.orientation = .horizontal
         ending.orientation = .horizontal
         let content = NSView()
         panel.contentView = content
-        let children: [NSView] = [editing, ending, style, status, labelRow, canvas]
+        let children: [NSView] = [editing, ending, style, status, polylineRow, labelRow, canvas]
         for child in children {
             child.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(child)
         }
         status.lineBreakMode = .byTruncatingTail
-        canvasBelowStyle = canvas.topAnchor.constraint(equalTo: style.bottomAnchor, constant: 10)
+        canvasBelowStyle = canvas.topAnchor.constraint(equalTo: polylineRow.bottomAnchor, constant: 10)
         canvasBelowLabel = canvas.topAnchor.constraint(equalTo: labelRow.bottomAnchor, constant: 10)
         canvasBelowStyle?.isActive = true
         NSLayoutConstraint.activate([
             editing.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
             editing.topAnchor.constraint(equalTo: content.topAnchor, constant: 10),
             ending.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            ending.centerYAnchor.constraint(equalTo: editing.centerYAnchor),
+            editing.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -12),
+            ending.topAnchor.constraint(equalTo: editing.bottomAnchor, constant: 6),
+            ending.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 12),
+            polylineRow.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            polylineRow.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -12),
+            polylineRow.topAnchor.constraint(equalTo: style.bottomAnchor),
             style.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            style.topAnchor.constraint(equalTo: editing.bottomAnchor, constant: 6),
+            style.topAnchor.constraint(equalTo: ending.bottomAnchor, constant: 6),
             status.leadingAnchor.constraint(equalTo: style.trailingAnchor, constant: 8),
             status.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
             status.centerYAnchor.constraint(equalTo: style.centerYAnchor),
@@ -152,7 +163,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             canvas.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             labelRow.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
             labelRow.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            labelRow.topAnchor.constraint(equalTo: style.bottomAnchor, constant: 6),
+            labelRow.topAnchor.constraint(equalTo: polylineRow.bottomAnchor, constant: 6),
             canvas.bottomAnchor.constraint(equalTo: content.bottomAnchor)
         ])
         panel.initialFirstResponder = canvas
@@ -208,6 +219,8 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     func invalidate() { finish(.cancelled) }
 
     @objc private func cancelEdits() { finish(.cancelled) }
+
+
 
     @objc private func finishPath() { canvas.finishPolyline() }
     @objc private func cancelPath() { canvas.cancelPolyline() }
@@ -433,8 +446,10 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         applyButton.isEnabled = idle && !canvas.isDrawing
         let pathSelected = Self.choices.indices.contains(tools.selectedSegment) &&
             Self.choices[tools.selectedSegment].tool.isPolyline
+        pathRow?.isHidden = !pathSelected
         finishPathButton.isHidden = !pathSelected
         cancelPathButton.isHidden = !pathSelected
+        hiddenPathRowHeight?.isActive = !pathSelected
         finishPathButton.isEnabled = idle && canvas.canFinishPolyline
         cancelPathButton.isEnabled = idle && canvas.isDrawing
     }
