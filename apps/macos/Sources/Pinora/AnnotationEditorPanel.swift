@@ -395,25 +395,45 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         menu.selectItem(at: 0)
         let alert = NSAlert()
         alert.messageText = annotationText("Annotation marks", "标注列表")
-        alert.informativeText = annotationText("The frontmost mark is first. Removal can be undone.", "最上层标注排在前面，删除后可撤销。")
+        alert.informativeText = annotationText("The frontmost mark is first. Select a mark and an action; edits can be undone.", "最上层标注排在前面。请选择标注和操作；编辑后可撤销。")
         alert.addButton(withTitle: annotationText("Cancel", "取消")).keyEquivalent = "\u{1b}"
-        alert.addButton(withTitle: annotationText("Remove Selected Mark", "删除所选标注")).keyEquivalent = ""
-        alert.addButton(withTitle: annotationText("Duplicate Shape", "复制形状")).keyEquivalent = ""
+        alert.addButton(withTitle: annotationText("Apply Action", "执行操作")).keyEquivalent = ""
         alert.window.defaultButtonCell = nil
-        alert.accessoryView = menu
+        let actions = NSPopUpButton()
+        actions.setAccessibilityLabel(annotationText("Action for the selected mark", "所选标注的操作"))
+        actions.addItems(withTitles: [
+            annotationText("Choose an action", "选择操作"),
+            annotationText("Remove Mark", "删除标注"),
+            annotationText("Duplicate Shape", "复制形状"),
+            annotationText("Move Forward One Layer", "上移一层"),
+            annotationText("Move Backward One Layer", "下移一层")
+        ])
+        actions.selectItem(at: 0)
+        let rows = NSStackView(views: [menu, actions])
+        rows.orientation = .vertical
+        rows.alignment = .leading
+        rows.frame = CGRect(x: 0, y: 0, width: 260, height: 66)
+        menu.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        actions.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        menu.nextKeyView = actions
+        alert.accessoryView = rows
         alert.window.initialFirstResponder = menu
-        let result = alert.runModal()
-        guard [NSApplication.ModalResponse.alertSecondButtonReturn, .alertThirdButtonReturn].contains(result), completion != nil,
+        guard alert.runModal() == .alertSecondButtonReturn, completion != nil,
               renderTask == nil, !canvas.isDrawing, !textFieldIsEditing,
               let value = menu.selectedItem?.representedObject as? String,
               let id = UUID(uuidString: value) else { return }
-        if result == .alertSecondButtonReturn { canvas.removeMark(id: id) }
-        else if !canvas.duplicateShape(id: id) {
+        switch actions.indexOfSelectedItem {
+        case 1: canvas.removeMark(id: id)
+        case 3: canvas.moveLayer(id: id, direction: .raise)
+        case 4: canvas.moveLayer(id: id, direction: .lower)
+        case 2:
+            guard !canvas.duplicateShape(id: id) else { return }
             let notice = NSAlert()
             notice.messageText = annotationText("Shape could not be duplicated", "无法复制形状")
             notice.informativeText = annotationText("Choose a rectangle, ellipse, line, or arrow with room for an offset copy.",
                                                      "请选择有空间放置副本的矩形、椭圆、直线或箭头。")
             notice.runModal()
+        default: break
         }
     }
 
@@ -620,6 +640,11 @@ private final class AnnotationEditorCanvas: NSView {
         guard acceptsEdits, session.duplicateCommittedShape(id: id) else { return false }
         refresh(committed: true)
         return true
+    }
+
+    func moveLayer(id: UUID, direction: AnnotationDocument.LayerDirection) {
+        guard acceptsEdits, session.moveCommittedLayer(id: id, direction: direction) else { return }
+        refresh(committed: true)
     }
 
     func undo() {

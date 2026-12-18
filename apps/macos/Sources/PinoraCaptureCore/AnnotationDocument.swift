@@ -112,6 +112,7 @@ public struct AnnotationDocument: Sendable {
         let index: Int
         let before: Mark?
         let after: Mark?
+        var swapWith: Int? = nil
     }
 
     private var undoStack: [Edit] = []
@@ -171,6 +172,17 @@ public struct AnnotationDocument: Sendable {
         return true
     }
 
+    public enum LayerDirection: Sendable { case raise, lower }
+
+    @discardableResult
+    public mutating func moveLayer(id: UUID, direction: LayerDirection) -> Bool {
+        guard let index = marks.firstIndex(where: { $0.id == id }) else { return false }
+        let adjacent = index + (direction == .raise ? 1 : -1)
+        guard marks.indices.contains(adjacent) else { return false }
+        record(Edit(index: index, before: nil, after: nil, swapWith: adjacent))
+        return true
+    }
+
     public mutating func undo() {
         guard let edit = undoStack.popLast() else { return }
         apply(edit, forward: false)
@@ -191,6 +203,10 @@ public struct AnnotationDocument: Sendable {
     }
 
     private mutating func apply(_ edit: Edit, forward: Bool) {
+        if let adjacent = edit.swapWith {
+            marks.swapAt(edit.index, adjacent)
+            return
+        }
         let old = forward ? edit.before : edit.after
         let new = forward ? edit.after : edit.before
         if old != nil { marks.remove(at: edit.index) }
