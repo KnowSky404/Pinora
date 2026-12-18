@@ -926,18 +926,18 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             }
         case .save:
             let panel = CaptureSavePanel()
-            guard let (url, format) = panel.selectDestination(), displayRevision == revision, isCurrent() else { return }
-            guard format.acceptsDestination(url) else {
+            guard let (url, options) = panel.selectDestination(), displayRevision == revision, isCurrent() else { return }
+            guard options.format.acceptsDestination(url) else {
                 showAlert("File name does not match the selected format", "No screenshot was saved. Choose a matching file extension.")
                 return
             }
             let data: Data
-            switch format {
+            switch options {
             case .png:
                 data = png
-            case .jpeg:
+            case .jpeg(let quality):
                 let jpeg = await Task.detached(priority: .userInitiated) {
-                    CaptureJPEG.encode(fromPNG: png)
+                    CaptureJPEG.encode(fromPNG: png, quality: quality)
                 }.value
                 guard displayRevision == revision, isCurrent() else { return }
                 guard let jpeg else {

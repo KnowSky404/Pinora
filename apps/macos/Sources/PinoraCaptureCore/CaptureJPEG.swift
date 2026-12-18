@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// Encodes an already-selected raster. It does not crop, resize, or publish files.
 public enum CaptureJPEG {
-    public static let defaultQuality = 90
+    public static let defaultQuality = CaptureSaveOptions.defaultJPEGQuality
 
     public static func encode(from image: CGImage, quality: Int = defaultQuality) -> Data? {
         guard let compressionQuality = Self.compressionQuality(for: quality),
@@ -26,8 +26,9 @@ public enum CaptureJPEG {
 
     /// Transcodes the already-cropped PNG used by the capture and clipboard path.
     /// Only a bounded, single-image PNG is accepted.
-    package static func encode(fromPNG png: Data) -> Data? {
-        guard let source = CGImageSourceCreateWithData(png as CFData, nil),
+    package static func encode(fromPNG png: Data, quality: Int = defaultQuality) -> Data? {
+        guard Self.compressionQuality(for: quality) != nil,
+              let source = CGImageSourceCreateWithData(png as CFData, nil),
               CGImageSourceGetType(source) as String? == UTType.png.identifier,
               CGImageSourceGetCount(source) == 1,
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
@@ -35,12 +36,11 @@ public enum CaptureJPEG {
               let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
               supportsDimensions(width: width, height: height),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
-        return encode(from: image)
+        return encode(from: image, quality: quality)
     }
 
     static func compressionQuality(for quality: Int) -> Double? {
-        guard (1...100).contains(quality) else { return nil }
-        return Double(quality) / 100
+        CaptureSaveOptions.compressionQuality(for: quality)
     }
 
     static func supportsDimensions(width: Int, height: Int) -> Bool {

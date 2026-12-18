@@ -11,3 +11,33 @@ package enum CaptureSaveFormat: Int {
         }
     }
 }
+
+/// A single Save confirmation. PNG never inherits quality from the JPEG controls.
+package enum CaptureSaveOptions: Equatable, Sendable {
+    case png
+    case jpeg(quality: Int)
+
+    package static let jpegQualityRange = 1...100
+    package static let defaultJPEGQuality = 90
+
+    package init?(format: CaptureSaveFormat, jpegQuality: Int = defaultJPEGQuality) {
+        switch format {
+        case .png: self = .png
+        case .jpeg:
+            guard Self.jpegQualityRange.contains(jpegQuality) else { return nil }
+            self = .jpeg(quality: jpegQuality)
+        }
+    }
+
+    package var format: CaptureSaveFormat {
+        switch self {
+        case .png: .png
+        case .jpeg: .jpeg
+        }
+    }
+
+    package static func compressionQuality(for quality: Int) -> Double? {
+        guard jpegQualityRange.contains(quality) else { return nil }
+        return Double(quality) / 100
+    }
+}
