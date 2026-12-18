@@ -99,6 +99,54 @@ final class QuickSavePublisherTests: XCTestCase {
         }
     }
 
+    func testRefusesGroupOrOtherWritableDirectoryBeforeStaging() throws {
+        try inTemporaryDirectory { parent in
+            for permissions in [0o720, 0o702, 0o1777] {
+                let directory = parent.appendingPathComponent(String(permissions), isDirectory: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+                try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: directory.path)
+                XCTAssertThrowsError(try QuickSavePublisher.publish(Data([1]), to: directory, pattern: "plain",
+                                                                     at: stamp, timeZone: utc)) { error in
+                    XCTAssertEqual(error as? QuickSavePublisher.Failure, .unsafeDirectory)
+                }
+                XCTAssertTrue(try names(in: directory).isEmpty)
+            }
+        }
+    }
+
+    #if canImport(Darwin)
+    func testRejectsGrantACLButAcceptsDenyOnlyACL() throws {
+        try inTemporaryDirectory { directory in
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+            try chmodACL(["+a", "everyone allow add_subdirectory,delete_child"], for: directory)
+            defer { try? chmodACL(["-N"], for: directory) }
+            XCTAssertThrowsError(try QuickSavePublisher.publish(Data([1]), to: directory, pattern: "plain",
+                                                                 at: stamp, timeZone: utc)) { error in
+                XCTAssertEqual(error as? QuickSavePublisher.Failure, .unsafeDirectory)
+            }
+            XCTAssertTrue(try names(in: directory).isEmpty)
+
+            try chmodACL(["-N"], for: directory)
+            try chmodACL(["+a", "everyone deny delete"], for: directory)
+            let url = try QuickSavePublisher.publish(Data([1]), to: directory, pattern: "plain",
+                                                     at: stamp, timeZone: utc)
+            XCTAssertEqual(try Data(contentsOf: url), Data([1]))
+            XCTAssertEqual(try names(in: directory), ["plain.png"])
+        }
+    }
+
+    private func chmodACL(_ arguments: [String], for directory: URL) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/chmod")
+        process.arguments = arguments + [directory.path]
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(process.terminationStatus))
+        }
+    }
+    #endif
+
     func testExhaustedCandidateNamesPreserveFilesAndRemoveTemporaryEntries() throws {
         try inTemporaryDirectory { directory in
             let existingBytes = Data([0x13])
