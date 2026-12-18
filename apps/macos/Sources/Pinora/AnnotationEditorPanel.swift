@@ -44,6 +44,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     private let redoButton = NSButton()
     private let applyButton = NSButton()
     private let cancelButton = NSButton()
+    private let objectsButton = NSButton()
     private let status = NSTextField(labelWithString: "")
     private static let choices: [(tool: AnnotationEditorTool, symbol: String, english: String, chinese: String)] = [
         (.shape(.rectangle), "rectangle", "Rectangle", "矩形"),
@@ -103,12 +104,14 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         cancelButton.keyEquivalent = "\u{1b}"
         cancelButton.keyEquivalentModifierMask = []
 
+        configureButton(objectsButton, title: annotationText("Marks…", "标注列表…"), action: #selector(showMarks))
+        objectsButton.setAccessibilityLabel(annotationText("Review and remove annotation marks", "查看和删除标注对象"))
         configureStrokeControls()
         configureLabelControls()
         let editing = NSStackView(views: [tools, undoButton, redoButton])
         let style = NSStackView(views: [
             NSTextField(labelWithString: annotationText("Color", "颜色")), swatch, colorControl,
-            NSTextField(labelWithString: annotationText("Width", "线宽")), widthControl
+            NSTextField(labelWithString: annotationText("Width", "线宽")), widthControl, objectsButton
         ])
         style.orientation = .horizontal
         style.spacing = 6
@@ -342,10 +345,50 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
                                    blue: CGFloat(blue) / 255, alpha: 1)
     }
 
+    @objc private func showMarks() {
+        guard completion != nil, renderTask == nil, !canvas.isDrawing, !textFieldIsEditing,
+              !canvas.document.marks.isEmpty else { return }
+        let menu = NSPopUpButton(frame: CGRect(x: 0, y: 0, width: 260, height: 28), pullsDown: false)
+        menu.setAccessibilityLabel(annotationText("Annotation mark, frontmost first", "标注对象，最上层优先"))
+        menu.addItem(withTitle: annotationText("Choose a mark", "选择标注"))
+        for (index, mark) in canvas.document.marks.enumerated().reversed() {
+            menu.addItem(withTitle: String(index + 1) + ". " + markKind(mark.geometry))
+            menu.itemArray.last?.representedObject = mark.id.uuidString
+        }
+        menu.selectItem(at: 0)
+        let alert = NSAlert()
+        alert.messageText = annotationText("Annotation marks", "标注列表")
+        alert.informativeText = annotationText("The frontmost mark is first. Removal can be undone.", "最上层标注排在前面，删除后可撤销。")
+        alert.addButton(withTitle: annotationText("Cancel", "取消")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: annotationText("Remove Selected Mark", "删除所选标注")).keyEquivalent = ""
+        alert.window.defaultButtonCell = nil
+        alert.accessoryView = menu
+        alert.window.initialFirstResponder = menu
+        guard alert.runModal() == .alertSecondButtonReturn, completion != nil,
+              renderTask == nil, !canvas.isDrawing, !textFieldIsEditing,
+              let value = menu.selectedItem?.representedObject as? String,
+              let id = UUID(uuidString: value) else { return }
+        canvas.removeMark(id: id)
+    }
+
+    private func markKind(_ geometry: AnnotationDocument.Geometry) -> String {
+        switch geometry {
+        case .rectangle: annotationText("Rectangle", "矩形")
+        case .ellipse: annotationText("Ellipse", "椭圆")
+        case .line: annotationText("Line", "直线")
+        case .arrow: annotationText("Arrow", "箭头")
+        case .pencil: annotationText("Pencil", "铅笔")
+        case .highlight: annotationText("Highlighter", "荧光笔")
+        case .text: annotationText("Text", "文字")
+        case .step: annotationText("Numbered step", "步骤编号")
+        }
+    }
+
     private func refreshControls() {
         let idle = renderTask == nil
         canvas.acceptsEdits = idle
         tools.isEnabled = idle
+        objectsButton.isEnabled = idle && !canvas.isDrawing && !canvas.document.marks.isEmpty
         colorControl.isEnabled = idle && !canvas.isDrawing
         widthControl.isEnabled = idle && !canvas.isDrawing
         labelInput.isEnabled = idle && textToolSelected
@@ -490,6 +533,11 @@ private final class AnnotationEditorCanvas: NSView {
         disarmLabel()
         self.tool = tool
         refresh(committed: false)
+    }
+
+    func removeMark(id: UUID) {
+        guard acceptsEdits, session.removeCommittedMark(id: id) else { return }
+        refresh(committed: true)
     }
 
     func undo() {

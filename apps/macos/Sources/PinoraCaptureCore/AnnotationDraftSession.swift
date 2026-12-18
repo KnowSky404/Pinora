@@ -98,6 +98,15 @@ public struct AnnotationDraftSession: Sendable {
         draft = nil
     }
 
+    @discardableResult
+    public mutating func removeCommittedMark(id: UUID) -> Bool {
+        guard !isDrawing else { return false }
+        do {
+            try document.remove(id: id)
+            return true
+        } catch { return false }
+    }
+
     public mutating func undo() {
         if isDrawing { cancel() } else { document.undo() }
     }
