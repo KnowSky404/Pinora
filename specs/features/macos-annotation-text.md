@@ -5,6 +5,9 @@ click the image. Return only ends field editing; it does not insert a label,
 apply changes or output. Do not arm while the field still has marked IME text.
 Editing again, a tool change or viewport change invalidates the armed value.
 One successful image click consumes it. Clicks outside the image do not place.
+The canvas removes its Undo/Redo key equivalents during label field editing
+and guards its action callbacks while the field editor owns first responder,
+so text undo stays in the system text field.
 
 | | DP1: separate typed/armed/placed states | DP2: bounded plain-label document value | DP3: existing undo and clipped renderer |
 |---|---|---|---|
@@ -22,4 +25,5 @@ variable size and editing existing labels are not claimed here.
 
 Portable tests cover policy, Unicode and coordinates, no-op invalid placement,
 and one reversible document entry. Native acceptance remains for field Return,
-IME composition, focus, keyboard/VoiceOver and visual/raster rendering.
+IME composition, field-only Cmd+Z/Shift+Cmd+Z, canvas undo after focus transfer,
+keyboard/VoiceOver and visual/raster rendering.
