@@ -104,7 +104,25 @@ public enum AnnotationRenderer {
             context.addLine(to: cgPoint(head.right))
             context.strokePath()
         case .text(let anchor, let plain):
-            drawLabel(plain, at: cgPoint(anchor), color: (red, green, blue, alpha), in: context)
+            let line = makeLine(plain, size: 20)
+            var ascent: CGFloat = 0
+            _ = CTLineGetTypographicBounds(line, &ascent, nil, nil)
+            let point = cgPoint(anchor)
+            drawLine(line, baseline: CGPoint(x: point.x, y: point.y + ascent),
+                     color: (red, green, blue, alpha), in: context)
+        case .step(let center, let value):
+            let line = makeLine(String(value), size: 14 + width)
+            var ascent: CGFloat = 0
+            var descent: CGFloat = 0
+            let labelWidth = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
+            let radius = max(labelWidth, ascent + descent) / 2 + 4
+            let point = cgPoint(center)
+            context.setFillColor(red: red, green: green, blue: blue, alpha: alpha)
+            context.fillEllipse(in: CGRect(x: point.x - radius, y: point.y - radius,
+                                           width: radius * 2, height: radius * 2))
+            let digit: CGFloat = AnnotationStepAppearance.usesDarkInk(style: style) ? 0 : 1
+            drawLine(line, baseline: CGPoint(x: point.x - labelWidth / 2, y: point.y + (ascent - descent) / 2),
+                     color: (digit, digit, digit, alpha), in: context)
         case .pencil(let points):
             guard let first = points.first else { return }
             let origin = cgPoint(first)
@@ -121,17 +139,18 @@ public enum AnnotationRenderer {
         }
     }
 
-    private static func drawLabel(_ plain: String, at anchor: CGPoint,
-                                  color: (CGFloat, CGFloat, CGFloat, CGFloat), in context: CGContext) {
-        let font = CTFontCreateUIFontForLanguage(.system, 20, nil) ?? CTFontCreateWithName("Helvetica" as CFString, 20, nil)
+    private static func makeLine(_ plain: String, size: CGFloat) -> CTLine {
+        let font = CTFontCreateUIFontForLanguage(.system, size, nil) ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
         let attributes: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true
         ]
         let text = NSAttributedString(string: plain, attributes: attributes)
-        let line = CTLineCreateWithAttributedString(text as CFAttributedString)
-        var ascent: CGFloat = 0
-        _ = CTLineGetTypographicBounds(line, &ascent, nil, nil)
+        return CTLineCreateWithAttributedString(text as CFAttributedString)
+    }
+
+    private static func drawLine(_ line: CTLine, baseline: CGPoint,
+                                 color: (CGFloat, CGFloat, CGFloat, CGFloat), in context: CGContext) {
         let textMatrix = context.textMatrix
         let textPosition = context.textPosition
         context.saveGState()
@@ -140,7 +159,7 @@ public enum AnnotationRenderer {
             context.textMatrix = textMatrix
             context.textPosition = textPosition
         }
-        context.translateBy(x: anchor.x, y: anchor.y + ascent)
+        context.translateBy(x: baseline.x, y: baseline.y)
         context.scaleBy(x: 1, y: -1)
         context.textMatrix = .identity
         context.textPosition = .zero
