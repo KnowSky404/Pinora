@@ -80,6 +80,7 @@ private final class SelectionView: NSView {
                     NSBezierPath(ovalIn: dot).fill()
                 }
             }
+            drawSizeBadge(for: box)
         } else {
             NSColor.black.withAlphaComponent(0.20).setFill()
             shade.fill()
@@ -112,14 +113,33 @@ private final class SelectionView: NSView {
         refreshToolbar()
     }
 
+    private func cropPixels(for box: CGRect) -> CGRect? {
+        CaptureImage.pixelCrop(from: box.origin, to: CGPoint(x: box.maxX, y: box.maxY),
+                               displaySize: bounds.size, imageWidth: imageWidth, imageHeight: imageHeight)
+    }
+
+    private func drawSizeBadge(for box: CGRect) {
+        guard let pixels = cropPixels(for: box) else { return }
+        let label = "\(Int(pixels.width)) × \(Int(pixels.height)) px" as NSString
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold),
+            .foregroundColor: NSColor.white
+        ]
+        let text = label.size(withAttributes: attributes)
+        let size = CGSize(width: ceil(text.width) + 14, height: ceil(text.height) + 8)
+        guard let frame = SelectionSizeBadgeLayout.frame(for: box, within: bounds, size: size,
+                                                          avoiding: toolbar.isHidden ? nil : toolbar.frame)
+        else { return }
+        NSColor.black.withAlphaComponent(0.82).setFill()
+        NSBezierPath(roundedRect: frame, xRadius: 5, yRadius: 5).fill()
+        label.draw(at: CGPoint(x: frame.minX + 7, y: frame.minY + 4), withAttributes: attributes)
+    }
+
     private func refreshToolbar() {
         defer { needsDisplay = true }
         currentCrop = nil
         toolbar.isHidden = true
-        guard let box = selectedBox,
-              let crop = CaptureImage.pixelCrop(from: box.origin, to: CGPoint(x: box.maxX, y: box.maxY),
-                                                displaySize: bounds.size, imageWidth: imageWidth,
-                                                imageHeight: imageHeight) else { return }
+        guard let box = selectedBox, let crop = cropPixels(for: box) else { return }
         currentCrop = crop
         toolbar.setFrameOrigin(SelectionToolbarLayout.origin(for: box, within: bounds, size: SelectionToolbar.size))
         if toolbar.superview == nil {
