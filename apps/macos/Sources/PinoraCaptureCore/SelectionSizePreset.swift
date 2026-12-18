@@ -20,7 +20,10 @@ public enum SelectionSizePreset: Int, CaseIterable {
     }
 
     public func crop(centeredOn selection: CGRect, within image: CGSize) -> CGRect? {
-        let size = self.size
+        Self.crop(size: size, centeredOn: selection, within: image)
+    }
+
+    static func crop(size: CGSize, centeredOn selection: CGRect, within image: CGSize) -> CGRect? {
         guard [selection.minX, selection.minY, selection.maxX, selection.maxY, image.width, image.height]
             .allSatisfy({ $0.isFinite && $0.rounded(.down) == $0 }),
               image.width >= size.width, image.height >= size.height,
