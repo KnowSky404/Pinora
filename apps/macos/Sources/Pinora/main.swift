@@ -1,7 +1,6 @@
 import AppKit
 import CoreGraphics
 import PinoraCaptureCore
-import ScreenCaptureKit
 import UniformTypeIdentifiers
 
 let app = NSApplication.shared
@@ -292,27 +291,12 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         let frame = screen.frame
         let scale = screen.backingScaleFactor
         do {
-            let sources = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            guard let display = sources.displays.first(where: { $0.displayID == displayID }) else {
-                busy = false
-                showAlert("Display unavailable", "Open Pinora on an available display and try again.")
-                return
-            }
-            guard displayRevision == revision else {
+            guard let image = try await ScreenCaptureAdapter.capture(displayID: displayID, isCurrent: {
+                self.displayRevision == revision
+            }) else {
                 busy = false
                 return
             }
-            let ownProcess = sources.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
-            let filter = SCContentFilter(display: display, excludingApplications: ownProcess, exceptingWindows: [])
-            let config = SCStreamConfiguration()
-            config.width = Int((filter.contentRect.width * CGFloat(filter.pointPixelScale)).rounded())
-            config.height = Int((filter.contentRect.height * CGFloat(filter.pointPixelScale)).rounded())
-            guard config.width > 0, config.height > 0 else {
-                busy = false
-                return
-            }
-            config.showsCursor = false
-            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
             guard displayRevision == revision, NSScreen.screens.contains(where: {
                 ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
                     == displayID && $0.frame == frame && $0.backingScaleFactor == scale
@@ -321,6 +305,9 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
                 return
             }
             showSelection(image: image, frame: frame)
+        } catch ScreenCaptureAdapter.Failure.displayUnavailable {
+            busy = false
+            showAlert("Display unavailable", "Open Pinora on an available display and try again.")
         } catch {
             busy = false
             showAlert("Could not capture the display", "Check your screen recording settings and try again.")
