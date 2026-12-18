@@ -704,7 +704,8 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             text.string = output.text
             text.font = .systemFont(ofSize: 13)
             text.isEditable = false
-            text.isSelectable = true
+            // Keep the clipboard behind the guarded Copy All response, not NSTextView actions.
+            text.isSelectable = false
             text.isVerticallyResizable = true
             text.autoresizingMask = [.width]
             text.textContainer?.widthTracksTextView = true
