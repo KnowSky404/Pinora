@@ -10,6 +10,7 @@ from pathlib import Path
 
 import distribution as dist
 from release_preflight import verify_release
+from windows_lite_preview import prepare_lite
 
 
 class CandidateContract(unittest.TestCase):
@@ -78,6 +79,38 @@ class CandidateContract(unittest.TestCase):
                 self.prepare()
                 self.check()
                 self.assertFalse(any(path.suffix == ".dmg" for path in self.assets.iterdir()))
+
+    def test_lite_evaluation_projects_only_the_verified_lite_and_its_hash(self):
+        self.prepare()
+        stage = self.assets.parent / "lite-stage"
+        manifest_digest = dist.sha256(self.assets / dist.CHECKSUMS)
+        args = (self.assets, stage, self.version, self.runtime, self.commit,
+                "windows-eval-v" + self.version, [[]], [[]])
+        with self.assertRaisesRegex(ValueError, "reviewed candidate"):
+            prepare_lite(*args, "0" * 64)
+        self.assertFalse(stage.exists())
+        lite_hash = prepare_lite(*args, manifest_digest)
+        self.assertEqual(dist.sha256(self.lite), lite_hash)
+        self.assertEqual({self.lite.name, dist.CHECKSUMS}, {item.name for item in stage.iterdir()})
+        self.assertEqual((stage / dist.CHECKSUMS).read_bytes(), f"{lite_hash}  {self.lite.name}\n".encode("ascii"))
+        self.assertEqual((stage / self.lite.name).read_bytes(), self.lite.read_bytes())
+        with self.assertRaises(FileExistsError):
+            prepare_lite(*args, manifest_digest)
+
+    def test_lite_evaluation_does_not_accept_partial_or_mutated_candidate(self):
+        self.prepare()
+        stage = self.assets.parent / "lite-stage"
+        args = (self.assets, stage, self.version, self.runtime, self.commit,
+                "windows-eval-v" + self.version, [[]], [[]], dist.sha256(self.assets / dist.CHECKSUMS))
+        self.setup.unlink()
+        with self.assertRaisesRegex(ValueError, "candidate file set"):
+            prepare_lite(*args)
+        self.setup.write_bytes(self.pe())
+        with self.lite.open("ab") as stream:
+            stream.write(b"tampered")
+        with self.assertRaisesRegex(ValueError, "SHA256SUMS"):
+            prepare_lite(*args)
+        self.assertFalse(stage.exists())
 
     def test_missing_each_windows_asset_rejects_release(self):
         self.prepare()

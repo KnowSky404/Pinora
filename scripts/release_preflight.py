@@ -10,6 +10,7 @@ import distribution as dist
 from release_version import TAG_PREFIX, precedence, windows_version
 
 RUN_ID = re.compile(r"[1-9][0-9]*")
+EVALUATION_TAG_PREFIX = "windows-eval-v"
 SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
@@ -42,19 +43,29 @@ def history_names(pages, field):
             yield item[field]
 
 
-def release_version(version, tag, tags, releases):
+def release_version(version, tag, tags, releases, *, evaluation=False):
     windows_version(version)
-    dist.require(tag == TAG_PREFIX + version, f"Expected release tag {TAG_PREFIX}{version}")
+    prefix = EVALUATION_TAG_PREFIX if evaluation else TAG_PREFIX
+    dist.require(tag == prefix + version, f"Expected release tag {prefix}{version}")
+    if evaluation:
+        dist.require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-pre\.[0-9]+", version),
+                     "Evaluation drafts require a numeric pre.N version")
     # Current previews use pre.N. Historical native.N remains valid for artifact inspection and comparison.
     dist.require("-native." not in version, "Use pre.N for a new Windows prerelease")
     history = set(history_names(tags, "name")) | set(history_names(releases, "tag_name"))
     dist.require(tag not in history, f"Windows release version already exists: {tag}")
     greatest = None
     for old_tag in sorted(history):
-        if not old_tag.startswith(TAG_PREFIX):
+        prefix = next((p for p in (TAG_PREFIX, EVALUATION_TAG_PREFIX) if old_tag.startswith(p)), None)
+        if prefix is None:
             continue
         try:
-            key = precedence(old_tag[len(TAG_PREFIX):])
+            prior = old_tag[len(prefix):]
+            if prefix == EVALUATION_TAG_PREFIX:
+                windows_version(prior)
+                dist.require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-pre\.[0-9]+", prior),
+                             "Invalid evaluation version")
+            key = precedence(prior)
         except ValueError as error:
             raise ValueError(f"Malformed Windows release history entry: {old_tag!r}") from error
         if greatest is None or key > greatest[0]:
