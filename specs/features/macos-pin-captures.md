@@ -9,3 +9,16 @@
 Single-display, across-display, and annotated results can be pinned only by explicitly choosing **Pin Screenshot**. No pasteboard, file, external input, or network is involved. A fresh capture or editor session is not needed after creating a pin. PNG identity, one frame, and pixel dimensions are checked before decode; the capture layout is checked again before opening the panel. Up to 12 pins and 24 million source pixels may be retained; closing a pin frees the budget. The initial panel fits the visible area; a small source still gets a usable window. Windows-style native-size exact mapping, import, click-through, pin groups, and pin persistence are not in this batch.
 
 Synthetic tests cover capacity and fit on negative-origin displays. The macOS panel implementation still needs native build and desktop acceptance before claiming window-manager behavior.
+
+## Per-pin opacity
+
+The pin title bar contains a named opacity control, defaulting to 100%.
+Choose 20%, 50%, 75% or 100% per pin; these explicit presets do not reproduce
+the Windows wheel adjustment. Only the displayed image fades into the clear
+content area. Title bar controls, input behavior, close lifecycle, original
+pixels, output and memory limits do not change. Settings are not persisted.
+
+Native acceptance: open two synthetic pins with different values, verify
+the underlying surface shows through only the faded image, restore 100%,
+and check keyboard/VoiceOver focus and close while opacity is low. No
+click-through, capture, clipboard or file access is added.
