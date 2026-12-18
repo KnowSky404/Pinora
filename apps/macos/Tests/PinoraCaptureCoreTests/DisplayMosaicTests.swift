@@ -55,6 +55,33 @@ final class DisplayMosaicTests: XCTestCase {
         XCTAssertNil(DisplayMosaic(region: a.bounds, displays: [huge], revision: 1))
     }
 
+    func testFractionalLastCellsStillSampleInsideSelection() throws {
+        let tile = display(1, 0, 0, 10, 10, scale: 1)
+        let narrow = try XCTUnwrap(DisplayMosaic(region: CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2),
+                                                 displays: [tile], revision: 1))
+        XCTAssertEqual(narrow.width, 1)
+        XCTAssertEqual(narrow.height, 1)
+        XCTAssertEqual(narrow.sample(x: 0, y: 0, currentRevision: 1), .pixel(display: 1, x: 0, y: 0))
+        let partial = try XCTUnwrap(DisplayMosaic(region: CGRect(x: 0.9, y: 0.9, width: 1.3, height: 1.3),
+                                                  displays: [tile], revision: 1))
+        XCTAssertEqual(partial.width, 2)
+        XCTAssertEqual(partial.height, 2)
+        XCTAssertEqual(partial.sample(x: 1, y: 0, currentRevision: 1), .pixel(display: 1, x: 2, y: 1))
+        XCTAssertEqual(partial.sample(x: 0, y: 1, currentRevision: 1), .pixel(display: 1, x: 1, y: 2))
+        XCTAssertEqual(partial.sample(x: 1, y: 1, currentRevision: 1), .pixel(display: 1, x: 2, y: 2))
+    }
+
+    func testRetainsSelectionEdgeGapsInsideDesktopEnvelope() throws {
+        let top = display(1, 0, 0, 4, 2, scale: 1)
+        let bottom = display(2, 0, 2, 2, 2, scale: 1)
+        let plan = try XCTUnwrap(DisplayMosaic(region: CGRect(x: 1, y: 2, width: 5, height: 1),
+                                               displays: [top, bottom], revision: 1))
+        XCTAssertEqual(plan.width, 3)
+        XCTAssertEqual(plan.sample(x: 0, y: 0, currentRevision: 1), .pixel(display: 2, x: 1, y: 0))
+        XCTAssertEqual(plan.sample(x: 1, y: 0, currentRevision: 1), .gap)
+        XCTAssertEqual(plan.sample(x: 2, y: 0, currentRevision: 1), .gap)
+    }
+
     private func display(_ id: UInt32, _ x: Int, _ y: Int, _ w: Int, _ h: Int, scale: Int) -> DisplayMosaic.Display {
         DisplayMosaic.Display(id: id, bounds: CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h)),
                               width: w * scale, height: h * scale)

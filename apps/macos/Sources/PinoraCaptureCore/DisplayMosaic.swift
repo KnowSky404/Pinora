@@ -38,13 +38,13 @@ struct DisplayMosaic {
                 return !overlap.isNull && !overlap.isEmpty
             }) else { return nil }
         }
-        let clipped = displays.compactMap { display -> CGRect? in
-            let overlap = display.bounds.intersection(selection)
-            return Self.valid(overlap) ? overlap : nil
-        }
-        guard let first = clipped.first else { return nil }
-        let covered = clipped.dropFirst().reduce(first) { $0.union($1) }
+        // Clip off-desktop drag areas to the bounding desktop rectangle, not the
+        // union of touched tiles. Empty cells inside that rectangle are real gaps.
+        let envelope = displays.dropFirst().reduce(displays[0].bounds) { $0.union($1.bounds) }
+        let covered = envelope.intersection(selection)
+        guard Self.valid(covered) else { return nil }
         let tiles = displays.filter { Self.valid($0.bounds.intersection(covered)) }
+        guard !tiles.isEmpty else { return nil }
         let scale = tiles.map { max(CGFloat($0.width) / $0.bounds.width,
                                     CGFloat($0.height) / $0.bounds.height) }.max() ?? 0
         let w = ceil(covered.width * scale)
@@ -67,9 +67,15 @@ struct DisplayMosaic {
         guard currentRevision == revision, x >= 0, x < width, y >= 0, y < height else {
             return .invalid
         }
-        let point = CGPoint(x: region.minX + (CGFloat(x) + 0.5) / scale,
-                            y: region.minY + (CGFloat(y) + 0.5) / scale)
-        guard point.x < region.maxX, point.y < region.maxY else { return .gap }
+        func center(_ index: Int, extent: CGFloat) -> CGFloat {
+            let start = CGFloat(index) / scale
+            let end = min(CGFloat(index + 1) / scale, extent)
+            return start + (end - start) / 2
+        }
+        let point = CGPoint(x: region.minX + center(x, extent: region.width),
+                            y: region.minY + center(y, extent: region.height))
+        guard point.x >= region.minX, point.x < region.maxX,
+              point.y >= region.minY, point.y < region.maxY else { return .gap }
         guard let display = displays.first(where: {
             point.x >= $0.bounds.minX && point.x < $0.bounds.maxX &&
             point.y >= $0.bounds.minY && point.y < $0.bounds.maxY
