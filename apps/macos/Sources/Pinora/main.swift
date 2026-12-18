@@ -12,6 +12,19 @@ app.setActivationPolicy(.accessory)
 app.run()
 
 @MainActor
+private enum LocalSelectionSizes {
+    static let key = "namedSelectionSizes.v1"
+    static var current: [NamedSelectionSize] { NamedSelectionSize.decode(UserDefaults.standard.data(forKey: key)) }
+
+    static func store(_ sizes: [NamedSelectionSize]) -> Bool {
+        guard let data = NamedSelectionSize.encode(sizes) else { return false }
+        if sizes.isEmpty { UserDefaults.standard.removeObject(forKey: key) }
+        else { UserDefaults.standard.set(data, forKey: key) }
+        return true
+    }
+}
+
+@MainActor
 private final class SelectionWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     var cancelSelection: (() -> Void)?
@@ -292,12 +305,35 @@ private final class SelectionView: NSView {
             item.representedObject = NSValue(rect: crop)
             sizes.addItem(item)
         }
+        for size in LocalSelectionSizes.current where size.crop(centeredOn: crop, within: raster) != nil {
+            let item = NSMenuItem(title: size.title, action: #selector(applyNamedSelectionSize(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = NamedSelectionChoice(size: size, crop: crop)
+            sizes.addItem(item)
+        }
         if !sizes.items.isEmpty {
             let parent = NSMenuItem(title: "Exact Selection Size", action: nil, keyEquivalent: "")
             parent.submenu = sizes
             menu.addItem(parent)
         }
         return menu
+    }
+
+    private struct NamedSelectionChoice {
+        let size: NamedSelectionSize
+        let crop: CGRect
+    }
+
+    @objc private func applyNamedSelectionSize(_ sender: NSMenuItem) {
+        let raster = CGSize(width: imageWidth, height: imageHeight)
+        guard window?.isVisible == true, drag == nil, let selectedBox, let crop = cropPixels(for: selectedBox),
+              let choice = sender.representedObject as? NamedSelectionChoice, choice.crop == crop,
+              LocalSelectionSizes.current.contains(choice.size),
+              let target = choice.size.crop(centeredOn: crop, within: raster),
+              let box = KeyboardSelectionResize.viewBox(for: target, in: bounds, image: raster),
+              cropPixels(for: box) == target else { return }
+        self.selectedBox = box
+        refreshToolbar()
     }
 
     @objc private func applySelectionSize(_ sender: NSMenuItem) {
@@ -427,6 +463,9 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         }
         defaultDelay.submenu = defaultDelayMenu
         menu.addItem(defaultDelay)
+        let editSizes = NSMenuItem(title: "Manage Exact Sizes…", action: #selector(manageExactSizes), keyEquivalent: "")
+        editSizes.target = self
+        menu.addItem(editSizes)
         let cancelDelay = NSMenuItem(title: "Cancel Delayed Capture", action: #selector(cancelDelayedCapture), keyEquivalent: "")
         cancelDelay.target = self
         cancelDelay.isHidden = true
@@ -912,6 +951,65 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             return
         }
         await offerOutput(output, revision: revision, isCurrent: isCurrent, allowsAnnotation: false)
+    }
+
+    @objc private func manageExactSizes() {
+        guard !busy, delayedCapture == nil else { return }
+        busy = true
+        defer { busy = false }
+        let existing = LocalSelectionSizes.current
+        let chooser = NSAlert()
+        chooser.messageText = "Manage Exact Sizes"
+        chooser.informativeText = "Only the name and pixel dimensions are saved locally."
+        chooser.addButton(withTitle: "Cancel")
+        chooser.addButton(withTitle: "Add…").isEnabled = existing.count < NamedSelectionSize.maxCount
+        chooser.addButton(withTitle: "Delete…").isEnabled = !existing.isEmpty
+        NSApp.activate()
+        switch chooser.runModal() {
+        case .alertSecondButtonReturn:
+            let form = NSAlert()
+            form.messageText = "Add an Exact Size"
+            form.informativeText = "Enter a unique name (up to 64 UTF-8 bytes) and dimensions from 1 to 8192 pixels."
+            form.addButton(withTitle: "Save")
+            form.addButton(withTitle: "Cancel")
+            let container = NSView(frame: CGRect(x: 0, y: 0, width: 240, height: 82))
+            func field(_ placeholder: String, y: CGFloat) -> NSTextField {
+                let field = NSTextField(frame: CGRect(x: 0, y: y, width: 240, height: 24))
+                field.placeholderString = placeholder
+                field.setAccessibilityLabel(placeholder)
+                container.addSubview(field)
+                return field
+            }
+            let name = field("Name", y: 58)
+            let width = field("Width (pixels)", y: 29)
+            let height = field("Height (pixels)", y: 0)
+            name.nextKeyView = width
+            width.nextKeyView = height
+            form.accessoryView = container
+            form.window.initialFirstResponder = name
+            guard form.runModal() == .alertFirstButtonReturn else { return }
+            let current = LocalSelectionSizes.current
+            guard let w = NamedSelectionSize.parsePixels(width.stringValue),
+                  let h = NamedSelectionSize.parsePixels(height.stringValue),
+                  let entry = NamedSelectionSize(name: name.stringValue, width: w, height: h),
+                  LocalSelectionSizes.store(current + [entry]) else {
+                showAlert("Could not add exact size", "Check the dimensions and use a unique name. Up to eight sizes can be saved.")
+                return
+            }
+        case .alertThirdButtonReturn:
+            let form = NSAlert()
+            form.messageText = "Delete an Exact Size"
+            form.addButton(withTitle: "Cancel")
+            form.addButton(withTitle: "Delete")
+            let choices = NSPopUpButton(frame: CGRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
+            choices.setAccessibilityLabel("Saved size to delete")
+            choices.addItems(withTitles: existing.map(\.title))
+            form.accessoryView = choices
+            guard form.runModal() == .alertSecondButtonReturn,
+                  existing.indices.contains(choices.indexOfSelectedItem) else { return }
+            _ = LocalSelectionSizes.store(LocalSelectionSizes.current.filter { $0 != existing[choices.indexOfSelectedItem] })
+        default: break
+        }
     }
 
     @objc private func openWhiteboard() {
