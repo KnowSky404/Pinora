@@ -24,6 +24,20 @@ public enum CaptureJPEG {
         return bytes as Data
     }
 
+    /// Transcodes the already-cropped PNG used by the capture and clipboard path.
+    /// Only a bounded, single-image PNG is accepted.
+    package static func encode(fromPNG png: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(png as CFData, nil),
+              CGImageSourceGetType(source) as String? == UTType.png.identifier,
+              CGImageSourceGetCount(source) == 1,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+              let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
+              supportsDimensions(width: width, height: height),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        return encode(from: image)
+    }
+
     static func compressionQuality(for quality: Int) -> Double? {
         guard (1...100).contains(quality) else { return nil }
         return Double(quality) / 100

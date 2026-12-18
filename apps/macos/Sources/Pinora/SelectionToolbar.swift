@@ -24,7 +24,7 @@ final class SelectionToolbar: NSVisualEffectView {
         setAccessibilityLabel("Screenshot actions")
         let items: [(String, String, Selector)] = [
             ("document.on.document", "Copy PNG", #selector(copyPNG)),
-            ("square.and.arrow.down", "Save PNG…", #selector(savePNG)),
+            ("square.and.arrow.down", "Save…", #selector(saveImage)),
             ("xmark", "Cancel screenshot", #selector(cancelCapture))
         ]
         for (index, (symbol, label, action)) in items.enumerated() {
@@ -47,6 +47,6 @@ final class SelectionToolbar: NSVisualEffectView {
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
 
     @objc private func copyPNG() { perform(.copy) }
-    @objc private func savePNG() { perform(.save) }
+    @objc private func saveImage() { perform(.save) }
     @objc private func cancelCapture() { perform(.cancel) }
 }
