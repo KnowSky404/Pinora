@@ -20,3 +20,12 @@ Portable tests cover palette RGB/default, width boundaries and independence of
 next mark, preview, undo and redo. Native acceptance needs keyboard and
 VoiceOver control navigation, min-width layout, swatch and visual comparison of
 preview/export. Windows and other capture surfaces do not change.
+
+## Line pattern
+
+Solid remains the default. The editor's line-pattern picker also offers dashed and
+dotted outlines for newly drawn rectangles, ellipses, lines, arrows and pencil
+strokes. Each mark keeps its own pattern through preview, export and undo/redo.
+Text, numbers and highlighter behavior are unchanged. Pattern lengths are expressed
+in physical pixels relative to stroke width, with a 3-pixel minimum dotted gap.
+Real-device layout, accessibility and raster appearance remain acceptance checks.
