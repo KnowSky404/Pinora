@@ -18,12 +18,11 @@ internal sealed partial class OverlayWindow
     private readonly Button moreButton = new() { Visibility = Visibility.Collapsed };
     private readonly Dictionary<string, (Button Button, Func<MenuItem> MakeMenuItem)> secondaryActions = [];
     private readonly CaptureToolbarPreferences toolbarPreferences;
-    private Func<MenuItem>? loupeOptions;
     private double expandedWidth;
     private DipRect toolbarBounds;
     internal ContextMenu MoreMenu { get; } = new();
     private DipRect Viewport => new(0, 0, ActualWidth, ActualHeight);
-    private bool CaptureMenuOpen => MoreMenu.IsOpen;
+    private bool CaptureMenuOpen => MoreMenu.IsOpen || LoupeMenu.IsOpen;
 
     private Button BuildCaptureBar(bool showLoupe)
     {
@@ -47,6 +46,7 @@ internal sealed partial class OverlayWindow
 
         ConfigureCommand(moreButton, "\uE712", Ui.CaptureMoreActions, "CaptureMore", ShowMore);
         ConfigureMenu(MoreMenu, "CaptureMoreMenu", Ui.CaptureMoreActions);
+        ConfigureMenu(LoupeMenu, "CaptureMagnifierMenu", Ui.LoupeOptions);
         buttons.Children.Add(wideTools);
         buttons.Children.Add(moreButton);
         return copyOnEnter ? copy : annotate;
@@ -108,8 +108,7 @@ internal sealed partial class OverlayWindow
         expandedWidth = 0;
     }
 
-    private bool HasPersistentMore => loupeOptions != null ||
-        secondaryActions.Keys.Any(toolbarPreferences.IsOverflowOnly);
+    private bool HasPersistentMore => secondaryActions.Keys.Any(toolbarPreferences.IsOverflowOnly);
 
     private static MenuItem OverflowItem(Button button, string? name = null, string? glyph = null)
     {
@@ -143,7 +142,6 @@ internal sealed partial class OverlayWindow
     private void ShowMore()
     {
         MoreMenu.Items.Clear();
-        if (loupeOptions != null) MoreMenu.Items.Add(loupeOptions());
         foreach (var id in toolbarPreferences.OrderedActions())
             if ((wideTools.Visibility != Visibility.Visible || toolbarPreferences.IsOverflowOnly(id)) &&
                 secondaryActions.TryGetValue(id, out var action))
@@ -184,5 +182,6 @@ internal sealed partial class OverlayWindow
     private void CloseCaptureMenus()
     {
         if (MoreMenu.IsOpen) MoreMenu.IsOpen = false;
+        if (LoupeMenu.IsOpen) LoupeMenu.IsOpen = false;
     }
 }
