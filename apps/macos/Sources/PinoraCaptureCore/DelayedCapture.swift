@@ -1,6 +1,13 @@
 /// A single, disposable capture intent. All time inputs come from a monotonic clock.
 public struct DelayedCapture {
     public static let presets = [3, 5, 10, 30]
+    public static let defaultRange = 0...30
+
+    public static func decodeDefault(_ stored: String?) -> Int {
+        guard let stored, stored.utf8.count <= 2, let seconds = Int(stored),
+              defaultRange.contains(seconds), String(seconds) == stored else { return 0 }
+        return seconds
+    }
 
     public enum Decision: Equatable {
         case wait(seconds: Int)
@@ -12,7 +19,7 @@ public struct DelayedCapture {
     private let displayRevision: UInt64
 
     public init?(seconds: Int, now: Duration, displayRevision: UInt64) {
-        guard Self.presets.contains(seconds) else { return nil }
+        guard seconds > 0, Self.defaultRange.contains(seconds) else { return nil }
         self.deadline = now + .seconds(seconds)
         self.displayRevision = displayRevision
     }

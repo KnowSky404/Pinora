@@ -4,13 +4,30 @@ import XCTest
 final class DelayedCaptureTests: XCTestCase {
     private let display: UInt64 = 42
 
-    func testRejectsSecondsOutsideExplicitPresets() {
-        for seconds in [-1, 0, 1, 4, 31, Int.max] {
+    func testSchedulerRejectsSecondsOutsidePositiveRange() {
+        for seconds in [-1, 0, 31, Int.max] {
             XCTAssertNil(DelayedCapture(seconds: seconds, now: .zero, displayRevision: display))
         }
-        for seconds in [3, 5, 10, 30] {
+        for seconds in 1...30 {
             XCTAssertNotNil(DelayedCapture(seconds: seconds, now: .zero, displayRevision: display))
         }
+    }
+
+    func testMissingResetAndMalformedDefaultsAreImmediate() {
+        for stored in [nil, "", "0", "00", " 3", "3.0", "+3", "-1", "31", "030", "١"] {
+            XCTAssertEqual(DelayedCapture.decodeDefault(stored), 0)
+        }
+        for seconds in 1...30 {
+            XCTAssertEqual(DelayedCapture.decodeDefault(String(seconds)), seconds)
+        }
+    }
+
+    func testExplicitPresetAndStoredDefaultHaveIndependentDeadlines() throws {
+        XCTAssertEqual(DelayedCapture.presets, [3, 5, 10, 30])
+        let preferred = try XCTUnwrap(DelayedCapture(seconds: DelayedCapture.decodeDefault("17"), now: .zero, displayRevision: display))
+        let explicit = try XCTUnwrap(DelayedCapture(seconds: 3, now: .zero, displayRevision: display))
+        XCTAssertEqual(preferred.decision(now: .seconds(3), displayRevision: display, menuIsOpen: false), .wait(seconds: 14))
+        XCTAssertEqual(explicit.decision(now: .seconds(3), displayRevision: display, menuIsOpen: false), .capture)
     }
 
     func testCeilingCountdownNeverSaysZeroBeforeDeadline() throws {

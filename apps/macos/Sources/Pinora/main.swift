@@ -340,6 +340,7 @@ private final class SelectionView: NSView {
 @MainActor
 private final class CaptureController: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private var status: NSStatusItem?
+    private let defaultRegionDelayKey = "defaultRegionDelay"
     private let delayClock = ContinuousClock()
     private var delayedCapture: (id: UUID, task: Task<Void, Never>)?
     private var cancelDelayItem: NSMenuItem?
@@ -388,6 +389,18 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         }
         delayedItem.submenu = delayedMenu
         menu.addItem(delayedItem)
+        let defaultDelay = NSMenuItem(title: "Default Delay for Capture Region Menu", action: nil, keyEquivalent: "")
+        let defaultDelayMenu = NSMenu(title: "Default Delay")
+        for seconds in DelayedCapture.defaultRange {
+            let label = seconds == 0 ? "Immediately" : "\(seconds) s"
+            let item = NSMenuItem(title: label, action: #selector(setDefaultRegionDelay(_:)), keyEquivalent: "")
+            item.tag = seconds
+            item.target = self
+            item.state = seconds == defaultRegionDelay ? .on : .off
+            defaultDelayMenu.addItem(item)
+        }
+        defaultDelay.submenu = defaultDelayMenu
+        menu.addItem(defaultDelay)
         let cancelDelay = NSMenuItem(title: "Cancel Delayed Capture", action: #selector(cancelDelayedCapture), keyEquivalent: "")
         cancelDelay.target = self
         cancelDelay.isHidden = true
@@ -509,7 +522,22 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     }
 
     @objc private func scheduleDelayedCapture(_ sender: NSMenuItem) {
-        let seconds = sender.tag
+        guard DelayedCapture.presets.contains(sender.tag) else { return }
+        scheduleRegionCapture(after: sender.tag)
+    }
+
+    private var defaultRegionDelay: Int {
+        DelayedCapture.decodeDefault(UserDefaults.standard.object(forKey: defaultRegionDelayKey) as? String)
+    }
+
+    @objc private func setDefaultRegionDelay(_ sender: NSMenuItem) {
+        guard DelayedCapture.defaultRange.contains(sender.tag) else { return }
+        if sender.tag == 0 { UserDefaults.standard.removeObject(forKey: defaultRegionDelayKey) }
+        else { UserDefaults.standard.set(String(sender.tag), forKey: defaultRegionDelayKey) }
+        sender.menu?.items.forEach { $0.state = $0.tag == sender.tag ? .on : .off }
+    }
+
+    private func scheduleRegionCapture(after seconds: Int) {
         let start = delayClock.now
         guard !busy, let intent = DelayedCapture(seconds: seconds, now: .zero, displayRevision: displayRevision)
         else { return }
@@ -570,7 +598,11 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         cancelDelayItem?.isHidden = false
     }
 
-    @objc private func captureRegion() { startCapture(waitForMenu: true) }
+    @objc private func captureRegion() {
+        let seconds = defaultRegionDelay
+        if seconds == 0 { startCapture(waitForMenu: true) }
+        else { scheduleRegionCapture(after: seconds) }
+    }
     @objc private func captureRegionWithLoupe() { startCapture(waitForMenu: true, loupeEnabled: true) }
 
     @objc private func captureAcrossDisplays() {
