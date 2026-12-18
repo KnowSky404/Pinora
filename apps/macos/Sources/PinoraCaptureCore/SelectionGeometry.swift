@@ -75,6 +75,16 @@ public struct SelectionGeometry: Sendable {
         moved(box, dx: CGFloat(pixelsX) * pixelStep.width, dy: CGFloat(pixelsY) * pixelStep.height)
     }
 
+    /// The keyboard moves one axis by ten physical pixels when Shift is held.
+    public func keyboardNudged(_ box: CGRect, dx: Int, dy: Int, fast: Bool) -> CGRect {
+        switch (dx, dy) {
+        case (-1, 0), (1, 0), (0, -1), (0, 1):
+            let step = fast ? 10 : 1
+            return nudged(box, pixelsX: dx * step, pixelsY: dy * step)
+        default: return box
+        }
+    }
+
     public func moved(_ box: CGRect, dx: CGFloat, dy: CGFloat) -> CGRect {
         CGRect(x: bounded(box.minX + dx, lower: bounds.minX, upper: bounds.maxX - box.width),
                y: bounded(box.minY + dy, lower: bounds.minY, upper: bounds.maxY - box.height),
