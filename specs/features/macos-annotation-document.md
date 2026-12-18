@@ -69,3 +69,31 @@ for dimension, clipped strokes, asymmetric source/mark orientation, stacking
 and transparency fixtures. The Linux subset proves only extent validation and
 document behavior. Editor and export integration, the rest of the annotation
 tools and any real device verification remain separate.
+
+## MP-04c: gesture-to-document adapter
+
+AppKit can supply the image's displayed top-left rectangle after fitting,
+zoom and pan; it must exclude the letterbox and cancel or update the session
+when that rectangle changes. A gesture cannot start in the letterbox. Drag
+points can leave the displayed rectangle; the adapter clamps them to image
+edges in the original pixel grid. Non-finite samples or a changed viewport
+cancel the draft, not the last committed annotation.
+
+| Functional requirement | DP1 Validated viewport snapshot and original-pixel mapping | DP2 Draft gesture with one commit on completion |
+| --- | --- | --- |
+| FR5 Map input at the current fit, pan and zoom to physical image pixels | X | 0 |
+| FR6 Preview, cancel or finish one rectangle, line or pencil mark without partial history | X | X |
+
+The lower triangular dependency keeps geometry below the gesture state and
+uses the existing document journal rather than a second undo stack. Clicks on
+line/rectangle do not commit degenerate marks; a pencil click is a dot.
+Consecutive duplicate pencil samples do not exhaust the point limit. On overflow the whole
+gesture is rejected; the prior document remains intact. Undo or redo while
+drawing first cancels the draft. The preview mark can be rendered separately
+from the committed document. View event routing, drawing the preview, and
+keyboard/VoiceOver behavior remain unconnected.
+
+Run `swift test --package-path apps/macos --filter AnnotationDraftSessionTests`
+for zoom/pan mapping, clamping, letterboxing, cancellation, degenerate tools,
+tap/undo, overflow and invalid viewport fixtures. No live input, capture or
+permissions are used.
