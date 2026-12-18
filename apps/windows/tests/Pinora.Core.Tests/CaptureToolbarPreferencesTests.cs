@@ -28,6 +28,32 @@ public sealed class CaptureToolbarPreferencesTests
     }
 
     [Fact]
+    public void KnownSchemaNormalizesOnlyToolbarIds()
+    {
+        var temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(temp.FullName, "capture.json");
+            File.WriteAllText(path, """
+                {"version":1,"theme":"dark","jpegQuality":74,"toolbar":
+                  {"order":"size,unknown,scan,size","overflowOnly":"oops,upload,upload"}}
+                """);
+            var settings = CapturePreferences.Read(path);
+            Assert.Equal("dark", settings.Theme);
+            Assert.Equal(74, settings.JpegQuality);
+            Assert.Equal(new CaptureToolbarPreferences("size,scan", "upload"), settings.Toolbar);
+            settings.Save(path);
+            Assert.Equal(settings, CapturePreferences.Read(path));
+
+            File.WriteAllText(path, """{"version":2,"toolbar":{"order":"other,other"}}""");
+            Assert.Throws<InvalidDataException>(() => CapturePreferences.Read(path));
+            File.WriteAllText(path, """{"version":1,"theme":"unknown","toolbar":{"order":"other,other"}}""");
+            Assert.Throws<InvalidDataException>(() => CapturePreferences.Read(path));
+        }
+        finally { temp.Delete(true); }
+    }
+
+    [Fact]
     public void LayoutRoundTripsAndOlderV1FilesKeepDefaults()
     {
         var temp = Directory.CreateTempSubdirectory();

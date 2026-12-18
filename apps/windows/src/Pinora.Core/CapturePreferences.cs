@@ -64,6 +64,7 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
             throw new InvalidDataException("Unsupported settings version.");
 
         var preferences = root.Deserialize<CapturePreferences>(JsonSerializerOptions.Web)!;
+        preferences = preferences with { Toolbar = CaptureToolbarPreferences.Normalize(preferences.Toolbar) };
         preferences.Validate();
         return preferences;
     }
