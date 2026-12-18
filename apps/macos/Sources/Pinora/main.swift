@@ -304,6 +304,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     private var quickSaveFolder: URL?
     private var quickSaveTask: Task<URL, Error>?
     private var annotationToken: UUID?
+    private var whiteboardToken: UUID?
     private var crossOverlay: CrossDisplayOverlay?
     private var crossSelection: CrossDisplaySelection?
     private var crossCaptureGate = CrossDisplayCaptureGate()
@@ -341,6 +342,9 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         let across = NSMenuItem(title: "Capture Across Displays…", action: #selector(captureAcrossDisplays), keyEquivalent: "")
         across.target = self
         menu.addItem(across)
+        let whiteboard = NSMenuItem(title: "New Whiteboard (800 × 600)…", action: #selector(openWhiteboard), keyEquivalent: "")
+        whiteboard.target = self
+        menu.addItem(whiteboard)
         let quickSaveSettings = NSMenuItem(title: "Choose Quick Save Folder…", action: #selector(configureQuickSaveFolder), keyEquivalent: "")
         quickSaveSettings.target = self
         menu.addItem(quickSaveSettings)
@@ -362,6 +366,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        whiteboardToken = nil
         cancelDelayedCapture()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         shortcut.stop()
@@ -717,6 +722,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
+        whiteboardToken = nil
         cancelDelayedCapture()
         displayRevision &+= 1
         quickSaveTask?.cancel()
@@ -794,7 +800,38 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         await offerOutput(output, revision: revision, isCurrent: isCurrent, allowsAnnotation: false)
     }
 
-    private func showAnnotationEditor(_ image: CGImage) async -> CGImage? {
+    @objc private func openWhiteboard() {
+        cancelDelayedCapture()
+        guard !busy else { return }
+        busy = true
+        let token = UUID()
+        let revision = displayRevision
+        whiteboardToken = token
+        Task {
+            defer {
+                if whiteboardToken == token { whiteboardToken = nil }
+                busy = false
+            }
+            let isCurrent = { self.whiteboardToken == token && self.displayRevision == revision }
+            guard isCurrent() else { return }
+            guard let image = WhiteboardRaster.image() else {
+                showAlert("Could not create the whiteboard", "No image was created or exported.")
+                return
+            }
+            guard let edited = await showAnnotationEditor(image, whiteboard: true), isCurrent() else { return }
+            let png = await Task.detached(priority: .userInitiated) {
+                CaptureImage.png(from: edited, crop: CGRect(x: 0, y: 0, width: edited.width, height: edited.height))
+            }.value
+            guard isCurrent() else { return }
+            guard let png else {
+                showAlert("Could not prepare the whiteboard", "No image was exported.")
+                return
+            }
+            await offerOutput(png, revision: revision, isCurrent: isCurrent, allowsAnnotation: false, whiteboard: true)
+        }
+    }
+
+    private func showAnnotationEditor(_ image: CGImage, whiteboard: Bool = false) async -> CGImage? {
         guard annotationEditor == nil else { return nil }
         return await withCheckedContinuation { continuation in
             let token = UUID()
@@ -810,10 +847,13 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
                 case .cancelled: continuation.resume(returning: nil)
                 }
             }) else {
-                showAlert("Could not open annotations", "This screenshot cannot be edited. No screenshot was exported.")
+                showAlert("Could not open annotations", whiteboard
+                          ? "This whiteboard cannot be edited. No image was exported."
+                          : "This screenshot cannot be edited. No screenshot was exported.")
                 continuation.resume(returning: nil)
                 return
             }
+            if whiteboard { editor.window?.title = "Whiteboard (800 × 600 px)" }
             annotationEditor = editor
             annotationToken = token
             NSApp.activate()
@@ -824,24 +864,27 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     }
 
     private func offerOutput(_ png: Data, revision: UInt64, isCurrent: () -> Bool,
-                             allowsAnnotation: Bool) async {
+                             allowsAnnotation: Bool, whiteboard: Bool = false) async {
         guard isCurrent() else { return }
         NSApp.activate()
         let alert = NSAlert()
-        alert.messageText = "The screenshot is ready"
+        alert.messageText = whiteboard ? "The whiteboard is ready" : "The screenshot is ready"
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: "Copy").keyEquivalent = ""
         alert.addButton(withTitle: "Save…").keyEquivalent = ""
-        alert.addButton(withTitle: "Quick Save PNG").keyEquivalent = ""
-        alert.addButton(withTitle: "Pin Screenshot").keyEquivalent = ""
-        alert.addButton(withTitle: "Recognize Text…").keyEquivalent = ""
-        alert.addButton(withTitle: "Scan QR Code…").keyEquivalent = ""
-        if allowsAnnotation { alert.addButton(withTitle: "Annotate…").keyEquivalent = "" }
+        if !whiteboard {
+            alert.addButton(withTitle: "Quick Save PNG").keyEquivalent = ""
+            alert.addButton(withTitle: "Pin Screenshot").keyEquivalent = ""
+            alert.addButton(withTitle: "Recognize Text…").keyEquivalent = ""
+            alert.addButton(withTitle: "Scan QR Code…").keyEquivalent = ""
+            if allowsAnnotation { alert.addButton(withTitle: "Annotate…").keyEquivalent = "" }
+        }
         alert.window.defaultButtonCell = nil
         let response = alert.runModal()
         guard isCurrent() else { return }
         if response == .alertSecondButtonReturn { await export(png, action: .copy, revision: revision, isCurrent: isCurrent) }
         if response == .alertThirdButtonReturn { await export(png, action: .save, revision: revision, isCurrent: isCurrent) }
+        guard !whiteboard else { return }
         let firstResponse = NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
         if response.rawValue == firstResponse + 3 {
             await export(png, action: .quickSave, revision: revision, isCurrent: isCurrent)
