@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import ImageIO
 import PinoraCaptureCore
 
 let app = NSApplication.shared
@@ -161,6 +162,8 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         self?.startCapture(waitForMenu: false)
     }
     private var selection: SelectionWindow?
+    private var annotationEditor: AnnotationEditorPanel?
+    private var annotationToken: UUID?
     private var crossOverlay: CrossDisplayOverlay?
     private var crossSelection: CrossDisplaySelection?
     private var crossCaptureGate = CrossDisplayCaptureGate()
@@ -193,6 +196,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
 
     func applicationWillTerminate(_ notification: Notification) {
         shortcut.stop()
+        annotationEditor?.invalidate()
     }
 
     private func restoreShortcut() {
@@ -386,20 +390,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
                 return
             }
             guard crossCaptureGate.enterOutput() else { return }
-            NSApp.activate()
-            let alert = NSAlert()
-            alert.messageText = "The across-display screenshot is ready"
-            // Even if AppKit reassigns the first response as default, it cannot write.
-            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-            let copy = alert.addButton(withTitle: "Copy")
-            let save = alert.addButton(withTitle: "Save…")
-            copy.keyEquivalent = ""
-            save.keyEquivalent = ""
-            alert.window.defaultButtonCell = nil
-            let choice = alert.runModal()
-            guard canExport() else { return }
-            if choice == .alertSecondButtonReturn { await export(png, action: .copy, revision: revision, isCurrent: canExport) }
-            if choice == .alertThirdButtonReturn { await export(png, action: .save, revision: revision, isCurrent: canExport) }
+            await offerOutput(png, revision: revision, isCurrent: canExport, allowsAnnotation: true)
         } catch {
             if current() { showAlert("Could not capture the selection", "No screenshot was exported.") }
         }
@@ -481,6 +472,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         displayRevision &+= 1
+        annotationEditor?.invalidate()
         cancelCrossDisplay()
         guard selection != nil else { return }
         closeSelection()
@@ -523,7 +515,83 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
                 showAlert("Could not prepare the screenshot", "No screenshot was exported.")
                 return
             }
-            await export(png, action: action, revision: revision)
+            if action == .annotate {
+                await annotate(png, revision: revision, isCurrent: { self.displayRevision == revision })
+            } else {
+                await export(png, action: action, revision: revision)
+            }
+        }
+    }
+
+    private func annotate(_ png: Data, revision: UInt64, isCurrent: () -> Bool) async {
+        guard isCurrent() else { return }
+        let image = await Task.detached(priority: .userInitiated) {
+            guard let input = CGImageSourceCreateWithData(png as CFData, nil) else { return nil as CGImage? }
+            return CGImageSourceCreateImageAtIndex(input, 0, nil)
+        }.value
+        guard isCurrent() else { return }
+        guard let image else {
+            showAlert("Could not open annotations", "No screenshot was exported.")
+            return
+        }
+        guard let edited = await showAnnotationEditor(image), isCurrent() else { return }
+        let output = await Task.detached(priority: .userInitiated) {
+            CaptureImage.png(from: edited, crop: CGRect(x: 0, y: 0, width: edited.width, height: edited.height))
+        }.value
+        guard isCurrent() else { return }
+        guard let output else {
+            showAlert("Could not prepare annotations", "No screenshot was exported.")
+            return
+        }
+        await offerOutput(output, revision: revision, isCurrent: isCurrent, allowsAnnotation: false)
+    }
+
+    private func showAnnotationEditor(_ image: CGImage) async -> CGImage? {
+        guard annotationEditor == nil else { return nil }
+        return await withCheckedContinuation { continuation in
+            let token = UUID()
+            guard let editor = AnnotationEditorPanel(source: image, completion: { [weak self] outcome in
+                guard let self, self.annotationToken == token else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                self.annotationEditor = nil
+                self.annotationToken = nil
+                switch outcome {
+                case let .applied(image): continuation.resume(returning: image)
+                case .cancelled: continuation.resume(returning: nil)
+                }
+            }) else {
+                showAlert("Could not open annotations", "This screenshot cannot be edited. No screenshot was exported.")
+                continuation.resume(returning: nil)
+                return
+            }
+            annotationEditor = editor
+            annotationToken = token
+            NSApp.activate()
+            editor.showWindow(nil)
+            editor.window?.center()
+            editor.window?.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private func offerOutput(_ png: Data, revision: UInt64, isCurrent: () -> Bool,
+                             allowsAnnotation: Bool) async {
+        guard isCurrent() else { return }
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "The screenshot is ready"
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: "Copy").keyEquivalent = ""
+        alert.addButton(withTitle: "Save…").keyEquivalent = ""
+        if allowsAnnotation { alert.addButton(withTitle: "Annotate…").keyEquivalent = "" }
+        alert.window.defaultButtonCell = nil
+        let response = alert.runModal()
+        guard isCurrent() else { return }
+        if response == .alertSecondButtonReturn { await export(png, action: .copy, revision: revision, isCurrent: isCurrent) }
+        if response == .alertThirdButtonReturn { await export(png, action: .save, revision: revision, isCurrent: isCurrent) }
+        if allowsAnnotation, response.rawValue == NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3 {
+            await annotate(png, revision: revision, isCurrent: isCurrent)
         }
     }
 
@@ -561,7 +629,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             // This is not a quick-save destination or an automatic filename.
             do { try data.write(to: url, options: .atomic) }
             catch { showAlert("Could not save the screenshot", "Choose a different destination and try again.") }
-        case .cancel:
+        case .annotate, .cancel:
             break
         }
     }

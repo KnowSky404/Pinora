@@ -123,3 +123,13 @@ with the Apple SDK and run the native renderer fixtures before integrating the
 controller. Using a synthetic image on macOS, verify tooltips/keyboard focus,
 draw/undo/redo, resize cancelling only the draft, and apply/cancel callbacks.
 This slice does not wire a command to open the panel from captured content.
+
+## Capture-to-editor integration
+
+| Functional requirement | DP1: selected raster | DP2: isolated annotation session | DP3: explicit output |
+| --- | --- | --- | --- |
+| FR1. Open the selected screenshot without modifying its source | X | 0 | 0 |
+| FR2. Apply reversible rectangle, line, and pencil marks | X | X | 0 |
+| FR3. Never export cancelled or stale edits | X | X | X |
+
+Both capture modes take explicit Annotate actions. The editor holds one immutable screenshot; Apply flattens into a new image, then opens the existing explicit Copy or Save choice (PNG/JPEG). The editor writes no clipboard or file. Escape, close, and display topology changes invalidate the active draft; a busy capture session cannot open a second editor. No default button writes output. This slice does not implement additional Windows tools, a permanent document library, or annotation settings.

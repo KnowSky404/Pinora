@@ -125,6 +125,8 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
 
     @objc private func undoEdit() { canvas.undo() }
     @objc private func redoEdit() { canvas.redo() }
+    func invalidate() { finish(.cancelled) }
+
     @objc private func cancelEdits() { finish(.cancelled) }
 
     @objc private func applyEdits() {
