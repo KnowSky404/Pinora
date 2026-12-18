@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import CoreGraphics
 import ImageIO
 import PinoraCaptureCore
@@ -54,7 +55,7 @@ private final class SelectionView: NSView {
         self.imageHeight = image.height
         self.complete = complete
         super.init(frame: frame)
-        setAccessibilityLabel("Drag to select a region. Drag inside to move it or drag a corner to resize. Press L to toggle the magnifier. Press Escape to cancel.")
+        setAccessibilityLabel("Drag to select a region. Drag inside to move it or drag a corner to resize. Use arrows to move, Shift plus an arrow to move faster. Press L to toggle the magnifier. Press Escape to cancel.")
     }
 
     required init?(coder: NSCoder) { nil }
@@ -73,6 +74,16 @@ private final class SelectionView: NSView {
                 needsDisplay = true
             }
             return
+        }
+        let modifiers = event.modifierFlags.intersection([.shift, .control, .option, .command])
+        if modifiers == .shift {
+            switch Int(event.keyCode) {
+            case Int(kVK_LeftArrow): nudge(x: -1, y: 0, fast: true); return
+            case Int(kVK_RightArrow): nudge(x: 1, y: 0, fast: true); return
+            case Int(kVK_UpArrow): nudge(x: 0, y: -1, fast: true); return
+            case Int(kVK_DownArrow): nudge(x: 0, y: 1, fast: true); return
+            default: break
+            }
         }
         interpretKeyEvents([event])
     }
@@ -231,9 +242,9 @@ private final class SelectionView: NSView {
         toolbar.isHidden = false
     }
 
-    private func nudge(x: Int, y: Int) {
+    private func nudge(x: Int, y: Int, fast: Bool = false) {
         guard drag == nil, let selectedBox else { return }
-        self.selectedBox = geometry.nudged(selectedBox, pixelsX: x, pixelsY: y)
+        self.selectedBox = geometry.keyboardNudged(selectedBox, dx: x, dy: y, fast: fast)
         refreshToolbar()
     }
 
