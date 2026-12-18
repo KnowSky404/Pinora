@@ -13,6 +13,21 @@ final class SelectionSizePresetTests: XCTestCase {
                        CGRect(x: 0, y: 0, width: 512, height: 512))
     }
 
+    func testNonIntegerScaleRoundTripsThroughActualCrop() throws {
+        let image = CGSize(width: 2200, height: 1400)
+        let view = CGRect(x: 0, y: 0, width: 1311.75, height: 703.125)
+        for selection in [CGRect(x: 900, y: 500, width: 87, height: 75),
+                          CGRect(x: 2199, y: 1399, width: 1, height: 1)] {
+            for preset in SelectionSizePreset.allCases {
+                let target = try XCTUnwrap(preset.crop(centeredOn: selection, within: image))
+                let box = try XCTUnwrap(KeyboardSelectionResize.viewBox(for: target, in: view, image: image))
+                XCTAssertEqual(CaptureImage.pixelCrop(from: box.origin, to: CGPoint(x: box.maxX, y: box.maxY),
+                                                      displaySize: view.size, imageWidth: 2200, imageHeight: 1400),
+                               target)
+            }
+        }
+    }
+
     func testRejectsUnavailableOrInvalidGeometry() {
         XCTAssertNil(SelectionSizePreset.hd.crop(centeredOn: CGRect(x: 0, y: 0, width: 1, height: 1),
                                                 within: CGSize(width: 1279, height: 720)))
