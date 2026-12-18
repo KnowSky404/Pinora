@@ -406,7 +406,11 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             annotationText("Remove Mark", "删除标注"),
             annotationText("Duplicate Shape", "复制形状"),
             annotationText("Move Forward One Layer", "上移一层"),
-            annotationText("Move Backward One Layer", "下移一层")
+            annotationText("Move Backward One Layer", "下移一层"),
+            annotationText("Move Shape Left 8 px", "形状左移 8 像素"),
+            annotationText("Move Shape Right 8 px", "形状右移 8 像素"),
+            annotationText("Move Shape Up 8 px", "形状上移 8 像素"),
+            annotationText("Move Shape Down 8 px", "形状下移 8 像素")
         ])
         actions.selectItem(at: 0)
         let rows = NSStackView(views: [menu, actions])
@@ -426,6 +430,11 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         case 1: canvas.removeMark(id: id)
         case 3: canvas.moveLayer(id: id, direction: .raise)
         case 4: canvas.moveLayer(id: id, direction: .lower)
+        case 5...8:
+            let directions: [AnnotationDocument.ShapeDirection] = [.left, .right, .up, .down]
+            if !canvas.moveShape(id: id, direction: directions[actions.indexOfSelectedItem - 5]) {
+                status.stringValue = annotationText("Choose a shape with space to move.", "请选择有移动空间的形状。")
+            }
         case 2:
             guard !canvas.duplicateShape(id: id) else { return }
             let notice = NSAlert()
@@ -645,6 +654,12 @@ private final class AnnotationEditorCanvas: NSView {
     func moveLayer(id: UUID, direction: AnnotationDocument.LayerDirection) {
         guard acceptsEdits, session.moveCommittedLayer(id: id, direction: direction) else { return }
         refresh(committed: true)
+    }
+
+    func moveShape(id: UUID, direction: AnnotationDocument.ShapeDirection) -> Bool {
+        guard acceptsEdits, session.moveCommittedShape(id: id, direction: direction) else { return false }
+        refresh(committed: true)
+        return true
     }
 
     func undo() {

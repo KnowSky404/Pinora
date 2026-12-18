@@ -172,6 +172,33 @@ public struct AnnotationDocument: Sendable {
         return true
     }
 
+    public enum ShapeDirection: Sendable {
+        case left, right, up, down
+    }
+
+    @discardableResult
+    public mutating func moveShape(id: UUID, direction: ShapeDirection) throws -> Bool {
+        guard let mark = marks.first(where: { $0.id == id }) else { return false }
+        let delta: (Double, Double) = switch direction {
+        case .left: (-8, 0)
+        case .right: (8, 0)
+        case .up: (0, -8)
+        case .down: (0, 8)
+        }
+        func shift(_ p: Point) -> Point { .init(x: p.x + delta.0, y: p.y + delta.1) }
+        let geometry: Geometry
+        switch mark.geometry {
+        case let .rectangle(a, b): geometry = .rectangle(from: shift(a), to: shift(b))
+        case let .ellipse(a, b): geometry = .ellipse(from: shift(a), to: shift(b))
+        case let .line(a, b): geometry = .line(from: shift(a), to: shift(b))
+        case let .arrow(a, b): geometry = .arrow(from: shift(a), to: shift(b))
+        default: return false
+        }
+        do { try replace(.init(id: id, geometry: geometry, style: mark.style)) }
+        catch EditError.invalidGeometry { return false }
+        return true
+    }
+
     public enum LayerDirection: Sendable { case raise, lower }
 
     @discardableResult
