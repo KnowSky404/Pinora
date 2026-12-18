@@ -305,6 +305,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     private var quickSaveTask: Task<URL, Error>?
     private var annotationToken: UUID?
     private var whiteboardToken: UUID?
+    private var whiteboardCreation: Task<CGImage?, Never>?
     private var crossOverlay: CrossDisplayOverlay?
     private var crossSelection: CrossDisplaySelection?
     private var crossCaptureGate = CrossDisplayCaptureGate()
@@ -342,7 +343,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         let across = NSMenuItem(title: "Capture Across Displays…", action: #selector(captureAcrossDisplays), keyEquivalent: "")
         across.target = self
         menu.addItem(across)
-        let whiteboard = NSMenuItem(title: "New Whiteboard (800 × 600)…", action: #selector(openWhiteboard), keyEquivalent: "")
+        let whiteboard = NSMenuItem(title: "New Whiteboard…", action: #selector(openWhiteboard), keyEquivalent: "")
         whiteboard.target = self
         menu.addItem(whiteboard)
         let quickSaveSettings = NSMenuItem(title: "Choose Quick Save Folder…", action: #selector(configureQuickSaveFolder), keyEquivalent: "")
@@ -367,6 +368,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
 
     func applicationWillTerminate(_ notification: Notification) {
         whiteboardToken = nil
+        whiteboardCreation?.cancel()
         cancelDelayedCapture()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         shortcut.stop()
@@ -723,6 +725,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         whiteboardToken = nil
+        whiteboardCreation?.cancel()
         cancelDelayedCapture()
         displayRevision &+= 1
         quickSaveTask?.cancel()
@@ -813,12 +816,22 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
                 busy = false
             }
             let isCurrent = { self.whiteboardToken == token && self.displayRevision == revision }
+            guard isCurrent(), let setup = WhiteboardSetup().choose(isCurrent: isCurrent), isCurrent() else { return }
+            let creation = Task.detached(priority: .userInitiated) {
+                guard !Task.isCancelled else { return nil as CGImage? }
+                let image = setup.image()
+                return Task.isCancelled ? nil : image
+            }
+            whiteboardCreation = creation
+            let source = await creation.value
+            whiteboardCreation = nil
             guard isCurrent() else { return }
-            guard let image = WhiteboardRaster.image() else {
+            guard let source else {
                 showAlert("Could not create the whiteboard", "No image was created or exported.")
                 return
             }
-            guard let edited = await showAnnotationEditor(image, whiteboard: true), isCurrent() else { return }
+            let title = "Whiteboard (\(setup.width) × \(setup.height) px)"
+            guard let edited = await showAnnotationEditor(source, whiteboardTitle: title), isCurrent() else { return }
             let png = await Task.detached(priority: .userInitiated) {
                 CaptureImage.png(from: edited, crop: CGRect(x: 0, y: 0, width: edited.width, height: edited.height))
             }.value
@@ -831,7 +844,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         }
     }
 
-    private func showAnnotationEditor(_ image: CGImage, whiteboard: Bool = false) async -> CGImage? {
+    private func showAnnotationEditor(_ image: CGImage, whiteboardTitle: String? = nil) async -> CGImage? {
         guard annotationEditor == nil else { return nil }
         return await withCheckedContinuation { continuation in
             let token = UUID()
@@ -847,13 +860,13 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
                 case .cancelled: continuation.resume(returning: nil)
                 }
             }) else {
-                showAlert("Could not open annotations", whiteboard
+                showAlert("Could not open annotations", whiteboardTitle != nil
                           ? "This whiteboard cannot be edited. No image was exported."
                           : "This screenshot cannot be edited. No screenshot was exported.")
                 continuation.resume(returning: nil)
                 return
             }
-            if whiteboard { editor.window?.title = "Whiteboard (800 × 600 px)" }
+            if let whiteboardTitle { editor.window?.title = whiteboardTitle }
             annotationEditor = editor
             annotationToken = token
             NSApp.activate()
