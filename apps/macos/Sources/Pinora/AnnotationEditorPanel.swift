@@ -114,7 +114,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         cancelButton.keyEquivalentModifierMask = []
 
         configureButton(objectsButton, title: annotationText("Marks…", "标注列表…"), action: #selector(showMarks))
-        objectsButton.setAccessibilityLabel(annotationText("Review and remove annotation marks", "查看和删除标注对象"))
+        objectsButton.setAccessibilityLabel(annotationText("Review and edit annotation marks", "查看和编辑标注对象"))
         configureStrokeControls()
         configureLabelControls()
         let editing = NSStackView(views: [tools, undoButton, redoButton])
@@ -410,7 +410,8 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             annotationText("Move Shape Left 8 px", "形状左移 8 像素"),
             annotationText("Move Shape Right 8 px", "形状右移 8 像素"),
             annotationText("Move Shape Up 8 px", "形状上移 8 像素"),
-            annotationText("Move Shape Down 8 px", "形状下移 8 像素")
+            annotationText("Move Shape Down 8 px", "形状下移 8 像素"),
+            annotationText("Edit Existing Text…", "编辑已有文字…")
         ])
         actions.selectItem(at: 0)
         let rows = NSStackView(views: [menu, actions])
@@ -428,6 +429,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
               let id = UUID(uuidString: value) else { return }
         switch actions.indexOfSelectedItem {
         case 1: canvas.removeMark(id: id)
+        case 9: editExistingText(id: id)
         case 3: canvas.moveLayer(id: id, direction: .raise)
         case 4: canvas.moveLayer(id: id, direction: .lower)
         case 5...8:
@@ -443,6 +445,52 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
                                                      "请选择有空间放置副本的矩形、椭圆、直线或箭头。")
             notice.runModal()
         default: break
+        }
+    }
+
+    private func editExistingText(id: UUID) {
+        guard let expected = canvas.document.marks.first(where: { $0.id == id }),
+              case .text(_, let original) = expected.geometry else {
+            status.stringValue = annotationText("Choose a text mark to edit.", "请选择文字标注。")
+            return
+        }
+        let field = NSTextField(frame: CGRect(x: 0, y: 0, width: 280, height: 24))
+        field.stringValue = original
+        field.usesSingleLineMode = true
+        field.lineBreakMode = .byClipping
+        field.setAccessibilityLabel(annotationText("Existing annotation text", "已有标注文字"))
+        let alert = NSAlert()
+        alert.messageText = annotationText("Edit annotation text", "编辑标注文字")
+        alert.informativeText = annotationText("Use one short line. Finish composing text before choosing Save Text.",
+                                              "请输入一行简短文字。结束输入法组字后，再选择保存文字。")
+        alert.addButton(withTitle: annotationText("Cancel", "取消")).keyEquivalent = "\u{1b}"
+        let save = alert.addButton(withTitle: annotationText("Save Text", "保存文字"))
+        save.keyEquivalent = ""
+        alert.window.defaultButtonCell = nil
+
+        let feedback = NSTextField(labelWithString: "")
+        feedback.textColor = .labelColor
+        feedback.setAccessibilityLabel(annotationText("Text validation", "文字验证"))
+        let accessory = NSStackView(views: [field, feedback])
+        accessory.orientation = .vertical
+        accessory.alignment = .leading
+        accessory.spacing = 4
+        accessory.frame = CGRect(x: 0, y: 0, width: 280, height: 46)
+        field.widthAnchor.constraint(equalToConstant: 280).isActive = true
+        alert.accessoryView = accessory
+        alert.window.initialFirstResponder = field
+
+        let input = AnnotationTextEditInput(field: field, feedback: feedback)
+        field.delegate = input
+        save.target = input
+        save.action = #selector(AnnotationTextEditInput.saveText)
+        let response = withExtendedLifetime(input) { alert.runModal() }
+        alert.window.orderOut(nil)
+        guard response == .alertSecondButtonReturn, let plain = input.acceptedText,
+              completion != nil, renderTask == nil, !canvas.isDrawing, !textFieldIsEditing,
+              plain != original else { return }
+        if canvas.editText(expected: expected, plain: plain) {
+            status.stringValue = annotationText("Annotation text updated.", "已更新标注文字。")
         }
     }
 
@@ -499,6 +547,43 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         button.toolTip = title
         button.setAccessibilityLabel(title)
         button.widthAnchor.constraint(greaterThanOrEqualToConstant: 34).isActive = true
+    }
+}
+
+/// Owns the modal's explicit Save path. Never sample an already-dismissed field editor.
+@MainActor
+private final class AnnotationTextEditInput: NSObject, NSTextFieldDelegate {
+    private let field: NSTextField
+    private let feedback: NSTextField
+    private(set) var acceptedText: String?
+
+    init(field: NSTextField, feedback: NSTextField) {
+        self.field = field
+        self.feedback = feedback
+    }
+
+    private var hasMarkedText: Bool {
+        (field.currentEditor() as? NSTextView)?.hasMarkedText() == true
+    }
+
+    func control(_ control: NSControl, textShouldEndEditing fieldEditor: NSText) -> Bool {
+        (fieldEditor as? NSTextView)?.hasMarkedText() != true
+    }
+
+    @objc func saveText() {
+        guard let window = field.window, NSApp.modalWindow === window else { return }
+        guard !hasMarkedText, window.makeFirstResponder(nil) else {
+            feedback.stringValue = annotationText("Finish composing before saving.", "请先结束输入法组字。")
+            return
+        }
+        let committed = field.stringValue
+        guard AnnotationLabel.accepts(committed) else {
+            feedback.stringValue = annotationText("Enter a short, single-line label.", "请输入一行简短文字。")
+            window.makeFirstResponder(field)
+            return
+        }
+        acceptedText = committed
+        NSApp.stopModal(withCode: .alertSecondButtonReturn)
     }
 }
 
@@ -638,6 +723,12 @@ private final class AnnotationEditorCanvas: NSView {
         disarmLabel()
         self.tool = tool
         refresh(committed: false)
+    }
+
+    func editText(expected: AnnotationDocument.Mark, plain: String) -> Bool {
+        guard acceptsEdits, session.editCommittedText(expected: expected, plain: plain) else { return false }
+        refresh(committed: true)
+        return true
     }
 
     func removeMark(id: UUID) {
