@@ -44,3 +44,28 @@ the adapter boundary.
 No editor UI or render path is connected in this slice. Flattened pixels,
 secure redaction, other tools, selection/rotation UI, whiteboard, keyboard
 routing and per-tool preference persistence have separate acceptance steps.
+
+## MP-04b: minimal flattening adapter
+
+`AnnotationRenderer` is a separate core-to-CoreGraphics adapter; it is not
+called by the app yet. It draws the existing image first and paints rectangles,
+lines and pencil marks in document order. No screen or permission is used.
+
+| Functional requirement | DP1 Matched source and bounded bitmap extent | DP2 Clipped Quartz paths in top-left coordinates |
+| --- | --- | --- |
+| FR3 Preserve dimensions and reject invalid or over-budget raster requests before drawing | X | 0 |
+| FR4 Render only the chosen marks in order, with alpha and top-left positioning, without changing the source | X | X |
+
+The lower triangular dependency lets Linux verify the extent check without
+Apple frameworks. For the actual renderer, a single output bitmap uses up to
+192 MB of pixel storage (48 million pixels × 4); this excludes the input and
+framework overhead. Empty documents return the original image unchanged.
+Edited output is premultiplied 8-bit sRGB; wide gamut/HDR preservation is not
+an acceptance claim. Quartz provides rasterization, clipping, antialiasing and
+source-over blending; no alternate renderer is maintained for Linux.
+
+Run `swift test --package-path apps/macos --filter 'AnnotationRender'` on macOS
+for dimension, clipped strokes, asymmetric source/mark orientation, stacking
+and transparency fixtures. The Linux subset proves only extent validation and
+document behavior. Editor and export integration, the rest of the annotation
+tools and any real device verification remain separate.
