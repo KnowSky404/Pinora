@@ -18,6 +18,7 @@ public partial class PreferencesWindow : Window
 {
     private readonly Action<CapturePreferences> save;
     private readonly CapturePreferences current;
+    private CaptureToolbarPreferences toolbarLayout;
     private bool clearStyles;
     private ComboBox? recording;
     // RegisterHotKey can consume a combination before the focused recorder receives KeyDown.
@@ -38,12 +39,15 @@ public partial class PreferencesWindow : Window
         Func<string, CancellationToken, Task<ReleaseCheck.Match?>>? checkRelease = null, Action? startCapture = null)
     {
         this.current = current;
+        toolbarLayout = current.Toolbar;
         this.save = save;
         this.changeLoginStartup = changeLoginStartup ?? LoginStartup.Change;
         this.checkRelease = checkRelease ?? ReleaseCheck.Check;
         InitializeComponent();
         DialogLayout.Track(this);
         InitializeSystemAndAbout();
+        ToolbarLayoutChoice.Content = Ui.Chinese ? "自定义操作栏" : "Customize capture toolbar";
+        ToolbarLayoutChoice.Click += (_, _) => EditToolbarLayout();
         CaptureNow.Content = Ui.Chinese ? "开始截图" : "Start capture";
         CaptureNow.Visibility = startCapture == null ? Visibility.Collapsed : Visibility.Visible;
         CaptureNow.Click += (_, _) =>
@@ -427,6 +431,7 @@ public partial class PreferencesWindow : Window
                 PinBinding: (PinKey.SelectedItem as CaptureShortcut)?.Serialize(), SaveDirectory: directory)
                 {
                     Theme = ThemeChoice.SelectedIndex switch { 1 => "dark", 2 => "system", _ => "light" },
+                    Toolbar = toolbarLayout,
                     ToolbarAlignment = AlignmentChoice.SelectedIndex == 1 ? "left" : "right",
                     PinBorderWidth = border,
                     PinBorderColor = FrameColor.Text,
