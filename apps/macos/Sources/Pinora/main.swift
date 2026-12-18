@@ -154,8 +154,12 @@ private final class SelectionView: NSView {
 }
 
 @MainActor
-private final class CaptureController: NSObject, NSApplicationDelegate, NSWindowDelegate {
+private final class CaptureController: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private var status: NSStatusItem?
+    private let delayClock = ContinuousClock()
+    private var delayedCapture: (id: UUID, task: Task<Void, Never>)?
+    private var cancelDelayItem: NSMenuItem?
+    private var captureMenuIsOpen = false
     private let shortcutPreference = "captureShortcut.v1"
     private var shortcutMenu: NSMenu?
     private var shortcutResult: ShortcutRegistration = .registered
@@ -181,9 +185,25 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         status.button?.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "Pinora")
         status.button?.toolTip = "Pinora"
         let menu = NSMenu()
+        menu.delegate = self
         let capture = NSMenuItem(title: "Capture Region…", action: #selector(captureRegion), keyEquivalent: "")
         capture.target = self
         menu.addItem(capture)
+        let delayedItem = NSMenuItem(title: "Capture Region After…", action: nil, keyEquivalent: "")
+        let delayedMenu = NSMenu(title: "Capture Region After")
+        for seconds in DelayedCapture.presets {
+            let item = NSMenuItem(title: "\(seconds) Seconds", action: #selector(scheduleDelayedCapture(_:)), keyEquivalent: "")
+            item.tag = seconds
+            item.target = self
+            delayedMenu.addItem(item)
+        }
+        delayedItem.submenu = delayedMenu
+        menu.addItem(delayedItem)
+        let cancelDelay = NSMenuItem(title: "Cancel Delayed Capture", action: #selector(cancelDelayedCapture), keyEquivalent: "")
+        cancelDelay.target = self
+        cancelDelay.isHidden = true
+        cancelDelayItem = cancelDelay
+        menu.addItem(cancelDelay)
         let across = NSMenuItem(title: "Capture Across Displays…", action: #selector(captureAcrossDisplays), keyEquivalent: "")
         across.target = self
         menu.addItem(across)
@@ -200,9 +220,16 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Pinora", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         status.menu = menu
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(self, selector: #selector(handleCaptureSessionInterruption(_:)),
+                              name: NSWorkspace.willSleepNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(handleCaptureSessionInterruption(_:)),
+                              name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        cancelDelayedCapture()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         shortcut.stop()
         quickSaveTask?.cancel()
         annotationEditor?.invalidate()
@@ -279,9 +306,80 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         return messages.isEmpty ? nil : messages.joined(separator: "\n")
     }
 
+    func menuWillOpen(_ menu: NSMenu) {
+        captureMenuIsOpen = true
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        captureMenuIsOpen = false
+    }
+
+    @objc private func scheduleDelayedCapture(_ sender: NSMenuItem) {
+        let seconds = sender.tag
+        let start = delayClock.now
+        guard !busy, let intent = DelayedCapture(seconds: seconds, now: .zero, displayRevision: displayRevision)
+        else { return }
+        cancelDelayedCapture()
+        let id = UUID()
+        let task = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.delayedCapture?.id == id else { return }
+                let decision = intent.decision(now: start.duration(to: self.delayClock.now),
+                                               displayRevision: self.displayRevision,
+                                               menuIsOpen: self.captureMenuIsOpen)
+                switch decision {
+                case .wait(let remaining):
+                    self.showDelayCountdown(remaining)
+                case .discard:
+                    self.clearDelayedCapture()
+                    return
+                case .capture:
+                    self.clearDelayedCapture()
+                    self.startCapture(waitForMenu: false)
+                    return
+                }
+                do {
+                    try await Task.sleep(for: .milliseconds(100))
+                } catch { return }
+            }
+        }
+        delayedCapture = (id, task)
+        showDelayCountdown(seconds)
+    }
+
+    @objc private func handleCaptureSessionInterruption(_ notification: Notification) {
+        cancelDelayedCapture()
+    }
+
+    @objc private func cancelDelayedCapture() {
+        guard let delayedCapture else { return }
+        delayedCapture.task.cancel()
+        clearDelayedCapture()
+    }
+
+    private func clearDelayedCapture() {
+        delayedCapture = nil
+        cancelDelayItem?.isHidden = true
+        status?.button?.title = ""
+        status?.button?.imagePosition = .imageOnly
+        status?.length = NSStatusItem.squareLength
+        status?.button?.toolTip = "Pinora"
+    }
+
+    private func showDelayCountdown(_ remaining: Int) {
+        let label = "\(remaining)s"
+        guard status?.button?.title != label else { return }
+        status?.length = NSStatusItem.variableLength
+        status?.button?.imagePosition = .imageLeft
+        status?.button?.title = label
+        status?.button?.toolTip = "Pinora: capture in \(remaining) seconds"
+        cancelDelayItem?.isHidden = false
+    }
+
     @objc private func captureRegion() { startCapture(waitForMenu: true) }
 
     @objc private func captureAcrossDisplays() {
+        cancelDelayedCapture()
         guard !busy else { return }
         busy = true
         guard CGPreflightScreenCaptureAccess() else {
@@ -409,6 +507,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     }
 
     private func startCapture(waitForMenu: Bool) {
+        cancelDelayedCapture()
         guard !busy else { return }
         busy = true
         let pointer = NSEvent.mouseLocation
@@ -483,6 +582,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
+        cancelDelayedCapture()
         displayRevision &+= 1
         quickSaveTask?.cancel()
         annotationEditor?.invalidate()
@@ -777,6 +877,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     }
 
     @objc private func configureQuickSaveFolder() {
+        cancelDelayedCapture()
         guard !busy else { return }
         busy = true
         defer { busy = false }
