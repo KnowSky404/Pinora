@@ -162,6 +162,8 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         self?.startCapture(waitForMenu: false)
     }
     private var selection: SelectionWindow?
+    private var crossOverlay: CrossDisplayOverlay?
+    private var crossSelection: CrossDisplaySelection?
     private var busy = false
     private var displayRevision: UInt64 = 0
 
@@ -174,6 +176,9 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         let capture = NSMenuItem(title: "Capture Region…", action: #selector(captureRegion), keyEquivalent: "")
         capture.target = self
         menu.addItem(capture)
+        let across = NSMenuItem(title: "Capture Across Displays…", action: #selector(captureAcrossDisplays), keyEquivalent: "")
+        across.target = self
+        menu.addItem(across)
         let shortcutItem = NSMenuItem(title: "Capture Shortcut", action: nil, keyEquivalent: "")
         let shortcutMenu = NSMenu(title: "Capture Shortcut")
         self.shortcutMenu = shortcutMenu
@@ -260,6 +265,135 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
 
     @objc private func captureRegion() { startCapture(waitForMenu: true) }
 
+    @objc private func captureAcrossDisplays() {
+        guard !busy else { return }
+        busy = true
+        guard CGPreflightScreenCaptureAccess() else {
+            defer { busy = false }
+            explainPermission()
+            return
+        }
+        let revision = displayRevision
+        guard let screens = currentCaptureScreens(), screens.count > 1,
+              CaptureDisplayLayout(screens: screens, revision: revision) != nil else {
+            defer { busy = false }
+            showAlert("Across-display capture is unavailable", "Connect two or more extended displays and try again.")
+            return
+        }
+        let overlay = CrossDisplayOverlay(frames: screens.map(\.globalFrame), onGesture: { [weak self] gesture in
+            self?.handleCrossDisplay(gesture, screens: screens, revision: revision)
+        }, onCancel: { [weak self] in self?.cancelCrossDisplay() })
+        crossOverlay = overlay
+        overlay.show()
+    }
+
+    private func currentCaptureScreens() -> [CaptureDisplayLayout.Screen]? {
+        let screens = NSScreen.screens
+        let result = screens.compactMap { screen -> CaptureDisplayLayout.Screen? in
+            guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
+                return nil
+            }
+            return .init(id: id.uint32Value, globalFrame: screen.frame, scale: screen.backingScaleFactor)
+        }
+        return result.count == screens.count ? result.sorted { $0.id < $1.id } : nil
+    }
+
+    private func handleCrossDisplay(_ gesture: CrossDisplayOverlay.Gesture,
+                                    screens: [CaptureDisplayLayout.Screen], revision: UInt64) {
+        guard crossOverlay != nil else { return }
+        guard displayRevision == revision, currentCaptureScreens() == screens else {
+            cancelCrossDisplay()
+            return
+        }
+        switch gesture {
+        case let .begin(point):
+            crossSelection = .init(anchor: point, screens: screens, revision: revision)
+        case let .drag(point):
+            crossSelection?.drag(to: point, screens: screens, revision: revision)
+        case let .end(point):
+            crossSelection?.drag(to: point, screens: screens, revision: revision)
+            if let request = crossSelection?.finish(screens: screens, revision: revision) {
+                closeCrossDisplayOverlay()
+                Task { await captureAndExportCrossDisplay(request, revision: revision) }
+                return
+            }
+            crossSelection = nil
+        }
+        crossOverlay?.update(selection: crossSelection?.preview)
+    }
+
+    private func closeCrossDisplayOverlay() {
+        let overlay = crossOverlay
+        crossOverlay = nil
+        crossSelection = nil
+        overlay?.close()
+    }
+
+    private func cancelCrossDisplay() {
+        guard crossOverlay != nil else { return }
+        closeCrossDisplayOverlay()
+        busy = false
+    }
+
+    private func captureAndExportCrossDisplay(_ request: CrossDisplaySelection.Request, revision: UInt64) async {
+        defer { busy = false }
+        let current: () -> Bool = {
+            guard let screens = self.currentCaptureScreens() else { return false }
+            return self.displayRevision == revision && request.isCurrent(screens: screens, revision: revision)
+        }
+        do {
+            try await Task.sleep(for: .milliseconds(70))
+            guard current(), CGPreflightScreenCaptureAccess() else { return }
+            var images: [UInt32: CGImage] = [:]
+            var remaining = DisplayMosaic.pixelLimit
+            for id in request.displayIDs {
+                guard let image = try await ScreenCaptureAdapter.capture(displayID: id, maximumPixels: remaining, isCurrent: current),
+                      current() else {
+                    if current() { showAlert("Could not capture the selection", "The display frames were unavailable or too large.") }
+                    return
+                }
+                guard image.width > 0, image.height > 0, image.width <= remaining / image.height else {
+                    showAlert("Could not capture the selection", "The captured display frames were too large.")
+                    return
+                }
+                images[id] = image
+                remaining -= image.width * image.height
+            }
+            guard current(), let screens = currentCaptureScreens() else { return }
+            let dimensions = images.mapValues {
+                CaptureDisplayLayout.FrameDimensions(width: $0.width, height: $0.height, revision: revision)
+            }
+            guard let mosaic = request.makeMosaic(frames: dimensions, screens: screens, revision: revision) else { return }
+            let frozen = images
+            let png = await Task.detached(priority: .userInitiated) {
+                var frames: [UInt32: DisplayMosaic.RGBAFrame] = [:]
+                for (id, image) in frozen {
+                    guard let frame = MosaicImage.frame(from: image, revision: revision) else { return nil as Data? }
+                    frames[id] = frame
+                }
+                guard let result = mosaic.render(frames: frames, currentRevision: revision) else { return nil }
+                return MosaicImage.png(from: result)
+            }.value
+            guard current() else { return }
+            guard let png else {
+                showAlert("Could not prepare the screenshot", "No screenshot was exported.")
+                return
+            }
+            NSApp.activate()
+            let alert = NSAlert()
+            alert.messageText = "The across-display screenshot is ready"
+            alert.addButton(withTitle: "Copy")
+            alert.addButton(withTitle: "Save PNG…")
+            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+            let choice = alert.runModal()
+            guard current() else { return }
+            if choice == .alertFirstButtonReturn { export(png, action: .copy, revision: revision, isCurrent: current) }
+            if choice == .alertSecondButtonReturn { export(png, action: .save, revision: revision, isCurrent: current) }
+        } catch {
+            if current() { showAlert("Could not capture the selection", "No screenshot was exported.") }
+        }
+    }
+
     private func startCapture(waitForMenu: Bool) {
         guard !busy else { return }
         busy = true
@@ -336,10 +470,13 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         displayRevision &+= 1
+        cancelCrossDisplay()
         guard selection != nil else { return }
         closeSelection()
         busy = false
     }
+
+    func applicationDidResignActive(_ notification: Notification) { cancelCrossDisplay() }
 
     func windowDidResignKey(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, window === selection else { return }
@@ -376,8 +513,8 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         }
     }
 
-    private func export(_ png: Data, action: SelectionAction, revision: UInt64) {
-        guard displayRevision == revision else { return }
+    private func export(_ png: Data, action: SelectionAction, revision: UInt64, isCurrent: () -> Bool = { true }) {
+        guard displayRevision == revision, isCurrent() else { return }
         switch action {
         case .copy:
             NSPasteboard.general.clearContents()
@@ -388,7 +525,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.png]
             panel.nameFieldStringValue = "Pinora Screenshot.png"
-            guard panel.runModal() == .OK, displayRevision == revision, let url = panel.url else { return }
+            guard panel.runModal() == .OK, displayRevision == revision, isCurrent(), let url = panel.url else { return }
             do { try png.write(to: url, options: .atomic) }
             catch { showAlert("Could not save the screenshot", "Choose a different destination and try again.") }
         case .cancel:
