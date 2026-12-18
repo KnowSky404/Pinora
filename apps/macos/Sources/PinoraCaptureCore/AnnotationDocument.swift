@@ -142,6 +142,33 @@ public struct AnnotationDocument: Sendable {
         record(Edit(index: index, before: marks[index], after: nil))
     }
 
+    @discardableResult
+    public mutating func duplicateShape(id: UUID) throws -> Bool {
+        guard let original = marks.first(where: { $0.id == id }) else { throw EditError.missingMark }
+        let points: (Point, Point)
+        let make: (Point, Point) -> Geometry
+        switch original.geometry {
+        case let .rectangle(a, b): points = (a, b); make = Geometry.rectangle
+        case let .ellipse(a, b): points = (a, b); make = Geometry.ellipse
+        case let .line(a, b): points = (a, b); make = Geometry.line
+        case let .arrow(a, b): points = (a, b); make = Geometry.arrow
+        default: return false
+        }
+        func offset(_ a: Double, _ b: Double, limit: Int) -> Double {
+            let positive = Double(limit) - max(a, b)
+            let negative = min(a, b)
+            if positive >= 1 { return min(8, positive) }
+            if negative >= 1 { return -min(8, negative) }
+            return 0
+        }
+        let (a, b) = points
+        let dx = offset(a.x, b.x, limit: width), dy = offset(a.y, b.y, limit: height)
+        guard dx != 0 || dy != 0 else { return false }
+        try append(Mark(geometry: make(Point(x: a.x + dx, y: a.y + dy),
+                                       Point(x: b.x + dx, y: b.y + dy)), style: original.style))
+        return true
+    }
+
     public mutating func undo() {
         guard let edit = undoStack.popLast() else { return }
         apply(edit, forward: false)

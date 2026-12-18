@@ -374,14 +374,23 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         alert.informativeText = annotationText("The frontmost mark is first. Removal can be undone.", "最上层标注排在前面，删除后可撤销。")
         alert.addButton(withTitle: annotationText("Cancel", "取消")).keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: annotationText("Remove Selected Mark", "删除所选标注")).keyEquivalent = ""
+        alert.addButton(withTitle: annotationText("Duplicate Shape", "复制形状")).keyEquivalent = ""
         alert.window.defaultButtonCell = nil
         alert.accessoryView = menu
         alert.window.initialFirstResponder = menu
-        guard alert.runModal() == .alertSecondButtonReturn, completion != nil,
+        let result = alert.runModal()
+        guard [NSApplication.ModalResponse.alertSecondButtonReturn, .alertThirdButtonReturn].contains(result), completion != nil,
               renderTask == nil, !canvas.isDrawing, !textFieldIsEditing,
               let value = menu.selectedItem?.representedObject as? String,
               let id = UUID(uuidString: value) else { return }
-        canvas.removeMark(id: id)
+        if result == .alertSecondButtonReturn { canvas.removeMark(id: id) }
+        else if !canvas.duplicateShape(id: id) {
+            let notice = NSAlert()
+            notice.messageText = annotationText("Shape could not be duplicated", "无法复制形状")
+            notice.informativeText = annotationText("Choose a rectangle, ellipse, line, or arrow with room for an offset copy.",
+                                                     "请选择有空间放置副本的矩形、椭圆、直线或箭头。")
+            notice.runModal()
+        }
     }
 
     private func markKind(_ geometry: AnnotationDocument.Geometry) -> String {
@@ -552,6 +561,12 @@ private final class AnnotationEditorCanvas: NSView {
     func removeMark(id: UUID) {
         guard acceptsEdits, session.removeCommittedMark(id: id) else { return }
         refresh(committed: true)
+    }
+
+    func duplicateShape(id: UUID) -> Bool {
+        guard acceptsEdits, session.duplicateCommittedShape(id: id) else { return false }
+        refresh(committed: true)
+        return true
     }
 
     func undo() {

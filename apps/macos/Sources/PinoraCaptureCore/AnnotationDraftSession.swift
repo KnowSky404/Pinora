@@ -107,6 +107,11 @@ public struct AnnotationDraftSession: Sendable {
         } catch { return false }
     }
 
+    public mutating func duplicateCommittedShape(id: UUID) -> Bool {
+        guard !isDrawing else { return false }
+        return (try? document.duplicateShape(id: id)) ?? false
+    }
+
     public mutating func undo() {
         if isDrawing { cancel() } else { document.undo() }
     }

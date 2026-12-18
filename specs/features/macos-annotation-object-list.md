@@ -12,3 +12,5 @@ hit-testing in this slice.
 Portable fixtures cover exact overlapping ID, stale ID, order, undo/redo,
 and drawing-time rejection. Native UI follow-up should check keyboard/
 VoiceOver, narrow editor layout, selection/cancel and editor invalidation.
+
+The existing mark chooser also supports **Duplicate Shape** for a selected rectangle, ellipse, line or arrow. A new frontmost editable mark uses the original style, translated by up to eight physical pixels per axis; placement tries forward then backward without stretching. If no whole-pixel offset fits or the mark is unsupported, nothing changes. The copy is one undoable edit. No clipboard, export, or automatic commit outside the editor.
