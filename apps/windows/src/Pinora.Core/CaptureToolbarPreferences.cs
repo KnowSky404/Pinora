@@ -9,6 +9,13 @@ public sealed record CaptureToolbarPreferences(string Order = "", string Overflo
     [JsonIgnore]
     public bool Valid => ValidIds(Order) && ValidIds(OverflowOnly);
 
+    internal static CaptureToolbarPreferences Normalize(CaptureToolbarPreferences? layout) =>
+        new(NormalizeIds(layout?.Order), NormalizeIds(layout?.OverflowOnly));
+
+    private static string NormalizeIds(string? value) =>
+        value is null || value.Length > 96 ? "" : string.Join(",",
+            Split(value).Where(id => Known.Contains(id, StringComparer.Ordinal)).Distinct(StringComparer.Ordinal));
+
     public IReadOnlyList<string> OrderedActions()
     {
         EnsureValid();
