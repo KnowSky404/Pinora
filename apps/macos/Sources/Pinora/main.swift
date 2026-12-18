@@ -164,6 +164,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     }
     private var selection: SelectionWindow?
     private var annotationEditor: AnnotationEditorPanel?
+    private var pins: [UUID: (panel: PinnedCapturePanel, pixels: Int)] = [:]
     private var quickSaveFolder: URL?
     private var quickSaveTask: Task<URL, Error>?
     private var annotationToken: UUID?
@@ -204,6 +205,8 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         shortcut.stop()
         quickSaveTask?.cancel()
         annotationEditor?.invalidate()
+        for pin in Array(pins.values) { pin.panel.close() }
+        pins.removeAll()
     }
 
     private func restoreShortcut() {
@@ -534,14 +537,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     private func annotate(_ png: Data, revision: UInt64, isCurrent: () -> Bool) async {
         guard isCurrent() else { return }
         let image = await Task.detached(priority: .userInitiated) {
-            guard let input = CGImageSourceCreateWithData(png as CFData, nil),
-                  CGImageSourceGetType(input) as String? == UTType.png.identifier,
-                  CGImageSourceGetCount(input) == 1,
-                  let properties = CGImageSourceCopyPropertiesAtIndex(input, 0, nil) as? [String: Any],
-                  let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
-                  let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
-                  width > 0, height > 0, width <= DisplayMosaic.pixelLimit / height else { return nil as CGImage? }
-            return CGImageSourceCreateImageAtIndex(input, 0, nil)
+            Self.decodeSelectedPNG(png, maximumPixels: DisplayMosaic.pixelLimit)
         }.value
         guard isCurrent() else { return }
         guard let image else {
@@ -599,6 +595,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         alert.addButton(withTitle: "Copy").keyEquivalent = ""
         alert.addButton(withTitle: "Save…").keyEquivalent = ""
         alert.addButton(withTitle: "Quick Save PNG").keyEquivalent = ""
+        alert.addButton(withTitle: "Pin Screenshot").keyEquivalent = ""
         if allowsAnnotation { alert.addButton(withTitle: "Annotate…").keyEquivalent = "" }
         alert.window.defaultButtonCell = nil
         let response = alert.runModal()
@@ -609,7 +606,10 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         if response.rawValue == firstResponse + 3 {
             await export(png, action: .quickSave, revision: revision, isCurrent: isCurrent)
         }
-        if allowsAnnotation, response.rawValue == firstResponse + 4 {
+        if response.rawValue == firstResponse + 4 {
+            await export(png, action: .pin, revision: revision, isCurrent: isCurrent)
+        }
+        if allowsAnnotation, response.rawValue == firstResponse + 5 {
             await annotate(png, revision: revision, isCurrent: isCurrent)
         }
     }
@@ -650,9 +650,52 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             catch { showAlert("Could not save the screenshot", "Choose a different destination and try again.") }
         case .quickSave:
             await quickSave(png, revision: revision, isCurrent: isCurrent)
+        case .pin:
+            await pin(png, revision: revision, isCurrent: isCurrent)
         case .annotate, .cancel:
             break
         }
+    }
+
+    private nonisolated static func decodeSelectedPNG(_ png: Data, maximumPixels: Int) -> CGImage? {
+        guard let input = CGImageSourceCreateWithData(png as CFData, nil),
+              CGImageSourceGetType(input) as String? == UTType.png.identifier,
+              CGImageSourceGetCount(input) == 1,
+              let properties = CGImageSourceCopyPropertiesAtIndex(input, 0, nil) as? [String: Any],
+              let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
+              width > 0, height > 0, width <= maximumPixels / height else { return nil }
+        return CGImageSourceCreateImageAtIndex(input, 0, nil)
+    }
+
+    private func pin(_ png: Data, revision: UInt64, isCurrent: () -> Bool) async {
+        let used = pins.values.reduce(0) { $0 + $1.pixels }
+        guard pins.count < PinnedCaptureLayout.maxPins, used < PinnedCaptureLayout.maxPixels else {
+            showAlert("Pin limit reached", "Close one or more pinned screenshots and try again.")
+            return
+        }
+        let available = PinnedCaptureLayout.maxPixels - used
+        let image = await Task.detached(priority: .userInitiated) {
+            Self.decodeSelectedPNG(png, maximumPixels: available)
+        }.value
+        guard displayRevision == revision, isCurrent() else { return }
+        let currentPixels = pins.values.reduce(0) { $0 + $1.pixels }
+        let point = NSEvent.mouseLocation
+        let target = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.main
+        guard let image, let target,
+              let pixels = PinnedCaptureLayout.pixelCount(width: image.width, height: image.height,
+                                                          count: pins.count, usedPixels: currentPixels),
+              let frame = PinnedCaptureLayout.initialFrame(width: max(120, image.width), height: max(100, image.height),
+                                                           usable: target.visibleFrame.insetBy(dx: 24, dy: 24)) else {
+            showAlert("Could not pin the screenshot", "The screenshot exceeds the pin budget or no display is available.")
+            return
+        }
+        let id = UUID()
+        let panel = PinnedCapturePanel(image: image, frame: frame, onClose: { [weak self] in
+            self?.pins.removeValue(forKey: id)
+        })
+        pins[id] = (panel, pixels)
+        panel.present()
     }
 
     @objc private func configureQuickSaveFolder() {
