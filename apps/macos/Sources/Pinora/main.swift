@@ -164,6 +164,8 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     }
     private var selection: SelectionWindow?
     private var annotationEditor: AnnotationEditorPanel?
+    private var quickSaveFolder: URL?
+    private var quickSaveTask: Task<URL, Error>?
     private var annotationToken: UUID?
     private var crossOverlay: CrossDisplayOverlay?
     private var crossSelection: CrossDisplaySelection?
@@ -183,6 +185,9 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         let across = NSMenuItem(title: "Capture Across Displays…", action: #selector(captureAcrossDisplays), keyEquivalent: "")
         across.target = self
         menu.addItem(across)
+        let quickSaveSettings = NSMenuItem(title: "Choose Quick Save Folder…", action: #selector(configureQuickSaveFolder), keyEquivalent: "")
+        quickSaveSettings.target = self
+        menu.addItem(quickSaveSettings)
         let shortcutItem = NSMenuItem(title: "Capture Shortcut", action: nil, keyEquivalent: "")
         let shortcutMenu = NSMenu(title: "Capture Shortcut")
         self.shortcutMenu = shortcutMenu
@@ -197,6 +202,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
 
     func applicationWillTerminate(_ notification: Notification) {
         shortcut.stop()
+        quickSaveTask?.cancel()
         annotationEditor?.invalidate()
     }
 
@@ -473,6 +479,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         displayRevision &+= 1
+        quickSaveTask?.cancel()
         annotationEditor?.invalidate()
         cancelCrossDisplay()
         guard selection != nil else { return }
@@ -591,13 +598,18 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: "Copy").keyEquivalent = ""
         alert.addButton(withTitle: "Save…").keyEquivalent = ""
+        alert.addButton(withTitle: "Quick Save PNG").keyEquivalent = ""
         if allowsAnnotation { alert.addButton(withTitle: "Annotate…").keyEquivalent = "" }
         alert.window.defaultButtonCell = nil
         let response = alert.runModal()
         guard isCurrent() else { return }
         if response == .alertSecondButtonReturn { await export(png, action: .copy, revision: revision, isCurrent: isCurrent) }
         if response == .alertThirdButtonReturn { await export(png, action: .save, revision: revision, isCurrent: isCurrent) }
-        if allowsAnnotation, response.rawValue == NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3 {
+        let firstResponse = NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        if response.rawValue == firstResponse + 3 {
+            await export(png, action: .quickSave, revision: revision, isCurrent: isCurrent)
+        }
+        if allowsAnnotation, response.rawValue == firstResponse + 4 {
             await annotate(png, revision: revision, isCurrent: isCurrent)
         }
     }
@@ -636,8 +648,52 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             // This is not a quick-save destination or an automatic filename.
             do { try data.write(to: url, options: .atomic) }
             catch { showAlert("Could not save the screenshot", "Choose a different destination and try again.") }
+        case .quickSave:
+            await quickSave(png, revision: revision, isCurrent: isCurrent)
         case .annotate, .cancel:
             break
+        }
+    }
+
+    @objc private func configureQuickSaveFolder() {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        if let folder = chooseQuickSaveFolder() { quickSaveFolder = folder }
+    }
+
+    private func chooseQuickSaveFolder() -> URL? {
+        let panel = NSOpenPanel()
+        panel.title = "Choose Quick Save Folder"
+        panel.message = "Choose a private local folder. Pinora will use it only until the app is closed."
+        panel.prompt = "Choose"
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = quickSaveFolder
+        guard panel.runModal() == .OK else { return nil }
+        return panel.url
+    }
+
+    private func quickSave(_ png: Data, revision: UInt64, isCurrent: () -> Bool) async {
+        guard let folder = quickSaveFolder ?? chooseQuickSaveFolder(),
+              displayRevision == revision, isCurrent() else { return }
+        let timestamp = Date()
+        let worker = Task.detached(priority: .userInitiated) {
+            try QuickSavePublisher.publish(png, to: folder, at: timestamp, format: .png)
+        }
+        quickSaveTask = worker
+        defer { quickSaveTask = nil }
+        do {
+            _ = try await worker.value
+            guard displayRevision == revision, isCurrent() else { return }
+            quickSaveFolder = folder
+        } catch is CancellationError {
+            return
+        } catch {
+            guard displayRevision == revision, isCurrent() else { return }
+            quickSaveFolder = nil
+            showAlert("Could not quick-save the screenshot", "No screenshot was saved. Choose a private local folder and try again.")
         }
     }
 
