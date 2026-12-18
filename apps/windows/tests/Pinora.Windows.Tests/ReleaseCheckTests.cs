@@ -28,6 +28,7 @@ public sealed class ReleaseCheckTests
             [
                 {"tag_name":"windows-v0.8.0-pre.12","draft":false,"prerelease":true},
                 {"tag_name":"windows-v0.8.0-pre.14","draft":true,"prerelease":true},
+                {"tag_name":"windows-eval-v0.8.0-pre.999","draft":false,"prerelease":true},
                 {"tag_name":"windows-v0.8.0-pre.13","draft":false,"prerelease":true},
                 {"tag_name":"windows-v0.8.0-pre.9","draft":false,"prerelease":true},
                 {"tag_name":"windows-v0.8.0-native.10","draft":false,"prerelease":true},

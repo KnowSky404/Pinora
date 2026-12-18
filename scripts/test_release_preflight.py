@@ -38,6 +38,22 @@ class ReleasePreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Use pre.N"):
             release_version("1.1.0-native.10", "windows-v1.1.0-native.10", [[]], [[]])
 
+    def test_evaluation_and_full_release_share_one_immutable_version_sequence(self):
+        version = "0.8.0-pre.14"
+        full, lite = f"windows-v{version}", f"windows-eval-v{version}"
+        release_version(version, lite, [[{"name": "windows-v0.8.0-pre.13"}]], [[]], evaluation=True)
+        with self.assertRaisesRegex(ValueError, "must outrank"):
+            release_version(version, full, [[]], [[{"tag_name": lite, "draft": True}]])
+        with self.assertRaisesRegex(ValueError, "must outrank"):
+            release_version(version, lite, [[{"name": full}]], [[]], evaluation=True)
+        with self.assertRaisesRegex(ValueError, "numeric pre.N"):
+            release_version("0.8.0", "windows-eval-v0.8.0", [[]], [[]], evaluation=True)
+        with self.assertRaisesRegex(ValueError, "Malformed Windows release history"):
+            release_version(version, full, [[{"name": "windows-eval-v0.8.0"}]], [[]])
+        with self.assertRaisesRegex(ValueError, "Expected release tag"):
+            release_version(version, full, [[]], [[]], evaluation=True)
+        release_version("0.8.0", "windows-v0.8.0", [[{"name": lite}]], [[]])
+
     def test_candidate_attempt_is_bound_to_completed_ci_and_exact_main(self):
         source = "a" * 40
         ci = {"id": 123, "status": "completed", "conclusion": "success", "head_branch": "main",
