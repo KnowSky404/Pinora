@@ -4,7 +4,7 @@ Baseline: native Windows main and Windows 0.8.0-pre.13. This slice does not chan
 
 | Requirement | DP1 command styling and overflow | DP2 screenshot launch source | DP3 bounded toolbar preferences | DP4 service settings launcher |
 | --- | --- | --- | --- | --- |
-| FR1 Only active modes have persistent selection; magnifier settings stay in More | X | 0 | 0 | 0 |
+| FR1 Only active modes have persistent selection; the magnifier button opens its settings when activated | X | 0 | 0 | 0 |
 | FR2 Screenshot initiated inside Pinora includes the visible settings window | 0 | X | 0 | 0 |
 | FR3 Order or hide optional actions without losing command access | X | 0 | X | 0 |
 | FR4 Find and manage OCR/upload profiles without sending content | 0 | 0 | 0 | X |
@@ -13,4 +13,4 @@ FR3 depends on FR1's command IDs and overflow contract, not their appearance. Se
 
 FR4 reuses the existing typed profile store: expose settings entry points for remote OCR and MicroBin without requiring a screenshot or attempting a request. Preserve separate Windows credential storage, explicit save/delete confirmations, and per-send preview/confirmation. Do not auto-load or auto-submit an old remote address or token. Verify profile operations with synthetic data and ensure opening/closing settings makes no network requests.
 
-Acceptance for the UI repairs: verify Enter, M, hover labels and accessible names in the Windows interactive test suite; verify no Copy or Edit default fill, no persistent magnifier border, More → Magnifier settings at both display widths, and selected fill only while magnification is active. A Windows 11 desktop check should compare the in-window start button (window remains in the snapshot) against tray/hotkey behavior (unchanged). A Linux cross-build does not prove any of those interactions.
+Acceptance for the UI repairs: verify Enter, M, hover labels and accessible names in the Windows interactive test suite; verify no Copy or Edit default fill, no persistent magnifier border, the active magnifier menu is anchored to its icon at both display widths, Esc dismisses the menu while preserving magnification, and selected fill only while magnification is active. A Windows 11 desktop check should compare the in-window start button (window remains in the snapshot) against tray/hotkey behavior (unchanged). A Linux cross-build does not prove any of those interactions.
