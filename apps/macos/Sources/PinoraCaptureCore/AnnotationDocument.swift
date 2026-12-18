@@ -140,6 +140,15 @@ public struct AnnotationDocument: Sendable {
         record(Edit(index: index, before: original, after: mark))
     }
 
+    /// Edits one existing label only if the caller's selected snapshot is still current.
+    public mutating func editText(expected: Mark, plain: String) throws -> Bool {
+        guard case .text(let anchor, let original) = expected.geometry,
+              marks.contains(expected), plain != original,
+              AnnotationLabel.accepts(plain) else { return false }
+        try replace(.init(id: expected.id, geometry: .text(anchor: anchor, plain: plain), style: expected.style))
+        return true
+    }
+
     public mutating func remove(id: UUID) throws {
         guard let index = marks.firstIndex(where: { $0.id == id }) else { throw EditError.missingMark }
         record(Edit(index: index, before: marks[index], after: nil))

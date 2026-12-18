@@ -1,6 +1,6 @@
 # macOS plain-text annotation
 
-MP-04 add-only slice. Choose Text, enter a single line, choose Place Text, then
+MP-04 plain-text slice. Choose Text, enter a single line, choose Place Text, then
 click the image. Return only ends field editing; it does not insert a label,
 apply changes or output. Do not arm while the field still has marked IME text.
 Editing again, a tool change or viewport change invalidates the armed value.
@@ -27,3 +27,16 @@ Portable tests cover policy, Unicode and coordinates, no-op invalid placement,
 and one reversible document entry. Native acceptance remains for field Return,
 IME composition, field-only Cmd+Z/Shift+Cmd+Z, canvas undo after focus transfer,
 keyboard/VoiceOver and visual/raster rendering.
+
+
+## Edit an existing mark
+
+Choose Marks → select a text mark → Edit Existing Text, then explicitly choose
+Save Text. Return in the text field does not save. Existing single-line
+validation applies before dismissal; invalid input stays in the dialog. Finish
+any IME composition before saving. Cancel, unchanged
+or invalid text, non-text marks, and stale snapshots do not touch undo/redo.
+A successful replacement is one undoable action and retains the mark identity,
+anchor, style, and layer. The list never shows the raw text; the explicit
+edit dialog is prefilled. This does not save/copy/export the image, add rich
+text, or move the mark.
