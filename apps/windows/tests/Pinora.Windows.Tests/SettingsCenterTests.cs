@@ -318,21 +318,10 @@ public sealed class SettingsCenterTests
         Click(toggle);
         Assert.Equal($"{Ui.LoupeOn} (M)", AutomationProperties.GetName(toggle));
         Assert.Equal(point, session.ProbePoint);
-        var options = Descendants<Button>(overlay).Single(b => AutomationProperties.GetAutomationId(b) == "CaptureMagnifierOptions");
-        ContextMenu menu;
-        ItemsControl choices;
-        if (options.IsVisible)
-        {
-            Click(options);
-            choices = menu = overlay.LoupeMenu;
-        }
-        else
-        {
-            Click(Descendants<Button>(overlay).Single(b => AutomationProperties.GetAutomationId(b) == "CaptureMore"));
-            menu = overlay.MoreMenu;
-            choices = menu.Items.Cast<MenuItem>()
-                .Single(item => AutomationProperties.GetAutomationId(item) == "CaptureMagnifierOptionsMenuItem");
-        }
+        Click(Descendants<Button>(overlay).Single(b => AutomationProperties.GetAutomationId(b) == "CaptureMore"));
+        var menu = overlay.MoreMenu;
+        var choices = menu.Items.Cast<MenuItem>()
+            .Single(item => AutomationProperties.GetAutomationId(item) == "CaptureMagnifierOptionsMenuItem");
         var zoom = Assert.IsType<MenuItem>(choices.Items[0]);
         var option = zoom.Items.Cast<MenuItem>()
             .Single(item => AutomationProperties.GetAutomationId(item) == "CaptureMagnifierZoom7");
