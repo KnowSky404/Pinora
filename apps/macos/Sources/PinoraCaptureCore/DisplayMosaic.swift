@@ -24,7 +24,7 @@ struct DisplayMosaic {
     let height: Int
     private static let pixelLimit = 48_000_000
 
-    init?(region: CGRect, displays: [Display], revision: UInt64) {
+    init?(region: CGRect, displays: [Display], revision: UInt64, desktopBounds: CGRect? = nil) {
         let selection = region.standardized
         guard Self.valid(selection), !displays.isEmpty,
               Set(displays.map(\.id)).count == displays.count else { return nil }
@@ -41,7 +41,9 @@ struct DisplayMosaic {
         // Clip off-desktop drag areas to the bounding desktop rectangle, not the
         // union of touched tiles. Empty cells inside that rectangle are real gaps.
         let envelope = displays.dropFirst().reduce(displays[0].bounds) { $0.union($1.bounds) }
-        let covered = envelope.intersection(selection)
+        let bounds = desktopBounds ?? envelope
+        guard Self.valid(bounds), bounds.contains(envelope) else { return nil }
+        let covered = bounds.intersection(selection)
         guard Self.valid(covered) else { return nil }
         let tiles = displays.filter { Self.valid($0.bounds.intersection(covered)) }
         guard !tiles.isEmpty else { return nil }
