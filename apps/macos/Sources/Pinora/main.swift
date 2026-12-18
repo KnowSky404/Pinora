@@ -488,6 +488,9 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         restoreShortcut()
         rebuildShortcutMenu()
         menu.addItem(.separator())
+        let about = NSMenuItem(title: "About Pinora…", action: #selector(showAbout), keyEquivalent: "")
+        about.target = self
+        menu.addItem(about)
         menu.addItem(withTitle: "Quit Pinora", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         status.menu = menu
         let workspace = NSWorkspace.shared.notificationCenter
@@ -1332,6 +1335,14 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         // The OS dialog may not return a final authorization decision. Never resume capture from here.
         _ = CGRequestScreenCaptureAccess()
+    }
+
+    @objc private func showAbout() {
+        guard !busy, delayedCapture == nil else { return }
+        busy = true
+        defer { busy = false }
+        let metadata = AboutMetadata(info: Bundle.main.infoDictionary ?? [:])
+        showAlert("About Pinora", "Version: \(metadata.version ?? "Unavailable")\nBuild: \(metadata.build ?? "Unavailable")")
     }
 
     private func showAlert(_ title: String, _ detail: String) {
