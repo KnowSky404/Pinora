@@ -51,6 +51,20 @@ final class CaptureJPEGTests: XCTestCase {
         XCTAssertFalse(CaptureJPEG.supportsDimensions(width: Int.max, height: Int.max))
     }
 
+    func testAlreadyCroppedPNGTranscodesAtNativeSizeAndRejectsOtherInputs() throws {
+        let raster = try makeRGBAFixture()
+        let crop = CGRect(x: 32, y: 0, width: 32, height: 32)
+        let png = try XCTUnwrap(CaptureImage.png(from: raster, crop: crop))
+        let jpeg = try XCTUnwrap(CaptureJPEG.encode(fromPNG: png))
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))
+        XCTAssertEqual(CGImageSourceGetType(source) as String?, UTType.jpeg.identifier)
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        XCTAssertEqual(image.width, 32)
+        XCTAssertEqual(image.height, 32)
+        XCTAssertNil(CaptureJPEG.encode(fromPNG: jpeg))
+        XCTAssertNil(CaptureJPEG.encode(fromPNG: Data([0, 1, 2])))
+    }
+
     private func makeRGBAFixture() throws -> CGImage {
         let width = 96
         let height = 32

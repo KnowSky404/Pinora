@@ -1,7 +1,6 @@
 import AppKit
 import CoreGraphics
 import PinoraCaptureCore
-import UniformTypeIdentifiers
 
 let app = NSApplication.shared
 private let controller = CaptureController()
@@ -393,14 +392,14 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             // Even if AppKit reassigns the first response as default, it cannot write.
             alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
             let copy = alert.addButton(withTitle: "Copy")
-            let save = alert.addButton(withTitle: "Save PNG…")
+            let save = alert.addButton(withTitle: "Save…")
             copy.keyEquivalent = ""
             save.keyEquivalent = ""
             alert.window.defaultButtonCell = nil
             let choice = alert.runModal()
             guard canExport() else { return }
-            if choice == .alertSecondButtonReturn { export(png, action: .copy, revision: revision, isCurrent: canExport) }
-            if choice == .alertThirdButtonReturn { export(png, action: .save, revision: revision, isCurrent: canExport) }
+            if choice == .alertSecondButtonReturn { await export(png, action: .copy, revision: revision, isCurrent: canExport) }
+            if choice == .alertThirdButtonReturn { await export(png, action: .save, revision: revision, isCurrent: canExport) }
         } catch {
             if current() { showAlert("Could not capture the selection", "No screenshot was exported.") }
         }
@@ -524,11 +523,11 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
                 showAlert("Could not prepare the screenshot", "No screenshot was exported.")
                 return
             }
-            export(png, action: action, revision: revision)
+            await export(png, action: action, revision: revision)
         }
     }
 
-    private func export(_ png: Data, action: SelectionAction, revision: UInt64, isCurrent: () -> Bool = { true }) {
+    private func export(_ png: Data, action: SelectionAction, revision: UInt64, isCurrent: () -> Bool = { true }) async {
         guard displayRevision == revision, isCurrent() else { return }
         switch action {
         case .copy:
@@ -537,11 +536,26 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
                 showAlert("Could not copy the screenshot", "The clipboard did not accept the PNG.")
             }
         case .save:
-            let panel = NSSavePanel()
-            panel.allowedContentTypes = [.png]
-            panel.nameFieldStringValue = "Pinora Screenshot.png"
-            guard panel.runModal() == .OK, displayRevision == revision, isCurrent(), let url = panel.url else { return }
-            do { try png.write(to: url, options: .atomic) }
+            let panel = CaptureSavePanel()
+            guard let (url, format) = panel.selectDestination(), displayRevision == revision, isCurrent() else { return }
+            let data: Data
+            switch format {
+            case .png:
+                data = png
+            case .jpeg:
+                let jpeg = await Task.detached(priority: .userInitiated) {
+                    CaptureJPEG.encode(fromPNG: png)
+                }.value
+                guard displayRevision == revision, isCurrent() else { return }
+                guard let jpeg else {
+                    showAlert("Could not encode JPEG", "No screenshot was saved.")
+                    return
+                }
+                data = jpeg
+            }
+            // NSSavePanel owns the ordinary explicit replacement confirmation.
+            // This is not a quick-save destination or an automatic filename.
+            do { try data.write(to: url, options: .atomic) }
             catch { showAlert("Could not save the screenshot", "Choose a different destination and try again.") }
         case .cancel:
             break
