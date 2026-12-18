@@ -20,6 +20,11 @@ public enum AnnotationRenderer {
         case invalidExtent, contextUnavailable, outputUnavailable
     }
 
+    public static func accepts(_ image: CGImage) -> Bool {
+        AnnotationRenderExtent(width: image.width, height: image.height,
+                               sourceWidth: image.width, sourceHeight: image.height) != nil
+    }
+
     /// Flattens the current mark order onto the caller's image without modifying the source.
     /// An empty document returns the source itself. Non-empty output is 8-bit premultiplied sRGB.
     public static func flatten(_ document: AnnotationDocument, over source: CGImage) throws -> CGImage {
@@ -47,12 +52,22 @@ public enum AnnotationRenderer {
         // CGImage draws upright in Quartz coordinates. Flip only the top-left document layer.
         context.translateBy(x: 0, y: CGFloat(height))
         context.scaleBy(x: 1, y: -1)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        for mark in document.marks { draw(mark, in: context) }
+        drawMarks(document.marks, in: context)
 
         guard let output = context.makeImage() else { throw RenderError.outputUnavailable }
         return output
+    }
+
+    /// Draws vectors into a caller-owned, clipped context in top-left image-pixel coordinates.
+    /// AppKit previews can scale its existing view context without allocating an export raster.
+    public static func drawMarks(_ marks: [AnnotationDocument.Mark], in context: CGContext) {
+        guard !marks.isEmpty else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.setBlendMode(.normal)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        for mark in marks { draw(mark, in: context) }
     }
 
     private static func draw(_ mark: AnnotationDocument.Mark, in context: CGContext) {
