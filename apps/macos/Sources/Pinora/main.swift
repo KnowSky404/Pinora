@@ -55,7 +55,7 @@ private final class SelectionView: NSView {
         self.imageHeight = image.height
         self.complete = complete
         super.init(frame: frame)
-        setAccessibilityLabel("Drag to select a region. Drag inside to move it or drag a corner to resize. Use arrows to move, Shift plus an arrow to move faster. Press L to toggle the magnifier. Press Escape to cancel.")
+        setAccessibilityLabel("Drag to select a region. Drag inside to move it or drag a corner to resize. Use arrows to move, Shift plus an arrow to move faster. Control plus an arrow expands an edge; add Shift to shrink it. Press L to toggle the magnifier. Press Escape to cancel.")
     }
 
     required init?(coder: NSCoder) { nil }
@@ -76,6 +76,16 @@ private final class SelectionView: NSView {
             return
         }
         let modifiers = event.modifierFlags.intersection([.shift, .control, .option, .command])
+        if modifiers == .control || modifiers == [.control, .shift] {
+            let shrinking = modifiers.contains(.shift)
+            switch Int(event.keyCode) {
+            case Int(kVK_LeftArrow): resizeSelection(edge: .left, shrinking: shrinking); return
+            case Int(kVK_RightArrow): resizeSelection(edge: .right, shrinking: shrinking); return
+            case Int(kVK_UpArrow): resizeSelection(edge: .top, shrinking: shrinking); return
+            case Int(kVK_DownArrow): resizeSelection(edge: .bottom, shrinking: shrinking); return
+            default: break
+            }
+        }
         if modifiers == .shift {
             switch Int(event.keyCode) {
             case Int(kVK_LeftArrow): nudge(x: -1, y: 0, fast: true); return
@@ -245,6 +255,16 @@ private final class SelectionView: NSView {
     private func nudge(x: Int, y: Int, fast: Bool = false) {
         guard drag == nil, let selectedBox else { return }
         self.selectedBox = geometry.keyboardNudged(selectedBox, dx: x, dy: y, fast: fast)
+        refreshToolbar()
+    }
+
+    private func resizeSelection(edge: KeyboardSelectionResize.Edge, shrinking: Bool) {
+        guard drag == nil, let selectedBox, let crop = cropPixels(for: selectedBox) else { return }
+        let image = CGRect(x: 0, y: 0, width: imageWidth, height: imageHeight)
+        guard let target = KeyboardSelectionResize.target(crop, edge: edge, shrinking: shrinking, within: image),
+              let box = KeyboardSelectionResize.viewBox(for: target, in: bounds, image: image.size),
+              cropPixels(for: box) == target else { return }
+        self.selectedBox = box
         refreshToolbar()
     }
 
