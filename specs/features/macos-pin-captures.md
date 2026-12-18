@@ -16,9 +16,12 @@ The pin title bar contains a named opacity control, defaulting to 100%.
 Choose 20%, 50%, 75% or 100% per pin; these explicit presets do not reproduce
 the Windows wheel adjustment. Only the displayed image fades into the clear
 content area. Title bar controls, input behavior, close lifecycle, original
-pixels, output and memory limits do not change. Settings are not persisted.
+pixels, output and memory limits do not change. The image and its surrounding
+content have a local context menu with the same presets and an explicit
+restore command, independent of title-bar width. Settings are not persisted.
 
 Native acceptance: open two synthetic pins with different values, verify
 the underlying surface shows through only the faded image, restore 100%,
-and check keyboard/VoiceOver focus and close while opacity is low. No
+and check narrow-panel right-click restoration, keyboard/VoiceOver focus and
+close while opacity is low. No
 click-through, capture, clipboard or file access is added.

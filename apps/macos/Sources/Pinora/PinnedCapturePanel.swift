@@ -5,6 +5,8 @@ import CoreGraphics
 final class PinnedCapturePanel: NSWindowController, NSWindowDelegate {
     private let imageView = NSImageView(frame: .zero)
     private let opacityMenu = NSPopUpButton(frame: CGRect(x: 0, y: 0, width: 88, height: 24), pullsDown: false)
+    private let opacityContextMenu = NSMenu(title: "Image opacity")
+    private let opacityPresets = [20, 50, 75, 100]
     private var onClose: (() -> Void)?
 
     init(image: CGImage, frame: CGRect, onClose: @escaping () -> Void) {
@@ -29,6 +31,7 @@ final class PinnedCapturePanel: NSWindowController, NSWindowDelegate {
         view.autoresizingMask = [.width, .height]
         view.setAccessibilityLabel("Pinned screenshot")
         content.addSubview(view)
+        installOpacityContextMenu(on: content)
         panel.contentView = content
         configureOpacity(in: panel)
         panel.setFrame(frame, display: false)
@@ -37,7 +40,7 @@ final class PinnedCapturePanel: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { nil }
 
     private func configureOpacity(in panel: NSPanel) {
-        for percent in [20, 50, 75, 100] {
+        for percent in opacityPresets {
             opacityMenu.addItem(withTitle: "\(percent)%")
             opacityMenu.itemArray.last?.tag = percent
         }
@@ -54,9 +57,32 @@ final class PinnedCapturePanel: NSWindowController, NSWindowDelegate {
         panel.addTitlebarAccessoryViewController(accessory)
     }
 
+    private func installOpacityContextMenu(on content: NSView) {
+        for percent in opacityPresets {
+            let title = percent == 100 ? "Restore Image Opacity (100%)" : "Image Opacity: \(percent)%"
+            let item = NSMenuItem(title: title, action: #selector(selectContextOpacity(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = percent
+            item.state = percent == 100 ? .on : .off
+            opacityContextMenu.addItem(item)
+        }
+        content.menu = opacityContextMenu
+        imageView.menu = opacityContextMenu
+    }
+
     @objc private func changeOpacity() {
-        guard let percent = opacityMenu.selectedItem?.tag, [20, 50, 75, 100].contains(percent) else { return }
+        if let percent = opacityMenu.selectedItem?.tag { applyOpacity(percent) }
+    }
+
+    @objc private func selectContextOpacity(_ sender: NSMenuItem) {
+        applyOpacity(sender.tag)
+    }
+
+    private func applyOpacity(_ percent: Int) {
+        guard opacityPresets.contains(percent) else { return }
         imageView.alphaValue = CGFloat(percent) / 100
+        opacityMenu.selectItem(withTag: percent)
+        for item in opacityContextMenu.items { item.state = item.tag == percent ? .on : .off }
     }
 
     func present() { window?.orderFrontRegardless() }
