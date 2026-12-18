@@ -172,8 +172,15 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         refreshControls()
     }
 
-    @objc private func undoEdit() { canvas.undo() }
-    @objc private func redoEdit() { canvas.redo() }
+    @objc private func undoEdit() {
+        guard !textFieldIsEditing else { return }
+        canvas.undo()
+    }
+
+    @objc private func redoEdit() {
+        guard !textFieldIsEditing else { return }
+        canvas.redo()
+    }
     func invalidate() { finish(.cancelled) }
 
     @objc private func cancelEdits() { finish(.cancelled) }
@@ -228,6 +235,26 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         labelInput.setContentHuggingPriority(.defaultLow, for: .horizontal)
         placeLabelButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         labelRow.isHidden = true
+    }
+
+    func controlTextDidBeginEditing(_ notification: Notification) {
+        guard notification.object as? NSTextField === labelInput else { return }
+        setCanvasUndoShortcuts(enabled: false)
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard notification.object as? NSTextField === labelInput else { return }
+        setCanvasUndoShortcuts(enabled: true)
+    }
+
+    private var textFieldIsEditing: Bool {
+        guard let editor = labelInput.currentEditor() else { return false }
+        return window?.firstResponder === editor
+    }
+
+    private func setCanvasUndoShortcuts(enabled: Bool) {
+        undoButton.keyEquivalent = enabled ? "z" : ""
+        redoButton.keyEquivalent = enabled ? "z" : ""
     }
 
     func controlTextDidChange(_ notification: Notification) {
