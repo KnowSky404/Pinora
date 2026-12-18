@@ -164,6 +164,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     private var selection: SelectionWindow?
     private var crossOverlay: CrossDisplayOverlay?
     private var crossSelection: CrossDisplaySelection?
+    private var crossCaptureGate = CrossDisplayCaptureGate()
     private var busy = false
     private var displayRevision: UInt64 = 0
 
@@ -313,6 +314,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         case let .end(point):
             crossSelection?.drag(to: point, screens: screens, revision: revision)
             if let request = crossSelection?.finish(screens: screens, revision: revision) {
+                crossCaptureGate.begin()
                 closeCrossDisplayOverlay()
                 Task { await captureAndExportCrossDisplay(request, revision: revision) }
                 return
@@ -336,11 +338,16 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     }
 
     private func captureAndExportCrossDisplay(_ request: CrossDisplaySelection.Request, revision: UInt64) async {
-        defer { busy = false }
-        let current: () -> Bool = {
+        defer {
+            crossCaptureGate.clear()
+            busy = false
+        }
+        let currentLayout: () -> Bool = {
             guard let screens = self.currentCaptureScreens() else { return false }
             return self.displayRevision == revision && request.isCurrent(screens: screens, revision: revision)
         }
+        let current: () -> Bool = { self.crossCaptureGate.allowsAcquisition && currentLayout() }
+        let canExport: () -> Bool = { self.crossCaptureGate.allowsOutput && currentLayout() }
         do {
             try await Task.sleep(for: .milliseconds(70))
             guard current(), CGPreflightScreenCaptureAccess() else { return }
@@ -379,16 +386,21 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
                 showAlert("Could not prepare the screenshot", "No screenshot was exported.")
                 return
             }
+            guard crossCaptureGate.enterOutput() else { return }
             NSApp.activate()
             let alert = NSAlert()
             alert.messageText = "The across-display screenshot is ready"
-            alert.addButton(withTitle: "Copy")
-            alert.addButton(withTitle: "Save PNG…")
+            // Even if AppKit reassigns the first response as default, it cannot write.
             alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+            let copy = alert.addButton(withTitle: "Copy")
+            let save = alert.addButton(withTitle: "Save PNG…")
+            copy.keyEquivalent = ""
+            save.keyEquivalent = ""
+            alert.window.defaultButtonCell = nil
             let choice = alert.runModal()
-            guard current() else { return }
-            if choice == .alertFirstButtonReturn { export(png, action: .copy, revision: revision, isCurrent: current) }
-            if choice == .alertSecondButtonReturn { export(png, action: .save, revision: revision, isCurrent: current) }
+            guard canExport() else { return }
+            if choice == .alertSecondButtonReturn { export(png, action: .copy, revision: revision, isCurrent: canExport) }
+            if choice == .alertThirdButtonReturn { export(png, action: .save, revision: revision, isCurrent: canExport) }
         } catch {
             if current() { showAlert("Could not capture the selection", "No screenshot was exported.") }
         }
@@ -476,7 +488,10 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         busy = false
     }
 
-    func applicationDidResignActive(_ notification: Notification) { cancelCrossDisplay() }
+    func applicationDidResignActive(_ notification: Notification) {
+        cancelCrossDisplay()
+        crossCaptureGate.deactivate()
+    }
 
     func windowDidResignKey(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, window === selection else { return }
