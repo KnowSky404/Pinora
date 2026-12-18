@@ -1,12 +1,12 @@
 import AppKit
 
 enum SelectionAction {
-    case copy, save, quickSave, annotate, cancel
+    case copy, save, quickSave, annotate, pin, cancel
 }
 
 @MainActor
 final class SelectionToolbar: NSVisualEffectView {
-    static let size = CGSize(width: 194, height: 42)
+    static let size = CGSize(width: 231, height: 42)
     private let perform: (SelectionAction) -> Void
     private(set) var buttons: [NSButton] = []
 
@@ -27,6 +27,7 @@ final class SelectionToolbar: NSVisualEffectView {
             ("square.and.arrow.down", "Save…", #selector(saveImage)),
             ("bolt", "Quick Save PNG", #selector(quickSavePNG)),
             ("pencil.tip", "Annotate…", #selector(annotateCapture)),
+            ("pin", "Pin Screenshot", #selector(pinCapture)),
             ("xmark", "Cancel screenshot", #selector(cancelCapture))
         ]
         for (index, (symbol, label, action)) in items.enumerated() {
@@ -52,5 +53,6 @@ final class SelectionToolbar: NSVisualEffectView {
     @objc private func saveImage() { perform(.save) }
     @objc private func quickSavePNG() { perform(.quickSave) }
     @objc private func annotateCapture() { perform(.annotate) }
+    @objc private func pinCapture() { perform(.pin) }
     @objc private func cancelCapture() { perform(.cancel) }
 }
