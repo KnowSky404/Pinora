@@ -10,7 +10,7 @@ enum ScreenCaptureAdapter {
         case displayUnavailable
     }
 
-    static func capture(displayID: CGDirectDisplayID, isCurrent: () -> Bool) async throws -> CGImage? {
+    static func capture(displayID: CGDirectDisplayID, maximumPixels: Int? = nil, isCurrent: () -> Bool) async throws -> CGImage? {
         guard isCurrent() else { return nil }
         let sources = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard isCurrent() else { return nil }
@@ -25,6 +25,7 @@ enum ScreenCaptureAdapter {
         guard width.isFinite, height.isFinite,
               width > 0, height > 0,
               width < CGFloat(Int.max), height < CGFloat(Int.max) else { return nil }
+        if let maximumPixels, Int(width) > maximumPixels / Int(height) { return nil }
         let config = SCStreamConfiguration()
         config.width = Int(width)
         config.height = Int(height)

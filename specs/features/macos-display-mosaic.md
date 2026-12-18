@@ -31,3 +31,13 @@ Dependency order: observed display signature → explicit capture → measured f
 | FR3. Hand off only the positively intersected display IDs | X | X | X |
 
 The gesture layer starts over a single, non-mirrored display. One cancelled or stale gesture cannot be resumed or emit a second request. Completion freezes the geometric inputs without reading any frames; a capture consumer must recheck the layout before acquiring, processing or publishing. The current macOS UI does not use this cross-display gesture state yet.
+
+## Across-display menu integration
+
+| Functional requirement | DP1: per-display drag overlays | DP2: bounded selected-display acquisition | DP3: explicit validated output |
+| --- | --- | --- | --- |
+| FR1. Extend one opt-in region across multiple displays | X | 0 | 0 |
+| FR2. Collect only intersected display frames after valid drag completion | X | X | 0 |
+| FR3. Offer Copy or Save only while the frozen layout remains current | X | X | X |
+
+The distinct **Capture Across Displays…** entry retains the original **Capture Region…** and its shortcut. Cross-display drag operates over transparent overlays; closing them precedes any acquisition. Acquisition is sequential, so moving content on separate displays is not an atomic desktop snapshot. Layout changes and cancelled gestures discard the selection; no result is written automatically. Escape and right-click dismiss the gesture; the output dialog also offers Cancel. Extended displays are supported by design; mirrored or overlapping logical layouts are rejected. Review the Apple-only raster round-trip and native app build before claiming it works, then verify cross-display event delivery, Spaces, and moved/resized selections in a controlled test desktop. This slice does not implement cross-display editing handles.

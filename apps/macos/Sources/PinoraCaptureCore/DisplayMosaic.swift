@@ -2,8 +2,8 @@ import Foundation
 
 /// Offline raster plan. All rectangles are in desktop points, top left first.
 /// Adapters must supply a frozen layout and correlate tiles by display ID.
-struct DisplayMosaic {
-    struct Display {
+package struct DisplayMosaic: Sendable {
+    struct Display: Sendable {
         let id: UInt32
         let bounds: CGRect
         let width: Int
@@ -22,7 +22,7 @@ struct DisplayMosaic {
     let revision: UInt64
     let width: Int
     let height: Int
-    private static let pixelLimit = 48_000_000
+    package static let pixelLimit = 48_000_000
 
     init?(region: CGRect, displays: [Display], revision: UInt64, desktopBounds: CGRect? = nil) {
         let selection = region.standardized
@@ -89,17 +89,24 @@ struct DisplayMosaic {
                       y: min(display.height - 1, Int(floor(sourceY))))
     }
 
-    struct RGBAFrame {
-        let width: Int
-        let height: Int
+    package struct RGBAFrame: Sendable {
+        package let width: Int
+        package let height: Int
         let revision: UInt64
         /// Tightly packed, top-left first, straight-alpha RGBA8.
-        let bytes: [UInt8]
+        package let bytes: [UInt8]
+
+        package init(width: Int, height: Int, revision: UInt64, bytes: [UInt8]) {
+            self.width = width
+            self.height = height
+            self.revision = revision
+            self.bytes = bytes
+        }
     }
 
     /// The Apple adapter must normalize source pixels before calling this routine.
     /// It must recheck the live revision before publishing the returned frame.
-    func render(frames: [UInt32: RGBAFrame], currentRevision: UInt64) -> RGBAFrame? {
+    package func render(frames: [UInt32: RGBAFrame], currentRevision: UInt64) -> RGBAFrame? {
         guard currentRevision == revision else { return nil }
         var inputPixels = 0
         for display in displays {

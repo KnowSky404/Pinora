@@ -2,10 +2,10 @@ import Foundation
 
 /// A drag holds geometry only. Completing it authorizes one acquisition request,
 /// not publication; the caller must still validate live layout and permissions.
-struct CrossDisplaySelection {
-    struct Request {
+package struct CrossDisplaySelection {
+    package struct Request: Sendable {
         let globalSelection: CGRect
-        let displayIDs: [UInt32]
+        package let displayIDs: [UInt32]
         private let layout: CaptureDisplayLayout
 
         fileprivate init(globalSelection: CGRect, displayIDs: [UInt32], layout: CaptureDisplayLayout) {
@@ -14,11 +14,11 @@ struct CrossDisplaySelection {
             self.layout = layout
         }
 
-        func isCurrent(screens: [CaptureDisplayLayout.Screen], revision: UInt64) -> Bool {
+        package func isCurrent(screens: [CaptureDisplayLayout.Screen], revision: UInt64) -> Bool {
             layout.matches(screens: screens, revision: revision)
         }
 
-        func makeMosaic(frames: [UInt32: CaptureDisplayLayout.FrameDimensions],
+        package func makeMosaic(frames: [UInt32: CaptureDisplayLayout.FrameDimensions],
                         screens: [CaptureDisplayLayout.Screen], revision: UInt64) -> DisplayMosaic? {
             guard isCurrent(screens: screens, revision: revision) else { return nil }
             return layout.makeMosaic(globalSelection: globalSelection, frames: frames, currentRevision: revision)
@@ -29,9 +29,9 @@ struct CrossDisplaySelection {
     private let layout: CaptureDisplayLayout
     private let screens: [CaptureDisplayLayout.Screen]
     private var active = true
-    private(set) var preview: CGRect?
+    package private(set) var preview: CGRect?
 
-    init?(anchor: CGPoint, screens: [CaptureDisplayLayout.Screen], revision: UInt64) {
+    package init?(anchor: CGPoint, screens: [CaptureDisplayLayout.Screen], revision: UInt64) {
         guard anchor.x.isFinite, anchor.y.isFinite,
               let layout = CaptureDisplayLayout(screens: screens, revision: revision),
               screens.contains(where: {
@@ -43,7 +43,7 @@ struct CrossDisplaySelection {
         self.layout = layout
     }
 
-    mutating func drag(to point: CGPoint, screens current: [CaptureDisplayLayout.Screen], revision: UInt64) {
+    package mutating func drag(to point: CGPoint, screens current: [CaptureDisplayLayout.Screen], revision: UInt64) {
         guard active else { return }
         guard layout.matches(screens: current, revision: revision), point.x.isFinite, point.y.isFinite else {
             cancel()
@@ -58,7 +58,7 @@ struct CrossDisplaySelection {
         preview = r.isEmpty ? nil : r
     }
 
-    mutating func finish(screens current: [CaptureDisplayLayout.Screen], revision: UInt64) -> Request? {
+    package mutating func finish(screens current: [CaptureDisplayLayout.Screen], revision: UInt64) -> Request? {
         defer { cancel() }
         guard active, layout.matches(screens: current, revision: revision), let preview else { return nil }
         let displayIDs = screens.compactMap { screen -> UInt32? in

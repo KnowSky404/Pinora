@@ -2,23 +2,35 @@ import Foundation
 
 /// Platform descriptions use AppKit’s global, bottom-left coordinate space.
 /// A frozen layout has no platform objects or screen image references.
-struct CaptureDisplayLayout {
-    struct Screen: Equatable {
-        let id: UInt32
-        let globalFrame: CGRect
+package struct CaptureDisplayLayout: Sendable {
+    package struct Screen: Equatable, Sendable {
+        package let id: UInt32
+        package let globalFrame: CGRect
         let scale: CGFloat
+
+        package init(id: UInt32, globalFrame: CGRect, scale: CGFloat) {
+            self.id = id
+            self.globalFrame = globalFrame
+            self.scale = scale
+        }
     }
 
-    struct FrameDimensions {
+    package struct FrameDimensions: Sendable {
         let width: Int
         let height: Int
         let revision: UInt64
+
+        package init(width: Int, height: Int, revision: UInt64) {
+            self.width = width
+            self.height = height
+            self.revision = revision
+        }
     }
 
     let revision: UInt64
     private let screens: [Screen]
 
-    init?(screens: [Screen], revision: UInt64) {
+    package init?(screens: [Screen], revision: UInt64) {
         guard !screens.isEmpty, Set(screens.map(\.id)).count == screens.count,
               screens.allSatisfy({
                   $0.scale > 0 && $0.scale.isFinite &&
