@@ -180,11 +180,13 @@ public partial class PinoraApplication : Application
             importer?.Start(true);
     }
 
-    private void StartCapture()
+    private void StartCapture() => StartCapture(keepSettingsVisible: false);
+
+    private void StartCapture(bool keepSettingsVisible)
     {
         if (settings?.RecordRegistered(preferences.Shortcut) == true || importer?.IsBusy == true || capture!.IsBusy)
             return;
-        if (settings?.IsVisible == true) settings.Hide();
+        if (!keepSettingsVisible && settings?.IsVisible == true) settings.Hide();
         capture.Start();
     }
 
@@ -200,7 +202,7 @@ public partial class PinoraApplication : Application
             return;
         }
 
-        settings = new PreferencesWindow(preferences, ApplySettings, startCapture: StartCapture);
+        settings = new PreferencesWindow(preferences, ApplySettings, startCapture: () => StartCapture(keepSettingsVisible: true));
         settings.Closed += (_, _) => settings = null;
         if (about) settings.ShowAbout();
         settings.Show();
