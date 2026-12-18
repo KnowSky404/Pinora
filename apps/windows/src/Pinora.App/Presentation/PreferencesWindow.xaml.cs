@@ -48,6 +48,8 @@ public partial class PreferencesWindow : Window
         InitializeSystemAndAbout();
         ToolbarLayoutChoice.Content = Ui.Chinese ? "自定义操作栏" : "Customize capture toolbar";
         ToolbarLayoutChoice.Click += (_, _) => EditToolbarLayout();
+        RemoteProfileChoice.Content = Ui.Chinese ? "远程服务配置" : "Remote service profiles";
+        RemoteProfileChoice.Click += (_, _) => new RemoteProfileSettingsWindow { Owner = this }.ShowDialog();
         CaptureNow.Content = Ui.Chinese ? "开始截图" : "Start capture";
         CaptureNow.Visibility = startCapture == null ? Visibility.Collapsed : Visibility.Visible;
         CaptureNow.Click += (_, _) =>
