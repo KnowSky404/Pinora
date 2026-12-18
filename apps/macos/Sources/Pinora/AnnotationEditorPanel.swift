@@ -2,6 +2,12 @@ import AppKit
 import CoreGraphics
 import PinoraCaptureCore
 
+private enum AnnotationEditorTool {
+    case shape(AnnotationDraftSession.Tool)
+    case text
+    case step
+}
+
 /// The caller retains this controller until completion. The panel never captures, saves or copies.
 @MainActor
 final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
@@ -39,13 +45,14 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     private let applyButton = NSButton()
     private let cancelButton = NSButton()
     private let status = NSTextField(labelWithString: "")
-    private static let choices: [(tool: AnnotationDraftSession.Tool?, symbol: String, english: String, chinese: String)] = [
-        (.rectangle, "rectangle", "Rectangle", "矩形"),
-        (.ellipse, "oval", "Ellipse", "椭圆"),
-        (.line, "line.diagonal", "Line", "直线"),
-        (.arrow, "arrow.up.right", "Arrow", "箭头"),
-        (.pencil, "pencil", "Pencil", "铅笔"),
-        (nil, "textformat", "Text", "文字")
+    private static let choices: [(tool: AnnotationEditorTool, symbol: String, english: String, chinese: String)] = [
+        (.shape(.rectangle), "rectangle", "Rectangle", "矩形"),
+        (.shape(.ellipse), "oval", "Ellipse", "椭圆"),
+        (.shape(.line), "line.diagonal", "Line", "直线"),
+        (.shape(.arrow), "arrow.up.right", "Arrow", "箭头"),
+        (.shape(.pencil), "pencil", "Pencil", "铅笔"),
+        (.text, "textformat", "Text", "文字"),
+        (.step, "number", "Numbered step", "步骤编号")
     ]
 
     init?(source: CGImage, completion: @escaping (Outcome) -> Void) {
@@ -72,7 +79,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             let label = annotationText(choice.english, choice.chinese)
             if let icon = NSImage(systemSymbolName: choice.symbol, accessibilityDescription: label) {
                 tools.setImage(icon, forSegment: index)
-                tools.setWidth(36, forSegment: index)
+                tools.setWidth(32, forSegment: index)
             } else {
                 tools.setLabel(label, forSegment: index)
             }
@@ -155,20 +162,21 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     @objc private func changeTool() {
         guard Self.choices.indices.contains(tools.selectedSegment) else { return }
         let tool = Self.choices[tools.selectedSegment].tool
-        textToolSelected = tool == nil
-        canvas.disarmLabel()
-        canvas.textMode = textToolSelected
+        if case .text = tool { textToolSelected = true } else { textToolSelected = false }
+        canvas.select(tool)
         labelRow.isHidden = !textToolSelected
         if textToolSelected {
             canvasBelowStyle?.isActive = false
             canvasBelowLabel?.isActive = true
             window?.makeFirstResponder(labelInput)
-        } else if let tool {
+        } else {
             canvasBelowLabel?.isActive = false
             canvasBelowStyle?.isActive = true
-            canvas.select(tool)
             window?.makeFirstResponder(canvas)
         }
+        if case .step = tool {
+            status.stringValue = annotationText("Click the image to add the next step.", "点击图像放置下一个编号。")
+        } else { status.stringValue = "" }
         refreshControls()
     }
 
@@ -366,9 +374,8 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
 private final class AnnotationEditorCanvas: NSView {
     private let source: NSImage
     private var session: AnnotationDraftSession
-    private var tool: AnnotationDraftSession.Tool = .rectangle
+    private var tool: AnnotationEditorTool = .shape(.rectangle)
     var ink = AnnotationStrokeChoice.defaultStyle
-    var textMode = false { didSet { session.cancel() } }
     private var armedLabel: String?
     private let previewLayer = AnnotationDraftLayer()
     private var displayRect = CGRect.zero
@@ -393,6 +400,8 @@ private final class AnnotationEditorCanvas: NSView {
         }
         addSubview(previewLayer)
         setAccessibilityLabel(annotationText("Annotation canvas", "标注画布"))
+        setAccessibilityHelp(annotationText("Choose Numbered step and click the image to add a step.",
+                                            "选择步骤编号工具后点击图像放置编号。"))
     }
 
     required init?(coder: NSCoder) { nil }
@@ -425,7 +434,16 @@ private final class AnnotationEditorCanvas: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard acceptsEdits, let viewport else { return }
-        if textMode {
+        if case .step = tool {
+            do {
+                if try session.placeStep(style: ink, at: point(event), in: viewport) {
+                    window?.makeFirstResponder(self)
+                    refresh(committed: true)
+                }
+            } catch { reportInvalidEdit?() }
+            return
+        }
+        if case .text = tool {
             guard let label = armedLabel else { return }
             do {
                 if try session.placeLabel(label, style: ink, at: point(event), in: viewport) {
@@ -439,7 +457,8 @@ private final class AnnotationEditorCanvas: NSView {
             }
             return
         }
-        guard session.begin(tool, style: ink, at: point(event), in: viewport) else { return }
+        guard case .shape(let shape) = tool,
+              session.begin(shape, style: ink, at: point(event), in: viewport) else { return }
         window?.makeFirstResponder(self)
         refresh(committed: false)
     }
@@ -462,8 +481,9 @@ private final class AnnotationEditorCanvas: NSView {
     func armLabel(_ text: String) { armedLabel = text }
     func disarmLabel() { armedLabel = nil }
 
-    func select(_ tool: AnnotationDraftSession.Tool) {
+    func select(_ tool: AnnotationEditorTool) {
         session.cancel()
+        disarmLabel()
         self.tool = tool
         refresh(committed: false)
     }
