@@ -29,14 +29,27 @@ internal sealed partial class OverlayWindow
         loupeButton.BorderThickness = new Thickness(0);
         buttons.Children.Add(loupeButton);
         SetLoupeState(false, loupeSettings);
-
+        LoupeMenu.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                LoupeMenu.IsOpen = false;
+                loupeButton.Focus();
+            }
+            else if (e.Key == Key.M && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                e.Handled = true;
+                if (!e.IsRepeat) ToolRequested?.Invoke(Key.M);
+            }
+        };
     }
 
     private void ToggleLoupeFromToolbar()
     {
-        if (LoupeMenu.IsOpen) return;
+        bool settingsWasOpen = LoupeMenu.IsOpen;
         ToolRequested?.Invoke(Key.M);
-        if (!loupeEnabled) return;
+        if (!loupeEnabled || settingsWasOpen) return;
         PopulateLoupeOptions(LoupeMenu);
         OpenCaptureMenu(LoupeMenu, loupeButton);
     }

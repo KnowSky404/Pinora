@@ -200,6 +200,42 @@ public sealed class CaptureToolbarTests
         Assert.Null(result.GetAwaiter().GetResult());
     });
 
+    [Theory]
+    [InlineData(290)]
+    [InlineData(900)]
+    public Task MagnifierMenuIsAnchoredAndEscapeOnlyDismissesMenu(int width) => StaThread.Run(() =>
+    {
+        using var session = NewSession();
+        var result = session.Interact(Stopwatch.GetTimestamp());
+        var overlay = ActiveOverlay();
+        overlay.Width = width;
+        PumpLayout(overlay);
+        SelectTopEdge(session, overlay);
+        PumpLayout(overlay);
+        var toggle = FindButton(overlay, "CaptureMagnifier");
+        Click(toggle);
+        PumpLayout(overlay);
+        Assert.True(overlay.LoupeMenu.IsOpen);
+        Assert.Same(toggle, overlay.LoupeMenu.PlacementTarget);
+        Assert.NotNull(session.ProbePoint);
+        Assert.False(overlay.MoreMenu.IsOpen);
+        Press(overlay.LoupeMenu, Key.Escape);
+        PumpLayout(overlay);
+        Assert.False(overlay.LoupeMenu.IsOpen);
+        Assert.NotNull(session.ProbePoint);
+        Assert.Same(toggle, Keyboard.FocusedElement);
+        Assert.False(result.IsCompleted);
+        Press(overlay, Key.M);
+        Assert.Null(session.ProbePoint);
+        Assert.False(overlay.LoupeMenu.IsOpen);
+        Click(toggle);
+        PumpLayout(overlay);
+        Assert.True(overlay.LoupeMenu.IsOpen);
+        Click(toggle);
+        Assert.Null(session.ProbePoint);
+        Assert.False(overlay.LoupeMenu.IsOpen);
+    });
+
     private static SelectionSession NewSession(bool editOnEnter = false)
     {
         var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
