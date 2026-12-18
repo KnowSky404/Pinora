@@ -31,14 +31,18 @@ public struct AnnotationDocument: Sendable {
 
     public enum Geometry: Equatable, Sendable {
         case rectangle(from: Point, to: Point)
+        case ellipse(from: Point, to: Point)
         case line(from: Point, to: Point)
+        case arrow(from: Point, to: Point)
         case pencil([Point])
 
-        fileprivate enum Kind { case rectangle, line, pencil }
+        fileprivate enum Kind { case rectangle, ellipse, line, arrow, pencil }
         fileprivate var kind: Kind {
             switch self {
             case .rectangle: .rectangle
+            case .ellipse: .ellipse
             case .line: .line
+            case .arrow: .arrow
             case .pencil: .pencil
             }
         }
@@ -138,9 +142,9 @@ public struct AnnotationDocument: Sendable {
         guard (1...16).contains(mark.style.strokeWidth) else { throw EditError.invalidStyle }
         let valid: Bool
         switch mark.geometry {
-        case .rectangle(let start, let end):
+        case .rectangle(let start, let end), .ellipse(let start, let end):
             valid = contains(start) && contains(end) && start.x != end.x && start.y != end.y
-        case .line(let start, let end):
+        case .line(let start, let end), .arrow(let start, let end):
             valid = contains(start) && contains(end) && start != end
         case .pencil(let points):
             valid = (1...Self.maximumPencilPoints).contains(points.count) && points.allSatisfy(contains)

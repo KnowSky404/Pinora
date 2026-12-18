@@ -1,0 +1,23 @@
+# macOS ellipse and arrow annotations
+
+MP-04 adds outlined ellipses and open-headed arrows to the existing annotation
+panel. An ellipse normalizes reverse drags to the same bounds; an arrow points
+from drag start to drag end. The head follows the Windows construction: axial
+length is min(shaft length, 5 × stroke width); wings spread one-half that
+distance symmetrically. Existing canvas clipping handles wings near edges.
+
+| | DP1: mark geometry and validation | DP2: existing draft, renderer and edit transaction |
+|---|---|---|
+| FR1: valid reversible ellipse/arrow in source pixels | X | 0 |
+| FR2: identical preview/apply mark, undo and cancellation behavior | X | X |
+
+A valid mark adds one existing undo entry. A degenerate ellipse or arrow, or
+canceling a draft, adds none. Rendering uses one mark path for preview and
+Apply. The panel does not save or copy, mutate the original, expand the canvas,
+or create another output path. Existing limits, clipboard, export and Windows
+behavior are unchanged.
+
+Portable acceptance: reverse ellipse, preview/commit equality, undo/redo,
+clamped arrow endpoints, cancellation, degenerate rejection and capped arrow
+geometry. Native visual/PNG acceptance additionally compares reverse ellipse
+directions, arrow orientation near edges, and same preview/flattened stroke.

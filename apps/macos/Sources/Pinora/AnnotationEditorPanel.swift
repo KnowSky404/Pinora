@@ -30,7 +30,13 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
     private let applyButton = NSButton()
     private let cancelButton = NSButton()
     private let status = NSTextField(labelWithString: "")
-    private static let choices: [AnnotationDraftSession.Tool] = [.rectangle, .line, .pencil]
+    private static let choices: [(tool: AnnotationDraftSession.Tool, symbol: String, english: String, chinese: String)] = [
+        (.rectangle, "rectangle", "Rectangle", "矩形"),
+        (.ellipse, "oval", "Ellipse", "椭圆"),
+        (.line, "line.diagonal", "Line", "直线"),
+        (.arrow, "arrow.up.right", "Arrow", "箭头"),
+        (.pencil, "pencil", "Pencil", "铅笔")
+    ]
 
     init?(source: CGImage, completion: @escaping (Outcome) -> Void) {
         guard AnnotationRenderer.accepts(source),
@@ -44,7 +50,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
                             backing: .buffered, defer: true)
         super.init(window: panel)
         panel.title = annotationText("Annotate", "标注")
-        panel.contentMinSize = CGSize(width: 420, height: 280)
+        panel.contentMinSize = CGSize(width: 480, height: 280)
         panel.contentMaxSize = CGSize(width: 1200, height: 900)
         panel.isReleasedWhenClosed = false
         panel.autorecalculatesKeyViewLoop = true
@@ -52,15 +58,15 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
 
         tools.trackingMode = .selectOne
         tools.segmentCount = Self.choices.count
-        let labels = [annotationText("Rectangle", "矩形"), annotationText("Line", "直线"), annotationText("Pencil", "铅笔")]
-        for (index, symbol) in ["rectangle", "line.diagonal", "pencil"].enumerated() {
-            if let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: labels[index]) {
+        for (index, choice) in Self.choices.enumerated() {
+            let label = annotationText(choice.english, choice.chinese)
+            if let icon = NSImage(systemSymbolName: choice.symbol, accessibilityDescription: label) {
                 tools.setImage(icon, forSegment: index)
                 tools.setWidth(36, forSegment: index)
             } else {
-                tools.setLabel(labels[index], forSegment: index)
+                tools.setLabel(label, forSegment: index)
             }
-            tools.setToolTip(labels[index], forSegment: index)
+            tools.setToolTip(label, forSegment: index)
         }
         tools.selectedSegment = 0
         tools.target = self
@@ -120,7 +126,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate {
 
     @objc private func changeTool() {
         guard Self.choices.indices.contains(tools.selectedSegment) else { return }
-        canvas.select(Self.choices[tools.selectedSegment])
+        canvas.select(Self.choices[tools.selectedSegment].tool)
     }
 
     @objc private func undoEdit() { canvas.undo() }

@@ -5,7 +5,7 @@ import Foundation
 public struct AnnotationDraftSession: Sendable {
     public typealias Point = AnnotationDocument.Point
 
-    public enum Tool: Sendable { case rectangle, line, pencil }
+    public enum Tool: Sendable { case rectangle, ellipse, line, arrow, pencil }
     public enum DraftError: Error, Equatable { case tooManyPencilPoints }
 
     public struct Viewport: Equatable, Sendable {
@@ -123,9 +123,15 @@ public struct AnnotationDraftSession: Sendable {
             case .rectangle:
                 guard start.x != end.x, start.y != end.y else { return nil }
                 geometry = .rectangle(from: start, to: end)
+            case .ellipse:
+                guard start.x != end.x, start.y != end.y else { return nil }
+                geometry = .ellipse(from: start, to: end)
             case .line:
                 guard start != end else { return nil }
                 geometry = .line(from: start, to: end)
+            case .arrow:
+                guard start != end else { return nil }
+                geometry = .arrow(from: start, to: end)
             case .pencil:
                 guard !tooManyPoints else { return nil }
                 geometry = .pencil(samples)
