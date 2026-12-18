@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import ImageIO
 import PinoraCaptureCore
+import UniformTypeIdentifiers
 
 let app = NSApplication.shared
 private let controller = CaptureController()
@@ -526,7 +527,13 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     private func annotate(_ png: Data, revision: UInt64, isCurrent: () -> Bool) async {
         guard isCurrent() else { return }
         let image = await Task.detached(priority: .userInitiated) {
-            guard let input = CGImageSourceCreateWithData(png as CFData, nil) else { return nil as CGImage? }
+            guard let input = CGImageSourceCreateWithData(png as CFData, nil),
+                  CGImageSourceGetType(input) as String? == UTType.png.identifier,
+                  CGImageSourceGetCount(input) == 1,
+                  let properties = CGImageSourceCopyPropertiesAtIndex(input, 0, nil) as? [String: Any],
+                  let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
+                  let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
+                  width > 0, height > 0, width <= DisplayMosaic.pixelLimit / height else { return nil as CGImage? }
             return CGImageSourceCreateImageAtIndex(input, 0, nil)
         }.value
         guard isCurrent() else { return }
