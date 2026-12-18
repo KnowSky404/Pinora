@@ -21,3 +21,13 @@ The isolated test fixture covers a 1×/2× seam with negative origins, reverse d
 | FR3. Reject incomplete or stale inputs and plan raster samples | X | X | X |
 
 Dependency order: observed display signature → explicit capture → measured frame dimensions → top-left raster coordinates. The existing single-display flow uses the acquisition adapter, still performs permission preflight, excludes the app’s windows and revalidates the display before presenting selection. The pure layout flips AppKit coordinates once and does not require frames from untouched displays. The actual cross-display capture session, interactive overlays and Apple frame normalization are not connected yet.
+
+## Cross-display selection preflight
+
+| Functional requirement | DP1: layout signature | DP2: one-shot drag state | DP3: explicit acquisition request |
+| --- | --- | --- | --- |
+| FR1. Reject ambiguous or changed display geometry | X | 0 | 0 |
+| FR2. Invalidate cancelled or stale selections | X | X | 0 |
+| FR3. Hand off only the positively intersected display IDs | X | X | X |
+
+The gesture layer starts over a single, non-mirrored display. One cancelled or stale gesture cannot be resumed or emit a second request. Completion freezes the geometric inputs without reading any frames; a capture consumer must recheck the layout before acquiring, processing or publishing. The current macOS UI does not use this cross-display gesture state yet.

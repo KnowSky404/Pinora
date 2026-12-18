@@ -25,6 +25,12 @@ struct CaptureDisplayLayout {
                   Self.isUsable($0.globalFrame) &&
                   $0.globalFrame.size.width > 0 && $0.globalFrame.size.height > 0
               }) else { return nil }
+        // The acquisition frontend must reject or normalize mirrored displays first.
+        for (index, screen) in screens.enumerated() {
+            guard !screens[..<index].contains(where: {
+                Self.isUsable($0.globalFrame.intersection(screen.globalFrame))
+            }) else { return nil }
+        }
         self.screens = screens
         self.revision = revision
     }
