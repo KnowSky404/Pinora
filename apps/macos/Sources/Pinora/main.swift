@@ -39,16 +39,22 @@ private final class SelectionView: NSView {
         guard let self else { return }
         complete(action, currentCrop)
     }
+    private let source: CGImage
+    private var loupeEnabled: Bool
+    private var loupePointer: CGPoint?
+    private var loupeTracking: NSTrackingArea?
     private let imageWidth: Int
     private let imageHeight: Int
 
-    init(frame: CGRect, image: CGImage, complete: @escaping (SelectionAction, CGRect?) -> Void) {
+    init(frame: CGRect, image: CGImage, loupeEnabled: Bool, complete: @escaping (SelectionAction, CGRect?) -> Void) {
+        self.source = image
+        self.loupeEnabled = loupeEnabled
         self.image = NSImage(cgImage: image, size: frame.size)
         self.imageWidth = image.width
         self.imageHeight = image.height
         self.complete = complete
         super.init(frame: frame)
-        setAccessibilityLabel("Drag to select a region. Drag inside to move it or drag a corner to resize. Press Escape to cancel.")
+        setAccessibilityLabel("Drag to select a region. Drag inside to move it or drag a corner to resize. Press L to toggle the magnifier. Press Escape to cancel.")
     }
 
     required init?(coder: NSCoder) { nil }
@@ -56,13 +62,53 @@ private final class SelectionView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
-    override func keyDown(with event: NSEvent) { interpretKeyEvents([event]) }
+    override func keyDown(with event: NSEvent) {
+        if event.charactersIgnoringModifiers?.lowercased() == "l",
+           event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+            if !event.isARepeat {
+                loupeEnabled.toggle()
+                loupePointer = loupeEnabled
+                    ? window.map { convert($0.mouseLocationOutsideOfEventStream, from: nil) }
+                    : nil
+                needsDisplay = true
+            }
+            return
+        }
+        interpretKeyEvents([event])
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let loupeTracking { removeTrackingArea(loupeTracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseMoved,
+                                                         .mouseEnteredAndExited, .enabledDuringMouseDrag],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        loupeTracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { updateLoupePointer(event) }
+    override func mouseMoved(with event: NSEvent) { updateLoupePointer(event) }
+    override func mouseExited(with event: NSEvent) {
+        if loupePointer != nil {
+            loupePointer = nil
+            needsDisplay = true
+        }
+    }
+
+    private func updateLoupePointer(_ event: NSEvent) {
+        guard loupeEnabled else { return }
+        loupePointer = convert(event.locationInWindow, from: nil)
+        needsDisplay = true
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         image.draw(in: bounds, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
         let shade = NSBezierPath(rect: bounds)
         shade.windingRule = .evenOdd
-        if let box = drag == nil ? selectedBox : draftBox {
+        let selected = drag == nil ? selectedBox : draftBox
+        var badge: CGRect?
+        if let box = selected {
             if !box.isEmpty { shade.appendRect(box) }
             NSColor.black.withAlphaComponent(0.36).setFill()
             shade.fill()
@@ -80,14 +126,16 @@ private final class SelectionView: NSView {
                     NSBezierPath(ovalIn: dot).fill()
                 }
             }
-            drawSizeBadge(for: box)
+            badge = drawSizeBadge(for: box)
         } else {
             NSColor.black.withAlphaComponent(0.20).setFill()
             shade.fill()
         }
+        drawLoupe(selection: selected, badge: badge)
     }
 
     override func mouseDown(with event: NSEvent) {
+        updateLoupePointer(event)
         window?.makeFirstResponder(self)
         toolbar.isHidden = true
         currentCrop = nil
@@ -99,12 +147,14 @@ private final class SelectionView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        updateLoupePointer(event)
         guard let drag else { return }
         draftBox = geometry.update(drag, to: convert(event.locationInWindow, from: nil))
         needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
+        updateLoupePointer(event)
         guard let drag else { return }
         let box = geometry.update(drag, to: convert(event.locationInWindow, from: nil))
         self.drag = nil
@@ -118,8 +168,8 @@ private final class SelectionView: NSView {
                                displaySize: bounds.size, imageWidth: imageWidth, imageHeight: imageHeight)
     }
 
-    private func drawSizeBadge(for box: CGRect) {
-        guard let pixels = cropPixels(for: box) else { return }
+    private func drawSizeBadge(for box: CGRect) -> CGRect? {
+        guard let pixels = cropPixels(for: box) else { return nil }
         let label = "\(Int(pixels.width)) × \(Int(pixels.height)) px" as NSString
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold),
@@ -129,10 +179,39 @@ private final class SelectionView: NSView {
         let size = CGSize(width: ceil(text.width) + 14, height: ceil(text.height) + 8)
         guard let frame = SelectionSizeBadgeLayout.frame(for: box, within: bounds, size: size,
                                                           avoiding: toolbar.isHidden ? nil : toolbar.frame)
-        else { return }
+        else { return nil }
         NSColor.black.withAlphaComponent(0.82).setFill()
         NSBezierPath(roundedRect: frame, xRadius: 5, yRadius: 5).fill()
         label.draw(at: CGPoint(x: frame.minX + 7, y: frame.minY + 4), withAttributes: attributes)
+        return frame
+    }
+
+    private func drawLoupe(selection: CGRect?, badge: CGRect?) {
+        guard loupeEnabled, let point = loupePointer,
+              let sample = SelectionLoupe(point: point, bounds: bounds, width: imageWidth, height: imageHeight)
+        else { return }
+        let cell: CGFloat = 8
+        let rim: CGFloat = 3
+        let size = CGSize(width: sample.sample.width * cell + 2 * rim,
+                          height: sample.sample.height * cell + 2 * rim)
+        let blockers = [selection?.insetBy(dx: -8, dy: -8), badge, toolbar.isHidden ? nil : toolbar.frame].compactMap { $0 }
+        guard let frame = SelectionLoupe.frame(around: point, within: bounds, size: size, avoiding: blockers),
+              let nearest = source.cropping(to: sample.sample),
+              let context = NSGraphicsContext.current else { return }
+        NSColor.black.setFill()
+        NSBezierPath(roundedRect: frame, xRadius: 3, yRadius: 3).fill()
+        let region = frame.insetBy(dx: rim, dy: rim)
+        let image = NSImage(cgImage: nearest, size: sample.sample.size)
+        let interpolation = context.imageInterpolation
+        context.imageInterpolation = .none
+        image.draw(in: region, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+        context.imageInterpolation = interpolation
+        let target = CGRect(x: region.minX + sample.target.x * cell, y: region.minY + sample.target.y * cell,
+                            width: cell, height: cell).insetBy(dx: 0.5, dy: 0.5)
+        NSColor.black.setStroke()
+        NSBezierPath(rect: target).stroke()
+        NSColor.white.setStroke()
+        NSBezierPath(rect: target.insetBy(dx: 1, dy: 1)).stroke()
     }
 
     private func refreshToolbar() {
@@ -209,6 +288,9 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         let capture = NSMenuItem(title: "Capture Region…", action: #selector(captureRegion), keyEquivalent: "")
         capture.target = self
         menu.addItem(capture)
+        let loupe = NSMenuItem(title: "Capture Region with Magnifier…", action: #selector(captureRegionWithLoupe), keyEquivalent: "")
+        loupe.target = self
+        menu.addItem(loupe)
         let delayedItem = NSMenuItem(title: "Capture Region After…", action: nil, keyEquivalent: "")
         let delayedMenu = NSMenu(title: "Capture Region After")
         for seconds in DelayedCapture.presets {
@@ -397,6 +479,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
     }
 
     @objc private func captureRegion() { startCapture(waitForMenu: true) }
+    @objc private func captureRegionWithLoupe() { startCapture(waitForMenu: true, loupeEnabled: true) }
 
     @objc private func captureAcrossDisplays() {
         cancelDelayedCapture()
@@ -526,7 +609,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         }
     }
 
-    private func startCapture(waitForMenu: Bool) {
+    private func startCapture(waitForMenu: Bool, loupeEnabled: Bool = false) {
         cancelDelayedCapture()
         guard !busy else { return }
         busy = true
@@ -535,11 +618,11 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         Task {
             // Let the status-item menu finish closing before requesting the still frame.
             if waitForMenu { try? await Task.sleep(for: .milliseconds(180)) }
-            await beginCapture(at: pointer, revision: revision)
+            await beginCapture(at: pointer, revision: revision, loupeEnabled: loupeEnabled)
         }
     }
 
-    private func beginCapture(at point: CGPoint, revision: UInt64) async {
+    private func beginCapture(at point: CGPoint, revision: UInt64, loupeEnabled: Bool) async {
         guard displayRevision == revision else {
             busy = false
             return
@@ -571,7 +654,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
                 busy = false
                 return
             }
-            showSelection(image: image, frame: frame)
+            showSelection(image: image, frame: frame, loupeEnabled: loupeEnabled)
         } catch ScreenCaptureAdapter.Failure.displayUnavailable {
             busy = false
             showAlert("Display unavailable", "Open Pinora on an available display and try again.")
@@ -581,7 +664,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         }
     }
 
-    private func showSelection(image: CGImage, frame: CGRect) {
+    private func showSelection(image: CGImage, frame: CGRect, loupeEnabled: Bool) {
         let window = SelectionWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.setFrame(frame, display: false)
         window.isReleasedWhenClosed = false
@@ -590,7 +673,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.delegate = self
         window.autorecalculatesKeyViewLoop = false
-        let view = SelectionView(frame: CGRect(origin: .zero, size: frame.size), image: image) { [weak self] action, crop in
+        let view = SelectionView(frame: CGRect(origin: .zero, size: frame.size), image: image, loupeEnabled: loupeEnabled) { [weak self] action, crop in
             self?.finishSelection(image: image, crop: crop, action: action)
         }
         window.cancelSelection = { [weak view] in view?.cancelOperation(nil) }
