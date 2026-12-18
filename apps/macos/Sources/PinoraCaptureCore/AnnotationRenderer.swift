@@ -83,14 +83,23 @@ public enum AnnotationRenderer {
         context.setStrokeColor(red: red, green: green, blue: blue, alpha: alpha)
         switch mark.geometry {
         case .rectangle(let start, let end):
-            let a = cgPoint(start)
-            let b = cgPoint(end)
-            context.stroke(CGRect(x: min(a.x, b.x), y: min(a.y, b.y),
-                                  width: abs(a.x - b.x), height: abs(a.y - b.y)))
+            context.stroke(box(from: start, to: end))
+        case .ellipse(let start, let end):
+            context.strokeEllipse(in: box(from: start, to: end))
         case .line(let start, let end):
             context.beginPath()
             context.move(to: cgPoint(start))
             context.addLine(to: cgPoint(end))
+            context.strokePath()
+        case .arrow(let start, let end):
+            guard let head = AnnotationArrowHead(from: start, to: end, strokeWidth: style.strokeWidth) else { return }
+            let tip = cgPoint(end)
+            context.beginPath()
+            context.move(to: cgPoint(start))
+            context.addLine(to: tip)
+            context.move(to: cgPoint(head.left))
+            context.addLine(to: tip)
+            context.addLine(to: cgPoint(head.right))
             context.strokePath()
         case .pencil(let points):
             guard let first = points.first else { return }
@@ -106,6 +115,12 @@ public enum AnnotationRenderer {
             for point in points.dropFirst() { context.addLine(to: cgPoint(point)) }
             context.strokePath()
         }
+    }
+
+    private static func box(from start: AnnotationDocument.Point, to end: AnnotationDocument.Point) -> CGRect {
+        let a = cgPoint(start)
+        let b = cgPoint(end)
+        return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
     }
 
     private static func cgPoint(_ point: AnnotationDocument.Point) -> CGPoint {
