@@ -55,7 +55,7 @@ private final class SelectionView: NSView {
         self.imageHeight = image.height
         self.complete = complete
         super.init(frame: frame)
-        setAccessibilityLabel("Drag to select a region. Drag inside to move it or drag a corner to resize. Right-click the selection to fit an aspect ratio. Use arrows to move, Shift plus an arrow to move faster. Control plus an arrow expands an edge; add Shift to shrink it. Press L to toggle the magnifier. Press Escape to cancel.")
+        setAccessibilityLabel("Drag to select a region. Drag inside to move it or drag a corner to resize. Right-click or press Command-A to select the entire current display. Right-click the selection to fit an aspect ratio. Use arrows to move, Shift plus an arrow to move faster. Control plus an arrow expands an edge; add Shift to shrink it. Press L to toggle the magnifier. Press Escape to cancel.")
     }
 
     required init?(coder: NSCoder) { nil }
@@ -76,6 +76,10 @@ private final class SelectionView: NSView {
             return
         }
         let modifiers = event.modifierFlags.intersection([.shift, .control, .option, .command])
+        if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "a" {
+            if !event.isARepeat { selectEntireDisplay() }
+            return
+        }
         if modifiers == .control || modifiers == [.control, .shift] {
             let shrinking = modifiers.contains(.shift)
             switch Int(event.keyCode) {
@@ -259,18 +263,40 @@ private final class SelectionView: NSView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard drag == nil, let box = selectedBox,
-              box.contains(convert(event.locationInWindow, from: nil)),
-              let crop = cropPixels(for: box) else { return super.menu(for: event) }
-        let menu = NSMenu(title: "Fit Selection Aspect Ratio")
-        for aspect in SelectionAspect.allCases where aspect.inscribedCrop(in: crop) != nil {
+        let point = convert(event.locationInWindow, from: nil)
+        guard window?.isVisible == true, drag == nil, bounds.contains(point) else {
+            return super.menu(for: event)
+        }
+        let menu = NSMenu(title: "Selection")
+        let entireDisplay = NSMenuItem(title: "Select Entire Current Display",
+                                       action: #selector(selectEntireDisplayFromMenu(_:)), keyEquivalent: "")
+        entireDisplay.target = self
+        entireDisplay.representedObject = NSValue(rect: bounds)
+        menu.addItem(entireDisplay)
+        guard let box = selectedBox, box.contains(point), let crop = cropPixels(for: box) else { return menu }
+        let aspects = SelectionAspect.allCases.filter { $0.inscribedCrop(in: crop) != nil }
+        if !aspects.isEmpty { menu.addItem(.separator()) }
+        for aspect in aspects {
             let item = NSMenuItem(title: "Fit " + aspect.title, action: #selector(fitAspect(_:)), keyEquivalent: "")
             item.target = self
             item.tag = aspect.rawValue
             item.representedObject = NSValue(rect: crop)
             menu.addItem(item)
         }
-        return menu.items.isEmpty ? nil : menu
+        return menu
+    }
+
+    @objc private func selectEntireDisplayFromMenu(_ sender: NSMenuItem) {
+        guard (sender.representedObject as? NSValue)?.rectValue == bounds else { return }
+        selectEntireDisplay()
+    }
+
+    private func selectEntireDisplay() {
+        guard window?.isVisible == true, drag == nil,
+              let fullBox = CaptureImage.fullDisplaySelection(in: bounds, imageWidth: imageWidth, imageHeight: imageHeight)
+        else { return }
+        selectedBox = fullBox
+        refreshToolbar()
     }
 
     @objc private func fitAspect(_ sender: NSMenuItem) {
