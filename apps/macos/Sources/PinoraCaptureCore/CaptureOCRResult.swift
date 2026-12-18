@@ -24,6 +24,33 @@ package struct CaptureOCRResult: Equatable, Sendable {
         return .init(text: output, truncated: false)
     }
 
+    package static func assembleQR(_ payloads: [String]) -> Self {
+        var seen: Set<Data> = []
+        var accepted: [String] = []
+        var bytes = 0
+        var truncated = false
+        for payload in payloads {
+            let length = payload.utf8.count
+            if length == 0 { continue }
+            guard length <= 4_096 else {
+                truncated = true
+                continue
+            }
+            // Compare UTF-8 bytes, not canonically equivalent Swift strings.
+            let key = Data(payload.utf8)
+            if seen.contains(key) { continue }
+            let separator = accepted.isEmpty ? 0 : 2
+            guard accepted.count < 32, length <= 16_384 - bytes - separator else {
+                truncated = true
+                break
+            }
+            seen.insert(key)
+            accepted.append(payload)
+            bytes += length + separator
+        }
+        return .init(text: accepted.joined(separator: "\n\n"), truncated: truncated)
+    }
+
     package static func languages(preferred: [String], supported: [String]) -> [String] {
         let chineseFirst = preferred.first?.lowercased().hasPrefix("zh") == true
         let wanted = chineseFirst ? ["zh-Hans", "en-US"] : ["en-US", "zh-Hans"]
