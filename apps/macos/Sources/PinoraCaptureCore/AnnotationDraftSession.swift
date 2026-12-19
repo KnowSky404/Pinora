@@ -158,6 +158,11 @@ public struct AnnotationDraftSession: Sendable {
         return (try? document.recolorVectorMark(id: id, red: color.red, green: color.green, blue: color.blue)) ?? false
     }
 
+    public mutating func restyleCommittedVectorStroke(id: UUID, stroke: AnnotationDocument.Style) -> Bool {
+        guard !isDrawing else { return false }
+        return (try? document.restyleVectorStroke(id: id, width: stroke.strokeWidth, pattern: stroke.linePattern)) ?? false
+    }
+
     public mutating func moveCommittedLayer(id: UUID, direction: AnnotationDocument.LayerDirection) -> Bool {
         guard !isDrawing else { return false }
         return document.moveLayer(id: id, direction: direction)

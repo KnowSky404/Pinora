@@ -37,3 +37,8 @@ it has at least two valid distinct vertices, just like the Finish Path button.
 It never applies the editor or exports. Return with one point leaves the
 draft active, key repeat never adds marks, and the text field keeps its own
 Return behavior.
+
+Choose a width and pattern, then **Apply Current Width and Pattern** in the
+marks list to restyle an existing vector. The action preserves the mark's color,
+opacity, geometry and layer, and is one undo operation. Highlighters, text and
+numbered marks do not support this action.

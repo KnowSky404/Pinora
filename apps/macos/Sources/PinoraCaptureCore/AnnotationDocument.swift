@@ -241,6 +241,22 @@ public struct AnnotationDocument: Sendable {
         return true
     }
 
+    /// Updates one existing vector's width and pattern, preserving its ink and geometry.
+    public mutating func restyleVectorStroke(id: UUID, width: Double, pattern: LinePattern) throws -> Bool {
+        guard let mark = marks.first(where: { $0.id == id }) else { return false }
+        switch mark.geometry {
+        case .rectangle, .ellipse, .line, .arrow, .pencil, .polyline: break
+        case .highlight, .text, .step: return false
+        }
+        let original = mark.style
+        let style = Style(red: original.red, green: original.green, blue: original.blue,
+                          alpha: original.alpha, strokeWidth: width, linePattern: pattern)
+        guard style != original else { return false }
+        do { try replace(.init(id: id, geometry: mark.geometry, style: style)) }
+        catch EditError.invalidStyle { return false }
+        return true
+    }
+
     public enum LayerDirection: Sendable { case raise, lower }
 
     @discardableResult
