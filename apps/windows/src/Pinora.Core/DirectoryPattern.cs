@@ -4,6 +4,10 @@ namespace Pinora.Core;
 
 public static class DirectoryPattern
 {
+    public static bool HasValidDriveSyntax(string expanded) =>
+        expanded.Length >= 3 && char.IsAsciiLetter(expanded[0]) && expanded[1] == ':' &&
+        (expanded[2] is '\\' or '/') && !expanded.AsSpan(2).Contains(':');
+
     public static string Expand(string value, Func<string, string?> lookup)
     {
         if (string.IsNullOrWhiteSpace(value) || value.Length > 4096 || value.Any(char.IsControl))

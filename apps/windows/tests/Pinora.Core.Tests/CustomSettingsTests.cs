@@ -16,6 +16,26 @@ public sealed class CustomSettingsTests
             Assert.Throws<InvalidDataException>(() => DirectoryPattern.Expand(bad, Lookup));
     }
 
+    [Theory]
+    [InlineData(@"X:\", true)]
+    [InlineData("x:/demo", true)]
+    [InlineData(@"%Root%\$$demo\%%", true)]
+    [InlineData(@"X:demo", false)]
+    [InlineData(@"\demo", false)]
+    [InlineData(@"\\host\demo", false)]
+    [InlineData(@"X:\demo:2026", false)]
+    [InlineData(@"%Root%\$Label", false)]
+    public void QuickSaveDriveSyntaxUsesExpandedValues(string pattern, bool valid)
+    {
+        string expanded = DirectoryPattern.Expand(pattern, name => name switch
+        {
+            "Root" => @"X:\demo",
+            "Label" => "12:30",
+            _ => null
+        });
+        Assert.Equal(valid, DirectoryPattern.HasValidDriveSyntax(expanded));
+    }
+
     [Fact]
     public void BothShortcutsRoundTripWithoutLegacyFolderOrCredentials()
     {
