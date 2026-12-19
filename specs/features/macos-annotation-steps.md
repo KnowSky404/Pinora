@@ -51,3 +51,12 @@ Reverse an axis if needed to keep the center inside the image, or leave that
 axis unchanged if neither direction fits. If neither axis can move, the
 selection is stale or not a step, drawing is active, the series has reached
 999, or the document has 512 marks, preserve the document and redo history.
+
+## Recolor a numbered step
+
+Choose a palette color, select a numbered step in Marks and use **Apply Current
+Color to Step**. Preview and Apply use the new RGB for the circle and caption.
+The number retains automatic black or white contrast. Keep the same ID, center,
+layer, series, number, caption, opacity, width and pattern. This consumes no
+sequence number and takes one undo or redo. A stale ID, a different mark type,
+an unchanged RGB or an active draft leaves the document and redo history intact.

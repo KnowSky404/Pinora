@@ -408,7 +408,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     }
 
     private enum MarkAction: Int, CaseIterable {
-        case choose = 0, remove, duplicate, raise, lower, left, right, up, down, editText, rotate, recolor, restyleStroke, duplicateText, editStepCaption, duplicateStep, resizeText, recolorText
+        case choose = 0, remove, duplicate, raise, lower, left, right, up, down, editText, rotate, recolor, restyleStroke, duplicateText, editStepCaption, duplicateStep, resizeText, recolorText, recolorStep
 
         func title(textSize: Int) -> String {
             switch self {
@@ -425,6 +425,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             case .rotate: annotationText("Rotate Line or Arrow 90° Clockwise", "直线或箭头顺时针旋转 90°")
             case .recolor: annotationText("Apply Current Color to Shape", "将当前颜色应用于形状")
             case .recolorText: annotationText("Apply Current Color to Text", "将当前颜色应用于文字标注")
+            case .recolorStep: annotationText("Apply Current Color to Step", "将当前颜色应用于编号步骤")
             case .resizeText: annotationText("Set Text Size to \(textSize) px", "将字号设为 \(textSize) 像素")
             case .restyleStroke: annotationText("Apply Current Width and Pattern", "应用当前线宽和线型")
             case .duplicateText: annotationText("Duplicate Text Label", "复制文字标注")
@@ -496,6 +497,10 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             if !canvas.recolorText(id: id) {
                 status.stringValue = annotationText("Choose a text label with a different color.", "请选择颜色不同的文字标注。")
             }
+        case .recolorStep:
+            if !canvas.recolorStep(id: id) {
+                status.stringValue = annotationText("Choose a numbered step with a different color.", "请选择颜色不同的编号步骤。")
+            }
         case .resizeText:
             if !canvas.resizeText(id: id, strokeWidth: textWidth) {
                 status.stringValue = annotationText("Choose a text label with a different size.", "请选择字号不同的文字标注。")
@@ -516,7 +521,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             case .right: .right
             case .up: .up
             case .down: .down
-            case .choose, .remove, .duplicate, .raise, .lower, .editText, .rotate, .recolor, .restyleStroke, .duplicateText, .editStepCaption, .duplicateStep, .resizeText, .recolorText:
+            case .choose, .remove, .duplicate, .raise, .lower, .editText, .rotate, .recolor, .restyleStroke, .duplicateText, .editStepCaption, .duplicateStep, .resizeText, .recolorText, .recolorStep:
                 nil
             }
             if let direction, !canvas.moveShape(id: id, direction: direction) {
@@ -895,6 +900,12 @@ private final class AnnotationEditorCanvas: NSView {
 
     func recolorText(id: UUID) -> Bool {
         guard acceptsEdits, session.recolorCommittedText(id: id, color: ink) else { return false }
+        refresh(committed: true)
+        return true
+    }
+
+    func recolorStep(id: UUID) -> Bool {
+        guard acceptsEdits, session.recolorCommittedStep(id: id, color: ink) else { return false }
         refresh(committed: true)
         return true
     }
