@@ -408,7 +408,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     }
 
     private enum MarkAction: Int, CaseIterable {
-        case choose = 0, remove, duplicate, raise, lower, left, right, up, down, editText, rotate, recolor, restyleStroke
+        case choose = 0, remove, duplicate, raise, lower, left, right, up, down, editText, rotate, recolor, restyleStroke, duplicateText
 
         var title: String {
             switch self {
@@ -425,6 +425,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             case .rotate: annotationText("Rotate Line or Arrow 90° Clockwise", "直线或箭头顺时针旋转 90°")
             case .recolor: annotationText("Apply Current Color to Shape", "将当前颜色应用于形状")
             case .restyleStroke: annotationText("Apply Current Width and Pattern", "应用当前线宽和线型")
+            case .duplicateText: annotationText("Duplicate Text Label", "复制文字标注")
             }
         }
     }
@@ -482,6 +483,10 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             if !canvas.restyleVectorStroke(id: id) {
                 status.stringValue = annotationText("Choose a shape with a different stroke.", "请选择线宽或线型不同的形状。")
             }
+        case .duplicateText:
+            if !canvas.duplicateTextMark(id: id) {
+                status.stringValue = annotationText("Choose text with room for an offset copy.", "请选择有空间放置副本的文字标注。")
+            }
         case .raise: canvas.moveLayer(id: id, direction: .raise)
         case .lower: canvas.moveLayer(id: id, direction: .lower)
         case .left, .right, .up, .down:
@@ -490,7 +495,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             case .right: .right
             case .up: .up
             case .down: .down
-            case .choose, .remove, .duplicate, .raise, .lower, .editText, .rotate, .recolor, .restyleStroke:
+            case .choose, .remove, .duplicate, .raise, .lower, .editText, .rotate, .recolor, .restyleStroke, .duplicateText:
                 nil
             }
             if let direction, !canvas.moveShape(id: id, direction: direction) {
@@ -824,6 +829,12 @@ private final class AnnotationEditorCanvas: NSView {
 
     func rotateDirectedMark(id: UUID) -> Bool {
         guard acceptsEdits, session.rotateCommittedDirectedMark(id: id) else { return false }
+        refresh(committed: true)
+        return true
+    }
+
+    func duplicateTextMark(id: UUID) -> Bool {
+        guard acceptsEdits, session.duplicateCommittedTextMark(id: id) else { return false }
         refresh(committed: true)
         return true
     }

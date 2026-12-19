@@ -44,3 +44,9 @@ text, or move the mark.
 With Text selected, the size menu displays the actual 16–76 image-pixel label
 sizes. A newly placed mark snapshots its size; editing its text retains the
 size. The text scale follows Windows' 12 + 4 × stroke-width mapping.
+
+**Duplicate Text Label** adds a separate mark above existing marks. It keeps
+the exact text, size, color and opacity, and moves the anchor by 8 image pixels
+on each axis with room (prefer right and down). If neither axis has room,
+nothing changes. The anchor remains inside; glyphs can still clip at edges.
+The new mark can be undone independently. This does not use the clipboard.

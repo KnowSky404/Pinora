@@ -189,6 +189,22 @@ public struct AnnotationDocument: Sendable {
         return true
     }
 
+    /// Add an independent copy of a text label, leaving the original untouched.
+    public mutating func duplicateTextMark(id: UUID) throws -> Bool {
+        guard let original = marks.first(where: { $0.id == id }),
+              case let .text(anchor, plain) = original.geometry else { return false }
+        func offset(_ coordinate: Double, limit: Int) -> Double {
+            if coordinate + 8 < Double(limit) { return 8 }
+            if coordinate - 8 >= 0 { return -8 }
+            return 0
+        }
+        let dx = offset(anchor.x, limit: width), dy = offset(anchor.y, limit: height)
+        guard dx != 0 || dy != 0 else { return false }
+        let position = Point(x: anchor.x + dx, y: anchor.y + dy)
+        try append(.init(geometry: .text(anchor: position, plain: plain), style: original.style))
+        return true
+    }
+
     public enum ShapeDirection: Sendable {
         case left, right, up, down
     }

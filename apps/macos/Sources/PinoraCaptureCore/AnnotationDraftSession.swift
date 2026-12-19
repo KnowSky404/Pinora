@@ -154,6 +154,11 @@ public struct AnnotationDraftSession: Sendable {
         return (try? document.rotateDirectedMarkClockwise(id: id)) ?? false
     }
 
+    public mutating func duplicateCommittedTextMark(id: UUID) -> Bool {
+        guard !isDrawing else { return false }
+        return (try? document.duplicateTextMark(id: id)) ?? false
+    }
+
     public mutating func recolorCommittedVectorMark(id: UUID, color: AnnotationDocument.Style) -> Bool {
         guard !isDrawing else { return false }
         return (try? document.recolorVectorMark(id: id, red: color.red, green: color.green, blue: color.blue)) ?? false
