@@ -19,6 +19,26 @@ public class OutputNameTests
     }
 
     [Fact]
+    public void PreviewRejectsTemplatesThatOnlyFitThreeDigitSequences()
+    {
+        string prefix = new string('字', 79);
+        string pattern = prefix + "$seq$";
+        Assert.Equal(prefix + "001", OutputName.Render(pattern, Stamp, 1));
+        Assert.Throws<InvalidDataException>(() => OutputName.Render(pattern, Stamp, 1000));
+        Assert.Throws<InvalidDataException>(() => OutputName.Preview(pattern, Stamp));
+    }
+
+    [Fact]
+    public void PreviewShowsFirstCandidateAtTheUtf8Boundary()
+    {
+        string prefix = new string('字', 78) + "ab";
+        Assert.Equal(prefix + "1000", OutputName.Render(prefix + "$seq$", Stamp, 1000));
+        Assert.Equal(prefix + "001", OutputName.Preview(prefix + "$seq$", Stamp));
+        Assert.Equal("plain", OutputName.Preview("plain", Stamp));
+        Assert.Equal("Pinora_20261113170405", OutputName.Preview(OutputName.Default, Stamp));
+    }
+
+    [Fact]
     public void InvalidOrNonPortableStemsFailValidation()
     {
         foreach (string input in new[] { "", ".", "..", "末尾 ", "../test", @"a\b", "a:b", "AUX.txt", "cOn .etc",

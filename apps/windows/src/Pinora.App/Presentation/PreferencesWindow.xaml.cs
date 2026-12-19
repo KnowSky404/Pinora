@@ -315,7 +315,7 @@ public partial class PreferencesWindow : Window
         try
         {
             string pattern = NamePattern.Text.Length == 0 ? OutputName.Default : NamePattern.Text;
-            Sample.Text = OutputName.Render(pattern, DateTime.Now, 1);
+            Sample.Text = OutputName.Preview(pattern, DateTime.Now);
         }
         catch (InvalidDataException)
         {
@@ -400,7 +400,7 @@ public partial class PreferencesWindow : Window
             {
                 try
                 {
-                    OutputName.Render(pattern, DateTime.Now, 1000);
+                    OutputName.Preview(pattern, DateTime.Now);
                 }
                 catch (InvalidDataException)
                 {

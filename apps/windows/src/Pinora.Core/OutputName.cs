@@ -8,6 +8,13 @@ public static class OutputName
     public const string Default = "Pinora_$yyyyMMddhhmmss$";
     private static readonly string[] Fields = ["yyyy", "yy", "MM", "dd", "HH", "hh", "mm", "ss"];
 
+    public static string Preview(string pattern, DateTime local)
+    {
+        // Quick Save validates the widest sequence before trying the first candidate.
+        Render(pattern, local, 1000);
+        return Render(pattern, local, 1);
+    }
+
     public static string Render(string pattern, DateTime local, int sequence)
     {
         if (sequence is < 1 or > 1000 || string.IsNullOrEmpty(pattern) || Encoding.UTF8.GetByteCount(pattern) > 480)
