@@ -5,7 +5,7 @@ one visible marker. Each sequence in the document starts at one.
 Match Windows numbering within a series: highest current step plus one. Undo
 removes the last edit and can make its highest number available again; redo
 restores the existing mark and number. A new edit drops redo. No renumbering,
-custom start, arbitrary prefixes, or captions. Values are 1–999 and
+custom start or arbitrary prefixes. Values are 1–999 and
 existing per-document mark limits remain. Out-of-image/inactive clicks and
 invalid values do not change the document.
 
@@ -31,3 +31,10 @@ The Numbered Step tool offers four independent in-memory sequences:
 1…, A1…, B1…, C1…. Switching sequence does not alter existing marks. Each
 sequence starts at one and advances from the maximum currently present in that
 sequence. Undo, redo, and removal affect only the relevant sequence.
+
+Pick an existing numbered marker in the marks list and choose **Edit Step
+Caption** to add or change a short plain-text caption. Saving empty text
+clears the caption, while cancellation and invalid input make no change.
+The caption appears next to the marker; it may clip at the image boundary.
+Number, sequence, anchor, layer, and appearance stay unchanged. The edit
+can be undone once. Captions are limited to 48 characters and 192 UTF-8 bytes.

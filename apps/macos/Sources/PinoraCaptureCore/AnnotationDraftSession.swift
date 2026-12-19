@@ -136,6 +136,11 @@ public struct AnnotationDraftSession: Sendable {
         return (try? document.editText(expected: expected, plain: plain)) ?? false
     }
 
+    public mutating func editCommittedStepCaption(expected: AnnotationDocument.Mark, plain: String) -> Bool {
+        guard !isDrawing else { return false }
+        return (try? document.editStepCaption(expected: expected, plain: plain)) ?? false
+    }
+
     public mutating func removeCommittedMark(id: UUID) -> Bool {
         guard !isDrawing else { return false }
         do {

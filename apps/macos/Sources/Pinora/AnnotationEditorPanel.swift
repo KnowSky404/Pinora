@@ -408,7 +408,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     }
 
     private enum MarkAction: Int, CaseIterable {
-        case choose = 0, remove, duplicate, raise, lower, left, right, up, down, editText, rotate, recolor, restyleStroke, duplicateText
+        case choose = 0, remove, duplicate, raise, lower, left, right, up, down, editText, rotate, recolor, restyleStroke, duplicateText, editStepCaption
 
         var title: String {
             switch self {
@@ -426,6 +426,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             case .recolor: annotationText("Apply Current Color to Shape", "将当前颜色应用于形状")
             case .restyleStroke: annotationText("Apply Current Width and Pattern", "应用当前线宽和线型")
             case .duplicateText: annotationText("Duplicate Text Label", "复制文字标注")
+            case .editStepCaption: annotationText("Edit Step Caption…", "编辑步骤说明…")
             }
         }
     }
@@ -471,6 +472,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         switch action {
         case .remove: canvas.removeMark(id: id)
         case .editText: editExistingText(id: id)
+        case .editStepCaption: editExistingText(id: id, isStepCaption: true)
         case .rotate:
             if !canvas.rotateDirectedMark(id: id) {
                 status.stringValue = annotationText("Choose a line or arrow with room to rotate.", "请选择有旋转空间的直线或箭头。")
@@ -495,7 +497,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             case .right: .right
             case .up: .up
             case .down: .down
-            case .choose, .remove, .duplicate, .raise, .lower, .editText, .rotate, .recolor, .restyleStroke, .duplicateText:
+            case .choose, .remove, .duplicate, .raise, .lower, .editText, .rotate, .recolor, .restyleStroke, .duplicateText, .editStepCaption:
                 nil
             }
             if let direction, !canvas.moveShape(id: id, direction: direction) {
@@ -512,21 +514,30 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         }
     }
 
-    private func editExistingText(id: UUID) {
-        guard let expected = canvas.document.marks.first(where: { $0.id == id }),
-              case .text(_, let original) = expected.geometry else {
-            status.stringValue = annotationText("Choose a text mark to edit.", "请选择文字标注。")
+    private func editExistingText(id: UUID, isStepCaption: Bool = false) {
+        guard let expected = canvas.document.marks.first(where: { $0.id == id }) else { return }
+        let original: String
+        switch expected.geometry {
+        case .text(_, let text) where !isStepCaption: original = text
+        case .step(_, _, _, let caption) where isStepCaption: original = caption
+        default:
+            status.stringValue = isStepCaption ? annotationText("Choose a numbered step.", "请选择步骤编号。")
+                : annotationText("Choose a text mark to edit.", "请选择文字标注。")
             return
         }
         let field = NSTextField(frame: CGRect(x: 0, y: 0, width: 280, height: 24))
         field.stringValue = original
         field.usesSingleLineMode = true
         field.lineBreakMode = .byClipping
-        field.setAccessibilityLabel(annotationText("Existing annotation text", "已有标注文字"))
+        field.setAccessibilityLabel(isStepCaption ? annotationText("Existing step caption", "已有步骤说明")
+            : annotationText("Existing annotation text", "已有标注文字"))
         let alert = NSAlert()
-        alert.messageText = annotationText("Edit annotation text", "编辑标注文字")
-        alert.informativeText = annotationText("Use one short line. Finish composing text before choosing Save Text.",
-                                              "请输入一行简短文字。结束输入法组字后，再选择保存文字。")
+        alert.messageText = isStepCaption ? annotationText("Edit step caption", "编辑步骤说明")
+            : annotationText("Edit annotation text", "编辑标注文字")
+        alert.informativeText = isStepCaption
+            ? annotationText("Use one short line, or leave it empty to remove the caption.", "请输入一行简短文字，或留空以删除说明。")
+            : annotationText("Use one short line. Finish composing text before choosing Save Text.",
+                             "请输入一行简短文字。结束输入法组字后，再选择保存文字。")
         alert.addButton(withTitle: annotationText("Cancel", "取消")).keyEquivalent = "\u{1b}"
         let save = alert.addButton(withTitle: annotationText("Save Text", "保存文字"))
         save.keyEquivalent = ""
@@ -544,7 +555,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         alert.accessoryView = accessory
         alert.window.initialFirstResponder = field
 
-        let input = AnnotationTextEditInput(field: field, feedback: feedback)
+        let input = AnnotationTextEditInput(field: field, feedback: feedback, isStepCaption: isStepCaption)
         field.delegate = input
         save.target = input
         save.action = #selector(AnnotationTextEditInput.saveText)
@@ -553,8 +564,11 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         guard response == .alertSecondButtonReturn, let plain = input.acceptedText,
               completion != nil, renderTask == nil, !canvas.isDrawing, !textFieldIsEditing,
               plain != original else { return }
-        if canvas.editText(expected: expected, plain: plain) {
-            status.stringValue = annotationText("Annotation text updated.", "已更新标注文字。")
+        let changed = isStepCaption ? canvas.editStepCaption(expected: expected, plain: plain)
+            : canvas.editText(expected: expected, plain: plain)
+        if changed {
+            status.stringValue = isStepCaption ? annotationText("Step caption updated.", "已更新步骤说明。")
+                : annotationText("Annotation text updated.", "已更新标注文字。")
         }
     }
 
@@ -629,9 +643,12 @@ private final class AnnotationTextEditInput: NSObject, NSTextFieldDelegate {
     private let feedback: NSTextField
     private(set) var acceptedText: String?
 
-    init(field: NSTextField, feedback: NSTextField) {
+    private let isStepCaption: Bool
+
+    init(field: NSTextField, feedback: NSTextField, isStepCaption: Bool) {
         self.field = field
         self.feedback = feedback
+        self.isStepCaption = isStepCaption
     }
 
     private var hasMarkedText: Bool {
@@ -649,7 +666,7 @@ private final class AnnotationTextEditInput: NSObject, NSTextFieldDelegate {
             return
         }
         let committed = field.stringValue
-        guard AnnotationLabel.accepts(committed) else {
+        guard isStepCaption ? AnnotationLabel.acceptsCaption(committed) : AnnotationLabel.accepts(committed) else {
             feedback.stringValue = annotationText("Enter a short, single-line label.", "请输入一行简短文字。")
             window.makeFirstResponder(field)
             return
@@ -829,6 +846,12 @@ private final class AnnotationEditorCanvas: NSView {
 
     func rotateDirectedMark(id: UUID) -> Bool {
         guard acceptsEdits, session.rotateCommittedDirectedMark(id: id) else { return false }
+        refresh(committed: true)
+        return true
+    }
+
+    func editStepCaption(expected: AnnotationDocument.Mark, plain: String) -> Bool {
+        guard acceptsEdits, session.editCommittedStepCaption(expected: expected, plain: plain) else { return false }
         refresh(committed: true)
         return true
     }
