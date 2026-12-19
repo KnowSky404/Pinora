@@ -11,17 +11,17 @@ final class AnnotationShapeMovementTests: XCTestCase {
             for (direction, dx, dy) in directions {
                 var doc = try D(width: 100, height: 100)
                 let mark = D.Mark(geometry: make(.init(x: 20, y: 20), .init(x: 40, y: 40)), style: style)
-                let step = D.Mark(geometry: .step(center: .init(x: 50, y: 50), value: 1), style: style)
+                let pencil = D.Mark(geometry: .pencil([.init(x: 50, y: 50)]), style: style)
                 try doc.append(mark)
-                try doc.append(step)
+                try doc.append(pencil)
                 XCTAssertTrue(try doc.moveShape(id: mark.id, direction: direction))
                 let moved = D.Mark(id: mark.id, geometry: make(.init(x: 20 + dx, y: 20 + dy), .init(x: 40 + dx, y: 40 + dy)), style: style)
-                XCTAssertEqual(doc.marks, [moved, step])
+                XCTAssertEqual(doc.marks, [moved, pencil])
                 doc.undo()
-                XCTAssertEqual(doc.marks, [mark, step])
-                XCTAssertFalse(try doc.moveShape(id: step.id, direction: direction))
+                XCTAssertEqual(doc.marks, [mark, pencil])
+                XCTAssertFalse(try doc.moveShape(id: pencil.id, direction: direction))
                 doc.redo()
-                XCTAssertEqual(doc.marks, [moved, step])
+                XCTAssertEqual(doc.marks, [moved, pencil])
             }
         }
     }
