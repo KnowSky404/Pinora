@@ -1,14 +1,13 @@
 using System;
-using System.Globalization;
 using System.Net.Http;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Pinora.Core;
 
 namespace Pinora.App.Workflows;
 
-internal static partial class ReleaseCheck
+internal static class ReleaseCheck
 {
     internal const string Page = "https://github.com/KnowSky404/Pinora/releases";
     internal sealed record Match(string Version, string Tag)
@@ -21,25 +20,12 @@ internal static partial class ReleaseCheck
         AllowAutoRedirect = false, UseCookies = false, ActivityHeadersPropagator = null
     }) { MaxResponseContentBufferSize = 4 * 1024 * 1024 };
 
-    [GeneratedRegex(@"\A([0-9]+\.[0-9]+\.[0-9]+)(?:-(?:native|pre)\.([0-9]+))?\z")]
-    private static partial Regex VersionPattern();
-
-    private static (Version Number, int Channel, int Iteration)? Parse(string value)
-    {
-        var match = VersionPattern().Match(value);
-        if (!match.Success || !Version.TryParse(match.Groups[1].Value, out var number))
-            return null;
-        if (!match.Groups[2].Success) return (number, 1, 0);
-        return int.TryParse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int iteration)
-            ? (number, 0, iteration) : null;
-    }
-
     internal static Task<Match?> Check(string runningVersion, CancellationToken cancellation) =>
         Check(Client, runningVersion, cancellation);
 
     internal static async Task<Match?> Check(HttpClient client, string runningVersion, CancellationToken cancellation)
     {
-        var running = Parse(runningVersion.Split('+', 2)[0]) ?? throw new InvalidOperationException("Unknown Pinora version.");
+        var running = WindowsReleaseVersion.Parse(runningVersion.Split('+', 2)[0]) ?? throw new InvalidOperationException("Unknown Pinora version.");
         var best = running;
         Match? available = null;
         for (int page = 1; ; page++)
@@ -57,7 +43,7 @@ internal static partial class ReleaseCheck
                 string? tag = release.GetProperty("tag_name").GetString();
                 if (tag == null || !tag.StartsWith("windows-v", StringComparison.Ordinal)) continue;
                 string version = tag["windows-v".Length..];
-                var candidate = Parse(version);
+                var candidate = WindowsReleaseVersion.Parse(version);
                 if (candidate is not { } next) continue;
                 if (next.Channel == 0 && running.Channel == 1 ||
                     next.Channel == 1 && release.GetProperty("prerelease").GetBoolean() ||
