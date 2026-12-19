@@ -944,16 +944,24 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             showAlert("Could not open annotations", "No screenshot was exported.")
             return
         }
-        guard let edited = await showAnnotationEditor(image), isCurrent() else { return }
-        let output = await Task.detached(priority: .userInitiated) {
-            CaptureImage.png(from: edited, crop: CGRect(x: 0, y: 0, width: edited.width, height: edited.height))
-        }.value
-        guard isCurrent() else { return }
-        guard let output else {
-            showAlert("Could not prepare annotations", "No screenshot was exported.")
-            return
+        let edited = await showAnnotationEditor(image)
+        let prepared = await PreparedAnnotationOutput.prepare(applied: edited, isCurrent: isCurrent) { image in
+            await Task.detached(priority: .userInitiated) {
+                CaptureImage.png(from: image, crop: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            }.value
         }
-        await offerOutput(output, revision: revision, isCurrent: isCurrent, allowsAnnotation: false)
+        switch prepared {
+        case .unavailable: return
+        case .encodingFailed:
+            showAlert("Could not prepare annotations", "No screenshot was exported.")
+        case let .ready(output):
+            await offerAnnotationOutput(output, revision: revision, isCurrent: isCurrent)
+        }
+    }
+
+    private func offerAnnotationOutput(_ result: PreparedAnnotationOutput, revision: UInt64,
+                                       isCurrent: () -> Bool) async {
+        await offerOutput(result.png, revision: revision, isCurrent: isCurrent, allowsAnnotation: false)
     }
 
     @objc private func manageExactSizes() {
