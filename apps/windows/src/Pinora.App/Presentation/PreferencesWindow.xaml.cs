@@ -418,7 +418,7 @@ public partial class PreferencesWindow : Window
                     Report(OutputPage, DirectoryField, Ui.UseALocalAbsoluteDirectory);
                     return;
                 }
-                if (!Path.IsPathFullyQualified(expanded) || !char.IsAsciiLetter(expanded[0]))
+                if (!Path.IsPathFullyQualified(expanded) || !DirectoryPattern.HasValidDriveSyntax(expanded))
                 {
                     Report(OutputPage, DirectoryField, Ui.UseALocalAbsoluteDirectory);
                     return;
