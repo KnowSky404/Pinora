@@ -17,10 +17,10 @@ public struct PreparedAnnotationOutput: Sendable {
     /// Only snapshot the applied editor result. A missing, stale, cancelled,
     /// or failed result cannot construct an output.
     @MainActor
-    public static func prepare<Edited>(
+    public static func prepare<Edited: Sendable>(
         applied edited: Edited?,
         isCurrent: () -> Bool,
-        encode: (Edited) async -> Data?
+        encode: @MainActor (Edited) async -> Data?
     ) async -> Preparation {
         guard let edited, !Task.isCancelled, isCurrent() else { return .unavailable }
         let png = await encode(edited)
