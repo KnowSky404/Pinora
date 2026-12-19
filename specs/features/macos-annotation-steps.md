@@ -35,6 +35,8 @@ sequence. Undo, redo, and removal affect only the relevant sequence.
 Pick an existing numbered marker in the marks list and choose **Edit Step
 Caption** to add or change a short plain-text caption. Saving empty text
 clears the caption, while cancellation and invalid input make no change.
-The caption appears next to the marker; it may clip at the image boundary.
+Preview and export place the caption on the right when it fits. Otherwise
+they use the side with more room, preferring the right on a tie. If neither
+side fits, the caption clips within that space without covering the marker.
 Number, sequence, anchor, layer, and appearance stay unchanged. The edit
 can be undone once. Captions are limited to 48 characters and 192 UTF-8 bytes.

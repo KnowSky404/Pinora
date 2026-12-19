@@ -909,7 +909,8 @@ private final class AnnotationEditorCanvas: NSView {
         context.clip(to: displayRect)
         context.translateBy(x: displayRect.minX, y: displayRect.minY)
         context.scaleBy(x: displayRect.width / CGFloat(document.width), y: displayRect.height / CGFloat(document.height))
-        AnnotationRenderer.drawMarks(marks, in: context)
+        let imageSize = CGSize(width: document.width, height: document.height)
+        AnnotationRenderer.drawMarks(marks, imageSize: imageSize, in: context)
     }
 
     private func refresh(committed: Bool) {
