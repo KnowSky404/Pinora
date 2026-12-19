@@ -1145,7 +1145,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
                 showAlert("Could not copy the screenshot", "The clipboard did not accept the PNG.")
             }
         case .save:
-            let panel = CaptureSavePanel()
+            let panel = CaptureSavePanel(allowsWebP: true)
             guard let (url, options) = panel.selectDestination(), displayRevision == revision, isCurrent() else { return }
             guard options.format.acceptsDestination(url) else {
                 showAlert("File name does not match the selected format", "No screenshot was saved. Choose a matching file extension.")
@@ -1165,6 +1165,22 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
                     return
                 }
                 data = jpeg
+            case .webp:
+                let worker = Task.detached(priority: .userInitiated) {
+                    CaptureWebPExport.encodeSelectedPNG(png)
+                }
+                let webp = await withTaskCancellationHandler {
+                    await worker.value
+                } onCancel: {
+                    worker.cancel()
+                }
+                guard !Task.isCancelled, displayRevision == revision, isCurrent() else { return }
+                guard let webp else {
+                    showAlert("Could not encode lossless WebP",
+                              "No screenshot was saved. Use a smaller selection (up to 8.29 million pixels) or choose PNG.")
+                    return
+                }
+                data = webp
             }
             // NSSavePanel owns the ordinary explicit replacement confirmation.
             // This is not a quick-save destination or an automatic filename.
