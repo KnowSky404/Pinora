@@ -414,7 +414,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             switch self {
             case .choose: annotationText("Choose an action", "选择操作")
             case .remove: annotationText("Remove Mark", "删除标注")
-            case .duplicate: annotationText("Duplicate Shape", "复制形状")
+            case .duplicate: annotationText("Duplicate Shape or Polyline", "复制形状或折线")
             case .raise: annotationText("Move Forward One Layer", "上移一层")
             case .lower: annotationText("Move Backward One Layer", "下移一层")
             case .left: annotationText("Move Left 8 px", "左移 8 像素")
@@ -536,9 +536,9 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         case .duplicate:
             guard !canvas.duplicateShape(id: id) else { return }
             let notice = NSAlert()
-            notice.messageText = annotationText("Shape could not be duplicated", "无法复制形状")
-            notice.informativeText = annotationText("Choose a rectangle, ellipse, line, or arrow with room for an offset copy.",
-                                                     "请选择有空间放置副本的矩形、椭圆、直线或箭头。")
+            notice.messageText = annotationText("Cannot duplicate shape or polyline", "无法复制形状或折线")
+            notice.informativeText = annotationText("Choose a rectangle, ellipse, line, arrow, or polyline with room for an offset copy.",
+                                                     "请选择有空间放置副本的矩形、椭圆、直线、箭头或折线。")
             notice.runModal()
         case .choose: break
         }

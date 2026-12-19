@@ -17,7 +17,13 @@ Portable fixtures cover exact overlapping ID, stale ID, order, undo/redo,
 and drawing-time rejection. Native UI follow-up should check keyboard/
 VoiceOver, narrow editor layout, selection/cancel and editor invalidation.
 
-The existing mark chooser also supports **Duplicate Shape** for a selected rectangle, ellipse, line or arrow. A new frontmost editable mark uses the original style, translated by up to eight physical pixels per axis; placement tries forward then backward without stretching. If no whole-pixel offset fits or the mark is unsupported, nothing changes. The copy is one undoable edit. No clipboard, export, or automatic commit outside the editor.
+The existing mark chooser also supports **Duplicate Shape or Polyline** for a selected rectangle, ellipse, line, arrow or committed polyline. A new frontmost editable mark uses the original style, translated by up to eight physical pixels per axis; placement tries forward then backward without stretching. If no whole-pixel offset fits or the mark is unsupported, nothing changes. The copy is one undoable edit. No clipboard, export, or automatic commit outside the editor.
+
+A polyline copy uses a fresh ID and the same ordered vertices and stroke style.
+Use all vertices to find a single whole-pixel translation per axis, up to eight
+pixels forward or, if that cannot fit one pixel, backward. Keep a blocked axis
+fixed. If both axes are blocked, the mark limit is reached, the ID is stale or
+a draft is active, leave the document, draft and redo history intact.
 
 The mark list offers explicit **Move Forward One Layer** and **Move Backward One Layer** actions. One action swaps the selected mark with one neighbor in back-to-front render order, preserving the complete mark and its identity. At either boundary the unavailable direction is a no-op. Each successful move is one undo/redo edit. The dialog requires an explicit mark and action; no selection or action means no change, and no image is captured or saved.
 
