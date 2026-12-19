@@ -209,6 +209,13 @@ public struct AnnotationDocument: Sendable {
     @discardableResult
     public mutating func duplicateShape(id: UUID) throws -> Bool {
         guard let original = marks.first(where: { $0.id == id }) else { throw EditError.missingMark }
+        func offset(_ a: Double, _ b: Double, limit: Int) -> Double {
+            let positive = Double(limit) - max(a, b)
+            let negative = min(a, b)
+            if positive >= 1 { return min(8, positive) }
+            if negative >= 1 { return -min(8, negative) }
+            return 0
+        }
         let points: (Point, Point)
         let make: (Point, Point) -> Geometry
         switch original.geometry {
@@ -216,14 +223,18 @@ public struct AnnotationDocument: Sendable {
         case let .ellipse(a, b): points = (a, b); make = Geometry.ellipse
         case let .line(a, b): points = (a, b); make = Geometry.line
         case let .arrow(a, b): points = (a, b); make = Geometry.arrow
+        case let .polyline(vertices):
+            // An interior vertex can be the limiting point on either axis.
+            let xs = vertices.map(\.x), ys = vertices.map(\.y)
+            guard let left = xs.min(), let right = xs.max(),
+                  let top = ys.min(), let bottom = ys.max() else { return false }
+            let dx = offset(left, right, limit: width).rounded(.towardZero)
+            let dy = offset(top, bottom, limit: height).rounded(.towardZero)
+            guard dx != 0 || dy != 0 else { return false }
+            let copy = vertices.map { Point(x: $0.x + dx, y: $0.y + dy) }
+            try append(Mark(geometry: .polyline(copy), style: original.style))
+            return true
         default: return false
-        }
-        func offset(_ a: Double, _ b: Double, limit: Int) -> Double {
-            let positive = Double(limit) - max(a, b)
-            let negative = min(a, b)
-            if positive >= 1 { return min(8, positive) }
-            if negative >= 1 { return -min(8, negative) }
-            return 0
         }
         let (a, b) = points
         let dx = offset(a.x, b.x, limit: width), dy = offset(a.y, b.y, limit: height)
