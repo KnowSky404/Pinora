@@ -40,4 +40,24 @@ final class AnnotationPolylineTests: XCTestCase {
         XCTAssertFalse(session.isDrawing)
         XCTAssertFalse(session.document.canUndo)
     }
+
+    func testExplicitFinishRequiresTwoDistinctCommittedVerticesAndCannotRepeat() throws {
+        let viewport = try XCTUnwrap(AnnotationDraftSession.Viewport(x: 0, y: 0, width: 100, height: 100))
+        var session = AnnotationDraftSession(document: try AnnotationDocument(width: 100, height: 100))
+        let first = AnnotationDocument.Point(x: 25, y: 25)
+        let last = AnnotationDocument.Point(x: 50, y: 50)
+        XCTAssertTrue(session.addPolylineVertex(style: style, at: first, in: viewport))
+        XCTAssertFalse(session.addPolylineVertex(style: style, at: first, in: viewport))
+        XCTAssertFalse(session.canFinishPolyline)
+        XCTAssertFalse(try session.finishPolyline(in: viewport))
+        XCTAssertTrue(session.document.marks.isEmpty)
+        XCTAssertTrue(session.addPolylineVertex(style: style, at: last, in: viewport))
+        XCTAssertFalse(session.addPolylineVertex(style: style, at: .init(x: 110, y: 50), in: viewport))
+        XCTAssertTrue(session.canFinishPolyline)
+        XCTAssertTrue(try session.finishPolyline(in: viewport))
+        XCTAssertFalse(try session.finishPolyline(in: viewport))
+        XCTAssertEqual(session.document.marks.map(\.geometry), [.polyline([first, last])])
+        session.undo()
+        XCTAssertTrue(session.document.marks.isEmpty)
+    }
 }

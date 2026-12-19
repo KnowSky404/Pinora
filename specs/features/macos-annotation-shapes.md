@@ -31,3 +31,9 @@ Choose a palette color, select a vector mark in the marks list, then choose
 **Apply Current Color to Shape**. The operation changes only the selected mark's
 RGB channels, is undoable once, and does not change width, opacity, stroke
 pattern, geometry, or stacking. Highlight, text and numbered marks are excluded.
+
+On a focused macOS canvas, plain Return finishes an in-progress polyline once
+it has at least two valid distinct vertices, just like the Finish Path button.
+It never applies the editor or exports. Return with one point leaves the
+draft active, key repeat never adds marks, and the text field keeps its own
+Return behavior.
