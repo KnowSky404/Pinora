@@ -179,6 +179,11 @@ public struct AnnotationDraftSession: Sendable {
         return (try? document.recolorText(id: id, color: color)) ?? false
     }
 
+    package mutating func recolorCommittedStep(id: UUID, color: AnnotationDocument.Style) -> Bool {
+        guard !isDrawing else { return false }
+        return (try? document.recolorStep(id: id, color: color)) ?? false
+    }
+
     package mutating func resizeCommittedText(id: UUID, strokeWidth: Int) -> Bool {
         guard !isDrawing else { return false }
         return (try? document.resizeText(id: id, strokeWidth: strokeWidth)) ?? false

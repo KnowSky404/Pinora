@@ -322,6 +322,11 @@ public struct AnnotationDocument: Sendable {
         return try recolor(mark, red: color.red, green: color.green, blue: color.blue)
     }
 
+    package mutating func recolorStep(id: UUID, color: Style) throws -> Bool {
+        guard let mark = marks.first(where: { $0.id == id }), case .step = mark.geometry else { return false }
+        return try recolor(mark, red: color.red, green: color.green, blue: color.blue)
+    }
+
     private mutating func recolor(_ mark: Mark, red: UInt8, green: UInt8, blue: UInt8) throws -> Bool {
         let original = mark.style
         let style = Style(red: red, green: green, blue: blue, alpha: original.alpha,
