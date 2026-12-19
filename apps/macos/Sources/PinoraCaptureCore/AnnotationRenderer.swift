@@ -119,7 +119,8 @@ public enum AnnotationRenderer {
             drawLine(line, baseline: CGPoint(x: point.x, y: point.y + ascent),
                      color: (red, green, blue, alpha), in: context)
         case .step(let center, let value, let series, let caption):
-            let line = makeLine(series.label(value), size: 14 + width)
+            let size = CGFloat(AnnotationStepAppearance.pointSize(strokeWidth: style.strokeWidth))
+            let line = makeLine(series.label(value), size: size)
             var ascent: CGFloat = 0
             var descent: CGFloat = 0
             let labelWidth = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
@@ -132,7 +133,7 @@ public enum AnnotationRenderer {
             drawLine(line, baseline: CGPoint(x: point.x - labelWidth / 2, y: point.y + (ascent - descent) / 2),
                      color: (digit, digit, digit, alpha), in: context)
             if !caption.isEmpty {
-                let description = makeLine(caption, size: 14 + width)
+                let description = makeLine(caption, size: size)
                 var descriptionAscent: CGFloat = 0
                 var descriptionDescent: CGFloat = 0
                 let advance = CGFloat(CTLineGetTypographicBounds(description, &descriptionAscent,

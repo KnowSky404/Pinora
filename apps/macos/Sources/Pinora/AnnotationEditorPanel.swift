@@ -408,9 +408,9 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     }
 
     private enum MarkAction: Int, CaseIterable {
-        case choose = 0, remove, duplicate, raise, lower, left, right, up, down, editText, rotate, recolor, restyleStroke, duplicateText, editStepCaption, duplicateStep, resizeText, recolorText, recolorStep
+        case choose = 0, remove, duplicate, raise, lower, left, right, up, down, editText, rotate, recolor, restyleStroke, duplicateText, editStepCaption, duplicateStep, resizeText, recolorText, recolorStep, resizeStep
 
-        func title(textSize: Int) -> String {
+        func title(textSize: Int, stepSize: Int) -> String {
             switch self {
             case .choose: annotationText("Choose an action", "选择操作")
             case .remove: annotationText("Remove Mark", "删除标注")
@@ -426,6 +426,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             case .recolor: annotationText("Apply Current Color to Shape", "将当前颜色应用于形状")
             case .recolorText: annotationText("Apply Current Color to Text", "将当前颜色应用于文字标注")
             case .recolorStep: annotationText("Apply Current Color to Step", "将当前颜色应用于编号步骤")
+            case .resizeStep: annotationText("Set Step Font Size to \(stepSize) px", "将步骤字号设为 \(stepSize) 像素")
             case .resizeText: annotationText("Set Text Size to \(textSize) px", "将字号设为 \(textSize) 像素")
             case .restyleStroke: annotationText("Apply Current Width and Pattern", "应用当前线宽和线型")
             case .duplicateText: annotationText("Duplicate Text Label", "复制文字标注")
@@ -454,11 +455,12 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         alert.window.defaultButtonCell = nil
         let actions = NSPopUpButton()
         actions.setAccessibilityLabel(annotationText("Action for the selected mark", "所选标注的操作"))
-        let textWidth = widthControl.indexOfSelectedItem + 1
-        let textSize = Int(AnnotationLabel.pointSize(strokeWidth: Double(textWidth)))
+        let selectedWidth = widthControl.indexOfSelectedItem + 1
+        let textSize = Int(AnnotationLabel.pointSize(strokeWidth: Double(selectedWidth)))
+        let stepSize = Int(AnnotationStepAppearance.pointSize(strokeWidth: Double(selectedWidth)))
         for action in MarkAction.allCases {
-            if action == .resizeText && !AnnotationStrokeChoice.widths.contains(textWidth) { continue }
-            actions.addItem(withTitle: action.title(textSize: textSize))
+            if (action == .resizeText || action == .resizeStep) && !AnnotationStrokeChoice.widths.contains(selectedWidth) { continue }
+            actions.addItem(withTitle: action.title(textSize: textSize, stepSize: stepSize))
             actions.itemArray.last?.tag = action.rawValue
         }
         actions.selectItem(withTag: MarkAction.choose.rawValue)
@@ -501,8 +503,12 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             if !canvas.recolorStep(id: id) {
                 status.stringValue = annotationText("Choose a numbered step with a different color.", "请选择颜色不同的编号步骤。")
             }
+        case .resizeStep:
+            if !canvas.resizeStep(id: id, strokeWidth: selectedWidth) {
+                status.stringValue = annotationText("Choose a numbered step with a different size.", "请选择字号不同的编号步骤。")
+            }
         case .resizeText:
-            if !canvas.resizeText(id: id, strokeWidth: textWidth) {
+            if !canvas.resizeText(id: id, strokeWidth: selectedWidth) {
                 status.stringValue = annotationText("Choose a text label with a different size.", "请选择字号不同的文字标注。")
             }
         case .restyleStroke:
@@ -521,7 +527,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             case .right: .right
             case .up: .up
             case .down: .down
-            case .choose, .remove, .duplicate, .raise, .lower, .editText, .rotate, .recolor, .restyleStroke, .duplicateText, .editStepCaption, .duplicateStep, .resizeText, .recolorText, .recolorStep:
+            case .choose, .remove, .duplicate, .raise, .lower, .editText, .rotate, .recolor, .restyleStroke, .duplicateText, .editStepCaption, .duplicateStep, .resizeText, .recolorText, .recolorStep, .resizeStep:
                 nil
             }
             if let direction, !canvas.moveShape(id: id, direction: direction) {
@@ -912,6 +918,12 @@ private final class AnnotationEditorCanvas: NSView {
 
     func resizeText(id: UUID, strokeWidth: Int) -> Bool {
         guard acceptsEdits, session.resizeCommittedText(id: id, strokeWidth: strokeWidth) else { return false }
+        refresh(committed: true)
+        return true
+    }
+
+    func resizeStep(id: UUID, strokeWidth: Int) -> Bool {
+        guard acceptsEdits, session.resizeCommittedStep(id: id, strokeWidth: strokeWidth) else { return false }
         refresh(committed: true)
         return true
     }
