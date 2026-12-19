@@ -314,11 +314,20 @@ public struct AnnotationDocument: Sendable {
         case .rectangle, .ellipse, .line, .arrow, .pencil, .polyline: break
         case .highlight, .text, .step: return false
         }
+        return try recolor(mark, red: red, green: green, blue: blue)
+    }
+
+    package mutating func recolorText(id: UUID, color: Style) throws -> Bool {
+        guard let mark = marks.first(where: { $0.id == id }), case .text = mark.geometry else { return false }
+        return try recolor(mark, red: color.red, green: color.green, blue: color.blue)
+    }
+
+    private mutating func recolor(_ mark: Mark, red: UInt8, green: UInt8, blue: UInt8) throws -> Bool {
         let original = mark.style
         let style = Style(red: red, green: green, blue: blue, alpha: original.alpha,
                           strokeWidth: original.strokeWidth, linePattern: original.linePattern)
         guard style != original else { return false }
-        try replace(.init(id: id, geometry: mark.geometry, style: style))
+        try replace(.init(id: mark.id, geometry: mark.geometry, style: style))
         return true
     }
 

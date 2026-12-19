@@ -59,3 +59,11 @@ size changes. Its text, anchor, identity, layer, color, opacity and pattern
 remain intact. Existing clipping applies. Undo and redo each take one edit.
 A missing or non-text selection, invalid or unchanged size, or active drawing
 leaves the document and redo history unchanged.
+
+## Recolor an existing label
+
+Choose a palette color, select a text label in Marks, then use **Apply Current
+Color to Text**. Only the selected label's RGB channels change. Preserve its
+identity, layer, exact text, anchor, opacity, size and pattern. Undo and redo
+each take one edit. An unchanged color, stale selection, non-text mark or
+active draft leaves history intact. The separate shape action still excludes text.
