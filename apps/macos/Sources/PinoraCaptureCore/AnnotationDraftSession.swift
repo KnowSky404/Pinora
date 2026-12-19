@@ -189,6 +189,11 @@ public struct AnnotationDraftSession: Sendable {
         return (try? document.resizeText(id: id, strokeWidth: strokeWidth)) ?? false
     }
 
+    package mutating func resizeCommittedStep(id: UUID, strokeWidth: Int) -> Bool {
+        guard !isDrawing else { return false }
+        return (try? document.resizeStep(id: id, strokeWidth: strokeWidth)) ?? false
+    }
+
     public mutating func restyleCommittedVectorStroke(id: UUID, stroke: AnnotationDocument.Style) -> Bool {
         guard !isDrawing else { return false }
         return (try? document.restyleVectorStroke(id: id, width: stroke.strokeWidth, pattern: stroke.linePattern)) ?? false

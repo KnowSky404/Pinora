@@ -174,9 +174,17 @@ public struct AnnotationDocument: Sendable {
     }
 
     package mutating func resizeText(id: UUID, strokeWidth: Int) throws -> Bool {
+        try resizeLabel(id: id, kind: .text, strokeWidth: strokeWidth)
+    }
+
+    package mutating func resizeStep(id: UUID, strokeWidth: Int) throws -> Bool {
+        try resizeLabel(id: id, kind: .step, strokeWidth: strokeWidth)
+    }
+
+    private mutating func resizeLabel(id: UUID, kind: Geometry.Kind, strokeWidth: Int) throws -> Bool {
         guard AnnotationStrokeChoice.widths.contains(strokeWidth),
               let mark = marks.first(where: { $0.id == id }),
-              case .text = mark.geometry,
+              mark.geometry.kind == kind,
               mark.style.strokeWidth != Double(strokeWidth) else { return false }
         let ink = mark.style
         let style = Style(red: ink.red, green: ink.green, blue: ink.blue, alpha: ink.alpha,

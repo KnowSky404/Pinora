@@ -1,6 +1,8 @@
 import Foundation
 
-enum AnnotationStepAppearance {
+package enum AnnotationStepAppearance {
+    package static func pointSize(strokeWidth: Double) -> Double { 14 + strokeWidth }
+
     /// Chooses the higher-contrast black/white foreground on an opaque sRGB marker.
     static func usesDarkInk(style: AnnotationDocument.Style) -> Bool {
         func linear(_ value: UInt8) -> Double {

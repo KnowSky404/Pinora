@@ -18,9 +18,9 @@ invalid values do not change the document.
 Draw a selected-color circle with a local-font centered sequence label, like the
 Windows marker. Choose the higher-contrast black/white text on the opaque
 palette rather than using white indiscriminately. Current stroke width
-determines label size, not an edit to existing marks. Existing clipping and
-explicit output gates are unchanged; no filesystem/clipboard/network access
-is added by placement.
+sets the size for new steps. Changing the picker alone leaves existing steps
+intact. Existing clipping and explicit output gates are unchanged. Placement
+adds no filesystem, clipboard or network access.
 
 Portable checks: one-click placement, bounds, uniqueness/range, style snapshot,
 undo/redo and high-contrast palette rule. Native SDK, input/VoiceOver, symbol
@@ -60,3 +60,13 @@ The number retains automatic black or white contrast. Keep the same ID, center,
 layer, series, number, caption, opacity, width and pattern. This consumes no
 sequence number and takes one undo or redo. A stale ID, a different mark type,
 an unchanged RGB or an active draft leaves the document and redo history intact.
+
+## Resize a numbered step
+
+Select a width, choose an existing numbered step in Marks, then use **Set Step
+Font Size**. The action displays the resulting number and caption size in image
+pixels (14 plus the selected width, from 15 to 30 px). The circle fits the new
+number. Existing caption placement and clipping still apply. Keep the ID, center,
+layer, series, number, caption, color, opacity and pattern. Undo and redo each
+take one edit. An unchanged or invalid width, stale ID, other mark type or active
+draft leaves edit history intact.
