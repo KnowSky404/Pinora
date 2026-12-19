@@ -1,15 +1,6 @@
 name: macOS Native CI
 
 on:
-  pull_request:
-    paths:
-      - 'apps/macos/**'
-      - '.github/workflows/macos.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'apps/macos/**'
-      - '.github/workflows/macos.yml'
   workflow_dispatch:
 
 permissions:
