@@ -2,6 +2,9 @@ public enum AnnotationLabel {
     public static let maximumUTF8Bytes = 512
     public static let maximumCharacters = 160
 
+    /// Matches the Windows label scale while retaining the mark's per-gesture style.
+    package static func pointSize(strokeWidth: Double) -> Double { 12 + 4 * strokeWidth }
+
     /// Keep meaningful spaces and Unicode grapheme clusters; never interpret labels as markup.
     public static func accepts(_ text: String) -> Bool {
         guard text.utf8.prefix(maximumUTF8Bytes + 1).count <= maximumUTF8Bytes,

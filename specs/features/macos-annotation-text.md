@@ -40,3 +40,7 @@ A successful replacement is one undoable action and retains the mark identity,
 anchor, style, and layer. The list never shows the raw text; the explicit
 edit dialog is prefilled. This does not save/copy/export the image, add rich
 text, or move the mark.
+
+With Text selected, the size menu displays the actual 16–76 image-pixel label
+sizes. A newly placed mark snapshots its size; editing its text retains the
+size. The text scale follows Windows' 12 + 4 × stroke-width mapping.
