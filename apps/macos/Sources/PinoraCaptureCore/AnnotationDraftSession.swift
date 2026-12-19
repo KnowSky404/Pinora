@@ -174,6 +174,11 @@ public struct AnnotationDraftSession: Sendable {
         return (try? document.recolorVectorMark(id: id, red: color.red, green: color.green, blue: color.blue)) ?? false
     }
 
+    package mutating func resizeCommittedText(id: UUID, strokeWidth: Int) -> Bool {
+        guard !isDrawing else { return false }
+        return (try? document.resizeText(id: id, strokeWidth: strokeWidth)) ?? false
+    }
+
     public mutating func restyleCommittedVectorStroke(id: UUID, stroke: AnnotationDocument.Style) -> Bool {
         guard !isDrawing else { return false }
         return (try? document.restyleVectorStroke(id: id, width: stroke.strokeWidth, pattern: stroke.linePattern)) ?? false

@@ -18,10 +18,9 @@ so text undo stays in the system text field.
 Limits: 160 grapheme clusters and 512 UTF-8 bytes, no line breaks, controls,
 bidi controls, or whitespace-only/format-only labels. Preserve meaningful
 spaces, CJK, emoji joiners and combining marks; text is literal, never markup
-or a link action. Fixed 20 source pixels and current color; local CoreText
+or a link action. Use the selected size and color with local CoreText
 fallback and top-left upright rendering with existing image clipping. Existing
-Apply, undo/redo, canvas limits, output and cancellation remain. Windows
-variable size and editing existing labels are not claimed here.
+Apply, undo/redo, canvas limits, output and cancellation remain.
 
 Portable tests cover policy, Unicode and coordinates, no-op invalid placement,
 and one reversible document entry. Native acceptance remains for field Return,
@@ -50,3 +49,13 @@ the exact text, size, color and opacity, and moves the anchor by 8 image pixels
 on each axis with room (prefer right and down). If neither axis has room,
 nothing changes. The anchor remains inside; glyphs can still clip at edges.
 The new mark can be undone independently. This does not use the clipboard.
+
+## Resize an existing label
+
+Select Text and choose a size, then open Marks, select a text label and
+apply **Set Text Size to … px**. The action shows the target image-pixel
+size using the same 16–76 px scale as placement. Only the selected label's
+size changes. Its text, anchor, identity, layer, color, opacity and pattern
+remain intact. Existing clipping applies. Undo and redo each take one edit.
+A missing or non-text selection, invalid or unchanged size, or active drawing
+leaves the document and redo history unchanged.

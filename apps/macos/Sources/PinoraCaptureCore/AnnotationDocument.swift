@@ -173,6 +173,18 @@ public struct AnnotationDocument: Sendable {
         return true
     }
 
+    package mutating func resizeText(id: UUID, strokeWidth: Int) throws -> Bool {
+        guard AnnotationStrokeChoice.widths.contains(strokeWidth),
+              let mark = marks.first(where: { $0.id == id }),
+              case .text = mark.geometry,
+              mark.style.strokeWidth != Double(strokeWidth) else { return false }
+        let ink = mark.style
+        let style = Style(red: ink.red, green: ink.green, blue: ink.blue, alpha: ink.alpha,
+                          strokeWidth: Double(strokeWidth), linePattern: ink.linePattern)
+        try replace(.init(id: id, geometry: mark.geometry, style: style))
+        return true
+    }
+
     public mutating func editStepCaption(expected: Mark, plain: String) throws -> Bool {
         guard case let .step(center, value, series, old) = expected.geometry,
               marks.contains(expected), old != plain, AnnotationLabel.acceptsCaption(plain) else { return false }
