@@ -44,6 +44,12 @@ public struct AnnotationDocument: Sendable {
         }
     }
 
+    public enum StepSeries: String, CaseIterable, Sendable {
+        case plain = "", a = "A", b = "B", c = "C"
+
+        package func label(_ value: Int) -> String { rawValue + String(value) }
+    }
+
     public enum Geometry: Equatable, Sendable {
         case rectangle(from: Point, to: Point)
         case ellipse(from: Point, to: Point)
@@ -53,7 +59,7 @@ public struct AnnotationDocument: Sendable {
         case polyline([Point])
         case highlight([Point])
         case text(anchor: Point, plain: String)
-        case step(center: Point, value: Int)
+        case step(center: Point, value: Int, series: StepSeries = .plain)
 
         fileprivate enum Kind { case rectangle, ellipse, line, arrow, pencil, polyline, highlight, text, step }
         fileprivate var kind: Kind {
@@ -100,9 +106,11 @@ public struct AnnotationDocument: Sendable {
     public var canUndo: Bool { !undoStack.isEmpty }
     public var canRedo: Bool { !redoStack.isEmpty }
 
-    public var nextStepValue: Int? {
+    public var nextStepValue: Int? { nextStepValue(in: .plain) }
+
+    public func nextStepValue(in series: StepSeries) -> Int? {
         let current = marks.compactMap { mark -> Int? in
-            if case .step(_, let value) = mark.geometry { return value }
+            if case .step(_, let value, let assignedSeries) = mark.geometry, assignedSeries == series { return value }
             return nil
         }.max() ?? 0
         return current < Self.maximumStepValue ? current + 1 : nil
@@ -306,12 +314,12 @@ public struct AnnotationDocument: Sendable {
             valid = contains(start) && contains(end) && start.x != end.x && start.y != end.y
         case .line(let start, let end), .arrow(let start, let end):
             valid = contains(start) && contains(end) && start != end
-        case .step(let center, let value):
+        case .step(let center, let value, let series):
             valid = contains(center) && center.x < Double(width) && center.y < Double(height)
                 && (1...Self.maximumStepValue).contains(value)
                 && !marks.contains { existing in
-                    guard existing.id != mark.id, case .step(_, let assigned) = existing.geometry else { return false }
-                    return assigned == value
+                    guard existing.id != mark.id, case .step(_, let assigned, let assignedSeries) = existing.geometry else { return false }
+                    return assigned == value && assignedSeries == series
                 }
         case .text(let anchor, let plain):
             valid = contains(anchor) && anchor.x < Double(width) && anchor.y < Double(height)

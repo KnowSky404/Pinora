@@ -35,6 +35,8 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     private let canvas: AnnotationEditorCanvas
     private var pathRow: NSStackView?
     private var hiddenPathRowHeight: NSLayoutConstraint?
+    private let stepSeriesControl = NSPopUpButton()
+    private let stepSeriesLabel = NSTextField(labelWithString: annotationText("Step sequence", "编号系列"))
     private let finishPathButton = NSButton()
     private let cancelPathButton = NSButton()
     private let tools = NSSegmentedControl()
@@ -128,7 +130,11 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         configureButton(finishPathButton, title: annotationText("Finish Path", "完成折线"), action: #selector(finishPath))
         configureButton(cancelPathButton, title: annotationText("Cancel Path", "取消折线"), action: #selector(cancelPath))
         let ending = NSStackView(views: [cancelButton, applyButton])
-        let polylineRow = NSStackView(views: [cancelPathButton, finishPathButton])
+        stepSeriesControl.addItems(withTitles: AnnotationDocument.StepSeries.allCases.map { $0.label(1) + "…" })
+        stepSeriesControl.setAccessibilityLabel(annotationText("Step sequence", "编号系列"))
+        stepSeriesControl.target = self
+        stepSeriesControl.action = #selector(changeStepSeries)
+        let polylineRow = NSStackView(views: [cancelPathButton, finishPathButton, stepSeriesLabel, stepSeriesControl])
         polylineRow.orientation = .horizontal
         pathRow = polylineRow
         hiddenPathRowHeight = polylineRow.heightAnchor.constraint(equalToConstant: 0)
@@ -225,6 +231,12 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
 
 
     @objc private func finishPath() { canvas.finishPolyline() }
+    @objc private func changeStepSeries() {
+        let choices = AnnotationDocument.StepSeries.allCases
+        guard choices.indices.contains(stepSeriesControl.indexOfSelectedItem) else { return }
+        canvas.stepSeries = choices[stepSeriesControl.indexOfSelectedItem]
+    }
+
     @objc private func cancelPath() { canvas.cancelPolyline() }
 
     @objc private func applyEdits() {
@@ -570,10 +582,18 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         applyButton.isEnabled = idle && !canvas.isDrawing
         let pathSelected = Self.choices.indices.contains(tools.selectedSegment) &&
             Self.choices[tools.selectedSegment].tool.isPolyline
-        pathRow?.isHidden = !pathSelected
+        let stepSelected: Bool = {
+            guard Self.choices.indices.contains(tools.selectedSegment) else { return false }
+            if case .step = Self.choices[tools.selectedSegment].tool { return true }
+            return false
+        }()
+        pathRow?.isHidden = !pathSelected && !stepSelected
+        stepSeriesLabel.isHidden = !stepSelected
+        stepSeriesControl.isHidden = !stepSelected
+        stepSeriesControl.isEnabled = idle && stepSelected
         finishPathButton.isHidden = !pathSelected
         cancelPathButton.isHidden = !pathSelected
-        hiddenPathRowHeight?.isActive = !pathSelected
+        hiddenPathRowHeight?.isActive = !pathSelected && !stepSelected
         finishPathButton.isEnabled = idle && canvas.canFinishPolyline
         cancelPathButton.isEnabled = idle && canvas.isDrawing
     }
@@ -640,6 +660,7 @@ private final class AnnotationEditorCanvas: NSView {
     private var session: AnnotationDraftSession
     private var tool: AnnotationEditorTool = .shape(.rectangle)
     var ink = AnnotationStrokeChoice.defaultStyle
+    var stepSeries: AnnotationDocument.StepSeries = .plain
     private var armedLabel: String?
     private let previewLayer = AnnotationDraftLayer()
     private var displayRect = CGRect.zero
@@ -732,7 +753,7 @@ private final class AnnotationEditorCanvas: NSView {
         }
         if case .step = tool {
             do {
-                if try session.placeStep(style: ink, at: point(event), in: viewport) {
+                if try session.placeStep(style: ink, at: point(event), in: viewport, series: stepSeries) {
                     window?.makeFirstResponder(self)
                     refresh(committed: true)
                 }

@@ -114,11 +114,12 @@ public struct AnnotationDraftSession: Sendable {
     }
 
     @discardableResult
-    public mutating func placeStep(style: AnnotationDocument.Style, at point: Point, in viewport: Viewport) throws -> Bool {
+    public mutating func placeStep(style: AnnotationDocument.Style, at point: Point, in viewport: Viewport,
+                                   series: AnnotationDocument.StepSeries = .plain) throws -> Bool {
         guard !isDrawing, let center = map(point, in: viewport, clamp: false),
               center.x < Double(document.width), center.y < Double(document.height) else { return false }
-        guard let next = document.nextStepValue else { throw AnnotationDocument.EditError.markLimitReached }
-        try document.append(.init(geometry: .step(center: center, value: next), style: style))
+        guard let next = document.nextStepValue(in: series) else { throw AnnotationDocument.EditError.markLimitReached }
+        try document.append(.init(geometry: .step(center: center, value: next, series: series), style: style))
         return true
     }
 

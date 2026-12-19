@@ -118,8 +118,8 @@ public enum AnnotationRenderer {
             let point = cgPoint(anchor)
             drawLine(line, baseline: CGPoint(x: point.x, y: point.y + ascent),
                      color: (red, green, blue, alpha), in: context)
-        case .step(let center, let value):
-            let line = makeLine(String(value), size: 14 + width)
+        case .step(let center, let value, let series):
+            let line = makeLine(series.label(value), size: 14 + width)
             var ascent: CGFloat = 0
             var descent: CGFloat = 0
             let labelWidth = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
