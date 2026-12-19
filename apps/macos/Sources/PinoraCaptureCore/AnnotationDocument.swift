@@ -61,7 +61,7 @@ public struct AnnotationDocument: Sendable {
         case text(anchor: Point, plain: String)
         case step(center: Point, value: Int, series: StepSeries = .plain, caption: String = "")
 
-        fileprivate enum Kind { case rectangle, ellipse, line, arrow, pencil, polyline, highlight, text, step }
+        package enum Kind { case rectangle, ellipse, line, arrow, pencil, polyline, highlight, text, step }
         fileprivate var kind: Kind {
             switch self {
             case .rectangle: .rectangle
@@ -86,6 +86,22 @@ public struct AnnotationDocument: Sendable {
             self.id = id
             self.geometry = geometry
             self.style = style
+        }
+    }
+
+    package struct MarkRow: Equatable {
+        package let id: UUID
+        package let title: String
+    }
+
+    /// Frontmost first. Only generated step numbers may supplement the localized kind.
+    package func markRows(kindTitle: (Geometry.Kind) -> String) -> [MarkRow] {
+        marks.enumerated().reversed().map { index, mark in
+            var title = String(index + 1) + ". " + kindTitle(mark.geometry.kind)
+            if case let .step(_, value, series, _) = mark.geometry {
+                title += " " + series.label(value)
+            }
+            return MarkRow(id: mark.id, title: title)
         }
     }
 

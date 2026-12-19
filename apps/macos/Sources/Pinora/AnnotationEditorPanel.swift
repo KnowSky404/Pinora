@@ -438,9 +438,9 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         let menu = NSPopUpButton(frame: CGRect(x: 0, y: 0, width: 260, height: 28), pullsDown: false)
         menu.setAccessibilityLabel(annotationText("Annotation mark, frontmost first", "标注对象，最上层优先"))
         menu.addItem(withTitle: annotationText("Choose a mark", "选择标注"))
-        for (index, mark) in canvas.document.marks.enumerated().reversed() {
-            menu.addItem(withTitle: String(index + 1) + ". " + markKind(mark.geometry))
-            menu.itemArray.last?.representedObject = mark.id.uuidString
+        for row in canvas.document.markRows(kindTitle: markKind) {
+            menu.addItem(withTitle: row.title)
+            menu.itemArray.last?.representedObject = row.id.uuidString
         }
         menu.selectItem(at: 0)
         let alert = NSAlert()
@@ -578,8 +578,8 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         }
     }
 
-    private func markKind(_ geometry: AnnotationDocument.Geometry) -> String {
-        switch geometry {
+    private func markKind(_ kind: AnnotationDocument.Geometry.Kind) -> String {
+        switch kind {
         case .rectangle: annotationText("Rectangle", "矩形")
         case .ellipse: annotationText("Ellipse", "椭圆")
         case .line: annotationText("Line", "直线")
