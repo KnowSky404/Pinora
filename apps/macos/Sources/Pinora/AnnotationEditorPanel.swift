@@ -408,7 +408,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     }
 
     private enum MarkAction: Int, CaseIterable {
-        case choose = 0, remove, duplicate, raise, lower, left, right, up, down, editText, rotate, recolor, restyleStroke, duplicateText, editStepCaption
+        case choose = 0, remove, duplicate, raise, lower, left, right, up, down, editText, rotate, recolor, restyleStroke, duplicateText, editStepCaption, duplicateStep
 
         var title: String {
             switch self {
@@ -426,6 +426,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             case .recolor: annotationText("Apply Current Color to Shape", "将当前颜色应用于形状")
             case .restyleStroke: annotationText("Apply Current Width and Pattern", "应用当前线宽和线型")
             case .duplicateText: annotationText("Duplicate Text Label", "复制文字标注")
+            case .duplicateStep: annotationText("Duplicate Numbered Step", "复制编号步骤")
             case .editStepCaption: annotationText("Edit Step Caption…", "编辑步骤说明…")
             }
         }
@@ -472,6 +473,11 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         switch action {
         case .remove: canvas.removeMark(id: id)
         case .editText: editExistingText(id: id)
+        case .duplicateStep:
+            if !canvas.duplicateStep(id: id) {
+                status.stringValue = annotationText("Choose a numbered step with space and an available number.",
+                                                    "请选择有复制空间和可用编号的步骤。")
+            }
         case .editStepCaption: editExistingText(id: id, isStepCaption: true)
         case .rotate:
             if !canvas.rotateDirectedMark(id: id) {
@@ -497,7 +503,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             case .right: .right
             case .up: .up
             case .down: .down
-            case .choose, .remove, .duplicate, .raise, .lower, .editText, .rotate, .recolor, .restyleStroke, .duplicateText, .editStepCaption:
+            case .choose, .remove, .duplicate, .raise, .lower, .editText, .rotate, .recolor, .restyleStroke, .duplicateText, .editStepCaption, .duplicateStep:
                 nil
             }
             if let direction, !canvas.moveShape(id: id, direction: direction) {
@@ -852,6 +858,12 @@ private final class AnnotationEditorCanvas: NSView {
 
     func editStepCaption(expected: AnnotationDocument.Mark, plain: String) -> Bool {
         guard acceptsEdits, session.editCommittedStepCaption(expected: expected, plain: plain) else { return false }
+        refresh(committed: true)
+        return true
+    }
+
+    func duplicateStep(id: UUID) -> Bool {
+        guard acceptsEdits, session.duplicateCommittedStep(id: id) else { return false }
         refresh(committed: true)
         return true
     }

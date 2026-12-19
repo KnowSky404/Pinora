@@ -159,6 +159,11 @@ public struct AnnotationDraftSession: Sendable {
         return (try? document.rotateDirectedMarkClockwise(id: id)) ?? false
     }
 
+    public mutating func duplicateCommittedStep(id: UUID) -> Bool {
+        guard !isDrawing else { return false }
+        return (try? document.duplicateStep(id: id)) ?? false
+    }
+
     public mutating func duplicateCommittedTextMark(id: UUID) -> Bool {
         guard !isDrawing else { return false }
         return (try? document.duplicateTextMark(id: id)) ?? false

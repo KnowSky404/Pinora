@@ -40,3 +40,14 @@ they use the side with more room, preferring the right on a tie. If neither
 side fits, the caption clips within that space without covering the marker.
 Number, sequence, anchor, layer, and appearance stay unchanged. The edit
 can be undone once. Captions are limited to 48 characters and 192 UTF-8 bytes.
+
+**Duplicate Numbered Step** in Marks adds a frontmost copy with a fresh ID,
+the original caption and style, and the next number in the original series
+even when a different series is selected. Undo removes just the copy. Redo
+restores the same ID, position and number.
+
+Shift the center by 12 image pixels per axis, preferring right and down.
+Reverse an axis if needed to keep the center inside the image, or leave that
+axis unchanged if neither direction fits. If neither axis can move, the
+selection is stale or not a step, drawing is active, the series has reached
+999, or the document has 512 marks, preserve the document and redo history.
