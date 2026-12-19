@@ -11,6 +11,22 @@ public class RecognitionLayoutTests
         new("A", new(50, 1, 8, 10), 2), new(",", new(59, 4, 2, 6), 2),
         new("B", new(65, 1, 8, 10), 2)]);
 
+    [Theory]
+    [InlineData("【", "】")]
+    [InlineData("〈", "〉")]
+    [InlineData("〔", "〕")]
+    public void ChineseBracketsStayTogetherInOcrLinesAndSelectedWords(string open, string close)
+    {
+        string expected = $"请{open}选{close}项";
+        Assert.Equal($"OCR  {expected}  A B", Recognition.NormalizeLine($"OCR  请 {open}　选 {close} 项  A B"));
+
+        var result = new Recognition(expected + " A", "zh-CN", [
+            new("请", new(0, 0, 10, 10)), new(open, new(10, 0, 10, 10)), new("选", new(20, 0, 10, 10)),
+            new(close, new(30, 0, 10, 10)), new("项", new(40, 0, 10, 10)), new("A", new(60, 0, 10, 10))]);
+        foreach (var mode in Enum.GetValues<RecognitionLayout>())
+            Assert.Equal(expected, RecognitionText.Format(result, new(0, 0, 50, 10), mode));
+    }
+
     [Fact]
     public void DefaultPreservesEngineOrderAndColumnsUseGeometry()
     {
