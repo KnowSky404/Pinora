@@ -411,7 +411,8 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             annotationText("Move Shape Right 8 px", "形状右移 8 像素"),
             annotationText("Move Shape Up 8 px", "形状上移 8 像素"),
             annotationText("Move Shape Down 8 px", "形状下移 8 像素"),
-            annotationText("Edit Existing Text…", "编辑已有文字…")
+            annotationText("Edit Existing Text…", "编辑已有文字…"),
+            annotationText("Rotate Line or Arrow 90° Clockwise", "直线或箭头顺时针旋转 90°")
         ])
         actions.selectItem(at: 0)
         let rows = NSStackView(views: [menu, actions])
@@ -430,6 +431,10 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         switch actions.indexOfSelectedItem {
         case 1: canvas.removeMark(id: id)
         case 9: editExistingText(id: id)
+        case 10:
+            if !canvas.rotateDirectedMark(id: id) {
+                status.stringValue = annotationText("Choose a line or arrow with room to rotate.", "请选择有旋转空间的直线或箭头。")
+            }
         case 3: canvas.moveLayer(id: id, direction: .raise)
         case 4: canvas.moveLayer(id: id, direction: .lower)
         case 5...8:
@@ -738,6 +743,12 @@ private final class AnnotationEditorCanvas: NSView {
 
     func duplicateShape(id: UUID) -> Bool {
         guard acceptsEdits, session.duplicateCommittedShape(id: id) else { return false }
+        refresh(committed: true)
+        return true
+    }
+
+    func rotateDirectedMark(id: UUID) -> Bool {
+        guard acceptsEdits, session.rotateCommittedDirectedMark(id: id) else { return false }
         refresh(committed: true)
         return true
     }

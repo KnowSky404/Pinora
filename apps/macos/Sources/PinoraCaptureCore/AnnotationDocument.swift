@@ -208,6 +208,24 @@ public struct AnnotationDocument: Sendable {
         return true
     }
 
+    /// Rotates line or arrow geometry by a clockwise quarter-turn in image coordinates.
+    public mutating func rotateDirectedMarkClockwise(id: UUID) throws -> Bool {
+        guard let mark = marks.first(where: { $0.id == id }) else { return false }
+        let start: Point, end: Point
+        let make: (Point, Point) -> Geometry
+        switch mark.geometry {
+        case let .line(from, to): (start, end, make) = (from, to, Geometry.line)
+        case let .arrow(from, to): (start, end, make) = (from, to, Geometry.arrow)
+        default: return false
+        }
+        let cx = start.x + (end.x - start.x) / 2
+        let cy = start.y + (end.y - start.y) / 2
+        func rotate(_ point: Point) -> Point { .init(x: cx - (point.y - cy), y: cy + (point.x - cx)) }
+        do { try replace(.init(id: id, geometry: make(rotate(start), rotate(end)), style: mark.style)) }
+        catch EditError.invalidGeometry { return false }
+        return true
+    }
+
     public enum LayerDirection: Sendable { case raise, lower }
 
     @discardableResult

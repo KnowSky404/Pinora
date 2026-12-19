@@ -148,6 +148,11 @@ public struct AnnotationDraftSession: Sendable {
         return (try? document.duplicateShape(id: id)) ?? false
     }
 
+    public mutating func rotateCommittedDirectedMark(id: UUID) -> Bool {
+        guard !isDrawing else { return false }
+        return (try? document.rotateDirectedMarkClockwise(id: id)) ?? false
+    }
+
     public mutating func moveCommittedLayer(id: UUID, direction: AnnotationDocument.LayerDirection) -> Bool {
         guard !isDrawing else { return false }
         return document.moveLayer(id: id, direction: direction)
