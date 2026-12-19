@@ -5,6 +5,11 @@ public enum AnnotationLabel {
     /// Matches the Windows label scale while retaining the mark's per-gesture style.
     package static func pointSize(strokeWidth: Double) -> Double { 12 + 4 * strokeWidth }
 
+    /// Empty is an explicit removal. Nonempty captions are plain, short and single-line.
+    package static func acceptsCaption(_ text: String) -> Bool {
+        text.isEmpty || (text.utf8.prefix(193).count <= 192 && text.prefix(49).count <= 48 && accepts(text))
+    }
+
     /// Keep meaningful spaces and Unicode grapheme clusters; never interpret labels as markup.
     public static func accepts(_ text: String) -> Bool {
         guard text.utf8.prefix(maximumUTF8Bytes + 1).count <= maximumUTF8Bytes,

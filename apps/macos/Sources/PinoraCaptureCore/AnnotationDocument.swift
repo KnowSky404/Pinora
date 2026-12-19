@@ -59,7 +59,7 @@ public struct AnnotationDocument: Sendable {
         case polyline([Point])
         case highlight([Point])
         case text(anchor: Point, plain: String)
-        case step(center: Point, value: Int, series: StepSeries = .plain)
+        case step(center: Point, value: Int, series: StepSeries = .plain, caption: String = "")
 
         fileprivate enum Kind { case rectangle, ellipse, line, arrow, pencil, polyline, highlight, text, step }
         fileprivate var kind: Kind {
@@ -110,7 +110,7 @@ public struct AnnotationDocument: Sendable {
 
     public func nextStepValue(in series: StepSeries) -> Int? {
         let current = marks.compactMap { mark -> Int? in
-            if case .step(_, let value, let assignedSeries) = mark.geometry, assignedSeries == series { return value }
+            if case .step(_, let value, let assignedSeries, _) = mark.geometry, assignedSeries == series { return value }
             return nil
         }.max() ?? 0
         return current < Self.maximumStepValue ? current + 1 : nil
@@ -154,6 +154,14 @@ public struct AnnotationDocument: Sendable {
               marks.contains(expected), plain != original,
               AnnotationLabel.accepts(plain) else { return false }
         try replace(.init(id: expected.id, geometry: .text(anchor: anchor, plain: plain), style: expected.style))
+        return true
+    }
+
+    public mutating func editStepCaption(expected: Mark, plain: String) throws -> Bool {
+        guard case let .step(center, value, series, old) = expected.geometry,
+              marks.contains(expected), old != plain, AnnotationLabel.acceptsCaption(plain) else { return false }
+        try replace(.init(id: expected.id, geometry: .step(center: center, value: value, series: series, caption: plain),
+                          style: expected.style))
         return true
     }
 
@@ -330,11 +338,11 @@ public struct AnnotationDocument: Sendable {
             valid = contains(start) && contains(end) && start.x != end.x && start.y != end.y
         case .line(let start, let end), .arrow(let start, let end):
             valid = contains(start) && contains(end) && start != end
-        case .step(let center, let value, let series):
+        case .step(let center, let value, let series, let caption):
             valid = contains(center) && center.x < Double(width) && center.y < Double(height)
-                && (1...Self.maximumStepValue).contains(value)
+                && (1...Self.maximumStepValue).contains(value) && AnnotationLabel.acceptsCaption(caption)
                 && !marks.contains { existing in
-                    guard existing.id != mark.id, case .step(_, let assigned, let assignedSeries) = existing.geometry else { return false }
+                    guard existing.id != mark.id, case .step(_, let assigned, let assignedSeries, _) = existing.geometry else { return false }
                     return assigned == value && assignedSeries == series
                 }
         case .text(let anchor, let plain):

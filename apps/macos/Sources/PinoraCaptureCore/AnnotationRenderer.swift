@@ -118,7 +118,7 @@ public enum AnnotationRenderer {
             let point = cgPoint(anchor)
             drawLine(line, baseline: CGPoint(x: point.x, y: point.y + ascent),
                      color: (red, green, blue, alpha), in: context)
-        case .step(let center, let value, let series):
+        case .step(let center, let value, let series, let caption):
             let line = makeLine(series.label(value), size: 14 + width)
             var ascent: CGFloat = 0
             var descent: CGFloat = 0
@@ -131,6 +131,15 @@ public enum AnnotationRenderer {
             let digit: CGFloat = AnnotationStepAppearance.usesDarkInk(style: style) ? 0 : 1
             drawLine(line, baseline: CGPoint(x: point.x - labelWidth / 2, y: point.y + (ascent - descent) / 2),
                      color: (digit, digit, digit, alpha), in: context)
+            if !caption.isEmpty {
+                let description = makeLine(caption, size: 14 + width)
+                var descriptionAscent: CGFloat = 0
+                var descriptionDescent: CGFloat = 0
+                _ = CTLineGetTypographicBounds(description, &descriptionAscent, &descriptionDescent, nil)
+                drawLine(description, baseline: CGPoint(x: point.x + radius + 6,
+                          y: point.y + (descriptionAscent - descriptionDescent) / 2),
+                         color: (red, green, blue, alpha), in: context)
+            }
         case .pencil(let points), .polyline(let points):
             drawStroke(points, width: width, color: (red, green, blue, alpha), in: context)
         case .highlight(let points):
