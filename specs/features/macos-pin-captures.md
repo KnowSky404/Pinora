@@ -25,3 +25,7 @@ the underlying surface shows through only the faded image, restore 100%,
 and check narrow-panel right-click restoration, keyboard/VoiceOver focus and
 close while opacity is low. No
 click-through, capture, clipboard or file access is added.
+
+The pinned image context menu can lock or unlock both window movement and
+resizing. The lock is local to one pin and resets when it closes. Locking a pin
+does not alter image opacity, close behavior, click handling, or the raster.
