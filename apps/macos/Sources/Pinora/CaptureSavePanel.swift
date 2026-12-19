@@ -12,12 +12,12 @@ final class CaptureSavePanel: NSObject {
                                    maxValue: Double(CaptureSaveOptions.jpegQualityRange.upperBound),
                                    target: nil, action: nil)
 
-    override init() {
+    init(allowsWebP: Bool) {
         super.init()
         panel.nameFieldStringValue = "Pinora Screenshot"
         panel.allowedContentTypes = [.png]
         panel.allowsOtherFileTypes = false
-        formats.addItems(withTitles: ["PNG", "JPEG"])
+        formats.addItems(withTitles: allowsWebP ? ["PNG", "JPEG", "Lossless WebP"] : ["PNG", "JPEG"])
         formats.setAccessibilityLabel("Image format")
         formats.target = self
         formats.action = #selector(changeFormat)
@@ -61,10 +61,14 @@ final class CaptureSavePanel: NSObject {
     @objc private func changeFormat() {
         guard let format else { return }
         let name = panel.nameFieldStringValue as NSString
-        if ["png", "jpg", "jpeg", "jpe"].contains(name.pathExtension.lowercased()) {
+        if ["png", "jpg", "jpeg", "jpe", "webp"].contains(name.pathExtension.lowercased()) {
             panel.nameFieldStringValue = name.deletingPathExtension
         }
-        panel.allowedContentTypes = [format == .png ? .png : .jpeg]
+        switch format {
+        case .png: panel.allowedContentTypes = [.png]
+        case .jpeg: panel.allowedContentTypes = [.jpeg]
+        case .webp: panel.allowedContentTypes = [.webP]
+        }
         refreshQualityVisibility()
     }
 }
