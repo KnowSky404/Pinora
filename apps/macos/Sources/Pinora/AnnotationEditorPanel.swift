@@ -382,6 +382,27 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
                                    blue: CGFloat(blue) / 255, alpha: 1)
     }
 
+    private enum MarkAction: Int, CaseIterable {
+        case choose = 0, remove, duplicate, raise, lower, left, right, up, down, editText, rotate, recolor
+
+        var title: String {
+            switch self {
+            case .choose: annotationText("Choose an action", "选择操作")
+            case .remove: annotationText("Remove Mark", "删除标注")
+            case .duplicate: annotationText("Duplicate Shape", "复制形状")
+            case .raise: annotationText("Move Forward One Layer", "上移一层")
+            case .lower: annotationText("Move Backward One Layer", "下移一层")
+            case .left: annotationText("Move Shape Left 8 px", "形状左移 8 像素")
+            case .right: annotationText("Move Shape Right 8 px", "形状右移 8 像素")
+            case .up: annotationText("Move Shape Up 8 px", "形状上移 8 像素")
+            case .down: annotationText("Move Shape Down 8 px", "形状下移 8 像素")
+            case .editText: annotationText("Edit Existing Text…", "编辑已有文字…")
+            case .rotate: annotationText("Rotate Line or Arrow 90° Clockwise", "直线或箭头顺时针旋转 90°")
+            case .recolor: annotationText("Apply Current Color to Shape", "将当前颜色应用于形状")
+            }
+        }
+    }
+
     @objc private func showMarks() {
         guard completion != nil, renderTask == nil, !canvas.isDrawing, !textFieldIsEditing,
               !canvas.document.marks.isEmpty else { return }
@@ -401,20 +422,11 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         alert.window.defaultButtonCell = nil
         let actions = NSPopUpButton()
         actions.setAccessibilityLabel(annotationText("Action for the selected mark", "所选标注的操作"))
-        actions.addItems(withTitles: [
-            annotationText("Choose an action", "选择操作"),
-            annotationText("Remove Mark", "删除标注"),
-            annotationText("Duplicate Shape", "复制形状"),
-            annotationText("Move Forward One Layer", "上移一层"),
-            annotationText("Move Backward One Layer", "下移一层"),
-            annotationText("Move Shape Left 8 px", "形状左移 8 像素"),
-            annotationText("Move Shape Right 8 px", "形状右移 8 像素"),
-            annotationText("Move Shape Up 8 px", "形状上移 8 像素"),
-            annotationText("Move Shape Down 8 px", "形状下移 8 像素"),
-            annotationText("Edit Existing Text…", "编辑已有文字…"),
-            annotationText("Rotate Line or Arrow 90° Clockwise", "直线或箭头顺时针旋转 90°")
-        ])
-        actions.selectItem(at: 0)
+        for action in MarkAction.allCases {
+            actions.addItem(withTitle: action.title)
+            actions.itemArray.last?.tag = action.rawValue
+        }
+        actions.selectItem(withTag: MarkAction.choose.rawValue)
         let rows = NSStackView(views: [menu, actions])
         rows.orientation = .vertical
         rows.alignment = .leading
@@ -427,29 +439,41 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         guard alert.runModal() == .alertSecondButtonReturn, completion != nil,
               renderTask == nil, !canvas.isDrawing, !textFieldIsEditing,
               let value = menu.selectedItem?.representedObject as? String,
-              let id = UUID(uuidString: value) else { return }
-        switch actions.indexOfSelectedItem {
-        case 1: canvas.removeMark(id: id)
-        case 9: editExistingText(id: id)
-        case 10:
+              let id = UUID(uuidString: value),
+              let item = actions.selectedItem, let action = MarkAction(rawValue: item.tag) else { return }
+        switch action {
+        case .remove: canvas.removeMark(id: id)
+        case .editText: editExistingText(id: id)
+        case .rotate:
             if !canvas.rotateDirectedMark(id: id) {
                 status.stringValue = annotationText("Choose a line or arrow with room to rotate.", "请选择有旋转空间的直线或箭头。")
             }
-        case 3: canvas.moveLayer(id: id, direction: .raise)
-        case 4: canvas.moveLayer(id: id, direction: .lower)
-        case 5...8:
-            let directions: [AnnotationDocument.ShapeDirection] = [.left, .right, .up, .down]
-            if !canvas.moveShape(id: id, direction: directions[actions.indexOfSelectedItem - 5]) {
+        case .recolor:
+            if !canvas.recolorVectorMark(id: id) {
+                status.stringValue = annotationText("Choose a shape with a different color.", "请选择颜色不同的形状。")
+            }
+        case .raise: canvas.moveLayer(id: id, direction: .raise)
+        case .lower: canvas.moveLayer(id: id, direction: .lower)
+        case .left, .right, .up, .down:
+            let direction: AnnotationDocument.ShapeDirection? = switch action {
+            case .left: .left
+            case .right: .right
+            case .up: .up
+            case .down: .down
+            case .choose, .remove, .duplicate, .raise, .lower, .editText, .rotate, .recolor:
+                nil
+            }
+            if let direction, !canvas.moveShape(id: id, direction: direction) {
                 status.stringValue = annotationText("Choose a shape with space to move.", "请选择有移动空间的形状。")
             }
-        case 2:
+        case .duplicate:
             guard !canvas.duplicateShape(id: id) else { return }
             let notice = NSAlert()
             notice.messageText = annotationText("Shape could not be duplicated", "无法复制形状")
             notice.informativeText = annotationText("Choose a rectangle, ellipse, line, or arrow with room for an offset copy.",
                                                      "请选择有空间放置副本的矩形、椭圆、直线或箭头。")
             notice.runModal()
-        default: break
+        case .choose: break
         }
     }
 
@@ -749,6 +773,12 @@ private final class AnnotationEditorCanvas: NSView {
 
     func rotateDirectedMark(id: UUID) -> Bool {
         guard acceptsEdits, session.rotateCommittedDirectedMark(id: id) else { return false }
+        refresh(committed: true)
+        return true
+    }
+
+    func recolorVectorMark(id: UUID) -> Bool {
+        guard acceptsEdits, session.recolorCommittedVectorMark(id: id, color: ink) else { return false }
         refresh(committed: true)
         return true
     }

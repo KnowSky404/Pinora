@@ -26,3 +26,8 @@ The macOS marks menu can rotate a line or arrow 90° clockwise around its
 midpoint. This is an explicit edit of existing geometry and can be undone
 once. If either new endpoint is out of bounds, nothing changes. Other mark
 types and angle presets are not supported by this action.
+
+Choose a palette color, select a vector mark in the marks list, then choose
+**Apply Current Color to Shape**. The operation changes only the selected mark's
+RGB channels, is undoable once, and does not change width, opacity, stroke
+pattern, geometry, or stacking. Highlight, text and numbered marks are excluded.

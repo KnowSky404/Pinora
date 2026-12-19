@@ -153,6 +153,11 @@ public struct AnnotationDraftSession: Sendable {
         return (try? document.rotateDirectedMarkClockwise(id: id)) ?? false
     }
 
+    public mutating func recolorCommittedVectorMark(id: UUID, color: AnnotationDocument.Style) -> Bool {
+        guard !isDrawing else { return false }
+        return (try? document.recolorVectorMark(id: id, red: color.red, green: color.green, blue: color.blue)) ?? false
+    }
+
     public mutating func moveCommittedLayer(id: UUID, direction: AnnotationDocument.LayerDirection) -> Bool {
         guard !isDrawing else { return false }
         return document.moveLayer(id: id, direction: direction)
