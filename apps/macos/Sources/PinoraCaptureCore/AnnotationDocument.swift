@@ -226,6 +226,21 @@ public struct AnnotationDocument: Sendable {
         return true
     }
 
+    /// Recolors one existing vector shape while retaining geometry and the other stroke properties.
+    public mutating func recolorVectorMark(id: UUID, red: UInt8, green: UInt8, blue: UInt8) throws -> Bool {
+        guard let mark = marks.first(where: { $0.id == id }) else { return false }
+        switch mark.geometry {
+        case .rectangle, .ellipse, .line, .arrow, .pencil, .polyline: break
+        case .highlight, .text, .step: return false
+        }
+        let original = mark.style
+        let style = Style(red: red, green: green, blue: blue, alpha: original.alpha,
+                          strokeWidth: original.strokeWidth, linePattern: original.linePattern)
+        guard style != original else { return false }
+        try replace(.init(id: id, geometry: mark.geometry, style: style))
+        return true
+    }
+
     public enum LayerDirection: Sendable { case raise, lower }
 
     @discardableResult
