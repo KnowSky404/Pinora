@@ -287,6 +287,7 @@ public struct AnnotationDocument: Sendable {
         case let .ellipse(a, b): geometry = .ellipse(from: shift(a), to: shift(b))
         case let .line(a, b): geometry = .line(from: shift(a), to: shift(b))
         case let .arrow(a, b): geometry = .arrow(from: shift(a), to: shift(b))
+        case let .polyline(points): geometry = .polyline(points.map(shift))
         case let .text(anchor, plain): geometry = .text(anchor: shift(anchor), plain: plain)
         case let .step(center, value, series, caption):
             geometry = .step(center: shift(center), value: value, series: series, caption: caption)

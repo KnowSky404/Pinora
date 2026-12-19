@@ -531,7 +531,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
                 nil
             }
             if let direction, !canvas.moveShape(id: id, direction: direction) {
-                status.stringValue = annotationText("Choose a shape, text label or numbered step with room to move.", "请选择有移动空间的形状、文字或编号步骤。")
+                status.stringValue = annotationText("Choose a shape, polyline, text label or numbered step with room to move.", "请选择有移动空间的形状、折线、文字或编号步骤。")
             }
         case .duplicate:
             guard !canvas.duplicateShape(id: id) else { return }
