@@ -21,3 +21,8 @@ Portable acceptance: reverse ellipse, preview/commit equality, undo/redo,
 clamped arrow endpoints, cancellation, degenerate rejection and capped arrow
 geometry. Native visual/PNG acceptance additionally compares reverse ellipse
 directions, arrow orientation near edges, and same preview/flattened stroke.
+
+The macOS marks menu can rotate a line or arrow 90° clockwise around its
+midpoint. This is an explicit edit of existing geometry and can be undone
+once. If either new endpoint is out of bounds, nothing changes. Other mark
+types and angle presets are not supported by this action.
