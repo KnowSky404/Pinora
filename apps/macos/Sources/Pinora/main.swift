@@ -1111,6 +1111,7 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
             alert.addButton(withTitle: "Recognize Text…").keyEquivalent = ""
             alert.addButton(withTitle: "Scan QR Code…").keyEquivalent = ""
             if allowsAnnotation { alert.addButton(withTitle: "Annotate…").keyEquivalent = "" }
+            alert.addButton(withTitle: "Scan Barcode (Code 128)…").keyEquivalent = ""
         }
         alert.window.defaultButtonCell = nil
         let response = alert.runModal()
@@ -1133,6 +1134,9 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         }
         if allowsAnnotation, response.rawValue == firstResponse + 7 {
             await annotate(png, revision: revision, isCurrent: isCurrent)
+        }
+        if response.rawValue == firstResponse + (allowsAnnotation ? 8 : 7) {
+            await recognizeText(png, revision: revision, isCurrent: isCurrent, mode: .code128)
         }
     }
 
@@ -1193,25 +1197,45 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         case .recognizeText:
             await recognizeText(png, revision: revision, isCurrent: isCurrent)
         case .scanQR:
-            await recognizeText(png, revision: revision, isCurrent: isCurrent, qrOnly: true)
+            await recognizeText(png, revision: revision, isCurrent: isCurrent, mode: .qr)
         case .annotate, .cancel:
             break
         }
     }
 
+    private enum LocalRecognitionMode: Sendable {
+        case text, qr, code128
+
+        var labels: (title: String, progress: String, failure: String, emptyTitle: String, empty: String, results: String) {
+            switch self {
+            case .text: ("Recognize Text", "Recognizing text on this Mac…", "Could not recognize text",
+                         "No text to show", "No text was recognized.", "Recognized Text")
+            case .qr: ("Scan QR Code", "Scanning QR codes on this Mac…", "Could not scan QR codes",
+                       "No QR results", "No text QR payload was detected.", "QR Code Results")
+            case .code128: ("Scan Barcode (Code 128)", "Scanning Code 128 barcodes on this Mac…",
+                            "Could not scan Code 128 barcodes", "No Code 128 results",
+                            "No Code 128 barcode text was detected.", "Code 128 Barcode Results")
+            }
+        }
+    }
+
     private func recognizeText(_ png: Data, revision: UInt64, isCurrent: () -> Bool,
-                               qrOnly: Bool = false) async {
+                               mode: LocalRecognitionMode = .text) async {
+        guard displayRevision == revision, isCurrent() else { return }
+        let labels = mode.labels
         let languages = Locale.preferredLanguages
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             guard let image = Self.decodeSelectedPNG(png, maximumPixels: CaptureOCRResult.maximumInputPixels) else {
                 return nil as CaptureOCRResult?
             }
-            if qrOnly { return try OfflineTextRecognition.scanQR(image) }
-            return try OfflineTextRecognition.recognize(image, preferredLanguages: languages)
+            switch mode {
+            case .text: return try OfflineTextRecognition.recognize(image, preferredLanguages: languages)
+            case .qr: return try OfflineTextRecognition.scanQR(image)
+            case .code128: return try CaptureCode128.scan(image)
+            }
         }
-        let progress = CaptureOCRProgress(title: qrOnly ? "Scan QR Code" : "Recognize Text",
-                                          message: qrOnly ? "Scanning QR codes on this Mac…" : "Recognizing text on this Mac…",
+        let progress = CaptureOCRProgress(title: labels.title, message: labels.progress,
                                           onCancel: { worker.cancel() })
         ocrProgress = progress
         NSApp.activate()
@@ -1222,18 +1246,21 @@ private final class CaptureController: NSObject, NSApplicationDelegate, NSWindow
         ocrProgress = nil
         guard !worker.isCancelled, displayRevision == revision, isCurrent() else { return }
         switch result {
-        case .failure:
-            showAlert(qrOnly ? "Could not scan QR codes" : "Could not recognize text", "Try again with a clearer selection.")
+        case .failure(let error):
+            if error is CaptureCode128.Unsupported {
+                showAlert(labels.failure, "This system does not support Code 128 recognition.")
+            } else {
+                showAlert(labels.failure, "Try again with a clearer selection.")
+            }
         case .success(nil):
             showAlert("Cannot recognize this selection", "Choose a smaller screenshot (up to 16 million pixels).")
         case let .success(.some(output)):
             guard !output.text.isEmpty else {
-                let empty = qrOnly ? "No text QR payload was detected." : "No text was recognized."
-                showAlert(qrOnly ? "No QR results" : "No text to show", output.truncated ? "The result exceeded the output limit." : empty)
+                showAlert(labels.emptyTitle, output.truncated ? "The result exceeded the output limit." : labels.empty)
                 return
             }
             let alert = NSAlert()
-            alert.messageText = qrOnly ? "QR Code Results" : "Recognized Text"
+            alert.messageText = labels.results
             alert.informativeText = output.truncated ? "Only the first part of the recognized text is shown." : "Recognized on this Mac."
             let area = NSScrollView(frame: CGRect(x: 0, y: 0, width: 460, height: 235))
             area.hasVerticalScroller = true
