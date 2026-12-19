@@ -77,14 +77,20 @@ public static class CaptureChromeLayout
     public static DipRect Popup(DipRect viewport, DipRect popupSize, DipRect anchor, DipRect toolbar, DipRect label)
     {
         DipRect popup = Clamp(viewport, popupSize with { X = anchor.X, Y = toolbar.Bottom + Gap });
+        double above = toolbar.Y - popup.Height - Gap;
         DipRect[] candidates =
         [
             popup,
-            popup with { Y = toolbar.Y - popup.Height - Gap },
+            popup with { Y = above },
             popup with { X = toolbar.Right + Gap, Y = anchor.Y },
             popup with { X = toolbar.X - popup.Width - Gap, Y = anchor.Y },
             popup with { Y = label.Bottom + Gap },
-            popup with { Y = label.Y - popup.Height - Gap }
+            popup with { Y = label.Y - popup.Height - Gap },
+            // A short viewport may only fit the minimum menu height alongside the label.
+            popup with { X = label.Right + Gap },
+            popup with { X = label.X - popup.Width - Gap },
+            popup with { X = label.Right + Gap, Y = above },
+            popup with { X = label.X - popup.Width - Gap, Y = above }
         ];
         foreach (DipRect position in candidates)
         {

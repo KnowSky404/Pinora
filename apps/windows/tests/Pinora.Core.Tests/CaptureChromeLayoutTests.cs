@@ -34,6 +34,30 @@ public sealed class CaptureChromeLayoutTests
         Assert.Equal(40 + (int)(65 * scale), capture.Height);
     }
 
+    [Theory]
+    [InlineData(true, 0, 10, 184)]
+    [InlineData(true, 0, 10, 0)]
+    [InlineData(false, 290, 350, 184)]
+    [InlineData(false, 290, 350, 0)]
+    public void ShortViewportCanFitMenuBesideLabel(
+        bool alignLeft, double x, double anchorX, double y)
+    {
+        var viewport = new DipRect(0, 0, 400, 240);
+        var selection = new DipRect(x, y, 110, 56);
+        var toolbar = CaptureChromeLayout.Toolbar(viewport, selection, new(0, 0, 390, 96), alignLeft);
+        var label = CaptureChromeLayout.Label(viewport, selection, new(0, 0, 110, 24), toolbar);
+        var anchor = new DipRect(anchorX, toolbar.Y + 6, 40, 34);
+        double height = CaptureChromeLayout.PopupMaxHeight(viewport, toolbar, label);
+
+        var popup = CaptureChromeLayout.Popup(viewport, new(0, 0, 200, height), anchor, toolbar, label);
+
+        AssertInside(viewport, popup);
+        Assert.False(popup.Intersects(toolbar));
+        Assert.False(popup.Intersects(label));
+        Assert.Equal(72, popup.Height);
+        Assert.Equal(CaptureChromeLayout.Gap, y == 0 ? popup.Y - toolbar.Bottom : toolbar.Y - popup.Bottom);
+    }
+
     [Fact]
     public void ClampsToFarEdgesAndUsesFreeSideForPopup()
     {
