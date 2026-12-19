@@ -1,7 +1,6 @@
 name: Windows Native CI
 
 on:
-  pull_request:
   push:
     branches: [main, 'next/**']
   workflow_dispatch:
