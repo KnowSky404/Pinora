@@ -39,7 +39,7 @@ public sealed record Recognition(string Text, string? Language, IReadOnlyList<Te
             {
                 bool cjk = rune.Value is >= 0x3400 and <= 0x9fff or >= 0xf900 and <= 0xfaff or
                     >= 0x20000 and <= 0x2fa1f or >= 0x30000 and <= 0x323af ||
-                    rune.IsBmp && "、。，．！？；：「」『』《》（）".Contains((char)rune.Value);
+                    rune.IsBmp && "、。，．！？；：「」『』《》〈〉（）【】〔〕".Contains((char)rune.Value);
                 if (gap >= 0 && !(previous && cjk))
                     output.Append(line, gap, i - gap);
                 gap = -1;
