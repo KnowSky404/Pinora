@@ -54,7 +54,7 @@ public enum AnnotationRenderer {
         // CGImage draws upright in Quartz coordinates. Flip only the top-left document layer.
         context.translateBy(x: 0, y: CGFloat(height))
         context.scaleBy(x: 1, y: -1)
-        drawMarks(document.marks, in: context)
+        drawMarks(document.marks, imageSize: bounds.size, in: context)
 
         guard let output = context.makeImage() else { throw RenderError.outputUnavailable }
         return output
@@ -62,17 +62,17 @@ public enum AnnotationRenderer {
 
     /// Draws vectors into a caller-owned, clipped context in top-left image-pixel coordinates.
     /// AppKit previews can scale its existing view context without allocating an export raster.
-    public static func drawMarks(_ marks: [AnnotationDocument.Mark], in context: CGContext) {
+    public static func drawMarks(_ marks: [AnnotationDocument.Mark], imageSize: CGSize, in context: CGContext) {
         guard !marks.isEmpty else { return }
         context.saveGState()
         defer { context.restoreGState() }
         context.setBlendMode(.normal)
         context.setLineCap(.round)
         context.setLineJoin(.round)
-        for mark in marks { draw(mark, in: context) }
+        for mark in marks { draw(mark, imageSize: imageSize, in: context) }
     }
 
-    private static func draw(_ mark: AnnotationDocument.Mark, in context: CGContext) {
+    private static func draw(_ mark: AnnotationDocument.Mark, imageSize: CGSize, in context: CGContext) {
         let style = mark.style
         let red = CGFloat(style.red) / 255
         let green = CGFloat(style.green) / 255
@@ -135,8 +135,25 @@ public enum AnnotationRenderer {
                 let description = makeLine(caption, size: 14 + width)
                 var descriptionAscent: CGFloat = 0
                 var descriptionDescent: CGFloat = 0
-                _ = CTLineGetTypographicBounds(description, &descriptionAscent, &descriptionDescent, nil)
-                drawLine(description, baseline: CGPoint(x: point.x + radius + 6,
+                let advance = CGFloat(CTLineGetTypographicBounds(description, &descriptionAscent,
+                                                               &descriptionDescent, nil))
+                // Use document pixels, since a preview redraw may clip to only a dirty region.
+                let ink = CTLineGetBoundsWithOptions(description, .useGlyphPathBounds)
+                let overhang = ink.isNull ? 0 : max(0, -ink.minX)
+                let measuredWidth = overhang + max(advance, ink.isNull ? 0 : ink.maxX)
+                let rightStart = point.x + radius + 6
+                let rightSpace = max(0, imageSize.width - rightStart)
+                let leftSpace = max(0, point.x - radius - 6)
+                guard max(leftSpace, rightSpace) > 0 else { return }
+                let useLeft = measuredWidth > rightSpace && leftSpace > rightSpace
+                let slot = CGRect(x: useLeft ? 0 : rightStart, y: 0,
+                                  width: useLeft ? leftSpace : rightSpace, height: imageSize.height)
+                // Keep the beginning visible on narrow images without painting over the step.
+                let x = slot.minX + overhang + (useLeft ? max(0, leftSpace - measuredWidth) : 0)
+                context.saveGState()
+                defer { context.restoreGState() }
+                context.clip(to: slot)
+                drawLine(description, baseline: CGPoint(x: x,
                           y: point.y + (descriptionAscent - descriptionDescent) / 2),
                          color: (red, green, blue, alpha), in: context)
             }

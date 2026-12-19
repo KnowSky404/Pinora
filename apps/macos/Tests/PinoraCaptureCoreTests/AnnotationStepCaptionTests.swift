@@ -29,11 +29,36 @@ final class AnnotationStepCaptionTests: XCTestCase {
         XCTAssertEqual(doc.marks, [original, later])
     }
 
-    func testCaptionAddsActualPixelsToTheRightWithoutChangingMarkerPixels() throws {
+    func testCaptionUsesAvailableSideWithoutCoveringMarker() throws {
+        for (width, x, left) in [(320, 300, true), (320, 20, false), (96, 76, true), (96, 20, false)] {
+            let columns = try changedColumns(width: width, x: x, caption: "Continue to next step")
+            XCTAssertFalse(columns.isEmpty, "width \(width), x \(x)")
+            XCTAssertTrue(columns.allSatisfy { left ? $0 < x - 16 : $0 > x + 16 })
+        }
+    }
+
+    func testRightRemainsPreferredWhenBothSidesFit() throws {
+        let columns = try changedColumns(width: 320, x: 200, caption: "Ready")
+        XCTAssertFalse(columns.isEmpty)
+        XCTAssertTrue(columns.allSatisfy { $0 > 216 })
+    }
+
+    func testNoCaptionSpaceLeavesMarkerIntact() throws {
+        XCTAssertTrue(try changedColumns(width: 32, x: 16, caption: "Ready").isEmpty)
+    }
+
+    func testPartialPreviewMatchesExportPlacement() throws {
+        let exported = try changedColumns(width: 320, x: 200, caption: "Ready")
+        let preview = try changedColumns(width: 320, x: 200, caption: "Ready", previewWidth: 245)
+        XCTAssertFalse(preview.isEmpty)
+        XCTAssertEqual(preview, exported.filter { $0 < 245 })
+    }
+
+    private func changedColumns(width: Int, x: Int, caption: String, previewWidth: Int? = nil) throws -> [Int] {
         typealias D = AnnotationDocument
-        let width = 160, height = 80
+        let height = 80
         let ink = D.Style(red: 48, green: 120, blue: 18, strokeWidth: 4)
-        let center = D.Point(x: 30, y: 40)
+        let center = D.Point(x: Double(x), y: 40)
         let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let bitmap = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
         let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height,
@@ -42,18 +67,29 @@ final class AnnotationStepCaptionTests: XCTestCase {
         func raster(_ caption: String) throws -> Data {
             var doc = try D(width: width, height: height)
             try doc.append(.init(geometry: .step(center: center, value: 1, caption: caption), style: ink))
-            let image = try AnnotationRenderer.flatten(doc, over: source)
+            let image: CGImage
+            if let previewWidth {
+                context.saveGState()
+                defer { context.restoreGState() }
+                context.clear(CGRect(x: 0, y: 0, width: width, height: height))
+                context.translateBy(x: 0, y: CGFloat(height))
+                context.scaleBy(x: 1, y: -1)
+                context.clip(to: CGRect(x: 0, y: 0, width: previewWidth, height: height))
+                AnnotationRenderer.drawMarks(doc.marks, imageSize: CGSize(width: width, height: height), in: context)
+                image = try XCTUnwrap(context.makeImage())
+            } else {
+                image = try AnnotationRenderer.flatten(doc, over: source)
+            }
             return try XCTUnwrap(image.dataProvider?.data) as Data
         }
         let original = try raster("")
-        let captioned = try raster("Ready")
-        for row in 0..<height {
-            let left = (row * width * 4)..<((row * width + 30) * 4)
-            XCTAssertEqual(original[left], captioned[left])
+        let captioned = try raster(caption)
+        return (0..<width).filter { column in
+            (0..<height).contains { row in
+                let offset = (row * width + column) * 4
+                let pixel = offset..<(offset + 4)
+                return original[pixel] != captioned[pixel]
+            }
         }
-        let laterColumn = 65
-        XCTAssertTrue((0..<height).contains { y in
-            (laterColumn..<width).contains { x in captioned[(y * width + x) * 4 + 3] > original[(y * width + x) * 4 + 3] }
-        })
     }
 }
