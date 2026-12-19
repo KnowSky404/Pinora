@@ -89,6 +89,27 @@ final class AnnotationRendererTests: XCTestCase {
         XCTAssertEqual(try pixel(source, x: 8, y: 8), [0, 0, 0, 0])
     }
 
+    func testTextSizeUsesCapturedStrokeWidthAndChangesRasterFootprint() throws {
+        XCTAssertEqual(AnnotationLabel.pointSize(strokeWidth: 1), 16)
+        XCTAssertEqual(AnnotationLabel.pointSize(strokeWidth: 16), 76)
+        let width = 128, height = 128
+        let color = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height,
+            bitsPerComponent: 8, bytesPerRow: width * 4, space: color, bitmapInfo: bitmap))
+        let source = try XCTUnwrap(context.makeImage())
+        func inkPixels(strokeWidth: Double) throws -> Int {
+            var doc = try AnnotationDocument(width: width, height: height)
+            try doc.append(.init(geometry: .text(anchor: .init(x: 5, y: 5), plain: "Hi"),
+                                 style: .init(red: 0, green: 0, blue: 0, strokeWidth: strokeWidth)))
+            let output = try AnnotationRenderer.flatten(doc, over: source)
+            let bytes = try XCTUnwrap(output.dataProvider?.data) as Data
+            return stride(from: 3, to: bytes.count, by: 4).reduce(0) { $0 + (bytes[$1] > 0 ? 1 : 0) }
+        }
+        let small = try inkPixels(strokeWidth: 1)
+        XCTAssertGreaterThan(small, 0)
+        XCTAssertGreaterThan(try inkPixels(strokeWidth: 16), small * 4)
+    }
+
     private var bitmap: UInt32 {
         CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
     }

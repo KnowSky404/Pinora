@@ -112,7 +112,7 @@ public enum AnnotationRenderer {
             context.addLine(to: cgPoint(head.right))
             context.strokePath()
         case .text(let anchor, let plain):
-            let line = makeLine(plain, size: 20)
+            let line = makeLine(plain, size: CGFloat(AnnotationLabel.pointSize(strokeWidth: style.strokeWidth)))
             var ascent: CGFloat = 0
             _ = CTLineGetTypographicBounds(line, &ascent, nil, nil)
             let point = cgPoint(anchor)

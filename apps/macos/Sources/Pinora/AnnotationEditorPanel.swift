@@ -40,6 +40,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     private let tools = NSSegmentedControl()
     private let colorControl = NSPopUpButton(frame: .zero, pullsDown: false)
     private let patternControl = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let widthLabel = NSTextField(labelWithString: annotationText("Width", "线宽"))
     private let widthControl = NSPopUpButton(frame: .zero, pullsDown: false)
     private let swatch = NSBox()
     private let labelInput = NSTextField(string: "")
@@ -120,7 +121,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         let editing = NSStackView(views: [tools, undoButton, redoButton])
         let style = NSStackView(views: [
             NSTextField(labelWithString: annotationText("Color", "颜色")), swatch, colorControl,
-            NSTextField(labelWithString: annotationText("Width", "线宽")), widthControl, patternControl, objectsButton
+            widthLabel, widthControl, patternControl, objectsButton
         ])
         style.orientation = .horizontal
         style.spacing = 6
@@ -188,6 +189,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         let tool = Self.choices[tools.selectedSegment].tool
         if case .text = tool { textToolSelected = true } else { textToolSelected = false }
         canvas.select(tool)
+        refreshWidthTitles()
         labelRow.isHidden = !textToolSelected
         if textToolSelected {
             canvasBelowStyle?.isActive = false
@@ -325,6 +327,17 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         }
         canvas.armLabel(label)
         status.stringValue = annotationText("Click the image to place the label.", "点击图像放置文字。")
+    }
+
+    private func refreshWidthTitles() {
+        widthLabel.stringValue = textToolSelected ? annotationText("Text size", "字号") : annotationText("Width", "线宽")
+        widthControl.setAccessibilityLabel(textToolSelected
+            ? annotationText("Text size in image pixels", "字号（图像像素）")
+            : annotationText("Annotation width in pixels", "标注线宽（像素）"))
+        for (item, width) in zip(widthControl.itemArray, AnnotationStrokeChoice.widths) {
+            let value = textToolSelected ? Int(AnnotationLabel.pointSize(strokeWidth: Double(width))) : width
+            item.title = "\(value) px"
+        }
     }
 
     private func configureStrokeControls() {
