@@ -1,8 +1,12 @@
 # macOS annotation object removal
 
 The editor's Marks list shows frontmost first, including overlapping marks.
-Rows identify actual committed UUIDs and display only localized kind and
-ordinal (no label contents). It uses the existing 512-mark document limit.
+Rows show the layer ordinal and localized kind. Numbered steps also show
+the same series and number as the canvas, for example “2. Numbered step B3”
+or “2. 步骤编号 B3”. Plain steps use the number alone after the kind.
+Rows never include user text or step captions. Actions use the committed
+UUID even when the ordinal changes or a deleted number is reused.
+The list uses the existing 512-mark document limit.
 An explicit removal at idle removes exactly that current UUID; stale IDs
 are no-ops and never retarget by index. Undo/redo restores order and style.
 Cancel closes the list. There is no default key that removes or exports,
