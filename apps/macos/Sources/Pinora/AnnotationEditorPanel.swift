@@ -704,6 +704,18 @@ private final class AnnotationEditorCanvas: NSView {
         paint(document.marks, in: context)
     }
 
+    override func keyDown(with event: NSEvent) {
+        let modifiers: NSEvent.ModifierFlags = [.command, .control, .option, .shift, .function]
+        // Plain Return belongs to the focused canvas only while a path is pending.
+        // It never invokes Apply, and repeat events cannot commit another mark.
+        if window?.firstResponder === self, acceptsEdits, tool.isPolyline, isDrawing,
+           event.keyCode == 36, event.modifierFlags.intersection(modifiers).isEmpty {
+            if !event.isARepeat, canFinishPolyline { finishPolyline() }
+            return
+        }
+        super.keyDown(with: event)
+    }
+
     override func mouseDown(with event: NSEvent) {
         guard acceptsEdits, let viewport else { return }
         if tool.isPolyline {
