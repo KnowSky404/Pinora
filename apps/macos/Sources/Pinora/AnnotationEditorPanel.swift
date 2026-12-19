@@ -408,9 +408,9 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
     }
 
     private enum MarkAction: Int, CaseIterable {
-        case choose = 0, remove, duplicate, raise, lower, left, right, up, down, editText, rotate, recolor, restyleStroke, duplicateText, editStepCaption, duplicateStep
+        case choose = 0, remove, duplicate, raise, lower, left, right, up, down, editText, rotate, recolor, restyleStroke, duplicateText, editStepCaption, duplicateStep, resizeText
 
-        var title: String {
+        func title(textSize: Int) -> String {
             switch self {
             case .choose: annotationText("Choose an action", "选择操作")
             case .remove: annotationText("Remove Mark", "删除标注")
@@ -424,6 +424,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             case .editText: annotationText("Edit Existing Text…", "编辑已有文字…")
             case .rotate: annotationText("Rotate Line or Arrow 90° Clockwise", "直线或箭头顺时针旋转 90°")
             case .recolor: annotationText("Apply Current Color to Shape", "将当前颜色应用于形状")
+            case .resizeText: annotationText("Set Text Size to \(textSize) px", "将字号设为 \(textSize) 像素")
             case .restyleStroke: annotationText("Apply Current Width and Pattern", "应用当前线宽和线型")
             case .duplicateText: annotationText("Duplicate Text Label", "复制文字标注")
             case .duplicateStep: annotationText("Duplicate Numbered Step", "复制编号步骤")
@@ -451,8 +452,11 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
         alert.window.defaultButtonCell = nil
         let actions = NSPopUpButton()
         actions.setAccessibilityLabel(annotationText("Action for the selected mark", "所选标注的操作"))
+        let textWidth = widthControl.indexOfSelectedItem + 1
+        let textSize = Int(AnnotationLabel.pointSize(strokeWidth: Double(textWidth)))
         for action in MarkAction.allCases {
-            actions.addItem(withTitle: action.title)
+            if action == .resizeText && !AnnotationStrokeChoice.widths.contains(textWidth) { continue }
+            actions.addItem(withTitle: action.title(textSize: textSize))
             actions.itemArray.last?.tag = action.rawValue
         }
         actions.selectItem(withTag: MarkAction.choose.rawValue)
@@ -487,6 +491,10 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             if !canvas.recolorVectorMark(id: id) {
                 status.stringValue = annotationText("Choose a shape with a different color.", "请选择颜色不同的形状。")
             }
+        case .resizeText:
+            if !canvas.resizeText(id: id, strokeWidth: textWidth) {
+                status.stringValue = annotationText("Choose a text label with a different size.", "请选择字号不同的文字标注。")
+            }
         case .restyleStroke:
             if !canvas.restyleVectorStroke(id: id) {
                 status.stringValue = annotationText("Choose a shape with a different stroke.", "请选择线宽或线型不同的形状。")
@@ -503,7 +511,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             case .right: .right
             case .up: .up
             case .down: .down
-            case .choose, .remove, .duplicate, .raise, .lower, .editText, .rotate, .recolor, .restyleStroke, .duplicateText, .editStepCaption, .duplicateStep:
+            case .choose, .remove, .duplicate, .raise, .lower, .editText, .rotate, .recolor, .restyleStroke, .duplicateText, .editStepCaption, .duplicateStep, .resizeText:
                 nil
             }
             if let direction, !canvas.moveShape(id: id, direction: direction) {
@@ -876,6 +884,12 @@ private final class AnnotationEditorCanvas: NSView {
 
     func recolorVectorMark(id: UUID) -> Bool {
         guard acceptsEdits, session.recolorCommittedVectorMark(id: id, color: ink) else { return false }
+        refresh(committed: true)
+        return true
+    }
+
+    func resizeText(id: UUID, strokeWidth: Int) -> Bool {
+        guard acceptsEdits, session.resizeCommittedText(id: id, strokeWidth: strokeWidth) else { return false }
         refresh(committed: true)
         return true
     }
