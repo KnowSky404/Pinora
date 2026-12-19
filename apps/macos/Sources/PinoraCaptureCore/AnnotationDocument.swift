@@ -233,6 +233,7 @@ public struct AnnotationDocument: Sendable {
         case let .ellipse(a, b): geometry = .ellipse(from: shift(a), to: shift(b))
         case let .line(a, b): geometry = .line(from: shift(a), to: shift(b))
         case let .arrow(a, b): geometry = .arrow(from: shift(a), to: shift(b))
+        case let .text(anchor, plain): geometry = .text(anchor: shift(anchor), plain: plain)
         default: return false
         }
         do { try replace(.init(id: id, geometry: geometry, style: mark.style)) }

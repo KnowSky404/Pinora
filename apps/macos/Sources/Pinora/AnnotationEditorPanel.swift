@@ -417,10 +417,10 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
             case .duplicate: annotationText("Duplicate Shape", "复制形状")
             case .raise: annotationText("Move Forward One Layer", "上移一层")
             case .lower: annotationText("Move Backward One Layer", "下移一层")
-            case .left: annotationText("Move Shape Left 8 px", "形状左移 8 像素")
-            case .right: annotationText("Move Shape Right 8 px", "形状右移 8 像素")
-            case .up: annotationText("Move Shape Up 8 px", "形状上移 8 像素")
-            case .down: annotationText("Move Shape Down 8 px", "形状下移 8 像素")
+            case .left: annotationText("Shape or Text: Left 8 px", "形状或文字左移 8 像素")
+            case .right: annotationText("Shape or Text: Right 8 px", "形状或文字右移 8 像素")
+            case .up: annotationText("Shape or Text: Up 8 px", "形状或文字上移 8 像素")
+            case .down: annotationText("Shape or Text: Down 8 px", "形状或文字下移 8 像素")
             case .editText: annotationText("Edit Existing Text…", "编辑已有文字…")
             case .rotate: annotationText("Rotate Line or Arrow 90° Clockwise", "直线或箭头顺时针旋转 90°")
             case .recolor: annotationText("Apply Current Color to Shape", "将当前颜色应用于形状")
@@ -501,7 +501,7 @@ final class AnnotationEditorPanel: NSWindowController, NSWindowDelegate, NSTextF
                 nil
             }
             if let direction, !canvas.moveShape(id: id, direction: direction) {
-                status.stringValue = annotationText("Choose a shape with space to move.", "请选择有移动空间的形状。")
+                status.stringValue = annotationText("Choose a shape or text label with space to move.", "请选择有移动空间的形状或文字标注。")
             }
         case .duplicate:
             guard !canvas.duplicateShape(id: id) else { return }

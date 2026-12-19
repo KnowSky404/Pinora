@@ -17,4 +17,9 @@ The existing mark chooser also supports **Duplicate Shape** for a selected recta
 
 The mark list offers explicit **Move Forward One Layer** and **Move Backward One Layer** actions. One action swaps the selected mark with one neighbor in back-to-front render order, preserving the complete mark and its identity. At either boundary the unavailable direction is a no-op. Each successful move is one undo/redo edit. The dialog requires an explicit mark and action; no selection or action means no change, and no image is captured or saved.
 
-The chooser offers four explicit **Move Shape** directions, translating a selected rectangle, ellipse, line or arrow by exactly eight source pixels as one undoable mark replacement. Identity, style and stacking order remain unchanged. If the translated geometry would leave the image, or the mark is unsupported, the edit is a no-op. No capture, export or keyboard shortcut is added.
+The chooser offers four explicit **Shape or Text** directions, translating a selected rectangle, ellipse, line, arrow or text label by exactly eight source pixels as one undoable mark replacement. Identity, style and stacking order remain unchanged. If the translated geometry would leave the image, or the mark is unsupported, the edit is a no-op. No capture, export or keyboard shortcut is added.
+
+For text, move only the anchor. Preserve the exact label, size and color.
+The anchor must stay inside the image, excluding the right and bottom edges.
+Glyphs may still clip at the image boundary. A rejected move preserves redo
+and any active drawing draft.
