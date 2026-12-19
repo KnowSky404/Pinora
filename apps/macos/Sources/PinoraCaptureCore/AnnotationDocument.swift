@@ -197,6 +197,24 @@ public struct AnnotationDocument: Sendable {
         return true
     }
 
+    public mutating func duplicateStep(id: UUID) throws -> Bool {
+        guard marks.count < Self.maximumMarks,
+              let original = marks.first(where: { $0.id == id }),
+              case let .step(center, _, series, caption) = original.geometry,
+              let next = nextStepValue(in: series) else { return false }
+
+        func shifted(_ coordinate: Double, limit: Int) -> Double {
+            if coordinate + 12 < Double(limit) { return coordinate + 12 }
+            if coordinate >= 12 { return coordinate - 12 }
+            return coordinate
+        }
+        let copy = Point(x: shifted(center.x, limit: width), y: shifted(center.y, limit: height))
+        guard copy != center else { return false }
+        try append(.init(geometry: .step(center: copy, value: next, series: series, caption: caption),
+                         style: original.style))
+        return true
+    }
+
     /// Add an independent copy of a text label, leaving the original untouched.
     public mutating func duplicateTextMark(id: UUID) throws -> Bool {
         guard let original = marks.first(where: { $0.id == id }),
