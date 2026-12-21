@@ -46,7 +46,7 @@ internal sealed partial class OverlayWindow : Window
         CapturePreferences? preferences = null)
     {
         preferences ??= new();
-        toolbarPreferences = preferences.Toolbar;
+        toolbarPreferences = preferences.EffectiveToolbar;
         loupeSettings = preferences.Loupe;
         loupe = new(() => new PixelLoupe(loupeSettings));
         AlignLeft = preferences.ToolbarAlignment == "left";
@@ -122,6 +122,13 @@ internal sealed partial class OverlayWindow : Window
         toolbar = ToolbarFrame(new StackPanel { Children = { buttons, fields } });
         AutomationProperties.SetAutomationId(toolbar, "CaptureToolbar");
         toolbar.SizeChanged += (_, e) => PositionToolbar(e.NewSize);
+        SizeChanged += (_, e) =>
+        {
+            if (!e.WidthChanged || !actions.IsVisible || EditingSize || inlineEditor != null) return;
+            CloseCaptureMenus();
+            toolbar.MaxWidth = ActualWidth;
+            LayoutCaptureBar();
+        };
         actions.Children.Add(toolbar);
         Content = new Grid { Children = { surface, note, actions, probes } };
     }
@@ -308,6 +315,12 @@ internal sealed partial class OverlayWindow : Window
             return;
         }
         var modifiers = Keyboard.Modifiers;
+        if ((e.IsRepeat || modifiers != ModifierKeys.None) && key is Key.Enter or Key.Space ||
+            e.IsRepeat && (key == Key.G || EditingSize && key == Key.Escape))
+        {
+            e.Handled = true;
+            return;
+        }
         if (EditingSize && e.Key == Key.ImeProcessed) return;
         if (!AcceptShortcut(key, modifiers)) return;
         if (EditingSize)
@@ -361,8 +374,7 @@ internal sealed partial class OverlayWindow : Window
         if (key == Key.Escape)
         {
             e.Handled = true;
-            if (CaptureKeyboard.Escape(e.IsRepeat, menuOpen: false, submenuOpen: false) == CaptureEscapeAction.CancelCapture)
-                Cancelled?.Invoke();
+            CaptureEscape(e.IsRepeat);
             return;
         }
 

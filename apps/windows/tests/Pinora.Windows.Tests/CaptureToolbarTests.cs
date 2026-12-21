@@ -105,6 +105,90 @@ public sealed class CaptureToolbarTests
         AssertSelection(result, box, editOnEnter ? CaptureAction.Edit : CaptureAction.Copy);
     });
 
+    [Theory]
+    [InlineData(290, "en-US")]
+    [InlineData(900, "zh-CN")]
+    public Task CustomGroupsAndCompactRescueDispatchTheSameSelectionOnce(int width, string language) =>
+        StaThread.Run(() =>
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+            var layout = new ToolbarLayout("size,scroll", "upload,quick-save,scan,ocr", "file,read");
+            using var session = NewSession(layout: layout);
+            var result = session.Interact(Stopwatch.GetTimestamp());
+            var overlay = ActiveOverlay();
+            overlay.Width = width;
+            PumpLayout(overlay);
+            var box = SelectTopEdge(session, overlay);
+            PumpLayout(overlay);
+            var original = FrameCrop.Compose(session.Frames, box).Pixels.ToArray();
+            var dispatches = new List<CaptureAction>();
+            overlay.Confirmed += dispatches.Add;
+            bool compact = width == 290;
+            var direct = Descendants<Button>(overlay).Where(button => button.IsVisible).ToArray();
+            Assert.Equal(new[] { "CapturePin", "CaptureSave", "CaptureCopy", "CaptureAnnotate",
+                "CaptureSize", "CaptureMagnifier" }.Concat(compact
+                    ? new[] { "CaptureMore" }
+                    : new[] { "CaptureScroll", "CaptureGroup-file", "CaptureGroup-read" }),
+                direct.Select(AutomationProperties.GetAutomationId));
+            Assert.All(direct, AssertActionHelp);
+
+            var trigger = FindButton(overlay, compact ? "CaptureMore" : "CaptureGroup-file");
+            var previous = FindButton(overlay, compact ? "CaptureMagnifier" : "CaptureScroll");
+            Assert.True(previous.Focus());
+            Assert.True(previous.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
+            Assert.Same(trigger, Keyboard.FocusedElement);
+            Press(trigger, Key.F12);
+            Assert.False(result.IsCompleted);
+            Assert.False(overlay.MoreMenu.IsOpen);
+            Press(trigger, Key.Enter);
+            PumpLayout(overlay);
+            Assert.True(overlay.MoreMenu.IsOpen);
+            Assert.Same(trigger, overlay.MoreMenu.PlacementTarget);
+            var items = overlay.MoreMenu.Items.Cast<MenuItem>().ToArray();
+            Assert.Equal(compact
+                ? new[] { "CaptureScrollMenuItem", "CaptureUploadMenuItem", "CaptureQuickSaveMenuItem",
+                    "CaptureScanMenuItem", "CaptureOcrMenuItem" }
+                : new[] { "CaptureUploadMenuItem", "CaptureQuickSaveMenuItem" },
+                items.Select(AutomationProperties.GetAutomationId));
+            Assert.All(items, AssertActionHelp);
+            foreach (var item in items) AssertIcon(item.Header);
+            if (compact) Assert.Contains(ToolbarLabels.Group("region"), AutomationProperties.GetHelpText(items[0]));
+            Assert.True(items[0].Focus());
+            Press(items[0], Key.Escape);
+            PumpLayout(overlay);
+            Assert.Same(trigger, Keyboard.FocusedElement);
+            Assert.Empty(dispatches);
+            Assert.False(result.IsCompleted);
+            Press(trigger, Key.Enter);
+            PumpLayout(overlay);
+            var upload = overlay.MoreMenu.Items.Cast<MenuItem>()
+                .Single(item => AutomationProperties.GetAutomationId(item) == "CaptureUploadMenuItem");
+            Assert.True(upload.Focus());
+            Press(upload, Key.Enter);
+            PumpLayout(overlay);
+            Assert.Equal(CaptureAction.Upload, Assert.Single(dispatches));
+            AssertSelection(result, box, CaptureAction.Upload);
+            Assert.Equal(original, FrameCrop.Compose(session.Frames, result.GetAwaiter().GetResult()!.Value.Bounds).Pixels.ToArray());
+        });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ReorderedPrimaryAndDemotedShortcutKeepOcrDispatch(bool direct) => StaThread.Run(() =>
+    {
+        var layout = new ToolbarLayout("scan,ocr");
+        using var session = NewSession(layout: direct ? layout : layout.Toggle("ocr"));
+        var result = session.Interact(Stopwatch.GetTimestamp());
+        var overlay = ActiveOverlay();
+        overlay.Width = 900;
+        PumpLayout(overlay);
+        var box = SelectTopEdge(session, overlay);
+        PumpLayout(overlay);
+        if (direct) Click(FindButton(overlay, "CaptureOcr"));
+        else Press(overlay, Key.O);
+        AssertSelection(result, box, CaptureAction.Ocr);
+    });
+
     [Fact]
     public Task EnterAfterTabTraversalActivatesTheFocusedAction() => StaThread.Run(() =>
     {
@@ -226,6 +310,7 @@ public sealed class CaptureToolbarTests
         Assert.True(choice.Focus());
         Press(choice, Key.Escape);
         PumpLayout(overlay);
+        overlay.CaptureEscape(repeat: true);
         Assert.False(zoom.IsSubmenuOpen);
         Assert.True(overlay.LoupeMenu.IsOpen);
         Assert.Same(zoom, Keyboard.FocusedElement);
@@ -233,6 +318,7 @@ public sealed class CaptureToolbarTests
         Assert.False(result.IsCompleted);
         Press(overlay.LoupeMenu, Key.Escape);
         PumpLayout(overlay);
+        overlay.CaptureEscape(repeat: true);
         Assert.False(overlay.LoupeMenu.IsOpen);
         Assert.NotNull(session.ProbePoint);
         Assert.Same(toggle, Keyboard.FocusedElement);
@@ -248,14 +334,16 @@ public sealed class CaptureToolbarTests
         Assert.False(overlay.LoupeMenu.IsOpen);
     });
 
-    private static SelectionSession NewSession(bool editOnEnter = false)
+    private static SelectionSession NewSession(bool editOnEnter = false, ToolbarLayout? layout = null)
     {
         var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
         var bounds = new PixelRect(work.X, work.Y, 300, 380);
-        var frame = new CapturedFrame(bounds, new byte[CapturedFrame.ByteCount(bounds)]);
+        var pixels = new byte[CapturedFrame.ByteCount(bounds)];
+        new Random(23).NextBytes(pixels);
+        var frame = new CapturedFrame(bounds, pixels);
         return new SelectionSession([frame], [FrameBitmap.Create(frame)],
             cursorPosition: () => new PixelPoint(bounds.X + 25, bounds.Y + 8),
-            preferences: new CapturePreferences { EditOnDone = editOnEnter });
+            preferences: new CapturePreferences { EditOnDone = editOnEnter, ToolbarLayout = layout });
     }
 
     private static OverlayWindow ActiveOverlay() => PresentationSource.CurrentSources.Cast<PresentationSource>()

@@ -14,10 +14,12 @@ namespace Pinora.App.Presentation;
 internal sealed partial class OverlayWindow
 {
     private readonly WrapPanel outputButtons = new();
+    private readonly StackPanel leadingTool = new() { Margin = new Thickness(8, 0, 0, 0) };
     private readonly StackPanel wideTools = new() { Orientation = Orientation.Horizontal };
     private readonly Button moreButton = new() { Visibility = Visibility.Collapsed };
-    private readonly Dictionary<string, (Button Button, Func<MenuItem> MakeMenuItem)> secondaryActions = [];
-    private readonly CaptureToolbarPreferences toolbarPreferences;
+    private readonly Dictionary<string, (Button Button, Action Execute)> secondaryActions = [];
+    private readonly ToolbarLayout toolbarPreferences;
+    private IReadOnlyList<string> rescue = [];
     private double expandedWidth;
     private DipRect toolbarBounds;
     internal ContextMenu MoreMenu { get; } = new();
@@ -34,7 +36,8 @@ internal sealed partial class OverlayWindow
         buttons.Children.Add(outputButtons);
         var annotate = ActionButton(copyOnEnter ? Ui.AnnotateE : Ui.AnnotateEnter, CaptureAction.Edit);
         buttons.Children.Add(annotate);
-        buttons.Children.Add(CommandIcon.StartGroup(ActionButton(Ui.ReadTextLocallyO, CaptureAction.Ocr)));
+        buttons.Children.Add(leadingTool);
+        AddSecondaryAction("ocr", Ui.ReadTextLocallyO, CaptureAction.Ocr);
 
         if (showLoupe) AddLoupeControls();
         AddSecondaryAction("quick-save", Ui.QuickSaveQ, CaptureAction.QuickSave);
@@ -42,10 +45,12 @@ internal sealed partial class OverlayWindow
         AddSecondaryAction("scroll", Ui.CaptureAScrollingWindowL, CaptureAction.Scroll);
         AddSecondaryAction("upload", Ui.ReviewBeforeUploadingToMicroBin, CaptureAction.Upload);
         ConfigureCommand(size, "\uE740", Ui.ExactPositionAndDimensionsG, "CaptureSize", ToggleSize);
-        AddSecondary("size", size, ToggleSize, Ui.ExactPositionAndDimensionsG);
+        AddSecondary("size", size, ToggleSize);
 
-        ConfigureCommand(moreButton, "\uE712", Ui.CaptureMoreActions, "CaptureMore", ShowMore);
-        ConfigureMenu(MoreMenu, "CaptureMoreMenu", Ui.CaptureMoreActions);
+        ConfigureCommand(moreButton, "\uE712", Ui.CaptureMoreActions, "CaptureMore",
+            () => ShowCommands(moreButton, "CaptureMoreMenu", Ui.CaptureMoreActions, rescue));
+        MoreMenu.PreviewKeyDown += MenuKeyDown;
+        LoupeMenu.PreviewKeyDown += MenuKeyDown;
         ConfigureMenu(LoupeMenu, "CaptureMagnifierMenu", Ui.LoupeOptions);
         buttons.Children.Add(wideTools);
         buttons.Children.Add(moreButton);
@@ -93,31 +98,36 @@ internal sealed partial class OverlayWindow
         AddSecondary(id, button, () => Confirmed?.Invoke(action));
     }
 
-    private void AddSecondary(string id, Button button, Action execute, string? name = null)
+    private void AddSecondary(string id, Button button, Action execute)
     {
-        secondaryActions.Add(id, (button, () =>
-        {
-            var item = OverflowItem(button, name);
-            item.Click += (_, _) => execute();
-            return item;
-        }));
-        wideTools.Children.Clear();
-        foreach (var key in toolbarPreferences.OrderedActions())
-            if (!toolbarPreferences.IsOverflowOnly(key) && secondaryActions.TryGetValue(key, out var action))
-                wideTools.Children.Add(action.Button);
+        secondaryActions.Add(id, (button, execute));
         expandedWidth = 0;
     }
 
-    private bool HasPersistentMore => secondaryActions.Keys.Any(toolbarPreferences.IsOverflowOnly);
-
-    private static MenuItem OverflowItem(Button button, string? name = null, string? glyph = null)
+    private void PopulateCaptureBar()
     {
-        var icon = CommandIcon.Symbol(glyph ?? ((TextBlock)button.Content).Text);
-        var item = new MenuItem { Header = icon, MinHeight = 30 };
-        CommandIcon.DescribeAction(item, name ?? AutomationProperties.GetName(button),
-            AutomationProperties.GetHelpText(button));
-        AutomationProperties.SetAutomationId(item, AutomationProperties.GetAutomationId(button) + "MenuItem");
-        return item;
+        bool history = secondaryActions.ContainsKey("history");
+        var wide = toolbarPreferences.Project(ToolbarSurface.Capture, history: history);
+        rescue = toolbarPreferences.Project(ToolbarSurface.Capture, compact: true, history: history).Rescue;
+        leadingTool.Children.Clear();
+        wideTools.Children.Clear();
+
+        // Alpha's first optional slot precedes the fixed magnifier even in compact mode.
+        leadingTool.Visibility = wide.Primary.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (wide.Primary.Count != 0)
+            leadingTool.Children.Add(secondaryActions[wide.Primary[0]].Button);
+        foreach (string id in wide.Primary.Skip(1))
+            wideTools.Children.Add(secondaryActions[id].Button);
+
+        foreach (var group in wide.Groups)
+        {
+            var trigger = new Button();
+            string label = ToolbarLabels.Group(group.Id);
+            string id = "CaptureGroup-" + group.Id;
+            ConfigureCommand(trigger, ToolbarLabels.Glyph(group.Id), label, id,
+                () => ShowCommands(trigger, id + "Menu", label, group.Children));
+            wideTools.Children.Add(trigger);
+        }
     }
 
     private void LayoutCaptureBar()
@@ -126,27 +136,74 @@ internal sealed partial class OverlayWindow
             toolbar.BorderThickness.Left + toolbar.BorderThickness.Right;
         if (expandedWidth == 0)
         {
+            PopulateCaptureBar();
             wideTools.Visibility = Visibility.Visible;
-            moreButton.Visibility = HasPersistentMore ? Visibility.Visible : Visibility.Collapsed;
+            moreButton.Visibility = Visibility.Collapsed;
             outputButtons.MaxWidth = double.PositiveInfinity;
             buttons.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             expandedWidth = Math.Ceiling(buttons.DesiredSize.Width + frameWidth) + 2;
         }
 
         bool compact = !CaptureChromeLayout.FitsExpanded(ActualWidth, expandedWidth);
+        bool restoreFocus = compact ? wideTools.IsKeyboardFocusWithin : moreButton.IsKeyboardFocused;
         wideTools.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        moreButton.Visibility = compact || HasPersistentMore ? Visibility.Visible : Visibility.Collapsed;
+        moreButton.Visibility = compact && rescue.Count != 0 ? Visibility.Visible : Visibility.Collapsed;
         outputButtons.MaxWidth = Math.Max(0, ActualWidth - frameWidth);
+        if (restoreFocus) defaultButton.Focus();
     }
 
-    private void ShowMore()
+    private void ShowCommands(Button anchor, string menuId, string label, IReadOnlyList<string> commands)
     {
+        ConfigureMenu(MoreMenu, menuId, label);
         MoreMenu.Items.Clear();
-        foreach (var id in toolbarPreferences.OrderedActions())
-            if ((wideTools.Visibility != Visibility.Visible || toolbarPreferences.IsOverflowOnly(id)) &&
-                secondaryActions.TryGetValue(id, out var action))
-                MoreMenu.Items.Add(action.MakeMenuItem());
-        OpenCaptureMenu(MoreMenu, moreButton);
+        foreach (string id in commands)
+        {
+            var (button, execute) = secondaryActions[id];
+            var icon = CommandIcon.Symbol(((TextBlock)button.Content).Text);
+            var item = new MenuItem { Header = icon, MinHeight = 30, IsEnabled = button.IsEnabled };
+            string name = button == size ? Ui.ExactPositionAndDimensionsG : AutomationProperties.GetName(button);
+            string help = AutomationProperties.GetHelpText(button);
+            // Keep rescue flat, but expose each command's category on hover and keyboard focus.
+            if (anchor == moreButton)
+                help = $"{ToolbarLabels.Group(ToolbarRegistry.Get(id).Group)} · {help}";
+            CommandIcon.DescribeAction(item, name, help);
+            AutomationProperties.SetAutomationId(item, AutomationProperties.GetAutomationId(button) + "MenuItem");
+            item.Click += (_, _) => execute();
+            MoreMenu.Items.Add(item);
+        }
+        OpenCaptureMenu(MoreMenu, anchor);
+    }
+
+    private void MenuKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            if (Keyboard.Modifiers == ModifierKeys.None) CaptureEscape(e.IsRepeat);
+        }
+        else if ((e.IsRepeat || Keyboard.Modifiers != ModifierKeys.None) && e.Key is Key.Enter or Key.Space)
+            e.Handled = true;
+    }
+
+    internal void CaptureEscape(bool repeat)
+    {
+        ContextMenu? menu = LoupeMenu.IsOpen ? LoupeMenu : MoreMenu.IsOpen ? MoreMenu : null;
+        var parent = menu?.Items.OfType<MenuItem>().FirstOrDefault(item => item.IsSubmenuOpen);
+        switch (CaptureKeyboard.Escape(repeat, menu != null, parent != null))
+        {
+            case CaptureEscapeAction.CloseSubmenu when parent != null:
+                parent.IsSubmenuOpen = false;
+                parent.Focus();
+                break;
+            case CaptureEscapeAction.CloseMenu when menu != null:
+                var anchor = menu.PlacementTarget;
+                menu.IsOpen = false;
+                anchor?.Focus();
+                break;
+            case CaptureEscapeAction.CancelCapture:
+                Cancelled?.Invoke();
+                break;
+        }
     }
 
     private static void ConfigureMenu(ContextMenu menu, string id, string name)

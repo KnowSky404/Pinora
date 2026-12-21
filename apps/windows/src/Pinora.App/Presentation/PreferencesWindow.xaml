@@ -50,6 +50,7 @@
                     </ListBox.ItemContainerStyle>
                     <ListBoxItem x:Name="KeysPage" Content="{x:Static ui:Ui.Shortcuts}"/>
                     <ListBoxItem x:Name="CapturePage" Content="{x:Static ui:Ui.Capture}"/>
+                    <ListBoxItem x:Name="ToolbarPage" AutomationProperties.AutomationId="SettingsToolbar"/>
                     <ListBoxItem x:Name="OutputPage" Content="{x:Static ui:Ui.Output}"/>
                     <ListBoxItem x:Name="PinsPage" Content="{x:Static ui:Ui.PinDefaults}"/>
                     <ListBoxItem x:Name="StylesPage" Content="{x:Static ui:Ui.StyleDefaults}"/>
@@ -177,6 +178,36 @@
                                     <Button x:Name="LoupeDefaults" Content="{x:Static ui:Ui.ResetLoupeOptions}" Click="ResetLoupe" HorizontalAlignment="Left" Margin="0,16,0,0"/>
                                 </StackPanel>
                             </Expander>
+                        </StackPanel>
+                        <StackPanel>
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ElementName=ToolbarPage, Path=IsSelected}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <Label x:Name="ToolbarOrderLabel" Target="{Binding ElementName=ToolbarOrder}"/>
+                            <TextBlock x:Name="ToolbarHint" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
+                            <ListBox x:Name="ToolbarOrder" Height="196" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     AutomationProperties.AutomationId="ToolbarOrder" HorizontalContentAlignment="Stretch"/>
+                            <WrapPanel Margin="0,6,0,0">
+                                <Button x:Name="ToolbarUp" AutomationProperties.AutomationId="ToolbarUp"/>
+                                <Button x:Name="ToolbarDown" AutomationProperties.AutomationId="ToolbarDown"/>
+                                <Button x:Name="ToolbarLevel" AutomationProperties.AutomationId="ToolbarLevel"/>
+                                <Button x:Name="ToolbarReset" AutomationProperties.AutomationId="ToolbarReset"/>
+                            </WrapPanel>
+                            <Label x:Name="ToolbarPreviewLabel" Target="{Binding ElementName=ToolbarContext}"/>
+                            <WrapPanel>
+                                <ComboBox x:Name="ToolbarContext" AutomationProperties.AutomationId="ToolbarContext" Padding="6" MinWidth="164"/>
+                                <CheckBox x:Name="ToolbarCompact" AutomationProperties.AutomationId="ToolbarCompact" Margin="8,4" VerticalAlignment="Center"/>
+                                <CheckBox x:Name="ToolbarHistory" AutomationProperties.AutomationId="ToolbarHistory" Margin="8,4" VerticalAlignment="Center" IsChecked="True"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="ToolbarPreview" AutomationProperties.AutomationId="ToolbarPreview" AutomationProperties.LiveSetting="Polite"
+                                       Margin="0,8,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
                         <StackPanel>
                             <StackPanel.Style>

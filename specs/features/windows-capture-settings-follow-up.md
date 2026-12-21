@@ -1,5 +1,7 @@
 # Windows capture settings follow-up
 
+For the implemented extension to FR3 see [two-level toolbar customization](windows-two-level-toolbar.md).
+
 Baseline: native Windows main and Windows 0.8.0-pre.13. This slice does not change macOS, release workflows, credentials, or network transfer consent.
 
 | Requirement | DP1 command styling and overflow | DP2 screenshot launch source | DP3 bounded toolbar preferences | DP4 service settings launcher |

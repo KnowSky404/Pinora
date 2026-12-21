@@ -130,7 +130,14 @@ internal sealed partial class OverlayWindow
             PositionToolbar(toolbar.RenderSize);
         };
         grip.MouseLeftButtonUp += (_, _) => grip.ReleaseMouseCapture();
-        toolbar.MaxWidth = Math.Min(ActualWidth, 810);
+        void FitPalette(object? sender, SizeChangedEventArgs? e)
+        {
+            toolbar.MaxWidth = Math.Min(ActualWidth, 810);
+            editor.FitToolbar(toolbar.MaxWidth);
+        }
+        FitPalette(null, null);
+        SizeChanged += FitPalette;
+        editor.Closed += (_, _) => SizeChanged -= FitPalette;
         toolbar.MaxHeight = ActualHeight;
         toolbar.Measure(RenderSize);
         PositionToolbar(toolbar.DesiredSize);
@@ -291,12 +298,6 @@ public partial class EditorWindow
         ToolStripFrame.SetResourceReference(Border.BackgroundProperty, "CanvasBrush");
         // The first row stays usable even when the drawing palette is folded.
         ToolSeparator.Visibility = Visibility.Collapsed;
-        int slot = 1;
-        foreach (var command in new[] { Undo, Redo, OptionsButton, ExportButton })
-        {
-            DrawingRow.Children.Remove(command);
-            Commands.Children.Insert(slot++, command);
-        }
         CommandIcon.StartGroup(Undo);
         CommandIcon.StartGroup(OptionsButton);
         AddInlinePalette();
@@ -319,7 +320,6 @@ public partial class EditorWindow
         }
         AutomationProperties.SetAutomationId(toolsToggle, "AnnotationToolsToggle");
         toolsToggle.Click += (_, _) => ToggleInlineTools();
-        Commands.Children.Insert(1, toolsToggle);
         UpdateToolsToggle();
         if (pin)
         {
@@ -330,8 +330,6 @@ public partial class EditorWindow
             CopyCommand.Margin = new Thickness(1);
             CommandIcon.StartGroup(QuickSaveCommand);
             CommandIcon.MakePrimary(PinCommand);
-            Commands.Children.Remove(PinCommand);
-            Commands.Children.Add(PinCommand);
         }
         else
         {
@@ -339,6 +337,7 @@ public partial class EditorWindow
             CommandIcon.ApplyAction(CopyCommand, "\uE73E", Ui.Chinese ? "完成并复制 (Enter)" : "Done and copy (Enter)");
             CommandIcon.MakePrimary(CopyCommand);
         }
+        ProjectToolbar(pin ? ToolbarSurface.Pin : ToolbarSurface.Inline);
         IsEnabledChanged += (_, _) =>
         {
             Workspace.IsEnabled = IsEnabled;
@@ -384,7 +383,7 @@ public partial class EditorWindow
         }
         OnKey(this, e);
         if (e.Handled || e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None ||
-            Keyboard.FocusedElement is TextBox or Button or ComboBox || surface.IsMouseCaptured) return;
+            Keyboard.FocusedElement is TextBox or System.Windows.Controls.Primitives.ButtonBase or ComboBox || surface.IsMouseCaptured) return;
         e.Handled = true;
         if (!e.IsRepeat) Finish(applyToPin ? CaptureAction.Pin : CaptureAction.Copy);
     }

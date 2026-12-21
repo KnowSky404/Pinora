@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
@@ -8,86 +10,197 @@ namespace Pinora.App.Presentation;
 
 public partial class PreferencesWindow
 {
-    private void EditToolbarLayout()
+    private static readonly ToolbarSurface[] Contexts =
+        [ToolbarSurface.Capture, ToolbarSurface.Inline, ToolbarSurface.Pin, ToolbarSurface.Editor];
+
+    private static string SurfaceName(ToolbarSurface surface) => surface switch
     {
-        var order = toolbarLayout.OrderedActions().ToList();
-        var overflow = order.Where(toolbarLayout.IsOverflowOnly).ToHashSet();
-        var actions = new ListBox { MinHeight = 155 };
-        var overflowOnly = new CheckBox
-        {
-            Content = Ui.Chinese ? "选中动作只显示在更多菜单" : "Show selected action only in More",
-            Margin = new Thickness(0, 8, 0, 8)
-        };
-        var content = new StackPanel { Margin = new Thickness(14) };
-        var buttons = new WrapPanel();
-        var dialog = new Window
-        {
-            Title = Ui.Chinese ? "自定义操作栏" : "Customize capture toolbar",
-            Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
-            SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, Width = 430, Content = content
-        };
-        AutomationProperties.SetName(actions, Ui.Chinese ? "可选截图动作" : "Optional capture actions");
-        content.Children.Add(actions);
-        content.Children.Add(overflowOnly);
-        content.Children.Add(buttons);
+        ToolbarSurface.Capture => Ui.Capture,
+        ToolbarSurface.Inline => Ui.Chinese ? "截图标注" : "Inline annotation",
+        ToolbarSurface.Pin => Ui.Chinese ? "贴图编辑" : "Pin editing",
+        _ => Ui.Chinese ? "独立编辑器" : "Editor"
+    };
 
-        string Label(string id) => id switch
-        {
-            "quick-save" => Ui.QuickSaveQ,
-            "scan" => Ui.ReadQRAndBarcodesOfflineB,
-            "scroll" => Ui.CaptureAScrollingWindowL,
-            "upload" => Ui.ReviewBeforeUploadingToMicroBin,
-            "size" => Ui.ExactPositionAndDimensionsG,
-            _ => Ui.CaptureReplayHistory
-        };
+    private static string PrimaryLabel => Ui.Chinese ? "一级" : "Primary";
+    private static string SecondaryLabel => Ui.Chinese ? "二级" : "Secondary";
 
-        void Refresh(int selected)
+    private void InitializeToolbar()
+    {
+        ToolbarPage.Content = Ui.Chinese ? "操作栏" : "Toolbar";
+        ToolbarLayoutChoice.Content = Ui.Chinese ? "自定义操作栏" : "Customize toolbar";
+        ToolbarLayoutChoice.Click += (_, _) =>
         {
-            actions.ItemsSource = order.Select(Label).ToArray();
-            actions.SelectedIndex = selected;
+            ToolbarPage.IsSelected = true;
+            ToolbarPage.BringIntoView();
+            ToolbarPage.Focus();
+        };
+        ToolbarOrderLabel.Content = Ui.Chinese ? "一级操作与二级菜单" : "Primary actions and secondary menus";
+        ToolbarHint.Text = Ui.Chinese
+            ? "选择操作或菜单，在同一区段内排序。带 * 的固定按钮仅在预览中显示，确保可随时退出或完成操作。"
+            : "Select an action or menu to reorder it within its section. Fixed controls (*) appear only in the preview to keep exit and output available.";
+        ToolbarUp.Content = Ui.Chinese ? "上移" : "Move up";
+        ToolbarDown.Content = Ui.Chinese ? "下移" : "Move down";
+        ToolbarReset.Content = Ui.Chinese ? "重置操作栏" : "Reset toolbar";
+        ToolbarPreviewLabel.Content = Ui.Chinese ? "预览（仅展示）" : "Preview (read-only)";
+        ToolbarContext.ItemsSource = Contexts.Select(SurfaceName).ToArray();
+        ToolbarContext.SelectedIndex = 0;
+        ToolbarCompact.Content = Ui.Chinese ? "紧凑模式" : "Compact";
+        ToolbarHistory.Content = Ui.Chinese ? "有历史记录" : "History available";
+        ToolbarContext.SelectionChanged += (_, _) => PreviewToolbar();
+        ToolbarCompact.Click += (_, _) => PreviewToolbar();
+        ToolbarHistory.Click += (_, _) => PreviewToolbar();
+        LoupeMode.SelectionChanged += (_, _) => PreviewToolbar();
+        ToolbarOrder.SelectionChanged += (_, _) => UpdateToolbarButtons();
+        ToolbarUp.Click += (_, _) => RefreshToolbar(Moved(-1));
+        ToolbarDown.Click += (_, _) => RefreshToolbar(Moved(1));
+        ToolbarLevel.Click += (_, _) => RefreshToolbar(toolbarLayout.Toggle(SelectedRow.Id));
+        ToolbarReset.Click += (_, _) => RefreshToolbar(ToolbarLayout.Default);
+        RefreshToolbar(toolbarLayout);
+    }
+
+    private sealed record ToolbarRow(string Id, bool Group, bool Primary);
+    private ToolbarRow SelectedRow => (ToolbarRow)((ListBoxItem)ToolbarOrder.SelectedItem).Tag;
+
+    private ToolbarLayout Moved(int delta) => SelectedRow.Group
+        ? toolbarLayout.MoveGroup(SelectedRow.Id, delta)
+        : toolbarLayout.Move(SelectedRow.Id, delta);
+
+    private void UpdateToolbarButtons()
+    {
+        if (ToolbarOrder.SelectedItem == null) return;
+        ToolbarUp.IsEnabled = Moved(-1) != toolbarLayout;
+        ToolbarDown.IsEnabled = Moved(1) != toolbarLayout;
+        ToolbarLevel.IsEnabled = !SelectedRow.Group;
+        ToolbarLevel.Content = SelectedRow.Primary
+            ? (Ui.Chinese ? "移至二级" : "Move to secondary")
+            : (Ui.Chinese ? "移至一级" : "Move to primary");
+    }
+
+    private void RefreshToolbar(ToolbarLayout draft)
+    {
+        var previous = ToolbarOrder.SelectedItem == null ? null : SelectedRow;
+        int selected = 0;
+        bool moving = ToolbarUp.IsKeyboardFocused || ToolbarDown.IsKeyboardFocused || ToolbarLevel.IsKeyboardFocused;
+        toolbarLayout = draft;
+        ToolbarOrder.Items.Clear();
+
+        void Add(ToolbarRow row, string text)
+        {
+            var item = new ListBoxItem
+            {
+                Tag = row,
+                Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap },
+                FontWeight = row.Group ? FontWeights.SemiBold : FontWeights.Normal,
+                Padding = new Thickness(row.Primary || row.Group ? 6 : 22, 4, 6, 4)
+            };
+            AutomationProperties.SetName(item, text);
+            AutomationProperties.SetAutomationId(item, (row.Group ? "ToolbarMenu-" : "ToolbarItem-") + row.Id);
+            if (previous?.Id == row.Id && previous.Group == row.Group) selected = ToolbarOrder.Items.Count;
+            ToolbarOrder.Items.Add(item);
         }
 
-        void Move(int direction)
+        void AddCommand(string id, bool primary)
         {
-            int from = actions.SelectedIndex, to = from + direction;
-            if (from < 0 || to < 0 || to >= order.Count) return;
-            (order[from], order[to]) = (order[to], order[from]);
-            Refresh(to);
+            var command = ToolbarRegistry.Get(id);
+            string section = command.Segment == "common" ? (Ui.Chinese ? "常用" : "Common")
+                : ToolbarLabels.Group(command.Segment);
+            string contexts = string.Join(" / ", Contexts.Where(command.Supports).Select(SurfaceName));
+            string prefix = primary ? $"{PrimaryLabel} · {section}" : ToolbarLabels.Group(command.Group);
+            Add(new(id, false, primary), $"{prefix} · {ToolbarLabels.Command(id)}\n{contexts}");
         }
 
-        void AddButton(string label, System.Action action, bool cancel = false)
+        foreach (string id in draft.Primary.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            AddCommand(id, true);
+        var children = draft.Secondary.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .ToLookup(id => ToolbarRegistry.Get(id).Group);
+        foreach (string group in draft.Groups.Split(',', StringSplitOptions.RemoveEmptyEntries))
         {
-            var button = new Button { Content = label, IsCancel = cancel, Margin = new Thickness(0, 0, 6, 0) };
-            button.Click += (_, _) => action();
-            buttons.Children.Add(button);
+            Add(new(group, true, false), $"{SecondaryLabel} · {ToolbarLabels.Group(group)} ({children[group].Count()})");
+            foreach (string id in children[group]) AddCommand(id, false);
         }
 
-        actions.SelectionChanged += (_, _) =>
-        {
-            int selected = actions.SelectedIndex;
-            overflowOnly.IsEnabled = selected >= 0;
-            overflowOnly.IsChecked = selected >= 0 && overflow.Contains(order[selected]);
-        };
-        overflowOnly.Click += (_, _) =>
-        {
-            int selected = actions.SelectedIndex;
-            if (selected < 0) return;
-            if (overflowOnly.IsChecked == true) overflow.Add(order[selected]);
-            else overflow.Remove(order[selected]);
-        };
+        ToolbarOrder.SelectedIndex = selected;
+        var target = (ListBoxItem)ToolbarOrder.Items[selected];
+        ToolbarOrder.ScrollIntoView(target);
+        if (moving && !(ToolbarUp.IsKeyboardFocused || ToolbarDown.IsKeyboardFocused || ToolbarLevel.IsKeyboardFocused))
+            target.Focus();
+        PreviewToolbar();
+    }
 
-        AddButton(Ui.Chinese ? "前移" : "Move up", () => Move(-1));
-        AddButton(Ui.Chinese ? "后移" : "Move down", () => Move(1));
-        AddButton(Ui.Chinese ? "恢复默认" : "Reset", () =>
+    // Text only. No command handlers or capture windows participate in the preview.
+    private void PreviewToolbar()
+    {
+        if (ToolbarContext.SelectedIndex < 0) return;
+        var surface = Contexts[ToolbarContext.SelectedIndex];
+        bool compact = ToolbarCompact.IsChecked == true;
+        ToolbarHistory.Visibility = surface == ToolbarSurface.Capture ? Visibility.Visible : Visibility.Collapsed;
+        var view = toolbarLayout.Project(surface, compact, ToolbarHistory.IsChecked == true, LoupeMode.SelectedIndex != 2);
+        var lines = new List<string>();
+        var row = new List<string>();
+
+        void Fixed(string id)
         {
-            order = new CaptureToolbarPreferences().OrderedActions().ToList();
-            overflow.Clear();
-            Refresh(0);
-        });
-        AddButton(Ui.Chinese ? "应用" : "Apply", () => dialog.DialogResult = true);
-        AddButton(Ui.Chinese ? "取消" : "Cancel", () => dialog.DialogResult = false, cancel: true);
-        Refresh(0);
-        if (dialog.ShowDialog() == true)
-            toolbarLayout = new(string.Join(",", order), string.Join(",", order.Where(overflow.Contains)));
+            if (view.Fixed.Contains(id)) row.Add(ToolbarLabels.Command(id) + "*");
+        }
+
+        bool legacyQuickSave = !toolbarLayout.SharedOrder && view.Primary.Contains("quick-save");
+        void Segment(string segment) => row.AddRange(view.Primary
+            .Where(id => ToolbarRegistry.Get(id).Segment == segment && !(legacyQuickSave && id == "quick-save"))
+            .Select(ToolbarLabels.Command));
+
+        void EndRow(string title)
+        {
+            if (row.Count != 0) lines.Add(title + " · " + string.Join("  |  ", row));
+            row.Clear();
+        }
+
+        if (surface == ToolbarSurface.Capture)
+        {
+            foreach (string id in view.Fixed.Where(id => id != "magnifier")) Fixed(id);
+            row.AddRange(view.Primary.Take(1).Select(ToolbarLabels.Command));
+            Fixed("magnifier");
+            row.AddRange(view.Primary.Skip(1).Select(ToolbarLabels.Command));
+        }
+        else
+        {
+            if (surface == ToolbarSurface.Editor)
+            {
+                Segment("drawing");
+                Segment("edit");
+                Fixed("output-options");
+                EndRow(ToolbarLabels.Group("drawing"));
+            }
+            Fixed("cancel");
+            Fixed("tools-toggle");
+            if (surface != ToolbarSurface.Editor)
+            {
+                Segment("edit");
+                Fixed("output-options");
+            }
+            Segment("common");
+        }
+
+        string rescue = Ui.Chinese ? "更多操作" : "More actions";
+        if (compact && (view.Rescue.Count > 0 || view.Groups.Count > 0)) row.Add(rescue + " ▾");
+        else row.AddRange(view.Groups.Select(group => ToolbarLabels.Group(group.Id) + " ▾"));
+        if (surface != ToolbarSurface.Capture)
+        {
+            Fixed("pin");
+            if (legacyQuickSave) row.Add(ToolbarLabels.Command("quick-save"));
+            Fixed("save");
+            Fixed("copy");
+            Fixed("apply-to-pin");
+        }
+        EndRow(PrimaryLabel);
+        if (surface is ToolbarSurface.Inline or ToolbarSurface.Pin)
+        {
+            Segment("drawing");
+            EndRow(ToolbarLabels.Group("drawing"));
+        }
+        foreach (var id in view.Rescue)
+            lines.Add($"{ToolbarLabels.Group(ToolbarRegistry.Get(id).Group)} · {ToolbarLabels.Command(id)}");
+        foreach (var group in view.Groups)
+            lines.Add(ToolbarLabels.Group(group.Id) + " · " + string.Join("  |  ", group.Children.Select(ToolbarLabels.Command)));
+        ToolbarPreview.Text = string.Join("\n", lines);
     }
 }
