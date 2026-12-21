@@ -63,18 +63,22 @@ class CandidateContract(unittest.TestCase):
     def check(self):
         dist.verify(self.assets, self.version, self.runtime, self.commit)
 
+    def set_asset_version(self, version):
+        for path in self.assets.iterdir():
+            path.unlink()
+        self.version = version
+        setup, lite, portable = dist.names(version)
+        self.setup, self.lite, self.zip = (self.assets / name for name in (setup, lite, portable))
+        self.setup.write_bytes(self.pe())
+        self.lite.write_bytes(self.pe())
+        self.json(dist.BUILD_INFO, {
+            "version": version, "commit": self.commit, "rid": "win-x64", "runtime": self.runtime,
+        })
+
     def test_windows_assets_alone_pass_for_previews_and_stables(self):
-        for version in ("3.5.1-native.2", "3.5.1"):
+        for version in ("3.5.1-native.2", "3.5.1-pre.2", "3.5.1-alpha.2", "3.5.1"):
             with self.subTest(version=version):
-                for path in self.assets.iterdir():
-                    path.unlink()
-                self.version = version
-                setup, lite, _ = dist.names(version)
-                (self.assets / setup).write_bytes(self.pe())
-                (self.assets / lite).write_bytes(self.pe())
-                self.json(dist.BUILD_INFO, {
-                    "version": version, "commit": self.commit, "rid": "win-x64", "runtime": self.runtime,
-                })
+                self.set_asset_version(version)
                 self.prepare()
                 self.check()
                 self.assertFalse(any(path.suffix == ".dmg" for path in self.assets.iterdir()))
@@ -163,11 +167,12 @@ class CandidateContract(unittest.TestCase):
             self.check()
 
     def test_release_preflight_binds_the_assets_to_the_recorded_manifest(self):
+        self.set_asset_version("3.5.1-alpha.2")
         self.prepare()
         manifest = self.assets / dist.CHECKSUMS
         recorded = dist.sha256(manifest)
         tag = f"windows-v{self.version}"
-        history = [[{"tag_name": "windows-v3.5.1-pre.1"}]]
+        history = [[{"tag_name": "windows-v3.5.1-alpha.1"}]]
 
         def preflight(source, acceptance_digest):
             verify_release(self.assets, self.version, self.runtime, source, tag, [[]], history,

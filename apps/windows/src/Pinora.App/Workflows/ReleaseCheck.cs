@@ -45,8 +45,8 @@ internal static class ReleaseCheck
                 string version = tag["windows-v".Length..];
                 var candidate = WindowsReleaseVersion.Parse(version);
                 if (candidate is not { } next) continue;
-                if (next.Channel == 0 && running.Channel == 1 ||
-                    next.Channel == 1 && release.GetProperty("prerelease").GetBoolean() ||
+                if (!next.IsStable && running.IsStable ||
+                    next.IsStable == release.GetProperty("prerelease").GetBoolean() ||
                     next.CompareTo(best) <= 0) continue;
                 best = next;
                 available = new Match(version, tag);
