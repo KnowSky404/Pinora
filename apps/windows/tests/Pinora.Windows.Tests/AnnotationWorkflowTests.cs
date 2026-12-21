@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Pinora.App.Presentation;
@@ -11,6 +12,31 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class AnnotationWorkflowTests
 {
+    [Fact]
+    public Task UndoingLastDraftVertexRestoresRedoOfPreviousMark() => StaThread.Run(() =>
+    {
+        var editor = new EditorWindow(new Whiteboard(200, 100, false).Create(), (_, _, _) => Task.FromResult(false));
+        try
+        {
+            editor.ToolButton(MarkTool.Polyline).IsChecked = true;
+            editor.Vertex(new(10, 10), false);
+            editor.Vertex(new(80, 10), false);
+            editor.Vertex(new(80, 10), true);
+            editor.Undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(editor.Redo.IsEnabled);
+
+            editor.Vertex(new(30, 50), false);
+            Assert.True(editor.Undo.IsEnabled);
+            Assert.False(editor.Redo.IsEnabled);
+            Assert.True(editor.Layer.CanRedo);
+            editor.Undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(editor.Redo.IsEnabled);
+            editor.Redo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.NotNull(editor.Layer.Hit(new(40, 10), 2));
+        }
+        finally { editor.Close(); }
+    });
+
     [Fact]
     public Task PathAndStepAreSingleObjectsAndReorderedColorsRetainIdentity() => StaThread.Run(() =>
     {

@@ -45,8 +45,9 @@ def history_names(pages, field):
 def release_version(version, tag, tags, releases):
     windows_version(version)
     dist.require(tag == TAG_PREFIX + version, f"Expected release tag {TAG_PREFIX}{version}")
-    # Current previews use pre.N. Historical native.N remains valid for artifact inspection and comparison.
-    dist.require("-native." not in version, "Use pre.N for a new Windows prerelease")
+    # Existing pre.N and native.N stay valid for artifact inspection and history only.
+    dist.require(not version.split("-", 1)[-1].startswith(("native.", "pre.")),
+                 "Use alpha.N, beta.N or rc.N for a new Windows prerelease")
     history = set(history_names(tags, "name")) | set(history_names(releases, "tag_name"))
     dist.require(tag not in history, f"Windows release version already exists: {tag}")
     greatest = None

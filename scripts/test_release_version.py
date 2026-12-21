@@ -30,7 +30,7 @@ class SemVerTests(unittest.TestCase):
     def test_no_coercion_of_invalid_versions(self):
         for version in (
             None, "", "1", "1.0", "1.0.0.0", "v1.0.0", "windows-v1.0.0", " 1.0.0", "1.0.0\n",
-            "01.0.0", "1.01.0", "1.0.00", "1.0.0-01", "1.0.0-pre.01", "1.0.0-",
+            "01.0.0", "1.01.0", "1.0.00", "1.0.0-01", "1.0.0-pre.01", "1.0.0-alpha.01", "1.0.0-",
             "1.0.0+", "1.0.0-r..2", "1.0.0+build.", "1.0.0+foo+bar", "1.0.0-RC_1",
             "1.0.0-２", "1.０.0",
         ):
@@ -44,9 +44,9 @@ class SemVerTests(unittest.TestCase):
         self.assertLess(precedence(f"{small}.0.0"), precedence(f"{big}.0.0"))
 
     def test_windows_release_subset_preserves_app_updater_and_artifact_names(self):
-        for version in ("1.0.0", "1.0.0-pre.2147483647", "0.8.0-native.9"):
+        for version in ("1.0.0", "1.0.0-alpha.1", "1.0.0-beta.10", "1.0.0-rc.1", "1.0.0-pre.2147483647", "0.8.0-native.9"):
             self.assertEqual(windows_version(version), version)
-        for version in ("1.0.0+build.1", "1.0.0-beta.1", "1.0.0-pre.2147483648"):
+        for version in ("1.0.0+build.1", "1.0.0-Beta.1", "1.0.0-alpha", "1.0.0-beta.2147483648", "1.0.0-pre.2147483648"):
             with self.subTest(version=version), self.assertRaisesRegex(ValueError, "Windows"):
                 windows_version(version)
 

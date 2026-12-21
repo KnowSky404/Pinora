@@ -219,6 +219,18 @@ public sealed class CaptureToolbarTests
         Assert.Same(toggle, overlay.LoupeMenu.PlacementTarget);
         Assert.NotNull(session.ProbePoint);
         Assert.False(overlay.MoreMenu.IsOpen);
+        var zoom = Assert.IsType<MenuItem>(overlay.LoupeMenu.Items[0]);
+        zoom.IsSubmenuOpen = true;
+        PumpLayout(overlay);
+        var choice = Assert.IsType<MenuItem>(zoom.Items[0]);
+        Assert.True(choice.Focus());
+        Press(choice, Key.Escape);
+        PumpLayout(overlay);
+        Assert.False(zoom.IsSubmenuOpen);
+        Assert.True(overlay.LoupeMenu.IsOpen);
+        Assert.Same(zoom, Keyboard.FocusedElement);
+        Assert.NotNull(session.ProbePoint);
+        Assert.False(result.IsCompleted);
         Press(overlay.LoupeMenu, Key.Escape);
         PumpLayout(overlay);
         Assert.False(overlay.LoupeMenu.IsOpen);
