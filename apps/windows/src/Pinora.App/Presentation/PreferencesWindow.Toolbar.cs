@@ -1,9 +1,9 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Pinora.Core;
 
 namespace Pinora.App.Presentation;
@@ -12,17 +12,15 @@ public partial class PreferencesWindow
 {
     private static readonly ToolbarSurface[] Contexts =
         [ToolbarSurface.Capture, ToolbarSurface.Inline, ToolbarSurface.Pin, ToolbarSurface.Editor];
+    private ToolbarSurface Surface => Contexts[ToolbarContext.SelectedIndex];
+    private ToolbarProjection View(bool compact = false) => toolbarLayout.Project(Surface, compact,
+        ToolbarHistory.IsChecked == true, LoupeMode.SelectedIndex != 2);
 
-    private static string SurfaceName(ToolbarSurface surface) => surface switch
-    {
-        ToolbarSurface.Capture => Ui.Capture,
-        ToolbarSurface.Inline => Ui.Chinese ? "截图标注" : "Inline annotation",
-        ToolbarSurface.Pin => Ui.Chinese ? "贴图编辑" : "Pin editing",
-        _ => Ui.Chinese ? "独立编辑器" : "Editor"
-    };
-
-    private static string PrimaryLabel => Ui.Chinese ? "一级" : "Primary";
-    private static string SecondaryLabel => Ui.Chinese ? "二级" : "Secondary";
+    private enum Tier { Primary, Group, Child }
+    private sealed record Entry(string Id, Tier Tier);
+    private Entry selected = new("ocr", Tier.Primary);
+    private bool refreshing;
+    private string[] peers = [];
 
     private void InitializeToolbar()
     {
@@ -32,175 +30,224 @@ public partial class PreferencesWindow
         {
             ToolbarPage.IsSelected = true;
             ToolbarPage.BringIntoView();
-            ToolbarPage.Focus();
+            ToolbarContext.Focus();
         };
-        ToolbarOrderLabel.Content = Ui.Chinese ? "一级操作与二级菜单" : "Primary actions and secondary menus";
-        ToolbarHint.Text = Ui.Chinese
-            ? "选择操作或菜单，在同一区段内排序。带 * 的固定按钮仅在预览中显示，确保可随时退出或完成操作。"
-            : "Select an action or menu to reorder it within its section. Fixed controls (*) appear only in the preview to keep exit and output available.";
-        ToolbarUp.Content = Ui.Chinese ? "上移" : "Move up";
-        ToolbarDown.Content = Ui.Chinese ? "下移" : "Move down";
-        ToolbarReset.Content = Ui.Chinese ? "重置操作栏" : "Reset toolbar";
-        ToolbarPreviewLabel.Content = Ui.Chinese ? "预览（仅展示）" : "Preview (read-only)";
-        ToolbarContext.ItemsSource = Contexts.Select(SurfaceName).ToArray();
+        ToolbarContext.ItemsSource = Ui.Chinese
+            ? new[] { "区域截图", "截图标注", "贴图编辑", "独立编辑器" }
+            : new[] { "Region capture", "Inline annotation", "Pin editing", "Editor" };
         ToolbarContext.SelectedIndex = 0;
-        ToolbarCompact.Content = Ui.Chinese ? "紧凑模式" : "Compact";
+        AutomationProperties.SetName(ToolbarContext, Ui.Chinese ? "使用场景" : "Toolbar context");
+        ToolbarCompact.Content = Ui.Chinese ? "紧凑预览" : "Compact preview";
         ToolbarHistory.Content = Ui.Chinese ? "有历史记录" : "History available";
-        ToolbarContext.SelectionChanged += (_, _) => PreviewToolbar();
-        ToolbarCompact.Click += (_, _) => PreviewToolbar();
-        ToolbarHistory.Click += (_, _) => PreviewToolbar();
-        LoupeMode.SelectionChanged += (_, _) => PreviewToolbar();
-        ToolbarOrder.SelectionChanged += (_, _) => UpdateToolbarButtons();
-        ToolbarUp.Click += (_, _) => RefreshToolbar(Moved(-1));
-        ToolbarDown.Click += (_, _) => RefreshToolbar(Moved(1));
-        ToolbarLevel.Click += (_, _) => RefreshToolbar(toolbarLayout.Toggle(SelectedRow.Id));
-        ToolbarReset.Click += (_, _) => RefreshToolbar(ToolbarLayout.Default);
-        RefreshToolbar(toolbarLayout);
-    }
-
-    private sealed record ToolbarRow(string Id, bool Group, bool Primary);
-    private ToolbarRow SelectedRow => (ToolbarRow)((ListBoxItem)ToolbarOrder.SelectedItem).Tag;
-
-    private ToolbarLayout Moved(int delta) => SelectedRow.Group
-        ? toolbarLayout.MoveGroup(SelectedRow.Id, delta)
-        : toolbarLayout.Move(SelectedRow.Id, delta);
-
-    private void UpdateToolbarButtons()
-    {
-        if (ToolbarOrder.SelectedItem == null) return;
-        ToolbarUp.IsEnabled = Moved(-1) != toolbarLayout;
-        ToolbarDown.IsEnabled = Moved(1) != toolbarLayout;
-        ToolbarLevel.IsEnabled = !SelectedRow.Group;
-        ToolbarLevel.Content = SelectedRow.Primary
-            ? (Ui.Chinese ? "移至二级" : "Move to secondary")
-            : (Ui.Chinese ? "移至一级" : "Move to primary");
-    }
-
-    private void RefreshToolbar(ToolbarLayout draft)
-    {
-        var previous = ToolbarOrder.SelectedItem == null ? null : SelectedRow;
-        int selected = 0;
-        bool moving = ToolbarUp.IsKeyboardFocused || ToolbarDown.IsKeyboardFocused || ToolbarLevel.IsKeyboardFocused;
-        toolbarLayout = draft;
-        ToolbarOrder.Items.Clear();
-
-        void Add(ToolbarRow row, string text)
+        ToolbarHint.Text = Ui.Chinese ? "预览 · 点击图标定位操作或展开菜单，不会执行命令。"
+            : "Preview · Select an icon or explore a menu. No commands will run.";
+        ToolbarOrderLabel.Content = Ui.Chinese ? "一级操作栏" : "Primary toolbar";
+        ToolbarGroupLabel.Content = Ui.Chinese ? "二级菜单" : "Secondary menus";
+        ToolbarEmpty.Text = Ui.Chinese ? "选择一级操作，移入对应菜单。" : "Move a primary action into its menu to start.";
+        ToolbarUp.Content = Ui.Chinese ? "← 前移" : "← Earlier";
+        ToolbarDown.Content = Ui.Chinese ? "后移 →" : "Later →";
+        ToolbarUp.ToolTip = "Ctrl + ←";
+        ToolbarDown.ToolTip = "Ctrl + →";
+        ToolbarLevel.ToolTip = "Enter";
+        ToolbarReset.Content = Ui.Chinese ? "重置操作栏" : "Reset toolbar";
+        ToolbarContext.SelectionChanged += (_, _) => RefreshToolbar();
+        ToolbarHistory.Click += (_, _) => RefreshToolbar();
+        StartTool.SelectionChanged += (_, _) => PreviewToolbar();
+        Closed += (_, _) => PreviewMenu.IsOpen = false;
+        PreviewMenu.PreviewKeyDown += (_, e) =>
         {
-            var item = new ListBoxItem
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            if (e.IsRepeat) return;
+            var parent = PreviewMenu.Items.OfType<MenuItem>().FirstOrDefault(item => item.IsSubmenuOpen);
+            if (parent != null)
             {
-                Tag = row,
-                Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap },
-                FontWeight = row.Group ? FontWeights.SemiBold : FontWeights.Normal,
-                Padding = new Thickness(row.Primary || row.Group ? 6 : 22, 4, 6, 4)
+                parent.IsSubmenuOpen = false;
+                parent.Focus();
+                return;
+            }
+            PreviewMenu.IsOpen = false;
+            PreviewMenu.PlacementTarget?.Focus();
+        };
+        ToolbarCompact.Click += (_, _) => PreviewToolbar();
+        LoupeMode.SelectionChanged += (_, _) => RefreshToolbar();
+        foreach (var list in new[] { ToolbarOrder, ToolbarGroups, ToolbarChildren })
+        {
+            list.SelectionChanged += (_, _) =>
+            {
+                if (!refreshing && list.SelectedItem is ListBoxItem { Tag: Entry entry }) SelectEntry(entry);
             };
-            AutomationProperties.SetName(item, text);
-            AutomationProperties.SetAutomationId(item, (row.Group ? "ToolbarMenu-" : "ToolbarItem-") + row.Id);
-            if (previous?.Id == row.Id && previous.Group == row.Group) selected = ToolbarOrder.Items.Count;
-            ToolbarOrder.Items.Add(item);
+            list.PreviewKeyDown += ToolbarKey;
         }
-
-        void AddCommand(string id, bool primary)
+        ToolbarUp.Click += (_, _) => MoveEntry(-1);
+        ToolbarDown.Click += (_, _) => MoveEntry(1);
+        ToolbarLevel.Click += (_, _) => ChangeLevel();
+        ToolbarReset.Click += (_, _) =>
         {
-            var command = ToolbarRegistry.Get(id);
-            string section = command.Segment == "common" ? (Ui.Chinese ? "常用" : "Common")
-                : ToolbarLabels.Group(command.Segment);
-            string contexts = string.Join(" / ", Contexts.Where(command.Supports).Select(SurfaceName));
-            string prefix = primary ? $"{PrimaryLabel} · {section}" : ToolbarLabels.Group(command.Group);
-            Add(new(id, false, primary), $"{prefix} · {ToolbarLabels.Command(id)}\n{contexts}");
-        }
+            toolbarLayout = ToolbarLayout.Default;
+            RefreshToolbar();
+        };
+        RefreshToolbar();
+    }
 
-        foreach (string id in draft.Primary.Split(',', StringSplitOptions.RemoveEmptyEntries))
-            AddCommand(id, true);
-        var children = draft.Secondary.Split(',', StringSplitOptions.RemoveEmptyEntries)
-            .ToLookup(id => ToolbarRegistry.Get(id).Group);
-        foreach (string group in draft.Groups.Split(',', StringSplitOptions.RemoveEmptyEntries))
+    private void ToolbarKey(object sender, KeyEventArgs e)
+    {
+        // Enter in a selector must not bubble to the window's default Save button.
+        if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.Enter)
         {
-            Add(new(group, true, false), $"{SecondaryLabel} · {ToolbarLabels.Group(group)} ({children[group].Count()})");
-            foreach (string id in children[group]) AddCommand(id, false);
+            e.Handled = true;
+            if (!e.IsRepeat && sender is ListBox { SelectedItem: ListBoxItem { Tag: Entry row } }
+                && row == selected) ChangeLevel();
         }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.Left or Key.Right)
+        {
+            e.Handled = true;
+            if (sender is ListBox { SelectedItem: ListBoxItem { Tag: Entry row } } && row == selected)
+                MoveEntry(e.Key == Key.Left ? -1 : 1);
+        }
+    }
 
-        ToolbarOrder.SelectedIndex = selected;
-        var target = (ListBoxItem)ToolbarOrder.Items[selected];
-        ToolbarOrder.ScrollIntoView(target);
-        if (moving && !(ToolbarUp.IsKeyboardFocused || ToolbarDown.IsKeyboardFocused || ToolbarLevel.IsKeyboardFocused))
-            target.Focus();
+    private void AddEntry(ListBox list, Entry entry)
+    {
+        string id = entry.Id;
+        bool group = entry.Tier == Tier.Group;
+        bool locked = !group && ToolbarRegistry.Get(id).Fixed;
+        string name = group ? ToolbarLabels.Group(id) : NameOf(id);
+        var line = new StackPanel { Orientation = Orientation.Horizontal };
+        var icon = locked ? CommandIcon.Symbol("\uE72E") : ToolbarIcon(id, group);
+        icon.Margin = new Thickness(0, 0, 6, 0);
+        line.Children.Add(icon);
+        line.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
+        var item = new ListBoxItem { Tag = entry, Content = line };
+        if (locked) name += Ui.Chinese ? " · 固定" : " · Fixed";
+        CommandIcon.DescribeAction(item, name);
+        AutomationProperties.SetAutomationId(item, (group ? "ToolbarMenu-" : "ToolbarItem-") + id);
+        list.Items.Add(item);
+    }
+
+    private void RefreshToolbar()
+    {
+        if (ToolbarContext.SelectedIndex < 0) return;
+        bool refocus = ToolbarOrder.IsKeyboardFocusWithin || ToolbarGroups.IsKeyboardFocusWithin ||
+            ToolbarChildren.IsKeyboardFocusWithin;
+        var view = View();
+        ToolbarHistory.Visibility = Surface == ToolbarSurface.Capture ? Visibility.Visible : Visibility.Collapsed;
+        refreshing = true;
+        ToolbarOrder.Items.Clear();
+        ToolbarGroups.Items.Clear();
+        foreach (var slot in Rows(view).SelectMany(row => row).Where(slot => !slot.Menu))
+            AddEntry(ToolbarOrder, new(slot.Id, Tier.Primary));
+        foreach (var group in view.Groups) AddEntry(ToolbarGroups, new(group.Id, Tier.Group));
+        ToolbarEmpty.Visibility = view.Groups.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ToolbarGroups.Visibility = ToolbarChildren.Visibility =
+            view.Groups.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        Entry fallback = selected.Tier == Tier.Group && view.Groups.Any(g => g.Id == selected.Id)
+            ? selected : new(view.Primary.FirstOrDefault() ?? view.Fixed[0], Tier.Primary);
+        if (view.Primary.Contains(selected.Id) || view.Fixed.Contains(selected.Id))
+            fallback = new(selected.Id, Tier.Primary);
+        else if (view.Groups.Any(g => g.Children.Contains(selected.Id)))
+            fallback = new(selected.Id, Tier.Child);
+        SelectEntry(fallback, refocus);
         PreviewToolbar();
     }
 
-    // Text only. No command handlers or capture windows participate in the preview.
-    private void PreviewToolbar()
+    private void SelectEntry(Entry entry, bool focus = false)
     {
-        if (ToolbarContext.SelectedIndex < 0) return;
-        var surface = Contexts[ToolbarContext.SelectedIndex];
-        bool compact = ToolbarCompact.IsChecked == true;
-        ToolbarHistory.Visibility = surface == ToolbarSurface.Capture ? Visibility.Visible : Visibility.Collapsed;
-        var view = toolbarLayout.Project(surface, compact, ToolbarHistory.IsChecked == true, LoupeMode.SelectedIndex != 2);
-        var lines = new List<string>();
-        var row = new List<string>();
-
-        void Fixed(string id)
+        selected = entry;
+        var view = View();
+        string groupId = entry.Tier == Tier.Group ? entry.Id : ToolbarRegistry.Get(entry.Id).Group;
+        var group = view.Groups.FirstOrDefault(g => g.Id == groupId) ?? view.Groups.FirstOrDefault();
+        refreshing = true;
+        if ((string?)ToolbarChildren.Tag != group?.Id || !ToolbarChildren.Items.Cast<ListBoxItem>()
+            .Select(i => ((Entry)i.Tag).Id).SequenceEqual(group?.Children ?? []))
         {
-            if (view.Fixed.Contains(id)) row.Add(ToolbarLabels.Command(id) + "*");
-        }
-
-        bool legacyQuickSave = !toolbarLayout.SharedOrder && view.Primary.Contains("quick-save");
-        void Segment(string segment) => row.AddRange(view.Primary
-            .Where(id => ToolbarRegistry.Get(id).Segment == segment && !(legacyQuickSave && id == "quick-save"))
-            .Select(ToolbarLabels.Command));
-
-        void EndRow(string title)
-        {
-            if (row.Count != 0) lines.Add(title + " · " + string.Join("  |  ", row));
-            row.Clear();
-        }
-
-        if (surface == ToolbarSurface.Capture)
-        {
-            foreach (string id in view.Fixed.Where(id => id != "magnifier")) Fixed(id);
-            row.AddRange(view.Primary.Take(1).Select(ToolbarLabels.Command));
-            Fixed("magnifier");
-            row.AddRange(view.Primary.Skip(1).Select(ToolbarLabels.Command));
-        }
-        else
-        {
-            if (surface == ToolbarSurface.Editor)
+            ToolbarChildren.Items.Clear();
+            ToolbarChildren.Tag = group?.Id;
+            if (group != null)
             {
-                Segment("drawing");
-                Segment("edit");
-                Fixed("output-options");
-                EndRow(ToolbarLabels.Group("drawing"));
+                AutomationProperties.SetName(ToolbarChildren, ToolbarLabels.Group(group.Id));
+                foreach (var id in group.Children) AddEntry(ToolbarChildren, new(id, Tier.Child));
             }
-            Fixed("cancel");
-            Fixed("tools-toggle");
-            if (surface != ToolbarSurface.Editor)
-            {
-                Segment("edit");
-                Fixed("output-options");
-            }
-            Segment("common");
         }
+        ListBoxItem? active = null;
+        foreach (var list in new[] { ToolbarOrder, ToolbarGroups, ToolbarChildren })
+        {
+            var match = list.Items.Cast<ListBoxItem>().FirstOrDefault(item => entry.Equals(item.Tag));
+            list.SelectedItem = match;
+            active ??= match;
+        }
+        foreach (ListBoxItem item in ToolbarGroups.Items)
+            item.FontWeight = ((Entry)item.Tag).Id == group?.Id ? FontWeights.Bold : FontWeights.Normal;
+        refreshing = false;
+        bool menu = entry.Tier == Tier.Group;
+        bool locked = !menu && ToolbarRegistry.Get(entry.Id).Fixed;
+        peers = entry.Tier switch
+        {
+            Tier.Group => view.Groups.Select(g => g.Id).ToArray(),
+            Tier.Child => group!.Children.ToArray(),
+            _ when locked => [],
+            _ => view.Primary.Where(id => ToolbarRegistry.Get(id).Segment == ToolbarRegistry.Get(entry.Id).Segment).ToArray()
+        };
+        int index = Array.IndexOf(peers, entry.Id);
+        string name = menu ? ToolbarLabels.Group(entry.Id) : NameOf(entry.Id);
+        string section = entry.Tier switch
+        {
+            Tier.Child => ToolbarLabels.Group(groupId),
+            Tier.Group => ToolbarGroupLabel.Content.ToString()!,
+            _ when locked => "",
+            _ => ToolbarRegistry.Get(entry.Id).Segment == "common"
+                ? (Ui.Chinese ? "常用" : "Common") : ToolbarLabels.Group(groupId)
+        };
+        if (entry.Tier == Tier.Primary && active != null && ToolbarOrder.IsVisible)
+            ToolbarOrder.ScrollIntoView(active);
+        ToolbarPosition.Text = locked ? name + (Ui.Chinese ? " · 固定位置" : " · Fixed position")
+            : $"{section}  /  {name}   {index + 1} / {peers.Length}";
+        bool wasMoving = ToolbarUp.IsKeyboardFocused || ToolbarDown.IsKeyboardFocused || ToolbarLevel.IsKeyboardFocused;
+        ToolbarUp.IsEnabled = index > 0;
+        ToolbarDown.IsEnabled = index >= 0 && index + 1 < peers.Length;
+        ToolbarLevel.IsEnabled = !locked && !menu;
+        ToolbarLevel.Visibility = ToolbarLevel.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        ToolbarLevel.Content = entry.Tier == Tier.Child ? (Ui.Chinese ? "移至一级" : "Move to primary")
+            : (Ui.Chinese ? "移至" : "Move to ") + ToolbarLabels.Group(groupId);
+        if (focus || wasMoving && !(ToolbarUp.IsKeyboardFocused || ToolbarDown.IsKeyboardFocused || ToolbarLevel.IsKeyboardFocused))
+            active?.Focus();
+    }
 
-        string rescue = Ui.Chinese ? "更多操作" : "More actions";
-        if (compact && (view.Rescue.Count > 0 || view.Groups.Count > 0)) row.Add(rescue + " ▾");
-        else row.AddRange(view.Groups.Select(group => ToolbarLabels.Group(group.Id) + " ▾"));
-        if (surface != ToolbarSurface.Capture)
+    private void ChangeLevel()
+    {
+        if (selected.Tier == Tier.Group || ToolbarRegistry.Get(selected.Id).Fixed) return;
+        toolbarLayout = OrderedDraft().Toggle(selected.Id);
+        RefreshToolbar();
+    }
+
+    // Materialize Alpha's distinct annotation order only on a deliberate common-action edit.
+    private ToolbarLayout OrderedDraft() =>
+        selected.Tier == Tier.Primary && !toolbarLayout.SharedOrder && Surface != ToolbarSurface.Capture &&
+        ToolbarRegistry.Get(selected.Id).Segment == "common"
+            ? toolbarLayout with { Primary = ReplaceVisible(toolbarLayout.Primary, peers), SharedOrder = true }
+            : toolbarLayout;
+
+    private static string ReplaceVisible(string csv, string[] ordered)
+    {
+        int next = 0;
+        return string.Join(',', csv.Split(',').Select(id => ordered.Contains(id) ? ordered[next++] : id));
+    }
+
+    private void MoveEntry(int delta)
+    {
+        int i = Array.IndexOf(peers, selected.Id);
+        if (i < 0 || i + delta < 0 || i + delta >= peers.Length) return;
+        var draft = OrderedDraft();
+        var order = peers.ToArray();
+        (order[i], order[i + delta]) = (order[i + delta], order[i]);
+        // Swap only projected slots. Commands hidden on this surface keep their positions.
+        toolbarLayout = ToolbarLayout.Normalize(selected.Tier switch
         {
-            Fixed("pin");
-            if (legacyQuickSave) row.Add(ToolbarLabels.Command("quick-save"));
-            Fixed("save");
-            Fixed("copy");
-            Fixed("apply-to-pin");
-        }
-        EndRow(PrimaryLabel);
-        if (surface is ToolbarSurface.Inline or ToolbarSurface.Pin)
-        {
-            Segment("drawing");
-            EndRow(ToolbarLabels.Group("drawing"));
-        }
-        foreach (var id in view.Rescue)
-            lines.Add($"{ToolbarLabels.Group(ToolbarRegistry.Get(id).Group)} · {ToolbarLabels.Command(id)}");
-        foreach (var group in view.Groups)
-            lines.Add(ToolbarLabels.Group(group.Id) + " · " + string.Join("  |  ", group.Children.Select(ToolbarLabels.Command)));
-        ToolbarPreview.Text = string.Join("\n", lines);
+            Tier.Group => draft with { Groups = ReplaceVisible(draft.Groups, order) },
+            Tier.Child => draft with { Secondary = ReplaceVisible(draft.Secondary, order) },
+            _ => draft with { Primary = ReplaceVisible(draft.Primary, order) }
+        });
+        RefreshToolbar();
     }
 }
