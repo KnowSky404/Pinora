@@ -64,6 +64,21 @@ public sealed class ReleaseCheckTests
         Assert.Equal("https://github.com/KnowSky404/Pinora/releases/tag/windows-v1.1.0-native.2", match.Address);
     }
 
+    [Theory]
+    [InlineData("0.9.0", null)]
+    [InlineData("0.8.0-alpha.1", "0.9.0-beta.2")]
+    [InlineData("0.9.0-beta.2", null)]
+    public async Task SelectsOnlyEligibleAndCorrectlyFlaggedReleases(string running, string? expected)
+    {
+        using HttpClient client = new(new Transport("""
+            [{"tag_name":"windows-v0.9.0-beta.2","draft":false,"prerelease":true},
+             {"tag_name":"windows-v0.9.0-beta.1","draft":false,"prerelease":true},
+             {"tag_name":"windows-v1.0.0-beta.9","draft":false,"prerelease":false},
+             {"tag_name":"windows-v1.0.0","draft":false,"prerelease":true}]
+            """));
+        Assert.Equal(expected, (await ReleaseCheck.Check(client, running, CancellationToken.None))?.Version);
+    }
+
     [Fact]
     public async Task HttpFailureRemainsAnError()
     {

@@ -8,10 +8,10 @@ from release_preflight import candidate_attempt, release_version
 class ReleasePreflightTests(unittest.TestCase):
     def test_scopes_precedence_to_native_windows_and_combines_history_pages(self):
         release_version(
-            "1.1.0-pre.10", "windows-v1.1.0-pre.10",
+            "1.1.0-alpha.10", "windows-v1.1.0-alpha.10",
             [[{"name": "v99.0.0"}, {"name": "macos-v99.0.0"}, {"name": "legacy-not-semver"}],
-             [{"name": "windows-v1.1.0-pre.9"}]],
-            [[{"tag_name": "windows-v1.0.0-native.999"}], [{"tag_name": "windows-v1.1.0-pre.2"}]],
+             [{"name": "windows-v1.1.0-alpha.9"}]],
+            [[{"tag_name": "windows-v1.0.0-native.999"}], [{"tag_name": "windows-v1.1.0-alpha.2"}]],
         )
 
     def test_wrong_tag_shape_or_source_version_fails(self):
@@ -21,22 +21,29 @@ class ReleasePreflightTests(unittest.TestCase):
 
     def test_existing_and_non_increasing_versions_fail(self):
         for tags, releases, message in (
-            ([[{"name": "windows-v1.1.0-pre.2"}]], [[]], "already exists"),
-            ([[]], [[{"tag_name": "windows-v1.1.0-pre.2", "draft": True}]], "already exists"),
-            ([[{"name": "windows-v1.1.0-pre.2+old"}]], [[]], "must outrank"),
-            ([[{"name": "windows-v1.1.0-pre.10"}]], [[]], "must outrank"),
+            ([[{"name": "windows-v1.1.0-alpha.2"}]], [[]], "already exists"),
+            ([[]], [[{"tag_name": "windows-v1.1.0-alpha.2", "draft": True}]], "already exists"),
+            ([[{"name": "windows-v1.1.0-alpha.2+old"}]], [[]], "must outrank"),
+            ([[{"name": "windows-v1.1.0-alpha.10"}]], [[]], "must outrank"),
             ([[]], [[{"tag_name": "windows-v1.1.0"}]], "must outrank"),
             ([[{"name": "windows-v0.8.0-pre.01"}]], [[]], "Malformed Windows release history"),
         ):
             with self.subTest(tags=tags, releases=releases), self.assertRaisesRegex(ValueError, message):
-                release_version("1.1.0-pre.2", "windows-v1.1.0-pre.2", tags, releases)
+                release_version("1.1.0-alpha.2", "windows-v1.1.0-alpha.2", tags, releases)
 
     def test_missing_history_or_new_legacy_suffix_fails(self):
         for bad in (None, {}, [], [{"name": "windows-v1.0.0"}], [[{"tag_name": "windows-v1.0.0"}]]):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 release_version("1.1.0", "windows-v1.1.0", bad, [[]])
-        with self.assertRaisesRegex(ValueError, "Use pre.N"):
-            release_version("1.1.0-native.10", "windows-v1.1.0-native.10", [[]], [[]])
+        for suffix in ("native.10", "pre.14"):
+            with self.subTest(suffix=suffix), self.assertRaisesRegex(ValueError, "Use alpha.N"):
+                release_version(f"1.1.0-{suffix}", f"windows-v1.1.0-{suffix}", [[]], [[]])
+
+    def test_alpha_must_outrank_historical_pre(self):
+        tags = [[{"name": "windows-v0.8.0-pre.13"}]]
+        with self.assertRaisesRegex(ValueError, "must outrank"):
+            release_version("0.8.0-alpha.1", "windows-v0.8.0-alpha.1", tags, [[]])
+        release_version("0.8.1-alpha.1", "windows-v0.8.1-alpha.1", tags, [[]])
 
     def test_candidate_attempt_is_bound_to_completed_ci_and_exact_main(self):
         source = "a" * 40

@@ -7,7 +7,7 @@ NUMBER = r"(?:0|[1-9][0-9]*)"
 CORE = rf"{NUMBER}\.{NUMBER}\.{NUMBER}"
 IDENTIFIERS = r"[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*"
 SEMVER = re.compile(rf"({CORE})(?:-({IDENTIFIERS}))?(?:\+{IDENTIFIERS})?")
-WINDOWS = re.compile(rf"({CORE})(?:-(?:pre|native)\.({NUMBER}))?")
+WINDOWS = re.compile(rf"({CORE})(?:-(?:alpha|beta|rc|native|pre)\.({NUMBER}))?")
 
 
 def numeric_key(digits):
@@ -37,7 +37,7 @@ def windows_version(version):
     precedence(version)
     match = WINDOWS.fullmatch(version)
     if match is None:
-        raise ValueError("Windows packaging supports stable, pre.N and historical native.N versions without build metadata")
+        raise ValueError("Windows packaging supports stable, alpha.N, beta.N, rc.N and historical pre.N/native.N versions without build metadata")
     core, iteration = match.groups()
     # The .NET assembly version reserves 65535; the installer accepts the same core fields.
     if any(numeric_key(part) > numeric_key("65534") for part in core.split(".")):
