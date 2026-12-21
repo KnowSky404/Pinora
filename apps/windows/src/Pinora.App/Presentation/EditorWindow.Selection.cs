@@ -251,7 +251,7 @@ public partial class EditorWindow
 
     private void History(bool forward)
     {
-        if (Tool == MarkTool.Polyline && points.Count > 0) { if (!forward) RemoveVertex(); return; }
+        if (HasPolylineDraft) { if (!forward) RemoveVertex(); return; }
         bool discard = surface.Draft != null || !ApplyEdit.IsEnabled;
         ClearSelection();
         if (discard) return;

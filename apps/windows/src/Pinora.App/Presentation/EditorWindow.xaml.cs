@@ -353,7 +353,7 @@ public partial class EditorWindow : Window
         }
         if (points.Count == 0 || (points[^1] != point && !finish))
             points.Add(point);
-        Undo.IsEnabled = true;
+        UpdateHistoryButtons();
         if (finish) FinishPath();
         else Preview();
     }
@@ -497,15 +497,23 @@ public partial class EditorWindow : Window
         handle = -1;
         surface.Offset = default;
         points.Clear();
-        if (Tool == MarkTool.Polyline) Undo.IsEnabled = Layer.CanUndo;
+        if (Tool == MarkTool.Polyline) UpdateHistoryButtons();
         surface.Preview = null;
         surface.Refresh();
     }
 
+    private bool HasPolylineDraft => Tool == MarkTool.Polyline && points.Count > 0;
+
+    private void UpdateHistoryButtons()
+    {
+        var state = new AnnotationHistoryState(Layer.CanUndo, Layer.CanRedo, HasPolylineDraft);
+        Undo.IsEnabled = state.CanUndo;
+        Redo.IsEnabled = state.CanRedo;
+    }
+
     private void RefreshHistory()
     {
-        Undo.IsEnabled = Layer.CanUndo || (Tool == MarkTool.Polyline && points.Count > 0);
-        Redo.IsEnabled = Layer.CanRedo;
+        UpdateHistoryButtons();
         surface.Refresh();
     }
 
