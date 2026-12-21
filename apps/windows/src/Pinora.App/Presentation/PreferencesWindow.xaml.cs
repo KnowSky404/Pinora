@@ -18,7 +18,7 @@ public partial class PreferencesWindow : Window
 {
     private readonly Action<CapturePreferences> save;
     private readonly CapturePreferences current;
-    private CaptureToolbarPreferences toolbarLayout;
+    private ToolbarLayout toolbarLayout;
     private bool clearStyles;
     private ComboBox? recording;
     // RegisterHotKey can consume a combination before the focused recorder receives KeyDown.
@@ -39,15 +39,13 @@ public partial class PreferencesWindow : Window
         Func<string, CancellationToken, Task<ReleaseCheck.Match?>>? checkRelease = null, Action? startCapture = null)
     {
         this.current = current;
-        toolbarLayout = current.Toolbar;
+        toolbarLayout = current.EffectiveToolbar;
         this.save = save;
         this.changeLoginStartup = changeLoginStartup ?? LoginStartup.Change;
         this.checkRelease = checkRelease ?? ReleaseCheck.Check;
         InitializeComponent();
         DialogLayout.Track(this);
         InitializeSystemAndAbout();
-        ToolbarLayoutChoice.Content = Ui.Chinese ? "自定义操作栏" : "Customize capture toolbar";
-        ToolbarLayoutChoice.Click += (_, _) => EditToolbarLayout();
         RemoteProfileChoice.Content = Ui.Chinese ? "远程服务配置" : "Remote service profiles";
         RemoteProfileChoice.Click += (_, _) => new RemoteProfileSettingsWindow { Owner = this }.ShowDialog();
         CaptureNow.Content = Ui.Chinese ? "开始截图" : "Start capture";
@@ -90,6 +88,7 @@ public partial class PreferencesWindow : Window
         CenterMarker.ItemsSource = new[] { Ui.LoupeOutline, Ui.LoupeCrosshair, Ui.LoupeHidden };
         TipMode.ItemsSource = Ui.Chinese ? new[] { "自动（紧凑时隐藏）", "显示", "隐藏" } : new[] { "Auto (hide at 7× or below)", "Show", "Hide" };
         SetLoupe(current);
+        InitializeToolbar();
         SetCapture(current);
         Populate(current);
     }
@@ -433,7 +432,10 @@ public partial class PreferencesWindow : Window
                 PinBinding: (PinKey.SelectedItem as CaptureShortcut)?.Serialize(), SaveDirectory: directory)
                 {
                     Theme = ThemeChoice.SelectedIndex switch { 1 => "dark", 2 => "system", _ => "light" },
-                    Toolbar = toolbarLayout,
+                    Toolbar = current.Toolbar,
+                    ToolbarOverrides = current.ToolbarOverrides,
+                    CollapseInlineStyle = current.CollapseInlineStyle,
+                    ToolbarLayout = toolbarLayout,
                     ToolbarAlignment = AlignmentChoice.SelectedIndex == 1 ? "left" : "right",
                     PinBorderWidth = border,
                     PinBorderColor = FrameColor.Text,

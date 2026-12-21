@@ -71,13 +71,6 @@ internal sealed class AnnotationSurface(AnnotationLayer layer, AnnotationState s
 
 public partial class EditorWindow : Window
 {
-    private static readonly MarkTool[] DrawingToolOrder =
-    [
-        MarkTool.Arrow, MarkTool.Rectangle, MarkTool.Ellipse, MarkTool.Line,
-        MarkTool.Pencil, MarkTool.Highlight, MarkTool.Text, MarkTool.Number,
-        MarkTool.Redact, MarkTool.Eraser, MarkTool.Mosaic, MarkTool.Blur,
-        MarkTool.Magnify, MarkTool.AreaBrush, MarkTool.Select, MarkTool.Polyline
-    ];
     private readonly Dictionary<MarkTool, RadioButton> toolButtons = new();
     private readonly AnnotationState drawing = new();
     private AnnotationSurface surface;
@@ -94,6 +87,7 @@ public partial class EditorWindow : Window
     internal EditorWindow(BitmapSource bitmap, Func<CaptureAction, BitmapSource, CancellationToken, Task<bool>> output,
         CapturePreferences? preferences = null, AnnotationLayer? existing = null)
     {
+        toolbarLayout = preferences?.EffectiveToolbar ?? ToolbarLayout.Default;
         defaults = preferences?.DefaultStyle ?? new();
         styles = preferences is { RememberStyles: true, ToolStyles: { } saved } ? new(saved) : new();
         this.output = output;
@@ -144,6 +138,7 @@ public partial class EditorWindow : Window
         Zoom.ItemsSource = new[] { Ui.Fit, "50%", "100%", "200%" };
         Zoom.SelectedIndex = 0;
         RefreshHistory();
+        InitializeToolbar();
     }
 
     internal RadioButton ToolButton(MarkTool tool) => toolButtons[tool];
@@ -151,7 +146,7 @@ public partial class EditorWindow : Window
     private void CreateDrawingTools(string startTool)
     {
         RadioButton? initial = null;
-        foreach (MarkTool tool in DrawingToolOrder)
+        foreach (MarkTool tool in Enum.GetValues<MarkTool>())
         {
             string key = tool.ToString();
             string label = Ui.Choice(key);
@@ -217,6 +212,7 @@ public partial class EditorWindow : Window
         LabelText.Text = Tool == MarkTool.Number ? stepText : textDraft;
         if (inline) UpdateInlineOptions();
         Status.Text = inline ? "" : ToolHint(tool);
+        UpdateGroupSelection();
     }
 
     private static string ToolHint(MarkTool tool) => tool switch
@@ -519,6 +515,12 @@ public partial class EditorWindow : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
+        if (IgnoreToolbarKey(e) && (e.Key == Key.Escape ||
+            e.Key is Key.Enter or Key.Space && Keyboard.FocusedElement is System.Windows.Controls.Primitives.ButtonBase))
+        {
+            e.Handled = true;
+            return;
+        }
         if (HexColorField.HandlePickerInput(e)) return;
         if (pendingEffect != null)
         {

@@ -130,6 +130,7 @@ public partial class EditorWindow
             var dpi = VisualTreeHelper.GetDpi(this);
             MaxWidth = Math.Min(830, work.Width / dpi.DpiScaleX);
             MaxHeight = work.Height / dpi.DpiScaleY;
+            FitToolbar(MaxWidth - frame.Margin.Left - frame.Margin.Right);
             if (!moved)
             {
                 int y = pin.Bottom + tools.Height <= work.Bottom ? pin.Bottom : pin.Y - tools.Height;

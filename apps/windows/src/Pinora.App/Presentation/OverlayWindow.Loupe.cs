@@ -31,23 +31,7 @@ internal sealed partial class OverlayWindow
         SetLoupeState(false, loupeSettings);
         LoupeMenu.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape)
-            {
-                e.Handled = true;
-                var parent = LoupeMenu.Items.OfType<MenuItem>().FirstOrDefault(item => item.IsSubmenuOpen);
-                switch (CaptureKeyboard.Escape(e.IsRepeat, menuOpen: true, submenuOpen: parent != null))
-                {
-                    case CaptureEscapeAction.CloseSubmenu when parent != null:
-                        parent.IsSubmenuOpen = false;
-                        parent.Focus();
-                        break;
-                    case CaptureEscapeAction.CloseMenu:
-                        LoupeMenu.IsOpen = false;
-                        loupeButton.Focus();
-                        break;
-                }
-            }
-            else if (e.Key == Key.M && Keyboard.Modifiers == ModifierKeys.None)
+            if (e.Key == Key.M && Keyboard.Modifiers == ModifierKeys.None)
             {
                 e.Handled = true;
                 if (!e.IsRepeat) ToolRequested?.Invoke(Key.M);
