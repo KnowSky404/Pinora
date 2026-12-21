@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Pinora.Core;
@@ -29,6 +30,18 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
     public bool PinBorderDashed { get; init; }
     public string ToolbarAlignment { get; init; } = "right";
     public CaptureToolbarPreferences Toolbar { get; init; } = new();
+    // Preserve this PRE.12 preference for rollback without changing the current editor.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CollapseInlineStyle { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ToolbarOverrides { get; init; }
+    public ToolbarLayout? ToolbarLayout { get; init; }
+
+    [JsonIgnore]
+    public ToolbarLayout EffectiveToolbar => ToolbarLayout is null
+        ? CaptureToolbarMigration.Import(Toolbar, null) : Core.ToolbarLayout.Normalize(ToolbarLayout);
+
     public string Theme { get; init; } = "light";
     public bool PinTopmost { get; init; } = true;
     public bool PinSnap { get; init; }
@@ -63,8 +76,7 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
             || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int value) || value != 1)
             throw new InvalidDataException("Unsupported settings version.");
 
-        var preferences = root.Deserialize<CapturePreferences>(JsonSerializerOptions.Web)!;
-        preferences = preferences with { Toolbar = CaptureToolbarPreferences.Normalize(preferences.Toolbar) };
+        var preferences = CaptureToolbarMigration.Read(root, JsonSerializerOptions.Web);
         preferences.Validate();
         return preferences;
     }
@@ -104,6 +116,7 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
             return this;
 
         // Background updates must not silently replace externally edited or newer settings.
+        JsonObject original;
         using (var stream = File.OpenRead(path))
         {
             if (stream.Length > 65536) throw new InvalidDataException("Settings too large.");
@@ -116,18 +129,33 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
             if (disk.RootElement.ValueKind != JsonValueKind.Object ||
                 !disk.RootElement.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
                 !version.TryGetInt32(out int v) || v != Version ||
-                !JsonElement.DeepEquals(JsonSerializer.SerializeToElement(disk.RootElement.Deserialize<CapturePreferences>(options), options),
-                    JsonSerializer.SerializeToElement(this, options)))
+                !JsonNode.DeepEquals(CaptureToolbarMigration.Read(disk.RootElement, options).ForSave(), ForSave()))
                 throw new InvalidDataException("Settings changed.");
+            original = JsonObject.Create(disk.RootElement.Clone())!;
         }
         var next = this with { ToolStyles = styles.Count == 0 ? null : new(styles) };
-        next.Save(path);
+        next.Validate();
+        // Remembering a brush must not silently migrate the toolbar or rewrite its rollback fields.
+        original["toolStyles"] = JsonSerializer.SerializeToNode(next.ToolStyles, JsonSerializerOptions.Web);
+        Write(path, original);
         return next;
     }
+
+    private JsonNode ForSave() => JsonSerializer.SerializeToNode(
+        this with
+        {
+            ToolbarLayout = EffectiveToolbar,
+            ToolbarOverrides = CaptureToolbarMigration.Overrides(ToolbarOverrides)
+        }, JsonSerializerOptions.Web)!;
 
     public void Save(string path)
     {
         Validate();
+        Write(path, ForSave());
+    }
+
+    private static void Write(string path, JsonNode data)
+    {
         string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
         Directory.CreateDirectory(folder);
         string temporary = Path.Combine(folder, $".capture-{Guid.NewGuid():N}.tmp");
@@ -135,7 +163,7 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
         {
             using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                JsonSerializer.Serialize(stream, this, JsonSerializerOptions.Web);
+                JsonSerializer.Serialize(stream, data, JsonSerializerOptions.Web);
                 if (stream.Length > 65536) throw new InvalidDataException("Settings too large.");
                 stream.Flush(flushToDisk: true);
             }
