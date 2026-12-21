@@ -361,7 +361,8 @@ internal sealed partial class OverlayWindow : Window
         if (key == Key.Escape)
         {
             e.Handled = true;
-            Cancelled?.Invoke();
+            if (CaptureKeyboard.Escape(e.IsRepeat, menuOpen: false, submenuOpen: false) == CaptureEscapeAction.CancelCapture)
+                Cancelled?.Invoke();
             return;
         }
 

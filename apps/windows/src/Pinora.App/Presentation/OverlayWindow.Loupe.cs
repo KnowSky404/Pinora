@@ -34,8 +34,18 @@ internal sealed partial class OverlayWindow
             if (e.Key == Key.Escape)
             {
                 e.Handled = true;
-                LoupeMenu.IsOpen = false;
-                loupeButton.Focus();
+                var parent = LoupeMenu.Items.OfType<MenuItem>().FirstOrDefault(item => item.IsSubmenuOpen);
+                switch (CaptureKeyboard.Escape(e.IsRepeat, menuOpen: true, submenuOpen: parent != null))
+                {
+                    case CaptureEscapeAction.CloseSubmenu when parent != null:
+                        parent.IsSubmenuOpen = false;
+                        parent.Focus();
+                        break;
+                    case CaptureEscapeAction.CloseMenu:
+                        LoupeMenu.IsOpen = false;
+                        loupeButton.Focus();
+                        break;
+                }
             }
             else if (e.Key == Key.M && Keyboard.Modifiers == ModifierKeys.None)
             {
