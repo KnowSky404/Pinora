@@ -5,38 +5,48 @@
         Title="Pinora · MicroBin" Width="750" Height="650" MinWidth="530" MinHeight="520"
         WindowStartupLocation="CenterScreen">
     <DockPanel Margin="14">
+        <Border DockPanel.Dock="Top" Padding="12,8" Margin="0,0,0,8" CornerRadius="8"
+                Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource Outline}" BorderThickness="1">
+            <StackPanel>
+                <TextBlock x:Name="Notice" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                <TextBlock x:Name="Destination" TextWrapping="Wrap" Margin="0,3,0,0"
+                           Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+        </Border>
         <ScrollViewer x:Name="HeaderScroll" DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <StackPanel x:Name="Options">
-                <TextBlock TextWrapping="Wrap" Margin="0,0,0,8"
-                           Text="{x:Static ui:Ui.ReviewTheEntireImageBeforeSharing}"/>
                 <DockPanel>
                     <Label Content="{x:Static ui:Ui.MicroBinHTTPSBaseURL}" Target="{Binding ElementName=Address}"/>
                     <TextBox x:Name="Address" Padding="5" MaxLength="768"/>
                 </DockPanel>
-                <WrapPanel Margin="0,5">
-                    <Label Content="{x:Static ui:Ui.AdminUsernameOptional}" Target="{Binding ElementName=User}"/>
-                    <TextBox x:Name="User" Width="180" Padding="5" MaxLength="256"/>
-                    <Label Content="{x:Static ui:Ui.Password}" Target="{Binding ElementName=Secret}"/>
-                    <PasswordBox x:Name="Secret" Width="180" Padding="5" MaxLength="2048"/>
-                </WrapPanel>
-                <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.WithoutAnAdminUsernameThePassword}"/>
-                <WrapPanel>
-                    <CheckBox x:Name="Saved" Content="{x:Static ui:Ui.UseSavedPassword}" VerticalAlignment="Center"/>
-                    <Button Content="{x:Static ui:Ui.StoreDialog}" Click="StoreClick"/>
-                    <Button Content="{x:Static ui:Ui.ForgetDialog}" Click="ForgetClick"/>
-                    <CheckBox x:Name="AutoCopy" Margin="10,0" VerticalAlignment="Center" Content="{x:Static ui:Ui.CopyVerifiedURLOnSuccess}"/>
-                </WrapPanel>
+                <Expander x:Name="Credentials" Margin="4,6" IsExpanded="False" Foreground="{DynamicResource Ink}">
+                    <StackPanel>
+                        <WrapPanel Margin="0,5">
+                            <Label Content="{x:Static ui:Ui.AdminUsernameOptional}" Target="{Binding ElementName=User}"/>
+                            <TextBox x:Name="User" Width="180" Padding="5" MaxLength="256"/>
+                            <Label Content="{x:Static ui:Ui.Password}" Target="{Binding ElementName=Secret}"/>
+                            <PasswordBox x:Name="Secret" Width="180" Padding="5" MaxLength="2048"/>
+                        </WrapPanel>
+                        <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.WithoutAnAdminUsernameThePassword}"/>
+                        <WrapPanel>
+                            <CheckBox x:Name="Saved" Content="{x:Static ui:Ui.UseSavedPassword}" VerticalAlignment="Center"/>
+                            <Button Content="{x:Static ui:Ui.StoreDialog}" Click="StoreClick"/>
+                            <Button Content="{x:Static ui:Ui.ForgetDialog}" Click="ForgetClick"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Expander>
+                <CheckBox x:Name="AutoCopy" Margin="10,0" VerticalAlignment="Center" Content="{x:Static ui:Ui.CopyVerifiedURLOnSuccess}"/>
             </StackPanel>
         </ScrollViewer>
         <StackPanel DockPanel.Dock="Bottom">
             <TextBlock TextWrapping="Wrap" Margin="0,6" x:Name="Status"/>
-            <TextBox x:Name="Link" Padding="5" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="{x:Static ui:Ui.VerifiedAttachmentLink}"/>
+            <TextBox x:Name="Link" Visibility="Collapsed" Padding="5" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="{x:Static ui:Ui.VerifiedAttachmentLink}"/>
             <WrapPanel HorizontalAlignment="Right" Margin="0,8,0,0">
                 <Button Content="{x:Static ui:Ui.Close}" IsCancel="True"/>
-                <Button Content="{x:Static ui:Ui.CopyURL}" x:Name="Copy" IsEnabled="False" Click="CopyClick"/>
-                <Button Content="{x:Static ui:Ui.CopyMarkdown}" x:Name="Markdown" IsEnabled="False" Click="MarkdownClick"/>
-                <Button Content="{x:Static ui:Ui.CancelRequest}" x:Name="Cancel" IsEnabled="False" Click="CancelClick"/>
+                <Button Content="{x:Static ui:Ui.CopyURL}" x:Name="Copy" Visibility="Collapsed" IsEnabled="False" Click="CopyClick"/>
+                <Button Content="{x:Static ui:Ui.CopyMarkdown}" x:Name="Markdown" Visibility="Collapsed" IsEnabled="False" Click="MarkdownClick"/>
+                <Button Content="{x:Static ui:Ui.CancelRequest}" x:Name="Cancel" Visibility="Collapsed" IsEnabled="False" Click="CancelClick"/>
                 <Button Content="{x:Static ui:Ui.ReviewAndUploadDialog}" x:Name="Send" Click="SendClick"/>
             </WrapPanel>
         </StackPanel>

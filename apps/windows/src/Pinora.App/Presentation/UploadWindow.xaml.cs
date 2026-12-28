@@ -18,6 +18,11 @@ internal partial class UploadWindow : Window
     {
         InitializeComponent();
         DialogLayout.Track(this, HeaderScroll);
+        Credentials.Header = Ui.Chinese ? "登录与密码（可选）" : "Sign-in and password (optional)";
+        Destination.Text = TransferSummary.Destination("");
+        Notice.Text = Ui.Chinese ? $"上传整张图片 · PNG · {image.PixelWidth} × {image.PixelHeight}"
+            : $"Upload the entire image · PNG · {image.PixelWidth} × {image.PixelHeight}";
+
         Picture.Source = this.image = image;
         Status.Text = (Ui.Chinese ? $"PNG · {image.PixelWidth} × {image.PixelHeight} · 申请不公开列出并保留一周。" : $"PNG · {image.PixelWidth} × {image.PixelHeight} · Requests unlisted access and one week of storage.");
         ProfileCommands.Add(this, Options, Status, ServiceKind.MicroBin,
@@ -29,7 +34,11 @@ internal partial class UploadWindow : Window
                 User.Text = profile.User;
                 AutoCopy.IsChecked = profile.AutoCopy;
             });
-        Address.TextChanged += (_, _) => ResetSecret();
+        Address.TextChanged += (_, _) =>
+        {
+            Destination.Text = TransferSummary.Destination(Address.Text);
+            ResetSecret();
+        };
         User.TextChanged += (_, _) => ResetSecret();
         Saved.Checked += (_, _) => { Secret.Clear(); Secret.IsEnabled = false; };
         Saved.Unchecked += (_, _) => Secret.IsEnabled = true;
@@ -86,6 +95,7 @@ internal partial class UploadWindow : Window
                 return;
             }
             attempt = service;
+            Cancel.Visibility = Visibility.Visible;
             Cancel.IsEnabled = true;
             Uri receipt = await RequestDeadline.Run(async lifetime =>
             {
@@ -95,6 +105,7 @@ internal partial class UploadWindow : Window
             }, token, RequestDeadline.Upload, waitForSubmission: true);
             token.ThrowIfCancellationRequested();
             Link.Text = receipt.AbsoluteUri;
+            Link.Visibility = Copy.Visibility = Markdown.Visibility = Visibility.Visible;
             Copy.IsEnabled = Markdown.IsEnabled = true;
             Status.Text = Ui.PNGSignatureVerifiedKeepThisLink;
             if (AutoCopy.IsChecked == true) CopyText(Link.Text);
@@ -115,6 +126,9 @@ internal partial class UploadWindow : Window
             Options.IsEnabled = attempt == null;
             Send.IsEnabled = attempt == null || (attempt.Receipt != null && Link.Text.Length == 0);
             if (attempt != null) Send.Content = Ui.CheckAttachmentDialog;
+            if (attempt?.Receipt != null)
+                Notice.Text = Ui.Chinese ? "附件已提交 · 复核链接不会再次上传" : "Attachment submitted · Link checks do not upload again";
+            Cancel.Visibility = Visibility.Collapsed;
             Cancel.IsEnabled = false;
         }
     }

@@ -58,7 +58,7 @@ internal sealed class OcrWindow : Window
         {
             System.Windows.Automation.AutomationProperties.SetName(languages, Ui.WindowsOCRLanguage);
             bar.Children.Add(languages);
-            var remote = new Button { Content = Ui.RemoteOCRDialog, Margin = new Thickness(4), Padding = new Thickness(8, 5, 8, 5) };
+            var remote = new Button { Content = Ui.Chinese ? "远程识别整图…" : "Remote OCR · Full image…", Margin = new Thickness(4), Padding = new Thickness(8, 5, 8, 5) };
             remote.Click += (_, _) => new RemoteWindow(source, "") { Owner = this }.ShowDialog();
             remote.ToolTip = Ui.Chinese ? "远程 OCR 使用整张原图，需另行确认" : "Remote OCR uses the entire image and requires confirmation";
             bar.Children.Add(remote);

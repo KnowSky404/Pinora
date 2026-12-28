@@ -20,6 +20,9 @@ internal partial class RemoteWindow : Window
     {
         InitializeComponent();
         DialogLayout.Track(this, HeaderScroll);
+        Credentials.Header = Ui.Chinese ? "API 密钥与凭据管理" : "API key and credentials";
+        Destination.Text = TransferSummary.Destination("");
+
         this.image = image;
         purpose = image == null ? "Remote translation" : "Remote OCR";
         displayPurpose = image == null ? Ui.RemoteTranslation : Ui.RemoteOCR;
@@ -30,7 +33,7 @@ internal partial class RemoteWindow : Window
         {
             Input.Visibility = Target.Visibility = ToLabel.Visibility = Visibility.Collapsed;
             Picture.Source = image;
-            Notice.Text = (Ui.Chinese ? $"请检查这张 {image.PixelWidth} × {image.PixelHeight} 的图片。服务将收到完整 PNG 并可能保留它。" : $"Review this {image.PixelWidth} × {image.PixelHeight} image. The service will receive the entire PNG and may retain it.");
+            Notice.Text = (Ui.Chinese ? $"发送整张图片 · {image.PixelWidth} × {image.PixelHeight} PNG。服务可能保留原图，文字选区不会裁剪图片。" : $"Send the entire {image.PixelWidth} × {image.PixelHeight} PNG. Text selection does not crop it. The service may retain the image.");
         }
         else
         {
@@ -60,6 +63,7 @@ internal partial class RemoteWindow : Window
         }
         Address.TextChanged += (_, _) =>
         {
+            Destination.Text = TransferSummary.Destination(Address.Text);
             Saved.IsChecked = false;
             Secret.Clear();
             InvalidateResult();
@@ -91,6 +95,7 @@ internal partial class RemoteWindow : Window
         using var cts = new CancellationTokenSource();
         current = cts;
         var token = cts.Token;
+        string notice = Notice.Text;
         try
         {
             var endpoint = new RemoteEndpoint(Address.Text.Trim());
@@ -105,8 +110,8 @@ internal partial class RemoteWindow : Window
                     : $"Test {model} using the generated sample “{sample!.Code}” and the {(saved ? "saved" : "entered")} key? Your screenshot will stay local.",
                 "Store" => Ui.StoreOrReplaceTheKeyFor,
                 "Forget" => Ui.DeleteTheSavedKeyForThis,
-                _ when Ui.Chinese => $"将当前{(image == null ? "文字" : "PNG 图片")}和{(saved ? "已保存" : "本次输入")}的密钥发送到此服务吗？取消无法撤回已发送的数据。",
-                _ => $"Send the displayed {(image == null ? "text" : "PNG")} and {(saved ? "saved" : "entered")} key to this service? Cancelling cannot recall sent data."
+                _ when Ui.Chinese => $"将{(image == null ? "当前文字" : "整张 PNG 图片")}和{(saved ? "已保存" : "本次输入")}的密钥发送到此服务吗？取消无法撤回已发送的数据。",
+                _ => $"Send the {(image == null ? "displayed text" : "entire PNG image")} and {(saved ? "saved" : "entered")} key to this service? Cancelling cannot recall sent data."
             };
             if (MessageBox.Show(this, $"{prompt}\n\n{displayPurpose}\n{endpoint.Chat.AbsoluteUri}", Title,
                 MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes || closed) return;
@@ -130,7 +135,11 @@ internal partial class RemoteWindow : Window
                 return;
             }
             Cancel.IsEnabled = true;
-            if (sample != null) Picture.Source = sample.Image;
+            if (sample != null)
+            {
+                Picture.Source = sample.Image;
+                Notice.Text = Ui.Chinese ? "仅发送测试样图" : "Sending the generated sample only";
+            }
             var result = await RequestDeadline.Run(async lifetime =>
             {
                 if (sample != null)
@@ -166,6 +175,7 @@ internal partial class RemoteWindow : Window
         finally
         {
             Picture.Source = image;
+            Notice.Text = notice;
             current = null;
             Options.IsEnabled = Send.IsEnabled = true;
             Input.IsReadOnly = Cancel.IsEnabled = false;
