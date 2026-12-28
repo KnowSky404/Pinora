@@ -2,19 +2,54 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:ui="clr-namespace:Pinora.App"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="{x:Static ui:Ui.PinoraRecentImages}" Width="960" Height="650" MinWidth="620" MinHeight="480"
+        Title="{x:Static ui:Ui.PinoraRecentImages}" Width="960" Height="650" MinWidth="540" MinHeight="480"
         WindowStartupLocation="CenterScreen" PreviewKeyDown="HandleKey">
     <DockPanel x:Name="Panel" Margin="16">
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" x:Name="Status" AutomationProperties.LiveSetting="Polite">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Style.Triggers>
+                        <Trigger Property="Text" Value="">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
         <ScrollViewer x:Name="HeaderScroll" DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <StackPanel Margin="0,0,0,10">
-                <WrapPanel>
-                    <CheckBox x:Name="Keep" Content="{x:Static ui:Ui.RememberOutputsUntilExit}" VerticalAlignment="Center"
-                              Margin="0,0,12,0" Click="Configure"/>
-                    <Label Target="{Binding ElementName=Limit}" Content="{x:Static ui:Ui.MaximumImages}"/>
-                    <ComboBox x:Name="Limit" Width="72" Padding="6,4" SelectionChanged="LimitChanged"/>
-                    <TextBlock x:Name="Usage" Margin="16,0,0,0" VerticalAlignment="Center"/>
+                <WrapPanel VerticalAlignment="Center" Margin="0,0,0,6">
+                    <Label Content="{x:Static ui:Ui.GallerySearch}" Target="{Binding ElementName=Query}" VerticalAlignment="Center"/>
+                    <TextBox x:Name="Query" Width="184" MaxLength="100" Padding="6" VerticalAlignment="Center"
+                             ToolTip="{x:Static ui:Ui.GallerySearch}" IsUndoEnabled="False"/>
+                    <ComboBox x:Name="Shape" MinWidth="108" VerticalAlignment="Center" Margin="8,0,0,0"
+                              AutomationProperties.Name="{x:Static ui:Ui.GalleryShape}"/>
+                    <ComboBox x:Name="Sort" MinWidth="112" VerticalAlignment="Center" Margin="8,0"
+                              AutomationProperties.Name="{x:Static ui:Ui.GallerySort}"/>
+                    <CheckBox x:Name="StarredOnly" VerticalAlignment="Center" Margin="0,0,8,0" Content="{x:Static ui:Ui.StarredOnly}" Click="FilterStars"/>
+                    <Button x:Name="Reset" Click="ResetClick"/>
+                    <Button Content="{x:Static ui:Ui.SelectVisible}" x:Name="SelectVisible" Click="SelectVisibleClick"/>
                 </WrapPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <WrapPanel VerticalAlignment="Center">
+                        <CheckBox x:Name="Keep" Content="{x:Static ui:Ui.RememberOutputsUntilExit}" VerticalAlignment="Center"
+                                  AutomationProperties.HelpText="{Binding ElementName=StorageNotice, Path=Text}"
+                                  Margin="0,0,12,0" Click="Configure"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Label Target="{Binding ElementName=Limit}" Content="{x:Static ui:Ui.MaximumImages}"/>
+                            <ComboBox x:Name="Limit" Width="72" Padding="6,4" SelectionChanged="LimitChanged"
+                                      AutomationProperties.HelpText="{Binding ElementName=StorageNotice, Path=Text}"/>
+                        </StackPanel>
+                        <TextBlock x:Name="Usage" Margin="8,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                    </WrapPanel>
+                    <Button Grid.Column="1" x:Name="Clear" Click="ClearClick" Margin="16,3,3,3" VerticalAlignment="Center"
+                            Foreground="{DynamicResource Warning}"/>
+                </Grid>
                 <TextBlock x:Name="StorageNotice" Margin="0,4,0,6" TextWrapping="Wrap" Text="{x:Static ui:Ui.KeepsTheImageSentToCopy}"/>
                 <Expander Header="{x:Static ui:Ui.HistoryStorage}" Margin="0,0,0,6">
                     <StackPanel>
@@ -30,44 +65,50 @@
                             <Button Content="{x:Static ui:Ui.SaveEncryptedSnapshotDialog}" Click="SnapshotClick" x:Name="Snapshot"/>
                             <Button Content="{x:Static ui:Ui.RestoreSnapshotDialog}" Click="RestoreClick" x:Name="Restore"/>
                             <Button Content="{x:Static ui:Ui.ImportLegacyDialog}" Click="ImportClick" x:Name="Import"/>
-                            <Button Content="{x:Static ui:Ui.DeleteSnapshotDialog}" Click="DeleteClick"/>
+                            <Button Content="{x:Static ui:Ui.DeleteSnapshotDialog}" Click="DeleteClick"
+                                    Margin="16,3,3,3" Foreground="{DynamicResource Warning}"/>
                         </WrapPanel>
                         <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.TheSnapshotIsSeparateChangesHere}"/>
                         <TextBlock TextWrapping="Wrap" Text="{x:Static ui:Ui.WholeHistorySnapshot}"/>
                     </StackPanel>
                 </Expander>
-                <TextBlock TextWrapping="Wrap" x:Name="Status"/>
-                <WrapPanel VerticalAlignment="Center">
-                    <Label Content="{x:Static ui:Ui.GallerySearch}" Target="{Binding ElementName=Query}" VerticalAlignment="Center"/>
-                    <TextBox x:Name="Query" Width="184" MaxLength="100" Padding="6" VerticalAlignment="Center"
-                             ToolTip="{x:Static ui:Ui.GallerySearch}" IsUndoEnabled="False"/>
-                    <ComboBox x:Name="Shape" MinWidth="108" VerticalAlignment="Center" Margin="8,0,0,0"
-                              AutomationProperties.Name="{x:Static ui:Ui.GalleryShape}"/>
-                    <ComboBox x:Name="Sort" MinWidth="112" VerticalAlignment="Center" Margin="8,0"
-                              AutomationProperties.Name="{x:Static ui:Ui.GallerySort}"/>
-                    <CheckBox x:Name="StarredOnly" VerticalAlignment="Center" Margin="0,0,8,0" Content="{x:Static ui:Ui.StarredOnly}" Click="FilterStars"/>
-                    <Button x:Name="Reset" Click="ResetClick"/>
-                    <Button Content="{x:Static ui:Ui.SelectVisible}" x:Name="SelectVisible" Click="SelectVisibleClick"/>
-                </WrapPanel>
             </StackPanel>
         </ScrollViewer>
-        <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="0,10,0,0">
-            <Button Content="{x:Static ui:Ui.Remove}" x:Name="Remove" Click="RemoveClick"/>
-            <Button Content="{x:Static ui:Ui.ClearList}" x:Name="Clear" Click="ClearClick"/>
-            <Button Content="{x:Static ui:Ui.Close}" IsCancel="True"/>
-            <Button Content="{x:Static ui:Ui.Copy}" x:Name="Copy" Click="CopyClick"/>
-            <Button Content="{x:Static ui:Ui.SaveDialog}" x:Name="Save" Click="SaveClick"/>
-            <Button Content="{x:Static ui:Ui.GalleryOcr}" x:Name="Ocr" Click="OcrClick"/>
-            <Button Content="{x:Static ui:Ui.Pin}" x:Name="Pin" Click="PinClick"/>
-            <Button Content="{x:Static ui:Ui.Edit}" x:Name="Edit" Click="EditClick" Style="{DynamicResource Primary}"/>
-        </WrapPanel>
         <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="275"/>
-                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="2*" MinWidth="210" MaxWidth="275"/>
+                <ColumnDefinition Width="3*"/>
             </Grid.ColumnDefinitions>
-            <DockPanel>
-                <TextBlock x:Name="Count" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="2,0,0,6"/>
+            <Grid x:Name="Organize" Grid.ColumnSpan="2" Margin="0,0,0,6" Background="{DynamicResource Sidebar}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="OrganizeTitle" Margin="8,0,12,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                <Button Grid.Column="1" x:Name="Star" Click="StarClick" MinWidth="34" MinHeight="34" Padding="6,4"/>
+                <Grid Grid.Column="2" x:Name="Naming" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*" MaxWidth="150"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Label Target="{Binding ElementName=EntryName}" Content="{x:Static ui:Ui.SessionName}"/>
+                    <TextBox Grid.Column="1" x:Name="EntryName" MaxLength="60" IsUndoEnabled="False" Padding="5"
+                             KeyDown="NameKey"/>
+                    <Button Grid.Column="2" x:Name="Rename" Click="RenameClick"/>
+                </Grid>
+                <Button Grid.Column="3" x:Name="Remove" Click="RemoveClick" Margin="12,3,3,3" Foreground="{DynamicResource Warning}"/>
+            </Grid>
+            <DockPanel Grid.Row="1">
+                <TextBlock x:Name="Count" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="2,0,0,6"
+                           TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                 <ListBox x:Name="List" SelectionMode="Extended" SelectionChanged="SelectionChanged"
                          AutomationProperties.Name="{x:Static ui:Ui.RecentImages}"
                          BorderBrush="{DynamicResource Outline}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -84,41 +125,50 @@
                                 <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Dimensions}" FontWeight="SemiBold"/>
                                     <TextBlock Text="{Binding Caption}" FontSize="12" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding Timestamp}" FontSize="12"/>
+                                    <TextBlock Text="{Binding Timestamp}" FontSize="12" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
             </DockPanel>
-            <Grid Grid.Column="1" Margin="12,0,0,0">
+            <Grid Grid.Row="1" Grid.Column="1" Margin="12,0,0,0">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
-                <StackPanel>
-                    <WrapPanel Margin="0,0,0,6">
-                        <Button x:Name="Star" Click="StarClick"/>
-                        <Label Target="{Binding ElementName=EntryName}" Content="{x:Static ui:Ui.SessionName}"/>
-                        <TextBox x:Name="EntryName" MaxLength="60" IsUndoEnabled="False" Width="150" Padding="5"
-                                 ToolTip="{x:Static ui:Ui.SessionHint}" KeyDown="NameKey"/>
-                        <Button x:Name="Rename" Click="RenameClick"/>
-                    </WrapPanel>
-                    <DockPanel Margin="0,0,0,6">
-                        <CheckBox x:Name="Actual" DockPanel.Dock="Right" Content="{x:Static ui:Ui.GalleryActual}"
-                                  VerticalAlignment="Center" Click="ZoomClick"/>
-                        <TextBlock x:Name="Details" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                    </DockPanel>
-                </StackPanel>
-                <Border Grid.Row="1" Background="#26342F" CornerRadius="8" Padding="6">
+                <DockPanel x:Name="PreviewInfo" Margin="0,0,0,6">
+                    <CheckBox x:Name="Actual" DockPanel.Dock="Right" Content="{x:Static ui:Ui.GalleryActual}"
+                              VerticalAlignment="Center" Click="ZoomClick"/>
+                    <TextBlock x:Name="Details" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                </DockPanel>
+                <Border Grid.Row="1" Background="{DynamicResource EditorCanvas}" CornerRadius="8" Padding="6">
                     <Grid>
-                        <TextBlock x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Foreground="White" Margin="12" TextWrapping="Wrap"/>
                         <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
                             <Image x:Name="Preview" Stretch="Uniform"/>
                         </ScrollViewer>
+                        <StackPanel x:Name="EmptyState" VerticalAlignment="Center" Margin="8">
+                            <TextBlock x:Name="Empty" TextAlignment="Center" Foreground="{DynamicResource Ink}"
+                                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                            <Button x:Name="ResetEmpty" Click="ResetClick" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                        </StackPanel>
                     </Grid>
                 </Border>
+            </Grid>
+            <Grid Grid.Row="2" Grid.ColumnSpan="2" Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <WrapPanel x:Name="UseSelection">
+                    <TextBlock x:Name="UseTitle" VerticalAlignment="Center" FontWeight="SemiBold" Margin="2,0,10,0"/>
+                    <Button Content="{x:Static ui:Ui.Copy}" x:Name="Copy" Click="CopyClick"/>
+                    <Button Content="{x:Static ui:Ui.SaveDialog}" x:Name="Save" Click="SaveClick"/>
+                    <Button Content="{x:Static ui:Ui.GalleryOcr}" x:Name="Ocr" Click="OcrClick"/>
+                    <Button Content="{x:Static ui:Ui.Pin}" x:Name="Pin" Click="PinClick"/>
+                    <Button Content="{x:Static ui:Ui.Edit}" x:Name="Edit" Click="EditClick" Style="{DynamicResource Primary}"/>
+                </WrapPanel>
+                <Button Grid.Column="1" Content="{x:Static ui:Ui.Close}" IsCancel="True" VerticalAlignment="Center" Margin="12,3,3,3"/>
             </Grid>
         </Grid>
     </DockPanel>
