@@ -105,8 +105,21 @@ public partial class EditorWindow
         // Leave the draggable grip in place. Buttons are reused so handlers and
         // disabled states do not depend on whether a command currently has a menu.
         foreach (var button in Commands.Children.OfType<ButtonBase>().ToArray()) Commands.Children.Remove(button);
+        // Applying edits is a separate operation from creating a pin. If the user hid
+        // Pin (or its parent), keep an explicit completion action alongside Copy.
+        bool needsApply = applyToPin && !projection.Row.Contains("pin") &&
+            !projection.Groups.Any(g => g.Children.Contains("pin"));
         foreach (var id in projection.Row)
         {
+            if (id == "copy" && needsApply)
+            {
+                var apply = new Button();
+                CommandIcon.ApplyAction(apply, "\uE73E", AutomationProperties.GetName(PinCommand));
+                CommandIcon.MakePrimary(apply);
+                AutomationProperties.SetAutomationId(apply, "AnnotationApplyToPin");
+                apply.Click += PinClick;
+                Commands.Children.Add(apply);
+            }
             if (id == "rescue") AddLauncher(id, projection.Groups);
             else if (ToolbarRegistry.Groups.Contains(id)) AddLauncher(id, [projection.Groups.Single(g => g.Id == id)]);
             else
@@ -116,12 +129,13 @@ public partial class EditorWindow
                 Commands.Children.Add(button);
             }
         }
-        foreach (var id in projection.Groups.SelectMany(group => group.Children))
+        // V, the default tool and dragging existing text can still activate a hidden
+        // radio. WPF requires every drawing radio to share a logical parent.
+        foreach (var button in toolButtons.Values)
         {
-            var button = toolbarActions[id];
+            if (button.Parent == Commands) continue;
             button.Visibility = Visibility.Collapsed;
-            // Hidden radio buttons remain siblings for WPF's mutual exclusion.
-            if (button is RadioButton) Commands.Children.Add(button);
+            Commands.Children.Add(button);
         }
         UpdateGroupSelection();
 

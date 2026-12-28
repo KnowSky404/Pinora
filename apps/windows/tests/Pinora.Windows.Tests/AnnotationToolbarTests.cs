@@ -123,6 +123,58 @@ public sealed class AnnotationToolbarTests
             }
         });
 
+    [Theory]
+    [InlineData(Host.Editor)]
+    [InlineData(Host.Inline)]
+    [InlineData(Host.Pin)]
+    public Task HiddenToolsKeepKeyboardSelectionExclusiveAndDoNotReappearInOverflow(Host context) =>
+        StaThread.Run(() =>
+        {
+            var layout = ToolbarLayout.Default.SetHidden("arrow", true).SetHidden("drawing", true)
+                .SetHidden("tools-toggle", true).SetHidden("output-options", true)
+                .SetHidden("pin", true).SetHidden("upload", true);
+            var editor = new EditorWindow(new Whiteboard(100, 100, false).Create(),
+                (_, _, _) => Task.FromResult(false), new() { ToolbarLayout = layout });
+            var host = context == Host.Editor ? editor : new Window { Content = editor.InlineTools(context == Host.Pin) };
+            if (host != editor) host.PreviewKeyDown += (_, e) => editor.InlineKey(e);
+            try
+            {
+                host.Width = 900;
+                host.Show();
+                editor.FitToolbar(900);
+                host.UpdateLayout();
+                Assert.True(editor.ToolButton(MarkTool.Arrow).IsChecked);
+                Assert.False(editor.ToolButton(MarkTool.Arrow).IsVisible);
+                Assert.False(editor.PinCommand.IsVisible || editor.ExportButton.IsVisible);
+                Assert.Equal(context == Host.Pin, editor.Commands.Children.OfType<Button>().Any(b =>
+                    b.IsVisible && AutomationProperties.GetAutomationId(b) == "AnnotationApplyToPin"));
+                for (int i = 0; i < 2; i++)
+                {
+                    editor.ToolButton(MarkTool.Rectangle).IsChecked = true;
+                    Assert.True(editor.ToolButton(MarkTool.Rectangle).IsVisible);
+                    Press(host, Key.V);
+                    Assert.Same(editor.ToolButton(MarkTool.Select), Assert.Single(
+                        editor.Commands.Children.OfType<RadioButton>(), b => b.IsChecked == true));
+                    Assert.False(editor.ToolButton(MarkTool.Select).IsVisible);
+                }
+                editor.FitToolbar(210);
+                host.UpdateLayout();
+                Click(Launcher(editor, "rescue"));
+                var ids = editor.AnnotationMenu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId);
+                Assert.DoesNotContain("AnnotationToolArrowMenuItem", ids);
+                Assert.DoesNotContain("AnnotationToolSelectMenuItem", ids);
+                Assert.DoesNotContain("AnnotationAction-uploadMenuItem", ids);
+                Choose(editor, "AnnotationToolTextMenuItem");
+                Assert.True(editor.ToolButton(MarkTool.Text).IsChecked);
+                Assert.False(editor.ToolButton(MarkTool.Select).IsChecked);
+            }
+            finally
+            {
+                editor.Close();
+                if (host != editor) host.Close();
+            }
+        });
+
     [Fact]
     public Task ClassifiedUploadReachesTheSameReviewCallbackWithTheSamePixels() => StaThread.Run(() =>
     {

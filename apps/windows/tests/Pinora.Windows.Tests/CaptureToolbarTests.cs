@@ -292,6 +292,36 @@ public sealed class CaptureToolbarTests
         AssertSelection(result, box, Enum.Parse<CaptureAction>(expected));
     });
 
+    [Theory]
+    [InlineData(290)]
+    [InlineData(900)]
+    public Task HiddenGroupsStayOutOfMenusButKeyboardActionsRemainAvailable(int width) => StaThread.Run(() =>
+    {
+        var layout = ToolbarLayout.Default.SetHidden("drawing", true).SetHidden("upload", true)
+            .SetHidden("magnifier", true).SetHidden("tools-toggle", true).SetHidden("arrow", true);
+        using var session = NewSession(layout: layout);
+        var result = session.Interact(Stopwatch.GetTimestamp());
+        var overlay = ActiveOverlay();
+        overlay.Width = width;
+        PumpLayout(overlay);
+        var box = SelectTopEdge(session, overlay);
+        PumpLayout(overlay);
+        var ids = Descendants<Button>(overlay).Where(b => b.IsVisible).Select(AutomationProperties.GetAutomationId);
+        Assert.Empty(ids.Intersect(["CaptureToolArrow", "CaptureGroup-drawing", "CaptureMagnifier", "CaptureToolsToggle"]));
+        Click(FindButton(overlay, width == 290 ? "CaptureMore" : "CaptureGroup-file"));
+        PumpLayout(overlay);
+        var items = overlay.MoreMenu.Items.Cast<MenuItem>().Select(AutomationProperties.GetAutomationId);
+        Assert.Contains("CaptureSaveMenuItem", items);
+        Assert.Empty(items.Intersect(["CaptureToolArrowMenuItem", "CaptureToolEllipseMenuItem", "CaptureUploadMenuItem"]));
+        Press(overlay.MoreMenu, Key.Escape);
+        PumpLayout(overlay);
+        Press(overlay, Key.M);
+        Assert.NotNull(session.ProbePoint);
+        Press(overlay, Key.M);
+        Press(overlay, Key.E);
+        AssertSelection(result, box, CaptureAction.Edit);
+    });
+
     [Fact]
     public Task MoreDispatchesUploadReviewWithTheSameSelection() => StaThread.Run(() =>
     {
