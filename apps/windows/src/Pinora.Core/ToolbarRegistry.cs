@@ -64,6 +64,10 @@ public static class ToolbarRegistry
         return id == "area-brush" ? "AreaBrush" : char.ToUpperInvariant(id[0]) + id[1..];
     }
 
+    // Position locks are independent of visibility. Always keep an exit and a completion action.
+    public static bool CanHide(string id) =>
+        Groups.Contains(id) || id is not ("cancel" or "copy") && ById.ContainsKey(id);
+
     internal static bool Configurable(string id) =>
         ById.TryGetValue(id, out var command) && !command.Fixed;
 }

@@ -15,7 +15,8 @@ public sealed record ToolbarProjection(
 public sealed record ToolbarLayout(string Primary = "", string Secondary = "",
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? Groups = null,
     int Version = 1,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SharedOrder = false)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SharedOrder = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Hidden = null)
 {
     public const int MaxLength = 512;
     public static ToolbarLayout Default { get; } = new(
@@ -64,7 +65,26 @@ public sealed record ToolbarLayout(string Primary = "", string Secondary = "",
         Include(layout);
         Include(Default);
         var secondary = row.Where(Menu).SelectMany(group => children[group].Select(id => $"{group}/{id}"));
-        return new(string.Join(',', row), string.Join(',', secondary), Version: 2);
+        return new(string.Join(',', row), string.Join(',', secondary), Version: 2,
+            Hidden: NormalizeHidden(layout.Hidden));
+    }
+
+    // Canonical ordering keeps draft equality independent of the order of toggles.
+    private static string? NormalizeHidden(string? ids)
+    {
+        if (ids is not { Length: > 0 and <= MaxLength }) return null;
+        var hidden = string.Join(',', Split(ids).Where(ToolbarRegistry.CanHide).Distinct().Order(StringComparer.Ordinal));
+        return hidden.Length == 0 ? null : hidden;
+    }
+
+    public bool IsHidden(string id) => Hidden != null && Split(Hidden).Contains(id);
+
+    public ToolbarLayout SetHidden(string id, bool hidden)
+    {
+        var layout = Normalize(this);
+        if (!ToolbarRegistry.CanHide(id) || hidden == layout.IsHidden(id)) return layout;
+        var ids = Split(layout.Hidden ?? "");
+        return layout with { Hidden = NormalizeHidden(string.Join(',', hidden ? ids.Append(id) : ids.Where(key => key != id))) };
     }
 
     private IEnumerable<(string Group, string Id)> Pairs()
@@ -117,14 +137,18 @@ public sealed record ToolbarLayout(string Primary = "", string Secondary = "",
     }
 
     // The host may disable a command, but it never changes the user's positions.
-    public ToolbarProjection Project(bool compact = false)
+    public ToolbarProjection Project(bool compact = false, bool includeHidden = false)
     {
         var layout = Normalize(this);
-        var children = layout.Pairs().ToLookup(pair => pair.Group, pair => pair.Id);
+        // Filter after normalization so missing placements and deliberately hidden ones stay distinct.
+        var hidden = Split(layout.Hidden ?? "").ToHashSet(StringComparer.Ordinal);
+        bool Show(string id) => includeHidden || !hidden.Contains(id);
+        var children = layout.Pairs().Where(pair => Show(pair.Id)).ToLookup(pair => pair.Group, pair => pair.Id);
         List<string> row = [], primary = [], anchors = [];
         List<ToolbarGroup> groups = [];
         void Anchor(string id)
         {
+            if (!Show(id)) return;
             row.Add(id);
             anchors.Add(id);
         }
@@ -133,9 +157,10 @@ public sealed record ToolbarLayout(string Primary = "", string Secondary = "",
         Anchor("tools-toggle");
         foreach (string id in Split(layout.Primary))
         {
+            if (!Show(id)) continue;
             if (Menu(id))
             {
-                if (!children.Contains(id)) continue;
+                if (!children.Contains(id) && !(includeHidden && hidden.Contains(id))) continue;
                 groups.Add(new(id, children[id].ToArray()));
             }
             else

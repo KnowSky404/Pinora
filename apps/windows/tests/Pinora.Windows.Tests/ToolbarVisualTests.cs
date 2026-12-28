@@ -1,0 +1,85 @@
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Pinora.App.Presentation;
+using Pinora.Core;
+using Xunit;
+
+namespace Pinora.Windows.Tests;
+
+[Collection("Interactive desktop")]
+public sealed class ToolbarVisualTests
+{
+    // Render only our WPF tree using a synthetic whiteboard. No desktop, clipboard or user preferences.
+    [Theory]
+    [InlineData(810, false, 1.25)]
+    [InlineData(810, true, 1.0)]
+    [InlineData(320, false, 2.0)]
+    public Task ActualToolbarControlsStayWithinTheFrame(int width, bool dark, double scale) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
+        var editor = new EditorWindow(new Whiteboard(500, 260, false).Create(), (_, _, _) => Task.FromResult(false));
+        var frame = OverlayWindow.ToolbarFrame(editor.InlineTools());
+        editor.AddToolbarGrip();
+        frame.MaxWidth = width;
+        var mat = new Border { Padding = new Thickness(18), Child = frame, Background = Brushes.LightGray };
+        var host = new Window { Content = mat, SizeToContent = SizeToContent.WidthAndHeight,
+            WindowStyle = WindowStyle.None, ShowInTaskbar = false, UseLayoutRounding = true };
+        try
+        {
+#pragma warning disable WPF0001
+            host.ThemeMode = dark ? ThemeMode.Dark : ThemeMode.Light;
+#pragma warning restore WPF0001
+            foreach (var (key, value) in Appearance.Palette(dark))
+                host.Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
+            host.Show();
+            editor.FitToolbar(width);
+            void Check(string name)
+            {
+                host.UpdateLayout();
+                Assert.InRange(frame.ActualWidth, 1, width);
+                Assert.InRange(editor.Commands.ActualWidth, 1, frame.ActualWidth);
+                Assert.True(editor.CopyCommand.IsVisible);
+                Assert.True(editor.CopyCommand.ActualWidth >= 32);
+                var directory = Environment.GetEnvironmentVariable("PINORA_TOOLBAR_SAMPLES");
+                if (string.IsNullOrEmpty(directory)) return;
+                var bitmap = new RenderTargetBitmap((int)Math.Ceiling(mat.ActualWidth * scale),
+                    (int)Math.Ceiling(mat.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+                bitmap.Render(mat);
+                var png = new PngBitmapEncoder();
+                png.Frames.Add(BitmapFrame.Create(bitmap));
+                Directory.CreateDirectory(directory);
+                using var stream = File.Create(Path.Combine(directory, $"toolbar-{name}-{width}-{(dark ? "dark" : "light")}.png"));
+                png.Save(stream);
+            }
+            Check("arrow");
+            editor.ToolButton(MarkTool.Text).IsChecked = true;
+            Check("text");
+            Assert.InRange(editor.UseCustomColor.ActualWidth, 29, 31);
+            editor.UseCustomColor.IsChecked = true;
+            host.UpdateLayout();
+            Assert.True(editor.CustomColor.IsVisible);
+            editor.ToolButton(MarkTool.Mosaic).IsChecked = true;
+            host.UpdateLayout();
+            Assert.False(editor.CustomColor.IsVisible);
+            editor.UseCustomColor.IsChecked = false;
+            editor.ToolButton(MarkTool.Select).IsChecked = true;
+            var mark = editor.Layer.Create(MarkTool.Text, [new(42, 42)], Brushes.Crimson, 2, "111");
+            editor.Layer.Add(mark.Tool, mark);
+            editor.SelectAt(new(mark.Bounds.Left + 2, mark.Bounds.Top + 2));
+            Check("selection");
+            Assert.False(editor.SelectionHint.IsVisible);
+            Assert.True(editor.EditText.IsVisible && editor.EditFontPixels.IsVisible && editor.ApplyEdit.IsVisible);
+            Assert.True(editor.EditText.TranslatePoint(new(0, 0), frame).Y >=
+                editor.Commands.TranslatePoint(new(0, editor.Commands.ActualHeight), frame).Y);
+        }
+        finally
+        {
+            host.Close();
+            editor.Close();
+        }
+    });
+}

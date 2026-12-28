@@ -105,8 +105,19 @@ public partial class EditorWindow
         // Leave the draggable grip in place. Buttons are reused so handlers and
         // disabled states do not depend on whether a command currently has a menu.
         foreach (var button in Commands.Children.OfType<ButtonBase>().ToArray()) Commands.Children.Remove(button);
+        // Applying edits is a completion action, even if Pin is in a menu, hidden or in overflow.
+        bool needsApply = applyToPin && !projection.Row.Contains("pin");
         foreach (var id in projection.Row)
         {
+            if (id == "copy" && needsApply)
+            {
+                var apply = new Button();
+                CommandIcon.ApplyAction(apply, "\uE73E", AutomationProperties.GetName(PinCommand));
+                CommandIcon.MakePrimary(apply);
+                AutomationProperties.SetAutomationId(apply, "AnnotationApplyToPin");
+                apply.Click += PinClick;
+                Commands.Children.Add(apply);
+            }
             if (id == "rescue") AddLauncher(id, projection.Groups);
             else if (ToolbarRegistry.Groups.Contains(id)) AddLauncher(id, [projection.Groups.Single(g => g.Id == id)]);
             else
@@ -116,13 +127,15 @@ public partial class EditorWindow
                 Commands.Children.Add(button);
             }
         }
-        foreach (var id in projection.Groups.SelectMany(group => group.Children))
+        // V, the default tool and dragging existing text can still activate a hidden
+        // radio. WPF requires every drawing radio to share a logical parent.
+        foreach (var button in toolButtons.Values)
         {
-            var button = toolbarActions[id];
+            if (button.Parent == Commands) continue;
             button.Visibility = Visibility.Collapsed;
-            // Hidden radio buttons remain siblings for WPF's mutual exclusion.
-            if (button is RadioButton) Commands.Children.Add(button);
+            Commands.Children.Add(button);
         }
+        Commands.GroupCommands(needsApply ? projection.Row.SkipLast(1).Append("pin").Append("copy") : projection.Row);
         UpdateGroupSelection();
 
         if (restoreFocus)
@@ -149,14 +162,21 @@ public partial class EditorWindow
         UpdateActiveHint();
         foreach (var (launcher, groups) in launchers)
         {
-            var selected = groups.SelectMany(g => g.Children).Select(id => toolbarActions[id])
-                .OfType<RadioButton>().FirstOrDefault(b => b.IsChecked == true);
+            string? active = groups.SelectMany(g => g.Children)
+                .FirstOrDefault(id => toolbarActions[id] is RadioButton { IsChecked: true });
+            var selected = active == null ? null : toolbarActions[active];
+            // A menu represents the current tool even when the user moved it to a different group.
+            launcher.Content = active == null || compactToolbar
+                ? CommandIcon.MenuSymbol(ToolbarLabels.Glyph(compactToolbar ? "rescue" : groups[0].Id))
+                : CommandIcon.ActiveToolSymbol(active);
             string tool = selected == null ? "" : AutomationProperties.GetName(selected);
             AutomationProperties.SetItemStatus(launcher, tool);
             string name = AutomationProperties.GetName(launcher);
             if (inline) CommandIcon.DescribeAction(launcher, name, tool.Length == 0 ? name : $"{name} · {tool}");
-            if (selected == null) launcher.ClearValue(BackgroundProperty);
-            else launcher.SetResourceReference(BackgroundProperty, "Selected");
+            launcher.SetResourceReference(ForegroundProperty, selected == null ? "ToolbarInk" : "ToolbarEmphasis");
+            launcher.SetResourceReference(BackgroundProperty, selected == null ? "ToolbarSurface" : "ToolbarSelected");
+            launcher.SetResourceReference(BorderBrushProperty, "ToolbarActiveEdge");
+            launcher.BorderThickness = new Thickness(selected == null ? 0 : 1);
         }
     }
 

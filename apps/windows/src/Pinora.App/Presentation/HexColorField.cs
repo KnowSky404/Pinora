@@ -15,6 +15,9 @@ public sealed class HexColorField : UserControl
     private readonly Border swatch = new() { Width = 18, Height = 18, BorderThickness = new Thickness(1) };
     private readonly Button open = new() { Padding = new Thickness(5) };
     private readonly Popup popup;
+    private readonly Button apply = new() { Content = Ui.Apply };
+    private readonly StackPanel options = new();
+    private readonly StackPanel layout = new() { Orientation = Orientation.Horizontal };
     private readonly WrapPanel presets = new() { MaxWidth = 190 };
     private readonly Slider[] channels = [Channel(), Channel(), Channel()];
     private bool allowEmpty, synchronizing;
@@ -29,8 +32,9 @@ public sealed class HexColorField : UserControl
         swatch.SetResourceReference(Border.BorderBrushProperty, "Outline");
         open.Content = swatch;
         CommandIcon.Describe(open, Ui.PickColor);
-        var layout = new StackPanel { Orientation = Orientation.Horizontal, Children = { input, open } };
-        var options = new StackPanel { Children = { presets } };
+        layout.Children.Add(input);
+        layout.Children.Add(open);
+        options.Children.Add(presets);
         string[] labels = [Ui.Red, Ui.Green, Ui.Blue];
         for (int i = 0; i < channels.Length; i++)
         {
@@ -45,7 +49,6 @@ public sealed class HexColorField : UserControl
             options.Children.Add(slider);
         }
         var cancel = new Button { Content = Ui.Cancel };
-        var apply = new Button { Content = Ui.Apply };
         options.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { cancel, apply } });
         var frame = new Border { Tag = this, Child = options, Padding = new Thickness(8), BorderThickness = new Thickness(1) };
         frame.SetResourceReference(Border.BackgroundProperty, "Surface");
@@ -57,12 +60,7 @@ public sealed class HexColorField : UserControl
         open.Click += (_, _) =>
         {
             original = Text;
-            var color = PreviewColor ?? Colors.White;
-            synchronizing = true;
-            channels[0].Value = color.R;
-            channels[1].Value = color.G;
-            channels[2].Value = color.B;
-            synchronizing = false;
+            SyncChannels(PreviewColor ?? Colors.White);
             popup.IsOpen = true;
             channels[0].Focus();
         };
@@ -82,6 +80,51 @@ public sealed class HexColorField : UserControl
         {
             if (ReferenceEquals(e.NewFocus, this)) input.Focus();
         };
+    }
+
+    private void SyncChannels(Color color)
+    {
+        synchronizing = true;
+        try
+        {
+            channels[0].Value = color.R;
+            channels[1].Value = color.G;
+            channels[2].Value = color.B;
+        }
+        finally { synchronizing = false; }
+    }
+
+    // Keep precise hex editing in the picker when the field shares a row with selection controls.
+    internal void UseSwatchButton()
+    {
+        layout.Children.Remove(input);
+        layout.Children.Insert(0, new TextBlock { Text = Label, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(2, 0, 3, 0) });
+        options.Children.Insert(0, input);
+        input.Margin = new Thickness(0, 0, 0, 6);
+        input.Width = double.NaN;
+        swatch.CornerRadius = new CornerRadius(9);
+        open.Width = 36;
+        open.Height = 32;
+        open.Margin = new Thickness(2);
+        open.Padding = new Thickness(0);
+        open.SetResourceReference(BorderBrushProperty, "ToolbarRule");
+        open.SetResourceReference(BackgroundProperty, "ToolbarSurface");
+        popup.Closed += (_, _) => { if (!IsValid) Text = original; };
+        input.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            if (IsValid && !e.IsRepeat) ClosePicker();
+        };
+        void UpdateSwatch()
+        {
+            apply.IsEnabled = IsValid;
+            if (popup.IsOpen && IsValid && PreviewColor is { } color) SyncChannels(color);
+            CommandIcon.DescribeAction(open, Ui.PickColor, IsValid ? $"{Ui.PickColor} · {Text}" : Ui.InvalidHexColor);
+        }
+        TextChanged += (_, _) => UpdateSwatch();
+        UpdateSwatch();
     }
 
     internal void SetPalette(System.Collections.Generic.IEnumerable<(string Label, Color Color)> colors)

@@ -22,20 +22,31 @@ internal static class CommandIcon
     {
         var icon = Symbol(glyph);
         icon.Margin = new Thickness(0, 0, 7, 0);
+        return WithChevron(icon);
+    }
+
+    internal static Grid ActiveToolSymbol(string id) => WithChevron(
+        new Viewbox { Width = 18, Height = 18, Child = DrawingSymbol(id), HorizontalAlignment = HorizontalAlignment.Left });
+
+    private static Grid WithChevron(FrameworkElement icon)
+    {
         var arrow = Symbol("\uE70D");
         arrow.FontSize = 8;
         arrow.HorizontalAlignment = HorizontalAlignment.Right;
-        return new Grid { Width = 26, Children = { icon, arrow } };
+        return new Grid { Width = 27, Children = { icon, arrow } };
     }
 
-    internal static System.Windows.Shapes.Path DrawingSymbol(string id)
+    internal static System.Windows.Shapes.Path DrawingSymbol(string id) =>
+        DrawingSymbol(Enum.Parse<MarkTool>(ToolbarRegistry.DrawingName(id)));
+
+    internal static System.Windows.Shapes.Path DrawingSymbol(MarkTool tool)
     {
         var path = new System.Windows.Shapes.Path
         {
-            Width = 20, Height = 20, StrokeThickness = 1.65,
+            Width = 20, Height = 20, StrokeThickness = 1.5,
             StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
-            Data = ToolIcons.For(Enum.Parse<MarkTool>(ToolbarRegistry.DrawingName(id)))
+            Data = ToolIcons.For(tool)
         };
         path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding("Foreground")
         {
@@ -94,8 +105,8 @@ internal static class CommandIcon
     internal static void MakePrimary(Button button)
     {
         StartGroup(button);
-        button.BorderThickness = new Thickness(1);
-        button.SetResourceReference(FrameworkElement.StyleProperty, "Primary");
+        button.BorderThickness = new Thickness(0);
+        button.SetResourceReference(FrameworkElement.StyleProperty, "ToolbarPrimary");
     }
 
     internal static void Apply(Button button, string glyph, string label)

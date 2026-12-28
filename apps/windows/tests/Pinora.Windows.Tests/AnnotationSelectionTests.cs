@@ -195,6 +195,8 @@ public sealed class AnnotationSelectionTests
 
             OpenAndChangeColor();
             // The swatch's preview route tunnels through the editor even while the popup owns focus.
+            Assert.False(Press(swatch, Key.E).Handled);
+            Assert.True(editor.HeaderScroll.IsVisible && popup.IsOpen);
             Assert.False(Press(swatch, Key.Delete).Handled);
             Assert.True(Press(swatch, Key.Escape).Handled);
             Assert.False(popup.IsOpen);
@@ -209,6 +211,37 @@ public sealed class AnnotationSelectionTests
             Assert.True(editor.EditColor.IsVisible);
             Assert.Equal("Draft", editor.EditText.Text);
             Assert.Same(mark, layer.Hit(point));
+
+            OpenAndChangeColor();
+            var panel = Assert.IsType<StackPanel>(Assert.IsType<Border>(popup.Child).Child);
+            var hex = Assert.Single(panel.Children.OfType<TextBox>());
+            var apply = Assert.IsType<Button>(Assert.IsType<StackPanel>(panel.Children[^1]).Children[1]);
+            hex.Text = "#GGGGGG";
+            Assert.False(apply.IsEnabled);
+            Assert.False(editor.ApplyEdit.IsEnabled);
+            popup.IsOpen = false;
+            editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.True(editor.ApplyEdit.IsEnabled);
+            Assert.Equal("#DC143C", field.Text);
+            OpenAndChangeColor();
+            hex.Text = "#13579B";
+            Assert.True(Press(hex, Key.Enter).Handled);
+            Assert.False(popup.IsOpen);
+            Assert.Equal("#13579B", field.Text);
+            swatch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            hex.Text = "#2468AC";
+            Assert.Equal(new double[] { 36, 104, 172 }, panel.Children.OfType<Slider>().Select(s => s.Value));
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(popup.IsOpen);
+            Assert.Equal("#2468AC", field.Text);
+            swatch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            hex.Text = "#13579B";
+            panel.Children.OfType<Slider>().First().Value = 42;
+            Assert.Equal("#2A579B", field.Text);
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("#2A579B", field.Text);
 
             Assert.True(Press(editor, Key.Escape).Handled);
             Assert.False(editor.EditColor.IsVisible);

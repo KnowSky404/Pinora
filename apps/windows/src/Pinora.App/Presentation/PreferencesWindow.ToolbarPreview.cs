@@ -44,15 +44,23 @@ public partial class PreferencesWindow
         PreviewMenu.Items.Clear();
         PreviewMenu.PlacementTarget = null;
         ToolbarPreview.Children.Clear();
-        var view = View(ToolbarCompact.IsChecked == true);
+        var view = toolbarLayout.Project(compact: ToolbarCompact.IsChecked == true);
+        ToolbarPinHint.Visibility = view.Row.Contains("pin") || view.Groups.Any(g => g.Children.Contains("pin"))
+            ? Visibility.Collapsed : Visibility.Visible;
         foreach (string id in view.Row)
             ToolbarPreview.Children.Add(PreviewButton(id, view));
-        MarkPreview(view.Groups.FirstOrDefault(g => g.Children.Contains(selected))?.Id ?? selected, IsFixed(selected));
+        ToolbarPreview.GroupCommands(view.Row);
+        MarkPreview();
     }
 
-    private void MarkPreview(string id, bool locked)
+    private void MarkPreview()
     {
-        if (ToolbarCompact.IsChecked == true && !locked) id = "rescue";
+        // Resolve against the actual full row first. The compact menu also holds
+        // direct commands, which must never stand in for a hidden menu or item.
+        var full = toolbarLayout.Project();
+        string? id = full.Row.Contains(selected) ? selected
+            : full.Groups.FirstOrDefault(g => g.Children.Contains(selected))?.Id;
+        if (id != null && ToolbarCompact.IsChecked == true && !IsFixed(id)) id = "rescue";
         foreach (var button in ToolbarPreview.Children.OfType<Button>())
         {
             bool active = Equals(button.Tag, id);
@@ -90,7 +98,8 @@ public partial class PreferencesWindow
         bool initial = menu
             ? view.Groups.Where(g => id == "rescue" || id == g.Id).SelectMany(g => g.Children).Any(IsInitialTool)
             : IsInitialTool(id);
-        if (initial) button.SetResourceReference(Control.BackgroundProperty, "Selected");
+        if (initial) button.SetResourceReference(Control.BackgroundProperty, "ToolbarSelected");
+        if (id == "copy") CommandIcon.MakePrimary(button);
         button.Click += (_, _) =>
         {
             if (id != "rescue") SelectEntry(id, focus: !menu && id != "magnifier");

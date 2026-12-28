@@ -11,7 +11,7 @@ namespace Pinora.App.Presentation;
 
 public partial class PreferencesWindow
 {
-    private ToolbarProjection View(bool compact = false) => toolbarLayout.Project(compact: compact);
+    private ToolbarProjection View() => toolbarLayout.Project(includeHidden: true);
 
     // The editor always works on the full row. Compact mode changes only the preview.
     private string selected = "drawing";
@@ -25,6 +25,9 @@ public partial class PreferencesWindow
     private void InitializeToolbar()
     {
         ToolbarPage.Content = Ui.Chinese ? "操作栏" : "Toolbar";
+        // Enter belongs to the focused toolbar control, including during a list rebuild.
+        ToolbarPage.Selected += (_, _) => SaveButton.IsDefault = false;
+        ToolbarPage.Unselected += (_, _) => SaveButton.IsDefault = true;
         ToolbarLayoutChoice.Content = Ui.Chinese ? "自定义操作栏" : "Customize toolbar";
         ToolbarLayoutChoice.Click += (_, _) =>
         {
@@ -35,9 +38,11 @@ public partial class PreferencesWindow
         ToolbarCompact.Content = Ui.Chinese ? "紧凑预览" : "Compact preview";
         ToolbarHint.Text = Ui.Chinese ? "全局布局 · 点击预览可定位操作，不会执行命令。"
             : "Global layout · Select an icon to find it without running the command.";
+        ToolbarPinHint.Text = Ui.Chinese ? "贴图已隐藏。编辑贴图时，仍可按 Enter 应用修改。"
+            : "Pin is hidden. Press Enter to apply changes when editing a pin.";
         ToolbarOrderLabel.Content = Ui.Chinese ? "一级操作栏" : "Primary toolbar";
-        ToolbarOrderHint.Text = Ui.Chinese ? "拖动排序或移入菜单 · Ctrl + ← / → 排序"
-            : "Drag to reorder or move into a menu · Ctrl + ← / → to reorder";
+        ToolbarOrderHint.Text = Ui.Chinese ? "拖动排序或移入菜单 · Ctrl + ← / → 排序 · 空格显示或隐藏"
+            : "Drag to reorder or group · Ctrl + ← / → to reorder · Space to show or hide";
         ToolbarUp.Content = Ui.Chinese ? "← 前移" : "← Earlier";
         ToolbarDown.Content = Ui.Chinese ? "后移 →" : "Later →";
         ToolbarUp.ToolTip = "Ctrl + ←";
@@ -64,6 +69,15 @@ public partial class PreferencesWindow
             PreviewMenu.PlacementTarget?.Focus();
         };
         ToolbarCompact.Click += (_, _) => PreviewToolbar();
+        ToolbarCompact.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            if (e.IsRepeat || Keyboard.Modifiers != ModifierKeys.None) return;
+            ToolbarCompact.IsChecked = ToolbarCompact.IsChecked != true;
+            PreviewToolbar();
+        };
+        ToolbarVisibility.Click += (_, _) => ToggleVisibility();
         foreach (var list in new[] { ToolbarOrder, ToolbarChildren })
         {
             list.SelectionChanged += (_, _) =>
@@ -85,15 +99,32 @@ public partial class PreferencesWindow
         RefreshToolbar();
     }
 
+    private void ToggleVisibility()
+    {
+        if (!ToolbarRegistry.CanHide(selected)) return;
+        toolbarLayout = toolbarLayout.SetHidden(selected, !toolbarLayout.IsHidden(selected));
+        RefreshToolbar();
+    }
+
     private void ToolbarKey(object sender, KeyEventArgs e)
     {
         // Enter in a selector must not bubble to the window's default Save button.
-        if (e.Key == Key.Enter)
+        if (e.Key is Key.Enter or Key.Space)
         {
             e.Handled = true;
             if (e.IsRepeat || sender is not ListBox { SelectedItem: ListBoxItem row } ||
-                !Equals(row.Tag, selected) || IsFixed(selected)) return;
-            if (IsMenu(selected)) SelectEntry((string)((ListBoxItem)ToolbarChildren.Items[0]).Tag, focus: true);
+                !Equals(row.Tag, selected)) return;
+            if (e.Key == Key.Space)
+            {
+                if (Keyboard.Modifiers == ModifierKeys.None) ToggleVisibility();
+                return;
+            }
+            if (IsFixed(selected)) return;
+            if (IsMenu(selected))
+            {
+                if (ToolbarChildren.Items.Count > 0)
+                    SelectEntry((string)((ListBoxItem)ToolbarChildren.Items[0]).Tag, focus: true);
+            }
             else if (sender == ToolbarChildren && Keyboard.Modifiers == ModifierKeys.None) PlaceEntry(null);
             else if (Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift) ShowDestinations(row);
         }
@@ -105,7 +136,19 @@ public partial class PreferencesWindow
         }
     }
 
-    private void AddEntry(ListBox list, string id)
+    private string VisibilityStatus(string id, ToolbarGroup? group)
+    {
+        bool hidden = toolbarLayout.IsHidden(id);
+        if (group != null && group.Id != id && toolbarLayout.IsHidden(group.Id))
+            return hidden ? (Ui.Chinese ? "本项和菜单均已隐藏" : "Item and menu hidden")
+                : (Ui.Chinese ? "随菜单隐藏" : "Hidden by menu");
+        if (hidden) return Ui.Chinese ? "已隐藏" : "Hidden";
+        if (group?.Id == id && group.Children.All(toolbarLayout.IsHidden))
+            return Ui.Chinese ? "子项均已隐藏" : "All items hidden";
+        return "";
+    }
+
+    private void AddEntry(ListBox list, string id, ToolbarGroup? group)
     {
         bool menu = IsMenu(id), locked = IsFixed(id);
         string name = menu ? ToolbarLabels.Group(id) : NameOf(id);
@@ -113,15 +156,31 @@ public partial class PreferencesWindow
         var icon = locked ? CommandIcon.Symbol("\uE72E") : ToolbarIcon(id, menu);
         icon.Margin = new Thickness(0, 0, 6, 0);
         line.Children.Add(icon);
-        line.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center,
-            MaxWidth = 172, TextTrimming = TextTrimming.CharacterEllipsis });
+        var caption = new StackPanel { MaxWidth = 172, VerticalAlignment = VerticalAlignment.Center };
+        caption.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
+        string status = VisibilityStatus(id, group);
+        if (status.Length > 0)
+        {
+            var hint = new TextBlock { Text = status, FontSize = 12, TextWrapping = TextWrapping.Wrap };
+            hint.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            caption.Children.Add(hint);
+        }
+        line.Children.Add(caption);
         var item = new ListBoxItem { Tag = id, Content = line };
-        if (locked) name += Ui.Chinese ? " · 固定" : " · Fixed";
+        AutomationProperties.SetItemStatus(item, status);
+        if (locked) name += Ui.Chinese ? " · 固定位置" : " · Fixed position";
         if (menu) name += Ui.Chinese ? " · 菜单" : " · Menu";
-        string shortcut = menu ? (Ui.Chinese ? "Enter 查看操作" : "Enter to view items")
+        if (status.Length > 0) name += " · " + status;
+        string shortcut = locked || (menu && group?.Children.Count == 0) ? ""
+            : menu ? (Ui.Chinese ? "Enter 查看操作" : "Enter to view items")
             : list == ToolbarChildren ? (Ui.Chinese ? "Enter 移至一级 · Shift + Enter 换组" : "Enter for primary · Shift + Enter to change menu")
             : (Ui.Chinese ? "Enter 移入菜单" : "Enter to move into a menu");
-        CommandIcon.DescribeAction(item, name, locked ? name : name + "\n" + shortcut);
+        if (ToolbarRegistry.CanHide(id))
+        {
+            if (shortcut.Length > 0) shortcut += " · ";
+            shortcut += Ui.Chinese ? "空格显示或隐藏" : "Space to show or hide";
+        }
+        CommandIcon.DescribeAction(item, name, shortcut.Length == 0 ? name : name + "\n" + shortcut);
         AutomationProperties.SetAutomationId(item, (menu ? "ToolbarMenu-" : "ToolbarItem-") + id);
         if (!locked) EnableToolbarDrag(item);
         list.Items.Add(item);
@@ -135,7 +194,7 @@ public partial class PreferencesWindow
         refreshing = true;
         ToolbarOrder.Items.Clear();
         ToolbarChildren.Items.Clear();
-        foreach (string id in view.Row) AddEntry(ToolbarOrder, id);
+        foreach (string id in view.Row) AddEntry(ToolbarOrder, id, view.Groups.FirstOrDefault(g => g.Id == id));
         if (!view.Row.Contains(selected) && !view.Groups.Any(g => g.Children.Contains(selected)))
             selected = view.Row.FirstOrDefault(id => !IsFixed(id)) ?? view.Row[0];
         SelectEntry(selected, focus, rebuildPreview: true);
@@ -153,7 +212,7 @@ public partial class PreferencesWindow
         {
             ToolbarChildren.Items.Clear();
             if (group != null)
-                foreach (string key in group.Children) AddEntry(ToolbarChildren, key);
+                foreach (string key in group.Children) AddEntry(ToolbarChildren, key, group);
         }
         string? category = group == null ? null : ToolbarLabels.Group(group.Id);
         ToolbarGroupLabel.Content = category == null ? (Ui.Chinese ? "二级菜单" : "Menu items")
@@ -161,8 +220,12 @@ public partial class PreferencesWindow
         ToolbarEmpty.Text = view.Groups.Count == 0
             ? (Ui.Chinese ? "选择操作，再点“移入菜单”添加首项。" : "Select an action and choose Move to menu to add the first item.")
             : (Ui.Chinese ? "选择带下箭头的菜单，查看或调整其中的操作。" : "Select a menu with a down arrow to edit its items.");
-        ToolbarEmpty.Visibility = group == null ? Visibility.Visible : Visibility.Collapsed;
-        ToolbarChildren.Visibility = group == null ? Visibility.Collapsed : Visibility.Visible;
+        bool hasItems = group is { Children.Count: > 0 };
+        if (group != null && !hasItems)
+            ToolbarEmpty.Text = Ui.Chinese ? "此菜单为空。添加操作并显示菜单后，入口会出现在预览中。"
+                : "This menu is empty. Add an action and show the menu to see it in the preview.";
+        ToolbarEmpty.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
+        ToolbarChildren.Visibility = hasItems ? Visibility.Visible : Visibility.Collapsed;
         ListBoxItem? active = null;
         foreach (var list in new[] { ToolbarOrder, ToolbarChildren })
         {
@@ -181,13 +244,22 @@ public partial class PreferencesWindow
         var positions = child ? peers : view.Row.ToArray();
         ToolbarPosition.Text = locked ? name + (Ui.Chinese ? " · 固定位置" : " · Fixed position")
             : $"{section}  /  {name}   {Array.IndexOf(positions, id) + 1} / {positions.Length}";
+        string status = VisibilityStatus(id, group);
+        if (status.Length > 0) ToolbarPosition.Text += " · " + status;
         bool wasMoving = ToolbarActions.IsKeyboardFocusWithin;
         ToolbarUp.IsEnabled = index > 0;
         ToolbarDown.IsEnabled = index >= 0 && index + 1 < peers.Length;
         ToolbarDestination.IsEnabled = !locked && !menu;
         ToolbarLevel.IsEnabled = child;
+        ToolbarVisibility.IsEnabled = ToolbarRegistry.CanHide(id);
+        ToolbarVisibility.Content = toolbarLayout.IsHidden(id) ? (Ui.Chinese ? "显示" : "Show") : (Ui.Chinese ? "隐藏" : "Hide");
+        string help = !ToolbarVisibility.IsEnabled ? (Ui.Chinese ? "此项始终显示" : "Always visible")
+            : child && toolbarLayout.IsHidden(group!.Id)
+                ? (Ui.Chinese ? "重新显示菜单后，子项的显示偏好才会生效。" : "The item preference applies when the menu is shown again.")
+                : (Ui.Chinese ? "隐藏后仍可在列表中恢复原位，快捷键不受影响。" : "Hidden items stay in this list. Their shortcuts still work.");
+        CommandIcon.DescribeAction(ToolbarVisibility, ToolbarVisibility.Content + " · " + name, help);
         if (rebuildPreview) PreviewToolbar();
-        else MarkPreview(group?.Id ?? id, locked);
+        else MarkPreview();
         if (active != null && ToolbarOrder.IsVisible)
         {
             (child ? ToolbarChildren : ToolbarOrder).ScrollIntoView(active);
@@ -207,10 +279,11 @@ public partial class PreferencesWindow
         AutomationProperties.SetName(ToolbarDestinations, (string)ToolbarDestination.Content);
         foreach (string group in ToolbarRegistry.Groups)
         {
-            var visible = view.Groups.FirstOrDefault(g => g.Id == group);
-            bool currentGroup = visible?.Children.Contains(selected) == true;
+            var destination = view.Groups.FirstOrDefault(g => g.Id == group);
+            bool currentGroup = destination?.Children.Contains(selected) == true;
             string label = ToolbarLabels.Group(group);
-            if (visible == null) label += Ui.Chinese ? " · 空菜单" : " · Empty";
+            if (destination == null || destination.Children.Count == 0) label += Ui.Chinese ? " · 空菜单" : " · Empty";
+            if (toolbarLayout.IsHidden(group)) label += Ui.Chinese ? " · 已隐藏" : " · Hidden";
             var item = new MenuItem { Header = label, IsEnabled = !currentGroup, IsChecked = currentGroup,
                 Icon = CommandIcon.Symbol(ToolbarLabels.Glyph(group)), MinHeight = 32 };
             AutomationProperties.SetAutomationId(item, "ToolbarDestination-" + group);

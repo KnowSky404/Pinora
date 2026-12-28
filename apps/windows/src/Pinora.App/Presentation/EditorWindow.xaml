@@ -15,31 +15,52 @@
         <ScrollViewer x:Name="HeaderScroll" DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <StackPanel>
-                <Border x:Name="ToolStripFrame" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}"
+                <Border x:Name="ToolStripFrame" Background="{DynamicResource ToolbarSurface}" BorderBrush="{DynamicResource ToolbarRule}"
                         BorderThickness="1" CornerRadius="9" Margin="12,10" Padding="6">
                     <StackPanel>
                         <TextBlock x:Name="ActiveToolHint" Visibility="Collapsed" Margin="8,3" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Muted}" FontSize="13" AutomationProperties.LiveSetting="Polite"/>
-                        <WrapPanel x:Name="Options" HorizontalAlignment="Center" Visibility="Collapsed" Margin="0,6,0,0">
-                            <WrapPanel x:Name="DrawingOptions">
-                            <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="ColorsList" Width="106" AutomationProperties.Name="{x:Static ui:Ui.Color}"/>
-                            <CheckBox x:Name="UseCustomColor" Content="{x:Static ui:Ui.CustomColor}" VerticalAlignment="Center" Margin="6,0,0,0"/>
-                            <view:HexColorField x:Name="CustomColor" Label="{x:Static ui:Ui.Color}" Text="#DC143C">
-                                <view:HexColorField.Style>
-                                    <Style TargetType="view:HexColorField">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding ElementName=UseCustomColor, Path=IsEnabled}" Value="True"/>
-                                                    <Condition Binding="{Binding ElementName=UseCustomColor, Path=IsChecked}" Value="True"/>
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </MultiDataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </view:HexColorField.Style>
-                            </view:HexColorField>
+                        <WrapPanel x:Name="Options" HorizontalAlignment="Center" Visibility="Collapsed">
+                            <WrapPanel x:Name="DrawingOptions" VerticalAlignment="Center">
+                            <ComboBox VerticalAlignment="Center" Margin="3" Padding="6,3" x:Name="ColorsList" Width="106" AutomationProperties.Name="{x:Static ui:Ui.Color}"/>
+                            <CheckBox x:Name="UseCustomColor" Content="{x:Static ui:Ui.CustomColor}" VerticalAlignment="Center"
+                                      Margin="2,0,10,0" MinWidth="0" Width="30" Height="32" Cursor="Hand"
+                                      ToolTip="{x:Static ui:Ui.CustomColor}" AutomationProperties.Name="{x:Static ui:Ui.CustomColor}">
+                                <CheckBox.Template>
+                                    <ControlTemplate TargetType="CheckBox">
+                                        <Grid Background="Transparent">
+                                            <Ellipse x:Name="Ring" Width="24" Height="24" StrokeThickness="1.5"/>
+                                            <Ellipse Width="18" Height="18" StrokeThickness="3">
+                                                <Ellipse.Stroke>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                        <GradientStop Color="#F94668" Offset="0"/>
+                                                        <GradientStop Color="#EEA000" Offset="0.28"/>
+                                                        <GradientStop Color="#13B97D" Offset="0.52"/>
+                                                        <GradientStop Color="#2B8DF6" Offset="0.76"/>
+                                                        <GradientStop Color="#A744EC" Offset="1"/>
+                                                    </LinearGradientBrush>
+                                                </Ellipse.Stroke>
+                                            </Ellipse>
+                                            <Path Stroke="{DynamicResource ToolbarInk}" StrokeThickness="1.25"
+                                                  Data="M0,3.5 H7 M3.5,0 V7" Width="8" Height="8"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Grid>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource ToolbarRule}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource ToolbarEmphasis}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource ToolbarInk}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </CheckBox.Template>
+                            </CheckBox>
+                            <view:HexColorField x:Name="CustomColor" Label="{x:Static ui:Ui.Color}" Text="#DC143C"
+                                                Visibility="Collapsed" VerticalAlignment="Center"/>
                             <WrapPanel x:Name="WidthPanel" VerticalAlignment="Center" Margin="5,0">
                                 <TextBlock x:Name="WidthLabel" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                 <Slider x:Name="Stroke" Width="86" Minimum="1" Maximum="16" IsSnapToTickEnabled="True"
@@ -48,7 +69,7 @@
                                 <ComboBox x:Name="FontPixels" Visibility="Collapsed" Width="84" Padding="6,4" Margin="3"
                                           AutomationProperties.AutomationId="AnnotationFontPixels"/>
                             </WrapPanel>
-                            <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="Pattern" ItemTemplate="{StaticResource Choice}" Width="98" AutomationProperties.Name="{x:Static ui:Ui.LinePattern}"/>
+                            <ComboBox VerticalAlignment="Center" Margin="3" Padding="6,3" x:Name="Pattern" ItemTemplate="{StaticResource Choice}" Width="98" AutomationProperties.Name="{x:Static ui:Ui.LinePattern}"/>
                             <WrapPanel x:Name="EffectOptions" Visibility="Collapsed">
                                 <WrapPanel VerticalAlignment="Center" Margin="4,0">
                                     <TextBlock x:Name="EffectLabel" VerticalAlignment="Center" Margin="0,0,4,0"/>
@@ -58,57 +79,52 @@
                                 </WrapPanel>
                                 <CheckBox x:Name="EllipseMask" Content="{x:Static ui:Ui.Ellipse}" Margin="6,0" VerticalAlignment="Center"/>
                             </WrapPanel>
-                            <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="Angle" Width="94" AutomationProperties.Name="{x:Static ui:Ui.MarkRotation}" ToolTip="{x:Static ui:Ui.MarkRotation}"/>
-                            <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="Series" Width="98" ToolTip="{x:Static ui:Ui.NumberSeries}" AutomationProperties.Name="{x:Static ui:Ui.NumberSeries}" Visibility="Collapsed"/>
+                            <ComboBox VerticalAlignment="Center" Margin="3" Padding="6,3" x:Name="Angle" Width="78" AutomationProperties.Name="{x:Static ui:Ui.MarkRotation}" ToolTip="{x:Static ui:Ui.MarkRotation}"/>
+                            <ComboBox VerticalAlignment="Center" Margin="3" Padding="6,3" x:Name="Series" Width="80" ToolTip="{x:Static ui:Ui.NumberSeries}" AutomationProperties.Name="{x:Static ui:Ui.NumberSeries}" Visibility="Collapsed"/>
                             </WrapPanel>
-                            <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="Zoom" AutomationProperties.Name="{x:Static ui:Ui.Zoom}" SelectionChanged="ZoomChanged"
+                            <ComboBox VerticalAlignment="Center" Margin="3" Padding="6,3" x:Name="Zoom" AutomationProperties.Name="{x:Static ui:Ui.Zoom}" SelectionChanged="ZoomChanged"
                                       Width="98"/>
                         </WrapPanel>
                     </StackPanel>
                 </Border>
-                <Grid x:Name="SelectionSlot" Visibility="Collapsed" Margin="10,0,10,6" MinHeight="40">
-                    <TextBlock Text="{x:Static ui:Ui.PickMark}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Muted}">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding ElementName=SelectionBar, Path=Visibility}" Value="Visible">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                    <WrapPanel x:Name="SelectionBar" Visibility="Collapsed" HorizontalAlignment="Center">
-                    <TextBox x:Name="EditText" Width="210" Padding="6" Margin="3" MaxLength="1024"
-                             AutomationProperties.Name="{x:Static ui:Ui.TextToPlace}" VerticalAlignment="Center"/>
-                    <view:HexColorField x:Name="EditColor" Label="{x:Static ui:Ui.Color}"/>
-                    <WrapPanel x:Name="EditWidthPanel" VerticalAlignment="Center" Margin="5,0">
-                        <TextBlock x:Name="EditWidthLabel" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                        <Slider x:Name="EditWidth" Width="86" Minimum="1" Maximum="16" IsSnapToTickEnabled="True"
-                                SmallChange="1" Value="3" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="EditWidthValue" MinWidth="42" VerticalAlignment="Center" TextAlignment="Center"/>
-                        <ComboBox x:Name="EditFontPixels" Visibility="Collapsed" Width="84" Padding="6,4" Margin="3"
-                                  AutomationProperties.AutomationId="AnnotationEditFontPixels"/>
-                    </WrapPanel>
-                    <ComboBox x:Name="EditPattern" Width="98" Margin="3" VerticalAlignment="Center" ItemTemplate="{StaticResource Choice}"
-                              AutomationProperties.Name="{x:Static ui:Ui.LinePattern}"/>
-                    <ComboBox x:Name="EditAngle" Width="90" Margin="3" VerticalAlignment="Center"
-                              AutomationProperties.Name="{x:Static ui:Ui.MarkRotation}"/>
-                    <WrapPanel x:Name="EditEffectPanel" Visibility="Collapsed">
-                        <WrapPanel VerticalAlignment="Center" Margin="4,0">
-                            <TextBlock x:Name="EditEffectLabel" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                            <Slider x:Name="EditEffectSize" Width="86" Minimum="2" Maximum="128" Value="12"
-                                    SmallChange="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="EditEffectValue" MinWidth="50" TextAlignment="Center" VerticalAlignment="Center"/>
+                <StackPanel x:Name="SelectionSlot" Visibility="Collapsed" Margin="5,0">
+                    <Border x:Name="SelectionHint" MinHeight="40" TextElement.FontSize="12" ToolTip="{x:Static ui:Ui.EditMark}">
+                        <TextBlock Text="{x:Static ui:Ui.PickMark}" VerticalAlignment="Center" TextAlignment="Center"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+                    </Border>
+                    <WrapPanel x:Name="SelectionBar" Visibility="Collapsed" HorizontalAlignment="Center" MinHeight="40">
+                        <TextBox x:Name="EditText" Width="150" MinHeight="32" Padding="6,2" Margin="2,2,4,2" MaxLength="1024"
+                                 VerticalContentAlignment="Center" VerticalAlignment="Center"/>
+                        <view:HexColorField x:Name="EditColor" Label="{x:Static ui:Ui.Color}" Margin="2,0" VerticalAlignment="Center"/>
+                        <WrapPanel x:Name="EditWidthPanel" VerticalAlignment="Center" Margin="4,0">
+                            <TextBlock x:Name="EditWidthLabel" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                            <Slider x:Name="EditWidth" Width="86" Minimum="1" Maximum="16" IsSnapToTickEnabled="True"
+                                    SmallChange="1" Value="3" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="EditWidthValue" MinWidth="42" VerticalAlignment="Center" TextAlignment="Center"/>
+                            <ComboBox x:Name="EditFontPixels" Visibility="Collapsed" Width="80" MinHeight="32" Padding="5,3" Margin="2"
+                                      AutomationProperties.AutomationId="AnnotationEditFontPixels"/>
                         </WrapPanel>
-                        <CheckBox x:Name="EditEllipse" Content="{x:Static ui:Ui.Ellipse}" Margin="6,0" VerticalAlignment="Center"/>
+                        <ComboBox x:Name="EditPattern" Width="98" MinHeight="32" Padding="5,3" Margin="2" VerticalAlignment="Center"
+                                  ItemTemplate="{StaticResource Choice}" AutomationProperties.Name="{x:Static ui:Ui.LinePattern}"/>
+                        <ComboBox x:Name="EditAngle" Width="78" MinHeight="32" Padding="5,3" Margin="2" VerticalAlignment="Center"
+                                  AutomationProperties.Name="{x:Static ui:Ui.MarkRotation}"/>
+                        <WrapPanel x:Name="EditEffectPanel" Visibility="Collapsed" VerticalAlignment="Center">
+                            <WrapPanel VerticalAlignment="Center" Margin="4,0">
+                                <TextBlock x:Name="EditEffectLabel" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <Slider x:Name="EditEffectSize" Width="86" Minimum="2" Maximum="128" Value="12"
+                                        SmallChange="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="EditEffectValue" MinWidth="50" TextAlignment="Center" VerticalAlignment="Center"/>
+                            </WrapPanel>
+                            <CheckBox x:Name="EditEllipse" Content="{x:Static ui:Ui.Ellipse}" Margin="6,0" VerticalAlignment="Center"/>
+                        </WrapPanel>
+                        <view:ToolbarStrip Margin="4,2,0,2" VerticalAlignment="Center">
+                            <Button x:Name="DuplicateMark"/>
+                            <Button x:Name="DeleteMark"/>
+                            <Button x:Name="CancelEdit"/>
+                            <Button x:Name="ApplyEdit" Background="{DynamicResource ToolbarSelected}" Foreground="{DynamicResource ToolbarEmphasis}"/>
+                        </view:ToolbarStrip>
                     </WrapPanel>
-                    <Button x:Name="DuplicateMark"/>
-                    <Button x:Name="DeleteMark"/>
-                    <Button x:Name="CancelEdit"/>
-                    <Button x:Name="ApplyEdit" Style="{DynamicResource Primary}"/>
-                    </WrapPanel>
-                </Grid>
+                </StackPanel>
                 <WrapPanel x:Name="ExportOptions" Visibility="Collapsed" Margin="10,0,10,6">
                         <Label Content="{x:Static ui:Ui.Radius}"/><TextBox x:Name="Radius" Text="0" Width="46" Padding="4" MaxLength="5"/>
                         <Label Content="{x:Static ui:Ui.Border}"/><TextBox x:Name="Edge" Text="0" Width="42" Padding="4" MaxLength="4"/>
@@ -120,42 +136,9 @@
                 </WrapPanel>
             </StackPanel>
         </ScrollViewer>
-        <Border DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}"
-                BorderThickness="1" CornerRadius="9" Padding="4" Margin="12,8" HorizontalAlignment="Right">
-            <WrapPanel x:Name="Commands">
-                <WrapPanel.Resources>
-                    <Style TargetType="RadioButton">
-                        <Setter Property="Margin" Value="1"/>
-                        <Setter Property="Cursor" Value="Hand"/>
-                        <Setter Property="ToolTipService.InitialShowDelay" Value="250"/>
-                        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-                        <Setter Property="Template">
-                            <Setter.Value>
-                                <ControlTemplate TargetType="RadioButton">
-                                    <Border x:Name="Tile" Width="36" Height="34" CornerRadius="7" Background="Transparent"
-                                            BorderThickness="1" BorderBrush="Transparent">
-                                        <Path Width="20" Height="20" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.65"
-                                              StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                              Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
-                                    </Border>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Hover}"/>
-                                        </Trigger>
-                                        <Trigger Property="IsChecked" Value="True">
-                                            <Setter Property="Foreground" Value="{DynamicResource Emphasis}"/>
-                                            <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Outline}"/>
-                                            <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Selected}"/>
-                                        </Trigger>
-                                        <Trigger Property="IsKeyboardFocused" Value="True">
-                                            <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Emphasis}"/>
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Setter.Value>
-                        </Setter>
-                    </Style>
-                </WrapPanel.Resources>
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource ToolbarSurface}" BorderBrush="{DynamicResource ToolbarRule}"
+                BorderThickness="1" CornerRadius="14" Padding="5" Margin="12,8" HorizontalAlignment="Right">
+            <view:ToolbarStrip x:Name="Commands">
                 <Button x:Name="Undo" Click="UndoClick"/>
                 <Button x:Name="Redo" Click="RedoClick"/>
                 <Button x:Name="OptionsButton" Click="ToggleOptions"/>
@@ -168,7 +151,7 @@
                 <Button x:Name="QuickSaveCommand" Click="QuickSaveClick"/>
                 <Button x:Name="SaveCommand" Click="SaveClick"/>
                 <Button x:Name="CopyCommand" Click="CopyClick"/>
-            </WrapPanel>
+            </view:ToolbarStrip>
         </Border>
         <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="12,6" TextWrapping="Wrap"/>
         <ScrollViewer x:Name="Viewport" Background="{DynamicResource EditorCanvas}" HorizontalScrollBarVisibility="Auto"

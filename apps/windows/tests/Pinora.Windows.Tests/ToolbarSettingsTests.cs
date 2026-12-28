@@ -48,11 +48,13 @@ public sealed class ToolbarSettingsTests
             .ToDictionary(AutomationProperties.GetAutomationId);
     }
 
-    private static void Enter(ListBoxItem row)
+    private static void Enter(FrameworkElement row) => Press(row, Key.Enter);
+
+    private static void Press(FrameworkElement row, Key code)
     {
         row.UpdateLayout();
         row.Focus();
-        var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(row)!, 0, Key.Enter)
+        var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(row)!, 0, code)
             { RoutedEvent = Keyboard.PreviewKeyDownEvent };
         row.RaiseEvent(key);
         Assert.True(key.Handled);
@@ -151,6 +153,209 @@ public sealed class ToolbarSettingsTests
             Assert.Equal(ToolbarLayout.Default, original.EffectiveToolbar);
         }
         finally { if (window.IsVisible) window.Close(); }
+    });
+
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("zh-CN")]
+    public Task KeyboardVisibilityKeepsPositionsAndNeverCommitsTheDraft(string language) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        int saves = 0;
+        var window = new PreferencesWindow(new(), _ => saves++) { Width = 540, Height = 400 };
+        try
+        {
+            window.Show();
+            window.ToolbarPage.IsSelected = true;
+            var initial = Preview(window).Keys.ToArray();
+            var order = Ids(window.ToolbarOrder);
+            foreach (var id in new[] { "cancel", "copy" })
+            {
+                var row = Select(window.ToolbarOrder, "ToolbarItem-" + id);
+                Assert.False(window.ToolbarVisibility.IsEnabled);
+                Press(row, Key.Space);
+                Enter(row);
+                Assert.False(window.Unsaved.IsVisible);
+            }
+            foreach (var id in new[] { "pin", "tools-toggle", "magnifier", "output-options" })
+            {
+                var row = Select(window.ToolbarOrder, "ToolbarItem-" + id);
+                Assert.True(window.ToolbarVisibility.IsEnabled);
+                Press(row, Key.Space);
+                var hidden = Preview(window);
+                Assert.DoesNotContain("PreviewAction-" + id, hidden.Keys);
+                Assert.DoesNotContain(hidden.Values, button => AutomationProperties.GetItemStatus(button).Length > 0);
+                Assert.Equal(order, Ids(window.ToolbarOrder));
+                Assert.Equal(id == "pin", window.ToolbarPinHint.IsVisible);
+                Assert.True(window.Unsaved.IsVisible);
+                AssertSelected(window.ToolbarOrder, id);
+                var active = Assert.IsType<ListBoxItem>(window.ToolbarOrder.SelectedItem);
+                Assert.Same(active, Keyboard.FocusedElement);
+                Assert.Equal(Ui.Chinese ? "已隐藏" : "Hidden", AutomationProperties.GetItemStatus(active));
+                Click(window.ToolbarVisibility);
+                Assert.Equal(initial, Preview(window).Keys.ToArray());
+                Assert.False(window.Unsaved.IsVisible);
+            }
+            Enter(window.ToolbarCompact);
+            Assert.Contains("PreviewMenu-rescue", Preview(window).Keys);
+            Press(Select(window.ToolbarOrder, "ToolbarItem-pin"), Key.Space);
+            Assert.True(window.ToolbarPinHint.IsVisible);
+            Click(Preview(window)["PreviewMenu-rescue"]);
+            Assert.DoesNotContain(window.PreviewMenu.Items.OfType<MenuItem>(),
+                i => AutomationProperties.GetAutomationId(i) == "PreviewItem-pin");
+            window.PreviewMenu.IsOpen = false;
+            Click(window.CancelButton);
+            Assert.Equal(0, saves);
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    });
+
+    [Fact]
+    public Task HidingAMenuPreservesIndividualChildrenAndFiltersBothPreviews() => StaThread.Run(() =>
+    {
+        var window = new PreferencesWindow(new(), _ => throw new InvalidOperationException());
+        try
+        {
+            window.Show();
+            window.ToolbarPage.IsSelected = true;
+            Preview(window);
+            Select(window.ToolbarOrder, "ToolbarMenu-drawing");
+            var order = Ids(window.ToolbarChildren);
+            Press(Select(window.ToolbarChildren, "ToolbarItem-ellipse"), Key.Space);
+            var preview = Preview(window);
+            Assert.Empty(AutomationProperties.GetItemStatus(preview["PreviewMenu-drawing"]));
+            Click(preview["PreviewMenu-drawing"]);
+            Assert.DoesNotContain(window.PreviewMenu.Items.OfType<MenuItem>(),
+                i => AutomationProperties.GetAutomationId(i) == "PreviewItem-ellipse");
+            window.PreviewMenu.IsOpen = false;
+            Click(window.ToolbarVisibility);
+            Assert.DoesNotContain("PreviewMenu-drawing", Preview(window).Keys);
+            Assert.Equal(order, Ids(window.ToolbarChildren));
+            var line = Select(window.ToolbarChildren, "ToolbarItem-line");
+            Assert.Equal(Ui.Chinese ? "随菜单隐藏" : "Hidden by menu", AutomationProperties.GetItemStatus(line));
+            var ellipse = Select(window.ToolbarChildren, "ToolbarItem-ellipse");
+            Assert.Equal(Ui.Chinese ? "本项和菜单均已隐藏" : "Item and menu hidden", AutomationProperties.GetItemStatus(ellipse));
+            Enter(window.ToolbarCompact);
+            var rescue = Preview(window)["PreviewMenu-rescue"];
+            Assert.Empty(AutomationProperties.GetItemStatus(rescue));
+            Click(rescue);
+            var items = window.PreviewMenu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId).ToArray();
+            Assert.DoesNotContain(order, id => items.Contains("PreviewItem-" + id));
+            Assert.Contains("PreviewItem-arrow", items);
+            window.PreviewMenu.IsOpen = false;
+            Select(window.ToolbarOrder, "ToolbarMenu-drawing");
+            Assert.Empty(AutomationProperties.GetItemStatus(rescue));
+            Click(window.ToolbarVisibility);
+            Enter(window.ToolbarCompact);
+            Click(Preview(window)["PreviewMenu-drawing"]);
+            Assert.Equal(order.Where(id => id != "ellipse").Select(id => "PreviewItem-" + id),
+                window.PreviewMenu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
+            window.PreviewMenu.IsOpen = false;
+            Press(Select(window.ToolbarChildren, "ToolbarItem-ellipse"), Key.Space);
+            Assert.Equal(order, Ids(window.ToolbarChildren));
+            Assert.False(window.Unsaved.IsVisible);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task EmptyHiddenMenuSupportsKeyboardDropAndIndependentRestoration() => StaThread.Run(() =>
+    {
+        var layout = ToolbarLayout.Default.SetHidden("region", true);
+        var window = new PreferencesWindow(new() { ToolbarLayout = layout }, _ => throw new InvalidOperationException());
+        try
+        {
+            window.Show();
+            window.ToolbarPage.IsSelected = true;
+            Preview(window);
+            Enter(Select(window.ToolbarOrder, "ToolbarMenu-region"));
+            Assert.True(window.ToolbarEmpty.IsVisible);
+            Assert.Empty(window.ToolbarChildren.Items);
+            Select(window.ToolbarOrder, "ToolbarItem-pin");
+            window.DropEntry("region", .5);
+            AssertSelected(window.ToolbarChildren, "pin");
+            Assert.True(window.ToolbarPinHint.IsVisible);
+            Click(window.ToolbarVisibility);
+            Select(window.ToolbarOrder, "ToolbarMenu-region");
+            Click(window.ToolbarVisibility);
+            Assert.DoesNotContain("PreviewMenu-region", Preview(window).Keys);
+            Assert.Contains(Ui.Chinese ? "子项均已隐藏" : "All items hidden", window.ToolbarPosition.Text);
+            Press(Select(window.ToolbarChildren, "ToolbarItem-pin"), Key.Space);
+            Assert.False(window.ToolbarPinHint.IsVisible);
+            Click(Preview(window)["PreviewMenu-region"]);
+            Assert.Equal(ToolbarLabels.Command("pin"), MenuEntry(window.PreviewMenu, "PreviewItem-pin").Header);
+            window.PreviewMenu.IsOpen = false;
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task OnlyRequiredCommandsRemainWhenAllOtherEntriesAreHidden() => StaThread.Run(() =>
+    {
+        var layout = ToolbarLayout.Default;
+        foreach (string id in ToolbarRegistry.Commands.Select(c => c.Id).Concat(ToolbarRegistry.Groups))
+            if (ToolbarRegistry.CanHide(id)) layout = layout.SetHidden(id, true);
+        var window = new PreferencesWindow(new() { ToolbarLayout = layout }, _ => throw new InvalidOperationException());
+        try
+        {
+            window.Show();
+            window.ToolbarPage.IsSelected = true;
+            Assert.False(window.SaveButton.IsDefault);
+            string[] required = ["PreviewAction-cancel", "PreviewAction-copy"];
+            Assert.Equal(required, Preview(window).Keys);
+            Assert.Equal(layout.Project(includeHidden: true).Row, Ids(window.ToolbarOrder));
+            Enter(window.ToolbarCompact);
+            Assert.Equal(required, Preview(window).Keys);
+            Assert.False(window.Unsaved.IsVisible);
+            window.OutputPage.IsSelected = true;
+            Assert.True(window.SaveButton.IsDefault);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task VisibilityRequiresExplicitSaveAndResetCanBeCancelled() => StaThread.Run(() =>
+    {
+        CapturePreferences? saved = null;
+        var window = new PreferencesWindow(new(), value => saved = value);
+        try
+        {
+            window.Show();
+            window.ToolbarPage.IsSelected = true;
+            Preview(window);
+            Select(window.ToolbarOrder, "ToolbarMenu-read");
+            Select(window.ToolbarChildren, "ToolbarItem-scan");
+            Click(window.ToolbarVisibility);
+            Select(window.ToolbarOrder, "ToolbarMenu-read");
+            Click(window.ToolbarVisibility);
+            Select(window.ToolbarOrder, "ToolbarItem-output-options");
+            Click(window.ToolbarVisibility);
+            Assert.Null(saved);
+            Click(window.SaveButton);
+            Assert.NotNull(saved);
+            Assert.Equal(ToolbarLayout.Default.SetHidden("scan", true).SetHidden("read", true)
+                .SetHidden("output-options", true), saved.EffectiveToolbar);
+        }
+        finally { if (window.IsVisible) window.Close(); }
+
+        var reopened = new PreferencesWindow(saved, _ => throw new InvalidOperationException());
+        try
+        {
+            reopened.Show();
+            reopened.ToolbarPage.IsSelected = true;
+            var projected = Preview(reopened);
+            Assert.DoesNotContain("PreviewMenu-read", projected.Keys);
+            Assert.DoesNotContain("PreviewAction-output-options", projected.Keys);
+            Assert.False(reopened.Unsaved.IsVisible);
+            Click(reopened.ToolbarReset);
+            var reset = Preview(reopened);
+            Assert.Contains("PreviewMenu-read", reset.Keys);
+            Assert.Contains("PreviewAction-output-options", reset.Keys);
+            Assert.True(reopened.Unsaved.IsVisible);
+            Click(reopened.CancelButton);
+            Assert.True(saved.EffectiveToolbar.IsHidden("scan"));
+        }
+        finally { if (reopened.IsVisible) reopened.Close(); }
     });
 
     [Fact]

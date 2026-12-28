@@ -149,8 +149,10 @@ public sealed class PinWorkflowTests
             Press(System.Windows.Input.Key.E);
             Assert.Equal(Visibility.Visible, editor.HeaderScroll.Visibility);
             Assert.Same(editor.CopyCommand, editor.Commands.Children.OfType<Button>().Last());
-            Assert.Equal(new Thickness(1), editor.PinCommand.BorderThickness);
-            Assert.Equal(new Thickness(0), editor.CopyCommand.BorderThickness);
+            var primary = Assert.IsType<Style>(editor.Commands.FindResource("ToolbarPrimary"));
+            Assert.True(editor.PinCommand.IsVisible && editor.CopyCommand.IsVisible);
+            Assert.Same(primary, editor.PinCommand.Style);
+            Assert.NotSame(primary, editor.CopyCommand.Style);
             var hidden = pins.HideForCapture();
             Assert.False(editor.IsVisible);
             pins.RestoreAfterCapture(hidden);

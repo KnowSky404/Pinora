@@ -207,7 +207,7 @@ public partial class EditorWindow
         return view;
     }
 
-    private readonly WrapPanel swatches = new();
+    private readonly WrapPanel swatches = new() { VerticalAlignment = VerticalAlignment.Center };
 
     private void AddInlinePalette()
     {
@@ -218,13 +218,15 @@ public partial class EditorWindow
             int index = i;
             var sample = new System.Windows.Shapes.Ellipse
             {
-                Width = 16, Height = 16, Fill = Palette[paletteOrder[i] - '0'], StrokeThickness = 1
+                Width = 17, Height = 17, Fill = Palette[paletteOrder[i] - '0'], StrokeThickness = 1
             };
             sample.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Outline");
+            var ring = new Border { CornerRadius = new CornerRadius(12), Width = 24, Height = 24,
+                BorderThickness = new Thickness(1.5), Child = sample };
             var button = new Button
             {
-                Width = 28, Height = 28, Padding = new Thickness(0), Margin = new Thickness(1),
-                Background = Brushes.Transparent, Content = sample
+                Width = 28, Height = 30, Padding = new Thickness(0), Margin = new Thickness(0),
+                BorderThickness = new Thickness(0), Background = Brushes.Transparent, Content = ring
             };
             CommandIcon.DescribeAction(button, (string)ColorsList.Items[i]);
             button.Click += (_, _) =>
@@ -236,8 +238,8 @@ public partial class EditorWindow
             void MarkSelected()
             {
                 bool current = UseCustomColor.IsChecked != true && ColorsList.SelectedIndex == index;
-                button.BorderThickness = new Thickness(current ? 1 : 0);
-                button.SetResourceReference(BorderBrushProperty, "Emphasis");
+                if (current) ring.SetResourceReference(Border.BorderBrushProperty, "ToolbarEmphasis");
+                else ring.ClearValue(Border.BorderBrushProperty);
                 AutomationProperties.SetItemStatus(button,
                     current ? (Ui.Chinese ? "已选中" : "Selected") : "");
             }
@@ -256,10 +258,11 @@ public partial class EditorWindow
     {
         var grip = new TextBlock
         {
-            Text = "\uE759", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-            FontSize = 16, Padding = new Thickness(6, 8, 6, 8), Cursor = Cursors.SizeAll,
+            Text = "\u283F", FontFamily = new FontFamily("Segoe UI Symbol"),
+            FontSize = 14, Padding = new Thickness(4, 8, 6, 8), Cursor = Cursors.SizeAll,
             Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center
         };
+        grip.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         CommandIcon.Describe(grip, Ui.Chinese ? "拖动标注栏" : "Drag annotation toolbar");
         Commands.Children.Insert(0, grip);
         return grip;
@@ -272,8 +275,10 @@ public partial class EditorWindow
         Content = null;
         Viewport.Visibility = Zoom.Visibility = Visibility.Collapsed;
         Workspace.LastChildFill = false;
-        Workspace.SetResourceReference(Panel.BackgroundProperty, "Surface");
-        Workspace.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "Ink");
+        Workspace.SetResourceReference(Panel.BackgroundProperty, "ToolbarSurface");
+        Workspace.SetValue(System.Windows.Documents.TextElement.FontFamilyProperty, new FontFamily("Segoe UI, Microsoft YaHei UI"));
+        Workspace.SetValue(System.Windows.Documents.TextElement.FontSizeProperty, 13d);
+        Workspace.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "ToolbarInk");
         var commands = (Border)Commands.Parent;
         Workspace.Children.Remove(commands);
         Workspace.Children.Insert(0, commands);
@@ -282,16 +287,22 @@ public partial class EditorWindow
         commands.Margin = commands.Padding = new Thickness(0);
         commands.BorderThickness = new Thickness(0);
         HeaderScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
-        ToolStripFrame.Margin = new Thickness(0, 4, 0, 0);
-        ToolStripFrame.Padding = new Thickness(3);
+        var details = (StackPanel)HeaderScroll.Content;
+        var rule = new Border { Height = 1, Margin = new Thickness(4, 4, 4, 3), IsHitTestVisible = false };
+        rule.SetResourceReference(Border.BackgroundProperty, "ToolbarRule");
+        details.Children.Insert(0, rule);
+        ToolStripFrame.Margin = new Thickness(0);
+        ToolStripFrame.Padding = new Thickness(2, 0, 2, 0);
         ToolStripFrame.CornerRadius = new CornerRadius(9);
         ToolStripFrame.BorderThickness = new Thickness(0);
-        ToolStripFrame.SetResourceReference(Border.BackgroundProperty, "CanvasBrush");
+        ToolStripFrame.SetResourceReference(Border.BackgroundProperty, "ToolbarSurface");
         // Leave a compact tool hint on the second line when neither options panel is open.
         AddInlinePalette();
         ConfigureDrawingOptions();
         ShowDetails(HeaderScroll.Visibility == Visibility.Visible);
-        Status.Margin = new Thickness(6, 0, 6, 4);
+        Status.Margin = new Thickness(6, 3, 6, 4);
+        Status.FontSize = 12;
+        Status.TextAlignment = TextAlignment.Center;
         Status.Text = "";
         Status.Style = new Style(typeof(TextBlock))
         {
@@ -328,8 +339,8 @@ public partial class EditorWindow
 
     private static void UpdatePanelState(Button button, FrameworkElement panel)
     {
-        if (panel.IsVisible || panel is ScrollViewer && panel.Visibility == Visibility.Visible)
-            button.SetResourceReference(BackgroundProperty, "Selected");
+        if (panel.IsVisible)
+            button.SetResourceReference(BackgroundProperty, "ToolbarSelected");
         else
             button.ClearValue(BackgroundProperty);
     }
@@ -354,7 +365,9 @@ public partial class EditorWindow
         CommandIcon.ApplyAction(toolsToggle, expanded ? "\uE70E" : "\uE70D", expanded
             ? (Ui.Chinese ? "收起工具详情 (E)" : "Collapse tool details (E)")
             : (Ui.Chinese ? "展开工具详情 (E)" : "Expand tool details (E)"));
-        UpdatePanelState(toolsToggle, HeaderScroll);
+        // Direction conveys expansion. Keep the accent reserved for the active tool.
+        AutomationProperties.SetItemStatus(toolsToggle, expanded
+            ? (Ui.Chinese ? "已展开" : "Expanded") : (Ui.Chinese ? "已收起" : "Collapsed"));
     }
 
     internal void InlineKey(KeyEventArgs e)

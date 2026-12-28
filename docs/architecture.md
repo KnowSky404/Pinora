@@ -139,9 +139,9 @@ SelectionSession 在冻结帧上裁剪选区，复用 EditorWindow 的命令、�
 
 ## 自由编排与原位输入
 
-[UX-R2](../specs/features/windows-global-toolbar.md) 将命令身份和显示位置分开。Core 的 ToolbarRegistry 声明工具类型和固定位置。ToolbarLayout.Place 修改归属，Swap 交换两个可见槽位。投影只接收紧凑状态，所有入口都有同一顺序。宿主用禁用状态和提示说明可用性。Row 包含直接动作、非空菜单及固定按钮，Groups 保存菜单项顺序。空菜单仍在内存布局中，紧凑模式只改变投影。CaptureToolbarMigration 独立解释旧格式。根设置版本、文件路径和原子写入不变。
+[UX-R2](../specs/features/windows-global-toolbar.md) 将命令身份和显示位置分开。Core 的 ToolbarRegistry 声明工具类型和固定位置。ToolbarLayout.Place 修改归属，Swap 交换两个同级槽位。[UX-R3](../specs/features/windows-toolbar-polish.md) 将可见性独立保存。SetHidden 不会移除槽位，Project 在补全布局后按菜单和命令分别过滤，再决定是否紧凑收纳。只有设置编辑列表使用 includeHidden，预览与运行时使用相同的可见投影。宿主用禁用状态和提示说明可用性。Row 包含直接动作、非空菜单及固定按钮，Groups 保存菜单项顺序。空菜单仍在内存布局中，紧凑模式只改变投影。CaptureToolbarMigration 独立解释旧格式。根设置版本、文件路径和原子写入不变。
 
-PreferencesWindow 将常规设置保留在草稿，登录启动与服务管理分开确认。操作栏预览没有真实命令委托。OverlayWindow 选中绘图命令时按 MarkTool 经 SelectionSession 进入已有的 BeginAnnotation，选区与背景裁剪路径不变。EditorWindow 共享同一组工具按钮，菜单及直接按钮按 ID 调用同一命令。菜单名称不决定动作，移到保存菜单的椭圆不会执行保存。
+PreferencesWindow 将常规设置保留在草稿，登录启动与服务管理分开确认。操作栏预览没有真实命令委托。OverlayWindow 选中绘图命令时按 MarkTool 经 SelectionSession 进入已有的 BeginAnnotation，选区与背景裁剪路径不变。EditorWindow 共享同一组工具按钮，菜单及直接按钮按 ID 调用同一命令。菜单名称不决定动作，移到保存菜单的椭圆不会执行保存。隐藏的绘图工具留在同一个 WPF 单选组内，以便快捷键切换。ToolbarStrip 只处理视觉分组和点击区域，选中对象驱动 SelectionHint 和 SelectionBar 互斥显示，跨窗口挂载不再依赖原窗口的控件名称绑定。
 
 EditorWindow 在鼠标落点所属的 AnnotationSurface 上挂一个临时 TextBox。源图像素是标注的坐标系，输入框按视图比例和可见区域约束。原位编号预览可跨屏同步，输入控件仅在当前屏幕显示。提交后图层持有一次绘制变更，取消移除临时子控件。合成读取标注图层，不捕获输入框、焦点框与工具栏。样式记忆沿用原有白名单，不写入正文、截图或新路径。
 
