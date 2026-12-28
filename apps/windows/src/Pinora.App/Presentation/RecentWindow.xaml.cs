@@ -32,14 +32,20 @@ internal partial class RecentWindow : Window
         this.canPin = canPin ?? (_ => true);
         Closed += (_, _) => lifetime.Cancel();
         InitializeComponent();
-        DialogLayout.Track(this, HeaderScroll);
+        DialogLayout.Track(this);
+        // Leave room for the organization row and a wrapped command bar on short displays.
+        Panel.SizeChanged += (_, _) => HeaderScroll.MaxHeight = Panel.ActualHeight * .4;
         Shape.ItemsSource = Ui.Chinese ? new[] { "全部方向", "横图", "竖图", "方图" } :
             new[] { "All shapes", "Landscape", "Portrait", "Square" };
         Sort.ItemsSource = Ui.Chinese ? new[] { "最新优先", "最早优先", "像素从多到少", "像素从少到多" } :
             new[] { "Newest first", "Oldest first", "Largest first", "Smallest first" };
         Shape.SelectedIndex = Sort.SelectedIndex = 0;
-        CommandIcon.Apply(Reset, "\uE72C", Ui.Chinese ? "重置搜索与排序" : "Reset search and sort");
-        CommandIcon.Apply(Rename, "\uE73E", Ui.SessionHint);
+        OrganizeTitle.Text = Ui.Chinese ? "整理" : "Organize";
+        string reset = Ui.Chinese ? "重置筛选与排序" : "Reset filters and sort";
+        ResetEmpty.Content = reset;
+        CommandIcon.ApplyAction(Reset, "\uE72C", reset);
+        CommandIcon.ApplyAction(Rename, "\uE73E", Ui.Chinese ? "保存图片名称" : "Save image name");
+        CommandIcon.DescribeAction(EntryName, Ui.SessionName, Ui.SessionHint);
         Query.TextChanged += (_, _) => Refresh();
         Shape.SelectionChanged += (_, _) => Refresh();
         Sort.SelectionChanged += (_, _) => Refresh();
@@ -65,8 +71,17 @@ internal partial class RecentWindow : Window
             List.ScrollIntoView(List.SelectedItem);
         Limit.IsEnabled = recent.Enabled;
         UpdateStorage();
-        Usage.Text = Ui.Chinese ? $"{recent.Entries.Count} / {recent.Limit} 张 · {recent.Pixels:N0} / {RecentImages.Capacity:N0} 像素" :
-            $"{recent.Entries.Count} of {recent.Limit} images · {recent.Pixels:N0} of {RecentImages.Capacity:N0} pixels";
+        int total = recent.Entries.Count;
+        Usage.Text = Ui.Chinese ? $"{total} / {recent.Limit} 张 · {recent.Pixels:N0} / {RecentImages.Capacity:N0} 像素" :
+            $"{total} of {recent.Limit} images · {recent.Pixels:N0} of {RecentImages.Capacity:N0} pixels";
+        Clear.IsEnabled = Snapshot.IsEnabled = total > 0;
+        string clear = total == 0 ? Ui.ClearList : Ui.Chinese ? $"清空全部 {total} 张…" : $"Clear all ({total})…";
+        Clear.Content = clear;
+        CommandIcon.DescribeAction(Clear, clear, Ui.Chinese
+            ? "清空整个列表，包括未显示的图片。已保存的文件和手动快照不受影响。"
+            : "Clear the entire list, including hidden images. Saved files and manual snapshots are unaffected.");
+        Restore.IsEnabled = Import.IsEnabled = recent.Enabled;
+        SelectVisible.IsEnabled = visible.Length > 0;
         UpdatePreview();
     }
 
@@ -89,28 +104,46 @@ internal partial class RecentWindow : Window
         int n = List.SelectedItems.Count;
         var entry = List.SelectedItem as RecentImage;
         Preview.Source = entry?.Image;
-        Details.Text = entry?.Label ?? "";
+        Details.Text = n > 1 ? (Ui.Chinese ? $"预览其中一张 · {entry?.Label}" : $"Previewing one image · {entry?.Label}") : entry?.Label ?? "";
         Details.ToolTip = entry?.Label;
-        Count.Text = Ui.Chinese ? $"{List.Items.Count} 张结果 · 已选 {n} 张" : $"{List.Items.Count} results · {n} selected";
+        int total = recent.Entries.Count;
+        int matches = List.Items.Count;
+        Count.Text = Ui.Chinese ? $"显示 {matches} / {total} 张" : $"Showing {matches} of {total}";
+        if (n > 0) Count.Text += Ui.Chinese ? $" · 已选 {n} 张" : $" · {n} selected";
+        PreviewInfo.Visibility = Viewport.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
         Actual.IsEnabled = entry != null;
-        Star.IsEnabled = n > 0;
-        bool removeStar = n > 0 && List.SelectedItems.Cast<RecentImage>().All(item => item.Starred);
-        CommandIcon.Apply(Star, removeStar ? "\uE735" : "\uE734", removeStar
-            ? (Ui.Chinese ? "取消星标" : "Unstar selected") : (Ui.Chinese ? "添加星标" : "Star selected"));
-        EntryName.IsEnabled = Rename.IsEnabled = n == 1;
-        EntryName.Text = n == 1 ? entry?.Name ?? "" : "";
         UpdateZoom();
-        Empty.Text = entry != null ? "" : !recent.Enabled ? Ui.HistoryIsOff :
-            recent.Entries.Count == 0 ? Ui.NoRecentOutputsYet :
-            List.Items.Count == 0 ? (Ui.Chinese ? "没有匹配图片，请重置筛选。" : "No matches. Reset filters.") :
-            (Ui.Chinese ? "请选择图片" : "Select an image");
-        Clear.IsEnabled = Snapshot.IsEnabled = recent.Entries.Count > 0;
-        Restore.IsEnabled = Import.IsEnabled = recent.Enabled;
-        SelectVisible.IsEnabled = List.Items.Count > 0;
-        Remove.IsEnabled = Pin.IsEnabled = n > 0;
-        Copy.IsEnabled = Edit.IsEnabled = Save.IsEnabled = Ocr.IsEnabled = n == 1;
-        Pin.Content = n > 1 ? $"{Ui.Pin} ({n})" : Ui.Pin;
-        Remove.Content = n > 1 ? $"{Ui.Remove} ({n})" : Ui.Remove;
+        EmptyState.Visibility = n == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ResetEmpty.Visibility = matches == 0 && total > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Empty.Text = n > 0 ? "" : !recent.Enabled ? Ui.HistoryIsOff :
+            total == 0 ? Ui.NoRecentOutputsYet :
+            matches == 0 ? (Ui.Chinese ? $"没有匹配的图片。列表中仍有 {total} 张。" : $"No matches. {total} still in history.") :
+            (Ui.Chinese ? "请从列表中选择图片。" : "Select an image from the list.");
+        UpdateCommands(n, entry);
+    }
+
+    private void UpdateCommands(int n, RecentImage? entry)
+    {
+        Organize.Visibility = UseSelection.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Naming.Visibility = Copy.Visibility = Edit.Visibility = Save.Visibility = Ocr.Visibility =
+            n == 1 ? Visibility.Visible : Visibility.Collapsed;
+        EntryName.Text = n == 1 ? entry?.Name ?? "" : "";
+        EntryName.IsEnabled = Rename.IsEnabled = Copy.IsEnabled = Edit.IsEnabled = Save.IsEnabled = Ocr.IsEnabled = n == 1;
+        Star.IsEnabled = Remove.IsEnabled = Pin.IsEnabled = n > 0;
+        if (n == 0) return;
+
+        bool unstar = List.SelectedItems.Cast<RecentImage>().All(item => item.Starred);
+        string star = unstar ? (Ui.Chinese ? "取消星标" : "Unstar") : (Ui.Chinese ? "添加星标" : "Star");
+        string starLabel = Ui.Chinese ? $"{star}（{n} 张）" : $"{star} selected ({n})";
+        Star.Content = n == 1 ? CommandIcon.Symbol(unstar ? "\uE735" : "\uE734") : starLabel;
+        CommandIcon.DescribeAction(Star, starLabel);
+        string remove = (Ui.Chinese ? $"移除选中 {n} 张" : $"Remove selected ({n})") + (n > 1 ? "…" : "");
+        Remove.Content = remove;
+        CommandIcon.DescribeAction(Remove, remove, Ui.Chinese
+            ? "仅从列表移除选中的图片。已保存的文件和手动快照不受影响。"
+            : "Remove only the selected images from the list. Saved files and manual snapshots are unaffected.");
+        UseTitle.Text = Ui.Chinese ? "使用选中图片" : n == 1 ? "Use selected image" : "Use selected images";
+        Pin.Content = n == 1 ? Ui.Pin : Ui.Chinese ? $"批量贴图（{n} 张）" : $"Pin selected ({n})";
     }
 
     private void UpdateStorage()
@@ -263,10 +296,19 @@ internal partial class RecentWindow : Window
     private bool Confirm(string prompt) => MessageBox.Show(this, prompt, Title, MessageBoxButton.YesNo,
         MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
 
+    private bool ConfirmRemoval(string prompt)
+    {
+        if (automatic?.Enabled == true)
+            prompt += Ui.Chinese ? "\n自动暂存也会同步更新。" : "\nThe automatic cache will also be updated.";
+        return Confirm(prompt + (Ui.Chinese
+            ? "\n已保存的文件、手动快照、贴图和剪贴板不受影响。"
+            : "\nSaved files, manual snapshots, pins and the clipboard are unaffected."));
+    }
+
     private void RemoveClick(object sender, RoutedEventArgs e)
     {
         var selected = List.SelectedItems.Cast<RecentImage>().ToArray();
-        if (selected.Length == 0 || selected.Length > 1 && !Confirm(Ui.Chinese ?
+        if (selected.Length == 0 || selected.Length > 1 && !ConfirmRemoval(Ui.Chinese ?
             $"从本次会话移除选中的 {selected.Length} 张图片？" : $"Remove {selected.Length} selected images from this session?"))
             return;
         int index = List.SelectedIndex;
@@ -276,7 +318,7 @@ internal partial class RecentWindow : Window
 
     private void ClearClick(object sender, RoutedEventArgs e)
     {
-        if (!Confirm(Ui.Chinese ? $"清空本次会话的全部 {recent.Entries.Count} 张图片，包括未显示的图片？" :
+        if (!ConfirmRemoval(Ui.Chinese ? $"清空本次会话的全部 {recent.Entries.Count} 张图片，包括未显示的图片？" :
             $"Clear all {recent.Entries.Count} images from this session, including hidden results?")) return;
         recent.Clear();
         Refresh();

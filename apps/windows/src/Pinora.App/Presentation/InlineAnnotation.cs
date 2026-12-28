@@ -165,13 +165,16 @@ public partial class EditorWindow
     {
         var view = new AnnotationSurface(Layer, drawing)
         {
-            Width = width, Height = height, Focusable = true, Cursor = Cursors.Cross
+            Width = width, Height = height, Focusable = true, Cursor = Cursors.Cross, ClipToBounds = true
         };
         drawing.Views.Add(view);
         view.MouseLeftButtonDown += (sender, e) =>
         {
-            surface = view;
-            Begin(sender, e);
+            if (e.OriginalSource != view) return;
+            var point = e.GetPosition(view);
+            BeginAt(view, new(Math.Clamp(point.X, 0, view.Width), Math.Clamp(point.Y, 0, view.Height)),
+                e.GetPosition(Window.GetWindow(view) ?? this), e.ClickCount);
+            e.Handled = true;
         };
         view.MouseMove += (sender, e) =>
         {
@@ -180,10 +183,12 @@ public partial class EditorWindow
             if (view == surface) Move(sender, e);
         };
         view.MouseLeftButtonUp += End;
-        view.LostMouseCapture += (_, _) => ResetPreview();
-        view.MouseRightButtonDown += (_, _) =>
+        view.LostMouseCapture += (_, e) => { if (e.OriginalSource == view) ResetPreview(); };
+        view.MouseRightButtonDown += (_, e) =>
         {
-            if (Tool == MarkTool.Polyline) ResetPreview();
+            if (e.OriginalSource != view) return;
+            if (canvasInput != null) CancelCanvasInput();
+            else if (Tool == MarkTool.Polyline) ResetPreview();
             else view.ReleaseMouseCapture();
         };
         return view;
@@ -202,17 +207,12 @@ public partial class EditorWindow
         return view;
     }
 
-    private readonly StackPanel swatches = new() { Orientation = Orientation.Horizontal };
-    private readonly TextBlock widthValue = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 24 };
+    private readonly WrapPanel swatches = new();
 
     private void AddInlinePalette()
     {
         ColorsList.Visibility = Visibility.Collapsed;
         DrawingOptions.Children.Insert(0, swatches);
-        Stroke.AutoToolTipPlacement = System.Windows.Controls.Primitives.AutoToolTipPlacement.TopLeft;
-        widthValue.SetBinding(TextBlock.TextProperty, new Binding(nameof(Stroke.Value))
-            { Source = Stroke, StringFormat = "{0:0}" });
-        DrawingOptions.Children.Insert(DrawingOptions.Children.IndexOf(Stroke) + 1, widthValue);
         for (int i = 0; i < paletteOrder.Length; i++)
         {
             int index = i;
@@ -247,15 +247,6 @@ public partial class EditorWindow
             MarkSelected();
             swatches.Children.Add(button);
         }
-    }
-
-    private void UpdateInlineOptions()
-    {
-        OptionsButton.IsEnabled = HasStyle(Tool);
-        if (!OptionsButton.IsEnabled) Options.Visibility = Visibility.Collapsed;
-        swatches.Visibility = Stroke.Visibility = WidthLabel.Visibility = widthValue.Visibility =
-            Stroke.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
-        Angle.Visibility = Angle.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private bool applyToPin;
@@ -296,15 +287,10 @@ public partial class EditorWindow
         ToolStripFrame.CornerRadius = new CornerRadius(9);
         ToolStripFrame.BorderThickness = new Thickness(0);
         ToolStripFrame.SetResourceReference(Border.BackgroundProperty, "CanvasBrush");
-        // The first row stays usable even when the drawing palette is folded.
-        ToolSeparator.Visibility = Visibility.Collapsed;
-        CommandIcon.StartGroup(Undo);
-        CommandIcon.StartGroup(OptionsButton);
+        // Leave a compact tool hint on the second line when neither options panel is open.
         AddInlinePalette();
-        UpdateInlineOptions();
-        CommandIcon.DescribeAction(OptionsButton, Ui.Chinese ? "画笔样式" : "Drawing options");
-        Options.IsVisibleChanged += (_, _) => UpdatePanelState(OptionsButton, Options);
-        ExportOptions.IsVisibleChanged += (_, _) => UpdatePanelState(ExportButton, ExportOptions);
+        ConfigureDrawingOptions();
+        ShowDetails(HeaderScroll.Visibility == Visibility.Visible);
         Status.Margin = new Thickness(6, 0, 6, 4);
         Status.Text = "";
         Status.Style = new Style(typeof(TextBlock))
@@ -314,21 +300,15 @@ public partial class EditorWindow
         };
         foreach (var (tool, button) in toolButtons)
         {
-            button.Margin = new Thickness(tool is MarkTool.Pencil or MarkTool.Text or MarkTool.Redact or MarkTool.Select ? 6 : 1, 1, 1, 1);
             if (ToolHint(tool) is { Length: > 0 } hint)
                 CommandIcon.DescribeAction(button, AutomationProperties.GetName(button), $"{button.ToolTip}\n{hint}");
         }
-        AutomationProperties.SetAutomationId(toolsToggle, "AnnotationToolsToggle");
-        toolsToggle.Click += (_, _) => ToggleInlineTools();
-        UpdateToolsToggle();
         if (pin)
         {
-            ExportButton.Visibility = Visibility.Collapsed;
             CommandIcon.ApplyAction(PinCommand, "\uE73E", Ui.Chinese ? "应用到当前贴图 (Enter / Ctrl+T)" : "Apply to pin (Enter / Ctrl+T)");
             CopyCommand.ClearValue(StyleProperty);
             CopyCommand.BorderThickness = new Thickness(0);
             CopyCommand.Margin = new Thickness(1);
-            CommandIcon.StartGroup(QuickSaveCommand);
             CommandIcon.MakePrimary(PinCommand);
         }
         else
@@ -337,7 +317,7 @@ public partial class EditorWindow
             CommandIcon.ApplyAction(CopyCommand, "\uE73E", Ui.Chinese ? "完成并复制 (Enter)" : "Done and copy (Enter)");
             CommandIcon.MakePrimary(CopyCommand);
         }
-        ProjectToolbar(pin ? ToolbarSurface.Pin : ToolbarSurface.Inline);
+        ProjectToolbar();
         IsEnabledChanged += (_, _) =>
         {
             Workspace.IsEnabled = IsEnabled;
@@ -354,33 +334,34 @@ public partial class EditorWindow
             button.ClearValue(BackgroundProperty);
     }
 
+    private void UpdateActiveHint()
+    {
+        if (!inline)
+        {
+            ToolStripFrame.Visibility = Options.Visibility;
+            return;
+        }
+        bool hint = Tool != MarkTool.Select && Options.Visibility != Visibility.Visible &&
+            ExportOptions.Visibility != Visibility.Visible;
+        ToolStripFrame.Visibility = hint || Options.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        ActiveToolHint.Visibility = hint ? Visibility.Visible : Visibility.Collapsed;
+        if (hint) ActiveToolHint.Text = $"{Ui.Choice(Tool.ToString())}  ·  {ToolHint(Tool)}";
+    }
+
     private void UpdateToolsToggle()
     {
         bool expanded = HeaderScroll.Visibility == Visibility.Visible;
         CommandIcon.ApplyAction(toolsToggle, expanded ? "\uE70E" : "\uE70D", expanded
-            ? (Ui.Chinese ? "收起标注工具 (E)" : "Collapse tools (E)")
-            : (Ui.Chinese ? "展开标注工具 (E)" : "Expand tools (E)"));
+            ? (Ui.Chinese ? "收起工具详情 (E)" : "Collapse tool details (E)")
+            : (Ui.Chinese ? "展开工具详情 (E)" : "Expand tool details (E)"));
         UpdatePanelState(toolsToggle, HeaderScroll);
-    }
-
-    private void ToggleInlineTools()
-    {
-        HeaderScroll.Visibility = HeaderScroll.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-        UpdateToolsToggle();
-        FocusDrawing();
     }
 
     internal void InlineKey(KeyEventArgs e)
     {
         if (HexColorField.HandlePickerInput(e)) return;
         if (!IsEnabled) { e.Handled = true; return; }
-        if (ShortcutKeys.EventKey(e) == Key.E && Keyboard.Modifiers == ModifierKeys.None && Keyboard.FocusedElement is not TextBox &&
-            pendingEffect == null && !surface.IsMouseCaptured)
-        {
-            e.Handled = true;
-            if (!e.IsRepeat) ToggleInlineTools();
-            return;
-        }
+        if (canvasInput != null) { HandleCanvasInputKey(e); return; }
         OnKey(this, e);
         if (e.Handled || e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None ||
             Keyboard.FocusedElement is TextBox or System.Windows.Controls.Primitives.ButtonBase or ComboBox || surface.IsMouseCaptured) return;

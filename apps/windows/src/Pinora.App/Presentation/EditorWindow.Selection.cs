@@ -55,6 +55,7 @@ public partial class EditorWindow
             return;
         }
         surface.Selected = mark;
+        ReopenToolOptions();
         surface.Cursor = Cursors.SizeAll;
         SelectionBar.Visibility = Visibility.Visible;
         var style = mark.Appearance;
@@ -63,19 +64,17 @@ public partial class EditorWindow
         {
             EditEffectSize.Maximum = mark.Tool == MarkTool.Magnify ? 8 : 128;
             EditEffectSize.Value = mark.Size;
-            EditEffectSize.ToolTip = mark.Tool == MarkTool.Magnify ? Ui.Magnification : Ui.SizeInPixels;
+            ConfigureEffect(mark.Tool, EditEffectSize, EditEffectLabel, EditEffectValue);
             EditEllipse.IsChecked = mark.Ellipse;
         }
         DuplicateMark.IsEnabled = style != null;
         bool editable = style != null && mark.Tool != MarkTool.Redact;
         EditText.Visibility = mark.Tool is MarkTool.Text or MarkTool.Number ? Visibility.Visible : Visibility.Collapsed;
         EditColor.Visibility = EditAngle.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
-        EditWidth.Visibility = editable && mark.Tool != MarkTool.AreaBrush ? Visibility.Visible : Visibility.Collapsed;
-        EditPattern.Visibility = mark.Tool is MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Arrow or MarkTool.Line or MarkTool.Polyline or MarkTool.Pencil
-            ? Visibility.Visible : Visibility.Collapsed;
         fillingSelection = true;
         try
         {
+            ConfigureWidth(mark.Tool, true);
             EditText.Text = style?.Text ?? "";
             EditText.IsUndoEnabled = false;
             EditText.IsUndoEnabled = true;
@@ -119,6 +118,7 @@ public partial class EditorWindow
         if (surface.Selected?.Appearance == null) return;
         if (clicks >= 2 && surface.Selected.Tool is MarkTool.Text or MarkTool.Number)
         {
+            ShowDetails(true);
             EditText.Focus();
             EditText.SelectAll();
             return;
@@ -251,6 +251,7 @@ public partial class EditorWindow
 
     private void History(bool forward)
     {
+        if (!CommitCanvasInput()) return;
         if (HasPolylineDraft) { if (!forward) RemoveVertex(); return; }
         bool discard = surface.Draft != null || !ApplyEdit.IsEnabled;
         ClearSelection();

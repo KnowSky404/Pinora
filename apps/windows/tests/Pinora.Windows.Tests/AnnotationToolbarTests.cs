@@ -14,25 +14,28 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class AnnotationToolbarTests
 {
+    public enum Host { Editor, Inline, Pin }
+
     [Theory]
-    [InlineData(ToolbarSurface.Editor, "en-US")]
-    [InlineData(ToolbarSurface.Inline, "zh-CN")]
-    [InlineData(ToolbarSurface.Pin, "en-US")]
-    public Task ClassifiedToolsPreserveSelectionFocusAndFixedOutputs(ToolbarSurface context, string language) =>
+    [InlineData(Host.Editor, "en-US")]
+    [InlineData(Host.Inline, "zh-CN")]
+    [InlineData(Host.Pin, "en-US")]
+    public Task ClassifiedToolsPreserveSelectionFocusAndFixedOutputs(Host context, string language) =>
         StaThread.Run(() =>
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
-            var layout = ToolbarLayout.Default.Move("rectangle", -1).Toggle("polyline").Toggle("select")
-                .Move("select", -1).Toggle("undo").Toggle("redo").MoveGroup("drawing", -1);
+            var layout = ToolbarLayout.Default.Place("rectangle", null).Swap("rectangle", "text")
+                .Swap("select", "polyline").Place("undo", "edit").Place("redo", "edit")
+                .Place("ellipse", "file").Swap("file", "read");
             int outputs = 0;
             var editor = new EditorWindow(new Whiteboard(100, 100, false).Create(), (_, _, _) =>
             {
                 outputs++;
                 return Task.FromResult(false);
             }, new() { ToolbarLayout = layout });
-            var host = context == ToolbarSurface.Editor ? editor : new Window
+            var host = context == Host.Editor ? editor : new Window
             {
-                Content = editor.InlineTools(context == ToolbarSurface.Pin)
+                Content = editor.InlineTools(context == Host.Pin)
             };
             try
             {
@@ -40,7 +43,13 @@ public sealed class AnnotationToolbarTests
                 host.Show();
                 host.UpdateLayout();
                 editor.FitToolbar(900);
-                Assert.Same(editor.ToolButton(MarkTool.Rectangle), editor.Tools.Children[0]);
+                Assert.True(editor.ToolButton(MarkTool.Rectangle).IsVisible);
+                Assert.True(editor.Commands.Children.IndexOf(editor.ToolButton(MarkTool.Rectangle)) <
+                    editor.Commands.Children.IndexOf(Launcher(editor, "file")));
+                Click(Launcher(editor, "file"));
+                Choose(editor, "AnnotationToolEllipseMenuItem");
+                Assert.True(editor.ToolButton(MarkTool.Ellipse).IsChecked);
+                Assert.Equal(0, outputs);
                 var drawing = Launcher(editor, "drawing");
                 Assert.True(drawing.Focus());
                 Press(drawing, Key.Enter);
@@ -48,7 +57,8 @@ public sealed class AnnotationToolbarTests
                 var menu = editor.AnnotationMenu;
                 Assert.True(menu.IsOpen);
                 Assert.Equal(new[] { "AnnotationToolSelectMenuItem", "AnnotationToolPolylineMenuItem" },
-                    menu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
+                    menu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId)
+                        .Where(id => id is "AnnotationToolSelectMenuItem" or "AnnotationToolPolylineMenuItem"));
                 Press(menu, Key.Escape);
                 Pump();
                 Assert.False(menu.IsOpen);
@@ -79,21 +89,25 @@ public sealed class AnnotationToolbarTests
                 editor.FitToolbar(290);
                 host.UpdateLayout();
                 Assert.InRange(editor.Commands.ActualWidth, 1, 290);
-                Assert.True(editor.CancelCommand.IsVisible && editor.SaveCommand.IsVisible && editor.CopyCommand.IsVisible);
-                Assert.Same(context == ToolbarSurface.Pin ? editor.PinCommand : editor.CopyCommand,
-                    editor.Commands.Children.OfType<Button>().Last());
-                Assert.Equal(context == ToolbarSurface.Pin, !editor.ExportButton.IsVisible);
+                Assert.True(editor.CancelCommand.IsVisible && editor.CopyCommand.IsVisible);
+                Assert.Same(editor.CopyCommand, editor.Commands.Children.OfType<Button>().Last());
+                Assert.True(editor.ExportButton.IsVisible);
+                Assert.Equal(context != Host.Pin, editor.ExportButton.IsEnabled);
                 Click(Launcher(editor, "rescue"));
                 var items = menu.Items.OfType<MenuItem>().ToArray();
-                Assert.Equal(ToolbarRegistry.Commands.Count(c => !c.Fixed && c.Supports(context)), items.Length);
+                Assert.Equal(ToolbarRegistry.Commands.Count(c => !c.Fixed), items.Length);
                 Assert.Equal(items.Length, items.Select(AutomationProperties.GetAutomationId).Distinct().Count());
                 Assert.All(items, item =>
                 {
                     Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(item)));
                     Assert.True(ToolTipService.GetShowsToolTipOnKeyboardFocus(item));
-                    Assert.True(item.Header is TextBlock { Text.Length: 1 } or System.Windows.Shapes.Path);
+                    Assert.True(item.Icon is TextBlock { Text.Length: 1 } or System.Windows.Shapes.Path);
+                    Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(item.Header)));
                 });
                 Assert.True(Item(editor, "AnnotationToolPolylineMenuItem").IsChecked);
+                Assert.True(Item(editor, "AnnotationAction-saveMenuItem").IsEnabled);
+                Assert.False(Item(editor, "AnnotationAction-sizeMenuItem").IsEnabled);
+                Assert.True(Item(editor, "AnnotationAction-pinMenuItem").IsEnabled);
                 Choose(editor, "AnnotationToolRectangleMenuItem");
                 host.Width = 900;
                 Pump();
@@ -114,7 +128,7 @@ public sealed class AnnotationToolbarTests
     {
         static byte[] Render(bool grouped)
         {
-            var layout = grouped ? ToolbarLayout.Default.Toggle("upload") : ToolbarLayout.Default;
+            var layout = grouped ? ToolbarLayout.Default : ToolbarLayout.Default.Place("upload", null);
             var calls = new List<CaptureAction>();
             byte[] pixels = [];
             var editor = new EditorWindow(new Whiteboard(64, 48, false).Create(), (action, image, _) =>

@@ -328,3 +328,51 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 2. 在屏幕顶边和窄屏检查尺寸标签、截图栏和「更多」。切换两个 Enter 默认动作，用 Tab、Esc 和 M 检查焦点、取消和取色。在中英文与高对比度下复查。
 3. 分别进入内联标注、独立编辑器和贴图编辑。按 V 选择，使用撤销和重做，比对复制、保存与贴图的像素尺寸和颜色。使用合成内容核对纯色遮盖后的输出。
 4. 解压便携包或使用与旧版同类型的安装器。检查启动、退出、设置保留与「关于」中的版本号。记录旧预览版更新检查的结果。
+
+## Windows 自由编排和画布输入 · UX-R1
+
+[方案与验收定义](../specs/features/windows-flexible-toolbar.md) · 独立分支 `feat/windows-flexible-toolbar-input`。基线 `0a5fea89ce92d1904d2ec8cb46abb95564af1f7e`，代码测试树 `c852380c13bab15e32dc12f29c3b2e296ad96e7f`。以下为代理验证，未代表用户或设备验收。未修改安装、版本、工作流或发布状态。
+
+| 项目 | 已获得的证据 | 尚需验收 |
+| --- | --- | --- |
+| UX1 命令归属与排序 | ToolbarLayoutTests 通过，四场景、移动到每一组与一级、空组、组与命令混排、隐藏槽位、溢出顺序和去重 | Windows 实际绘制、焦点与菜单可读性 |
+| UX2 保存与兼容 | CaptureToolbarMigrationTests 通过，PRE/Alpha/v1/v2、畸形及重复项、回退、显式保存后重读、样式后台写入。独立持久化审查通过 | Windows 实际设置窗口保存、升级重启和隔离备份回退 |
+| UX3 场景分发 | Core 场景投影和宽度边界通过。CaptureToolbarTests、AnnotationToolbarTests、InlineInteractionTests 已编译 | WPF 运行及选择输出像素、菜单关闭和多屏验收 |
+| UX4 可视化编辑 | ToolbarSettingsTests 编译通过，覆盖中英文、紧凑预览、空组、提级、拖放位置逻辑、键盘及草稿 | Windows 真鼠标拖动、键盘操作和辅助技术 |
+| UX5 文字与步骤 | CanvasInputTests 与 EditingTests 编译通过，包含普通画布、模拟双屏、贴图、空白、取消、上限及成图检查 | WPF 运行、中文输入法合成、跨屏及缩放实机验证 |
+
+Linux 固定 SDK 10.0.405，锁定还原成功，Release 交叉编译 0 警告、0 错误，Core 174/174，Python 27/27，差异空白检查通过。测试平台提示未设置 VSTEST_ARTIFACTS_DIRECTORY，已使用用户临时目录。
+
+```sh
+dotnet restore apps/windows/Pinora.sln -p:EnableWindowsTargeting=true --locked-mode
+dotnet build apps/windows/Pinora.sln -p:EnableWindowsTargeting=true -c Release --no-restore
+dotnet test apps/windows/tests/Pinora.Core.Tests -c Release --no-build
+python3 -m unittest discover -s scripts -p 'test_*.py'
+git diff 0a5fea8..c852380 --check
+```
+
+**独立审查记录**　Magician 的 `fc30abd` 以 `954e359` 集成，Chariot-1 的 `6949228` 与操作栏运行代码及测试合入 `fbf1db3`。Justice 对 `fbf1db375ecc667ab93bbfde28f976c678854845` 的首次独立审查暂缓通过。非操作屏的放大镜没有挂载、折叠工具默认无可见变化，均已在 `ae8b9d8` 修复。v1 显式空 groups 会覆盖有效回退字段，已在 `f5ff34d` 修复并补测。Justice 随后对 `0a5fea8..c852380c13bab15e32dc12f29c3b2e296ad96e7f` 的实际 Windows 源码及测试进行独立只读复核，覆盖布局读写、样式记忆、预览与真实分发、画布输入和输出路径。持久化与隐私审查通过，未发现新阻断。尚无远端审查和 Windows 运行证据。
+
+### Windows 11 交互清单
+
+先按[开发指南](development.md)在隔离 Windows x64 桌面执行完整解决方案测试。另在 Windows 11 24H2 或更新版本记录系统构建号、代码 SHA、屏幕位置及缩放、主题、语言和输入法，只用合成画面。
+
+1. 未配置用户及旧自定义用户各打开一次设置。分别在 540 和 780 DIP 宽度将椭圆拖到一级、与菜单交换、拖入「保存与分享」，移出最后一项后再加回。在未保存时取消，重新操作并保存重启。验证换组后的椭圆只进入绘制，另存与上传仍各走原流程。
+2. 以 290 和 900 DIP 的合成视口及长自定义布局核对换行、紧凑菜单和键盘焦点。切换历史可用性、禁用放大镜、按住 Esc、移回宽屏。确认紧凑投影不改变已保存顺序，复制、贴图应用和返回仍可达。
+3. 在 100% 与 150% 或 200% 双屏分别点文字、选中文候选、编辑和粘贴。第一次 Enter 只应确认候选或当前标注。确认 Esc、撤销、E/V、连续编号、空说明、取消当前编号、右下角和滚动后落点。按 E 收起详情再展开，切换样式和输出选项。
+4. 在贴图与独立编辑器重复，核对 50% 和 200% 预览下导出的物理像素，确认没有输入框、光标或选区边线。分别检查保存取消和错误恢复、深浅主题、高对比度及讲述人朗读。
+
+## Windows 全局操作栏与智能属性 · UX-R2
+
+[设计与分工](../specs/features/windows-global-toolbar.md) · 试用基线 `34860612307fb978feadc564d9440610683e679e`。版本 0.9.0-alpha.1，按 0.y.z 新功能提升次版本。保留设置路径、应用标识、安装器和发布工作流。G1–G7 代码核查以 `fd9f961537e69e01da43a2a46a2c98c5c7e02f4d` 为准，后续精确提交及 CI 以 [PR #234](https://github.com/KnowSky404/Pinora/pull/234) 记录为准。
+
+- 使用固定 SDK 10.0.405 和上节锁定还原、Release 交叉构建、Core 与脚本命令。全局布局移除分场景投影，原四种排列测试合为一项全量迁移遍历，增加旧预设升级及用户显式保存用例。
+- 在 `d5ed80e` 的[首轮 CI](https://github.com/KnowSky404/Pinora/actions/runs/52271102485) 中，Core 172/172，Windows 237/238。初始关闭自动展开时，手动打开的编号属性没有完成首次布局。改为同步控制容器可见性，测试核对面板和布局完成后的实际控件。
+- Justice 独立审查持久化和隐私，Hermit 对照远端 PR 差异复核。已处理放大镜模式草稿漏报、旧版同序布局写回、贴图穿透恢复及边缘编号说明旋转。修复分别见 `a228da3`、`41de931`、`fd9f961` 和 `1727905`。G8 最终复核、CI 与 Lite 清单以 PR 记录为准。
+
+### Windows 11 设备验收清单
+
+1. 保留原设置备份。从 3486061 的 Lite 升级，检查新预设或已有自定义项，移动椭圆至保存菜单再重启。同等可用宽度下核对截图、原位标注、贴图、独立编辑行的顺序和灰态提示。窄屏核对更多菜单和 Tab。
+2. 测试中文输入法、Ctrl+Z、连续编号、字号、旋转、选中后重新编辑，核对 100% / 200% 两屏边缘，比较输出与落点。关闭自动展开，按 E 再检查属性。
+3. 在 540 DIP 设置、历史和发送窗核对未保存提示、服务窗口独立确认、无结果恢复、多选批量范围。仅使用合成图和受控端点，取消确认，检查无请求。测试高对比度和讲述人。
+4. 多个分组开启穿透，打开设置后从托盘恢复，确认窗口位置与锁定不变。记录 Windows 版本、源提交、Lite 校验值、升级和回退结果。托管 Windows CI 不能代替此项验收。

@@ -19,7 +19,8 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
     public bool EditOnDone { get; init; }
     public bool FilePathAsText { get; init; }
     public string StartTool { get; init; } = "Arrow";
-    public bool ShowToolOptions { get; init; }
+    public bool ShowToolOptions { get; init; } // Legacy flag kept for rollback.
+    public bool AutoExpandTools { get; init; } = true;
     public bool DoubleClickCopy { get; init; } = true;
 
     public int RecoverableClosedPins { get; init; } = 1;

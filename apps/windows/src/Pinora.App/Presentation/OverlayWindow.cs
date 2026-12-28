@@ -19,6 +19,8 @@ internal sealed partial class OverlayWindow : Window
     private readonly Canvas actions = new() { Visibility = Visibility.Collapsed };
     private readonly Border toolbar;
     private readonly Button defaultButton;
+    // Enter can start the preferred tool even when that action lives in a menu.
+    private UIElement DefaultTarget => defaultButton.IsVisible ? defaultButton : buttons;
     private readonly CaptureAction done;
     private readonly Button size = new();
     private PixelRect region;
@@ -266,7 +268,7 @@ internal sealed partial class OverlayWindow : Window
         PositionToolbar(toolbar.DesiredSize);
         Activate();
         if (!EditingSize)
-            defaultButton.Focus();
+            DefaultTarget.Focus();
     }
 
     private void PositionToolbar(Size measured)
@@ -396,7 +398,7 @@ internal sealed partial class OverlayWindow : Window
             Key.T when modifiers == ModifierKeys.Control => CaptureAction.Pin,
             _ => null
         };
-        if (action.HasValue && (key != Key.Enter || Keyboard.FocusedElement == defaultButton))
+        if (action.HasValue && (key != Key.Enter || Keyboard.FocusedElement == DefaultTarget))
         {
             e.Handled = true;
             if (!e.IsRepeat)

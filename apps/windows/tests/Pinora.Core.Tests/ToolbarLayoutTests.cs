@@ -6,125 +6,96 @@ namespace Pinora.Core.Tests;
 public sealed class ToolbarLayoutTests
 {
     [Fact]
-    public void AlphaDefaultsRetainEachSurfaceOrderUntilCommonCommandsAreEdited()
+    public void DefaultsGroupRelatedToolsAndExposeFastTextAndNumber()
     {
-        var original = ToolbarLayout.Default;
-        Assert.Equal(new[] { "ocr", "quick-save", "scan", "scroll", "upload", "size", "history" },
-            original.Project(ToolbarSurface.Capture).Primary);
-        foreach (var surface in new[] { ToolbarSurface.Inline, ToolbarSurface.Pin, ToolbarSurface.Editor })
+        var layout = ToolbarLayout.Default;
+        Assert.Equal(layout, ToolbarLayout.Normalize(layout));
+        var capture = layout.Project();
+        Assert.Equal(new[] { "cancel", "tools-toggle", "undo", "redo", "arrow", "rectangle", "drawing",
+            "text", "number", "mosaic", "edit", "read", "file", "pin", "more", "magnifier", "output-options", "copy" },
+            capture.Row);
+        Assert.Equal(new[] { "save", "quick-save", "upload" }, capture.Groups.Single(g => g.Id == "file").Children);
+        Assert.Contains("ellipse", capture.Groups.Single(g => g.Id == "drawing").Children);
+        Assert.Equal(new[] { "options", "size", "scroll", "history" }, capture.Groups.Single(g => g.Id == "more").Children);
+        Assert.Contains("more", layout.Project().Row);
+    }
+
+    [Fact]
+    public void PromoteInterleaveRegroupAndReorderWithoutChangingToolIdentity()
+    {
+        var draft = ToolbarLayout.Default.Place("ellipse", null).Swap("ellipse", "drawing");
         {
-            Assert.Equal(new[] { "undo", "redo", "options", "ocr", "upload", "scan", "quick-save" },
-                original.Move("arrow", 1).Project(surface).Primary.Take(7));
-            var edited = original.Move("quick-save", 1).Move("quick-save", -1);
-            Assert.Equal(new[] { "ocr", "quick-save", "scan", "upload" },
-                edited.Project(surface).Primary.Skip(3).Take(4));
+            var view = draft.Project();
+            Assert.Contains("ellipse", view.Primary);
+            Assert.True(view.Row.ToList().IndexOf("ellipse") < view.Row.ToList().IndexOf("text"));
+            Assert.DoesNotContain("ellipse", view.Groups.SelectMany(g => g.Children));
         }
+        draft = draft.Place("ellipse", "file").Swap("ellipse", "quick-save");
+        {
+            var view = draft.Project();
+            Assert.Equal(new[] { "save", "ellipse", "upload", "quick-save" },
+                view.Groups.Single(g => g.Id == "file").Children);
+            Assert.DoesNotContain("ellipse", view.Primary);
+        }
+        Assert.Equal("file", draft.GroupOf("ellipse"));
+        Assert.Equal("Ellipse", ToolbarRegistry.DrawingName("ellipse"));
+        Assert.Equal(draft, draft.Place("ellipse", "file").Swap("ellipse", "ocr"));
+        Assert.Equal("drawing", ToolbarLayout.Default.GroupOf("ellipse"));
     }
 
     [Fact]
-    public void TransferAppendsWithinSegmentAndReorderingCannotCrossItsBoundary()
+    public void EmptyMenusAreValidTargetsAndMixedSlotsSurviveRepeatedEdits()
     {
-        var saved = ToolbarLayout.Default.Move("arrow", 1);
-        var draft = saved.Toggle("scan").Toggle("ocr").Toggle("rectangle").Toggle("arrow");
-        Assert.Equal("scan,ocr,rectangle,arrow", draft.Secondary);
-        Assert.Equal(draft, draft.Move("ocr", 1));
-        draft = draft.Move("ocr", -1).Move("arrow", -1).MoveGroup("drawing", -1);
-        Assert.Equal("ocr,scan,arrow,rectangle", draft.Secondary);
-        Assert.Equal("read,file,region,drawing,edit,more", draft.Groups);
-        var promoted = draft.Toggle("ocr").Toggle("arrow");
-        Assert.Equal("ocr", promoted.Project(ToolbarSurface.Capture).Primary.Last());
-        Assert.Equal("arrow", promoted.Project(ToolbarSurface.Pin).Primary.Last());
-        Assert.Equal(promoted, promoted.Move("ocr", 1));
-        Assert.Equal(promoted, promoted.Move("undo", -1));
-        Assert.Equal(promoted, promoted.MoveGroup("more", 1));
-        // Reset replaces the draft only. Cancel discards it and leaves the saved value untouched.
-        draft = ToolbarLayout.Default;
-        Assert.Equal("arrow", draft.Project(ToolbarSurface.Editor).Primary[7]);
-        Assert.Equal("rectangle", saved.Project(ToolbarSurface.Editor).Primary[7]);
-        Assert.Empty(saved.Secondary);
-    }
-
-    [Fact]
-    public void SecondaryTriggersAndChildrenAreOrderedIndependently()
-    {
-        var draft = ToolbarLayout.Default.Toggle("ocr").Toggle("scan").Toggle("upload")
-            .MoveGroup("file", -1).Move("scan", -1);
-        var groups = draft.Project(ToolbarSurface.Inline).Groups;
-        Assert.Equal(new[] { "file", "read" }, groups.Select(g => g.Id));
-        Assert.Equal(new[] { "scan", "ocr" }, groups[1].Children);
-        Assert.Equal("upload,scan,ocr", draft.Secondary);
+        var draft = ToolbarLayout.Default.Place("save", null).Place("quick-save", null).Place("upload", null);
+        Assert.DoesNotContain("file", draft.Project().Row);
+        draft = draft.Place("ellipse", "file").Place("history", "file").Place("arrow", "file");
+        draft = draft.Swap("ellipse", "arrow").Swap("text", "region");
+        Assert.Equal(new[] { "arrow", "history", "ellipse" },
+            draft.Project().Groups.Single(g => g.Id == "file").Children);
         Assert.Equal(draft, ToolbarLayout.Normalize(draft));
     }
 
     [Fact]
-    public void NormalizationBoundsAndDeduplicatesWithoutAdmittingLegacyOrFixedIds()
+    public void RejectUnknownNestedDuplicateAndFixedPlacements()
     {
-        var input = new ToolbarLayout("unknown,scan,copy,scan,ExportStyle", "scan,Arrow,arrow,save,arrow",
-            "more,unknown,more");
+        var input = new ToolbarLayout("unknown,scan,copy,scan,file,file", "more/scan,file/ellipse,drawing/ellipse," +
+            "drawing/Arrow,edit/file,file/copy,retired/undo,more///,bad,more/", Version: 2);
         var result = ToolbarLayout.Normalize(input);
-        Assert.Equal("arrow", result.Secondary);
-        Assert.Equal("more,read,file,region,edit,drawing", result.Groups);
-        Assert.Equal("scan", result.Project(ToolbarSurface.Capture).Primary.First());
+        Assert.StartsWith("scan,file,", result.Primary);
+        Assert.StartsWith("file/ellipse,", result.Secondary);
         Assert.Equal(result, ToolbarLayout.Normalize(result));
-        Assert.Equal(result, result.Toggle("ExportStyle").Move("copy", 1).MoveGroup("invalid", -1));
-        Assert.Equal(ToolbarLayout.Default, ToolbarLayout.Normalize(input with { Version = 2 }));
-        Assert.Equal(ToolbarLayout.Default, ToolbarLayout.Normalize(input with { Groups = null! }));
-        Assert.Equal(ToolbarLayout.Default,
-            ToolbarLayout.Normalize(input with { Secondary = new string('a', ToolbarLayout.MaxLength + 1) }));
+        Assert.Equal(result, result.Place("copy", "file").Place("file", "edit").Place("arrow", "bad")
+            .Swap("copy", "file").Swap("text", "line").Place("ExportStyle", null));
+        Assert.Equal(ToolbarLayout.Default, ToolbarLayout.Normalize(input with { Version = 3 }));
+        Assert.Equal(ToolbarLayout.Default, ToolbarLayout.Normalize(input with { Primary = null! }));
+        Assert.Equal(ToolbarLayout.Default, ToolbarLayout.Normalize(input with { Secondary = new string('a', 513) }));
     }
 
-    [Theory]
-    [InlineData(ToolbarSurface.Capture, "pin,save,copy,annotate,magnifier")]
-    [InlineData(ToolbarSurface.Inline, "cancel,tools-toggle,output-options,pin,save,copy")]
-    [InlineData(ToolbarSurface.Editor, "output-options,cancel,pin,save,copy")]
-    [InlineData(ToolbarSurface.Pin, "cancel,tools-toggle,save,copy,apply-to-pin")]
-    public void EverySupportedCommandAppearsOnceEvenWhenEverythingIsDemoted(ToolbarSurface surface, string anchors)
+    [Fact]
+    public void ProjectionIsLosslessThroughEveryTransferAndCompactRescue()
     {
-        var expected = ToolbarRegistry.Commands.Where(c => c.Supports(surface)).Select(c => c.Id).Order().ToArray();
+        const string anchors = "cancel,tools-toggle,magnifier,output-options,copy";
+        var expected = ToolbarRegistry.Commands.Select(c => c.Id).Order().ToArray();
         var layout = ToolbarLayout.Default;
+        foreach (var destination in ToolbarRegistry.Groups.Cast<string?>().Append(null))
         foreach (var command in ToolbarRegistry.Commands)
         {
-            var changed = layout.Toggle(command.Id);
+            var changed = layout.Place(command.Id, destination);
             if (command.Fixed) Assert.Equal(layout, changed);
             layout = changed;
-            foreach (bool compact in new[] { true, false })
-            {
-                var view = layout.Project(surface, compact);
-                Assert.Equal(anchors.Split(','), view.Fixed);
-                var all = view.Primary.Concat(view.Groups.SelectMany(g => g.Children))
-                    .Concat(view.Fixed).Concat(view.Rescue);
-                Assert.Equal(expected, all.Order());
-                foreach (var group in view.Groups)
-                    Assert.All(group.Children, id => Assert.Equal(group.Id, ToolbarRegistry.Get(id).Group));
-            }
+            Assert.Equal(layout, ToolbarLayout.Normalize(layout));
+            var wide = layout.Project();
+            Assert.Equal(anchors.Split(','), wide.Fixed);
+            var all = wide.Primary.Concat(wide.Groups.SelectMany(g => g.Children)).Concat(wide.Fixed);
+            Assert.Equal(expected, all.Order());
+            Assert.Equal(wide.Row.Count, wide.Row.Distinct().Count());
+            var flat = wide.Row.Except(wide.Fixed).SelectMany(id =>
+                wide.Groups.FirstOrDefault(g => g.Id == id)?.Children ?? new[] { id });
+            var narrow = layout.Project(compact: true);
+            Assert.Equal(flat, narrow.Groups.SelectMany(g => g.Children));
+            Assert.Equal(wide.Fixed, narrow.Fixed);
+            Assert.Equal(new[] { "rescue" }, narrow.Row.Except(narrow.Fixed));
         }
-        Assert.Empty(layout.Project(surface).Primary);
-    }
-
-    [Fact]
-    public void CompactAnnotationKeepsInterleavedPrimaryCategoriesAheadOfSecondaryItems()
-    {
-        var layout = ToolbarLayout.Default.Toggle("arrow").Toggle("redo").MoveGroup("drawing", -1);
-        var wide = layout.Project(ToolbarSurface.Inline);
-        var compact = layout.Project(ToolbarSurface.Inline, compact: true);
-        Assert.Equal(wide.Primary.Concat(new[] { "arrow", "redo" }),
-            compact.Groups.SelectMany(group => group.Children));
-    }
-
-    [Fact]
-    public void CompactRescuePreservesOrderAndDoesNotPersistAvailability()
-    {
-        var layout = ToolbarLayout.Default.Toggle("scan").Toggle("upload").MoveGroup("file", -1)
-            .Move("quick-save", -1);
-        var compact = layout.Project(ToolbarSurface.Capture, compact: true, history: false, magnifier: false);
-        Assert.Equal("quick-save", Assert.Single(compact.Primary));
-        Assert.Equal(new[] { "ocr", "scroll", "size", "upload", "scan" }, compact.Rescue);
-        Assert.Empty(compact.Groups);
-        Assert.DoesNotContain("magnifier", compact.Fixed);
-        var wide = layout.Project(ToolbarSurface.Capture);
-        Assert.Contains("history", wide.Primary);
-        Assert.Contains("magnifier", wide.Fixed);
-        Assert.Empty(wide.Rescue);
-        Assert.Equal(new[] { "file", "read" }, wide.Groups.Select(g => g.Id));
+        Assert.Empty(layout.Project().Groups);
     }
 }

@@ -6,7 +6,6 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Media;
 using Pinora.Core;
 
 namespace Pinora.App.Presentation;
@@ -16,13 +15,21 @@ public partial class EditorWindow
     private readonly ToolbarLayout toolbarLayout;
     private readonly Dictionary<string, ButtonBase> toolbarActions = [];
     private readonly Dictionary<Button, IReadOnlyList<ToolbarGroup>> launchers = [];
-    private ToolbarSurface toolbarSurface;
     private double expandedToolbarWidth;
     private bool compactToolbar;
     internal ContextMenu AnnotationMenu { get; } = new() { Placement = PlacementMode.Bottom };
 
     private void InitializeToolbar()
     {
+        string region = Ui.Chinese ? "框选截图时可用" : "Available while selecting a region";
+        foreach (var (id, glyph) in new[] { ("size", "\uE740"), ("scroll", "\uE74B"),
+            ("history", "\uE81C"), ("magnifier", "\uE721") })
+            toolbarActions.Add(id, ToolbarLabels.Unavailable(id, glyph, "AnnotationAction-" + id, region));
+        var initial = toolButtons.FirstOrDefault(pair => pair.Value.IsChecked == true).Value ?? ToolButton(MarkTool.Arrow);
+        var annotate = new Button();
+        CommandIcon.ApplyAction(annotate, "\uE70F", ToolbarLabels.Command("annotate"));
+        annotate.Click += (_, _) => ActivateTool(initial);
+        toolbarActions.Add("annotate", annotate);
         toolbarActions.Add("undo", Undo);
         toolbarActions.Add("redo", Redo);
         toolbarActions.Add("options", OptionsButton);
@@ -30,12 +37,18 @@ public partial class EditorWindow
         toolbarActions.Add("scan", ScanCommand);
         toolbarActions.Add("upload", UploadCommand);
         toolbarActions.Add("quick-save", QuickSaveCommand);
-        foreach (var command in ToolbarRegistry.Commands.Where(c => c.Segment == "drawing"))
+        toolbarActions.Add("pin", PinCommand);
+        toolbarActions.Add("save", SaveCommand);
+        toolbarActions.Add("copy", CopyCommand);
+        toolbarActions.Add("cancel", CancelCommand);
+        toolbarActions.Add("output-options", ExportButton);
+        toolbarActions.Add("tools-toggle", toolsToggle);
+        foreach (var command in ToolbarRegistry.Commands.Where(c => c.IsDrawing))
             toolbarActions.Add(command.Id, ToolButton(Enum.Parse<MarkTool>(ToolbarRegistry.DrawingName(command.Id))));
         foreach (var (id, button) in toolbarActions)
             if (button is Button) AutomationProperties.SetAutomationId(button, $"AnnotationAction-{id}");
 
-        ProjectToolbar(ToolbarSurface.Editor);
+        ProjectToolbar();
         SizeChanged += (_, _) =>
         {
             if (!inline) FitToolbar(ActualWidth);
@@ -59,18 +72,20 @@ public partial class EditorWindow
     private static bool IgnoreToolbarKey(KeyEventArgs e) =>
         e.IsRepeat || Keyboard.Modifiers != ModifierKeys.None;
 
-    private void ProjectToolbar(ToolbarSurface context)
+    private void ProjectToolbar()
     {
-        toolbarSurface = context;
+        if (applyToPin)
+        {
+            ExportButton.IsEnabled = false;
+            CommandIcon.DescribeAction(ExportButton, ToolbarLabels.Command("output-options"),
+                Ui.Chinese ? "保留贴图原始尺寸，输出样式不可用" : "Output style is unavailable to preserve the pin's dimensions");
+        }
         compactToolbar = false;
-        RenderToolbar(toolbarLayout.Project(context));
+        RenderToolbar(toolbarLayout.Project());
         var unconstrained = new Size(double.PositiveInfinity, double.PositiveInfinity);
-        DrawingRow.Measure(unconstrained);
         Commands.Measure(unconstrained);
-        // Include the surrounding frame, and reserve the inline grip before it is attached.
-        expandedToolbarWidth = inline
-            ? Math.Max(DrawingRow.DesiredSize.Width + 18, Commands.DesiredSize.Width + 44)
-            : Math.Max(DrawingRow.DesiredSize.Width + 38, Commands.DesiredSize.Width + 34);
+        // Reserve room for the floating frame and the grip attached by the host.
+        expandedToolbarWidth = Commands.DesiredSize.Width + (inline ? 44 : 34);
     }
 
     internal void FitToolbar(double availableWidth)
@@ -78,55 +93,36 @@ public partial class EditorWindow
         bool compact = !CaptureChromeLayout.FitsExpanded(availableWidth, expandedToolbarWidth);
         if (compact == compactToolbar) return;
         compactToolbar = compact;
-        RenderToolbar(toolbarLayout.Project(toolbarSurface, compact));
+        RenderToolbar(toolbarLayout.Project(compact));
     }
 
     private void RenderToolbar(ToolbarProjection projection)
     {
-        bool restoreFocus = Commands.IsKeyboardFocusWithin || DrawingRow.IsKeyboardFocusWithin;
+        bool restoreFocus = Commands.IsKeyboardFocusWithin;
         var focused = Keyboard.FocusedElement as FrameworkElement;
         AnnotationMenu.IsOpen = false;
         launchers.Clear();
-        // Keep the grip, and preserve the existing command instances and their event handlers.
-        foreach (var button in Commands.Children.OfType<Button>().ToArray()) Commands.Children.Remove(button);
-        foreach (var button in DrawingRow.Children.OfType<Button>().ToArray()) DrawingRow.Children.Remove(button);
-        foreach (var button in toolButtons.Values) Tools.Children.Remove(button);
-
-        Commands.Children.Add(CancelCommand);
-        if (inline) Commands.Children.Add(toolsToggle);
-        var edit = inline ? Commands : DrawingRow;
-        foreach (var id in projection.Primary)
+        // Leave the draggable grip in place. Buttons are reused so handlers and
+        // disabled states do not depend on whether a command currently has a menu.
+        foreach (var button in Commands.Children.OfType<ButtonBase>().ToArray()) Commands.Children.Remove(button);
+        foreach (var id in projection.Row)
         {
-            var button = toolbarActions[id];
-            button.Visibility = Visibility.Visible;
-            if (button is RadioButton) Tools.Children.Add(button);
-            else if (ToolbarRegistry.Get(id).Segment == "edit") edit.Children.Add(button);
+            if (id == "rescue") AddLauncher(id, projection.Groups);
+            else if (ToolbarRegistry.Groups.Contains(id)) AddLauncher(id, [projection.Groups.Single(g => g.Id == id)]);
+            else
+            {
+                var button = toolbarActions[id];
+                button.Visibility = Visibility.Visible;
+                Commands.Children.Add(button);
+            }
         }
-        // Hidden radio buttons remain siblings so selecting a menu tool or pressing V
-        // deselects the previous tool through the same WPF radio group.
         foreach (var id in projection.Groups.SelectMany(group => group.Children))
         {
             var button = toolbarActions[id];
             button.Visibility = Visibility.Collapsed;
-            if (button is RadioButton) Tools.Children.Add(button);
+            // Hidden radio buttons remain siblings for WPF's mutual exclusion.
+            if (button is RadioButton) Commands.Children.Add(button);
         }
-        if (!applyToPin) edit.Children.Add(ExportButton);
-        ToolSeparator.Visibility = inline || !Tools.Children.OfType<RadioButton>().Any(b => b.Visibility == Visibility.Visible)
-            ? Visibility.Collapsed : Visibility.Visible;
-
-        bool alphaQuickSave = !toolbarLayout.SharedOrder && projection.Primary.Contains("quick-save");
-        foreach (var id in projection.Primary)
-            if (ToolbarRegistry.Get(id).Segment == "common" && !(alphaQuickSave && id == "quick-save"))
-                Commands.Children.Add(toolbarActions[id]);
-        if (compactToolbar && projection.Groups.Count != 0)
-            AddLauncher("rescue", projection.Groups);
-        else
-            foreach (var group in projection.Groups) AddLauncher(group.Id, [group]);
-        if (!applyToPin) Commands.Children.Add(PinCommand);
-        if (alphaQuickSave) Commands.Children.Add(QuickSaveCommand);
-        Commands.Children.Add(SaveCommand);
-        Commands.Children.Add(CopyCommand);
-        if (applyToPin) Commands.Children.Add(PinCommand);
         UpdateGroupSelection();
 
         if (restoreFocus)
@@ -141,6 +137,7 @@ public partial class EditorWindow
         var launcher = new Button();
         CommandIcon.ApplyAction(launcher, id == "rescue" ? "\uE712" : ToolbarLabels.Glyph(id),
             id == "rescue" ? Ui.CaptureMoreActions : ToolbarLabels.Group(id));
+        launcher.Content = CommandIcon.MenuSymbol(ToolbarLabels.Glyph(id));
         AutomationProperties.SetAutomationId(launcher, $"AnnotationGroup-{id}");
         launcher.Click += (_, _) => OpenGroup(launcher, groups);
         launchers.Add(launcher, groups);
@@ -149,14 +146,24 @@ public partial class EditorWindow
 
     private void UpdateGroupSelection()
     {
+        UpdateActiveHint();
         foreach (var (launcher, groups) in launchers)
         {
             var selected = groups.SelectMany(g => g.Children).Select(id => toolbarActions[id])
                 .OfType<RadioButton>().FirstOrDefault(b => b.IsChecked == true);
-            AutomationProperties.SetItemStatus(launcher, selected == null ? "" : AutomationProperties.GetName(selected));
+            string tool = selected == null ? "" : AutomationProperties.GetName(selected);
+            AutomationProperties.SetItemStatus(launcher, tool);
+            string name = AutomationProperties.GetName(launcher);
+            if (inline) CommandIcon.DescribeAction(launcher, name, tool.Length == 0 ? name : $"{name} · {tool}");
             if (selected == null) launcher.ClearValue(BackgroundProperty);
             else launcher.SetResourceReference(BackgroundProperty, "Selected");
         }
+    }
+
+    private void ActivateTool(RadioButton radio)
+    {
+        if (radio.IsChecked == true) ReopenToolOptions();
+        else radio.IsChecked = true;
     }
 
     private void OpenGroup(Button launcher, IReadOnlyList<ToolbarGroup> groups)
@@ -164,32 +171,16 @@ public partial class EditorWindow
         AnnotationMenu.Items.Clear();
         foreach (var group in groups)
         {
-            if (AnnotationMenu.Items.Count != 0) AnnotationMenu.Items.Add(new Separator());
             foreach (var id in group.Children)
             {
                 var button = toolbarActions[id];
-                var item = new MenuItem { MinHeight = 30, IsEnabled = button.IsEnabled };
-                if (button is RadioButton tool)
-                {
-                    var icon = new System.Windows.Shapes.Path
-                    {
-                        Data = (Geometry)tool.Tag, Width = 20, Height = 20, StrokeThickness = 1.65,
-                        StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-                        StrokeLineJoin = PenLineJoin.Round
-                    };
-                    icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Ink");
-                    item.Header = icon;
-                    item.IsChecked = tool.IsChecked == true;
-                }
-                else item.Header = CommandIcon.Symbol(((TextBlock)button.Content).Text);
                 string prefix = compactToolbar ? ToolbarLabels.Group(group.Id) + " · " : "";
-                CommandIcon.DescribeAction(item, prefix + AutomationProperties.GetName(button),
-                    prefix + AutomationProperties.GetHelpText(button));
-                AutomationProperties.SetAutomationId(item, AutomationProperties.GetAutomationId(button) + "MenuItem");
+                var item = CommandIcon.ActionItem(button, id, AutomationProperties.GetName(button), prefix);
+                if (id == "pin" && applyToPin) item.Header = Ui.Chinese ? "应用到当前贴图" : "Apply to pin";
                 item.Click += (_, _) =>
                 {
                     if (!Workspace.IsEnabled || !button.IsEnabled) return;
-                    if (button is RadioButton radio) radio.IsChecked = true;
+                    if (button is RadioButton radio) ActivateTool(radio);
                     else button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 };
                 AnnotationMenu.Items.Add(item);

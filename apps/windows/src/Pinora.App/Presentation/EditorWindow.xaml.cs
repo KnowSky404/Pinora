@@ -22,7 +22,7 @@ internal sealed class AnnotationState
     internal readonly List<AnnotationSurface> Views = [];
 }
 
-internal sealed class AnnotationSurface(AnnotationLayer layer, AnnotationState state) : FrameworkElement
+internal sealed class AnnotationSurface(AnnotationLayer layer, AnnotationState state) : Canvas
 {
     internal AnnotationLayer.Mark? Preview { get => state.Preview; set => state.Preview = value; }
     internal AnnotationLayer.Mark? Selected { get => state.Selected; set => state.Selected = value; }
@@ -88,6 +88,7 @@ public partial class EditorWindow : Window
         CapturePreferences? preferences = null, AnnotationLayer? existing = null)
     {
         toolbarLayout = preferences?.EffectiveToolbar ?? ToolbarLayout.Default;
+        autoExpandTools = preferences?.AutoExpandTools != false;
         defaults = preferences?.DefaultStyle ?? new();
         styles = preferences is { RememberStyles: true, ToolStyles: { } saved } ? new(saved) : new();
         this.output = output;
@@ -105,8 +106,6 @@ public partial class EditorWindow : Window
         CommandIcon.ApplyAction(QuickSaveCommand, "\uE896", $"{Ui.QuickSaveToConfiguredFolder} (Ctrl+Shift+S)");
         CommandIcon.ApplyAction(SaveCommand, "\uE74E", $"{Ui.SaveDialog} (Ctrl+S)");
         CommandIcon.ApplyAction(CopyCommand, "\uE8C8", $"{Ui.Copy} (Ctrl+C)");
-        CommandIcon.StartGroup(ReadCommand);
-        CommandIcon.StartGroup(PinCommand);
         CommandIcon.MakePrimary(CopyCommand);
         Layer = existing ?? new AnnotationLayer(bitmap);
         surface = CreateSurface(bitmap.PixelWidth, bitmap.PixelHeight);
@@ -132,9 +131,9 @@ public partial class EditorWindow : Window
         Angle.ItemsSource = new[] { "0°", "15°", "30°", "45°", "90°", "180°", "270°", "315°", "330°", "345°" };
         Series.ItemsSource = new[] { "1, 2…", "A1…", "B1…", "C1…" };
         Angle.SelectedIndex = Series.SelectedIndex = 0;
+        InitializeOptions();
         InitializeSelection();
         CreateDrawingTools(preferences?.StartTool ?? nameof(MarkTool.Arrow));
-        if (preferences?.ShowToolOptions == true) Options.Visibility = Visibility.Visible;
         Zoom.ItemsSource = new[] { Ui.Fit, "50%", "100%", "200%" };
         Zoom.SelectedIndex = 0;
         RefreshHistory();
@@ -154,63 +153,39 @@ public partial class EditorWindow : Window
             CommandIcon.DescribeAction(button, label);
             AutomationProperties.SetAutomationId(button, $"AnnotationTool{key}");
             button.Checked += (_, _) => SelectTool(tool);
+            button.Click += (_, _) => { if (Tool == tool) ReopenToolOptions(); };
             toolButtons.Add(tool, button);
-            Tools.Children.Add(button);
+            Commands.Children.Add(button);
             if (key == startTool) initial = button;
         }
         if (initial != null) initial.IsChecked = true;
     }
 
-    private void ToggleOptions(object sender, RoutedEventArgs e) => TogglePanel(Options);
-    private void ToggleExport(object sender, RoutedEventArgs e) => TogglePanel(ExportOptions);
-
-    private void TogglePanel(FrameworkElement panel)
-    {
-        bool expanded = !inline || HeaderScroll.Visibility == Visibility.Visible;
-        panel.Visibility = expanded && panel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-        if (panel.Visibility != Visibility.Visible) return;
-        if (inline)
-        {
-            (panel == Options ? ExportOptions : Options).Visibility = Visibility.Collapsed;
-            HeaderScroll.Visibility = Visibility.Visible;
-            UpdateToolsToggle();
-        }
-        panel.BringIntoView();
-    }
-
     private void SelectTool(MarkTool tool)
     {
+        if (!CommitCanvasInput())
+        {
+            ToolButton(Tool).IsChecked = true;
+            return;
+        }
         if (Tool == MarkTool.Select && !CommitSelection())
         {
             SelectButton.IsChecked = true;
             return;
         }
         if (Tool == MarkTool.Polyline) ResetPreview();
+        bool expanded = autoExpandTools || initializedTool && HeaderScroll.Visibility == Visibility.Visible &&
+            ExportOptions.Visibility != Visibility.Visible;
         RememberTool();
         ClearSelection();
-        if (Tool == MarkTool.Number) stepText = LabelText.Text;
-        else if (Tool == MarkTool.Text) textDraft = LabelText.Text;
         Tool = tool;
         foreach (var view in drawing.Views)
-            view.Cursor = tool == MarkTool.Select ? Cursors.Arrow : Cursors.Cross;
-        if (tool == MarkTool.Select) Options.Visibility = Visibility.Collapsed;
-        SelectionSlot.Visibility = tool == MarkTool.Select ? Visibility.Visible : Visibility.Collapsed;
+            view.Cursor = tool switch { MarkTool.Select => Cursors.Arrow, MarkTool.Text => Cursors.IBeam, _ => Cursors.Cross };
         if (tool == MarkTool.Select) surface.Focus();
-        bool effect = Tool is MarkTool.Blur or MarkTool.Mosaic or MarkTool.Magnify;
         EffectSize.Maximum = Tool == MarkTool.Magnify ? 8 : 128;
         RestoreTool(tool);
-        EffectSize.ToolTip = Tool == MarkTool.Magnify ? Ui.Magnification : Ui.SizeInPixels;
-        Angle.IsEnabled = !effect && Tool is not (MarkTool.Redact or MarkTool.Eraser);
-        Series.Visibility = Tool == MarkTool.Number ? Visibility.Visible : Visibility.Collapsed;
-        EffectOptions.Visibility = effect ? Visibility.Visible : Visibility.Collapsed;
-        Pattern.Visibility = Tool is MarkTool.Line or MarkTool.Arrow or MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Polyline or MarkTool.Pencil
-            ? Visibility.Visible : Visibility.Collapsed;
-        Stroke.IsEnabled = ColorsList.IsEnabled = !effect;
-        UseCustomColor.IsEnabled = !effect && tool is not (MarkTool.Redact or MarkTool.Eraser);
-        DrawingOptions.Visibility = tool == MarkTool.Select ? Visibility.Collapsed : Visibility.Visible;
-        LabelText.Visibility = Tool is MarkTool.Text or MarkTool.Number ? Visibility.Visible : Visibility.Collapsed;
-        LabelText.Text = Tool == MarkTool.Number ? stepText : textDraft;
-        if (inline) UpdateInlineOptions();
+        ConfigureDrawingOptions();
+        ShowDetails(expanded && (HasStyle(tool) || tool == MarkTool.Select));
         Status.Text = inline ? "" : ToolHint(tool);
         UpdateGroupSelection();
     }
@@ -218,12 +193,12 @@ public partial class EditorWindow : Window
     private static string ToolHint(MarkTool tool) => tool switch
     {
         MarkTool.Select => "",
-        MarkTool.Text => Ui.TypeAboveThenClickTheImage,
+        MarkTool.Text => Ui.PlaceText,
         MarkTool.Eraser => Ui.ClickAMarkToRemoveIt,
         MarkTool.Magnify => Ui.DragToMagnifyTheCenterOf,
         MarkTool.AreaBrush => Ui.DrawAClosedAreaToFill,
         MarkTool.Polyline => Ui.Chinese ? "单击添加顶点，双击或回车完成，退格撤回，Esc 取消" : "Click vertices, double-click or Enter to finish, Backspace to undo, Esc to cancel",
-        MarkTool.Number => Ui.Chinese ? "可先输入步骤说明，再单击放置编号" : "Enter an optional description, then click to place a step",
+        MarkTool.Number => Ui.PlaceStep,
         MarkTool.Blur or MarkTool.Mosaic => Ui.DragToApplyForSensitiveData,
         MarkTool.Redact => Ui.DragToCoverPixelsWithSolid,
         _ => Ui.DragOnTheImageToDraw
@@ -255,28 +230,26 @@ public partial class EditorWindow : Window
         return new Point(Math.Clamp(point.X, 0, surface.Width), Math.Clamp(point.Y, 0, surface.Height));
     }
 
-    private void Begin(object sender, MouseButtonEventArgs e)
+    internal void BeginAt(AnnotationSurface view, Point point, Point windowPoint, int clicks)
     {
-        var point = Position(e);
+        if (!CommitCanvasInput()) return;
+        surface = view;
         surface.Focus();
         if (UseCustomColor.IsEnabled && UseCustomColor.IsChecked == true && !CustomColor.IsValid &&
             Tool is not (MarkTool.Select or MarkTool.Eraser or MarkTool.Redact))
         {
             CustomColor.FocusInput();
-            e.Handled = true;
             return;
         }
         if (Tool == MarkTool.Polyline)
         {
-            Vertex(point, e.ClickCount > 1);
-            e.Handled = true;
+            Vertex(point, clicks > 1);
             return;
         }
         if (Tool == MarkTool.Select || (Tool == MarkTool.Text && Layer.Hit(point)?.Tool == MarkTool.Text))
         {
             SelectButton.IsChecked = true;
-            BeginSelection(point, e.GetPosition(Window.GetWindow(surface) ?? this), e.ClickCount);
-            e.Handled = true;
+            BeginSelection(point, windowPoint, clicks);
             return;
         }
         if (Tool == MarkTool.Eraser)
@@ -293,9 +266,9 @@ public partial class EditorWindow : Window
             RefreshHistory();
             return;
         }
-        if (Tool == MarkTool.Text && string.IsNullOrWhiteSpace(LabelText.Text))
+        if (Tool is MarkTool.Text or MarkTool.Number)
         {
-            LabelText.Focus();
+            StartCanvasInput(point);
             return;
         }
         if (surface.CaptureMouse())
@@ -337,8 +310,6 @@ public partial class EditorWindow : Window
 
         Preview();
     }
-
-    private string stepText = "", textDraft = "";
 
     internal void Vertex(Point point, bool finish)
     {
@@ -394,14 +365,19 @@ public partial class EditorWindow : Window
         }
     }
 
-    private void Preview()
+    private AnnotationLayer.Mark CreatePreview(List<Point> positions)
     {
         Layer.Series = Series.SelectedIndex > 0 ? ((char)('A' + Series.SelectedIndex - 1)).ToString() : "";
         var color = UseCustomColor.IsEnabled && UseCustomColor.IsChecked == true && CustomColor.PreviewColor is { } custom
             ? HexColorField.FrozenBrush(custom) : Palette[paletteOrder[ColorsList.SelectedIndex] - '0'];
-        surface.Preview = Layer.Create(Tool, points, color, Stroke.Value, LabelText.Text,
+        return Layer.Create(Tool, positions, color, Stroke.Value, "",
             Pattern.Visibility == Visibility.Visible ? (LinePattern)Pattern.SelectedItem : LinePattern.Solid,
             EllipseMask.IsChecked == true, int.Parse(((string)Angle.SelectedItem)[..^1]));
+    }
+
+    private void Preview()
+    {
+        surface.Preview = CreatePreview(points);
         surface.Refresh();
     }
 
@@ -429,10 +405,7 @@ public partial class EditorWindow : Window
                 ApplyEffect(area);
             }
             else if (surface.Preview is { } mark && !mark.Bounds.IsEmpty)
-            {
                 Layer.Add(Tool, mark);
-                if (Tool == MarkTool.Number) LabelText.Clear();
-            }
         }
         catch (InvalidOperationException error)
         {
@@ -503,8 +476,8 @@ public partial class EditorWindow : Window
     private void UpdateHistoryButtons()
     {
         var state = new AnnotationHistoryState(Layer.CanUndo, Layer.CanRedo, HasPolylineDraft);
-        Undo.IsEnabled = state.CanUndo;
-        Redo.IsEnabled = state.CanRedo;
+        Undo.IsEnabled = state.CanUndo || HasCanvasMark;
+        Redo.IsEnabled = state.CanRedo && !HasCanvasMark;
     }
 
     private void RefreshHistory()
@@ -515,6 +488,15 @@ public partial class EditorWindow : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
+        if (HandleCanvasInputKey(e)) return;
+        if (ShortcutKeys.EventKey(e) == Key.E && Keyboard.Modifiers == ModifierKeys.None &&
+            Keyboard.FocusedElement is not (TextBox or ComboBox) &&
+            pendingEffect == null && !surface.IsMouseCaptured && Workspace.IsEnabled)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) ToggleToolDetails();
+            return;
+        }
         if (IgnoreToolbarKey(e) && (e.Key == Key.Escape ||
             e.Key is Key.Enter or Key.Space && Keyboard.FocusedElement is System.Windows.Controls.Primitives.ButtonBase))
         {
@@ -618,7 +600,7 @@ public partial class EditorWindow : Window
 
     private async void Finish(CaptureAction action)
     {
-        if (!IsEnabled || pendingEffect != null || !CommitSelection() || !FinishPath())
+        if (!IsEnabled || pendingEffect != null || !CommitCanvasInput() || !CommitSelection() || !FinishPath())
             return;
 
         using var lifetime = new CancellationTokenSource();

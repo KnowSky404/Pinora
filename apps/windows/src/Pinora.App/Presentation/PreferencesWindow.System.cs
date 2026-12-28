@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Pinora.App.Workflows;
@@ -26,8 +27,28 @@ public partial class PreferencesWindow
     private static string RunningVersion { get; } = typeof(PreferencesWindow).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+', 2)[0];
 
+    private void InitializeServices()
+    {
+        ServicesPage.Content = Ui.Chinese ? "远程服务" : "Services";
+        ServiceScope.Text = Ui.Chinese
+            ? "在服务窗口确认保存或删除后立即生效。取消此处设置不会撤销这些操作。"
+            : "Saving or deleting a profile takes effect immediately after confirmation. Cancel here won’t undo it.";
+        OcrProfile.Content = Ui.Chinese ? "远程文字识别…" : "Remote OCR…";
+        OcrProfileHint.Text = Ui.Chinese ? "设置识别服务地址和模型。" : "Set the recognition service URL and model.";
+        UploadProfile.Content = Ui.Chinese ? "MicroBin 图片分享…" : "MicroBin sharing…";
+        UploadProfileHint.Text = Ui.Chinese ? "设置上传地址、用户名和回执复制方式。"
+            : "Set the upload URL, username and whether to copy the receipt.";
+        AutomationProperties.SetHelpText(OcrProfile, OcrProfileHint.Text);
+        AutomationProperties.SetHelpText(UploadProfile, UploadProfileHint.Text);
+        OcrProfile.Click += (_, _) => new RemoteProfileSettingsWindow(ServiceKind.RemoteOcr) { Owner = this }.ShowDialog();
+        UploadProfile.Click += (_, _) => new RemoteProfileSettingsWindow(ServiceKind.MicroBin) { Owner = this }.ShowDialog();
+    }
+
     private void InitializeSystemAndAbout()
     {
+        StartupScope.Text = Ui.Chinese ? "登录启动的更改立即生效。取消设置不会还原此开关。"
+            : "Startup changes take effect immediately. Cancel won’t undo them.";
+        AutomationProperties.SetHelpText(StartupToggle, StartupScope.Text);
         ProductVersion.Text = $"{Ui.VersionLabel} {RunningVersion}";
         noticeTimer.Tick += (_, _) => HideNotice();
         Closed += (_, _) =>

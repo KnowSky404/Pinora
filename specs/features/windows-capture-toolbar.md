@@ -1,5 +1,7 @@
 # Windows capture toolbar
 
+> 当前 Windows 操作栏默认值、层级归属、排序和输入交互见 [UX-R1](windows-flexible-toolbar.md)。本页保留历史设计与回归要求。
+
 Phase 1 covers the toolbar that appears after selecting a region with the Windows tray capture command or configurable capture hotkey. It also governs the label and anchored popups used by this toolbar. See the [region capture contract](region-capture.md) for selection and pixel output.
 
 ## Placement

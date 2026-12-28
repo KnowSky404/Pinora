@@ -1,132 +1,155 @@
+using System.Text.Json.Serialization;
+
 namespace Pinora.Core;
 
 public sealed record ToolbarGroup(string Id, IReadOnlyList<string> Children);
 
 public sealed record ToolbarProjection(
+    IReadOnlyList<string> Row,
     IReadOnlyList<string> Primary,
     IReadOnlyList<ToolbarGroup> Groups,
-    IReadOnlyList<string> Fixed,
-    IReadOnlyList<string> Rescue);
+    IReadOnlyList<string> Fixed);
 
-public sealed record ToolbarLayout(string Primary = "", string Secondary = "", string Groups = "",
-    int Version = 1, bool SharedOrder = false)
+// v1 used Groups and SharedOrder to sequence separate panels. In v2 Primary interleaves
+// command and menu IDs. Secondary stores ordered menu/command pairs, never nested menus.
+public sealed record ToolbarLayout(string Primary = "", string Secondary = "",
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? Groups = null,
+    int Version = 1,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SharedOrder = false)
 {
     public const int MaxLength = 512;
-    private static readonly string[] Defaults =
-        ToolbarRegistry.Commands.Where(c => !c.Fixed).Select(c => c.Id).ToArray();
+    public static ToolbarLayout Default { get; } = new(
+        "undo,redo,arrow,rectangle,drawing,text,number,mosaic,edit,read,file,pin,more,region",
+        "drawing/ellipse,drawing/line,drawing/polyline,drawing/pencil,drawing/highlight," +
+        "drawing/area-brush,drawing/select,drawing/eraser,drawing/annotate," +
+        "edit/redact,edit/blur,edit/magnify,read/ocr,read/scan,file/save,file/quick-save,file/upload," +
+        "more/options,more/size,more/scroll,more/history", Version: 2);
 
-    public static ToolbarLayout Default { get; } =
-        new(string.Join(',', Defaults), "", string.Join(',', ToolbarRegistry.Groups));
+    // Upgrade only the exact previous preset on disk, never a user's in-progress edits.
+    internal static ToolbarLayout PreviousDefault { get; } = new(
+        "pin,undo,redo,drawing,text,number,options,edit,read,file,region,more",
+        "drawing/annotate,drawing/arrow,drawing/rectangle,drawing/ellipse,drawing/line,drawing/polyline," +
+        "drawing/pencil,drawing/highlight,drawing/area-brush,drawing/select,drawing/eraser," +
+        "edit/redact,edit/mosaic,edit/blur,edit/magnify,read/ocr,read/scan," +
+        "file/save,file/quick-save,file/upload,region/size,region/scroll,more/history", Version: 2);
 
-    private static string Segment(string id) => ToolbarRegistry.Get(id).Segment;
-    private static string Group(string id) => ToolbarRegistry.Get(id).Group;
     private static string[] Split(string csv) => csv.Split(',', StringSplitOptions.RemoveEmptyEntries);
+    private static bool Menu(string id) => ToolbarRegistry.Groups.Contains(id);
+
+    internal static bool Supported(ToolbarLayout? layout) =>
+        layout is { Primary.Length: <= MaxLength, Secondary.Length: <= MaxLength } &&
+        layout.Groups is not { Length: > MaxLength } && layout.Version is 1 or 2;
 
     public static ToolbarLayout Normalize(ToolbarLayout? value)
     {
-        if (value is not { Version: 1, Primary.Length: <= MaxLength,
-                Secondary.Length: <= MaxLength, Groups.Length: <= MaxLength })
-            return Default;
-
-        var groups = Split(value.Groups).Where(ToolbarRegistry.Groups.Contains)
-            .Concat(ToolbarRegistry.Groups).Distinct().ToArray();
+        if (!Supported(value)) return Default;
+        var layout = value!.Version == 1 ? CaptureToolbarMigration.Upgrade(value) : value;
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        // First occurrence wins, primary before secondary. Missing commands start on primary.
-        string[] Known(string csv) => Split(csv).Where(ToolbarRegistry.Configurable).Where(seen.Add).ToArray();
-        var primary = Known(value.Primary);
-        var secondary = Known(value.Secondary);
-        var completed = primary.Concat(Defaults.Where(id => !seen.Contains(id))).ToArray();
-        var ordered = Defaults.Select(Segment).Distinct()
-            .SelectMany(segment => completed.Where(id => Segment(id) == segment));
-        var classified = groups.SelectMany(group => secondary.Where(id => Group(id) == group));
-        bool sharedOrder = value.SharedOrder || !completed.Where(IsCommon).SequenceEqual(Defaults.Where(IsCommon));
-        return new(string.Join(',', ordered), string.Join(',', classified), string.Join(',', groups),
-            SharedOrder: sharedOrder);
-    }
-
-    private static bool IsCommon(string id) => Segment(id) == "common";
-
-    public ToolbarLayout Toggle(string id)
-    {
-        var layout = Normalize(this);
-        if (!ToolbarRegistry.Configurable(id)) return layout;
-        var primary = Split(layout.Primary).ToList();
-        var secondary = Split(layout.Secondary).ToList();
-        if (primary.Remove(id)) secondary.Add(id);
-        else
+        List<string> row = [];
+        var children = ToolbarRegistry.Groups.ToDictionary(id => id, _ => new List<string>());
+        void Include(ToolbarLayout source)
         {
-            secondary.Remove(id);
-            primary.Add(id);
-        }
-        // Stable partition in Normalize appends to the destination segment or semantic group.
-        return Normalize(layout with { Primary = string.Join(',', primary), Secondary = string.Join(',', secondary) });
-    }
-
-    public ToolbarLayout Move(string id, int delta)
-    {
-        var layout = Normalize(this);
-        return Split(layout.Primary).Contains(id)
-            ? Normalize(layout with { Primary = Shift(layout.Primary, id, delta, Segment) })
-            : layout with { Secondary = Shift(layout.Secondary, id, delta, Group) };
-    }
-
-    public ToolbarLayout MoveGroup(string group, int delta)
-    {
-        var layout = Normalize(this);
-        return Normalize(layout with { Groups = Shift(layout.Groups, group, delta, _ => "") });
-    }
-
-    private static string Shift(string csv, string id, int delta, Func<string, string> partition)
-    {
-        var items = Split(csv);
-        int index = Array.IndexOf(items, id);
-        int target = index + delta;
-        if (delta is not (-1 or 1) || index < 0 || target < 0 || target >= items.Length ||
-            partition(items[target]) != partition(id)) return csv;
-        (items[index], items[target]) = (items[target], items[index]);
-        return string.Join(',', items);
-    }
-
-    public ToolbarProjection Project(ToolbarSurface surface, bool compact = false,
-        bool history = true, bool magnifier = true)
-    {
-        var layout = Normalize(this);
-        bool Available(string id) => ToolbarRegistry.Get(id).Supports(surface) &&
-            (history || id != "history") && (magnifier || id != "magnifier");
-
-        var anchors = ToolbarRegistry.Commands.Where(c => c.Fixed && Available(c.Id))
-            .Select(c => c.Id).ToArray();
-        if (surface == ToolbarSurface.Editor)
-            anchors = anchors.OrderByDescending(id => id == "output-options").ToArray();
-
-        var primary = Split(layout.Primary).Where(Available).ToArray();
-        var secondary = Split(layout.Secondary).Where(Available).ToArray();
-        // Alpha used different orders on capture and annotation. Keep those defaults until
-        // the user edits the common segment, then honor the same order on every surface.
-        if (!layout.SharedOrder && surface != ToolbarSurface.Capture)
-        {
-            string[] common = ["ocr", "upload", "scan", "quick-save"];
-            primary = primary.Where(id => Segment(id) == "edit")
-                .Concat(common.Where(Available))
-                .Concat(primary.Where(id => Segment(id) == "drawing")).ToArray();
+            foreach (string id in Split(source.Primary))
+                if ((Menu(id) || ToolbarRegistry.Configurable(id)) && seen.Add(id)) row.Add(id);
+            foreach (string pair in Split(source.Secondary))
+            {
+                int slash = pair.IndexOf('/');
+                if (slash <= 0 || !children.TryGetValue(pair[..slash], out var menu)) continue;
+                string id = pair[(slash + 1)..];
+                if (ToolbarRegistry.Configurable(id) && seen.Add(id)) menu.Add(id);
+            }
         }
 
-        if (compact && surface == ToolbarSurface.Capture)
-            return new(primary.Take(1).ToArray(), [], anchors, primary.Skip(1).Concat(secondary).ToArray());
+        // Explicit placements win. Fill holes from defaults, including dormant empty menus.
+        Include(layout);
+        Include(Default);
+        var secondary = row.Where(Menu).SelectMany(group => children[group].Select(id => $"{group}/{id}"));
+        return new(string.Join(',', row), string.Join(',', secondary), Version: 2);
+    }
 
-        // Secondary is already classified and ordered. For the compact annotation launcher
-        // keep consecutive category runs rather than regrouping non-adjacent primary items.
-        string[] menu = compact ? [.. primary, .. secondary] : secondary;
-        var groups = new List<ToolbarGroup>();
-        int start = 0;
-        while (start < menu.Length)
+    private IEnumerable<(string Group, string Id)> Pairs()
+    {
+        foreach (string pair in Split(Secondary))
         {
-            string group = Group(menu[start]);
-            int end = start + 1;
-            while (end < menu.Length && Group(menu[end]) == group) end++;
-            groups.Add(new(group, menu[start..end]));
-            start = end;
+            int slash = pair.IndexOf('/');
+            yield return (pair[..slash], pair[(slash + 1)..]);
         }
-        return new(compact ? [] : primary, groups, anchors, []);
+    }
+
+    public string GroupOf(string id) =>
+        Normalize(this).Pairs().FirstOrDefault(pair => pair.Id == id).Group ?? ToolbarRegistry.Get(id).Group;
+
+    public ToolbarLayout Place(string id, string? group)
+    {
+        var layout = Normalize(this);
+        if (!ToolbarRegistry.Configurable(id) || group != null && !Menu(group)) return layout;
+        var row = Split(layout.Primary).ToList();
+        var items = layout.Pairs().ToList();
+        if (group == null ? row.Contains(id) : items.Contains((group, id))) return layout;
+        row.Remove(id);
+        items.RemoveAll(item => item.Id == id);
+        if (group == null) row.Add(id);
+        else items.Add((group, id));
+        return Normalize(layout with
+        {
+            Primary = string.Join(',', row),
+            Secondary = string.Join(',', items.Select(pair => $"{pair.Group}/{pair.Id}"))
+        });
+    }
+
+    // Swap peers without changing group membership.
+    public ToolbarLayout Swap(string id, string other)
+    {
+        var layout = Normalize(this);
+        var row = Split(layout.Primary);
+        int a = Array.IndexOf(row, id), b = Array.IndexOf(row, other);
+        if (a >= 0 && b >= 0)
+        {
+            (row[a], row[b]) = (row[b], row[a]);
+            return Normalize(layout with { Primary = string.Join(',', row) });
+        }
+        var pairs = layout.Pairs().ToArray();
+        a = Array.FindIndex(pairs, item => item.Id == id);
+        b = Array.FindIndex(pairs, item => item.Id == other);
+        if (a < 0 || b < 0 || pairs[a].Group != pairs[b].Group) return layout;
+        (pairs[a], pairs[b]) = (pairs[b], pairs[a]);
+        return layout with { Secondary = string.Join(',', pairs.Select(pair => $"{pair.Group}/{pair.Id}")) };
+    }
+
+    // The host may disable a command, but it never changes the user's positions.
+    public ToolbarProjection Project(bool compact = false)
+    {
+        var layout = Normalize(this);
+        var children = layout.Pairs().ToLookup(pair => pair.Group, pair => pair.Id);
+        List<string> row = [], primary = [], anchors = [];
+        List<ToolbarGroup> groups = [];
+        void Anchor(string id)
+        {
+            row.Add(id);
+            anchors.Add(id);
+        }
+
+        Anchor("cancel");
+        Anchor("tools-toggle");
+        foreach (string id in Split(layout.Primary))
+        {
+            if (Menu(id))
+            {
+                if (!children.Contains(id)) continue;
+                groups.Add(new(id, children[id].ToArray()));
+            }
+            else
+            {
+                if (compact) groups.Add(new(ToolbarRegistry.Get(id).Group, [id]));
+                else primary.Add(id);
+            }
+            if (!compact) row.Add(id);
+        }
+        if (compact && groups.Count != 0) row.Add("rescue");
+        Anchor("magnifier");
+        Anchor("output-options");
+        Anchor("copy");
+
+        return new(row, primary, groups, anchors);
     }
 }

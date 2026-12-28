@@ -22,12 +22,13 @@ internal sealed partial class PinWindow
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
         Margin = new Thickness(0, 0, 0, 6), Padding = new Thickness(7, 3, 7, 3),
         Background = SystemColors.InfoBrush, Foreground = SystemColors.InfoTextBrush,
-        IsHitTestVisible = false, Visibility = Visibility.Collapsed
+        TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false, Visibility = Visibility.Collapsed
     };
-    private readonly DispatcherTimer hideFeedback = new() { Interval = TimeSpan.FromMilliseconds(1400) };
+    private readonly DispatcherTimer hideFeedback = new();
 
-    private void Hint(string text)
+    private void Hint(string text, int milliseconds = 1400)
     {
+        hideFeedback.Interval = TimeSpan.FromMilliseconds(milliseconds);
         feedback.Text = text;
         feedback.Visibility = Visibility.Visible;
         hideFeedback.Stop();

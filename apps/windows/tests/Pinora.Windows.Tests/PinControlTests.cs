@@ -30,8 +30,10 @@ public sealed class PinControlTests
             Assert.True(first.PositionLocked);
             Assert.Equal(ResizeMode.NoResize, first.ResizeMode);
             var hwnd = new WindowInteropHelper(first).Handle;
+            Assert.Equal(0, pins.ClickThroughCount);
             first.EnableThrough();
             other.EnableThrough();
+            Assert.Equal(2, pins.ClickThroughCount);
             pins.HideForCapture();
             var entries = pins.Entries();
             Assert.Equal(new[] { 1, 2 }, entries.Select(e => e.Number));
@@ -39,6 +41,7 @@ public sealed class PinControlTests
             Assert.True(first.IsVisible);
             Assert.True(first.PositionLocked);
             Assert.False(PinDesktop.Through(hwnd));
+            Assert.Equal(1, pins.ClickThroughCount);
             Assert.False(other.IsVisible);
             Assert.True(PinDesktop.Through(new WindowInteropHelper(other).Handle));
             first.ToggleLock();
@@ -157,8 +160,19 @@ public sealed class PinControlTests
             var hwnd = new WindowInteropHelper(pin).Handle;
             pin.EnableThrough();
             Assert.True(PinDesktop.Through(hwnd));
-            pins.RecoverClicks();
+            using var tray = new TrayIcon(() => { }, () => { }, 0,
+                hidePins: () => { }, showPins: () => { }, gather: () => { },
+                recover: pins.RecoverClicks, clickThroughCount: () => pins.ClickThroughCount);
+            tray.Menu.Show(new System.Drawing.Point(point.X, point.Y));
+            var restore = tray.Menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>()
+                .Single(item => item.AccessibleName?.StartsWith(Pinora.App.Ui.RestoreMouseInteraction, StringComparison.Ordinal) == true);
+            Assert.True(restore.Available);
+            restore.PerformClick();
+            tray.Menu.Close();
             Assert.False(PinDesktop.Through(hwnd));
+            tray.Menu.Show(new System.Drawing.Point(point.X, point.Y));
+            Assert.False(restore.Available);
+            tray.Menu.Close();
             pin.Close();
             pins.Reopen();
             var restored = Assert.IsType<PinWindow>(Assert.Single(pins.HideForCapture()));

@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using Pinora.App.Workflows;
 
@@ -6,8 +7,11 @@ namespace Pinora.App.Presentation;
 
 internal sealed class RemoteProfileSettingsWindow : Window
 {
-    public RemoteProfileSettingsWindow()
+    public RemoteProfileSettingsWindow(ServiceKind initial = ServiceKind.RemoteOcr)
     {
+        SetResourceReference(StyleProperty, "Dialog");
+        SetResourceReference(BackgroundProperty, "Surface");
+        DialogLayout.Track(this);
         Title = Ui.Chinese ? "远程服务配置" : "Remote service profiles";
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
@@ -15,7 +19,7 @@ internal sealed class RemoteProfileSettingsWindow : Window
         SizeToContent = SizeToContent.Height;
 
         var content = new StackPanel { Margin = new Thickness(16) };
-        Content = content;
+        Content = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         content.Children.Add(new TextBlock
         {
             Text = Ui.Chinese
@@ -26,8 +30,19 @@ internal sealed class RemoteProfileSettingsWindow : Window
         });
         var tabs = new TabControl();
         content.Children.Add(tabs);
-        tabs.Items.Add(BuildProfile(ServiceKind.RemoteOcr, Ui.RemoteOCR));
-        tabs.Items.Add(BuildProfile(ServiceKind.MicroBin, "MicroBin"));
+        foreach (var kind in new[] { ServiceKind.RemoteOcr, ServiceKind.MicroBin })
+        {
+            var tab = BuildProfile(kind, kind == ServiceKind.RemoteOcr ? Ui.RemoteOCR : "MicroBin");
+            AutomationProperties.SetAutomationId(tab, "Profile-" + kind);
+            tabs.Items.Add(tab);
+            if (initial == kind) tabs.SelectedItem = tab;
+        }
+        content.Children.Add(new Button
+        {
+            Content = Ui.Close, IsCancel = true, MinWidth = 84, HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 12, 0, 0)
+        });
+        Loaded += (_, _) => ((TabItem)tabs.SelectedItem).Focus();
     }
 
     private TabItem BuildProfile(ServiceKind kind, string title)
@@ -48,6 +63,7 @@ internal sealed class RemoteProfileSettingsWindow : Window
         var commands = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         panel.Children.Add(commands);
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         panel.Children.Add(status);
         ProfileCommands.Add(this, commands, status, kind,
             () => upload ? new(kind, address.Text.Trim(), User: modelOrUser.Text.Trim(), AutoCopy: autoCopy.IsChecked == true)

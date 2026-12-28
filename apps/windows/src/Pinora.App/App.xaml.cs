@@ -146,7 +146,7 @@ public partial class PinoraApplication : Application
                 if (!SettingsActive && importer?.IsBusy != true)
                     capture?.Translate();
             },
-            () => ManagePins(p => p.RecoverClicks()), () => pins?.Remember == true,
+            RestorePinInteraction, () => pins?.Remember == true,
             () => ManagePins(p => p.Remember = !p.Remember), () => ManagePins(p => p.Reopen()),
             () =>
             {
@@ -155,9 +155,21 @@ public partial class PinoraApplication : Application
                     capture?.StartGraphicsCapture();
                 }
             }, () => pins?.Entries() ?? [], id => ManagePins(p => p.Recover(id)),
-            () => ManagePins(p => p.ManageGroups()), () => OpenSettings(about: true));
+            () => ManagePins(p => p.ManageGroups()), () => OpenSettings(about: true),
+            () => pins?.ClickThroughCount ?? 0);
 
     private bool SettingsActive => settings is { IsVisible: true, WindowState: not WindowState.Minimized };
+
+    // Removing click-through only changes the HWND flag. It is safe even while the
+    // settings dialog is open or capture has temporarily hidden these windows.
+    private void RestorePinInteraction()
+    {
+        try { pins?.RecoverClicks(); }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            ShowError(Ui.CouldNotUpdateThePinsTry, error);
+        }
+    }
 
     private void ManagePins(Action<PinWindows> action)
     {

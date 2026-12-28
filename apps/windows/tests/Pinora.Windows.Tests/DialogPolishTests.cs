@@ -42,10 +42,11 @@ public sealed class DialogPolishTests
         try
         {
             editor.Show();
-            editor.OptionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(editor.Options.IsVisible);
             editor.ExportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             editor.UpdateLayout();
-            Assert.True(editor.HeaderScroll.ScrollableHeight > 0);
+            Assert.True(editor.ExportOptions.IsVisible);
+            Assert.True(editor.HeaderScroll.ActualHeight <= editor.HeaderScroll.MaxHeight);
             Assert.True(editor.Viewport.ActualHeight > 40);
             Assert.True(editor.CopyCommand.IsVisible);
         }

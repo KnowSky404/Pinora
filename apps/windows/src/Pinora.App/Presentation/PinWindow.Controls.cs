@@ -59,7 +59,7 @@ internal sealed partial class PinWindow
         {
             if (probing) ToggleLoupe();
             PinDesktop.PassClicks(Handle, true);
-            Hint(Ui.PinoraRestoreClicksFromTray);
+            Hint(Ui.PinoraRestoreClicksFromTray, 3800);
         }
         catch (Win32Exception) { Hint(Ui.PinoraClickThroughUnavailable); }
     }

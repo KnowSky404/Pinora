@@ -13,13 +13,10 @@ namespace Pinora.App.Presentation;
 
 internal sealed partial class OverlayWindow
 {
-    private readonly WrapPanel outputButtons = new();
-    private readonly StackPanel leadingTool = new() { Margin = new Thickness(8, 0, 0, 0) };
-    private readonly StackPanel wideTools = new() { Orientation = Orientation.Horizontal };
-    private readonly Button moreButton = new() { Visibility = Visibility.Collapsed };
-    private readonly Dictionary<string, (Button Button, Action Execute)> secondaryActions = [];
+    internal event Action<MarkTool>? DrawingRequested;
+    private readonly Dictionary<string, Button> captureActions = [];
     private readonly ToolbarLayout toolbarPreferences;
-    private IReadOnlyList<string> rescue = [];
+    private bool compactBar;
     private double expandedWidth;
     private DipRect toolbarBounds;
     internal ContextMenu MoreMenu { get; } = new();
@@ -28,41 +25,64 @@ internal sealed partial class OverlayWindow
 
     private Button BuildCaptureBar(bool showLoupe)
     {
-        outputButtons.Children.Add(ActionButton(Ui.PinSelectedImageP, CaptureAction.Pin));
-        outputButtons.Children.Add(ActionButton(Ui.SaveImageS, CaptureAction.Save));
         bool copyOnEnter = done == CaptureAction.Copy;
-        var copy = ActionButton(copyOnEnter ? Ui.CopySelectedImageEnter : Ui.CopySelectedImageC, CaptureAction.Copy);
-        outputButtons.Children.Add(copy);
-        buttons.Children.Add(outputButtons);
-        var annotate = ActionButton(copyOnEnter ? Ui.AnnotateE : Ui.AnnotateEnter, CaptureAction.Edit);
-        buttons.Children.Add(annotate);
-        buttons.Children.Add(leadingTool);
-        AddSecondaryAction("ocr", Ui.ReadTextLocallyO, CaptureAction.Ocr);
-
-        if (showLoupe) AddLoupeControls();
-        AddSecondaryAction("quick-save", Ui.QuickSaveQ, CaptureAction.QuickSave);
-        AddSecondaryAction("scan", Ui.ReadQRAndBarcodesOfflineB, CaptureAction.Scan);
-        AddSecondaryAction("scroll", Ui.CaptureAScrollingWindowL, CaptureAction.Scroll);
-        AddSecondaryAction("upload", Ui.ReviewBeforeUploadingToMicroBin, CaptureAction.Upload);
+        buttons.Focusable = !copyOnEnter;
+        KeyboardNavigation.SetIsTabStop(buttons, false);
+        AutomationProperties.SetName(buttons, copyOnEnter ? Ui.CopySelectedImageEnter : Ui.AnnotateEnter);
+        var cancel = new Button();
+        ConfigureCommand(cancel, "\uE711", $"{Ui.Cancel} (Esc)", "CaptureCancel", () => Cancelled?.Invoke());
+        captureActions.Add("cancel", cancel);
+        var tools = new Button();
+        ConfigureCommand(tools, "\uE70D", Ui.Chinese ? "开始标注 (E)" : "Start annotating (E)",
+            "CaptureToolsToggle", () => Confirmed?.Invoke(CaptureAction.Edit));
+        captureActions.Add("tools-toggle", tools);
+        string editing = Ui.Chinese ? "开始标注后可用" : "Available while annotating";
+        captureActions.Add("undo", ToolbarLabels.Unavailable("undo", "\uE7A7", "CaptureUndo", editing));
+        captureActions.Add("redo", ToolbarLabels.Unavailable("redo", "\uE7A6", "CaptureRedo", editing));
+        captureActions.Add("options", ToolbarLabels.Unavailable("options", "\uE713", "CaptureOptions", editing));
+        captureActions.Add("output-options", ToolbarLabels.Unavailable("output-options", "\uE790", "CaptureOutputOptions", editing));
+        captureActions.Add("history", ToolbarLabels.Unavailable("history", "\uE81C", "CaptureHistory",
+            Ui.Chinese ? "暂无可用记录" : "No history available"));
+        captureActions.Add("pin", ActionButton(Ui.PinSelectedImageP, CaptureAction.Pin));
+        captureActions.Add("save", ActionButton(Ui.SaveImageS, CaptureAction.Save));
+        captureActions.Add("copy", ActionButton(copyOnEnter ? Ui.CopySelectedImageEnter : Ui.CopySelectedImageC, CaptureAction.Copy));
+        captureActions.Add("annotate", ActionButton(copyOnEnter ? Ui.AnnotateE : Ui.AnnotateEnter, CaptureAction.Edit));
+        captureActions.Add("ocr", ActionButton(Ui.ReadTextLocallyO, CaptureAction.Ocr));
+        captureActions.Add("quick-save", ActionButton(Ui.QuickSaveQ, CaptureAction.QuickSave));
+        captureActions.Add("scan", ActionButton(Ui.ReadQRAndBarcodesOfflineB, CaptureAction.Scan));
+        captureActions.Add("scroll", ActionButton(Ui.CaptureAScrollingWindowL, CaptureAction.Scroll));
+        captureActions.Add("upload", ActionButton(Ui.ReviewBeforeUploadingToMicroBin, CaptureAction.Upload));
         ConfigureCommand(size, "\uE740", Ui.ExactPositionAndDimensionsG, "CaptureSize", ToggleSize);
-        AddSecondary("size", size, ToggleSize);
-
-        ConfigureCommand(moreButton, "\uE712", Ui.CaptureMoreActions, "CaptureMore",
-            () => ShowCommands(moreButton, "CaptureMoreMenu", Ui.CaptureMoreActions, rescue));
+        captureActions.Add("size", size);
+        if (showLoupe)
+        {
+            AddLoupeControls();
+            captureActions.Add("magnifier", loupeButton);
+        }
+        else captureActions.Add("magnifier", ToolbarLabels.Unavailable("magnifier", "\uE721", "CaptureMagnifier",
+            Ui.Chinese ? "已在设置中关闭" : "Disabled in settings"));
+        foreach (var command in ToolbarRegistry.Commands.Where(c => c.IsDrawing))
+        {
+            var tool = Enum.Parse<MarkTool>(ToolbarRegistry.DrawingName(command.Id));
+            var button = new Button();
+            ConfigureCommand(button, "\uE70F", ToolbarLabels.Command(command.Id), $"CaptureTool{tool}",
+                () => DrawingRequested?.Invoke(tool));
+            button.Content = CommandIcon.DrawingSymbol(command.Id);
+            captureActions.Add(command.Id, button);
+        }
         MoreMenu.PreviewKeyDown += MenuKeyDown;
         LoupeMenu.PreviewKeyDown += MenuKeyDown;
         ConfigureMenu(LoupeMenu, "CaptureMagnifierMenu", Ui.LoupeOptions);
-        buttons.Children.Add(wideTools);
-        buttons.Children.Add(moreButton);
-        return copyOnEnter ? copy : annotate;
+        return captureActions[copyOnEnter ? "copy" : "annotate"];
     }
 
     public void EnableHistory()
     {
         var history = new Button();
-        Action replay = () => ToolRequested?.Invoke(Key.PageUp);
-        ConfigureCommand(history, "\uE81C", Ui.CaptureReplayHistory, "CaptureHistory", replay);
-        AddSecondary("history", history, replay);
+        ConfigureCommand(history, "\uE81C", Ui.CaptureReplayHistory, "CaptureHistory",
+            () => ToolRequested?.Invoke(Key.PageUp));
+        captureActions["history"] = history;
+        expandedWidth = 0;
     }
 
     private static void ConfigureCommand(Button button, string icon, string name, string id, Action execute)
@@ -92,83 +112,63 @@ internal sealed partial class OverlayWindow
         return button;
     }
 
-    private void AddSecondaryAction(string id, string label, CaptureAction action)
+    private void PopulateCaptureBar(bool compact)
     {
-        var button = ActionButton(label, action);
-        AddSecondary(id, button, () => Confirmed?.Invoke(action));
-    }
-
-    private void AddSecondary(string id, Button button, Action execute)
-    {
-        secondaryActions.Add(id, (button, execute));
-        expandedWidth = 0;
-    }
-
-    private void PopulateCaptureBar()
-    {
-        bool history = secondaryActions.ContainsKey("history");
-        var wide = toolbarPreferences.Project(ToolbarSurface.Capture, history: history);
-        rescue = toolbarPreferences.Project(ToolbarSurface.Capture, compact: true, history: history).Rescue;
-        leadingTool.Children.Clear();
-        wideTools.Children.Clear();
-
-        // Alpha's first optional slot precedes the fixed magnifier even in compact mode.
-        leadingTool.Visibility = wide.Primary.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        if (wide.Primary.Count != 0)
-            leadingTool.Children.Add(secondaryActions[wide.Primary[0]].Button);
-        foreach (string id in wide.Primary.Skip(1))
-            wideTools.Children.Add(secondaryActions[id].Button);
-
-        foreach (var group in wide.Groups)
+        var view = toolbarPreferences.Project(compact);
+        buttons.Children.Clear();
+        compactBar = compact;
+        foreach (var id in view.Row)
         {
+            if (captureActions.TryGetValue(id, out var action))
+            {
+                buttons.Children.Add(action);
+                continue;
+            }
             var trigger = new Button();
-            string label = ToolbarLabels.Group(group.Id);
-            string id = "CaptureGroup-" + group.Id;
-            ConfigureCommand(trigger, ToolbarLabels.Glyph(group.Id), label, id,
-                () => ShowCommands(trigger, id + "Menu", label, group.Children));
-            wideTools.Children.Add(trigger);
+            bool rescue = id == "rescue";
+            string label = rescue ? Ui.CaptureMoreActions : ToolbarLabels.Group(id);
+            string automationId = rescue ? "CaptureMore" : "CaptureGroup-" + id;
+            var groups = rescue ? view.Groups : view.Groups.Where(g => g.Id == id).ToArray();
+            string glyph = ToolbarLabels.Glyph(id);
+            ConfigureCommand(trigger, glyph, label, automationId,
+                () => ShowCommands(trigger, automationId + "Menu", label, groups));
+            trigger.Content = CommandIcon.MenuSymbol(glyph);
+            buttons.Children.Add(trigger);
         }
     }
 
     private void LayoutCaptureBar()
     {
-        double frameWidth = toolbar.Padding.Left + toolbar.Padding.Right +
-            toolbar.BorderThickness.Left + toolbar.BorderThickness.Right;
+        bool restoreFocus = buttons.IsKeyboardFocusWithin;
         if (expandedWidth == 0)
         {
-            PopulateCaptureBar();
-            wideTools.Visibility = Visibility.Visible;
-            moreButton.Visibility = Visibility.Collapsed;
-            outputButtons.MaxWidth = double.PositiveInfinity;
+            PopulateCaptureBar(false);
             buttons.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double frameWidth = toolbar.Padding.Left + toolbar.Padding.Right +
+                toolbar.BorderThickness.Left + toolbar.BorderThickness.Right;
             expandedWidth = Math.Ceiling(buttons.DesiredSize.Width + frameWidth) + 2;
         }
-
         bool compact = !CaptureChromeLayout.FitsExpanded(ActualWidth, expandedWidth);
-        bool restoreFocus = compact ? wideTools.IsKeyboardFocusWithin : moreButton.IsKeyboardFocused;
-        wideTools.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        moreButton.Visibility = compact && rescue.Count != 0 ? Visibility.Visible : Visibility.Collapsed;
-        outputButtons.MaxWidth = Math.Max(0, ActualWidth - frameWidth);
-        if (restoreFocus) defaultButton.Focus();
+        if (compact == compactBar) return;
+        PopulateCaptureBar(compact);
+        if (restoreFocus) DefaultTarget.Focus();
     }
 
-    private void ShowCommands(Button anchor, string menuId, string label, IReadOnlyList<string> commands)
+    private void ShowCommands(Button anchor, string menuId, string label, IReadOnlyList<ToolbarGroup> groups)
     {
         ConfigureMenu(MoreMenu, menuId, label);
         MoreMenu.Items.Clear();
-        foreach (string id in commands)
+        foreach (var group in groups)
+        foreach (string id in group.Children)
         {
-            var (button, execute) = secondaryActions[id];
-            var icon = CommandIcon.Symbol(((TextBlock)button.Content).Text);
-            var item = new MenuItem { Header = icon, MinHeight = 30, IsEnabled = button.IsEnabled };
-            string name = button == size ? Ui.ExactPositionAndDimensionsG : AutomationProperties.GetName(button);
-            string help = AutomationProperties.GetHelpText(button);
-            // Keep rescue flat, but expose each command's category on hover and keyboard focus.
-            if (anchor == moreButton)
-                help = $"{ToolbarLabels.Group(ToolbarRegistry.Get(id).Group)} · {help}";
-            CommandIcon.DescribeAction(item, name, help);
-            AutomationProperties.SetAutomationId(item, AutomationProperties.GetAutomationId(button) + "MenuItem");
-            item.Click += (_, _) => execute();
+            var button = captureActions[id];
+            string title = button == size ? Ui.ExactPositionAndDimensionsG : AutomationProperties.GetName(button);
+            string prefix = compactBar ? ToolbarLabels.Group(group.Id) + " · " : "";
+            var item = CommandIcon.ActionItem(button, id, title, prefix);
+            item.Click += (_, _) =>
+            {
+                if (button.IsEnabled) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            };
             MoreMenu.Items.Add(item);
         }
         OpenCaptureMenu(MoreMenu, anchor);

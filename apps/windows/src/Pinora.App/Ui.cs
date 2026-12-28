@@ -80,7 +80,9 @@ public static class Ui
     public static string Fit => Chinese ? "适应" : "Fit";
     public static string Magnification => Chinese ? "放大倍数 2–8×" : "Magnification 2–8×";
     public static string SizeInPixels => Chinese ? "尺寸（像素）" : "Size in pixels";
-    public static string TypeAboveThenClickTheImage => Chinese ? "在上方输入文字，单击图片放置。" : "Type above, then click the image to place text.";
+    public static string PlaceText => Chinese ? "单击图片输入文字，Enter 确认，Esc 取消。" : "Click the image to type. Enter to apply, Esc to cancel.";
+    public static string PlaceStep => Chinese ? "单击放置编号，可输入说明。再点下一处继续编号，Esc 取消当前编号。" : "Click to place a step and optionally type a description. Click again for the next step, Esc to cancel.";
+    public static string StepDescription => Chinese ? "步骤说明（可选）" : "Step description (optional)";
     public static string ClickAMarkToRemoveIt => Chinese ? "单击标注即可擦除。" : "Click a mark to remove it.";
     public static string DragToMagnifyTheCenterOf => Chinese ? "拖动选区，放大区域中心。" : "Drag to magnify the center of the selected area.";
     public static string DrawAClosedAreaToFill => Chinese ? "绘制闭合区域，用当前颜色填充。" : "Draw a closed area to fill it with the current color.";
@@ -152,7 +154,7 @@ public static class Ui
     public static string SetHeight => Chinese ? "设置高度" : "Set height";
     public static string CropToNewPin => Chinese ? "裁剪为新贴图" : "Crop to new pin";
     public static string Thumbnail => Chinese ? "缩略图" : "Thumbnail";
-    public static string PinoraRestoreClicksFromTray => Chinese ? "Pinora · 从托盘恢复鼠标操作" : "Pinora · Restore clicks from tray";
+    public static string PinoraRestoreClicksFromTray => Chinese ? "已穿透 · 右键托盘图标 → 恢复鼠标操作" : "Click-through on · Right-click the tray icon → Restore mouse interaction";
     public static string PinoraClickThroughUnavailable => Chinese ? "Pinora · 鼠标穿透不可用" : "Pinora · Click through unavailable";
     public static string PinoraCropAFrameToA => Chinese ? "Pinora · 请先裁剪为新贴图" : "Pinora · Crop a frame to a new pin first";
     public static string PinoraDropOneImageFile => Chinese ? "Pinora · 请拖入一张图片" : "Pinora · Drop one image file";

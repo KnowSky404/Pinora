@@ -1,6 +1,9 @@
+using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Pinora.App;
 using Pinora.App.Presentation;
 using Pinora.App.Workflows;
 using Pinora.Platform.Windows;
@@ -23,6 +26,103 @@ public sealed class RecentGalleryTests
         ]);
         return history;
     }
+
+    [Fact]
+    public Task EmptyHistoryAndUnselectedResultsDoNotOfferSelectionActions() => StaThread.Run(() =>
+    {
+        var history = new RecentImages();
+        var gallery = new RecentWindow(history);
+        try
+        {
+            gallery.Show();
+            Assert.Equal(Ui.HistoryIsOff, gallery.Empty.Text);
+            gallery.Keep.IsChecked = true;
+            gallery.Keep.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(Ui.NoRecentOutputsYet, gallery.Empty.Text);
+            Assert.False(gallery.Clear.IsEnabled);
+            Assert.False(gallery.ResetEmpty.IsVisible);
+            Assert.False(gallery.Organize.IsVisible);
+            Assert.False(gallery.UseSelection.IsVisible);
+            Assert.False(gallery.SelectVisible.IsEnabled);
+
+            history.Remember(new Whiteboard(48, 32, false).Create());
+            gallery.Query.Text = "48x32";
+            gallery.List.UnselectAll();
+            Assert.Single(gallery.List.Items.Cast<RecentImage>());
+            Assert.DoesNotContain(Ui.Chinese ? "已选" : "selected", gallery.Count.Text);
+            Assert.NotEmpty(gallery.Empty.Text);
+            Assert.False(gallery.ResetEmpty.IsVisible);
+            Assert.True(gallery.SelectVisible.IsEnabled);
+            Assert.False(gallery.Remove.IsVisible);
+            Assert.False(gallery.Pin.IsVisible);
+            Assert.False(gallery.Edit.IsEnabled);
+            Assert.Null(gallery.Preview.Source);
+            gallery.SelectVisible.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(gallery.EntryName.IsVisible);
+            Assert.True(gallery.Copy.IsVisible);
+        }
+        finally { gallery.Close(); }
+    });
+
+    [Theory]
+    [InlineData("zh-CN")]
+    [InlineData("en-US")]
+    public Task NarrowGalleryDistinguishesSelectionFromAllHistory(string locale) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(locale);
+        var history = History();
+        history.Rename(history.Entries[0], "draft A");
+        history.Rename(history.Entries[1], "draft B");
+        var gallery = new RecentWindow(history) { Width = 540, Height = 480 };
+        try
+        {
+            gallery.Show();
+            gallery.UpdateLayout();
+            Assert.True(gallery.Viewport.ActualHeight > 40);
+            Assert.True(gallery.EntryName.ActualWidth > 0);
+            Assert.True(gallery.Organize.IsAncestorOf(gallery.Remove));
+            Assert.True(gallery.Organize.IsAncestorOf(gallery.Star));
+            Assert.True(gallery.HeaderScroll.IsAncestorOf(gallery.Clear));
+            Assert.True(gallery.UseSelection.IsAncestorOf(gallery.Pin));
+            Assert.True(gallery.UseSelection.IsAncestorOf(gallery.Edit));
+            Assert.Contains("1", AutomationProperties.GetName(gallery.Remove));
+
+            gallery.Query.Text = "no matches";
+            Assert.True(gallery.ResetEmpty.IsVisible);
+            Assert.Contains("3", gallery.Empty.Text);
+            Assert.True(gallery.Clear.IsEnabled);
+            Assert.Contains("3", AutomationProperties.GetName(gallery.Clear));
+            Assert.Contains(Ui.Chinese ? "未显示" : "hidden", AutomationProperties.GetHelpText(gallery.Clear));
+            Assert.False(gallery.Organize.IsVisible);
+            Assert.False(gallery.UseSelection.IsVisible);
+            gallery.ResetEmpty.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Empty(gallery.Query.Text);
+            Assert.False(gallery.ResetEmpty.IsVisible);
+            Assert.True(gallery.Edit.IsVisible);
+
+            gallery.Query.Text = "draft";
+            gallery.SelectVisible.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(2, gallery.List.SelectedItems.Count);
+            Assert.Contains("2", AutomationProperties.GetName(gallery.Star));
+            Assert.Contains("2", AutomationProperties.GetName(gallery.Remove));
+            Assert.Contains("2", Assert.IsType<string>(gallery.Pin.Content));
+            Assert.Contains("3", AutomationProperties.GetName(gallery.Clear));
+            Assert.False(gallery.Naming.IsVisible);
+            Assert.False(gallery.EntryName.IsEnabled);
+            Assert.False(gallery.Edit.IsVisible);
+            Assert.False(gallery.Copy.IsVisible);
+            Assert.False(gallery.Save.IsVisible);
+            Assert.False(gallery.Ocr.IsVisible);
+            gallery.Star.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(history.Entries[0].Starred);
+            Assert.True(history.Entries[1].Starred);
+            Assert.False(history.Entries[2].Starred);
+            Assert.Single(gallery.List.SelectedItems);
+            Assert.True(gallery.Edit.IsVisible);
+            Assert.Equal(Ui.Pin, gallery.Pin.Content);
+        }
+        finally { gallery.Close(); }
+    });
 
     [Fact]
     public Task SessionNamesAndStarsSurviveReuseAndClearOnDisable() => StaThread.Run(() =>

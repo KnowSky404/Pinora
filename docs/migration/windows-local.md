@@ -69,9 +69,10 @@ Owner 已接受 [#105](https://github.com/KnowSky404/Pinora/pull/105) 作为 M1�
 
 | 根字段 | 读取与迁移 | 显式保存及回退 |
 | --- | --- | --- |
-| toolbarLayout | 优先使用版本 1。primary、secondary、groups 为每项最多 512 字符的 ID 序列。每个动作首次出现有效，一级优先，补齐缺项。sharedOrder 记录常用区段是否已统一排序。 | 保存规范化布局。旧程序无法识别分组、绘图排序等新信息。 |
+| toolbarLayout | 优先使用 v2。primary 含动作及菜单入口，secondary 为先后有序的 菜单/动作 对。各字段上限 512 字符。一级优先，重复取首个，未知项忽略，缺项补默认。v1 先按旧区段和组序还原，再映射到同一行。与原厂一致的未定制布局使用新默认。异常结构回退 Alpha/PRE。 | 显式保存写入 v2。根配置仍为 v1。0.8.1-alpha.3 的主线构建只支持 v1，PR #234 的 3486061 体验包已支持 v2。仅在未含 autoExpandTools 且完整匹配该体验包原厂布局时读取新预设，改过位置的 v2 保持原序。若需恢复原 v1 布局，须还原升级前备份。 |
 | toolbar | Alpha.1 的 order 和 overflowOnly 按原规则规范化，覆盖六个可选动作。 | 保留原 Alpha 设置供回退。新排序不反写到旧格式。 |
 | toolbarOverrides | PRE.12 的旧名称表示反转当时的默认层级，无排序含义。仅迁移可配置动作，区分大小写，忽略固定项及 Export。与 Alpha 并存时仅补充其他动作。 | 保留识别到的旧配置。已被旧程序删除的字段无法恢复。 |
+| autoExpandTools | 默认 true，按当前标注自动展开属性。旧 showToolOptions 原值独立保留。 | 关闭自动展开需显式保存，回退旧版仍沿用旧开关。 |
 | collapseInlineStyle | 兼容 PRE.12 的布尔值。 | 保留 true 供回退，当前编辑器不使用。 |
 | toolbarAlignment 等 | 维持原有验证和缺省值。 | 与布局独立，保留原有设置路径、版本与保存方式。 |
 

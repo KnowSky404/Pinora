@@ -136,10 +136,11 @@ public sealed class PinWorkflowTests
             Assert.Null(editor.Stage.Child);
             Assert.Equal(WindowStyle.None, editor.WindowStyle);
             Assert.IsType<Border>(editor.Content);
-            Assert.Same(editor, Window.GetWindow(editor.Tools));
+            Assert.Same(editor, Window.GetWindow(editor.Commands));
             Assert.True(editor.AllowsTransparency);
             Assert.Equal(Visibility.Collapsed, editor.Zoom.Visibility);
-            Assert.Equal(Visibility.Collapsed, editor.ExportButton.Visibility);
+            Assert.False(editor.ExportButton.IsEnabled);
+            Assert.True(editor.ExportButton.IsVisible);
             void Press(System.Windows.Input.Key key) => editor.RaiseEvent(new System.Windows.Input.KeyEventArgs(
                 System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(editor)!, 0, key)
                 { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent });
@@ -147,7 +148,7 @@ public sealed class PinWorkflowTests
             Assert.Equal(Visibility.Collapsed, editor.HeaderScroll.Visibility);
             Press(System.Windows.Input.Key.E);
             Assert.Equal(Visibility.Visible, editor.HeaderScroll.Visibility);
-            Assert.Same(editor.PinCommand, editor.Commands.Children.OfType<Button>().Last());
+            Assert.Same(editor.CopyCommand, editor.Commands.Children.OfType<Button>().Last());
             Assert.Equal(new Thickness(1), editor.PinCommand.BorderThickness);
             Assert.Equal(new Thickness(0), editor.CopyCommand.BorderThickness);
             var hidden = pins.HideForCapture();

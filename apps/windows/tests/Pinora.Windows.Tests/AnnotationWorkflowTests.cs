@@ -73,7 +73,7 @@ public sealed class AnnotationWorkflowTests
     [Fact]
     public Task StartupToolAndPaletteCanBeRestoredWithoutRecoloringSavedStyles() => StaThread.Run(() =>
     {
-        var prefs = new CapturePreferences { StartTool = "Number", ShowToolOptions = true, PaletteOrder = "432105",
+        var prefs = new CapturePreferences { StartTool = "Number", PaletteOrder = "432105",
             RememberStyles = true, ToolStyles = new() { ["Number"] = new(3, 5) } };
         var editor = new EditorWindow(new Whiteboard(320,160,false).Create(), (_,_,_) => Task.FromResult(false), prefs);
         try

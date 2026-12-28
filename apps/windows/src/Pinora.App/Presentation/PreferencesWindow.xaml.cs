@@ -46,8 +46,7 @@ public partial class PreferencesWindow : Window
         InitializeComponent();
         DialogLayout.Track(this);
         InitializeSystemAndAbout();
-        RemoteProfileChoice.Content = Ui.Chinese ? "远程服务配置" : "Remote service profiles";
-        RemoteProfileChoice.Click += (_, _) => new RemoteProfileSettingsWindow { Owner = this }.ShowDialog();
+        InitializeServices();
         CaptureNow.Content = Ui.Chinese ? "开始截图" : "Start capture";
         CaptureNow.Visibility = startCapture == null ? Visibility.Collapsed : Visibility.Visible;
         CaptureNow.Click += (_, _) =>
@@ -77,7 +76,8 @@ public partial class PreferencesWindow : Window
         DefaultPattern.ItemsSource = new[] { Ui.Solid, Ui.Dashed, Ui.Dotted };
         ToolCaption.Content = Ui.Chinese ? "打开编辑器时的工具" : "Initial editor tool";
         StartTool.ItemsSource = InitialTools.Select(Ui.Choice).ToArray();
-        ShowOptions.Content = Ui.Chinese ? "默认展开标注选项" : "Open tool options by default";
+        ShowOptions.Content = Ui.Chinese ? "按所选工具自动展开详情（默认开启）"
+            : "Show available tool details automatically (on by default)";
         PathAsText.Content = Ui.Chinese ? "剪贴板文件直接贴为路径文字" : "Pin clipboard files as path text";
         EditDone.Content = Ui.Chinese ? "完成截图后展开标注栏，暂不复制" : "Show annotation tools on Done without copying";
         SetPins(current);
@@ -91,6 +91,7 @@ public partial class PreferencesWindow : Window
         InitializeToolbar();
         SetCapture(current);
         Populate(current);
+        WatchDraft();
     }
 
     private void NavigateSettings(object sender, KeyEventArgs e)
@@ -136,6 +137,7 @@ public partial class PreferencesWindow : Window
         if (index < 0 || to < 0 || to >= palette.Length) return;
         (palette[index], palette[to]) = (palette[to], palette[index]);
         ShowColors(to);
+        UpdateDraft();
     }
 
     private void ShowColors(int index)
@@ -148,7 +150,7 @@ public partial class PreferencesWindow : Window
     private void SetStyles(CapturePreferences settings)
     {
         StartTool.SelectedIndex = Array.IndexOf(InitialTools, settings.StartTool);
-        ShowOptions.IsChecked = settings.ShowToolOptions;
+        ShowOptions.IsChecked = settings.AutoExpandTools;
         palette = settings.PaletteOrder.ToCharArray();
         ShowColors(Array.IndexOf(palette, (char)('0' + settings.DefaultStyle.Color)));
         DefaultWidth.Value = settings.DefaultStyle.Width;
@@ -162,12 +164,14 @@ public partial class PreferencesWindow : Window
     {
         clearStyles = true;
         SetStyles(new());
+        UpdateDraft();
     }
 
     private void ClearStyles(object sender, RoutedEventArgs e)
     {
         clearStyles = true;
         ClearStylesButton.IsEnabled = false;
+        UpdateDraft();
         ShowNotice(Ui.Chinese ? "保存后清除已记忆的样式。" : "Save to clear remembered styles.");
     }
 
@@ -450,7 +454,8 @@ public partial class PreferencesWindow : Window
                     FilePathAsText = PathAsText.IsChecked == true,
                     EditOnDone = EditDone.IsChecked == true,
                     StartTool = InitialTools[StartTool.SelectedIndex],
-                    ShowToolOptions = ShowOptions.IsChecked == true,
+                    ShowToolOptions = current.ShowToolOptions,
+                    AutoExpandTools = ShowOptions.IsChecked == true,
                     PaletteOrder = new string(palette),
                     DefaultStyle = style,
                     RememberStyles = KeepStyles.IsChecked == true,

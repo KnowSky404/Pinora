@@ -116,6 +116,14 @@ public sealed class CaptureChromeLayoutTests
     public void WidthThresholdDoesNotDependOnSelection(double viewportWidth, bool fits) =>
         Assert.Equal(fits, CaptureChromeLayout.FitsExpanded(viewportWidth, expandedWidth: 280));
 
+    [Theory]
+    [InlineData(290, 400, false)]
+    [InlineData(810, 1200, true)]
+    [InlineData(480, 1200, false)]
+    [InlineData(900, 500, true)]
+    public void WideCustomLayoutsCanWrapBeforeCollapsing(double width, double row, bool expanded) =>
+        Assert.Equal(expanded, CaptureChromeLayout.FitsExpanded(width, row));
+
     private static void AssertInside(DipRect viewport, DipRect item)
     {
         Assert.False(item.IsEmpty);

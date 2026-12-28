@@ -50,12 +50,32 @@ public sealed class ToolbarSettingsTests
 
     private static void Enter(ListBoxItem row)
     {
+        row.UpdateLayout();
         row.Focus();
         var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(row)!, 0, Key.Enter)
             { RoutedEvent = Keyboard.PreviewKeyDownEvent };
         row.RaiseEvent(key);
         Assert.True(key.Handled);
     }
+
+    private static MenuItem MenuEntry(ContextMenu menu, string id)
+    {
+        Assert.True(menu.IsOpen);
+        return menu.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetAutomationId(item) == id);
+    }
+
+    private static void Choose(ContextMenu menu, string id)
+    {
+        var item = MenuEntry(menu, id);
+        Assert.True(item.IsEnabled);
+        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        menu.IsOpen = false;
+    }
+
+    private static string[] Ids(ListBox list) => list.Items.Cast<ListBoxItem>().Select(i => (string)i.Tag).ToArray();
+
+    private static void AssertSelected(ListBox list, string id) =>
+        Assert.Equal(id, Assert.IsType<ListBoxItem>(list.SelectedItem).Tag);
 
     [Theory]
     [InlineData("en-US", 540)]
@@ -79,39 +99,52 @@ public sealed class ToolbarSettingsTests
             Assert.True(window.ToolbarOrder.ActualWidth <= window.PageScroll.ViewportWidth);
             Assert.All(initial.Values, b =>
             {
-                Assert.IsType<TextBlock>(b.Content);
                 Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(b)));
                 Assert.True(ToolTipService.GetShowsToolTipOnKeyboardFocus(b));
             });
+            Assert.IsType<Grid>(initial["PreviewMenu-drawing"].Content);
+            Assert.IsType<System.Windows.Shapes.Path>(initial["PreviewAction-text"].Content);
             Click(initial["PreviewAction-copy"]);
-            Assert.False(window.ToolbarUp.IsEnabled || window.ToolbarDown.IsEnabled || window.ToolbarLevel.IsEnabled);
-            Click(initial["PreviewAction-upload"]);
-            Assert.True(window.ToolbarLevel.IsEnabled);
+            Assert.False(window.ToolbarUp.IsEnabled || window.ToolbarDown.IsEnabled ||
+                window.ToolbarDestination.IsEnabled || window.ToolbarLevel.IsEnabled);
             Click(initial["PreviewAction-magnifier"]);
             Assert.Same(initial["PreviewAction-magnifier"], window.PreviewMenu.PlacementTarget);
             Assert.Equal(3, window.PreviewMenu.Items.Count);
             window.PreviewMenu.IsOpen = false;
-            Enter(Select(window.ToolbarOrder, "ToolbarItem-scan"));
+            Click(initial["PreviewMenu-file"]);
+            Choose(window.PreviewMenu, "PreviewItem-upload");
+            AssertSelected(window.ToolbarChildren, "upload");
+            Assert.True(window.ToolbarLevel.IsEnabled);
+            Click(initial["PreviewMenu-drawing"]);
+            var ellipse = MenuEntry(window.PreviewMenu, "PreviewItem-ellipse");
+            Assert.IsType<System.Windows.Shapes.Path>(ellipse.Icon);
+            Assert.Equal(ToolbarLabels.Command("ellipse"), ellipse.Header);
+            Choose(window.PreviewMenu, "PreviewItem-ellipse");
+            AssertSelected(window.ToolbarChildren, "ellipse");
+            Assert.False(window.Unsaved.IsVisible);
+            Enter((ListBoxItem)window.ToolbarChildren.SelectedItem);
+            Assert.True(window.Unsaved.IsVisible);
             var draft = Preview(window);
-            Assert.DoesNotContain("PreviewAction-scan", draft.Keys);
-            Click(draft["PreviewMenu-read"]);
-            Assert.True(window.PreviewMenu.IsOpen);
-            var item = Assert.IsType<MenuItem>(Assert.Single(window.PreviewMenu.Items.Cast<object>()));
-            Assert.Equal("PreviewItem-scan", AutomationProperties.GetAutomationId(item));
-            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            window.PreviewMenu.IsOpen = false;
-            Assert.Equal(Ui.Chinese ? "移至一级" : "Move to primary", window.ToolbarLevel.Content);
+            Assert.Contains("PreviewAction-ellipse", draft.Keys);
+            AssertSelected(window.ToolbarOrder, "ellipse");
+            Assert.Same(window.ToolbarOrder.SelectedItem, Keyboard.FocusedElement);
+            Enter((ListBoxItem)window.ToolbarOrder.SelectedItem);
+            Choose(window.ToolbarDestinations, "ToolbarDestination-file");
+            AssertSelected(window.ToolbarChildren, "ellipse");
+            Assert.Contains(ToolbarLabels.Group("file"), window.ToolbarPosition.Text);
+            Assert.DoesNotContain("PreviewAction-ellipse", Preview(window).Keys);
             Click(window.ToolbarReset);
             Assert.Equal(initial.Keys.ToArray(), Preview(window).Keys.ToArray());
+            Assert.False(window.Unsaved.IsVisible);
             window.LoupeMode.SelectedIndex = 2;
-            Assert.DoesNotContain("PreviewAction-magnifier", Preview(window).Keys);
+            Assert.Contains("PreviewAction-magnifier", Preview(window).Keys);
             window.ToolbarCompact.IsChecked = true;
             Click(window.ToolbarCompact);
             Click(Preview(window)["PreviewMenu-rescue"]);
-            Assert.Contains(window.PreviewMenu.Items.OfType<MenuItem>(),
-                i => AutomationProperties.GetAutomationId(i) == "PreviewItem-scan");
-            window.PreviewMenu.IsOpen = false;
+            Choose(window.PreviewMenu, "PreviewItem-scan");
+            AssertSelected(window.ToolbarChildren, "scan");
             Click(window.ToolbarLevel);
+            AssertSelected(window.ToolbarOrder, "scan");
             window.Close();
             Assert.Equal(0, saves);
             Assert.Equal(0, captures);
@@ -120,32 +153,116 @@ public sealed class ToolbarSettingsTests
         finally { if (window.IsVisible) window.Close(); }
     });
 
-    [Theory]
-    [InlineData(1, "copy")]
-    [InlineData(2, "apply-to-pin")]
-    [InlineData(3, "copy")]
-    public Task SharedContextFiltersEditorAndVisualPreview(int index, string completion) => StaThread.Run(() =>
+    [Fact]
+    public Task GlobalPreviewMatchesFullAndCompactProjections() => StaThread.Run(() =>
     {
         var window = new PreferencesWindow(new(), _ => throw new InvalidOperationException());
         try
         {
             window.Show();
             window.ToolbarPage.IsSelected = true;
-            window.ToolbarContext.SelectedIndex = index;
             var preview = Preview(window);
-            Assert.Contains("PreviewAction-" + completion, preview.Keys);
-            Assert.DoesNotContain("PreviewAction-history", preview.Keys);
-            Assert.IsType<System.Windows.Shapes.Path>(preview["PreviewAction-arrow"].Content);
-            Assert.Equal(preview.Keys.Select(id => id.Replace("PreviewAction-", "ToolbarItem-")),
-                window.ToolbarOrder.Items.Cast<ListBoxItem>().Select(AutomationProperties.GetAutomationId));
-            Click(preview["PreviewAction-arrow"]);
+            var full = ToolbarLayout.Default.Project();
+            Assert.Equal(full.Row, Ids(window.ToolbarOrder));
+            Assert.Equal(new[] { "cancel", "tools-toggle", "magnifier", "output-options", "copy" }, full.Fixed);
+            Assert.Equal(ToolbarLabels.Command("pin"), AutomationProperties.GetName(preview["PreviewAction-pin"]));
+            Assert.DoesNotContain("PreviewAction-apply-to-pin", preview.Keys);
+            Assert.Contains("history", full.Groups.SelectMany(group => group.Children));
+            Assert.Equal(full.Row.Select(id => (ToolbarRegistry.Groups.Contains(id) ? "PreviewMenu-" : "PreviewAction-") + id),
+                preview.Keys);
+            foreach (var group in full.Groups)
+            {
+                Click(preview["PreviewMenu-" + group.Id]);
+                Assert.Equal(group.Children, Ids(window.ToolbarChildren));
+                Assert.Equal(group.Children.Select(id => "PreviewItem-" + id),
+                    window.PreviewMenu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
+                window.PreviewMenu.IsOpen = false;
+            }
+            window.ToolbarCompact.IsChecked = true;
+            Click(window.ToolbarCompact);
+            var compact = Preview(window);
+            Assert.Equal(full.Fixed.Count + 1, compact.Count);
+            Assert.Equal(full.Row, Ids(window.ToolbarOrder));
+            Click(compact["PreviewMenu-rescue"]);
+            Assert.Equal(ToolbarLayout.Default.Project(compact: true).Groups
+                    .SelectMany(g => g.Children).Select(id => "PreviewItem-" + id),
+                window.PreviewMenu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
+            Choose(window.PreviewMenu, "PreviewItem-text");
+            AssertSelected(window.ToolbarOrder, "text");
+            Assert.False(window.Unsaved.IsVisible);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task EmptyMenusAcceptCommandsFromEitherLevelAndHideAgain() => StaThread.Run(() =>
+    {
+        var layout = ToolbarLayout.Default.Place("ocr", null).Place("scan", null);
+        var window = new PreferencesWindow(new() { ToolbarLayout = layout }, _ => throw new InvalidOperationException());
+        try
+        {
+            window.Show();
+            window.ToolbarPage.IsSelected = true;
+            var preview = Preview(window);
+            Assert.DoesNotContain("PreviewMenu-read", preview.Keys);
+            Click(preview["PreviewMenu-drawing"]);
+            Choose(window.PreviewMenu, "PreviewItem-ellipse");
+            Click(window.ToolbarDestination);
+            Assert.Equal(ToolbarRegistry.Groups.Count, window.ToolbarDestinations.Items.Count);
+            Assert.False(MenuEntry(window.ToolbarDestinations, "ToolbarDestination-drawing").IsEnabled);
+            Choose(window.ToolbarDestinations, "ToolbarDestination-read");
+            Assert.Equal(new[] { "ellipse" }, Ids(window.ToolbarChildren));
+            Click(Preview(window)["PreviewAction-scan"]);
+            Assert.True(window.ToolbarEmpty.IsVisible);
+            Click(window.ToolbarDestination);
+            Choose(window.ToolbarDestinations, "ToolbarDestination-read");
+            Assert.Equal(new[] { "ellipse", "scan" }, Ids(window.ToolbarChildren));
+            Click(window.ToolbarUp);
+            Assert.Equal(new[] { "scan", "ellipse" }, Ids(window.ToolbarChildren));
             Click(window.ToolbarLevel);
-            Click(Preview(window)["PreviewMenu-drawing"]);
-            Assert.IsType<System.Windows.Shapes.Path>(window.PreviewMenu.Items.OfType<MenuItem>().Single().Header);
-            window.PreviewMenu.IsOpen = false;
-            window.ToolbarContext.SelectedIndex = 0;
-            Assert.Empty(window.ToolbarGroups.Items);
-            Assert.DoesNotContain("PreviewMenu-drawing", Preview(window).Keys);
+            Enter(Select(window.ToolbarOrder, "ToolbarMenu-read"));
+            AssertSelected(window.ToolbarChildren, "ellipse");
+            Click(window.ToolbarLevel);
+            Assert.DoesNotContain("PreviewMenu-read", Preview(window).Keys);
+            Click(window.ToolbarReset);
+            Assert.Contains("PreviewMenu-read", Preview(window).Keys);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task DropInsertsBesideMenusOrIntoThemAndKeepsFixedSlots() => StaThread.Run(() =>
+    {
+        var window = new PreferencesWindow(new(), _ => throw new InvalidOperationException());
+        try
+        {
+            window.Show();
+            window.ToolbarPage.IsSelected = true;
+            Preview(window);
+            Select(window.ToolbarOrder, "ToolbarMenu-drawing");
+            window.DropEntry("undo", .1);
+            Assert.True(window.Unsaved.IsVisible);
+            Assert.Equal("drawing", Ids(window.ToolbarOrder)[2]);
+            Select(window.ToolbarChildren, "ToolbarItem-ellipse");
+            window.DropEntry("annotate", .9);
+            Assert.Equal("ellipse", Ids(window.ToolbarChildren)[^1]);
+            window.DropEntry("file", .5);
+            Assert.Equal("ellipse", Ids(window.ToolbarChildren)[^1]);
+            window.DropEntry("drawing", .9);
+            Assert.Equal("ellipse", Ids(window.ToolbarOrder)[3]);
+            var before = Ids(window.ToolbarOrder);
+            window.DropEntry("copy", .9);
+            Assert.Equal(before, Ids(window.ToolbarOrder));
+            window.DropEntry("read", .5);
+            AssertSelected(window.ToolbarChildren, "ellipse");
+            Select(window.ToolbarOrder, "ToolbarMenu-more");
+            Select(window.ToolbarChildren, "ToolbarItem-history");
+            Click(window.ToolbarDestination);
+            Choose(window.ToolbarDestinations, "ToolbarDestination-region");
+            Assert.Equal(new[] { "history" }, Ids(window.ToolbarChildren));
+            window.DropEntry("region", .1);
+            Assert.DoesNotContain("region", Ids(window.ToolbarOrder));
+            AssertSelected(window.ToolbarOrder, "history");
         }
         finally { window.Close(); }
     });
@@ -160,33 +277,27 @@ public sealed class ToolbarSettingsTests
             window.Show();
             window.Delay.Text = "8";
             window.ToolbarPage.IsSelected = true;
-            window.ToolbarContext.SelectedIndex = 1;
-            Select(window.ToolbarOrder, "ToolbarItem-arrow");
+            Preview(window);
+            Select(window.ToolbarOrder, "ToolbarMenu-drawing");
             Click(window.ToolbarDown);
-            Select(window.ToolbarOrder, "ToolbarItem-upload");
+            AssertSelected(window.ToolbarOrder, "drawing");
+            Select(window.ToolbarChildren, "ToolbarItem-ellipse");
+            Click(window.ToolbarDestination);
+            Choose(window.ToolbarDestinations, "ToolbarDestination-file");
             Click(window.ToolbarUp);
-            var direct = Preview(window).Keys.ToList();
-            Assert.True(direct.IndexOf("PreviewAction-upload") < direct.IndexOf("PreviewAction-ocr"));
-            foreach (var id in new[] { "scan", "ocr", "quick-save" })
-            {
-                Select(window.ToolbarOrder, "ToolbarItem-" + id);
-                Click(window.ToolbarLevel);
-            }
-            Select(window.ToolbarGroups, "ToolbarMenu-read");
-            Assert.False(window.ToolbarLevel.IsEnabled);
-            Assert.False(window.ToolbarUp.IsEnabled);
-            Click(window.ToolbarDown);
-            Select(window.ToolbarChildren, "ToolbarItem-ocr");
-            Click(window.ToolbarUp);
+            var preview = Preview(window);
+            AssertSelected(window.ToolbarChildren, "ellipse");
+            Assert.Equal(new[] { "save", "quick-save", "ellipse", "upload" }, Ids(window.ToolbarChildren));
+            Assert.True(preview.Keys.ToList().IndexOf("PreviewAction-text") < preview.Keys.ToList().IndexOf("PreviewMenu-drawing"));
             Assert.Null(saved);
             Click(window.SaveButton);
             Assert.NotNull(saved);
             Assert.Equal(8, saved.DelaySeconds);
             Assert.True(saved.CollapseInlineStyle);
-            var view = saved.EffectiveToolbar.Project(ToolbarSurface.Inline);
-            Assert.Equal(new[] { "file", "read" }, view.Groups.Select(g => g.Id));
-            Assert.Equal(new[] { "ocr", "scan" }, view.Groups[1].Children);
-            Assert.Equal("rectangle", view.Primary.First(id => ToolbarRegistry.Get(id).Group == "drawing"));
+            var view = saved.EffectiveToolbar.Project();
+            Assert.Equal(new[] { "save", "quick-save", "ellipse", "upload" }, view.Groups.Single(g => g.Id == "file").Children);
+            Assert.DoesNotContain("ellipse", view.Groups.Single(g => g.Id == "drawing").Children);
+            Assert.True(view.Row.ToList().IndexOf("text") < view.Row.ToList().IndexOf("drawing"));
         }
         finally { if (window.IsVisible) window.Close(); }
     });
