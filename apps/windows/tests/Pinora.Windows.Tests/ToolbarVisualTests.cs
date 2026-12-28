@@ -58,6 +58,7 @@ public sealed class ToolbarVisualTests
             Check("arrow");
             editor.ToolButton(MarkTool.Text).IsChecked = true;
             Check("text");
+            Assert.InRange(editor.UseCustomColor.ActualWidth, 29, 31);
             editor.UseCustomColor.IsChecked = true;
             host.UpdateLayout();
             Assert.True(editor.CustomColor.IsVisible);

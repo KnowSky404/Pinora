@@ -24,7 +24,7 @@
                             <WrapPanel x:Name="DrawingOptions" VerticalAlignment="Center">
                             <ComboBox VerticalAlignment="Center" Margin="3" Padding="6,3" x:Name="ColorsList" Width="106" AutomationProperties.Name="{x:Static ui:Ui.Color}"/>
                             <CheckBox x:Name="UseCustomColor" Content="{x:Static ui:Ui.CustomColor}" VerticalAlignment="Center"
-                                      Margin="2,0,6,0" Width="30" Height="32" Cursor="Hand"
+                                      Margin="2,0,10,0" MinWidth="0" Width="30" Height="32" Cursor="Hand"
                                       ToolTip="{x:Static ui:Ui.CustomColor}" AutomationProperties.Name="{x:Static ui:Ui.CustomColor}">
                                 <CheckBox.Template>
                                     <ControlTemplate TargetType="CheckBox">
