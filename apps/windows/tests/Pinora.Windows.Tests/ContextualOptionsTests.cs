@@ -110,6 +110,11 @@ public sealed class ContextualOptionsTests
             editor.ToolButton(MarkTool.Number).IsChecked = true;
             Assert.Equal(autoExpand, editor.Series.IsVisible);
             if (!autoExpand) Toggle();
+            Assert.Equal(Visibility.Visible, editor.HeaderScroll.Visibility);
+            Assert.Equal(Visibility.Visible, editor.ToolStripFrame.Visibility);
+            Assert.Equal(Visibility.Visible, editor.Options.Visibility);
+            // A ScrollViewer first expanded after Show creates its presenter during layout.
+            editor.UpdateLayout();
             Assert.True(editor.Series.IsVisible);
             editor.ToolButton(MarkTool.Text).IsChecked = true;
             Assert.True(editor.FontPixels.IsVisible);
@@ -117,6 +122,23 @@ public sealed class ContextualOptionsTests
             Assert.False(editor.Layer.CanUndo);
         }
         finally { editor.Close(); }
+    });
+
+    [Theory]
+    [InlineData(30, 180)]
+    [InlineData(450, 180)]
+    [InlineData(30, 90)]
+    public Task RotatingANumberKeepsTheCaptionOnTheImage(int x, int angle) => StaThread.Run(() =>
+    {
+        var layer = new AnnotationLayer(new Whiteboard(480, 240, false).Create());
+        Point center = new(x, 120);
+        var mark = layer.Create(MarkTool.Number, [center], Brushes.Crimson, 3, "Example", angle: angle);
+        Assert.Equal(center, mark.Points[0]);
+        Assert.True(mark.Bounds.Width > 75);
+        Assert.InRange(mark.Bounds.Left, 0, 480);
+        Assert.InRange(mark.Bounds.Right, 0, 480);
+        layer.Add(mark.Tool, mark);
+        Assert.Same(mark, layer.Hit(center));
     });
 
     [Fact]

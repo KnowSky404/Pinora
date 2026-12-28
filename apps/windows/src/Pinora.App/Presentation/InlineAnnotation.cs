@@ -288,7 +288,6 @@ public partial class EditorWindow
         ToolStripFrame.BorderThickness = new Thickness(0);
         ToolStripFrame.SetResourceReference(Border.BackgroundProperty, "CanvasBrush");
         // Leave a compact tool hint on the second line when neither options panel is open.
-        BindingOperations.ClearBinding(ToolStripFrame, VisibilityProperty);
         AddInlinePalette();
         ConfigureDrawingOptions();
         ShowDetails(HeaderScroll.Visibility == Visibility.Visible);
@@ -337,7 +336,11 @@ public partial class EditorWindow
 
     private void UpdateActiveHint()
     {
-        if (!inline) return;
+        if (!inline)
+        {
+            ToolStripFrame.Visibility = Options.Visibility;
+            return;
+        }
         bool hint = Tool != MarkTool.Select && Options.Visibility != Visibility.Visible &&
             ExportOptions.Visibility != Visibility.Visible;
         ToolStripFrame.Visibility = hint || Options.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;

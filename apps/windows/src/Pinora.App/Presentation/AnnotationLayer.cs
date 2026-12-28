@@ -145,19 +145,20 @@ internal sealed class AnnotationLayer(BitmapSource source)
                     if (!string.IsNullOrWhiteSpace(text))
                         DrawDescription(context, start, radius, text, color, width);
                     context.DrawEllipse(color, null, start, radius, radius);
+                    // Keep the fitted caption horizontal and the badge centered on the click.
+                    if (angle != 0) context.PushTransform(new RotateTransform(angle, start.X, start.Y));
                     context.DrawText(label, start - new Vector(label.Width / 2, label.Height / 2));
+                    if (angle != 0) context.Pop();
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(tool));
             }
         }
         if (angle != 0 && !drawing.Bounds.IsEmpty &&
-            tool is not (MarkTool.Redact or MarkTool.Mosaic or MarkTool.Blur or MarkTool.Magnify))
+            tool is not (MarkTool.Number or MarkTool.Redact or MarkTool.Mosaic or MarkTool.Blur or MarkTool.Magnify))
         {
             var bounds = drawing.Bounds;
-            // A caption must not move the step away from its clicked position.
-            drawing.Transform = tool == MarkTool.Number ? new RotateTransform(angle, start.X, start.Y)
-                : new RotateTransform(angle, bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+            drawing.Transform = new RotateTransform(angle, bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
         }
         drawing.Freeze();
         return new Mark(tool, drawing, points, style, number, series);

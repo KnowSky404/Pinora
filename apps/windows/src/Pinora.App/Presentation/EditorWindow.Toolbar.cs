@@ -5,7 +5,6 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Data;
 using System.Windows.Input;
 using Pinora.Core;
 
@@ -49,7 +48,6 @@ public partial class EditorWindow
         foreach (var (id, button) in toolbarActions)
             if (button is Button) AutomationProperties.SetAutomationId(button, $"AnnotationAction-{id}");
 
-        ToolStripFrame.SetBinding(VisibilityProperty, new Binding(nameof(Visibility)) { Source = Options });
         ProjectToolbar();
         SizeChanged += (_, _) =>
         {
