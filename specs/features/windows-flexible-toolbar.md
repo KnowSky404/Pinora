@@ -1,5 +1,7 @@
 # Windows 原生操作栏与画布输入
 
+> 历史设计。全局操作栏、默认顺序、属性展开和 P1/P2 的实施见 [UX-R2](windows-global-toolbar.md)。
+
 UX-R1 · C2 / R2 · 基线 `0a5fea89ce92d1904d2ec8cb46abb95564af1f7e`。本版取代 [TL](windows-two-level-toolbar.md) 的固定分类、分段排序和全一级默认。保留快捷键、撤销、输出确认、本机处理和设置保存边界。仅改 Windows，不改安装、版本、服务及 macOS。
 
 ## 现场与交互决策
