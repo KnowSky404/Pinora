@@ -41,7 +41,7 @@ public partial class EditorWindow
         {
             MaxLength = 1024,
             FontFamily = new FontFamily("Segoe UI"),
-            FontSize = Math.Clamp(size * scale, 14, 56) / scale,
+            FontSize = Math.Max(size, 14 / scale),
             Foreground = ink, CaretBrush = ink,
             Background = color.R * 299 + color.G * 587 + color.B * 114 > 150000 ? Brushes.Black : Brushes.White,
             BorderThickness = new Thickness(1 / scale),

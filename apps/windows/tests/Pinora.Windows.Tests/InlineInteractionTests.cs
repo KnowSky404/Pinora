@@ -143,8 +143,10 @@ public sealed class InlineInteractionTests
         Assert.True(select.Handled);
         Assert.True(editor!.ToolButton(MarkTool.Select).IsChecked);
         editor.ToolButton(MarkTool.Text).IsChecked = true;
-        Assert.Contains(Ui.PlaceText, editor.ActiveToolHint.Text);
-        Assert.True(editor.ActiveToolHint.IsVisible);
+        Assert.Contains(Ui.PlaceText, Assert.IsType<string>(editor.ToolButton(MarkTool.Text).ToolTip));
+        Assert.True(editor.FontPixels.IsVisible);
+        Assert.False(editor.Pattern.IsVisible);
+        Assert.True(editor.Angle.IsVisible);
         editor.ToolButton(MarkTool.Arrow).IsChecked = true;
         void Toggle() => owner.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
             PresentationSource.FromVisual(owner)!, 0, Key.E) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
@@ -153,10 +155,9 @@ public sealed class InlineInteractionTests
         Assert.False(editor.ActiveToolHint.IsVisible);
         Toggle();
         Assert.Equal(Visibility.Visible, editor.HeaderScroll.Visibility);
-        editor.OptionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(Visibility.Visible, editor.Options.Visibility);
         Assert.False(editor.ActiveToolHint.IsVisible);
-        var palette = Assert.IsType<StackPanel>(editor.DrawingOptions.Children[0]);
+        var palette = Assert.IsType<WrapPanel>(editor.DrawingOptions.Children[0]);
         Assert.Equal(6, palette.Children.Count);
         ((Button)palette.Children[2]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(2, editor.ColorsList.SelectedIndex);

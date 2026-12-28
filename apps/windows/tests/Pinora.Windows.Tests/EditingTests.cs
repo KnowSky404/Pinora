@@ -124,7 +124,12 @@ public class EditingTests(ITestOutputHelper log)
                 else
                     Assert.Single(Assert.IsType<TextBlock>(button.Content).Text);
                 Assert.False(string.IsNullOrEmpty(AutomationProperties.GetName(button)));
-                Assert.Equal(button.ToolTip, AutomationProperties.GetName(button));
+                if (AutomationProperties.GetAutomationId(button) == "AnnotationAction-magnifier")
+                {
+                    Assert.False(button.IsEnabled);
+                    Assert.StartsWith(AutomationProperties.GetName(button) + " · ", Assert.IsType<string>(button.ToolTip));
+                }
+                else Assert.Equal(button.ToolTip, AutomationProperties.GetName(button));
                 Assert.Equal(button.ToolTip, AutomationProperties.GetHelpText(button));
                 Assert.True(ToolTipService.GetShowsToolTipOnKeyboardFocus(button));
             }
@@ -148,6 +153,8 @@ public class EditingTests(ITestOutputHelper log)
             Assert.Same(Brushes.Black, editor.Viewport.Background);
             editor.Resources["EditorCanvas"] = Brushes.White;
             Assert.Same(Brushes.White, editor.Viewport.Background);
+            Assert.Equal(Visibility.Visible, editor.Options.Visibility);
+            editor.OptionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(Visibility.Collapsed, editor.Options.Visibility);
             editor.OptionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(Visibility.Visible, editor.Options.Visibility);

@@ -121,7 +121,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
                     if (tool == MarkTool.Highlight)
                     {
                         drawing.Opacity = 0.4;
-                        pen.Thickness *= 5;
+                        pen.Thickness = HighlightSize(width);
                     }
                     if (points.Length == 1)
                         context.DrawEllipse(color, null, start, pen.Thickness / 2, pen.Thickness / 2);
@@ -140,7 +140,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
                     context.DrawText(Label(text, color, TextSize(width)), start);
                     break;
                 case MarkTool.Number:
-                    var label = Label(series + number.ToString(CultureInfo.InvariantCulture), Brushes.White, 14 + width);
+                    var label = Label(series + number.ToString(CultureInfo.InvariantCulture), Brushes.White, NumberSize(width));
                     double radius = Math.Max(label.Width, label.Height) / 2 + 4;
                     if (!string.IsNullOrWhiteSpace(text))
                         DrawDescription(context, start, radius, text, color, width);
@@ -163,6 +163,8 @@ internal sealed class AnnotationLayer(BitmapSource source)
         return new Mark(tool, drawing, points, style, number, series);
     }
 
+    internal static double HighlightSize(double width) => 5 * width;
+    internal static double NumberSize(double width) => 14 + width;
     internal static double TextSize(double width) => 12 + width * 4;
 
     // Move a new label only as far as needed to keep the glyphs on the image.

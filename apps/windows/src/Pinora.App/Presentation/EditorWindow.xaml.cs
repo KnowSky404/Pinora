@@ -88,6 +88,7 @@ public partial class EditorWindow : Window
         CapturePreferences? preferences = null, AnnotationLayer? existing = null)
     {
         toolbarLayout = preferences?.EffectiveToolbar ?? ToolbarLayout.Default;
+        autoExpandTools = preferences?.AutoExpandTools != false;
         defaults = preferences?.DefaultStyle ?? new();
         styles = preferences is { RememberStyles: true, ToolStyles: { } saved } ? new(saved) : new();
         this.output = output;
@@ -130,9 +131,9 @@ public partial class EditorWindow : Window
         Angle.ItemsSource = new[] { "0°", "15°", "30°", "45°", "90°", "180°", "270°", "315°", "330°", "345°" };
         Series.ItemsSource = new[] { "1, 2…", "A1…", "B1…", "C1…" };
         Angle.SelectedIndex = Series.SelectedIndex = 0;
+        InitializeOptions();
         InitializeSelection();
         CreateDrawingTools(preferences?.StartTool ?? nameof(MarkTool.Arrow));
-        if (preferences?.ShowToolOptions == true) Options.Visibility = Visibility.Visible;
         Zoom.ItemsSource = new[] { Ui.Fit, "50%", "100%", "200%" };
         Zoom.SelectedIndex = 0;
         RefreshHistory();
@@ -152,33 +153,12 @@ public partial class EditorWindow : Window
             CommandIcon.DescribeAction(button, label);
             AutomationProperties.SetAutomationId(button, $"AnnotationTool{key}");
             button.Checked += (_, _) => SelectTool(tool);
+            button.Click += (_, _) => { if (Tool == tool) ReopenToolOptions(); };
             toolButtons.Add(tool, button);
             Commands.Children.Add(button);
             if (key == startTool) initial = button;
         }
         if (initial != null) initial.IsChecked = true;
-    }
-
-    private void ToggleOptions(object sender, RoutedEventArgs e) => TogglePanel(Options);
-    private void ToggleExport(object sender, RoutedEventArgs e) => TogglePanel(ExportOptions);
-
-    private void TogglePanel(FrameworkElement panel)
-    {
-        bool expanded = !inline || HeaderScroll.Visibility == Visibility.Visible;
-        panel.Visibility = expanded && panel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-        if (panel.Visibility != Visibility.Visible)
-        {
-            UpdateActiveHint();
-            return;
-        }
-        if (inline)
-        {
-            (panel == Options ? ExportOptions : Options).Visibility = Visibility.Collapsed;
-            HeaderScroll.Visibility = Visibility.Visible;
-            UpdateActiveHint();
-            UpdateToolsToggle();
-        }
-        panel.BringIntoView();
     }
 
     private void SelectTool(MarkTool tool)
@@ -194,27 +174,18 @@ public partial class EditorWindow : Window
             return;
         }
         if (Tool == MarkTool.Polyline) ResetPreview();
+        bool expanded = autoExpandTools || initializedTool && HeaderScroll.Visibility == Visibility.Visible &&
+            ExportOptions.Visibility != Visibility.Visible;
         RememberTool();
         ClearSelection();
         Tool = tool;
         foreach (var view in drawing.Views)
             view.Cursor = tool switch { MarkTool.Select => Cursors.Arrow, MarkTool.Text => Cursors.IBeam, _ => Cursors.Cross };
-        if (tool == MarkTool.Select) Options.Visibility = Visibility.Collapsed;
-        SelectionSlot.Visibility = tool == MarkTool.Select ? Visibility.Visible : Visibility.Collapsed;
         if (tool == MarkTool.Select) surface.Focus();
-        bool effect = Tool is MarkTool.Blur or MarkTool.Mosaic or MarkTool.Magnify;
         EffectSize.Maximum = Tool == MarkTool.Magnify ? 8 : 128;
         RestoreTool(tool);
-        EffectSize.ToolTip = Tool == MarkTool.Magnify ? Ui.Magnification : Ui.SizeInPixels;
-        Angle.IsEnabled = !effect && Tool is not (MarkTool.Redact or MarkTool.Eraser);
-        Series.Visibility = Tool == MarkTool.Number ? Visibility.Visible : Visibility.Collapsed;
-        EffectOptions.Visibility = effect ? Visibility.Visible : Visibility.Collapsed;
-        Pattern.Visibility = Tool is MarkTool.Line or MarkTool.Arrow or MarkTool.Rectangle or MarkTool.Ellipse or MarkTool.Polyline or MarkTool.Pencil
-            ? Visibility.Visible : Visibility.Collapsed;
-        Stroke.IsEnabled = ColorsList.IsEnabled = !effect;
-        UseCustomColor.IsEnabled = !effect && tool is not (MarkTool.Redact or MarkTool.Eraser);
-        DrawingOptions.Visibility = tool == MarkTool.Select ? Visibility.Collapsed : Visibility.Visible;
-        if (inline) UpdateInlineOptions();
+        ConfigureDrawingOptions();
+        ShowDetails(expanded && (HasStyle(tool) || tool == MarkTool.Select));
         Status.Text = inline ? "" : ToolHint(tool);
         UpdateGroupSelection();
     }
@@ -518,6 +489,14 @@ public partial class EditorWindow : Window
     private void OnKey(object sender, KeyEventArgs e)
     {
         if (HandleCanvasInputKey(e)) return;
+        if (ShortcutKeys.EventKey(e) == Key.E && Keyboard.Modifiers == ModifierKeys.None &&
+            Keyboard.FocusedElement is not (TextBox or ComboBox) &&
+            pendingEffect == null && !surface.IsMouseCaptured && Workspace.IsEnabled)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) ToggleToolDetails();
+            return;
+        }
         if (IgnoreToolbarKey(e) && (e.Key == Key.Escape ||
             e.Key is Key.Enter or Key.Space && Keyboard.FocusedElement is System.Windows.Controls.Primitives.ButtonBase))
         {

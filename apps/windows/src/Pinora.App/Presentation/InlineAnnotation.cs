@@ -207,17 +207,12 @@ public partial class EditorWindow
         return view;
     }
 
-    private readonly StackPanel swatches = new() { Orientation = Orientation.Horizontal };
-    private readonly TextBlock widthValue = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 24 };
+    private readonly WrapPanel swatches = new();
 
     private void AddInlinePalette()
     {
         ColorsList.Visibility = Visibility.Collapsed;
         DrawingOptions.Children.Insert(0, swatches);
-        Stroke.AutoToolTipPlacement = System.Windows.Controls.Primitives.AutoToolTipPlacement.TopLeft;
-        widthValue.SetBinding(TextBlock.TextProperty, new Binding(nameof(Stroke.Value))
-            { Source = Stroke, StringFormat = "{0:0}" });
-        DrawingOptions.Children.Insert(DrawingOptions.Children.IndexOf(Stroke) + 1, widthValue);
         for (int i = 0; i < paletteOrder.Length; i++)
         {
             int index = i;
@@ -252,15 +247,6 @@ public partial class EditorWindow
             MarkSelected();
             swatches.Children.Add(button);
         }
-    }
-
-    private void UpdateInlineOptions()
-    {
-        OptionsButton.IsEnabled = HasStyle(Tool);
-        if (!OptionsButton.IsEnabled) Options.Visibility = Visibility.Collapsed;
-        swatches.Visibility = Stroke.Visibility = WidthLabel.Visibility = widthValue.Visibility =
-            Stroke.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
-        Angle.Visibility = Angle.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private bool applyToPin;
@@ -304,10 +290,8 @@ public partial class EditorWindow
         // Leave a compact tool hint on the second line when neither options panel is open.
         BindingOperations.ClearBinding(ToolStripFrame, VisibilityProperty);
         AddInlinePalette();
-        UpdateInlineOptions();
-        CommandIcon.DescribeAction(OptionsButton, Ui.Chinese ? "画笔样式" : "Drawing options");
-        Options.IsVisibleChanged += (_, _) => UpdatePanelState(OptionsButton, Options);
-        ExportOptions.IsVisibleChanged += (_, _) => UpdatePanelState(ExportButton, ExportOptions);
+        ConfigureDrawingOptions();
+        ShowDetails(HeaderScroll.Visibility == Visibility.Visible);
         Status.Margin = new Thickness(6, 0, 6, 4);
         Status.Text = "";
         Status.Style = new Style(typeof(TextBlock))
@@ -320,9 +304,6 @@ public partial class EditorWindow
             if (ToolHint(tool) is { Length: > 0 } hint)
                 CommandIcon.DescribeAction(button, AutomationProperties.GetName(button), $"{button.ToolTip}\n{hint}");
         }
-        AutomationProperties.SetAutomationId(toolsToggle, "AnnotationToolsToggle");
-        toolsToggle.Click += (_, _) => ToggleInlineTools();
-        UpdateToolsToggle();
         if (pin)
         {
             ExportButton.Visibility = Visibility.Collapsed;
@@ -374,25 +355,11 @@ public partial class EditorWindow
         UpdatePanelState(toolsToggle, HeaderScroll);
     }
 
-    private void ToggleInlineTools()
-    {
-        HeaderScroll.Visibility = HeaderScroll.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-        UpdateToolsToggle();
-        FocusDrawing();
-    }
-
     internal void InlineKey(KeyEventArgs e)
     {
         if (HexColorField.HandlePickerInput(e)) return;
         if (!IsEnabled) { e.Handled = true; return; }
-        if (HandleCanvasInputKey(e)) return;
-        if (ShortcutKeys.EventKey(e) == Key.E && Keyboard.Modifiers == ModifierKeys.None && Keyboard.FocusedElement is not TextBox &&
-            pendingEffect == null && !surface.IsMouseCaptured)
-        {
-            e.Handled = true;
-            if (!e.IsRepeat) ToggleInlineTools();
-            return;
-        }
+        if (canvasInput != null) { HandleCanvasInputKey(e); return; }
         OnKey(this, e);
         if (e.Handled || e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None ||
             Keyboard.FocusedElement is TextBox or System.Windows.Controls.Primitives.ButtonBase or ComboBox || surface.IsMouseCaptured) return;
