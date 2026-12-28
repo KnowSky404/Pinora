@@ -27,7 +27,6 @@ internal sealed partial class OverlayWindow
         loupeActive.VerticalAlignment = VerticalAlignment.Top;
         loupeButton.Content = new Grid { Width = 30, Height = 26, Children = { icon, loupeActive } };
         loupeButton.BorderThickness = new Thickness(0);
-        buttons.Children.Add(loupeButton);
         SetLoupeState(false, loupeSettings);
         LoupeMenu.PreviewKeyDown += (_, e) =>
         {

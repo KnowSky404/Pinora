@@ -1,4 +1,7 @@
+using System;
 using System.Windows;
+using System.Windows.Data;
+using Pinora.Core;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -14,6 +17,46 @@ internal static class CommandIcon
         Text = glyph, FontFamily = glyph[0] < 0xE000 ? new FontFamily("Segoe UI Symbol") : Symbols, FontSize = 16,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
     };
+
+    internal static Grid MenuSymbol(string glyph)
+    {
+        var icon = Symbol(glyph);
+        icon.Margin = new Thickness(0, 0, 7, 0);
+        var arrow = Symbol("\uE70D");
+        arrow.FontSize = 8;
+        arrow.HorizontalAlignment = HorizontalAlignment.Right;
+        return new Grid { Width = 26, Children = { icon, arrow } };
+    }
+
+    internal static System.Windows.Shapes.Path DrawingSymbol(string id)
+    {
+        var path = new System.Windows.Shapes.Path
+        {
+            Width = 20, Height = 20, StrokeThickness = 1.65,
+            StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            Data = ToolIcons.For(Enum.Parse<MarkTool>(ToolbarRegistry.DrawingName(id)))
+        };
+        path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding("Foreground")
+        {
+            RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Control), 1)
+        });
+        return path;
+    }
+
+    internal static MenuItem ActionItem(System.Windows.Controls.Primitives.ButtonBase button, string id,
+        string title, string prefix)
+    {
+        var item = new MenuItem
+        {
+            Icon = ToolbarRegistry.Get(id).IsDrawing ? DrawingSymbol(id) : Symbol(((TextBlock)button.Content).Text),
+            Header = ToolbarLabels.Command(id), MinHeight = 32, IsEnabled = button.IsEnabled,
+            IsChecked = button is RadioButton { IsChecked: true }
+        };
+        DescribeAction(item, prefix + title, prefix + AutomationProperties.GetHelpText(button));
+        AutomationProperties.SetAutomationId(item, AutomationProperties.GetAutomationId(button) + "MenuItem");
+        return item;
+    }
 
     internal static void Describe(FrameworkElement control, string label)
     {

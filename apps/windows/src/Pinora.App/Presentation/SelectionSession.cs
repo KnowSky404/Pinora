@@ -102,6 +102,7 @@ internal sealed partial class SelectionSession : IDisposable
             window.PointerLost += CancelDrag;
             window.Cancelled += Cancel;
             window.Confirmed += Confirm;
+            window.DrawingRequested += tool => Confirm(CaptureAction.Edit, tool);
             window.Closed += (_, _) => Cancel();
             window.ContentRendered += (_, _) =>
             {
@@ -527,7 +528,9 @@ internal sealed partial class SelectionSession : IDisposable
         windows.FirstOrDefault(window => window.Display.Contains(endpoint) && selection.Contains(endpoint))
             ?? windows.First(window => !window.Display.Intersect(selection).IsEmpty);
 
-    private void Confirm(CaptureAction action)
+    private void Confirm(CaptureAction action) => Confirm(action, null);
+
+    private void Confirm(CaptureAction action, MarkTool? requestedTool)
     {
         if (loading)
             return;
@@ -538,8 +541,13 @@ internal sealed partial class SelectionSession : IDisposable
         }
         if (!confirmedRegion || completion.Task.IsCompleted) return;
         var choice = new Selection(selection, endpoint, action) { FromDesktop = true };
-        if (action == CaptureAction.Edit && CreateEditor != null)
-            BeginAnnotation(choice, CreateEditor);
+        if (action == CaptureAction.Edit && CreateEditor is { } create)
+            BeginAnnotation(choice, (selected, source) =>
+            {
+                var editor = create(selected, source);
+                if (requestedTool is { } tool) editor.ToolButton(tool).IsChecked = true;
+                return editor;
+            });
         else
             completion.TrySetResult(choice);
     }

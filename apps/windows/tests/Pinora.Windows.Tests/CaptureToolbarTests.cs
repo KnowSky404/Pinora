@@ -44,20 +44,17 @@ public sealed class CaptureToolbarTests
 
             var direct = Descendants<Button>(overlay).Where(button => button.IsVisible).ToArray();
             var ids = direct.Select(AutomationProperties.GetAutomationId).ToArray();
-            Assert.Equal(new[] { "CapturePin", "CaptureSave", "CaptureCopy", "CaptureAnnotate", "CaptureOcr", "CaptureMagnifier" },
-                ids.Take(6));
+            Assert.Equal(compact
+                ? new[] { "CaptureMore", "CaptureMagnifier", "CaptureCopy" }
+                : new[] { "CapturePin", "CaptureGroup-drawing", "CaptureToolText", "CaptureToolNumber",
+                    "CaptureGroup-edit", "CaptureGroup-read", "CaptureGroup-file", "CaptureGroup-region",
+                    "CaptureMagnifier", "CaptureCopy" }, ids);
             Assert.Equal(ids.Length, ids.Distinct().Count());
             Assert.All(direct, AssertActionHelp);
-            foreach (var button in direct.Where(button => AutomationProperties.GetAutomationId(button) != "CaptureMagnifier"))
-                AssertIcon(button.Content);
+            foreach (var button in direct)
+                Assert.True(button.Content is TextBlock or Grid or System.Windows.Shapes.Path);
             var copy = FindButton(overlay, "CaptureCopy");
-            var annotate = FindButton(overlay, "CaptureAnnotate");
             Assert.Equal(Ui.CopySelectedImageEnter, copy.ToolTip);
-            Assert.Equal(Ui.AnnotateE, annotate.ToolTip);
-            Assert.NotEqual(AssertIcon(copy.Content), AssertIcon(annotate.Content));
-
-            Assert.Equal(compact, FindButton(overlay, "CaptureMore").IsVisible);
-            Assert.Equal(!compact, FindButton(overlay, "CaptureQuickSave").IsVisible);
             Assert.DoesNotContain("CaptureMagnifierOptions", ids);
             Assert.Equal(new Thickness(0), FindButton(overlay, "CaptureMagnifier").BorderThickness);
 
@@ -68,14 +65,16 @@ public sealed class CaptureToolbarTests
             PumpLayout(overlay);
             Assert.Equal("CaptureMoreMenu", AutomationProperties.GetAutomationId(overlay.MoreMenu));
             Assert.True(overlay.MoreMenu.IsOpen);
-            Assert.Equal(new[]
-            {
-                "CaptureQuickSaveMenuItem", "CaptureScanMenuItem", "CaptureScrollMenuItem",
-                "CaptureUploadMenuItem", "CaptureSizeMenuItem"
-            }, overlay.MoreMenu.Items.Cast<MenuItem>().Select(AutomationProperties.GetAutomationId));
             var menuItems = overlay.MoreMenu.Items.Cast<MenuItem>().ToArray();
+            Assert.Equal(ToolbarRegistry.Commands.Count(c => !c.Fixed && c.Id != "history" &&
+                c.Supports(ToolbarSurface.Capture)), menuItems.Length);
+            Assert.Equal(menuItems.Length, menuItems.Select(AutomationProperties.GetAutomationId).Distinct().Count());
             Assert.All(menuItems, AssertActionHelp);
-            Assert.Equal(menuItems.Length, menuItems.Select(item => AssertIcon(item.Header)).Distinct().Count());
+            Assert.All(menuItems, item =>
+            {
+                Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(item.Header)));
+                Assert.NotNull(item.Icon);
+            });
             Assert.Equal(Ui.CaptureMoreActions, more.ToolTip);
             Assert.DoesNotContain(menuItems, item => AutomationProperties.GetName(item) == Ui.LoupeOptions);
             Press(overlay.MoreMenu, Key.Escape);
@@ -96,11 +95,9 @@ public sealed class CaptureToolbarTests
         var box = SelectTopEdge(session, overlay);
         PumpLayout(overlay);
         var copy = FindButton(overlay, "CaptureCopy");
-        var annotate = FindButton(overlay, "CaptureAnnotate");
         Assert.Equal(editOnEnter ? Ui.CopySelectedImageC : Ui.CopySelectedImageEnter, copy.ToolTip);
-        Assert.Equal(editOnEnter ? Ui.AnnotateEnter : Ui.AnnotateE, annotate.ToolTip);
-        var initial = editOnEnter ? annotate : copy;
-        Assert.Same(initial, Keyboard.FocusedElement);
+        var initial = Assert.IsAssignableFrom<UIElement>(Keyboard.FocusedElement);
+        Assert.Equal(editOnEnter ? Ui.AnnotateEnter : Ui.CopySelectedImageEnter, AutomationProperties.GetName(initial));
         Press(initial, Key.Enter);
         AssertSelection(result, box, editOnEnter ? CaptureAction.Edit : CaptureAction.Copy);
     });
@@ -112,7 +109,8 @@ public sealed class CaptureToolbarTests
         StaThread.Run(() =>
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
-            var layout = new ToolbarLayout("size,scroll", "upload,quick-save,scan,ocr", "file,read");
+            var layout = ToolbarLayout.Default.Place("size", null).Swap("size", "pin")
+                .Swap("file", "drawing").Swap("upload", "save");
             using var session = NewSession(layout: layout);
             var result = session.Interact(Stopwatch.GetTimestamp());
             var overlay = ActiveOverlay();
@@ -125,15 +123,15 @@ public sealed class CaptureToolbarTests
             overlay.Confirmed += dispatches.Add;
             bool compact = width == 290;
             var direct = Descendants<Button>(overlay).Where(button => button.IsVisible).ToArray();
-            Assert.Equal(new[] { "CapturePin", "CaptureSave", "CaptureCopy", "CaptureAnnotate",
-                "CaptureSize", "CaptureMagnifier" }.Concat(compact
-                    ? new[] { "CaptureMore" }
-                    : new[] { "CaptureScroll", "CaptureGroup-file", "CaptureGroup-read" }),
-                direct.Select(AutomationProperties.GetAutomationId));
+            Assert.Equal(compact
+                ? new[] { "CaptureMore", "CaptureMagnifier", "CaptureCopy" }
+                : new[] { "CaptureSize", "CaptureGroup-file", "CaptureToolText", "CaptureToolNumber",
+                    "CaptureGroup-edit", "CaptureGroup-read", "CaptureGroup-drawing", "CaptureGroup-region",
+                    "CapturePin", "CaptureMagnifier", "CaptureCopy" }, direct.Select(AutomationProperties.GetAutomationId));
             Assert.All(direct, AssertActionHelp);
 
             var trigger = FindButton(overlay, compact ? "CaptureMore" : "CaptureGroup-file");
-            var previous = FindButton(overlay, compact ? "CaptureMagnifier" : "CaptureScroll");
+            var previous = FindButton(overlay, compact ? "CaptureCopy" : "CaptureSize");
             Assert.True(previous.Focus());
             Assert.True(previous.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
             Assert.Same(trigger, Keyboard.FocusedElement);
@@ -145,13 +143,10 @@ public sealed class CaptureToolbarTests
             Assert.True(overlay.MoreMenu.IsOpen);
             Assert.Same(trigger, overlay.MoreMenu.PlacementTarget);
             var items = overlay.MoreMenu.Items.Cast<MenuItem>().ToArray();
-            Assert.Equal(compact
-                ? new[] { "CaptureScrollMenuItem", "CaptureUploadMenuItem", "CaptureQuickSaveMenuItem",
-                    "CaptureScanMenuItem", "CaptureOcrMenuItem" }
-                : new[] { "CaptureUploadMenuItem", "CaptureQuickSaveMenuItem" },
-                items.Select(AutomationProperties.GetAutomationId));
+            Assert.Equal(new[] { "CaptureUploadMenuItem", "CaptureQuickSaveMenuItem", "CaptureSaveMenuItem" },
+                items.Skip(compact ? 1 : 0).Take(3).Select(AutomationProperties.GetAutomationId));
             Assert.All(items, AssertActionHelp);
-            foreach (var item in items) AssertIcon(item.Header);
+            Assert.All(items, item => Assert.NotNull(item.Icon));
             if (compact) Assert.Contains(ToolbarLabels.Group("region"), AutomationProperties.GetHelpText(items[0]));
             Assert.True(items[0].Focus());
             Press(items[0], Key.Escape);
@@ -176,8 +171,8 @@ public sealed class CaptureToolbarTests
     [InlineData(false)]
     public Task ReorderedPrimaryAndDemotedShortcutKeepOcrDispatch(bool direct) => StaThread.Run(() =>
     {
-        var layout = new ToolbarLayout("scan,ocr");
-        using var session = NewSession(layout: direct ? layout : layout.Toggle("ocr"));
+        var layout = ToolbarLayout.Default.Place("ocr", null).Swap("ocr", "pin");
+        using var session = NewSession(layout: direct ? layout : layout.Place("ocr", "read"));
         var result = session.Interact(Stopwatch.GetTimestamp());
         var overlay = ActiveOverlay();
         overlay.Width = 900;
@@ -189,6 +184,53 @@ public sealed class CaptureToolbarTests
         AssertSelection(result, box, CaptureAction.Ocr);
     });
 
+    [Theory]
+    [InlineData(900, false)]
+    [InlineData(900, true)]
+    [InlineData(290, false)]
+    public Task EllipseFromFileOrPrimaryEntersInlineWithoutSaving(int width, bool promote) => StaThread.Run(() =>
+    {
+        var layout = ToolbarLayout.Default.Place("ellipse", promote ? null : "file");
+        using var session = NewSession(layout: layout);
+        EditorWindow? editor = null;
+        int opened = 0;
+        session.CreateEditor = (choice, image) =>
+        {
+            opened++;
+            Assert.Equal(CaptureAction.Edit, choice.Action);
+            return editor = new EditorWindow(image, (_, _, _) => throw new InvalidOperationException("Unexpected output"),
+                new() { ToolbarLayout = layout });
+        };
+        var result = session.Interact(Stopwatch.GetTimestamp());
+        var overlay = ActiveOverlay();
+        overlay.Width = width;
+        PumpLayout(overlay);
+        var box = SelectTopEdge(session, overlay);
+        PumpLayout(overlay);
+        if (promote) Click(FindButton(overlay, "CaptureToolEllipse"));
+        else
+        {
+            Click(FindButton(overlay, width == 290 ? "CaptureMore" : "CaptureGroup-file"));
+            PumpLayout(overlay);
+            var item = overlay.MoreMenu.Items.OfType<MenuItem>().Single(i =>
+                AutomationProperties.GetAutomationId(i) == "CaptureToolEllipseMenuItem");
+            Assert.IsType<System.Windows.Shapes.Path>(item.Icon);
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            overlay.MoreMenu.IsOpen = false;
+        }
+        var deadline = Stopwatch.StartNew();
+        while (editor == null && !result.IsCompleted && deadline.Elapsed.TotalSeconds < 5) PumpLayout(overlay);
+        Assert.False(result.IsCompleted);
+        Assert.Equal(1, opened);
+        Assert.NotNull(editor);
+        Assert.True(editor.ToolButton(MarkTool.Ellipse).IsChecked);
+        Assert.False(editor.Layer.CanUndo);
+        Click(editor.CancelCommand);
+        Assert.False(result.IsCompleted);
+        Press(overlay, Key.C);
+        AssertSelection(result, box, CaptureAction.Copy);
+    });
+
     [Fact]
     public Task EnterAfterTabTraversalActivatesTheFocusedAction() => StaThread.Run(() =>
     {
@@ -198,11 +240,19 @@ public sealed class CaptureToolbarTests
         var box = SelectTopEdge(session, overlay);
         PumpLayout(overlay);
         var copy = FindButton(overlay, "CaptureCopy");
-        var annotate = FindButton(overlay, "CaptureAnnotate");
+        var more = FindButton(overlay, "CaptureMore");
         Assert.Same(copy, Keyboard.FocusedElement);
         Assert.True(copy.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
-        Assert.Same(annotate, Keyboard.FocusedElement);
-        Press(annotate, Key.Enter);
+        Assert.Same(more, Keyboard.FocusedElement);
+        Press(more, Key.Enter);
+        PumpLayout(overlay);
+        Assert.True(overlay.MoreMenu.IsOpen);
+        Assert.False(result.IsCompleted);
+        var item = overlay.MoreMenu.Items.OfType<MenuItem>().Single(i =>
+            AutomationProperties.GetAutomationId(i) == "CaptureAnnotateMenuItem");
+        Assert.True(item.Focus());
+        Press(item, Key.Enter);
+        PumpLayout(overlay);
         AssertSelection(result, box, CaptureAction.Edit);
     });
 

@@ -9,8 +9,8 @@ internal static class ToolbarLabels
         "read" => Ui.Chinese ? "识别" : "Recognize",
         "file" => Ui.Chinese ? "保存与分享" : "Save and share",
         "region" => Ui.Chinese ? "选区" : "Region",
-        "edit" => Ui.Chinese ? "标注" : "Annotation",
-        "drawing" => Ui.Chinese ? "绘图" : "Drawing",
+        "edit" => Ui.Chinese ? "图像处理" : "Effects",
+        "drawing" => Ui.Chinese ? "标注" : "Annotate",
         _ => Ui.Chinese ? "更多" : "More"
     };
 
@@ -19,8 +19,8 @@ internal static class ToolbarLabels
         "read" => "\uE8D2",
         "file" => "\uE72D",
         "region" => "\uE740",
-        "edit" => "\uE70F",
-        "drawing" => "\uEDC6",
+        "edit" => "\uE790",
+        "drawing" => "\uE70F",
         _ => "\uE712"
     };
 
@@ -42,7 +42,7 @@ internal static class ToolbarLabels
         "pin" => Ui.Pin,
         "save" => Ui.SaveDialog,
         "copy" => Ui.Copy,
-        "annotate" => Ui.Chinese ? "标注" : "Annotate",
+        "annotate" => Ui.Chinese ? "默认标注工具" : "Default annotation tool",
         "magnifier" => Ui.Chinese ? "放大镜" : "Magnifier",
         "apply-to-pin" => Ui.Chinese ? "应用到贴图" : "Apply to pin",
         _ => Ui.Choice(ToolbarRegistry.DrawingName(id))

@@ -13,8 +13,8 @@ public enum ToolbarSurface
 
 public sealed record ToolbarCommand(string Id, string Group, ToolbarSurface Surfaces, bool Fixed = false)
 {
-    // Primary reordering stops at the edge of each panel. Secondary reordering uses Group.
-    public string Segment => Fixed ? "fixed" : Group is "edit" or "drawing" ? Group : "common";
+    // Tool identity stays independent of the user-selected menu.
+    public bool IsDrawing => Group == "drawing" && Id != "annotate";
 
     public bool Supports(ToolbarSurface surface) => (Surfaces & surface) != 0;
 }
@@ -31,7 +31,7 @@ public static class ToolbarRegistry
     public static IReadOnlyList<string> Groups { get; } =
         Array.AsReadOnly<string>(["read", "file", "region", "edit", "drawing", "more"]);
 
-    // Registry order is the default order within each primary segment.
+    // The first 26 IDs are also the historical v1 fallback order.
     public static IReadOnlyList<ToolbarCommand> Commands { get; } = Array.AsReadOnly<ToolbarCommand>(
     [
         new("undo", "edit", Annotation),
@@ -44,30 +44,30 @@ public static class ToolbarRegistry
         new("upload", "file", All),
         new("size", "region", Capture),
         new("history", "more", Capture),
-        new("arrow", "drawing", Annotation),
-        new("rectangle", "drawing", Annotation),
-        new("ellipse", "drawing", Annotation),
-        new("line", "drawing", Annotation),
-        new("pencil", "drawing", Annotation),
-        new("highlight", "drawing", Annotation),
-        new("text", "drawing", Annotation),
-        new("number", "drawing", Annotation),
-        new("redact", "drawing", Annotation),
-        new("eraser", "drawing", Annotation),
-        new("mosaic", "drawing", Annotation),
-        new("blur", "drawing", Annotation),
-        new("magnify", "drawing", Annotation),
-        new("area-brush", "drawing", Annotation),
-        new("select", "drawing", Annotation),
-        new("polyline", "drawing", Annotation),
+        new("arrow", "drawing", All),
+        new("rectangle", "drawing", All),
+        new("ellipse", "drawing", All),
+        new("line", "drawing", All),
+        new("pencil", "drawing", All),
+        new("highlight", "drawing", All),
+        new("text", "drawing", All),
+        new("number", "drawing", All),
+        new("redact", "drawing", All),
+        new("eraser", "drawing", All),
+        new("mosaic", "drawing", All),
+        new("blur", "drawing", All),
+        new("magnify", "drawing", All),
+        new("area-brush", "drawing", All),
+        new("select", "drawing", All),
+        new("polyline", "drawing", All),
 
         new("cancel", "edit", Annotation, true),
         new("tools-toggle", "edit", Inline | Pin, true),
         new("output-options", "file", Inline | Editor, true),
-        new("pin", "file", Capture | Inline | Editor, true),
-        new("save", "file", All, true),
+        new("pin", "file", Capture | Inline | Editor),
+        new("save", "file", All),
         new("copy", "file", All, true),
-        new("annotate", "edit", Capture, true),
+        new("annotate", "drawing", Capture),
         new("magnifier", "region", Capture, true),
         new("apply-to-pin", "edit", Pin, true)
     ]);
@@ -79,7 +79,7 @@ public static class ToolbarRegistry
 
     public static string DrawingName(string id)
     {
-        if (Get(id).Group != "drawing") throw new ArgumentException("Expected a drawing tool.", nameof(id));
+        if (!Get(id).IsDrawing) throw new ArgumentException("Expected a drawing tool.", nameof(id));
         return id == "area-brush" ? "AreaBrush" : char.ToUpperInvariant(id[0]) + id[1..];
     }
 

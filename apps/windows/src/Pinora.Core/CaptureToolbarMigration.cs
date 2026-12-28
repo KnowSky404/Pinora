@@ -22,7 +22,9 @@ internal static class CaptureToolbarMigration
 
     public static ToolbarLayout Import(CaptureToolbarPreferences? alpha, string? overrides)
     {
-        var order = ToolbarLayout.Default.Primary.Split(',').ToList();
+        if ((alpha == null || alpha == new CaptureToolbarPreferences()) && overrides == null)
+            return ToolbarLayout.Default;
+        var order = Legacy.Select(entry => entry.Id).ToList();
         HashSet<string> secondary = [];
         if (overrides != null)
         {
@@ -41,6 +43,31 @@ internal static class CaptureToolbarMigration
         }
         return ToolbarLayout.Normalize(new(string.Join(',', order.Where(id => !secondary.Contains(id))),
             string.Join(',', order.Where(secondary.Contains))));
+    }
+
+    // v1 only allowed the original 26 actions and grouped children by capability.
+    // Never interpret a previously ignored pin/save/annotate entry as a new placement.
+    internal static ToolbarLayout Upgrade(ToolbarLayout old)
+    {
+        var defaults = Legacy.Select(entry => entry.Id).ToArray();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        string[] Existing(string csv) => csv.Split(',').Where(defaults.Contains).Where(seen.Add).ToArray();
+        var primary = Existing(old.Primary);
+        var secondary = Existing(old.Secondary);
+        var groups = (old.Groups ?? "").Split(',').Where(ToolbarRegistry.Groups.Contains)
+            .Concat(ToolbarRegistry.Groups).Distinct().ToArray();
+        static int Segment(string id) => ToolbarRegistry.Get(id).Group switch
+        {
+            "edit" => 0, "drawing" => 2, _ => 1
+        };
+        var ordered = primary.Concat(defaults.Where(id => !seen.Contains(id))).OrderBy(Segment).ToArray();
+        if (!old.SharedOrder && ordered.SequenceEqual(defaults) && groups.SequenceEqual(ToolbarRegistry.Groups))
+            return ToolbarLayout.Default;
+        // Keep old direct outputs ahead of the migrated actions. All new placements
+        // will be resolved against the same ordered list across the four surfaces.
+        string[] row = ["pin", "save", "annotate", .. ordered, .. groups];
+        return new(string.Join(',', row),
+            string.Join(',', secondary.Select(id => $"{ToolbarRegistry.Get(id).Group}/{id}")), Version: 2);
     }
 
     private static T? Section<T>(JsonElement section, JsonSerializerOptions options) where T : class
@@ -79,10 +106,10 @@ internal static class CaptureToolbarMigration
         if (alpha != null) alpha = CaptureToolbarPreferences.Normalize(alpha);
         var overrides = pre.ValueKind == JsonValueKind.String ? Overrides(pre.GetString()) : null;
         var candidate = Section<ToolbarLayout>(current, options);
-        bool valid = candidate is { Version: 1, Primary.Length: <= ToolbarLayout.MaxLength,
-            Secondary.Length: <= ToolbarLayout.MaxLength, Groups.Length: <= ToolbarLayout.MaxLength } &&
+        bool valid = ToolbarLayout.Supported(candidate) &&
             current.TryGetProperty("version", out var version) && version.ValueKind == JsonValueKind.Number &&
-            version.TryGetInt32(out int number) && number == 1;
+            version.TryGetInt32(out int number) && number == candidate!.Version &&
+            (number != 2 || current.TryGetProperty("primary", out _) && current.TryGetProperty("secondary", out _));
         var layout = valid ? ToolbarLayout.Normalize(candidate) : Import(alpha, overrides);
         var toolbar = alpha ?? new();
         // Keep the original record equality for an Alpha-only object, including after explicit Save.
