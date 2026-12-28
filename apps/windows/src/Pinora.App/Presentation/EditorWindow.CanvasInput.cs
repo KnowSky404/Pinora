@@ -44,7 +44,6 @@ public partial class EditorWindow
             FontSize = Math.Clamp(size * scale, 14, 56) / scale,
             Foreground = ink, CaretBrush = ink,
             Background = color.R * 299 + color.G * 587 + color.B * 114 > 150000 ? Brushes.Black : Brushes.White,
-            BorderBrush = Brushes.DodgerBlue,
             BorderThickness = new Thickness(1 / scale),
             Padding = new Thickness(1 / scale),
             MinWidth = Math.Min(36 / scale, area.Width), MaxWidth = area.Width, MaxHeight = area.Height,
@@ -53,6 +52,12 @@ public partial class EditorWindow
             // An empty optional caption must not swallow the next number's click.
             IsHitTestVisible = !step
         };
+        field.SetResourceReference(Control.BorderBrushProperty, "Accent");
+        if (SystemParameters.HighContrast)
+        {
+            field.Foreground = field.CaretBrush = SystemColors.WindowTextBrush;
+            field.Background = SystemColors.WindowBrush;
+        }
         AutomationProperties.SetAutomationId(field, "AnnotationCanvasInput");
         AutomationProperties.SetName(field, step ? Ui.StepDescription : Ui.TextToPlace);
         AutomationProperties.SetHelpText(field, ToolHint(anchor.Tool));

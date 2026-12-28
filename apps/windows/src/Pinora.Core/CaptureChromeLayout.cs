@@ -21,8 +21,11 @@ public static class CaptureChromeLayout
             visible.Width / scaleX, visible.Height / scaleY);
     }
 
+    // A customized or migrated layout can exceed a full monitor row. Keep the
+    // user's direct actions on a second line when there is room for both lines.
+    // Reserve a button plus frame insets for the wrap boundary.
     public static bool FitsExpanded(double availableWidth, double expandedWidth) =>
-        availableWidth >= expandedWidth;
+        availableWidth >= expandedWidth || availableWidth >= 480 && expandedWidth <= 2 * (availableWidth - 64);
 
     public static double ToolbarLeft(double left, double right, double width, double available, bool alignLeft) =>
         Math.Clamp(alignLeft ? left : right - width, 0, Math.Max(0, available - width));
