@@ -1,5 +1,7 @@
 # Windows two-level toolbar customization
 
+> 当前 Windows 操作栏默认值、层级归属、排序和输入交互见 [UX-R1](windows-flexible-toolbar.md)。本页保留历史设计与回归要求。
+
 Status: implementation under verification, C2/R2. Baseline: Windows Alpha.1, `6ece788100606c9cb391ab39c99bff50e068e158`. Implementation follows PR #232 revision `d29b574`. No release or workflow changes. Supersede the optional-actions-only scope in the [capture settings follow-up](windows-capture-settings-follow-up.md) when implementing this feature, not the capture or annotation dispatch contracts. Where the older [phase-one toolbar specification](windows-capture-toolbar.md) conflicts with the current magnifier interaction or selection styling, follow the Alpha.1 implementation and the capture follow-up; do not restore a default Copy highlight or a secondary More entry for magnifier settings.
 
 ## Evidence and scope

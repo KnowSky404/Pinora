@@ -1,5 +1,7 @@
 # Windows annotation toolbar · Phase 2
 
+> 当前 Windows 操作栏默认值、层级归属、排序和输入交互见 [UX-R1](windows-flexible-toolbar.md)。本页保留历史设计与回归要求。
+
 This phase follows the [capture toolbar redesign](windows-capture-toolbar.md). It covers annotation in the standalone editor, on a capture overlay, and when editing an existing pin.
 
 ## Tool identity

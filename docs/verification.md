@@ -328,3 +328,36 @@ PR #126 增加 WPF 回归，模拟 100%、150%、200% 及双轴比例不同的 D
 2. 在屏幕顶边和窄屏检查尺寸标签、截图栏和「更多」。切换两个 Enter 默认动作，用 Tab、Esc 和 M 检查焦点、取消和取色。在中英文与高对比度下复查。
 3. 分别进入内联标注、独立编辑器和贴图编辑。按 V 选择，使用撤销和重做，比对复制、保存与贴图的像素尺寸和颜色。使用合成内容核对纯色遮盖后的输出。
 4. 解压便携包或使用与旧版同类型的安装器。检查启动、退出、设置保留与「关于」中的版本号。记录旧预览版更新检查的结果。
+
+## Windows 自由编排和画布输入 · UX-R1
+
+[方案与验收定义](../specs/features/windows-flexible-toolbar.md) · 独立分支 `feat/windows-flexible-toolbar-input`。基线 `0a5fea89ce92d1904d2ec8cb46abb95564af1f7e`，代码测试树 `c852380c13bab15e32dc12f29c3b2e296ad96e7f`。以下为代理验证，未代表用户或设备验收。未修改安装、版本、工作流或发布状态。
+
+| 项目 | 已获得的证据 | 尚需验收 |
+| --- | --- | --- |
+| UX1 命令归属与排序 | ToolbarLayoutTests 通过，四场景、移动到每一组与一级、空组、组与命令混排、隐藏槽位、溢出顺序和去重 | Windows 实际绘制、焦点与菜单可读性 |
+| UX2 保存与兼容 | CaptureToolbarMigrationTests 通过，PRE/Alpha/v1/v2、畸形及重复项、回退、显式保存后重读、样式后台写入。独立持久化审查通过 | Windows 实际设置窗口保存、升级重启和隔离备份回退 |
+| UX3 场景分发 | Core 场景投影和宽度边界通过。CaptureToolbarTests、AnnotationToolbarTests、InlineInteractionTests 已编译 | WPF 运行及选择输出像素、菜单关闭和多屏验收 |
+| UX4 可视化编辑 | ToolbarSettingsTests 编译通过，覆盖中英文、紧凑预览、空组、提级、拖放位置逻辑、键盘及草稿 | Windows 真鼠标拖动、键盘操作和辅助技术 |
+| UX5 文字与步骤 | CanvasInputTests 与 EditingTests 编译通过，包含普通画布、模拟双屏、贴图、空白、取消、上限及成图检查 | WPF 运行、中文输入法合成、跨屏及缩放实机验证 |
+
+Linux 固定 SDK 10.0.405，锁定还原成功，Release 交叉编译 0 警告、0 错误，Core 174/174，Python 27/27，差异空白检查通过。测试平台提示未设置 VSTEST_ARTIFACTS_DIRECTORY，已使用用户临时目录。
+
+```sh
+dotnet restore apps/windows/Pinora.sln -p:EnableWindowsTargeting=true --locked-mode
+dotnet build apps/windows/Pinora.sln -p:EnableWindowsTargeting=true -c Release --no-restore
+dotnet test apps/windows/tests/Pinora.Core.Tests -c Release --no-build
+python3 -m unittest discover -s scripts -p 'test_*.py'
+git diff 0a5fea8..c852380 --check
+```
+
+**独立审查记录**　Magician 的 `fc30abd` 以 `954e359` 集成，Chariot-1 的 `6949228` 与操作栏运行代码及测试合入 `fbf1db3`。Justice 对 `fbf1db375ecc667ab93bbfde28f976c678854845` 的首次独立审查暂缓通过。非操作屏的放大镜没有挂载、折叠工具默认无可见变化，均已在 `ae8b9d8` 修复。v1 显式空 groups 会覆盖有效回退字段，已在 `f5ff34d` 修复并补测。Justice 随后对 `0a5fea8..c852380c13bab15e32dc12f29c3b2e296ad96e7f` 的实际 Windows 源码及测试进行独立只读复核，覆盖布局读写、样式记忆、预览与真实分发、画布输入和输出路径。持久化与隐私审查通过，未发现新阻断。尚无远端审查和 Windows 运行证据。
+
+### Windows 11 交互清单
+
+先按[开发指南](development.md)在隔离 Windows x64 桌面执行完整解决方案测试。另在 Windows 11 24H2 或更新版本记录系统构建号、代码 SHA、屏幕位置及缩放、主题、语言和输入法，只用合成画面。
+
+1. 未配置用户及旧自定义用户各打开一次设置。分别在 540 和 780 DIP 宽度将椭圆拖到一级、与菜单交换、拖入「保存与分享」，移出最后一项后再加回。在未保存时取消，重新操作并保存重启。验证换组后的椭圆只进入绘制，另存与上传仍各走原流程。
+2. 以 290 和 900 DIP 的合成视口及长自定义布局核对换行、紧凑菜单和键盘焦点。切换历史可用性、禁用放大镜、按住 Esc、移回宽屏。确认紧凑投影不改变已保存顺序，复制、贴图应用和返回仍可达。
+3. 在 100% 与 150% 或 200% 双屏分别点文字、选中文候选、编辑和粘贴。第一次 Enter 只应确认候选或当前标注。确认 Esc、撤销、E/V、连续编号、空说明、取消当前编号、右下角和滚动后落点。按 E 收起详情再展开，切换样式和输出选项。
+4. 在贴图与独立编辑器重复，核对 50% 和 200% 预览下导出的物理像素，确认没有输入框、光标或选区边线。分别检查保存取消和错误恢复、深浅主题、高对比度及讲述人朗读。
