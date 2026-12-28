@@ -130,8 +130,12 @@ public sealed class CaptureToolbarMigrationTests : IDisposable
         Assert.True(settings.AutoExpandTools);
         var custom = old.Swap("arrow", "ellipse");
         Assert.Equal(custom, Read(custom).EffectiveToolbar);
-        (settings with { AutoExpandTools = false }).Save(FileName);
+        var restored = settings with { AutoExpandTools = false, ToolbarLayout = old, RememberStyles = true };
+        restored.Save(FileName);
         Assert.False(CapturePreferences.Read(FileName).AutoExpandTools);
+        Assert.Equal(old, CapturePreferences.Read(FileName).EffectiveToolbar);
+        restored.SaveStyles(FileName, new() { ["Arrow"] = new(2) });
+        Assert.Equal(old, CapturePreferences.Read(FileName).EffectiveToolbar);
     }
 
     [Fact]
