@@ -28,14 +28,17 @@ internal static class CommandIcon
         return new Grid { Width = 26, Children = { icon, arrow } };
     }
 
-    internal static System.Windows.Shapes.Path DrawingSymbol(string id)
+    internal static System.Windows.Shapes.Path DrawingSymbol(string id) =>
+        DrawingSymbol(Enum.Parse<MarkTool>(ToolbarRegistry.DrawingName(id)));
+
+    internal static System.Windows.Shapes.Path DrawingSymbol(MarkTool tool)
     {
         var path = new System.Windows.Shapes.Path
         {
-            Width = 20, Height = 20, StrokeThickness = 1.65,
+            Width = 20, Height = 20, StrokeThickness = 1.5,
             StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
-            Data = ToolIcons.For(Enum.Parse<MarkTool>(ToolbarRegistry.DrawingName(id)))
+            Data = ToolIcons.For(tool)
         };
         path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding("Foreground")
         {
@@ -95,7 +98,7 @@ internal static class CommandIcon
     {
         StartGroup(button);
         button.BorderThickness = new Thickness(1);
-        button.SetResourceReference(FrameworkElement.StyleProperty, "Primary");
+        button.SetResourceReference(FrameworkElement.StyleProperty, "ToolbarPrimary");
     }
 
     internal static void Apply(Button button, string glyph, string label)

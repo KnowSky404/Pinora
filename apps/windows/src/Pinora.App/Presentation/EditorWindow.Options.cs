@@ -47,6 +47,7 @@ public partial class EditorWindow
         swatches.Visibility = ShowWhen(ink && inline);
         ColorsList.IsEnabled = UseCustomColor.IsEnabled = ink;
         UseCustomColor.Visibility = Angle.Visibility = ShowWhen(ink);
+        UpdateCustomColorVisibility();
         Series.Visibility = ShowWhen(Tool == MarkTool.Number);
         EffectOptions.Visibility = ShowWhen(effect);
         if (effect) ConfigureEffect(Tool, EffectSize, EffectLabel, EffectValue);

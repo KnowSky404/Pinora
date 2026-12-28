@@ -59,7 +59,7 @@ internal sealed partial class OverlayWindow
         if (settings.Disabled) return;
         string label = active ? Ui.LoupeOn : Ui.LoupeOff;
         loupeActive.Visibility = active ? Visibility.Visible : Visibility.Hidden;
-        loupeButton.SetResourceReference(Control.BackgroundProperty, active ? "Selected" : "Surface");
+        loupeButton.SetResourceReference(Control.BackgroundProperty, active ? "ToolbarSelected" : "ToolbarSurface");
         AutomationProperties.SetItemStatus(loupeButton, label);
         CommandIcon.DescribeAction(loupeButton, $"{label} (M)", $"{label}\n{Ui.MagnifyMCopyColorFChange}");
     }

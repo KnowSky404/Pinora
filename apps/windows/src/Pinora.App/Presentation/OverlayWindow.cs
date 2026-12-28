@@ -24,7 +24,7 @@ internal sealed partial class OverlayWindow : Window
     private readonly CaptureAction done;
     private readonly Button size = new();
     private PixelRect region;
-    private readonly WrapPanel buttons = new() { Cursor = Cursors.Arrow };
+    private readonly ToolbarStrip buttons = new() { Cursor = Cursors.Arrow };
     private readonly RegionFields fields;
     private readonly TextBlock note = new() { Background = SystemColors.WindowBrush,
         Foreground = SystemColors.WindowTextBrush, Padding = new Thickness(6),
@@ -231,11 +231,11 @@ internal sealed partial class OverlayWindow : Window
     {
         var toolbar = new Border
         {
-            Background = new SolidColorBrush(Color.FromRgb(252, 253, 252)),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(203, 216, 207)),
-            CornerRadius = new CornerRadius(13),
-            Effect = new System.Windows.Media.Effects.DropShadowEffect
-                { BlurRadius = 14, ShadowDepth = 3, Direction = 270, Opacity = .16 },
+            Background = new SolidColorBrush(Color.FromRgb(255, 255, 255)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(216, 220, 224)),
+            CornerRadius = new CornerRadius(14),
+            Effect = SystemParameters.HighContrast ? null : new System.Windows.Media.Effects.DropShadowEffect
+                { BlurRadius = 18, ShadowDepth = 4, Direction = 270, Opacity = .18 },
             BorderThickness = new Thickness(1),
             Padding = new Thickness(5),
             Child = new ScrollViewer
@@ -246,8 +246,8 @@ internal sealed partial class OverlayWindow : Window
                 Content = content
             }
         };
-        toolbar.SetResourceReference(Border.BackgroundProperty, "Surface");
-        toolbar.SetResourceReference(Border.BorderBrushProperty, "Outline");
+        toolbar.SetResourceReference(Border.BackgroundProperty, "ToolbarSurface");
+        toolbar.SetResourceReference(Border.BorderBrushProperty, "ToolbarRule");
         toolbar.Cursor = Cursors.Arrow;
         return toolbar;
     }
@@ -283,15 +283,15 @@ internal sealed partial class OverlayWindow : Window
             double width = measured.Width, height = measured.Height;
             double below = selection.Bottom + 8;
             double above = selection.Y - height - 8;
-            Canvas.SetLeft(toolbar, toolbarPosition is { } manual
+            double x = toolbarPosition is { } manual
                 ? Math.Clamp(manual.X, 0, Math.Max(0, ActualWidth - width))
-                : ToolbarLeft(new Rect(selection.X, selection.Y, selection.Width, selection.Height), width, ActualWidth, AlignLeft));
-            Canvas.SetTop(toolbar, Math.Clamp(toolbarPosition?.Y ?? (below + height <= ActualHeight ? below : above),
-                0, Math.Max(0, ActualHeight - height)));
-            return;
+                : ToolbarLeft(new Rect(selection.X, selection.Y, selection.Width, selection.Height), width, ActualWidth, AlignLeft);
+            double y = Math.Clamp(toolbarPosition?.Y ?? (below + height <= ActualHeight ? below : above),
+                0, Math.Max(0, ActualHeight - height));
+            toolbarBounds = new(x, y, width, height);
         }
 
-        toolbarBounds = CaptureChromeLayout.Toolbar(Viewport, selection, new DipRect(0, 0, measured.Width, measured.Height), AlignLeft);
+        else toolbarBounds = CaptureChromeLayout.Toolbar(Viewport, selection, new DipRect(0, 0, measured.Width, measured.Height), AlignLeft);
         Canvas.SetLeft(toolbar, toolbarBounds.X);
         Canvas.SetTop(toolbar, toolbarBounds.Y);
         if (actions.IsVisible) surface.ReserveToolbar(toolbarBounds);

@@ -137,6 +137,7 @@ public partial class EditorWindow
             button.Visibility = Visibility.Collapsed;
             Commands.Children.Add(button);
         }
+        Commands.GroupCommands(needsApply ? projection.Row.SkipLast(1).Append("pin").Append("copy") : projection.Row);
         UpdateGroupSelection();
 
         if (restoreFocus)
@@ -169,8 +170,10 @@ public partial class EditorWindow
             AutomationProperties.SetItemStatus(launcher, tool);
             string name = AutomationProperties.GetName(launcher);
             if (inline) CommandIcon.DescribeAction(launcher, name, tool.Length == 0 ? name : $"{name} · {tool}");
-            if (selected == null) launcher.ClearValue(BackgroundProperty);
-            else launcher.SetResourceReference(BackgroundProperty, "Selected");
+            launcher.SetResourceReference(ForegroundProperty, selected == null ? "ToolbarInk" : "ToolbarEmphasis");
+            launcher.SetResourceReference(BackgroundProperty, selected == null ? "ToolbarSurface" : "ToolbarSelected");
+            launcher.SetResourceReference(BorderBrushProperty, "ToolbarActiveEdge");
+            launcher.BorderThickness = new Thickness(selected == null ? 0 : 1);
         }
     }
 

@@ -259,9 +259,9 @@
                                     <TextBlock x:Name="ToolbarPinHint" Foreground="{DynamicResource Emphasis}" TextWrapping="Wrap" FontSize="13"
                                                Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" Margin="0,4,0,0"/>
                                     <ScrollViewer x:Name="ToolbarPreviewScroll" MaxHeight="164" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False">
-                                        <Border CornerRadius="10" Padding="5" Margin="0,6,0,2" HorizontalAlignment="Center"
-                                                Background="{DynamicResource Surface}" BorderThickness="1" BorderBrush="{DynamicResource Outline}">
-                                            <WrapPanel x:Name="ToolbarPreview" AutomationProperties.AutomationId="ToolbarPreview" Orientation="Horizontal"/>
+                                        <Border CornerRadius="14" Padding="5" Margin="0,6,0,2" HorizontalAlignment="Center"
+                                                Background="{DynamicResource ToolbarSurface}" BorderThickness="1" BorderBrush="{DynamicResource ToolbarRule}">
+                                            <view:ToolbarStrip x:Name="ToolbarPreview" AutomationProperties.AutomationId="ToolbarPreview" Orientation="Horizontal"/>
                                         </Border>
                                     </ScrollViewer>
                                 </StackPanel>

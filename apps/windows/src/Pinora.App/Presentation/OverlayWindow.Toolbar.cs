@@ -73,6 +73,7 @@ internal sealed partial class OverlayWindow
         MoreMenu.PreviewKeyDown += MenuKeyDown;
         LoupeMenu.PreviewKeyDown += MenuKeyDown;
         ConfigureMenu(LoupeMenu, "CaptureMagnifierMenu", Ui.LoupeOptions);
+        CommandIcon.MakePrimary(captureActions["copy"]);
         return captureActions[copyOnEnter ? "copy" : "annotate"];
     }
 
@@ -135,6 +136,7 @@ internal sealed partial class OverlayWindow
             trigger.Content = CommandIcon.MenuSymbol(glyph);
             buttons.Children.Add(trigger);
         }
+        buttons.GroupCommands(view.Row);
     }
 
     private void LayoutCaptureBar()

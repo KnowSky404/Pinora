@@ -39,6 +39,14 @@ internal sealed class Appearance : IDisposable
 
     internal static Dictionary<string, string> Palette(bool dark) => new()
     {
+        ["ToolbarSurface"] = dark ? "#25272B" : "#FFFFFF",
+        ["ToolbarInk"] = dark ? "#F2F4F6" : "#252A30",
+        ["ToolbarRule"] = dark ? "#53565D" : "#D8DCE0",
+        ["ToolbarHover"] = dark ? "#393D43" : "#EFF1F4",
+        ["ToolbarSelected"] = dark ? "#164C3D" : "#DFF6EC",
+        ["ToolbarEmphasis"] = dark ? "#7EF2BC" : "#006847",
+        ["ToolbarActiveEdge"] = dark ? "#31715B" : "#B4E6D1",
+        ["ToolbarAccent"] = dark ? "#007351" : "#007B55",
         ["Accent"] = "#286447",
         ["OnAccent"] = "#FFFFFF",
         ["Ink"] = dark ? "#E2F1E8" : "#20382F",
@@ -57,8 +65,9 @@ internal sealed class Appearance : IDisposable
 
     internal static Brush ContrastBrush(string key) => key switch
     {
-        "Accent" => SystemColors.HighlightBrush,
+        "Accent" or "ToolbarAccent" => SystemColors.HighlightBrush,
         "OnAccent" => SystemColors.HighlightTextBrush,
+        "ToolbarSurface" or "ToolbarHover" or "ToolbarSelected" => SystemColors.WindowBrush,
         "EditorCanvas" or "EditorMat" or "Surface" or "Sidebar" or "CanvasBrush" or "Hover" or "Selected" => SystemColors.WindowBrush,
         _ => SystemColors.WindowTextBrush
     };

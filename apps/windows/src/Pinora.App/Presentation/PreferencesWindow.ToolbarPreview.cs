@@ -49,6 +49,7 @@ public partial class PreferencesWindow
             ? Visibility.Collapsed : Visibility.Visible;
         foreach (string id in view.Row)
             ToolbarPreview.Children.Add(PreviewButton(id, view));
+        ToolbarPreview.GroupCommands(view.Row);
         MarkPreview();
     }
 
@@ -97,7 +98,8 @@ public partial class PreferencesWindow
         bool initial = menu
             ? view.Groups.Where(g => id == "rescue" || id == g.Id).SelectMany(g => g.Children).Any(IsInitialTool)
             : IsInitialTool(id);
-        if (initial) button.SetResourceReference(Control.BackgroundProperty, "Selected");
+        if (initial) button.SetResourceReference(Control.BackgroundProperty, "ToolbarSelected");
+        if (id == "copy") CommandIcon.MakePrimary(button);
         button.Click += (_, _) =>
         {
             if (id != "rescue") SelectEntry(id, focus: !menu && id != "magnifier");

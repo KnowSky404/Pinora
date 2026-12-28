@@ -149,7 +149,7 @@ public partial class EditorWindow : Window
         {
             string key = tool.ToString();
             string label = Ui.Choice(key);
-            var button = new RadioButton { Tag = ToolIcons.For(tool) };
+            var button = new RadioButton { Content = CommandIcon.DrawingSymbol(tool) };
             CommandIcon.DescribeAction(button, label);
             AutomationProperties.SetAutomationId(button, $"AnnotationTool{key}");
             button.Checked += (_, _) => SelectTool(tool);
@@ -355,8 +355,13 @@ public partial class EditorWindow : Window
         catch (InvalidOperationException error) { Status.Text = error.Message; return false; }
     }
 
+    // ElementName bindings into the original Window break when the panel is hosted by an overlay.
+    private void UpdateCustomColorVisibility() =>
+        CustomColor.Visibility = ShowWhen(UseCustomColor.Visibility == Visibility.Visible && UseCustomColor.IsChecked == true);
+
     private void RefreshCustomColor()
     {
+        UpdateCustomColorVisibility();
         if (Tool == MarkTool.Polyline && points.Count > 0 &&
             (UseCustomColor.IsChecked != true || CustomColor.IsValid))
         {
