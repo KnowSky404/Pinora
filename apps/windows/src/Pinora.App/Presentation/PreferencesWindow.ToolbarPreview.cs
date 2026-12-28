@@ -18,7 +18,7 @@ public partial class PreferencesWindow
         "output-options" => Ui.Chinese ? "输出样式" : "Output style",
         "cancel" when Surface == ToolbarSurface.Inline => Ui.Chinese ? "返回选区" : "Back to selection",
         "cancel" => Ui.Cancel,
-        "tools-toggle" => Ui.Chinese ? "收起工具" : "Collapse tools",
+        "tools-toggle" => Ui.Chinese ? "收起工具详情" : "Collapse tool details",
         "copy" when Surface == ToolbarSurface.Inline => Ui.Chinese ? "完成并复制" : "Done and copy",
         "options" when Surface != ToolbarSurface.Editor => Ui.Chinese ? "画笔样式" : "Drawing options",
         "area-brush" when !Ui.Chinese => "Area brush",

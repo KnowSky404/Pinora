@@ -27,6 +27,9 @@ internal sealed partial class OverlayWindow
         loupeActive.VerticalAlignment = VerticalAlignment.Top;
         loupeButton.Content = new Grid { Width = 30, Height = 26, Children = { icon, loupeActive } };
         loupeButton.BorderThickness = new Thickness(0);
+        // Every monitor owns its magnifier, including before its first selection.
+        // PopulateCaptureBar will place the same button at the projected anchor.
+        buttons.Children.Add(loupeButton);
         SetLoupeState(false, loupeSettings);
         LoupeMenu.PreviewKeyDown += (_, e) =>
         {

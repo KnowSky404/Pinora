@@ -37,7 +37,7 @@ internal static class ToolbarLabels
         "undo" => Ui.Undo,
         "redo" => Ui.Redo,
         "cancel" => Ui.Chinese ? "取消或返回" : "Cancel or back",
-        "tools-toggle" => Ui.Chinese ? "展开或收起工具" : "Toggle tools",
+        "tools-toggle" => Ui.Chinese ? "展开或收起工具详情" : "Toggle tool details",
         "output-options" => Ui.OutputStyleAppliedOnExport,
         "pin" => Ui.Pin,
         "save" => Ui.SaveDialog,

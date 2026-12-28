@@ -5,8 +5,8 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Input;
 using System.Windows.Data;
+using System.Windows.Input;
 using Pinora.Core;
 
 namespace Pinora.App.Presentation;
@@ -41,14 +41,6 @@ public partial class EditorWindow
         foreach (var (id, button) in toolbarActions)
             if (button is Button) AutomationProperties.SetAutomationId(button, $"AnnotationAction-{id}");
 
-        // One radio group must span both direct and menu tools, even before the window is shown.
-        foreach (var button in toolButtons.Values)
-        {
-            button.Style = (Style)Tools.Resources[typeof(RadioButton)];
-            Tools.Children.Remove(button);
-        }
-        foreach (var button in DrawingRow.Children.OfType<Button>().ToArray()) DrawingRow.Children.Remove(button);
-        DrawingRow.Visibility = Visibility.Collapsed;
         ToolStripFrame.SetBinding(VisibilityProperty, new Binding(nameof(Visibility)) { Source = Options });
         ProjectToolbar(ToolbarSurface.Editor);
         SizeChanged += (_, _) =>
@@ -143,11 +135,15 @@ public partial class EditorWindow
 
     private void UpdateGroupSelection()
     {
+        UpdateActiveHint();
         foreach (var (launcher, groups) in launchers)
         {
             var selected = groups.SelectMany(g => g.Children).Select(id => toolbarActions[id])
                 .OfType<RadioButton>().FirstOrDefault(b => b.IsChecked == true);
-            AutomationProperties.SetItemStatus(launcher, selected == null ? "" : AutomationProperties.GetName(selected));
+            string tool = selected == null ? "" : AutomationProperties.GetName(selected);
+            AutomationProperties.SetItemStatus(launcher, tool);
+            string name = AutomationProperties.GetName(launcher);
+            if (inline) CommandIcon.DescribeAction(launcher, name, tool.Length == 0 ? name : $"{name} · {tool}");
             if (selected == null) launcher.ClearValue(BackgroundProperty);
             else launcher.SetResourceReference(BackgroundProperty, "Selected");
         }

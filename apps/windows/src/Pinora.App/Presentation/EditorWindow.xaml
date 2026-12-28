@@ -18,48 +18,8 @@
                 <Border x:Name="ToolStripFrame" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}"
                         BorderThickness="1" CornerRadius="9" Margin="12,10" Padding="6">
                     <StackPanel>
-                        <WrapPanel x:Name="DrawingRow" HorizontalAlignment="Center">
-                        <WrapPanel x:Name="Tools" AutomationProperties.Name="{x:Static ui:Ui.DrawingTool}" HorizontalAlignment="Center">
-                            <WrapPanel.Resources>
-                                <Style TargetType="RadioButton">
-                                    <Setter Property="Margin" Value="1"/>
-                                    <Setter Property="Cursor" Value="Hand"/>
-                                    <Setter Property="ToolTipService.InitialShowDelay" Value="250"/>
-                                    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-                                    <Setter Property="Template">
-                                        <Setter.Value>
-                                            <ControlTemplate TargetType="RadioButton">
-                                                <Border x:Name="Tile" Width="36" Height="34" CornerRadius="7" Background="Transparent"
-                                                        BorderThickness="1" BorderBrush="Transparent">
-                                                    <Path Width="20" Height="20" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.65"
-                                                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                                          Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
-                                                </Border>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Hover}"/>
-                                                    </Trigger>
-                                                    <Trigger Property="IsChecked" Value="True">
-                                                        <Setter Property="Foreground" Value="{DynamicResource Emphasis}"/>
-                                                        <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Outline}"/>
-                                                        <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Selected}"/>
-                                                    </Trigger>
-                                                    <Trigger Property="IsKeyboardFocused" Value="True">
-                                                        <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Emphasis}"/>
-                                                    </Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Setter.Value>
-                                    </Setter>
-                                </Style>
-                            </WrapPanel.Resources>
-                        </WrapPanel>
-                        <Border x:Name="ToolSeparator" Width="1" Height="22" Background="{DynamicResource Outline}" Margin="6,0"/>
-                        <Button x:Name="Undo" Click="UndoClick"/>
-                        <Button x:Name="Redo" Click="RedoClick"/>
-                        <Button x:Name="OptionsButton" Click="ToggleOptions"/>
-                        <Button x:Name="ExportButton" Click="ToggleExport"/>
-                        </WrapPanel>
+                        <TextBlock x:Name="ActiveToolHint" Visibility="Collapsed" Margin="8,3" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Muted}" FontSize="13" AutomationProperties.LiveSetting="Polite"/>
                         <WrapPanel x:Name="Options" HorizontalAlignment="Center" Visibility="Collapsed" Margin="0,6,0,0">
                             <WrapPanel x:Name="DrawingOptions">
                             <ComboBox VerticalAlignment="Center" Margin="3" Padding="7,4" x:Name="ColorsList" Width="106" AutomationProperties.Name="{x:Static ui:Ui.Color}"/>
@@ -149,6 +109,43 @@
         <Border DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}"
                 BorderThickness="1" CornerRadius="9" Padding="4" Margin="12,8" HorizontalAlignment="Right">
             <WrapPanel x:Name="Commands">
+                <WrapPanel.Resources>
+                    <Style TargetType="RadioButton">
+                        <Setter Property="Margin" Value="1"/>
+                        <Setter Property="Cursor" Value="Hand"/>
+                        <Setter Property="ToolTipService.InitialShowDelay" Value="250"/>
+                        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="RadioButton">
+                                    <Border x:Name="Tile" Width="36" Height="34" CornerRadius="7" Background="Transparent"
+                                            BorderThickness="1" BorderBrush="Transparent">
+                                        <Path Width="20" Height="20" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.65"
+                                              StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                              Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Hover}"/>
+                                        </Trigger>
+                                        <Trigger Property="IsChecked" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource Emphasis}"/>
+                                            <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Outline}"/>
+                                            <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Selected}"/>
+                                        </Trigger>
+                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                            <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Emphasis}"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </WrapPanel.Resources>
+                <Button x:Name="Undo" Click="UndoClick"/>
+                <Button x:Name="Redo" Click="RedoClick"/>
+                <Button x:Name="OptionsButton" Click="ToggleOptions"/>
+                <Button x:Name="ExportButton" Click="ToggleExport"/>
                 <Button x:Name="CancelCommand" Click="CancelClick"/>
                 <Button x:Name="ReadCommand" Click="ReadClick"/>
                 <Button x:Name="UploadCommand" Click="UploadClick"/>

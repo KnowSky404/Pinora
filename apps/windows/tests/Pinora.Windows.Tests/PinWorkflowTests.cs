@@ -136,7 +136,7 @@ public sealed class PinWorkflowTests
             Assert.Null(editor.Stage.Child);
             Assert.Equal(WindowStyle.None, editor.WindowStyle);
             Assert.IsType<Border>(editor.Content);
-            Assert.Same(editor, Window.GetWindow(editor.Tools));
+            Assert.Same(editor, Window.GetWindow(editor.Commands));
             Assert.True(editor.AllowsTransparency);
             Assert.Equal(Visibility.Collapsed, editor.Zoom.Visibility);
             Assert.Equal(Visibility.Collapsed, editor.ExportButton.Visibility);

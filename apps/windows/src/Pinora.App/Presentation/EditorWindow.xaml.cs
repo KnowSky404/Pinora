@@ -105,8 +105,6 @@ public partial class EditorWindow : Window
         CommandIcon.ApplyAction(QuickSaveCommand, "\uE896", $"{Ui.QuickSaveToConfiguredFolder} (Ctrl+Shift+S)");
         CommandIcon.ApplyAction(SaveCommand, "\uE74E", $"{Ui.SaveDialog} (Ctrl+S)");
         CommandIcon.ApplyAction(CopyCommand, "\uE8C8", $"{Ui.Copy} (Ctrl+C)");
-        CommandIcon.StartGroup(ReadCommand);
-        CommandIcon.StartGroup(PinCommand);
         CommandIcon.MakePrimary(CopyCommand);
         Layer = existing ?? new AnnotationLayer(bitmap);
         surface = CreateSurface(bitmap.PixelWidth, bitmap.PixelHeight);
@@ -155,7 +153,7 @@ public partial class EditorWindow : Window
             AutomationProperties.SetAutomationId(button, $"AnnotationTool{key}");
             button.Checked += (_, _) => SelectTool(tool);
             toolButtons.Add(tool, button);
-            Tools.Children.Add(button);
+            Commands.Children.Add(button);
             if (key == startTool) initial = button;
         }
         if (initial != null) initial.IsChecked = true;
@@ -168,11 +166,16 @@ public partial class EditorWindow : Window
     {
         bool expanded = !inline || HeaderScroll.Visibility == Visibility.Visible;
         panel.Visibility = expanded && panel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-        if (panel.Visibility != Visibility.Visible) return;
+        if (panel.Visibility != Visibility.Visible)
+        {
+            UpdateActiveHint();
+            return;
+        }
         if (inline)
         {
             (panel == Options ? ExportOptions : Options).Visibility = Visibility.Collapsed;
             HeaderScroll.Visibility = Visibility.Visible;
+            UpdateActiveHint();
             UpdateToolsToggle();
         }
         panel.BringIntoView();

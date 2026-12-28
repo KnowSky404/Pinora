@@ -272,8 +272,7 @@ public class EditingTests(ITestOutputHelper log)
         {
             editor.Show();
             preferences.Show();
-            var buttons = editor.Tools.Children.OfType<RadioButton>()
-                .Concat(editor.Commands.Children.OfType<RadioButton>()).ToArray();
+            var buttons = editor.Commands.Children.OfType<RadioButton>().ToArray();
             Assert.Equal(Enum.GetValues<MarkTool>().Length, buttons.Length);
             foreach (var tool in Enum.GetValues<MarkTool>())
             {

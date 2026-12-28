@@ -301,10 +301,8 @@ public partial class EditorWindow
         ToolStripFrame.CornerRadius = new CornerRadius(9);
         ToolStripFrame.BorderThickness = new Thickness(0);
         ToolStripFrame.SetResourceReference(Border.BackgroundProperty, "CanvasBrush");
-        // The first row stays usable even when the drawing palette is folded.
-        ToolSeparator.Visibility = Visibility.Collapsed;
-        CommandIcon.StartGroup(Undo);
-        CommandIcon.StartGroup(OptionsButton);
+        // Leave a compact tool hint on the second line when neither options panel is open.
+        BindingOperations.ClearBinding(ToolStripFrame, VisibilityProperty);
         AddInlinePalette();
         UpdateInlineOptions();
         CommandIcon.DescribeAction(OptionsButton, Ui.Chinese ? "画笔样式" : "Drawing options");
@@ -319,7 +317,6 @@ public partial class EditorWindow
         };
         foreach (var (tool, button) in toolButtons)
         {
-            button.Margin = new Thickness(tool is MarkTool.Pencil or MarkTool.Text or MarkTool.Redact or MarkTool.Select ? 6 : 1, 1, 1, 1);
             if (ToolHint(tool) is { Length: > 0 } hint)
                 CommandIcon.DescribeAction(button, AutomationProperties.GetName(button), $"{button.ToolTip}\n{hint}");
         }
@@ -333,7 +330,6 @@ public partial class EditorWindow
             CopyCommand.ClearValue(StyleProperty);
             CopyCommand.BorderThickness = new Thickness(0);
             CopyCommand.Margin = new Thickness(1);
-            CommandIcon.StartGroup(QuickSaveCommand);
             CommandIcon.MakePrimary(PinCommand);
         }
         else
@@ -359,12 +355,22 @@ public partial class EditorWindow
             button.ClearValue(BackgroundProperty);
     }
 
+    private void UpdateActiveHint()
+    {
+        if (!inline) return;
+        bool hint = Tool != MarkTool.Select && Options.Visibility != Visibility.Visible &&
+            ExportOptions.Visibility != Visibility.Visible;
+        ToolStripFrame.Visibility = hint || Options.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        ActiveToolHint.Visibility = hint ? Visibility.Visible : Visibility.Collapsed;
+        if (hint) ActiveToolHint.Text = $"{Ui.Choice(Tool.ToString())}  ·  {ToolHint(Tool)}";
+    }
+
     private void UpdateToolsToggle()
     {
         bool expanded = HeaderScroll.Visibility == Visibility.Visible;
         CommandIcon.ApplyAction(toolsToggle, expanded ? "\uE70E" : "\uE70D", expanded
-            ? (Ui.Chinese ? "收起标注工具 (E)" : "Collapse tools (E)")
-            : (Ui.Chinese ? "展开标注工具 (E)" : "Expand tools (E)"));
+            ? (Ui.Chinese ? "收起工具详情 (E)" : "Collapse tool details (E)")
+            : (Ui.Chinese ? "展开工具详情 (E)" : "Expand tool details (E)"));
         UpdatePanelState(toolsToggle, HeaderScroll);
     }
 
