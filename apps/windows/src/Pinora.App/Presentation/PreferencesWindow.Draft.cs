@@ -15,7 +15,7 @@ public partial class PreferencesWindow
     [
         Shortcut.SelectedItem, PinKey.SelectedItem,
         Delay.Text, AlignmentChoice.SelectedIndex, Smart.IsChecked, DoubleCopy.IsChecked, EditDone.IsChecked,
-        SelectionColorBox.Text, SelectionWidthBox.Text, ReadLoupe(), toolbarLayout,
+        SelectionColorBox.Text, SelectionWidthBox.Text, LoupeMode.SelectedIndex, ReadLoupe(), toolbarLayout,
         Format.SelectedIndex, Quality.Text, NamePattern.Text, DirectoryField.Text,
         PathAsText.IsChecked, Above.IsChecked, Edges.IsChecked, FreezePin.IsChecked, Actual.IsChecked,
         Alpha.Value, FrameWidthBox.Text, DashFrame.IsChecked, FrameColor.Text, ThumbSize.Text, HistoryCount.Text,

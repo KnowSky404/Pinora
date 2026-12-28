@@ -86,6 +86,10 @@ public sealed class SettingsCenterTests
             window.AdvancedLoupe.IsExpanded = true;
             window.UpdateLayout();
             Assert.False(window.Unsaved.IsVisible);
+            window.LoupeMode.SelectedIndex = 1;
+            Assert.True(window.Unsaved.IsVisible);
+            window.LoupeMode.SelectedIndex = 0;
+            Assert.False(window.Unsaved.IsVisible);
             window.LoupeScale.Value = 17;
             Assert.True(window.Unsaved.IsVisible);
             Click(window.LoupeDefaults);
