@@ -213,7 +213,9 @@ public sealed class AnnotationSelectionTests
             OpenAndChangeColor();
             var panel = Assert.IsType<StackPanel>(Assert.IsType<Border>(popup.Child).Child);
             var hex = Assert.Single(panel.Children.OfType<TextBox>());
+            var apply = Assert.IsType<Button>(Assert.IsType<StackPanel>(panel.Children[^1]).Children[1]);
             hex.Text = "#GGGGGG";
+            Assert.False(apply.IsEnabled);
             Assert.False(editor.ApplyEdit.IsEnabled);
             popup.IsOpen = false;
             editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
@@ -224,6 +226,13 @@ public sealed class AnnotationSelectionTests
             Assert.True(Press(hex, Key.Enter).Handled);
             Assert.False(popup.IsOpen);
             Assert.Equal("#13579B", field.Text);
+            swatch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            hex.Text = "#2468AC";
+            Assert.Equal(new double[] { 36, 104, 172 }, panel.Children.OfType<Slider>().Select(s => s.Value));
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(popup.IsOpen);
+            Assert.Equal("#2468AC", field.Text);
 
             Assert.True(Press(editor, Key.Escape).Handled);
             Assert.False(editor.EditColor.IsVisible);

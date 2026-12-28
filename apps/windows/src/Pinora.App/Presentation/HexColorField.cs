@@ -15,6 +15,7 @@ public sealed class HexColorField : UserControl
     private readonly Border swatch = new() { Width = 18, Height = 18, BorderThickness = new Thickness(1) };
     private readonly Button open = new() { Padding = new Thickness(5) };
     private readonly Popup popup;
+    private readonly Button apply = new() { Content = Ui.Apply };
     private readonly StackPanel options = new();
     private readonly StackPanel layout = new() { Orientation = Orientation.Horizontal };
     private readonly WrapPanel presets = new() { MaxWidth = 190 };
@@ -48,7 +49,6 @@ public sealed class HexColorField : UserControl
             options.Children.Add(slider);
         }
         var cancel = new Button { Content = Ui.Cancel };
-        var apply = new Button { Content = Ui.Apply };
         options.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { cancel, apply } });
         var frame = new Border { Tag = this, Child = options, Padding = new Thickness(8), BorderThickness = new Thickness(1) };
         frame.SetResourceReference(Border.BackgroundProperty, "Surface");
@@ -60,12 +60,7 @@ public sealed class HexColorField : UserControl
         open.Click += (_, _) =>
         {
             original = Text;
-            var color = PreviewColor ?? Colors.White;
-            synchronizing = true;
-            channels[0].Value = color.R;
-            channels[1].Value = color.G;
-            channels[2].Value = color.B;
-            synchronizing = false;
+            SyncChannels(PreviewColor ?? Colors.White);
             popup.IsOpen = true;
             channels[0].Focus();
         };
@@ -85,6 +80,18 @@ public sealed class HexColorField : UserControl
         {
             if (ReferenceEquals(e.NewFocus, this)) input.Focus();
         };
+    }
+
+    private void SyncChannels(Color color)
+    {
+        synchronizing = true;
+        try
+        {
+            channels[0].Value = color.R;
+            channels[1].Value = color.G;
+            channels[2].Value = color.B;
+        }
+        finally { synchronizing = false; }
     }
 
     // Keep precise hex editing in the picker when the field shares a row with selection controls.
@@ -110,10 +117,14 @@ public sealed class HexColorField : UserControl
             e.Handled = true;
             if (IsValid && !e.IsRepeat) ClosePicker();
         };
-        void DescribeSwatch() => CommandIcon.DescribeAction(open, Ui.PickColor,
-            IsValid ? $"{Ui.PickColor} · {Text}" : Ui.InvalidHexColor);
-        TextChanged += (_, _) => DescribeSwatch();
-        DescribeSwatch();
+        void UpdateSwatch()
+        {
+            apply.IsEnabled = IsValid;
+            if (popup.IsOpen && IsValid && PreviewColor is { } color) SyncChannels(color);
+            CommandIcon.DescribeAction(open, Ui.PickColor, IsValid ? $"{Ui.PickColor} · {Text}" : Ui.InvalidHexColor);
+        }
+        TextChanged += (_, _) => UpdateSwatch();
+        UpdateSwatch();
     }
 
     internal void SetPalette(System.Collections.Generic.IEnumerable<(string Label, Color Color)> colors)
