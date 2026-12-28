@@ -493,7 +493,7 @@ public partial class EditorWindow : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
-        if (HandleCanvasInputKey(e)) return;
+        if (HandleCanvasInputKey(e) || HexColorField.HandlePickerInput(e)) return;
         if (ShortcutKeys.EventKey(e) == Key.E && Keyboard.Modifiers == ModifierKeys.None &&
             Keyboard.FocusedElement is not (TextBox or ComboBox) &&
             pendingEffect == null && !surface.IsMouseCaptured && Workspace.IsEnabled)
@@ -508,7 +508,6 @@ public partial class EditorWindow : Window
             e.Handled = true;
             return;
         }
-        if (HexColorField.HandlePickerInput(e)) return;
         if (pendingEffect != null)
         {
             if (e.Key == Key.Escape)

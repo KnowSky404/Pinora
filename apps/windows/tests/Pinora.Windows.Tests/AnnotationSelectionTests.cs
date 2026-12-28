@@ -195,6 +195,8 @@ public sealed class AnnotationSelectionTests
 
             OpenAndChangeColor();
             // The swatch's preview route tunnels through the editor even while the popup owns focus.
+            Assert.False(Press(swatch, Key.E).Handled);
+            Assert.True(editor.HeaderScroll.IsVisible && popup.IsOpen);
             Assert.False(Press(swatch, Key.Delete).Handled);
             Assert.True(Press(swatch, Key.Escape).Handled);
             Assert.False(popup.IsOpen);
@@ -233,6 +235,13 @@ public sealed class AnnotationSelectionTests
             apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.False(popup.IsOpen);
             Assert.Equal("#2468AC", field.Text);
+            swatch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            hex.Text = "#13579B";
+            panel.Children.OfType<Slider>().First().Value = 42;
+            Assert.Equal("#2A579B", field.Text);
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("#2A579B", field.Text);
 
             Assert.True(Press(editor, Key.Escape).Handled);
             Assert.False(editor.EditColor.IsVisible);
