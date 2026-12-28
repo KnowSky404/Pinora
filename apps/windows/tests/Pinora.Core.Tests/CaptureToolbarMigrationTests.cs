@@ -138,6 +138,23 @@ public sealed class CaptureToolbarMigrationTests : IDisposable
         Assert.Equal(old, CapturePreferences.Read(FileName).EffectiveToolbar);
     }
 
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("true")]
+    public void MalformedHiddenFieldLeavesCustomPlacementAndBackgroundSavesIntact(string value)
+    {
+        var settings = Open(""","toolbarLayout":{"version":2,"primary":"text,file","secondary":"file/ellipse","hidden":""" + value + "}");
+        var layout = settings.EffectiveToolbar;
+        Assert.StartsWith("text,file,", layout.Primary);
+        Assert.Equal("file", layout.GroupOf("ellipse"));
+        Assert.Null(layout.Hidden);
+        var updated = settings.SaveStyles(FileName, new() { ["Arrow"] = new(2) });
+        using var disk = JsonDocument.Parse(File.ReadAllText(FileName));
+        Assert.Equal(value, disk.RootElement.GetProperty("toolbarLayout").GetProperty("hidden").GetRawText());
+        updated.Save(FileName);
+        Assert.Equal(layout, CapturePreferences.Read(FileName).EffectiveToolbar);
+    }
+
     [Fact]
     public void BackgroundStyleUpdatesDoNotCommitMigration()
     {

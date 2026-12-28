@@ -105,6 +105,19 @@ internal static class CaptureToolbarMigration
         var alpha = Section<CaptureToolbarPreferences>(old, options);
         if (alpha != null) alpha = CaptureToolbarPreferences.Normalize(alpha);
         var overrides = pre.ValueKind == JsonValueKind.String ? Overrides(pre.GetString()) : null;
+        // A malformed optional preference must not discard an otherwise valid custom order.
+        // Sanitize only the view used for reading. SaveStyles preserves the original JSON.
+        if (current.ValueKind == JsonValueKind.Object && current.EnumerateObject().Any(InvalidHidden))
+        {
+            var fields = new JsonObject();
+            foreach (var item in current.EnumerateObject())
+                if (!InvalidHidden(item)) fields[item.Name] = JsonNode.Parse(item.Value.GetRawText());
+            current = JsonSerializer.SerializeToElement(fields);
+        }
+        static bool InvalidHidden(JsonProperty item) =>
+            item.Name.Equals("hidden", StringComparison.OrdinalIgnoreCase) &&
+            item.Value.ValueKind is not (JsonValueKind.String or JsonValueKind.Null);
+
         var candidate = Section<ToolbarLayout>(current, options);
         bool valid = ToolbarLayout.Supported(candidate) &&
             current.TryGetProperty("version", out var version) && version.ValueKind == JsonValueKind.Number &&
