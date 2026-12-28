@@ -16,13 +16,21 @@ public partial class EditorWindow
     private readonly ToolbarLayout toolbarLayout;
     private readonly Dictionary<string, ButtonBase> toolbarActions = [];
     private readonly Dictionary<Button, IReadOnlyList<ToolbarGroup>> launchers = [];
-    private ToolbarSurface toolbarSurface;
     private double expandedToolbarWidth;
     private bool compactToolbar;
     internal ContextMenu AnnotationMenu { get; } = new() { Placement = PlacementMode.Bottom };
 
     private void InitializeToolbar()
     {
+        string region = Ui.Chinese ? "框选截图时可用" : "Available while selecting a region";
+        foreach (var (id, glyph) in new[] { ("size", "\uE740"), ("scroll", "\uE74B"),
+            ("history", "\uE81C"), ("magnifier", "\uE721") })
+            toolbarActions.Add(id, ToolbarLabels.Unavailable(id, glyph, "AnnotationAction-" + id, region));
+        var initial = toolButtons.FirstOrDefault(pair => pair.Value.IsChecked == true).Value ?? ToolButton(MarkTool.Arrow);
+        var annotate = new Button();
+        CommandIcon.ApplyAction(annotate, "\uE70F", ToolbarLabels.Command("annotate"));
+        annotate.Click += (_, _) => ActivateTool(initial);
+        toolbarActions.Add("annotate", annotate);
         toolbarActions.Add("undo", Undo);
         toolbarActions.Add("redo", Redo);
         toolbarActions.Add("options", OptionsButton);
@@ -42,7 +50,7 @@ public partial class EditorWindow
             if (button is Button) AutomationProperties.SetAutomationId(button, $"AnnotationAction-{id}");
 
         ToolStripFrame.SetBinding(VisibilityProperty, new Binding(nameof(Visibility)) { Source = Options });
-        ProjectToolbar(ToolbarSurface.Editor);
+        ProjectToolbar();
         SizeChanged += (_, _) =>
         {
             if (!inline) FitToolbar(ActualWidth);
@@ -66,11 +74,16 @@ public partial class EditorWindow
     private static bool IgnoreToolbarKey(KeyEventArgs e) =>
         e.IsRepeat || Keyboard.Modifiers != ModifierKeys.None;
 
-    private void ProjectToolbar(ToolbarSurface context)
+    private void ProjectToolbar()
     {
-        toolbarSurface = context;
+        if (applyToPin)
+        {
+            ExportButton.IsEnabled = false;
+            CommandIcon.DescribeAction(ExportButton, ToolbarLabels.Command("output-options"),
+                Ui.Chinese ? "保留贴图原始尺寸，输出样式不可用" : "Output style is unavailable to preserve the pin's dimensions");
+        }
         compactToolbar = false;
-        RenderToolbar(toolbarLayout.Project(context));
+        RenderToolbar(toolbarLayout.Project());
         var unconstrained = new Size(double.PositiveInfinity, double.PositiveInfinity);
         Commands.Measure(unconstrained);
         // Reserve room for the floating frame and the grip attached by the host.
@@ -82,7 +95,7 @@ public partial class EditorWindow
         bool compact = !CaptureChromeLayout.FitsExpanded(availableWidth, expandedToolbarWidth);
         if (compact == compactToolbar) return;
         compactToolbar = compact;
-        RenderToolbar(toolbarLayout.Project(toolbarSurface, compact));
+        RenderToolbar(toolbarLayout.Project(compact));
     }
 
     private void RenderToolbar(ToolbarProjection projection)
@@ -100,7 +113,7 @@ public partial class EditorWindow
             else if (ToolbarRegistry.Groups.Contains(id)) AddLauncher(id, [projection.Groups.Single(g => g.Id == id)]);
             else
             {
-                var button = id == "apply-to-pin" ? PinCommand : toolbarActions[id];
+                var button = toolbarActions[id];
                 button.Visibility = Visibility.Visible;
                 Commands.Children.Add(button);
             }
@@ -149,6 +162,12 @@ public partial class EditorWindow
         }
     }
 
+    private void ActivateTool(RadioButton radio)
+    {
+        if (radio.IsChecked == true) ReopenToolOptions();
+        else radio.IsChecked = true;
+    }
+
     private void OpenGroup(Button launcher, IReadOnlyList<ToolbarGroup> groups)
     {
         AnnotationMenu.Items.Clear();
@@ -159,10 +178,11 @@ public partial class EditorWindow
                 var button = toolbarActions[id];
                 string prefix = compactToolbar ? ToolbarLabels.Group(group.Id) + " · " : "";
                 var item = CommandIcon.ActionItem(button, id, AutomationProperties.GetName(button), prefix);
+                if (id == "pin" && applyToPin) item.Header = Ui.Chinese ? "应用到当前贴图" : "Apply to pin";
                 item.Click += (_, _) =>
                 {
                     if (!Workspace.IsEnabled || !button.IsEnabled) return;
-                    if (button is RadioButton radio) radio.IsChecked = true;
+                    if (button is RadioButton radio) ActivateTool(radio);
                     else button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 };
                 AnnotationMenu.Items.Add(item);

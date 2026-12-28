@@ -236,18 +236,15 @@
                                     </Setter>
                                 </Style>
                             </StackPanel.Resources>
-                            <WrapPanel Margin="0,6,0,4">
-                                <ComboBox x:Name="ToolbarContext" AutomationProperties.AutomationId="ToolbarContext" Padding="6" MinWidth="144"/>
-                                <CheckBox x:Name="ToolbarCompact" AutomationProperties.AutomationId="ToolbarCompact" Margin="10,4" VerticalAlignment="Center"/>
-                                <CheckBox x:Name="ToolbarHistory" AutomationProperties.AutomationId="ToolbarHistory" Margin="4" VerticalAlignment="Center" IsChecked="True"/>
-                            </WrapPanel>
+                            <CheckBox x:Name="ToolbarCompact" AutomationProperties.AutomationId="ToolbarCompact"
+                                      Margin="0,6,0,8" HorizontalAlignment="Left"/>
                             <Border Background="{DynamicResource CanvasBrush}" CornerRadius="9" Padding="8,6">
                                 <StackPanel>
                                     <TextBlock x:Name="ToolbarHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="13"/>
-                                    <ScrollViewer x:Name="ToolbarPreviewScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False">
+                                    <ScrollViewer x:Name="ToolbarPreviewScroll" MaxHeight="164" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False">
                                         <Border CornerRadius="10" Padding="5" Margin="0,6,0,2" HorizontalAlignment="Center"
                                                 Background="{DynamicResource Surface}" BorderThickness="1" BorderBrush="{DynamicResource Outline}">
-                                            <StackPanel x:Name="ToolbarPreview" AutomationProperties.AutomationId="ToolbarPreview" Orientation="Horizontal"/>
+                                            <WrapPanel x:Name="ToolbarPreview" AutomationProperties.AutomationId="ToolbarPreview" Orientation="Horizontal"/>
                                         </Border>
                                     </ScrollViewer>
                                 </StackPanel>

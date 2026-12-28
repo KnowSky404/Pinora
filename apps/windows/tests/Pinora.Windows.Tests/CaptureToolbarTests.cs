@@ -45,10 +45,11 @@ public sealed class CaptureToolbarTests
             var direct = Descendants<Button>(overlay).Where(button => button.IsVisible).ToArray();
             var ids = direct.Select(AutomationProperties.GetAutomationId).ToArray();
             Assert.Equal(compact
-                ? new[] { "CaptureMore", "CaptureMagnifier", "CaptureCopy" }
-                : new[] { "CapturePin", "CaptureGroup-drawing", "CaptureToolText", "CaptureToolNumber",
-                    "CaptureGroup-edit", "CaptureGroup-read", "CaptureGroup-file", "CaptureGroup-region",
-                    "CaptureMagnifier", "CaptureCopy" }, ids);
+                ? new[] { "CaptureCancel", "CaptureToolsToggle", "CaptureMore", "CaptureMagnifier", "CaptureOutputOptions", "CaptureCopy" }
+                : new[] { "CaptureCancel", "CaptureToolsToggle", "CaptureUndo", "CaptureRedo", "CaptureToolArrow",
+                    "CaptureToolRectangle", "CaptureGroup-drawing", "CaptureToolText", "CaptureToolNumber", "CaptureToolMosaic",
+                    "CaptureGroup-edit", "CaptureGroup-read", "CaptureGroup-file", "CapturePin", "CaptureGroup-more",
+                    "CaptureMagnifier", "CaptureOutputOptions", "CaptureCopy" }, ids);
             Assert.Equal(ids.Length, ids.Distinct().Count());
             Assert.All(direct, AssertActionHelp);
             foreach (var button in direct)
@@ -58,7 +59,13 @@ public sealed class CaptureToolbarTests
             Assert.DoesNotContain("CaptureMagnifierOptions", ids);
             Assert.Equal(new Thickness(0), FindButton(overlay, "CaptureMagnifier").BorderThickness);
 
-            if (!compact) return;
+            Assert.False(FindButton(overlay, "CaptureOutputOptions").IsEnabled);
+            if (!compact)
+            {
+                Assert.False(FindButton(overlay, "CaptureUndo").IsEnabled);
+                Assert.False(FindButton(overlay, "CaptureRedo").IsEnabled);
+                return;
+            }
             var more = FindButton(overlay, "CaptureMore");
             Assert.Same(FindButton(overlay, "CaptureCopy"), Keyboard.FocusedElement);
             Click(more);
@@ -66,10 +73,10 @@ public sealed class CaptureToolbarTests
             Assert.Equal("CaptureMoreMenu", AutomationProperties.GetAutomationId(overlay.MoreMenu));
             Assert.True(overlay.MoreMenu.IsOpen);
             var menuItems = overlay.MoreMenu.Items.Cast<MenuItem>().ToArray();
-            Assert.Equal(ToolbarRegistry.Commands.Count(c => !c.Fixed && c.Id != "history" &&
-                c.Supports(ToolbarSurface.Capture)), menuItems.Length);
+            Assert.Equal(ToolbarRegistry.Commands.Count(c => !c.Fixed), menuItems.Length);
             Assert.Equal(menuItems.Length, menuItems.Select(AutomationProperties.GetAutomationId).Distinct().Count());
             Assert.All(menuItems, AssertActionHelp);
+            Assert.False(menuItems.Single(item => AutomationProperties.GetAutomationId(item) == "CaptureHistoryMenuItem").IsEnabled);
             Assert.All(menuItems, item =>
             {
                 Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(item.Header)));
@@ -124,14 +131,15 @@ public sealed class CaptureToolbarTests
             bool compact = width == 290;
             var direct = Descendants<Button>(overlay).Where(button => button.IsVisible).ToArray();
             Assert.Equal(compact
-                ? new[] { "CaptureMore", "CaptureMagnifier", "CaptureCopy" }
-                : new[] { "CaptureSize", "CaptureGroup-file", "CaptureToolText", "CaptureToolNumber",
-                    "CaptureGroup-edit", "CaptureGroup-read", "CaptureGroup-drawing", "CaptureGroup-region",
-                    "CapturePin", "CaptureMagnifier", "CaptureCopy" }, direct.Select(AutomationProperties.GetAutomationId));
+                ? new[] { "CaptureCancel", "CaptureToolsToggle", "CaptureMore", "CaptureMagnifier", "CaptureOutputOptions", "CaptureCopy" }
+                : new[] { "CaptureCancel", "CaptureToolsToggle", "CaptureUndo", "CaptureRedo", "CaptureToolArrow",
+                    "CaptureToolRectangle", "CaptureGroup-file", "CaptureToolText", "CaptureToolNumber", "CaptureToolMosaic",
+                    "CaptureGroup-edit", "CaptureGroup-read", "CaptureGroup-drawing", "CaptureSize", "CaptureGroup-more",
+                    "CapturePin", "CaptureMagnifier", "CaptureOutputOptions", "CaptureCopy" }, direct.Select(AutomationProperties.GetAutomationId));
             Assert.All(direct, AssertActionHelp);
 
             var trigger = FindButton(overlay, compact ? "CaptureMore" : "CaptureGroup-file");
-            var previous = FindButton(overlay, compact ? "CaptureCopy" : "CaptureSize");
+            var previous = FindButton(overlay, compact ? "CaptureToolsToggle" : "CaptureToolRectangle");
             Assert.True(previous.Focus());
             Assert.True(previous.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
             Assert.Same(trigger, Keyboard.FocusedElement);
@@ -144,12 +152,13 @@ public sealed class CaptureToolbarTests
             Assert.Same(trigger, overlay.MoreMenu.PlacementTarget);
             var items = overlay.MoreMenu.Items.Cast<MenuItem>().ToArray();
             Assert.Equal(new[] { "CaptureUploadMenuItem", "CaptureQuickSaveMenuItem", "CaptureSaveMenuItem" },
-                items.Skip(compact ? 1 : 0).Take(3).Select(AutomationProperties.GetAutomationId));
+                items.Skip(compact ? 4 : 0).Take(3).Select(AutomationProperties.GetAutomationId));
             Assert.All(items, AssertActionHelp);
             Assert.All(items, item => Assert.NotNull(item.Icon));
-            if (compact) Assert.Contains(ToolbarLabels.Group("region"), AutomationProperties.GetHelpText(items[0]));
-            Assert.True(items[0].Focus());
-            Press(items[0], Key.Escape);
+            if (compact) Assert.Contains(ToolbarLabels.Group("edit"), AutomationProperties.GetHelpText(items[0]));
+            var first = items.First(item => item.IsEnabled);
+            Assert.True(first.Focus());
+            Press(first, Key.Escape);
             PumpLayout(overlay);
             Assert.Same(trigger, Keyboard.FocusedElement);
             Assert.Empty(dispatches);
@@ -245,6 +254,12 @@ public sealed class CaptureToolbarTests
         var more = FindButton(overlay, "CaptureMore");
         Assert.Same(copy, Keyboard.FocusedElement);
         Assert.True(copy.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
+        var cancel = FindButton(overlay, "CaptureCancel");
+        Assert.Same(cancel, Keyboard.FocusedElement);
+        Assert.True(cancel.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
+        var tools = FindButton(overlay, "CaptureToolsToggle");
+        Assert.Same(tools, Keyboard.FocusedElement);
+        Assert.True(tools.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
         Assert.Same(more, Keyboard.FocusedElement);
         Press(more, Key.Enter);
         PumpLayout(overlay);

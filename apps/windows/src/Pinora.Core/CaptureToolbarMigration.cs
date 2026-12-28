@@ -114,6 +114,7 @@ internal static class CaptureToolbarMigration
                     && p.Value.ValueKind == JsonValueKind.Null)
                 : current.TryGetProperty("primary", out _) && current.TryGetProperty("secondary", out _));
         var layout = valid ? ToolbarLayout.Normalize(candidate) : Import(alpha, overrides);
+        if (candidate == ToolbarLayout.PreviousDefault && valid) layout = ToolbarLayout.Default;
         var toolbar = alpha ?? new();
         // Keep the original record equality for an Alpha-only object, including after explicit Save.
         return preferences with

@@ -19,6 +19,14 @@ public sealed record ToolbarLayout(string Primary = "", string Secondary = "",
 {
     public const int MaxLength = 512;
     public static ToolbarLayout Default { get; } = new(
+        "undo,redo,arrow,rectangle,drawing,text,number,mosaic,edit,read,file,pin,more,region",
+        "drawing/ellipse,drawing/line,drawing/polyline,drawing/pencil,drawing/highlight," +
+        "drawing/area-brush,drawing/select,drawing/eraser,drawing/annotate," +
+        "edit/redact,edit/blur,edit/magnify,read/ocr,read/scan,file/save,file/quick-save,file/upload," +
+        "more/options,more/size,more/scroll,more/history", Version: 2);
+
+    // Upgrade only the exact previous preset on disk, never a user's in-progress edits.
+    internal static ToolbarLayout PreviousDefault { get; } = new(
         "pin,undo,redo,drawing,text,number,options,edit,read,file,region,more",
         "drawing/annotate,drawing/arrow,drawing/rectangle,drawing/ellipse,drawing/line,drawing/polyline," +
         "drawing/pencil,drawing/highlight,drawing/area-brush,drawing/select,drawing/eraser," +
@@ -89,7 +97,7 @@ public sealed record ToolbarLayout(string Primary = "", string Secondary = "",
         });
     }
 
-    // Swap visible peers, keeping all filtered-out slots in place.
+    // Swap peers without changing group membership.
     public ToolbarLayout Swap(string id, string other)
     {
         var layout = Normalize(this);
@@ -108,19 +116,15 @@ public sealed record ToolbarLayout(string Primary = "", string Secondary = "",
         return layout with { Secondary = string.Join(',', pairs.Select(pair => $"{pair.Group}/{pair.Id}")) };
     }
 
-    public ToolbarProjection Project(ToolbarSurface surface, bool compact = false,
-        bool history = true, bool magnifier = true)
+    // The host may disable a command, but it never changes the user's positions.
+    public ToolbarProjection Project(bool compact = false)
     {
         var layout = Normalize(this);
-        bool Available(string id) => ToolbarRegistry.Get(id).Supports(surface) &&
-            (history || id != "history") && (magnifier || id != "magnifier");
-
-        var children = layout.Pairs().Where(pair => Available(pair.Id)).ToLookup(pair => pair.Group, pair => pair.Id);
+        var children = layout.Pairs().ToLookup(pair => pair.Group, pair => pair.Id);
         List<string> row = [], primary = [], anchors = [];
         List<ToolbarGroup> groups = [];
         void Anchor(string id)
         {
-            if (!Available(id)) return;
             row.Add(id);
             anchors.Add(id);
         }
@@ -136,7 +140,6 @@ public sealed record ToolbarLayout(string Primary = "", string Secondary = "",
             }
             else
             {
-                if (!Available(id)) continue;
                 if (compact) groups.Add(new(ToolbarRegistry.Get(id).Group, [id]));
                 else primary.Add(id);
             }
@@ -146,7 +149,7 @@ public sealed record ToolbarLayout(string Primary = "", string Secondary = "",
         Anchor("magnifier");
         Anchor("output-options");
         Anchor("copy");
-        Anchor("apply-to-pin");
+
         return new(row, primary, groups, anchors);
     }
 }

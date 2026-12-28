@@ -1,9 +1,21 @@
+using System.Windows.Automation;
+using System.Windows.Controls;
 using Pinora.Core;
 
 namespace Pinora.App.Presentation;
 
 internal static class ToolbarLabels
 {
+    internal static Button Unavailable(string id, string glyph, string automationId, string reason)
+    {
+        var button = new Button { IsEnabled = false };
+        string name = Command(id);
+        CommandIcon.ApplyAction(button, glyph, name);
+        CommandIcon.DescribeAction(button, name, $"{name} · {reason}");
+        AutomationProperties.SetAutomationId(button, automationId);
+        return button;
+    }
+
     internal static string Group(string id) => id switch
     {
         "read" => Ui.Chinese ? "识别" : "Recognize",
@@ -33,7 +45,7 @@ internal static class ToolbarLabels
         "upload" => Ui.Chinese ? "上传前预览" : "Review upload",
         "size" => Ui.Chinese ? "位置与尺寸" : "Position and size",
         "history" => Ui.CaptureReplayHistory,
-        "options" => Ui.Chinese ? "画笔样式与缩放" : "Tool options and zoom",
+        "options" => Ui.Chinese ? "工具属性" : "Tool properties",
         "undo" => Ui.Undo,
         "redo" => Ui.Redo,
         "cancel" => Ui.Chinese ? "取消或返回" : "Cancel or back",
@@ -44,7 +56,6 @@ internal static class ToolbarLabels
         "copy" => Ui.Copy,
         "annotate" => Ui.Chinese ? "默认标注工具" : "Default annotation tool",
         "magnifier" => Ui.Chinese ? "放大镜" : "Magnifier",
-        "apply-to-pin" => Ui.Chinese ? "应用到贴图" : "Apply to pin",
         _ => Ui.Choice(ToolbarRegistry.DrawingName(id))
     };
 }

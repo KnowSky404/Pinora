@@ -15,7 +15,7 @@ public sealed class CaptureToolbarMigrationTests : IDisposable
         string original = """{"version":1,"theme":"dark","delaySeconds":6,"rememberStyles":true""" + fields + "}";
         File.WriteAllText(FileName, original);
         var settings = CapturePreferences.Read(FileName);
-        _ = settings.EffectiveToolbar.Place("ocr", null).Project(ToolbarSurface.Capture, compact: true);
+        _ = settings.EffectiveToolbar.Place("ocr", null).Project(compact: true);
         Assert.Equal(original, File.ReadAllText(FileName));
         return settings;
     }
@@ -32,8 +32,7 @@ public sealed class CaptureToolbarMigrationTests : IDisposable
     public void HistoricOverridesInvertDefaultLevelsOnlyOnce()
     {
         var layout = Open(""","toolbarOverrides":"Arrow,Arrow,AreaBrush,Select,Undo,Style,Ocr,Export,Copy,Save" """).EffectiveToolbar;
-        Assert.Equal(new[] { "pin", "save", "annotate", "ocr", "scroll", "arrow", "area-brush", "select" }, layout.Project(ToolbarSurface.Capture).Primary);
-        Assert.Equal(new[] { "save", "redo", "ocr", "arrow", "area-brush", "select" }, layout.Project(ToolbarSurface.Pin).Primary);
+        Assert.Equal(new[] { "pin", "save", "annotate", "redo", "ocr", "scroll", "arrow", "area-brush", "select" }, layout.Project().Primary);
         Assert.Contains("edit/undo,edit/options", layout.Secondary);
     }
 
@@ -62,8 +61,8 @@ public sealed class CaptureToolbarMigrationTests : IDisposable
     {
         var settings = Open(""","toolbar":{"order":"size,scan,size,unknown","overflowOnly":"upload,scan"},"toolbarOverrides":"Scan,Scroll,Number","toolbarLayout":""" + record);
         var layout = settings.EffectiveToolbar;
-        Assert.Equal(new[] { "pin", "save", "annotate", "size", "quick-save", "scroll", "history", "number" }, layout.Project(ToolbarSurface.Capture).Primary);
-        Assert.Contains("number", layout.Project(ToolbarSurface.Inline).Primary);
+        Assert.Equal(new[] { "pin", "save", "annotate", "undo", "redo", "options", "size", "quick-save", "scroll", "history", "number" }, layout.Project().Primary);
+        Assert.Contains("number", layout.Project().Primary);
         Assert.Contains("scan", layout.Secondary);
         Assert.Equal("dark", settings.Theme);
     }
@@ -73,7 +72,7 @@ public sealed class CaptureToolbarMigrationTests : IDisposable
     {
         Assert.Equal(ToolbarLayout.Default, Open(""","toolbarLayout":{"version":1,"primary":"undo,redo"} """).EffectiveToolbar);
         var custom = Open(""","toolbarLayout":{"version":1,"primary":"ellipse,arrow","secondary":"scan"} """);
-        var view = custom.EffectiveToolbar.Project(ToolbarSurface.Inline);
+        var view = custom.EffectiveToolbar.Project();
         Assert.True(view.Row.ToList().IndexOf("ellipse") < view.Row.ToList().IndexOf("arrow"));
         Assert.Equal("scan", Assert.Single(view.Groups.Single(g => g.Id == "read").Children));
         custom.Save(FileName);
@@ -86,7 +85,7 @@ public sealed class CaptureToolbarMigrationTests : IDisposable
         var settings = Open(""","toolbar":{"order":"size,scan","overflowOnly":"scan"},"toolbarOverrides":"Arrow,Undo","toolbarLayout":{"version":1,"primary":"scan,scan,Copy,unknown","secondary":"scan,ocr,arrow,Export","groups":"drawing,drawing,read"}""");
         var layout = settings.EffectiveToolbar;
         Assert.Equal("drawing/arrow,read/ocr", layout.Secondary);
-        Assert.Equal("scan", layout.Project(ToolbarSurface.Capture).Primary[3]);
+        Assert.Equal("scan", layout.Project().Primary[6]);
         settings.Save(FileName);
         string saved = File.ReadAllText(FileName);
         var read = CapturePreferences.Read(FileName);
@@ -114,6 +113,25 @@ public sealed class CaptureToolbarMigrationTests : IDisposable
         Assert.Equal(draft, CapturePreferences.Read(FileName).EffectiveToolbar);
         (saved with { ToolbarLayout = ToolbarLayout.Default }).Save(FileName);
         Assert.Equal(ToolbarLayout.Default, CapturePreferences.Read(FileName).EffectiveToolbar);
+    }
+
+    [Fact]
+    public void OnlyTheExactOldPresetUpgradesAndToolExpansionIsIndependent()
+    {
+        var old = new ToolbarLayout("pin,undo,redo,drawing,text,number,options,edit,read,file,region,more",
+            "drawing/annotate,drawing/arrow,drawing/rectangle,drawing/ellipse,drawing/line,drawing/polyline," +
+            "drawing/pencil,drawing/highlight,drawing/area-brush,drawing/select,drawing/eraser," +
+            "edit/redact,edit/mosaic,edit/blur,edit/magnify,read/ocr,read/scan," +
+            "file/save,file/quick-save,file/upload,region/size,region/scroll,more/history", Version: 2);
+        CapturePreferences Read(ToolbarLayout toolbar) => Open(""","showToolOptions":false,"toolbarLayout":""" +
+            JsonSerializer.Serialize(toolbar, JsonSerializerOptions.Web));
+        var settings = Read(old);
+        Assert.Equal(ToolbarLayout.Default, settings.EffectiveToolbar);
+        Assert.True(settings.AutoExpandTools);
+        var custom = old.Swap("arrow", "ellipse");
+        Assert.Equal(custom, Read(custom).EffectiveToolbar);
+        (settings with { AutoExpandTools = false }).Save(FileName);
+        Assert.False(CapturePreferences.Read(FileName).AutoExpandTools);
     }
 
     [Fact]

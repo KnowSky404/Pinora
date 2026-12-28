@@ -134,7 +134,7 @@ public sealed class ToolbarSettingsTests
             Click(window.ToolbarReset);
             Assert.Equal(initial.Keys.ToArray(), Preview(window).Keys.ToArray());
             window.LoupeMode.SelectedIndex = 2;
-            Assert.DoesNotContain("PreviewAction-magnifier", Preview(window).Keys);
+            Assert.Contains("PreviewAction-magnifier", Preview(window).Keys);
             window.ToolbarCompact.IsChecked = true;
             Click(window.ToolbarCompact);
             Click(Preview(window)["PreviewMenu-rescue"]);
@@ -150,22 +150,21 @@ public sealed class ToolbarSettingsTests
         finally { if (window.IsVisible) window.Close(); }
     });
 
-    [Theory]
-    [InlineData(0, ToolbarSurface.Capture)]
-    [InlineData(1, ToolbarSurface.Inline)]
-    [InlineData(2, ToolbarSurface.Pin)]
-    [InlineData(3, ToolbarSurface.Editor)]
-    public Task EveryPreviewMatchesTheRealRowAndCompactProjection(int index, ToolbarSurface surface) => StaThread.Run(() =>
+    [Fact]
+    public Task GlobalPreviewMatchesFullAndCompactProjections() => StaThread.Run(() =>
     {
         var window = new PreferencesWindow(new(), _ => throw new InvalidOperationException());
         try
         {
             window.Show();
             window.ToolbarPage.IsSelected = true;
-            window.ToolbarContext.SelectedIndex = index;
             var preview = Preview(window);
-            var full = ToolbarLayout.Default.Project(surface);
+            var full = ToolbarLayout.Default.Project();
             Assert.Equal(full.Row, Ids(window.ToolbarOrder));
+            Assert.Equal(new[] { "cancel", "tools-toggle", "magnifier", "output-options", "copy" }, full.Fixed);
+            Assert.Equal(ToolbarLabels.Command("pin"), AutomationProperties.GetName(preview["PreviewAction-pin"]));
+            Assert.DoesNotContain("PreviewAction-apply-to-pin", preview.Keys);
+            Assert.Contains("history", full.Groups.SelectMany(group => group.Children));
             Assert.Equal(full.Row.Select(id => (ToolbarRegistry.Groups.Contains(id) ? "PreviewMenu-" : "PreviewAction-") + id),
                 preview.Keys);
             foreach (var group in full.Groups)
@@ -182,7 +181,7 @@ public sealed class ToolbarSettingsTests
             Assert.Equal(full.Fixed.Count + 1, compact.Count);
             Assert.Equal(full.Row, Ids(window.ToolbarOrder));
             Click(compact["PreviewMenu-rescue"]);
-            Assert.Equal(ToolbarLayout.Default.Project(surface, compact: true).Groups
+            Assert.Equal(ToolbarLayout.Default.Project(compact: true).Groups
                     .SelectMany(g => g.Children).Select(id => "PreviewItem-" + id),
                 window.PreviewMenu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
             Choose(window.PreviewMenu, "PreviewItem-text");
@@ -237,15 +236,15 @@ public sealed class ToolbarSettingsTests
             window.ToolbarPage.IsSelected = true;
             Preview(window);
             Select(window.ToolbarOrder, "ToolbarMenu-drawing");
-            window.DropEntry("pin", .1);
-            Assert.Equal("drawing", Ids(window.ToolbarOrder)[0]);
+            window.DropEntry("undo", .1);
+            Assert.Equal("drawing", Ids(window.ToolbarOrder)[2]);
             Select(window.ToolbarChildren, "ToolbarItem-ellipse");
-            window.DropEntry("annotate", .1);
-            Assert.Equal("ellipse", Ids(window.ToolbarChildren)[0]);
+            window.DropEntry("annotate", .9);
+            Assert.Equal("ellipse", Ids(window.ToolbarChildren)[^1]);
             window.DropEntry("file", .5);
             Assert.Equal("ellipse", Ids(window.ToolbarChildren)[^1]);
             window.DropEntry("drawing", .9);
-            Assert.Equal("ellipse", Ids(window.ToolbarOrder)[1]);
+            Assert.Equal("ellipse", Ids(window.ToolbarOrder)[3]);
             var before = Ids(window.ToolbarOrder);
             window.DropEntry("copy", .9);
             Assert.Equal(before, Ids(window.ToolbarOrder));
@@ -253,8 +252,11 @@ public sealed class ToolbarSettingsTests
             AssertSelected(window.ToolbarChildren, "ellipse");
             Select(window.ToolbarOrder, "ToolbarMenu-more");
             Select(window.ToolbarChildren, "ToolbarItem-history");
-            window.DropEntry("more", .1);
-            Assert.DoesNotContain("more", Ids(window.ToolbarOrder));
+            Click(window.ToolbarDestination);
+            Choose(window.ToolbarDestinations, "ToolbarDestination-region");
+            Assert.Equal(new[] { "history" }, Ids(window.ToolbarChildren));
+            window.DropEntry("region", .1);
+            Assert.DoesNotContain("region", Ids(window.ToolbarOrder));
             AssertSelected(window.ToolbarOrder, "history");
         }
         finally { window.Close(); }
@@ -270,7 +272,6 @@ public sealed class ToolbarSettingsTests
             window.Show();
             window.Delay.Text = "8";
             window.ToolbarPage.IsSelected = true;
-            window.ToolbarContext.SelectedIndex = 1;
             Preview(window);
             Select(window.ToolbarOrder, "ToolbarMenu-drawing");
             Click(window.ToolbarDown);
@@ -279,7 +280,6 @@ public sealed class ToolbarSettingsTests
             Click(window.ToolbarDestination);
             Choose(window.ToolbarDestinations, "ToolbarDestination-file");
             Click(window.ToolbarUp);
-            window.ToolbarContext.SelectedIndex = 0;
             var preview = Preview(window);
             AssertSelected(window.ToolbarChildren, "ellipse");
             Assert.Equal(new[] { "save", "quick-save", "ellipse", "upload" }, Ids(window.ToolbarChildren));
@@ -289,7 +289,7 @@ public sealed class ToolbarSettingsTests
             Assert.NotNull(saved);
             Assert.Equal(8, saved.DelaySeconds);
             Assert.True(saved.CollapseInlineStyle);
-            var view = saved.EffectiveToolbar.Project(ToolbarSurface.Inline);
+            var view = saved.EffectiveToolbar.Project();
             Assert.Equal(new[] { "save", "quick-save", "ellipse", "upload" }, view.Groups.Single(g => g.Id == "file").Children);
             Assert.DoesNotContain("ellipse", view.Groups.Single(g => g.Id == "drawing").Children);
             Assert.True(view.Row.ToList().IndexOf("text") < view.Row.ToList().IndexOf("drawing"));

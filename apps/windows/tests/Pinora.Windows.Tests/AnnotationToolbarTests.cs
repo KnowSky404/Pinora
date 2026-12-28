@@ -14,11 +14,13 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class AnnotationToolbarTests
 {
+    public enum Host { Editor, Inline, Pin }
+
     [Theory]
-    [InlineData(ToolbarSurface.Editor, "en-US")]
-    [InlineData(ToolbarSurface.Inline, "zh-CN")]
-    [InlineData(ToolbarSurface.Pin, "en-US")]
-    public Task ClassifiedToolsPreserveSelectionFocusAndFixedOutputs(ToolbarSurface context, string language) =>
+    [InlineData(Host.Editor, "en-US")]
+    [InlineData(Host.Inline, "zh-CN")]
+    [InlineData(Host.Pin, "en-US")]
+    public Task ClassifiedToolsPreserveSelectionFocusAndFixedOutputs(Host context, string language) =>
         StaThread.Run(() =>
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
@@ -31,9 +33,9 @@ public sealed class AnnotationToolbarTests
                 outputs++;
                 return Task.FromResult(false);
             }, new() { ToolbarLayout = layout });
-            var host = context == ToolbarSurface.Editor ? editor : new Window
+            var host = context == Host.Editor ? editor : new Window
             {
-                Content = editor.InlineTools(context == ToolbarSurface.Pin)
+                Content = editor.InlineTools(context == Host.Pin)
             };
             try
             {
@@ -88,12 +90,12 @@ public sealed class AnnotationToolbarTests
                 host.UpdateLayout();
                 Assert.InRange(editor.Commands.ActualWidth, 1, 290);
                 Assert.True(editor.CancelCommand.IsVisible && editor.CopyCommand.IsVisible);
-                Assert.Same(context == ToolbarSurface.Pin ? editor.PinCommand : editor.CopyCommand,
-                    editor.Commands.Children.OfType<Button>().Last());
-                Assert.Equal(context == ToolbarSurface.Pin, !editor.ExportButton.IsVisible);
+                Assert.Same(editor.CopyCommand, editor.Commands.Children.OfType<Button>().Last());
+                Assert.True(editor.ExportButton.IsVisible);
+                Assert.Equal(context != Host.Pin, editor.ExportButton.IsEnabled);
                 Click(Launcher(editor, "rescue"));
                 var items = menu.Items.OfType<MenuItem>().ToArray();
-                Assert.Equal(ToolbarRegistry.Commands.Count(c => !c.Fixed && c.Supports(context)), items.Length);
+                Assert.Equal(ToolbarRegistry.Commands.Count(c => !c.Fixed), items.Length);
                 Assert.Equal(items.Length, items.Select(AutomationProperties.GetAutomationId).Distinct().Count());
                 Assert.All(items, item =>
                 {
@@ -104,6 +106,8 @@ public sealed class AnnotationToolbarTests
                 });
                 Assert.True(Item(editor, "AnnotationToolPolylineMenuItem").IsChecked);
                 Assert.True(Item(editor, "AnnotationAction-saveMenuItem").IsEnabled);
+                Assert.False(Item(editor, "AnnotationAction-sizeMenuItem").IsEnabled);
+                Assert.True(Item(editor, "AnnotationAction-pinMenuItem").IsEnabled);
                 Choose(editor, "AnnotationToolRectangleMenuItem");
                 host.Width = 900;
                 Pump();

@@ -306,7 +306,6 @@ public partial class EditorWindow
         }
         if (pin)
         {
-            ExportButton.Visibility = Visibility.Collapsed;
             CommandIcon.ApplyAction(PinCommand, "\uE73E", Ui.Chinese ? "应用到当前贴图 (Enter / Ctrl+T)" : "Apply to pin (Enter / Ctrl+T)");
             CopyCommand.ClearValue(StyleProperty);
             CopyCommand.BorderThickness = new Thickness(0);
@@ -319,7 +318,7 @@ public partial class EditorWindow
             CommandIcon.ApplyAction(CopyCommand, "\uE73E", Ui.Chinese ? "完成并复制 (Enter)" : "Done and copy (Enter)");
             CommandIcon.MakePrimary(CopyCommand);
         }
-        ProjectToolbar(pin ? ToolbarSurface.Pin : ToolbarSurface.Inline);
+        ProjectToolbar();
         IsEnabledChanged += (_, _) =>
         {
             Workspace.IsEnabled = IsEnabled;

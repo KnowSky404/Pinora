@@ -11,11 +11,7 @@ namespace Pinora.App.Presentation;
 
 public partial class PreferencesWindow
 {
-    private static readonly ToolbarSurface[] Contexts =
-        [ToolbarSurface.Capture, ToolbarSurface.Inline, ToolbarSurface.Pin, ToolbarSurface.Editor];
-    private ToolbarSurface Surface => Contexts[ToolbarContext.SelectedIndex];
-    private ToolbarProjection View(bool compact = false) => toolbarLayout.Project(Surface, compact,
-        ToolbarHistory.IsChecked == true, LoupeMode.SelectedIndex != 2);
+    private ToolbarProjection View(bool compact = false) => toolbarLayout.Project(compact: compact);
 
     // The editor always works on the full row. Compact mode changes only the preview.
     private string selected = "drawing";
@@ -34,17 +30,11 @@ public partial class PreferencesWindow
         {
             ToolbarPage.IsSelected = true;
             ToolbarPage.BringIntoView();
-            ToolbarContext.Focus();
+            ToolbarCompact.Focus();
         };
-        ToolbarContext.ItemsSource = Ui.Chinese
-            ? new[] { "区域截图", "截图标注", "贴图编辑", "独立编辑器" }
-            : new[] { "Region capture", "Inline annotation", "Pin editing", "Editor" };
-        ToolbarContext.SelectedIndex = 0;
-        AutomationProperties.SetName(ToolbarContext, Ui.Chinese ? "使用场景" : "Toolbar context");
         ToolbarCompact.Content = Ui.Chinese ? "紧凑预览" : "Compact preview";
-        ToolbarHistory.Content = Ui.Chinese ? "有历史记录" : "History available";
-        ToolbarHint.Text = Ui.Chinese ? "点击预览定位，不会执行命令。各场景共用布局。"
-            : "Select an icon without running it. All views share one layout.";
+        ToolbarHint.Text = Ui.Chinese ? "全局布局 · 点击预览可定位操作，不会执行命令。"
+            : "Global layout · Select an icon to find it without running the command.";
         ToolbarOrderLabel.Content = Ui.Chinese ? "一级操作栏" : "Primary toolbar";
         ToolbarOrderHint.Text = Ui.Chinese ? "拖动排序或移入菜单 · Ctrl + ← / → 排序"
             : "Drag to reorder or move into a menu · Ctrl + ← / → to reorder";
@@ -56,8 +46,6 @@ public partial class PreferencesWindow
         ToolbarLevel.Content = Ui.Chinese ? "移至一级" : "Move to primary";
         ToolbarLevel.ToolTip = "Enter";
         ToolbarReset.Content = Ui.Chinese ? "重置操作栏" : "Reset toolbar";
-        ToolbarContext.SelectionChanged += (_, _) => RefreshToolbar();
-        ToolbarHistory.Click += (_, _) => RefreshToolbar();
         StartTool.SelectionChanged += (_, _) => PreviewToolbar();
         Closed += (_, _) => PreviewMenu.IsOpen = ToolbarDestinations.IsOpen = false;
         PreviewMenu.PreviewKeyDown += (_, e) =>
@@ -76,7 +64,6 @@ public partial class PreferencesWindow
             PreviewMenu.PlacementTarget?.Focus();
         };
         ToolbarCompact.Click += (_, _) => PreviewToolbar();
-        LoupeMode.SelectionChanged += (_, _) => RefreshToolbar();
         foreach (var list in new[] { ToolbarOrder, ToolbarChildren })
         {
             list.SelectionChanged += (_, _) =>
@@ -142,10 +129,8 @@ public partial class PreferencesWindow
 
     private void RefreshToolbar(bool focus = false)
     {
-        if (ToolbarContext.SelectedIndex < 0) return;
         focus |= ToolbarOrder.IsKeyboardFocusWithin || ToolbarChildren.IsKeyboardFocusWithin;
         var view = View();
-        ToolbarHistory.Visibility = Surface == ToolbarSurface.Capture ? Visibility.Visible : Visibility.Collapsed;
         ToolbarDestinations.IsOpen = false;
         refreshing = true;
         ToolbarOrder.Items.Clear();
@@ -224,7 +209,7 @@ public partial class PreferencesWindow
             var visible = view.Groups.FirstOrDefault(g => g.Id == group);
             bool currentGroup = visible?.Children.Contains(selected) == true;
             string label = ToolbarLabels.Group(group);
-            if (visible == null) label += Ui.Chinese ? " · 当前为空" : " · Empty in this view";
+            if (visible == null) label += Ui.Chinese ? " · 空菜单" : " · Empty";
             var item = new MenuItem { Header = label, IsEnabled = !currentGroup, IsChecked = currentGroup,
                 Icon = CommandIcon.Symbol(ToolbarLabels.Glyph(group)), MinHeight = 32 };
             AutomationProperties.SetAutomationId(item, "ToolbarDestination-" + group);

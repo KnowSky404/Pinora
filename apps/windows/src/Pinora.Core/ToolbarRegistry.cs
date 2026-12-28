@@ -2,74 +2,55 @@ using System.Collections.Frozen;
 
 namespace Pinora.Core;
 
-[Flags]
-public enum ToolbarSurface
-{
-    Capture = 1,
-    Inline = 2,
-    Pin = 4,
-    Editor = 8
-}
-
-public sealed record ToolbarCommand(string Id, string Group, ToolbarSurface Surfaces, bool Fixed = false)
+public sealed record ToolbarCommand(string Id, string Group, bool Fixed = false)
 {
     // Tool identity stays independent of the user-selected menu.
     public bool IsDrawing => Group == "drawing" && Id != "annotate";
-
-    public bool Supports(ToolbarSurface surface) => (Surfaces & surface) != 0;
 }
 
 public static class ToolbarRegistry
 {
-    private const ToolbarSurface Capture = ToolbarSurface.Capture;
-    private const ToolbarSurface Inline = ToolbarSurface.Inline;
-    private const ToolbarSurface Pin = ToolbarSurface.Pin;
-    private const ToolbarSurface Editor = ToolbarSurface.Editor;
-    private const ToolbarSurface Annotation = Inline | Pin | Editor;
-    private const ToolbarSurface All = Capture | Annotation;
-
     public static IReadOnlyList<string> Groups { get; } =
         Array.AsReadOnly<string>(["read", "file", "region", "edit", "drawing", "more"]);
 
     // The first 26 IDs are also the historical v1 fallback order.
     public static IReadOnlyList<ToolbarCommand> Commands { get; } = Array.AsReadOnly<ToolbarCommand>(
     [
-        new("undo", "edit", Annotation),
-        new("redo", "edit", Annotation),
-        new("options", "edit", Annotation),
-        new("ocr", "read", All),
-        new("quick-save", "file", All),
-        new("scan", "read", All),
-        new("scroll", "region", Capture),
-        new("upload", "file", All),
-        new("size", "region", Capture),
-        new("history", "more", Capture),
-        new("arrow", "drawing", All),
-        new("rectangle", "drawing", All),
-        new("ellipse", "drawing", All),
-        new("line", "drawing", All),
-        new("pencil", "drawing", All),
-        new("highlight", "drawing", All),
-        new("text", "drawing", All),
-        new("number", "drawing", All),
-        new("redact", "drawing", All),
-        new("eraser", "drawing", All),
-        new("mosaic", "drawing", All),
-        new("blur", "drawing", All),
-        new("magnify", "drawing", All),
-        new("area-brush", "drawing", All),
-        new("select", "drawing", All),
-        new("polyline", "drawing", All),
+        new("undo", "edit"),
+        new("redo", "edit"),
+        new("options", "edit"),
+        new("ocr", "read"),
+        new("quick-save", "file"),
+        new("scan", "read"),
+        new("scroll", "region"),
+        new("upload", "file"),
+        new("size", "region"),
+        new("history", "more"),
+        new("arrow", "drawing"),
+        new("rectangle", "drawing"),
+        new("ellipse", "drawing"),
+        new("line", "drawing"),
+        new("pencil", "drawing"),
+        new("highlight", "drawing"),
+        new("text", "drawing"),
+        new("number", "drawing"),
+        new("redact", "drawing"),
+        new("eraser", "drawing"),
+        new("mosaic", "drawing"),
+        new("blur", "drawing"),
+        new("magnify", "drawing"),
+        new("area-brush", "drawing"),
+        new("select", "drawing"),
+        new("polyline", "drawing"),
 
-        new("cancel", "edit", Annotation, true),
-        new("tools-toggle", "edit", Inline | Pin, true),
-        new("output-options", "file", Inline | Editor, true),
-        new("pin", "file", Capture | Inline | Editor),
-        new("save", "file", All),
-        new("copy", "file", All, true),
-        new("annotate", "drawing", Capture),
-        new("magnifier", "region", Capture, true),
-        new("apply-to-pin", "edit", Pin, true)
+        new("cancel", "edit", true),
+        new("tools-toggle", "edit", true),
+        new("output-options", "file", true),
+        new("pin", "file"),
+        new("save", "file"),
+        new("copy", "file", true),
+        new("annotate", "drawing"),
+        new("magnifier", "region", true)
     ]);
 
     private static readonly FrozenDictionary<string, ToolbarCommand> ById =

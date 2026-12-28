@@ -17,7 +17,6 @@ internal sealed partial class OverlayWindow
     private readonly Dictionary<string, Button> captureActions = [];
     private readonly ToolbarLayout toolbarPreferences;
     private bool compactBar;
-    private bool hasLoupe;
     private double expandedWidth;
     private DipRect toolbarBounds;
     internal ContextMenu MoreMenu { get; } = new();
@@ -26,11 +25,24 @@ internal sealed partial class OverlayWindow
 
     private Button BuildCaptureBar(bool showLoupe)
     {
-        hasLoupe = showLoupe;
         bool copyOnEnter = done == CaptureAction.Copy;
         buttons.Focusable = !copyOnEnter;
         KeyboardNavigation.SetIsTabStop(buttons, false);
         AutomationProperties.SetName(buttons, copyOnEnter ? Ui.CopySelectedImageEnter : Ui.AnnotateEnter);
+        var cancel = new Button();
+        ConfigureCommand(cancel, "\uE711", $"{Ui.Cancel} (Esc)", "CaptureCancel", () => Cancelled?.Invoke());
+        captureActions.Add("cancel", cancel);
+        var tools = new Button();
+        ConfigureCommand(tools, "\uE70D", Ui.Chinese ? "开始标注 (E)" : "Start annotating (E)",
+            "CaptureToolsToggle", () => Confirmed?.Invoke(CaptureAction.Edit));
+        captureActions.Add("tools-toggle", tools);
+        string editing = Ui.Chinese ? "开始标注后可用" : "Available while annotating";
+        captureActions.Add("undo", ToolbarLabels.Unavailable("undo", "\uE7A7", "CaptureUndo", editing));
+        captureActions.Add("redo", ToolbarLabels.Unavailable("redo", "\uE7A6", "CaptureRedo", editing));
+        captureActions.Add("options", ToolbarLabels.Unavailable("options", "\uE713", "CaptureOptions", editing));
+        captureActions.Add("output-options", ToolbarLabels.Unavailable("output-options", "\uE790", "CaptureOutputOptions", editing));
+        captureActions.Add("history", ToolbarLabels.Unavailable("history", "\uE81C", "CaptureHistory",
+            Ui.Chinese ? "暂无可用记录" : "No history available"));
         captureActions.Add("pin", ActionButton(Ui.PinSelectedImageP, CaptureAction.Pin));
         captureActions.Add("save", ActionButton(Ui.SaveImageS, CaptureAction.Save));
         captureActions.Add("copy", ActionButton(copyOnEnter ? Ui.CopySelectedImageEnter : Ui.CopySelectedImageC, CaptureAction.Copy));
@@ -47,6 +59,8 @@ internal sealed partial class OverlayWindow
             AddLoupeControls();
             captureActions.Add("magnifier", loupeButton);
         }
+        else captureActions.Add("magnifier", ToolbarLabels.Unavailable("magnifier", "\uE721", "CaptureMagnifier",
+            Ui.Chinese ? "已在设置中关闭" : "Disabled in settings"));
         foreach (var command in ToolbarRegistry.Commands.Where(c => c.IsDrawing))
         {
             var tool = Enum.Parse<MarkTool>(ToolbarRegistry.DrawingName(command.Id));
@@ -67,7 +81,7 @@ internal sealed partial class OverlayWindow
         var history = new Button();
         ConfigureCommand(history, "\uE81C", Ui.CaptureReplayHistory, "CaptureHistory",
             () => ToolRequested?.Invoke(Key.PageUp));
-        captureActions.Add("history", history);
+        captureActions["history"] = history;
         expandedWidth = 0;
     }
 
@@ -100,7 +114,7 @@ internal sealed partial class OverlayWindow
 
     private void PopulateCaptureBar(bool compact)
     {
-        var view = toolbarPreferences.Project(ToolbarSurface.Capture, compact, captureActions.ContainsKey("history"), hasLoupe);
+        var view = toolbarPreferences.Project(compact);
         buttons.Children.Clear();
         compactBar = compact;
         foreach (var id in view.Row)

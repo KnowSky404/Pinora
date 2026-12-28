@@ -12,21 +12,16 @@ public partial class PreferencesWindow
 {
     internal ContextMenu PreviewMenu { get; } = new() { Placement = PlacementMode.Bottom };
 
-    private string NameOf(string id) => id switch
+    private static string NameOf(string id) => id switch
     {
         "history" => Ui.Chinese ? "历史截图" : "Capture history",
         "output-options" => Ui.Chinese ? "输出样式" : "Output style",
-        "cancel" when Surface == ToolbarSurface.Inline => Ui.Chinese ? "返回选区" : "Back to selection",
-        "cancel" => Ui.Cancel,
-        "tools-toggle" => Ui.Chinese ? "收起工具详情" : "Collapse tool details",
-        "copy" when Surface == ToolbarSurface.Inline => Ui.Chinese ? "完成并复制" : "Done and copy",
-        "options" when Surface != ToolbarSurface.Editor => Ui.Chinese ? "画笔样式" : "Drawing options",
         "area-brush" when !Ui.Chinese => "Area brush",
         _ => ToolbarLabels.Command(id)
     };
 
     // No live command instances, capture sessions or output delegates enter the preview.
-    private FrameworkElement ToolbarIcon(string id, bool menu)
+    private static FrameworkElement ToolbarIcon(string id, bool menu)
     {
         if (menu) return CommandIcon.MenuSymbol(ToolbarLabels.Glyph(id));
         if (ToolbarRegistry.Get(id).IsDrawing) return CommandIcon.DrawingSymbol(id);
@@ -34,11 +29,10 @@ public partial class PreferencesWindow
         {
             "undo" => "\uE7A7", "redo" => "\uE7A6", "options" => "\uE713",
             "output-options" => "\uE790", "tools-toggle" => "\uE70E",
-            "cancel" => Surface == ToolbarSurface.Inline ? "\uE72B" : "\uE711",
+            "cancel" => "\uE711",
             "ocr" => "\uE8D2", "upload" => "\uE898", "scan" => "\uE8FE",
             "pin" => "\uE718", "quick-save" => "\uE896", "save" => "\uE74E",
-            "copy" when Surface == ToolbarSurface.Inline => "\uE73E",
-            "copy" => "\uE8C8", "apply-to-pin" => "\uE73E", "annotate" => "\uE70F",
+            "copy" => "\uE8C8", "annotate" => "\uE70F",
             "scroll" => "\uE74B", "size" => "\uE740", "history" => "\uE81C",
             "magnifier" => "\uE721", _ => throw new ArgumentOutOfRangeException(nameof(id))
         });
@@ -51,8 +45,6 @@ public partial class PreferencesWindow
         PreviewMenu.PlacementTarget = null;
         ToolbarPreview.Children.Clear();
         var view = View(ToolbarCompact.IsChecked == true);
-        if (Surface is ToolbarSurface.Inline or ToolbarSurface.Pin)
-            ToolbarPreview.Children.Add(CommandIcon.Symbol("\uE759"));
         foreach (string id in view.Row)
             ToolbarPreview.Children.Add(PreviewButton(id, view));
         MarkPreview(view.Groups.FirstOrDefault(g => g.Children.Contains(selected))?.Id ?? selected, IsFixed(selected));
@@ -72,14 +64,14 @@ public partial class PreferencesWindow
                 continue;
             }
             button.SetResourceReference(Control.BorderBrushProperty, "Emphasis");
-            // Reveal only the corresponding horizontal slot, leaving the settings page in place.
+            // Reveal only the corresponding preview row, leaving the settings page in place.
             if (ToolbarPreviewScroll.IsVisible) Dispatcher.InvokeAsync(() =>
             {
                 if (!button.IsVisible || button.BorderThickness.Left == 0) return;
-                double left = button.TranslatePoint(new Point(), ToolbarPreviewScroll).X;
-                double right = left + button.ActualWidth - ToolbarPreviewScroll.ViewportWidth;
-                if (left < 0 || right > 0)
-                    ToolbarPreviewScroll.ScrollToHorizontalOffset(ToolbarPreviewScroll.HorizontalOffset + (left < 0 ? left : right));
+                double top = button.TranslatePoint(new Point(), ToolbarPreviewScroll).Y;
+                double bottom = top + button.ActualHeight - ToolbarPreviewScroll.ViewportHeight;
+                if (top < 0 || bottom > 0)
+                    ToolbarPreviewScroll.ScrollToVerticalOffset(ToolbarPreviewScroll.VerticalOffset + (top < 0 ? top : bottom));
             }, System.Windows.Threading.DispatcherPriority.Loaded);
         }
     }
@@ -95,15 +87,10 @@ public partial class PreferencesWindow
             Tag = id, Content = ToolbarIcon(id, menu) };
         CommandIcon.DescribeAction(button, name);
         AutomationProperties.SetAutomationId(button, (menu ? "PreviewMenu-" : "PreviewAction-") + id);
-        if (Surface != ToolbarSurface.Capture)
-        {
-            if (id == "apply-to-pin" || id == "copy" && Surface != ToolbarSurface.Pin)
-                CommandIcon.MakePrimary(button);
-            bool initial = menu
-                ? view.Groups.Where(g => id == "rescue" || id == g.Id).SelectMany(g => g.Children).Any(IsInitialTool)
-                : IsInitialTool(id);
-            if (initial) button.SetResourceReference(Control.BackgroundProperty, "Selected");
-        }
+        bool initial = menu
+            ? view.Groups.Where(g => id == "rescue" || id == g.Id).SelectMany(g => g.Children).Any(IsInitialTool)
+            : IsInitialTool(id);
+        if (initial) button.SetResourceReference(Control.BackgroundProperty, "Selected");
         button.Click += (_, _) =>
         {
             if (id != "rescue") SelectEntry(id, focus: !menu && id != "magnifier");
@@ -148,7 +135,7 @@ public partial class PreferencesWindow
                 {
                     string name = ToolbarLabels.Command(key);
                     var item = new MenuItem { Header = name, Icon = ToolbarIcon(key, false),
-                        MinHeight = 32, IsChecked = Surface != ToolbarSurface.Capture && IsInitialTool(key) };
+                        MinHeight = 32, IsChecked = IsInitialTool(key) };
                     CommandIcon.DescribeAction(item, prefix + name);
                     AutomationProperties.SetAutomationId(item, "PreviewItem-" + key);
                     item.Click += (_, _) =>
