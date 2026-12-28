@@ -160,8 +160,19 @@ public sealed class PinControlTests
             var hwnd = new WindowInteropHelper(pin).Handle;
             pin.EnableThrough();
             Assert.True(PinDesktop.Through(hwnd));
-            pins.RecoverClicks();
+            using var tray = new TrayIcon(() => { }, () => { }, 0,
+                hidePins: () => { }, showPins: () => { }, gather: () => { },
+                recover: pins.RecoverClicks, clickThroughCount: () => pins.ClickThroughCount);
+            tray.Menu.Show(new System.Drawing.Point(point.X, point.Y));
+            var restore = tray.Menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>()
+                .Single(item => item.AccessibleName?.StartsWith(Pinora.App.Ui.RestoreMouseInteraction, StringComparison.Ordinal) == true);
+            Assert.True(restore.Available);
+            restore.PerformClick();
+            tray.Menu.Close();
             Assert.False(PinDesktop.Through(hwnd));
+            tray.Menu.Show(new System.Drawing.Point(point.X, point.Y));
+            Assert.False(restore.Available);
+            tray.Menu.Close();
             pin.Close();
             pins.Reopen();
             var restored = Assert.IsType<PinWindow>(Assert.Single(pins.HideForCapture()));
