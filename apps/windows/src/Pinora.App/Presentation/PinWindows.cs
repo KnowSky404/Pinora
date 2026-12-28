@@ -56,6 +56,8 @@ internal sealed partial class PinWindows
         closed.RemoveAt(closed.Count - 1);
     }
 
+    internal int ClickThroughCount => open.Count(pin => PinDesktop.Through(new WindowInteropHelper(pin).Handle));
+
     internal (int Number, string Label, Guid Id)[] Entries() =>
         open.OrderBy(pin => pin.Number).Select(pin => (pin.Number, pin.RecoveryLabel(), pin.Id)).ToArray();
 

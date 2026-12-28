@@ -154,7 +154,7 @@ public static class Ui
     public static string SetHeight => Chinese ? "设置高度" : "Set height";
     public static string CropToNewPin => Chinese ? "裁剪为新贴图" : "Crop to new pin";
     public static string Thumbnail => Chinese ? "缩略图" : "Thumbnail";
-    public static string PinoraRestoreClicksFromTray => Chinese ? "Pinora · 从托盘恢复鼠标操作" : "Pinora · Restore clicks from tray";
+    public static string PinoraRestoreClicksFromTray => Chinese ? "已穿透 · 右键托盘图标 → 恢复鼠标操作" : "Click-through on · Right-click the tray icon → Restore mouse interaction";
     public static string PinoraClickThroughUnavailable => Chinese ? "Pinora · 鼠标穿透不可用" : "Pinora · Click through unavailable";
     public static string PinoraCropAFrameToA => Chinese ? "Pinora · 请先裁剪为新贴图" : "Pinora · Crop a frame to a new pin first";
     public static string PinoraDropOneImageFile => Chinese ? "Pinora · 请拖入一张图片" : "Pinora · Drop one image file";

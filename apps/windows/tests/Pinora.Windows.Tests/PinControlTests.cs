@@ -30,8 +30,10 @@ public sealed class PinControlTests
             Assert.True(first.PositionLocked);
             Assert.Equal(ResizeMode.NoResize, first.ResizeMode);
             var hwnd = new WindowInteropHelper(first).Handle;
+            Assert.Equal(0, pins.ClickThroughCount);
             first.EnableThrough();
             other.EnableThrough();
+            Assert.Equal(2, pins.ClickThroughCount);
             pins.HideForCapture();
             var entries = pins.Entries();
             Assert.Equal(new[] { 1, 2 }, entries.Select(e => e.Number));
@@ -39,6 +41,7 @@ public sealed class PinControlTests
             Assert.True(first.IsVisible);
             Assert.True(first.PositionLocked);
             Assert.False(PinDesktop.Through(hwnd));
+            Assert.Equal(1, pins.ClickThroughCount);
             Assert.False(other.IsVisible);
             Assert.True(PinDesktop.Through(new WindowInteropHelper(other).Handle));
             first.ToggleLock();

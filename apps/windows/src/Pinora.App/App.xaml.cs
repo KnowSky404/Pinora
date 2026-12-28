@@ -155,7 +155,8 @@ public partial class PinoraApplication : Application
                     capture?.StartGraphicsCapture();
                 }
             }, () => pins?.Entries() ?? [], id => ManagePins(p => p.Recover(id)),
-            () => ManagePins(p => p.ManageGroups()), () => OpenSettings(about: true));
+            () => ManagePins(p => p.ManageGroups()), () => OpenSettings(about: true),
+            () => pins?.ClickThroughCount ?? 0);
 
     private bool SettingsActive => settings is { IsVisible: true, WindowState: not WindowState.Minimized };
 

@@ -53,7 +53,8 @@ internal sealed class TrayIcon : IDisposable
         Action? hidePins = null, Action? showPins = null, Action? gather = null, Action? board = null,
         Action<bool>? import = null, Action? recent = null, Action? translate = null, Action? recover = null,
         Func<bool>? retain = null, Action? toggleRetain = null, Action? reopen = null, Action? graphics = null,
-        Func<(int Number, string Label, Guid Id)[]>? entries = null, Action<Guid>? recoverPin = null, Action? groups = null, Action? about = null)
+        Func<(int Number, string Label, Guid Id)[]>? entries = null, Action<Guid>? recoverPin = null, Action? groups = null, Action? about = null,
+        Func<int>? clickThroughCount = null)
     {
         openSettings = settings;
         Menu.Font = menuFont;
@@ -111,7 +112,23 @@ internal sealed class TrayIcon : IDisposable
                 if (groups != null)
                     pins.DropDownItems.Add(Command(Ui.Chinese ? "管理贴图分组…" : "Manage pin groups…", () => Later(groups)));
                 if (recover != null)
+                {
                     pins.DropDownItems.Add(Command(Ui.RestoreMouseInteraction, recover));
+                    if (clickThroughCount != null)
+                    {
+                        var restore = Command(Ui.RestoreMouseInteraction, recover);
+                        restore.Available = false;
+                        Menu.Items.Add(restore);
+                        Menu.Opening += (_, _) =>
+                        {
+                            int count = clickThroughCount();
+                            restore.Available = count > 0;
+                            restore.Text = restore.AccessibleName = Ui.Chinese
+                                ? $"恢复鼠标操作 · {count} 张穿透贴图"
+                                : $"Restore mouse interaction · {count} click-through pin(s)";
+                        };
+                    }
+                }
                 if (retain != null && toggleRetain != null && reopen != null)
                 {
                     var remember = Command(Ui.KeepLastClosedPinUntilExit, toggleRetain);
