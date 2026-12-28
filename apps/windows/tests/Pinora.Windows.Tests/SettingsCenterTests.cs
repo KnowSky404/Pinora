@@ -19,6 +19,128 @@ public sealed class SettingsCenterTests
 {
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
+    [Theory]
+    [InlineData("zh-CN")]
+    [InlineData("en-US")]
+    public Task NarrowSettingsDistinguishProfilesFromUnsavedEdits(string language) => StaThread.Run(() =>
+    {
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(language);
+        int saves = 0;
+        var window = new PreferencesWindow(new(), _ => saves++) { Width = 540, Height = 400 };
+        try
+        {
+            window.Show();
+            Assert.False(window.Unsaved.IsVisible);
+            window.OutputPage.IsSelected = true;
+            window.CyclePage(false);
+            window.UpdateLayout();
+            Assert.True(window.ServicesPage.IsSelected);
+            Assert.True(window.ServiceScope.IsVisible);
+            Assert.Contains(Ui.Chinese ? "立即生效" : "immediately", window.ServiceScope.Text);
+            foreach (var (button, kind) in new[] { (window.OcrProfile, ServiceKind.RemoteOcr),
+                         (window.UploadProfile, ServiceKind.MicroBin) })
+            {
+                Assert.True(button.IsVisible);
+                Assert.True(button.ActualWidth <= window.PageScroll.ViewportWidth);
+                var inspect = window.Dispatcher.InvokeAsync(() =>
+                {
+                    var editor = window.OwnedWindows.OfType<RemoteProfileSettingsWindow>().Single();
+                    try
+                    {
+                        var tabs = Assert.Single(Descendants<TabControl>(editor));
+                        var tab = Assert.IsType<TabItem>(tabs.SelectedItem);
+                        Assert.Equal("Profile-" + kind, AutomationProperties.GetAutomationId(tab));
+                        Assert.Contains(Descendants<Button>(editor), b => b.IsCancel && Equals(b.Content, Ui.Close));
+                        var fields = Descendants<TextBox>(editor).Where(box => box.IsVisible).ToArray();
+                        Assert.Equal(2, fields.Length);
+                        Assert.All(fields, box => Assert.Empty(box.Text));
+                    }
+                    finally { editor.Close(); }
+                }, DispatcherPriority.ApplicationIdle);
+                Click(button);
+                Assert.True(inspect.Task.IsCompleted);
+                inspect.Task.GetAwaiter().GetResult();
+                Assert.False(window.Unsaved.IsVisible);
+            }
+
+            window.CapturePage.IsSelected = true;
+            window.Delay.Text = "7";
+            Assert.True(window.Unsaved.IsVisible);
+            window.ServicesPage.IsSelected = true;
+            Assert.True(window.Unsaved.IsVisible);
+            Click(window.CancelButton);
+            Assert.False(window.IsVisible);
+            Assert.Equal(0, saves);
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    });
+
+    [Fact]
+    public Task DraftIndicatorClearsOnRevertAndStaysOnSaveFailure() => StaThread.Run(() =>
+    {
+        var window = new PreferencesWindow(new(), _ => throw new System.IO.IOException());
+        try
+        {
+            window.Show();
+            window.CapturePage.IsSelected = true;
+            window.AdvancedLoupe.IsExpanded = true;
+            window.UpdateLayout();
+            Assert.False(window.Unsaved.IsVisible);
+            window.LoupeScale.Value = 17;
+            Assert.True(window.Unsaved.IsVisible);
+            Click(window.LoupeDefaults);
+            Assert.False(window.Unsaved.IsVisible);
+            var originalColor = window.SelectionColorBox.Text;
+            window.SelectionColorBox.Text = "#102030";
+            Assert.True(window.Unsaved.IsVisible);
+            window.SelectionColorBox.Text = originalColor;
+            Assert.False(window.Unsaved.IsVisible);
+            window.Delay.Text = "99";
+            Click(window.SaveButton);
+            Assert.True(window.Unsaved.IsVisible);
+            window.Delay.Text = "0";
+            Assert.False(window.Unsaved.IsVisible);
+            window.StylesPage.IsSelected = true;
+            Click(window.ColorDown);
+            Assert.True(window.Unsaved.IsVisible);
+            Click(window.ColorUp);
+            Assert.False(window.Unsaved.IsVisible);
+            window.ShowOptions.IsChecked = false;
+            Click(window.SaveButton);
+            Assert.True(window.IsVisible);
+            Assert.True(window.Unsaved.IsVisible);
+            Assert.Equal(Ui.UnableToSaveCheckPermissionsAnd, window.NoticeText.Text);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public Task ToolDetailsFollowTheNewPreferenceAndPreserveRollbackData(bool expand, bool legacy) => StaThread.Run(() =>
+    {
+        CapturePreferences? saved = null;
+        var prefs = new CapturePreferences { AutoExpandTools = expand, ShowToolOptions = legacy };
+        var window = new PreferencesWindow(prefs, value => saved = value);
+        try
+        {
+            window.Show();
+            window.StylesPage.IsSelected = true;
+            Assert.Equal(expand, window.ShowOptions.IsChecked);
+            Assert.False(window.Unsaved.IsVisible);
+            Click(window.ResetStylesButton);
+            Assert.True(window.ShowOptions.IsChecked);
+            Assert.Equal(!expand, window.Unsaved.IsVisible);
+            window.ShowOptions.IsChecked = !expand;
+            Assert.True(window.Unsaved.IsVisible);
+            Click(window.SaveButton);
+            Assert.NotNull(saved);
+            Assert.Equal(!expand, saved.AutoExpandTools);
+            Assert.Equal(legacy, saved.ShowToolOptions);
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    });
+
     [Fact]
     public Task AboutIsLastAndPreservesTheOpenDraft() => StaThread.Run(() =>
     {
@@ -197,7 +319,7 @@ public sealed class SettingsCenterTests
             }
             allowRead.Task.GetAwaiter().GetResult();
             return LoginStartupState.Blocked;
-        });
+        }) { Width = 540 };
 
         void WithoutContext(Action action)
         {
@@ -231,6 +353,9 @@ public sealed class SettingsCenterTests
             allowRead.SetResult();
             WaitForUpdate();
             Assert.True(window.StartupToggle.IsChecked);
+            Assert.True(window.StartupScope.IsVisible);
+            Assert.Contains(Ui.Chinese ? "立即生效" : "immediately", window.StartupScope.Text);
+            Assert.False(window.Unsaved.IsVisible);
             Assert.Equal(Visibility.Visible, window.StartupApps.Visibility);
 
             WithoutContext(() =>
@@ -241,12 +366,16 @@ public sealed class SettingsCenterTests
             WaitForUpdate();
             Assert.False(window.StartupToggle.IsChecked);
             Assert.Equal(Visibility.Collapsed, window.StartupApps.Visibility);
+            Assert.False(window.Unsaved.IsVisible);
+            window.Delay.Text = "13";
+            Assert.True(window.Unsaved.IsVisible);
+            Click(window.CancelButton);
             Assert.False(Assert.Single(changes));
         }
         finally
         {
             allowRead.TrySetResult();
-            window.Close();
+            if (window.IsVisible) window.Close();
         }
     });
 

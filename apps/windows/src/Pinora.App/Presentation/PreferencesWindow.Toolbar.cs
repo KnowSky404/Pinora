@@ -139,6 +139,7 @@ public partial class PreferencesWindow
         if (!view.Row.Contains(selected) && !view.Groups.Any(g => g.Children.Contains(selected)))
             selected = view.Row.FirstOrDefault(id => !IsFixed(id)) ?? view.Row[0];
         SelectEntry(selected, focus, rebuildPreview: true);
+        UpdateDraft();
     }
 
     private void SelectEntry(string id, bool focus = false, bool rebuildPreview = false)

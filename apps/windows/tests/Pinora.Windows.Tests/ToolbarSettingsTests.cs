@@ -121,7 +121,9 @@ public sealed class ToolbarSettingsTests
             Assert.Equal(ToolbarLabels.Command("ellipse"), ellipse.Header);
             Choose(window.PreviewMenu, "PreviewItem-ellipse");
             AssertSelected(window.ToolbarChildren, "ellipse");
+            Assert.False(window.Unsaved.IsVisible);
             Enter((ListBoxItem)window.ToolbarChildren.SelectedItem);
+            Assert.True(window.Unsaved.IsVisible);
             var draft = Preview(window);
             Assert.Contains("PreviewAction-ellipse", draft.Keys);
             AssertSelected(window.ToolbarOrder, "ellipse");
@@ -133,6 +135,7 @@ public sealed class ToolbarSettingsTests
             Assert.DoesNotContain("PreviewAction-ellipse", Preview(window).Keys);
             Click(window.ToolbarReset);
             Assert.Equal(initial.Keys.ToArray(), Preview(window).Keys.ToArray());
+            Assert.False(window.Unsaved.IsVisible);
             window.LoupeMode.SelectedIndex = 2;
             Assert.Contains("PreviewAction-magnifier", Preview(window).Keys);
             window.ToolbarCompact.IsChecked = true;
@@ -186,6 +189,7 @@ public sealed class ToolbarSettingsTests
                 window.PreviewMenu.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
             Choose(window.PreviewMenu, "PreviewItem-text");
             AssertSelected(window.ToolbarOrder, "text");
+            Assert.False(window.Unsaved.IsVisible);
         }
         finally { window.Close(); }
     });
@@ -237,6 +241,7 @@ public sealed class ToolbarSettingsTests
             Preview(window);
             Select(window.ToolbarOrder, "ToolbarMenu-drawing");
             window.DropEntry("undo", .1);
+            Assert.True(window.Unsaved.IsVisible);
             Assert.Equal("drawing", Ids(window.ToolbarOrder)[2]);
             Select(window.ToolbarChildren, "ToolbarItem-ellipse");
             window.DropEntry("annotate", .9);

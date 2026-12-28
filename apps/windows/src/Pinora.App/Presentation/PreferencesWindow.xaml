@@ -52,6 +52,7 @@
                     <ListBoxItem x:Name="CapturePage" Content="{x:Static ui:Ui.Capture}"/>
                     <ListBoxItem x:Name="ToolbarPage" AutomationProperties.AutomationId="SettingsToolbar"/>
                     <ListBoxItem x:Name="OutputPage" Content="{x:Static ui:Ui.Output}"/>
+                    <ListBoxItem x:Name="ServicesPage" AutomationProperties.AutomationId="SettingsServices"/>
                     <ListBoxItem x:Name="PinsPage" Content="{x:Static ui:Ui.PinDefaults}"/>
                     <ListBoxItem x:Name="StylesPage" Content="{x:Static ui:Ui.StyleDefaults}"/>
                     <ListBoxItem x:Name="ThemePage" Content="{x:Static ui:Ui.AppearancePageTitle}"/>
@@ -71,16 +72,28 @@
                     </DockPanel>
                 </Border>
                 <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,8" Foreground="{DynamicResource Warning}"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button IsCancel="True" Click="CancelSettings" Content="{x:Static ui:Ui.Cancel}" MinWidth="84"/>
-                    <Button Style="{DynamicResource Primary}" Content="{x:Static ui:Ui.Save}" MinWidth="84" x:Name="SaveButton" IsDefault="True" Click="SaveClick"/>
-                </StackPanel>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button x:Name="CancelButton" IsCancel="True" Click="CancelSettings" Content="{x:Static ui:Ui.Cancel}" MinWidth="84"/>
+                        <Button Style="{DynamicResource Primary}" Content="{x:Static ui:Ui.Save}" MinWidth="84" x:Name="SaveButton" IsDefault="True" Click="SaveClick"/>
+                    </StackPanel>
+                    <TextBlock x:Name="Unsaved" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,6,0"
+                               FontWeight="SemiBold" Foreground="{DynamicResource Emphasis}" TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="SettingsUnsaved" AutomationProperties.LiveSetting="Polite"/>
+                </DockPanel>
             </StackPanel>
             <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto">
                 <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}" BorderThickness="1" CornerRadius="12" Padding="18,8,18,18" VerticalAlignment="Top">
                     <Grid>
                         <Grid.Resources>
+                            <DataTemplate x:Key="WrappingCaption">
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                            </DataTemplate>
+                            <Style TargetType="CheckBox">
+                                <Setter Property="ContentTemplate" Value="{StaticResource WrappingCaption}"/>
+                            </Style>
                             <Style TargetType="Label">
+                                <Setter Property="ContentTemplate" Value="{StaticResource WrappingCaption}"/>
                                 <Setter Property="Padding" Value="0,10,0,6"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
                             </Style>
@@ -145,7 +158,6 @@
                             <Label Target="{Binding ElementName=AlignmentChoice}" Content="{x:Static ui:Ui.ToolbarPlacement}"/>
                             <ComboBox x:Name="AlignmentChoice" Padding="6"/>
                             <Button x:Name="ToolbarLayoutChoice" HorizontalAlignment="Left" Margin="0,8,0,0"/>
-                            <Button x:Name="RemoteProfileChoice" HorizontalAlignment="Left" Margin="0,8,0,0"/>
                             <CheckBox x:Name="EditDone" Margin="0,10,0,0"/>
                             <CheckBox x:Name="DoubleCopy" Content="{x:Static ui:Ui.DoubleClickCopy}" Margin="0,12,0,0"/>
                             <TextBlock Text="{x:Static ui:Ui.CaptureHint}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
@@ -214,6 +226,8 @@
                                                         BorderThickness="1" BorderBrush="{DynamicResource Outline}" Background="{DynamicResource Surface}">
                                                     <Grid>
                                                         <ContentPresenter/>
+                                                        <Border x:Name="SelectionBar" Visibility="Hidden" Background="{DynamicResource Emphasis}"
+                                                                Width="3" Margin="-5,0,0,0" CornerRadius="1" HorizontalAlignment="Left"/>
                                                         <Border BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{DynamicResource Accent}"
                                                                 CornerRadius="6" IsHitTestVisible="False" Margin="-8,-5"/>
                                                     </Grid>
@@ -223,6 +237,7 @@
                                                         <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Hover}"/>
                                                     </Trigger>
                                                     <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="SelectionBar" Property="Visibility" Value="Visible"/>
                                                         <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Selected}"/>
                                                         <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                                                         <Setter Property="Foreground" Value="{DynamicResource Emphasis}"/>
@@ -297,6 +312,25 @@
                                 <TextBox x:Name="DirectoryField" MaxLength="4096" Padding="6"/>
                             </DockPanel>
                             <TextBlock Text="{x:Static ui:Ui.LocalAbsolutePathOrEnvironmentTemplate}" Margin="0,5,0,0" FontSize="13" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ElementName=ServicesPage, Path=IsSelected}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <TextBlock x:Name="ServiceScope" TextWrapping="Wrap" Foreground="{DynamicResource Emphasis}" Margin="0,8,0,0"/>
+                            <Button x:Name="OcrProfile" AutomationProperties.AutomationId="SettingsRemoteOcr"
+                                    HorizontalAlignment="Left" Margin="0,18,0,0"/>
+                            <TextBlock x:Name="OcrProfileHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                            <Button x:Name="UploadProfile" AutomationProperties.AutomationId="SettingsMicroBin"
+                                    HorizontalAlignment="Left" Margin="0,18,0,0"/>
+                            <TextBlock x:Name="UploadProfileHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                         </StackPanel>
                         <StackPanel>
                             <StackPanel.Style>
@@ -394,6 +428,7 @@
                                     </Style.Triggers>
                                 </Style>
                             </StackPanel.Style>
+                            <TextBlock x:Name="StartupScope" TextWrapping="Wrap" Foreground="{DynamicResource Emphasis}" Margin="0,8,0,0"/>
                             <CheckBox x:Name="StartupToggle" Content="{x:Static ui:Ui.StartAtSignIn}" Click="ChangeStartup" IsEnabled="False" Margin="0,12,0,0"/>
                             <TextBlock x:Name="StartupStatus" TextWrapping="Wrap" Margin="0,8"/>
                             <Button x:Name="StartupApps" Content="{x:Static ui:Ui.OpenStartupApps}" Click="OpenStartupSettings" Visibility="Collapsed"/>
