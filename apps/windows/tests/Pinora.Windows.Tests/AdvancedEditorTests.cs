@@ -39,7 +39,13 @@ public class AdvancedEditorTests
         var source = new Whiteboard(64, 48, true).Create();
         var layer = new AnnotationLayer(source) { Series = "A" };
         var mark = layer.Create(MarkTool.Number, [new Point(20, 20)], Brushes.Red, 3, "", angle: 90);
-        Assert.IsType<RotateTransform>(mark.Drawing.Transform);
+        // The number rotates around the clicked point. Its caption and callout stay horizontal.
+        var label = Assert.Single(mark.Drawing.Children.OfType<DrawingGroup>(),
+            child => child.Transform is RotateTransform);
+        var rotation = Assert.IsType<RotateTransform>(label.Transform);
+        Assert.Equal(90, rotation.Angle);
+        Assert.Equal(new Point(20, 20), new Point(rotation.CenterX, rotation.CenterY));
+        Assert.Null(mark.Drawing.Transform);
         layer.Add(MarkTool.Number, mark);
         Assert.Equal(2, layer.NextNumber);
         layer.Series = "B";
