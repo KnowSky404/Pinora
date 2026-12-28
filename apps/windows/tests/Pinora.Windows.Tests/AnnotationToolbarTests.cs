@@ -93,6 +93,8 @@ public sealed class AnnotationToolbarTests
                 Assert.Same(editor.CopyCommand, editor.Commands.Children.OfType<Button>().Last());
                 Assert.True(editor.ExportButton.IsVisible);
                 Assert.Equal(context != Host.Pin, editor.ExportButton.IsEnabled);
+                Assert.Equal(context == Host.Pin, editor.Commands.Children.OfType<Button>().Any(b =>
+                    b.IsVisible && AutomationProperties.GetAutomationId(b) == "AnnotationApplyToPin"));
                 Click(Launcher(editor, "rescue"));
                 var items = menu.Items.OfType<MenuItem>().ToArray();
                 Assert.Equal(ToolbarRegistry.Commands.Count(c => !c.Fixed), items.Length);

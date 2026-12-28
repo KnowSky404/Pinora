@@ -105,10 +105,8 @@ public partial class EditorWindow
         // Leave the draggable grip in place. Buttons are reused so handlers and
         // disabled states do not depend on whether a command currently has a menu.
         foreach (var button in Commands.Children.OfType<ButtonBase>().ToArray()) Commands.Children.Remove(button);
-        // Applying edits is a separate operation from creating a pin. If the user hid
-        // Pin (or its parent), keep an explicit completion action alongside Copy.
-        bool needsApply = applyToPin && !projection.Row.Contains("pin") &&
-            !projection.Groups.Any(g => g.Children.Contains("pin"));
+        // Applying edits is a completion action, even if Pin is in a menu, hidden or in overflow.
+        bool needsApply = applyToPin && !projection.Row.Contains("pin");
         foreach (var id in projection.Row)
         {
             if (id == "copy" && needsApply)
@@ -164,8 +162,13 @@ public partial class EditorWindow
         UpdateActiveHint();
         foreach (var (launcher, groups) in launchers)
         {
-            var selected = groups.SelectMany(g => g.Children).Select(id => toolbarActions[id])
-                .OfType<RadioButton>().FirstOrDefault(b => b.IsChecked == true);
+            string? active = groups.SelectMany(g => g.Children)
+                .FirstOrDefault(id => toolbarActions[id] is RadioButton { IsChecked: true });
+            var selected = active == null ? null : toolbarActions[active];
+            // A menu represents the current tool even when the user moved it to a different group.
+            launcher.Content = active == null || compactToolbar
+                ? CommandIcon.MenuSymbol(ToolbarLabels.Glyph(compactToolbar ? "rescue" : groups[0].Id))
+                : CommandIcon.ActiveToolSymbol(active);
             string tool = selected == null ? "" : AutomationProperties.GetName(selected);
             AutomationProperties.SetItemStatus(launcher, tool);
             string name = AutomationProperties.GetName(launcher);

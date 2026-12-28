@@ -22,10 +22,18 @@ internal static class CommandIcon
     {
         var icon = Symbol(glyph);
         icon.Margin = new Thickness(0, 0, 7, 0);
+        return WithChevron(icon);
+    }
+
+    internal static Grid ActiveToolSymbol(string id) => WithChevron(
+        new Viewbox { Width = 18, Height = 18, Child = DrawingSymbol(id), HorizontalAlignment = HorizontalAlignment.Left });
+
+    private static Grid WithChevron(FrameworkElement icon)
+    {
         var arrow = Symbol("\uE70D");
         arrow.FontSize = 8;
         arrow.HorizontalAlignment = HorizontalAlignment.Right;
-        return new Grid { Width = 26, Children = { icon, arrow } };
+        return new Grid { Width = 27, Children = { icon, arrow } };
     }
 
     internal static System.Windows.Shapes.Path DrawingSymbol(string id) =>
@@ -97,7 +105,7 @@ internal static class CommandIcon
     internal static void MakePrimary(Button button)
     {
         StartGroup(button);
-        button.BorderThickness = new Thickness(1);
+        button.BorderThickness = new Thickness(0);
         button.SetResourceReference(FrameworkElement.StyleProperty, "ToolbarPrimary");
     }
 

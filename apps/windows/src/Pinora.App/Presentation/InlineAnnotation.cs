@@ -339,7 +339,7 @@ public partial class EditorWindow
 
     private static void UpdatePanelState(Button button, FrameworkElement panel)
     {
-        if (panel.IsVisible || panel is ScrollViewer && panel.Visibility == Visibility.Visible)
+        if (panel.IsVisible)
             button.SetResourceReference(BackgroundProperty, "ToolbarSelected");
         else
             button.ClearValue(BackgroundProperty);
@@ -365,7 +365,9 @@ public partial class EditorWindow
         CommandIcon.ApplyAction(toolsToggle, expanded ? "\uE70E" : "\uE70D", expanded
             ? (Ui.Chinese ? "收起工具详情 (E)" : "Collapse tool details (E)")
             : (Ui.Chinese ? "展开工具详情 (E)" : "Expand tool details (E)"));
-        UpdatePanelState(toolsToggle, HeaderScroll);
+        // Direction conveys expansion. Keep the accent reserved for the active tool.
+        AutomationProperties.SetItemStatus(toolsToggle, expanded
+            ? (Ui.Chinese ? "已展开" : "Expanded") : (Ui.Chinese ? "已收起" : "Collapsed"));
     }
 
     internal void InlineKey(KeyEventArgs e)

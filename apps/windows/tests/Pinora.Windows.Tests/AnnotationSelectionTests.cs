@@ -210,6 +210,21 @@ public sealed class AnnotationSelectionTests
             Assert.Equal("Draft", editor.EditText.Text);
             Assert.Same(mark, layer.Hit(point));
 
+            OpenAndChangeColor();
+            var panel = Assert.IsType<StackPanel>(Assert.IsType<Border>(popup.Child).Child);
+            var hex = Assert.Single(panel.Children.OfType<TextBox>());
+            hex.Text = "#GGGGGG";
+            Assert.False(editor.ApplyEdit.IsEnabled);
+            popup.IsOpen = false;
+            editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.True(editor.ApplyEdit.IsEnabled);
+            Assert.Equal("#DC143C", field.Text);
+            OpenAndChangeColor();
+            hex.Text = "#13579B";
+            Assert.True(Press(hex, Key.Enter).Handled);
+            Assert.False(popup.IsOpen);
+            Assert.Equal("#13579B", field.Text);
+
             Assert.True(Press(editor, Key.Escape).Handled);
             Assert.False(editor.EditColor.IsVisible);
             Assert.True(editor.IsVisible);

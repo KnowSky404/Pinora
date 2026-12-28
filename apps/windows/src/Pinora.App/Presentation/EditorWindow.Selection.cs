@@ -23,6 +23,10 @@ public partial class EditorWindow
         CommandIcon.ApplyAction(DeleteMark, "\uE74D", Ui.DeleteMark);
         CommandIcon.ApplyAction(CancelEdit, "\uE711", $"{Ui.Cancel} (Esc)");
         CommandIcon.ApplyAction(ApplyEdit, "\uE73E", $"{Ui.Apply} (Enter)");
+        ApplyEdit.Content = Ui.Apply;
+        ApplyEdit.Width = 56;
+        ApplyEdit.FontWeight = FontWeights.SemiBold;
+        EditColor.UseSwatchButton();
         EditAngle.ItemsSource = Angle.ItemsSource;
         EditPattern.ItemsSource = Pattern.ItemsSource;
         EditColor.TextChanged += (_, _) => PreviewStyle();

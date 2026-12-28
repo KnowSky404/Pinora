@@ -278,20 +278,10 @@ internal sealed partial class OverlayWindow : Window
         DipRect selection = CaptureChromeLayout.Project(Display, region, dpi.DpiScaleX, dpi.DpiScaleY);
         if (selection.IsEmpty) return;
 
-        if (inlineEditor != null)
-        {
-            double width = measured.Width, height = measured.Height;
-            double below = selection.Bottom + 8;
-            double above = selection.Y - height - 8;
-            double x = toolbarPosition is { } manual
-                ? Math.Clamp(manual.X, 0, Math.Max(0, ActualWidth - width))
-                : ToolbarLeft(new Rect(selection.X, selection.Y, selection.Width, selection.Height), width, ActualWidth, AlignLeft);
-            double y = Math.Clamp(toolbarPosition?.Y ?? (below + height <= ActualHeight ? below : above),
-                0, Math.Max(0, ActualHeight - height));
-            toolbarBounds = new(x, y, width, height);
-        }
-
-        else toolbarBounds = CaptureChromeLayout.Toolbar(Viewport, selection, new DipRect(0, 0, measured.Width, measured.Height), AlignLeft);
+        toolbarBounds = inlineEditor != null && toolbarPosition is { } manual
+            ? new DipRect(Math.Clamp(manual.X, 0, Math.Max(0, ActualWidth - measured.Width)),
+                Math.Clamp(manual.Y, 0, Math.Max(0, ActualHeight - measured.Height)), measured.Width, measured.Height)
+            : CaptureChromeLayout.Toolbar(Viewport, selection, new DipRect(0, 0, measured.Width, measured.Height), AlignLeft);
         Canvas.SetLeft(toolbar, toolbarBounds.X);
         Canvas.SetTop(toolbar, toolbarBounds.Y);
         if (actions.IsVisible) surface.ReserveToolbar(toolbarBounds);

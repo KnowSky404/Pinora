@@ -56,6 +56,10 @@ public sealed class SelectionLayoutTests
         CheckSlot(editor, host, false);
         double promptHeight = editor.SelectionSlot.ActualHeight;
 
+        // Reproduce dragging an existing label while Text is still the active drawing tool.
+        editor.ToolButton(MarkTool.Text).IsChecked = true;
+        Layout(host);
+        Assert.False(editor.SelectionSlot.IsVisible);
         // Drive the actual capture/preview/release route without moving the user's cursor.
         var canvasHost = Window.GetWindow(view);
         var start = Mouse.GetPosition(canvasHost) - new Vector(18, 10);
