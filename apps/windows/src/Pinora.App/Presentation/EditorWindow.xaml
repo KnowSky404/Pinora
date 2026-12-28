@@ -66,49 +66,44 @@
                         </WrapPanel>
                     </StackPanel>
                 </Border>
-                <Grid x:Name="SelectionSlot" Visibility="Collapsed" Margin="10,0,10,6" MinHeight="40">
-                    <TextBlock Text="{x:Static ui:Ui.PickMark}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Muted}">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding ElementName=SelectionBar, Path=Visibility}" Value="Visible">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                    <WrapPanel x:Name="SelectionBar" Visibility="Collapsed" HorizontalAlignment="Center">
-                    <TextBox x:Name="EditText" Width="210" Padding="6" Margin="3" MaxLength="1024"
-                             AutomationProperties.Name="{x:Static ui:Ui.TextToPlace}" VerticalAlignment="Center"/>
-                    <view:HexColorField x:Name="EditColor" Label="{x:Static ui:Ui.Color}"/>
-                    <WrapPanel x:Name="EditWidthPanel" VerticalAlignment="Center" Margin="5,0">
-                        <TextBlock x:Name="EditWidthLabel" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                        <Slider x:Name="EditWidth" Width="86" Minimum="1" Maximum="16" IsSnapToTickEnabled="True"
-                                SmallChange="1" Value="3" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="EditWidthValue" MinWidth="42" VerticalAlignment="Center" TextAlignment="Center"/>
-                        <ComboBox x:Name="EditFontPixels" Visibility="Collapsed" Width="84" Padding="6,4" Margin="3"
-                                  AutomationProperties.AutomationId="AnnotationEditFontPixels"/>
-                    </WrapPanel>
-                    <ComboBox x:Name="EditPattern" Width="98" Margin="3" VerticalAlignment="Center" ItemTemplate="{StaticResource Choice}"
-                              AutomationProperties.Name="{x:Static ui:Ui.LinePattern}"/>
-                    <ComboBox x:Name="EditAngle" Width="90" Margin="3" VerticalAlignment="Center"
-                              AutomationProperties.Name="{x:Static ui:Ui.MarkRotation}"/>
-                    <WrapPanel x:Name="EditEffectPanel" Visibility="Collapsed">
-                        <WrapPanel VerticalAlignment="Center" Margin="4,0">
-                            <TextBlock x:Name="EditEffectLabel" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                            <Slider x:Name="EditEffectSize" Width="86" Minimum="2" Maximum="128" Value="12"
-                                    SmallChange="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="EditEffectValue" MinWidth="50" TextAlignment="Center" VerticalAlignment="Center"/>
+                <StackPanel x:Name="SelectionSlot" Visibility="Collapsed" Margin="6,2,6,4">
+                    <Border x:Name="SelectionHint" MinHeight="40" ToolTip="{x:Static ui:Ui.EditMark}">
+                        <TextBlock Text="{x:Static ui:Ui.PickMark}" VerticalAlignment="Center" TextAlignment="Center"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+                    </Border>
+                    <WrapPanel x:Name="SelectionBar" Visibility="Collapsed" HorizontalAlignment="Center" MinHeight="40">
+                        <TextBox x:Name="EditText" Width="150" MinHeight="32" Padding="6,2" Margin="2,2,4,2" MaxLength="1024"
+                                 VerticalContentAlignment="Center" VerticalAlignment="Center"/>
+                        <view:HexColorField x:Name="EditColor" Label="{x:Static ui:Ui.Color}" Margin="2,0" VerticalAlignment="Center"/>
+                        <WrapPanel x:Name="EditWidthPanel" VerticalAlignment="Center" Margin="4,0">
+                            <TextBlock x:Name="EditWidthLabel" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                            <Slider x:Name="EditWidth" Width="86" Minimum="1" Maximum="16" IsSnapToTickEnabled="True"
+                                    SmallChange="1" Value="3" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="EditWidthValue" MinWidth="42" VerticalAlignment="Center" TextAlignment="Center"/>
+                            <ComboBox x:Name="EditFontPixels" Visibility="Collapsed" Width="80" MinHeight="32" Padding="5,3" Margin="2"
+                                      AutomationProperties.AutomationId="AnnotationEditFontPixels"/>
                         </WrapPanel>
-                        <CheckBox x:Name="EditEllipse" Content="{x:Static ui:Ui.Ellipse}" Margin="6,0" VerticalAlignment="Center"/>
+                        <ComboBox x:Name="EditPattern" Width="98" MinHeight="32" Padding="5,3" Margin="2" VerticalAlignment="Center"
+                                  ItemTemplate="{StaticResource Choice}" AutomationProperties.Name="{x:Static ui:Ui.LinePattern}"/>
+                        <ComboBox x:Name="EditAngle" Width="78" MinHeight="32" Padding="5,3" Margin="2" VerticalAlignment="Center"
+                                  AutomationProperties.Name="{x:Static ui:Ui.MarkRotation}"/>
+                        <WrapPanel x:Name="EditEffectPanel" Visibility="Collapsed" VerticalAlignment="Center">
+                            <WrapPanel VerticalAlignment="Center" Margin="4,0">
+                                <TextBlock x:Name="EditEffectLabel" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <Slider x:Name="EditEffectSize" Width="86" Minimum="2" Maximum="128" Value="12"
+                                        SmallChange="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="EditEffectValue" MinWidth="50" TextAlignment="Center" VerticalAlignment="Center"/>
+                            </WrapPanel>
+                            <CheckBox x:Name="EditEllipse" Content="{x:Static ui:Ui.Ellipse}" Margin="6,0" VerticalAlignment="Center"/>
+                        </WrapPanel>
+                        <WrapPanel Margin="4,2,0,2" VerticalAlignment="Center">
+                            <Button x:Name="DuplicateMark"/>
+                            <Button x:Name="DeleteMark"/>
+                            <Button x:Name="CancelEdit"/>
+                            <Button x:Name="ApplyEdit" Style="{DynamicResource Primary}"/>
+                        </WrapPanel>
                     </WrapPanel>
-                    <Button x:Name="DuplicateMark"/>
-                    <Button x:Name="DeleteMark"/>
-                    <Button x:Name="CancelEdit"/>
-                    <Button x:Name="ApplyEdit" Style="{DynamicResource Primary}"/>
-                    </WrapPanel>
-                </Grid>
+                </StackPanel>
                 <WrapPanel x:Name="ExportOptions" Visibility="Collapsed" Margin="10,0,10,6">
                         <Label Content="{x:Static ui:Ui.Radius}"/><TextBox x:Name="Radius" Text="0" Width="46" Padding="4" MaxLength="5"/>
                         <Label Content="{x:Static ui:Ui.Border}"/><TextBox x:Name="Edge" Text="0" Width="42" Padding="4" MaxLength="4"/>

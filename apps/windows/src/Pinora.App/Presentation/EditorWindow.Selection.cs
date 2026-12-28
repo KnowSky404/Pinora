@@ -1,5 +1,6 @@
 using System;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -45,6 +46,15 @@ public partial class EditorWindow
         else if (CommitSelection()) ClearSelection();
     }
 
+    private void SetSelection(Mark? mark)
+    {
+        // InlineTools moves the workspace out of the editor's XAML namescope.
+        // The prompt and controls must follow the same state even after reparenting.
+        surface.Selected = mark;
+        SelectionHint.Visibility = ShowWhen(mark == null);
+        SelectionBar.Visibility = ShowWhen(mark != null);
+    }
+
     internal void SelectAt(Point point)
     {
         if (!CommitSelection()) return;
@@ -54,10 +64,9 @@ public partial class EditorWindow
             ClearSelection();
             return;
         }
-        surface.Selected = mark;
+        SetSelection(mark);
         ReopenToolOptions();
         surface.Cursor = Cursors.SizeAll;
-        SelectionBar.Visibility = Visibility.Visible;
         var style = mark.Appearance;
         EditEffectPanel.Visibility = mark.EffectPixels > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (mark.EffectPixels > 0)
@@ -69,7 +78,8 @@ public partial class EditorWindow
         }
         DuplicateMark.IsEnabled = style != null;
         bool editable = style != null && mark.Tool != MarkTool.Redact;
-        EditText.Visibility = mark.Tool is MarkTool.Text or MarkTool.Number ? Visibility.Visible : Visibility.Collapsed;
+        EditText.Visibility = ShowWhen(mark.Tool is MarkTool.Text or MarkTool.Number);
+        AutomationProperties.SetName(EditText, mark.Tool == MarkTool.Number ? Ui.StepDescription : Ui.TextToPlace);
         EditColor.Visibility = EditAngle.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
         fillingSelection = true;
         try
@@ -91,7 +101,10 @@ public partial class EditorWindow
         if (style == null && mark.Tool != MarkTool.Magnify) surface.Cursor = Cursors.Arrow;
         Status.Text = mark.Tool == MarkTool.Magnify
             ? (Ui.Chinese ? "拖动放大框或用方向键移动，松开后重新取样。" : "Drag the lens or use arrow keys to resample at a new position.")
-            : style == null ? Ui.FixedEffect : Ui.EditMark;
+            : style == null ? Ui.FixedEffect : "";
+        string help = style == null ? Status.Text : Ui.EditMark;
+        SelectionBar.ToolTip = help;
+        AutomationProperties.SetHelpText(SelectionBar, help);
         surface.Refresh();
     }
 
@@ -149,6 +162,7 @@ public partial class EditorWindow
         if (!EditColor.IsValid || EditColor.PreviewColor is not { } color)
         {
             ApplyEdit.IsEnabled = false;
+            Status.Text = Ui.InvalidHexColor;
             return;
         }
         try
@@ -164,7 +178,7 @@ public partial class EditorWindow
             });
             surface.Draft = ReferenceEquals(next, mark) ? null : next;
             ApplyEdit.IsEnabled = true;
-            Status.Text = Ui.EditMark;
+            Status.Text = "";
         }
         catch (InvalidOperationException error)
         {
@@ -188,7 +202,7 @@ public partial class EditorWindow
         try
         {
             Layer.ReplaceMark(current, updated);
-            surface.Selected = updated;
+            SetSelection(updated);
             surface.Draft = null;
             surface.Offset = default;
             RefreshHistory();
@@ -220,7 +234,7 @@ public partial class EditorWindow
         if (!CommitSelection() || surface.Selected is not { Appearance: not null } mark) return;
         try
         {
-            surface.Selected = Layer.Duplicate(mark);
+            SetSelection(Layer.Duplicate(mark));
             surface.Focus();
             RefreshHistory();
         }
@@ -235,9 +249,9 @@ public partial class EditorWindow
     private void ClearSelection()
     {
         if (surface.IsMouseCaptured) surface.ReleaseMouseCapture();
-        surface.Selected = surface.Draft = null;
+        SetSelection(null);
+        surface.Draft = null;
         surface.Offset = default;
-        SelectionBar.Visibility = Visibility.Collapsed;
         ApplyEdit.IsEnabled = true;
         EditText.Clear();
         if (Tool == MarkTool.Select)
