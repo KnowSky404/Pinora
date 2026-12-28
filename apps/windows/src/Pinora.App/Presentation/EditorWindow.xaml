@@ -144,8 +144,6 @@
                         <Label Content="{x:Static ui:Ui.Opacity}"/><TextBox x:Name="Strength" Width="38" Text="50" Padding="4" MaxLength="3"/>
                         <Label Content="{x:Static ui:Ui.Background}"/><view:HexColorField x:Name="Matte" Text="" Label="{x:Static ui:Ui.Background}" AllowEmpty="True"/>
                 </WrapPanel>
-                <TextBox x:Name="LabelText" Visibility="Collapsed" Margin="12,0,12,8"
-                         Padding="6" MaxLength="1024" AutomationProperties.Name="{x:Static ui:Ui.TextToPlace}"/>
             </StackPanel>
         </ScrollViewer>
         <Border DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}"

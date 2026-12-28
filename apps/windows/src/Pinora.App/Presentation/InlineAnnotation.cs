@@ -165,13 +165,16 @@ public partial class EditorWindow
     {
         var view = new AnnotationSurface(Layer, drawing)
         {
-            Width = width, Height = height, Focusable = true, Cursor = Cursors.Cross
+            Width = width, Height = height, Focusable = true, Cursor = Cursors.Cross, ClipToBounds = true
         };
         drawing.Views.Add(view);
         view.MouseLeftButtonDown += (sender, e) =>
         {
-            surface = view;
-            Begin(sender, e);
+            if (e.OriginalSource != view) return;
+            var point = e.GetPosition(view);
+            BeginAt(view, new(Math.Clamp(point.X, 0, view.Width), Math.Clamp(point.Y, 0, view.Height)),
+                e.GetPosition(Window.GetWindow(view) ?? this), e.ClickCount);
+            e.Handled = true;
         };
         view.MouseMove += (sender, e) =>
         {
@@ -180,10 +183,12 @@ public partial class EditorWindow
             if (view == surface) Move(sender, e);
         };
         view.MouseLeftButtonUp += End;
-        view.LostMouseCapture += (_, _) => ResetPreview();
-        view.MouseRightButtonDown += (_, _) =>
+        view.LostMouseCapture += (_, e) => { if (e.OriginalSource == view) ResetPreview(); };
+        view.MouseRightButtonDown += (_, e) =>
         {
-            if (Tool == MarkTool.Polyline) ResetPreview();
+            if (e.OriginalSource != view) return;
+            if (canvasInput != null) CancelCanvasInput();
+            else if (Tool == MarkTool.Polyline) ResetPreview();
             else view.ReleaseMouseCapture();
         };
         return view;
@@ -374,6 +379,7 @@ public partial class EditorWindow
     {
         if (HexColorField.HandlePickerInput(e)) return;
         if (!IsEnabled) { e.Handled = true; return; }
+        if (HandleCanvasInputKey(e)) return;
         if (ShortcutKeys.EventKey(e) == Key.E && Keyboard.Modifiers == ModifierKeys.None && Keyboard.FocusedElement is not TextBox &&
             pendingEffect == null && !surface.IsMouseCaptured)
         {

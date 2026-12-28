@@ -251,6 +251,7 @@ public partial class EditorWindow
 
     private void History(bool forward)
     {
+        if (!CommitCanvasInput()) return;
         if (HasPolylineDraft) { if (!forward) RemoveVertex(); return; }
         bool discard = surface.Draft != null || !ApplyEdit.IsEnabled;
         ClearSelection();

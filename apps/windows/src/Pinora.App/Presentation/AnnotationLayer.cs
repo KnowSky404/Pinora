@@ -41,6 +41,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
 
     internal string Series { get; set; } = "";
     internal int NextNumber => marks.Where(mark => mark.Series == Series).Select(mark => mark.Number).DefaultIfEmpty(0).Max() + 1;
+    internal bool CanAdd => marks.Count < 512;
     public bool CanUndo => undo.Count != 0;
     public bool CanRedo => redo.Count != 0;
 
@@ -136,7 +137,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
                     }
                     break;
                 case MarkTool.Text:
-                    context.DrawText(Label(text, color, 12 + width * 4), start);
+                    context.DrawText(Label(text, color, TextSize(width)), start);
                     break;
                 case MarkTool.Number:
                     var label = Label(series + number.ToString(CultureInfo.InvariantCulture), Brushes.White, 14 + width);
@@ -154,10 +155,26 @@ internal sealed class AnnotationLayer(BitmapSource source)
             tool is not (MarkTool.Redact or MarkTool.Mosaic or MarkTool.Blur or MarkTool.Magnify))
         {
             var bounds = drawing.Bounds;
-            drawing.Transform = new RotateTransform(angle, bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+            // A caption must not move the step away from its clicked position.
+            drawing.Transform = tool == MarkTool.Number ? new RotateTransform(angle, start.X, start.Y)
+                : new RotateTransform(angle, bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
         }
         drawing.Freeze();
         return new Mark(tool, drawing, points, style, number, series);
+    }
+
+    internal static double TextSize(double width) => 12 + width * 4;
+
+    // Move a new label only as far as needed to keep the glyphs on the image.
+    // The step is fitted before its optional caption is added.
+    internal Mark FitLabel(Mark mark)
+    {
+        var box = mark.Bounds;
+        if (box.IsEmpty) return mark;
+        Vector shift = new(
+            Math.Clamp(box.X, 0, Math.Max(0, source.PixelWidth - box.Width)) - box.X,
+            Math.Clamp(box.Y, 0, Math.Max(0, source.PixelHeight - box.Height)) - box.Y);
+        return shift == default ? mark : Build(mark.Tool, [mark.Points[0] + shift], mark.Appearance!, mark.Number, mark.Series);
     }
 
     private void DrawDescription(DrawingContext context, Point center, double radius, string text, Brush color, double width)
@@ -194,7 +211,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
     {
         if (mark.Tool != tool || tool is MarkTool.Mosaic or MarkTool.Blur or MarkTool.Magnify)
             throw new InvalidOperationException(Ui.ApplyTheEffectBeforeAddingA);
-        if (marks.Count >= 512)
+        if (!CanAdd)
             throw new InvalidOperationException(Ui.AnnotationLimitReachedRemoveAMark);
         Commit(new Change(marks.Count, null, mark));
     }
@@ -434,7 +451,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
         if (box.Width * box.Height > RegionEffect.MaxPixels || box.Width > 16384 || box.Height > 16384)
             throw new InvalidOperationException(Ui.EffectTooLargeUseASmaller);
         int count = (int)(box.Width * box.Height);
-        if ((original == null && marks.Count >= 512) || marks.Sum(m => m.EffectPixels) - (original?.EffectPixels ?? 0) + count > 24_000_000)
+        if ((original == null && !CanAdd) || marks.Sum(m => m.EffectPixels) - (original?.EffectPixels ?? 0) + count > 24_000_000)
             throw new InvalidOperationException(Ui.EffectLimitReachedRemoveAMark);
 
         Rect sample = box;

@@ -80,7 +80,9 @@ public static class Ui
     public static string Fit => Chinese ? "适应" : "Fit";
     public static string Magnification => Chinese ? "放大倍数 2–8×" : "Magnification 2–8×";
     public static string SizeInPixels => Chinese ? "尺寸（像素）" : "Size in pixels";
-    public static string TypeAboveThenClickTheImage => Chinese ? "在上方输入文字，单击图片放置。" : "Type above, then click the image to place text.";
+    public static string PlaceText => Chinese ? "单击图片输入文字，Enter 确认，Esc 取消。" : "Click the image to type. Enter to apply, Esc to cancel.";
+    public static string PlaceStep => Chinese ? "单击放置编号，可输入说明。再点下一处继续编号，Esc 取消当前编号。" : "Click to place a step and optionally type a description. Click again for the next step, Esc to cancel.";
+    public static string StepDescription => Chinese ? "步骤说明（可选）" : "Step description (optional)";
     public static string ClickAMarkToRemoveIt => Chinese ? "单击标注即可擦除。" : "Click a mark to remove it.";
     public static string DragToMagnifyTheCenterOf => Chinese ? "拖动选区，放大区域中心。" : "Drag to magnify the center of the selected area.";
     public static string DrawAClosedAreaToFill => Chinese ? "绘制闭合区域，用当前颜色填充。" : "Draw a closed area to fill it with the current color.";

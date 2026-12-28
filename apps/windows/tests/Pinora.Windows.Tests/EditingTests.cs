@@ -116,10 +116,13 @@ public class EditingTests(ITestOutputHelper log)
         var pin = new PinWindow(WhiteImage(), new PinWindows(), null, 64 * 48);
         try
         {
-            foreach (var button in editor.Commands.Children.Cast<Button>().Concat(
+            foreach (var button in editor.Commands.Children.OfType<Button>().Concat(
                          new[] { editor.Undo, editor.Redo, editor.OptionsButton, editor.ExportButton }))
             {
-                Assert.Single(Assert.IsType<TextBlock>(button.Content).Text);
+                if (AutomationProperties.GetAutomationId(button).StartsWith("AnnotationGroup-", StringComparison.Ordinal))
+                    Assert.IsType<Grid>(button.Content);
+                else
+                    Assert.Single(Assert.IsType<TextBlock>(button.Content).Text);
                 Assert.False(string.IsNullOrEmpty(AutomationProperties.GetName(button)));
                 Assert.Equal(button.ToolTip, AutomationProperties.GetName(button));
                 Assert.Equal(button.ToolTip, AutomationProperties.GetHelpText(button));
@@ -269,7 +272,8 @@ public class EditingTests(ITestOutputHelper log)
         {
             editor.Show();
             preferences.Show();
-            var buttons = editor.Tools.Children.Cast<System.Windows.Controls.RadioButton>().ToArray();
+            var buttons = editor.Tools.Children.OfType<RadioButton>()
+                .Concat(editor.Commands.Children.OfType<RadioButton>()).ToArray();
             Assert.Equal(Enum.GetValues<MarkTool>().Length, buttons.Length);
             foreach (var tool in Enum.GetValues<MarkTool>())
             {
@@ -282,7 +286,7 @@ public class EditingTests(ITestOutputHelper log)
                 Assert.True(ToolTipService.GetShowsToolTipOnKeyboardFocus(button));
                 button.IsChecked = true;
                 Assert.Single(buttons, item => item.IsChecked == true);
-                Assert.Equal(tool is MarkTool.Text or MarkTool.Number, editor.LabelText.IsVisible);
+                Assert.Empty(Assert.IsType<AnnotationSurface>(editor.Stage.Child).Children.OfType<TextBox>());
             }
             foreach (MarkTool tool in Enum.GetValues<MarkTool>().Except([MarkTool.Select, MarkTool.Eraser, MarkTool.Blur, MarkTool.Mosaic, MarkTool.Magnify]))
             {
