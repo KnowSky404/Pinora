@@ -207,7 +207,8 @@ public sealed class CaptureToolbarTests
         PumpLayout(overlay);
         var box = SelectTopEdge(session, overlay);
         PumpLayout(overlay);
-        if (promote) Click(FindButton(overlay, "CaptureToolEllipse"));
+        // Dispatch like a real WPF click so the asynchronous crop resumes on the overlay's UI thread.
+        if (promote) overlay.Dispatcher.Invoke(() => Click(FindButton(overlay, "CaptureToolEllipse")), DispatcherPriority.Normal);
         else
         {
             Click(FindButton(overlay, width == 290 ? "CaptureMore" : "CaptureGroup-file"));
@@ -215,11 +216,12 @@ public sealed class CaptureToolbarTests
             var item = overlay.MoreMenu.Items.OfType<MenuItem>().Single(i =>
                 AutomationProperties.GetAutomationId(i) == "CaptureToolEllipseMenuItem");
             Assert.IsType<System.Windows.Shapes.Path>(item.Icon);
-            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            overlay.Dispatcher.Invoke(() => item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)), DispatcherPriority.Normal);
             overlay.MoreMenu.IsOpen = false;
         }
         var deadline = Stopwatch.StartNew();
         while (editor == null && !result.IsCompleted && deadline.Elapsed.TotalSeconds < 5) PumpLayout(overlay);
+        if (result.IsFaulted) result.GetAwaiter().GetResult();
         Assert.False(result.IsCompleted);
         Assert.Equal(1, opened);
         Assert.NotNull(editor);
