@@ -54,6 +54,10 @@ public sealed class CaptureToolbarMigrationTests : IDisposable
     [InlineData("{\"version\":2,\"primary\":\"scan\"}")]
     [InlineData("{\"version\":1,\"groups\":42}")]
     [InlineData("{\"version\":1,\"primary\":null}")]
+    [InlineData("{\"version\":1,\"groups\":null}")]
+    [InlineData("{\"version\":1,\"Groups\":null}")]
+    [InlineData("{\"version\":2,\"primary\":\"scan\",\"secondary\":null}")]
+    [InlineData("{\"version\":3,\"primary\":\"scan\",\"secondary\":\"\"}")]
     public void MalformedLayoutFallsBackToAlphaThenHistoric(string record)
     {
         var settings = Open(""","toolbar":{"order":"size,scan,size,unknown","overflowOnly":"upload,scan"},"toolbarOverrides":"Scan,Scroll,Number","toolbarLayout":""" + record);
@@ -62,6 +66,18 @@ public sealed class CaptureToolbarMigrationTests : IDisposable
         Assert.Contains("number", layout.Project(ToolbarSurface.Inline).Primary);
         Assert.Contains("scan", layout.Secondary);
         Assert.Equal("dark", settings.Theme);
+    }
+
+    [Fact]
+    public void UneditedV1UsesGroupedDefaultsButCustomOrderSurvivesWithoutGroups()
+    {
+        Assert.Equal(ToolbarLayout.Default, Open(""","toolbarLayout":{"version":1,"primary":"undo,redo"} """).EffectiveToolbar);
+        var custom = Open(""","toolbarLayout":{"version":1,"primary":"ellipse,arrow","secondary":"scan"} """);
+        var view = custom.EffectiveToolbar.Project(ToolbarSurface.Inline);
+        Assert.True(view.Row.ToList().IndexOf("ellipse") < view.Row.ToList().IndexOf("arrow"));
+        Assert.Equal("scan", Assert.Single(view.Groups.Single(g => g.Id == "read").Children));
+        custom.Save(FileName);
+        Assert.Equal(custom.EffectiveToolbar, CapturePreferences.Read(FileName).EffectiveToolbar);
     }
 
     [Fact]

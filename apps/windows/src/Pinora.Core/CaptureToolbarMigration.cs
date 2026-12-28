@@ -109,7 +109,10 @@ internal static class CaptureToolbarMigration
         bool valid = ToolbarLayout.Supported(candidate) &&
             current.TryGetProperty("version", out var version) && version.ValueKind == JsonValueKind.Number &&
             version.TryGetInt32(out int number) && number == candidate!.Version &&
-            (number != 2 || current.TryGetProperty("primary", out _) && current.TryGetProperty("secondary", out _));
+            (number == 1
+                ? !current.EnumerateObject().Any(p => p.Name.Equals("groups", StringComparison.OrdinalIgnoreCase)
+                    && p.Value.ValueKind == JsonValueKind.Null)
+                : current.TryGetProperty("primary", out _) && current.TryGetProperty("secondary", out _));
         var layout = valid ? ToolbarLayout.Normalize(candidate) : Import(alpha, overrides);
         var toolbar = alpha ?? new();
         // Keep the original record equality for an Alpha-only object, including after explicit Save.
