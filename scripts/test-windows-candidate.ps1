@@ -117,9 +117,6 @@ try {
             (Get-Item -LiteralPath (Join-Path $installed 'Pinora.exe')).VersionInfo.ProductName -cne 'Pinora') {
             throw 'Unexpected Pinora display name or installation location.'
         }
-        Invoke-InnoOperation $setup "$name-reinstall.log" @('/SP-')
-        Assert-InstallSummary "$name-reinstall.log" 'Reinstall the same version|同版本覆盖安装' $version
-        Write-Host "$name installation summary and same-version reinstall passed."
         $programs = [Environment]::GetFolderPath('Programs')
         if (!(Test-Path -LiteralPath (Join-Path $programs 'Pinora.lnk')) -or
             ($baseline -and (Test-Path -LiteralPath (Join-Path $programs 'Pinora Native.lnk')))) {
@@ -157,6 +154,13 @@ try {
         python scripts/distribution.py verify-installed $edition.Payload $installed
         Invoke-SmokeProcess (Join-Path $installed 'Pinora.exe') @('--startup-smoke-test')
         Write-Host "$name payload matched published files and the app started and exited."
+
+        # Verify the first installation independently before a reinstall could repair it.
+        Invoke-InnoOperation $setup "$name-reinstall.log" @('/SP-')
+        Assert-InstallSummary "$name-reinstall.log" 'Reinstall the same version|同版本覆盖安装' $version
+        python scripts/distribution.py verify-installed $edition.Payload $installed
+        Invoke-SmokeProcess (Join-Path $installed 'Pinora.exe') @('--startup-smoke-test')
+        Write-Host "$name installation summary and same-version reinstall passed."
 
         if ($baseline) {
             Move-Item -LiteralPath $savedMarker -Destination $unowned
