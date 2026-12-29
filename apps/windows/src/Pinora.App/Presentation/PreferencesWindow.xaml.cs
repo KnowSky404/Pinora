@@ -164,6 +164,8 @@ public partial class PreferencesWindow : Window
         DefaultColor.SelectedIndex = index;
     }
 
+    internal void SetStyleSavePending(bool pending) => SaveButton.IsEnabled = !pending;
+
     internal void RefreshRememberedStyles(CapturePreferences latest)
     {
         // Tool styles are the only setting written by capture. Do not repopulate
