@@ -3,11 +3,38 @@ using System.Windows.Media.Imaging;
 using Pinora.App.Presentation;
 using Pinora.Core;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Pinora.Windows.Tests;
 
-public sealed class PinTransformTileTests
+[Collection("Interactive desktop")]
+public sealed class PinTransformTileTests(ITestOutputHelper log)
 {
+    [Fact]
+    public Task Rotating4KDoesNotAllocateAnIntermediateFullFrame() => StaThread.Run(() =>
+    {
+        const int width = 3840, height = 2160;
+        var pixels = new byte[width * height * 4];
+        new Random(71).NextBytes(pixels);
+        var source = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
+        source.Freeze();
+        var appearance = new PinAppearance(1, true, false, false);
+        var warmup = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[4], 4);
+        _ = PinWindow.Transform(warmup, appearance, default);
+
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        var result = PinWindow.Transform(source, appearance, default);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        log.WriteLine($"4K rotation and mirroring allocated {bytes} managed bytes on this thread.");
+        Assert.True(bytes < 3 * 1024 * 1024);
+        Assert.True(result.IsFrozen);
+        Assert.Equal((height, width), (result.PixelWidth, result.PixelHeight));
+        var row = new byte[height * 4];
+        result.CopyPixels(new System.Windows.Int32Rect(0, 0, height, 1), row, height * 4, 0);
+        for (int x = 0; x < height; x++)
+            Assert.True(row.AsSpan(x * 4, 4).SequenceEqual(pixels.AsSpan(((height - x) * width - 1) * 4, 4)));
+    });
+
     [Theory]
     [InlineData(513, 519, 0, true, false, false)]
     [InlineData(517, 513, 1, true, true, true)]
