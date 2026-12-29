@@ -31,6 +31,18 @@ public sealed class RemoteDiagnosticTests
     }
 
     [Fact]
+    public void ProxyTunnelRejectionIsNotReportedAsServiceReachability()
+    {
+        var error = new HttpRequestException(HttpRequestError.ProxyTunnelError, "private", null, HttpStatusCode.Forbidden);
+        var result = RemoteDiagnostic.Failure(error);
+        Assert.Equal(RemoteOutcome.Tunnel, result.Outcome);
+        var message = TransferSummary.ProbeResult(result, Direct);
+        Assert.Contains("403", message);
+        Assert.DoesNotContain(Ui.Chinese ? "收到响应" : "Response received", message);
+        Assert.DoesNotContain("private", message);
+    }
+
+    [Fact]
     public void DiagnosticsRequireOptInAndNeverEchoTransportData()
     {
         using var log = new CaptureDiagnostics();

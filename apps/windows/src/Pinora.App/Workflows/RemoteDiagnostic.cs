@@ -33,8 +33,10 @@ internal readonly record struct RemoteDiagnostic(RemoteOutcome Outcome, int? Sta
         {
             RouteUnavailableException => new(RemoteOutcome.Configuration),
             TimeoutException or OperationCanceledException => new(RemoteOutcome.Timeout),
+            HttpRequestException { StatusCode: HttpStatusCode.ProxyAuthenticationRequired } => new(RemoteOutcome.ProxyAuth, 407),
+            HttpRequestException { HttpRequestError: HttpRequestError.ProxyTunnelError } tunnel =>
+                new(RemoteOutcome.Tunnel, (int?)tunnel.StatusCode),
             HttpRequestException { StatusCode: { } code } when (int)code >= 300 => Response(code),
-            HttpRequestException { HttpRequestError: HttpRequestError.ProxyTunnelError } => new(RemoteOutcome.Tunnel),
             HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError } or
                 AuthenticationException => new(RemoteOutcome.Certificate),
             HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError } => new(RemoteOutcome.Dns),

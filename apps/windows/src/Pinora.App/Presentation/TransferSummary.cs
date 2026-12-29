@@ -24,7 +24,7 @@ internal static class TransferSummary
 
     internal static string ProbeResult(RemoteDiagnostic result, RemoteRoute route)
     {
-        if (result.Outcome == RemoteOutcome.ProxyAuth || result.Status == null)
+        if (result.Outcome is RemoteOutcome.ProxyAuth or RemoteOutcome.Tunnel || result.Status == null)
             return Explain(result, route);
         string hint = result.Status switch
         {
@@ -51,6 +51,9 @@ internal static class TransferSummary
 
     private static string Explain(RemoteDiagnostic result, RemoteRoute? route)
     {
+        if (result.Outcome == RemoteOutcome.Tunnel && result.Status is int tunnelCode)
+            return Ui.Chinese ? $"代理隧道连接失败（HTTP {tunnelCode}），请检查代理访问规则。"
+                : $"Proxy tunnel failed (HTTP {tunnelCode}). Check proxy access rules.";
         if (result.Status is int code) return $"HTTP {code} · {HttpHint(code)}";
         return result.Outcome switch
         {
