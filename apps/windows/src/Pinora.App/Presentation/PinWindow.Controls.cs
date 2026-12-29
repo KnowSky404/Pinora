@@ -186,9 +186,10 @@ internal sealed partial class PinWindow
             probe.Visibility = Visibility.Collapsed;
     }
 
-    private void Probe()
+    private void Probe(Action<string>? copy = null)
     {
-        var source = (BitmapSource)image.Source;
+        if (!image.IsVisible || WindowState == WindowState.Minimized || image.Source is not BitmapSource source)
+            return;
         Point p;
         try
         {
@@ -206,7 +207,8 @@ internal sealed partial class PinWindow
             return;
         int x = (int)Math.Floor((p.X - (image.ActualWidth - source.PixelWidth * scale) / 2) / scale);
         int y = (int)Math.Floor((p.Y - (image.ActualHeight - source.PixelHeight * scale) / 2) / scale);
-        if (x < 0 || x >= source.PixelWidth || y < 0 || y >= source.PixelHeight)
+        if (x < 0 || x >= source.PixelWidth || y < 0 || y >= source.PixelHeight ||
+            copy != null && viewport.InputHitTest(image.TranslatePoint(p, viewport)) != image)
         {
             probe.Visibility = Visibility.Collapsed;
             return;
@@ -220,5 +222,6 @@ internal sealed partial class PinWindow
         probe.Sample(new CapturedFrame(box, data), new(x, y), format, new DpiScale(1, 1), RenderSize);
         Canvas.SetLeft(probe, 0);
         Canvas.SetTop(probe, 0);
+        if (copy != null) probe.Copy(copy);
     }
 }
