@@ -39,6 +39,20 @@ public class SelectionToolTests
     }
 
     [Fact]
+    public void OversizeStepsMustShrinkAndStillIntersectADisplay()
+    {
+        PixelRect[] screens = [new(0, 0, 300, 200), new(9000, 7000, 300, 200)];
+        var desktop = PixelRect.Enclose(screens);
+        var box = new PixelRect(50, 50, 8000, 6001);
+        Assert.False(SelectionTools.Fits(box, desktop, screens));
+        Assert.False(SelectionTools.Fits(box, desktop, screens, box.Area));
+        Assert.False(SelectionTools.Fits(box, desktop, screens, box.Area - 1));
+        Assert.True(SelectionTools.Fits(box, desktop, screens, box.Area + 1));
+        Assert.False(SelectionTools.Fits(box with { X = 300 }, desktop, screens, box.Area + 1));
+        Assert.False(SelectionTools.Fits(box with { X = -1 }, desktop, screens, box.Area + 1));
+    }
+
+    [Fact]
     public void BoundsAndAspectRetainPhysicalOriginAndRejectOverflowAndGaps()
     {
         PixelRect[] screens = [new(-200, -50, 200, 150), new(0, 0, 300, 150)];

@@ -192,7 +192,6 @@ internal sealed partial class OverlayWindow : Window
 
     public void RenderSelection(PixelRect selection)
     {
-        if (region != selection && note.Text != sessionNote) ShowNote(sessionNote);
         region = selection;
         surface.Update(selection);
     }
@@ -203,6 +202,7 @@ internal sealed partial class OverlayWindow : Window
     {
         buttons.Visibility = Visibility.Visible;
         actions.Visibility = fields.Visibility = Visibility.Collapsed;
+        if (note.Text != sessionNote) ShowNote(sessionNote);
         CloseCaptureMenus();
         surface.ReserveToolbar(default);
     }

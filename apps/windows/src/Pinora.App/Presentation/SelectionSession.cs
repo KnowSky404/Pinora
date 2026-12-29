@@ -167,14 +167,15 @@ internal sealed partial class SelectionSession : IDisposable
         finally { viewer = null; }
     }
 
-    internal bool Resize(PixelRect box) => Resize(box, null);
+    internal bool Resize(PixelRect box) => Resize(box, adjusting: false);
 
-    private bool Resize(PixelRect box, OverlayWindow? preferred)
+    private bool Resize(PixelRect box, bool adjusting)
     {
         if (loading || pointerOwner != null || completion.Task.IsCompleted ||
-            !SelectionTools.Fits(box, desktop, frames.Select(frame => frame.Bounds)))
+            !SelectionTools.Fits(box, desktop, frames.Select(frame => frame.Bounds), adjusting ? selection.Area : 0))
             return false;
 
+        var preferred = adjusting ? ActionWindow() : null;
         revision++;
         preview = default;
         selection = box;
@@ -301,7 +302,7 @@ internal sealed partial class SelectionSession : IDisposable
         var box = SelectionTools.Adjust(selection, desktop, dx, dy,
             modifiers.HasFlag(ModifierKeys.Control), modifiers.HasFlag(ModifierKeys.Shift));
         if (box != selection)
-            Resize(box, ActionWindow());
+            Resize(box, adjusting: true);
     }
 
     private void Tool(Key key)
