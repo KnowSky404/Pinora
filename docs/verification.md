@@ -441,3 +441,9 @@ git diff 0a5fea8..c852380 --check
 ## Beta.5 · RC 前回归
 
 B19–B22 按[设备验收模板](windows-beta-acceptance.md)逐项填写。C2 / R3，集成依赖 Beta.4。Emperor 在 pin-rc 负责 DisplayProjectionTests、延迟汇总与诊断回归，Chariot 在 pin-history 负责 B21 的设置、最近图片及辅助功能测试，Justice 只读复核最终变更。B19 使用合成像素，B20 脚本验证样本格式与统计，B21 验证 UI 自动化，B22 由现有安装冒烟与新增快存日志测试覆盖部分场景。全套 Windows 11 设备结果仍待采集。
+
+## Windows 0.9.0-rc.1 阶段切换
+
+[0.9.0-beta.1 集成构建](https://github.com/KnowSky404/Pinora/actions/runs/52487633078)来自 main 的 `91430cab04feeea7ea0eac36b01c312126fd7956`。Owner 反馈手动测试未发现问题，要求直接进入 RC。未逐项提供设备环境、包型及测试范围。此反馈仅归属 Beta 构建，未公开发布 Beta。
+
+RC.1 需要独立记录 main 构建、包摘要及 Windows 11 实测结果。复用[验收模板](windows-beta-acceptance.md)的设备与任务清单，另测从 Beta 覆盖到 RC.1，核对版本提示、历史恢复、快捷键、配置和卸载回退。未完成验证的项目保留待测状态。
