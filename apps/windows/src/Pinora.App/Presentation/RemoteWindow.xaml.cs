@@ -139,7 +139,7 @@ internal partial class RemoteWindow : Window
 
             Options.IsEnabled = Send.IsEnabled = false;
             Input.IsReadOnly = true;
-            InvalidateResult();
+            if (sample == null) InvalidateResult();
             Status.Text = Ui.WorkingDialog;
             var vault = new WindowsSecret(purpose, endpoint.Chat);
             if (action is "Store" or "Forget")
