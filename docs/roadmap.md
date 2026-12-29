@@ -33,6 +33,7 @@
 
 ## Windows 0.10 · 远程服务与代理
 
+- Alpha.10 同步 [RC13 的样图测试 S1–S3](../specs/features/windows-retain-ocr-result.md)，在测试 OCR 模型时保留有效识别结果，不将截图和已有文字放入样例请求。
 - Alpha.10 在 [MicroBin 复查 Q1–Q4](../specs/features/windows-receipt-controls.md) 中保留取消后的回执，并在复查前允许修改自动复制选择。
 - Alpha.9 同步 [RC7 的附件起点校验](../specs/features/windows-microbin-prefix.md)，通过 SOCKS5 与 HTTPS 代理分别复查错误范围，保持一次图片提交。
 按[方案和验收矩阵](windows-remote-services.md)分批交付。仅 develop 引入新功能，main 保持 0.9 RC 冻结。
@@ -53,10 +54,11 @@
 
 按[双线流程](windows-branches.md)建立 develop。首轮只处理 Preview 共存、更新渠道和发布预检。完成标准为两条线均可独立构建、错误渠道被拒绝、真机共存与卸载验收通过。后续功能逐项开 PR。进展见[分线记录](windows-changes.md)。
 
-## Windows 0.9.0-rc.12 · 候选阶段
+## Windows 0.9.0-rc.13 · 候选阶段
 
 以 [Beta 集成提交 91430ca](https://github.com/KnowSky404/Pinora/commit/91430cab04feeea7ea0eac36b01c312126fd7956) 为功能基线。[Beta 工作清单](windows-beta.md)保留为历史记录。RC 阶段冻结功能，仅处理阻断发布的问题及必要的兼容性修复。
 
+- RC13 修复[远程样图测试清空识别结果](../specs/features/windows-retain-ocr-result.md)。确认样图测试、连接失败或取消不应要求重新发送原图。
 - RC12 修复[贴图 F2 复制旧颜色](../specs/features/windows-current-pin-color.md)。GIF 换帧、反色和指针离开后不得继续复制上次取样。
 - RC11 修复[置顶贴图遮挡截图交付窗口](../specs/features/windows-visible-capture-dialogs.md)。长图编辑、另存和失败恢复期间必须能看到并操作窗口。
 - RC10 修复[最大化贴图隐藏后无法还原](../specs/features/windows-maximized-pins.md)。恢复贴图不得中断选区交付或抢走输入焦点。

@@ -107,8 +107,13 @@ internal partial class RemoteWindow : Window
     private void CancelClick(object sender, RoutedEventArgs e) => current?.Cancel();
 
     // Simulated confirmation must always be paired with a fake transport.
-    internal Task SimulateTest(HttpMessageHandler transport, Func<RemoteProxy> readProxy, Func<string, bool> confirm) =>
-        Execute("Test", transport ?? throw new ArgumentNullException(nameof(transport)), readProxy, confirm);
+    internal Task SimulateTest(HttpMessageHandler transport, Func<RemoteProxy> readProxy, Func<string, bool> confirm)
+    {
+        ArgumentNullException.ThrowIfNull(transport);
+        ArgumentNullException.ThrowIfNull(readProxy);
+        ArgumentNullException.ThrowIfNull(confirm);
+        return Execute("Test", transport, readProxy, confirm);
+    }
 
     private async Task Execute(string action, HttpMessageHandler? transport = null,
         Func<RemoteProxy>? readProxy = null, Func<string, bool>? confirm = null)
@@ -118,27 +123,29 @@ internal partial class RemoteWindow : Window
         current = cts;
         var token = cts.Token;
         string notice = Notice.Text;
+        bool testing = action == "Test";
+        bool sending = action == "Send";
         long started = 0;
         var stage = image == null
-            ? action == "Test" ? RemoteStage.TranslationSample : RemoteStage.Translation
-            : action == "Test" ? RemoteStage.OcrSample : RemoteStage.Ocr;
+            ? testing ? RemoteStage.TranslationSample : RemoteStage.Translation
+            : testing ? RemoteStage.OcrSample : RemoteStage.Ocr;
         void Record(RemoteDiagnostic result)
         {
             if (started != 0)
                 CaptureDiagnostics.Session.Record(stage, result, System.Diagnostics.Stopwatch.GetElapsedTime(started));
         }
-        bool translationTest = action == "Test" && image == null;
+        bool translationTest = testing && image == null;
         int reviewedRevision = revision;
         RemoteRoute? route = null;
-        var submission = action is "Send" or "Test" ? new ModelSubmission() : null;
+        var submission = sending || testing ? new ModelSubmission() : null;
         try
         {
             var endpoint = new RemoteEndpoint(Address.Text.Trim());
             bool saved = Saved.IsChecked == true;
-            if (saved && transport != null) throw new InvalidOperationException();
+            if (transport != null && (!testing || saved)) throw new InvalidOperationException();
             string key = Secret.Password;
             string model = Model.Text.Trim(), target = (string)Target.SelectedItem;
-            string text = action == "Send" && image == null ? Input.Text : "";
+            string text = sending && image == null ? Input.Text : "";
             if (submission != null)
             {
                 Options.IsEnabled = Send.IsEnabled = false;
@@ -147,7 +154,7 @@ internal partial class RemoteWindow : Window
                     ? ServiceKind.RemoteTranslation : ServiceKind.RemoteOcr, readProxy), token);
                 token.ThrowIfCancellationRequested();
             }
-            var sample = action == "Test" && image != null ? OcrSample.Create() : null;
+            var sample = testing && image != null ? OcrSample.Create() : null;
             string prompt = action switch
             {
                 "Test" when translationTest => TranslationSample.Prompt(model, target, saved),
@@ -163,7 +170,7 @@ internal partial class RemoteWindow : Window
                 prompt += Ui.Chinese ? "\n同一用途下，使用上述完整接口地址的所有配置共用此密钥。"
                     : "\nAll profiles for this task using the full endpoint above share this key.";
             string scope = TransferSummary.Route(route);
-            if (action == "Send") scope += $"{Ui.Model} {model}\n{notice}\n\n";
+            if (sending) scope += $"{Ui.Model} {model}\n{notice}\n\n";
             string review = $"{displayPurpose}\n{endpoint.Chat.AbsoluteUri}\n\n{scope}{prompt}";
             bool approved = confirm?.Invoke(review) ?? MessageBox.Show(this, review, Title, MessageBoxButton.YesNo,
                 MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
@@ -175,7 +182,7 @@ internal partial class RemoteWindow : Window
 
             Options.IsEnabled = Send.IsEnabled = false;
             Input.IsReadOnly = true;
-            if (!translationTest) InvalidateResult();
+            if (!testing) InvalidateResult();
             Status.Text = Ui.WorkingDialog;
             var vault = new WindowsSecret(purpose, endpoint.Chat);
             if (action is "Store" or "Forget")
@@ -256,9 +263,9 @@ internal partial class RemoteWindow : Window
         {
             submission?.Stop();
             Picture.Source = image;
-            if (translationTest && reviewedRevision != revision)
+            if (testing && reviewedRevision != revision)
             {
-                Notice.Text = TransferSummary.Translation(Input.Text);
+                Notice.Text = image == null ? TransferSummary.Translation(Input.Text) : notice;
                 Status.Text = Ui.CheckTheServiceAndContentBefore;
             }
             else Notice.Text = notice;
