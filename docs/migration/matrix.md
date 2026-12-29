@@ -40,7 +40,7 @@
 | 近期图片与存储 | desktop/recent、core/recent、src/RecentImages | 索引恢复、清理、迁移与云同步目录 | 误关闭可恢复 | P4 带配额、原子索引与数据政策 | 中断恢复、缩容、回收和手动导出 | 支持缩略图与实际像素预览、随加密图片保存名称与星标、名称和日期及尺寸和操作搜索、方向筛选、排序、批量贴图和移除、会话限额、可选的自动加密暂存与迁移、明确保存／恢复的 DPAPI 快照、独立删除及只读旧索引导入。真实旧库与跨账户隔离待验 |
 | 图像转换与样式 | core/output、image_transform、src/output。PNG/JPEG/WebP、阴影、圆角、边框、背景 | JPEG 透明度、备份与存储 | 可交付图像 | P4 WIC 与纯像素规则 | 编码质量、透明度、样式和限额 | 支持 PNG、JPEG、无损 WebP，以及新截图和编辑器共享的边框、圆角、背景与阴影默认值。WebP 以固定码输出，压缩率未优化 |
 | 设置、日志、开机启动 | desktop/settings、diagnostics、login_startup、core/config、src/App | 并发、历史 ID 和启动项所有权 | 定制与排障 | P0 指标事件。P1–4 版本化本地设置 | 退出回收，后续测试原子保存与失败恢复 | v1 分类设置、截图操作栏左右对齐、贴图边框和默认行为、浅色与深色及跟随系统、调色板排序、完成动作与初始工具、剪贴板文件贴为路径、标注默认样式与可选的分工具记忆、快捷键互换与冲突提示、智能选窗与放大镜和双击偏好、只读兼容导入、指标事件、关于页按需启停及手动导出本次诊断（无旧日志迁移）、按安装归属管理当前用户登录启动，真实登录和系统策略待验 |
-| 安装、更新、卸载 | src-tauri/windows、scripts/distribution.py | WebView2、旧数据与双版本碰撞 | 无运行时安装前置 | P0 自包含 Setup／ZIP 与轻量 Setup，P5 正式升级 | Windows 11 x64 干净机启动、共享运行时门禁、卸载和旧版并存 | 双安装器与便携包通过候选 CI 烟测。Preview 手动检查更新可指定渠道及连接方式，支持继承无认证 HTTP 或 SOCKS5。真机系统代理、并存、卸载和升级待验，正式升级未发布 |
+| 安装、更新、卸载 | src-tauri/windows、scripts/distribution.py | WebView2、旧数据与双版本碰撞 | 无运行时安装前置 | P0 自包含 Setup／ZIP 与轻量 Setup，P5 正式升级 | Windows 11 x64 干净机启动、共享运行时门禁、卸载和旧版并存 | RC2 与 Preview 共用安装位置检查，Preview 也拦截重叠目录卸载。Preview 手动检查更新可指定渠道及连接方式，支持继承无认证 HTTP 或 SOCKS5。真机系统代理、并存、卸载和升级待验，正式升级未发布 |
 | 发布、Scoop 与 Homebrew | .github/workflows/release.yml、scripts/github-release.sh、docs/distribution.md | 特定版本白名单及 DMG 耦合 | 可验证分发 | P0 Windows 资产契约，P5 Scoop。P6 macOS 自立 | 缺少必要 Windows 资产拒绝，旧标签(含历史包)仍可取 | 仅 Windows 候选契约及负例回归。发布和渠道变更未授权，保留原状 |
 | Tauri/WebView/CSP/IPC 与 Rust 应用运行时 | src-tauri/capabilities、WebView UI、Bun/Vite/Cargo | 双平台运行和跨窗状态耦合 | 原有运行基础 | 新架构移除，基线保留算法与测试 | Native 可独立构建和运行 | 新分支废弃 |
 

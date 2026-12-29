@@ -139,8 +139,6 @@ var
 
 function CreateSetupGuard(Attributes: THandle; InitialOwner: Boolean; Name: String): THandle;
   external 'CreateMutexW@kernel32.dll stdcall';
-function InstallPathAttributes(Name: String): LongInt;
-  external 'GetFileAttributesW@kernel32.dll stdcall';
 function WindowProcess(Wnd: HWND; var PID: Cardinal): Cardinal;
   external 'GetWindowThreadProcessId@user32.dll stdcall';
 function OpenProcess(Access: Cardinal; Inherit: Boolean; PID: Cardinal): THandle;
@@ -277,56 +275,7 @@ begin
   if MemoTasksInfo <> '' then Result := Result + NewLine + NewLine + MemoTasksInfo;
 end;
 
-function ComparableDir(const Dir: String): String;
-begin
-  Result := AddBackslash(ExpandFileName(PathConvertSuperToNormal(PathNormalizeSlashes(Dir))));
-end;
-
-function OrdinaryInstallPath(const Dir: String): Boolean;
-var
-  Current, Parent: String;
-  Attributes, ErrorCode: LongInt;
-begin
-  { A junction in any component can redirect writes past the registered-folder check.
-    A new installation may still need to create the final directory and its parents. }
-  Result := False;
-  Current := RemoveBackslashUnlessRoot(ComparableDir(Dir));
-  while Current <> '' do
-  begin
-    Attributes := InstallPathAttributes(PathConvertNormalToSuper(Current));
-    if Attributes = -1 then
-    begin
-      ErrorCode := DLLGetLastError;
-      if (ErrorCode <> 2) and (ErrorCode <> 3) then Exit;
-    end
-    else if (Attributes and $400) <> 0 then Exit;  { FILE_ATTRIBUTE_REPARSE_POINT }
-    Parent := ExtractFileDir(Current);
-    if PathSame(Parent, Current) then Break;
-    Current := Parent;
-  end;
-  Result := True;
-end;
-
-function Overlaps(const First, Second: String): Boolean;
-begin
-  Result := PathStartsWith(First, Second, True) or PathStartsWith(Second, First, True);
-end;
-
-function OtherChannelFolder(const Dir: String): Boolean;
-var
-  Target, Other: String;
-begin
-  { A partial uninstall can leave a registered directory without Pinora.exe. }
-  Target := ComparableDir(Dir);
-  Result := Overlaps(Target, ComparableDir(ExpandConstant('{localappdata}\Programs\{#OtherModelId}')));
-  if Result or not RegKeyExists(HKCU, OtherUninstallKey) then Exit;
-  Result := True;
-  if not RegQueryStringValue(HKCU, OtherUninstallKey, 'InstallLocation', Other) then Exit;
-  if not PathIsRooted(Other) then Exit;
-  if not OrdinaryInstallPath(Other) then Exit;
-  Other := ComparableDir(Other);
-  Result := Overlaps(Target, Other) or Overlaps(GetShortName(Target), GetShortName(Other));
-end;
+#include "ChannelFolders.iss"
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
@@ -334,10 +283,7 @@ var
 begin
   Result := '';
   PreviousPath := PreviousDirectory;
-  if not OrdinaryInstallPath(ExpandConstant('{app}')) then
-    Result := LocalText('Choose a folder without links or inaccessible parent folders.',
-      '请选择普通目录，安装目录及上级目录不能是链接或无法访问的目录。')
-  else if OtherChannelFolder(ExpandConstant('{app}')) then
+  if not SeparateInstallFolders(ExpandConstant('{app}')) then
     Result := LocalText('Check both installation folders. Use separate locations without links.',
       '请检查两个版本的安装目录，使用独立且不含链接的目录。')
   else if (PreviousPath <> '') and not PathSame(RemoveBackslashUnlessRoot(PreviousPath),
@@ -382,8 +328,7 @@ end;
 
 function InitializeUninstall: Boolean;
 begin
-  if not OrdinaryInstallPath(ExpandConstant('{app}')) or
-    OtherChannelFolder(ExpandConstant('{app}')) then
+  if not SeparateInstallFolders(ExpandConstant('{app}')) then
   begin
     Result := False;
     if not UninstallSilent then
