@@ -102,7 +102,9 @@ internal sealed partial class PinWindow
     {
         bool maximized = WindowState == WindowState.Maximized;
         if (maximized && !PositionLocked) WindowState = WindowState.Normal;
-        full ??= (DisplayedPixels, PinDesktop.Bounds(Handle), zoom, maximized);
+        full ??= (DisplayedPixels, null, zoom, maximized);
+        if (WindowState == WindowState.Normal && full is { Bounds: null } saved)
+            full = saved with { Bounds = PinDesktop.Bounds(Handle) };
         image.Source = crop;
         if (!PositionLocked)
         {
@@ -126,19 +128,24 @@ internal sealed partial class PinWindow
             return;
         image.Source = prior.Image;
         full = null;
-        if (!PositionLocked && WindowState == WindowState.Normal &&
-            prior.Bounds is { IsEmpty: false } original && PinDesktop.Bounds(Handle) is { IsEmpty: false } current)
+        if (!PositionLocked && WindowState != WindowState.Minimized && prior.Bounds is { IsEmpty: false } original)
         {
+            // Maximizing a WPF window activates it. Never take focus from another window.
+            bool maximize = IsActive && (prior.Maximized || WindowState == WindowState.Maximized);
+            if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
             try
             {
-                var target = PinWindows.FullPinBounds(current, original, NativeDesktop.EnumerateMonitors());
-                if (target != current) NativeDesktop.PlaceWindow(Handle, target);
-                if (prior.Maximized) WindowState = WindowState.Maximized;
+                if (PinDesktop.Bounds(Handle) is { IsEmpty: false } current)
+                {
+                    var target = PinWindows.FullPinBounds(current, original, NativeDesktop.EnumerateMonitors());
+                    if (target != current) NativeDesktop.PlaceWindow(Handle, target);
+                }
             }
             catch (Exception error) when (error is Win32Exception or InvalidOperationException)
             {
                 Hint(Ui.Chinese ? "已恢复完整贴图，无法还原窗口大小。" : "Full pin restored. Could not restore the window size.");
             }
+            if (maximize && IsActive) WindowState = WindowState.Maximized;
         }
         SetZoom(prior.Zoom);
         ThumbnailChanged?.Invoke(false);

@@ -70,6 +70,50 @@ public sealed class PinThumbnailPlacementTests
         Assert.True(pin.PositionLocked);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task MaximizingAThumbnailDoesNotReplaceTheNormalSize(bool startLocked) => WithPin((pin, source, _) =>
+    {
+        var original = Bounds(pin);
+        var crop = PinRegion.Extract(source, new(40, 20, 128, 96));
+        if (startLocked)
+        {
+            pin.WindowState = WindowState.Maximized;
+            pin.ToggleLock(false);
+            pin.ShowThumbnail(crop);
+            Assert.Equal(WindowState.Maximized, pin.WindowState);
+            pin.ToggleLock(false);
+        }
+        pin.ShowThumbnail(crop);
+        Assert.True(Bounds(pin).Width < original.Width);
+        pin.WindowState = WindowState.Maximized;
+        Assert.True(pin.Activate());
+        Restore(pin);
+        Assert.Equal(WindowState.Maximized, pin.WindowState);
+        pin.WindowState = WindowState.Normal;
+        Assert.Equal(original, Bounds(pin));
+    });
+
+    [Fact]
+    public Task BackgroundRestoreKeepsFocusOnTheOtherWindow() => WithPin((pin, source, _) =>
+    {
+        var original = Bounds(pin);
+        pin.WindowState = WindowState.Maximized;
+        pin.ShowThumbnail(PinRegion.Extract(source, new(40, 20, 128, 96)));
+        var other = new Window { Width = 180, Height = 120 };
+        try
+        {
+            other.Show();
+            Assert.True(other.Activate());
+            Assert.False(pin.IsActive);
+            Restore(pin);
+            Assert.Equal(original, Bounds(pin));
+            Assert.True(other.IsActive);
+        }
+        finally { other.Close(); }
+    });
+
     private static Task WithPin(Action<PinWindow, BitmapSource, PinWindows> test) => StaThread.Run(() =>
     {
         var work = NativeDesktop.EnumerateMonitors().MaxBy(m => m.WorkArea.Area).WorkArea;
