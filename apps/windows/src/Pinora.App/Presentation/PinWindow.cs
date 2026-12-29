@@ -340,8 +340,10 @@ internal sealed partial class PinWindow : Window
         e.Handled = true;
     }
 
+    private static string ZoomLabel(double scale) => scale < .01 ? $"{scale:P2}" : $"{scale:P0}";
+
     private void UpdateTitle() => Title = $"#{Number} · " + (PositionLocked ? Ui.Locked + " · " : "") +
-        $"Pinora · {Group} · " + (zoom == 0 ? Ui.Fit : $"{zoom:P0}") +
+        $"Pinora · {Group} · " + (zoom == 0 ? Ui.Fit : ZoomLabel(zoom)) +
         (playback == null ? "" : $" · {playback.Rate:0.##}×") + (snap ? Ui.Snap : "") + (full != null ? Ui.ThumbnailLabel : "") + (appearance.Gray ? Ui.Gray : "") + (appearance.Inverted ? Ui.InvertLabel : "");
 
     private double CurrentScale()
