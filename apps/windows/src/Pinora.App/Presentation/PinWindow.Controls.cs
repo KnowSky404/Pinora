@@ -17,6 +17,7 @@ internal sealed partial class PinWindow
     public Func<ImportedImage> Snapshot { get; }
     private bool snap, probing;
     private BitmapSource? full;
+    private event Action<bool>? ThumbnailChanged;
     private Rect prior;
     private double priorZoom;
     private readonly PixelLoupe probe;
@@ -95,21 +96,25 @@ internal sealed partial class PinWindow
             if (!dialog.Thumbnail)
                 manager.Add(result, NativeDesktop.CursorPosition());
             else
-            {
-                if (full == null)
-                {
-                    full = source;
-                    prior = new Rect(Left, Top, ActualWidth, ActualHeight);
-                    priorZoom = zoom;
-                }
-                WindowState = WindowState.Normal;
-                image.Source = result;
-                var size = ThumbnailBounds(result.PixelWidth, result.PixelHeight, thumbnailSize, borderWidth);
-                Width = Math.Max(MinWidth, size.Width);
-                Height = Math.Max(MinHeight, size.Height);
-                SetZoom(0);
-            }
+                ShowThumbnail(result);
         });
+    }
+
+    internal void ShowThumbnail(BitmapSource crop)
+    {
+        if (full == null)
+        {
+            full = DisplayedPixels;
+            prior = new Rect(Left, Top, ActualWidth, ActualHeight);
+            priorZoom = zoom;
+        }
+        WindowState = WindowState.Normal;
+        image.Source = crop;
+        var size = ThumbnailBounds(crop.PixelWidth, crop.PixelHeight, thumbnailSize, borderWidth);
+        Width = Math.Max(MinWidth, size.Width);
+        Height = Math.Max(MinHeight, size.Height);
+        SetZoom(0);
+        ThumbnailChanged?.Invoke(true);
     }
 
     internal static Size ThumbnailBounds(int width, int height, int longestSide, int border)
@@ -120,7 +125,7 @@ internal sealed partial class PinWindow
 
     private void RestoreFull()
     {
-        if (full == null)
+        if (busy || full == null)
             return;
         image.Source = full;
         full = null;
@@ -129,6 +134,7 @@ internal sealed partial class PinWindow
         Width = prior.Width;
         Height = prior.Height;
         SetZoom(priorZoom);
+        ThumbnailChanged?.Invoke(false);
     }
 
     private void ToggleLoupe()

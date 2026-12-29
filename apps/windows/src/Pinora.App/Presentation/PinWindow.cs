@@ -165,23 +165,32 @@ internal sealed partial class PinWindow : Window
             items = section.Items;
             return section;
         }
-        void Item(string name, Action action)
+        MenuItem Item(string name, Action action, string? thumbnailName = null)
         {
             var item = new MenuItem { Header = name };
             item.Click += (_, _) => action();
+            if (thumbnailName != null)
+                ThumbnailChanged += thumbnail => item.Header = thumbnail ? thumbnailName : name;
             items.Add(item);
+            return item;
         }
         void CopyText(string value)
         {
             try { Clipboard.SetText(value); }
             catch (ExternalException) { Hint(Ui.PinoraClipboardUnavailable); }
         }
-        Item(Ui.Chinese ? "原位标注 (E)" : "Annotate in place (E)", EditPin);
-        Item(Ui.CopyDisplayedPixelsCtrlC, () => Copy(false));
-        Item(Ui.SaveDialog + " · Ctrl+S", () => Send(CaptureAction.Save));
-        Item(Ui.QuickSaveToConfiguredFolder + " · Ctrl+Shift+S", () => Send(CaptureAction.QuickSave));
-        Item(Ui.Chinese ? "文字识别" : "Read text", () => Send(CaptureAction.Ocr));
-        Item(Ui.Scan, () => Send(CaptureAction.Scan));
+        Item(Ui.Chinese ? "原位标注 (E)" : "Annotate in place (E)", EditPin,
+            Ui.Chinese ? "恢复完整贴图并标注 (E)" : "Restore full pin and annotate (E)");
+        Item(Ui.CopyDisplayedPixelsCtrlC, () => Copy(false),
+            Ui.Chinese ? "复制可见区域 · Ctrl+C" : "Copy visible region · Ctrl+C");
+        Item(Ui.SaveDialog + " · Ctrl+S", () => Send(CaptureAction.Save),
+            Ui.Chinese ? "另存可见区域… · Ctrl+S" : "Save visible region as… · Ctrl+S");
+        Item(Ui.QuickSaveToConfiguredFolder + " · Ctrl+Shift+S", () => Send(CaptureAction.QuickSave),
+            Ui.Chinese ? "快速保存可见区域 · Ctrl+Shift+S" : "Quick save visible region · Ctrl+Shift+S");
+        Item(Ui.Chinese ? "文字识别" : "Read text", () => Send(CaptureAction.Ocr),
+            Ui.Chinese ? "识别可见区域文字" : "Read text in visible region");
+        Item(Ui.Scan, () => Send(CaptureAction.Scan),
+            Ui.Chinese ? "在可见区域扫码" : "Scan visible region");
         menu.Items.Add(new Separator());
         Section(Ui.Chinese ? "图像与缩放" : "Image and zoom");
         var imageItems = items;
@@ -208,7 +217,11 @@ internal sealed partial class PinWindow : Window
                 Item(Ui.CopyLabel + format, () => CopyText(color!.Value.Format(format)));
         }
         Item(Ui.CropThumbnailOrExactSizeDialog, () => Region(manager));
-        Item(Ui.RestoreFullPin, RestoreFull);
+        var restore = Item(Ui.RestoreFullPin, RestoreFull);
+        var saveFull = Item(Ui.Chinese ? "另存完整贴图…" : "Save full pin as…", SaveFullPin);
+        restore.Visibility = saveFull.Visibility = Visibility.Collapsed;
+        ThumbnailChanged += thumbnail => restore.Visibility = saveFull.Visibility =
+            thumbnail ? Visibility.Visible : Visibility.Collapsed;
         Item(Ui.MagnifierM, ToggleLoupe);
         Section(Ui.Chinese ? "窗口与贴靠" : "Window and snapping");
         Item(Ui.SnapToEdgesOnOff, () => { snap = !snap; UpdateTitle(); });
@@ -238,10 +251,14 @@ internal sealed partial class PinWindow : Window
             Item(Ui.DoubleSpeed, () => { playback.Speed(2); UpdateTitle(); });
         }
         items = imageItems;
-        if (animation == null) Item(Ui.CopyOriginal, () => Copy(true));
+        if (animation == null) Item(Ui.CopyOriginal, () => Copy(true),
+            Ui.Chinese ? "复制完整原图" : "Copy full original");
         Item(Ui.FitWindow, () => SetZoom(0));
         Item(playback == null ? Ui.ActualPixels : (Ui.Chinese ? "实际像素" : "Actual pixels"), () => SetZoom(1));
         var transforms = Section(Ui.Chinese ? "旋转与滤镜" : "Rotation and filters");
+        var transformLabel = transforms.Header;
+        ThumbnailChanged += thumbnail => transforms.Header = thumbnail
+            ? (Ui.Chinese ? "旋转与滤镜（恢复完整贴图）" : "Rotation and filters (restores full pin)") : transformLabel;
         menu.Opened += (_, _) => transforms.IsEnabled = playback == null;
         {
             Item(Ui.RotateRightR, () => Change(PinChange.Clockwise));
@@ -358,7 +375,7 @@ internal sealed partial class PinWindow : Window
         UpdateTitle();
     }
 
-    private void Copy(bool raw) => Run(token => CaptureOutput.Copy(raw ? original : (BitmapSource)image.Source, token));
+    private void Copy(bool raw) => Run(token => manager.CopyImage(raw ? original : DisplayedPixels, token));
 
     private void Change(PinChange change)
     {
