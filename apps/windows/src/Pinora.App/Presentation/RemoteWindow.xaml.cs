@@ -118,16 +118,17 @@ internal partial class RemoteWindow : Window
         current = cts;
         var token = cts.Token;
         string notice = Notice.Text;
+        bool testing = action == "Test";
         long started = 0;
         var stage = image == null
-            ? action == "Test" ? RemoteStage.TranslationSample : RemoteStage.Translation
-            : action == "Test" ? RemoteStage.OcrSample : RemoteStage.Ocr;
+            ? testing ? RemoteStage.TranslationSample : RemoteStage.Translation
+            : testing ? RemoteStage.OcrSample : RemoteStage.Ocr;
         void Record(RemoteDiagnostic result)
         {
             if (started != 0)
                 CaptureDiagnostics.Session.Record(stage, result, System.Diagnostics.Stopwatch.GetElapsedTime(started));
         }
-        bool translationTest = action == "Test" && image == null;
+        bool translationTest = testing && image == null;
         int reviewedRevision = revision;
         RemoteRoute? route = null;
         var submission = action is "Send" or "Test" ? new ModelSubmission() : null;
@@ -147,7 +148,7 @@ internal partial class RemoteWindow : Window
                     ? ServiceKind.RemoteTranslation : ServiceKind.RemoteOcr, readProxy), token);
                 token.ThrowIfCancellationRequested();
             }
-            var sample = action == "Test" && image != null ? OcrSample.Create() : null;
+            var sample = testing && image != null ? OcrSample.Create() : null;
             string prompt = action switch
             {
                 "Test" when translationTest => TranslationSample.Prompt(model, target, saved),
@@ -175,7 +176,7 @@ internal partial class RemoteWindow : Window
 
             Options.IsEnabled = Send.IsEnabled = false;
             Input.IsReadOnly = true;
-            if (!translationTest) InvalidateResult();
+            if (!testing) InvalidateResult();
             Status.Text = Ui.WorkingDialog;
             var vault = new WindowsSecret(purpose, endpoint.Chat);
             if (action is "Store" or "Forget")
@@ -256,9 +257,9 @@ internal partial class RemoteWindow : Window
         {
             submission?.Stop();
             Picture.Source = image;
-            if (translationTest && reviewedRevision != revision)
+            if (testing && reviewedRevision != revision)
             {
-                Notice.Text = TransferSummary.Translation(Input.Text);
+                Notice.Text = image == null ? TransferSummary.Translation(Input.Text) : notice;
                 Status.Text = Ui.CheckTheServiceAndContentBefore;
             }
             else Notice.Text = notice;
