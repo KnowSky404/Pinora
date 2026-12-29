@@ -24,6 +24,7 @@
 
 ## Windows 0.10 · 远程服务与代理
 
+- Alpha.9 同步 [RC7 的附件起点校验](../specs/features/windows-microbin-prefix.md)，通过 SOCKS5 与 HTTPS 代理分别复查错误范围，保持一次图片提交。
 按[方案和验收矩阵](windows-remote-services.md)分批交付。仅 develop 引入新功能，main 保持 0.9 RC 冻结。
 
 - Alpha.2 统一远程识别、翻译和分享配置，支持默认连接与分服务覆盖，验证代理故障和本机翻译隔离。
@@ -39,10 +40,11 @@
 
 按[双线流程](windows-branches.md)建立 develop。首轮只处理 Preview 共存、更新渠道和发布预检。完成标准为两条线均可独立构建、错误渠道被拒绝、真机共存与卸载验收通过。后续功能逐项开 PR。进展见[分线记录](windows-changes.md)。
 
-## Windows 0.9.0-rc.6 · 候选阶段
+## Windows 0.9.0-rc.7 · 候选阶段
 
 以 [Beta 集成提交 91430ca](https://github.com/KnowSky404/Pinora/commit/91430cab04feeea7ea0eac36b01c312126fd7956) 为功能基线。[Beta 工作清单](windows-beta.md)保留为历史记录。RC 阶段冻结功能，仅处理阻断发布的问题及必要的兼容性修复。
 
+- RC7 修复 [MicroBin 附件起点误判](../specs/features/windows-microbin-prefix.md)。不得把文件中间的 PNG 字节标识当成文件头并复制链接。
 - RC6 修复[贴图编辑复制意外留存](../specs/features/windows-pin-copy-retention.md)。在贴图中复制标注结果，不得新增近期图片、挤掉星标图或写入自动暂存。
 - RC5 修复[滑块焦点误触输出](../specs/features/windows-annotation-focus.md)。调节线宽和马赛克强度时，Enter 不得把尚未处理完的截图复制到剪贴板或提前结束贴图标注。
 - RC4 修复[加密文件清理误报](../specs/features/windows-archive-cleanup.md)。关闭或迁移暂存时，无法确认旧文件已删除就提示用户检查原位置。手动快照和分组沿用各自的失败提示。

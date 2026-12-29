@@ -100,19 +100,28 @@ internal sealed class MicroBin
         lifetime.ThrowIfCancellationRequested();
         var uri = Receipt ?? throw new InvalidDataException();
         using var download = new HttpRequestMessage(HttpMethod.Get, uri);
-        download.Headers.Range = new RangeHeaderValue(0, 7);
+        download.Headers.Range = new RangeHeaderValue(0, Signature.Length - 1);
         using var check = await client.SendAsync(download, HttpCompletionOption.ResponseHeadersRead, lifetime)
             .ConfigureAwait(false);
         if (!check.IsSuccessStatusCode)
             throw new HttpRequestException("Attachment check failed.", null, check.StatusCode);
-        if (check.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent))
-            throw new InvalidDataException();
+        if (!CoversPrefix(check)) throw new InvalidDataException();
         using var stream = await check.Content.ReadAsStreamAsync(lifetime).ConfigureAwait(false);
-        var header = new byte[8];
+        var header = new byte[Signature.Length];
         await stream.ReadExactlyAsync(header, lifetime).ConfigureAwait(false);
         lifetime.ThrowIfCancellationRequested();
         if (!header.AsSpan().SequenceEqual(Signature)) throw new InvalidDataException();
         return uri;
+    }
+
+    private static bool CoversPrefix(HttpResponseMessage response)
+    {
+        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent)) return false;
+        if (!response.Content.Headers.NonValidated.TryGetValues("Content-Range", out var values))
+            return response.StatusCode == HttpStatusCode.OK;
+        return values.Count == 1 && ContentRangeHeaderValue.TryParse(values.Single(), out var range)
+            && range.Unit.Equals("bytes", StringComparison.OrdinalIgnoreCase)
+            && range.From == 0 && range.To >= Signature.Length - 1;
     }
 
     private async Task<string> Login(HttpClient client, string password, CancellationToken token)
