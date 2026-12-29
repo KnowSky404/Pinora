@@ -16,27 +16,6 @@ public sealed class ArchiveCleanupTests : IDisposable
         Assert.True(Record.Exception(cleanup) is IOException or UnauthorizedAccessException,
             "Cleanup must report an inaccessible storage location.");
 
-    [Theory]
-    [InlineData("recent-v1.dpapi")]
-    [InlineData("recent-v1.dpapi.pending")]
-    [InlineData("pin-groups-v1.dpapi")]
-    public void FileLinksRemainUntouchedOnCleanup(string name)
-    {
-        string target = Path.Combine(folder.FullName, "neighbour");
-        File.WriteAllBytes(target, [7, 8, 9]);
-        string link = Path.Combine(folder.FullName, name);
-        File.CreateSymbolicLink(link, target);
-        if (name.StartsWith("pin-", StringComparison.Ordinal))
-        {
-            var groups = new PinWindows.GroupStore(folder.FullName);
-            MustFail(() => groups.Read());
-            MustFail(groups.Forget);
-        }
-        else MustFail(new RecentArchive(folder.FullName).Delete);
-        Assert.Equal(target, new FileInfo(link).LinkTarget);
-        Assert.Equal([7, 8, 9], File.ReadAllBytes(target));
-    }
-
     [Fact]
     public void CleanupOnlyRemovesTheSelectedArchiveAndItsPendingWrite()
     {
@@ -104,13 +83,31 @@ public sealed class ArchiveCleanupTests : IDisposable
         finally { Directory.Delete(link); }
     }
 
-    [Theory]
-    [InlineData("recent-v1.dpapi")]
-    [InlineData("recent-v1.dpapi.pending")]
-    [InlineData("pin-groups-v1.dpapi")]
-    public void ADirectoryAtTheFileLocationIsNotAnArchive(string file)
+    public static IEnumerable<object[]> InvalidTargets()
     {
-        var occupied = folder.CreateSubdirectory(file);
+        // File symlink creation requires Developer Mode or a specific privilege on Windows.
+        bool links = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" ||
+            Environment.GetEnvironmentVariable("PINORA_TEST_FILE_LINKS") == "1";
+        foreach (string file in new[] { "recent-v1.dpapi", "recent-v1.dpapi.pending", "pin-groups-v1.dpapi" })
+        {
+            yield return [file, false];
+            if (links) yield return [file, true];
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidTargets))]
+    public void CleanupDoesNotRemoveDirectoriesOrFileLinks(string file, bool link)
+    {
+        string path = Path.Combine(folder.FullName, file);
+        string target = Path.Combine(folder.FullName, "neighbour");
+        if (link)
+        {
+            File.WriteAllBytes(target, [7, 8, 9]);
+            File.CreateSymbolicLink(path, target);
+        }
+        else Directory.CreateDirectory(path);
+
         if (file.StartsWith("pin-", StringComparison.Ordinal))
         {
             var groups = new PinWindows.GroupStore(folder.FullName);
@@ -118,7 +115,12 @@ public sealed class ArchiveCleanupTests : IDisposable
             MustFail(groups.Forget);
         }
         else MustFail(new RecentArchive(folder.FullName).Delete);
-        Assert.True(Directory.Exists(occupied.FullName));
+        if (link)
+        {
+            Assert.Equal(target, new FileInfo(path).LinkTarget);
+            Assert.Equal([7, 8, 9], File.ReadAllBytes(target));
+        }
+        else Assert.True(Directory.Exists(path));
     }
 
     [Theory]
