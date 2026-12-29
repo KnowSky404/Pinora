@@ -229,10 +229,10 @@ public partial class EditorWindow : Window
             surface.LayoutTransform = new ScaleTransform(fit, fit);
     }
 
-    private Point Position(MouseEventArgs e)
+    private static Point Position(AnnotationSurface view, MouseEventArgs e)
     {
-        var point = e.GetPosition(surface);
-        return new Point(Math.Clamp(point.X, 0, surface.Width), Math.Clamp(point.Y, 0, surface.Height));
+        var point = e.GetPosition(view);
+        return new Point(Math.Clamp(point.X, 0, view.Width), Math.Clamp(point.Y, 0, view.Height));
     }
 
     private bool PrepareDrawing(AnnotationSurface view)
@@ -291,9 +291,12 @@ public partial class EditorWindow : Window
 
     private void Move(object sender, MouseEventArgs e)
     {
-        if (Tool == MarkTool.Polyline && points.Count > 0)
+        var view = (AnnotationSurface)sender;
+        if (view != surface && (!HasPolylineDraft || surface.IsMouseCaptured)) return;
+        if (HasPolylineDraft)
         {
-            points.Add(Position(e));
+            // A hover on another display changes the preview, not the keyboard return target.
+            points.Add(Position(view, e));
             try { Preview(); }
             finally { points.RemoveAt(points.Count - 1); }
             return;
@@ -307,7 +310,7 @@ public partial class EditorWindow : Window
         if (!surface.IsMouseCaptured || points.Count == 0)
             return;
 
-        Point point = Position(e);
+        Point point = Position(view, e);
         if (Tool is MarkTool.Pencil or MarkTool.Highlight or MarkTool.AreaBrush)
         {
             if (points.Count >= 8192 || (point - points[^1]).Length < 1)
@@ -518,7 +521,7 @@ public partial class EditorWindow : Window
     {
         if (ShortcutKeys.EventKey(e) == Key.E && Keyboard.Modifiers == ModifierKeys.None &&
             Keyboard.FocusedElement is not (TextBox or ComboBox) &&
-            pendingEffect == null && !surface.IsMouseCaptured && Workspace.IsEnabled)
+            pendingEffect == null && Mouse.Captured == null && Workspace.IsEnabled)
         {
             e.Handled = true;
             if (!e.IsRepeat) ToggleToolDetails();
@@ -565,6 +568,16 @@ public partial class EditorWindow : Window
         var modifiers = Keyboard.Modifiers;
         if (Keyboard.FocusedElement is TextBox || surface.IsMouseCaptured || !Workspace.IsEnabled)
             return;
+        if (e.Key == Key.Tab && modifiers is ModifierKeys.None or ModifierKeys.Shift && !e.IsRepeat &&
+            Mouse.Captured == null && !AnnotationMenu.IsOpen && Workspace.IsVisible &&
+            FocusedCanvas is { } canvas && e.OriginalSource == canvas &&
+            Window.GetWindow(canvas) != Window.GetWindow(Workspace))
+        {
+            surface = canvas;
+            e.Handled = Workspace.MoveFocus(new TraversalRequest(modifiers == ModifierKeys.Shift
+                ? FocusNavigationDirection.Last : FocusNavigationDirection.First));
+            return;
+        }
         if (e.Key == Key.Space && modifiers == ModifierKeys.None && !e.IsRepeat && Mouse.Captured == null &&
             Tool is MarkTool.Text or MarkTool.Number or MarkTool.Select &&
             FocusedCanvas is { } view && e.OriginalSource == view)

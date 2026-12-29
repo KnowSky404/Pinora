@@ -183,17 +183,10 @@ public partial class EditorWindow
         view.MouseLeftButtonDown += (sender, e) =>
         {
             if (e.OriginalSource != view) return;
-            var point = e.GetPosition(view);
-            BeginAt(view, new(Math.Clamp(point.X, 0, view.Width), Math.Clamp(point.Y, 0, view.Height)),
-                e.GetPosition(Window.GetWindow(view) ?? this), e.ClickCount);
+            BeginAt(view, Position(view, e), e.GetPosition(Window.GetWindow(view) ?? this), e.ClickCount);
             e.Handled = true;
         };
-        view.MouseMove += (sender, e) =>
-        {
-            if (surface != view && !surface.IsMouseCaptured && Tool == MarkTool.Polyline)
-                surface = view;
-            if (view == surface) Move(sender, e);
-        };
+        view.MouseMove += Move;
         view.MouseLeftButtonUp += End;
         view.LostMouseCapture += (_, e) => { if (e.OriginalSource == view) ResetPreview(); };
         view.MouseRightButtonDown += (_, e) =>
