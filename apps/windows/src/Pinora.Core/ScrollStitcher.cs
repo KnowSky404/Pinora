@@ -82,9 +82,12 @@ public sealed class ScrollStitcher
     public int Width => previous.Bounds.Width;
     public int Height { get; private set; }
     public int Count => strips.Count;
+    public bool CanAppend => Count < MaxFrames && CanStart(new(0, 0, Width, Height));
 
     public static bool Fits(PixelRect box) => box.Height >= 32 && box.Height <= MaxDimension &&
         box.Width is > 0 and <= MaxDimension && box.Area <= MaxPixels;
+
+    public static bool CanStart(PixelRect box) => Fits(box) && Fits(box with { Height = box.Height + 1 });
 
     public ScrollStitcher(CapturedFrame first, CancellationToken token, int top = 0, int bottom = 0, bool tolerant = false)
     {
@@ -102,12 +105,14 @@ public sealed class ScrollStitcher
         strips.AddLast(Body(first));
     }
 
-    public ScrollStep Append(CapturedFrame next, CancellationToken token)
+    public ScrollStep Append(CapturedFrame next, CancellationToken token, int expectedDirection = 0)
     {
         token.ThrowIfCancellationRequested();
+        if (expectedDirection is < -1 or > 1)
+            throw new ArgumentOutOfRangeException(nameof(expectedDirection));
         if (next.Bounds != previous.Bounds)
             throw new ArgumentException("Scrolling capture area changed.", nameof(next));
-        if (Count >= MaxFrames)
+        if (!CanAppend)
             return ScrollStep.Limit;
 
         var before = Body(previous);
@@ -135,11 +140,11 @@ public sealed class ScrollStitcher
                 up = current.Length + shift;
         }
         int sign = down > 0 ? 1 : -1;
-        if (direction != 0 && direction != sign)
+        if ((direction != 0 && direction != sign) || (expectedDirection != 0 && expectedDirection != sign))
             return ScrollStep.Unmatched;
         int overlap = Math.Max(down, up);
         int added = current.Length - overlap;
-        if (Height + added > MaxDimension || (long)(Height + added) * Width > MaxPixels)
+        if (!Fits(new(0, 0, Width, Height + added)))
             return ScrollStep.Limit;
         int stride = next.Stride;
         var left = down > 0 ? before : after;
