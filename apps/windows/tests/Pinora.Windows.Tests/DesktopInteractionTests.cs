@@ -435,12 +435,23 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         {
             try
             {
+                var monitors = NativeDesktop.EnumerateMonitors();
+                var handle = new WindowInteropHelper(review).Handle;
+                if (frames > 1)
+                {
+                    var normal = PinDesktop.Bounds(handle)!.Value;
+                    NativeDesktop.PlaceWindow(handle, normal with { X = monitors.Max(m => m.Bounds.Right) + 32 });
+                    var outside = PinDesktop.Bounds(handle)!.Value;
+                    Assert.All(monitors, m => Assert.True(m.Bounds.Intersect(outside).IsEmpty));
+                }
                 SendMessage(messages.Handle, NativeDesktop.DisplayChangeMessage, 0, 0);
                 SendMessage(messages.Handle, NativeDesktop.SettingChangeMessage, 0x2f, 0);
                 PumpDispatcher();
                 Assert.Equal(frames > 1, review.IsVisible);
                 Assert.Equal(frames > 1, capture.LayoutInvalidated);
                 if (frames == 1) return;
+                var restored = PinDesktop.Bounds(handle)!.Value;
+                Assert.Contains(monitors, m => m.WorkArea.Intersect(restored) == restored);
                 var controls = ((DockPanel)review.Content).Children.OfType<WrapPanel>().First();
                 var undo = controls.Children.OfType<Button>().ElementAt(1);
                 undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
