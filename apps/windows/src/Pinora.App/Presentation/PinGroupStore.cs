@@ -40,8 +40,7 @@ internal sealed partial class PinWindows
 
         internal GroupLayout? Read()
         {
-            RecentArchive.CheckLocation(root, FileName);
-            if (!File.Exists(FileName)) return null;
+            if (!RecentArchive.CheckLocation(root, FileName)) return null;
             var data = ProtectedData.Unprotect(ImageImport.ReadFile(FileName, 32768), Purpose, DataProtectionScope.CurrentUser);
             var layout = JsonSerializer.Deserialize<GroupLayout>(data) ?? throw new InvalidDataException();
             Validate(layout);
@@ -68,8 +67,7 @@ internal sealed partial class PinWindows
 
         internal void Forget()
         {
-            RecentArchive.CheckLocation(root, FileName);
-            if (Directory.Exists(root)) File.Delete(FileName);
+            if (RecentArchive.CheckLocation(root, FileName)) File.Delete(FileName);
         }
     }
 

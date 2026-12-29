@@ -18,18 +18,35 @@ internal sealed class RecentArchive(string root, Guid? cacheId = null)
     private static readonly System.Text.UTF8Encoding Utf8 = new(false, true);
     private const int MaximumBytes = (int)RecentImages.Capacity * 4 + 65536;
 
-    private void CheckFolder() => CheckLocation(root, FileName);
-
-    internal static void CheckLocation(string root, string file)
+    internal static bool CheckLocation(string root, string file)
     {
         if (!Path.IsPathFullyQualified(root) || !char.IsAsciiLetter(root[0]) || root[1] != ':' ||
+            file != Path.Combine(root, Path.GetFileName(file)) || file.AsSpan(2).ContainsAny(':', '*', '?') ||
+            file.AsSpan().ContainsAny(Path.GetInvalidPathChars()) ||
             new DriveInfo(root[..3]).DriveType != DriveType.Fixed)
             throw new IOException();
-        if (File.Exists(file) && File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint))
-            throw new IOException();
-        for (DirectoryInfo? d = new(root); d != null; d = d.Parent)
-            if (d.Exists && d.Attributes.HasFlag(FileAttributes.ReparsePoint))
+
+        // Inspect parents first so a junction cannot redirect the next lookup.
+        var folders = new Stack<string>();
+        for (DirectoryInfo? d = new(Path.TrimEndingDirectorySeparator(root)); d != null; d = d.Parent)
+            folders.Push(d.FullName);
+        const FileAttributes type = FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device;
+        try
+        {
+            foreach (string folder in folders)
+                if ((File.GetAttributes(folder) & type) != FileAttributes.Directory)
+                    throw new IOException();
+            if ((File.GetAttributes(file) & type) != 0)
                 throw new IOException();
+            return true;
+        }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+    }
+
+    private void DeletePending()
+    {
+        if (CheckLocation(root, Pending)) File.Delete(Pending);
     }
 
     private static readonly object Gate = new();
@@ -41,7 +58,7 @@ internal sealed class RecentArchive(string root, Guid? cacheId = null)
 
     private void SaveLocked(RecentImage[] images, CancellationToken token)
     {
-        CheckFolder();
+        CheckLocation(root, FileName);
         if (images.Length < (cacheId.HasValue ? 0 : 1) || images.Length > 20 || images.Sum(x => x.Pixels) > RecentImages.Capacity)
             throw new InvalidDataException();
         bool metadata = images.Any(x => x.Name.Length > 0 || x.Starred);
@@ -75,8 +92,8 @@ internal sealed class RecentArchive(string root, Guid? cacheId = null)
         token.ThrowIfCancellationRequested();
         byte[] blob = ProtectedData.Protect(stream.GetBuffer().AsSpan(0, (int)stream.Length), DataProtectionScope.CurrentUser);
         Directory.CreateDirectory(root);
-        CheckFolder();
-        File.Delete(Pending);
+        CheckLocation(root, FileName);
+        DeletePending();
         try
         {
             using (var next = new FileStream(Pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -87,7 +104,7 @@ internal sealed class RecentArchive(string root, Guid? cacheId = null)
             token.ThrowIfCancellationRequested();
             File.Move(Pending, FileName, true);
         }
-        finally { File.Delete(Pending); }
+        catch { DeletePending(); throw; }
     }
 
     public void Delete()
@@ -97,15 +114,14 @@ internal sealed class RecentArchive(string root, Guid? cacheId = null)
 
     private void DeleteLocked()
     {
-        CheckFolder();
-        if (!Directory.Exists(root)) return;
-        File.Delete(Pending);
-        File.Delete(FileName);
+        bool exists = CheckLocation(root, FileName);
+        DeletePending();
+        if (exists) File.Delete(FileName);
     }
 
     public RecentImage[] Load(CancellationToken token)
     {
-        CheckFolder();
+        CheckLocation(root, FileName);
         var raw = ProtectedData.Unprotect(ImageImport.ReadFile(FileName, MaximumBytes), null, DataProtectionScope.CurrentUser);
         using var stream = new MemoryStream(raw, false);
         using var reader = new BinaryReader(stream);
