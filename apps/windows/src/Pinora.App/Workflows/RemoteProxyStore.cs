@@ -52,8 +52,6 @@ internal static class RemoteProxyStore
     // ProfileCommands and settings commits share this lock with outgoing route snapshots.
     internal static readonly object Gate = new();
     internal static readonly IRemoteSlots Slots = new CredentialSlots();
-    internal static readonly JsonSerializerOptions Strict = new() { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        AllowDuplicateProperties = false, RespectRequiredConstructorParameters = true };
 
     private sealed record Stored(int Version, ProxyMode Mode, string Host, int Port,
         ProxyOverride Ocr, ProxyOverride Translation, ProxyOverride Upload,
@@ -75,13 +73,13 @@ internal static class RemoteProxyStore
         var updates = version == 1 ? default : JsonSerializer.SerializeToElement(proxy.Updates);
         var user = version == 4 ? JsonSerializer.SerializeToElement(proxy.User) : default;
         return JsonSerializer.Serialize(new Stored(version, proxy.Mode, proxy.Host, proxy.Port,
-            proxy.Ocr, proxy.Translation, proxy.Upload, updates, user), Strict);
+            proxy.Ocr, proxy.Translation, proxy.Upload, updates, user), JsonSerializerOptions.Strict);
     }
 
     internal static RemoteProxy Decode(string? value)
     {
         if (value == null) return new();
-        var stored = JsonSerializer.Deserialize<Stored>(value, Strict);
+        var stored = JsonSerializer.Deserialize<Stored>(value, JsonSerializerOptions.Strict);
         var (updates, user) = stored switch
         {
             { Version: 1, Updates.ValueKind: JsonValueKind.Undefined, User.ValueKind: JsonValueKind.Undefined }

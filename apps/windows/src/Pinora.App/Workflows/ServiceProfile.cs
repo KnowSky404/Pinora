@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Pinora.Platform.Windows;
 
 namespace Pinora.App.Workflows;
@@ -10,7 +9,6 @@ namespace Pinora.App.Workflows;
 internal enum ServiceKind { LocalTranslation, RemoteTranslation, RemoteOcr, MicroBin }
 
 // Only the fields listed here may be saved. Secrets remain in their existing per-endpoint slots.
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record ServiceProfile(ServiceKind Kind, string Address = "", string Model = "",
     int Port = 0, int Target = 0, string User = "", bool AutoCopy = false)
 {
@@ -48,7 +46,8 @@ internal sealed record ServiceProfile(ServiceKind Kind, string Address = "", str
 
     internal static ServiceProfile Decode(ServiceKind expected, string json)
     {
-        var profile = JsonSerializer.Deserialize<ServiceProfile>(json) ?? throw new ArgumentException();
+        var profile = JsonSerializer.Deserialize<ServiceProfile>(json, JsonSerializerOptions.Strict)
+            ?? throw new ArgumentException();
         profile.Validate(expected);
         return profile;
     }
