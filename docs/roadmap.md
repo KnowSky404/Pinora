@@ -1,5 +1,9 @@
 # Pinora 路线图
 
+## Windows 0.10 · 多屏与交互
+
+- Alpha.9 限制[跨屏裁剪 D1–D3](../specs/features/windows-display-crop.md)的临时内存。逐字节核对重叠与空洞，测量双 4K 合成画面的分配和时延。混合缩放与热插拔留作设备验收。
+
 ## Windows 0.10 · 编辑与输出
 
 - Alpha.8 从[体验候选 B26](windows-beta.md)中选取导出尺寸与格式提示。按[验收项 E1–E3](../specs/features/windows-export-summary.md)核对透明白板、带边距的截图、三种编码格式与超限提示。保留直接复制的原有操作。
