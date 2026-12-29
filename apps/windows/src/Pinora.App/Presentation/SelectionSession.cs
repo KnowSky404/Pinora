@@ -22,6 +22,7 @@ internal sealed partial class SelectionSession : IDisposable
     private readonly PixelRect desktop;
     private readonly TaskCompletionSource<Selection?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private OverlayWindow? pointerOwner;
+    private OverlayWindow? actionHost;
     private RegionDrag drag;
     private PixelPoint previousEndpoint;
     private PixelPoint endpoint;
@@ -166,7 +167,9 @@ internal sealed partial class SelectionSession : IDisposable
         finally { viewer = null; }
     }
 
-    internal bool Resize(PixelRect box)
+    internal bool Resize(PixelRect box) => Resize(box, null);
+
+    private bool Resize(PixelRect box, OverlayWindow? preferred)
     {
         if (loading || pointerOwner != null || completion.Task.IsCompleted ||
             !SelectionTools.Fits(box, desktop, frames.Select(frame => frame.Bounds)))
@@ -175,7 +178,9 @@ internal sealed partial class SelectionSession : IDisposable
         revision++;
         preview = default;
         selection = box;
-        var visible = windows.Select(w => w.Display.Intersect(box)).First(r => !r.IsEmpty);
+        // A point in the selection can belong to multiple displays.
+        actionHost = preferred != null && !preferred.Display.Intersect(box).IsEmpty ? preferred : null;
+        var visible = ActionWindow().Display.Intersect(box);
         endpoint = new(visible.Right - 1, visible.Bottom - 1);
         foreach (var overlay in windows)
         {
@@ -296,7 +301,7 @@ internal sealed partial class SelectionSession : IDisposable
         var box = SelectionTools.Adjust(selection, desktop, dx, dy,
             modifiers.HasFlag(ModifierKeys.Control), modifiers.HasFlag(ModifierKeys.Shift));
         if (box != selection)
-            Resize(box);
+            Resize(box, ActionWindow());
     }
 
     private void Tool(Key key)
@@ -311,6 +316,7 @@ internal sealed partial class SelectionSession : IDisposable
                 case Key.Back:
                     revision++;
                     confirmedRegion = false;
+                    actionHost = null;
                     selection = preview = default;
                     foreach (var overlay in windows)
                     {
@@ -505,6 +511,7 @@ internal sealed partial class SelectionSession : IDisposable
             return;
         }
 
+        actionHost = selection.Contains(endpoint) ? windows.FirstOrDefault(w => w.Display.Contains(endpoint)) : null;
         ShowActions();
         if (shownAt != 0)
             CaptureMetrics.Log.SelectionReady(CaptureMetrics.Elapsed(shownAt));
@@ -537,8 +544,7 @@ internal sealed partial class SelectionSession : IDisposable
     }
 
     private OverlayWindow ActionWindow() =>
-        windows.FirstOrDefault(window => window.Display.Contains(endpoint) && selection.Contains(endpoint))
-            ?? windows.First(window => !window.Display.Intersect(selection).IsEmpty);
+        actionHost ?? windows.First(window => !window.Display.Intersect(selection).IsEmpty);
 
     private void Confirm(CaptureAction action) => Confirm(action, null);
 
@@ -574,6 +580,7 @@ internal sealed partial class SelectionSession : IDisposable
         // A pending UI Automation lookup may outlive cancellation. Detach session-owned
         // references without clearing arrays also owned by the caller or Ctrl+F6 memory.
         var overlays = windows;
+        actionHost = null;
         windows = [];
         frames = [];
         previews = [];
