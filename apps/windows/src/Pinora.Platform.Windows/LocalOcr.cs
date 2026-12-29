@@ -6,6 +6,9 @@ using Windows.Storage.Streams;
 
 namespace Pinora.Platform.Windows;
 
+public sealed class MissingOcrLanguageException() : InvalidOperationException(
+    "Install the OCR language component in Windows Settings.") { }
+
 public static class LocalOcr
 {
     public static async Task<string> RecognizeAsync(byte[] pixels, int width, int height, CancellationToken token) =>
@@ -20,7 +23,7 @@ public static class LocalOcr
             throw new ArgumentException("Invalid OCR dimensions.");
         var engine = (language == null ? OcrEngine.TryCreateFromUserProfileLanguages()
             : OcrEngine.TryCreateFromLanguage(new global::Windows.Globalization.Language(language)))
-            ?? throw new InvalidOperationException("Install the OCR language component in Windows Settings.");
+            ?? throw new MissingOcrLanguageException();
         if (width > OcrEngine.MaxImageDimension || height > OcrEngine.MaxImageDimension)
             throw new InvalidOperationException("The selection exceeds the Windows OCR limit. Select a smaller area.");
 

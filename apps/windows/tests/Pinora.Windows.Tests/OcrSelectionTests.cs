@@ -27,20 +27,74 @@ public sealed class OcrSelectionTests
             Assert.Null(sent);
             window.Preview.Select(new(0, 0, 23, 10));
             Assert.Equal("中文", window.Output);
+            Assert.Contains(Ui.Chinese ? "选中词框" : "Selected word boxes", window.CopyScope.Text);
+            Assert.Contains("2", window.CopyScope.Text);
             text.Select(1, 1);
             translate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal("文", sent);
+            Assert.Contains(Ui.Chinese ? "选中文字" : "Text selection", window.CopyScope.Text);
+            Assert.Contains("1", window.CopyScope.Text);
             window.Preview.Select(new(80, 50, 10, 10));
             Assert.Empty(window.Output);
             Assert.False(translate.IsEnabled);
+            Assert.Contains("0", window.CopyScope.Text);
+            translate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("文", sent);
             window.Preview.Select(null);
             window.LayoutMode.SelectedIndex = 1;
             Assert.Equal("中文 Test", window.Output);
+            Assert.Contains(Ui.Chinese ? "全文" : "Full text", window.CopyScope.Text);
             window.Preview.Select(new(1, 1, 1, 1));
             window.ShowResult(new("new", null, []));
             Assert.Null(window.Preview.Selection);
             Assert.Equal("new", window.Output);
             Assert.False(window.LayoutMode.IsEnabled);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task ColumnScopeCountsCharactersAndLanguageHelpClearsOnSuccess() => StaThread.Run(() =>
+    {
+        var window = new OcrWindow(new Whiteboard(160, 100, false).Create(), false, _ => Assert.Fail("Unexpected translation"));
+        try
+        {
+            window.ShowMissingLanguage();
+            Assert.Equal(Visibility.Visible, window.LanguageSettings.Visibility);
+            window.ShowResult(new("中 Test", "zh-CN", [
+                new("中", new(0, 0, 10, 10), 0), new("Test", new(45, 0, 30, 10), 0)]));
+            Assert.Equal(Visibility.Collapsed, window.LanguageSettings.Visibility);
+            window.LayoutMode.SelectedIndex = (int)RecognitionLayout.Columns;
+            Assert.Equal("中\tTest", window.Output);
+            Assert.Contains("6", window.CopyScope.Text);
+            window.Preview.Select(new(0, 0, 90, 20));
+            Assert.Contains(Ui.Chinese ? "选中词框" : "Selected word boxes", window.CopyScope.Text);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task ScanSelectionDoesNotExpandWhitespaceToAllCodes() => StaThread.Run(() =>
+    {
+        string? sent = null;
+        var window = new OcrWindow(new Whiteboard(160, 100, false).Create(), true, value => sent = value);
+        try
+        {
+            var root = (DockPanel)window.Content;
+            var translate = root.Children.OfType<WrapPanel>().Single().Children.OfType<Button>()
+                .Single(b => Equals(b.Content, Ui.TranslateDialog));
+            var text = root.Children.OfType<Grid>().Single().Children.OfType<TextBox>().Single();
+            window.ShowResult(new("A😀 1\n\nB2", null, []));
+            Assert.Contains(Ui.Chinese ? "全部扫码结果" : "All scan results", window.CopyScope.Text);
+            text.Select(1, 2);
+            translate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("😀", sent);
+            Assert.Contains("1", window.CopyScope.Text);
+            text.Select(3, 1);
+            Assert.False(translate.IsEnabled);
+            translate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("😀", sent);
+            Assert.Contains("0", window.CopyScope.Text);
         }
         finally { window.Close(); }
     });

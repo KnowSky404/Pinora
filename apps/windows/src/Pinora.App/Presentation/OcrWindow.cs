@@ -1,9 +1,12 @@
 using System;
+using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -21,6 +24,13 @@ internal sealed class OcrWindow : Window
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(12)
     };
     private readonly Button copy = new() { Content = Ui.CopyText, IsEnabled = false };
+    private readonly Button translateButton = new() { Content = Ui.TranslateDialog, IsEnabled = false };
+    internal readonly TextBlock CopyScope = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 6, 4, 2) };
+    internal readonly Button LanguageSettings = new()
+    {
+        Content = Ui.Chinese ? "Windows 语言设置" : "Windows language settings",
+        Visibility = Visibility.Collapsed
+    };
     internal readonly Button StopRequest = new() { Content = Ui.CancelRequest, Visibility = Visibility.Collapsed };
     private readonly Button retry = new() { IsEnabled = false };
     private readonly ComboBox languages = new() { Width = 138, VerticalAlignment = VerticalAlignment.Center };
@@ -31,7 +41,7 @@ internal sealed class OcrWindow : Window
     internal readonly ComboBox LayoutMode = new() { MinWidth = 106, IsEnabled = false };
     private readonly Button reset = new() { Content = Ui.Chinese ? "恢复全文" : "Show all", IsEnabled = false };
     private Recognition? result;
-    internal string Output => text.SelectionLength == 0 ? text.Text : text.SelectedText;
+    internal string Output => Preview.IsMouseCaptured ? "" : text.SelectionLength == 0 ? text.Text : text.SelectedText;
     private CancellationTokenSource? request;
     private bool closed;
     // A synchronous decoder can outlive WaitAsync. Do not stack additional images behind it.
@@ -56,25 +66,20 @@ internal sealed class OcrWindow : Window
         languages.SelectedIndex = 0;
         if (!scan)
         {
-            System.Windows.Automation.AutomationProperties.SetName(languages, Ui.WindowsOCRLanguage);
+            AutomationProperties.SetName(languages, Ui.WindowsOCRLanguage);
             bar.Children.Add(languages);
+            bar.Children.Add(LanguageSettings);
+            LanguageSettings.Click += (_, _) => OpenLanguageSettings();
             var remote = new Button { Content = Ui.Chinese ? "远程识别整图…" : "Remote OCR · Full image…", Margin = new Thickness(4), Padding = new Thickness(8, 5, 8, 5) };
             remote.Click += (_, _) => new RemoteWindow(source, "") { Owner = this }.ShowDialog();
             remote.ToolTip = Ui.Chinese ? "远程 OCR 使用整张原图，需另行确认" : "Remote OCR uses the entire image and requires confirmation";
             bar.Children.Add(remote);
         }
-        var translateButton = new Button { Content = Ui.TranslateDialog, IsEnabled = false };
         translateButton.Click += (_, _) =>
         {
             if (!string.IsNullOrWhiteSpace(Output))
                 translate(Output);
         };
-        void UpdateActions()
-        {
-            translateButton.IsEnabled = copy.IsEnabled = !string.IsNullOrWhiteSpace(Output);
-            copy.Content = text.SelectionLength > 0 ? (Ui.Chinese ? "复制选中" : "Copy selection") : Ui.CopyText;
-        }
-        text.TextChanged += (_, _) => UpdateActions();
         text.SelectionChanged += (_, _) => UpdateActions();
         foreach (Button button in new[] { retry, StopRequest, translateButton, copy, close })
         {
@@ -83,9 +88,13 @@ internal sealed class OcrWindow : Window
             bar.Children.Add(button);
         }
         DockPanel.SetDock(bar, Dock.Bottom);
+        DockPanel.SetDock(CopyScope, Dock.Bottom);
+        AutomationProperties.SetLiveSetting(CopyScope, AutomationLiveSetting.Polite);
         DockPanel.SetDock(status, Dock.Top);
         status.Margin = new Thickness(0, 0, 0, 8);
         Preview = new WordPreview(source) { Width = source.PixelWidth, Height = source.PixelHeight };
+        Preview.GotMouseCapture += (_, _) => UpdateActions();
+        Preview.LostMouseCapture += (_, _) => UpdateActions();
         var view = new Viewbox { Child = Preview, Stretch = Stretch.Uniform };
         var grid = new Grid();
         if (!scan)
@@ -108,7 +117,7 @@ internal sealed class OcrWindow : Window
             LayoutMode.Items.Add(Ui.Chinese ? "合并段落" : "Join lines");
             LayoutMode.Items.Add(Ui.Chinese ? "按位置分列" : "Spatial columns");
             LayoutMode.SelectedIndex = 0;
-            System.Windows.Automation.AutomationProperties.SetName(LayoutMode, Ui.Chinese ? "文字排版" : "Text layout");
+            AutomationProperties.SetName(LayoutMode, Ui.Chinese ? "文字排版" : "Text layout");
             LayoutMode.SelectionChanged += (_, _) => RenderText();
             Preview.SelectionChanged += RenderText;
             reset.Click += (_, _) => Preview.Select(null);
@@ -120,23 +129,24 @@ internal sealed class OcrWindow : Window
             Grid.SetRow(modes, 1);
             grid.Children.Add(modes);
             Grid.SetRow(text, 2);
-            PreviewKeyDown += (_, e) =>
-            {
-                if (e.Key == Key.Escape && !LayoutMode.IsDropDownOpen && !languages.IsDropDownOpen &&
-                    (Preview.Selection != null || Preview.IsMouseCaptured))
-                {
-                    Preview.Select(null);
-                    e.Handled = true;
-                }
-                else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && copy.IsEnabled)
-                {
-                    e.Handled = true;
-                    CopyOutput();
-                }
-            };
         }
+        PreviewKeyDown += (_, e) =>
+        {
+            if (LayoutMode.IsDropDownOpen || languages.IsDropDownOpen) return;
+            if (e.Key == Key.Escape && (Preview.Selection != null || Preview.IsMouseCaptured))
+            {
+                Preview.Select(null);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                e.Handled = true;
+                if (!e.IsRepeat) CopyOutput();
+            }
+        };
         grid.Children.Add(text);
-        Content = new DockPanel { Margin = new Thickness(12), Children = { bar, status, grid } };
+        Content = new DockPanel { Margin = new Thickness(12), Children = { bar, CopyScope, status, grid } };
+        UpdateActions();
         copy.Click += (_, _) => CopyOutput();
         StopRequest.Click += (_, _) => request?.Cancel();
         retry.Click += async (_, _) => await Recognize();
@@ -151,6 +161,43 @@ internal sealed class OcrWindow : Window
                 LoadLanguages();
             await Recognize();
         };
+    }
+
+    private void UpdateActions()
+    {
+        var output = Output;
+        bool selected = text.SelectionLength > 0;
+        bool available = !string.IsNullOrWhiteSpace(output);
+        translateButton.IsEnabled = copy.IsEnabled = available;
+        copy.Content = selected ? (Ui.Chinese ? "复制选中" : "Copy selection") : Ui.CopyText;
+        var scope = selected ? (Ui.Chinese ? "选中文字" : "Text selection")
+            : scan ? (Ui.Chinese ? "全部扫码结果" : "All scan results")
+            : Preview.Selection.HasValue ? (Ui.Chinese ? "选中词框" : "Selected word boxes")
+            : Ui.Chinese ? "全文" : "Full text";
+        int count = available ? new StringInfo(output).LengthInTextElements : 0;
+        CopyScope.Text = Preview.IsMouseCaptured
+            ? Ui.Chinese ? "松开鼠标确定复制范围" : "Release to select text for copying"
+            : Ui.Chinese ? $"复制与翻译 · {scope} · {count} 个字符"
+            : $"Copy and translate · {scope} · {count} {(count == 1 ? "character" : "characters")}";
+        AutomationProperties.SetHelpText(copy, CopyScope.Text);
+        AutomationProperties.SetHelpText(translateButton, CopyScope.Text);
+    }
+
+    internal void ShowMissingLanguage()
+    {
+        LanguageSettings.Visibility = Visibility.Visible;
+        status.Text = Ui.Chinese
+            ? "请选择已安装的识别语言，或到 Windows 设置 → 时间和语言 → 语言和区域安装识别语言，再重试。"
+            : "Choose an installed OCR language or install one in Windows Settings → Time & language → Language & region, then retry.";
+    }
+
+    private void OpenLanguageSettings()
+    {
+        try { Process.Start(new ProcessStartInfo("ms-settings:regionlanguage") { UseShellExecute = true })?.Dispose(); }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            ShowMissingLanguage();
+        }
     }
 
     private void CopyOutput()
@@ -170,9 +217,12 @@ internal sealed class OcrWindow : Window
     internal void ShowResult(Recognition recognition)
     {
         result = recognition;
+        LanguageSettings.Visibility = Visibility.Collapsed;
         if (scan)
         {
             text.Text = recognition.Text;
+            text.Select(0, 0);
+            UpdateActions();
             status.Text = copy.IsEnabled ? Ui.ScannedLocallyCheckTheTextBefore : Ui.NoCodeFound;
             return;
         }
@@ -194,6 +244,7 @@ internal sealed class OcrWindow : Window
         text.Text = RecognitionText.Format(result, area, layout);
         text.Select(0, 0);
         text.ScrollToHome();
+        UpdateActions();
         int count = area.HasValue ? result.Words.Count(w => RecognitionText.Includes(area.Value, w.Bounds)) : result.Words.Count;
         status.Text = area.HasValue
             ? (Ui.Chinese ? $"已选 {count} 个词框 · Esc 恢复全文" : $"{count} selected · Esc to show all")
@@ -209,7 +260,7 @@ internal sealed class OcrWindow : Window
             var tags = await Task.Run(LocalOcr.Languages);
             if (!closed)
                 foreach (string tag in tags)
-                    languages.Items.Add(tag);
+                    if (!languages.Items.Contains(tag)) languages.Items.Add(tag);
         }
         catch (Exception)
         {
@@ -226,6 +277,11 @@ internal sealed class OcrWindow : Window
             status.Text = Ui.SelectASmallerImageUpTo;
             return;
         }
+        if (LanguageSettings.Visibility == Visibility.Visible)
+        {
+            LanguageSettings.Visibility = Visibility.Collapsed;
+            LoadLanguages();
+        }
         using var lifetime = new CancellationTokenSource();
         request = lifetime;
         StopRequest.Visibility = Visibility.Visible;
@@ -234,6 +290,7 @@ internal sealed class OcrWindow : Window
         result = null;
         reset.IsEnabled = LayoutMode.IsEnabled = false;
         Preview.SetWords([]);
+        UpdateActions();
         status.Text = scan ? Ui.ScanningLocallyDialog : Ui.RecognizingLocallyDialog;
         string? tag = languages.SelectedIndex > 0 ? (string)languages.SelectedItem : null;
         try
@@ -251,6 +308,10 @@ internal sealed class OcrWindow : Window
         {
             if (!closed)
                 status.Text = Ui.RecognitionTimedOutTryASmaller;
+        }
+        catch (MissingOcrLanguageException)
+        {
+            if (!closed) ShowMissingLanguage();
         }
         catch (InvalidDataException)
         {

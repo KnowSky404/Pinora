@@ -39,7 +39,7 @@ internal partial class RemoteWindow : Window
         {
             Picture.Visibility = Visibility.Collapsed;
             Input.Text = text;
-            Notice.Text = Ui.ReviewTheTextBeforeSendingThe;
+            Notice.Text = TransferSummary.Translation(Input.Text);
         }
         var kind = image == null ? ServiceKind.RemoteTranslation : ServiceKind.RemoteOcr;
         var commands = new WrapPanel();
@@ -73,7 +73,11 @@ internal partial class RemoteWindow : Window
         Secret.PasswordChanged += (_, _) => InvalidateResult();
         Model.TextChanged += (_, _) => InvalidateResult();
         Target.SelectionChanged += (_, _) => InvalidateResult();
-        Input.TextChanged += (_, _) => InvalidateResult();
+        Input.TextChanged += (_, _) =>
+        {
+            if (image == null) Notice.Text = TransferSummary.Translation(Input.Text);
+            InvalidateResult();
+        };
         Closed += (_, _) => { closed = true; current?.Cancel(); Secret.Clear(); };
     }
 
@@ -96,6 +100,7 @@ internal partial class RemoteWindow : Window
         current = cts;
         var token = cts.Token;
         string notice = Notice.Text;
+        var submission = action is "Send" or "Test" ? new ModelSubmission() : null;
         try
         {
             var endpoint = new RemoteEndpoint(Address.Text.Trim());
@@ -113,8 +118,13 @@ internal partial class RemoteWindow : Window
                 _ when Ui.Chinese => $"将{(image == null ? "当前文字" : "整张 PNG 图片")}和{(saved ? "已保存" : "本次输入")}的密钥发送到此服务吗？取消无法撤回已发送的数据。",
                 _ => $"Send the {(image == null ? "displayed text" : "entire PNG image")} and {(saved ? "saved" : "entered")} key to this service? Cancelling cannot recall sent data."
             };
-            if (MessageBox.Show(this, $"{prompt}\n\n{displayPurpose}\n{endpoint.Chat.AbsoluteUri}", Title,
-                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes || closed) return;
+            string scope = action == "Send" ? notice + "\n\n" : "";
+            if (MessageBox.Show(this, $"{displayPurpose}\n{endpoint.Chat.AbsoluteUri}\n\n{scope}{prompt}", Title,
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes || closed)
+            {
+                if (!closed && submission != null) Status.Text = TransferSummary.ModelFailure(Ui.Cancelled, submission);
+                return;
+            }
 
             Options.IsEnabled = Send.IsEnabled = false;
             Input.IsReadOnly = true;
@@ -143,10 +153,11 @@ internal partial class RemoteWindow : Window
             var result = await RequestDeadline.Run(async lifetime =>
             {
                 if (sample != null)
-                    return await sample.Test(endpoint, saved ? vault.Read() : key, model, lifetime);
+                    return await sample.Test(endpoint, saved ? vault.Read() : key, model, lifetime, submission: submission);
                 var png = image == null ? null : RemoteEndpoint.Png(image, lifetime);
                 lifetime.ThrowIfCancellationRequested();
-                return await ModelClient.Remote(endpoint, saved ? vault.Read() : key, model, image == null ? text : "", target, png, lifetime);
+                return await ModelClient.Remote(endpoint, saved ? vault.Read() : key, model, image == null ? text : "",
+                    target, png, lifetime, submission: submission);
             }, token, RequestDeadline.Model);
             token.ThrowIfCancellationRequested();
             if (sample != null)
@@ -162,18 +173,20 @@ internal partial class RemoteWindow : Window
         }
         catch (Exception error) when (error is OperationCanceledException or TimeoutException)
         {
-            if (!closed) Status.Text = token.IsCancellationRequested ? Ui.Cancelled : Ui.RequestTimedOut;
+            if (!closed) Status.Text = TransferSummary.ModelFailure(token.IsCancellationRequested ? Ui.Cancelled : Ui.RequestTimedOut,
+                submission);
         }
         catch (ArgumentException)
         {
-            Status.Text = Ui.CheckHTTPSBaseURLKeyModel;
+            if (!closed) Status.Text = TransferSummary.ModelFailure(Ui.CheckHTTPSBaseURLKeyModel, submission);
         }
         catch (Exception)
         {
-            Status.Text = Ui.OperationFailedCheckTheServiceCredential;
+            if (!closed) Status.Text = TransferSummary.ModelFailure(Ui.OperationFailedCheckTheServiceCredential, submission);
         }
         finally
         {
+            submission?.Stop();
             Picture.Source = image;
             Notice.Text = notice;
             current = null;

@@ -28,6 +28,32 @@ public sealed class RecentGalleryTests
     }
 
     [Fact]
+    public Task LowerLimitIncludesFilteredStarsAndHonorsCancellation() => StaThread.Run(() =>
+    {
+        var recent = History();
+        recent.SetStarred([recent.Entries.Last()], true);
+        bool accept = false;
+        var prompts = new List<string>();
+        var gallery = new RecentWindow(recent) { ConfirmCapacity = prompt => { prompts.Add(prompt); return accept; } };
+        try
+        {
+            gallery.Query.Text = "no matching entries";
+            gallery.Limit.SelectedItem = 1;
+            Assert.Equal(20, gallery.Limit.SelectedItem);
+            Assert.Equal(3, recent.Entries.Count);
+            string prompt = Assert.Single(prompts);
+            Assert.Contains("2", prompt);
+            Assert.Contains("1", prompt);
+            accept = true;
+            gallery.Limit.SelectedItem = 1;
+            Assert.Equal(2, prompts.Count);
+            Assert.Equal("复制", Assert.Single(recent.Entries).Output);
+            Assert.Equal(1, recent.Limit);
+        }
+        finally { gallery.Close(); }
+    });
+
+    [Fact]
     public Task EmptyHistoryAndUnselectedResultsDoNotOfferSelectionActions() => StaThread.Run(() =>
     {
         var history = new RecentImages();

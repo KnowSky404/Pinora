@@ -207,9 +207,24 @@ internal partial class RecentWindow : Window
         }
     }
 
+    internal Func<string, bool>? ConfirmCapacity { get; init; }
+
     private void Configure(object sender, RoutedEventArgs e)
     {
         if (Limit.SelectedItem is not int count) return;
+        if (Keep.IsChecked == true && count < recent.Entries.Count)
+        {
+            int removed = recent.Entries.Count - count;
+            int stars = recent.Entries.Skip(count).Count(entry => entry.Starred);
+            string prompt = Ui.Chinese
+                ? $"降低上限将移除 {removed} 张图片，其中 {stars} 张带星标。按原始记录顺序保留最新图片，包含筛选隐藏的记录。可取消并先保存快照。继续吗？"
+                : $"Reducing the limit removes {removed} images, including {stars} starred. The newest entries are kept regardless of filters and sorting. Cancel to save a snapshot first. Continue?";
+            if (!(ConfirmCapacity ?? ConfirmRemoval)(prompt))
+            {
+                Limit.SelectedItem = recent.Limit;
+                return;
+            }
+        }
         recent.Configure(Keep.IsChecked == true, count);
         if (!recent.Enabled) ResetFilters();
         Refresh();
@@ -259,7 +274,10 @@ internal partial class RecentWindow : Window
         Refresh(List.SelectedIndex);
     }
     private void SelectVisibleClick(object sender, RoutedEventArgs e) => List.SelectAll();
-    private void LimitChanged(object sender, SelectionChangedEventArgs e) => Configure(sender, e);
+    private void LimitChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (Limit.SelectedItem is int value && value != recent.Limit) Configure(sender, e);
+    }
     private void SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdatePreview();
 
     private void HandleKey(object sender, KeyEventArgs e)

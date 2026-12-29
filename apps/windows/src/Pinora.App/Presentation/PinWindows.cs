@@ -58,8 +58,19 @@ internal sealed partial class PinWindows
 
     internal int ClickThroughCount => open.Count(pin => PinDesktop.Through(new WindowInteropHelper(pin).Handle));
 
-    internal (int Number, string Label, Guid Id)[] Entries() =>
-        open.OrderBy(pin => pin.Number).Select(pin => (pin.Number, pin.RecoveryLabel(), pin.Id)).ToArray();
+    internal (int Number, string Label, Guid Id)[] Entries()
+    {
+        if (open.Count == 0) return [];
+        PixelRect[] screens;
+        try { screens = NativeDesktop.EnumerateMonitors().Select(m => m.WorkArea).ToArray(); }
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException)
+        {
+            // A display switch must not remove the recovery commands from the tray.
+            screens = [];
+        }
+        return open.OrderBy(pin => pin.Number)
+            .Select(pin => (pin.Number, pin.RecoveryLabel(screens), pin.Id)).ToArray();
+    }
 
     internal void Recover(Guid id)
     {
@@ -85,16 +96,19 @@ internal sealed partial class PinWindows
         pin.Activate();
     }
 
-    internal static PixelRect RecoveryBounds(PixelRect bounds, IEnumerable<PixelRect> screens, PixelRect fallback)
+    internal static PixelRect RecoveryBounds(PixelRect bounds, IEnumerable<PixelRect> screens, PixelRect fallback) =>
+        Reachable(bounds, screens) ? bounds : DialogLayout.Fit(bounds, fallback);
+
+    internal static bool Reachable(PixelRect bounds, IEnumerable<PixelRect> screens)
     {
         var caption = bounds with { Height = Math.Min(32, bounds.Height) };
         foreach (var screen in screens)
         {
             var intersection = screen.Intersect(caption);
             if (intersection.Width >= Math.Min(64, caption.Width) && intersection.Height >= Math.Min(16, caption.Height))
-                return bounds;
+                return true;
         }
-        return DialogLayout.Fit(bounds, fallback);
+        return false;
     }
 
     public void RecoverClicks()

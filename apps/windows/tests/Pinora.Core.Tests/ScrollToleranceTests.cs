@@ -54,6 +54,12 @@ public sealed class ScrollToleranceTests
         Assert.Equal(ScrollStep.Unmatched, elastic.Append(Rows(100 + sign * 16, noise: 2), default));
         Assert.Equal(ScrollStep.Added, elastic.Append(Rows(100 + sign * 16, noise: 1), default));
         Assert.Equal(92, elastic.Height);
+        Assert.Equal(sign > 0 ? 72 : 24, elastic.LastJoinRow);
+        Assert.Equal(8, elastic.FixedTop);
+        Assert.Equal(4, elastic.FixedBottom);
+        Assert.True(elastic.Tolerant);
+        Assert.True(strict.Undo());
+        Assert.Null(strict.LastJoinRow);
         Assert.Equal(ScrollStep.Unmatched, elastic.Append(Rows(100), default));
         Assert.Equal(2, elastic.Count);
         Assert.Equal(255, elastic.Compose(default).Pixels.Span[0]);

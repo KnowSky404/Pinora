@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using Pinora.App;
 using Pinora.App.Presentation;
 using Pinora.App.Workflows;
 using Xunit;
@@ -113,6 +114,21 @@ public class MicroBinTests
     }
 
     [Fact]
+    public async Task DisconnectBeforeAReceiptLeavesOneUnrepeatableSubmission()
+    {
+        var host = new MicroBin(Site, "");
+        int calls = 0;
+        var transport = new Fake(_ => { calls++; throw new HttpRequestException("private"); });
+        Assert.Contains(Ui.Chinese ? "图片未提交" : "Image not submitted", TransferSummary.UploadFailure(host));
+        await Assert.ThrowsAsync<HttpRequestException>(() => host.Send("", Signature, default, transport));
+        Assert.Equal(Ui.UploadStatusUnknownCheckTheServer, TransferSummary.UploadFailure(host));
+        Assert.Contains(Ui.Chinese ? "未收到有效回执" : "No valid receipt", TransferSummary.UploadNotice(host, false));
+        await Assert.ThrowsAsync<ArgumentException>(() => host.Send("", Signature, default, transport));
+        await Assert.ThrowsAsync<ArgumentException>(() => host.Send("", null, default, transport));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public async Task AllowsOnlyVerificationAfterBrokenDownloadAndDiscardsLateResult()
     {
         var host = new MicroBin(Site, "");
@@ -120,6 +136,8 @@ public class MicroBinTests
             : new HttpResponseMessage { Content = new StringContent("not a png") }));
         await Assert.ThrowsAsync<InvalidDataException>(() => host.Send("", Signature, default, stub));
         Assert.NotNull(host.Receipt);
+        Assert.Equal(Ui.CheckTheAttachmentAgainWithoutUploading, TransferSummary.UploadFailure(host));
+        Assert.DoesNotContain("A_b-12", TransferSummary.UploadNotice(host, false));
         await Assert.ThrowsAsync<ArgumentException>(() => host.Send("", Signature, default, stub));
         using var cancel = new CancellationTokenSource();
         Fake Verify(bool late) => new(req =>
@@ -130,5 +148,6 @@ public class MicroBinTests
         });
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => host.Send("", null, cancel.Token, Verify(true)));
         Assert.Equal(Site + "file/A_b-12", (await host.Send("", null, default, Verify(false))).AbsoluteUri);
+        Assert.Contains("PNG", TransferSummary.UploadNotice(host, true));
     }
 }

@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using Pinora.App;
 using Pinora.App.Presentation;
 using Pinora.App.Workflows;
 using Xunit;
@@ -157,6 +158,10 @@ public class TranslationTests
             Assert.Equal("text", window.Input.Text);
             Assert.False(window.Copy.IsEnabled);
             Assert.False(window.Cancel.IsEnabled);
+            window.Input.Text = "中文";
+            Assert.Contains("6 / 32768", window.Notice.Text);
+            window.Input.Select(0, 1);
+            Assert.Contains("6 / 32768", window.Notice.Text);
             window.Secret.Password = "unused";
             window.Address.Text = "https://example.invalid/v1";
             Assert.Empty(window.Secret.Password);
@@ -166,6 +171,38 @@ public class TranslationTests
         }
         finally { window.Close(); }
     });
+
+    [Fact]
+    public async Task CancelledPreparationCannotDispatchALateRequest()
+    {
+        var submission = new ModelSubmission();
+        var endpoint = new RemoteEndpoint("https://example.invalid/private/");
+        var stub = new Stub((_, _) => throw new InvalidOperationException());
+        string status = TransferSummary.ModelFailure(Ui.Cancelled, submission);
+        Assert.Contains(Ui.Chinese ? "未提交" : "not submitted", status);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            ModelClient.Remote(endpoint, "synthetic", "test", "source", "English", null, default, stub, submission));
+        Assert.Equal(0, stub.Calls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DisconnectAfterDispatchReportsPossibleDeliveryWithoutEchoingData(bool image)
+    {
+        var submission = new ModelSubmission();
+        var endpoint = new RemoteEndpoint("https://example.invalid/private/");
+        var stub = new Stub((_, _) => throw new HttpRequestException("private"));
+        byte[]? png = image ? [137, 80, 78, 71, 13, 10, 26, 10] : null;
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            ModelClient.Remote(endpoint, "synthetic", "test", "source", "English", png, default, stub, submission));
+        Assert.Equal(1, stub.Calls);
+        string status = TransferSummary.ModelFailure(Ui.OperationFailed, submission);
+        Assert.Contains(Ui.Chinese ? "无法撤回" : "cannot recall", status);
+        Assert.DoesNotContain("private", status);
+        Assert.DoesNotContain("synthetic", status);
+        Assert.DoesNotContain("source", status);
+    }
 
     [Fact]
     public async Task RejectsUnsafeDestinationsAndInvalidPayloadBeforeSending()
