@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Automation;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Pinora.App;
@@ -152,6 +153,42 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             Assert.False(window.IsVisible);
             Assert.Equal(2, starts);
             Assert.Equal(nint.Zero, settings);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData("zh-CN", 0)]
+    [InlineData("en-US", 0)]
+    [InlineData("zh-CN", 5)]
+    [InlineData("en-US", 5)]
+    public Task CaptureHelpDescribesSavedTimingAndEachEntryPoint(string locale, int delay) => StaThread.Run(() =>
+    {
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(locale);
+        var window = new PreferencesWindow(new(DelaySeconds: delay), _ => Assert.Fail("Unexpected save"),
+            startCapture: () => { }) { Width = 540, Height = 360 };
+        try
+        {
+            window.Show();
+            window.Delay.Text = "17";
+            string help = window.CaptureScope.Text;
+            Assert.True(window.CaptureScope.IsVisible);
+            Assert.Equal(help, AutomationProperties.GetHelpText(window.CaptureNow));
+            Assert.Contains(Ui.CaptureRegion, help);
+            Assert.Contains(Ui.Chinese ? "可见部分" : "visible parts", help);
+            Assert.Contains(Ui.Chinese ? "保留草稿" : "keeps your draft", help);
+            Assert.Contains("Esc", help);
+            Assert.DoesNotContain("17", help);
+            if (delay == 0) Assert.Contains(Ui.Chinese ? "立即" : "immediately", help);
+            else
+            {
+                Assert.Contains("5", help);
+                Assert.Contains(Ui.CancelCapture, help);
+            }
+            window.CapturePage.IsSelected = true;
+            Assert.Equal(window.DelayHelp.Text, AutomationProperties.GetHelpText(window.Delay));
+            Assert.Contains(Ui.CancelCapture, window.DelayHelp.Text);
+            Assert.Contains("F5", window.DelayHelp.Text);
         }
         finally { window.Close(); }
     });

@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using Pinora.Platform.Windows;
 using System.Windows.Input;
 using Microsoft.Win32;
@@ -48,7 +49,20 @@ public partial class PreferencesWindow : Window
         InitializeSystemAndAbout();
         InitializeServices();
         CaptureNow.Content = Ui.Chinese ? "开始截图" : "Start capture";
-        CaptureNow.Visibility = startCapture == null ? Visibility.Collapsed : Visibility.Visible;
+        CaptureNow.Visibility = CaptureScope.Visibility = startCapture == null ? Visibility.Collapsed : Visibility.Visible;
+        // The capture controller uses saved preferences, even when this draft changes the delay.
+        string timing = current.DelaySeconds == 0
+            ? (Ui.Chinese ? "立即截图。" : "Capture starts immediately.")
+            : (Ui.Chinese ? $"延迟 {current.DelaySeconds} 秒，倒计时可从托盘选择「{Ui.CancelCapture}」。"
+                : $"Capture starts in {current.DelaySeconds} s. During the countdown, choose “{Ui.CancelCapture}” in the tray.");
+        CaptureScope.Text = Ui.Chinese
+            ? $"使用此按钮或截图快捷键，设置窗口的可见部分会入镜。托盘「{Ui.CaptureRegion}」会隐藏设置并保留草稿。{timing}选区中按 Esc 取消。"
+            : $"This button and the capture shortcut include visible parts of Settings. “{Ui.CaptureRegion}” in the tray hides Settings and keeps your draft. {timing} Press Esc to cancel selection.";
+        DelayHelp.Text = Ui.Chinese
+            ? $"保存后生效。倒计时可从托盘选择「{Ui.CancelCapture}」。按 F5 刷新画面无需再等待。"
+            : $"Save to apply. Choose “{Ui.CancelCapture}” in the tray during the countdown. F5 refreshes without another delay.";
+        AutomationProperties.SetHelpText(CaptureNow, CaptureScope.Text);
+        AutomationProperties.SetHelpText(Delay, DelayHelp.Text);
         CaptureNow.Click += (_, _) =>
         {
             StopRecording(this, EventArgs.Empty);
