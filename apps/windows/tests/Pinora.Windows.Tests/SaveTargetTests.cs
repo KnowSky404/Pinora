@@ -54,6 +54,19 @@ public sealed class SaveTargetTests : IDisposable
     }
 
     [Fact]
+    public void CancelledExportKeepsTheApprovedFileAndSession()
+    {
+        string path = Path.Combine(folder.FullName, "log.txt");
+        File.WriteAllText(path, "keep");
+        string[] events = ["event"];
+        Assert.Throws<OperationCanceledException>(() =>
+            CaptureDiagnostics.Export(new(path, Overwrite: true), "test", events, new(true)));
+        Assert.Equal("keep", File.ReadAllText(path));
+        Assert.Equal("event", Assert.Single(events));
+        Assert.Equal(path, Assert.Single(Directory.GetFiles(folder.FullName)));
+    }
+
+    [Fact]
     public async Task CancellingAfterDecliningAnExistingFileReturnsNoTarget()
     {
         string path = Path.Combine(folder.FullName, "existing.png");

@@ -355,9 +355,9 @@ public class EditingTests(ITestOutputHelper log)
             var image = WhiteImage();
             var stopwatch = Stopwatch.StartNew();
             for (int index = 0; index < 30; index++)
-                CaptureOutput.Save(image, file, 85);
+                CaptureOutput.Save(image, new(file, Overwrite: true), 85);
             log.WriteLine($"30 JPEG saves at 64x48: {stopwatch.Elapsed.TotalMilliseconds:F1} ms.");
-            Assert.Throws<InvalidOperationException>(() => CaptureOutput.Save(image, file + ".txt"));
+            Assert.Throws<InvalidOperationException>(() => CaptureOutput.Save(image, new(file + ".txt")));
             Assert.Single(folder.GetFiles());
             using var stream = File.OpenRead(file);
             var decoder = new JpegBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
