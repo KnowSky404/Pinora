@@ -141,7 +141,7 @@ RecentArchive 继续读取 v1，存在名称或星标时写入 v2，在每项高
 
 SelectionSession 在 F7 回放时同步替换原始帧和已冻结的预览。FrameCrop.LastVisibleIndex 按合成顺序找到最后一块与选区相交的屏幕。只有该屏幕边界与选区完全一致时，普通截图才能直接使用对应预览。部分选区完全落在该屏幕内时，后台线程用原始行跨度和局部坐标写入独立的 Bgr32 位图，冻结后交给输出。跨屏截图与原位标注在工作线程复用 FrameCrop.Segments 按原顺序写入，单次不超过 512 KiB，写入时检查会话取消。滚动截图使用首帧数据，最近图片使用原图裁剪，二者独立处理。
 
-跨屏输出使用新的[匿名内存映射](https://learn.microsoft.com/dotnet/standard/io/memory-mapped-files)。Windows 保证[分页文件支持的新映射初始为零](https://learn.microsoft.com/windows/win32/api/memoryapi/nf-memoryapi-createfilemappingw)，空洞保持黑色。小于 16 MiB 的选区使用一个写视图。多核下的大选区按完整行分成至多三段，分别写入不相交的视图。每段按同样的屏幕次序处理重叠。所有写视图关闭后，[WIC 以只读方式映射](https://learn.microsoft.com/windows/win32/api/wincodec/nf-wincodec-wiccreatebitmapfromsection)，冻结位图保有自己的视图。调用方以 using 关闭写视图和句柄，取消和异常路径相同。应用不创建具名映射、磁盘图片文件或共享数组缓存。系统分页及转储仍遵循操作系统策略。
+跨屏输出在创建位图的线程上锁定 [WriteableBitmap 后缓冲](https://learn.microsoft.com/dotnet/api/system.windows.media.imaging.writeablebitmap.backbuffer)，检查地址和行跨度。至少 16 MiB 时按完整行划分最多三个互不相交的区间。每段先用不超过 64 KiB 的空数组清零，再按屏幕顺序写入现有像素。Marshal.Copy 不检查目标容量，每次写入前须验证偏移和长度不越过本段。工作线程只接触原始内存。全部结束后由原线程标记更新区域，解锁并冻结位图。取消或异常时也先结束并行工作再解锁，丢弃未完成的图像。
 
 贴图应用标注后只保存源图、当前绘图对象和编号系列。下一次打开时基于这些内容创建草稿。结束编辑后，已经删除或替换且仅用于撤销的图块可被回收。选中折线时每次绘制只读取一次视图缩放，所有顶点共用同一个描边画笔。
 
