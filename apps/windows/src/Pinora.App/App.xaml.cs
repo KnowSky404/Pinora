@@ -122,7 +122,7 @@ public partial class PinoraApplication : Application
     }
 
     private TrayIcon CreateTray(HotkeyWindow hotkey, CapturePreferences values) =>
-        new(StartCapture, () => Shutdown(), hotkey.RegistrationError, values.Shortcut?.ToString(),
+        new(() => StartCapture(keepSettingsVisible: false), () => Shutdown(), hotkey.RegistrationError, values.Shortcut?.ToString(),
             () => OpenSettings(), () => { capture?.Cancel(); importer?.Cancel(); }, () => ManagePins(p => p.HideAll()),
             () => ManagePins(p => p.ShowAll()),
             () => ManagePins(p => p.Gather(Pinora.Platform.Windows.NativeDesktop.CursorPosition())),
@@ -192,7 +192,7 @@ public partial class PinoraApplication : Application
             importer?.Start(true);
     }
 
-    private void StartCapture() => StartCapture(keepSettingsVisible: false);
+    private void StartCapture() => StartCapture(keepSettingsVisible: true);
 
     private void StartCapture(bool keepSettingsVisible)
     {
@@ -214,7 +214,7 @@ public partial class PinoraApplication : Application
             return;
         }
 
-        settings = new PreferencesWindow(preferences, ApplySettings, startCapture: () => StartCapture(keepSettingsVisible: true));
+        settings = new PreferencesWindow(preferences, ApplySettings, startCapture: StartCapture);
         settings.Closed += (_, _) => settings = null;
         if (about) settings.ShowAbout();
         settings.Show();
