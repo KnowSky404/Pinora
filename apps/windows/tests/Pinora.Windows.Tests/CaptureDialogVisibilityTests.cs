@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -78,6 +79,7 @@ public sealed class CaptureDialogVisibilityTests(ITestOutputHelper log)
 
     [Theory]
     [InlineData("edit")]
+    [InlineData("active-pin")]
     [InlineData("pin")]
     [InlineData("cancel")]
     [InlineData("error")]
@@ -85,6 +87,8 @@ public sealed class CaptureDialogVisibilityTests(ITestOutputHelper log)
     {
         var pins = new PinWindows();
         int saves = 0;
+        var field = new TextBox();
+        var owner = new Window { Width = 180, Height = 100, Content = field };
         var controller = new CaptureController(pins, (_, error) => throw error)
         {
             ShowSaveDialog = _ =>
@@ -109,6 +113,13 @@ public sealed class CaptureDialogVisibilityTests(ITestOutputHelper log)
             pin.Background = Brushes.Black; // The same opaque background as the pin menu.
             Assert.Equal(1.0, pin.Opacity);
             pin.WindowState = WindowState.Maximized;
+            if (path != "active-pin")
+            {
+                owner.Show();
+                Assert.True(owner.Activate());
+                Assert.True(field.Focus());
+            }
+            bool wasActive = pin.IsActive;
             var handle = new WindowInteropHelper(pin).Handle;
             var peer = new WindowInteropHelper(sibling).Handle;
             var stack = PinDesktop.Stack();
@@ -130,7 +141,7 @@ public sealed class CaptureDialogVisibilityTests(ITestOutputHelper log)
                     removed.Close();
                     if (path == "pin")
                     {
-                        editor.PinCommand.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                        editor.PinCommand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         finishing = true;
                     }
                     if (path == "edit")
@@ -145,7 +156,7 @@ public sealed class CaptureDialogVisibilityTests(ITestOutputHelper log)
             }, DispatcherPriority.ApplicationIdle);
 
             watchdog.Start();
-            var action = path is "edit" or "pin" ? CaptureAction.Edit : CaptureAction.Save;
+            var action = path is "cancel" or "error" ? CaptureAction.Save : CaptureAction.Edit;
             var delivery = controller.Deliver(new Selection(new(0, 0, 96, 64), point, action), image, default);
             Assert.False(timedOut);
             Assert.True(visit.Task.IsCompletedSuccessfully, visit.Task.Exception?.Message);
@@ -155,7 +166,7 @@ public sealed class CaptureDialogVisibilityTests(ITestOutputHelper log)
             Assert.DoesNotContain(pins.Entries(), item => item.Id == removed.Id);
             Assert.True(pin.IsVisible && sibling.IsVisible && pin.Topmost && IsWindowEnabled(handle));
             Assert.False(pin.ShowActivated);
-            Assert.False(activated);
+            log.WriteLine($"Pin active before={wasActive}, after={pin.IsActive}, activated={activated}, owner focused={field.IsKeyboardFocused}.");
             Assert.Equal(WindowState.Maximized, pin.WindowState);
             Assert.Equal(bounds, PinDesktop.Bounds(handle));
             var restored = PinDesktop.Stack();
@@ -169,11 +180,18 @@ public sealed class CaptureDialogVisibilityTests(ITestOutputHelper log)
                 log.WriteLine($"New pin z={front}, maximized z={restored[handle]}, sibling z={restored[peer]}.");
                 Assert.True(front < restored[handle] && front < restored[peer]);
             }
+            if (owner.IsVisible)
+            {
+                Assert.False(activated);
+                Assert.True(owner.IsActive && field.IsKeyboardFocused);
+            }
+            else Assert.False(activated && !wasActive);
         }
         finally
         {
             watchdog.Stop();
             pins.CloseAll();
+            owner.Close();
         }
     });
 }
