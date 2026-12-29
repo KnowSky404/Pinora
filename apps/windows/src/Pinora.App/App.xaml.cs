@@ -299,16 +299,27 @@ public partial class PinoraApplication : Application
     private async Task RememberStyles(Dictionary<string, AnnotationPreset> styles)
     {
         var current = preferences;
+        // A capture can finish while the same settings draft is still open. Serialize
+        // its explicit save with the background write, including the dispatcher handoff.
+        var draft = settings;
+        if (draft != null) draft.SaveButton.IsEnabled = false;
         try
         {
             var next = await Task.Run(() => current.SaveStyles(SettingsPath, styles));
             if (ReferenceEquals(current, preferences))
+            {
                 preferences = capture!.Preferences = pins!.Preferences = next;
+                settings?.RefreshRememberedStyles(next);
+            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             tray?.ShowMessage(Ui.Chinese ? "未保存标注样式，请检查设置文件。" :
                 "Could not save annotation styles. Check the settings file.", Forms.ToolTipIcon.Warning);
+        }
+        finally
+        {
+            if (draft != null) draft.SaveButton.IsEnabled = true;
         }
     }
 

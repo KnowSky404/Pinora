@@ -17,7 +17,7 @@ namespace Pinora.App.Presentation;
 public partial class PreferencesWindow : Window
 {
     private readonly Action<CapturePreferences> save;
-    private readonly CapturePreferences current;
+    private CapturePreferences current;
     private ToolbarLayout toolbarLayout;
     private bool clearStyles;
     private ComboBox? recording;
@@ -145,6 +145,15 @@ public partial class PreferencesWindow : Window
         string[] colors = [Ui.Red, Ui.Yellow, Ui.Blue, Ui.Green, Ui.White, Ui.Black];
         DefaultColor.ItemsSource = palette.Select(i => colors[i - '0']).ToArray();
         DefaultColor.SelectedIndex = index;
+    }
+
+    internal void RefreshRememberedStyles(CapturePreferences latest)
+    {
+        // Tool styles are the only setting written by capture. Do not repopulate
+        // controls or reset a pending clear, even if the window is temporarily hidden.
+        current = current with { ToolStyles = latest.ToolStyles };
+        ClearStylesButton.IsEnabled = current.ToolStyles?.Count > 0 && !clearStyles;
+        UpdateDraft();
     }
 
     private void SetStyles(CapturePreferences settings)
