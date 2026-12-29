@@ -20,6 +20,7 @@ internal partial class RemoteWindow : Window
     private bool closed;
     private int revision;
     internal Button SampleButton { get; } = new();
+    internal Action<string> CopyText { get; init; } = Clipboard.SetText;
 
     public RemoteWindow(BitmapSource? image, string text, int target = 0, IRemoteSlots? slots = null)
     {
@@ -267,7 +268,7 @@ internal partial class RemoteWindow : Window
 
     private void CopyClick(object sender, RoutedEventArgs e)
     {
-        try { Clipboard.SetText(Result.Text); Status.Text = Ui.Copied; }
+        try { CopyText(Result.Text); Status.Text = Ui.Copied; }
         catch (Exception) { Status.Text = Ui.ClipboardUnavailable; }
     }
 }
