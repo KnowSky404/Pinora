@@ -27,6 +27,14 @@ public class MicroBinTests
         return response;
     }
 
+    private static HttpResponseMessage Attachment(HttpStatusCode status, params string[] ranges)
+    {
+        var content = new ByteArrayContent(Signature);
+        foreach (var range in ranges)
+            Assert.True(content.Headers.TryAddWithoutValidation("Content-Range", range));
+        return new HttpResponseMessage(status) { Content = content };
+    }
+
     [Fact]
     public Task PreviewRequiresConfirmationAndClearsSecretsWhenIdentityChanges() => StaThread.Run(() =>
     {
@@ -46,6 +54,26 @@ public class MicroBinTests
             Assert.Empty(window.Secret.Password);
         }
         finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task ClosingUploadDiscardsTheDisplayedReceiptAndDisablesCopy() => StaThread.Run(() =>
+    {
+        var window = new UploadWindow(new Whiteboard(64, 48, false).Create());
+        try
+        {
+            window.Show();
+            window.Secret.Password = "synthetic";
+            window.Link.Text = Site + "file/synthetic";
+            window.Copy.IsEnabled = window.Markdown.IsEnabled = true;
+        }
+        finally { window.Close(); }
+
+        Assert.Empty(window.Secret.Password);
+        Assert.Empty(window.Link.Text);
+        Assert.False(window.Link.CanUndo);
+        Assert.False(window.Copy.IsEnabled);
+        Assert.False(window.Markdown.IsEnabled);
     });
 
     [Theory]
@@ -88,11 +116,48 @@ public class MicroBinTests
             Assert.Equal(Site + "file/A_b-12", url);
             Assert.Equal(HttpMethod.Get, req.Method);
             Assert.Equal("bytes=0-7", req.Headers.Range!.ToString());
-            return new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent(Signature) };
+            return Attachment(HttpStatusCode.PartialContent, "bytes 0-7/42");
         });
         var receipt = await host.Send(password, Signature, default, stub);
         Assert.Equal(Site + "file/A_b-12", receipt.AbsoluteUri);
         Assert.Equal((user.Length == 0 ? 0 : 1, 1, 1), (logins, uploads, verifies));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.PartialContent, "bytes 8-15/42")]
+    [InlineData(HttpStatusCode.PartialContent)]
+    [InlineData(HttpStatusCode.PartialContent, "bytes 0-7")]
+    [InlineData(HttpStatusCode.PartialContent, "bytes 0-7/42", "bytes 0-7/42")]
+    [InlineData(HttpStatusCode.PartialContent, "items 0-7/42")]
+    [InlineData(HttpStatusCode.PartialContent, "bytes 0-6/42")]
+    [InlineData(HttpStatusCode.PartialContent, "bytes 0-7/7")]
+    [InlineData(HttpStatusCode.OK, "bytes 8-15/42")]
+    public async Task RejectsUnprovenPngPrefixAndRechecksOnlyTheReceipt(HttpStatusCode status, params string[] ranges)
+    {
+        var host = new MicroBin(Site, "");
+        int uploads = 0, checks = 0;
+        Fake Transport() => new(req =>
+        {
+            if (req.Method == HttpMethod.Post)
+            {
+                uploads++;
+                return Task.FromResult(Redirect());
+            }
+            Assert.Equal(HttpMethod.Get, req.Method);
+            Assert.Equal(Site + "file/A_b-12", req.RequestUri!.AbsoluteUri);
+            Assert.Equal("bytes=0-7", req.Headers.Range!.ToString());
+            return Task.FromResult(++checks == 1 ? Attachment(status, ranges)
+                : Attachment(HttpStatusCode.PartialContent, "bytes 0-7/*"));
+        });
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => host.Send("", Signature, default, Transport()));
+        Assert.Equal((1, 1), (uploads, checks));
+        Assert.Equal(Site + "file/A_b-12", host.Receipt?.AbsoluteUri);
+        Assert.Equal(Ui.CheckTheAttachmentAgainWithoutUploading, TransferSummary.UploadFailure(host));
+        Assert.DoesNotContain("A_b-12", TransferSummary.UploadNotice(host, false));
+        await Assert.ThrowsAsync<ArgumentException>(() => host.Send("", Signature, default, Transport()));
+        Assert.Equal(host.Receipt, await host.Send("", null, default, Transport()));
+        Assert.Equal((1, 2), (uploads, checks));
     }
 
     [Fact]
