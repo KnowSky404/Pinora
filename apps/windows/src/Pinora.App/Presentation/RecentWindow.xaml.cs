@@ -162,7 +162,7 @@ internal partial class RecentWindow : Window
         StorageState.Text = automatic.Failed ? Ui.AutoHistoryFailure : on
             ? (Ui.Chinese ? "自动加密暂存已开启，重启后自动恢复。目录 " : "Encrypted cache on. Restores on restart. Folder ") + automatic.Folder
             : (Ui.Chinese ? "默认关闭。勾选记住输出图片后可启用跨会话暂存。" : "Off by default. Enable session history first.");
-        StorageNotice.Text = on ? (Ui.Chinese ? "移除、清空或降低上限也会更新磁盘暂存。手动快照独立保留。" :
+        StorageNotice.Text = automatic.PendingSave ? Ui.CacheUnsaved : on ? (Ui.Chinese ? "移除、清空或降低上限也会更新磁盘暂存。手动快照独立保留。" :
             "Removing images, clearing or lowering the limit also updates the cache. Manual snapshots stay separate.") : Ui.KeepsTheImageSentToCopy;
         Keep.Content = on ? (Ui.Chinese ? "自动暂存已开启" : "Automatic history on") : Ui.RememberOutputsUntilExit;
     }

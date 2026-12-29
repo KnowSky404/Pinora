@@ -273,6 +273,8 @@ public static class Ui
     public static string UseALocalAbsoluteDirectory => Chinese ? "请使用本地绝对路径。" : "Use a local absolute directory.";
     public static string UnableToSaveCheckPermissionsAnd => Chinese ? "无法保存，请检查权限和现有设置文件。" : "Unable to save. Check permissions and the existing settings file.";
     public static string ShortcutUnavailableChooseAnotherShortcutOr => Chinese ? "快捷键不可用，请更换或禁用。" : "Shortcut unavailable. Choose another shortcut or disable it.";
+    public static string CacheUnsaved => Chinese ? "暂存未同步，重启后已删除的图片可能再次出现。检查目录后关闭最近图片即可重试。" :
+        "Cache not synced. Deleted images may return on restart. Check the folder and close Recent images to retry.";
     public static string AutoHistoryFailure => Chinese ? "加密暂存读写失败，请检查最近图片中的目录。更改可能未保存。" : "Encrypted cache unavailable. Check the folder in Recent images. Changes may not be saved.";
     public static string HistoryStorage => Chinese ? "自动暂存、加密快照与旧版导入" : "Automatic history, snapshots and import";
     public static string WholeHistorySnapshot => Chinese ? "保存快照包含完整列表，筛选不影响保存范围。" : "Snapshots include the entire list, regardless of filters.";
