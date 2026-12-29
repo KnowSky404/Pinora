@@ -44,7 +44,8 @@ public sealed class ProfileChoiceTests
     [InlineData("""{"Kind":3,"Address":"https://example.invalid","AutoCopy":false,"AutoCopy":true}""")]
     [InlineData("""{"Kind":3,"Address":"https://one.invalid","Address":"https://two.invalid"}""")]
     [InlineData("""{"Kind":3,"Address":"https://example.invalid","User":"one","\u0055ser":"two"}""")]
-    public void AmbiguousSharingFieldsNeverBecomeAnAvailableChoice(string json)
+    [InlineData("""{"Kind":3,"Address":"https://example.invalid","User":null}""")]
+    public void DamagedSharingFieldsNeverBecomeAnAvailableChoice(string json)
     {
         var slots = new LoadSlots();
         slots.Data[RemoteSlot.Upload] = json;
