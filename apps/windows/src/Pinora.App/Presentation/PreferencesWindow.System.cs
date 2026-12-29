@@ -85,7 +85,8 @@ public partial class PreferencesWindow
         {
             ServicesPage.IsSelected = true;
             ShowProxyPage();
-            network?.Updates.Focus();
+            if (network == null) ServicesPage.Focus();
+            else network.Updates.Focus();
         };
     }
 
