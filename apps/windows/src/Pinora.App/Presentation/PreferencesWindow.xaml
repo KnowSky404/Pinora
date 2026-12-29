@@ -10,7 +10,7 @@
             <Grid Margin="12,8">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="1.6*" MaxHeight="74"/>
-                    <RowDefinition Height="10*" MaxHeight="460"/>
+                    <RowDefinition Height="10*" MaxHeight="400"/>
                 </Grid.RowDefinitions>
                 <StackPanel Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center">
                     <Border Background="{DynamicResource Accent}" Width="34" Height="34" CornerRadius="10">
@@ -18,22 +18,40 @@
                     </Border>
                     <TextBlock Text="Pinora" FontWeight="SemiBold" FontSize="21" VerticalAlignment="Center" Margin="10,0"/>
                 </StackPanel>
-                <ListBox Grid.Row="1" x:Name="Navigation" Background="Transparent" BorderThickness="0" SelectedIndex="0"
+                <ListBox Grid.Row="1" x:Name="Navigation" Background="Transparent" BorderThickness="0" Padding="0"
+                         SelectedIndex="0" FocusVisualStyle="{x:Null}"
                          AutomationProperties.Name="{x:Static ui:Ui.Settings}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          ScrollViewer.VerticalScrollBarVisibility="Hidden" ScrollViewer.CanContentScroll="False">
+                    <ListBox.Resources>
+                        <!-- WPF shows this adorner for keyboard navigation only. -->
+                        <Style x:Key="NavigationFocus" TargetType="Control">
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Control">
+                                        <Border Margin="0,2" CornerRadius="8" BorderThickness="1"
+                                                BorderBrush="{DynamicResource Muted}" IsHitTestVisible="False"/>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.Resources>
                     <ListBox.ItemsPanel>
                         <ItemsPanelTemplate><UniformGrid Columns="1"/></ItemsPanelTemplate>
                     </ListBox.ItemsPanel>
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
+                            <Setter Property="MinHeight" Value="0"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                            <Setter Property="FocusVisualStyle" Value="{StaticResource NavigationFocus}"/>
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
-                                        <Border Name="Row" BorderThickness="1" BorderBrush="Transparent" Padding="13,0" Margin="0,1" CornerRadius="8" Background="Transparent">
+                                        <Border Name="Row" Margin="0,2" CornerRadius="8" Background="Transparent">
                                             <Grid>
-                                                <Border Name="Indicator" Background="{DynamicResource Accent}" Width="3" CornerRadius="2"
-                                                        HorizontalAlignment="Left" Margin="-9,0,0,0" Visibility="Hidden"/>
-                                                <ContentPresenter VerticalAlignment="Center"/>
+                                                <Border Name="Indicator" Background="{DynamicResource Emphasis}" Width="3" Height="16"
+                                                        CornerRadius="2" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                        Margin="7,0,0,0" Visibility="Hidden"/>
+                                                <ContentPresenter Margin="19,0,4,0" VerticalAlignment="Center"/>
                                             </Grid>
                                         </Border>
                                         <ControlTemplate.Triggers>
@@ -43,12 +61,8 @@
                                             <Trigger Property="IsSelected" Value="True">
                                                 <Setter TargetName="Indicator" Property="Visibility" Value="Visible"/>
                                                 <Setter TargetName="Row" Property="Background" Value="{DynamicResource Selected}"/>
-                                                <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Outline}"/>
                                                 <Setter Property="Foreground" Value="{DynamicResource Emphasis}"/>
                                                 <Setter Property="FontWeight" Value="SemiBold"/>
-                                            </Trigger>
-                                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                                <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Emphasis}"/>
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>

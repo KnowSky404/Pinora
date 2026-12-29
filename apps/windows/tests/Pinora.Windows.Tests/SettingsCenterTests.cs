@@ -20,6 +20,54 @@ public sealed class SettingsCenterTests
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     [Theory]
+    [InlineData(360)]
+    [InlineData(610)]
+    public Task SidebarSelectionAndKeyboardFocusHaveSeparateVisuals(int height) => StaThread.Run(() =>
+    {
+        var window = new PreferencesWindow(new(), _ => throw new InvalidOperationException()) { Height = height };
+        try
+        {
+            window.Resources["Selected"] = Brushes.Honeydew;
+            window.Resources["Emphasis"] = Brushes.DarkGreen;
+            window.Show();
+            window.CyclePage(false);
+            window.CyclePage(false);
+            window.UpdateLayout();
+
+            var page = window.ToolbarPage;
+            Assert.True(page.IsSelected);
+            Assert.Same(page, Keyboard.FocusedElement);
+            var row = Assert.IsType<Border>(page.Template.FindName("Row", page));
+            var indicator = Assert.IsType<Border>(page.Template.FindName("Indicator", page));
+            Assert.Same(Brushes.Honeydew, row.Background);
+            Assert.Equal(new Thickness(0), row.BorderThickness);
+            Assert.True(row.CornerRadius.TopLeft > 0);
+            Assert.InRange(row.ActualHeight, 20, 37);
+            Assert.True(indicator.IsVisible);
+            Point inset = indicator.TranslatePoint(new Point(), row);
+            Assert.True(inset.X >= 6 && inset.Y >= 2);
+            Assert.InRange(Math.Abs((row.ActualHeight - indicator.ActualHeight) / 2 - inset.Y), 0, 1);
+
+            // Exercise the keyboard-only adorner template without synthesizing device input.
+            var focus = new Control { Style = page.FocusVisualStyle };
+            focus.Resources["Muted"] = Appearance.ContrastBrush("Muted");
+            focus.ApplyTemplate();
+            var ring = Assert.IsType<Border>(VisualTreeHelper.GetChild(focus, 0));
+            Assert.Same(SystemColors.WindowTextBrush, ring.BorderBrush);
+            Assert.Equal(row.CornerRadius, ring.CornerRadius);
+            Assert.Equal(new Thickness(1), ring.BorderThickness);
+            Assert.False(ring.IsHitTestVisible);
+
+            window.Resources["Emphasis"] = Appearance.ContrastBrush("Emphasis");
+            Assert.Same(SystemColors.WindowTextBrush, indicator.Background);
+            window.CyclePage(true);
+            Assert.False(indicator.IsVisible);
+            Assert.True(window.CapturePage.IsSelected);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
     [InlineData("zh-CN")]
     [InlineData("en-US")]
     public Task ShortSettingsUseOnlyThePageScrollbar(string language) => StaThread.Run(() =>
