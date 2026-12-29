@@ -3,7 +3,7 @@ using Pinora.Core;
 
 namespace Pinora.Platform.Windows;
 
-public readonly record struct ScrollTarget(nint Window, uint Process, PixelRect Bounds)
+public readonly record struct ScrollTarget(nint Window, uint Process, PixelRect Bounds, bool SupportsScroll = true)
 {
     public static ScrollTarget Find(PixelRect area)
     {
@@ -26,7 +26,7 @@ public readonly record struct ScrollTarget(nint Window, uint Process, PixelRect 
             if (overlap.IsEmpty)
                 continue;
             // Never look through a partial obstruction, our own window or an unknown owner.
-            return overlap == area && target.Window != 0 && target.Process != 0 &&
+            return overlap == area && target.SupportsScroll && target.Window != 0 && target.Process != 0 &&
                 target.Process != Environment.ProcessId ? target : null;
         }
         return null;
@@ -63,8 +63,22 @@ public readonly record struct ScrollTarget(nint Window, uint Process, PixelRect 
                 !GetWindowRect(handle, out rect))
                 yield break;
             var bounds = PixelRect.FromEdges(rect.Left, rect.Top, rect.Right, rect.Bottom);
-            yield return new(handle, GetWindowThreadProcessId(handle, out uint pid) == 0 ? 0 : pid, bounds);
+            yield return new(handle, GetWindowThreadProcessId(handle, out uint pid) == 0 ? 0 : pid,
+                bounds, SupportsSampling(handle));
         }
+    }
+
+    private static bool SupportsSampling(nint window)
+    {
+        // A stable overlay can otherwise hide a switch between two windows underneath it.
+        if (!PinDesktop.HasStandardSurface(window) ||
+            (GetWindowDisplayAffinity(window, out uint affinity) && affinity != 0))
+            return false;
+        int region = GetWindowRgnBox(window, out var box);
+        if (region == 0) return true; // No explicit region is the normal case.
+        const int simpleRectangle = 2;
+        return region == simpleRectangle && GetWindowRect(window, out var outer) &&
+            box.Left == 0 && box.Top == 0 && box.Right == outer.Right - outer.Left && box.Bottom == outer.Bottom - outer.Top;
     }
 
     public void Verify(PixelRect area)
@@ -119,6 +133,10 @@ public readonly record struct ScrollTarget(nint Window, uint Process, PixelRect 
     private static extern bool IsIconic(nint window);
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(nint window, out WindowRect rect);
+    [DllImport("user32.dll")]
+    private static extern int GetWindowRgnBox(nint window, out WindowRect rect);
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowDisplayAffinity(nint window, out uint affinity);
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(nint window, out uint pid);
     [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]

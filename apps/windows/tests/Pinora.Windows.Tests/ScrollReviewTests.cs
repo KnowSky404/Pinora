@@ -27,6 +27,22 @@ public class ScrollReviewTests
     }
 
     [Fact]
+    public Task LayeredAndClickThroughPinsCannotServeAsScrollSurfaces() => StaThread.Run(() =>
+    {
+        var window = new Window { AllowsTransparency = true, WindowStyle = WindowStyle.None,
+            Background = System.Windows.Media.Brushes.Transparent, Width = 200, Height = 120 };
+        try
+        {
+            window.Show();
+            nint handle = new WindowInteropHelper(window).Handle;
+            Assert.False(ScrollTarget.CaptureStack().Single(t => t.Window == handle).SupportsScroll);
+            PinDesktop.PassClicks(handle, true);
+            Assert.False(ScrollTarget.CaptureStack().Single(t => t.Window == handle).SupportsScroll);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void BusyShortcutPausesWithoutStartingAnotherCapture()
     {
         int starts = 0, pauses = 0;

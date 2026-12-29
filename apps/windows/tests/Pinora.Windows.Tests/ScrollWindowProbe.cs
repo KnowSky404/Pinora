@@ -12,7 +12,7 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class ScrollWindowProbe(ITestOutputHelper log)
 {
-    private static Process Start()
+    private static Process Start(bool layered = false)
     {
         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,
             "WindowsPowerShell", "v1.0", "powershell.exe"))
@@ -24,16 +24,17 @@ public sealed class ScrollWindowProbe(ITestOutputHelper log)
         start.ArgumentList.Add("-NonInteractive");
         start.ArgumentList.Add("-Sta");
         start.ArgumentList.Add("-Command");
-        start.ArgumentList.Add("""
+        start.ArgumentList.Add($$"""
             Add-Type -AssemblyName PresentationFramework
             $window = New-Object System.Windows.Window
             $window.Title = 'Pinora synthetic scroll target'
             $window.WindowStyle = 'None'
+            $window.AllowsTransparency = ${{layered}}
             $window.Topmost = $true
             $window.WindowStartupLocation = 'CenterScreen'
             $window.Width = 400
             $window.Height = 240
-            $window.Background = 'YellowGreen'
+            $window.Background = '{{(layered ? "#01000000" : "YellowGreen")}}'
             $timer = New-Object System.Windows.Threading.DispatcherTimer
             $timer.Interval = [TimeSpan]::FromSeconds(30)
             $timer.Add_Tick({ $timer.Stop(); $window.Close() })
@@ -75,6 +76,7 @@ public sealed class ScrollWindowProbe(ITestOutputHelper log)
         {
             var b = WaitForWindow(second);
             Assert.Equal(a.Bounds, b.Bounds);
+            Assert.True(a.SupportsScroll && b.SupportsScroll);
             Assert.NotEqual(a.Process, b.Process);
             Assert.Equal(b, ScrollTarget.Find(area));
             Assert.Null(ScrollTarget.FromFreeze(area, before, ScrollTarget.CaptureStack()));
@@ -94,6 +96,24 @@ public sealed class ScrollWindowProbe(ITestOutputHelper log)
             }
             Array.Sort(times);
             log.WriteLine($"Extra stack scan n=40 median={(times[19] + times[20]) / 2:F3} ms p95={times[37]:F3} ms");
+            using var overlay = Start(layered: true);
+            try
+            {
+                var top = WaitForWindow(overlay);
+                var covered = ScrollTarget.CaptureStack();
+                Assert.Equal(top, covered.First(t => !t.Bounds.Intersect(area).IsEmpty));
+                Assert.Equal(area, top.Bounds.Intersect(area));
+                Assert.False(top.SupportsScroll);
+                Assert.Contains(top, ScrollTarget.ForSelection(covered));
+                Assert.Null(ScrollTarget.FromFreeze(area, covered, covered));
+                Assert.Throws<InvalidOperationException>(() => ScrollTarget.Find(area));
+                Assert.Throws<InvalidOperationException>(() => DesktopCapture.Sample(top, area, default));
+                Assert.Throws<InvalidOperationException>(() => top.Wheel(area, new(area.X + 40, area.Y + 20), 1, default));
+                await Assert.ThrowsAsync<InvalidOperationException>(() => capture.Run(sample, top, default));
+                Assert.Equal(0, reviews);
+                log.WriteLine("External layered top window remained selectable. Frozen, live, sample and wheel guards all refused it.");
+            }
+            finally { overlay.CloseMainWindow(); }
         }
         finally { second.CloseMainWindow(); }
     }

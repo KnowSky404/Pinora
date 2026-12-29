@@ -435,8 +435,8 @@ public static class Ui
     public static string PinoraCouldNotCompleteThisCapture => Chinese ? "本次截图失败，请从托盘重试。" : "Pinora could not complete this capture. Try again from the tray.";
     public static string SelectOrMoreRowsUpTo => Chinese ? "请选择至少 32 行，总计不超过 1600 万像素且单边不超过 16384 像素。" : "Select 32 or more rows, up to 16 MP and 16384 pixels per side.";
     public static string ScrollNeedsSameWindow => Chinese
-        ? "无法确认选区仍在原窗口内。请重新截图，在单个屏幕上的同一无遮挡窗口内选择滚动区域。"
-        : "Could not verify the original window. Start a new capture and select a region on one display inside one unobstructed window.";
+        ? "无法确认原窗口。请移开浮窗，在同一屏幕的无遮挡窗口内重新截图。透明、分层或特殊合成窗口请用普通截图。"
+        : "Could not verify the original window. Remove overlays and recapture inside one unobstructed window on a single display. Use a regular capture for layered, transparent or specially composed windows.";
     public static string QuickSaveComplete => Chinese ? "快存完成。可从托盘定位上次快存文件。" : "Quick save complete. Find the file from the tray menu.";
     public static string SavePinoraCapture => Chinese ? "保存截图" : "Save Pinora capture";
     public static string OutputCompleteImageExceedsTheRecent => Chinese ? "已输出。图片超出最近图片的容量限制。" : "Output complete. Image exceeds the recent images budget.";

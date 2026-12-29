@@ -50,6 +50,7 @@ public sealed class FrozenScrollTargetTests
             front with { Bounds = new(Area.X - 9, Area.Y, 10, 1) },
             front with { Process = (uint)Environment.ProcessId },
             front with { Process = 0 },
+            front with { SupportsScroll = false },
             front with { Window = 0 }
         ];
         foreach (var blocker in blockers)
@@ -59,5 +60,9 @@ public sealed class FrozenScrollTargetTests
             Assert.Null(ScrollTarget.FromFreeze(Area, [Target], covered));
             Assert.Null(ScrollTarget.FromFreeze(Area, covered, covered));
         }
+        var layered = Target with { SupportsScroll = false };
+        Assert.Null(ScrollTarget.FromFreeze(Area, [Target], [layered]));
+        Assert.Null(ScrollTarget.FromFreeze(Area, [layered], [Target]));
+        Assert.Equal([layered], ScrollTarget.ForSelection([layered]));
     }
 }
