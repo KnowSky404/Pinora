@@ -2,6 +2,8 @@
 
 ## Windows 0.10 · 多屏与交互
 
+- Alpha.10 同步 [RC10 的最大化贴图恢复](../specs/features/windows-maximized-pins.md)，检查工具栏主动聚焦和被动显示。
+
 - Alpha.9 [键盘放置文字和编号 A1–A4](../specs/features/windows-keyboard-labels.md)补齐 B21 的无鼠标输入，按当前屏的可见图像定位。
 - Alpha.9 [键盘轮选 V1–V4](../specs/features/windows-keyboard-label-selection.md)支持选回重叠的文字和编号，并保护遮盖下的内容。
 - Alpha.9 支持用 [Tab 往返画布与工具栏 J1–J4](../specs/features/windows-annotation-tab.md)，覆盖贴图和跨屏截图。
@@ -39,16 +41,18 @@
 - Alpha.7 新建配置也可复用已有地址，并从用途与完整接口均匹配的本地配置中选择模型。跨用途只填地址。
 - Alpha.10 首次进入服务页时在后台读取配置。加载中可以修改其他设置，离开后不抢焦点，关闭后停止后续读取。
 - Alpha.10 将 B16 的[选段复制](../specs/features/windows-remote-result-copy.md)延伸到远程识别和翻译。复制范围只取决于结果框，发送前确认保持独立。
+- Alpha.10 的[分享配置 U1–U4](../specs/features/windows-sharing-profile.md)沿用远程识别和翻译的冲突保护。
 - Beta 前继续验证系统代理、凭据、DNS 和设备升级。
 
 ## Windows 0.10.0-alpha.1 · 建线基线
 
 按[双线流程](windows-branches.md)建立 develop。首轮只处理 Preview 共存、更新渠道和发布预检。完成标准为两条线均可独立构建、错误渠道被拒绝、真机共存与卸载验收通过。后续功能逐项开 PR。进展见[分线记录](windows-changes.md)。
 
-## Windows 0.9.0-rc.9 · 候选阶段
+## Windows 0.9.0-rc.10 · 候选阶段
 
 以 [Beta 集成提交 91430ca](https://github.com/KnowSky404/Pinora/commit/91430cab04feeea7ea0eac36b01c312126fd7956) 为功能基线。[Beta 工作清单](windows-beta.md)保留为历史记录。RC 阶段冻结功能，仅处理阻断发布的问题及必要的兼容性修复。
 
+- RC10 修复[最大化贴图隐藏后无法还原](../specs/features/windows-maximized-pins.md)。恢复贴图不得中断选区交付或抢走输入焦点。
 - RC9 修复[另存或导出静默覆盖同名文件](../specs/features/windows-save-target.md)。选择新路径后若有其他写入，保留其内容，未经明确确认不替换。
 - RC8 修复[导出输入误删折线顶点](../specs/features/windows-export-field-focus.md)。编辑导出参数时退格不得误删草稿，回车不得提前提交折线。
 - RC7 修复 [MicroBin 附件起点误判](../specs/features/windows-microbin-prefix.md)。不得把文件中间的 PNG 字节标识当成文件头并复制链接。
