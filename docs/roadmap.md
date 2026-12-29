@@ -26,6 +26,7 @@
 
 - Alpha.10 同步 [RC8 导出输入修复](../specs/features/windows-export-field-focus.md)，复核跨屏标注和工具栏导航。
 - Alpha.8 从[体验候选 B26](windows-beta.md)中选取导出尺寸与格式提示。按[验收项 E1–E3](../specs/features/windows-export-summary.md)核对透明白板、带边距的截图、三种编码格式与超限提示。保留直接复制的原有操作。
+- Alpha.10 同步 [RC12 贴图取色 C1–C3](../specs/features/windows-current-pin-color.md)，复核整图缩略、按键逐帧与视口外复制。
 - Alpha.8 的[GIF 静态副本 G1–G4](../specs/features/windows-gif-frame-copy.md)对应 B25。逐帧选择后可直接新建静态贴图，保留播放窗口。原窗口转换要明确确认。
 - Alpha.8 在字体控件和标注设置里明确[字体记忆范围 B24](windows-beta.md)。保留现有按工具记忆的字号和本次编辑的字体。
 - Alpha.8 的[首次使用 B23](windows-beta.md)通过托盘悬停提示实际截图入口，启动时合并报告冲突。重试恢复后更新菜单和提示。首次独立完成复制的成功率待试用。
