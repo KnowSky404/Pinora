@@ -15,6 +15,11 @@
     <PackageId>com.knowsky404.pinora</PackageId>
     <Copyright>Copyright © 2026 Pinora</Copyright>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(PinoraPreview)' == 'true'">
+    <ApplicationManifest>app.preview.manifest</ApplicationManifest>
+    <Product>Pinora Preview</Product>
+    <PackageId>com.knowsky404.pinora.preview</PackageId>
+  </PropertyGroup>
   <ItemGroup>
     <None Update="ZXing.Net-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="Pinora.Windows.Tests" />
