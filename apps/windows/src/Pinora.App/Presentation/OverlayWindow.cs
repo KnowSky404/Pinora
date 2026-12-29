@@ -305,7 +305,7 @@ internal sealed partial class OverlayWindow : Window
             inlineEditor.InlineKey(e);
             return;
         }
-        if (EditingSize && e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;
+        if (EditingSize && (e.Key is Key.ImeProcessed or Key.DeadCharProcessed || fields.PresetOwns(e.Key))) return;
         var key = ShortcutKeys.EventKey(e);
         var modifiers = Keyboard.Modifiers;
         if ((e.IsRepeat || modifiers != ModifierKeys.None) && key is Key.Enter or Key.Space ||
