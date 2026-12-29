@@ -100,6 +100,51 @@ public sealed class RemoteSettingsDraftTests
         Assert.Throws<InvalidDataException>(() => RemoteProxyStore.Decode(encoded.Replace("\"Mode\":3", "\"Mode\":2")));
     }
 
+    [Theory]
+    [InlineData(ProxyMode.Http, ProxyOverride.System, "")]
+    [InlineData(ProxyMode.Http, ProxyOverride.Inherit, "login")]
+    [InlineData(ProxyMode.Socks5, ProxyOverride.Direct, "测试")]
+    public void HttpsMetadataIsReversibleAndNeverWrittenOnCancelledOrFailedSave(
+        ProxyMode mode, ProxyOverride updates, string user)
+    {
+        var old = Manual with { Mode = mode, Updates = updates };
+        var next = old with { Mode = ProxyMode.Https, User = user };
+        var slots = new MemorySlots();
+        string original = slots.Values[RemoteSlot.Proxy] = RemoteProxyStore.Encode(old);
+        var draft = new RemoteSettingsDraft(slots);
+        Assert.Equal(old, draft.Proxy);
+        Assert.Throws<IOException>(() => draft.Commit(next, false, () => throw new IOException()));
+        Assert.Equal(original, Assert.Single(slots.Values).Value);
+        draft.Commit(next, false, () => { });
+        string encoded = Assert.Single(slots.Values).Value;
+        Assert.Contains("\"Version\":4", encoded);
+        Assert.DoesNotContain("password", encoded, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(next, RemoteProxyStore.Read(slots));
+        new RemoteSettingsDraft(slots).Commit(old, false, () => { });
+        Assert.Equal(original, Assert.Single(slots.Values).Value);
+    }
+
+    [Theory]
+    [InlineData(1, 2, ",\"User\":null")]
+    [InlineData(2, 2, ",\"Updates\":0,\"User\":\"hidden\"")]
+    [InlineData(3, 3, ",\"Updates\":1,\"User\":\"\"")]
+    [InlineData(3, 4, ",\"Updates\":1")]
+    [InlineData(4, 3, ",\"Updates\":0,\"User\":\"\"")]
+    [InlineData(4, 4, ",\"Updates\":1")]
+    [InlineData(4, 4, ",\"Updates\":0,\"User\":null")]
+    [InlineData(4, 4, ",\"Updates\":0,\"User\":\"\\ud800\"")]
+    [InlineData(4, 4, ",\"Updates\":0,\"User\":\"login\",\"User\":\"\"")]
+    [InlineData(4, 4, ",\"Updates\":0,\"User\":\"a:b\"")]
+    [InlineData(4, 4, ",\"Updates\":0,\"User\":\"a\",\"Password\":\"hidden\"")]
+    public void DamagedOrUnversionedAccountsDoNotBecomeAnonymous(int version, int mode, string extra)
+    {
+        var slots = new MemorySlots();
+        slots.Values[RemoteSlot.Proxy] =
+            $$"""{"Version":{{version}},"Mode":{{mode}},"Host":"proxy.invalid","Port":443,"Ocr":0,"Translation":0,"Upload":0{{extra}}}""";
+        Assert.Throws<InvalidOperationException>(() => RemoteProxyStore.Read(slots));
+        Assert.True(new RemoteSettingsDraft(slots).NeedsReview);
+    }
+
     [Fact]
     public void RoundTripAndDeleteOneProfileWithoutLosingTheProxy()
     {

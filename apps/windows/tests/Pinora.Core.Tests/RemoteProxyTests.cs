@@ -13,7 +13,7 @@ public sealed class RemoteProxyTests
     [InlineData("2001:db8::1", 9876)]
     public void ManualProxyIsAHostAndSeparatePort(string host, int port)
     {
-        foreach (var mode in new[] { ProxyMode.Http, ProxyMode.Socks5 })
+        foreach (var mode in new[] { ProxyMode.Http, ProxyMode.Socks5, ProxyMode.Https })
         {
             var proxy = new RemoteProxy(mode, host, port, ProxyOverride.Direct, ProxyOverride.System);
             Assert.Equal(ProxyMode.Direct, proxy.Resolve(proxy.Ocr));
@@ -45,8 +45,22 @@ public sealed class RemoteProxyTests
     [InlineData("fe80::1%1")]
     public void InvalidHostsFailClosed(string? host)
     {
-        foreach (var mode in new[] { ProxyMode.Http, ProxyMode.Socks5 })
+        foreach (var mode in new[] { ProxyMode.Http, ProxyMode.Socks5, ProxyMode.Https })
             Assert.Throws<ArgumentException>(() => new RemoteProxy(mode, host!, 80).Validate());
+    }
+
+    [Fact]
+    public void OnlyHttpsProxiesCanHaveAnExplicitAccount()
+    {
+        var proxy = new RemoteProxy(ProxyMode.Https, "proxy.invalid", 443, User: "团队@example.invalid");
+        proxy.Validate();
+        Assert.DoesNotContain(proxy.User, proxy.ToString());
+        foreach (var mode in new[] { ProxyMode.Http, ProxyMode.Socks5 })
+            Assert.Throws<ArgumentException>(() => (proxy with { Mode = mode }).Validate());
+        foreach (var mode in new[] { ProxyMode.Direct, ProxyMode.System })
+            Assert.Throws<ArgumentException>(() => new RemoteProxy(mode, User: proxy.User).Validate());
+        foreach (var user in new[] { null, " ", " name", "name ", "one:two", "a\nb", "\ud800", new string('a', 129) })
+            Assert.Throws<ArgumentException>(() => (proxy with { User = user! }).Validate());
     }
 
     [Fact]
