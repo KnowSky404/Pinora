@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -128,36 +129,75 @@ public class DisplayCropTests(ITestOutputHelper log)
 
     private void CompareLatency(CapturedFrame[] frames, PixelRect area)
     {
-        var original = new double[40];
-        var current = new double[40];
-        var originalRead = new double[40];
-        var currentRead = new double[40];
+        string[] names = ["compose", "mapped3", "writable1", "writable3"];
+        var data = new Dictionary<string, List<double>>();
+        int stride = area.Width * 4;
         var output = new byte[CapturedFrame.ByteCount(area)];
-        long allocated = 0;
-        // Alternate the first path in each pair. Collect outside the timed section only.
-        for (int i = -5; i < current.Length; i++)
-        for (int pass = 0; pass < 2; pass++)
+        var expected = FrameCrop.Compose(frames, area);
+        for (int i = -5; i < 40; i++)
+        for (int pass = 0; pass < 4; pass++)
         {
             GC.Collect();
             GC.WaitForPendingFinalizers();
-            bool mapped = ((i + pass) & 1) == 0;
-            long before = GC.GetTotalAllocatedBytes(true);
+            int k = (i + pass + 8) % 4;
+            var name = names[k];
             long start = Stopwatch.GetTimestamp();
-            var bitmap = mapped ? FrameBitmap.Crop(frames, area) : FrameBitmap.Create(FrameCrop.Compose(frames, area));
-            double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-            bitmap.CopyPixels(output, area.Width * CapturedFrame.BytesPerPixel, 0);
-            double total = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-            if (i < 0) continue;
-            (mapped ? current : original)[i] = elapsed;
-            (mapped ? currentRead : originalRead)[i] = total;
-            if (mapped) allocated += GC.GetTotalAllocatedBytes(true) - before;
+            BitmapSource bitmap;
+            if (k == 0) bitmap = FrameBitmap.Create(FrameCrop.Compose(frames, area));
+            else if (k == 1) bitmap = FrameBitmap.Crop(frames, area);
+            else
+            {
+                var target = new WriteableBitmap(area.Width, area.Height, 96, 96, PixelFormats.Bgr32, null);
+                target.Lock();
+                var address = target.BackBuffer;
+                var pitch = target.BackBufferStride;
+                if (pitch != stride || address == 0) throw new InvalidOperationException();
+                long created = Stopwatch.GetTimestamp();
+                int bands = k == 2 ? 1 : 3;
+                void Copy(int band)
+                {
+                    int y = area.Height * band / bands;
+                    int rows = area.Height * (band + 1) / bands - y;
+                    var part = area with { Y = area.Y + y, Height = rows };
+                    foreach (var (position, pixels) in FrameCrop.Segments(frames, part))
+                    {
+                        if (position < 0 || position > rows * stride - pixels.Length ||
+                            !MemoryMarshal.TryGetArray(pixels, out var buffer))
+                            throw new InvalidOperationException();
+                        Marshal.Copy(buffer.Array!, buffer.Offset, address + y * pitch + position, buffer.Count);
+                    }
+                }
+                try
+                {
+                    if (bands == 1) Copy(0);
+                    else Parallel.For(0, bands, Copy);
+                    target.AddDirtyRect(new(0, 0, area.Width, area.Height));
+                }
+                finally { target.Unlock(); }
+                long written = Stopwatch.GetTimestamp();
+                target.Freeze();
+                bitmap = target;
+                Record(name + " create", start, created);
+                Record(name + " write", created, written);
+            }
+            long produced = Stopwatch.GetTimestamp();
+            bitmap.CopyPixels(output, stride, 0);
+            long read = Stopwatch.GetTimestamp();
+            Record(name, start, produced);
+            Record(name + " with first read", start, read);
+            if (i < 0) Assert.True(expected.Pixels.Span.SequenceEqual(output));
+            void Record(string key, long a, long b)
+            {
+                if (i < 0) return;
+                if (!data.TryGetValue(key, out var samples)) data.Add(key, samples = new());
+                samples.Add(Stopwatch.GetElapsedTime(a, b).TotalMilliseconds);
+            }
         }
-        log.WriteLine($"CPU count {Environment.ProcessorCount}, mapped + read process managed bytes/op {allocated / current.Length}");
-        foreach (var (name, times) in new[] { ("compose", original), ("mapped", current),
-            ("compose + read", originalRead), ("mapped + read", currentRead) })
+        log.WriteLine($"CPU count {Environment.ProcessorCount}");
+        foreach (var (name, times) in data)
         {
-            Array.Sort(times);
-            log.WriteLine($"Dual 4K WPF {name} n={times.Length} median={(times[19] + times[20]) / 2:F3} ms p95={times[37]:F3} ms");
+            times.Sort();
+            log.WriteLine($"Dual 4K WPF {name} n={times.Count} median={(times[19] + times[20]) / 2:F3} ms p95={times[37]:F3} ms");
         }
     }
 }
