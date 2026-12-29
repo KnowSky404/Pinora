@@ -194,18 +194,13 @@ internal sealed partial class OverlayWindow : Window
         surface.ReserveToolbar(default);
     }
 
-    public void Probe(CapturedFrame frame, PixelPoint point, SampleFormat format, bool copy)
+    public void Probe(CapturedFrame frame, PixelPoint point, SampleFormat format, Action<string>? copy)
     {
-        if (!Display.Contains(point))
-        {
-            HideProbe();
-            return;
-        }
         if (!loupe.IsValueCreated)
             probes.Children.Add(loupe.Value);
         loupe.Value.Sample(frame, point, format, VisualTreeHelper.GetDpi(this), RenderSize);
-        if (copy)
-            loupe.Value.Copy();
+        if (copy != null)
+            loupe.Value.Copy(copy);
     }
 
     public void HideProbe()

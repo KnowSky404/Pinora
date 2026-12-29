@@ -55,6 +55,7 @@ internal sealed partial class SelectionSession : IDisposable
     private LoupePreferences loupeSettings;
     private SampleFormat format;
     internal PixelPoint? ProbePoint { get; private set; }
+    internal Action<string> CopyColor { get; init; } = System.Windows.Clipboard.SetText;
     private PixelPoint? lastPointer;
     private bool moved;
     private PixelRect preview;
@@ -128,7 +129,7 @@ internal sealed partial class SelectionSession : IDisposable
         }
 
         memory.CheckLayout(windows.Select(w => (w.Display, VisualTreeHelper.GetDpi(w).DpiScaleX)).ToArray());
-        (windows.FirstOrDefault(window => window.Display.Contains(cursor)) ?? windows[0]).Activate();
+        (windows.LastOrDefault(window => window.Display.Contains(cursor)) ?? windows[0]).Activate();
         if (preferences.StartWithLoupe)
             Tool(Key.M);
         return completion.Task;
@@ -395,8 +396,18 @@ internal sealed partial class SelectionSession : IDisposable
     private void Probe(PixelPoint point, bool copy)
     {
         ProbePoint = point;
-        for (int i = 0; i < windows.Length; i++)
-            windows[i].Probe(frames[i], point, format, copy);
+        // Match FrameCrop: the last display covering the pixel wins.
+        bool sampled = false;
+        for (int i = windows.Length - 1; i >= 0; i--)
+        {
+            if (sampled || !frames[i].Bounds.Contains(point))
+                windows[i].HideProbe();
+            else
+            {
+                windows[i].Probe(frames[i], point, format, copy ? CopyColor : null);
+                sampled = true;
+            }
+        }
     }
 
     internal void Press(OverlayWindow window, bool doubleClick)
