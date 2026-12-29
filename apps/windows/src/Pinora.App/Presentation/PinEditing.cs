@@ -65,20 +65,22 @@ internal sealed partial class PinWindow
         var draft = annotation?.DraftCopy() ?? new AnnotationLayer(bitmap);
         var editor = new EditorWindow(bitmap, async (action, result, token) =>
         {
-            if (action != CaptureAction.Pin)
+            if (action == CaptureAction.Pin)
             {
-                if (action == CaptureAction.Copy)
-                    await manager.CopyImage(result, token);
-                else
-                    manager.Output?.Invoke(action, result);
-                return false;
+                token.ThrowIfCancellationRequested();
+                // Reopening starts a fresh undo stack. Keep only live marks and their source.
+                annotation = draft.DraftCopy();
+                appearance = default;
+                image.Source = original = result;
+                return true;
             }
-            token.ThrowIfCancellationRequested();
-            // Reopening starts a fresh undo stack. Keep only live marks and their source.
-            annotation = draft.DraftCopy();
-            appearance = default;
-            image.Source = original = result;
-            return true;
+
+            // Pin copies must not enter the capture history, even while annotating.
+            if (action == CaptureAction.Copy)
+                await manager.CopyImage(result, token);
+            else
+                manager.Output?.Invoke(action, result);
+            return false;
         }, manager.Preferences with { Export = new() }, draft);
         var menu = ContextMenu;
         editing = editor;
