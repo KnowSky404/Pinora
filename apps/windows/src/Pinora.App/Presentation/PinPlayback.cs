@@ -12,15 +12,28 @@ internal sealed class PinPlayback(Animation animation, Image image)
     private int passes;
     private static readonly double[] Rates = [.25, .5, .75, 1, 1.25, 1.5, 2, 3, 4];
     private int rateIndex = 3;
+    private bool paused;
+    private bool finished;
+    private bool visible;
+    private bool held;
+    private Action? detach;
+
+    private bool CanPlay => visible && !held && !paused && !finished;
+    internal Animation Source => animation;
     internal double Rate => Rates[rateIndex];
     internal int Frame => index;
     internal bool Paused => paused;
-    private bool paused;
-    private Action? detach;
-    public void Detach() => detach?.Invoke();
-    private bool finished;
-    private bool visible;
+    internal bool Finished => finished;
     internal bool Scheduled => timer.IsEnabled;
+
+    public void Detach() => detach?.Invoke();
+
+    internal void Hold(bool held)
+    {
+        if (this.held == held) return;
+        this.held = held;
+        Schedule();
+    }
 
     public void Attach(PinWindow window)
     {
@@ -87,7 +100,7 @@ internal sealed class PinPlayback(Animation animation, Image image)
 
     private void Advance()
     {
-        if (paused || !visible || finished)
+        if (!CanPlay)
             return;
         if (index == animation.Frames.Length - 1)
         {
@@ -109,7 +122,7 @@ internal sealed class PinPlayback(Animation animation, Image image)
     private void Schedule()
     {
         timer.Stop();
-        if (!visible || paused || finished)
+        if (!CanPlay)
             return;
         int delay = animation.Plan.Frames[index].Delay;
         timer.Interval = TimeSpan.FromMilliseconds(Math.Max(16, (delay < 20 ? 100 : delay) / Rate));

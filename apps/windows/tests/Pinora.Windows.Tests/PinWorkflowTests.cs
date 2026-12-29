@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -186,24 +187,31 @@ public sealed class PinWorkflowTests
         var pins = new PinWindows();
         var source = new Whiteboard(64, 48, false).Create();
         var frame = new Whiteboard(64, 48, true).Create();
-        var step = new GifStep(new(0, 0, 64, 48), 100, 0, false);
-        var plan = new GifPlan(64, 48, 0, [step,step], 0, 0, false);
-        var pin = new PinWindow(source, pins, new Animation([source, frame], plan, []), 6144);
+        var step = new GifStep(new(0, 0, 64, 48), 60000, 0, false);
+        var plan = new GifPlan(64, 48, 0, [step, step], 0, 4, false);
+        var animation = new Animation([source, frame], plan, [1, 2, 3, 4]);
+        var pin = pins.Add(source, NativeDesktop.CursorPosition(), animation);
         try
         {
             var gif = pin.ContextMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "GIF"));
-            ((MenuItem)gif.Items[4]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            static MenuItem Command(MenuItem parent, string id) => parent.Items.OfType<MenuItem>()
+                .Single(item => AutomationProperties.GetAutomationId(item) == id);
+            Command(gif, "GifNext").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             var sent = new List<CaptureAction>();
             pins.Output = (action, bitmap) => { Assert.Same(frame, bitmap); sent.Add(action); };
             foreach (var action in new[] { CaptureAction.Save, CaptureAction.QuickSave, CaptureAction.Ocr, CaptureAction.Scan })
                 pin.Send(action);
             Assert.Equal(4, sent.Count);
-            Assert.NotNull(pin.Snapshot().Animation);
-            ((MenuItem)gif.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var replace = Command(gif, "GifReplace");
+            replace.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Same(animation, pin.Snapshot().Animation);
+            Assert.Equal(6145, pin.Pixels);
+            Command(replace, "GifConfirm").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.DoesNotContain(gif, pin.ContextMenu.Items.Cast<object>());
             Assert.Null(pin.Snapshot().Animation);
             Assert.Same(frame, pin.Snapshot().Image);
             Assert.Equal(3072, pin.Pixels);
         }
-        finally { pin.Close(); }
+        finally { pins.CloseAll(); }
     });
 }

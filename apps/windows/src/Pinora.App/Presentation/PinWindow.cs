@@ -41,7 +41,7 @@ internal sealed partial class PinWindow : Window
         };
         Number = number;
         original = bitmap;
-        Snapshot = () => new ImportedImage(original, playback == null ? null : animation, Text: text, Color: color);
+        Snapshot = () => new ImportedImage(original, playback?.Source, Text: text, Color: color);
         feedback.SetResourceReference(TextBlock.BackgroundProperty, "Surface");
         feedback.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
         probe = new PixelLoupe(manager.Preferences.Loupe);
@@ -238,27 +238,7 @@ internal sealed partial class PinWindow : Window
         items.Add(position);
         Item(Ui.ClickThroughRecoverFromTray, EnableThrough);
         Item(Ui.AlwaysOnTopOnOff, () => Topmost = !Topmost);
-        var gif = new MenuItem { Header = "GIF" };
-        if (animation != null)
-        {
-            menu.Items.Add(gif);
-            items = gif.Items;
-            Item(Ui.Chinese ? "固定当前帧" : "Freeze current frame", () =>
-            {
-                if (busy) return;
-                FreezeFrame();
-                animation = null;
-                menu.Items.Remove(gif);
-                gif.Items.Clear();
-            });
-            Item(Ui.CopyOriginalGIFIncludesMetadata, () => Run(token => CaptureOutput.CopyGif(original, animation.Original, token)));
-            Item(Ui.PlayPauseSpace, playback!.Toggle);
-            Item(Ui.Chinese ? "上一帧 (1)" : "Previous frame (1)", () => playback.Step(-1));
-            Item(Ui.Chinese ? "下一帧 (2)" : "Next frame (2)", () => playback.Step(1));
-            Item(Ui.HalfSpeed, () => { playback.Speed(.5); UpdateTitle(); });
-            Item(Ui.NormalSpeed, () => { playback.Speed(1); UpdateTitle(); });
-            Item(Ui.DoubleSpeed, () => { playback.Speed(2); UpdateTitle(); });
-        }
+        if (playback != null) AddGifMenu(menu);
         items = imageItems;
         if (animation == null) Item(Ui.CopyOriginal, () => Copy(true),
             Ui.Chinese ? "复制完整原图" : "Copy full original");
@@ -324,7 +304,7 @@ internal sealed partial class PinWindow : Window
             Copy(false);
         else if (playback != null && !busy && Keyboard.Modifiers == ModifierKeys.None &&
                  key is Key.D1 or Key.D2 or Key.NumPad1 or Key.NumPad2)
-            playback.Step(key is Key.D1 or Key.NumPad1 ? -1 : 1);
+            StepFrame(playback, key is Key.D1 or Key.NumPad1 ? -1 : 1);
         else if (playback != null && !busy &&
                  (Keyboard.Modifiers == ModifierKeys.None && key is Key.Add or Key.Subtract or Key.OemMinus ||
                   Keyboard.Modifiers == ModifierKeys.Shift && key == Key.OemPlus))
@@ -334,8 +314,8 @@ internal sealed partial class PinWindow : Window
         }
         else if (key == Key.Space && playback != null)
         {
-            if (!e.IsRepeat)
-                playback.Toggle();
+            if (!e.IsRepeat && !busy)
+                TogglePlayback(playback);
         }
         else if (key == Key.R)
             Change(Keyboard.Modifiers == ModifierKeys.Shift ? PinChange.Counterclockwise : PinChange.Clockwise);

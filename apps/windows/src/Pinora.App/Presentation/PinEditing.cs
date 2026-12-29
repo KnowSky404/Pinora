@@ -41,22 +41,12 @@ internal sealed partial class PinWindow
         else if (full is { } complete) manager.Output?.Invoke(CaptureAction.Save, complete);
     }
 
-    internal void FreezeFrame()
-    {
-        if (playback == null) return;
-        playback.Detach();
-        playback = null;
-        original = (BitmapSource)image.Source;
-        Pixels = (long)original.PixelWidth * original.PixelHeight;
-        UpdateTitle();
-    }
-
     internal void EditPin()
     {
         if (busy || editing != null) return;
         if (playback != null)
         {
-            Hint(Ui.Chinese ? "请先固定当前帧" : "Freeze the frame first");
+            Hint(Ui.Chinese ? "请在 GIF 菜单新建静态贴图后标注。" : "Use GIF → New still pin to annotate this frame.", 3200);
             return;
         }
         RestoreFull();

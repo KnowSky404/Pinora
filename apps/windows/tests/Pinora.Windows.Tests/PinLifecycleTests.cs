@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Pinora.App.Presentation;
 using Pinora.App.Workflows;
 using Pinora.Core;
@@ -52,14 +53,18 @@ public sealed class PinLifecycleTests
         finally { pins.CloseAll(); }
     });
 
+    private static Animation TwoFrames()
+    {
+        var step = new GifStep(new(0, 0, 64, 48), 100, 0, false);
+        var plan = new GifPlan(64, 48, 0, [step, step], 0, 0, false);
+        return new Animation([Source(), Source()], plan, []);
+    }
+
     [Fact]
     public Task MinimizeAndHideSuspendTimerWithoutLosingManualPause() => StaThread.Run(() =>
     {
-        var source = Source();
-        var step = new GifStep(new(0, 0, 64, 48), 100, 0, false);
-        var plan = new GifPlan(64, 48, 0, [step, step], 0, 0, false);
-        var player = new PinPlayback(new Animation([source, source], plan, []), new Image());
-        var pin = new PinWindow(source, new PinWindows(), null, 3072);
+        var player = new PinPlayback(TwoFrames(), new Image());
+        var pin = new PinWindow(player.Source.Frames[0], new PinWindows(), null, 3072);
         player.Attach(pin);
         try
         {
@@ -67,19 +72,79 @@ public sealed class PinLifecycleTests
             Assert.True(player.Scheduled);
             pin.WindowState = WindowState.Minimized;
             Assert.False(player.Scheduled);
+            player.Hold(true);
+            player.Hold(false);
+            Assert.False(player.Scheduled);
             pin.WindowState = WindowState.Normal;
             Assert.True(player.Scheduled);
+            player.Hold(true);
             pin.Hide();
+            player.Hold(false);
+            Assert.False(player.Scheduled);
+            player.Hold(true);
+            pin.Show();
             Assert.False(player.Scheduled);
             player.Step(1);
+            player.Hold(false);
+            Assert.False(player.Scheduled);
+            pin.Hide();
             pin.Show();
+            Assert.True(player.Paused);
             Assert.False(player.Scheduled);
             Assert.Equal(1, player.Frame);
             player.Toggle();
             Assert.True(player.Scheduled);
+            player.Hold(true);
         }
         finally { pin.Close(); }
+        player.Hold(false);
         Assert.False(player.Scheduled);
+    });
+
+    [Fact]
+    public Task MenuHoldPreservesPlaybackRateAndEndUntilExplicitReplay() => StaThread.Run(() =>
+    {
+        var animation = TwoFrames();
+        var image = new Image { Source = animation.Frames[0] };
+        var player = new PinPlayback(animation, image);
+        var pin = new PinWindow(animation.Frames[0], new PinWindows(), null, 3072);
+        player.Attach(pin);
+        try
+        {
+            pin.Show();
+            player.Hold(true);
+            Assert.False(player.Scheduled);
+            player.Speed(2);
+            Assert.Same(animation, player.Source);
+            Assert.False(player.Paused);
+            Assert.False(player.Scheduled);
+            player.Hold(false);
+            Assert.Equal(2, player.Rate);
+            Assert.True(player.Scheduled);
+
+            var timeout = DateTime.UtcNow.AddSeconds(5);
+            while (!player.Finished && DateTime.UtcNow < timeout)
+                pin.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.True(player.Finished);
+            player.Hold(true);
+            player.Hold(false);
+            Assert.True(player.Finished);
+            Assert.False(player.Scheduled);
+            Assert.Same(animation.Frames[1], image.Source);
+
+            player.Hold(true);
+            player.Toggle();
+            Assert.False(player.Finished);
+            Assert.Same(animation.Frames[0], image.Source);
+            Assert.False(player.Scheduled);
+            player.Hold(false);
+            Assert.True(player.Scheduled);
+            player.Hold(true);
+            player.Detach();
+            player.Hold(false);
+            Assert.False(player.Scheduled);
+        }
+        finally { pin.Close(); }
     });
 
     [Fact]
