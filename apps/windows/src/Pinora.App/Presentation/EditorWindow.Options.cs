@@ -1,13 +1,34 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Markup;
+using System.Windows.Media;
 
 namespace Pinora.App.Presentation;
 
 public partial class EditorWindow
 {
     private readonly bool autoExpandTools;
+    private sealed record FontChoice(string Name, string Label);
+    private FontChoice[]? fontChoices;
+    // Keep system font names in this editing session only, outside the saved presets.
+    private readonly Dictionary<MarkTool, string> toolFonts = new();
+
+    private static FontChoice[] InstalledFonts()
+    {
+        bool chinese = Ui.Chinese;
+        var language = XmlLanguage.GetLanguage(chinese ? "zh-CN" : "en-US");
+        const string first = AnnotationLayer.DefaultFont;
+        return Fonts.SystemFontFamilies
+            .Where(f => !string.Equals(f.Source, first, StringComparison.OrdinalIgnoreCase))
+            .Select(f => new FontChoice(f.Source, f.FamilyNames.TryGetValue(language, out var label) ? label : f.Source))
+            .OrderBy(f => f.Label, StringComparer.CurrentCultureIgnoreCase)
+            .Prepend(new FontChoice(first, chinese ? "微软雅黑" : first))
+            .ToArray();
+    }
 
     private void InitializeOptions()
     {
@@ -18,6 +39,10 @@ public partial class EditorWindow
         EditWidth.ValueChanged += (_, _) =>
         {
             if (surface.Selected is { } mark) UpdateWidth(mark.Tool, true);
+        };
+        FontFace.SelectionChanged += (_, _) =>
+        {
+            if (FontFace.SelectedValue is string name) toolFonts[Tool] = name;
         };
         FontPixels.SelectionChanged += (_, _) => SetFontWidth(FontPixels, Stroke);
         EditFontPixels.SelectionChanged += (_, _) => SetFontWidth(EditFontPixels, EditWidth);
@@ -61,12 +86,14 @@ public partial class EditorWindow
         bool font = tool is MarkTool.Text or MarkTool.Number;
         bool line = pattern || tool == MarkTool.Highlight;
         var width = editing ? EditWidth : Stroke;
+        var family = editing ? EditFontFace : FontFace;
         var picker = editing ? EditFontPixels : FontPixels;
         var label = editing ? EditWidthLabel : WidthLabel;
         (editing ? EditPattern : Pattern).Visibility = ShowWhen(pattern);
         (editing ? EditWidthPanel : WidthPanel).Visibility = ShowWhen(font || line);
         (editing ? EditWidthValue : WidthValue).Visibility = width.Visibility = ShowWhen(line);
-        picker.Visibility = ShowWhen(font);
+        family.Visibility = picker.Visibility = ShowWhen(font);
+        label.Visibility = ShowWhen(line);
         label.Text = tool switch
         {
             MarkTool.Text => Ui.Chinese ? "字号" : "Font size",
@@ -76,7 +103,10 @@ public partial class EditorWindow
         AutomationProperties.SetName(width, label.Text);
         if (font)
         {
-            AutomationProperties.SetName(picker, label.Text);
+            CommandIcon.DescribeAction(family, Ui.Chinese ? "字体" : "Font");
+            CommandIcon.DescribeAction(picker, label.Text);
+            family.ItemsSource = fontChoices ??= InstalledFonts();
+            if (!editing) family.SelectedValue = toolFonts.GetValueOrDefault(tool, AnnotationLayer.DefaultFont);
             // Text and number presets share some displayed sizes at different
             // levels. Do not carry a matching display string across tools.
             picker.SelectedIndex = -1;

@@ -32,7 +32,7 @@ public partial class EditorWindow
         bool step = anchor.Tool == MarkTool.Number;
         var style = anchor.Appearance!;
         double scale = surface.Scale;
-        double size = step ? 13 + style.Width : AnnotationLayer.TextSize(style.Width);
+        double size = step ? AnnotationLayer.CaptionSize(style.Width) : AnnotationLayer.TextSize(style.Width);
         var area = VisibleImage(surface);
         if (area.IsEmpty || area.Width <= 0 || area.Height <= 0) return;
         var ink = step ? Brushes.Black : (SolidColorBrush)style.Color;
@@ -40,7 +40,7 @@ public partial class EditorWindow
         var field = new TextBox
         {
             MaxLength = 1024,
-            FontFamily = new FontFamily("Segoe UI"),
+            FontFamily = new FontFamily(style.FontName),
             FontSize = Math.Max(size, 14 / scale),
             Foreground = ink, CaretBrush = ink,
             Background = color.R * 299 + color.G * 587 + color.B * 114 > 150000 ? Brushes.Black : Brushes.White,

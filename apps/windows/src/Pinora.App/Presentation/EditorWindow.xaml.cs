@@ -377,7 +377,8 @@ public partial class EditorWindow : Window
             ? HexColorField.FrozenBrush(custom) : Palette[paletteOrder[ColorsList.SelectedIndex] - '0'];
         return Layer.Create(Tool, positions, color, Stroke.Value, "",
             Pattern.Visibility == Visibility.Visible ? (LinePattern)Pattern.SelectedItem : LinePattern.Solid,
-            EllipseMask.IsChecked == true, int.Parse(((string)Angle.SelectedItem)[..^1]));
+            EllipseMask.IsChecked == true, int.Parse(((string)Angle.SelectedItem)[..^1]),
+            FontFace.SelectedValue as string ?? AnnotationLayer.DefaultFont);
     }
 
     private void Preview()
@@ -515,6 +516,8 @@ public partial class EditorWindow : Window
             e.Handled = true;
             return;
         }
+        // Leave navigation, type-ahead and Esc to an open drop-down.
+        if (Keyboard.FocusedElement is ComboBox { IsDropDownOpen: true }) return;
         if (e.OriginalSource is TextBox input && HexColorField.Owns(input) && e.Key is not (Key.Escape or Key.Enter)) return;
         if (Tool == MarkTool.Polyline && points.Count > 0 && e.Key is Key.Escape or Key.Back or Key.Enter)
         {

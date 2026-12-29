@@ -82,6 +82,7 @@ public sealed class SelectionLayoutTests
         Assert.Equal(Ui.EditMark, editor.SelectionBar.ToolTip);
         Assert.Equal(Ui.EditMark, AutomationProperties.GetHelpText(editor.SelectionBar));
         CheckHit(host, editor.EditText);
+        CheckHit(host, editor.EditFontFace);
         CheckHit(host, editor.EditFontPixels);
         CheckHit(host, editor.ApplyEdit);
         editor.EditText.Text = " ";
@@ -105,7 +106,7 @@ public sealed class SelectionLayoutTests
         CheckHit(host, editor.EditText);
         editor.SelectAt(new(120, 180));
         CheckSlot(editor, host, true);
-        Assert.False(editor.EditText.IsVisible);
+        Assert.False(editor.EditText.IsVisible || editor.EditFontFace.IsVisible);
         CheckHit(host, editor.EditPattern);
         editor.DuplicateMark.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         CheckSlot(editor, host, true);
