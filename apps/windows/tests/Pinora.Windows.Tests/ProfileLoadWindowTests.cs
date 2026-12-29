@@ -15,9 +15,12 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class ProfileLoadWindowTests
 {
-    private static Button Command(RemoteWindow window, string id) =>
-        ((Panel)window.SampleButton.Parent).Children.OfType<WrapPanel>().Single().Children.OfType<Button>()
+    private static Button Command(Window window, string id)
+    {
+        var panel = window is UploadWindow sharing ? sharing.Options : (Panel)((RemoteWindow)window).SampleButton.Parent;
+        return panel.Children.OfType<WrapPanel>().SelectMany(row => row.Children.OfType<Button>())
             .Single(button => AutomationProperties.GetAutomationId(button) == id);
+    }
 
     private static Button Choice(ProfilePicker picker, int number) =>
         ((Panel)picker.Content).Children.OfType<Button>()
@@ -25,7 +28,7 @@ public sealed class ProfileLoadWindowTests
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-    private static void Load(RemoteWindow window, Action<ProfilePicker>? choose = null)
+    private static void Load(Window window, Action<ProfilePicker>? choose = null)
     {
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) };
         Exception? failure = null;
@@ -52,6 +55,82 @@ public sealed class ProfileLoadWindowTests
         }
         finally { timer.Stop(); }
     }
+
+    [Theory]
+    [InlineData("zh-CN", true)]
+    [InlineData("en-US", false)]
+    public Task SharingLoadChecksTheSingleSlotAndResetsPasswordWithoutSubmitting(string locale, bool saved) =>
+        StaThread.Run(() =>
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(locale);
+            var slots = new LoadSlots();
+            var profile = new ServiceProfile(ServiceKind.MicroBin, "https://example.invalid/share/", User: "demo", AutoCopy: true);
+            slots.Data[RemoteSlot.Upload] = profile.Encode(ServiceKind.MicroBin);
+            var image = new Whiteboard(100, 60, false).Create();
+            var window = new UploadWindow(image, slots);
+            try
+            {
+                window.Show();
+                Assert.Empty(slots.Reads);
+                slots.OnRead = () => Assert.False(window.Dispatcher.CheckAccess());
+                if (saved)
+                {
+                    window.Address.Text = profile.Address;
+                    window.User.Text = profile.User;
+                    window.Saved.IsChecked = true;
+                }
+                else window.Secret.Password = "synthetic";
+                Load(window);
+                Assert.Equal([RemoteSlot.Pending, RemoteSlot.Upload, RemoteSlot.Pending, RemoteSlot.Upload], slots.Reads);
+                Assert.Equal(profile.Address, window.Address.Text);
+                Assert.Equal(profile.User, window.User.Text);
+                Assert.True(window.AutoCopy.IsChecked);
+                Assert.False(window.Saved.IsChecked);
+                Assert.Empty(window.Secret.Password);
+                Assert.Same(image, window.Picture.Source);
+                Assert.Empty(window.Link.Text);
+                Assert.False(window.Copy.IsEnabled);
+                Assert.Empty(slots.Writes);
+            }
+            finally { window.Close(); }
+        });
+
+    [Theory]
+    [InlineData("interrupted")]
+    [InlineData("damaged")]
+    [InlineData("denied")]
+    [InlineData("changed")]
+    [InlineData("missing")]
+    public Task UnavailableShareNeverReplacesTheOpenDraft(string state) => StaThread.Run(() =>
+    {
+        var slots = new LoadSlots();
+        var profile = new ServiceProfile(ServiceKind.MicroBin, "https://example.invalid/share/", User: "private");
+        slots.Data[RemoteSlot.Upload] = profile.Encode(ServiceKind.MicroBin);
+        if (state == "missing") slots.Data.Clear();
+        if (state == "damaged") slots.Data[RemoteSlot.Upload] = "{";
+        if (state == "interrupted") slots.Data[RemoteSlot.Pending] = "review";
+        if (state == "denied") slots.Denied = RemoteSlot.Upload;
+        if (state == "changed") slots.OnRead = () =>
+        {
+            if (slots.Reads.Count == 3) slots.Data.Remove(RemoteSlot.Upload);
+        };
+        var window = new UploadWindow(new Whiteboard(80, 48, false).Create(), slots);
+        try
+        {
+            window.Show();
+            window.Address.Text = "https://draft.invalid/";
+            window.User.Text = "draft";
+            window.Secret.Password = "synthetic";
+            Load(window);
+            Assert.Equal("https://draft.invalid/", window.Address.Text);
+            Assert.Equal("draft", window.User.Text);
+            Assert.Equal("synthetic", window.Secret.Password);
+            Assert.DoesNotContain("example.invalid", window.Status.Text);
+            Assert.DoesNotContain("private", window.Status.Text);
+            Assert.Empty(slots.Writes);
+        }
+        finally { window.Close(); }
+    });
 
     [Theory]
     [InlineData("zh-CN", true)]
