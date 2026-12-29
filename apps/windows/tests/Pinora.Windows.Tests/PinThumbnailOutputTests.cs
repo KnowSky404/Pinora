@@ -16,6 +16,43 @@ namespace Pinora.Windows.Tests;
 public sealed class PinThumbnailOutputTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SelectingTheEntireDisplayedAreaReusesOnlyThosePixels(bool partial) => StaThread.Run(() =>
+    {
+        var source = new Whiteboard(300, 180, false).Create();
+        var visible = partial ? PinRegion.Extract(source, new(10, 10, 64, 48)) : source;
+        BitmapSource? sent = null;
+        var pins = new PinWindows { Output = (_, image) => sent = image };
+        var pin = new PinWindow(source, pins, null, 300 * 180);
+        try
+        {
+            pin.Show();
+            if (partial) pin.ShowThumbnail(visible);
+            var choose = pin.Dispatcher.InvokeAsync(() =>
+            {
+                var dialog = Assert.Single(pin.OwnedWindows.OfType<PinRegion>());
+                try
+                {
+                    var bar = ((DockPanel)dialog.Content).Children.OfType<WrapPanel>().First();
+                    var button = bar.Children.OfType<Button>().Single(b => Equals(b.Content, Ui.Thumbnail));
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                finally { if (dialog.IsVisible) dialog.Close(); }
+            }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Click(pin.ContextMenu!.Items.OfType<MenuItem>().SelectMany(menu => menu.Items.OfType<MenuItem>())
+                .Single(item => Equals(item.Header, Ui.CropThumbnailOrExactSizeDialog)));
+            Assert.True(choose.Task.IsCompletedSuccessfully, choose.Task.Exception?.ToString());
+            Assert.Contains(Ui.ThumbnailLabel, pin.Title);
+            pin.Send(CaptureAction.Save);
+            Assert.Same(visible, sent);
+            pin.ToggleWholeThumbnail();
+            Assert.Equal(partial, pin.Title.Contains(Ui.ThumbnailLabel, StringComparison.Ordinal));
+        }
+        finally { pin.Close(); }
+    });
+
+    [Theory]
     [InlineData("zh-CN")]
     [InlineData("en-US")]
     public Task ThumbnailCommandsShareOnlyCroppedPixelsUntilFullPinIsChosen(string language) => StaThread.Run(() =>

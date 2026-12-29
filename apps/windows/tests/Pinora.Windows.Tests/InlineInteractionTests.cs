@@ -245,6 +245,33 @@ public sealed class InlineInteractionTests
     });
 
     [Fact]
+    public Task OnlyShiftTogglesAWholePinAndNeverRevealsACrop() => StaThread.Run(() =>
+    {
+        var pins = new PinWindows();
+        try
+        {
+            var source = new Whiteboard(320, 180, false).Create();
+            var pin = pins.Add(source, NativeDesktop.CursorPosition());
+            Pump();
+            Assert.False(pin.ImageDoubleClick(ModifierKeys.Control | ModifierKeys.Shift));
+            Assert.True(pin.ImageDoubleClick(ModifierKeys.Shift));
+            Assert.Contains(Ui.ThumbnailLabel, pin.Title);
+            Assert.True(pin.ImageDoubleClick(ModifierKeys.Shift));
+            Assert.DoesNotContain(Ui.ThumbnailLabel, pin.Title);
+            var probe = pin.ContextMenu!.Items.OfType<MenuItem>().SelectMany(menu => menu.Items.OfType<MenuItem>())
+                .Single(item => Equals(item.Header, Ui.MagnifierM));
+            probe.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.False(pin.ImageDoubleClick(ModifierKeys.Shift));
+            probe.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            pin.ShowThumbnail(PinRegion.Extract(source, new(0, 0, 40, 30)));
+            Assert.False(pin.ImageDoubleClick(ModifierKeys.Shift));
+            Assert.Contains(Ui.ThumbnailLabel, pin.Title);
+            Assert.True(pin.IsVisible);
+        }
+        finally { pins.CloseAll(); }
+    });
+
+    [Fact]
     public Task WheelResizesPinAndDoubleClickClosesIt() => StaThread.Run(() =>
     {
         var pins = new PinWindows();

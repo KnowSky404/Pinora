@@ -90,6 +90,15 @@ internal sealed partial class PinWindow
         NativeDesktop.PlaceWindow(Handle, DialogLayout.Fit(new(x, y, width, height), work));
     }
 
+    internal bool ImageDoubleClick(ModifierKeys modifiers)
+    {
+        if (editing != null) return false;
+        if (modifiers == ModifierKeys.None) Close();
+        else if (modifiers == ModifierKeys.Shift && CanToggleWholeThumbnail) ToggleWholeThumbnail();
+        else return false;
+        return true;
+    }
+
     internal void Wheel(int delta, ModifierKeys modifiers, Point pointer)
     {
         if (delta == 0 || (modifiers & (ModifierKeys.Windows | ModifierKeys.Alt)) != 0)
