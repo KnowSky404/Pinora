@@ -138,14 +138,21 @@ public sealed class RecentReplacementTests
             Assert.True(gallery.StarredOnly.IsChecked);
             Assert.Equal((1, 1), (gallery.Shape.SelectedIndex, gallery.Sort.SelectedIndex));
 
-            RecentImage[] loaded = [Item("new", true), Item("two"), Item("three"), Item("four"), Item("old")];
+            var culture = new CultureInfo("ar-SA", false);
+            culture.DateTimeFormat.Calendar = new UmAlQuraCalendar();
+            CultureInfo.CurrentCulture = culture;
+            var first = Item("new", true) with { Created = new DateTime(2100, 6, 15) };
+            RecentImage[] loaded = [first, Item("two"), Item("three"), Item("four"), Item("old")];
             Replace(gallery, true, _ => loaded);
+            Assert.Equal(Ui.Done, gallery.Status.Text);
             Assert.Equal(loaded.Take(4), history.Entries);
             Assert.Equal(loaded.Take(4), gallery.List.Items.Cast<RecentImage>());
             Assert.True(history.Revision > revision);
             Assert.Empty(gallery.Query.Text);
             Assert.False(gallery.StarredOnly.IsChecked);
             Assert.Equal((0, 0), (gallery.Shape.SelectedIndex, gallery.Sort.SelectedIndex));
+            gallery.Query.Text = "2100-06-15";
+            Assert.Same(first, Assert.Single(gallery.List.Items.Cast<RecentImage>()));
         }
         finally { gallery.Close(); }
     });

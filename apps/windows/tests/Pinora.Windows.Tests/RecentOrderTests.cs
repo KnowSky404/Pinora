@@ -20,8 +20,7 @@ public sealed class RecentOrderTests
         var oldest = Shot(10, 10);
         recent.Restore([latest, Shot(9, 1) with { Starred = false }, middle, Shot(11, 5) with { Name = "other" }, oldest]);
         long revision = recent.Revision;
-        RecentImage[] Filter(RecentSort sort) =>
-            recent.Filter($"shot {latest.Created:yyyy-MM-dd}", RecentShape.Landscape, sort, true);
+        RecentImage[] Filter(RecentSort sort) => recent.Filter("shot 2026-01-14", RecentShape.Landscape, sort, true);
 
         Assert.Equal(new[] { latest, middle, oldest }, Filter(RecentSort.Latest));
         Assert.Equal(new[] { oldest, middle, latest }, Filter(RecentSort.Oldest));
