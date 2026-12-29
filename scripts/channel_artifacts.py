@@ -65,3 +65,88 @@ def extract(archive, directory, version, manifest):
         for name in expected:
             with bundle.open(name) as source, (directory / name).open("xb") as target:
                 shutil.copyfileobj(source, target)
+
+
+class Repository:
+    def __init__(self, name):
+        self.name = name
+
+    def get(self, path):
+        return json.loads(subprocess.check_output(["gh", "api", f"repos/{self.name}/{path}"]))
+
+    def download(self, asset_id, destination):
+        with destination.open("xb") as stream:
+            subprocess.run(["gh", "api", f"repos/{self.name}/actions/artifacts/{asset_id}/zip"],
+                           check=True, stdout=stream)
+
+
+def prepare(root, repo, commit, inputs):
+    def heads():
+        return {branch: repo.get(f"git/ref/heads/{branch}")["object"]["sha"] for branch in CHANNELS}
+
+    refs = heads()
+    require(refs["main"] == commit, "Dispatch the current main revision")
+    previous = ["previous_" + branch for branch in CHANNELS]
+    require(bool(inputs.get(previous[0])) == bool(inputs.get(previous[1])), "Provide both older builds or neither")
+    keys = list(CHANNELS) + (previous if inputs.get(previous[0]) else [])
+    pairs = {key: parse(inputs[key]) for key in keys}
+    workflow_id = repo.get("actions/workflows/ci.yml")["id"]
+    ci = "contents/.github/workflows/ci.yml?ref="
+    expected_ci = repo.get(ci + commit)["sha"]
+    _, expected_runtime = dist.settings()
+    selected = {}
+    root.mkdir()
+    for key, (run_id, manifest) in pairs.items():
+        branch = key.removeprefix("previous_")
+        earlier = key != branch
+        head = refs[branch]
+        path = f"actions/runs/{run_id}"
+        run = repo.get(path)
+        attempt = candidate(run, run_id, repo.name, branch, head, workflow_id, earlier)
+        source = run["head_sha"]
+        if earlier:
+            comparison = repo.get(f"compare/{source}...{head}?per_page=1")
+            require(comparison["status"] == "ahead" and comparison["merge_base_commit"]["sha"] == source,
+                    "Upgrade baseline must be an ancestor of its channel")
+        require(repo.get(ci + source)["sha"] == expected_ci, "Candidate CI differs from main")
+        props = repo.get(f"contents/apps/windows/Directory.Build.props?ref={source}")
+        require(props.get("encoding") == "base64", "Missing Windows version metadata")
+        version_file = root / (key + ".props")
+        version_file.write_bytes(base64.b64decode(props["content"]))
+        version, runtime = dist.settings(version_file)
+        branch_tag(branch, version)
+        require(runtime == expected_runtime, "Candidate runtime differs from main")
+        if earlier:
+            require(precedence(version) < precedence(selected[branch]["version"]), "Expected an older version")
+
+        page = repo.get(f"{path}/artifacts?per_page=100")
+        require(page["total_count"] == len(page["artifacts"]), "Incomplete artifact inventory")
+        item = artifact(page["artifacts"], run, attempt)
+        archive = root / (key + ".zip")
+        repo.download(item["id"], archive)
+        require(archive.stat().st_size == item["size_in_bytes"] and "sha256:" + dist.sha256(archive) == item["digest"],
+                "Archive differs from GitHub")
+        directory = root / key
+        directory.mkdir()
+        extract(archive, directory, version, manifest)
+        dist.verify(directory, version, runtime, source)
+        setup, lite, _ = dist.names(version)
+        selected[key] = dict(version=version, commit=source, run=run["id"], attempt=attempt,
+                             artifact=item["id"], manifest=manifest, setup=dist.sha256(directory / setup),
+                             lite=dist.sha256(directory / lite))
+        print(key, json.dumps(selected[key]))
+
+    require(refs == heads(), "A branch changed during preparation")
+    for key, (run_id, _) in pairs.items():
+        branch = key.removeprefix("previous_")
+        run = repo.get(f"actions/runs/{run_id}")
+        attempt = candidate(run, run_id, repo.name, branch, refs[branch], workflow_id, key != branch)
+        require(attempt == selected[key]["attempt"] and run["head_sha"] == selected[key]["commit"],
+                "Candidate rerun during preparation")
+    (root / "selected.json").write_text(json.dumps(selected), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    prepare(Path(os.environ["RUNNER_TEMP"]) / "pinora-channel-pair",
+            Repository(os.environ["GITHUB_REPOSITORY"]), os.environ["GITHUB_SHA"], event["inputs"])
