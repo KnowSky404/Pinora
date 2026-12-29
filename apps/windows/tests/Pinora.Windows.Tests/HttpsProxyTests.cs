@@ -90,11 +90,12 @@ public sealed class HttpsProxyTests
             RemoteRoute.UpdateHandler(Settings with { Updates = ProxyOverride.Inherit }, _ => "invalid\n"));
     }
 
-    public enum Scenario { Success, Open, Anonymous, Rejected, Unsupported, Cancel, ProxyName, ProxyTrust, ServiceName, ServiceTrust }
+    public enum Scenario { Success, Open, NoChallenge, Anonymous, Rejected, Unsupported, Cancel, ProxyName, ProxyTrust, ServiceName, ServiceTrust }
 
     [Theory]
     [InlineData(Scenario.Success)]
     [InlineData(Scenario.Open)]
+    [InlineData(Scenario.NoChallenge)]
     [InlineData(Scenario.Anonymous)]
     [InlineData(Scenario.Rejected)]
     [InlineData(Scenario.Unsupported)]
@@ -135,9 +136,10 @@ public sealed class HttpsProxyTests
         using var outer = new SslStream(peer.GetStream());
         bool badProxy = scenario is Scenario.ProxyName or Scenario.ProxyTrust;
         await Handshake(outer, scenario == Scenario.ProxyName ? service : proxy, badProxy, token);
-        if (!badProxy) await Challenge(outer, scenario, scenario == Scenario.ServiceName ? proxy : service, token);
+        if (!badProxy && await Connect(outer, "service.invalid", scenario, token))
+            await Respond(outer, scenario, scenario == Scenario.ServiceName ? proxy : service, token);
 
-        if (scenario is Scenario.Success or Scenario.Open)
+        if (scenario is Scenario.Success or Scenario.Open or Scenario.NoChallenge)
         {
             using var response = await send;
             Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
@@ -162,27 +164,33 @@ public sealed class HttpsProxyTests
         Assert.Equal(new DnsEndPoint(settings.Host, settings.Port), Assert.Single(attempts));
     }
 
-    private static async Task Challenge(SslStream outer, Scenario scenario, X509Certificate2 service, CancellationToken token)
+    internal static async Task<bool> Connect(SslStream outer, string host, Scenario scenario, CancellationToken token, string? agent = null)
     {
-        const string connect = "CONNECT service.invalid:443 HTTP/1.1";
-        await Expect(outer, connect, "service.invalid:443", null, token);
-        if (scenario != Scenario.Open)
+        string authority = $"{host}:443";
+        string connect = $"CONNECT {authority} HTTP/1.1";
+        await Expect(outer, connect, authority, null, token, agent);
+        if (scenario is not (Scenario.Open or Scenario.NoChallenge))
         {
             string scheme = scenario == Scenario.Unsupported ? "Bearer" : "Basic";
             var challenge = Encoding.ASCII.GetBytes("HTTP/1.1 407 Proxy Authentication Required\r\n" +
                 $"Proxy-Authenticate: {scheme} realm=\"test\"\r\nContent-Length: 0\r\n\r\n");
             await outer.WriteAsync(challenge, token);
-            if (scenario is Scenario.Anonymous or Scenario.Unsupported) return;
+            if (scenario is Scenario.Anonymous or Scenario.Unsupported) return false;
             var basic = Convert.ToBase64String("synthetic:proxy-password"u8);
-            await Expect(outer, connect, "service.invalid:443", $"Proxy-Authorization: Basic {basic}", token);
-            if (scenario == Scenario.Cancel) return;
+            await Expect(outer, connect, authority, $"Proxy-Authorization: Basic {basic}", token, agent);
+            if (scenario == Scenario.Cancel) return false;
             if (scenario == Scenario.Rejected)
             {
                 await outer.WriteAsync(challenge, token);
-                return;
+                return false;
             }
         }
         await outer.WriteAsync("HTTP/1.1 200 Connection Established\r\n\r\n"u8.ToArray(), token);
+        return true;
+    }
+
+    private static async Task Respond(SslStream outer, Scenario scenario, X509Certificate2 service, CancellationToken token)
+    {
         using var inner = new SslStream(outer, leaveInnerStreamOpen: true);
         bool rejected = scenario is Scenario.ServiceName or Scenario.ServiceTrust;
         await Handshake(inner, service, rejected, token);
@@ -201,14 +209,15 @@ public sealed class HttpsProxyTests
         catch (Exception e) when (rejected && e is AuthenticationException or IOException) { }
     }
 
-    private static async Task Expect(Stream stream, string first, string host, string? auth, CancellationToken token)
+    private static async Task Expect(Stream stream, string first, string host, string? auth, CancellationToken token, string? agent = null)
     {
         using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
         Assert.Equal(first, await reader.ReadLineAsync(token));
         var expected = new HashSet<string> { $"Host: {host}" };
         if (auth != null) expected.Add(auth);
+        if (agent != null) expected.Add($"User-Agent: {agent}");
         while (await reader.ReadLineAsync(token) is { Length: > 0 } line)
-            Assert.True(expected.Remove(line));
+            Assert.True(expected.Remove(line), line.Split(':')[0]);
         Assert.Empty(expected);
     }
 }
