@@ -1,3 +1,5 @@
+using System.Windows.Threading;
+
 namespace Pinora.Windows.Tests;
 
 internal static class StaThread
@@ -9,7 +11,12 @@ internal static class StaThread
         {
             try
             {
-                action();
+                try { action(); }
+                finally
+                {
+                    // Release WPF resources on their owning thread before the next test starts.
+                    Dispatcher.FromThread(Thread.CurrentThread)?.InvokeShutdown();
+                }
                 completion.SetResult();
             }
             catch (Exception exception)

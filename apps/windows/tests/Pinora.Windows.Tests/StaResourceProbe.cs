@@ -39,7 +39,6 @@ public sealed class StaResourceProbe(ITestOutputHelper log)
                 finally
                 {
                     pins.CloseAll();
-                    if (mode == "shutdown") dispatcher.InvokeShutdown();
                 }
             });
             if ((round - 5) % 15 == 0) Report(round, false);
