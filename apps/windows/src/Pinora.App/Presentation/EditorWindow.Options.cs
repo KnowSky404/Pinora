@@ -164,6 +164,7 @@ public partial class EditorWindow
 
     private void ToggleToolDetails()
     {
+        surface = FocusedCanvas ?? surface;
         ShowDetails(HeaderScroll.Visibility != Visibility.Visible);
         FocusDrawing();
     }

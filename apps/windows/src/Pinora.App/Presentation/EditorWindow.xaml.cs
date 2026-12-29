@@ -518,7 +518,7 @@ public partial class EditorWindow : Window
     {
         if (ShortcutKeys.EventKey(e) == Key.E && Keyboard.Modifiers == ModifierKeys.None &&
             Keyboard.FocusedElement is not (TextBox or ComboBox) &&
-            pendingEffect == null && !surface.IsMouseCaptured && Workspace.IsEnabled)
+            pendingEffect == null && Mouse.Captured == null && Workspace.IsEnabled)
         {
             e.Handled = true;
             if (!e.IsRepeat) ToggleToolDetails();
@@ -565,6 +565,16 @@ public partial class EditorWindow : Window
         var modifiers = Keyboard.Modifiers;
         if (Keyboard.FocusedElement is TextBox || surface.IsMouseCaptured || !Workspace.IsEnabled)
             return;
+        if (e.Key == Key.Tab && modifiers is ModifierKeys.None or ModifierKeys.Shift && !e.IsRepeat &&
+            Mouse.Captured == null && !AnnotationMenu.IsOpen && Workspace.IsVisible &&
+            FocusedCanvas is { } canvas && e.OriginalSource == canvas &&
+            Window.GetWindow(canvas) != Window.GetWindow(Workspace))
+        {
+            surface = canvas;
+            e.Handled = Workspace.MoveFocus(new TraversalRequest(modifiers == ModifierKeys.Shift
+                ? FocusNavigationDirection.Last : FocusNavigationDirection.First));
+            return;
+        }
         if (e.Key == Key.Space && modifiers == ModifierKeys.None && !e.IsRepeat && Mouse.Captured == null &&
             Tool is MarkTool.Text or MarkTool.Number or MarkTool.Select &&
             FocusedCanvas is { } view && e.OriginalSource == view)
