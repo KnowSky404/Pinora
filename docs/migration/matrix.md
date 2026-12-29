@@ -15,7 +15,7 @@
 | 显示布局及坐标 | core/geometry、capture、composition。desktop/platform/session | DPI、负坐标、显示器空洞 | 跨屏准确裁剪 | P0 物理坐标与每屏 WPF DIP 投影 | 混合 DPI、负原点、跨屏颜色与尺寸 | 整屏复用当前冻结位图，单屏局部直接复制到目标位图，跨屏按行分区并在区内按屏幕顺序写入已锁定的后缓冲，单次最多 512 KiB，空洞保持黑色。已有分屏裁剪和 100%／150%／200% 合成投影测试，物理多屏待验 |
 | 矩形选区与遮罩 | src/SelectionOverlay、SelectionWindow。desktop/selection | WebView 显示比例、遮罩交接 | 精确截图 | P0 WPF 冻结遮罩与拖选，P1 尺寸调整 | 正反拖动及 Esc，取消后可重做 | 支持自定义选区边框颜色及宽度、移动、重选、边角调整、方向键移动及逐边微调、Ctrl+A 单屏及桌面选择，小屏精确面板支持滚动，物理多屏待验 |
 | 窗口与 UI 元素吸附 | desktop/platform/ui_elements、window_bounds、selection_poll。core/selection | UIA 延迟、边界变化 | 单击精确取景 | P1 DWM 分层、异步 UIA | 稳定回退、慢 UIA 不阻塞拖动 | 已接入 DWM 窗口与异步 UIA 控件取景，超时回退到窗口，真实控件树待验 |
-| 选区与比例预设 | src/SelectionGeometryDialog、selectionGeometryPresets、selectionAspect | 旧配置跟随偏好 | 重复与精确裁图 | P1 可编辑与命名区域 | 比例、单位、边界限制回归 | 支持五种内框比例、像素、相对当前屏幕的 DIP 和按布局隔离的八项会话命名预设 |
+| 选区与比例预设 | src/SelectionGeometryDialog、selectionGeometryPresets、selectionAspect | 旧配置跟随偏好 | 重复与精确裁图 | P1 可编辑与命名区域 | 比例、单位、边界限制回归 | 支持五种内框比例、像素、相对当前屏幕的 DIP 和按布局隔离的八项会话命名预设。名称框和展开列表独立处理按键，保留数值草稿 |
 | 冻结画面刷新与重放 | src/SelectionHistoryReplay、desktop/selection、recent | 显示变化使历史失效 | 复用排版 | P1 有界会话历史 | 多个地域循环，失效有反馈 | 支持在选区内连续回放最近图片、局部提取和返回原选区，另支持重新冻结、最近 12 个区域及主动保留和重放一份整屏画面，显示布局变化清空 |
 | 放大镜与取色 | src/SelectionMagnifier、selectionMeasurement、desktop/selection | 缩放和光标边界 | 像素级精度 | P1 读取冻结像素 | RGB/HSL/HSV/HSI、HEX、格线与拷贝回归 | 支持 5/9/15 格、六种颜色格式、复制、三种中心标志及 4–18 倍调节，可保存开关模式、倍率、范围、标记、格线、坐标和提示 |
 | 系统剪贴板与 PNG | desktop/output、core/output、src/output | 锁占用与 DIB 格式、磁盘中断 | 快速交付 | P0 Windows Clipboard + PNG、原子保存 | 同源像素和尺寸，失败可重试 | 剪贴板占用有限重试，直接复制和保存失败可在编辑器恢复 |

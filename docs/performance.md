@@ -106,6 +106,33 @@ Get-Content -LiteralPath .\timings.csv | python scripts/beta_latency.py
 
 只测截图前的排序与筛选，未隐藏可见窗口。额外窗口为测试自身创建，系统窗口仍在。完整截图还要检查滚动目标、采集画面和显示浮层，体感时延需在 Windows 11 设备上单独测量。
 
+## 动图、整图缩略和关闭恢复缓存
+
+[Windows Server 合成对照](https://github.com/KnowSky404/Pinora/actions/runs/52580537357/job/162696024586)在 c967f08 上独立运行一个 Release 测试宿主。预热 1 轮后连续 30 轮。每轮打开 6 张 320×180 的整图缩略与 6 张同尺寸双帧动图，隐藏、恢复并关闭。按逆序重开最近 10 张，比对原图与动图引用，重复隐藏、显示和关闭，核对旧句柄和快照失效。输入为合成帧，未执行 GIF 解码。
+
+| 轮次 | 私有字节 MiB | 进程句柄 | GDI | USER |
+| ---: | ---: | ---: | ---: | ---: |
+| 预热 | 67.8 | 562 | 45 | 10 |
+| 5 | 81.0 | 573 | 45 | 15 |
+| 10 | 86.5 | 573 | 45 | 15 |
+| 15 | 90.8 | 599 | 45 | 15 |
+| 20 | 92.8 | 601 | 45 | 15 |
+| 25 | 87.8 | 583 | 45 | 15 |
+| 30 | 90.5 | 583 | 45 | 15 |
+
+最后一轮结束后，测试排空调度队列并做诊断回收，682 个已关闭的窗口均不可达，372 个源首帧只剩最近 10 个。关闭缓存后再次回收，剩余 0 个。两次回收后进程句柄均为 561，GDI 45，USER 15。私有字节有明显预热波动，测量未覆盖真实用户桌面、长时运行或解码峰值。应用不执行强制回收。
+
+常规测试只跑一轮，不采集弱引用存活数。在 Windows 的 PowerShell 中单独复测可用以下命令。
+
+```powershell
+$env:PINORA_PIN_STRESS = '1'
+try {
+    dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --filter "FullyQualifiedName~ClosedPinCacheRetainsMixedSources" --logger "console;verbosity=detailed"
+} finally {
+    Remove-Item Env:PINORA_PIN_STRESS
+}
+```
+
 ## 分离测试线程的资源开销
 
 WPF 测试在新建的 STA 线程上执行，结束时在原线程关闭已有的调度器。比较资源趋势时应单独运行目标用例，避免将其他用例的线程开销计入应用。

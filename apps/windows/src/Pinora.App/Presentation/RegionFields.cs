@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Automation;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using Pinora.Core;
 
@@ -19,6 +20,9 @@ internal sealed class RegionFields : StackPanel
     private readonly PixelRect display;
     private readonly ComboBox presets = new() { Width = 134, IsEditable = true };
     private bool dip;
+
+    internal bool PresetOwns(Key key) =>
+        presets.IsDropDownOpen || presets.IsKeyboardFocusWithin && key != Key.Escape;
 
     public RegionFields(SelectionMemory memory, PixelRect display)
     {
