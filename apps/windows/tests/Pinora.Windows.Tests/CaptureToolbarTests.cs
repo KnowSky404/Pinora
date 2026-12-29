@@ -18,6 +18,53 @@ namespace Pinora.Windows.Tests;
 public sealed class CaptureToolbarTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task AdjustingAcrossASeamKeepsTheToolbarOnTheReleaseDisplayUntilItLeaves(bool reverse) =>
+        StaThread.Run(() =>
+        {
+            var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+            var left = new PixelRect(work.X, work.Y, 340, 300);
+            var right = left with { X = left.Right };
+            CapturedFrame[] frames = [new(left, new byte[CapturedFrame.ByteCount(left)]),
+                new(right, new byte[CapturedFrame.ByteCount(right)])];
+            PixelPoint a = new(left.Right - 5, left.Y + 40), b = new(right.X + 4, right.Y + 98);
+            var cursor = reverse ? b : a;
+            using var session = new SelectionSession(frames, frames.Select(FrameBitmap.Create).ToArray(),
+                cursorPosition: () => cursor);
+            var result = session.Interact(Stopwatch.GetTimestamp());
+            var overlays = PresentationSource.CurrentSources.Cast<PresentationSource>()
+                .Where(s => s.Dispatcher == Dispatcher.CurrentDispatcher)
+                .Select(s => s.RootVisual).OfType<OverlayWindow>().ToArray();
+            var start = overlays.Single(w => w.Display.Contains(cursor));
+            PumpLayout(start);
+            session.Press(start, false);
+            cursor = reverse ? a : b;
+            var end = overlays.Single(w => w.Display.Contains(cursor));
+            start.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 1, MouseButton.Left)
+                { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+
+            void AssertHost(OverlayWindow host)
+            {
+                PumpLayout(host);
+                var button = FindButton(host, "CaptureCopy");
+                Assert.True(button.IsVisible);
+                Assert.Same(button, Keyboard.FocusedElement);
+                Assert.False(result.IsCompleted);
+            }
+
+            AssertHost(end);
+            session.Adjust(Key.Right, ModifierKeys.None);
+            AssertHost(end);
+            session.Adjust(Key.Up, ModifierKeys.Control);
+            AssertHost(end);
+            session.Adjust(reverse ? Key.Right : Key.Left, ModifierKeys.Shift);
+            AssertHost(start);
+            Press(start, Key.C);
+            AssertSelection(result, new(a.X + 1 + (reverse ? 10 : -10), a.Y - 1, 10, 60), CaptureAction.Copy);
+        });
+
+    [Theory]
     [InlineData(290, true, "en-US")]
     [InlineData(900, false, "zh-CN")]
     public Task ShowsPrimaryClusterAndMovesSecondaryCommandsAtNarrowWidths(int width, bool compact, string language) =>
