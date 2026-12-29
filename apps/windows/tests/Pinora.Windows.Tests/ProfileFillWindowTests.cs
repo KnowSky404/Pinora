@@ -116,6 +116,31 @@ public sealed class ProfileFillWindowTests
     });
 
     [Fact]
+    public Task ChangedOrDeletedSourceInvalidatesAnOpenChoice() => StaThread.Run(() =>
+    {
+        var draft = Draft();
+        var editor = new RemoteProfileSettingsWindow(draft.Selected(Source.Kind), draft);
+        try
+        {
+            editor.Show();
+            var item = Open(editor);
+            draft.Stage(Source, Entry with { Profile = Entry.Profile with { Model = "replacement" } });
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Empty(editor.Address.Text);
+            Assert.Empty(editor.ModelOrUser.Text);
+            editor.FillMenu.IsOpen = false;
+            var replacement = Open(editor);
+            Assert.Contains("replacement", AutomationProperties.GetName(replacement));
+            draft.Stage(Source, null);
+            replacement.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Empty(editor.Address.Text);
+            Assert.Empty(editor.ModelOrUser.Text);
+            Assert.Null(editor.Draft);
+        }
+        finally { editor.Close(); }
+    });
+
+    [Fact]
     public Task NoEntryPointForExistingProfilesUploadOrEmptyDraft() => StaThread.Run(() =>
     {
         var draft = Draft();

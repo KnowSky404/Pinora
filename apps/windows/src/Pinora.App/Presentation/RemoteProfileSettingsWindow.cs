@@ -165,7 +165,7 @@ internal sealed class RemoteProfileSettingsWindow : Window
             AutomationProperties.SetName(item, label);
             item.Click += (_, _) =>
             {
-                if (!Choices().Contains(choice)) return;
+                if (!IsVisible || !Choices().Contains(choice)) return;
                 if (choice.Address != null) Address.Text = choice.Address;
                 if (choice.Model != null) ModelOrUser.Text = choice.Model;
             };
