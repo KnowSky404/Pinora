@@ -124,6 +124,29 @@ public sealed class PinWorkflowTests
     });
 
     [Fact]
+    public Task EditingAThumbnailRestoresTheMaximizedPinAndKeepsItsSourceOnCancel() => StaThread.Run(() =>
+    {
+        BitmapSource? output = null;
+        var pins = new PinWindows { Output = (_, image) => output = image };
+        var source = new Whiteboard(240, 160, false).Create();
+        var pin = pins.Add(source, NativeDesktop.CursorPosition());
+        try
+        {
+            pin.WindowState = WindowState.Maximized;
+            pin.ShowThumbnail(PinRegion.Extract(source, new(0, 0, 32, 24)));
+            Assert.Equal(WindowState.Normal, pin.WindowState);
+            pin.EditPin();
+            Assert.Equal(WindowState.Maximized, pin.WindowState);
+            var editor = Assert.IsType<EditorWindow>(Assert.Single(pin.OwnedWindows.Cast<Window>()));
+            editor.Close();
+            pin.Send(CaptureAction.Save);
+            Assert.Same(source, output);
+            Assert.Equal(WindowState.Maximized, pin.WindowState);
+        }
+        finally { pins.CloseAll(); }
+    });
+
+    [Fact]
     public Task PinEditsStayEditableAndCancelledDraftDoesNotChangeTheSource() => StaThread.Run(() =>
     {
         var pins = new PinWindows();

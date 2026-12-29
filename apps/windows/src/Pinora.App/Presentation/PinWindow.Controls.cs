@@ -16,10 +16,8 @@ internal sealed partial class PinWindow
 {
     public Func<ImportedImage> Snapshot { get; }
     private bool snap, probing;
-    private BitmapSource? full;
+    private (BitmapSource Image, PixelRect Size, double Zoom, bool Maximized)? full;
     private event Action<bool>? ThumbnailChanged;
-    private Rect prior;
-    private double priorZoom;
     private readonly PixelLoupe probe;
     private SampleFormat format;
     private nint Handle => new WindowInteropHelper(this).Handle;
@@ -102,19 +100,26 @@ internal sealed partial class PinWindow
 
     internal void ShowThumbnail(BitmapSource crop)
     {
-        if (full == null)
-        {
-            full = DisplayedPixels;
-            prior = new Rect(Left, Top, ActualWidth, ActualHeight);
-            priorZoom = zoom;
-        }
-        WindowState = WindowState.Normal;
+        full ??= (DisplayedPixels, NormalSize(), zoom, WindowState == WindowState.Maximized);
         image.Source = crop;
-        var size = ThumbnailBounds(crop.PixelWidth, crop.PixelHeight, thumbnailSize, borderWidth);
-        Width = Math.Max(MinWidth, size.Width);
-        Height = Math.Max(MinHeight, size.Height);
+        if (!PositionLocked)
+        {
+            if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+            var size = ThumbnailBounds(crop.PixelWidth, crop.PixelHeight, thumbnailSize, borderWidth);
+            Width = Math.Max(MinWidth, size.Width);
+            Height = Math.Max(MinHeight, size.Height);
+        }
         SetZoom(0);
         ThumbnailChanged?.Invoke(true);
+    }
+
+    private PixelRect NormalSize()
+    {
+        // RestoreBounds describes the normal window even when a locked pin must stay maximized.
+        var bounds = RestoreBounds;
+        if (bounds.IsEmpty) return default;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        return new(0, 0, (int)Math.Round(bounds.Width * dpi.DpiScaleX), (int)Math.Round(bounds.Height * dpi.DpiScaleY));
     }
 
     internal static Size ThumbnailBounds(int width, int height, int longestSide, int border)
@@ -125,15 +130,30 @@ internal sealed partial class PinWindow
 
     private void RestoreFull()
     {
-        if (busy || full == null)
+        if (busy || full is not { } prior)
             return;
-        image.Source = full;
+        image.Source = prior.Image;
         full = null;
-        Left = prior.Left;
-        Top = prior.Top;
-        Width = prior.Width;
-        Height = prior.Height;
-        SetZoom(priorZoom);
+        if (!PositionLocked && WindowState != WindowState.Minimized)
+        {
+            // Maximizing a WPF window activates it. Never take focus from another window.
+            bool maximize = IsActive && (prior.Maximized || WindowState == WindowState.Maximized);
+            if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+            try
+            {
+                if (!prior.Size.IsEmpty && PinDesktop.Bounds(Handle) is { IsEmpty: false } current)
+                {
+                    var target = PinWindows.FullPinBounds(current, prior.Size, NativeDesktop.EnumerateMonitors());
+                    if (target != current) NativeDesktop.PlaceWindow(Handle, target);
+                }
+            }
+            catch (Exception error) when (error is Win32Exception or InvalidOperationException)
+            {
+                Hint(Ui.Chinese ? "已恢复完整贴图，无法还原窗口大小。" : "Full pin restored. Could not restore the window size.");
+            }
+            if (maximize && IsActive) WindowState = WindowState.Maximized;
+        }
+        SetZoom(prior.Zoom);
         ThumbnailChanged?.Invoke(false);
     }
 

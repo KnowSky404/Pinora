@@ -99,6 +99,13 @@ internal sealed partial class PinWindows
     internal static PixelRect RecoveryBounds(PixelRect bounds, IEnumerable<PixelRect> screens, PixelRect fallback) =>
         Reachable(bounds, screens) ? bounds : DialogLayout.Fit(bounds, fallback);
 
+    internal static PixelRect FullPinBounds(PixelRect thumbnail, PixelRect original, MonitorInfo[] monitors)
+    {
+        var bounds = original with { X = thumbnail.X, Y = thumbnail.Y };
+        var work = monitors.MaxBy(m => m.Bounds.Intersect(thumbnail).Area).WorkArea;
+        return RecoveryBounds(bounds, monitors.Select(m => m.WorkArea), work);
+    }
+
     internal static bool Reachable(PixelRect bounds, IEnumerable<PixelRect> screens)
     {
         var caption = bounds with { Height = Math.Min(32, bounds.Height) };

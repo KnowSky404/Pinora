@@ -1,5 +1,9 @@
 # Pinora 路线图
 
+## Windows 0.10 · 多屏与交互
+
+- Alpha.9 的[缩略图恢复 P1–P4](../specs/features/windows-thumbnail-placement.md)保留移动后的位置与原尺寸。覆盖多次缩略、位置锁定、最大化和缩略内容的输出范围。
+
 ## Windows 0.10 · 截图入口、编辑与输出
 
 - Alpha.8 从[体验候选 B26](windows-beta.md)中选取导出尺寸与格式提示。按[验收项 E1–E3](../specs/features/windows-export-summary.md)核对透明白板、带边距的截图、三种编码格式与超限提示。保留直接复制的原有操作。
