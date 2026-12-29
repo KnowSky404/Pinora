@@ -34,7 +34,7 @@ public sealed class RecentGalleryTests
         recent.SetStarred([recent.Entries.Last()], true);
         bool accept = false;
         var prompts = new List<string>();
-        var gallery = new RecentWindow(recent) { ConfirmCapacity = prompt => { prompts.Add(prompt); return accept; } };
+        var gallery = new RecentWindow(recent) { ConfirmAction = prompt => { prompts.Add(prompt); return accept; } };
         try
         {
             gallery.Query.Text = "no matching entries";

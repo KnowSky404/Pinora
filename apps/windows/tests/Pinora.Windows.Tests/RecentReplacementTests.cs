@@ -50,7 +50,9 @@ public sealed class RecentReplacementTests
         try
         {
             var cache = new AutoHistory(slot);
-            cache.EnableOrMove(folder.FullName, original, history.Limit, default);
+            Assert.True(cache.EnableOrMove(folder.FullName, original, history.Limit, default));
+            var file = Assert.Single(folder.GetFiles()).FullName;
+            var encrypted = File.ReadAllBytes(file);
             var prompts = new List<string>();
             var gallery = new RecentWindow(history, automatic: cache)
             {
@@ -79,6 +81,7 @@ public sealed class RecentReplacementTests
                     Assert.Equal(revision, history.Revision);
                     Assert.Equal(original, history.Entries);
                     Assert.Equal("visible", gallery.Query.Text);
+                    Assert.Equal(encrypted, File.ReadAllBytes(file));
                 }
             }
             finally { gallery.Close(); }
@@ -88,6 +91,29 @@ public sealed class RecentReplacementTests
             try { slot.Forget(); }
             finally { folder.Delete(true); }
         }
+    });
+
+    [Fact]
+    public Task DisablingOnlyAsksWhenThereIsSomethingToLose() => StaThread.Run(() =>
+    {
+        var history = History();
+        int prompts = 0;
+        var gallery = new RecentWindow(history) { ConfirmAction = _ => { prompts++; return true; } };
+        try
+        {
+            gallery.Show();
+            gallery.Query.Text = "no-match";
+            foreach (bool enabled in new[] { false, true, false })
+            {
+                gallery.Keep.IsChecked = enabled;
+                gallery.Keep.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(enabled, history.Enabled);
+                Assert.Empty(history.Entries);
+                Assert.Empty(gallery.Query.Text);
+                Assert.Equal(1, prompts);
+            }
+        }
+        finally { gallery.Close(); }
     });
 
     [Fact]

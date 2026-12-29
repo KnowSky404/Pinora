@@ -328,9 +328,9 @@ public static class Ui
     public static string Done => Chinese ? "已完成。" : "Done.";
     public static string CouldNotCompleteCheckLocalStorage => Chinese ? "操作失败，请检查本地存储、快照或旧版文件。" : "Could not complete. Check local storage, snapshot or legacy files.";
     public static string StoreTheseImagesOnDiskFor => Chinese ? "为当前 Windows 账户将这些图片、名称及星标保存到磁盘并覆盖旧快照吗？" : "Store these images, names and stars on disk for this Windows account, replacing any previous snapshot?";
-    public static string ReplaceThisSessionListWithThe => Chinese ? "按当前数量上限，用已保存的快照替换本次会话列表吗？" : "Replace this session list with the saved snapshot up to the selected limit?";
+    public static string RestoreSnapshotList => Chinese ? "用已保存的快照替换整个列表吗？" : "Replace the entire list with the saved snapshot?";
     public static string DeleteTheEncryptedSnapshotOnDisk => Chinese ? "删除磁盘上的加密快照吗？当前列表将保留。" : "Delete the encrypted snapshot on disk? The session list will stay open.";
-    public static string ReadIndexedPNGsFromThisFolder => Chinese ? "读取此目录中已索引的 PNG，并用最近的图片替换本次列表吗？原文件不会更改。" : "Read indexed PNGs from this folder and replace the session list with the newest that fit? Original files are unchanged.";
+    public static string ImportLegacyList => Chinese ? "用旧版索引中的 PNG 图片替换整个列表吗？原文件不会更改。" : "Replace the entire list with PNGs from the legacy index? Original files will stay unchanged.";
     public static string EnterALargerPixelBoxFor => Chinese ? "请增大选区以适应此比例。" : "Enter a larger pixel box for this ratio.";
     public static string Apply => Chinese ? "应用" : "Apply";
     public static string PresetName => Chinese ? "预设名称" : "Preset name";
