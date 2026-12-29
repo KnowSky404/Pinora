@@ -23,6 +23,7 @@
 - Alpha.10 [无损 WebP 分段编码 W1–W3](../specs/features/windows-webp-strips.md)限制临时像素分配，对比旧编码字节和独立解码结果。
 - Alpha.10 按[贴图变换 T1–T3](../specs/features/windows-pin-transform-tiles.md)限制旋转、镜像与过滤的中间分配。
 - Alpha.10 在[直接贴图失败时保留原图 F1–F4](../specs/features/windows-pin-output-recovery.md)，满额后仍可改用其他输出。
+- Alpha.10 [近期图片顺序与替换 H1–H4](../specs/features/windows-recent-replacement.md)核对完整会话影响，保持已有存储格式。
 - Alpha.10 同步 [RC9 的同名文件保护](../specs/features/windows-save-target.md)，确认覆盖时保留编辑器打开时的格式和 JPEG 质量。
 
 - Alpha.10 同步 [RC8 导出输入修复](../specs/features/windows-export-field-focus.md)，复核跨屏标注和工具栏导航。

@@ -207,19 +207,26 @@ internal partial class RecentWindow : Window
         }
     }
 
-    internal Func<string, bool>? ConfirmCapacity { get; init; }
-
     private void Configure(object sender, RoutedEventArgs e)
     {
         if (Limit.SelectedItem is not int count) return;
-        if (Keep.IsChecked == true && count < recent.Entries.Count)
+        if (Keep.IsChecked != true && recent.Entries.Count > 0)
+        {
+            string prompt = Ui.Chinese ? "停止记录并清空本次列表吗？" : "Stop remembering outputs and clear this list?";
+            if (!ConfirmRemoval(prompt + ListSummary()))
+            {
+                Keep.IsChecked = true;
+                return;
+            }
+        }
+        else if (count < recent.Entries.Count)
         {
             int removed = recent.Entries.Count - count;
             int stars = recent.Entries.Skip(count).Count(entry => entry.Starred);
             string prompt = Ui.Chinese
                 ? $"降低上限将移除 {removed} 张图片，其中 {stars} 张带星标。按原始记录顺序保留最新图片，包含筛选隐藏的记录。可取消并先保存快照。继续吗？"
                 : $"Reducing the limit removes {removed} images, including {stars} starred. The newest entries are kept regardless of filters and sorting. Cancel to save a snapshot first. Continue?";
-            if (!(ConfirmCapacity ?? ConfirmRemoval)(prompt))
+            if (!ConfirmRemoval(prompt))
             {
                 Limit.SelectedItem = recent.Limit;
                 return;
@@ -311,8 +318,20 @@ internal partial class RecentWindow : Window
         e.Handled = true;
     }
 
-    private bool Confirm(string prompt) => MessageBox.Show(this, prompt, Title, MessageBoxButton.YesNo,
-        MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+    internal Func<string, bool>? ConfirmAction { get; init; }
+
+    private bool Confirm(string prompt) => ConfirmAction?.Invoke(prompt) ??
+        MessageBox.Show(this, prompt, Title, MessageBoxButton.YesNo, MessageBoxImage.Warning,
+            MessageBoxResult.No) == MessageBoxResult.Yes;
+
+    private string ListSummary()
+    {
+        int total = recent.Entries.Count;
+        int stars = recent.Entries.Count(entry => entry.Starred);
+        int hidden = total - List.Items.Count;
+        return Ui.Chinese ? $"\n当前共 {total} 张，其中 {stars} 张带星标，{hidden} 张被筛选隐藏。" :
+            $"\nThe list has {total} in total, {stars} starred and {hidden} hidden by filters.";
+    }
 
     private bool ConfirmRemoval(string prompt)
     {
@@ -336,8 +355,8 @@ internal partial class RecentWindow : Window
 
     private void ClearClick(object sender, RoutedEventArgs e)
     {
-        if (!ConfirmRemoval(Ui.Chinese ? $"清空本次会话的全部 {recent.Entries.Count} 张图片，包括未显示的图片？" :
-            $"Clear all {recent.Entries.Count} images from this session, including hidden results?")) return;
+        string prompt = Ui.Chinese ? "清空本次列表吗？" : "Clear the entire list?";
+        if (!ConfirmRemoval(prompt + ListSummary())) return;
         recent.Clear();
         Refresh();
     }
@@ -374,10 +393,8 @@ internal partial class RecentWindow : Window
     private void SaveClick(object sender, RoutedEventArgs e) => Select(CaptureAction.Save);
     private void EditClick(object sender, RoutedEventArgs e) => Select(CaptureAction.Edit);
 
-    private async Task Apply(string prompt, Func<CancellationToken, RecentImage[]?> operation)
+    private async Task Apply(Func<CancellationToken, RecentImage[]?> operation)
     {
-        if (MessageBox.Show(this, prompt, Title, MessageBoxButton.YesNo, MessageBoxImage.Warning,
-                MessageBoxResult.No) != MessageBoxResult.Yes) return;
         var token = lifetime.Token;
         Panel.IsEnabled = false;
         Status.Text = Ui.WorkingDialog;
@@ -403,25 +420,33 @@ internal partial class RecentWindow : Window
 
     private async void SnapshotClick(object sender, RoutedEventArgs e)
     {
+        if (!Confirm(Ui.StoreTheseImagesOnDiskFor)) return;
         var items = recent.Entries.ToArray();
-        await Apply(Ui.StoreTheseImagesOnDiskFor,
-            token => { archive.Save(items, token); return null; });
+        await Apply(token => { archive.Save(items, token); return null; });
     }
 
-    private async void RestoreClick(object sender, RoutedEventArgs e) =>
-        await Apply(Ui.ReplaceThisSessionListWithThe, archive.Load);
+    internal Task Replace(bool importing, Func<CancellationToken, RecentImage[]> read)
+    {
+        string prompt = importing ? Ui.ImportLegacyList : Ui.RestoreSnapshotList;
+        string limit = Ui.Chinese ? $"\n最多载入最新的 {recent.Limit} 张图片。" :
+            $"\nLoad up to the {recent.Limit} newest images.";
+        return ConfirmRemoval(prompt + ListSummary() + limit) ? Apply(read) : Task.CompletedTask;
+    }
 
-    private async void DeleteClick(object sender, RoutedEventArgs e) =>
-        await Apply(Ui.DeleteTheEncryptedSnapshotOnDisk,
-            token => { token.ThrowIfCancellationRequested(); archive.Delete(); return null; });
+    private async void RestoreClick(object sender, RoutedEventArgs e) => await Replace(false, archive.Load);
+
+    private async void DeleteClick(object sender, RoutedEventArgs e)
+    {
+        if (!Confirm(Ui.DeleteTheEncryptedSnapshotOnDisk)) return;
+        await Apply(token => { token.ThrowIfCancellationRequested(); archive.Delete(); return null; });
+    }
 
     private async void ImportClick(object sender, RoutedEventArgs e)
     {
-        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = Ui.LegacyRecentImagesIndexJson };
+        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = Ui.LegacyRecentImagesIndexJson, AddToRecent = false };
         if (dialog.ShowDialog(this) != true) return;
         string index = dialog.FileName;
         int limit = recent.Limit;
-        await Apply(Ui.ReadIndexedPNGsFromThisFolder,
-            token => RecentArchive.Legacy(index, limit, token));
+        await Replace(true, token => RecentArchive.Legacy(index, limit, token));
     }
 }
