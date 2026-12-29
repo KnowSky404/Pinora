@@ -21,6 +21,14 @@ public sealed class ScrollStitcher
     public int UndoCount => checkpoints.Count;
     public bool CanUndo => UndoCount > 0;
     public int Direction => direction;
+    public int FixedTop => header.Length / previous.Stride;
+    public int FixedBottom => footer.Length / previous.Stride;
+    public bool Tolerant => tolerant;
+
+    // Number of rows above the latest join in the composed image, including fixed rows.
+    public int? LastJoinRow => Count < 2 ? null : direction > 0
+        ? Height - FixedBottom - strips.Last!.Value.Length / previous.Stride
+        : FixedTop + strips.First!.Value.Length / previous.Stride;
 
     public bool Undo()
     {
