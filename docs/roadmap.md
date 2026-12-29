@@ -1,5 +1,9 @@
 # Pinora 路线图
 
+## Windows 0.10.0-alpha.1 · 下一开发线
+
+按[双线流程](windows-branches.md)建立 develop。首轮只处理 Preview 共存、更新渠道和发布预检。完成标准为两条线均可独立构建、错误渠道被拒绝、真机共存与卸载验收通过。后续功能逐项开 PR。进展见[分线记录](windows-changes.md)。
+
 ## Windows 0.9.0-rc.1 · 候选阶段
 
 以 [Beta 集成提交 91430ca](https://github.com/KnowSky404/Pinora/commit/91430cab04feeea7ea0eac36b01c312126fd7956) 为功能基线。[Beta 工作清单](windows-beta.md)保留为历史记录。RC 阶段冻结功能，仅处理阻断发布的问题及必要的兼容性修复。

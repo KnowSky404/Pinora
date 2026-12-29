@@ -18,3 +18,7 @@ Pinora 是一款本地优先的桌面截图、图像标注和置顶贴图工具�
 - [English README](README.en.md)
 
 许可为 [AGPL-3.0-only](LICENSE)。
+
+## Windows 开发与发布
+
+[分支选择与发布步骤](docs/windows-branches.md) · [版本策略](docs/windows-release-policy.md) · [分线变更记录](docs/windows-changes.md) · [路线图](docs/roadmap.md)
