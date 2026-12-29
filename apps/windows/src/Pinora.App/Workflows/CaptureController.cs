@@ -427,16 +427,22 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             token.ThrowIfCancellationRequested();
             if (stopping) return;
             CaptureMetrics.Log.OperationFailed(error.HResult);
-            await ShowEditor(RecoveryEditor(selection, bitmap));
+            await ShowEditor(RecoveryEditor(selection, bitmap), recovering: true);
             return;
         }
         if (!completed && selection.Action == CaptureAction.Save && !stopping && !token.IsCancellationRequested)
-            await ShowEditor(CreateEditor(selection, bitmap));
+            await ShowEditor(CreateEditor(selection, bitmap), recovering: true);
     }
 
-    private async Task ShowEditor(EditorWindow editor)
+    private async Task ShowEditor(EditorWindow editor, bool recovering = false)
     {
-        ShowDialog(editor);
+        // A disabled topmost pin can cover both the recovery editor and its Save dialog.
+        var hidden = recovering ? pins.HideForCapture() : [];
+        try { ShowDialog(editor); }
+        finally
+        {
+            if (!stopping) pins.RestoreAfterCapture(hidden);
+        }
         if (!stopping && Preferences.RememberStyles && StylesChanged != null)
             await StylesChanged(editor.StyleSnapshot());
     }
