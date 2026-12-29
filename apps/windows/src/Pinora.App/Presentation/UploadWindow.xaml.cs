@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using Pinora.App.Workflows;
 using Pinora.Core;
@@ -45,6 +46,14 @@ internal partial class UploadWindow : Window
         User.TextChanged += (_, _) => ResetSecret();
         Saved.Checked += (_, _) => { Secret.Clear(); Secret.IsEnabled = false; };
         Saved.Unchecked += (_, _) => Secret.IsEnabled = true;
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && (Cancel.IsEnabled || e.IsRepeat))
+            {
+                e.Handled = true;
+                if (!e.IsRepeat) current?.Cancel();
+            }
+        };
         Closed += (_, _) =>
         {
             closed = true;
@@ -101,10 +110,12 @@ internal partial class UploadWindow : Window
                 _ when checking => Ui.CheckTheAttachmentAgainWithoutRe,
                 _ => Ui.UploadTheDisplayedPNGAsAn
             };
+            Options.IsEnabled = AutoCopy.IsEnabled = Send.IsEnabled = false;
             if (action == "Send")
             {
                 if (autoCopy) prompt += Ui.NTheVerifiedURLWillBeCopied;
-                Options.IsEnabled = Send.IsEnabled = false;
+                Cancel.Visibility = Visibility.Visible;
+                Cancel.IsEnabled = true;
                 route = await Task.Run(() => RemoteRoute.Read(ServiceKind.MicroBin, readProxy), token);
                 token.ThrowIfCancellationRequested();
             }
@@ -123,7 +134,6 @@ internal partial class UploadWindow : Window
                     : Ui.Chinese ? "已取消，图片未提交。" : "Cancelled. Image not submitted.";
                 return;
             }
-            Options.IsEnabled = Send.IsEnabled = false;
             Status.Text = Ui.WorkingDialog;
             if (action != "Send")
             {
@@ -140,8 +150,6 @@ internal partial class UploadWindow : Window
             }
             started = System.Diagnostics.Stopwatch.GetTimestamp();
             attempt = service;
-            Cancel.Visibility = Visibility.Visible;
-            Cancel.IsEnabled = true;
             Uri receipt = await RequestDeadline.Run(async lifetime =>
             {
                 route!.VerifyConsent(readProxy);
@@ -176,7 +184,7 @@ internal partial class UploadWindow : Window
             current = null;
             if (attempt?.Submitted != true) attempt = null;
             Options.IsEnabled = attempt == null;
-            Send.IsEnabled = attempt == null || (attempt.Receipt != null && Link.Text.Length == 0);
+            AutoCopy.IsEnabled = Send.IsEnabled = attempt == null || (attempt.Receipt != null && Link.Text.Length == 0);
             if (attempt?.Receipt != null) Send.Content = Ui.CheckAttachmentDialog;
             if (attempt != null) Notice.Text = TransferSummary.UploadNotice(attempt, Link.Text.Length != 0);
             Cancel.Visibility = Visibility.Collapsed;
