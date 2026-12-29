@@ -523,8 +523,10 @@ public static class Ui
     public static string Blur => Chinese ? "模糊" : "Blur";
     public static string Magnify => Chinese ? "放大" : "Magnify";
     public static string Select => Chinese ? "选择标注 (V)" : "Select annotation (V)";
-    public static string PickMark => Chinese ? "单击选择，拖动移动，双击文字修改内容。" : "Click to select, drag to move, or double-click text to edit.";
-    public static string EditMark => Chinese ? "方向键微调，Ctrl+D 创建副本，Enter 应用，Esc 取消选择，Delete 删除。" : "Arrow keys to move, Ctrl+D to duplicate, Enter to apply, Esc to deselect, Delete to remove.";
+    public static string PickMark => Chinese ? "单击选择，拖动移动，双击改字。画布上按空格轮选文字和编号。"
+        : "Click to select, drag to move, double-click to edit text. On the canvas, Space cycles through text and steps.";
+    public static string EditMark => Chinese ? "空格轮选文字和编号，方向键微调，Ctrl+D 创建副本，Enter 应用，Esc 取消选择，Delete 删除。"
+        : "Space cycles through text and steps. Arrow keys to move, Ctrl+D to duplicate, Enter to apply, Esc to deselect, Delete to remove.";
     public static string FixedEffect => Chinese ? "像素效果的位置固定，请用上方控件调整。" : "Adjust the effect above. Its position is fixed.";
     public static string EmptyAnnotation => Chinese ? "请输入文字，或使用删除按钮移除标注。" : "Enter text or use Delete to remove this annotation.";
     public static string DeleteMark => Chinese ? "删除标注 (Delete)" : "Delete annotation (Delete)";
