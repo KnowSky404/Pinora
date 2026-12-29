@@ -5,7 +5,6 @@ using System.Net.Http;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Pinora.App.Workflows;
 using Pinora.Core;
@@ -15,18 +14,6 @@ namespace Pinora.Windows.Tests;
 
 public sealed class Socks5TlsTests
 {
-    private static X509Certificate2 Certificate(string name)
-    {
-        using var key = RSA.Create(2048);
-        var request = new CertificateRequest($"CN={name}", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        var names = new SubjectAlternativeNameBuilder();
-        names.AddDnsName(name);
-        request.CertificateExtensions.Add(names.Build());
-        using var generated = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddDays(1));
-        // Schannel needs a key it can reopen. Dispose the temporary key with the certificate.
-        return X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pfx), null);
-    }
-
     private static RemoteRoute Listen(TcpListener server, ServiceKind kind)
     {
         server.Start();
@@ -37,14 +24,7 @@ public sealed class Socks5TlsTests
     private static SocketsHttpHandler Handler(RemoteRoute route, X509Certificate2? certificate)
     {
         var handler = route.Handler();
-        // This handler alone can opt in to the test root. Leave hostname validation to the runtime.
-        handler.SslOptions.CertificateChainPolicy = new X509ChainPolicy
-        {
-            TrustMode = X509ChainTrustMode.CustomRootTrust,
-            DisableCertificateDownloads = true,
-            RevocationMode = X509RevocationMode.NoCheck
-        };
-        if (certificate != null) handler.SslOptions.CertificateChainPolicy.CustomTrustStore.Add(certificate);
+        ProxyTls.Trust(handler, certificate);
         return handler;
     }
 
@@ -64,7 +44,7 @@ public sealed class Socks5TlsTests
     {
         using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var token = lifetime.Token;
-        using var certificate = Certificate(name);
+        using var certificate = ProxyTls.Certificate(name);
         using var server = new TcpListener(IPAddress.Loopback, 0);
         var route = Listen(server, ServiceKind.RemoteOcr);
         using var handler = Handler(route, trusted ? certificate : null);
@@ -96,7 +76,7 @@ public sealed class Socks5TlsTests
     {
         using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var token = lifetime.Token;
-        using var certificate = Certificate("service.invalid");
+        using var certificate = ProxyTls.Certificate("service.invalid");
         using var server = new TcpListener(IPAddress.Loopback, 0);
         var route = Listen(server, ServiceKind.MicroBin);
         var bin = new MicroBin("https://service.invalid/", "admin");
