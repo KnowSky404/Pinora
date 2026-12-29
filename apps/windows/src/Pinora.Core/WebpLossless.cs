@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Pinora.Core;
@@ -65,6 +66,9 @@ public static class WebpLossless
         for (int y = 0; y < height; y += rows)
         {
             var pixels = Read(y, bgra);
+            // Compare a uniform strip with the previous strips just once.
+            var colors = MemoryMarshal.Cast<byte, uint>(pixels);
+            if (readRows != null && !colors.ContainsAnyExcept(colors[0])) pixels = pixels[..4];
             for (int channel = 0; channel < 4; channel++)
             {
                 int first = y == 0 ? pixels[channel] : constants[channel];
@@ -110,9 +114,7 @@ public static class WebpLossless
             for (int row = 0; row < pixels.Length; row += stride)
             {
                 token.ThrowIfCancellationRequested();
-                for (int p = row; p < row + stride; p += 4)
-                    foreach (int channel in channels)
-                        bits.Put(Reverse[pixels[p + channel]], 8);
+                bits.WriteRow(pixels.Slice(row, stride), channels);
             }
         }
         bits.Finish();
@@ -141,20 +143,41 @@ public static class WebpLossless
             Put(value, 8);
         }
 
+        public void WriteRow(ReadOnlySpan<byte> row, int[] channels)
+        {
+            // Each literal emits one byte, preserving the header's bit offset.
+            uint carry = word;
+            int shift = count, next = used;
+            for (int p = 0; p < row.Length; p += 4)
+            foreach (int channel in channels)
+            {
+                carry |= (uint)Reverse[row[p + channel]] << shift;
+                Emit(ref next, (byte)carry);
+                carry >>= 8;
+            }
+            word = carry;
+            used = next;
+        }
+
         public void Put(int value, int length)
         {
             word |= (uint)value << count;
             count += length;
             while (count >= 8)
             {
-                buffer[used++] = (byte)word;
+                Emit(ref used, (byte)word);
                 word >>= 8;
                 count -= 8;
-                if (used == buffer.Length)
-                {
-                    stream.Write(buffer);
-                    used = 0;
-                }
+            }
+        }
+
+        private void Emit(ref int index, byte value)
+        {
+            buffer[index++] = value;
+            if (index == buffer.Length)
+            {
+                stream.Write(buffer);
+                index = 0;
             }
         }
 
