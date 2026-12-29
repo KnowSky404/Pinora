@@ -1,9 +1,12 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using Pinora.App;
 using Pinora.App.Presentation;
+using Pinora.App.Workflows;
+using Pinora.Core;
 using Pinora.Platform.Windows;
 using Xunit;
 
@@ -12,8 +15,11 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class PinCopyLifetimeTests
 {
-    [Fact]
-    public Task BusyPinReportsIgnoredCopyWithoutQueueingAnOutput() => StaThread.Run(() =>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("GifCopyOriginal")]
+    [InlineData("PinCopySourceText")]
+    public Task BusyPinReportsIgnoredCopyWithoutQueueingAnOutput(string? command) => StaThread.Run(() =>
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -21,15 +27,23 @@ public sealed class PinCopyLifetimeTests
         var pins = new PinWindows
         {
             CopyImage = (_, _) => ++writes == 1 ? pending.Task : Task.CompletedTask,
+            CopyText = _ => writes++,
             Output = (_, _) => saves++
         };
         try
         {
-            var pin = pins.Add(new Whiteboard(320, 180, false).Create(), NativeDesktop.CursorPosition());
-            var copy = pin.ContextMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Header, Ui.CopyDisplayedPixelsCtrlC));
-            void Copy() => copy.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Copy();
-            Copy();
+            var frame = new Whiteboard(320, 180, false).Create();
+            var step = new GifStep(new(0, 0, 320, 180), 60000, 0, false);
+            Animation? animation = command == "GifCopyOriginal"
+                ? new([frame, frame], new(320, 180, null, [step, step], 0, 4, false), [1, 2, 3, 4]) : null;
+            var pin = pins.Add(frame, NativeDesktop.CursorPosition(), animation, command == "PinCopySourceText" ? "test" : null);
+            var items = pin.ContextMenu!.Items.OfType<MenuItem>();
+            var copy = items.Single(i => Equals(i.Header, Ui.CopyDisplayedPixelsCtrlC));
+            var second = command == null ? copy : items.SelectMany(i => i.Items.OfType<MenuItem>())
+                .Single(i => AutomationProperties.GetAutomationId(i) == command);
+            static void Activate(MenuItem item) => item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Activate(copy);
+            Activate(second);
             Assert.Equal(1, writes);
             var body = Assert.Single(((Grid)pin.Content).Children.OfType<Grid>());
             var hint = Assert.Single(body.Children.OfType<TextBlock>());
@@ -39,7 +53,7 @@ public sealed class PinCopyLifetimeTests
             pending.SetResult();
             StaThread.Until(() => pin.Title != Ui.PinoraWorkingDialog);
             Assert.Equal((1, 0), (writes, saves));
-            Copy();
+            Activate(copy);
             pin.Send(CaptureAction.Save);
             Assert.Equal((2, 1), (writes, saves));
             pin.Close();

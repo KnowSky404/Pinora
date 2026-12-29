@@ -35,7 +35,7 @@ internal sealed partial class PinWindow
             AutomationProperties.SetAutomationId(item, id);
             item.Click += (_, _) =>
             {
-                if (!busy && !lifetime.IsCancellationRequested && playback is { } player)
+                if (playback is { } player && ReadyForOutput())
                     run(player);
             };
             (parent ?? gif).Items.Add(item);

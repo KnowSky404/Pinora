@@ -68,6 +68,47 @@ public sealed class PinFrameColorTests
     });
 
     [Fact]
+    public Task ColorCopyRequiresAFreshPressAfterALongRunningCopy() => StaThread.Run(() =>
+    {
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writes = new List<string>();
+        var pins = new PinWindows { CopyImage = (_, _) => pending.Task, CopyText = writes.Add };
+        try
+        {
+            var pin = pins.Add(new Whiteboard(128, 96, false).Create(), NativeDesktop.CursorPosition());
+            PlaceUnderCursor(pin);
+            Assert.True(Press(pin, Key.M));
+            var copy = pin.ContextMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Header, Pinora.App.Ui.CopyDisplayedPixelsCtrlC));
+            copy.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(Pinora.App.Ui.PinoraWorkingDialog, pin.Title);
+
+            void F2(RoutedEvent action, bool repeat = false)
+            {
+                var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(pin)!, 0, Key.F2)
+                    { RoutedEvent = action, Source = pin };
+                InputManager.Current.ProcessInput(key);
+                Assert.Equal(repeat, key.IsRepeat);
+                if (action == Keyboard.PreviewKeyDownEvent) Assert.True(key.Handled);
+            }
+
+            F2(Keyboard.PreviewKeyDownEvent);
+            pending.SetResult();
+            StaThread.Until(() => pin.Title != Pinora.App.Ui.PinoraWorkingDialog);
+            F2(Keyboard.PreviewKeyDownEvent, repeat: true);
+            Assert.Empty(writes);
+            F2(Keyboard.PreviewKeyUpEvent);
+            F2(Keyboard.PreviewKeyDownEvent);
+            F2(Keyboard.PreviewKeyDownEvent, repeat: true);
+            Assert.Equal("#FFFFFF", Assert.Single(writes));
+        }
+        finally
+        {
+            pending.TrySetResult();
+            pins.CloseAll();
+        }
+    });
+
+    [Fact]
     public Task StationaryPointerAfterInversionUsesTheDisplayedPixels() => StaThread.Run(() =>
     {
         var writes = new List<string>();
