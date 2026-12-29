@@ -136,6 +136,7 @@ public class ScrollReviewTests
     [Fact]
     public Task LastSegmentUndoKeepsTwoFramesWithoutOfferingResume() => StaThread.Run(() =>
     {
+        var capture = new ScrollCapture(_ => { });
         var stitcher = new ScrollStitcher(View(0), default);
         Assert.Equal(ScrollStep.Added, stitcher.Append(View(8), default));
         Assert.Equal(ScrollStep.Added, stitcher.Append(View(16), default));
@@ -143,7 +144,7 @@ public class ScrollReviewTests
         {
             var preview = FrameBitmap.Create(stitcher.Compose(default));
             string message = count == 3 ? Ui.CaptureLimitReachedCheckTheAccepted : Ui.ScrollUndo(false);
-            var review = ScrollCapture.Review(stitcher, preview, message, 0, 1);
+            var review = capture.Review(stitcher, preview, message, 0, 1);
             var panel = (DockPanel)review.Content;
             var buttons = Actions(review);
             string text = string.Join(" ", panel.Children.OfType<TextBlock>().Select(t => t.Text));
