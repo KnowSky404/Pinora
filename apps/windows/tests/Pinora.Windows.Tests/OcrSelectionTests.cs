@@ -18,10 +18,17 @@ public sealed class OcrSelectionTests
         var window = new OcrWindow(new Whiteboard(160, 100, false).Create(), false, _ => Assert.Fail());
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var late = new TaskCompletionSource<Recognition>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             window.ShowResult(new("first", "en-US", []));
-            var pending = window.Recognize(_ => { started.SetResult(); return late.Task; });
+            var pending = window.Recognize(async _ =>
+            {
+                started.SetResult();
+                var result = await late.Task;
+                finished.SetResult();
+                return result;
+            });
             StaThread.Until(() => started.Task.IsCompleted);
             Assert.True(window.Recognize(_ => late.Task).IsCompletedSuccessfully);
             window.StopRequest.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -37,6 +44,7 @@ public sealed class OcrSelectionTests
             window.Preview.Select(area);
             Assert.Equal("B", window.Output);
             late.SetResult(new("stale", "en-US", []));
+            StaThread.Until(() => finished.Task.IsCompleted);
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
             Assert.Equal(area, window.Preview.Selection);
             Assert.Equal("B", window.Output);
