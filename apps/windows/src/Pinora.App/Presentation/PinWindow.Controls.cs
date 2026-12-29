@@ -16,7 +16,7 @@ internal sealed partial class PinWindow
 {
     public Func<ImportedImage> Snapshot { get; }
     private bool snap, probing;
-    private (BitmapSource Image, PixelRect? Bounds, double Zoom, bool Maximized)? full;
+    private (BitmapSource Image, PixelRect Size, double Zoom, bool Maximized)? full;
     private event Action<bool>? ThumbnailChanged;
     private readonly PixelLoupe probe;
     private SampleFormat format;
@@ -100,20 +100,26 @@ internal sealed partial class PinWindow
 
     internal void ShowThumbnail(BitmapSource crop)
     {
-        bool maximized = WindowState == WindowState.Maximized;
-        if (maximized && !PositionLocked) WindowState = WindowState.Normal;
-        full ??= (DisplayedPixels, null, zoom, maximized);
-        if (WindowState == WindowState.Normal && full is { Bounds: null } saved)
-            full = saved with { Bounds = PinDesktop.Bounds(Handle) };
+        full ??= (DisplayedPixels, NormalSize(), zoom, WindowState == WindowState.Maximized);
         image.Source = crop;
         if (!PositionLocked)
         {
+            if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
             var size = ThumbnailBounds(crop.PixelWidth, crop.PixelHeight, thumbnailSize, borderWidth);
             Width = Math.Max(MinWidth, size.Width);
             Height = Math.Max(MinHeight, size.Height);
         }
         SetZoom(0);
         ThumbnailChanged?.Invoke(true);
+    }
+
+    private PixelRect NormalSize()
+    {
+        // RestoreBounds describes the normal window even when a locked pin must stay maximized.
+        var bounds = RestoreBounds;
+        if (bounds.IsEmpty) return default;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        return new(0, 0, (int)Math.Round(bounds.Width * dpi.DpiScaleX), (int)Math.Round(bounds.Height * dpi.DpiScaleY));
     }
 
     internal static Size ThumbnailBounds(int width, int height, int longestSide, int border)
@@ -128,16 +134,16 @@ internal sealed partial class PinWindow
             return;
         image.Source = prior.Image;
         full = null;
-        if (!PositionLocked && WindowState != WindowState.Minimized && prior.Bounds is { IsEmpty: false } original)
+        if (!PositionLocked && WindowState != WindowState.Minimized)
         {
             // Maximizing a WPF window activates it. Never take focus from another window.
             bool maximize = IsActive && (prior.Maximized || WindowState == WindowState.Maximized);
             if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
             try
             {
-                if (PinDesktop.Bounds(Handle) is { IsEmpty: false } current)
+                if (!prior.Size.IsEmpty && PinDesktop.Bounds(Handle) is { IsEmpty: false } current)
                 {
-                    var target = PinWindows.FullPinBounds(current, original, NativeDesktop.EnumerateMonitors());
+                    var target = PinWindows.FullPinBounds(current, prior.Size, NativeDesktop.EnumerateMonitors());
                     if (target != current) NativeDesktop.PlaceWindow(Handle, target);
                 }
             }

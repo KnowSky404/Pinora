@@ -96,6 +96,23 @@ public sealed class PinThumbnailPlacementTests
     });
 
     [Fact]
+    public Task LockedMaximizedThumbnailKeepsItsNormalSizeAfterUnlock() => WithPin((pin, source, _) =>
+    {
+        var original = Bounds(pin);
+        pin.WindowState = WindowState.Maximized;
+        pin.ToggleLock(false);
+        pin.ShowThumbnail(PinRegion.Extract(source, new(40, 20, 128, 96)));
+        pin.ToggleLock(false);
+        pin.WindowState = WindowState.Normal;
+        var moved = Move(pin, original with { Width = 130, Height = 80 });
+        Assert.True(pin.Activate());
+        Restore(pin);
+        Assert.Equal(WindowState.Maximized, pin.WindowState);
+        pin.WindowState = WindowState.Normal;
+        Assert.Equal(original with { X = moved.X, Y = moved.Y }, Bounds(pin));
+    });
+
+    [Fact]
     public Task BackgroundRestoreKeepsFocusOnTheOtherWindow() => WithPin((pin, source, _) =>
     {
         var original = Bounds(pin);
