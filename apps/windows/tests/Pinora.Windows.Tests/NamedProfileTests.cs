@@ -69,6 +69,15 @@ public sealed class NamedProfileTests
         Assert.Throws<ArgumentException>(() => Ocr[1].Encode(Backup with { Name = name }));
 
     [Fact]
+    public void NameLimitCountsUnicodeCharactersAndRejectsMalformedInput()
+    {
+        string name = string.Concat(Enumerable.Repeat("🌕", 32));
+        Assert.True(ProfileSlot.ValidName(name));
+        Assert.False(ProfileSlot.ValidName(name + "x"));
+        Assert.False(ProfileSlot.ValidName("x\ud800"));
+    }
+
+    [Fact]
     public void OnlyNamesWithinTheSamePurposeMustBeUnique()
     {
         var draft = new RemoteSettingsDraft(new MemorySlots());

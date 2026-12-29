@@ -104,18 +104,9 @@ public partial class PreferencesWindow
             AutomationProperties.SetHelpText(button, hint.Text);
         }
 
-        string SlotLabel(ProfileSlot slot)
-        {
-            string title = slot.IsDefault ? (Ui.Chinese ? "默认" : "Default") : slot.Number.ToString();
-            if (remoteDraft.Unavailable(slot))
-            {
-                string state = remoteDraft.CanReset(slot) ? (Ui.Chinese ? "已损坏" : "Damaged")
-                    : (Ui.Chinese ? "读取失败" : "Unreadable");
-                return $"{title} · {state}";
-            }
-            string name = remoteDraft.Entry(slot)?.Name ?? (Ui.Chinese ? "空" : "Empty");
-            return slot.IsDefault ? title : $"{title} · {name}";
-        }
+        string SlotLabel(ProfileSlot slot) => remoteDraft.Unavailable(slot)
+            ? ProfileLabels.Unavailable(slot, remoteDraft.CanReset(slot))
+            : ProfileLabels.Title(slot, remoteDraft.Entry(slot)?.Name);
     }
 
     // The address and account are shown only while editing this service.

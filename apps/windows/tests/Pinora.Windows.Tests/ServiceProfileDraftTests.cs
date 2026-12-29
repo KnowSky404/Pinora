@@ -129,7 +129,7 @@ public sealed class ServiceProfileDraftTests
         bool accept = false;
         var prompts = new List<string>();
         var draft = new RemoteSettingsDraft(new RemoteSettingsDraftTests.MemorySlots());
-        draft.Stage(initial.Kind, initial);
+        draft.Stage(draft.Selected(initial.Kind), new("", initial));
         var editor = new RemoteProfileSettingsWindow(draft.Selected(initial.Kind), draft)
         {
             ConfirmDelete = message => { prompts.Add(message); return accept; }

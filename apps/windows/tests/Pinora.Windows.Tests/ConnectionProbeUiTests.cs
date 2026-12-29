@@ -30,8 +30,8 @@ public sealed class ConnectionProbeUiTests
     private static ProxySettings Panel(RemoteSettingsDraftTests.MemorySlots slots)
     {
         var draft = new RemoteSettingsDraft(slots);
-        draft.Stage(ServiceKind.MicroBin, new ServiceProfile(ServiceKind.MicroBin,
-            "https://example.invalid/team/upload", User: "private-user"));
+        draft.Stage(draft.Selected(ServiceKind.MicroBin), new("", new(ServiceKind.MicroBin,
+            "https://example.invalid/team/upload", User: "private-user")));
         ProxySettings? panel = null;
         panel = new ProxySettings(draft, () => panel!.InvalidateProbe());
         return panel;

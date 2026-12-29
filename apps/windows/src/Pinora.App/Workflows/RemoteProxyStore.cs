@@ -174,10 +174,7 @@ internal sealed class RemoteSettingsDraft
     internal bool Unavailable(ProfileSlot slot) => !edited.ContainsKey(slot);
     internal bool CanReset(ProfileSlot slot) => !slot.IsDefault && Unavailable(slot) && original.ContainsKey(slot.Key);
 
-    internal bool Unavailable(ServiceKind kind) => Unavailable(Selected(kind));
     internal ServiceProfile? Profile(ServiceKind kind) => Entry(Selected(kind))?.Profile;
-    internal void Stage(ServiceKind kind, ServiceProfile? profile) =>
-        Stage(Selected(kind), profile == null ? null : new("", profile));
 
     internal bool NameTaken(ProfileSlot slot, string name) => edited.Any(pair =>
         pair.Key.Kind == slot.Kind && pair.Key != slot && string.Equals(pair.Value?.Name, name, StringComparison.OrdinalIgnoreCase));

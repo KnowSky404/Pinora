@@ -38,7 +38,8 @@ internal sealed class ProfileSlot
     internal static IEnumerable<ProfileSlot> For(ServiceKind kind) => All.Where(slot => slot.Kind == kind);
     private sealed record Stored(int Version, string Name, ServiceProfile Profile);
 
-    internal static bool ValidName(string? name) => name is { Length: >= 1 and <= 32 } &&
+    internal static bool ValidName(string? name) => name is { Length: >= 1 and <= 64 } &&
+        name.EnumerateRunes().Count() <= 32 &&
         name == name.Trim() && name is not ("默认" or "默认配置") &&
         !name.Equals("Default", StringComparison.OrdinalIgnoreCase) &&
         !name.EnumerateRunes().Any(r => r == Rune.ReplacementChar || Rune.GetUnicodeCategory(r) is

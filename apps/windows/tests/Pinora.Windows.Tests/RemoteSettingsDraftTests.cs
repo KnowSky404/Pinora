@@ -31,7 +31,7 @@ public sealed class RemoteSettingsDraftTests
         var slots = new MemorySlots();
         var draft = new RemoteSettingsDraft(slots);
         Assert.Equal(new RemoteProxy(), RemoteProxyStore.Read(slots));
-        draft.Stage(Translation.Kind, Translation);
+        draft.Stage(draft.Selected(Translation.Kind), new("", Translation));
         Assert.True(draft.Changed);
         Assert.Empty(slots.Values);
         Assert.Null(new RemoteSettingsDraft(slots).Profile(Translation.Kind));
@@ -150,12 +150,12 @@ public sealed class RemoteSettingsDraftTests
     {
         var slots = new MemorySlots();
         var draft = new RemoteSettingsDraft(slots);
-        draft.Stage(Translation.Kind, Translation);
+        draft.Stage(draft.Selected(Translation.Kind), new("", Translation));
         draft.Commit(Manual, false, () => { });
         Assert.Equal(Manual, RemoteProxyStore.Read(slots));
         var reopened = new RemoteSettingsDraft(slots);
         Assert.Equal(Translation, reopened.Profile(Translation.Kind));
-        reopened.Stage(Translation.Kind, null);
+        reopened.Stage(reopened.Selected(Translation.Kind), null);
         reopened.Commit(Manual, false, () => { });
         Assert.Equal(RemoteSlot.Proxy, Assert.Single(slots.Values).Key);
         Assert.Equal(Manual, RemoteProxyStore.Read(slots));
@@ -194,7 +194,7 @@ public sealed class RemoteSettingsDraftTests
     {
         var slots = new MemorySlots();
         var draft = new RemoteSettingsDraft(slots);
-        draft.Stage(Translation.Kind, Translation);
+        draft.Stage(draft.Selected(Translation.Kind), new("", Translation));
         slots.Values[RemoteSlot.Translation] = (Translation with { Model = "changed" }).Encode(Translation.Kind);
         Assert.Throws<RemoteSaveException>(() => draft.Commit(Manual, false, () => Assert.Fail()));
         Assert.Equal("changed", new RemoteSettingsDraft(slots).Profile(Translation.Kind)?.Model);
@@ -207,7 +207,7 @@ public sealed class RemoteSettingsDraftTests
     {
         var slots = new MemorySlots { FailWrite = (slot, _) => slot == RemoteSlot.Proxy };
         var draft = new RemoteSettingsDraft(slots);
-        draft.Stage(Translation.Kind, Translation);
+        draft.Stage(draft.Selected(Translation.Kind), new("", Translation));
         Assert.Throws<RemoteSaveException>(() => draft.Commit(Manual, false, () => Assert.Fail()));
         Assert.Empty(slots.Values);
         Assert.True(draft.Changed);
@@ -219,7 +219,7 @@ public sealed class RemoteSettingsDraftTests
         var slots = new MemorySlots();
         slots.Values[RemoteSlot.Proxy] = RemoteProxyStore.Encode(Manual);
         var draft = new RemoteSettingsDraft(slots);
-        draft.Stage(Translation.Kind, Translation);
+        draft.Stage(draft.Selected(Translation.Kind), new("", Translation));
         Assert.Throws<IOException>(() => draft.Commit(new(), false, () => throw new IOException()));
         Assert.Equal(Manual, RemoteProxyStore.Read(slots));
         Assert.Single(slots.Values);
@@ -247,7 +247,7 @@ public sealed class RemoteSettingsDraftTests
     {
         var slots = new MemorySlots { FailWrite = (slot, value) => slot == RemoteSlot.Translation && value == null };
         var draft = new RemoteSettingsDraft(slots);
-        draft.Stage(Translation.Kind, Translation);
+        draft.Stage(draft.Selected(Translation.Kind), new("", Translation));
         Assert.True(Assert.Throws<RemoteSaveException>(() =>
             draft.Commit(Manual, false, () => throw new IOException())).RecoveryRequired);
         Assert.Throws<InvalidOperationException>(() => RemoteProxyStore.Read(slots));
