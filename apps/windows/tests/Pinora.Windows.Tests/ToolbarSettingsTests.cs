@@ -418,6 +418,14 @@ public sealed class ToolbarSettingsTests
             Select(window.ToolbarChildren, "ToolbarItem-quick-save");
             Enter(window.ToolbarCompact);
             var compact = Preview(window);
+            Select(window.ToolbarOrder, "ToolbarMenu-drawing");
+            Click(compact["PreviewMenu-rescue"]);
+            var child = Assert.Single(window.PreviewMenu.Items.OfType<MenuItem>(),
+                item => !string.IsNullOrEmpty(AutomationProperties.GetItemStatus(item)));
+            Assert.Contains((string)child.Header, window.ToolbarHint.Text);
+            window.PreviewMenu.IsOpen = false;
+            Select(window.ToolbarOrder, "ToolbarMenu-file");
+            Select(window.ToolbarChildren, "ToolbarItem-quick-save");
             Assert.Contains(Ui.CaptureMoreActions, window.ToolbarHint.Text);
             Assert.Contains(ToolbarLabels.Command("quick-save"), window.ToolbarHint.Text);
             Click(compact["PreviewMenu-rescue"]);

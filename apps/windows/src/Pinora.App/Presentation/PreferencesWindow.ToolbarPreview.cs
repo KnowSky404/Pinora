@@ -53,6 +53,10 @@ public partial class PreferencesWindow
         MarkPreview();
     }
 
+    private string? CompactPreviewTarget() => IsMenu(selected)
+        ? toolbarLayout.Project().Groups.FirstOrDefault(group => group.Id == selected)?.Children.FirstOrDefault()
+        : selected;
+
     private void MarkPreview()
     {
         // Resolve against the actual full row first. The compact menu also holds
@@ -63,7 +67,7 @@ public partial class PreferencesWindow
         if (id != null && ToolbarCompact.IsChecked == true && !IsFixed(id)) id = "rescue";
         if (id == "rescue")
         {
-            string label = IsMenu(selected) ? ToolbarLabels.Group(selected) : NameOf(selected);
+            string label = NameOf(CompactPreviewTarget() ?? selected);
             ToolbarHint.Text = Ui.Chinese
                 ? $"窄屏下，点击「{Ui.CaptureMoreActions}」查找「{label}」。预览只定位，不执行命令。"
                 : $"Find {label} in “{Ui.CaptureMoreActions}” on narrow screens. Preview clicks only locate commands.";
@@ -138,6 +142,7 @@ public partial class PreferencesWindow
         }
         else
         {
+            string? target = id == "rescue" ? CompactPreviewTarget() : null;
             foreach (var group in view.Groups.Where(g => id == "rescue" || g.Id == id))
             {
                 string prefix = id == "rescue" ? ToolbarLabels.Group(group.Id) + " · " : "";
@@ -146,7 +151,7 @@ public partial class PreferencesWindow
                     string name = ToolbarLabels.Command(key);
                     var item = new MenuItem { Header = name, Icon = ToolbarIcon(key, false), Tag = key,
                         MinHeight = 32, IsChecked = IsInitialTool(key) };
-                    if (id == "rescue" && key == selected)
+                    if (id == "rescue" && key == target)
                     {
                         item.FontWeight = FontWeights.SemiBold;
                         AutomationProperties.SetItemStatus(item, Ui.Chinese ? "已选中" : "Selected");

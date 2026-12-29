@@ -55,7 +55,7 @@ public partial class PreferencesWindow
         PreviewMenu.Opened += (_, _) =>
         {
             if (ToolbarCompact.IsChecked != true) return;
-            var match = PreviewMenu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, selected));
+            var match = PreviewMenu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, CompactPreviewTarget()));
             match?.Focus();
             match?.BringIntoView();
         };
