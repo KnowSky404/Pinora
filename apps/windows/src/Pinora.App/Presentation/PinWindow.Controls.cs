@@ -189,7 +189,18 @@ internal sealed partial class PinWindow
     private void Probe()
     {
         var source = (BitmapSource)image.Source;
-        var p = Mouse.GetPosition(image);
+        Point p;
+        try
+        {
+            // A stationary pointer may have no current WPF mouse input source.
+            var cursor = NativeDesktop.CursorPosition();
+            p = image.PointFromScreen(new Point(cursor.X, cursor.Y));
+        }
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException)
+        {
+            probe.Visibility = Visibility.Collapsed;
+            return;
+        }
         double scale = Math.Min(image.ActualWidth / source.PixelWidth, image.ActualHeight / source.PixelHeight);
         if (!(scale > 0))
             return;
