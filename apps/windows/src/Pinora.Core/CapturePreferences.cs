@@ -43,6 +43,9 @@ public sealed record CapturePreferences(int? ShortcutDigit = 9, string Format = 
     public ToolbarLayout EffectiveToolbar => ToolbarLayout is null
         ? CaptureToolbarMigration.Import(Toolbar, null) : Core.ToolbarLayout.Normalize(ToolbarLayout);
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonConverter(typeof(UpdateChannelConverter))]
+    public UpdateChannel UpdateChannel { get; init; }
     public string Theme { get; init; } = "light";
     public bool PinTopmost { get; init; } = true;
     public bool PinSnap { get; init; }

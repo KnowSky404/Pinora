@@ -29,8 +29,8 @@ internal static class ReleaseCheck
     private static bool IsPreview(UpdateChannel stage, Version number) =>
         (stage is UpdateChannel.Alpha or UpdateChannel.Beta) && number > LastSharedPreview;
 
-    internal static Task<Match?> Check(string runningVersion, CancellationToken cancellation) =>
-        Check(Client, runningVersion, cancellation);
+    internal static Task<Match?> Check(string runningVersion, UpdateChannel preference, CancellationToken cancellation) =>
+        Check(Client, runningVersion, cancellation, preference);
 
     internal static async Task<Match?> Check(HttpClient client, string runningVersion, CancellationToken cancellation,
         UpdateChannel preference = UpdateChannel.Installed)

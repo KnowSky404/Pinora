@@ -281,12 +281,62 @@ public sealed class SettingsCenterTests
         finally { window.Close(); }
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task UpdateChannelIsAManualDraftAndChangingItClearsPreviousOffers(bool save) => StaThread.Run(() =>
+    {
+        CapturePreferences? saved = null;
+        UpdateChannel? checkedChannel = null;
+        var window = new PreferencesWindow(new(DelaySeconds: 7), value => saved = value,
+            checkRelease: (_, channel, _) =>
+            {
+                checkedChannel = channel;
+                return Task.FromResult<ReleaseCheck.Match?>(new("99.0.0", "windows-v99.0.0", true));
+            });
+        try
+        {
+            window.Show();
+            window.ShowAbout();
+            Assert.Equal("UpdateChannel", AutomationProperties.GetAutomationId(window.ChannelChoice));
+            Assert.Null(checkedChannel);
+            Assert.False(window.Unsaved.IsVisible);
+            var initial = Assert.IsType<UpdateChannel>(window.ChannelChoice.SelectedValue);
+            Assert.Equal(initial != UpdateChannel.Stable, window.ChannelChoice.IsEnabled);
+            Click(window.CheckUpdate);
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.Equal(initial, checkedChannel);
+            Assert.True(window.MatchedReleaseLink.IsVisible);
+            Assert.Contains(Ui.Chinese ? "不会自动迁移" : "won’t migrate automatically", window.UpdateStatus.Text);
+            window.ChannelChoice.SelectedValue = UpdateChannel.Stable;
+            if (initial != UpdateChannel.Stable)
+            {
+                Assert.False(window.MatchedReleaseLink.IsVisible);
+                Assert.Empty(window.UpdateStatus.Text);
+                Assert.True(window.Unsaved.IsVisible);
+                Assert.Equal(initial, checkedChannel);
+                Click(window.CheckUpdate);
+                Assert.Equal(UpdateChannel.Stable, checkedChannel);
+            }
+            Click(save ? window.SaveButton : window.CancelButton);
+            if (save)
+            {
+                Assert.NotNull(saved);
+                Assert.Equal(initial == UpdateChannel.Stable ? UpdateChannel.Installed : UpdateChannel.Stable,
+                    saved.UpdateChannel);
+                Assert.Equal(7, saved.DelaySeconds);
+            }
+            else Assert.Null(saved);
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    });
+
     [Fact]
     public Task AboutClearsThePreviousReleaseLinkWhileRetryingAndAfterFailure() => StaThread.Run(() =>
     {
         var response = new TaskCompletionSource<ReleaseCheck.Match?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var window = new PreferencesWindow(new(), _ => throw new InvalidOperationException(),
-            checkRelease: (_, _) => response.Task);
+            checkRelease: (_, _, _) => response.Task);
 
         void WaitForCheck()
         {
