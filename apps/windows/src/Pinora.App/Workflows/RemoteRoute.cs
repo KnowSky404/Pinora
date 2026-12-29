@@ -22,19 +22,21 @@ internal sealed class RemoteRoute
     private RemoteRoute(ServiceKind kind, ProxyMode mode, ManualProxy? proxy = null) =>
         (Kind, Mode, this.proxy) = (kind, mode, proxy);
 
+    internal static ProxyMode Resolve(ServiceKind kind, RemoteProxy settings) => settings.Resolve(kind switch
+    {
+        ServiceKind.RemoteOcr => settings.Ocr,
+        ServiceKind.RemoteTranslation => settings.Translation,
+        ServiceKind.MicroBin => settings.Upload,
+        _ => throw new ArgumentException()
+    });
+
     internal static RemoteRoute Read(ServiceKind kind, Func<RemoteProxy>? read = null)
     {
         if (kind == ServiceKind.LocalTranslation) return new(kind, ProxyMode.Direct);
         try
         {
             var settings = read == null ? RemoteProxyStore.Read() : read();
-            var mode = settings.Resolve(kind switch
-            {
-                ServiceKind.RemoteOcr => settings.Ocr,
-                ServiceKind.RemoteTranslation => settings.Translation,
-                ServiceKind.MicroBin => settings.Upload,
-                _ => throw new ArgumentException()
-            });
+            var mode = Resolve(kind, settings);
             return new(kind, mode, Manual(settings, mode));
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException or UriFormatException)
