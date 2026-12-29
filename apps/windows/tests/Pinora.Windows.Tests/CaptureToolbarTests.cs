@@ -18,17 +18,19 @@ namespace Pinora.Windows.Tests;
 public sealed class CaptureToolbarTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task AdjustingAcrossASeamKeepsTheToolbarOnTheReleaseDisplayUntilItLeaves(bool reverse) =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public Task AdjustingAcrossASeamKeepsTheToolbarOnTheReleaseDisplayUntilItLeaves(bool reverse, bool overlap) =>
         StaThread.Run(() =>
         {
             var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
-            var left = new PixelRect(work.X, work.Y, 340, 300);
-            var right = left with { X = left.Right };
+            var left = new PixelRect(work.X, work.Y + (overlap ? 100 : 0), 340, 300);
+            var right = left with { X = left.Right - (overlap ? 140 : 0), Y = work.Y };
             CapturedFrame[] frames = [new(left, new byte[CapturedFrame.ByteCount(left)]),
                 new(right, new byte[CapturedFrame.ByteCount(right)])];
-            PixelPoint a = new(left.Right - 5, left.Y + 40), b = new(right.X + 4, right.Y + 98);
+            // Each endpoint belongs to one display. The bottom right can belong to both.
+            PixelPoint a = new(right.X - 5, work.Y + 148), b = new(right.X + 4, work.Y + 90);
             var cursor = reverse ? b : a;
             using var session = new SelectionSession(frames, frames.Select(FrameBitmap.Create).ToArray(),
                 cursorPosition: () => cursor);
@@ -61,7 +63,7 @@ public sealed class CaptureToolbarTests
             session.Adjust(reverse ? Key.Right : Key.Left, ModifierKeys.Shift);
             AssertHost(start);
             Press(start, Key.C);
-            AssertSelection(result, new(a.X + 1 + (reverse ? 10 : -10), a.Y - 1, 10, 60), CaptureAction.Copy);
+            AssertSelection(result, new(a.X + 1 + (reverse ? 10 : -10), b.Y - 1, 10, 60), CaptureAction.Copy);
         });
 
     [Theory]
