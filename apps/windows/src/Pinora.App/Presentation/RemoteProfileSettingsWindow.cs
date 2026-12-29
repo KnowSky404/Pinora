@@ -122,6 +122,11 @@ internal sealed class RemoteProfileSettingsWindow : Window
             FillProfile.HorizontalAlignment = HorizontalAlignment.Left;
             FillProfile.Margin = new Thickness(0, 10, 0, 0);
             AutomationProperties.SetAutomationId(FillProfile, "FillFromProfile");
+            string helpText = Ui.Chinese ? "只填空白字段。同一用途和地址才会填入模型，不读取密钥。"
+                : "Fills empty fields only. Models must match the service and address. No keys are read.";
+            FillProfile.ToolTip = helpText;
+            ToolTipService.SetShowOnDisabled(FillProfile, true);
+            AutomationProperties.SetHelpText(FillProfile, helpText);
             panel.Children.Insert(fillPosition, FillProfile);
             FillProfile.Click += (_, _) => ShowChoices();
             Address.TextChanged += (_, _) => FillProfile.IsEnabled = Choices().Count > 0;

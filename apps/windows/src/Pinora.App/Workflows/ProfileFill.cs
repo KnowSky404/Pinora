@@ -19,12 +19,8 @@ internal sealed record ProfileFill(ProfileSlot Source, string Name, string? Addr
         bool needModel = string.IsNullOrWhiteSpace(model);
         if (!needAddress && !needModel) return [];
 
-        string? endpoint = null;
-        if (!needAddress)
-        {
-            try { endpoint = new RemoteEndpoint(address.Trim()).Chat.AbsoluteUri; }
-            catch (ArgumentException) { return []; }
-        }
+        string? endpoint = needAddress ? null : RemoteEndpoint.ParseBase(address.Trim())?.AbsoluteUri;
+        if (!needAddress && endpoint == null) return [];
 
         var other = target.Kind == ServiceKind.RemoteOcr ? ServiceKind.RemoteTranslation : ServiceKind.RemoteOcr;
         var result = new List<ProfileFill>();
@@ -32,7 +28,7 @@ internal sealed record ProfileFill(ProfileSlot Source, string Name, string? Addr
         {
             if (source == target || draft.Entry(source) is not { } entry) continue;
             bool copyModel = needModel && source.Kind == target.Kind;
-            if (!needAddress && (!copyModel || new RemoteEndpoint(entry.Profile.Address).Chat.AbsoluteUri != endpoint))
+            if (!needAddress && (!copyModel || RemoteEndpoint.ParseBase(entry.Profile.Address)?.AbsoluteUri != endpoint))
                 continue;
             result.Add(new(source, entry.Name, needAddress ? entry.Profile.Address : null,
                 copyModel ? entry.Profile.Model : null));

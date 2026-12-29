@@ -12,7 +12,9 @@ internal sealed class RemoteEndpoint
     public Uri Base { get; }
     public Uri Chat => new(Base, "chat/completions");
 
-    public RemoteEndpoint(string value)
+    public RemoteEndpoint(string value) => Base = ParseBase(value) ?? throw new ArgumentException();
+
+    internal static Uri? ParseBase(string value)
     {
         if (value.Length is 0 or > 768 ||
             value.Any(c => !char.IsAsciiLetterOrDigit(c) && !"-._~:/[]".Contains(c)) ||
@@ -20,8 +22,8 @@ internal sealed class RemoteEndpoint
             uri.IsLoopback || uri.Port == 0 || uri.HostNameType is UriHostNameType.Basic or UriHostNameType.Unknown ||
             !uri.IsWellFormedOriginalString() || value.Split('/').Any(s => s is "." or "..") ||
             uri.AbsolutePath.TrimEnd('/').EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException();
-        Base = new Uri(uri.AbsoluteUri.TrimEnd('/') + "/");
+            return null;
+        return new Uri(uri.AbsoluteUri.TrimEnd('/') + "/");
     }
 
     internal static HttpClient Client(ServiceKind kind, RemoteRoute? route, HttpMessageHandler? transport)
