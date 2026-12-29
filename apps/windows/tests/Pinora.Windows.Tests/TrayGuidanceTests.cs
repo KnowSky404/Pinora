@@ -23,6 +23,9 @@ public class TrayGuidanceTests
         Assert.Null(Ui.ShortcutWarning(owner.UnavailableShortcut, other.UnavailableShortcut));
         using var capture = new HotkeyWindow(() => { }, () => { }, captureKey);
         using var pin = new HotkeyWindow(() => { }, () => { }, pinKey);
+        using var tray = new TrayIcon(() => { }, () => { }, capture.RegistrationError, captureKey.ToString());
+        capture.Restored += () => tray.CaptureShortcutRestored(captureKey.ToString());
+        Assert.DoesNotContain(captureKey.ToString(), tray.Hint);
 
         string Warning(HotkeyWindow a, HotkeyWindow b) =>
             Assert.IsType<string>(Ui.ShortcutWarning(a.UnavailableShortcut, b.UnavailableShortcut));
@@ -37,6 +40,7 @@ public class TrayGuidanceTests
         other.Dispose();
         Assert.True(capture.TryRegister());
         Assert.True(pin.TryRegister());
+        Assert.Contains(captureKey.ToString(), tray.Hint);
         Assert.Null(Ui.ShortcutWarning(capture.UnavailableShortcut, pin.UnavailableShortcut));
     });
 
