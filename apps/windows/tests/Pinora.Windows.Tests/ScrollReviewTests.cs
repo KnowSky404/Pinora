@@ -13,6 +13,34 @@ namespace Pinora.Windows.Tests;
 public class ScrollReviewTests
 {
     [Fact]
+    public void BusyShortcutPausesWithoutStartingAnotherCapture()
+    {
+        int starts = 0, pauses = 0;
+        Pinora.App.PinoraApplication.RouteCapture(null, null, true, () => starts++, false, () => pauses++);
+        Pinora.App.PinoraApplication.RouteCapture(null, null, true, () => starts++, true, () => pauses++);
+        Assert.Equal(1, pauses);
+        Assert.Equal(0, starts);
+    }
+
+    [Fact]
+    public Task EditingResetsTheIdleWarningAndOnlyTwoIdleIntervalsDiscard() => StaThread.Run(() =>
+    {
+        var review = new ScrollReview(new Whiteboard(40, 64, false).Create(), 2, "Paused", true);
+        review.Show();
+        review.IdleElapsed();
+        Assert.True(review.ContinueReview.IsVisible);
+        var panel = (System.Windows.Controls.DockPanel)review.Content;
+        panel.Children.OfType<System.Windows.Controls.WrapPanel>()
+            .SelectMany(p => p.Children.OfType<System.Windows.Controls.TextBox>()).First().Text = "1";
+        Assert.False(review.ContinueReview.IsVisible);
+        review.IdleElapsed();
+        Assert.True(review.IsVisible);
+        review.IdleElapsed();
+        Assert.False(review.IsVisible);
+        Assert.Null(review.Crop);
+    });
+
+    [Fact]
     public void ProgressStaysOutsideTheSelectionOrFallsBackToReview()
     {
         PixelRect work = new(-1200, -80, 1200, 800);

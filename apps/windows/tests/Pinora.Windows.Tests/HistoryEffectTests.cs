@@ -16,6 +16,57 @@ namespace Pinora.Windows.Tests;
 public sealed class HistoryEffectTests
 {
     [Fact]
+    public async Task TrayExitCanBeCancelledAndRetriedAfterUnlockingTheCache()
+    {
+        var slot = new WindowsSecret("automatic history test", new Uri($"https://example.invalid/{Guid.NewGuid():N}"));
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var cache = new AutoHistory(slot);
+            cache.EnableOrMove(root.FullName, [], 2, default);
+            var controller = new CaptureController(new PinWindows(), (_, error) => throw error, cache: cache);
+            controller.Recent.Configure(true, 1);
+            int warnings = 0;
+            using (File.Open(Assert.Single(root.GetFiles()).FullName, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.True(Record.Exception(() => cache.Save([], 1, default)) is IOException or UnauthorizedAccessException);
+                Assert.False(await controller.PrepareExit(() => { warnings++; return false; }));
+                Assert.True(cache.PendingSave);
+            }
+            Assert.True(await controller.PrepareExit(() => throw new InvalidOperationException()));
+            Assert.Equal(1, warnings);
+            Assert.False(cache.PendingSave);
+            Assert.Equal(1, cache.Current!.Limit);
+        }
+        finally { slot.Forget(); root.Delete(true); }
+    }
+
+    [Fact]
+    public Task FailedClearRetriesEmptyListAndLatestLimitWithoutAnotherEdit() => StaThread.Run(() =>
+    {
+        var slot = new WindowsSecret("automatic history test", new Uri($"https://example.invalid/{Guid.NewGuid():N}"));
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var cache = new AutoHistory(slot);
+            var item = new RecentImage(new Whiteboard(8, 7, true).Create(), DateTime.Now);
+            cache.EnableOrMove(root.FullName, [item], 2, default);
+            using (File.Open(Assert.Single(root.GetFiles()).FullName, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.True(Record.Exception(() => cache.Save([], 1, default)) is IOException or UnauthorizedAccessException);
+                Assert.True(cache.PendingSave);
+            }
+            Assert.Single(new AutoHistory(slot).Open(default)!);
+            cache.Save([], 1, default);
+            Assert.False(cache.PendingSave);
+            var reopened = new AutoHistory(slot);
+            Assert.Empty(reopened.Open(default)!);
+            Assert.Equal(1, reopened.Current!.Limit);
+        }
+        finally { slot.Forget(); root.Delete(true); }
+    });
+
+    [Fact]
     public Task RestoreMoveAndDisableCacheWithoutChangingManualSnapshot() => StaThread.Run(() =>
     {
         var slot = new WindowsSecret("automatic history test", new Uri($"https://example.invalid/{Guid.NewGuid():N}"));

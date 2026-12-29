@@ -75,6 +75,7 @@ public partial class EditorWindow : Window
     private readonly AnnotationState drawing = new();
     private AnnotationSurface surface;
     private CancellationTokenSource? pendingEffect;
+    private bool finishing;
     private readonly List<Point> points = [];
     private readonly string paletteOrder;
     private static readonly SolidColorBrush[] Palette =
@@ -408,7 +409,7 @@ public partial class EditorWindow : Window
             {
                 var area = new Rect(points[0], points[^1]);
                 surface.ReleaseMouseCapture();
-                ApplyEffect(area);
+                _ = ApplyEffectAsync(area);
             }
             else if (surface.Preview is { } mark && !mark.Bounds.IsEmpty)
                 Layer.Add(Tool, mark);
@@ -424,10 +425,10 @@ public partial class EditorWindow : Window
         }
     }
 
-    private async void ApplyEffect(Rect area, AnnotationLayer.Mark? original = null, Vector movement = default)
+    private async Task<bool> ApplyEffectAsync(Rect area, AnnotationLayer.Mark? original = null, Vector movement = default)
     {
         if (pendingEffect != null || area.Width <= 0 || area.Height <= 0)
-            return;
+            return false;
         using var request = new CancellationTokenSource();
         pendingEffect = request;
         void Cancel(object? sender, EventArgs e) => request.Cancel();
@@ -447,15 +448,18 @@ public partial class EditorWindow : Window
                 ClearSelection();
             }
             Status.Text = Ui.EffectAppliedForSensitiveContentUse;
+            return true;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
             Status.Text = Ui.EffectCancelled;
+            return false;
         }
         catch (Exception error)
         {
             CaptureMetrics.Log.OperationFailed(error.HResult);
             Status.Text = error is InvalidOperationException ? error.Message : Ui.CouldNotApplyEffectTryA;
+            return false;
         }
         finally
         {
@@ -607,15 +611,23 @@ public partial class EditorWindow : Window
 
     private async void Finish(CaptureAction action)
     {
-        if (!IsEnabled || pendingEffect != null || !CommitCanvasInput() || !CommitSelection() || !FinishPath())
+        if (!IsEnabled || finishing || pendingEffect != null || surface.IsMouseCaptured || !CommitCanvasInput())
             return;
 
         using var lifetime = new CancellationTokenSource();
         void Cancel(object? sender, EventArgs args) => lifetime.Cancel();
         Closed += Cancel;
-        IsEnabled = false;
+        finishing = true;
         try
         {
+            if (UnappliedEffect is { } patch)
+            {
+                if (!ConfirmEffectChanges() || lifetime.IsCancellationRequested) return;
+                if (!await ApplyEffectAsync(patch.Bounds, patch)) return;
+                lifetime.Token.ThrowIfCancellationRequested();
+            }
+            if (!CommitSelection() || !FinishPath()) return;
+            IsEnabled = false;
             var style = action is CaptureAction.Ocr or CaptureAction.Scan ? null : ReadStyle();
             var rendered = await Layer.FlattenAsync(lifetime.Token);
             if (style is { } value)
@@ -642,6 +654,7 @@ public partial class EditorWindow : Window
         {
             Closed -= Cancel;
             IsEnabled = true;
+            finishing = false;
         }
     }
 

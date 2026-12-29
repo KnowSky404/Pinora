@@ -400,3 +400,15 @@ git diff 0a5fea8..c852380 --check
 | FR2、FR6 | SettingsCenterTests、ToolbarSettingsTests 已编译 | 短窗和高 DPI 的侧栏末项、滚轮、拖动边缘、隐藏恢复与窄屏预览 |
 | FR3 | 日志逻辑 3 项通过，DiagnosticsSettingsTests 已编译 | 停止后导出、取消、占用文件下保全原文件、清空和重启 |
 | FR4、FR5 | ContextualOptionsTests、SelectionLayoutTests 已编译 | 选区、贴图及独立编辑器的文字和编号、字形输出、悬停、下拉按键、颜色和撤销 |
+
+## Beta.2 可靠性检查
+
+按[计划中的五个场景](windows-beta.md)执行。各行记录同一候选的提交、运行编号、包摘要、系统构建及脱敏证据。自动化结果不代替真机结论。
+
+| 编号 | 自动化入口 | 补充实机检查 | Windows 11 |
+|---|---|---|---|
+| B02 | PinThumbnailOutputTests | 缩略后重裁、复制、保存、识别及显式完整图 | 待测 |
+| B03 | B03EffectOutputTests | 三种宿主内修改效果，核对输出、取消及计算失败 | 待测 |
+| B04 | ScrollReviewTests | 固定栏初始化时立即暂停、重绑热键、无浮钮、手动及自动暂停，托盘放弃 | 待测 |
+| B05 | ScrollReviewTests | 第 55 秒改裁边，第 61 秒仍在，另测全程闲置 | 待测 |
+| B06 | HistoryEffectTests | 拔盘或磁盘满，清空后无编辑重试、取消退出、重启及迁移 | 待测 |

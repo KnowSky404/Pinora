@@ -124,8 +124,17 @@ public partial class PinoraApplication : Application
         CaptureMetrics.Log.AppReady(CaptureMetrics.Elapsed(started));
     }
 
+    private async void ExitFromTray()
+    {
+        if (capture == null || await capture.PrepareExit(() =>
+            MessageBox.Show(Ui.Chinese ? "暂存重试失败，已删除的图片可能在重启后出现。仍要退出吗？" :
+                "Cache retry failed. Deleted images may return on restart. Exit anyway?",
+                "Pinora", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes))
+            Shutdown();
+    }
+
     private TrayIcon CreateTray(HotkeyWindow hotkey, CapturePreferences values) =>
-        new(() => StartCapture(fromTray: true), () => Shutdown(), hotkey.RegistrationError, values.Shortcut?.ToString(),
+        new(() => StartCapture(fromTray: true), ExitFromTray, hotkey.RegistrationError, values.Shortcut?.ToString(),
             () => OpenSettings(), () => { capture?.Cancel(); importer?.Cancel(); }, () => ManagePins(p => p.HideAll()),
             () => ManagePins(p => p.ShowAll()),
             () => ManagePins(p => p.Gather(Pinora.Platform.Windows.NativeDesktop.CursorPosition())),
@@ -198,12 +207,17 @@ public partial class PinoraApplication : Application
     private void StartCapture() => StartCapture(fromTray: false);
 
     private void StartCapture(bool fromTray) => RouteCapture(settings, preferences.Shortcut,
-        importer?.IsBusy == true || capture!.IsBusy, capture!.Start, fromTray);
+        importer?.IsBusy == true || capture!.IsBusy, capture!.Start, fromTray, capture!.PauseScroll);
 
     internal static void RouteCapture(PreferencesWindow? settings, CaptureShortcut? shortcut,
-        bool busy, Action start, bool fromTray = false)
+        bool busy, Action start, bool fromTray = false, Action? pauseScroll = null)
     {
-        if (settings?.RecordRegistered(shortcut) == true || busy) return;
+        if (settings?.RecordRegistered(shortcut) == true) return;
+        if (busy)
+        {
+            if (!fromTray) pauseScroll?.Invoke();
+            return;
+        }
         if (fromTray && settings?.IsVisible == true) settings.Hide();
         start();
     }

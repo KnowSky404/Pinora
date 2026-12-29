@@ -9,6 +9,32 @@ namespace Pinora.App.Presentation;
 
 internal sealed class ScrollReview : Window
 {
+    private readonly DispatcherTimer idle = new() { Interval = TimeSpan.FromSeconds(50) };
+    internal Button ContinueReview { get; } = new()
+    {
+        Visibility = Visibility.Collapsed,
+        Content = Ui.Chinese ? "10 秒后将放弃长图，点击继续编辑" : "Capture discarded in 10 seconds. Continue editing"
+    };
+
+    internal void ResetIdle()
+    {
+        idle.Stop();
+        ContinueReview.Visibility = Visibility.Collapsed;
+        idle.Interval = TimeSpan.FromSeconds(50);
+        if (IsVisible) idle.Start();
+    }
+
+    internal void IdleElapsed()
+    {
+        if (ContinueReview.Visibility == Visibility.Visible)
+        {
+            Close();
+            return;
+        }
+        ContinueReview.Visibility = Visibility.Visible;
+        idle.Interval = TimeSpan.FromSeconds(10);
+    }
+
     public int FixedTop { get; private set; }
     public int FixedBottom { get; private set; }
     public bool Tolerant { get; private set; }
@@ -109,18 +135,26 @@ internal sealed class ScrollReview : Window
             Crop = area;
             DialogResult = true;
         };
+        DockPanel.SetDock(ContinueReview, Dock.Top);
         DockPanel.SetDock(status, Dock.Top);
         DockPanel.SetDock(help, Dock.Top);
         DockPanel.SetDock(controls, Dock.Bottom);
         DockPanel.SetDock(pace, Dock.Bottom);
         DockPanel.SetDock(trim, Dock.Bottom);
         DockPanel.SetDock(options, Dock.Bottom);
-        Content = new DockPanel { Margin = new Thickness(14), Children = { status, help, controls, pace, trim, options, picture } };
+        Content = new DockPanel { Margin = new Thickness(14), Children = { status, ContinueReview, help, controls, pace, trim, options, picture } };
 
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
-        timer.Tick += (_, _) => Close();
-        Loaded += (_, _) => timer.Start();
-        Closed += (_, _) => timer.Stop();
+        idle.Tick += (_, _) => IdleElapsed();
+        Loaded += (_, _) => ResetIdle();
+        Closed += (_, _) => idle.Stop();
+        PreviewKeyDown += (_, _) => ResetIdle();
+        PreviewMouseDown += (_, _) => ResetIdle();
+        PreviewMouseWheel += (_, _) => ResetIdle();
+        ContinueReview.Click += (_, _) => ResetIdle();
+        foreach (var input in new[] { top, bottom, header, footer })
+            input.TextChanged += (_, _) => ResetIdle();
+        mode.SelectionChanged += (_, _) => ResetIdle();
+        Speed.SelectionChanged += (_, _) => ResetIdle();
     }
 
     internal static Int32Rect? TryTrim(BitmapSource preview, string top, string bottom)

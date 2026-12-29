@@ -1,8 +1,10 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Linq;
 using System.Windows.Interop;
 using Pinora.Platform.Windows;
+using Pinora.App.Workflows;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -14,6 +16,7 @@ namespace Pinora.App.Presentation;
 internal sealed partial class PinWindows
 {
     internal Action<CaptureAction, BitmapSource>? Output { get; set; }
+    internal Func<BitmapSource, CancellationToken, Task> CopyImage { get; init; } = CaptureOutput.Copy;
 }
 
 internal sealed partial class PinWindow
@@ -22,9 +25,17 @@ internal sealed partial class PinWindow
     private AnnotationLayer? annotation;
     private EditorWindow? editing;
 
+    // A thumbnail stores a detached crop. Zoom and window size do not change its pixels.
+    private BitmapSource DisplayedPixels => (BitmapSource)image.Source;
+
     internal void Send(CaptureAction action)
     {
-        if (!busy) manager.Output?.Invoke(action, full ?? (BitmapSource)image.Source);
+        if (!busy) manager.Output?.Invoke(action, DisplayedPixels);
+    }
+
+    private void SaveFullPin()
+    {
+        if (!busy && full is { } complete) manager.Output?.Invoke(CaptureAction.Save, complete);
     }
 
     internal void FreezeFrame()

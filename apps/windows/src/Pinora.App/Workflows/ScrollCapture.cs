@@ -60,13 +60,14 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
                 }, token);
             }
 
+            // Retain shortcuts received while the stitcher is being prepared.
+            pause = false;
             if (remaining == 15 && (review.FixedTop != 0 || review.FixedBottom != 0 || review.Tolerant))
                 stitcher = await Task.Run(() => new ScrollStitcher(first, token, review.FixedTop,
                     review.FixedBottom, review.Tolerant), token);
             if (remaining == 15)
                 center = center with { Y = area.Y + review.FixedTop +
                     (area.Height - review.FixedTop - review.FixedBottom) / 2 };
-            pause = false;
             remaining--;
             message = Ui.PausedInspectTheJoinBeforeContinuing;
             using var progress = ScrollProgress.Open(area, Pause);

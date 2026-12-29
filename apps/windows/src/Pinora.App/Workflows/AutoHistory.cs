@@ -17,6 +17,7 @@ internal sealed class AutoHistory
     internal static string DefaultFolder => Path.Combine(Environment.GetFolderPath(
         Environment.SpecialFolder.LocalApplicationData), "Pinora Native", "History");
     internal Location? Current { get; private set; }
+    internal bool PendingSave { get; private set; }
     internal bool Failed { get; private set; }
     internal bool Initialized { get; private set; }
     internal string Folder => Current?.Folder ?? DefaultFolder;
@@ -76,6 +77,7 @@ internal sealed class AutoHistory
             throw;
         }
         Current = next;
+        PendingSave = false;
         Initialized = true;
         return RemovePrevious(previous);
     }
@@ -83,6 +85,7 @@ internal sealed class AutoHistory
     internal void Save(RecentImage[] images, int limit, CancellationToken token)
     {
         if (!Enabled) return;
+        PendingSave = true;
         var next = Current! with { Limit = limit };
         Archive(next).Save(images, token);
         if (next != Current)
@@ -90,6 +93,7 @@ internal sealed class AutoHistory
             settings.Store(JsonSerializer.Serialize(next));
             Current = next;
         }
+        PendingSave = false;
     }
 
     internal bool Disable()
@@ -98,6 +102,7 @@ internal sealed class AutoHistory
         var previous = Current;
         bool remove = !Failed;
         Current = null;
+        PendingSave = false;
         Failed = false;
         Initialized = true;
         return remove && RemovePrevious(previous);

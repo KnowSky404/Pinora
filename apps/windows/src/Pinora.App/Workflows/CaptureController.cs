@@ -18,7 +18,7 @@ using Pinora.Platform.Windows;
 namespace Pinora.App.Workflows;
 
 internal sealed class CaptureController(PinWindows pins, Action<string, Exception> reportError, Action<string>? notice = null,
-    Func<PreferencesWindow?>? settingsWindow = null)
+    Func<PreferencesWindow?>? settingsWindow = null, AutoHistory? cache = null)
 {
     private CancellationTokenSource? current;
     private SelectionSession? session;
@@ -26,13 +26,52 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     private readonly TranslationOptions translation = new();
     private readonly SelectionMemory memory = new();
     private readonly RegionHistory history = new();
-    private readonly AutoHistory automatic = new();
+    private readonly AutoHistory automatic = cache ?? new();
     internal RecentImages Recent { get; } = new();
     private bool stopping;
     private readonly Stack<Window> dialogs = new();
     public CapturePreferences Preferences { get; set; } = new();
     internal Func<Dictionary<string, AnnotationPreset>, Task>? StylesChanged { get; set; }
-    public bool IsBusy => current != null;
+    private Task? cacheWrite;
+    private bool exiting;
+    private bool browsingHistory;
+    public bool IsBusy => current != null || exiting;
+
+    private async Task SaveHistory()
+    {
+        var entries = Recent.Entries.ToArray();
+        int limit = Recent.Limit;
+        try
+        {
+            await Task.Run(() => automatic.Save(entries, limit, CancellationToken.None));
+        }
+        catch (Exception)
+        {
+            if (!stopping && !exiting) notice?.Invoke(Ui.CacheUnsaved);
+        }
+    }
+
+    // Serialize normal tray exit with cache writes. Never save after Stop clears the list.
+    internal async Task<bool> PrepareExit(Func<bool> discard)
+    {
+        if (exiting) return false;
+        if (browsingHistory || (current != null && cacheWrite == null && automatic.PendingSave))
+        {
+            notice?.Invoke(Ui.Chinese ? "请先结束当前操作，再退出以同步最近图片。" :
+                "Finish the current operation before exiting to sync recent images.");
+            return false;
+        }
+        exiting = true;
+        try
+        {
+            if (cacheWrite != null) await cacheWrite;
+            if (automatic.PendingSave) await SaveHistory();
+            return !automatic.PendingSave || discard();
+        }
+        finally { exiting = false; }
+    }
+
+    internal void PauseScroll() => scrolling?.Pause();
 
     public void Start()
     {
@@ -52,7 +91,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     private async void StartSession(bool whiteboard = false, bool recent = false, bool translate = false, bool graphics = false,
         BitmapSource? pin = null, CaptureAction operation = CaptureAction.Copy)
     {
-        if (current != null || stopping)
+        if (IsBusy || stopping)
             return;
 
         using CancellationTokenSource cancellation = new();
@@ -96,6 +135,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             }
             if (recent)
             {
+                browsingHistory = true;
                 var gallery = new RecentWindow(Recent, pins.CanAdd, automatic);
                 ShowDialog(gallery);
                 if (cancellation.IsCancellationRequested)
@@ -153,18 +193,19 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             try
             {
                 if (!stopping && automatic.Enabled && Recent.Enabled &&
-                    (previousLimit != Recent.Limit || before != Recent.Revision))
+                    (automatic.PendingSave || previousLimit != Recent.Limit || before != Recent.Revision))
                 {
-                    var entries = Recent.Entries.ToArray();
-                    int limit = Recent.Limit;
-                    await Task.Run(() => automatic.Save(entries, limit, CancellationToken.None));
+                    cacheWrite = SaveHistory();
+                    browsingHistory = false;
+                    await cacheWrite;
                 }
             }
-            catch (Exception)
+            finally
             {
-                if (!stopping) notice?.Invoke(Ui.AutoHistoryFailure);
+                cacheWrite = null;
+                browsingHistory = false;
+                current = null;
             }
-            finally { current = null; }
         }
     }
 
