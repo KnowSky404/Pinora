@@ -74,6 +74,13 @@ public static class NativeDesktop
             throw new Win32Exception();
     }
 
+    public static void RaiseWithoutActivation(nint window)
+    {
+        const uint keepSizePositionAndFocus = 0x0001 | 0x0002 | 0x0010;
+        if (!SetWindowPos(window, 0, 0, 0, 0, 0, keepSizePositionAndFocus))
+            throw new Win32Exception();
+    }
+
     public static int RegisterCaptureHotkey(nint window, int id, int virtualKey, CaptureShortcut shortcut)
     {
         uint modifiers = 0x4000; // MOD_NOREPEAT
