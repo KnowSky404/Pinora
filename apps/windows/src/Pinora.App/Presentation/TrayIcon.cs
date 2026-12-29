@@ -27,6 +27,20 @@ internal sealed class TrayIcon : IDisposable
         unavailable.Dispose();
         unavailable = null;
         ((Forms.ToolStripMenuItem)Menu.Items[0]).ShortcutKeyDisplayString = shortcut;
+        UpdateHint(shortcut);
+    }
+
+    internal string Hint => notification.Text;
+
+    private void UpdateHint(string? shortcut)
+    {
+        bool zh = Ui.Chinese;
+        string capture = unavailable != null ? (zh ? "截图快捷键不可用" : "Capture shortcut unavailable")
+            : shortcut == null ? (zh ? "截图快捷键已禁用" : "Capture shortcut disabled")
+            : (zh ? $"按 {shortcut} 截图" : $"Capture with {shortcut}");
+        string menu = zh ? $"右键 → {Ui.CaptureRegion}" : $"Right-click → {Ui.CaptureRegion}";
+        string settings = openSettings == null ? "" : zh ? "\n左键双击打开设置" : "\nDouble-click (left) → Settings";
+        notification.Text = $"{Ui.ProductName}\n{capture}\n{menu}{settings}";
     }
 
     internal void DoubleClick(Forms.MouseButtons button)
@@ -177,7 +191,7 @@ internal sealed class TrayIcon : IDisposable
             Add(Ui.ExitPinora, exit);
             notification.Icon = icon;
             notification.ContextMenuStrip = Menu;
-            notification.Text = Ui.ProductName;
+            UpdateHint(shortcut);
             SetTheme(false);
             notification.MouseDoubleClick += (_, e) => DoubleClick(e.Button);
             notification.Visible = true;
