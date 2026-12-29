@@ -41,7 +41,8 @@
         </ScrollViewer>
         <StackPanel DockPanel.Dock="Bottom">
             <TextBlock TextWrapping="Wrap" Margin="0,6" x:Name="Status"/>
-            <TextBox x:Name="Link" Visibility="Collapsed" Padding="5" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="{x:Static ui:Ui.VerifiedAttachmentLink}"/>
+            <TextBox x:Name="Link" Visibility="Collapsed" Padding="5" IsReadOnly="True" IsUndoEnabled="False"
+                     TextWrapping="Wrap" AutomationProperties.Name="{x:Static ui:Ui.VerifiedAttachmentLink}"/>
             <WrapPanel HorizontalAlignment="Right" Margin="0,8,0,0">
                 <Button Content="{x:Static ui:Ui.Close}" IsCancel="True"/>
                 <Button Content="{x:Static ui:Ui.CopyURL}" x:Name="Copy" Visibility="Collapsed" IsEnabled="False" Click="CopyClick"/>
