@@ -43,8 +43,9 @@ public static class WebpLossless
         writer.Write((byte)0x2f);
         writer.Write((uint)((width - 1) | ((height - 1) << 14) | (1 << 28)));
 
+        const int stripBytes = 1024 * 1024;
         int stride = width * 4;
-        int rows = readRows == null ? height : Math.Min(height, 262144 / width);
+        int rows = readRows == null ? height : Math.Min(height, stripBytes / stride);
         byte[] buffer = readRows == null ? [] : new byte[rows * stride];
         int loaded = -1;
         ReadOnlySpan<byte> Read(int y, ReadOnlySpan<byte> full)

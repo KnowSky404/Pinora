@@ -74,13 +74,18 @@ public class WebpExportTests(ITestOutputHelper log)
         long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
         log.WriteLine($"4K WebP Bgr32 managed bytes excluding output: {allocated}");
         Assert.True(allocated < 2 * 1024 * 1024);
-        CompareLatency(target, bitmap);
+        if (Environment.GetEnvironmentVariable("PINORA_WEBP_BENCHMARK") == "1")
+        {
+            CompareLatency(target, bitmap);
+            CompareLatency(target, Source(PixelFormats.Pbgra32, width, height));
+        }
     });
 
     private void CompareLatency(MemoryStream target, BitmapSource bitmap)
     {
         var full = new double[40];
         var strips = new double[40];
+        long fullBytes = 0, stripBytes = 0;
         for (int i = -5; i < full.Length; i++)
         for (int pass = 0; pass < 2; pass++)
         {
@@ -88,15 +93,21 @@ public class WebpExportTests(ITestOutputHelper log)
             target.SetLength(0);
             GC.Collect();
             GC.WaitForPendingFinalizers();
+            long before = GC.GetAllocatedBytesForCurrentThread();
             long started = Stopwatch.GetTimestamp();
             if (baseline) WriteFull(target, bitmap);
             else CaptureOutput.WriteWebp(target, bitmap, default);
-            if (i >= 0) (baseline ? full : strips)[i] = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            double elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            if (i < 0) continue;
+            (baseline ? full : strips)[i] = elapsed;
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (baseline) fullBytes += allocated;
+            else stripBytes += allocated;
         }
-        foreach (var (name, times) in new[] { ("full", full), ("strips", strips) })
+        foreach (var (name, times, bytes) in new[] { ("full", full, fullBytes), ("strips", strips, stripBytes) })
         {
             Array.Sort(times);
-            log.WriteLine($"4K WebP Bgr32 {name} n={times.Length} median={(times[19] + times[20]) / 2:F3} ms p95={times[37]:F3} ms");
+            log.WriteLine($"4K WebP {bitmap.Format} {name} n={times.Length} median={(times[19] + times[20]) / 2:F3} ms p95={times[37]:F3} ms managed={bytes / times.Length} bytes");
         }
     }
 }
