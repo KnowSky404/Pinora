@@ -147,18 +147,56 @@ public sealed class AnnotationSelectionTests
         Assert.Equal(new byte[] { 255, 255, 255, 255 }, pixel);
     }
 
+    private static KeyEventArgs Press(UIElement source, Key key)
+    {
+        var input = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(source)!, 0, key)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        source.RaiseEvent(input);
+        return input;
+    }
+
+    [Fact]
+    public Task EnterOnWidthSliderKeepsTheSelectedLineAsADraft() => StaThread.Run(() =>
+    {
+        var editor = new EditorWindow(Sheet(), (_, _, _) => Task.FromResult(false));
+        try
+        {
+            editor.Show();
+            var view = Assert.IsType<AnnotationSurface>(editor.Stage.Child);
+            var line = editor.Layer.Create(MarkTool.Line, [new(10, 40), new(90, 40)], Brushes.Red, 3, "");
+            editor.Layer.Add(line.Tool, line);
+            editor.ToolButton(MarkTool.Select).IsChecked = true;
+            Point point = new(50, 40);
+            editor.SelectAt(point);
+            editor.UpdateLayout();
+            var width = editor.EditWidth;
+            Assert.True(width.Focus());
+            var right = Press(width, Key.Right);
+            Assert.False(right.Handled);
+            right.RoutedEvent = Keyboard.KeyDownEvent;
+            width.RaiseEvent(right);
+            Assert.Equal(4, width.Value);
+
+            Press(width, Key.Enter);
+            Press(editor, Key.Enter);
+            Assert.Same(width, Keyboard.FocusedElement);
+            Assert.True(view.Focus());
+            Press(width, Key.Enter);
+            Assert.Same(line, view.Selected);
+            Assert.Same(line, editor.Layer.Hit(point));
+            Assert.Equal(4, view.Draft!.Appearance!.Width);
+
+            Assert.True(Press(view, Key.Enter).Handled);
+            Assert.Null(view.Selected);
+            Assert.Equal(4, editor.Layer.Hit(point)!.Appearance!.Width);
+        }
+        finally { editor.Close(); }
+    });
+
     [Fact]
     public Task EscapeFromPickerCancelsOnlyTheColorDraft() => StaThread.Run(() =>
     {
         var editor = new EditorWindow(Sheet(), (_, _, _) => Task.FromResult(false));
-        static KeyEventArgs Press(Visual source, Key key)
-        {
-            var input = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(source)!, 0, key)
-                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
-            ((UIElement)source).RaiseEvent(input);
-            return input;
-        }
-
         try
         {
             editor.Show();
