@@ -11,9 +11,6 @@ internal sealed class ProfilePicker : Window
 {
     internal ProfileChoice? Selected { get; private set; }
 
-    private static string LabelFor(ProfileSlot slot, string? name) =>
-        slot.IsDefault ? (Ui.Chinese ? "默认" : "Default") : $"{slot.Number} · {name}";
-
     internal ProfilePicker(Window owner, IReadOnlyList<ProfileChoice> choices)
     {
         Owner = owner;
@@ -40,9 +37,8 @@ internal sealed class ProfilePicker : Window
         Button? first = null;
         foreach (var choice in choices)
         {
-            string unavailable = Ui.Chinese ? "无法读取" : "Unavailable";
-            string name = LabelFor(choice.Slot, choice.Name ?? unavailable);
-            if (!choice.Available && choice.Slot.IsDefault) name += " · " + unavailable;
+            string name = choice.Available ? ProfileLabels.Title(choice.Slot, choice.Name)
+                : ProfileLabels.Unavailable(choice.Slot);
             if (choice.Name == null || !names.Add(choice.Name)) needsReview = true;
             var button = new Button
             {

@@ -10,6 +10,12 @@
 - [#242](https://github.com/KnowSky404/Pinora/pull/242) 从 Beta 验收基线进入 RC。原安装标识与用户数据保持不变。
 - 双线治理调整 CI、文档和发布预检。保留应用源码与安装器。治理后按新 SHA 重新取包，旧 Beta 真机结论仅作历史参考。
 
+## develop · 0.10.0-alpha.7 · 开发体验，未发布
+
+- 在 [#251](https://github.com/KnowSky404/Pinora/pull/251) 基础上，远程 OCR 和翻译各增加两份命名配置。设置中可编辑、改名、移除和测试。工作窗按需选择，载入不发送，清空原密钥输入、凭据勾选和旧结果。
+- 默认配置沿用旧格式。附加配置独立保存，不迁移旧数据。回退到 alpha.6 时只显示默认配置，再次升级仍可访问附加配置。删除配置保留密钥。同用途、相同完整接口的密钥变更会影响使用它的所有配置。
+- 真实 Windows 11 上的凭据恢复、升级回退和窄屏交互待验。
+
 ## develop · 0.10.0-alpha.6 · 开发体验，未发布
 
 - 在 [#249](https://github.com/KnowSky404/Pinora/pull/249) 和 [#250](https://github.com/KnowSky404/Pinora/pull/250) 基础上增加 HTTPS 代理。可匿名使用，或给固定代理单独保存 Basic 密码。HTTP 与 SOCKS5 仍是匿名模式。
