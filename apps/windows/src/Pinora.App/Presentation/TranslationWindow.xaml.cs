@@ -65,8 +65,6 @@ internal partial class TranslationWindow : Window
             Send.IsEnabled = bytes is > 0 and <= 32768 && !string.IsNullOrWhiteSpace(Input.Text);
     }
 
-    internal static string CopyValue(TextBox box) => box.SelectionLength > 0 ? box.SelectedText : box.Text;
-
     private void UpdateCopyLabels()
     {
         CopySource.Content = Input.SelectionLength > 0
@@ -147,7 +145,7 @@ internal partial class TranslationWindow : Window
     {
         try
         {
-            Clipboard.SetText(CopyValue(sender == CopySource ? Input : Result));
+            Clipboard.SetText(TextCopy.Value(sender == CopySource ? Input : Result));
             Status.Text = Ui.Copied;
         }
         catch (ExternalException)
