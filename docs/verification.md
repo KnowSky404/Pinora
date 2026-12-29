@@ -470,6 +470,8 @@ RC.1 需要独立记录 main 构建、包摘要及 Windows 11 实测结果。复
 
 ## Windows 0.9.0-rc.3 · 滚动截图首帧归属待验
 
+[Windows Server 2025 开发对照](https://github.com/KnowSky404/Pinora/actions/runs/52562077639)使用 [c96081d 的测试代码](https://github.com/KnowSky404/Pinora/blob/c96081d68aa6199f2177c60134d7ec1af3bc6fc1/apps/windows/tests/Pinora.Windows.Tests/ScrollWindowProbe.cs) 创建两个同位置的外部合成窗口。实时查找选中第二个窗口，首帧绑定在预览前拒绝替换。第三个分层窗口可用于智能选区，冻结、实时查找、采样与滚轮检查均拒绝滚动。预热 5 次后单次窗口枚举 40 组中位数 0.013 ms、P95 0.019 ms。此结果只覆盖该测试机的窗口数量，测试辅助进程未随应用交付。
+
 按[窗口归属 S1–S4](../specs/features/windows-frozen-scroll-target.md)验证。使用两份合成页面，窗口位置与尺寸相同。只记录结果、版本和时长。
 
 - 普通截图与 WGC 各测一次。冻结后、按 L 前交换窗口，另测同进程新窗口、不同进程、部分遮挡、设置窗口、窗口移动和关闭。必须要求重新截图，不弹首帧预览，不向替代窗口发送滚轮。
