@@ -621,7 +621,7 @@ public partial class EditorWindow : Window
             }
             if (!CommitSelection() || !FinishPath()) return;
             OutputStyle? style = null;
-            if (action is not (CaptureAction.Ocr or CaptureAction.Scan) && !ReadExport(out style, action))
+            if (!applyToPin && action is not (CaptureAction.Ocr or CaptureAction.Scan) && !ReadExport(out style, action))
             {
                 Status.Text = ExportSummary.Text;
                 return;

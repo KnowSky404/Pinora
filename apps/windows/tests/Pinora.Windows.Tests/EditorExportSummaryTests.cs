@@ -145,4 +145,28 @@ public sealed class EditorExportSummaryTests
         }
         finally { editor.Close(); }
     });
+
+    [Fact]
+    public Task PinQuickSaveDefersToCurrentSettingsAndSkipsHiddenExportControls() => StaThread.Run(() =>
+    {
+        int width = WebpLossless.MaxDimension + 2;
+        var source = BitmapSource.Create(width, 1, 96, 96, PixelFormats.Pbgra32, null, new byte[width * 4], width * 4);
+        source.Freeze();
+        var outputs = new List<(CaptureAction Action, BitmapSource Image)>();
+        var editor = new EditorWindow(source, (action, image, _) =>
+        {
+            outputs.Add((action, image));
+            return Task.FromResult(false);
+        }, new(Format: "webp"));
+        try
+        {
+            editor.InlineTools(pin: true);
+            Assert.False(editor.ExportButton.IsEnabled);
+            Click(editor.QuickSaveCommand);
+            var output = Assert.Single(outputs);
+            Assert.Equal(CaptureAction.QuickSave, output.Action);
+            Assert.Same(source, output.Image);
+        }
+        finally { editor.Close(); }
+    });
 }
