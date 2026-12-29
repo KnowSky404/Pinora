@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Windows.Media.Imaging;
 
@@ -10,7 +11,7 @@ internal sealed record RecentImage(BitmapSource Image, DateTime Created)
     public long Pixels => (long)Image.PixelWidth * Image.PixelHeight;
     public string Output { get; init; } = Ui.Chinese ? "已载入" : "Loaded";
     public string Dimensions => $"{Image.PixelWidth} × {Image.PixelHeight}";
-    public string Timestamp => $"{Created:yyyy-MM-dd HH:mm:ss}";
+    public string Timestamp => Created.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
     public string Name { get; init; } = "";
     public bool Starred { get; init; }
     public string Caption => (Starred ? "★ " : "") + (Name.Length == 0 ? Output : Name + " · " + Output);
