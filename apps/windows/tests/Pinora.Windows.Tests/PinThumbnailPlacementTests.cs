@@ -15,15 +15,54 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class PinThumbnailPlacementTests
 {
+    [Fact]
+    public Task WholeThumbnailNeverEnlargesASmallWindow() => WithPin((pin, _, _) =>
+    {
+        pin.Width = 48;
+        pin.Height = 32;
+        var small = Bounds(pin);
+        pin.ToggleWholeThumbnail();
+        var thumbnail = Bounds(pin);
+        Assert.Contains(Ui.ThumbnailLabel, pin.Title);
+        Assert.True(thumbnail.Width <= small.Width && thumbnail.Height <= small.Height);
+        pin.ToggleWholeThumbnail();
+        Assert.Equal(small, Bounds(pin));
+        Assert.DoesNotContain(Ui.ThumbnailLabel, pin.Title);
+    });
+
+    [Fact]
+    public Task FirstWheelStepScalesTheLockedThumbnailInsteadOfItsViewport() => WithPin((pin, _, _) =>
+    {
+        pin.ToggleLock(false);
+        var original = Bounds(pin);
+        pin.ToggleWholeThumbnail();
+        Assert.Equal(original, Bounds(pin));
+        var body = (Grid)((Grid)pin.Content).Children[0];
+        var viewport = (ScrollViewer)body.Children[0];
+        var image = (Image)viewport.Content;
+        double width = image.ActualWidth;
+        Assert.InRange(width, 63, 65);
+        Assert.True(width < viewport.ActualWidth);
+        pin.Wheel(120, ModifierKeys.None, default);
+        Assert.Equal(original, Bounds(pin));
+        Assert.InRange(image.ActualWidth, width * 1.2 - 1, width * 1.2 + 1);
+    });
+
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task NestedThumbnailRestoresSizeAndZoomAtCurrentCorner(bool move) => WithPin((pin, source, pins) =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task NestedThumbnailRestoresSizeAndZoomAtCurrentCorner(bool move, bool startWhole) => WithPin((pin, source, pins) =>
     {
         pin.Wheel(120, ModifierKeys.None, default);
         var original = Bounds(pin);
         string zoom = $"{1.2:P0}";
         Assert.Contains(zoom, pin.Title);
+        if (startWhole)
+        {
+            pin.ToggleWholeThumbnail();
+            Assert.True(Bounds(pin).Width < original.Width);
+        }
         var crop = PinRegion.Extract(source, new(40, 20, 128, 96));
         pin.ShowThumbnail(crop);
         var first = Bounds(pin);
