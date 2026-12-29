@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
@@ -18,16 +19,16 @@ internal sealed partial class SelectionSession
     internal PixelRect? EditedBounds { get; private set; }
     internal Dictionary<string, AnnotationPreset>? EditedStyles { get; private set; }
     private EditorWindow? inlineEditor;
+    private CancellationTokenSource? pendingCrop;
 
-    private async void BeginAnnotation(Selection choice, Func<Selection, BitmapSource, EditorWindow> create)
+    internal async Task BeginAnnotation(Selection choice, Func<Selection, BitmapSource, EditorWindow> create)
     {
         loading = true;
         revision++;
-        var snapshot = frames;
-        var host = ActionWindow();
         try
         {
-            var source = WholeDisplay(choice.Bounds) ?? await Task.Run(() => FrameBitmap.Crop(snapshot, choice.Bounds));
+            var host = ActionWindow();
+            var source = WholeDisplay(choice.Bounds) ?? await CropForAnnotation(choice.Bounds);
             if (disposed || completion.Task.IsCompleted) return;
             var editor = inlineEditor = create(choice, source);
             editor.Closed += (_, _) =>
@@ -56,6 +57,15 @@ internal sealed partial class SelectionSession
             loading = false;
             completion.TrySetException(error);
         }
+    }
+
+    private async Task<BitmapSource> CropForAnnotation(PixelRect bounds)
+    {
+        var snapshot = frames;
+        using var request = pendingCrop = new CancellationTokenSource();
+        var token = request.Token;
+        try { return await Task.Run(() => FrameBitmap.Crop(snapshot, bounds, token), token); }
+        finally { pendingCrop = null; }
     }
 
     // A topmost overlay must not obscure a Save dialog, OCR results or upload review.

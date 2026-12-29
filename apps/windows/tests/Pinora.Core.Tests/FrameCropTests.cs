@@ -42,6 +42,60 @@ public sealed class FrameCropTests
             cropped.Pixels.ToArray());
     }
 
+    [Theory]
+    [InlineData(-2, -2)]
+    [InlineData(int.MinValue, int.MaxValue - 4)]
+    [InlineData(int.MaxValue - 3, int.MinValue)]
+    public void SegmentsBorrowContiguousSourceRowsAtSelectionByteOffsets(int x, int y)
+    {
+        var frame = new CapturedFrame(new(x, y, 3, 3), new byte[36]);
+        var full = Assert.Single(FrameCrop.Segments([frame], new(x, y + 1, 3, 3)));
+        Assert.Equal(0, full.Offset);
+        Assert.True(full.Pixels.Equals(frame.Pixels[12..]));
+
+        var rows = FrameCrop.Segments([frame], new(x + 1, y + 1, 2, 3)).ToArray();
+        Assert.Equal([0, 8], rows.Select(row => row.Offset));
+        Assert.True(rows[0].Pixels.Equals(frame.Pixels[16..24]));
+        Assert.True(rows[1].Pixels.Equals(frame.Pixels[28..]));
+    }
+
+    [Fact]
+    public void SegmentsMatchTheLastDisplayAtEveryPixelAcrossRandomLayouts()
+    {
+        var random = new Random(2457);
+        PixelRect Rectangle() => new(random.Next(-12, 6), random.Next(-12, 6),
+            random.Next(1, 22), random.Next(1, 22));
+
+        for (int sample = 0; sample < 300; sample++)
+        {
+            var area = Rectangle();
+            var frames = new CapturedFrame[random.Next(1, 7)];
+            for (int i = 0; i < frames.Length; i++)
+            {
+                var bounds = Rectangle();
+                var pixels = new byte[CapturedFrame.ByteCount(bounds)];
+                random.NextBytes(pixels);
+                frames[i] = new(bounds, pixels);
+            }
+
+            var expected = new byte[CapturedFrame.ByteCount(area)];
+            for (int y = 0; y < area.Height; y++)
+            for (int x = 0; x < area.Width; x++)
+            {
+                PixelPoint point = new(area.X + x, area.Y + y);
+                var frame = frames.LastOrDefault(f => f.Bounds.Contains(point));
+                if (frame == null) continue;
+                int offset = (point.Y - frame.Bounds.Y) * frame.Stride + (point.X - frame.Bounds.X) * 4;
+                frame.Pixels.Span.Slice(offset, 4).CopyTo(expected.AsSpan((y * area.Width + x) * 4));
+            }
+
+            var actual = new byte[expected.Length];
+            foreach (var (offset, pixels) in FrameCrop.Segments(frames, area))
+                pixels.Span.CopyTo(actual.AsSpan(offset));
+            Assert.Equal(expected, actual);
+        }
+    }
+
     [Fact]
     public void FullDisplayReuseRespectsLayerOrderAndPartialCropsHaveOwnedStorage()
     {
@@ -64,6 +118,9 @@ public sealed class FrameCropTests
     {
         CapturedFrame frame = new(new(0, 0, 1, 1), new byte[4]);
 
+        Assert.Empty(FrameCrop.Segments([frame], new(-1, -1, 1, 1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => FrameCrop.Segments([frame], default).ToArray());
+        Assert.Throws<ArgumentOutOfRangeException>(() => FrameCrop.Segments([frame], new(0, 0, 48_000_001, 1)).ToArray());
         Assert.Throws<ArgumentException>(() => FrameCrop.Compose([frame], new(-1, -1, 1, 1)));
         Assert.Throws<ArgumentOutOfRangeException>(() => FrameCrop.Compose([frame], new(0, 0, 10_000, 10_000)));
     }

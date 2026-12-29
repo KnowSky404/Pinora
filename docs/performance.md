@@ -31,6 +31,26 @@ Debian 13 x64，.NET 10.0.16，Release，按上方命令加 `--no-build` 运行�
 
 0.00 表示低于显示精度。整帧命中复用路径时消除了像素副本。双屏中位数相近，尾延迟波动较大，需在相同 Windows 设备上复测。
 
+## Preview 跨屏裁剪与首次读回
+
+[Windows Server 2025 对照运行](https://github.com/KnowSky404/Pinora/actions/runs/52564789773/job/162641067061)使用 4 个逻辑处理器、.NET 10、Release 和两块相邻的 3840 × 2160 合成 BGRX 帧。裁剪的 5 项测试通过。同轮另有 4 项托盘资源测试失败，见 [#264](https://github.com/KnowSky404/Pinora/pull/264)。两条路径在同一进程交替先后，各预热 5 次再测 40 次，计时外执行 GC。首次完整读回使用同一块预分配的输出数组。
+
+| 7680 × 2160 | 建图中位数 / P95（ms） | 含首次读回中位数 / P95（ms） | 建图时调用线程托管分配（B） |
+| --- | ---: | ---: | ---: |
+| 完整数组合成后建图 | 20.050 / 32.577 | 22.857 / 35.400 | 66,355,944 |
+| 直接写入已锁定的后缓冲 | 14.943 / 15.868 | 17.738 / 18.975 | 69,080 |
+
+新版含工作线程及首次读回的进程托管分配平均为 69,201 B。WPF 的原生前后缓冲未计入托管分配，进程私有字节和设备响应仍须实测。CI 默认验证像素、取消与调用线程分配。可单独开启时延采样。
+
+```powershell
+$env:PINORA_CROP_BENCHMARK = '1'
+try {
+    dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --filter "FullyQualifiedName~Dual4KCrop" --logger "console;verbosity=detailed"
+} finally {
+    Remove-Item Env:PINORA_CROP_BENCHMARK
+}
+```
+
 ## 静止滚动采样
 
 上述基准还会将两份内容一致、地址不同的 1920 × 1080 BGRX 缓冲区交给 ScrollStitcher.Append。预热 10 次，采样 80 次，使用当前线程分配计数。Debian 13 x64、.NET 10.0.16 Release 下，同一脚本在 c1ca94b 的核心实现测得中位数 3.828 ms，每帧分配 8664 B。在 20d3d7b 测得 0.296 ms，每帧 0 B。单次测量只反映合成静止画面的拼接检查，不含系统采集、动画变化和 WPF 渲染。

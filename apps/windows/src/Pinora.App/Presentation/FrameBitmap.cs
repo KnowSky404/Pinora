@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -45,30 +47,93 @@ public static class FrameBitmap
         return pixels;
     }
 
-    private static byte[] Buffer(CapturedFrame frame)
-    {
-        if (!MemoryMarshal.TryGetArray(frame.Pixels, out ArraySegment<byte> pixels) ||
-            pixels.Array == null || pixels.Offset != 0)
-        {
-            throw new InvalidOperationException("Capture frame is not backed by a complete pixel array.");
-        }
+    private static ArraySegment<byte> Segment(ReadOnlyMemory<byte> pixels) =>
+        MemoryMarshal.TryGetArray(pixels, out var segment) ? segment :
+            throw new InvalidOperationException("Capture pixels are not backed by a byte array.");
 
-        return pixels.Array;
+    private static byte[] Buffer(CapturedFrame frame) =>
+        Segment(frame.Pixels) is { Offset: 0, Array: { } buffer } ? buffer :
+            throw new InvalidOperationException("Capture frame is not backed by a complete pixel array.");
+
+    internal static BitmapSource Crop(IReadOnlyList<CapturedFrame> frames, PixelRect area, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        var frame = frames[FrameCrop.LastVisibleIndex(frames, area)];
+        int length = CapturedFrame.ByteCount(area);
+        var bitmap = new WriteableBitmap(area.Width, area.Height, 96, 96, PixelFormats.Bgr32, null);
+        token.ThrowIfCancellationRequested();
+        var bounds = frame.Bounds;
+        if (bounds.Intersect(area) == area)
+        {
+            // Detach the selected rows without retaining the desktop via CroppedBitmap.
+            var source = new Int32Rect(area.X - bounds.X, area.Y - bounds.Y, area.Width, area.Height);
+            bitmap.WritePixels(source, Buffer(frame), frame.Stride, 0, 0);
+        }
+        else
+        {
+            WriteDisplays(bitmap, frames, area, length, token);
+        }
+        bitmap.Freeze();
+        token.ThrowIfCancellationRequested();
+        return bitmap;
     }
 
-    internal static BitmapSource Crop(CapturedFrame[] frames, PixelRect area)
+    private static void WriteDisplays(WriteableBitmap bitmap, IReadOnlyList<CapturedFrame> frames,
+        PixelRect area, int length, CancellationToken token)
     {
-        var frame = frames[FrameCrop.LastVisibleIndex(frames, area)];
-        var bounds = frame.Bounds;
-        if (bounds.Intersect(area) != area)
-            return Create(FrameCrop.Compose(frames, area));
+        int stride = area.Width * CapturedFrame.BytesPerPixel;
+        int bands = length < 16 * 1024 * 1024 ? 1 : Math.Min(3, Math.Min(Environment.ProcessorCount, area.Height));
+        var black = new byte[Math.Min(length, 64 * 1024)];
+        bitmap.Lock();
+        try
+        {
+            // Only the owning thread touches WPF. Workers finish before the buffer is unlocked.
+            nint address = bitmap.BackBuffer;
+            if (address == 0 || bitmap.BackBufferStride != stride)
+                throw new InvalidOperationException(Ui.PinoraCouldNotCompleteThisCapture);
+            if (bands == 1) Write(0);
+            else Parallel.For(0, bands, new ParallelOptions { CancellationToken = token }, Write);
+            bitmap.AddDirtyRect(new(0, 0, area.Width, area.Height));
 
-        // Copy just the selected rows into WPF storage. Do not retain a larger source via CroppedBitmap.
-        var bitmap = new WriteableBitmap(area.Width, area.Height, 96, 96, PixelFormats.Bgr32, null);
-        var source = new Int32Rect(area.X - bounds.X, area.Y - bounds.Y, area.Width, area.Height);
-        bitmap.WritePixels(source, Buffer(frame), frame.Stride, 0, 0);
-        bitmap.Freeze();
-        return bitmap;
+            void Write(int index)
+            {
+                int y = area.Height * index / bands;
+                int rows = area.Height * (index + 1) / bands - y;
+                var part = area with { Y = area.Y + y, Height = rows };
+                WriteBand(frames, part, address + y * stride, black, token);
+            }
+        }
+        catch (AggregateException error)
+        {
+            token.ThrowIfCancellationRequested();
+            throw new InvalidOperationException(Ui.PinoraCouldNotCompleteThisCapture, error);
+        }
+        finally { bitmap.Unlock(); }
+    }
+
+    private static void WriteBand(IReadOnlyList<CapturedFrame> frames, PixelRect part, nint start,
+        byte[] black, CancellationToken token)
+    {
+        int capacity = CapturedFrame.ByteCount(part);
+        // Gaps stay black, including a band with no visible display.
+        for (int i = 0; i < capacity; i += black.Length)
+        {
+            token.ThrowIfCancellationRequested();
+            Marshal.Copy(black, 0, start + i, Math.Min(black.Length, capacity - i));
+        }
+        foreach (var (offset, pixels) in FrameCrop.Segments(frames, part))
+        {
+            // Marshal.Copy validates the source only. Constrain each write to this band.
+            if (offset < 0 || offset > capacity - pixels.Length)
+                throw new InvalidOperationException(Ui.PinoraCouldNotCompleteThisCapture);
+            var source = Segment(pixels);
+            const int block = 512 * 1024;
+            for (int i = 0; i < source.Count; i += block)
+            {
+                token.ThrowIfCancellationRequested();
+                Marshal.Copy(source.Array!, source.Offset + i, start + offset + i, Math.Min(block, source.Count - i));
+            }
+        }
     }
 
     public static BitmapSource Create(CapturedFrame frame)

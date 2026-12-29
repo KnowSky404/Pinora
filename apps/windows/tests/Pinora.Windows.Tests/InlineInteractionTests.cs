@@ -22,6 +22,38 @@ public sealed class InlineInteractionTests
     private static void Pump() => Dispatcher.CurrentDispatcher.Invoke(() => {}, DispatcherPriority.ApplicationIdle);
 
     [Fact]
+    public Task CancelDuringSplitCropCannotAttachAnEditorAfterDisposal() => StaThread.Run(() =>
+    {
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        CapturedFrame Screen(int x) => new(new(x, work.Y, 640, 340), new byte[640 * 340 * 4]);
+        CapturedFrame[] frames = [Screen(work.X), Screen(work.X + 640)];
+        var point = new PixelPoint(work.X + 40, work.Y + 40);
+        using var session = new SelectionSession(frames, frames.Select(FrameBitmap.Create).ToArray(), cursorPosition: () => point);
+        var result = session.Interact(Stopwatch.GetTimestamp());
+        var area = new PixelRect(work.X + 1, work.Y, 800, 340);
+        Assert.True(session.Resize(area));
+        int editors = 0;
+        var start = Dispatcher.CurrentDispatcher.InvokeAsync(() =>
+        {
+            var task = session.BeginAnnotation(new(area, point, CaptureAction.Edit), (_, _) =>
+            {
+                editors++;
+                throw new InvalidOperationException();
+            });
+            session.Cancel();
+            session.Dispose();
+            return task;
+        }).Task.Unwrap();
+        var timeout = Stopwatch.StartNew();
+        while (!start.IsCompleted && timeout.Elapsed.TotalSeconds < 5) Pump();
+        Assert.True(start.IsCompletedSuccessfully);
+        Assert.True(result.IsCompletedSuccessfully);
+        Assert.Null(result.GetAwaiter().GetResult());
+        Assert.Equal(0, editors);
+        Assert.Empty(session.Frames);
+    });
+
+    [Fact]
     public Task OccupiedShortcutRecoversWithoutRestart() => StaThread.Run(() =>
     {
         var key = CaptureShortcut.Parse("Ctrl+Alt+F21");
