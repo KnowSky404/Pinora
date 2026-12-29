@@ -17,6 +17,7 @@ internal sealed partial class PinWindows
 {
     internal Action<CaptureAction, BitmapSource>? Output { get; set; }
     internal Func<BitmapSource, CancellationToken, Task> CopyImage { get; init; } = CaptureOutput.Copy;
+    internal Func<BitmapSource, byte[], CancellationToken, Task> CopyGif { get; init; } = CaptureOutput.CopyGif;
     internal Action<string> CopyText { get; init; } = Clipboard.SetText;
 }
 
@@ -29,16 +30,21 @@ internal sealed partial class PinWindow
     // A whole thumbnail reuses this bitmap. A region owns only its detached crop.
     private BitmapSource DisplayedPixels => (BitmapSource)image.Source;
 
+    private bool ReadyForOutput()
+    {
+        if (lifetime.IsCancellationRequested) return false;
+        if (busy) Hint(Ui.Chinese ? "正在处理贴图，请稍后重试。" : "Pin is busy. Try again shortly.");
+        return !busy;
+    }
+
     internal void Send(CaptureAction action)
     {
-        if (busy) Hint(Ui.Chinese ? "正在处理贴图，请稍后重试。" : "Pin is busy. Try again shortly.");
-        else manager.Output?.Invoke(action, DisplayedPixels);
+        if (ReadyForOutput()) manager.Output?.Invoke(action, DisplayedPixels);
     }
 
     private void SaveFullPin()
     {
-        if (busy) Hint(Ui.Chinese ? "正在处理贴图，请稍后重试。" : "Pin is busy. Try again shortly.");
-        else if (full is { } complete) manager.Output?.Invoke(CaptureAction.Save, complete.Image);
+        if (full is { } complete && ReadyForOutput()) manager.Output?.Invoke(CaptureAction.Save, complete.Image);
     }
 
     internal void EditPin()

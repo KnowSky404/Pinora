@@ -174,6 +174,7 @@ internal sealed partial class PinWindow : Window
         }
         void CopyText(string value)
         {
+            if (!ReadyForOutput()) return;
             try { manager.CopyText(value); }
             catch (ExternalException) { Hint(Ui.PinoraClipboardUnavailable); }
         }
@@ -294,7 +295,10 @@ internal sealed partial class PinWindow : Window
         else if (key == Key.M)
             ToggleLoupe();
         else if (key == Key.F2 && probing)
-            Probe(manager.CopyText);
+        {
+            if (!e.IsRepeat && ReadyForOutput())
+                Probe(manager.CopyText);
+        }
         else if (key == Key.F3 && probing)
         {
             format = (SampleFormat)(((int)format + 1) % Enum.GetValues<SampleFormat>().Length);
@@ -395,8 +399,7 @@ internal sealed partial class PinWindow : Window
 
     private async void Run(Func<CancellationToken, Task> action)
     {
-        if (busy || lifetime.IsCancellationRequested)
-            return;
+        if (!ReadyForOutput()) return;
         busy = true;
         Title = Ui.PinoraWorkingDialog;
         try
