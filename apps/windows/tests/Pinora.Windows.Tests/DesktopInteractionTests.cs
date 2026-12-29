@@ -61,8 +61,10 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         Assert.Same(stored, Assert.Single(memory.Replay!));
     });
 
-    [Fact]
-    public Task OversizeDragAcrossEmptySpaceCanBeCorrectedBeforeOutput() => StaThread.Run(() =>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task OversizeDragAcrossEmptySpaceCanBeCorrectedBeforeOutput(bool switchDisplay) => StaThread.Run(() =>
     {
         var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
         var start = new PixelPoint(work.X + 50, work.Y + 50);
@@ -99,7 +101,31 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
 
         var limit = new PixelRect(start.X, start.Y, 8000, 6000);
         Assert.Equal(CapturedFrame.MaxPixels, limit.Area);
-        Assert.True(session.Resize(limit));
+        if (switchDisplay)
+        {
+            // Pick up the same selection without moving it. Only the toolbar changes displays.
+            cursor = new(start.X + 35, start.Y + 35);
+            session.Press(origin, false);
+            origin.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 2, MouseButton.Left)
+                { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+            Press(origin, Key.C);
+            Assert.False(result.IsCompleted);
+            Assert.Equal("session", Message(target).Text);
+            Assert.Equal(Ui.SelectionTooLarge, Message(origin).Text);
+            Assert.True(session.Resize(limit));
+        }
+        else
+        {
+            // 8001 × 6001 → 8000 × 6001 is still too large. Allow shrinking, never growing.
+            Assert.False(session.Resize(limit with { Height = 6001 }));
+            session.Adjust(Key.Right, ModifierKeys.Control | ModifierKeys.Shift);
+            Assert.Equal("session", Message(target).Text);
+            Press(target, Key.C);
+            Assert.False(result.IsCompleted);
+            Assert.Equal(Ui.SelectionTooLarge, Message(target).Text);
+            session.Adjust(Key.Right, ModifierKeys.Control);
+            session.Adjust(Key.Down, ModifierKeys.Control | ModifierKeys.Shift);
+        }
         Assert.Equal("session", Message(target).Text);
         Assert.False(Message(origin).IsVisible);
         Press(origin, Key.C);
