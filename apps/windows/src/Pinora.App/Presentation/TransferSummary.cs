@@ -7,17 +7,22 @@ namespace Pinora.App.Presentation;
 
 internal static class TransferSummary
 {
+    internal static string Connection(ProxyMode mode, Uri? address = null)
+    {
+        if (mode == ProxyMode.Direct) return Ui.Chinese ? "直连" : "Direct connection";
+        if (mode == ProxyMode.System) return Ui.Chinese ? "跟随系统，可能按系统或环境规则直连"
+            : "System default, may connect directly under system or environment rules";
+        string protocol = mode == ProxyMode.Socks5 ? "SOCKS5" : "HTTP";
+        string endpoint = address == null ? "" : $" · {address.Host}:{address.Port}";
+        return Ui.Chinese ? $"手动 {protocol} 代理{endpoint}（失败不直连）"
+            : $"Manual {protocol} proxy{endpoint} (no direct fallback)";
+    }
+
     internal static string Route(RemoteRoute? route)
     {
         if (route == null) return "";
-        if (route.Mode == ProxyMode.Direct) return Ui.Chinese ? "直连\n" : "Direct connection\n";
-        string path;
-        if (route.ProxyAddress is { } proxy)
-            path = Ui.Chinese ? $"手动 HTTP 代理 · {proxy.Host}:{proxy.Port}（失败不直连）"
-                : $"Manual HTTP proxy · {proxy.Host}:{proxy.Port} (no direct fallback)";
-        else
-            path = Ui.Chinese ? "系统代理 · 可能按系统或环境规则直连"
-                : "System proxy · System or environment rules may connect directly";
+        var path = Connection(route.Mode, route.ProxyAddress);
+        if (route.Mode == ProxyMode.Direct) return path + "\n";
         return path + (Ui.Chinese ? "\n代理可见目标主机，受信任的 TLS 检查代理可能读取内容。\n"
             : "\nProxies see the destination host. Trusted TLS inspection proxies may read the content.\n");
     }
@@ -25,7 +30,7 @@ internal static class TransferSummary
     internal static string ProbeResult(RemoteDiagnostic result, RemoteRoute route)
     {
         if (result.Outcome is RemoteOutcome.ProxyAuth or RemoteOutcome.Tunnel || result.Status == null)
-            return Explain(result, route);
+            return Explain(result, route.Mode);
         string hint = result.Status switch
         {
             401 or 403 => Ui.Chinese ? "匿名请求被拒绝，本次未发送服务凭据。" : "Anonymous request refused. No service credentials were sent.",
@@ -49,7 +54,7 @@ internal static class TransferSummary
         _ => ""
     };
 
-    internal static string Explain(RemoteDiagnostic result, RemoteRoute? route)
+    internal static string Explain(RemoteDiagnostic result, ProxyMode? mode)
     {
         if (result.Outcome == RemoteOutcome.Tunnel && result.Status is int tunnelCode)
             return Ui.Chinese ? $"代理隧道连接失败（HTTP {tunnelCode}），请检查代理访问规则。"
@@ -57,11 +62,14 @@ internal static class TransferSummary
         if (result.Status is int code) return $"HTTP {code} · {HttpHint(code)}";
         return result.Outcome switch
         {
+            RemoteOutcome.Tunnel when mode == ProxyMode.Socks5 =>
+                Ui.Chinese ? "SOCKS5 隧道连接失败。请检查代理端口、目标是否可达及代理是否允许无认证连接。"
+                    : "SOCKS5 tunnel failed. Check the port, destination access and whether the proxy allows anonymous connections.",
             RemoteOutcome.Tunnel => Ui.Chinese ? "代理隧道连接失败。请检查端口及代理认证要求（407）。"
                 : "Proxy tunnel failed. Check the port and authentication requirements (407).",
             RemoteOutcome.Certificate => Ui.Chinese ? "TLS 连接失败，请检查证书信任和系统时间。" : "TLS failed. Check certificate trust and system time.",
             RemoteOutcome.Dns => Ui.Chinese ? "无法解析主机名，请检查地址和 DNS。" : "Name resolution failed. Check the host and DNS.",
-            RemoteOutcome.Connection when route?.Mode == ProxyMode.Http =>
+            RemoteOutcome.Connection when mode is ProxyMode.Http or ProxyMode.Socks5 =>
                 Ui.Chinese ? "连接失败，请检查代理进程、主机、端口和服务。未改用直连。"
                     : "Connection failed. Check the proxy process, host, port and service. No direct fallback.",
             RemoteOutcome.Connection => Ui.Chinese ? "连接失败，请检查网络及服务地址。" : "Connection failed. Check your network and service URL.",
@@ -78,7 +86,7 @@ internal static class TransferSummary
         if (error is RouteUnavailableException { Changed: true })
             return Ui.Chinese ? "代理设置已变化，请重新确认。" : "Proxy settings changed. Review the connection again.";
         var result = RemoteDiagnostic.Failure(error);
-        return result.Outcome == RemoteOutcome.Failed ? null : Explain(result, route);
+        return result.Outcome == RemoteOutcome.Failed ? null : Explain(result, route?.Mode);
     }
 
     internal static string Translation(string text)
