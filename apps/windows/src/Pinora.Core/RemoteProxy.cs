@@ -1,22 +1,28 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 
 namespace Pinora.Core;
 
 // Stored as numbers. Keep the original HTTP value when adding protocols.
-public enum ProxyMode { Direct = 0, System = 1, Http = 2, Socks5 = 3 }
+public enum ProxyMode { Direct = 0, System = 1, Http = 2, Socks5 = 3, Https = 4 }
 public enum ProxyOverride { Inherit, Direct, System }
 
 public sealed record RemoteProxy(ProxyMode Mode = ProxyMode.Direct, string Host = "", int Port = 0,
     ProxyOverride Ocr = ProxyOverride.Inherit, ProxyOverride Translation = ProxyOverride.Inherit,
-    ProxyOverride Upload = ProxyOverride.Inherit, ProxyOverride Updates = ProxyOverride.System)
+    ProxyOverride Upload = ProxyOverride.Inherit, ProxyOverride Updates = ProxyOverride.System,
+    string User = "")
 {
-    public static bool IsManual(ProxyMode mode) => mode is ProxyMode.Http or ProxyMode.Socks5;
+    public static bool IsManual(ProxyMode mode) => mode is ProxyMode.Http or ProxyMode.Socks5 or ProxyMode.Https;
+
+    public static bool ValidUser(string? user) => user is { Length: <= 128 } && user == user.Trim() &&
+        !user.Any(c => c == ':' || char.IsControl(c)) && !user.EnumerateRunes().Contains(Rune.ReplacementChar);
 
     public void Validate()
     {
         if (!Enum.IsDefined(Mode) || !Enum.IsDefined(Ocr) || !Enum.IsDefined(Translation) ||
             !Enum.IsDefined(Upload) || !Enum.IsDefined(Updates) ||
+            (Mode == ProxyMode.Https ? !ValidUser(User) : User != "") ||
             (IsManual(Mode) ? !ValidHost(Host) || Port is < 1 or > 65535 : Host != "" || Port != 0))
             throw new ArgumentException("Invalid remote proxy settings.");
     }

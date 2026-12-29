@@ -139,3 +139,21 @@ X 为直接影响，0 为无直接影响。先实现 R1–R3，再接入 R4–R5
 - Magician 在 pinora-transport 的 task/alpha5-socks 依赖协议契约，独占 RemoteRoute 和新 SOCKS5 协议测试，覆盖 S2–S4。
 - Chariot 在 pinora-settings 的 task/alpha5-controls 依赖同一契约，独占 ProxySettings 控件、PreferencesWindow.Network 和对应控件测试，覆盖 S1、S2。
 - Justice 只读核对本地和 GitHub 实际 HEAD。测试和审查随 PR 记录。
+
+## 10. Alpha.6 · HTTPS 代理与 Basic 认证 v1
+
+共同开发基线 develop eefd1f6，C2 / R3。安装检查回移后在最新 develop 集成。先让需要认证的用户通过加密连接访问固定代理。只在手动 HTTPS 代理中提供可选账户。不向普通 HTTP 或 SOCKS5 代理发送口令。目的站 HTTPS 不能保护客户端与明文代理之间的认证。系统代理仍由运行时决定。
+
+| 验收项 | 设置和确认 | 凭据隔离 | 网络处理器 | 测试与诊断 |
+|---|---|---|---|---|
+| A1 默认无认证，切换端点或账户后重新确认 | X | 0 | X | X |
+| A2 按安装身份、端点和账户隔离，旧版本有回退路径 | X | X | 0 | X |
+| A3 代理与服务凭据不串用，失败不直连 | 0 | X | X | X |
+| A4 认证、证书、拒绝和取消可验证且不泄露隐私 | 0 | 0 | X | X |
+
+- 先锁定协议与范围。ProxyMode.Https 为 4，只有该协议写 v4，User 为空表示匿名，非空表示允许在指定代理请求 Basic 时使用其保存的密码。改变协议、主机或端口清空账户，保留原端点的凭据。草稿不含密码。返回旧协议清空账户并恢复对应的 v1–v3。
+- 密码仅由专用对话框明确保存、替换或删除，操作立即生效，独立于设置草稿。展示对应代理和账户，不回填密码。取消不写凭据。凭据使用 WindowsSecret 的安装前缀和独立的 HTTPS 代理作用域，包含规范化地址、端口、账户。需认证却缺失、不可读或不合法时，在拨号前停止。
+- 仅确认后按生效策略读取一次密码。发起连接测试、业务请求或手动更新前说明是否可能使用代理凭据。关于页、日志和错误提示不显示主机或账户。直接、系统、本机、匿名或覆盖路径均不读取手动代理密码。固定代理使用单次操作独占的 CredentialCache，仅响应指定代理的 Basic 质询。保留代理、服务两层 TLS 校验。拒绝、超时、取消时不回退、不重发业务请求。
+- 通过回环合成代理与服务验证 CONNECT 前后的头部、代理和服务证书独立校验、认证失败与取消，不更改全局信任或代理设置。真实设备、代理兼容与保存恢复待 Windows 11 验收。
+
+Emperor 在 pinora-develop 的 task/alpha6-contract 负责 Core、存储、ManualProxy、文案、诊断、关于页、数据兼容和集成，随后在 feature/https-proxy-basic 串行合入。Magician 在 pinora-transport 的 task/alpha6-transport 负责 RemoteRoute 与独立 HTTPS 传输测试。Chariot 在 pinora-settings 的 task/alpha6-controls 负责 ProxySettings.xaml 和代码、代理密码对话框、PreferencesWindow.Network 与交互测试。二者依赖共同协议和 ManualProxy。Justice 只读审查本地和远端实际 HEAD。证据与处置随 PR 记录。
