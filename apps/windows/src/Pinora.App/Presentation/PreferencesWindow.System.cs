@@ -22,7 +22,9 @@ public partial class PreferencesWindow
     private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     private CancellationTokenSource? updateRequest;
     private readonly Func<bool?, LoginStartupState> changeLoginStartup;
-    private readonly Func<string, UpdateChannel, CancellationToken, Task<ReleaseCheck.Match?>> checkRelease;
+    private readonly Func<string, UpdateChannel, RemoteProxy, CancellationToken, Task<ReleaseCheck.Match?>> checkRelease;
+    private RemoteProxy? updateProxy;
+    private int connectionRead;
     private ReleaseCheck.Match? matchedRelease;
     private bool readingStartup;
     private bool closed;
@@ -77,11 +79,13 @@ public partial class PreferencesWindow
             : Ui.Chinese ? "仅手动检查正式版更新，不会自动安装。"
                 : "Manual checks only show stable releases. Nothing installs automatically.";
         AutomationProperties.SetHelpText(ChannelChoice, ChannelHint.Text);
-        ChannelChoice.SelectionChanged += (_, _) =>
+        ChannelChoice.SelectionChanged += (_, _) => InvalidateUpdate();
+        AboutPage.Selected += async (_, _) => await RefreshUpdateConnection();
+        EditUpdateNetwork.Click += (_, _) =>
         {
-            matchedRelease = null;
-            MatchedReleaseLink.Visibility = Visibility.Collapsed;
-            UpdateStatus.Text = "";
+            ServicesPage.IsSelected = true;
+            ShowProxyPage();
+            network?.Updates.Focus();
         };
     }
 
@@ -164,53 +168,118 @@ public partial class PreferencesWindow
         catch (System.ComponentModel.Win32Exception) { ShowNotice(Ui.CannotOpenLink, persistent: true); }
     }
 
+    private void InvalidateUpdate()
+    {
+        if (updateRequest != null)
+        {
+            updateRequest.Cancel();
+            updateRequest = null;
+            ChannelChoice.IsEnabled = ChannelChoice.Items.Count > 1;
+            CheckUpdate.IsEnabled = network?.Changed != true;
+        }
+        matchedRelease = null;
+        MatchedReleaseLink.Visibility = Visibility.Collapsed;
+        UpdateStatus.Text = "";
+    }
+
+    private RemoteProxy? ReadUpdateProxy()
+    {
+        try { return RemoteProxyStore.Read(remoteSlots); }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    private static string ReviewNetwork => Ui.Chinese ? "请先核对并保存网络设置。" : "Review and save network settings first.";
+
+    private async Task RefreshUpdateConnection()
+    {
+        if (updateRequest != null) return;
+        int revision = ++connectionRead;
+        CheckUpdate.IsEnabled = false;
+        var saved = await Task.Run(ReadUpdateProxy).ConfigureAwait(false);
+        await OnWindowDispatcher(() =>
+        {
+            if (revision != connectionRead || !AboutPage.IsSelected) return;
+            if (saved != updateProxy || network?.Changed == true) InvalidateUpdate();
+            updateProxy = saved;
+            if (network?.Changed == true)
+                UpdateConnection.Text = Ui.Chinese ? "请保存或取消网络更改后再检查更新。"
+                    : "Save or discard network changes before checking for updates.";
+            else if (saved == null || remoteDraft?.NeedsReview == true)
+                UpdateConnection.Text = ReviewNetwork;
+            else
+            {
+                UpdateConnection.Text = "api.github.com · " + (saved.Resolve(saved.Updates) switch
+                {
+                    ProxyMode.Direct => Ui.Chinese ? "直连" : "Direct",
+                    ProxyMode.System => Ui.Chinese ? "跟随系统，可能直连" : "System default, may connect directly",
+                    _ => Ui.Chinese ? "手动 HTTP 代理，失败不直连" : "Manual HTTP proxy, no direct fallback"
+                });
+                CheckUpdate.IsEnabled = true;
+            }
+        }).ConfigureAwait(false);
+    }
+
     private async void CheckForUpdates(object sender, RoutedEventArgs e)
     {
-        if (closed || updateRequest != null) return;
-        using var request = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        if (closed || !CheckUpdate.IsEnabled || updateRequest != null ||
+            network?.Changed == true || updateProxy is not { } proxy) return;
+        InvalidateUpdate();
+        using var request = new CancellationTokenSource();
         updateRequest = request;
         var channel = SelectedChannel;
         ChannelChoice.IsEnabled = CheckUpdate.IsEnabled = false;
         if (Notice.Visibility == Visibility.Visible && NoticeText.Text == Ui.UpdateCheckFailed)
             HideNotice();
-        matchedRelease = null;
-        MatchedReleaseLink.Visibility = Visibility.Collapsed;
         UpdateStatus.Text = Ui.CheckingUpdates;
 
         ReleaseCheck.Match? update = null;
-        bool failed = false;
+        RemoteDiagnostic? failure = null;
         try
         {
-            update = await checkRelease(RunningVersion, channel, request.Token).ConfigureAwait(false);
+            update = await RequestDeadline.Run(async token =>
+            {
+                if (ReadUpdateProxy() != proxy) throw new RouteUnavailableException(true);
+                token.ThrowIfCancellationRequested();
+                var result = await checkRelease(RunningVersion, channel, proxy, token).ConfigureAwait(false);
+                if (ReadUpdateProxy() != proxy) throw new RouteUnavailableException(true);
+                return result;
+            }, request.Token, TimeSpan.FromSeconds(15)).ConfigureAwait(false);
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException
-            or InvalidOperationException or System.Collections.Generic.KeyNotFoundException)
+            or TimeoutException or InvalidOperationException or System.Collections.Generic.KeyNotFoundException)
         {
-            failed = true;
+            failure = RemoteDiagnostic.Failure(error);
         }
 
         await OnWindowDispatcher(() =>
         {
+            if (updateRequest != request) return;
             updateRequest = null;
             ChannelChoice.IsEnabled = ChannelChoice.Items.Count > 1;
             CheckUpdate.IsEnabled = true;
-            if (channel != SelectedChannel) return;
-            if (failed)
+            if (failure is { } diagnostic)
             {
                 UpdateStatus.Text = "";
+                if (diagnostic.Outcome == RemoteOutcome.Configuration)
+                {
+                    CheckUpdate.IsEnabled = false;
+                    UpdateConnection.Text = ReviewNetwork;
+                    return;
+                }
+                if (diagnostic.Outcome is RemoteOutcome.ProxyAuth or RemoteOutcome.Tunnel or RemoteOutcome.Certificate
+                    or RemoteOutcome.Dns or RemoteOutcome.Timeout)
+                    UpdateStatus.Text = TransferSummary.Explain(diagnostic, null);
                 ShowNotice(Ui.UpdateCheckFailed, persistent: true);
+                return;
             }
-            else
-            {
-                matchedRelease = update;
-                MatchedReleaseLink.Visibility = update == null ? Visibility.Collapsed : Visibility.Visible;
-                UpdateStatus.Text = update == null
-                    ? Ui.Chinese ? "所选渠道暂无更新。" : "No newer release in the selected channels."
-                    : $"{Ui.UpdateAvailable} {update.Version}";
-                if (update?.SeparateInstall == true)
-                    UpdateStatus.Text += Ui.Chinese ? "\n需单独安装。设置和数据不会自动迁移。"
-                        : "\nSeparate installation required. Settings and data won’t migrate automatically.";
-            }
+            matchedRelease = update;
+            MatchedReleaseLink.Visibility = update == null ? Visibility.Collapsed : Visibility.Visible;
+            UpdateStatus.Text = update == null
+                ? Ui.Chinese ? "所选渠道暂无更新。" : "No newer release in the selected channels."
+                : $"{Ui.UpdateAvailable} {update.Version}";
+            if (update?.SeparateInstall == true)
+                UpdateStatus.Text += Ui.Chinese ? "\n需单独安装。设置和数据不会自动迁移。"
+                    : "\nSeparate installation required. Settings and data won’t migrate automatically.";
         }).ConfigureAwait(false);
     }
 

@@ -33,15 +33,16 @@ internal sealed class RemoteRoute
                 ServiceKind.MicroBin => settings.Upload,
                 _ => throw new ArgumentException()
             });
-            var proxy = mode == ProxyMode.Manual
-                ? new UriBuilder(Uri.UriSchemeHttp, settings.Host, settings.Port).Uri : null;
-            return new(kind, mode, proxy);
+            return new(kind, mode, Address(settings, mode));
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException or UriFormatException)
         {
             throw new RouteUnavailableException();
         }
     }
+
+    private static Uri? Address(RemoteProxy settings, ProxyMode mode) => mode == ProxyMode.Manual
+        ? new UriBuilder(Uri.UriSchemeHttp, settings.Host, settings.Port).Uri : null;
 
     internal void VerifyConsent(Func<RemoteProxy>? read = null)
     {
@@ -57,10 +58,25 @@ internal sealed class RemoteRoute
         public ICredentials? Credentials { get => null; set => throw new NotSupportedException(); }
     }
 
-    internal SocketsHttpHandler Handler() => new()
+    internal SocketsHttpHandler Handler() => Handler(Mode, ProxyAddress);
+
+    internal static SocketsHttpHandler UpdateHandler(RemoteProxy settings)
     {
-        UseProxy = Mode != ProxyMode.Direct,
-        Proxy = ProxyAddress == null ? null : new FixedProxy(ProxyAddress),
+        try
+        {
+            var mode = settings.Resolve(settings.Updates);
+            return Handler(mode, Address(settings, mode));
+        }
+        catch (Exception error) when (error is ArgumentException or UriFormatException)
+        {
+            throw new RouteUnavailableException();
+        }
+    }
+
+    private static SocketsHttpHandler Handler(ProxyMode mode, Uri? address) => new()
+    {
+        UseProxy = mode != ProxyMode.Direct,
+        Proxy = mode == ProxyMode.Manual ? new FixedProxy(address ?? throw new RouteUnavailableException()) : null,
         AllowAutoRedirect = false, UseCookies = false, ActivityHeadersPropagator = null,
         ConnectTimeout = TimeSpan.FromSeconds(8), MaxResponseHeadersLength = 32
     };

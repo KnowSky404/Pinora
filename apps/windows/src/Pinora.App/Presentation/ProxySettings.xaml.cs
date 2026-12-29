@@ -27,14 +27,16 @@ public partial class ProxySettings : UserControl
         Host.Text = proxy.Host;
         Port.Text = proxy.Port == 0 ? "" : proxy.Port.ToString(CultureInfo.InvariantCulture);
         OverridesLabel.Text = Ui.Chinese ? "按服务调整" : "Per-service overrides";
-        Scope.Text = Ui.Chinese ? "本机翻译始终直连。检查更新使用 .NET 默认网络设置，不受此页影响。"
-            : "Local translation always connects directly. Update checks keep the .NET default network settings.";
-        foreach (var (box, value) in new[] { (Ocr, proxy.Ocr), (Translation, proxy.Translation), (Upload, proxy.Upload) })
+        UpdatesLabel.Text = Ui.Chinese ? "检查更新（GitHub）" : "Check for updates (GitHub)";
+        foreach (var (box, value) in new[]
+            { (Ocr, proxy.Ocr), (Translation, proxy.Translation), (Upload, proxy.Upload), (Updates, proxy.Updates) })
         {
             box.ItemsSource = new[] { Ui.Chinese ? "继承默认" : "Inherit default", Direct, SystemMode };
             box.SelectedIndex = (int)value;
             box.SelectionChanged += (_, _) => changed();
         }
+
+        Updates.SelectionChanged += (_, _) => RefreshScope();
 
         if (draft.NeedsReview)
         {
@@ -43,8 +45,8 @@ public partial class ProxySettings : UserControl
             Warning.Text = draft.NetworkUnavailable
                 ? Ui.Chinese ? "无法读取网络配置，远程发送已暂停。请检查 Windows 凭据管理器并重新打开设置。"
                     : "Cannot read network settings. Sending is paused. Check Windows Credential Manager and reopen Settings."
-                : Ui.Chinese ? "上次保存中断或代理配置损坏。远程发送已暂停，请重新核对三项服务及代理后保存。"
-                    : "Interrupted save or invalid proxy. Sending is paused. Review all three services and the proxy before saving.";
+                : Ui.Chinese ? "上次保存中断或代理配置损坏。远程发送已暂停，请重新核对各项服务及网络设置后保存。"
+                    : "Interrupted save or invalid proxy. Sending is paused. Review all services and network settings before saving.";
             Reviewed.Visibility = IsEnabled ? Visibility.Visible : Visibility.Collapsed;
             ReviewLabel.Text = Ui.Chinese ? "已核对配置，保存后恢复远程发送" : "I reviewed these settings. Resume sending after saving.";
             Reviewed.Checked += (_, _) => changed();
@@ -59,6 +61,7 @@ public partial class ProxySettings : UserControl
 
     private void RefreshHint()
     {
+        RefreshScope();
         ManualFields.Visibility = IsManual ? Visibility.Visible : Visibility.Collapsed;
         Explanation.Text = (ProxyMode)Mode.SelectedIndex switch
         {
@@ -71,11 +74,22 @@ public partial class ProxySettings : UserControl
         };
     }
 
+    private void RefreshScope()
+    {
+        var inherit = Updates.SelectedIndex == (int)ProxyOverride.Inherit;
+        Scope.Text = Ui.Chinese
+            ? (inherit ? $"继承的连接方式为「{Mode.SelectedItem}」。" : "") +
+              "请先保存或取消网络更改，再到「关于」检查更新。本机翻译始终直连，浏览器设置不受影响。"
+            : (inherit ? $"Inherited connection: {Mode.SelectedItem}. " : "") +
+              "Save or discard network changes before checking for updates in About. Local translation is always direct. Browser settings are unaffected.";
+    }
+
     private bool IsManual => Mode.SelectedIndex == (int)ProxyMode.Manual;
     internal bool Confirmed => Reviewed.IsChecked == true;
     internal RemoteProxy Value => new((ProxyMode)Mode.SelectedIndex, IsManual ? Host.Text.Trim() : "",
         IsManual && int.TryParse(Port.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var port) ? port : 0,
-        (ProxyOverride)Ocr.SelectedIndex, (ProxyOverride)Translation.SelectedIndex, (ProxyOverride)Upload.SelectedIndex);
+        (ProxyOverride)Ocr.SelectedIndex, (ProxyOverride)Translation.SelectedIndex, (ProxyOverride)Upload.SelectedIndex,
+        (ProxyOverride)Updates.SelectedIndex);
 
     internal bool Changed => Confirmed || Value != draft.Proxy;
 

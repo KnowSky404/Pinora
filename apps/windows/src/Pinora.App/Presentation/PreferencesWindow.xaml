@@ -508,7 +508,12 @@
                             <ComboBox x:Name="ChannelChoice" DisplayMemberPath="Label" SelectedValuePath="Value"
                                       AutomationProperties.AutomationId="UpdateChannel" AutomationProperties.LabeledBy="{Binding ElementName=ChannelCaption}"/>
                             <TextBlock x:Name="ChannelHint" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,12"/>
-                            <Button x:Name="CheckUpdate" Content="{x:Static ui:Ui.CheckForUpdates}" Click="CheckForUpdates"/>
+                            <TextBlock TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite">
+                                <Run x:Name="UpdateConnection"/>
+                                <Hyperlink x:Name="EditUpdateNetwork"><Run Text="{Binding ElementName=ProxyTab, Path=Header}"/></Hyperlink>
+                            </TextBlock>
+                            <Button x:Name="CheckUpdate" Content="{x:Static ui:Ui.CheckForUpdates}" Click="CheckForUpdates" IsEnabled="False"
+                                    AutomationProperties.HelpText="{Binding ElementName=UpdateConnection, Path=Text}"/>
                             <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" Margin="0,8" AutomationProperties.LiveSetting="Polite"/>
                             <TextBlock x:Name="MatchedReleaseLink" Margin="0,4" Visibility="Collapsed">
                                 <Hyperlink Click="OpenMatchedRelease"><Run Text="{x:Static ui:Ui.OpenMatchedRelease}"/></Hyperlink>

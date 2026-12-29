@@ -96,3 +96,26 @@ X 为直接影响，0 为无直接影响。先实现 R1–R3，再接入 R4–R5
 | Justice | pin-alpha 只读 | 独立检查隐私和失败恢复，对照本地与远端 PR 实际提交 |
 
 具体提交、CI、审查及未测项随 PR 记录。后续代理认证、SOCKS5 和更新单独配置维持 Alpha.4 评估范围。
+
+## 8. Alpha.4 · 手动检查更新的连接策略 v1
+
+基线为 develop 21ad45a，复杂度 C2，风险 R3。用户可在「远程服务 → 网络与代理」单独选择 GitHub 检查更新的连接方式。未设置或旧版沿用系统网络。可改为直连或继承远程服务默认连接。继承减少重复输入，修改默认连接时也会影响选择继承的检查。外部浏览器仍使用自己的网络设置。本批不新增代理认证、自动检查或自动安装。
+
+| 验收项 | 配置存储 | 路由解析 | HTTP 处理器 | 设置与关于 |
+|---|---|---|---|---|
+| U1 旧配置沿用系统网络，保存后重开有效，取消无写入 | X | X | 0 | X |
+| U2 显示实际策略，损坏或中断时阻止发送，手动代理失败不直连 | X | X | X | X |
+| U3 仅点击后请求 GitHub，不携带业务数据、服务凭据或 Cookie，不跟随重定向 | 0 | 0 | X | X |
+| U4 保留 15 秒总时限、分页及渠道筛选，关闭或更改策略后忽略旧结果 | 0 | X | X | X |
+| U5 其他用途保持独立，本机翻译始终直连 | X | X | X | 0 |
+
+先固定 RemoteProxy.Updates，默认 ProxyOverride.System。检查只读已保存的代理，遇到未保存的网络更改先提示保存或取消。一次检查的所有分页使用同一处理器。服务配置、服务密钥和模型测试不参与更新检查。
+
+| 责任 | 工作树和分支 | 依赖、写入与交接 |
+|---|---|---|
+| Emperor | pinora-develop，feature/update-network-alpha4 | U1–U5 共享接口、存储与回退、关于页、集成测试、版本与文档 |
+| Magician | pinora-transport，task/alpha4-transport | 依赖 Updates，负责 U2–U5 的 RemoteRoute、ReleaseCheck 和协议测试 |
+| Chariot | pinora-settings，task/alpha4-settings | 依赖 Updates，负责 U1–U2、U5 的 ProxySettings 控件和设置页测试 |
+| Justice | 本地与远端只读 | 根据原始规格独立审查 U1–U5，按实际提交记录结论与处置 |
+
+审查、CI 和未测项随 PR 记录。真实 Windows 11 系统代理、DNS、安装和升级按设备清单验收。

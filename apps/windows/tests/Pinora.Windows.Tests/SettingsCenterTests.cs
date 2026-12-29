@@ -279,6 +279,117 @@ public sealed class SettingsCenterTests
         finally { window.Close(); }
     });
 
+    private static void WaitForCheck(PreferencesWindow window, Func<bool>? ready = null)
+    {
+        ready ??= () => window.CheckUpdate.IsEnabled;
+        var elapsed = Stopwatch.StartNew();
+        while (!ready() && elapsed.Elapsed < TimeSpan.FromSeconds(5))
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        Assert.True(ready());
+    }
+
+    [Fact]
+    public Task AboutReadsOnlyNetworkMetadataAndChecksTheDisplayedRouteOnDemand() => StaThread.Run(() =>
+    {
+        int serviceReads = 0;
+        var slots = new RemoteSettingsDraftTests.MemorySlots
+        {
+            FailRead = slot => slot is not (RemoteSlot.Pending or RemoteSlot.Proxy) && Interlocked.Increment(ref serviceReads) > 0
+        };
+        var proxy = new RemoteProxy(ProxyMode.Manual, "private.invalid", 1234, Updates: ProxyOverride.Inherit);
+        slots.Values[RemoteSlot.Proxy] = RemoteProxyStore.Encode(proxy);
+        RemoteProxy? actual = null;
+        var window = new PreferencesWindow(new(), _ => Assert.Fail(), remoteSlots: slots,
+            checkRelease: (_, _, route, _) =>
+            {
+                actual = route;
+                return Task.FromResult<ReleaseCheck.Match?>(null);
+            });
+        try
+        {
+            window.Show();
+            window.ShowAbout();
+            WaitForCheck(window);
+            Assert.Null(actual);
+            Assert.Contains("api.github.com", window.UpdateConnection.Text);
+            Assert.Contains("HTTP", window.UpdateConnection.Text);
+            Assert.DoesNotContain(proxy.Host, window.UpdateConnection.Text);
+            Assert.Equal(window.UpdateConnection.Text, AutomationProperties.GetHelpText(window.CheckUpdate));
+            Click(window.CheckUpdate);
+            WaitForCheck(window);
+            Assert.Equal(proxy, actual);
+            Assert.Equal(0, serviceReads);
+            Assert.Single(slots.Values);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task InterruptedSaveBlocksBeforeDispatchAndSuppressesLateResults(bool during) => StaThread.Run(() =>
+    {
+        var slots = new RemoteSettingsDraftTests.MemorySlots();
+        var started = new TaskCompletionSource();
+        var response = new TaskCompletionSource<ReleaseCheck.Match?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var window = new PreferencesWindow(new(), _ => Assert.Fail(), remoteSlots: slots,
+            checkRelease: (_, _, _, _) => { started.SetResult(); return response.Task; });
+        try
+        {
+            window.Show();
+            window.ShowAbout();
+            WaitForCheck(window);
+            string normal = window.UpdateConnection.Text;
+            if (!during) slots.Values[RemoteSlot.Pending] = "review";
+            Click(window.CheckUpdate);
+            if (during)
+            {
+                WaitForCheck(window, () => started.Task.IsCompleted);
+                slots.Values[RemoteSlot.Pending] = "review";
+            }
+            response.SetResult(new("99.0.0", "windows-v99.0.0"));
+            WaitForCheck(window, () => normal != window.UpdateConnection.Text);
+            Assert.Equal(during, started.Task.IsCompleted);
+            Assert.False(window.CheckUpdate.IsEnabled);
+            Assert.Empty(window.UpdateStatus.Text);
+            Assert.False(window.MatchedReleaseLink.IsVisible);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task EditingTheNetworkCancelsTheCheckAndRequiresAnExplicitSaveOrDiscard() => StaThread.Run(() =>
+    {
+        var slots = new RemoteSettingsDraftTests.MemorySlots();
+        var started = new TaskCompletionSource<CancellationToken>();
+        var response = new TaskCompletionSource<ReleaseCheck.Match?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var window = new PreferencesWindow(new(), _ => Assert.Fail(), remoteSlots: slots,
+            checkRelease: (_, _, _, token) => { started.SetResult(token); return response.Task; });
+        try
+        {
+            window.Show();
+            window.ShowAbout();
+            WaitForCheck(window);
+            string normal = window.UpdateConnection.Text;
+            Click(window.CheckUpdate);
+            WaitForCheck(window, () => started.Task.IsCompleted);
+            window.EditUpdateNetwork.RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent));
+            Assert.True(window.ServicesPage.IsSelected);
+            Assert.True(window.ProxyTab.IsSelected);
+            var panel = Assert.IsType<ProxySettings>(window.ProxyPanel.Children[0]);
+            panel.Updates.SelectedIndex = (int)ProxyOverride.Direct;
+            Assert.True(started.Task.GetAwaiter().GetResult().IsCancellationRequested);
+            response.SetResult(new("99.0.0", "windows-v99.0.0"));
+            window.ShowAbout();
+            WaitForCheck(window, () => normal != window.UpdateConnection.Text);
+            Assert.False(window.CheckUpdate.IsEnabled);
+            Assert.Empty(window.UpdateStatus.Text);
+            Assert.False(window.MatchedReleaseLink.IsVisible);
+            Assert.Empty(slots.Values);
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -287,22 +398,23 @@ public sealed class SettingsCenterTests
         CapturePreferences? saved = null;
         UpdateChannel? checkedChannel = null;
         var window = new PreferencesWindow(new(DelaySeconds: 7), value => saved = value,
-            checkRelease: (_, channel, _) =>
+            checkRelease: (_, channel, _, _) =>
             {
                 checkedChannel = channel;
                 return Task.FromResult<ReleaseCheck.Match?>(new("99.0.0", "windows-v99.0.0", true));
-            });
+            }, remoteSlots: new RemoteSettingsDraftTests.MemorySlots());
         try
         {
             window.Show();
             window.ShowAbout();
+            WaitForCheck(window);
             Assert.Equal("UpdateChannel", AutomationProperties.GetAutomationId(window.ChannelChoice));
             Assert.Null(checkedChannel);
             Assert.False(window.Unsaved.IsVisible);
             var initial = Assert.IsType<UpdateChannel>(window.ChannelChoice.SelectedValue);
             Assert.Equal(initial != UpdateChannel.Stable, window.ChannelChoice.IsEnabled);
             Click(window.CheckUpdate);
-            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            WaitForCheck(window);
             Assert.Equal(initial, checkedChannel);
             Assert.True(window.MatchedReleaseLink.IsVisible);
             Assert.Contains(Ui.Chinese ? "不会自动迁移" : "won’t migrate automatically", window.UpdateStatus.Text);
@@ -314,6 +426,7 @@ public sealed class SettingsCenterTests
                 Assert.True(window.Unsaved.IsVisible);
                 Assert.Equal(initial, checkedChannel);
                 Click(window.CheckUpdate);
+                WaitForCheck(window);
                 Assert.Equal(UpdateChannel.Stable, checkedChannel);
             }
             Click(save ? window.SaveButton : window.CancelButton);
@@ -334,24 +447,17 @@ public sealed class SettingsCenterTests
     {
         var response = new TaskCompletionSource<ReleaseCheck.Match?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var window = new PreferencesWindow(new(), _ => throw new InvalidOperationException(),
-            checkRelease: (_, _, _) => response.Task);
-
-        void WaitForCheck()
-        {
-            var elapsed = Stopwatch.StartNew();
-            while (!window.CheckUpdate.IsEnabled && elapsed.Elapsed < TimeSpan.FromSeconds(5))
-                window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
-            Assert.True(window.CheckUpdate.IsEnabled);
-        }
+            checkRelease: (_, _, _, _) => response.Task, remoteSlots: new RemoteSettingsDraftTests.MemorySlots());
 
         try
         {
             window.Show();
             window.ShowAbout();
+            WaitForCheck(window);
             Assert.False(window.MatchedReleaseLink.IsVisible);
             Click(window.CheckUpdate);
             response.SetResult(new ReleaseCheck.Match("99.0.0", "windows-v99.0.0"));
-            WaitForCheck();
+            WaitForCheck(window);
             Assert.True(window.MatchedReleaseLink.IsVisible);
             Assert.Contains("99.0.0", window.UpdateStatus.Text);
 
@@ -360,7 +466,7 @@ public sealed class SettingsCenterTests
             Assert.False(window.MatchedReleaseLink.IsVisible);
             Assert.Equal(Ui.CheckingUpdates, window.UpdateStatus.Text);
             response.SetException(new System.Net.Http.HttpRequestException());
-            WaitForCheck();
+            WaitForCheck(window);
             Assert.False(window.MatchedReleaseLink.IsVisible);
             Assert.Equal(Ui.UpdateCheckFailed, window.NoticeText.Text);
         }

@@ -17,6 +17,7 @@ public sealed class RemoteProxyTests
         Assert.Equal(ProxyMode.Direct, proxy.Resolve(proxy.Ocr));
         Assert.Equal(ProxyMode.System, proxy.Resolve(proxy.Translation));
         Assert.Equal(ProxyMode.Manual, proxy.Resolve(proxy.Upload));
+        Assert.Equal(ProxyMode.System, proxy.Resolve(proxy.Updates));
         Assert.DoesNotContain(host, proxy.ToString());
     }
 
@@ -50,7 +51,7 @@ public sealed class RemoteProxyTests
         foreach (var proxy in new RemoteProxy[]
         {
             new((ProxyMode)99), new(Host: "proxy"), new(Port: 80), new(Ocr: (ProxyOverride)99),
-            new(Translation: (ProxyOverride)99), new(Upload: (ProxyOverride)99),
+            new(Translation: (ProxyOverride)99), new(Upload: (ProxyOverride)99), new(Updates: (ProxyOverride)99),
             new(ProxyMode.Manual, "host", 0), new(ProxyMode.Manual, "host", 65536)
         })
             Assert.Throws<ArgumentException>(() => proxy.Resolve(ProxyOverride.Direct));

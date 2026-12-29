@@ -37,7 +37,7 @@ public partial class PreferencesWindow : Window
 
     internal PreferencesWindow(CapturePreferences current, Action<CapturePreferences> save,
         Func<bool?, LoginStartupState>? changeLoginStartup = null,
-        Func<string, UpdateChannel, CancellationToken, Task<ReleaseCheck.Match?>>? checkRelease = null, Action? startCapture = null,
+        Func<string, UpdateChannel, RemoteProxy, CancellationToken, Task<ReleaseCheck.Match?>>? checkRelease = null, Action? startCapture = null,
         IRemoteSlots? remoteSlots = null)
     {
         this.current = current;
@@ -45,11 +45,12 @@ public partial class PreferencesWindow : Window
         this.save = save;
         this.changeLoginStartup = changeLoginStartup ?? LoginStartup.Change;
         this.checkRelease = checkRelease ?? ReleaseCheck.Check;
+        this.remoteSlots = remoteSlots ?? RemoteProxyStore.Slots;
         InitializeComponent();
         DialogLayout.Track(this);
         InitializeSystemAndAbout();
         InitializeServices();
-        InitializeNetwork(remoteSlots ?? RemoteProxyStore.Slots);
+        InitializeNetwork();
         CaptureNow.Content = Ui.Chinese ? "开始截图" : "Start capture";
         CaptureNow.Visibility = CaptureScope.Visibility = startCapture == null ? Visibility.Collapsed : Visibility.Visible;
         // The capture controller uses saved preferences, even when this draft changes the delay.

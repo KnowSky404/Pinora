@@ -20,17 +20,19 @@ internal static class ReleaseCheck
         internal string Address => $"{Page}/tag/{Uri.EscapeDataString(Tag)}";
     }
 
-    private static readonly HttpClient Client = new(new SocketsHttpHandler
-    {
-        AllowAutoRedirect = false, UseCookies = false, ActivityHeadersPropagator = null
-    }) { MaxResponseContentBufferSize = 4 * 1024 * 1024 };
-
     // Preview became a separate application after the last shared Alpha/Beta release.
     private static bool IsPreview(UpdateChannel stage, Version number) =>
         (stage is UpdateChannel.Alpha or UpdateChannel.Beta) && number > LastSharedPreview;
 
-    internal static Task<Match?> Check(string runningVersion, UpdateChannel preference, CancellationToken cancellation) =>
-        Check(Client, runningVersion, cancellation, preference);
+    internal static async Task<Match?> Check(string runningVersion, UpdateChannel preference, RemoteProxy settings,
+        CancellationToken cancellation)
+    {
+        using var client = new HttpClient(RemoteRoute.UpdateHandler(settings))
+        {
+            Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 4 * 1024 * 1024
+        };
+        return await Check(client, runningVersion, cancellation, preference).ConfigureAwait(false);
+    }
 
     internal static async Task<Match?> Check(HttpClient client, string runningVersion, CancellationToken cancellation,
         UpdateChannel preference = UpdateChannel.Installed)
@@ -43,6 +45,7 @@ internal static class ReleaseCheck
         Match? available = null;
         for (int page = 1; ; page++)
         {
+            cancellation.ThrowIfCancellationRequested();
             using var request = new HttpRequestMessage(HttpMethod.Get,
                 $"https://api.github.com/repos/KnowSky404/Pinora/releases?per_page=100&page={page}");
             request.Headers.UserAgent.ParseAdd("Pinora");
@@ -67,6 +70,7 @@ internal static class ReleaseCheck
                 best = next;
                 available = new Match(version, tag, installedPreview != preview);
             }
+            cancellation.ThrowIfCancellationRequested();
             if (document.RootElement.GetArrayLength() < 100) return available;
         }
     }
