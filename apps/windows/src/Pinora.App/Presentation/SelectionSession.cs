@@ -396,8 +396,18 @@ internal sealed partial class SelectionSession : IDisposable
     private void Probe(PixelPoint point, bool copy)
     {
         ProbePoint = point;
-        for (int i = 0; i < windows.Length; i++)
-            windows[i].Probe(frames[i], point, format, copy ? CopyColor : null);
+        // Match FrameCrop: the last display covering the pixel wins.
+        bool sampled = false;
+        for (int i = windows.Length - 1; i >= 0; i--)
+        {
+            if (sampled || !frames[i].Bounds.Contains(point))
+                windows[i].HideProbe();
+            else
+            {
+                windows[i].Probe(frames[i], point, format, copy ? CopyColor : null);
+                sampled = true;
+            }
+        }
     }
 
     internal void Press(OverlayWindow window, bool doubleClick)
