@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Pinora.Core;
 
 public enum PinChange { Clockwise, Counterclockwise, Horizontal, Vertical, Grayscale, Invert, ResetOrientation }
@@ -56,24 +58,36 @@ public readonly record struct PinAppearance(int Turns, bool Mirror, bool Gray, b
         int rows = source.Length / stride;
         if (source.Length % stride != 0 || rows == 0 || firstRow < 0 || firstRow > height - rows)
             throw new ArgumentException("Expected complete rows within the source image.", nameof(source));
-        int w = Size(width, height).Width;
+        var pixels = MemoryMarshal.Cast<byte, uint>(source);
+        var target = MemoryMarshal.Cast<byte, uint>(result);
         for (int row = 0; row < rows; row++)
         {
             token.ThrowIfCancellationRequested();
-            int sy = firstRow + row;
+            // A source row becomes a line in the destination. Mirroring reverses that line.
+            int y = firstRow + row;
+            var (start, step) = Turns switch
+            {
+                0 => (y * width, 1),
+                1 => (height - 1 - y, height),
+                2 => ((height - y) * width - 1, -1),
+                3 => ((width - 1) * height + y, -height),
+                _ => throw new InvalidOperationException("Invalid rotation.")
+            };
+            if (Mirror) (start, step) = (start + (width - 1) * step, -step);
+
+            if (!Gray && !Inverted)
+            {
+                foreach (uint pixel in pixels.Slice(row * width, width))
+                {
+                    target[start] = pixel;
+                    start += step;
+                }
+                continue;
+            }
             for (int column = 0; column < width; column++)
             {
-                int sx = Mirror ? width - 1 - column : column;
-                var (x, y) = Turns switch
-                {
-                    0 => (sx, sy),
-                    1 => (height - 1 - sy, sx),
-                    2 => (width - 1 - sx, height - 1 - sy),
-                    3 => (sy, width - 1 - sx),
-                    _ => throw new InvalidOperationException("Invalid rotation.")
-                };
                 int i = (row * width + column) * 4;
-                int j = (y * w + x) * 4;
+                int j = (start + column * step) * 4;
                 byte b = source[i], g = source[i + 1], r = source[i + 2];
                 if (Gray)
                     b = g = r = (byte)((2126 * r + 7152 * g + 722 * b + 5000) / 10000);

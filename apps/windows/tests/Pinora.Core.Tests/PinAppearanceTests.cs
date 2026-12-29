@@ -20,14 +20,16 @@ public class PinAppearanceTests
         Assert.Equal(default, right.Apply(PinChange.Clockwise).Apply(PinChange.Clockwise).Apply(PinChange.Clockwise));
     }
 
-    [Fact]
-    public void RowBandsMatchInverseMappingForEveryRotationAndMirror()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RowBandsMatchInverseMappingForEveryRotationAndMirror(bool invert)
     {
         byte[] input = Enumerable.Range(0, 60).Select(i => (byte)i).ToArray();
         for (int turns = 0; turns < 4; turns++)
         foreach (bool mirror in new[] { false, true })
         {
-            var view = new PinAppearance(turns, mirror, false, true);
+            var view = new PinAppearance(turns, mirror, false, invert);
             var output = new byte[60];
             view.TransformRows(input.AsSpan(0, 40), 5, 3, 0, output, default);
             view.TransformRows(input.AsSpan(40), 5, 3, 2, output, default);
@@ -38,7 +40,8 @@ public class PinAppearanceTests
                 var (sx, sy) = turns switch { 0 => (x,y), 1 => (y,2-x), 2 => (4-x,2-y), _ => (4-y,x) };
                 int i = (sy * 5 + (mirror ? 4 - sx : sx)) * 4;
                 int j = (y * w + x) * 4;
-                Assert.Equal(255 - input[i], output[j]);
+                for (int c = 0; c < 3; c++)
+                    Assert.Equal(invert ? 255 - input[i + c] : input[i + c], output[j + c]);
                 Assert.Equal(input[i + 3], output[j + 3]);
             }
         }
