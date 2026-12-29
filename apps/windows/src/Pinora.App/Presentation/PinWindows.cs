@@ -78,7 +78,7 @@ internal sealed partial class PinWindows
         if (pin == null)
             return;
         pin.RestoreClicks();
-        pin.Show();
+        ShowPin(pin);
         if (pin.WindowState == WindowState.Minimized)
             pin.WindowState = WindowState.Normal;
         // A monitor may have disappeared while this pin was hidden. Keep reachable pins in place.
@@ -172,13 +172,27 @@ internal sealed partial class PinWindows
         }
     }
 
+    private static void ShowPin(Window pin)
+    {
+        if (pin.IsVisible) return;
+        // WPF rejects Show() with Maximized and ShowActivated=false. A hidden HWND
+        // keeps its native state, so show it without activation before restoring the property.
+        bool maximized = pin.WindowState == WindowState.Maximized && !pin.ShowActivated;
+        if (maximized) pin.WindowState = WindowState.Normal;
+        try { pin.Show(); }
+        finally
+        {
+            if (maximized) pin.WindowState = WindowState.Maximized;
+        }
+    }
+
     public void RestoreAfterCapture(IEnumerable<Window> windows)
     {
         Exception? failure = null;
         foreach (Window window in windows)
         {
             if (!IsOpen(window)) continue;
-            try { window.Show(); }
+            try { ShowPin(window); }
             catch (Exception error) when (error is Win32Exception or InvalidOperationException)
             {
                 failure ??= error;
@@ -281,7 +295,7 @@ internal sealed partial class PinWindows
             order = Ordered();
         foreach (var pin in open.ToArray())
             if (pin.Group == group)
-                pin.Show();
+                ShowPin(pin);
             else
                 pin.Hide();
     }
