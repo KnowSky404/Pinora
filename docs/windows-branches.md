@@ -65,3 +65,21 @@
 | I3 两种安装包在独立位置安装、重装、卸载，保留异线与非应用文件 | 0 | X | X | X |
 
 先用模拟 Preview 登记、临时目录和两种安装包验证 I1–I3，再复验修复。Chariot 在 pinora-isolation-tests 的 task/rc2-isolation-tests 独占 scripts/test-windows-candidate.ps1。Emperor 在 pinora-main 的 fix/windows-preview-install-isolation 负责 Inno、版本、文档和集成。Justice 只读核对本地与远端 HEAD。已存在的嵌套安装先退出并备份，保留旧版 RC 自身卸载路径。真机测试另行记录。
+
+## 双线真实安装包开发复核 v1
+
+基线 8748a86。复杂度 C2，风险 R3。I1–I3 以模拟另一版登记验证路径边界。本轮在一次性 Windows Server runner 补双真实安装器回归。仅用于 DEV，不能替代 G4、Windows 11 PRE 或发布批准。只从 main 手动发起，不改现有 ci.yml、release.yml、版本、安装器或发布权限。
+
+| 验收项 | 来源校验 | 安装顺序 | 版本与文件核对 | 卸载后启动 |
+|---|---|---|---|---|
+| C1 只运行已核验的包 | X | 0 | 0 | 0 |
+| C2 两版安装互不覆盖 | X | X | X | 0 |
+| C3 原位升级保留另一版 | 0 | X | X | 0 |
+| C4 卸载一版后另一版仍可用 | 0 | 0 | X | X |
+
+- C1 使用本仓库 main 和 develop 当前集成提交各一份 Windows Native CI 完整包。输入为运行编号与独立记录的 SHA256SUMS 摘要。可同时提供两个较旧的同线已合入版本作升级起点，只允许同分支祖先的成功 push，版本必须更早。拒绝 PR、跨仓库、错分支、错工作流、失效或多份归档、运行时变更及任意 URL。仅使用受审查的 main 脚本核对来源、完整包身份及摘要。下载凭据只交给准备步骤。执行安装器的步骤不注入令牌。
+- C2 双向安装，轮换默认目录、自选兄弟目录、自包含和轻量版。核对每版独立登记、开始菜单目标、程序标识和启动。测试前已有安装或相关目录时停止。只使用全新的 GitHub 托管 Windows runner。
+- C3 从指定旧版本原地升级或在未提供旧版本时覆盖重装，省略 /DIR。检查安装位置不变、版本、构建提交、部署模式以及无关标记文件。不得把同版本重装报告成跨版本升级。
+- C4 每种安装顺序分别先卸载一版。只从本次已核验目录启动固定卸载器，不执行注册表命令。检查另一版登记、快捷方式目标、程序文件及标记未改，重新执行 --startup-smoke-test，最后卸载余下版本。失败停止，销毁一次性 runner。实际托盘同时运行、快捷键冲突、历史、登录项、凭据和用户数据仍需独立设备验收。
+
+Emperor 在 pinora-main 的 fix/windows-channel-verification 负责调度、准备脚本、适用文档及集成。Magician 在 pinora-pair-tests 的 task/channel-pair-suite 独占 scripts/test-windows-channels.ps1。Chariot 在 pinora-pair-input 的 task/channel-pair-input 独占 scripts/test_channel_artifacts.py。共同接口为 scripts/channel_artifacts.py 的 prepare 与 extract，以及临时目录下的 selected.json。各自交接本地提交。High Priestess 只读比较实施方案，Justice 独立复核信任边界、失败路径及本地与远端 HEAD。

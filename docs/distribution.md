@@ -29,6 +29,14 @@ RC2 要求 Pinora 与 Pinora Preview 的安装目录彼此独立。两者不可�
 
 脚本按版本和类型比对固定 SHA-256 后启动旧安装器。覆盖安装前创建无关测试文件，覆盖后检查内容并临时移出安装目录，严格比对发布文件后再放回，卸载后再次核对内容。整个过程只在本次测试的临时目录内创建和移动该文件。已有安装注册项时拒绝执行。启动烟测不读取用户偏好，仍需在隔离设备验证用户设置和历史数据。
 
+## 双线安装与卸载回归
+
+由仓库 Owner 在 Actions 选择 [Windows channel coexistence (DEV)](../.github/workflows/windows-channels.yml)，手动选择最新 main。此工作流不会创建发布或修改仓库。仅使用一次性 Windows 托管 runner，不要在开发机运行安装脚本。
+
+1. 分别找到 main、develop 当前 SHA 下成功的 Windows Native CI 完整包。核对运行、attempt、来源和资产后，独立计算每个包内 `SHA256SUMS` 文件自身的 SHA-256，例如 `(Get-FileHash ./SHA256SUMS -Algorithm SHA256).Hash.ToLowerInvariant()`。不要使用 ZIP 的摘要或某个安装器的摘要。
+2. 在 main、develop 两个字段中分别输入 `运行编号:64位小写摘要`。不填旧版时测试两线同版重装。要做跨版本升级，同时填写 previous_main 和 previous_develop，各选同线更早版本的已合入 push 包，格式相同。只在工作流定义与固定运行时一致时比较。
+3. 查看[四项检查](windows-branches.md)的日志，记录各自版本、SHA、运行、attempt、归档和摘要。若准备期间分支推进或构建重跑，核对最新产物后重新执行。四组安装顺序都通过后，继续按[设备清单](verification.md)复查实际 Windows 11 共存、数据、托盘与卸载。
+
 ## 从候选到正式 Release
 
 版本策略与本地预检见 [Windows release policy](windows-release-policy.md)。其中也记录了当前候选与门禁迁移的顺序。

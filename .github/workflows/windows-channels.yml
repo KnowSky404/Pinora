@@ -1,0 +1,46 @@
+name: Windows channel coexistence (DEV)
+
+on:
+  workflow_dispatch:
+    inputs:
+      main:
+        description: 'Current main run ID:SHA256SUMS digest'
+        type: string
+        required: true
+      develop:
+        description: 'Current develop run ID:SHA256SUMS digest'
+        type: string
+        required: true
+      previous_main:
+        description: 'Optional earlier main push run ID:SHA256SUMS digest'
+        type: string
+      previous_develop:
+        description: 'Optional earlier develop push run ID:SHA256SUMS digest'
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  coexistence:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          skip-lts-prepass: true
+      - name: Verify source, workflow, run, archive and package digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/channel_artifacts.py
+      - name: Test installation, replacement and removal in both orders
+        shell: pwsh
+        env:
+          PINORA_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./scripts/test-windows-channels.ps1
