@@ -384,6 +384,8 @@ public sealed class SettingsCenterTests
         {
             window.SetStyleSavePending(true);
             Assert.False(window.SaveButton.IsEnabled);
+            Click(window.SaveButton);
+            Assert.Equal(0, saves);
             window.SetStyleSavePending(false);
             Assert.True(window.SaveButton.IsEnabled);
 
@@ -398,6 +400,8 @@ public sealed class SettingsCenterTests
                 if (refreshed) window.RefreshRememberedStyles(new() { ToolStyles = new() { ["Arrow"] = new(1, 4) } });
                 window.SetStyleSavePending(false);
                 Assert.False(window.SaveButton.IsEnabled);
+                Click(window.SaveButton);
+                Assert.Equal(1, saves);
                 Assert.Throws<InvalidOperationException>(() => RemoteProxyStore.Read(slots));
             }
         }
