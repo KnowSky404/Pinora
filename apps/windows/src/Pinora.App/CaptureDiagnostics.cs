@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Diagnostics.Tracing;
 using System.Globalization;
 using System.IO;
+using Pinora.App.Workflows;
 
 namespace Pinora.App;
 
 // One bounded session survives closing Settings. Only listen while the user opts in.
 internal sealed class CaptureDiagnostics : EventListener
 {
+    internal static CaptureDiagnostics Session { get; } = new();
     internal const int Capacity = 500;
     private readonly Queue<string> entries = new(Capacity);
     private bool recording;
@@ -45,14 +47,24 @@ internal sealed class CaptureDiagnostics : EventListener
             _ => null
         };
         if (detail == null) return;
+        Append(detail);
+
+        static string Timing(string stage, double ms) => FormattableString.Invariant($"{stage} ms={ms:F2}");
+    }
+
+    internal void Record(RemoteStage stage, RemoteDiagnostic diagnostic, TimeSpan duration)
+    {
+        if (Recording) Append(diagnostic.Summary(stage, duration));
+    }
+
+    private void Append(string detail)
+    {
         lock (entries)
         {
             if (!recording) return;
             if (entries.Count == Capacity) entries.Dequeue();
             entries.Enqueue(DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture) + " " + detail);
         }
-
-        static string Timing(string stage, double ms) => FormattableString.Invariant($"{stage} ms={ms:F2}");
     }
 
     internal void Clear()

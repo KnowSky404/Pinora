@@ -1,6 +1,4 @@
 using System;
-using System.Net;
-using System.Net.Http;
 using System.Text;
 using Pinora.Core;
 using Pinora.App.Workflows;
@@ -24,22 +22,61 @@ internal static class TransferSummary
             : "\nProxies see the destination host. Trusted TLS inspection proxies may read the content.\n");
     }
 
-    internal static string? RouteFailure(Exception error, RemoteRoute? route) => error switch
+    internal static string ProbeResult(RemoteDiagnostic result, RemoteRoute route)
     {
-        RouteUnavailableException { Changed: true } => Ui.Chinese ? "代理设置已变化，请重新确认。"
-            : "Proxy settings changed. Review the connection again.",
-        RouteUnavailableException => Ui.Chinese ? "无法读取代理设置，请在远程服务中检查并重新保存。"
-            : "Check and save your proxy settings again in Services.",
-        HttpRequestException { StatusCode: HttpStatusCode.ProxyAuthenticationRequired } =>
-            Ui.Chinese ? "代理要求认证（407），请检查代理设置。" : "Proxy authentication required (407). Check proxy settings.",
-        HttpRequestException { HttpRequestError: HttpRequestError.ProxyTunnelError, StatusCode: null } =>
-            Ui.Chinese ? "代理隧道连接失败。请检查端口和代理是否要求认证（407）。"
-                : "Proxy tunnel failed. Check the port and whether authentication is required (407).",
-        HttpRequestException when route?.Mode == ProxyMode.Manual =>
-            Ui.Chinese ? "连接失败，请检查代理进程、主机、端口和服务。未改用直连。"
-                : "Connection failed. Check the proxy process, host, port and service. No direct fallback.",
-        _ => null
+        if (result.Outcome == RemoteOutcome.ProxyAuth || result.Status == null)
+            return Explain(result, route);
+        string hint = result.Status switch
+        {
+            401 or 403 => Ui.Chinese ? "匿名请求被拒绝，本次未发送服务凭据。" : "Anonymous request refused. No service credentials were sent.",
+            405 or 501 => Ui.Chinese ? "该地址不支持 HEAD，可在工作窗口单独测试模型。" : "HEAD unsupported. Test the model separately in its window.",
+            _ => HttpHint(result.Status.Value)
+        };
+        string scope = Ui.Chinese ? "未验证凭据、模型或上传权限。" : "Credentials, models and upload permissions were not tested.";
+        return (Ui.Chinese ? $"收到响应 · HTTP {result.Status}。" : $"Response received · HTTP {result.Status}. ") + hint + " " + scope;
+    }
+
+    private static string HttpHint(int code) => code switch
+    {
+        >= 300 and < 400 => Ui.Chinese ? "未跟随重定向，请核对最终地址。" : "Redirect not followed. Check the final URL.",
+        401 or 403 => Ui.Chinese ? "请检查服务凭据和访问权限。" : "Check service credentials and permissions.",
+        404 => Ui.Chinese ? "请核对服务地址、路径和模型名称。" : "Check the service URL, path and model name.",
+        405 => Ui.Chinese ? "服务不支持该请求方法，请检查接口。" : "Method not allowed. Check the endpoint.",
+        407 => Ui.Chinese ? "代理要求认证，请检查代理设置。" : "Proxy authentication required. Check proxy settings.",
+        429 => Ui.Chinese ? "请求受限，请检查额度或稍后再试。" : "Rate limited. Check quota or try later.",
+        >= 500 => Ui.Chinese ? "服务端异常，请稍后检查服务状态。" : "Server error. Check service status later.",
+        >= 400 => Ui.Chinese ? "请求被拒绝，请检查服务配置。" : "Request refused. Check service settings.",
+        _ => ""
     };
+
+    private static string Explain(RemoteDiagnostic result, RemoteRoute? route)
+    {
+        if (result.Status is int code) return $"HTTP {code} · {HttpHint(code)}";
+        return result.Outcome switch
+        {
+            RemoteOutcome.Tunnel => Ui.Chinese ? "代理隧道连接失败。请检查端口及代理认证要求（407）。"
+                : "Proxy tunnel failed. Check the port and authentication requirements (407).",
+            RemoteOutcome.Certificate => Ui.Chinese ? "TLS 连接失败，请检查证书信任和系统时间。" : "TLS failed. Check certificate trust and system time.",
+            RemoteOutcome.Dns => Ui.Chinese ? "无法解析主机名，请检查地址和 DNS。" : "Name resolution failed. Check the host and DNS.",
+            RemoteOutcome.Connection when route?.Mode == ProxyMode.Manual =>
+                Ui.Chinese ? "连接失败，请检查代理进程、主机、端口和服务。未改用直连。"
+                    : "Connection failed. Check the proxy process, host, port and service. No direct fallback.",
+            RemoteOutcome.Connection => Ui.Chinese ? "连接失败，请检查网络及服务地址。" : "Connection failed. Check your network and service URL.",
+            RemoteOutcome.Configuration => Ui.Chinese ? "请在远程服务中核对设置并重新保存。" : "Review and save your remote service settings.",
+            RemoteOutcome.Cancelled => Ui.Cancelled,
+            RemoteOutcome.Timeout => Ui.Chinese ? "连接超时，请检查网络、代理和服务状态。" : "Timed out. Check network, proxy and service status.",
+            RemoteOutcome.InvalidResponse => Ui.Chinese ? "响应格式不符合预期，请检查服务接口。" : "Unexpected response. Check the service interface.",
+            _ => Ui.OperationFailed
+        };
+    }
+
+    internal static string? RouteFailure(Exception error, RemoteRoute? route)
+    {
+        if (error is RouteUnavailableException { Changed: true })
+            return Ui.Chinese ? "代理设置已变化，请重新确认。" : "Proxy settings changed. Review the connection again.";
+        var result = RemoteDiagnostic.Failure(error);
+        return result.Outcome == RemoteOutcome.Failed ? null : Explain(result, route);
+    }
 
     internal static string Translation(string text)
     {

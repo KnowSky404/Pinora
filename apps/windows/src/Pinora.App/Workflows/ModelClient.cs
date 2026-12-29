@@ -115,6 +115,8 @@ internal static class ModelClient
         submission?.Begin();
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, lifetime)
             .ConfigureAwait(false);
+        if (kind != ServiceKind.LocalTranslation && !response.IsSuccessStatusCode)
+            throw new HttpRequestException("Model request failed.", null, response.StatusCode);
         if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > ResponseLimit)
             throw new InvalidDataException("Model returned an error or oversized response.");
 

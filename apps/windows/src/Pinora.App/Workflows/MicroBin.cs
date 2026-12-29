@@ -90,6 +90,8 @@ internal sealed class MicroBin
             if (Interlocked.Exchange(ref submitted, 1) != 0) throw new InvalidOperationException();
             using var response = await client.SendAsync(upload, HttpCompletionOption.ResponseHeadersRead, lifetime)
                 .ConfigureAwait(false);
+            if ((int)response.StatusCode >= 400)
+                throw new HttpRequestException("Upload failed.", null, response.StatusCode);
             if (response.StatusCode is not (HttpStatusCode.Found or HttpStatusCode.SeeOther) ||
                 !response.Headers.NonValidated.TryGetValues("Location", out var values) || values.Count != 1)
                 throw new InvalidDataException();
@@ -101,6 +103,8 @@ internal sealed class MicroBin
         download.Headers.Range = new RangeHeaderValue(0, 7);
         using var check = await client.SendAsync(download, HttpCompletionOption.ResponseHeadersRead, lifetime)
             .ConfigureAwait(false);
+        if (!check.IsSuccessStatusCode)
+            throw new HttpRequestException("Attachment check failed.", null, check.StatusCode);
         if (check.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent))
             throw new InvalidDataException();
         using var stream = await check.Content.ReadAsStreamAsync(lifetime).ConfigureAwait(false);
@@ -119,7 +123,9 @@ internal sealed class MicroBin
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(Base, "admin/")) { Content = form };
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
             .ConfigureAwait(false);
-        if (response.IsSuccessStatusCode && response.Headers.TryGetValues("Set-Cookie", out var cookies))
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException("Login failed.", null, response.StatusCode);
+        if (response.Headers.TryGetValues("Set-Cookie", out var cookies))
         {
             const string prefix = "microbin_admin_session=";
             foreach (var cookie in cookies)
