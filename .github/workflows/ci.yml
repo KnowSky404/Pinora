@@ -59,10 +59,6 @@ jobs:
           skip-lts-prepass: true
       - run: dotnet restore apps/windows/Pinora.sln --locked-mode
       - run: dotnet build apps/windows/Pinora.sln -c Release --no-restore
-      - name: Check resource lifetime with the revised test helper
-        run: dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-build --filter "FullyQualifiedName~StaResourceProbe" --logger "console;verbosity=detailed"
-        env:
-          PINORA_STA_TRIAL: corrected
       - run: dotnet test apps/windows/Pinora.sln -c Release --no-build --logger "console;verbosity=detailed"
         env:
           PINORA_TOOLBAR_SAMPLES: ${{ runner.temp }}/pinora-toolbar
