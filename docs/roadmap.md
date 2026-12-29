@@ -4,10 +4,11 @@
 
 按[双线流程](windows-branches.md)建立 develop。首轮只处理 Preview 共存、更新渠道和发布预检。完成标准为两条线均可独立构建、错误渠道被拒绝、真机共存与卸载验收通过。后续功能逐项开 PR。进展见[分线记录](windows-changes.md)。
 
-## Windows 0.9.0-rc.13 · 候选阶段
+## Windows 0.9.0-rc.14 · 候选阶段
 
 以 [Beta 集成提交 91430ca](https://github.com/KnowSky404/Pinora/commit/91430cab04feeea7ea0eac36b01c312126fd7956) 为功能基线。[Beta 工作清单](windows-beta.md)保留为历史记录。RC 阶段冻结功能，仅处理阻断发布的问题及必要的兼容性修复。
 
+- RC14 修复[部分区域日历下无法重开近期图片](../specs/features/windows-recent-calendar.md)。合法旧版时间不应阻止筛选和打开列表。
 - RC13 修复[远程样图测试清空识别结果](../specs/features/windows-retain-ocr-result.md)。确认样图测试、连接失败或取消不应要求重新发送原图。
 - RC12 修复[贴图 F2 复制旧颜色](../specs/features/windows-current-pin-color.md)。GIF 换帧、反色和指针离开后不得继续复制上次取样。
 - RC11 修复[置顶贴图遮挡截图交付窗口](../specs/features/windows-visible-capture-dialogs.md)。长图编辑、另存和失败恢复期间必须能看到并操作窗口。
