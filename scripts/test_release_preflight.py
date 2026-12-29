@@ -59,7 +59,8 @@ class ReleasePreflightTests(unittest.TestCase):
         self.assertEqual("windows-preview-v0.10.0-beta.1", branch_tag("develop", "0.10.0-beta.1"))
         self.assertEqual("windows-v0.10.0-rc.1", branch_tag("release/0.10", "0.10.0-rc.1"))
         for branch, version in (("main", "0.10.0-alpha.1"), ("develop", "0.9.0-rc.1"),
-                                ("develop", "0.9.0"), ("release/0.9", "0.10.0-rc.1"),
+                                ("develop", "0.10.0-alpha.0"), ("develop", "0.10.0-beta.0"),
+                                ("main", "0.9.0-rc.0"), ("develop", "0.9.0"), ("release/0.9", "0.10.0-rc.1"),
                                 ("release/0.9", "0.9.0"), ("feature/dev", "0.9.0")):
             with self.assertRaises(ValueError):
                 branch_tag(branch, version)

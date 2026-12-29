@@ -20,6 +20,7 @@ def tag_for(version):
     windows_version(version)
     stage = version.partition("-")[2].partition(".")[0]
     dist.require(stage in ("", "alpha", "beta", "rc"), "Use alpha.N, beta.N or rc.N for a new Windows prerelease")
+    dist.require(not version.endswith(("-alpha.0", "-beta.0", "-rc.0")), "Candidate numbering starts at 1")
     return (PREVIEW_PREFIX if stage in ("alpha", "beta") else TAG_PREFIX) + version
 
 
