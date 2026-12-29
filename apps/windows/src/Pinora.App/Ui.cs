@@ -341,7 +341,7 @@ public static class Ui
     public static string ClipboardUnavailable => Chinese ? "剪贴板不可用。" : "Clipboard unavailable.";
     public static string PinoraScrollCapture => Chinese ? "Pinora · 滚动截图" : "Pinora · Scroll capture";
     public static string CaptureHidesThisWindowForUp => Chinese ? "每段最多 8 秒。手动时请缓慢滚动，自动模式会向选区中部发送滚轮消息。" : "Up to 8 seconds per segment. Scroll slowly or choose automatic wheel input at the center of the region. ";
-    public static string UseTheCaptureShortcutToPause => Chinese ? "按截图快捷键暂停，或从托盘取消。预览将在 60 秒后关闭。" : "Use the capture shortcut to pause or cancel from the tray. Review closes after 60 seconds.";
+    public static string UseTheCaptureShortcutToPause => Chinese ? "按截图快捷键暂停，或从托盘取消。预览空闲 60 秒后关闭。" : "Use the capture shortcut to pause or cancel from the tray. Review closes after 60 seconds of inactivity.";
     public static string TrimTopPx => Chinese ? "裁去顶部 (px)" : "Trim top (px)";
     public static string BottomPx => Chinese ? "底部 (px)" : "Bottom (px)";
     public static string AllowSmallChanges => Chinese ? "允许轻微变化（≤2%）" : "Allow small changes (≤2%)";

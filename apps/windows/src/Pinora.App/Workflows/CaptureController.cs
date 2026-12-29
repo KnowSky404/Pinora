@@ -34,6 +34,8 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     internal Func<Dictionary<string, AnnotationPreset>, Task>? StylesChanged { get; set; }
     public bool IsBusy => current != null;
 
+    internal void PauseScroll() => scrolling?.Pause();
+
     public void Start()
     {
         if (scrolling != null)
