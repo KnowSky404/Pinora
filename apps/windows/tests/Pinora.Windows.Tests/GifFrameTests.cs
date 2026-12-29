@@ -32,6 +32,48 @@ public sealed class GifFrameTests
 
     private static void Click(MenuItem item) => item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task BusyAndObsoleteCommandsCannotCreateOrReplaceAPin(bool close) => StaThread.Run(() =>
+    {
+        var copy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pins = new PinWindows { CopyImage = (_, _) => copy.Task };
+        var animation = Sample();
+        try
+        {
+            var pin = pins.Add(animation.Frames[0], NativeDesktop.CursorPosition(), animation);
+            var create = Command(pin, "GifNewPin");
+            var next = Command(pin, "GifNext");
+            var confirm = Assert.Single(Command(pin, "GifReplace").Items.OfType<MenuItem>());
+            Assert.Equal("GifConfirm", AutomationProperties.GetAutomationId(confirm));
+            Assert.Contains(Ui.Chinese ? "无法恢复" : "permanently", (string)confirm.Header);
+            void ObsoleteClicks() { Click(next); Click(create); Click(confirm); }
+            if (close)
+            {
+                var command = pin.ContextMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Header, Ui.CopyDisplayedPixelsCtrlC));
+                pin.Dispatcher.InvokeAsync(() => Click(command));
+                pin.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                ObsoleteClicks();
+                Assert.Same(animation, pin.Snapshot().Animation);
+                Assert.Single(pins.Entries());
+                pin.Close();
+                copy.SetResult();
+                pin.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            }
+            else Click(confirm);
+            ObsoleteClicks();
+            Assert.Equal(close ? 0 : 1, pins.Entries().Length);
+            Assert.Same(animation.Frames[0], pin.Snapshot().Image);
+            Assert.Same(close ? animation : null, pin.Snapshot().Animation);
+        }
+        finally
+        {
+            copy.TrySetResult();
+            pins.CloseAll();
+        }
+    });
+
     [Fact]
     public Task MenuIdentifiesTheSteppedFrameWithoutCopyingOriginalMetadata() => StaThread.Run(() =>
     {
