@@ -128,15 +128,34 @@
                         </view:ToolbarStrip>
                     </WrapPanel>
                 </StackPanel>
-                <WrapPanel x:Name="ExportOptions" Visibility="Collapsed" Margin="10,0,10,6">
-                        <Label Content="{x:Static ui:Ui.Radius}"/><TextBox x:Name="Radius" Text="0" Width="46" Padding="4" MaxLength="5"/>
-                        <Label Content="{x:Static ui:Ui.Border}"/><TextBox x:Name="Edge" Text="0" Width="42" Padding="4" MaxLength="4"/>
-                        <view:HexColorField x:Name="EdgeColor" Text="#FFFFFF" Label="{x:Static ui:Ui.BorderColor}"/>
-                        <Label Content="{x:Static ui:Ui.Shadow}"/><TextBox x:Name="Shadow" Text="0" Width="42" Padding="4" MaxLength="4"/>
-                        <view:HexColorField x:Name="ShadowColor" Text="#000000" Label="{x:Static ui:Ui.ShadowColor}"/>
-                        <Label Content="{x:Static ui:Ui.Opacity}"/><TextBox x:Name="Strength" Width="38" Text="50" Padding="4" MaxLength="3"/>
-                        <Label Content="{x:Static ui:Ui.Background}"/><view:HexColorField x:Name="Matte" Text="" Label="{x:Static ui:Ui.Background}" AllowEmpty="True"/>
-                </WrapPanel>
+                <StackPanel x:Name="ExportOptions" Visibility="Collapsed" Margin="10,0,10,6">
+                    <TextBlock x:Name="ExportSummary" TextWrapping="Wrap" Margin="4,2,4,6"
+                               AutomationProperties.AutomationId="ExportSummary" AutomationProperties.LiveSetting="Polite"/>
+                    <WrapPanel>
+                        <DockPanel Margin="4,2">
+                            <Label VerticalAlignment="Center" Margin="0,0,4,0" Content="{x:Static ui:Ui.Radius}" x:Name="RadiusLabel"/>
+                            <TextBox x:Name="Radius" Text="0" Width="46" Padding="4" MaxLength="5"/>
+                        </DockPanel>
+                        <DockPanel Margin="4,2">
+                            <Label VerticalAlignment="Center" Margin="0,0,4,0" Content="{x:Static ui:Ui.Border}" x:Name="EdgeLabel"/>
+                            <TextBox x:Name="Edge" Text="0" Width="42" Padding="4" MaxLength="4"/>
+                            <view:HexColorField x:Name="EdgeColor" Margin="4,0,0,0" Text="#FFFFFF" Label="{x:Static ui:Ui.BorderColor}"/>
+                        </DockPanel>
+                        <DockPanel Margin="4,2">
+                            <Label VerticalAlignment="Center" Margin="0,0,4,0" Content="{x:Static ui:Ui.Shadow}" x:Name="ShadowLabel"/>
+                            <TextBox x:Name="Shadow" Text="0" Width="42" Padding="4" MaxLength="4"/>
+                            <view:HexColorField x:Name="ShadowColor" Margin="4,0,0,0" Text="#000000" Label="{x:Static ui:Ui.ShadowColor}"/>
+                        </DockPanel>
+                        <DockPanel Margin="4,2">
+                            <Label VerticalAlignment="Center" Margin="0,0,4,0" Content="{x:Static ui:Ui.Opacity}" x:Name="StrengthLabel"/>
+                            <TextBox x:Name="Strength" Width="38" Text="50" Padding="4" MaxLength="3"/>
+                        </DockPanel>
+                        <DockPanel Margin="4,2">
+                            <Label VerticalAlignment="Center" Margin="0,0,4,0" Content="{x:Static ui:Ui.Background}" x:Name="MatteLabel"/>
+                            <view:HexColorField x:Name="Matte" Text="" Label="{x:Static ui:Ui.Background}" AllowEmpty="True"/>
+                        </DockPanel>
+                    </WrapPanel>
+                </StackPanel>
             </StackPanel>
         </ScrollViewer>
         <Border DockPanel.Dock="Bottom" Background="{DynamicResource ToolbarSurface}" BorderBrush="{DynamicResource ToolbarRule}"

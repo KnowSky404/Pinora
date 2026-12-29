@@ -1,5 +1,9 @@
 # Pinora 路线图
 
+## Windows 0.10 · 编辑与输出
+
+- Alpha.8 从[体验候选 B26](windows-beta.md)中选取导出尺寸与格式提示。按[验收项 E1–E3](../specs/features/windows-export-summary.md)核对透明白板、带边距的截图、三种编码格式与超限提示。保留直接复制的原有操作。
+
 ## Windows 0.10 · 远程服务与代理
 
 按[方案和验收矩阵](windows-remote-services.md)分批交付。仅 develop 引入新功能，main 保持 0.9 RC 冻结。

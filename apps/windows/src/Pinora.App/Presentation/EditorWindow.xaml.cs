@@ -132,6 +132,9 @@ public partial class EditorWindow : Window
         Angle.ItemsSource = new[] { "0°", "15°", "30°", "45°", "90°", "180°", "270°", "315°", "330°", "345°" };
         Series.ItemsSource = new[] { "1, 2…", "A1…", "B1…", "C1…" };
         Angle.SelectedIndex = Series.SelectedIndex = 0;
+        var settings = preferences ?? new CapturePreferences();
+        export = (bitmap.PixelWidth, bitmap.PixelHeight, settings.Format, settings.JpegQuality);
+        InitializeExport();
         InitializeOptions();
         InitializeSelection();
         CreateDrawingTools(preferences?.StartTool ?? nameof(MarkTool.Arrow));
@@ -584,19 +587,6 @@ public partial class EditorWindow : Window
         RefreshHistory();
     }
 
-    private OutputStyle? ReadStyle()
-    {
-        if (!int.TryParse(Radius.Text, out int radius) || radius is < 0 or > 16384 ||
-            !int.TryParse(Edge.Text, out int edge) || edge is < 0 or > 1024 ||
-            !int.TryParse(Shadow.Text, out int shadow) || shadow is < 0 or > 1024 ||
-            !int.TryParse(Strength.Text, out int opacity) || opacity is < 0 or > 100 ||
-            PinContent.Color(EdgeColor.Text) is not { } color || PinContent.Color(ShadowColor.Text) is not { } shade ||
-            (Matte.Text.Length != 0 && PinContent.Color(Matte.Text) == null))
-            throw new FormatException();
-        return radius == 0 && edge == 0 && shadow == 0 && Matte.Text.Length == 0 ? null :
-            new OutputStyle(radius, edge, shadow, color, PinContent.Color(Matte.Text), shade, opacity);
-    }
-
     internal static BitmapSource Decorate(BitmapSource bitmap, OutputStyle style, CancellationToken token)
     {
         int w = bitmap.PixelWidth, h = bitmap.PixelHeight;
@@ -630,8 +620,13 @@ public partial class EditorWindow : Window
                 lifetime.Token.ThrowIfCancellationRequested();
             }
             if (!CommitSelection() || !FinishPath()) return;
+            OutputStyle? style = null;
+            if (!applyToPin && action is not (CaptureAction.Ocr or CaptureAction.Scan) && !ReadExport(out style, action))
+            {
+                Status.Text = ExportSummary.Text;
+                return;
+            }
             IsEnabled = false;
-            var style = action is CaptureAction.Ocr or CaptureAction.Scan ? null : ReadStyle();
             var rendered = await Layer.FlattenAsync(lifetime.Token);
             if (style is { } value)
                 rendered = await Task.Run(() => Decorate(rendered, value, lifetime.Token), lifetime.Token);

@@ -6,6 +6,22 @@ namespace Pinora.Core.Tests;
 public class OutputStyleTests
 {
     [Fact]
+    public void MeasureChecksBothSourceAndPaddedAreaBeforeReadingPixels()
+    {
+        var plain = default(OutputStyle);
+        Assert.Equal((8000, 6000), plain.Measure(8000, 6000));
+        Assert.Throws<ArgumentOutOfRangeException>(() => plain.Measure(int.MaxValue, 2));
+
+        var style = plain with { Radius = 16384, Border = 1, Shadow = 2 };
+        Assert.Equal((8000, 6000), style.Measure(7994, 5994));
+        Assert.Throws<ArgumentOutOfRangeException>(() => style.Measure(0, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => style.Measure(7995, 5994));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            style.ApplyRows(7995, 5994, default, (_, _, _) => Assert.Fail("Read oversized image.")));
+        Assert.Throws<InvalidDataException>(() => (style with { Shadow = 1025 }).Measure(1, 1));
+    }
+
+    [Fact]
     public void TransparentSourceCompositesOverMatteWithSeparateBorderAndShadow()
     {
         var style = new OutputStyle(0, 1, 2, new(255, 0, 0), new(255, 255, 255), new(0,0,0), 100);
@@ -24,8 +40,21 @@ public class OutputStyleTests
         using var stream = new MemoryStream();
         WebpLossless.Write(stream, 1, 1, new byte[] {128,129,130,131}, default);
         Assert.Equal(Convert.FromBase64String("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEGhgBQvYwQIAAA=="), stream.ToArray());
-        Assert.Throws<InvalidDataException>(() => WebpLossless.Write(stream, 16385, 1, [], default));
         Assert.Throws<OperationCanceledException>(() => WebpLossless.Write(stream, 1, 1, new byte[4], new(true)));
+    }
+
+    [Fact]
+    public void WebpSideLimitIsIndependentOfMeasurement()
+    {
+        using var stream = new MemoryStream();
+        var pixels = new byte[16384 * 4];
+        WebpLossless.Write(stream, 16384, 1, pixels, default);
+        WebpLossless.Write(stream, 1, 16384, pixels, default);
+
+        var longer = new byte[16385 * 4];
+        Assert.Equal((16385, 1), default(OutputStyle).Measure(16385, 1));
+        Assert.Throws<InvalidDataException>(() => WebpLossless.Write(stream, 16385, 1, longer, default));
+        Assert.Throws<InvalidDataException>(() => WebpLossless.Write(stream, 1, 16385, longer, default));
     }
 
     [Fact]
@@ -45,6 +74,10 @@ public class OutputStyleTests
             Assert.Equal(256 * reads++, y);
             input.AsSpan(y * width * 4, count * width * 4).CopyTo(buffer);
         });
+        var size = style.Measure(width, height);
+        Assert.Equal((1046, 535), size);
+        Assert.Equal(size, (expected.Width, expected.Height));
+        Assert.Equal(size, (actual.Width, actual.Height));
         Assert.Equal(3, reads);
         Assert.True(expected.Pixels.AsSpan().SequenceEqual(actual.Pixels));
     }

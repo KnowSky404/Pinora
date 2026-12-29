@@ -67,9 +67,10 @@ public sealed class ToolbarVisualTests
     [InlineData(810, false, 1.25)]
     [InlineData(810, true, 1.0)]
     [InlineData(320, false, 2.0)]
+    [InlineData(320, true, 1.0)]
     public Task ActualToolbarControlsStayWithinTheFrame(int width, bool dark, double scale) => StaThread.Run(() =>
     {
-        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(width == 320 && dark ? "en-US" : "zh-CN");
         var editor = new EditorWindow(new Whiteboard(500, 260, false).Create(), (_, _, _) => Task.FromResult(false));
         var frame = OverlayWindow.ToolbarFrame(editor.InlineTools());
         editor.AddToolbarGrip();
@@ -111,6 +112,24 @@ public sealed class ToolbarVisualTests
             Assert.True(editor.EditText.IsVisible && editor.EditFontPixels.IsVisible && editor.ApplyEdit.IsVisible);
             Assert.True(editor.EditText.TranslatePoint(new(0, 0), frame).Y >=
                 editor.Commands.TranslatePoint(new(0, editor.Commands.ActualHeight), frame).Y);
+            editor.ExportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            editor.Edge.Text = "2";
+            editor.Shadow.Text = "3";
+            Check("export");
+            Assert.True(editor.ExportSummary.IsVisible);
+            Assert.Contains("510 × 270 px", editor.ExportSummary.Text);
+            var corner = editor.ExportSummary.TranslatePoint(
+                new(editor.ExportSummary.ActualWidth, editor.ExportSummary.ActualHeight), frame);
+            Assert.InRange(corner.X, 1, frame.ActualWidth);
+            Assert.InRange(corner.Y, 1, frame.ActualHeight);
+            foreach (FrameworkElement field in new FrameworkElement[] { editor.Radius, editor.Edge, editor.Shadow, editor.Strength, editor.Matte })
+            {
+                var group = Assert.IsType<DockPanel>(field.Parent);
+                var label = Assert.Single(group.Children.OfType<Label>());
+                Assert.Same(field, label.Target);
+                Assert.InRange(Math.Abs(label.TranslatePoint(new(0, label.ActualHeight / 2), field).Y - field.ActualHeight / 2), 0, 1);
+                Assert.InRange(group.TranslatePoint(new(group.ActualWidth, 0), frame).X, 1, frame.ActualWidth);
+            }
         }
         finally
         {

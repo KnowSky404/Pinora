@@ -295,9 +295,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 cancellation.ThrowIfCancellationRequested();
                 using var active = new SelectionSession(desktop.Frames, desktop.Images, history, memory, desktop.Targets,
                     preferences: Preferences, imagesToReplay: Recent.Entries);
-                active.CreateEditor = (choice, source) => new EditorWindow(source,
-                    (action, rendered, token) => active.WithoutOverlays(() =>
-                        Output(choice with { Action = action }, rendered, token)), Preferences);
+                active.CreateEditor = (choice, source) => CreateEditor(choice, source, active);
                 session = active;
                 selected = await active.Interact(capture.RequestedAt);
                 if (active.EditedBounds is { } bounds)
@@ -423,11 +421,21 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         }
     }
 
+    private EditorWindow CreateEditor(Selection selection, BitmapSource bitmap, SelectionSession? overlays = null)
+    {
+        var initial = Preferences;
+        return new EditorWindow(bitmap, (action, rendered, token) =>
+        {
+            // Keep the advertised encoding, but never reuse a superseded destination or filename.
+            Task<bool> Submit() => Output(selection with { Action = action }, rendered, token,
+                Preferences with { Format = initial.Format, JpegQuality = initial.JpegQuality });
+            return overlays == null ? Submit() : overlays.WithoutOverlays(Submit);
+        }, initial);
+    }
+
     internal EditorWindow RecoveryEditor(Selection selection, BitmapSource bitmap)
     {
-        var editor = new EditorWindow(bitmap, (action, rendered, lifetime) =>
-            Output(selection with { Action = action }, rendered, lifetime),
-            Preferences);
+        var editor = CreateEditor(selection, bitmap);
         editor.Status.Text = selection.Action == CaptureAction.Copy
             ? (Ui.Chinese ? "复制失败。截图已保留，请检查输出样式和剪贴板后重试。" :
                 "Copy failed. Check export options and clipboard availability, then retry.")
@@ -436,15 +444,16 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         return editor;
     }
 
-    internal async Task<bool> Output(Selection selection, BitmapSource bitmap, CancellationToken token)
+    internal Task<bool> Output(Selection selection, BitmapSource bitmap, CancellationToken token) =>
+        Output(selection, bitmap, token, Preferences);
+
+    private async Task<bool> Output(Selection selection, BitmapSource bitmap, CancellationToken token, CapturePreferences settings)
     {
         long started;
         switch (selection.Action)
         {
             case CaptureAction.Edit:
-                var editor = new EditorWindow(bitmap, (action, rendered, lifetime) =>
-                    Output(selection with { Action = action }, rendered, lifetime),
-                    Preferences);
+                var editor = CreateEditor(selection, bitmap);
                 ShowDialog(editor);
                 if (!stopping && Preferences.RememberStyles && StylesChanged != null)
                     await StylesChanged(editor.StyleSnapshot());
@@ -464,7 +473,6 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 break;
             case CaptureAction.QuickSave:
                 started = Stopwatch.GetTimestamp();
-                var settings = Preferences;
                 var timestamp = DateTime.Now;
                 LastQuickSave = await Task.Run(() => CaptureOutput.QuickSave(bitmap, settings.SaveDirectory == null ? QuickSaveFolder.Downloads() : "", settings, timestamp, token), token);
                 CaptureMetrics.Log.SaveCompleted(CaptureMetrics.Elapsed(started));
@@ -476,7 +484,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 {
                     Title = Ui.SavePinoraCapture,
                     Filter = Ui.PNGImagePngPngJPEGImage,
-                    FilterIndex = Preferences.Format == "webp" ? 3 : Preferences.Format == "jpeg" ? 2 : 1,
+                    FilterIndex = settings.Format == "webp" ? 3 : settings.Format == "jpeg" ? 2 : 1,
                     DefaultExt = string.Empty,
                     AddExtension = true,
                     OverwritePrompt = true,
@@ -487,8 +495,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
 
                 started = Stopwatch.GetTimestamp();
                 string fileName = dialog.FileName;
-                int quality = Preferences.JpegQuality;
-                await Task.Run(() => CaptureOutput.Save(bitmap, fileName, quality, token), token);
+                await Task.Run(() => CaptureOutput.Save(bitmap, fileName, settings.JpegQuality, token), token);
                 CaptureMetrics.Log.SaveCompleted(CaptureMetrics.Elapsed(started));
                 break;
             case CaptureAction.Pin:
