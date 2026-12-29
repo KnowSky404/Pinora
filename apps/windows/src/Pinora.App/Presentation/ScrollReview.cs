@@ -9,12 +9,22 @@ namespace Pinora.App.Presentation;
 
 internal sealed class ScrollReview : Window
 {
+    private readonly Action? restrictCapture;
+    private readonly Action ensureVisible;
     private readonly DispatcherTimer idle = new() { Interval = TimeSpan.FromSeconds(50) };
     internal Button ContinueReview { get; } = new()
     {
         Visibility = Visibility.Collapsed,
         Content = Ui.Chinese ? "10 秒后将放弃长图，点击继续编辑" : "Capture discarded in 10 seconds. Continue editing"
     };
+
+    internal bool FinishOnly()
+    {
+        if (restrictCapture == null) return false;
+        restrictCapture();
+        ensureVisible();
+        return true;
+    }
 
     internal void ResetIdle()
     {
@@ -48,7 +58,7 @@ internal sealed class ScrollReview : Window
     public ScrollReview(BitmapSource preview, int frames, string message, bool allowed, bool setup = false, int direction = 0, int undoCount = 0, int speed = 1)
     {
         SetResourceReference(StyleProperty, "Dialog");
-        DialogLayout.Track(this);
+        ensureVisible = DialogLayout.Track(this);
         Title = Ui.PinoraScrollCapture;
         Width = 540;
         Height = 620;
@@ -56,8 +66,9 @@ internal sealed class ScrollReview : Window
         MinHeight = 380;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Topmost = true;
+        string summary = $"{preview.PixelWidth} × {preview.PixelHeight} px · {frames} " + (Ui.Chinese ? "帧" : "frame(s)");
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8),
-            Text = (Ui.Chinese ? $"{preview.PixelWidth} × {preview.PixelHeight} px · {frames} 帧\n{message}" : $"{preview.PixelWidth} × {preview.PixelHeight} px · {frames} frame(s)\n{message}") };
+            Text = summary + "\n" + message };
         var help = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10),
             Text = allowed ? Ui.CaptureHidesThisWindowForUp + Ui.UseTheCaptureShortcutToPause :
                 frames > 1 ? (Ui.Chinese ? "可裁剪或编辑已有长图。" : "Trim or edit the current capture.") :
@@ -91,12 +102,17 @@ internal sealed class ScrollReview : Window
         Speed.ItemsSource = Ui.Chinese ? new[] { "慢速", "标准", "快速" } : new[] { "Slow", "Normal", "Fast" };
         Speed.SelectedIndex = speed;
         Speed.IsEnabled = false;
-        mode.SelectionChanged += (_, _) => Speed.IsEnabled = mode.SelectedIndex > 0;
         var pace = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Visibility = allowed ? Visibility.Visible : Visibility.Collapsed };
         pace.Children.Add(new Label { Content = Ui.Chinese ? "自动滚动速度" : "Auto-scroll speed", Target = Speed });
         pace.Children.Add(Speed);
-        var undo = new Button { Content = Ui.Chinese ? $"撤销拼接（剩余 {undoCount}）" : $"Undo join ({undoCount} left)",
-            Visibility = undoCount > 0 ? Visibility.Visible : Visibility.Collapsed };
+        var undo = new Button();
+        void UpdateUndo()
+        {
+            undo.Content = Ui.Chinese ? $"撤销拼接（剩余 {undoCount}）" : $"Undo join ({undoCount} left)";
+            undo.IsEnabled = undoCount > 0;
+            undo.Visibility = undoCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        UpdateUndo();
         undo.Click += (_, _) =>
         {
             if (undoCount <= 0) return;
@@ -112,6 +128,21 @@ internal sealed class ScrollReview : Window
             button.Margin = new Thickness(3);
             controls.Children.Add(button);
         }
+
+        if (frames > 1)
+            restrictCapture = () =>
+            {
+                if (record.Visibility == Visibility.Collapsed) return;
+                allowed = false;
+                undoCount = Math.Min(undoCount, frames - 2);
+                UpdateUndo();
+                record.IsEnabled = mode.IsEnabled = Speed.IsEnabled = false;
+                record.Visibility = mode.Visibility = pace.Visibility = options.Visibility = Visibility.Collapsed;
+                status.Text = summary;
+                help.Text = Ui.Chinese
+                    ? "显示布局已更改，无法继续滚动。可裁剪或编辑长图。空闲 60 秒后关闭预览。"
+                    : "The display changed. Scrolling cannot resume. You can trim or edit. Review closes after 60 idle seconds.";
+            };
 
         record.Click += (_, _) =>
         {
@@ -161,8 +192,12 @@ internal sealed class ScrollReview : Window
         ContinueReview.Click += (_, _) => ResetIdle();
         foreach (var input in new[] { top, bottom, header, footer })
             input.TextChanged += (_, _) => ResetIdle();
-        mode.SelectionChanged += (_, _) => ResetIdle();
-        Speed.SelectionChanged += (_, _) => ResetIdle();
+        mode.SelectionChanged += (_, _) =>
+        {
+            Speed.IsEnabled = allowed && mode.SelectedIndex > 0;
+            if (allowed) ResetIdle();
+        };
+        Speed.SelectionChanged += (_, _) => { if (allowed) ResetIdle(); };
     }
 
     internal static Int32Rect? TryTrim(BitmapSource preview, string top, string bottom)
