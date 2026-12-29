@@ -40,6 +40,37 @@ public sealed class ProfileChoiceTests
 {
     private const ServiceKind Ocr = ServiceKind.RemoteOcr;
 
+    [Theory]
+    [InlineData("""{"Kind":3,"Address":"https://example.invalid","AutoCopy":false,"AutoCopy":true}""")]
+    [InlineData("""{"Kind":3,"Address":"https://one.invalid","Address":"https://two.invalid"}""")]
+    [InlineData("""{"Kind":3,"Address":"https://example.invalid","User":"one","\u0055ser":"two"}""")]
+    public void AmbiguousSharingFieldsNeverBecomeAnAvailableChoice(string json)
+    {
+        var slots = new LoadSlots();
+        slots.Data[RemoteSlot.Upload] = json;
+        var choice = Assert.Single(ProfileChoice.Read(ServiceKind.MicroBin, slots));
+        Assert.False(choice.Available);
+        Assert.Throws<InvalidDataException>(() => choice.Verify(slots));
+        Assert.Equal(json, slots.Data[RemoteSlot.Upload]);
+        Assert.Empty(slots.Writes);
+    }
+
+    [Fact]
+    public void LegacyProfilesMayOmitOptionalValuesButMustSpecifyTheirPurpose()
+    {
+        const string local = """{"Kind":0,"Model":"text","Port":11434}""";
+        var profile = new ServiceProfile(ServiceKind.LocalTranslation, Model: "text", Port: 11434);
+        Assert.Equal(profile, ServiceProfile.Decode(profile.Kind, local));
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            ServiceProfile.Decode(profile.Kind, """{"Model":"text","Port":11434}"""));
+        var slots = new LoadSlots();
+        slots.Data[RemoteSlot.Upload] = """{"Kind":3,"Address":"https://example.invalid"}""";
+        var share = Assert.Single(ProfileChoice.Read(ServiceKind.MicroBin, slots)).Verify(slots);
+        Assert.False(share.AutoCopy);
+        Assert.Equal("", share.User);
+        Assert.Empty(slots.Writes);
+    }
+
     [Fact]
     public void LoadReadsOnlyThisPurposeThenRechecksOnlyTheSelectedSlot()
     {
