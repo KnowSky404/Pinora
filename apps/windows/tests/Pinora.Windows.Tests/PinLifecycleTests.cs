@@ -28,9 +28,11 @@ public sealed class PinLifecycleTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task MaximizedTopmostPinRestoresWithoutTakingFocus(bool tray) => StaThread.Run(() =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task MaximizedTopmostPinRestoresWithoutTakingFocus(bool tray, bool annotate) => StaThread.Run(() =>
     {
         var pins = new PinWindows();
         var field = new TextBox();
@@ -42,6 +44,9 @@ public sealed class PinLifecycleTests
             var pin = pins.Add(Source(), point);
             var handle = new WindowInteropHelper(pin).Handle;
             pin.WindowState = WindowState.Maximized;
+            if (annotate) pin.EditPin();
+            var toolbar = pin.OwnedWindows.OfType<EditorWindow>().SingleOrDefault();
+            Assert.Equal(annotate, toolbar != null);
             var sibling = pins.Add(Source(), point);
             var siblingHandle = new WindowInteropHelper(sibling).Handle;
             other.Show();
@@ -60,15 +65,21 @@ public sealed class PinLifecycleTests
             var normal = pin.RestoreBounds;
             bool activated = false;
             pin.Activated += (_, _) => activated = true;
+            bool toolbarActivated = false;
+            if (toolbar != null) toolbar.Activated += (_, _) => toolbarActivated = true;
             Window[] snapshot = [];
             if (tray) pins.HideAll();
             else snapshot = pins.HideForCapture();
             Assert.False(pin.IsVisible);
             Assert.False(sibling.IsVisible);
+            if (toolbar != null) Assert.False(toolbar.IsVisible);
             if (tray) pins.ShowAll();
             else pins.RestoreAfterCapture(snapshot);
 
-            Assert.Equal(above, InFront());
+            bool restoredAbove = InFront();
+            if (toolbar != null) Assert.True(toolbar.IsVisible);
+            Assert.False(toolbarActivated);
+            Assert.Equal(above, restoredAbove);
             Assert.True(pin.IsVisible && sibling.IsVisible);
             Assert.True(pin.Topmost);
             Assert.False(pin.ShowActivated);
