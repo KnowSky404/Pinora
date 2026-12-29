@@ -57,6 +57,39 @@ public sealed class PinLifecycleTests
     }
 
     [Fact]
+    public Task EmptyAndSinglePinCapturesOnlyRestoreTheVisibleSnapshot() => StaThread.Run(() =>
+    {
+        var pins = new PinWindows();
+        try
+        {
+            Assert.Empty(pins.HideForCapture());
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 64; i++) pins.HideForCapture();
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            Assert.InRange(bytes, 0, 64 * 256);
+
+            var pin = pins.Add(Source(), NativeDesktop.CursorPosition());
+            pin.ToggleLock(false);
+            var snapshot = pins.HideForCapture();
+            Assert.Same(pin, Assert.Single(snapshot));
+            Assert.False(pin.IsVisible);
+            Assert.Empty(pins.HideForCapture());
+            pins.RestoreAfterCapture(snapshot);
+            Assert.True(pin.IsVisible);
+            Assert.True(pin.PositionLocked);
+            pins.HideAll();
+            Assert.Empty(pins.HideForCapture());
+            pins.ShowAll();
+            Assert.True(pin.IsVisible);
+            snapshot = pins.HideForCapture();
+            pin.Close();
+            pins.RestoreAfterCapture(snapshot);
+            Assert.Empty(pins.Entries());
+        }
+        finally { pins.CloseAll(); }
+    });
+
+    [Fact]
     public Task TrayHidePreservesStackAcrossCaptureAndIndividualRecovery() => StaThread.Run(() =>
     {
         var pins = new PinWindows();

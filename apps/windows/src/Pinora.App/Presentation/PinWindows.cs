@@ -129,6 +129,7 @@ internal sealed partial class PinWindows
 
     private Window[] Ordered()
     {
+        if (open.Count < 2) return [.. open];
         var stack = PinDesktop.Stack();
         return open.OrderByDescending(pin => stack.GetValueOrDefault(new WindowInteropHelper(pin).Handle, int.MaxValue))
             .Cast<Window>().ToArray();
