@@ -112,9 +112,11 @@ public sealed class ServiceLoadingTests
     });
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public Task AboutLinkFocusesTheUpdateRouteOnlyIfTheUserStayed(bool stay) => StaThread.Run(() =>
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public Task AboutLinkFocusesTheUpdateRouteOnlyIfTheUserStayed(bool stay, bool loaded) => StaThread.Run(() =>
     {
         using var release = new ManualResetEventSlim();
         var slots = new RemoteSettingsDraftTests.MemorySlots
@@ -125,6 +127,13 @@ public sealed class ServiceLoadingTests
         try
         {
             window.Show();
+            if (loaded)
+            {
+                release.Set();
+                window.ServicesPage.IsSelected = true;
+                SettingsCenterTests.WaitForServices(window);
+                Assert.True(window.ProfilesTab.IsSelected);
+            }
             window.ShowAbout();
             StaThread.Until(() => window.CheckUpdate.IsEnabled);
             window.EditUpdateNetwork.RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent));

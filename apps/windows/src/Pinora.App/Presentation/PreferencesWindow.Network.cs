@@ -56,8 +56,7 @@ public partial class PreferencesWindow
             RefreshRemote();
             ServiceStatus.Visibility = Visibility.Collapsed;
             ServiceTabs.Visibility = Visibility.Visible;
-            if (ServicesPage.IsSelected && ProxyTab.IsSelected && ServicesPage.IsKeyboardFocusWithin)
-                network.Updates.Focus();
+            FocusUpdateRoute();
         }).ConfigureAwait(false);
     }
 

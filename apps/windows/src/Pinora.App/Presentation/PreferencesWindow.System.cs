@@ -85,9 +85,20 @@ public partial class PreferencesWindow
         {
             ServicesPage.IsSelected = true;
             ShowProxyPage();
-            if (network == null) ServicesPage.Focus();
-            else network.Updates.Focus();
+            ServicesPage.Focus();
+            FocusUpdateRoute();
         };
+    }
+
+    private void FocusUpdateRoute()
+    {
+        if (network == null || !ProxyTab.IsSelected) return;
+        // The newly selected tab may not have attached its controls yet.
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!closed && ServicesPage.IsSelected && ProxyTab.IsSelected && ServicesPage.IsKeyboardFocusWithin)
+                network.Updates.Focus();
+        }, DispatcherPriority.Loaded);
     }
 
     private UpdateChannel SelectedChannel => ChannelChoice.SelectedValue is UpdateChannel channel
