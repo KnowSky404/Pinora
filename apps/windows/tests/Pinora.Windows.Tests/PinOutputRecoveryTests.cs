@@ -56,7 +56,8 @@ public sealed class PinOutputRecoveryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task FullPinSetKeepsTheUnchangedCropForSaveOrCancel(bool save) => StaThread.Run(() =>
+    [InlineData(true, true)]
+    public Task FullPinSetKeepsTheUnchangedCropForSaveOrCancel(bool save, bool failStyles = false) => StaThread.Run(() =>
     {
         var pins = new PinWindows();
         var folder = Directory.CreateTempSubdirectory();
@@ -76,9 +77,12 @@ public sealed class PinOutputRecoveryTests
             for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
             var source = BitmapSource.Create(64, 48, 96, 96, PixelFormats.Bgra32, null, pixels, 64 * 4);
             source.Freeze();
-            int saves = 0;
+            int saves = 0, styleWrites = 0;
+            var styleFailure = new IOException();
             var controller = new CaptureController(pins, (_, _) => { })
             {
+                Preferences = new() { RememberStyles = failStyles },
+                StylesChanged = _ => { styleWrites++; return Task.FromException(styleFailure); },
                 ShowSaveDialog = dialog =>
                 {
                     Assert.All(previous, p => Assert.False(p.IsVisible));
@@ -89,7 +93,7 @@ public sealed class PinOutputRecoveryTests
             };
             controller.Recent.Configure(true, 5);
             var selection = new Selection(new(0, 0, 64, 48), point, CaptureAction.Pin) { FromDesktop = true };
-            Recover(controller, selection, source, editor =>
+            void Open() => Recover(controller, selection, source, editor =>
             {
                 Assert.All(previous, p => Assert.False(p.IsVisible));
                 Assert.Same(source, editor.Layer.FlattenAsync(default).GetAwaiter().GetResult());
@@ -99,6 +103,9 @@ public sealed class PinOutputRecoveryTests
                 if (save) editor.SaveCommand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 else editor.Close();
             });
+            if (failStyles) Assert.Same(styleFailure, Assert.Throws<IOException>(Open));
+            else Open();
+            Assert.Equal(failStyles ? 1 : 0, styleWrites);
             Assert.Equal(save ? 1 : 0, saves);
             Assert.Equal(WindowState.Maximized, previous[^1].WindowState);
             Assert.Equal<Window>(visible, pins.HideForCapture());
@@ -123,6 +130,36 @@ public sealed class PinOutputRecoveryTests
             pins.CloseAll();
             folder.Delete(true);
         }
+    });
+
+    [Fact]
+    public Task OnePixelOverBudgetKeepsTheCaptureAndTheAnimation() => StaThread.Run(() =>
+    {
+        var pins = new PinWindows();
+        try
+        {
+            // Reuse a frozen frame to exercise the real pixel budget without allocating 23 full images.
+            var point = NativeDesktop.CursorPosition();
+            var frame = new Whiteboard(1000, 1000, false).Create();
+            var step = new GifStep(new(0, 0, 1000, 1000), 60000, 0, false);
+            var animation = new Animation(Enumerable.Repeat(frame, 23).ToArray(),
+                new(1000, 1000, null, Enumerable.Repeat(step, 23).ToArray(), 0, 4, false), [1, 2, 3, 4]);
+            var previous = pins.Add(frame, point, animation);
+            Assert.Equal(999_999, pins.Available);
+            var controller = new CaptureController(pins, (_, _) => { });
+            var selection = new Selection(new(0, 0, 1000, 1000), point, CaptureAction.Pin);
+            var crop = new Whiteboard(1000, 1000, true).Create();
+            Recover(controller, selection, crop, editor =>
+            {
+                Assert.Same(crop, editor.Layer.FlattenAsync(default).GetAwaiter().GetResult());
+                editor.Close();
+            });
+            Assert.True(previous.IsVisible);
+            Assert.Same(animation, previous.Snapshot().Animation);
+            Assert.Single(pins.Entries());
+            Assert.Equal(999_999, pins.Available);
+        }
+        finally { pins.CloseAll(); }
     });
 
     [Theory]
