@@ -359,8 +359,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         {
             session = null;
             scrolling = null;
-            if (!stopping)
-                pins.RestoreAfterCapture(hidden);
+            RestorePins(hidden);
         }
     }
 
@@ -393,8 +392,14 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         return (frames, images, before, after);
     }
 
+    private void RestorePins(Window[] hidden)
+    {
+        if (!stopping) pins.RestoreAfterCapture(hidden);
+    }
+
     internal void ShowDialog(Window window)
     {
+        var hidden = pins.HideForDialog();
         dialogs.Push(window);
         try
         {
@@ -403,6 +408,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         finally
         {
             dialogs.Pop();
+            RestorePins(hidden);
         }
     }
 
@@ -485,7 +491,10 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                     AddExtension = true,
                     FileName = $"Pinora-{DateTime.Now:yyyyMMdd-HHmmss}"
                 };
-                var target = await SaveDialog.Choose(dialog, ShowSaveDialog, token);
+                SaveTarget? target;
+                var hidden = pins.HideForDialog();
+                try { target = await SaveDialog.Choose(dialog, ShowSaveDialog, token); }
+                finally { RestorePins(hidden); }
                 if (target == null || stopping || token.IsCancellationRequested)
                     return false;
 

@@ -144,7 +144,11 @@ internal sealed partial class PinWindows
 
     public Window[] HideForCapture() => HideVisible(Ordered());
 
-    private Window[] HideVisible(Window[] stack)
+    // A modal dialog disables pins without putting itself above topmost windows.
+    internal Window[] HideForDialog() =>
+        open.Count == 0 ? [] : HideVisible(Ordered().Where(pin => pin.Topmost));
+
+    private Window[] HideVisible(IEnumerable<Window> stack)
     {
         var visible = stack.Where(pin => pin.IsVisible).ToArray();
         try

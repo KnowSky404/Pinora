@@ -37,8 +37,10 @@ public sealed class CaptureDialogVisibilityTests(ITestOutputHelper log)
         Assert.False(visible && stack[pin] < stack[handle] && overlap > 0, observation);
     }
 
-    [Fact]
-    public Task SavePickerSuspendsOnlyVisibleTopmostPins() => StaThread.Run(() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SavePickerSuspendsOnlyVisibleTopmostPins(bool stop) => StaThread.Run(() =>
     {
         var pins = new PinWindows();
         try
@@ -50,13 +52,15 @@ public sealed class CaptureDialogVisibilityTests(ITestOutputHelper log)
             var pin = pins.Add(image, point);
             pin.WindowState = WindowState.Maximized;
             bool visited = false;
-            var controller = new CaptureController(pins, (_, error) => throw error)
+            CaptureController? controller = null;
+            controller = new CaptureController(pins, (_, error) => throw error)
             {
                 ShowSaveDialog = _ =>
                 {
                     visited = true;
                     Assert.True(normal.IsVisible);
                     Assert.False(pin.IsVisible);
+                    if (stop) controller!.Stop();
                     return false;
                 }
             };
@@ -65,7 +69,8 @@ public sealed class CaptureDialogVisibilityTests(ITestOutputHelper log)
             Assert.True(result.IsCompletedSuccessfully, result.Exception?.Message);
             Assert.True(visited);
             Assert.False(result.GetAwaiter().GetResult());
-            Assert.True(pin.IsVisible && normal.IsVisible);
+            Assert.True(normal.IsVisible);
+            Assert.Equal(!stop, pin.IsVisible);
             Assert.Equal(WindowState.Maximized, pin.WindowState);
         }
         finally { pins.CloseAll(); }
