@@ -41,8 +41,9 @@ internal sealed class RemoteRoute
         }
     }
 
-    private static Uri? Address(RemoteProxy settings, ProxyMode mode) => mode == ProxyMode.Manual
-        ? new UriBuilder(Uri.UriSchemeHttp, settings.Host, settings.Port).Uri : null;
+    private static Uri? Address(RemoteProxy settings, ProxyMode mode) => RemoteProxy.IsManual(mode)
+        ? new UriBuilder(mode == ProxyMode.Socks5 ? "socks5" : Uri.UriSchemeHttp, settings.Host, settings.Port).Uri
+        : null;
 
     internal void VerifyConsent(Func<RemoteProxy>? read = null)
     {
@@ -76,7 +77,7 @@ internal sealed class RemoteRoute
     private static SocketsHttpHandler Handler(ProxyMode mode, Uri? address) => new()
     {
         UseProxy = mode != ProxyMode.Direct,
-        Proxy = mode == ProxyMode.Manual ? new FixedProxy(address ?? throw new RouteUnavailableException()) : null,
+        Proxy = RemoteProxy.IsManual(mode) ? new FixedProxy(address ?? throw new RouteUnavailableException()) : null,
         AllowAutoRedirect = false, UseCookies = false, ActivityHeadersPropagator = null,
         ConnectTimeout = TimeSpan.FromSeconds(8), MaxResponseHeadersLength = 32
     };

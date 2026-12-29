@@ -43,6 +43,22 @@ public sealed class RemoteDiagnosticTests
     }
 
     [Fact]
+    public void Socks5ConsentNamesTheProxyButFailureDoesNotEchoItOrClaimAnHttpStatus()
+    {
+        var proxy = new RemoteProxy(ProxyMode.Socks5, "private.invalid", 1080);
+        var route = RemoteRoute.Read(ServiceKind.RemoteOcr, () => proxy);
+        string consent = TransferSummary.Route(route);
+        Assert.Contains("SOCKS5", consent);
+        Assert.Contains("private.invalid:1080", consent);
+        var error = new HttpRequestException(HttpRequestError.ProxyTunnelError, proxy.Host);
+        var hint = TransferSummary.ProbeResult(RemoteDiagnostic.Failure(error), route);
+        Assert.Equal(hint, TransferSummary.RouteFailure(error, route));
+        Assert.Contains("SOCKS5", hint);
+        Assert.DoesNotContain("407", hint);
+        Assert.DoesNotContain(proxy.Host, hint);
+    }
+
+    [Fact]
     public void DiagnosticsRequireOptInAndNeverEchoTransportData()
     {
         using var log = new CaptureDiagnostics();

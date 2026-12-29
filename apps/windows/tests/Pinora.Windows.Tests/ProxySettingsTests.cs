@@ -36,7 +36,7 @@ public sealed class ProxySettingsTests
             Assert.True(window.Unsaved.IsVisible);
             Assert.Equal(new RemoteProxy(Updates: ProxyOverride.Inherit), panel.Value);
             Assert.Contains((string)panel.Mode.SelectedItem, panel.Scope.Text);
-            panel.Mode.SelectedIndex = (int)ProxyMode.Manual;
+            panel.Mode.SelectedIndex = (int)ProxyMode.Http;
             panel.Host.Text = "private.invalid";
             panel.Port.Text = "7890";
             Assert.Contains((string)panel.Mode.SelectedItem, panel.Scope.Text);
@@ -61,7 +61,7 @@ public sealed class ProxySettingsTests
     public Task OnlyTheSavedUpdateOverrideIsRestored(ProxyOverride choice) => StaThread.Run(() =>
     {
         var slots = new RemoteSettingsDraftTests.MemorySlots();
-        var proxy = new RemoteProxy(ProxyMode.Manual, "localhost", 1080, Upload: ProxyOverride.Direct);
+        var proxy = new RemoteProxy(ProxyMode.Http, "localhost", 1080, Upload: ProxyOverride.Direct);
         slots.Values[RemoteSlot.Proxy] = RemoteProxyStore.Encode(proxy);
         var window = new PreferencesWindow(new(), _ => { }, remoteSlots: slots);
         try
@@ -80,8 +80,10 @@ public sealed class ProxySettingsTests
         finally { if (window.IsVisible) window.Close(); }
     });
 
-    [Fact]
-    public Task ManualProxyIsDraftOnlyUntilSavedAndValidationFocusesNetworkTab() => StaThread.Run(() =>
+    [Theory]
+    [InlineData(ProxyMode.Http)]
+    [InlineData(ProxyMode.Socks5)]
+    public Task ManualProxyIsDraftOnlyUntilSavedAndValidationFocusesNetworkTab(ProxyMode mode) => StaThread.Run(() =>
     {
         var slots = new RemoteSettingsDraftTests.MemorySlots();
         var count = 0;
@@ -94,7 +96,8 @@ public sealed class ProxySettingsTests
             window.UpdateLayout();
             var panel = Assert.IsType<ProxySettings>(window.ProxyPanel.Children[0]);
             Assert.False(window.Unsaved.IsVisible);
-            panel.Mode.SelectedIndex = 2;
+            panel.Mode.SelectedIndex = (int)mode;
+            Assert.True(panel.ManualFields.IsVisible);
             panel.Host.Text = "http://user:pass@example.invalid";
             panel.Port.Text = "7890";
             Assert.True(window.Unsaved.IsVisible);
@@ -102,21 +105,29 @@ public sealed class ProxySettingsTests
             Click(window.SaveButton);
             Assert.True(window.ServicesPage.IsSelected);
             Assert.True(window.ProxyTab.IsSelected);
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.Equal(panel.Host.Text, panel.Host.SelectedText);
             Assert.Empty(slots.Values);
             panel.Host.Text = "127.0.0.1";
             panel.Port.Text = "65536";
             Click(window.SaveButton);
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.Equal(panel.Port.Text, panel.Port.SelectedText);
             Assert.Empty(slots.Values);
             Assert.Equal(0, count);
             panel.Port.Text = "7890";
             panel.Upload.SelectedIndex = 1;
             panel.Translation.SelectedIndex = 2;
             Assert.DoesNotContain(panel.Host.Text, window.OcrProfileHint.Text);
-            Assert.NotEqual(panel.Route(ServiceKind.RemoteOcr), panel.Route(ServiceKind.MicroBin));
+            Assert.Equal((string)panel.Mode.SelectedItem, panel.Route(ServiceKind.RemoteOcr));
+            Assert.Equal((string)panel.Upload.SelectedItem, panel.Route(ServiceKind.MicroBin));
+            Assert.Equal((string)panel.Translation.SelectedItem, panel.Route(ServiceKind.RemoteTranslation));
             Click(window.SaveButton);
             Assert.Equal(1, count);
-            Assert.Equal(new RemoteProxy(ProxyMode.Manual, "127.0.0.1", 7890, Translation: ProxyOverride.System,
-                Upload: ProxyOverride.Direct), RemoteProxyStore.Read(slots));
+            var reopened = new ProxySettings(new RemoteSettingsDraft(slots), () => Assert.Fail());
+            Assert.Equal(new RemoteProxy(mode, "127.0.0.1", 7890, Translation: ProxyOverride.System,
+                Upload: ProxyOverride.Direct), reopened.Value);
+            Assert.False(reopened.Changed);
         }
         finally { if (window.IsVisible) window.Close(); }
     });
@@ -125,7 +136,7 @@ public sealed class ProxySettingsTests
     public Task CancelOrRevertingTheModePreservesSavedProxy() => StaThread.Run(() =>
     {
         var slots = new RemoteSettingsDraftTests.MemorySlots();
-        var proxy = new RemoteProxy(ProxyMode.Manual, "localhost", 1080);
+        var proxy = new RemoteProxy(ProxyMode.Http, "localhost", 1080, Updates: ProxyOverride.Inherit);
         slots.Values[RemoteSlot.Proxy] = RemoteProxyStore.Encode(proxy);
         var window = new PreferencesWindow(new(), _ => Assert.Fail(), remoteSlots: slots);
         try
@@ -135,11 +146,23 @@ public sealed class ProxySettingsTests
             window.ProxyTab.IsSelected = true;
             window.UpdateLayout();
             var panel = Assert.IsType<ProxySettings>(window.ProxyPanel.Children[0]);
-            Assert.Equal("localhost", panel.Host.Text);
-            panel.Mode.SelectedIndex = 0;
+            panel.Mode.SelectedIndex = (int)ProxyMode.Socks5;
             Assert.True(window.Unsaved.IsVisible);
-            panel.Mode.SelectedIndex = 2;
+            Assert.Equal(proxy with { Mode = ProxyMode.Socks5 }, panel.Value);
+            Assert.Contains("SOCKS5", window.OcrProfileHint.Text);
+            Assert.Contains("SOCKS5", panel.Scope.Text);
+            Assert.DoesNotContain(proxy.Host, panel.Scope.Text);
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.Contains("SOCKS5", AutomationProperties.GetHelpText(panel.Mode));
+            panel.Mode.SelectedIndex = (int)ProxyMode.Direct;
+            Assert.False(panel.ManualFields.IsVisible);
+            Assert.Equal("", panel.Value.Host);
+            Assert.Equal(0, panel.Value.Port);
+            panel.Mode.SelectedIndex = (int)ProxyMode.Http;
             Assert.False(window.Unsaved.IsVisible);
+            Assert.Contains("HTTP", window.OcrProfileHint.Text);
+            Assert.DoesNotContain("SOCKS5", panel.Scope.Text);
+            panel.Mode.SelectedIndex = (int)ProxyMode.Socks5;
             panel.Port.Text = "8900";
             Click(window.CancelButton);
             Assert.Equal(proxy, RemoteProxyStore.Read(slots));

@@ -208,12 +208,7 @@ public partial class PreferencesWindow
                 UpdateConnection.Text = ReviewNetwork;
             else
             {
-                UpdateConnection.Text = "api.github.com · " + (saved.Resolve(saved.Updates) switch
-                {
-                    ProxyMode.Direct => Ui.Chinese ? "直连" : "Direct",
-                    ProxyMode.System => Ui.Chinese ? "跟随系统，可能直连" : "System default, may connect directly",
-                    _ => Ui.Chinese ? "手动 HTTP 代理，失败不直连" : "Manual HTTP proxy, no direct fallback"
-                });
+                UpdateConnection.Text = "api.github.com · " + TransferSummary.Connection(saved.Resolve(saved.Updates));
                 CheckUpdate.IsEnabled = true;
             }
         }).ConfigureAwait(false);
@@ -267,8 +262,8 @@ public partial class PreferencesWindow
                     return;
                 }
                 if (diagnostic.Outcome is RemoteOutcome.ProxyAuth or RemoteOutcome.Tunnel or RemoteOutcome.Certificate
-                    or RemoteOutcome.Dns or RemoteOutcome.Timeout)
-                    UpdateStatus.Text = TransferSummary.Explain(diagnostic, null);
+                    or RemoteOutcome.Dns or RemoteOutcome.Timeout or RemoteOutcome.Connection)
+                    UpdateStatus.Text = TransferSummary.Explain(diagnostic, proxy.Resolve(proxy.Updates));
                 ShowNotice(Ui.UpdateCheckFailed, persistent: true);
                 return;
             }

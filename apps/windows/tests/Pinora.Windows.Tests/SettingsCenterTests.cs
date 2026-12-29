@@ -288,15 +288,17 @@ public sealed class SettingsCenterTests
         Assert.True(ready());
     }
 
-    [Fact]
-    public Task AboutReadsOnlyNetworkMetadataAndChecksTheDisplayedRouteOnDemand() => StaThread.Run(() =>
+    [Theory]
+    [InlineData(ProxyMode.Http, "HTTP")]
+    [InlineData(ProxyMode.Socks5, "SOCKS5")]
+    public Task AboutReadsOnlyNetworkMetadataAndChecksTheDisplayedRouteOnDemand(ProxyMode mode, string protocol) => StaThread.Run(() =>
     {
         int serviceReads = 0;
         var slots = new RemoteSettingsDraftTests.MemorySlots
         {
             FailRead = slot => slot is not (RemoteSlot.Pending or RemoteSlot.Proxy) && Interlocked.Increment(ref serviceReads) > 0
         };
-        var proxy = new RemoteProxy(ProxyMode.Manual, "private.invalid", 1234, Updates: ProxyOverride.Inherit);
+        var proxy = new RemoteProxy(mode, "private.invalid", 1234, Updates: ProxyOverride.Inherit);
         slots.Values[RemoteSlot.Proxy] = RemoteProxyStore.Encode(proxy);
         RemoteProxy? actual = null;
         var window = new PreferencesWindow(new(), _ => Assert.Fail(), remoteSlots: slots,
@@ -312,7 +314,7 @@ public sealed class SettingsCenterTests
             WaitForCheck(window);
             Assert.Null(actual);
             Assert.Contains("api.github.com", window.UpdateConnection.Text);
-            Assert.Contains("HTTP", window.UpdateConnection.Text);
+            Assert.Contains(protocol, window.UpdateConnection.Text);
             Assert.DoesNotContain(proxy.Host, window.UpdateConnection.Text);
             Assert.Equal(window.UpdateConnection.Text, AutomationProperties.GetHelpText(window.CheckUpdate));
             Click(window.CheckUpdate);

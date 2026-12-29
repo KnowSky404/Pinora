@@ -21,7 +21,7 @@ public sealed class RemoteSettingsDraftTests
         }
     }
 
-    private static readonly RemoteProxy Manual = new(ProxyMode.Manual, "127.0.0.1", 7890, Upload: ProxyOverride.Direct);
+    private static readonly RemoteProxy Manual = new(ProxyMode.Http, "127.0.0.1", 7890, Upload: ProxyOverride.Direct);
     private static readonly ServiceProfile Translation = new(ServiceKind.RemoteTranslation,
         "https://example.invalid/v1", "example", Target: 1);
 
@@ -81,6 +81,23 @@ public sealed class RemoteSettingsDraftTests
         Assert.Throws<RemoteSaveException>(() => draft.Commit(Manual, false, () => Assert.Fail()));
         draft.Commit(Manual, true, () => { });
         Assert.Equal(Manual, RemoteProxyStore.Read(slots));
+    }
+
+    [Theory]
+    [InlineData(ProxyOverride.System)]
+    [InlineData(ProxyOverride.Direct)]
+    [InlineData(ProxyOverride.Inherit)]
+    public void SocksRequiresItsOwnVersionAndCanRevertToTheOriginalFormat(ProxyOverride updates)
+    {
+        var http = Manual with { Updates = updates };
+        var socks = http with { Mode = ProxyMode.Socks5 };
+        var original = RemoteProxyStore.Encode(http);
+        var encoded = RemoteProxyStore.Encode(socks);
+        Assert.Contains("\"Version\":3", encoded);
+        Assert.Equal(socks, RemoteProxyStore.Decode(encoded));
+        Assert.Equal(original, RemoteProxyStore.Encode(RemoteProxyStore.Decode(encoded) with { Mode = ProxyMode.Http }));
+        Assert.Throws<InvalidDataException>(() => RemoteProxyStore.Decode(original.Replace("\"Mode\":2", "\"Mode\":3")));
+        Assert.Throws<InvalidDataException>(() => RemoteProxyStore.Decode(encoded.Replace("\"Mode\":3", "\"Mode\":2")));
     }
 
     [Fact]
