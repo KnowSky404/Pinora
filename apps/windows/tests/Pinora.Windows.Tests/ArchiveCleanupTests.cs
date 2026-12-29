@@ -16,6 +16,27 @@ public sealed class ArchiveCleanupTests : IDisposable
         Assert.True(Record.Exception(cleanup) is IOException or UnauthorizedAccessException,
             "Cleanup must report an inaccessible storage location.");
 
+    [Theory]
+    [InlineData("recent-v1.dpapi")]
+    [InlineData("recent-v1.dpapi.pending")]
+    [InlineData("pin-groups-v1.dpapi")]
+    public void FileLinksRemainUntouchedOnCleanup(string name)
+    {
+        string target = Path.Combine(folder.FullName, "neighbour");
+        File.WriteAllBytes(target, [7, 8, 9]);
+        string link = Path.Combine(folder.FullName, name);
+        File.CreateSymbolicLink(link, target);
+        if (name.StartsWith("pin-", StringComparison.Ordinal))
+        {
+            var groups = new PinWindows.GroupStore(folder.FullName);
+            MustFail(() => groups.Read());
+            MustFail(groups.Forget);
+        }
+        else MustFail(new RecentArchive(folder.FullName).Delete);
+        Assert.Equal(target, new FileInfo(link).LinkTarget);
+        Assert.Equal([7, 8, 9], File.ReadAllBytes(target));
+    }
+
     [Fact]
     public void CleanupOnlyRemovesTheSelectedArchiveAndItsPendingWrite()
     {
