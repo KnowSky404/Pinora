@@ -382,6 +382,50 @@ public sealed class CaptureToolbarTests
     });
 
     [Theory]
+    [InlineData(Key.Escape)]
+    [InlineData(Key.Enter)]
+    public Task PresetKeysLeaveTheExactSizeDraftAlone(Key dropdownKey) => StaThread.Run(() =>
+    {
+        using var session = NewSession();
+        var result = session.Interact(Stopwatch.GetTimestamp());
+        var overlay = ActiveOverlay();
+        PumpLayout(overlay);
+        var original = SelectTopEdge(session, overlay);
+        Press(overlay, Key.D);
+        PumpLayout(overlay);
+        var fields = Assert.Single(Descendants<RegionFields>(overlay));
+        var width = Descendants<TextBox>(fields).Single(box => AutomationProperties.GetName(box) == Ui.Width);
+        var presets = Assert.Single(Descendants<ComboBox>(fields));
+        presets.Text = "Sample";
+        Click(Descendants<Button>(fields).Single(button => Equals(button.Content, Ui.Store)));
+        Assert.Equal(1, presets.Items.Count);
+        width.Text = "127";
+        var name = Assert.IsType<TextBox>(presets.Template.FindName("PART_EditableTextBox", presets));
+        Assert.True(name.Focus());
+        Press(name, Key.Enter);
+        Assert.True(overlay.EditingSize);
+        presets.IsDropDownOpen = true;
+        PumpLayout(overlay);
+        Assert.True(presets.IsDropDownOpen);
+        Press(name, dropdownKey);
+        PumpLayout(overlay);
+        Assert.False(presets.IsDropDownOpen);
+        Assert.True(overlay.EditingSize);
+        Assert.Equal("127", width.Text);
+        Assert.False(result.IsCompleted);
+
+        if (dropdownKey == Key.Enter)
+        {
+            Assert.True(width.Focus());
+            Press(width, Key.Enter);
+        }
+        else Press(name, Key.Escape);
+        Assert.False(overlay.EditingSize);
+        Press(overlay, Key.C);
+        AssertSelection(result, dropdownKey == Key.Enter ? original with { Width = 127 } : original, CaptureAction.Copy);
+    });
+
+    [Theory]
     [InlineData(290)]
     [InlineData(900)]
     public Task MagnifierMenuIsAnchoredAndEscapeOnlyDismissesMenu(int width) => StaThread.Run(() =>
