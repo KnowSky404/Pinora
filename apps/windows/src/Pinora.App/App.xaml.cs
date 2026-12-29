@@ -296,7 +296,7 @@ public partial class PinoraApplication : Application
         // A capture can finish while the same settings draft is still open. Serialize
         // its explicit save with the background write, including the dispatcher handoff.
         var draft = settings;
-        if (draft != null) draft.SaveButton.IsEnabled = false;
+        draft?.SetStyleSavePending(true);
         try
         {
             var next = await Task.Run(() => current.SaveStyles(SettingsPath, styles));
@@ -313,7 +313,7 @@ public partial class PinoraApplication : Application
         }
         finally
         {
-            if (draft != null) draft.SaveButton.IsEnabled = true;
+            draft?.SetStyleSavePending(false);
         }
     }
 
