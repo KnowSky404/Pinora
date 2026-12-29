@@ -21,7 +21,7 @@ internal partial class RemoteWindow : Window
     private int revision;
     internal Button SampleButton { get; } = new();
 
-    public RemoteWindow(BitmapSource? image, string text, int target = 0)
+    public RemoteWindow(BitmapSource? image, string text, int target = 0, IRemoteSlots? slots = null)
     {
         InitializeComponent();
         DialogLayout.Track(this, HeaderScroll);
@@ -59,7 +59,7 @@ internal partial class RemoteWindow : Window
                 Model.Text = profile.Model;
                 Target.SelectedIndex = profile.Target;
                 InvalidateResult();
-            });
+            }, slots);
         SampleButton.Content = image == null
             ? (Ui.Chinese ? "测试翻译（仅样例）…" : "Test translation with sample…")
             : (Ui.Chinese ? "测试模型（仅样图）" : "Test model with sample");
@@ -110,7 +110,7 @@ internal partial class RemoteWindow : Window
     private async Task Execute(string action, HttpMessageHandler? transport = null,
         Func<RemoteProxy>? readProxy = null, Func<string, bool>? confirm = null)
     {
-        if (closed || current != null) return;
+        if (closed || current != null || !IsEnabled) return;
         using var cts = new CancellationTokenSource();
         current = cts;
         var token = cts.Token;
@@ -156,6 +156,9 @@ internal partial class RemoteWindow : Window
                 _ when Ui.Chinese => $"将{(image == null ? "当前文字" : "整张 PNG 图片")}和{(saved ? "已保存" : "本次输入")}的密钥发送到此服务吗？取消无法撤回已发送的数据。",
                 _ => $"Send the {(image == null ? "displayed text" : "entire PNG image")} and {(saved ? "saved" : "entered")} key to this service? Cancelling cannot recall sent data."
             };
+            if (action is "Store" or "Forget")
+                prompt += Ui.Chinese ? "\n同一用途下，使用上述完整接口地址的所有配置共用此密钥。"
+                    : "\nAll profiles for this task using the full endpoint above share this key.";
             string scope = TransferSummary.Route(route);
             if (action == "Send") scope += $"{Ui.Model} {model}\n{notice}\n\n";
             string review = $"{displayPurpose}\n{endpoint.Chat.AbsoluteUri}\n\n{scope}{prompt}";

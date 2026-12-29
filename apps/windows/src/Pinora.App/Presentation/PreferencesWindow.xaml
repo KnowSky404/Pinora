@@ -358,23 +358,37 @@
                                 <TabItem x:Name="ProfilesTab" AutomationProperties.AutomationId="SettingsProfiles">
                                     <StackPanel>
                                         <TextBlock x:Name="ServiceScope" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
-                                        <DockPanel Margin="0,16,0,12">
-                                            <Button x:Name="OcrProfile" AutomationProperties.AutomationId="SettingsRemoteOcr"
-                                                    DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
-                                            <StackPanel>
-                                                <TextBlock x:Name="OcrProfileTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                                <TextBlock x:Name="OcrProfileHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                                            </StackPanel>
-                                        </DockPanel>
+                                        <StackPanel Margin="0,16,0,12">
+                                            <TextBlock x:Name="OcrProfileTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                            <Grid Margin="0,6,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <ComboBox x:Name="OcrSlot" AutomationProperties.AutomationId="SettingsRemoteOcrSlot"
+                                                          AutomationProperties.LabeledBy="{Binding ElementName=OcrProfileTitle}"
+                                                          AutomationProperties.HelpText="{Binding ElementName=OcrProfileHint, Path=Text}"/>
+                                                <Button Grid.Column="1" x:Name="OcrProfile" AutomationProperties.AutomationId="SettingsRemoteOcr"
+                                                        VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                            </Grid>
+                                            <TextBlock x:Name="OcrProfileHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                        </StackPanel>
                                         <Border Height="1" Background="{DynamicResource Outline}"/>
-                                        <DockPanel Margin="0,12">
-                                            <Button x:Name="TranslationProfile" AutomationProperties.AutomationId="SettingsRemoteTranslation"
-                                                    DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
-                                            <StackPanel>
-                                                <TextBlock x:Name="TranslationProfileTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                                <TextBlock x:Name="TranslationProfileHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                                            </StackPanel>
-                                        </DockPanel>
+                                        <StackPanel Margin="0,12">
+                                            <TextBlock x:Name="TranslationProfileTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                            <Grid Margin="0,6,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <ComboBox x:Name="TranslationSlot" AutomationProperties.AutomationId="SettingsRemoteTranslationSlot"
+                                                          AutomationProperties.LabeledBy="{Binding ElementName=TranslationProfileTitle}"
+                                                          AutomationProperties.HelpText="{Binding ElementName=TranslationProfileHint, Path=Text}"/>
+                                                <Button Grid.Column="1" x:Name="TranslationProfile" AutomationProperties.AutomationId="SettingsRemoteTranslation"
+                                                        VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                            </Grid>
+                                            <TextBlock x:Name="TranslationProfileHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                        </StackPanel>
                                         <Border Height="1" Background="{DynamicResource Outline}"/>
                                         <DockPanel Margin="0,12,0,0">
                                             <Button x:Name="UploadProfile" AutomationProperties.AutomationId="SettingsMicroBin"
