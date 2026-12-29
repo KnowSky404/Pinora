@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -17,7 +18,36 @@ public sealed class AnnotationFocusTests
     [Theory]
     [InlineData("zh-CN", false)]
     [InlineData("en-US", true)]
-    public Task SliderEnterCannotCopyAnUnfinishedCapture(string locale, bool effect) => StaThread.Run(() =>
+    public Task SliderEnterCannotCopyAnUnfinishedCapture(string locale, bool effect) =>
+        CheckCapture(locale, editor => CheckSlider(editor, effect));
+
+    [Fact]
+    public Task ExportFieldLeavesTheDraftUntilExplicitCanvasKeys() => CheckCapture("zh-CN", editor =>
+    {
+        editor.ToolButton(MarkTool.Polyline).IsChecked = true;
+        editor.Vertex(new(10, 40), false);
+        editor.Vertex(new(90, 40), false);
+        editor.Vertex(new(90, 90), false);
+        editor.ExportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        editor.ExportOptions.UpdateLayout();
+        Assert.True(editor.Edge.Focus());
+        Enter(editor, editor.Edge);
+        Assert.False(editor.Layer.CanUndo);
+
+        editor.FocusDrawing();
+        var canvas = Assert.IsType<AnnotationSurface>(Keyboard.FocusedElement);
+        var back = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(canvas)!, 0, Key.Back)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        canvas.RaiseEvent(back);
+        Assert.True(back.Handled);
+        Enter(editor, canvas);
+        var line = editor.Layer.Hit(new(50, 40), 2);
+        Assert.NotNull(line);
+        Assert.Equal(2, line.Points.Length);
+        Assert.Null(editor.Layer.Hit(new(90, 80), 2));
+    });
+
+    private static Task CheckCapture(string locale, Action<EditorWindow> check) => StaThread.Run(() =>
     {
         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(locale);
         var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
@@ -36,7 +66,7 @@ public sealed class AnnotationFocusTests
             overlay.ShowActions(display);
             overlay.BeginAnnotation(editor, display, true);
             Assert.True(overlay.Activate());
-            CheckSlider(editor, effect);
+            check(editor);
             Assert.Empty(outputs);
             editor.FocusDrawing();
             Enter(editor, Assert.IsType<AnnotationSurface>(Keyboard.FocusedElement));
