@@ -27,14 +27,19 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
             : $"\nLast join after row {row}. Match the {(capture.Direction > 0 ? "bottom" : "top")} of the preview, then scroll {(capture.Direction > 0 ? "down" : "up")} a little.");
     }
 
-    public async Task<BitmapSource?> Run(CapturedFrame first, CancellationToken token)
+    public async Task<BitmapSource?> Run(CapturedFrame first, ScrollTarget target, CancellationToken token)
     {
         var area = first.Bounds;
-        var (target, stitcher) = await Task.Run(() =>
+        var stitcher = await Task.Run(() =>
         {
             NativeDesktop.WaitForComposition();
-            var window = ScrollTarget.Find(area);
-            return (window, new ScrollStitcher(first, token));
+            token.ThrowIfCancellationRequested();
+            try { target.Verify(area); }
+            catch (InvalidOperationException error)
+            {
+                throw new InvalidOperationException(Ui.ScrollNeedsSameWindow, error);
+            }
+            return new ScrollStitcher(first, token);
         }, token);
 
         string message = Ui.SetFixedBarsInPixelsExclude;

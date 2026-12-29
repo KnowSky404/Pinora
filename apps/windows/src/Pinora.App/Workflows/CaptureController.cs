@@ -273,8 +273,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     {
         if (!refresh && Preferences.DelaySeconds > 0)
             await Task.Delay(TimeSpan.FromSeconds(Preferences.DelaySeconds), cancellation);
-        // Resolve after the countdown and again on F5. Only the HWND crosses to the
-        // capture worker, where the native visibility and Z-order checks still apply.
+        // Resolve after the countdown and again on F5. Selection still requires a visible HWND.
         var settings = settingsWindow?.Invoke() is { IsVisible: true, WindowState: not WindowState.Minimized } window
             ? new WindowInteropHelper(window).Handle : 0;
         return (Stopwatch.GetTimestamp(), settings);
@@ -289,11 +288,13 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             Selection? selected;
             BitmapSource? historical;
             CapturedFrame[] frames;
+            ScrollTarget? scrollTarget = null;
             while (true)
             {
-                var desktop = await Task.Run(() => PrepareDesktop(cancellation, graphics, capture.Settings), cancellation);
+                var desktop = await Task.Run(() => PrepareDesktop(cancellation, graphics), cancellation);
                 cancellation.ThrowIfCancellationRequested();
-                using var active = new SelectionSession(desktop.Frames, desktop.Images, history, memory, desktop.Targets,
+                var targets = ScrollTarget.ForSelection(desktop.After, capture.Settings);
+                using var active = new SelectionSession(desktop.Frames, desktop.Images, history, memory, targets,
                     preferences: Preferences, imagesToReplay: Recent.Entries);
                 active.CreateEditor = (choice, source) => CreateEditor(choice, source, active);
                 session = active;
@@ -316,6 +317,8 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                     return (choice, frozen);
                 }
                 frames = historical == null ? active.Frames : [];
+                if (selected is { Action: CaptureAction.Scroll } scroll)
+                    scrollTarget = ScrollTarget.FromFreeze(scroll.Bounds, desktop.Before, desktop.After);
                 break;
             }
             session = null;
@@ -332,12 +335,14 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             {
                 if (!ScrollStitcher.Fits(selection.Bounds))
                     throw new InvalidOperationException(Ui.SelectOrMoreRowsUpTo);
+                if (scrollTarget is not { } target)
+                    throw new InvalidOperationException(Ui.ScrollNeedsSameWindow);
                 var first = await Task.Run(() => FrameCrop.Compose(frames, selection.Bounds), cancellation);
                 // The sequence retains only the selected region.
                 frames = [];
                 cancellation.ThrowIfCancellationRequested();
                 scrolling = new ScrollCapture(ShowDialog);
-                var stitched = await scrolling.Run(first, cancellation);
+                var stitched = await scrolling.Run(first, target, cancellation);
                 if (stitched == null)
                     return null;
                 history.Remember(selection.Bounds);
@@ -357,12 +362,13 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         }
     }
 
-    private static async Task<(CapturedFrame[] Frames, BitmapSource[] Images, ScrollTarget[] Targets)> PrepareDesktop(
-        CancellationToken cancellation, bool graphics, nint settings)
+    private static async Task<(CapturedFrame[] Frames, BitmapSource[] Images, ScrollTarget[] Before, ScrollTarget[] After)>
+        PrepareDesktop(CancellationToken cancellation, bool graphics)
     {
         MonitorInfo[] monitors = NativeDesktop.EnumerateMonitors();
         long started = Stopwatch.GetTimestamp();
         NativeDesktop.WaitForComposition();
+        var before = ScrollTarget.CaptureStack();
         CapturedFrame[] frames;
         try
         {
@@ -372,6 +378,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         {
             throw new InvalidOperationException("Windows 图形捕获失败。请检查权限和显示器布局，或从托盘选择普通区域截图。", error);
         }
+        var after = ScrollTarget.CaptureStack();
         CaptureMetrics.Log.DesktopFrozen(CaptureMetrics.Elapsed(started), frames.Length);
 
         var images = new BitmapSource[frames.Length];
@@ -381,10 +388,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             images[index] = FrameBitmap.Create(frames[index]);
         }
 
-        ScrollTarget[] targets;
-        try { targets = ScrollTarget.Snapshot(settings); }
-        catch (Exception) { targets = []; }
-        return (frames, images, targets);
+        return (frames, images, before, after);
     }
 
     internal void ShowDialog(Window window)

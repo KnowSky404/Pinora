@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Interop;
+using Pinora.App;
 using Pinora.App.Presentation;
 using Pinora.App.Workflows;
 using Pinora.Core;
@@ -12,6 +13,35 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public class ScrollReviewTests
 {
+    [Fact]
+    public async Task UnverifiedAndCancelledTargetsNeverEnterTheFirstReview()
+    {
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        PixelRect area = new(work.X + 40, work.Y + 40, 64, 48);
+        var first = new CapturedFrame(area, new byte[CapturedFrame.ByteCount(area)]);
+        var closed = new ScrollTarget(-1, (uint)Environment.ProcessId + 1, area);
+        var capture = new ScrollCapture(_ => Assert.Fail("An unverified target reached the review."));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => capture.Run(first, closed, default));
+        Assert.Equal(Ui.ScrollNeedsSameWindow, error.Message);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => capture.Run(first, closed, new(true)));
+    }
+
+    [Fact]
+    public Task LayeredAndClickThroughPinsCannotServeAsScrollSurfaces() => StaThread.Run(() =>
+    {
+        var window = new Window { AllowsTransparency = true, WindowStyle = WindowStyle.None,
+            Background = System.Windows.Media.Brushes.Transparent, Width = 200, Height = 120 };
+        try
+        {
+            window.Show();
+            nint handle = new WindowInteropHelper(window).Handle;
+            Assert.False(ScrollTarget.CaptureStack().Single(t => t.Window == handle).SupportsScroll);
+            PinDesktop.PassClicks(handle, true);
+            Assert.False(ScrollTarget.CaptureStack().Single(t => t.Window == handle).SupportsScroll);
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public void BusyShortcutPausesWithoutStartingAnotherCapture()
     {
