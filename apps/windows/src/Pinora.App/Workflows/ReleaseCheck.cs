@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
@@ -10,7 +11,11 @@ namespace Pinora.App.Workflows;
 internal static class ReleaseCheck
 {
     internal const string Page = "https://github.com/KnowSky404/Pinora/releases";
-    internal sealed record Match(string Version, string Tag)
+    private const string MainPrefix = "windows-v";
+    private const string PreviewPrefix = "windows-preview-v";
+    private static readonly Version LastSharedPreview = new(0, 9, 0);
+
+    internal sealed record Match(string Version, string Tag, bool SeparateInstall = false)
     {
         internal string Address => $"{Page}/tag/{Uri.EscapeDataString(Tag)}";
     }
@@ -20,12 +25,20 @@ internal static class ReleaseCheck
         AllowAutoRedirect = false, UseCookies = false, ActivityHeadersPropagator = null
     }) { MaxResponseContentBufferSize = 4 * 1024 * 1024 };
 
+    // Preview became a separate application after the last shared Alpha/Beta release.
+    private static bool IsPreview(UpdateChannel stage, Version number) =>
+        (stage is UpdateChannel.Alpha or UpdateChannel.Beta) && number > LastSharedPreview;
+
     internal static Task<Match?> Check(string runningVersion, CancellationToken cancellation) =>
         Check(Client, runningVersion, cancellation);
 
-    internal static async Task<Match?> Check(HttpClient client, string runningVersion, CancellationToken cancellation)
+    internal static async Task<Match?> Check(HttpClient client, string runningVersion, CancellationToken cancellation,
+        UpdateChannel preference = UpdateChannel.Installed)
     {
         var running = WindowsReleaseVersion.Parse(runningVersion.Split('+', 2)[0]) ?? throw new InvalidOperationException("Unknown Pinora version.");
+        var installed = ReleaseChannels.Stage(running);
+        bool installedPreview = IsPreview(installed, running.Number);
+        var eligible = ReleaseChannels.Choices(ReleaseChannels.Effective(installed, preference));
         var best = running;
         Match? available = null;
         for (int page = 1; ; page++)
@@ -41,15 +54,18 @@ internal static class ReleaseCheck
             {
                 if (release.GetProperty("draft").GetBoolean()) continue;
                 string? tag = release.GetProperty("tag_name").GetString();
-                if (tag == null || !tag.StartsWith("windows-v", StringComparison.Ordinal)) continue;
-                string version = tag["windows-v".Length..];
+                if (tag == null) continue;
+                bool preview = tag.StartsWith(PreviewPrefix, StringComparison.Ordinal);
+                if (!preview && !tag.StartsWith(MainPrefix, StringComparison.Ordinal)) continue;
+                string version = tag[(preview ? PreviewPrefix.Length : MainPrefix.Length)..];
                 var candidate = WindowsReleaseVersion.Parse(version);
                 if (candidate is not { } next) continue;
-                if (!next.IsStable && running.IsStable ||
+                var stage = ReleaseChannels.Stage(next);
+                if (preview != IsPreview(stage, next.Number) || !eligible.Contains(stage) ||
                     next.IsStable == release.GetProperty("prerelease").GetBoolean() ||
                     next.CompareTo(best) <= 0) continue;
                 best = next;
-                available = new Match(version, tag);
+                available = new Match(version, tag, installedPreview != preview);
             }
             if (document.RootElement.GetArrayLength() < 100) return available;
         }

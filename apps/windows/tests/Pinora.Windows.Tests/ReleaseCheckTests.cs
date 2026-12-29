@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using Pinora.App.Workflows;
+using Pinora.Core;
 using Xunit;
 
 namespace Pinora.Windows.Tests;
@@ -77,6 +78,66 @@ public sealed class ReleaseCheckTests
              {"tag_name":"windows-v1.0.0","draft":false,"prerelease":true}]
             """));
         Assert.Equal(expected, (await ReleaseCheck.Check(client, running, CancellationToken.None))?.Version);
+    }
+
+    [Theory]
+    [InlineData("0.9.0", UpdateChannel.Installed, "0.9.1", false)]
+    [InlineData("0.9.0", UpdateChannel.Alpha, "0.9.1", false)]
+    [InlineData("0.9.0-rc.1+commit", UpdateChannel.Installed, "0.10.0-rc.2", false)]
+    [InlineData("0.9.0-rc.1", UpdateChannel.Stable, "0.9.1", false)]
+    [InlineData("0.9.0-rc.1", UpdateChannel.Beta, "0.9.1", false)]
+    [InlineData("0.9.0-beta.4", UpdateChannel.Installed, "0.11.0-beta.1", true)]
+    [InlineData("0.10.0-beta.4", UpdateChannel.Installed, "0.11.0-beta.1", false)]
+    [InlineData("0.10.0-beta.4", UpdateChannel.Rc, "0.10.0-rc.2", true)]
+    [InlineData("0.10.0-alpha.1", UpdateChannel.Installed, "0.12.0-alpha.1", false)]
+    [InlineData("0.10.0-alpha.1", UpdateChannel.Beta, "0.11.0-beta.1", false)]
+    [InlineData("0.10.0-alpha.1", UpdateChannel.Stable, null, false)]
+    [InlineData("0.8.0-pre.13", UpdateChannel.Installed, "0.9.1", false)]
+    public async Task InstalledStageLimitsOffersEvenAcrossHigherCoreVersions(string running, UpdateChannel preference,
+        string? expected, bool separateInstall)
+    {
+        using HttpClient client = new(new Transport("""
+            [{"tag_name":"windows-preview-v0.12.0-alpha.1","draft":false,"prerelease":true},
+             {"tag_name":"windows-preview-v0.11.0-beta.1","draft":false,"prerelease":true},
+             {"tag_name":"windows-v0.10.0-rc.2","draft":false,"prerelease":true},
+             {"tag_name":"windows-v0.9.1","draft":false,"prerelease":false}]
+            """));
+        var match = await ReleaseCheck.Check(client, running, default, preference);
+        Assert.Equal(expected, match?.Version);
+        Assert.Equal(separateInstall, match?.SeparateInstall ?? false);
+        if (expected == "0.11.0-beta.1")
+            Assert.Equal($"{ReleaseCheck.Page}/tag/windows-preview-v{expected}", match!.Address);
+    }
+
+    [Theory]
+    [InlineData("0.9.0-rc.1")]
+    [InlineData("0.10.0-alpha.1")]
+    [InlineData("0.10.0-beta.1")]
+    public async Task RejectsMismatchedNamespacesAndLegacyPreviewsOnModernChannels(string running)
+    {
+        using HttpClient client = new(new Transport("""
+            [{"tag_name":"windows-preview-v2.0.0","draft":false,"prerelease":false},
+             {"tag_name":"windows-preview-v2.0.0-rc.1","draft":false,"prerelease":true},
+             {"tag_name":"windows-v2.0.0-alpha.1","draft":false,"prerelease":true},
+             {"tag_name":"windows-v2.0.0-beta.1","draft":false,"prerelease":true},
+             {"tag_name":"windows-v2.0.0-pre.1","draft":false,"prerelease":true},
+             {"tag_name":"windows-v2.0.0-native.1","draft":false,"prerelease":true},
+             {"tag_name":"windows-preview-v2.0.0-beta.2","draft":true,"prerelease":true},
+             {"tag_name":"windows-preview-v2.0.0-beta.3","draft":false,"prerelease":false},
+             {"tag_name":"windows-preview-v2.0.0-beta.4+build","draft":false,"prerelease":true}]
+            """));
+        Assert.Null(await ReleaseCheck.Check(client, running, default));
+    }
+
+    [Fact]
+    public async Task PreviewToStableExplainsSeparateInstallation()
+    {
+        using HttpClient client = new(new Transport("""
+            [{"tag_name":"windows-v0.10.0","draft":false,"prerelease":false}]
+            """));
+        var match = await ReleaseCheck.Check(client, "0.10.0-beta.1", default);
+        Assert.NotNull(match);
+        Assert.True(match.SeparateInstall);
     }
 
     [Fact]
