@@ -168,7 +168,7 @@ public partial class PinoraApplication : Application
                 }
             }, () => pins?.Entries() ?? [], id => ManagePins(p => p.Recover(id)),
             () => ManagePins(p => p.ManageGroups()), () => OpenSettings(about: true),
-            () => pins?.ClickThroughCount ?? 0);
+            () => pins?.ClickThroughCount ?? 0, () => capture?.LastQuickSave != null, () => capture?.RevealQuickSave());
 
     private bool SettingsActive => settings is { IsVisible: true, WindowState: not WindowState.Minimized };
 
