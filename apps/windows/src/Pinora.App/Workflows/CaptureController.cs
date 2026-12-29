@@ -395,6 +395,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
 
     internal void ShowDialog(Window window)
     {
+        var hidden = pins.HideForDialog();
         dialogs.Push(window);
         try
         {
@@ -403,6 +404,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         finally
         {
             dialogs.Pop();
+            if (!stopping) pins.RestoreAfterDialog(hidden);
         }
     }
 
@@ -485,7 +487,10 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                     AddExtension = true,
                     FileName = $"Pinora-{DateTime.Now:yyyyMMdd-HHmmss}"
                 };
-                var target = await SaveDialog.Choose(dialog, ShowSaveDialog, token);
+                SaveTarget? target;
+                var hidden = pins.HideForDialog();
+                try { target = await SaveDialog.Choose(dialog, ShowSaveDialog, token); }
+                finally { if (!stopping) pins.RestoreAfterDialog(hidden); }
                 if (target == null || stopping || token.IsCancellationRequested)
                     return false;
 

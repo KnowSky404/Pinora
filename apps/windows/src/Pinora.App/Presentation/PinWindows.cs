@@ -144,7 +144,25 @@ internal sealed partial class PinWindows
 
     public Window[] HideForCapture() => HideVisible(Ordered());
 
-    private Window[] HideVisible(Window[] stack)
+    // A modal dialog disables pins without putting itself above topmost windows.
+    internal Window[] HideForDialog() =>
+        open.Count == 0 ? [] : HideVisible(Ordered().Where(pin => pin.Topmost));
+
+    internal void RestoreAfterDialog(Window[] hidden)
+    {
+        if (hidden.Length == 0) return;
+        // An editor can deliver a new pin before its modal window closes.
+        var added = open.Where(pin => pin.IsVisible && pin.Topmost).ToArray();
+        RestoreAfterCapture(hidden);
+        foreach (var pin in added)
+        {
+            if (!pin.IsVisible || !pin.Topmost) continue;
+            try { NativeDesktop.RaiseWithoutActivation(new WindowInteropHelper(pin).Handle); }
+            catch (Win32Exception error) { CaptureMetrics.Log.OperationFailed(error.HResult); }
+        }
+    }
+
+    private Window[] HideVisible(IEnumerable<Window> stack)
     {
         var visible = stack.Where(pin => pin.IsVisible).ToArray();
         try
