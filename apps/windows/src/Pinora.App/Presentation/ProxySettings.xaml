@@ -19,6 +19,7 @@
                    AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
         <TextBlock x:Name="DefaultLabel" FontWeight="SemiBold" Margin="0,4,0,8"/>
         <ComboBox x:Name="Mode" AutomationProperties.AutomationId="RemoteProxyMode"
+                  AutomationProperties.HelpText="{Binding ElementName=Explanation, Path=Text}"
                   AutomationProperties.LabeledBy="{Binding ElementName=DefaultLabel}"/>
         <Grid x:Name="ManualFields" Margin="0,8,0,0" Visibility="Collapsed">
             <Grid.ColumnDefinitions>

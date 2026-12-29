@@ -11,7 +11,6 @@ public partial class ProxySettings : UserControl
 {
     private static string Direct => Ui.Chinese ? "直接连接" : "Direct";
     private static string SystemMode => Ui.Chinese ? "跟随系统" : "System default";
-    private static string Manual => Ui.Chinese ? "手动 HTTP 代理" : "Manual HTTP proxy";
     private readonly RemoteSettingsDraft draft;
 
     internal ProxySettings(RemoteSettingsDraft draft, Action changed)
@@ -20,7 +19,12 @@ public partial class ProxySettings : UserControl
         InitializeComponent();
         var proxy = draft.Proxy;
         DefaultLabel.Text = Ui.Chinese ? "远程服务默认连接" : "Default connection for remote services";
-        Mode.ItemsSource = new[] { Direct, SystemMode, Manual };
+        Mode.ItemsSource = new[]
+        {
+            Direct, SystemMode,
+            Ui.Chinese ? "手动 HTTP 代理" : "Manual HTTP proxy",
+            Ui.Chinese ? "手动 SOCKS5 代理" : "Manual SOCKS5 proxy"
+        };
         Mode.SelectedIndex = (int)proxy.Mode;
         HostLabel.Text = Ui.Chinese ? "代理主机" : "Proxy host";
         PortLabel.Text = Ui.Chinese ? "端口" : "Port";
@@ -68,6 +72,9 @@ public partial class ProxySettings : UserControl
             ProxyMode.Http => Ui.Chinese
                 ? "只填主机和端口，例如 127.0.0.1 和 7890。暂不支持代理认证。代理可见目标主机，连接失败不会自动直连。"
                 : "Enter a host and port, e.g. 127.0.0.1 and 7890. No proxy authentication. The proxy sees the destination host. No fallback to direct.",
+            ProxyMode.Socks5 => Ui.Chinese
+                ? "仅支持无认证的 SOCKS5。代理解析目标域名，可见目标主机和端口。代理自身的域名可能在本机解析。连接失败不会自动直连。"
+                : "SOCKS5 without authentication only. The proxy resolves destination names and sees the target host and port. The proxy’s own name may resolve locally. No fallback to direct.",
             ProxyMode.System => Ui.Chinese ? "使用 .NET 默认代理，可能受环境变量或系统绕过规则影响而直连。"
                 : "Use the .NET default proxy. Environment variables or system bypass rules may select a direct connection.",
             _ => Ui.Chinese ? "不使用代理。保存后，新请求使用此设置。" : "No proxy. Changes apply to new requests after saving."
@@ -84,7 +91,7 @@ public partial class ProxySettings : UserControl
               "Save or discard network changes before checking for updates in About. Local translation is always direct. Browser settings are unaffected.";
     }
 
-    private bool IsManual => Mode.SelectedIndex == (int)ProxyMode.Http;
+    private bool IsManual => RemoteProxy.IsManual((ProxyMode)Mode.SelectedIndex);
     internal bool Confirmed => Reviewed.IsChecked == true;
     internal RemoteProxy Value => new((ProxyMode)Mode.SelectedIndex, IsManual ? Host.Text.Trim() : "",
         IsManual && int.TryParse(Port.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var port) ? port : 0,
@@ -99,13 +106,14 @@ public partial class ProxySettings : UserControl
         var value = Value;
         try
         {
-            return value.Resolve(kind switch
+            var mode = value.Resolve(kind switch
             {
                 ServiceKind.RemoteOcr => value.Ocr,
                 ServiceKind.RemoteTranslation => value.Translation,
                 ServiceKind.MicroBin => value.Upload,
                 _ => throw new ArgumentException()
-            }) switch { ProxyMode.System => SystemMode, ProxyMode.Http => Manual, _ => Direct };
+            });
+            return (string)Mode.Items[(int)mode];
         }
         catch (ArgumentException) { return Ui.Chinese ? "请检查代理" : "Check proxy"; }
     }

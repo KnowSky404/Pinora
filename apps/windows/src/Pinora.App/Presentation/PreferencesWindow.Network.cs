@@ -59,7 +59,7 @@ public partial class PreferencesWindow
         }
 
         RemoteProxy proxy = network.Value;
-        if (proxy.Mode == ProxyMode.Http && proxy.Port is < 1 or > 65535)
+        if (RemoteProxy.IsManual(proxy.Mode) && proxy.Port is < 1 or > 65535)
         {
             Invalid(network.Port, Ui.Chinese ? "代理端口须为 1–65535 的整数。" : "Enter a proxy port from 1 to 65535.");
             return false;
