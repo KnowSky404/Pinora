@@ -133,25 +133,25 @@
                                AutomationProperties.AutomationId="ExportSummary" AutomationProperties.LiveSetting="Polite"/>
                     <WrapPanel>
                         <DockPanel Margin="4,2">
-                            <Label VerticalAlignment="Center" Margin="0,0,4,0" Content="{x:Static ui:Ui.Radius}" Target="{Binding ElementName=Radius}"/>
+                            <Label VerticalAlignment="Center" Margin="0,0,4,0" Content="{x:Static ui:Ui.Radius}" x:Name="RadiusLabel"/>
                             <TextBox x:Name="Radius" Text="0" Width="46" Padding="4" MaxLength="5"/>
                         </DockPanel>
                         <DockPanel Margin="4,2">
-                            <Label VerticalAlignment="Center" Margin="0,0,4,0" Content="{x:Static ui:Ui.Border}" Target="{Binding ElementName=Edge}"/>
+                            <Label VerticalAlignment="Center" Margin="0,0,4,0" Content="{x:Static ui:Ui.Border}" x:Name="EdgeLabel"/>
                             <TextBox x:Name="Edge" Text="0" Width="42" Padding="4" MaxLength="4"/>
                             <view:HexColorField x:Name="EdgeColor" Margin="4,0,0,0" Text="#FFFFFF" Label="{x:Static ui:Ui.BorderColor}"/>
                         </DockPanel>
                         <DockPanel Margin="4,2">
-                            <Label VerticalAlignment="Center" Margin="0,0,4,0" Content="{x:Static ui:Ui.Shadow}" Target="{Binding ElementName=Shadow}"/>
+                            <Label VerticalAlignment="Center" Margin="0,0,4,0" Content="{x:Static ui:Ui.Shadow}" x:Name="ShadowLabel"/>
                             <TextBox x:Name="Shadow" Text="0" Width="42" Padding="4" MaxLength="4"/>
                             <view:HexColorField x:Name="ShadowColor" Margin="4,0,0,0" Text="#000000" Label="{x:Static ui:Ui.ShadowColor}"/>
                         </DockPanel>
                         <DockPanel Margin="4,2">
-                            <Label VerticalAlignment="Center" Margin="0,0,4,0" Content="{x:Static ui:Ui.Opacity}" Target="{Binding ElementName=Strength}"/>
+                            <Label VerticalAlignment="Center" Margin="0,0,4,0" Content="{x:Static ui:Ui.Opacity}" x:Name="StrengthLabel"/>
                             <TextBox x:Name="Strength" Width="38" Text="50" Padding="4" MaxLength="3"/>
                         </DockPanel>
                         <DockPanel Margin="4,2">
-                            <Label VerticalAlignment="Center" Margin="0,0,4,0" Content="{x:Static ui:Ui.Background}" Target="{Binding ElementName=Matte}"/>
+                            <Label VerticalAlignment="Center" Margin="0,0,4,0" Content="{x:Static ui:Ui.Background}" x:Name="MatteLabel"/>
                             <view:HexColorField x:Name="Matte" Text="" Label="{x:Static ui:Ui.Background}" AllowEmpty="True"/>
                         </DockPanel>
                     </WrapPanel>

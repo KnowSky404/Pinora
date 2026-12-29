@@ -9,6 +9,13 @@ public partial class EditorWindow
 
     private void InitializeExport()
     {
+        // Inline editing moves the toolbar out of the window's XAML name scope.
+        RadiusLabel.Target = Radius;
+        EdgeLabel.Target = Edge;
+        ShadowLabel.Target = Shadow;
+        StrengthLabel.Target = Strength;
+        MatteLabel.Target = Matte;
+
         void Refresh()
         {
             if (Status.Text == ExportSummary.Text) Status.Text = "";
