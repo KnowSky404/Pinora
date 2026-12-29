@@ -1,15 +1,19 @@
-# Windows Preview · 跨屏裁剪的临时内存 v2
+# Windows Preview · 跨屏裁剪的临时内存 v3
 
-首轮分工基线 f63590e，第二轮 f297701，复杂度 C2，风险 R2。截图与原位标注的跨屏选区目前先合成完整 BGRX 数组，再创建 WPF 位图。7680 × 2160 的中间像素占 66,355,200 字节。优化只针对冻结后的选区裁剪，指标不代表系统采集、原生像素存储或用户操作的端到端耗时。滚动拼接继续持有独立帧。
+集成基线 3f3475f，复杂度 C2，风险 R2。原有跨屏截图和原位标注先合成完整 BGRX 数组，再创建 WPF 位图。7680 × 2160 的中间像素占 66,355,200 字节。本次只优化已冻结的画面裁剪。滚动拼接继续持有独立帧。
 
-| 验收项 | 核心裁剪 | WPF 写入 | 对照测试 |
-|---|---|---|---|
-| D1 选区像素一致 | X | X | X |
-| D2 限制中间缓冲大小 | X | X | X |
-| D3 空选区、超限与取消 | X | X | 0 |
+| 验收项 | 可见像素段 | 匿名内存映射 | 会话取消 |
+| --- | --- | --- | --- |
+| D1 选区像素一致 | X | X | 0 |
+| D2 限制中间缓冲 | X | X | 0 |
+| D3 空选区、超限与取消 | X | X | X |
 
-- D1 物理坐标、Bgr32、96 DPI 和冻结语义保持一致。直接按可见范围从原始帧写入目标位图，对照 FrameCrop.Compose。负原点、空白区、纵横屏、重叠、不同步幅、末尾残块逐字节对照，重叠处后屏覆盖，空隙全零，不带入上一块像素。单屏直写与整屏复用保留。
-- D2 单次写入至多 512 KiB 的跨屏像素，通常按完整行处理，单行过宽也分块。相邻双屏直接使用源数组。FrameCrop.PossibleGaps 只从四边裁去完全覆盖的条带，剩余矩形包含全部空洞。仅有可能存在空洞时，先用同一个至多 512 KiB 的零块清空该矩形。复杂布局允许多清零，不能漏清零。测试预填非零位图再验证。Windows 托管 x64 验证 7680 × 2160 的当前线程托管分配低于 1 MiB，基线为 Create(Compose(...))。用合成画面预热并测 40 次中位数、P95 和分配，记录时延，避免将一次 CI 时间当作性能保障。明显回退需复查。无 unsafe、自建池、长期像素缓存或新包。
-- D3 无交集或超过 4800 万像素的整体选区在创建输出位图前拒绝，分块可全在空洞中。FrameBitmap.Crop(CapturedFrame[] frames, PixelRect area, CancellationToken token = default) 在写入前、块间及返回前检查取消。取消不交付部分图像。
+- D1 保持物理坐标、Bgr32、96 DPI 和冻结语义。按屏幕顺序写入可见像素，重叠处后屏覆盖。负原点、空洞、纵横屏、重叠、不同步幅、极宽行与末段逐字节对照。保留整屏复用与单屏直写。
+- D2 相邻双 4K 当前线程托管分配低于 1 MiB。跨屏只创建最终像素存储。匿名映射按系统契约初始化为零，空洞自然为黑色。单次写入不超过 512 KiB，直接使用已有源数组，不租借共享像素缓冲。关闭唯一写视图后由 WIC 只读映射。关闭句柄并执行 GC 后，换线程读回与 PNG 编码均正确。按[性能规范](../../docs/performance.md)预热并对比 40 次中位数和 P95。
+- D3 无交集或超过 4800 万像素的选区在创建输出前拒绝。写入前、块间和返回前检查取消。提前关闭原位标注不再打开编辑器。无临时图像文件、无持久化、无新依赖。
 
-Magician 在 pinora-transport 的 task/crop-tiles 和 task/crop-gaps 先后独占 Core 的 FrameCrop.cs、FrameCropTests.cs。v1 逐块合成需要中间复制，v2 只新增 public static PixelRect FrameCrop.PossibleGaps(IReadOnlyList<CapturedFrame> frames, PixelRect area) 供直接写入，保持 Compose 原行为。Chariot 在 pinora-settings 的 task/crop-windows-tests 独占新建 Windows 测试 DisplayCropTests.cs，验证 D1–D3。Emperor 在 pinora-crop 的 feature/bounded-display-crop 负责 WPF、调用方、基准、文档、集成及验收。各自仅本地交接，Justice 只读核对本地与 GitHub。分工失败由 Emperor 串行接续。
+## 分工与取舍
+
+首轮 f63590e，第二轮 f297701，第三轮 dee6a61。Magician 在 pinora-transport 的 task/crop-tiles、task/crop-gaps、task/crop-segments 先后负责 Core 与测试。最终由 FrameCrop.Segments 返回零底目标上的字节偏移和只读源片段。Chariot 在 pinora-settings 的 task/crop-windows-tests 提供首轮 WPF 对照。Emperor 在 pinora-crop 的 feature/bounded-display-crop 负责 WPF、调用方、基准、文档与集成。各自按本地提交交接，分工受阻由 Emperor 依次接续。Justice 只读复核本地与 GitHub。
+
+首版复用一个像素块，仍需中间复制。第二版直接写入 WriteableBitmap，托管分配达标，时延回退。第三版采用匿名映射，移除中间像素块、空洞判定和逐块 WPF 锁。系统分页和 WPF 原生存储仍计入设备观察。
