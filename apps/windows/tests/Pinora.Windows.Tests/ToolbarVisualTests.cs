@@ -111,6 +111,16 @@ public sealed class ToolbarVisualTests
             Assert.True(editor.EditText.IsVisible && editor.EditFontPixels.IsVisible && editor.ApplyEdit.IsVisible);
             Assert.True(editor.EditText.TranslatePoint(new(0, 0), frame).Y >=
                 editor.Commands.TranslatePoint(new(0, editor.Commands.ActualHeight), frame).Y);
+            editor.ExportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            editor.Edge.Text = "2";
+            editor.Shadow.Text = "3";
+            Check("export");
+            Assert.True(editor.ExportSummary.IsVisible);
+            Assert.Contains("510 × 270 px", editor.ExportSummary.Text);
+            var corner = editor.ExportSummary.TranslatePoint(
+                new(editor.ExportSummary.ActualWidth, editor.ExportSummary.ActualHeight), frame);
+            Assert.InRange(corner.X, 1, frame.ActualWidth);
+            Assert.InRange(corner.Y, 1, frame.ActualHeight);
         }
         finally
         {
