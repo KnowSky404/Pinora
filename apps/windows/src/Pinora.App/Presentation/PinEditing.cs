@@ -38,7 +38,7 @@ internal sealed partial class PinWindow
     private void SaveFullPin()
     {
         if (busy) Hint(Ui.Chinese ? "正在处理贴图，请稍后重试。" : "Pin is busy. Try again shortly.");
-        else if (full is { } complete) manager.Output?.Invoke(CaptureAction.Save, complete);
+        else if (full is { } complete) manager.Output?.Invoke(CaptureAction.Save, complete.Image);
     }
 
     internal void EditPin()

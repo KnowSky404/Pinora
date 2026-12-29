@@ -31,7 +31,20 @@ public static class Ui
         _ => culture.TwoLetterISOLanguageName == "zh"
     };
 
-    public static string PinShortcutUnavailableUseTheTray => Chinese ? "贴图快捷键不可用，请从托盘操作或更改设置。" : "Pin shortcut unavailable. Use the tray or change settings.";
+    internal static string? ShortcutWarning(string? capture, string? pin)
+    {
+        if (capture == null && pin == null) return null;
+        bool zh = Chinese;
+        string keys = (capture, pin) switch
+        {
+            (null, _) => zh ? $"剪贴板贴图 {pin}" : $"Clipboard pin ({pin})",
+            (_, null) => zh ? $"截图 {capture}" : $"Capture ({capture})",
+            _ => zh ? $"截图 {capture} 和剪贴板贴图 {pin}" : $"Capture ({capture}) and clipboard pin ({pin})"
+        };
+        return zh ? $"{keys} 暂不可用。右键单击托盘图标可使用菜单，双击可更改快捷键。"
+            : $"{keys} unavailable. Right-click the tray icon for the menu or double-click to change shortcuts.";
+    }
+
     public static string CaptureSettingsUnavailableUsingDefaultsFor => Chinese ? "无法读取截图设置，本次使用默认值。" : "Capture settings unavailable. Using defaults for this session.";
     public static string PinoraCouldNotStart => Chinese ? "Pinora 启动失败。" : "Pinora could not start.";
     public static string CouldNotUpdateThePinsTry => Chinese ? "无法更新贴图，请重试。" : "Could not update the pins. Try again.";
@@ -212,7 +225,9 @@ public static class Ui
     public static string Shortcuts => Chinese ? "快捷键" : "Shortcuts";
     public static string SwapShortcuts => Chinese ? "互换快捷键" : "Swap shortcuts";
     public static string DefaultShortcuts => Chinese ? "恢复默认快捷键" : "Reset shortcuts";
-    public static string ShortcutHint => Chinese ? "保存后生效。启用贴图快捷键后，按下它会读取剪贴板。两个快捷键都可禁用，仍可使用托盘菜单。" : "Save to apply. The pin shortcut reads the clipboard when pressed. You can disable both shortcuts and use the tray menu.";
+    public static string ShortcutHint => Chinese
+        ? "保存后生效。按下贴图快捷键时会读取剪贴板。两个快捷键都可禁用，仍可右键单击托盘图标选择区域截图或剪贴板贴图。"
+        : "Save to apply. The pin shortcut reads the clipboard when pressed. With both shortcuts disabled, right-click the tray icon to capture or pin.";
     public static string SmartWindowSelection => Chinese ? "悬停预览窗口，单击选中" : "Preview windows on hover and select with a click";
     public static string SelectionWidth => Chinese ? "选区边框宽度（1–12 px）" : "Selection width (1–12 px)";
     public static string SelectionColor => Chinese ? "选区边框颜色" : "Selection color";

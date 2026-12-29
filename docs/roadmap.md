@@ -2,13 +2,15 @@
 
 ## Windows 0.10 · 多屏与交互
 
-- Alpha.9 限制[跨屏裁剪 D1–D3](../specs/features/windows-display-crop.md)的临时内存。逐字节核对重叠与空洞，测量双 4K 合成画面的分配和时延。混合缩放与热插拔留作设备验收。
+- Alpha.9 的[缩略图恢复 P1–P4](../specs/features/windows-thumbnail-placement.md)保留移动后的位置与原尺寸。覆盖多次缩略、位置锁定、最大化和缩略内容的输出范围。
+- Alpha.9 限制[跨屏裁剪 D1–D3](../specs/features/windows-display-crop.md)的临时内存。逐字节核对重叠与空洞，测量双 4K 合成画面的分配和首次读回时延。混合缩放与热插拔留作设备验收。
 
-## Windows 0.10 · 编辑与输出
+## Windows 0.10 · 截图入口、编辑与输出
 
 - Alpha.8 从[体验候选 B26](windows-beta.md)中选取导出尺寸与格式提示。按[验收项 E1–E3](../specs/features/windows-export-summary.md)核对透明白板、带边距的截图、三种编码格式与超限提示。保留直接复制的原有操作。
 - Alpha.8 的[GIF 静态副本 G1–G4](../specs/features/windows-gif-frame-copy.md)对应 B25。逐帧选择后可直接新建静态贴图，保留播放窗口。原窗口转换要明确确认。
 - Alpha.8 在字体控件和标注设置里明确[字体记忆范围 B24](windows-beta.md)。保留现有按工具记忆的字号和本次编辑的字体。
+- Alpha.8 的[首次使用 B23](windows-beta.md)通过托盘悬停提示实际截图入口，启动时合并报告冲突。重试恢复后更新菜单和提示。首次独立完成复制的成功率待试用。
 
 ## Windows 0.10 · 远程服务与代理
 

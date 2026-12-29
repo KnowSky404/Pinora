@@ -67,6 +67,7 @@ internal sealed class HotkeyWindow : IDisposable
 
     internal nint Handle => source.Handle;
     public int RegistrationError { get; private set; }
+    internal string? UnavailableShortcut => RegistrationError == 0 ? null : Shortcut?.ToString();
 
     private nint HandleMessage(nint window, int message, nint parameter, nint data, ref bool handled)
     {
