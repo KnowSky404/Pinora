@@ -290,9 +290,13 @@ public sealed class CanvasInputTests
     [Fact]
     public Task PinOutputIncludesPendingNumberAndNeverRendersTheField() => StaThread.Run(() =>
     {
-        var pins = new PinWindows();
         BitmapSource? rendered = null;
-        pins.Output = (action, image) => { if (action == CaptureAction.Copy) rendered = image; };
+        CaptureAction? unexpected = null;
+        var pins = new PinWindows
+        {
+            CopyImage = (image, _) => { rendered = image; return Task.CompletedTask; },
+            Output = (action, _) => unexpected = action
+        };
         try
         {
             var pin = pins.Add(new Whiteboard(320, 180, false).Create(), NativeDesktop.CursorPosition());
@@ -315,7 +319,8 @@ public sealed class CanvasInputTests
             var step = view.Preview!;
             editor.Dispatcher.InvokeAsync(() => editor.CopyCommand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
             var limit = DateTime.UtcNow.AddSeconds(8);
-            while (rendered == null && DateTime.UtcNow < limit) Pump();
+            while (rendered == null && unexpected == null && DateTime.UtcNow < limit) Pump();
+            Assert.Null(unexpected);
             Assert.NotNull(rendered);
             Assert.Empty(view.Children);
             Assert.True(editor.IsVisible);

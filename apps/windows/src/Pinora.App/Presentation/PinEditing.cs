@@ -63,19 +63,22 @@ internal sealed partial class PinWindow
         if (probing) ToggleLoupe();
         var bitmap = (BitmapSource)image.Source;
         var draft = annotation?.DraftCopy() ?? new AnnotationLayer(bitmap);
-        var editor = new EditorWindow(bitmap, (action, result, token) =>
+        var editor = new EditorWindow(bitmap, async (action, result, token) =>
         {
             if (action != CaptureAction.Pin)
             {
-                manager.Output?.Invoke(action, result);
-                return Task.FromResult(false);
+                if (action == CaptureAction.Copy)
+                    await manager.CopyImage(result, token);
+                else
+                    manager.Output?.Invoke(action, result);
+                return false;
             }
             token.ThrowIfCancellationRequested();
             // Reopening starts a fresh undo stack. Keep only live marks and their source.
             annotation = draft.DraftCopy();
             appearance = default;
             image.Source = original = result;
-            return Task.FromResult(true);
+            return true;
         }, manager.Preferences with { Export = new() }, draft);
         var menu = ContextMenu;
         editing = editor;
