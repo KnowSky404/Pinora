@@ -386,32 +386,42 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             PresentationSource.FromVisual(overlay)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
         int VisibleLoupes() => overlays.SelectMany(w => ((Grid)w.Content).Children.OfType<Canvas>())
             .SelectMany(c => c.Children.OfType<PixelLoupe>()).Count(l => l.IsVisible);
+        void Move(PixelPoint point)
+        {
+            cursor = point;
+            overlay.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseMoveEvent });
+        }
+        void CheckCopy(PixelPoint point)
+        {
+            Assert.Equal(point, session.ProbePoint);
+            Assert.Equal(1, VisibleLoupes());
+            Assert.Empty(attempts);
+            Press(Key.F2);
+            var crop = FrameCrop.Compose(frames, new(point.X, point.Y, 1, 1));
+            Assert.Equal(PixelColor.Read(crop, point)!.Value.Format(SampleFormat.Hex), Assert.Single(attempts));
+            attempts.Clear();
+        }
 
         Assert.Empty(attempts);
         Press(Key.F2);
         Assert.Equal("#0000FF", Assert.Single(attempts));
-        Assert.Equal(1, VisibleLoupes());
-        busy = false;
-        foreach (var point in new PixelPoint[] { cursor, new(-41, 40), new(199, 40), new(200, 40) })
-        {
-            cursor = point;
-            if (cursor != session.ProbePoint) { Press(Key.M); Press(Key.M); }
-            var crop = FrameCrop.Compose(frames, new(point.X, point.Y, 1, 1));
-            attempts.Clear();
-            Press(Key.F2);
-            Assert.Equal(PixelColor.Read(crop, point)!.Value.Format(SampleFormat.Hex), Assert.Single(attempts));
-            Assert.Equal(1, VisibleLoupes());
-        }
         attempts.Clear();
+        busy = false;
+        CheckCopy(cursor);
+        Press(Key.Left);
+        CheckCopy(new(-41, 40));
+        Move(new(199, 40));
+        CheckCopy(cursor);
+        Press(Key.Right);
+        CheckCopy(new(200, 40));
         Press(Key.F3);
         Assert.Empty(attempts);
         Press(Key.F2);
         Assert.Equal("#00ff00", Assert.Single(attempts));
 
-        cursor = new(180, 4);
-        Press(Key.M);
-        Press(Key.M);
         attempts.Clear();
+        Move(new(180, 4));
+        Assert.Equal(0, VisibleLoupes());
         Press(Key.F2);
         Assert.Empty(attempts);
         Assert.Equal(0, VisibleLoupes());
