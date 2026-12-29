@@ -56,6 +56,7 @@ public sealed class OcrSampleTests
             })).Task.Unwrap();
 
             StaThread.Until(() => request.Body.Task.IsCompleted || run.IsCompleted);
+            string selectionDuringTest = window.Result.SelectedText;
             Assert.NotEmpty(code);
             if (outcome == "decline") Assert.False(request.Body.Task.IsCompleted);
             else
@@ -68,7 +69,6 @@ public sealed class OcrSampleTests
                     .GetProperty("image_url").GetProperty("url").GetString()!;
                 Assert.Equal("data:image/png;base64," + Convert.ToBase64String(RemoteEndpoint.Png(sample)), png);
                 Assert.DoesNotContain("previous result", body.RootElement.ToString());
-                Assert.Equal("result", window.Result.SelectedText);
                 if (outcome == "cancel")
                     window.Cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 if (outcome == "changed") window.Model.Text = "other";
@@ -82,6 +82,7 @@ public sealed class OcrSampleTests
 
             StaThread.Until(() => run.IsCompleted);
             Assert.True(run.IsCompletedSuccessfully);
+            Assert.Equal("result", selectionDuringTest);
             Assert.Same(source, window.Picture.Source);
             Assert.Equal(notice, window.Notice.Text);
             Assert.True(window.Send.IsEnabled && window.SampleButton.IsEnabled);
