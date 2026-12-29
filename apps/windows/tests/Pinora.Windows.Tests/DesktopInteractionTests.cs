@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -477,6 +478,93 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         Assert.False(kept.IsVisible);
         Assert.Null(kept.Crop);
     });
+
+    [Fact]
+    public Task ClosedPinCacheRetainsMixedSourcesButReleasesTheWindows() => StaThread.Run(() =>
+    {
+        using var process = Process.GetCurrentProcess();
+        var pins = new PinWindows { Remember = true, Preferences = new() { RecoverableClosedPins = 10 } };
+        var windows = new List<WeakReference>();
+        var images = new List<WeakReference>();
+        bool stress = Environment.GetEnvironmentVariable("PINORA_PIN_STRESS") == "1";
+        try
+        {
+            for (int i = 0; i <= (stress ? 30 : 0); i++)
+            {
+                MixedBatch(pins, windows, images);
+                PumpDispatcher();
+                if (stress && i % 5 == 0)
+                {
+                    LogResources(process);
+                    log.WriteLine($"Mixed pins round {i}: private {process.PrivateMemorySize64 / 1048576d:F1} MiB.");
+                }
+            }
+            if (stress) CheckRetained(10);
+            pins.Remember = false;
+            Assert.Throws<InvalidOperationException>(pins.Reopen);
+            if (stress) CheckRetained(0);
+        }
+        finally { pins.CloseAll(); }
+
+        void CheckRetained(int expected)
+        {
+            // Diagnostic only. Collect after the non-inlined batch has returned.
+            for (int i = 0; i < 3; i++)
+            {
+                PumpDispatcher();
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+            LogResources(process);
+            int held = windows.Count(w => w.IsAlive);
+            int saved = images.Count(i => i.IsAlive);
+            log.WriteLine($"Mixed pins retained windows {held}/{windows.Count}, first frames {saved}/{images.Count}.");
+            Assert.Equal(0, held);
+            Assert.Equal(expected, saved);
+        }
+    });
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void MixedBatch(PinWindows pins, List<WeakReference> windows, List<WeakReference> images)
+    {
+        var step = new GifStep(new(0, 0, 320, 180), 50, 0, false);
+        var plan = new GifPlan(320, 180, 0, [step, step], 0, 4, false);
+        var point = NativeDesktop.CursorPosition();
+        var batch = new List<PinWindow>();
+        for (int i = 0; i < 12; i++)
+        {
+            var source = new Whiteboard(320, 180, false).Create();
+            Animation? animation = i % 2 == 0 ? null :
+                new([source, new Whiteboard(320, 180, true).Create()], plan, [1, 2, 3, 4]);
+            var pin = pins.Add(source, point, animation);
+            if (animation == null) pin.ToggleWholeThumbnail();
+            batch.Add(pin);
+            windows.Add(new(pin));
+            images.Add(new(source));
+        }
+        PumpDispatcher();
+        var snapshot = pins.HideForCapture();
+        Assert.Equal(12, snapshot.Length);
+        pins.RestoreAfterCapture(snapshot);
+        foreach (var pin in batch) pin.Close();
+        for (int i = 11; i >= 2; i--)
+        {
+            pins.Reopen();
+            var restored = Assert.IsType<PinWindow>(Assert.Single(pins.HideForCapture()));
+            windows.Add(new(restored));
+            var original = batch[i].Snapshot();
+            Assert.Same(original.Image, restored.Snapshot().Image);
+            Assert.Same(original.Animation, restored.Snapshot().Animation);
+        }
+        Assert.Throws<InvalidOperationException>(pins.Reopen);
+        pins.ShowAll();
+        var reopened = pins.HideForCapture();
+        Assert.Equal(10, reopened.Length);
+        foreach (var pin in reopened) pin.Close();
+        pins.RestoreAfterCapture(snapshot);
+        Assert.All(snapshot.Concat(reopened), pin => Assert.Equal(nint.Zero, new WindowInteropHelper(pin).Handle));
+        Assert.Empty(pins.Entries());
+    }
 
     private void LogResources(Process process)
     {
