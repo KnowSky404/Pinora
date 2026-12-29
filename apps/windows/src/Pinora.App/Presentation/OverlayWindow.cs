@@ -205,7 +205,7 @@ internal sealed partial class OverlayWindow : Window
             probes.Children.Add(loupe.Value);
         loupe.Value.Sample(frame, point, format, VisualTreeHelper.GetDpi(this), RenderSize);
         if (copy)
-            loupe.Value.Copy();
+            loupe.Value.Copy(Clipboard.SetText);
     }
 
     public void HideProbe()

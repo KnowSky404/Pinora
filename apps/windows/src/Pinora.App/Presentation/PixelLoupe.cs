@@ -123,14 +123,14 @@ internal sealed class PixelLoupe : Border
         Canvas.SetTop(this, Place((point.Y - frame.Bounds.Y) / dpi.DpiScaleY, DesiredSize.Height, size.Height));
     }
 
-    public void Copy()
+    public void Copy(Action<string> write)
     {
         if (Visibility != Visibility.Visible || color == null)
             return;
         hint.Visibility = Visibility.Visible;
         try
         {
-            Clipboard.SetText(color);
+            write(color);
             hint.Text = Ui.CopiedLabel;
         }
         catch (ExternalException)

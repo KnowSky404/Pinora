@@ -1,0 +1,111 @@
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Pinora.App.Presentation;
+using Pinora.App.Workflows;
+using Pinora.Core;
+using Pinora.Platform.Windows;
+using Xunit;
+
+namespace Pinora.Windows.Tests;
+
+[Collection("Interactive desktop")]
+public sealed class PinFrameColorTests
+{
+    private static void PlaceUnderCursor(PinWindow pin)
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var handle = new WindowInteropHelper(pin).Handle;
+        var bounds = PinDesktop.Bounds(handle)!.Value;
+        var point = NativeDesktop.CursorPosition();
+        NativeDesktop.PlaceWindow(handle, bounds with { X = point.X - bounds.Width / 2, Y = point.Y - bounds.Height / 2 });
+        Assert.True(pin.Activate());
+        pin.Focus();
+        pin.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        Assert.True(pin.IsKeyboardFocusWithin);
+    }
+
+    private static bool Press(PinWindow pin, Key key)
+    {
+        var input = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(pin)!, 0, key)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        pin.RaiseEvent(input);
+        return input.Handled;
+    }
+
+    [Fact]
+    public Task StationaryPointerCopiesTheSteppedFrameInTheSelectedFormat() => StaThread.Run(() =>
+    {
+        var white = new Whiteboard(128, 96, false).Create();
+        var blue = BitmapSource.Create(128, 96, 96, 96, PixelFormats.Bgra32, null,
+            Enumerable.Repeat(0xFF00AAFFu, 128 * 96).ToArray(), 128 * 4);
+        blue.Freeze();
+        var step = new GifStep(new(0, 0, 128, 96), 60000, 0, false);
+        var animation = new Animation([white, blue], new(128, 96, null, [step, step], 0, 4, false), [1, 2, 3, 4]);
+        var writes = new List<string>();
+        var pins = new PinWindows { CopyText = writes.Add };
+        try
+        {
+            var pin = pins.Add(white, NativeDesktop.CursorPosition(), animation);
+            PlaceUnderCursor(pin);
+            Assert.True(Press(pin, Key.Space));
+            // A dispatcher turn here could refresh the sample through a synthetic MouseMove.
+            foreach (var key in new[] { Key.M, Key.F2, Key.D2, Key.F2, Key.F3, Key.F2, Key.D1, Key.F2 })
+                Assert.True(Press(pin, key));
+            Assert.Equal(["#FFFFFF", "#00AAFF", "#00aaff", "#ffffff"], writes);
+            Assert.True(Press(pin, Key.Escape));
+            Assert.True(pin.IsVisible);
+            Assert.False(Press(pin, Key.F2));
+            Assert.Equal(4, writes.Count);
+            Assert.Same(animation, pin.Snapshot().Animation);
+        }
+        finally { pins.CloseAll(); }
+    });
+
+    [Fact]
+    public Task StationaryPointerAfterInversionUsesTheDisplayedPixels() => StaThread.Run(() =>
+    {
+        var writes = new List<string>();
+        var pins = new PinWindows { CopyText = writes.Add };
+        try
+        {
+            var source = new Whiteboard(128, 96, false).Create();
+            var pin = pins.Add(source, NativeDesktop.CursorPosition());
+            PlaceUnderCursor(pin);
+            Assert.True(Press(pin, Key.M));
+            Assert.True(Press(pin, Key.F2));
+            Assert.True(Press(pin, Key.D6));
+            StaThread.Until(() => pin.Title != Pinora.App.Ui.PinoraWorkingDialog);
+            Assert.True(Press(pin, Key.F2));
+            Assert.Equal(["#FFFFFF", "#000000"], writes);
+            Assert.Same(source, pin.Snapshot().Image);
+        }
+        finally { pins.CloseAll(); }
+    });
+
+    [Fact]
+    public Task MovingThePinAwayDoesNotCopyTheLastSample() => StaThread.Run(() =>
+    {
+        var writes = new List<string>();
+        var pins = new PinWindows { CopyText = writes.Add };
+        try
+        {
+            var point = NativeDesktop.CursorPosition();
+            var pin = pins.Add(new Whiteboard(128, 96, false).Create(), point);
+            PlaceUnderCursor(pin);
+            Assert.True(Press(pin, Key.M));
+            Assert.True(Press(pin, Key.F2));
+            Assert.Equal("#FFFFFF", Assert.Single(writes));
+
+            var work = NativeDesktop.EnumerateMonitors().First(m => m.Bounds.Contains(point)).WorkArea;
+            int x = point.X < work.X + work.Width / 2 ? work.Right - 128 : work.X;
+            NativeDesktop.PlaceWindow(new WindowInteropHelper(pin).Handle, new(x, work.Y, 128, 96));
+            Assert.True(Press(pin, Key.F2));
+            Assert.Single(writes);
+        }
+        finally { pins.CloseAll(); }
+    });
+}
