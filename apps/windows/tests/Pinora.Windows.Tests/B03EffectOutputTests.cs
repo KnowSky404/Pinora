@@ -134,6 +134,37 @@ public sealed class B03EffectOutputTests
         }
     });
 
+    [Fact]
+    public Task CyclingLabelsRequiresResolvingAnEffectDraftFirst() => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var editor = new EditorWindow(new Whiteboard(320, 240, false).Create(), (_, _, _) => Task.FromResult(false));
+        try
+        {
+            editor.Show();
+            var view = Assert.IsType<AnnotationSurface>(editor.Stage.Child);
+            var layer = editor.Layer;
+            var text = layer.Create(MarkTool.Text, [new(128, 90)], Brushes.Black, 3, "Label");
+            layer.Add(text.Tool, text);
+            Wait(layer.ApplyEffect(MarkTool.Mosaic, new Rect(8, 8, 36, 36), 4, false, default));
+            editor.ToolButton(MarkTool.Select).IsChecked = true;
+            editor.SelectAt(new(16, 16));
+            var patch = Assert.IsType<AnnotationLayer.Mark>(view.Selected);
+            editor.EditEffectSize.Value = 8;
+            editor.FocusDrawing();
+            void Cycle() => view.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(view)!, 0, Key.Space) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            Cycle();
+            Assert.Same(patch, view.Selected);
+            Assert.Equal(8, editor.EditEffectSize.Value);
+            Click(editor.CancelEdit);
+            Cycle();
+            Assert.Same(text, view.Selected);
+            Assert.Same(patch, layer.Hit(new(16, 16)));
+        }
+        finally { editor.Close(); }
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
