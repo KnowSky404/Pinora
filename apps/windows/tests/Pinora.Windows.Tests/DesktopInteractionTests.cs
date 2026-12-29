@@ -50,9 +50,61 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         var sample = new byte[4];
         replay.CopyPixels(new Int32Rect(0, 0, 1, 1), sample, 4, 0);
         Assert.Equal(57, sample[0]);
+        var overlay = (OverlayWindow)source.RootVisual!;
+        Assert.True(session.Resize(bounds with { Height = 20 }));
+        overlay.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.L)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        Assert.Contains(((Grid)overlay.Content).Children.OfType<TextBlock>(),
+            text => text.IsVisible && text.Text == Ui.ScrollNeedsALiveCapturePress);
         session.Dispose();
         Assert.Empty(session.Frames);
         Assert.Same(stored, Assert.Single(memory.Replay!));
+    });
+
+    [Fact]
+    public Task OversizeDragAcrossEmptySpaceCanBeCorrectedBeforeOutput() => StaThread.Run(() =>
+    {
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        var start = new PixelPoint(work.X + 50, work.Y + 50);
+        var cursor = start;
+        var first = new PixelRect(work.X, work.Y, 340, 260);
+        var last = first with { X = first.X + 8000, Y = first.Y + 6000 };
+        CapturedFrame[] frames = [new(first, new byte[CapturedFrame.ByteCount(first)]),
+            new(last, new byte[CapturedFrame.ByteCount(last)])];
+        using var session = new SelectionSession(frames, frames.Select(FrameBitmap.Create).ToArray(),
+            cursorPosition: () => cursor);
+        var result = session.Interact(Stopwatch.GetTimestamp());
+        PumpDispatcher();
+        var views = PresentationSource.CurrentSources.Cast<PresentationSource>()
+            .Where(s => s.Dispatcher == Dispatcher.CurrentDispatcher)
+            .Select(s => s.RootVisual).OfType<OverlayWindow>().ToArray();
+        var origin = views.Single(w => w.Display == first);
+        var target = views.Single(w => w.Display == last);
+        static void Press(OverlayWindow view, Key key) => view.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(view)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        static TextBlock Message(OverlayWindow view) => ((Grid)view.Content).Children.OfType<TextBlock>().Single();
+
+        origin.Note("session");
+        session.Press(origin, false);
+        cursor = new(start.X + 8000, start.Y + 6000);
+        origin.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 1, MouseButton.Left)
+            { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+        foreach (var key in new[] { Key.C, Key.E, Key.P, Key.Enter })
+        {
+            Press(target, key);
+            Assert.False(result.IsCompleted);
+            Assert.Equal(Ui.SelectionTooLarge, Message(origin).Text);
+            Assert.Equal(Ui.SelectionTooLarge, Message(target).Text);
+        }
+
+        var limit = new PixelRect(start.X, start.Y, 8000, 6000);
+        Assert.Equal(CapturedFrame.MaxPixels, limit.Area);
+        Assert.True(session.Resize(limit));
+        Assert.Equal("session", Message(origin).Text);
+        Assert.False(Message(target).IsVisible);
+        Press(origin, Key.C);
+        Assert.True(result.IsCompletedSuccessfully);
+        Assert.Equal(limit, result.GetAwaiter().GetResult()?.Bounds);
     });
 
     [Fact]
