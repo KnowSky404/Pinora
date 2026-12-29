@@ -119,6 +119,7 @@ internal partial class RemoteWindow : Window
         var token = cts.Token;
         string notice = Notice.Text;
         bool testing = action == "Test";
+        bool sending = action == "Send";
         long started = 0;
         var stage = image == null
             ? testing ? RemoteStage.TranslationSample : RemoteStage.Translation
@@ -131,7 +132,7 @@ internal partial class RemoteWindow : Window
         bool translationTest = testing && image == null;
         int reviewedRevision = revision;
         RemoteRoute? route = null;
-        var submission = action is "Send" or "Test" ? new ModelSubmission() : null;
+        var submission = sending || testing ? new ModelSubmission() : null;
         try
         {
             var endpoint = new RemoteEndpoint(Address.Text.Trim());
@@ -139,7 +140,7 @@ internal partial class RemoteWindow : Window
             if (saved && transport != null) throw new InvalidOperationException();
             string key = Secret.Password;
             string model = Model.Text.Trim(), target = (string)Target.SelectedItem;
-            string text = action == "Send" && image == null ? Input.Text : "";
+            string text = sending && image == null ? Input.Text : "";
             if (submission != null)
             {
                 Options.IsEnabled = Send.IsEnabled = false;
@@ -164,7 +165,7 @@ internal partial class RemoteWindow : Window
                 prompt += Ui.Chinese ? "\n同一用途下，使用上述完整接口地址的所有配置共用此密钥。"
                     : "\nAll profiles for this task using the full endpoint above share this key.";
             string scope = TransferSummary.Route(route);
-            if (action == "Send") scope += $"{Ui.Model} {model}\n{notice}\n\n";
+            if (sending) scope += $"{Ui.Model} {model}\n{notice}\n\n";
             string review = $"{displayPurpose}\n{endpoint.Chat.AbsoluteUri}\n\n{scope}{prompt}";
             bool approved = confirm?.Invoke(review) ?? MessageBox.Show(this, review, Title, MessageBoxButton.YesNo,
                 MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
