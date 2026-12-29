@@ -395,8 +395,7 @@ internal sealed partial class PinWindow : Window
 
     private async void Run(Func<CancellationToken, Task> action)
     {
-        if (busy || lifetime.IsCancellationRequested)
-            return;
+        if (!ReadyForOutput()) return;
         busy = true;
         Title = Ui.PinoraWorkingDialog;
         try
