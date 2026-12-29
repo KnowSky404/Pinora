@@ -1,0 +1,188 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Pinora.App;
+using Pinora.App.Presentation;
+using Pinora.App.Workflows;
+using Pinora.Core;
+using Pinora.Platform.Windows;
+using Xunit;
+
+namespace Pinora.Windows.Tests;
+
+[Collection("Interactive desktop")]
+public sealed class PinOutputRecoveryTests
+{
+    // Deliver opens the editor modally. Run on its dispatcher and fail cleanly if a second dialog opens.
+    private static void Recover(CaptureController controller, Selection selection, BitmapSource source,
+        Action<EditorWindow> interact)
+    {
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        var watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+        bool timedOut = false;
+        watchdog.Tick += (_, _) =>
+        {
+            timedOut = true;
+            controller.Stop();
+        };
+        var visit = dispatcher.InvokeAsync(() =>
+        {
+            var editor = PresentationSource.CurrentSources.OfType<HwndSource>()
+                .Where(s => s.Dispatcher == dispatcher).Select(s => s.RootVisual)
+                .OfType<EditorWindow>().Single();
+            try { interact(editor); }
+            catch
+            {
+                controller.Stop();
+                throw;
+            }
+        }, DispatcherPriority.ApplicationIdle);
+        watchdog.Start();
+        try
+        {
+            var task = controller.Deliver(selection, source, default);
+            StaThread.Until(() => task.IsCompleted);
+            Assert.False(timedOut);
+            Assert.True(visit.Task.IsCompletedSuccessfully, visit.Task.Exception?.Message);
+            task.GetAwaiter().GetResult();
+        }
+        finally { watchdog.Stop(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FullPinSetKeepsTheUnchangedCropForSaveOrCancel(bool save) => StaThread.Run(() =>
+    {
+        var pins = new PinWindows();
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var point = NativeDesktop.CursorPosition();
+            var previous = Enumerable.Range(0, 12)
+                .Select(_ => pins.Add(new Whiteboard(32, 24, false).Create(), point)).ToArray();
+            pins.HideAll();
+            Assert.Equal(0, pins.Available);
+            var pixels = new byte[64 * 48 * 4];
+            new Random(32).NextBytes(pixels);
+            for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+            var source = BitmapSource.Create(64, 48, 96, 96, PixelFormats.Bgra32, null, pixels, 64 * 4);
+            source.Freeze();
+            int saves = 0;
+            var controller = new CaptureController(pins, (_, _) => { })
+            {
+                ShowSaveDialog = dialog =>
+                {
+                    saves++;
+                    dialog.FileName = Path.Combine(folder.FullName, "crop.png");
+                    return true;
+                }
+            };
+            controller.Recent.Configure(true, 5);
+            var selection = new Selection(new(0, 0, 64, 48), point, CaptureAction.Pin) { FromDesktop = true };
+            Recover(controller, selection, source, editor =>
+            {
+                Assert.Same(source, editor.Layer.FlattenAsync(default).GetAwaiter().GetResult());
+                Assert.Contains(Ui.Chinese ? "贴图失败" : "Pin failed", editor.Status.Text);
+                Assert.Contains(Ui.Chinese ? "复制或保存" : "copy or save", editor.Status.Text);
+                Assert.Empty(controller.Recent.Entries);
+                if (save) editor.SaveCommand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                else editor.Close();
+            });
+            Assert.Equal(save ? 1 : 0, saves);
+            pins.ShowAll();
+            Assert.All(previous, pin => Assert.True(pin.IsVisible));
+            Assert.Equal(0, pins.Available);
+            if (!save)
+            {
+                Assert.Empty(folder.GetFiles());
+                Assert.Empty(controller.Recent.Entries);
+                return;
+            }
+            Assert.Equal(Ui.Save, Assert.Single(controller.Recent.Entries).Output);
+            using var stream = Assert.Single(folder.GetFiles()).OpenRead();
+            var png = new PngBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            var decoded = new FormatConvertedBitmap(Assert.Single(png.Frames), PixelFormats.Bgra32, null, 0);
+            Assert.Equal((64, 48), (decoded.PixelWidth, decoded.PixelHeight));
+            var actual = new byte[pixels.Length];
+            decoded.CopyPixels(actual, 64 * 4, 0);
+            Assert.Equal(pixels, actual);
+        }
+        finally
+        {
+            pins.CloseAll();
+            folder.Delete(true);
+        }
+    });
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true, "stop")]
+    [InlineData(false, true, "style-error")]
+    public Task SaveReturnsToOneEditorAndRemembersStylesOnceWhenEnabled(
+        bool failed, bool remember, string exit = "cancel") => StaThread.Run(() =>
+    {
+        int saves = 0;
+        var writes = new List<Dictionary<string, AnnotationPreset>>();
+        var error = new InvalidOperationException("Style write failed");
+        var controller = new CaptureController(new PinWindows(), (_, _) => { })
+        {
+            Preferences = new() { RememberStyles = remember },
+            ShowSaveDialog = _ =>
+            {
+                saves++;
+                if (failed) throw new IOException();
+                return false;
+            },
+            StylesChanged = styles =>
+            {
+                writes.Add(styles);
+                return exit == "style-error" ? Task.FromException(error) : Task.CompletedTask;
+            }
+        };
+        controller.Recent.Configure(true, 5);
+
+        var selection = new Selection(new(0, 0, 64, 48), default, CaptureAction.Save);
+        void Open() => Recover(controller, selection, new Whiteboard(64, 48, false).Create(), editor =>
+        {
+            editor.ToolButton(MarkTool.Pencil).IsChecked = true;
+            editor.Stroke.Value = 9;
+            if (exit == "stop") controller.Stop();
+            else controller.Cancel();
+        });
+        if (exit == "style-error") Assert.Same(error, Assert.Throws<InvalidOperationException>(Open));
+        else Open();
+
+        Assert.Equal(1, saves);
+        Assert.Empty(controller.Recent.Entries);
+        if (remember && exit != "stop") Assert.Equal(9, Assert.Single(writes)["Pencil"].Width);
+        else Assert.Empty(writes);
+    });
+
+    [Fact]
+    public Task CancelledOrStoppedCaptureCannotOpenAPin() => StaThread.Run(() =>
+    {
+        var pins = new PinWindows();
+        try
+        {
+            var controller = new CaptureController(pins, (_, _) => { });
+            var source = new Whiteboard(64, 48, false).Create();
+            var selection = new Selection(new(0, 0, 64, 48), NativeDesktop.CursorPosition(), CaptureAction.Pin);
+            Assert.True(controller.Deliver(selection, source, new(true)).IsCanceled);
+            Assert.Empty(pins.Entries());
+            Assert.True(controller.Deliver(selection, source, default).IsCompletedSuccessfully);
+            Assert.Single(pins.Entries());
+            controller.Stop();
+            Assert.True(controller.Deliver(selection, source, default).IsCompletedSuccessfully);
+            Assert.Single(pins.Entries());
+        }
+        finally { pins.CloseAll(); }
+    });
+}
