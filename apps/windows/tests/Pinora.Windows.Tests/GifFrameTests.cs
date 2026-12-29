@@ -32,6 +32,44 @@ public sealed class GifFrameTests
 
     private static void Click(MenuItem item) => item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
 
+    [Fact]
+    public Task OpenMenuHoldsAnAutoplayingFrameUntilTheMenuCloses() => StaThread.Run(() =>
+    {
+        static void RunDispatcherFor(TimeSpan delay)
+        {
+            var frame = new DispatcherFrame();
+            var timer = new DispatcherTimer { Interval = delay };
+            timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+            timer.Start();
+            Dispatcher.PushFrame(frame);
+        }
+
+        var animation = Sample();
+        var step = animation.Plan.Frames[0] with { Delay = 120 };
+        animation = animation with { Plan = animation.Plan with { Frames = [step, step], Repeat = 0 } };
+        BitmapSource? displayed = null;
+        var pins = new PinWindows { Output = (_, image) => displayed = image };
+        try
+        {
+            var pin = pins.Add(animation.Frames[0], NativeDesktop.CursorPosition(), animation);
+            var menu = pin.ContextMenu!;
+            menu.PlacementTarget = pin;
+            menu.IsOpen = true;
+            RunDispatcherFor(TimeSpan.FromMilliseconds(400));
+            Assert.Contains("1/2", Gif(pin).InputGestureText);
+            pin.Send(CaptureAction.Save);
+            Assert.Same(animation.Frames[0], displayed);
+            Click(Command(pin, "GifNewPin"));
+            menu.IsOpen = false;
+            RunDispatcherFor(TimeSpan.FromMilliseconds(400));
+            pin.Send(CaptureAction.Save);
+            Assert.Same(animation.Frames[1], displayed);
+            var still = Assert.Single(pins.HideForCapture().OfType<PinWindow>(), item => item != pin);
+            Assert.Same(animation.Frames[0], still.Snapshot().Image);
+        }
+        finally { pins.CloseAll(); }
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
