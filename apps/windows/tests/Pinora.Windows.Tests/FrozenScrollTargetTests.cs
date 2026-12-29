@@ -31,6 +31,17 @@ public sealed class FrozenScrollTargetTests
     }
 
     [Fact]
+    public void SelectionMayFilterPinoraButScrollOwnershipStillSeesTheObstruction()
+    {
+        var settings = Target with { Window = 12, Process = (uint)Environment.ProcessId };
+        var other = settings with { Window = 13 };
+        ScrollTarget[] stack = [other, settings, Target];
+        Assert.Equal([Target], ScrollTarget.ForSelection(stack));
+        Assert.Equal([settings, Target], ScrollTarget.ForSelection(stack, settings.Window));
+        Assert.Null(ScrollTarget.FromFreeze(Area, stack, stack));
+    }
+
+    [Fact]
     public void NeverSkipAnIneligibleWindowToReachOneBehindIt()
     {
         var front = Target with { Window = 12 };
