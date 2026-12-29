@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -86,26 +88,75 @@ public sealed class PinFrameColorTests
         finally { pins.CloseAll(); }
     });
 
-    [Fact]
-    public Task MovingThePinAwayDoesNotCopyTheLastSample() => StaThread.Run(() =>
+    [Theory]
+    [InlineData("move")]
+    [InlineData("hide")]
+    [InlineData("minimize")]
+    [InlineData("scrollbar")]
+    public Task UnavailableImageDoesNotCopyTheLastSample(string change) => StaThread.Run(() =>
     {
         var writes = new List<string>();
         var pins = new PinWindows { CopyText = writes.Add };
         try
         {
             var point = NativeDesktop.CursorPosition();
-            var pin = pins.Add(new Whiteboard(128, 96, false).Create(), point);
+            var source = new Whiteboard(800, 600, false).Create();
+            var pin = pins.Add(source, point);
+            var handle = new WindowInteropHelper(pin).Handle;
+            var bounds = PinDesktop.Bounds(handle)!.Value;
+            NativeDesktop.PlaceWindow(handle, bounds with { Width = bounds.Width / 2, Height = bounds.Height / 2 });
             PlaceUnderCursor(pin);
             Assert.True(Press(pin, Key.M));
             Assert.True(Press(pin, Key.F2));
             Assert.Equal("#FFFFFF", Assert.Single(writes));
 
-            var work = NativeDesktop.EnumerateMonitors().First(m => m.Bounds.Contains(point)).WorkArea;
-            int x = point.X < work.X + work.Width / 2 ? work.Right - 128 : work.X;
-            NativeDesktop.PlaceWindow(new WindowInteropHelper(pin).Handle, new(x, work.Y, 128, 96));
+            if (change == "hide")
+            {
+                pin.Hide();
+                Assert.False(pin.IsVisible);
+            }
+            else if (change == "minimize")
+            {
+                pin.WindowState = WindowState.Minimized;
+                Assert.Equal(WindowState.Minimized, pin.WindowState);
+            }
+            else if (change == "scrollbar") PlaceScrollBarUnderCursor(pin);
+            else
+            {
+                var work = NativeDesktop.EnumerateMonitors().First(m => m.Bounds.Contains(point)).WorkArea;
+                bounds = PinDesktop.Bounds(handle)!.Value;
+                int x = point.X < work.X + work.Width / 2 ? work.Right - bounds.Width : work.X;
+                NativeDesktop.PlaceWindow(handle, bounds with { X = x, Y = work.Y });
+            }
             Assert.True(Press(pin, Key.F2));
             Assert.Single(writes);
         }
         finally { pins.CloseAll(); }
     });
+
+    private static void PlaceScrollBarUnderCursor(PinWindow pin)
+    {
+        Assert.True(Press(pin, Key.D1));
+        pin.UpdateLayout();
+        var body = (Grid)((Grid)pin.Content).Children[0];
+        var viewport = body.Children.OfType<ScrollViewer>().Single();
+        var image = (Image)viewport.Content;
+        var bar = Assert.IsType<ScrollBar>(viewport.Template.FindName("PART_VerticalScrollBar", viewport));
+        Assert.True(bar.IsVisible);
+        var center = bar.PointToScreen(new(bar.ActualWidth / 2, bar.ActualHeight / 2));
+        var point = NativeDesktop.CursorPosition();
+        var handle = new WindowInteropHelper(pin).Handle;
+        var bounds = PinDesktop.Bounds(handle)!.Value;
+        NativeDesktop.PlaceWindow(handle, bounds with
+        {
+            X = bounds.X + point.X - (int)Math.Round(center.X),
+            Y = bounds.Y + point.Y - (int)Math.Round(center.Y)
+        });
+
+        // The underlying image still has a pixel here, but the scrollbar owns this point.
+        var cursor = new Point(point.X, point.Y);
+        Assert.True(new Rect(image.RenderSize).Contains(image.PointFromScreen(cursor)));
+        var hit = Assert.IsAssignableFrom<Visual>(viewport.InputHitTest(viewport.PointFromScreen(cursor)));
+        Assert.True(hit == bar || bar.IsAncestorOf(hit));
+    }
 }
