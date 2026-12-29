@@ -89,6 +89,12 @@ function Assert-InstallSummary([string]$LogName, [string]$Mode, [string]$Target)
     }
 }
 
+# SUBST /D removes whatever currently owns the letter. Remove only our exact target instead.
+Add-Type -Namespace PinoraSmoke -Name DosDevice -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern bool DefineDosDevice(uint flags, string name, string target);
+'@
+
 Push-Location $root
 try {
     $version = python scripts/distribution.py version
@@ -148,11 +154,37 @@ try {
             }
             Assert-PreviewUnchanged
         }
+
+        $used = [Environment]::GetLogicalDrives()
+        $drive = 'Z'..'D' | Where-Object { "${_}:\" -notin $used } | Select-Object -First 1
+        if (!$drive) { throw 'No free drive for the SUBST isolation test.' }
+        $device = "${drive}:"
+        $uninstaller = Join-Path $previewDirectory 'new child\unins000.exe'
+        & "$env:SystemRoot\System32\subst.exe" $device $previewDirectory
+        if ($LASTEXITCODE -ne 0) { throw 'Could not create the test drive.' }
+        try {
+            if ([IO.File]::ReadAllText("$device\keep.txt").TrimEnd() -cne 'Preview') { throw 'Incorrect SUBST target.' }
+            Invoke-InnoOperation $setup "$name-subst.log" @('/SP-', ('/DIR="{0}\new child"' -f $device)) -ExpectedExitCode 7
+            if ((Test-Path -LiteralPath $installKey) -or (Test-Path -LiteralPath $shortcut)) {
+                throw 'Setup registered an installation through a SUBST drive.'
+            }
+            Assert-PreviewUnchanged
+        } finally {
+            # DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE
+            if (![PinoraSmoke.DosDevice]::DefineDosDevice(6, $device, $previewDirectory)) {
+                throw 'Could not remove the exact test drive mapping.'
+            }
+        }
+
         $uninstaller = Join-Path $installed 'unins000.exe'
         # Invalid registrations must block even an otherwise independent destination.
-        $invalid = @{ linked = "$directLink\"; relative = 'relative'; empty = '' }
+        $invalid = @{ linked = "$directLink\"; relative = 'relative'; empty = ''; missing = $null }
         foreach ($registration in $invalid.GetEnumerator()) {
-            Set-ItemProperty -LiteralPath $previewKey -Name InstallLocation -Value $registration.Value
+            if ($null -eq $registration.Value) {
+                Remove-ItemProperty -LiteralPath $previewKey -Name InstallLocation
+            } else {
+                Set-ItemProperty -LiteralPath $previewKey -Name InstallLocation -Value $registration.Value
+            }
             try {
                 Invoke-InnoOperation $setup "$name-$($registration.Key)-registration.log" $installArguments -ExpectedExitCode 7
             } finally {
@@ -234,6 +266,18 @@ try {
         Invoke-SmokeProcess (Join-Path $installed 'Pinora.exe') @('--startup-smoke-test')
         Assert-PreviewUnchanged
         Write-Host "$name installation summary and same-version reinstall passed."
+
+        # A missing Preview key must allow maintenance, unlike a missing InstallLocation.
+        $hidden = [guid]::NewGuid().ToString()
+        Rename-Item -LiteralPath $previewKey -NewName $hidden
+        try {
+            if (Test-Path -LiteralPath $previewKey) { throw 'Expected no Preview registration.' }
+            Invoke-InnoOperation $setup "$name-standalone.log" @('/SP-')
+            Assert-InstallSummary "$name-standalone.log" 'Reinstall the same version|同版本覆盖安装' $version
+        } finally {
+            Rename-Item -LiteralPath (Join-Path (Split-Path $previewKey) $hidden) -NewName (Split-Path $previewKey -Leaf)
+        }
+        Assert-PreviewUnchanged
 
         if ($baseline) {
             Move-Item -LiteralPath $savedMarker -Destination $unowned
