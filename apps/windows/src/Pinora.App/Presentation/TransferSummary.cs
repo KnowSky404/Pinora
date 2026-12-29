@@ -49,7 +49,7 @@ internal static class TransferSummary
         _ => ""
     };
 
-    private static string Explain(RemoteDiagnostic result, RemoteRoute? route)
+    internal static string Explain(RemoteDiagnostic result, RemoteRoute? route)
     {
         if (result.Outcome == RemoteOutcome.Tunnel && result.Status is int tunnelCode)
             return Ui.Chinese ? $"代理隧道连接失败（HTTP {tunnelCode}），请检查代理访问规则。"

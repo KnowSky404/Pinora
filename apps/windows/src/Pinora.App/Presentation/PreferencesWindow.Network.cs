@@ -7,17 +7,18 @@ namespace Pinora.App.Presentation;
 
 public partial class PreferencesWindow
 {
+    private readonly IRemoteSlots remoteSlots;
     private RemoteSettingsDraft? remoteDraft;
     private ProxySettings? network;
     private bool RemoteChanged => remoteDraft?.Changed == true || network?.Changed == true;
 
-    private void InitializeNetwork(IRemoteSlots slots)
+    private void InitializeNetwork()
     {
         // Opening an unrelated settings page should never touch the service credential slots.
         ServicesPage.Selected += (_, _) =>
         {
             if (remoteDraft != null) return;
-            remoteDraft = new RemoteSettingsDraft(slots);
+            remoteDraft = new RemoteSettingsDraft(remoteSlots);
             network = new ProxySettings(remoteDraft, RefreshRemote);
             ProxyPanel.Children.Add(network);
             Closed += (_, _) => network.InvalidateProbe();
@@ -28,6 +29,7 @@ public partial class PreferencesWindow
     private void RefreshRemote()
     {
         network?.InvalidateProbe();
+        if (network?.Changed == true) InvalidateUpdate();
         RefreshServiceRows();
         UpdateDraft();
     }
