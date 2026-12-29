@@ -49,7 +49,7 @@ public partial class EditorWindow
             ? Ui.Chinese ? "PNG 和无损 WebP 保留透明度，JPEG 用白底。" : "PNG and lossless WebP preserve transparency. JPEG fills transparent areas with white."
             : Ui.Chinese ? "已设背景色，导出不透明。" : "The background color makes the output opaque.";
         string summary = $"{size.Width} × {size.Height} px · {Ui.QuickSave} {format} · " +
-            (Ui.Chinese ? $"JPEG 质量 {export.Quality}。另存按扩展名选择格式。" : $"JPEG quality {export.Quality}. Save As uses the file extension. ");
+            (Ui.Chinese ? $"JPEG 质量 {export.Quality}\n另存按扩展名选择格式。" : $"JPEG quality {export.Quality}\nSave As uses the file extension. ");
         bool exceedsWebp = Math.Max(size.Width, size.Height) > WebpLossless.MaxDimension;
         if (exceedsWebp)
             summary += Ui.Chinese ? $"WebP 单边上限 {WebpLossless.MaxDimension} px，请另存为 PNG 或 JPEG。"
