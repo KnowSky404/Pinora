@@ -342,6 +342,13 @@ public sealed class CanvasInputTests
             Assert.True(editor.Workspace.IsKeyboardFocusWithin);
             var tool = Assert.IsAssignableFrom<UIElement>(Keyboard.FocusedElement);
             Assert.Same(owner, Window.GetWindow(tool));
+            editor.ExportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            Assert.True(editor.Edge.Focus());
+            Press(editor.Edge, Key.Back);
+            Assert.NotNull(b.Preview);
+            Assert.Equal(new Point(570, 150), b.Preview.Points[0]);
+            Assert.True(tool.Focus());
             var hover = new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseMoveEvent };
             a.RaiseEvent(hover);
             var cursor = hover.GetPosition(a);

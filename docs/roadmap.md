@@ -17,6 +17,7 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 同步 [RC8 导出输入修复](../specs/features/windows-export-field-focus.md)，复核跨屏标注和工具栏导航。
 - Alpha.8 从[体验候选 B26](windows-beta.md)中选取导出尺寸与格式提示。按[验收项 E1–E3](../specs/features/windows-export-summary.md)核对透明白板、带边距的截图、三种编码格式与超限提示。保留直接复制的原有操作。
 - Alpha.8 的[GIF 静态副本 G1–G4](../specs/features/windows-gif-frame-copy.md)对应 B25。逐帧选择后可直接新建静态贴图，保留播放窗口。原窗口转换要明确确认。
 - Alpha.8 在字体控件和标注设置里明确[字体记忆范围 B24](windows-beta.md)。保留现有按工具记忆的字号和本次编辑的字体。
@@ -34,7 +35,6 @@
 - Alpha.6 为 HTTPS 代理增加可选 Basic 认证。按代理与账户隔离密码，验证代理与目标服务两层 TLS。
 - Alpha.7 为远程 OCR 和翻译分别保留默认配置，另加两个命名位置。工作窗按需载入，切换后需重选凭据。
 - Alpha.7 新建配置也可复用已有地址，并从用途与完整接口均匹配的本地配置中选择模型。跨用途只填地址。
-- Alpha.10 同步 [RC8 导出输入修复](../specs/features/windows-export-field-focus.md)，复核跨屏标注和工具栏导航。
 - Alpha.10 首次进入服务页时在后台读取配置。加载中可以修改其他设置，离开后不抢焦点，关闭后停止后续读取。
 - Beta 前继续验证系统代理、凭据、DNS 和设备升级。
 
