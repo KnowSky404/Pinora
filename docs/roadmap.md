@@ -6,6 +6,7 @@
 - Alpha.9 同步 [RC3 滚动截图窗口校验](../specs/features/windows-frozen-scroll-target.md)。用普通窗口和分层贴图核对两条渠道的相互遮挡。
 - Alpha.9 限制[跨屏裁剪 D1–D3](../specs/features/windows-display-crop.md)的临时内存。逐字节核对重叠与空洞，测量双 4K 合成画面的分配和首次读回时延。混合缩放与热插拔留作设备验收。
 - Alpha.9 同步 [RC4 本地加密文件清理](../specs/features/windows-archive-cleanup.md)。同目录、同标识下也只处理本渠道暂存。
+- Alpha.9 同步 [RC5 的标注输入保护](../specs/features/windows-annotation-focus.md)，避免调节控件时提前完成输出。
 - Alpha.9 约束[滚动方向与容量 R1–R4](../specs/features/windows-scroll-limits.md)，自动首步拒绝反向移动，达到上限后保留已确认的长图。
 - Alpha.9 [暂停长图恢复 K1–K4](../specs/features/windows-scroll-recovery.md)在显示布局改变后保留已拼接的预览，停止后续采样。
 
@@ -33,10 +34,11 @@
 
 按[双线流程](windows-branches.md)建立 develop。首轮只处理 Preview 共存、更新渠道和发布预检。完成标准为两条线均可独立构建、错误渠道被拒绝、真机共存与卸载验收通过。后续功能逐项开 PR。进展见[分线记录](windows-changes.md)。
 
-## Windows 0.9.0-rc.4 · 候选阶段
+## Windows 0.9.0-rc.5 · 候选阶段
 
 以 [Beta 集成提交 91430ca](https://github.com/KnowSky404/Pinora/commit/91430cab04feeea7ea0eac36b01c312126fd7956) 为功能基线。[Beta 工作清单](windows-beta.md)保留为历史记录。RC 阶段冻结功能，仅处理阻断发布的问题及必要的兼容性修复。
 
+- RC5 修复[滑块焦点误触输出](../specs/features/windows-annotation-focus.md)。调节线宽和马赛克强度时，Enter 不得把尚未处理完的截图复制到剪贴板或提前结束贴图标注。
 - RC4 修复[加密文件清理误报](../specs/features/windows-archive-cleanup.md)。关闭或迁移暂存时，无法确认旧文件已删除就提示用户检查原位置。手动快照和分组沿用各自的失败提示。
 - RC3 修复[滚动截图首帧归属](../specs/features/windows-frozen-scroll-target.md)。窗口在冻结期间或开始滚动前被替换，应停止并提示重新截图。
 - RC2 修复与 Preview 共存时的安装目录检查。保持现有功能、安装身份和数据格式。验证 Beta、RC1 原地升级与回退，复查两版的安装顺序和卸载。

@@ -199,6 +199,7 @@ public partial class EditorWindow
             Keyboard.FocusedElement is ComboBox { IsDropDownOpen: true } or ComboBoxItem ||
             e.OriginalSource is ComboBox { IsDropDownOpen: true } or ComboBoxItem ||
             HexColorField.HandlePickerInput(e)) return true;
+        if (e.Key == Key.Enter && (Keyboard.FocusedElement is Slider || e.OriginalSource is Slider)) return true;
         bool creating = canvasInput != null;
         if (!creating && Keyboard.FocusedElement != EditText && e.OriginalSource != EditText) return false;
 
