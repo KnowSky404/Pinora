@@ -168,6 +168,8 @@ public sealed class ContextualOptionsTests
             var view = Assert.IsType<AnnotationSurface>(editor.Stage.Child);
             bool step = tool == "Number";
             Assert.Equal("Microsoft YaHei", editor.FontFace.SelectedValue);
+            Assert.False(ToolTipService.GetShowsToolTipOnKeyboardFocus(editor.FontFace));
+            Assert.False(ToolTipService.GetShowsToolTipOnKeyboardFocus(editor.FontPixels));
             Assert.True(editor.FontFace.Focus());
             void Press(Key key) => editor.FontFace.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
                 PresentationSource.FromVisual(editor)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
@@ -199,7 +201,8 @@ public sealed class ContextualOptionsTests
             {
                 Assert.True(picker.IsVisible);
                 Assert.Equal(AutomationProperties.GetName(picker), picker.ToolTip);
-                Assert.True(ToolTipService.GetShowsToolTipOnKeyboardFocus(picker));
+                Assert.Equal(AutomationProperties.GetHelpText(picker), picker.ToolTip);
+                Assert.False(ToolTipService.GetShowsToolTipOnKeyboardFocus(picker));
             }
             Assert.Equal("Arial", editor.EditFontFace.SelectedValue);
             editor.EditFontFace.SelectedValue = "Segoe UI";

@@ -105,6 +105,8 @@ public partial class EditorWindow
         {
             CommandIcon.DescribeAction(family, Ui.Chinese ? "字体" : "Font");
             CommandIcon.DescribeAction(picker, label.Text);
+            ToolTipService.SetShowsToolTipOnKeyboardFocus(family, false);
+            ToolTipService.SetShowsToolTipOnKeyboardFocus(picker, false);
             family.ItemsSource = fontChoices ??= InstalledFonts();
             if (!editing) family.SelectedValue = toolFonts.GetValueOrDefault(tool, AnnotationLayer.DefaultFont);
             // Text and number presets share some displayed sizes at different

@@ -495,6 +495,8 @@ public partial class EditorWindow : Window
     private void OnKey(object sender, KeyEventArgs e)
     {
         if (HandleCanvasInputKey(e) || HexColorField.HandlePickerInput(e)) return;
+        // The popup may move focus from the selector to a list item.
+        if (Keyboard.FocusedElement is ComboBox { IsDropDownOpen: true } or ComboBoxItem) return;
         if (ShortcutKeys.EventKey(e) == Key.E && Keyboard.Modifiers == ModifierKeys.None &&
             Keyboard.FocusedElement is not (TextBox or ComboBox) &&
             pendingEffect == null && !surface.IsMouseCaptured && Workspace.IsEnabled)
@@ -516,8 +518,6 @@ public partial class EditorWindow : Window
             e.Handled = true;
             return;
         }
-        // Leave navigation, type-ahead and Esc to an open drop-down.
-        if (Keyboard.FocusedElement is ComboBox { IsDropDownOpen: true }) return;
         if (e.OriginalSource is TextBox input && HexColorField.Owns(input) && e.Key is not (Key.Escape or Key.Enter)) return;
         if (Tool == MarkTool.Polyline && points.Count > 0 && e.Key is Key.Escape or Key.Back or Key.Enter)
         {
