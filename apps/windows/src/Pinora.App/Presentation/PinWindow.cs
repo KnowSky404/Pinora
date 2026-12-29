@@ -418,7 +418,7 @@ internal sealed partial class PinWindow : Window
         }
     }
 
-    internal static BitmapSource Transform(BitmapSource source, PinAppearance appearance, CancellationToken token)
+    internal static BitmapSource Transform(BitmapSource source, PinAppearance appearance, CancellationToken token, int side = 256)
     {
         token.ThrowIfCancellationRequested();
         int width = source.PixelWidth, height = source.PixelHeight;
@@ -429,9 +429,7 @@ internal sealed partial class PinWindow : Window
             ? source : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
 
         // Two private BGRA buffers, at most 1 MiB each, even for a very wide image.
-        const int capacity = 512 * 512;
-        int columns = Math.Min(width, Math.Max(512, capacity / height));
-        int rows = Math.Min(height, capacity / columns);
+        int columns = Math.Min(width, side), rows = Math.Min(height, side);
         var input = new byte[columns * rows * 4];
         var output = new byte[input.Length];
         for (int y = 0; y < height; y += rows)
