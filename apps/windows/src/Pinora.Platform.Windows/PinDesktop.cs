@@ -10,6 +10,14 @@ public static class PinDesktop
     private const long Layered = 0x80000, Transparent = 0x20;
     public static bool Through(nint handle) => (GetWindowLongPtr(handle, Extended) & Transparent) != 0;
 
+    internal static bool HasStandardSurface(nint handle)
+    {
+        const long noRedirectionBitmap = 0x00200000;
+        long style = GetWindowLongPtr(handle, Extended);
+        return (style != 0 || Marshal.GetLastPInvokeError() == 0) &&
+            (style & (Layered | Transparent | noRedirectionBitmap)) == 0;
+    }
+
     public static void PassClicks(nint handle, bool enable)
     {
         long before = GetWindowLongPtr(handle, Extended);

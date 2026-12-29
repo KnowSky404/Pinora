@@ -142,7 +142,7 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             PumpDispatcher();
             Assert.Equal(1, starts);
             Assert.Equal(new WindowInteropHelper(window).Handle, settings);
-            Assert.Contains(ScrollTarget.Snapshot(settings), t => t.Window == settings);
+            Assert.Contains(ScrollTarget.ForSelection(ScrollTarget.CaptureStack(), settings), t => t.Window == settings);
             Assert.True(window.IsVisible && window.CapturePage.IsSelected && window.Unsaved.IsVisible);
             Assert.Equal("7", window.Delay.Text);
             Assert.Equal(offset, window.PageScroll.VerticalOffset);
@@ -216,7 +216,7 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             Assert.NotNull(request);
             Assert.True(request.IsCompletedSuccessfully);
             Assert.Equal(nint.Zero, request.GetAwaiter().GetResult().Settings);
-            Assert.DoesNotContain(ScrollTarget.Snapshot(handle), t => t.Window == handle);
+            Assert.DoesNotContain(ScrollTarget.ForSelection(ScrollTarget.CaptureStack(), handle), t => t.Window == handle);
             window.Show();
             var refresh = capture.BeginDesktopCapture(default, refresh: true);
             Assert.True(refresh.IsCompletedSuccessfully);
@@ -228,7 +228,7 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             window.WindowState = WindowState.Minimized;
             PumpDispatcher();
             Assert.Equal(nint.Zero, capture.BeginDesktopCapture(default, refresh: true).GetAwaiter().GetResult().Settings);
-            Assert.DoesNotContain(ScrollTarget.Snapshot(handle), t => t.Window == handle);
+            Assert.DoesNotContain(ScrollTarget.ForSelection(ScrollTarget.CaptureStack(), handle), t => t.Window == handle);
         }
         finally { window.Close(); }
     });
@@ -246,8 +246,8 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             PumpDispatcher();
             NativeDesktop.WaitForComposition();
             var handle = new WindowInteropHelper(window).Handle;
-            Assert.DoesNotContain(ScrollTarget.Snapshot(), t => t.Process == Environment.ProcessId);
-            var targets = ScrollTarget.Snapshot(handle);
+            Assert.DoesNotContain(ScrollTarget.ForSelection(ScrollTarget.CaptureStack()), t => t.Process == Environment.ProcessId);
+            var targets = ScrollTarget.ForSelection(ScrollTarget.CaptureStack(), handle);
             var settings = Assert.Single(targets, t => t.Process == Environment.ProcessId);
             Assert.Equal(handle, settings.Window);
             var box = settings.Bounds;
