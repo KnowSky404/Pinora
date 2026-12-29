@@ -164,7 +164,7 @@ public partial class PreferencesWindow : Window
         DefaultColor.SelectedIndex = index;
     }
 
-    internal void SetStyleSavePending(bool pending) => SaveButton.IsEnabled = !pending;
+    internal void SetStyleSavePending(bool pending) => SaveButton.IsEnabled = !pending && !requiresReopen;
 
     internal void RefreshRememberedStyles(CapturePreferences latest)
     {
@@ -379,6 +379,7 @@ public partial class PreferencesWindow : Window
 
     private void SaveClick(object sender, RoutedEventArgs e)
     {
+        if (!SaveButton.IsEnabled) return;
         if (HasConflict)
         {
             Report(KeysPage, PinKey, Ui.UseDifferentShortcutsForCaptureAnd);
