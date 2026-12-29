@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using Pinora.App.Presentation;
@@ -16,7 +17,8 @@ using Pinora.Platform.Windows;
 
 namespace Pinora.App.Workflows;
 
-internal sealed class CaptureController(PinWindows pins, Action<string, Exception> reportError, Action<string>? notice = null)
+internal sealed class CaptureController(PinWindows pins, Action<string, Exception> reportError, Action<string>? notice = null,
+    Func<PreferencesWindow?>? settingsWindow = null)
 {
     private CancellationTokenSource? current;
     private SelectionSession? session;
@@ -125,9 +127,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 await Output(board, bitmap, cancellation.Token);
                 return;
             }
-            if (Preferences.DelaySeconds > 0)
-                await Task.Delay(TimeSpan.FromSeconds(Preferences.DelaySeconds), cancellation.Token);
-            var result = await Select(Stopwatch.GetTimestamp(), cancellation.Token, graphics);
+            var result = await Select(cancellation.Token, graphics);
             if (result != null && !cancellation.IsCancellationRequested)
             {
                 var (selection, bitmap) = result.Value;
@@ -194,8 +194,20 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         Cancel();
     }
 
-    private async Task<(Selection Selection, BitmapSource Bitmap)?> Select(long requestedAt, CancellationToken cancellation, bool graphics)
+    internal async Task<(long RequestedAt, nint Settings)> BeginDesktopCapture(CancellationToken cancellation, bool refresh = false)
     {
+        if (!refresh && Preferences.DelaySeconds > 0)
+            await Task.Delay(TimeSpan.FromSeconds(Preferences.DelaySeconds), cancellation);
+        // Resolve after the countdown and again on F5. Only the HWND crosses to the
+        // capture worker, where the native visibility and Z-order checks still apply.
+        var settings = settingsWindow?.Invoke() is { IsVisible: true, WindowState: not WindowState.Minimized } window
+            ? new WindowInteropHelper(window).Handle : 0;
+        return (Stopwatch.GetTimestamp(), settings);
+    }
+
+    private async Task<(Selection Selection, BitmapSource Bitmap)?> Select(CancellationToken cancellation, bool graphics)
+    {
+        var capture = await BeginDesktopCapture(cancellation);
         Window[] hidden = pins.HideForCapture();
         try
         {
@@ -204,7 +216,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             CapturedFrame[] frames;
             while (true)
             {
-                var desktop = await Task.Run(() => PrepareDesktop(cancellation, graphics), cancellation);
+                var desktop = await Task.Run(() => PrepareDesktop(cancellation, graphics, capture.Settings), cancellation);
                 cancellation.ThrowIfCancellationRequested();
                 using var active = new SelectionSession(desktop.Frames, desktop.Images, history, memory, desktop.Targets,
                     preferences: Preferences, imagesToReplay: Recent.Entries);
@@ -212,7 +224,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                     (action, rendered, token) => active.WithoutOverlays(() =>
                         Output(choice with { Action = action }, rendered, token)), Preferences);
                 session = active;
-                selected = await active.Interact(requestedAt);
+                selected = await active.Interact(capture.RequestedAt);
                 if (active.EditedBounds is { } bounds)
                     history.Remember(bounds);
                 if (!stopping && active.EditedStyles != null && Preferences.RememberStyles && StylesChanged != null)
@@ -220,7 +232,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 cancellation.ThrowIfCancellationRequested();
                 if (active.Refresh)
                 {
-                    requestedAt = Stopwatch.GetTimestamp();
+                    capture = await BeginDesktopCapture(cancellation, refresh: true);
                     continue;
                 }
                 historical = active.HistoryImage;
@@ -272,7 +284,8 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         }
     }
 
-    private static async Task<(CapturedFrame[] Frames, BitmapSource[] Images, ScrollTarget[] Targets)> PrepareDesktop(CancellationToken cancellation, bool graphics)
+    private static async Task<(CapturedFrame[] Frames, BitmapSource[] Images, ScrollTarget[] Targets)> PrepareDesktop(
+        CancellationToken cancellation, bool graphics, nint settings)
     {
         MonitorInfo[] monitors = NativeDesktop.EnumerateMonitors();
         long started = Stopwatch.GetTimestamp();
@@ -296,7 +309,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         }
 
         ScrollTarget[] targets;
-        try { targets = ScrollTarget.Snapshot(); }
+        try { targets = ScrollTarget.Snapshot(settings); }
         catch (Exception) { targets = []; }
         return (frames, images, targets);
     }

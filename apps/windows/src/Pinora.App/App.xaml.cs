@@ -60,7 +60,8 @@ public partial class PinoraApplication : Application
                 catch (Exception) { groupError = true; }
             }
             importer = new ImportController(pins, ShowError, message => tray?.ShowMessage(message, Forms.ToolTipIcon.Info));
-            capture = new CaptureController(pins, ShowError, message => tray?.ShowMessage(message, Forms.ToolTipIcon.Info));
+            capture = new CaptureController(pins, ShowError, message => tray?.ShowMessage(message, Forms.ToolTipIcon.Info),
+                settingsWindow: () => settings);
             pins.Output = capture.PinOutput;
             pins.Dropped = path =>
             {
@@ -97,6 +98,8 @@ public partial class PinoraApplication : Application
                     "Cannot load pin groups. Using defaults without changing the file.", Forms.ToolTipIcon.Warning);
             if (invalid)
                 tray.ShowMessage(Ui.CaptureSettingsUnavailableUsingDefaultsFor, Forms.ToolTipIcon.Warning);
+            if (!smokeTest && Array.Exists(e.Args, argument => argument == "--open-settings"))
+                OpenSettings();
         }
         catch (Exception exception)
         {
@@ -122,7 +125,7 @@ public partial class PinoraApplication : Application
     }
 
     private TrayIcon CreateTray(HotkeyWindow hotkey, CapturePreferences values) =>
-        new(StartCapture, () => Shutdown(), hotkey.RegistrationError, values.Shortcut?.ToString(),
+        new(() => StartCapture(fromTray: true), () => Shutdown(), hotkey.RegistrationError, values.Shortcut?.ToString(),
             () => OpenSettings(), () => { capture?.Cancel(); importer?.Cancel(); }, () => ManagePins(p => p.HideAll()),
             () => ManagePins(p => p.ShowAll()),
             () => ManagePins(p => p.Gather(Pinora.Platform.Windows.NativeDesktop.CursorPosition())),
@@ -192,14 +195,17 @@ public partial class PinoraApplication : Application
             importer?.Start(true);
     }
 
-    private void StartCapture() => StartCapture(keepSettingsVisible: false);
+    private void StartCapture() => StartCapture(fromTray: false);
 
-    private void StartCapture(bool keepSettingsVisible)
+    private void StartCapture(bool fromTray) => RouteCapture(settings, preferences.Shortcut,
+        importer?.IsBusy == true || capture!.IsBusy, capture!.Start, fromTray);
+
+    internal static void RouteCapture(PreferencesWindow? settings, CaptureShortcut? shortcut,
+        bool busy, Action start, bool fromTray = false)
     {
-        if (settings?.RecordRegistered(preferences.Shortcut) == true || importer?.IsBusy == true || capture!.IsBusy)
-            return;
-        if (!keepSettingsVisible && settings?.IsVisible == true) settings.Hide();
-        capture.Start();
+        if (settings?.RecordRegistered(shortcut) == true || busy) return;
+        if (fromTray && settings?.IsVisible == true) settings.Hide();
+        start();
     }
 
     private void OpenSettings(bool about = false)
@@ -214,7 +220,7 @@ public partial class PinoraApplication : Application
             return;
         }
 
-        settings = new PreferencesWindow(preferences, ApplySettings, startCapture: () => StartCapture(keepSettingsVisible: true));
+        settings = new PreferencesWindow(preferences, ApplySettings, startCapture: StartCapture);
         settings.Closed += (_, _) => settings = null;
         if (about) settings.ShowAbout();
         settings.Show();

@@ -377,7 +377,8 @@ public partial class EditorWindow : Window
             ? HexColorField.FrozenBrush(custom) : Palette[paletteOrder[ColorsList.SelectedIndex] - '0'];
         return Layer.Create(Tool, positions, color, Stroke.Value, "",
             Pattern.Visibility == Visibility.Visible ? (LinePattern)Pattern.SelectedItem : LinePattern.Solid,
-            EllipseMask.IsChecked == true, int.Parse(((string)Angle.SelectedItem)[..^1]));
+            EllipseMask.IsChecked == true, int.Parse(((string)Angle.SelectedItem)[..^1]),
+            FontFace.SelectedValue as string ?? AnnotationLayer.DefaultFont);
     }
 
     private void Preview()
@@ -494,6 +495,8 @@ public partial class EditorWindow : Window
     private void OnKey(object sender, KeyEventArgs e)
     {
         if (HandleCanvasInputKey(e) || HexColorField.HandlePickerInput(e)) return;
+        // The popup may move focus from the selector to a list item.
+        if (Keyboard.FocusedElement is ComboBox { IsDropDownOpen: true } or ComboBoxItem) return;
         if (ShortcutKeys.EventKey(e) == Key.E && Keyboard.Modifiers == ModifierKeys.None &&
             Keyboard.FocusedElement is not (TextBox or ComboBox) &&
             pendingEffect == null && !surface.IsMouseCaptured && Workspace.IsEnabled)

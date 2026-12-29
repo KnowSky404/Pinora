@@ -41,9 +41,6 @@
                                                     </LinearGradientBrush>
                                                 </Ellipse.Stroke>
                                             </Ellipse>
-                                            <Path Stroke="{DynamicResource ToolbarInk}" StrokeThickness="1.25"
-                                                  Data="M0,3.5 H7 M3.5,0 V7" Width="8" Height="8"
-                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Grid>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
@@ -66,7 +63,10 @@
                                 <Slider x:Name="Stroke" Width="86" Minimum="1" Maximum="16" IsSnapToTickEnabled="True"
                                         SmallChange="1" Value="3" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="WidthValue" MinWidth="42" VerticalAlignment="Center" TextAlignment="Center"/>
-                                <ComboBox x:Name="FontPixels" Visibility="Collapsed" Width="84" Padding="6,4" Margin="3"
+                                <ComboBox x:Name="FontFace" Visibility="Collapsed" Width="154" MinHeight="32" Padding="5,3" Margin="2"
+                                          DisplayMemberPath="Label" SelectedValuePath="Name" MaxDropDownHeight="300"
+                                          AutomationProperties.AutomationId="AnnotationFontFace"/>
+                                <ComboBox x:Name="FontPixels" Visibility="Collapsed" Width="84" MinHeight="32" Padding="5,3" Margin="2"
                                           AutomationProperties.AutomationId="AnnotationFontPixels"/>
                             </WrapPanel>
                             <ComboBox VerticalAlignment="Center" Margin="3" Padding="6,3" x:Name="Pattern" ItemTemplate="{StaticResource Choice}" Width="98" AutomationProperties.Name="{x:Static ui:Ui.LinePattern}"/>
@@ -101,6 +101,9 @@
                             <Slider x:Name="EditWidth" Width="86" Minimum="1" Maximum="16" IsSnapToTickEnabled="True"
                                     SmallChange="1" Value="3" VerticalAlignment="Center"/>
                             <TextBlock x:Name="EditWidthValue" MinWidth="42" VerticalAlignment="Center" TextAlignment="Center"/>
+                            <ComboBox x:Name="EditFontFace" Visibility="Collapsed" Width="144" MinHeight="32" Padding="5,3" Margin="2"
+                                      DisplayMemberPath="Label" SelectedValuePath="Name" MaxDropDownHeight="300"
+                                      AutomationProperties.AutomationId="AnnotationEditFontFace"/>
                             <ComboBox x:Name="EditFontPixels" Visibility="Collapsed" Width="80" MinHeight="32" Padding="5,3" Margin="2"
                                       AutomationProperties.AutomationId="AnnotationEditFontPixels"/>
                         </WrapPanel>

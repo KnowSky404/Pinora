@@ -30,7 +30,8 @@ internal static class WindowSnap
     public static async Task<PixelRect> Resolve(ScrollTarget target, PixelPoint cursor,
         Func<ScrollTarget, PixelPoint, PixelRect>? probe = null, int timeout = 400)
     {
-        if (Interlocked.Exchange(ref busy, 1) != 0)
+        // Settings is a whole-window target only. Do not probe our own UI Automation tree.
+        if (target.Process == Environment.ProcessId || Interlocked.Exchange(ref busy, 1) != 0)
             return target.Bounds;
         try
         {

@@ -60,6 +60,13 @@ function Invoke-InnoOperation(
     }
 }
 
+function Assert-InstallSummary([string]$LogName, [string]$Mode, [string]$Target) {
+    $summary = Select-String -LiteralPath (Join-Path $scratch.FullName $LogName) -SimpleMatch 'Pinora setup: '
+    if (!$summary -or $summary.Line -notmatch $Mode -or !$summary.Line.EndsWith($Target)) {
+        throw "Expected installation mode $Mode and target $Target in $LogName."
+    }
+}
+
 Push-Location $root
 try {
     $version = python scripts/distribution.py version
@@ -101,8 +108,10 @@ try {
         }
         if ($baseline) {
             Invoke-InnoOperation $setup "$name-install.log" @('/SP-')
+            Assert-InstallSummary "$name-install.log" ([regex]::Escape($baseline.Version)) $version
         } else {
             Invoke-InnoOperation $setup "$name-install.log" $installArguments
+            Assert-InstallSummary "$name-install.log" 'New installation|全新安装' $version
         }
         if ((Get-ItemPropertyValue -LiteralPath $installKey -Name DisplayName) -cne 'Pinora' -or
             (Get-Item -LiteralPath (Join-Path $installed 'Pinora.exe')).VersionInfo.ProductName -cne 'Pinora') {
@@ -145,6 +154,13 @@ try {
         python scripts/distribution.py verify-installed $edition.Payload $installed
         Invoke-SmokeProcess (Join-Path $installed 'Pinora.exe') @('--startup-smoke-test')
         Write-Host "$name payload matched published files and the app started and exited."
+
+        # Verify the first installation independently before a reinstall could repair it.
+        Invoke-InnoOperation $setup "$name-reinstall.log" @('/SP-')
+        Assert-InstallSummary "$name-reinstall.log" 'Reinstall the same version|同版本覆盖安装' $version
+        python scripts/distribution.py verify-installed $edition.Payload $installed
+        Invoke-SmokeProcess (Join-Path $installed 'Pinora.exe') @('--startup-smoke-test')
+        Write-Host "$name installation summary and same-version reinstall passed."
 
         if ($baseline) {
             Move-Item -LiteralPath $savedMarker -Destination $unowned

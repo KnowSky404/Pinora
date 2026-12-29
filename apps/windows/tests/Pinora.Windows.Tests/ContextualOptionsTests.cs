@@ -1,7 +1,9 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Pinora.App;
 using Pinora.App.Presentation;
 using Pinora.Core;
 using Xunit;
@@ -38,6 +40,8 @@ public sealed class ContextualOptionsTests
             Choose(MarkTool.Rectangle);
             Assert.True(editor.Stroke.IsVisible && editor.Pattern.IsVisible && editor.Angle.IsVisible);
             Assert.Equal("3 px", editor.WidthValue.Text);
+            Assert.True(editor.WidthLabel.IsVisible);
+            Assert.False(editor.FontFace.IsVisible);
             Assert.False(editor.Series.IsVisible || editor.EffectOptions.IsVisible || editor.FontPixels.IsVisible);
             if (!pin)
             {
@@ -49,9 +53,30 @@ public sealed class ContextualOptionsTests
             Assert.True(editor.FontPixels.IsVisible && editor.Angle.IsVisible && editor.UseCustomColor.IsVisible);
             Assert.False(editor.Pattern.IsVisible || editor.Stroke.IsVisible || editor.Series.IsVisible);
             Assert.Equal("24 px", editor.FontPixels.SelectedItem);
+            Assert.True(editor.FontFace.IsVisible);
+            Assert.False(editor.WidthLabel.IsVisible);
+            Assert.Equal("Microsoft YaHei", editor.FontFace.SelectedValue);
+            Assert.Equal(Ui.Chinese ? "字体" : "Font", editor.FontFace.ToolTip);
+            Assert.Equal(Ui.Chinese ? "字号" : "Font size", editor.FontPixels.ToolTip);
+            if (inline)
+            {
+                var enter = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(host)!, 0, Key.Enter)
+                {
+                    RoutedEvent = Keyboard.PreviewKeyDownEvent,
+                    Source = new ComboBoxItem { Content = "Arial" }
+                };
+                editor.InlineKey(enter);
+                Assert.False(enter.Handled);
+            }
+            var icon = Assert.IsType<Grid>(VisualTreeHelper.GetChild(editor.UseCustomColor, 0));
+            Assert.Equal(2, icon.Children.Count);
+            Assert.All(icon.Children.Cast<UIElement>(), shape => Assert.IsType<System.Windows.Shapes.Ellipse>(shape));
             Choose(MarkTool.Number);
             Assert.True(editor.Series.IsVisible && editor.FontPixels.IsVisible);
             Assert.Equal("17 px", editor.FontPixels.SelectedItem);
+            Assert.True(editor.FontFace.IsVisible);
+            Assert.False(editor.WidthLabel.IsVisible);
+            Assert.Equal(Ui.Chinese ? "编号大小" : "Number size", editor.FontPixels.ToolTip);
             Assert.False(editor.Stroke.IsVisible || editor.Pattern.IsVisible);
             Choose(MarkTool.Highlight);
             Assert.Equal("15 px", editor.WidthValue.Text);
@@ -140,6 +165,84 @@ public sealed class ContextualOptionsTests
         layer.Add(mark.Tool, mark);
         Assert.Same(mark, layer.Hit(center));
     });
+
+    [Theory]
+    [InlineData("Text")]
+    [InlineData("Number")]
+    public Task FontChoiceFollowsTheToolAndTheEditedMark(string tool) => StaThread.Run(() =>
+    {
+        var editor = Create(new() { StartTool = tool });
+        try
+        {
+            editor.Show();
+            var view = Assert.IsType<AnnotationSurface>(editor.Stage.Child);
+            bool step = tool == "Number";
+            Assert.Equal("Microsoft YaHei", editor.FontFace.SelectedValue);
+            Assert.False(ToolTipService.GetShowsToolTipOnKeyboardFocus(editor.FontFace));
+            Assert.False(ToolTipService.GetShowsToolTipOnKeyboardFocus(editor.FontPixels));
+            Assert.True(editor.FontFace.Focus());
+            void Press(Key key) => editor.FontFace.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(editor)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            Press(Key.V);
+            Assert.False(editor.ToolButton(MarkTool.Select).IsChecked);
+            editor.FontFace.IsDropDownOpen = true;
+            Press(Key.Escape);
+            Assert.True(editor.IsVisible);
+            editor.FontFace.IsDropDownOpen = false;
+            editor.FontFace.SelectedValue = "Arial";
+            editor.ToolButton(step ? MarkTool.Text : MarkTool.Number).IsChecked = true;
+            Assert.Equal("Microsoft YaHei", editor.FontFace.SelectedValue);
+            editor.ToolButton(step ? MarkTool.Number : MarkTool.Text).IsChecked = true;
+            Assert.Equal("Arial", editor.FontFace.SelectedValue);
+            editor.UpdateLayout();
+            Point anchor = new(80, 80);
+            editor.BeginAt(view, anchor, default, 1);
+            var field = Assert.Single(view.Children.OfType<TextBox>());
+            Assert.Equal("Arial", field.FontFamily.Source);
+            field.Text = "Example";
+            editor.FocusDrawing();
+            Point probe = step ? anchor : anchor + new Vector(10, 15);
+            var mark = editor.Layer.Hit(probe)!;
+            CheckGlyphs(mark, "Arial", step);
+            editor.ToolButton(MarkTool.Select).IsChecked = true;
+            editor.SelectAt(probe);
+            Assert.False(editor.EditWidthLabel.IsVisible);
+            foreach (var picker in new[] { editor.EditFontFace, editor.EditFontPixels })
+            {
+                Assert.True(picker.IsVisible);
+                Assert.Equal(AutomationProperties.GetName(picker), picker.ToolTip);
+                Assert.Equal(AutomationProperties.GetHelpText(picker), picker.ToolTip);
+                Assert.False(ToolTipService.GetShowsToolTipOnKeyboardFocus(picker));
+            }
+            Assert.Equal("Arial", editor.EditFontFace.SelectedValue);
+            editor.EditFontFace.SelectedValue = "Segoe UI";
+            Assert.Equal("Segoe UI", editor.EditText.FontFamily.Source);
+            CheckGlyphs(view.Draft!, "Segoe UI", step);
+            editor.ApplyEdit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckGlyphs(editor.Layer.Hit(probe)!, "Segoe UI", step);
+            editor.Undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Same(mark, editor.Layer.Hit(probe));
+        }
+        finally { editor.Close(); }
+    });
+
+    private static void CheckGlyphs(AnnotationLayer.Mark mark, string family, bool step)
+    {
+        static IEnumerable<GlyphRun> Glyphs(Drawing drawing) => drawing switch
+        {
+            GlyphRunDrawing glyph => [glyph.GlyphRun],
+            DrawingGroup group => group.Children.SelectMany(Glyphs),
+            _ => []
+        };
+        Assert.Equal(family, mark.Appearance!.FontName);
+        Assert.True(new Typeface(family).TryGetGlyphTypeface(out var face));
+        var runs = Glyphs(mark.Drawing).ToArray();
+        Assert.NotEmpty(runs);
+        Assert.All(runs, glyph => Assert.Equal(face.FontUri, glyph.GlyphTypeface.FontUri));
+        if (!step) return;
+        Assert.Contains(runs, glyph => glyph.FontRenderingEmSize == AnnotationLayer.NumberSize(mark.Appearance.Width));
+        Assert.Contains(runs, glyph => glyph.FontRenderingEmSize == AnnotationLayer.CaptionSize(mark.Appearance.Width));
+    }
 
     [Fact]
     public Task PixelSizesUseStoredLevelsAndRestylingAnExistingLabelIsUndoable() => StaThread.Run(() =>

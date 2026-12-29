@@ -16,7 +16,9 @@ internal enum LinePattern { Solid, Dashed, Dotted }
 
 internal sealed class AnnotationLayer(BitmapSource source)
 {
-    internal sealed record Style(Brush Color, double Width, string Text, LinePattern Pattern, double Angle);
+    internal const string DefaultFont = "Microsoft YaHei";
+    internal sealed record Style(Brush Color, double Width, string Text, LinePattern Pattern, double Angle,
+        string FontName = DefaultFont);
     internal sealed record Mark(MarkTool Tool, DrawingGroup Drawing, Point[] Points, Style? Appearance,
         int Number = 0, string Series = "", int EffectPixels = 0, Geometry? Replace = null, int Size = 0, bool Ellipse = false)
     {
@@ -46,16 +48,18 @@ internal sealed class AnnotationLayer(BitmapSource source)
     public bool CanRedo => redo.Count != 0;
 
     public Mark Create(MarkTool tool, List<Point> points, Brush color, double width, string text,
-        LinePattern pattern = LinePattern.Solid, bool ellipse = false, double angle = 0)
+        LinePattern pattern = LinePattern.Solid, bool ellipse = false, double angle = 0, string fontName = DefaultFont)
     {
         int number = tool == MarkTool.Number ? NextNumber : 0;
-        var style = new Style(color, width, tool is MarkTool.Text or MarkTool.Number ? text : "", pattern, tool == MarkTool.Redact ? 0 : angle);
+        bool label = tool is MarkTool.Text or MarkTool.Number;
+        var style = new Style(color, width, label ? text : "", pattern, tool == MarkTool.Redact ? 0 : angle,
+            label ? fontName : DefaultFont);
         return Build(tool, points.ToArray(), style, number, number == 0 ? "" : Series, ellipse);
     }
 
     private Mark Build(MarkTool tool, Point[] points, Style style, int number, string series, bool ellipse = false)
     {
-        var (color, width, text, pattern, angle) = style;
+        var (color, width, text, pattern, angle, fontName) = style;
         Point start = points[0];
         Point end = points[^1];
         Rect area = new(start, end);
@@ -137,13 +141,14 @@ internal sealed class AnnotationLayer(BitmapSource source)
                     }
                     break;
                 case MarkTool.Text:
-                    context.DrawText(Label(text, color, TextSize(width)), start);
+                    context.DrawText(Label(text, color, TextSize(width), fontName), start);
                     break;
                 case MarkTool.Number:
-                    var label = Label(series + number.ToString(CultureInfo.InvariantCulture), Brushes.White, NumberSize(width));
+                    var label = Label(series + number.ToString(CultureInfo.InvariantCulture), Brushes.White,
+                        NumberSize(width), fontName);
                     double radius = Math.Max(label.Width, label.Height) / 2 + 4;
                     if (!string.IsNullOrWhiteSpace(text))
-                        DrawDescription(context, start, radius, text, color, width);
+                        DrawDescription(context, start, radius, style);
                     context.DrawEllipse(color, null, start, radius, radius);
                     // Keep the fitted caption horizontal and the badge centered on the click.
                     if (angle != 0) context.PushTransform(new RotateTransform(angle, start.X, start.Y));
@@ -166,6 +171,7 @@ internal sealed class AnnotationLayer(BitmapSource source)
 
     internal static double HighlightSize(double width) => 5 * width;
     internal static double NumberSize(double width) => 14 + width;
+    internal static double CaptionSize(double width) => 13 + width;
     internal static double TextSize(double width) => 12 + width * 4;
 
     // Move a new label only as far as needed to keep the glyphs on the image.
@@ -180,9 +186,9 @@ internal sealed class AnnotationLayer(BitmapSource source)
         return shift == default ? mark : Build(mark.Tool, [mark.Points[0] + shift], mark.Appearance!, mark.Number, mark.Series);
     }
 
-    private void DrawDescription(DrawingContext context, Point center, double radius, string text, Brush color, double width)
+    private void DrawDescription(DrawingContext context, Point center, double radius, Style style)
     {
-        var caption = Label(text, Brushes.Black, 13 + width);
+        var caption = Label(style.Text, Brushes.Black, CaptionSize(style.Width), style.FontName);
         const double gap = 16;
         double w = Math.Min(source.PixelWidth, Math.Min(320, caption.Width + 16));
         if (w < 24) return;
@@ -201,14 +207,14 @@ internal sealed class AnnotationLayer(BitmapSource source)
             if (y < 0) return;
         }
         var box = new Rect(Math.Clamp(x, 0, source.PixelWidth - w), Math.Clamp(y, 0, source.PixelHeight - h), w, h);
-        var line = new Pen(color, 2);
+        var line = new Pen(style.Color, 2);
         context.DrawLine(line, center, new Point(box.X + w / 2, box.Y + h / 2));
         context.DrawRoundedRectangle(Brushes.White, line, box, 5, 5);
         context.DrawText(caption, new Point(box.X + 7, box.Y + 4));
     }
 
-    private static FormattedText Label(string value, Brush brush, double size) =>
-        new(value, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), size, brush, 1);
+    private static FormattedText Label(string value, Brush brush, double size, string fontName) =>
+        new(value, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(fontName), size, brush, 1);
 
     public void Add(MarkTool tool, Mark mark)
     {

@@ -32,6 +32,12 @@ public partial class EditorWindow
         EditColor.TextChanged += (_, _) => PreviewStyle();
         EditPattern.SelectionChanged += (_, _) => PreviewStyle();
         EditAngle.SelectionChanged += (_, _) => PreviewStyle();
+        EditFontFace.SelectionChanged += (_, _) =>
+        {
+            if (EditFontFace.SelectedValue is not string name) return;
+            EditText.FontFamily = new FontFamily(name);
+            PreviewStyle();
+        };
         EditWidth.ValueChanged += (_, _) => PreviewStyle();
         EditText.TextChanged += (_, _) => PreviewStyle();
         DeleteMark.Click += (_, _) => DeleteSelection();
@@ -94,6 +100,7 @@ public partial class EditorWindow
             EditText.IsUndoEnabled = true;
             if (style != null)
             {
+                if (mark.Tool is MarkTool.Text or MarkTool.Number) EditFontFace.SelectedValue = style.FontName;
                 EditWidth.Value = style.Width;
                 EditPattern.SelectedItem = style.Pattern;
                 EditAngle.SelectedItem = $"{style.Angle}°";
@@ -174,6 +181,8 @@ public partial class EditorWindow
             var next = Layer.Restyle(mark, style with
             {
                 Text = EditText.Text,
+                FontName = mark.Tool is MarkTool.Text or MarkTool.Number && EditFontFace.SelectedValue is string font
+                    ? font : style.FontName,
                 Color = style.Color is SolidColorBrush original && original.Color == color
                     ? style.Color : HexColorField.FrozenBrush(color),
                 Width = EditWidth.Value,
@@ -288,7 +297,8 @@ public partial class EditorWindow
             ApplySelected();
             return true;
         }
-        if (Keyboard.FocusedElement is TextBox) return false;
+        if (Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement == FontFace ||
+            Keyboard.FocusedElement == EditFontFace) return false;
         if (e.Key == Key.V && modifiers == ModifierKeys.None)
         {
             SelectButton.IsChecked = true;

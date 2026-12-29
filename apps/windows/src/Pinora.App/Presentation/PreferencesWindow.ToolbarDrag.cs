@@ -3,6 +3,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 
 namespace Pinora.App.Presentation;
 
@@ -13,6 +14,7 @@ public partial class PreferencesWindow
     {
         Point origin = default;
         ListBoxItem? target = null;
+        DispatcherTimer? scroll = null;
         source.PreviewMouseLeftButtonDown += (_, e) =>
         {
             if (!source.CaptureMouse()) return;
@@ -25,18 +27,35 @@ public partial class PreferencesWindow
         {
             if (!source.IsMouseCaptured) return;
             Point point = e.GetPosition(this);
-            if (Math.Abs(point.X - origin.X) < SystemParameters.MinimumHorizontalDragDistance &&
-                Math.Abs(point.Y - origin.Y) < SystemParameters.MinimumVerticalDragDistance)
+            if (scroll == null && Math.Abs(point.X - origin.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(point.Y - origin.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+
+            // The pointer can stay still while the page moves under it.
+            if (scroll == null)
             {
-                ClearTarget();
-                return;
+                scroll = new DispatcherTimer(TimeSpan.FromMilliseconds(50), DispatcherPriority.Input, ScrollAtEdge, Dispatcher);
+                PageScroll.ScrollChanged += PageScrolled;
             }
+            UpdateTarget(point);
+        };
+
+        void ScrollAtEdge(object? sender, EventArgs e)
+        {
+            var point = Mouse.GetPosition(PageScroll);
+            double offset = ToolbarDragOffset(point, PageScroll.ViewportWidth, PageScroll.ViewportHeight);
+            if (offset != 0) PageScroll.ScrollToVerticalOffset(PageScroll.VerticalOffset + offset);
+        }
+
+        void PageScrolled(object sender, ScrollChangedEventArgs e) => UpdateTarget(Mouse.GetPosition(this));
+
+        void UpdateTarget(Point point)
+        {
             var hit = InputHitTest(point) as DependencyObject;
             var item = hit == null ? null : (ItemsControl.ContainerFromElement(ToolbarOrder, hit)
                 ?? ItemsControl.ContainerFromElement(ToolbarChildren, hit)) as ListBoxItem;
             ClearTarget();
             if (item == null || item == source || !Equals(source.Tag, selected)) return;
-            var placement = DropPlacement((string)item.Tag, e.GetPosition(item).X / item.ActualWidth);
+            var placement = DropPlacement((string)item.Tag, TranslatePoint(point, item).X / item.ActualWidth);
             if (placement == Placement.None) return;
             item.BorderThickness = placement switch
             {
@@ -45,7 +64,8 @@ public partial class PreferencesWindow
                 _ => new Thickness(0, 0, 3, 0)
             };
             target = item;
-        };
+        }
+
         source.PreviewMouseLeftButtonUp += (_, e) =>
         {
             if (!source.IsMouseCaptured) return;
@@ -64,13 +84,26 @@ public partial class PreferencesWindow
             e.Handled = true;
             source.ReleaseMouseCapture();
         };
-        source.LostMouseCapture += (_, _) => ClearTarget();
+        source.LostMouseCapture += (_, _) =>
+        {
+            scroll?.Stop();
+            scroll = null;
+            PageScroll.ScrollChanged -= PageScrolled;
+            ClearTarget();
+        };
 
         void ClearTarget()
         {
             target?.ClearValue(Control.BorderThicknessProperty);
             target = null;
         }
+    }
+
+    internal static double ToolbarDragOffset(Point point, double width, double height)
+    {
+        if (point.X < 0 || point.X > width || point.Y < 0 || point.Y > height) return 0;
+        double edge = Math.Min(24, height / 4);
+        return point.Y < edge ? -12 : point.Y > height - edge ? 12 : 0;
     }
 
     private enum Placement { None, Before, After, Into }

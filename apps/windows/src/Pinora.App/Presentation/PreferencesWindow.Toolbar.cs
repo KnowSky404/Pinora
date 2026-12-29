@@ -35,11 +35,14 @@ public partial class PreferencesWindow
             ToolbarPage.BringIntoView();
             ToolbarCompact.Focus();
         };
-        ToolbarCompact.Content = Ui.Chinese ? "紧凑预览" : "Compact preview";
+        ToolbarCompact.Content = Ui.Chinese ? "预览窄屏布局" : "Preview narrow toolbar";
+        CommandIcon.DescribeAction(ToolbarCompact, (string)ToolbarCompact.Content, Ui.Chinese
+            ? $"空间不足时，可移动的操作会收进「{Ui.CaptureMoreActions}」菜单。此选项只切换预览，不会改变实际布局。"
+            : $"When space is limited, movable commands go into “{Ui.CaptureMoreActions}”. This only changes the preview.");
         ToolbarHint.Text = Ui.Chinese ? "全局布局 · 点击预览可定位操作，不会执行命令。"
             : "Global layout · Select an icon to find it without running the command.";
-        ToolbarPinHint.Text = Ui.Chinese ? "贴图已隐藏。编辑贴图时，仍可按 Enter 应用修改。"
-            : "Pin is hidden. Press Enter to apply changes when editing a pin.";
+        ToolbarPinHint.Text = Ui.Chinese ? "编辑贴图时，可按 Enter 应用修改。"
+            : "Press Enter to apply changes when editing a pin.";
         ToolbarOrderLabel.Content = Ui.Chinese ? "一级操作栏" : "Primary toolbar";
         ToolbarOrderHint.Text = Ui.Chinese ? "拖动排序或移入菜单 · Ctrl + ← / → 排序 · 空格显示或隐藏"
             : "Drag to reorder or group · Ctrl + ← / → to reorder · Space to show or hide";
@@ -156,21 +159,20 @@ public partial class PreferencesWindow
         var icon = locked ? CommandIcon.Symbol("\uE72E") : ToolbarIcon(id, menu);
         icon.Margin = new Thickness(0, 0, 6, 0);
         line.Children.Add(icon);
-        var caption = new StackPanel { MaxWidth = 172, VerticalAlignment = VerticalAlignment.Center };
-        caption.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
+        var caption = new TextBlock { Text = name, MaxWidth = 172, VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis };
+        line.Children.Add(caption);
+        var item = new ListBoxItem { Tag = id, Content = line };
         string status = VisibilityStatus(id, group);
         if (status.Length > 0)
         {
-            var hint = new TextBlock { Text = status, FontSize = 12, TextWrapping = TextWrapping.Wrap };
-            hint.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
-            caption.Children.Add(hint);
+            item.SetResourceReference(Control.ForegroundProperty, "Muted");
+            // In high contrast, muted and normal text share the same system brush.
+            caption.TextDecorations = TextDecorations.Strikethrough;
         }
-        line.Children.Add(caption);
-        var item = new ListBoxItem { Tag = id, Content = line };
         AutomationProperties.SetItemStatus(item, status);
         if (locked) name += Ui.Chinese ? " · 固定位置" : " · Fixed position";
         if (menu) name += Ui.Chinese ? " · 菜单" : " · Menu";
-        if (status.Length > 0) name += " · " + status;
         string shortcut = locked || (menu && group?.Children.Count == 0) ? ""
             : menu ? (Ui.Chinese ? "Enter 查看操作" : "Enter to view items")
             : list == ToolbarChildren ? (Ui.Chinese ? "Enter 移至一级 · Shift + Enter 换组" : "Enter for primary · Shift + Enter to change menu")
@@ -244,8 +246,6 @@ public partial class PreferencesWindow
         var positions = child ? peers : view.Row.ToArray();
         ToolbarPosition.Text = locked ? name + (Ui.Chinese ? " · 固定位置" : " · Fixed position")
             : $"{section}  /  {name}   {Array.IndexOf(positions, id) + 1} / {positions.Length}";
-        string status = VisibilityStatus(id, group);
-        if (status.Length > 0) ToolbarPosition.Text += " · " + status;
         bool wasMoving = ToolbarActions.IsKeyboardFocusWithin;
         ToolbarUp.IsEnabled = index > 0;
         ToolbarDown.IsEnabled = index >= 0 && index + 1 < peers.Length;
@@ -260,14 +260,11 @@ public partial class PreferencesWindow
         CommandIcon.DescribeAction(ToolbarVisibility, ToolbarVisibility.Content + " · " + name, help);
         if (rebuildPreview) PreviewToolbar();
         else MarkPreview();
-        if (active != null && ToolbarOrder.IsVisible)
+        if (active != null && ToolbarOrder.IsVisible && (focus || wasMoving && !ToolbarActions.IsKeyboardFocusWithin))
         {
-            (child ? ToolbarChildren : ToolbarOrder).ScrollIntoView(active);
-            if (focus || wasMoving && !ToolbarActions.IsKeyboardFocusWithin)
-            {
-                active.UpdateLayout();
-                active.Focus();
-            }
+            active.UpdateLayout();
+            active.Focus();
+            active.BringIntoView();
         }
     }
 
@@ -283,9 +280,13 @@ public partial class PreferencesWindow
             bool currentGroup = destination?.Children.Contains(selected) == true;
             string label = ToolbarLabels.Group(group);
             if (destination == null || destination.Children.Count == 0) label += Ui.Chinese ? " · 空菜单" : " · Empty";
-            if (toolbarLayout.IsHidden(group)) label += Ui.Chinese ? " · 已隐藏" : " · Hidden";
             var item = new MenuItem { Header = label, IsEnabled = !currentGroup, IsChecked = currentGroup,
                 Icon = CommandIcon.Symbol(ToolbarLabels.Glyph(group)), MinHeight = 32 };
+            if (toolbarLayout.IsHidden(group))
+            {
+                item.SetResourceReference(Control.ForegroundProperty, "Muted");
+                AutomationProperties.SetItemStatus(item, Ui.Chinese ? "已隐藏" : "Hidden");
+            }
             AutomationProperties.SetAutomationId(item, "ToolbarDestination-" + group);
             item.Click += (_, _) => PlaceEntry(group);
             ToolbarDestinations.Items.Add(item);

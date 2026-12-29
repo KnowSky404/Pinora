@@ -1,0 +1,73 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Automation;
+using Microsoft.Win32;
+
+namespace Pinora.App.Presentation;
+
+public partial class PreferencesWindow
+{
+    private static readonly CaptureDiagnostics Diagnostics = new();
+
+    private void InitializeDiagnostics()
+    {
+        LogTitle.Text = Ui.Chinese ? "诊断日志" : "Diagnostic log";
+        RecordLog.Content = Ui.Chinese ? "记录本次运行的截图事件" : "Record capture events for this session";
+        RecordLog.IsChecked = Diagnostics.Recording;
+        LogHint.Text = Ui.Chinese
+            ? "开启后复现问题，再导出日志。开关立即生效，停止后仍可导出。仅在内存中保留最近 500 条记录，退出即清空。包含版本、时间、操作耗时、显示器数量和错误码，不含截图或路径，不会自动上传。"
+            : "Enable, reproduce the issue, then export. Changes are immediate. Stopping keeps the last 500 events in memory until exit. Includes versions, times, durations, display counts and error codes. No images, paths or automatic uploads.";
+        AutomationProperties.SetHelpText(RecordLog, LogHint.Text);
+        ExportLog.Content = Ui.Chinese ? "导出日志…" : "Export log…";
+        ClearLog.Content = Ui.Chinese ? "清空记录" : "Clear log";
+        RecordLog.Click += (_, _) =>
+        {
+            Diagnostics.Recording = RecordLog.IsChecked == true;
+            LogStatus.Text = Diagnostics.Recording ? (Ui.Chinese ? "正在记录" : "Recording")
+                : (Ui.Chinese ? "已停止记录" : "Recording stopped");
+        };
+    }
+
+    private void ClearDiagnostics(object sender, RoutedEventArgs e)
+    {
+        Diagnostics.Clear();
+        LogStatus.Text = Ui.Chinese ? "已清空内存中的记录。" : "In-memory log cleared.";
+    }
+
+    private async void ExportDiagnostics(object sender, RoutedEventArgs e)
+    {
+        var snapshot = Diagnostics.Snapshot();
+        if (snapshot.Length == 0)
+        {
+            LogStatus.Text = Ui.Chinese ? "暂无记录。请开启记录后截图，再导出。" : "No events yet. Enable recording and take a screenshot first.";
+            return;
+        }
+        var dialog = new SaveFileDialog
+        {
+            FileName = $"Pinora-{DateTime.Now:yyyyMMdd-HHmmss}.txt",
+            Filter = Ui.Chinese ? "文本文件 (*.txt)|*.txt" : "Text file (*.txt)|*.txt",
+            DefaultExt = ".txt",
+            OverwritePrompt = true
+        };
+        try
+        {
+            if (dialog.ShowDialog(this) != true) return;
+            ExportLog.IsEnabled = ClearLog.IsEnabled = false;
+            var destination = dialog.FileName;
+            await Task.Run(() => CaptureDiagnostics.Export(destination, RunningVersion, snapshot));
+            LogStatus.Text = Ui.Chinese ? $"已导出 {snapshot.Length} 条记录。分享前请检查文件。"
+                : $"Exported {snapshot.Length} events. Review the file before sharing.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException
+            or ArgumentException or NotSupportedException or System.Runtime.InteropServices.COMException)
+        {
+            LogStatus.Text = Ui.Chinese ? "无法导出日志。请尝试其他保存位置。" : "Export failed. Try another location.";
+        }
+        finally
+        {
+            ExportLog.IsEnabled = ClearLog.IsEnabled = true;
+        }
+    }
+}

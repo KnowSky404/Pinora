@@ -79,6 +79,16 @@ public sealed class ToolbarSettingsTests
     private static void AssertSelected(ListBox list, string id) =>
         Assert.Equal(id, Assert.IsType<ListBoxItem>(list.SelectedItem).Tag);
 
+    [Fact]
+    public void DragScrollsOnlyAtTheTopAndBottomInsideThePage()
+    {
+        Assert.True(PreferencesWindow.ToolbarDragOffset(new Point(90, 5), 200, 120) < 0);
+        Assert.True(PreferencesWindow.ToolbarDragOffset(new Point(90, 115), 200, 120) > 0);
+        Assert.Equal(0, PreferencesWindow.ToolbarDragOffset(new Point(90, 60), 200, 120));
+        Assert.Equal(0, PreferencesWindow.ToolbarDragOffset(new Point(210, 5), 200, 120));
+        Assert.Equal(0, PreferencesWindow.ToolbarDragOffset(new Point(90, 125), 200, 120));
+    }
+
     [Theory]
     [InlineData("en-US", 540)]
     [InlineData("zh-CN", 780)]
@@ -99,6 +109,11 @@ public sealed class ToolbarSettingsTests
             Assert.True(window.ToolbarOrder.IsVisible);
             Assert.Equal(Ui.Chinese ? "操作栏" : "Toolbar", window.ToolbarPage.Content);
             Assert.True(window.ToolbarOrder.ActualWidth <= window.PageScroll.ViewportWidth);
+            Assert.Equal(Ui.Chinese ? "预览窄屏布局" : "Preview narrow toolbar", window.ToolbarCompact.Content);
+            string help = AutomationProperties.GetHelpText(window.ToolbarCompact);
+            Assert.Contains(Ui.CaptureMoreActions, help);
+            Assert.Contains(Ui.Chinese ? "只切换预览" : "only changes the preview", help);
+            Assert.Equal(help, window.ToolbarCompact.ToolTip);
             Assert.All(initial.Values, b =>
             {
                 Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(b)));
@@ -166,6 +181,7 @@ public sealed class ToolbarSettingsTests
         try
         {
             window.Show();
+            window.Resources["Muted"] = Brushes.Gray;
             window.ToolbarPage.IsSelected = true;
             var initial = Preview(window).Keys.ToArray();
             var order = Ids(window.ToolbarOrder);
@@ -181,6 +197,8 @@ public sealed class ToolbarSettingsTests
             {
                 var row = Select(window.ToolbarOrder, "ToolbarItem-" + id);
                 Assert.True(window.ToolbarVisibility.IsEnabled);
+                row.UpdateLayout();
+                double height = row.ActualHeight;
                 Press(row, Key.Space);
                 var hidden = Preview(window);
                 Assert.DoesNotContain("PreviewAction-" + id, hidden.Keys);
@@ -191,9 +209,21 @@ public sealed class ToolbarSettingsTests
                 AssertSelected(window.ToolbarOrder, id);
                 var active = Assert.IsType<ListBoxItem>(window.ToolbarOrder.SelectedItem);
                 Assert.Same(active, Keyboard.FocusedElement);
-                Assert.Equal(Ui.Chinese ? "已隐藏" : "Hidden", AutomationProperties.GetItemStatus(active));
+                string status = Ui.Chinese ? "已隐藏" : "Hidden";
+                Assert.Equal(status, AutomationProperties.GetItemStatus(active));
+                Assert.DoesNotContain(status, window.ToolbarPosition.Text);
+                Assert.DoesNotContain(status, window.ToolbarPinHint.Text);
+                Assert.Same(Brushes.Gray, active.Foreground);
+                var line = Assert.IsType<StackPanel>(active.Content);
+                var caption = Assert.IsType<TextBlock>(line.Children[1]);
+                Assert.DoesNotContain(status, caption.Text);
+                Assert.Contains(caption.TextDecorations, decoration => decoration.Location == TextDecorationLocation.Strikethrough);
+                Assert.Equal(height, active.ActualHeight);
+                Assert.True(active.IsEnabled);
+                Assert.Equal(Ui.Chinese ? "显示" : "Show", window.ToolbarVisibility.Content);
                 Click(window.ToolbarVisibility);
                 Assert.Equal(initial, Preview(window).Keys.ToArray());
+                Assert.NotSame(Brushes.Gray, ((ListBoxItem)window.ToolbarOrder.SelectedItem).Foreground);
                 Assert.False(window.Unsaved.IsVisible);
             }
             Enter(window.ToolbarCompact);
@@ -279,7 +309,9 @@ public sealed class ToolbarSettingsTests
             Select(window.ToolbarOrder, "ToolbarMenu-region");
             Click(window.ToolbarVisibility);
             Assert.DoesNotContain("PreviewMenu-region", Preview(window).Keys);
-            Assert.Contains(Ui.Chinese ? "子项均已隐藏" : "All items hidden", window.ToolbarPosition.Text);
+            var group = Assert.IsType<ListBoxItem>(window.ToolbarOrder.SelectedItem);
+            Assert.Equal(Ui.Chinese ? "子项均已隐藏" : "All items hidden", AutomationProperties.GetItemStatus(group));
+            Assert.DoesNotContain(AutomationProperties.GetItemStatus(group), window.ToolbarPosition.Text);
             Press(Select(window.ToolbarChildren, "ToolbarItem-pin"), Key.Space);
             Assert.False(window.ToolbarPinHint.IsVisible);
             Click(Preview(window)["PreviewMenu-region"]);

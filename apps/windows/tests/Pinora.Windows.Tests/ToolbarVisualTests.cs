@@ -13,6 +13,55 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class ToolbarVisualTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SettingsSidebarRendersSelectedToolbarPage(bool dark) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
+        var host = new PreferencesWindow(new(), _ => Assert.Fail("Unexpected save"))
+        {
+            FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"), FontSize = 14, UseLayoutRounding = true
+        };
+        try
+        {
+            ApplyTheme(host, dark);
+            host.SetResourceReference(Control.ForegroundProperty, "Ink");
+            host.ToolbarPage.IsSelected = true;
+            host.Show();
+            host.UpdateLayout();
+            var content = Assert.IsType<DockPanel>(host.Content);
+            var sidebar = Assert.IsType<Border>(content.Children[0]);
+            Assert.True(host.ToolbarPage.IsVisible);
+            Assert.True(host.AboutPage.TranslatePoint(new Point(0, host.AboutPage.ActualHeight), sidebar).Y <= sidebar.ActualHeight);
+            SaveSample(sidebar, "sidebar", dark, 1.25);
+        }
+        finally { host.Close(); }
+    });
+
+    private static void ApplyTheme(Window host, bool dark)
+    {
+#pragma warning disable WPF0001
+        host.ThemeMode = dark ? ThemeMode.Dark : ThemeMode.Light;
+#pragma warning restore WPF0001
+        foreach (var (key, value) in Appearance.Palette(dark))
+            host.Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
+    }
+
+    private static void SaveSample(FrameworkElement mat, string name, bool dark, double scale)
+    {
+        var directory = Environment.GetEnvironmentVariable("PINORA_TOOLBAR_SAMPLES");
+        if (string.IsNullOrEmpty(directory)) return;
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(mat.ActualWidth * scale),
+            (int)Math.Ceiling(mat.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(mat);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bitmap));
+        Directory.CreateDirectory(directory);
+        using var stream = File.Create(Path.Combine(directory, $"toolbar-{name}-{(dark ? "dark" : "light")}.png"));
+        png.Save(stream);
+    }
+
     // Render only our WPF tree using a synthetic whiteboard. No desktop, clipboard or user preferences.
     [Theory]
     [InlineData(810, false, 1.25)]
@@ -30,11 +79,7 @@ public sealed class ToolbarVisualTests
             WindowStyle = WindowStyle.None, ShowInTaskbar = false, UseLayoutRounding = true };
         try
         {
-#pragma warning disable WPF0001
-            host.ThemeMode = dark ? ThemeMode.Dark : ThemeMode.Light;
-#pragma warning restore WPF0001
-            foreach (var (key, value) in Appearance.Palette(dark))
-                host.Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
+            ApplyTheme(host, dark);
             host.Show();
             editor.FitToolbar(width);
             void Check(string name)
@@ -44,16 +89,7 @@ public sealed class ToolbarVisualTests
                 Assert.InRange(editor.Commands.ActualWidth, 1, frame.ActualWidth);
                 Assert.True(editor.CopyCommand.IsVisible);
                 Assert.True(editor.CopyCommand.ActualWidth >= 32);
-                var directory = Environment.GetEnvironmentVariable("PINORA_TOOLBAR_SAMPLES");
-                if (string.IsNullOrEmpty(directory)) return;
-                var bitmap = new RenderTargetBitmap((int)Math.Ceiling(mat.ActualWidth * scale),
-                    (int)Math.Ceiling(mat.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
-                bitmap.Render(mat);
-                var png = new PngBitmapEncoder();
-                png.Frames.Add(BitmapFrame.Create(bitmap));
-                Directory.CreateDirectory(directory);
-                using var stream = File.Create(Path.Combine(directory, $"toolbar-{name}-{width}-{(dark ? "dark" : "light")}.png"));
-                png.Save(stream);
+                SaveSample(mat, $"{name}-{width}", dark, scale);
             }
             Check("arrow");
             editor.ToolButton(MarkTool.Text).IsChecked = true;

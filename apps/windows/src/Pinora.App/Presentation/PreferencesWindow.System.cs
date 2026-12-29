@@ -50,6 +50,7 @@ public partial class PreferencesWindow
             : "Startup changes take effect immediately. Cancel won’t undo them.";
         AutomationProperties.SetHelpText(StartupToggle, StartupScope.Text);
         ProductVersion.Text = $"{Ui.VersionLabel} {RunningVersion}";
+        InitializeDiagnostics();
         noticeTimer.Tick += (_, _) => HideNotice();
         Closed += (_, _) =>
         {
