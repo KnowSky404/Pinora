@@ -201,7 +201,8 @@ public partial class EditorWindow
             HexColorField.HandlePickerInput(e)) return true;
         if (e.Key == Key.Enter && (Keyboard.FocusedElement is Slider || e.OriginalSource is Slider)) return true;
         bool creating = canvasInput != null;
-        if (!creating && Keyboard.FocusedElement != EditText && e.OriginalSource != EditText) return false;
+        if (!creating && Keyboard.FocusedElement != EditText && e.OriginalSource != EditText)
+            return e.Key is Key.Back or Key.Enter && (Keyboard.FocusedElement is TextBox || e.OriginalSource is TextBox);
 
         var modifiers = Keyboard.Modifiers;
         if (modifiers == ModifierKeys.None && e.Key is Key.Enter or Key.Escape)
