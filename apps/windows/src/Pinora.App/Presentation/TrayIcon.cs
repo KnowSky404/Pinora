@@ -54,7 +54,7 @@ internal sealed class TrayIcon : IDisposable
         Action<bool>? import = null, Action? recent = null, Action? translate = null, Action? recover = null,
         Func<bool>? retain = null, Action? toggleRetain = null, Action? reopen = null, Action? graphics = null,
         Func<(int Number, string Label, Guid Id)[]>? entries = null, Action<Guid>? recoverPin = null, Action? groups = null, Action? about = null,
-        Func<int>? clickThroughCount = null)
+        Func<int>? clickThroughCount = null, Func<bool>? hasQuickSave = null, Action? revealQuickSave = null)
     {
         openSettings = settings;
         Menu.Font = menuFont;
@@ -92,6 +92,13 @@ internal sealed class TrayIcon : IDisposable
                 Add(Ui.TranslateTextLocallyDialog, () => Later(translate));
             if (recent != null)
                 Add(Ui.RecentImagesDialog, () => Later(recent));
+            if (hasQuickSave != null && revealQuickSave != null)
+            {
+                var reveal = Command(Ui.Chinese ? "定位上次快存文件" : "Show last quick save in folder",
+                    () => Later(revealQuickSave));
+                Menu.Items.Add(reveal);
+                Menu.Opening += (_, _) => reveal.Visible = hasQuickSave();
+            }
             if (board != null)
                 Add(Ui.NewWhiteboardDialog, () => Later(board));
             if (import != null)

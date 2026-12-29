@@ -412,3 +412,15 @@ git diff 0a5fea8..c852380 --check
 | B04 | ScrollReviewTests | 固定栏初始化时立即暂停、重绑热键、无浮钮、手动及自动暂停，托盘放弃 | 待测 |
 | B05 | ScrollReviewTests | 第 55 秒改裁边，第 61 秒仍在，另测全程闲置 | 待测 |
 | B06 | HistoryEffectTests | 拔盘或磁盘满，清空后无编辑重试、取消退出、重启及迁移 | 待测 |
+
+## Beta.3 高频流程
+
+[计划 v1](windows-beta.md) 基线 e135b25，C2 / R3。Emperor 在 next/beta-daily 负责 B07–08 输出、托盘及集成。Chariot 在 pin-settings 负责 B09–11 设置和预览。Magician 在 pin-editor 负责 B12 编辑器和输入。各自维护对应测试，依赖上一轮输出契约，Justice 独立只读复核。下列真机结果均待记录。
+
+| 编号 | 自动化入口 | Windows 11 补测 |
+|---|---|---|
+| B07–08 | WorkflowRecoveryTests、QuickSaveTests | 快存冲突、重名定位、取消另存后复制，核对通知无路径 |
+| B09 | AppearanceControlTests | 开设置后改画笔并切换主题，关闭重启检查记忆和显式清除 |
+| B10 | DesktopInteractionTests | 即时、延迟、热键重绑、托盘隐藏与草稿恢复 |
+| B11 | ToolbarSettingsTests | 短窗口键盘恢复隐藏命令，记录五人中独立找到命令的人数 |
+| B12 | CanvasInputTests、ContextualOptionsTests | 中文候选、重编辑、编号说明、下拉与撤销逐步验证 |

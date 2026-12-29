@@ -12,12 +12,10 @@ public partial class EditorWindow
 {
     // The editor may own several views on different monitors. Only the clicked view
     // hosts a native input control. Keep its anchor and style in source pixels.
-    private sealed record CanvasInput(TextBox Field, Mark Anchor)
-    {
-        internal bool Composing { get; set; }
-    }
+    private sealed record CanvasInput(TextBox Field, Mark Anchor);
 
     private CanvasInput? canvasInput;
+    private TextBox? composingField;
     private bool HasCanvasMark => canvasInput is { } draft &&
         (draft.Anchor.Tool == MarkTool.Number || !string.IsNullOrWhiteSpace(draft.Field.Text));
 
@@ -69,10 +67,7 @@ public partial class EditorWindow
             field.IsHitTestVisible = !step || field.Text.Length > 0;
             UpdateHistoryButtons();
         };
-        field.AddHandler(TextCompositionManager.PreviewTextInputStartEvent,
-            new TextCompositionEventHandler((_, _) => draft.Composing = true), true);
-        field.AddHandler(TextCompositionManager.PreviewTextInputEvent,
-            new TextCompositionEventHandler((_, _) => draft.Composing = false), true);
+        TrackComposition(field);
         field.LostKeyboardFocus += (_, e) =>
         {
             if (draft == canvasInput && e.NewFocus is not (System.Windows.Controls.ContextMenu or MenuItem))
@@ -83,7 +78,9 @@ public partial class EditorWindow
         // to Canvas's default (0,0) while the first layout is pending.
         field.Measure(area.Size);
         PositionInput(field, field.DesiredSize, anchor, area);
+        if (!inline && Status.Text == ToolHint(anchor.Tool)) Status.Text = "";
         field.Focus();
+        UpdateCompletionHint();
         RefreshHistory();
     }
 
@@ -150,27 +147,76 @@ public partial class EditorWindow
         surface.Preview = null;
         if (draft.Field.IsKeyboardFocusWithin) surface.Focus();
         surface.Children.Remove(draft.Field);
+        if (!inline && Status.Text.Length == 0) Status.Text = ToolHint(draft.Anchor.Tool);
+        UpdateCompletionHint();
         RefreshHistory();
     }
 
-    private bool HandleCanvasInputKey(KeyEventArgs e)
+    private void TrackComposition(TextBox field)
     {
-        if (canvasInput is not { } draft) return false;
-        // Leave IME, selection, clipboard and text undo to WPF. A single Enter
-        // must never both finish the label and send the image to the output.
-        if (draft.Composing || e.Key == Key.ImeProcessed) return true;
+        void Start(object sender, TextCompositionEventArgs args)
+        {
+            composingField = field;
+            UpdateCompletionHint();
+        }
+        void End()
+        {
+            if (composingField != field) return;
+            composingField = null;
+            UpdateCompletionHint();
+        }
+        field.AddHandler(TextCompositionManager.PreviewTextInputStartEvent, new TextCompositionEventHandler(Start), true);
+        field.AddHandler(TextCompositionManager.PreviewTextInputUpdateEvent, new TextCompositionEventHandler(Start), true);
+        field.AddHandler(TextCompositionManager.PreviewTextInputEvent, new TextCompositionEventHandler((_, _) => End()), true);
+        field.LostKeyboardFocus += (_, _) => End();
+    }
+
+    private void UpdateCompletionHint()
+    {
+        bool canvas = Keyboard.FocusedElement is AnnotationSurface view && drawing.Views.Contains(view);
+        string hint = "";
+        if (composingField != null)
+            hint = Ui.Chinese ? "正在输入，Enter 和 Esc 由输入法处理" : "The input method controls Enter and Esc";
+        else if (canvasInput is { } draft)
+            hint = draft.Anchor.Tool == MarkTool.Number
+                ? Ui.Chinese ? "Enter 确认编号和说明 · Esc 取消本步" : "Enter confirms step and caption · Esc cancels this step"
+                : Ui.Chinese ? "Enter 确认文字 · Esc 取消本条" : "Enter confirms text · Esc cancels this label";
+        else if (surface.Selected != null && (canvas || EditText.IsKeyboardFocused))
+            hint = Ui.Chinese ? "Enter 应用当前标注 · Esc 取消修改" : "Enter applies this annotation · Esc cancels changes";
+        else if (inline && canvas && Tool is MarkTool.Text or MarkTool.Number or MarkTool.Select)
+            hint = applyToPin
+                ? Ui.Chinese ? "Enter 应用到当前贴图" : "Enter applies changes to this pin"
+                : Ui.Chinese ? "Enter 完成并复制" : "Enter finishes and copies";
+        CompletionHint.Text = hint;
+        CompletionHint.Visibility = ShowWhen(hint.Length != 0);
+    }
+
+    // Returning true leaves native input alone unless we explicitly handled a draft key.
+    // Never pass an IME or popup key on to the inline Enter-to-finish fallback.
+    private bool HandleLocalInput(KeyEventArgs e)
+    {
+        if (composingField != null || e.Key is Key.ImeProcessed or Key.DeadCharProcessed ||
+            Keyboard.FocusedElement is ComboBox { IsDropDownOpen: true } or ComboBoxItem ||
+            e.OriginalSource is ComboBox { IsDropDownOpen: true } or ComboBoxItem ||
+            HexColorField.HandlePickerInput(e)) return true;
+        bool creating = canvasInput != null;
+        if (!creating && Keyboard.FocusedElement != EditText && e.OriginalSource != EditText) return false;
+
         var modifiers = Keyboard.Modifiers;
         if (modifiers == ModifierKeys.None && e.Key is Key.Enter or Key.Escape)
         {
             e.Handled = true;
-            if (!e.IsRepeat)
+            if (e.IsRepeat) return true;
+            if (creating)
             {
                 if (e.Key == Key.Escape) CancelCanvasInput();
                 else CommitCanvasInput();
             }
+            else if (e.Key == Key.Escape) ClearSelection();
+            else ApplySelected();
         }
-        else if (modifiers == ModifierKeys.Control && e.Key is Key.S or Key.T ||
-            modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.S)
+        else if (creating && (modifiers == ModifierKeys.Control && e.Key is Key.S or Key.T ||
+            modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.S))
         {
             e.Handled = true;
             if (!e.IsRepeat) Finish(e.Key == Key.T ? CaptureAction.Pin :

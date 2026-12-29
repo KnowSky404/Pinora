@@ -390,6 +390,62 @@ public sealed class ToolbarSettingsTests
         finally { if (reopened.IsVisible) reopened.Close(); }
     });
 
+    [Theory]
+    [InlineData("zh-CN")]
+    [InlineData("en-US")]
+    public Task DisabledCommandsExplainWhyAndCompactMenuFindsVisibleItems(string language) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        var window = new PreferencesWindow(new(), _ => Assert.Fail("Unexpected save")) { Width = 540, Height = 360 };
+        try
+        {
+            window.Show();
+            window.ToolbarPage.IsSelected = true;
+            Preview(window);
+            var order = Ids(window.ToolbarOrder);
+            Select(window.ToolbarOrder, "ToolbarItem-copy");
+            foreach (var button in new[] { window.ToolbarUp, window.ToolbarDown, window.ToolbarDestination,
+                window.ToolbarLevel, window.ToolbarVisibility })
+            {
+                Assert.False(button.IsEnabled);
+                Assert.True(ToolTipService.GetShowOnDisabled(button));
+                Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetHelpText(button)));
+                Assert.Equal(button.ToolTip, AutomationProperties.GetHelpText(button));
+            }
+            Assert.Contains(Ui.Chinese ? "固定" : "fixed", AutomationProperties.GetHelpText(window.ToolbarUp));
+            Select(window.ToolbarOrder, "ToolbarMenu-file");
+            Assert.Contains(Ui.Chinese ? "菜单" : "nested", AutomationProperties.GetHelpText(window.ToolbarDestination));
+            Select(window.ToolbarChildren, "ToolbarItem-quick-save");
+            Enter(window.ToolbarCompact);
+            var compact = Preview(window);
+            Select(window.ToolbarOrder, "ToolbarMenu-drawing");
+            Click(compact["PreviewMenu-rescue"]);
+            var child = Assert.Single(window.PreviewMenu.Items.OfType<MenuItem>(),
+                item => !string.IsNullOrEmpty(AutomationProperties.GetItemStatus(item)));
+            Assert.Contains((string)child.Header, window.ToolbarHint.Text);
+            window.PreviewMenu.IsOpen = false;
+            Select(window.ToolbarOrder, "ToolbarMenu-file");
+            Select(window.ToolbarChildren, "ToolbarItem-quick-save");
+            Assert.Contains(Ui.CaptureMoreActions, window.ToolbarHint.Text);
+            Assert.Contains(ToolbarLabels.Command("quick-save"), window.ToolbarHint.Text);
+            Click(compact["PreviewMenu-rescue"]);
+            var match = MenuEntry(window.PreviewMenu, "PreviewItem-quick-save");
+            Assert.NotEmpty(AutomationProperties.GetItemStatus(match));
+            Choose(window.PreviewMenu, "PreviewItem-quick-save");
+            AssertSelected(window.ToolbarChildren, "quick-save");
+            Press((ListBoxItem)window.ToolbarChildren.SelectedItem, Key.Space);
+            Assert.DoesNotContain(Ui.CaptureMoreActions, window.ToolbarHint.Text);
+            Assert.Contains(Ui.Chinese ? "删除线" : "Strikethrough", window.ToolbarOrderHint.Text);
+            Press((ListBoxItem)window.ToolbarChildren.SelectedItem, Key.Space);
+            Assert.Contains(Ui.CaptureMoreActions, window.ToolbarHint.Text);
+            Enter(window.ToolbarCompact);
+            Assert.DoesNotContain(Ui.CaptureMoreActions, window.ToolbarHint.Text);
+            Assert.Equal(order, Ids(window.ToolbarOrder));
+            Assert.False(window.Unsaved.IsVisible);
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public Task GlobalPreviewMatchesFullAndCompactProjections() => StaThread.Run(() =>
     {

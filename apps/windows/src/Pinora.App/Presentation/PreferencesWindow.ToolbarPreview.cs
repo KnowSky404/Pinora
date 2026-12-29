@@ -53,6 +53,10 @@ public partial class PreferencesWindow
         MarkPreview();
     }
 
+    private string? CompactPreviewTarget() => IsMenu(selected)
+        ? toolbarLayout.Project().Groups.FirstOrDefault(group => group.Id == selected)?.Children.FirstOrDefault()
+        : selected;
+
     private void MarkPreview()
     {
         // Resolve against the actual full row first. The compact menu also holds
@@ -61,6 +65,16 @@ public partial class PreferencesWindow
         string? id = full.Row.Contains(selected) ? selected
             : full.Groups.FirstOrDefault(g => g.Children.Contains(selected))?.Id;
         if (id != null && ToolbarCompact.IsChecked == true && !IsFixed(id)) id = "rescue";
+        if (id == "rescue")
+        {
+            string label = NameOf(CompactPreviewTarget() ?? selected);
+            ToolbarHint.Text = Ui.Chinese
+                ? $"窄屏下，点击「{Ui.CaptureMoreActions}」查找「{label}」。预览只定位，不执行命令。"
+                : $"Find {label} in “{Ui.CaptureMoreActions}” on narrow screens. Preview clicks only locate commands.";
+        }
+        else
+            ToolbarHint.Text = Ui.Chinese ? "全局布局 · 点击预览可定位操作，不会执行命令。"
+                : "Global layout · Select an icon to find it without running the command.";
         foreach (var button in ToolbarPreview.Children.OfType<Button>())
         {
             bool active = Equals(button.Tag, id);
@@ -128,14 +142,20 @@ public partial class PreferencesWindow
         }
         else
         {
+            string? target = id == "rescue" ? CompactPreviewTarget() : null;
             foreach (var group in view.Groups.Where(g => id == "rescue" || g.Id == id))
             {
                 string prefix = id == "rescue" ? ToolbarLabels.Group(group.Id) + " · " : "";
                 foreach (string key in group.Children)
                 {
                     string name = ToolbarLabels.Command(key);
-                    var item = new MenuItem { Header = name, Icon = ToolbarIcon(key, false),
+                    var item = new MenuItem { Header = name, Icon = ToolbarIcon(key, false), Tag = key,
                         MinHeight = 32, IsChecked = IsInitialTool(key) };
+                    if (id == "rescue" && key == target)
+                    {
+                        item.FontWeight = FontWeights.SemiBold;
+                        AutomationProperties.SetItemStatus(item, Ui.Chinese ? "已选中" : "Selected");
+                    }
                     CommandIcon.DescribeAction(item, prefix + name);
                     AutomationProperties.SetAutomationId(item, "PreviewItem-" + key);
                     item.Click += (_, _) =>

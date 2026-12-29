@@ -30,12 +30,14 @@ internal sealed partial class PinWindow
 
     internal void Send(CaptureAction action)
     {
-        if (!busy) manager.Output?.Invoke(action, DisplayedPixels);
+        if (busy) Hint(Ui.Chinese ? "正在处理贴图，请稍后重试。" : "Pin is busy. Try again shortly.");
+        else manager.Output?.Invoke(action, DisplayedPixels);
     }
 
     private void SaveFullPin()
     {
-        if (!busy && full is { } complete) manager.Output?.Invoke(CaptureAction.Save, complete);
+        if (busy) Hint(Ui.Chinese ? "正在处理贴图，请稍后重试。" : "Pin is busy. Try again shortly.");
+        else if (full is { } complete) manager.Output?.Invoke(CaptureAction.Save, complete);
     }
 
     internal void FreezeFrame()

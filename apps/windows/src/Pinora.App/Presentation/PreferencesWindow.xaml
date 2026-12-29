@@ -151,6 +151,7 @@
                                 <Button x:Name="Swap" Content="{x:Static ui:Ui.SwapShortcuts}" Click="SwapKeys"/>
                                 <Button x:Name="Defaults" Content="{x:Static ui:Ui.DefaultShortcuts}" Click="ResetKeys"/>
                             </WrapPanel>
+                            <TextBlock x:Name="CaptureScope" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource Emphasis}"/>
                             <TextBlock Text="{x:Static ui:Ui.ShortcutHint}" TextWrapping="Wrap" Margin="0,12,0,0" Foreground="{DynamicResource Muted}"/>
                         </StackPanel>
                         <StackPanel>
@@ -172,6 +173,7 @@
                                 <Button Content="5 s" Tag="5" Click="SetDelay"/>
                                 <Button Content="10 s" Tag="10" Click="SetDelay"/>
                             </WrapPanel>
+                            <TextBlock x:Name="DelayHelp" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource Muted}"/>
                             <CheckBox x:Name="Smart" Content="{x:Static ui:Ui.SmartWindowSelection}" Margin="0,18,0,0"/>
                             <Label Target="{Binding ElementName=SelectionWidthBox}" Content="{x:Static ui:Ui.SelectionWidth}"/>
                             <TextBox x:Name="SelectionWidthBox" MaxLength="2" Padding="6" Width="132" HorizontalAlignment="Left"/>

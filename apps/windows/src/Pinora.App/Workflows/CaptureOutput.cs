@@ -63,7 +63,7 @@ public static class CaptureOutput
         Encode(bitmap, encoder, Path.GetDirectoryName(destination)!, temp => File.Move(temp, destination, overwrite: true), token);
     }
 
-    internal static void QuickSave(BitmapSource bitmap, string downloads, CapturePreferences preferences,
+    internal static string QuickSave(BitmapSource bitmap, string downloads, CapturePreferences preferences,
         DateTime local, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -72,6 +72,7 @@ public static class CaptureOutput
         bool jpeg = preferences.Format == "jpeg";
         string extension = jpeg ? ".jpg" : preferences.Format == "webp" ? ".webp" : ".png";
         BitmapEncoder? encoder = preferences.Format == "webp" ? null : jpeg ? new JpegBitmapEncoder { QualityLevel = preferences.JpegQuality } : new PngBitmapEncoder();
+        string? saved = null;
         void Write(string directory) => Encode(bitmap, encoder, directory, temp =>
         {
             for (int number = 1; number <= 1000; number++)
@@ -81,6 +82,11 @@ public static class CaptureOutput
                 try
                 {
                     File.Move(temp, target, overwrite: false);
+                    // Keep the resolved extended path for publishing, but use shell syntax for Explorer.
+                    saved = target.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
+                        ? @"\\" + target[8..]
+                        : target.StartsWith(@"\\?\", StringComparison.Ordinal) && target.Length > 6 && target[5] == ':'
+                            ? target[4..] : target;
                     return;
                 }
                 catch (IOException error) when ((error.HResult & 0xffff) is 80 or 183 || File.Exists(target) || Directory.Exists(target))
@@ -94,6 +100,7 @@ public static class CaptureOutput
             QuickSaveFolder.WriteConfigured(pattern, Write);
         else
             QuickSaveFolder.Write(downloads, Write);
+        return saved ?? throw new IOException(Ui.NoAvailableQuickSaveName);
     }
 
     private static void Encode(BitmapSource bitmap, BitmapEncoder? encoder, string folder, Action<string> publish, CancellationToken token)

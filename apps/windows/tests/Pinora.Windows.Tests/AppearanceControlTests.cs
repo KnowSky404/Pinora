@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using Pinora.App;
@@ -67,6 +68,51 @@ public sealed class AppearanceControlTests
             Assert.Equal(6, prefs.ToolStyles["Arrow"].Width);
         }
         finally { editor.Close(); }
+    });
+
+    [Theory]
+    [InlineData("theme")]
+    [InlineData("clear")]
+    [InlineData("disable")]
+    [InlineData("defaults")]
+    public Task SettingsDraftMergesOnlyTheLatestRememberedTools(string edit) => StaThread.Run(() =>
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        string path = Path.Combine(folder.FullName, "capture.json");
+        var initial = new CapturePreferences { RememberStyles = true };
+        var window = new PreferencesWindow(initial, value => value.Save(path));
+        try
+        {
+            initial.Save(path);
+            window.Show();
+            Assert.False(window.ClearStylesButton.IsEnabled);
+            var first = initial.SaveStyles(path, new() { ["Arrow"] = new(1, 4) });
+            window.RefreshRememberedStyles(first);
+            Assert.False(window.Unsaved.IsVisible);
+            Assert.True(window.ClearStylesButton.IsEnabled);
+            window.ThemeChoice.SelectedIndex = 1;
+            if (edit == "clear") window.ClearStylesButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (edit == "disable") window.KeepStyles.IsChecked = false;
+            if (edit == "defaults") window.DefaultWidth.Value = 9;
+            window.Hide();
+            var latest = first.SaveStyles(path, new() { ["Arrow"] = new(3, 6) });
+            window.RefreshRememberedStyles(latest);
+            window.Show();
+            Assert.True(window.Unsaved.IsVisible);
+            Assert.Equal(edit != "clear", window.ClearStylesButton.IsEnabled);
+            window.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(window.IsVisible);
+            var saved = CapturePreferences.Read(path);
+            Assert.Equal("dark", saved.Theme);
+            Assert.Equal(edit != "disable", saved.RememberStyles);
+            if (edit == "theme") Assert.Equal(new AnnotationPreset(3, 6), saved.ToolStyles!["Arrow"]);
+            else Assert.Null(saved.ToolStyles);
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            folder.Delete(true);
+        }
     });
 
     [Fact]
