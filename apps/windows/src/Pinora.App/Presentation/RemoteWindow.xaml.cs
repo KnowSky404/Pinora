@@ -107,8 +107,13 @@ internal partial class RemoteWindow : Window
     private void CancelClick(object sender, RoutedEventArgs e) => current?.Cancel();
 
     // Simulated confirmation must always be paired with a fake transport.
-    internal Task SimulateTest(HttpMessageHandler transport, Func<RemoteProxy> readProxy, Func<string, bool> confirm) =>
-        Execute("Test", transport ?? throw new ArgumentNullException(nameof(transport)), readProxy, confirm);
+    internal Task SimulateTest(HttpMessageHandler transport, Func<RemoteProxy> readProxy, Func<string, bool> confirm)
+    {
+        ArgumentNullException.ThrowIfNull(transport);
+        ArgumentNullException.ThrowIfNull(readProxy);
+        ArgumentNullException.ThrowIfNull(confirm);
+        return Execute("Test", transport, readProxy, confirm);
+    }
 
     private async Task Execute(string action, HttpMessageHandler? transport = null,
         Func<RemoteProxy>? readProxy = null, Func<string, bool>? confirm = null)
