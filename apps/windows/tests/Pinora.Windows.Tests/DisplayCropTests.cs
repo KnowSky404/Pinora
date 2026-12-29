@@ -100,7 +100,8 @@ public class DisplayCropTests(ITestOutputHelper log)
             direct.CopyPixels(strip, actual, stride, 0);
             Assert.True(expected.AsSpan().SequenceEqual(actual), $"Pixels differ at strip y={y}");
         }
-        CompareLatency(frames, area);
+        if (Environment.GetEnvironmentVariable("PINORA_CROP_BENCHMARK") == "1")
+            CompareLatency(frames, area);
     });
 
     private void CompareLatency(CapturedFrame[] frames, PixelRect area)

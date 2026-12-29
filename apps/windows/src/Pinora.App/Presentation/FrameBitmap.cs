@@ -67,6 +67,7 @@ public static class FrameBitmap
         var bitmap = new WriteableBitmap(area.Width, area.Height, 96, 96, PixelFormats.Bgr32, null);
         if (bounds.Intersect(area) == area)
         {
+            token.ThrowIfCancellationRequested();
             var source = new Int32Rect(area.X - bounds.X, area.Y - bounds.Y, area.Width, area.Height);
             bitmap.WritePixels(source, Buffer(frame), frame.Stride, 0, 0);
         }
