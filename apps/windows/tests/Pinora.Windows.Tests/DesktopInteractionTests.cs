@@ -352,6 +352,66 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
     });
 
     [Fact]
+    public Task F2CopiesOnlyTheVisiblePixelEvenWhenTheClipboardIsBusy() => StaThread.Run(() =>
+    {
+        static CapturedFrame Solid(int left, int top, int channel)
+        {
+            var rect = new PixelRect(left, top, 240, 180);
+            var pixels = new byte[CapturedFrame.ByteCount(rect)];
+            for (int i = channel; i < pixels.Length; i += 4) pixels[i] = 255;
+            return new(rect, pixels);
+        }
+
+        CapturedFrame[] frames = [Solid(-200, 0, 2), Solid(-40, 10, 0), Solid(200, 10, 1)];
+        var cursor = new PixelPoint(-40, 40);
+        var attempts = new List<string>();
+        bool busy = true;
+        using var session = new SelectionSession(frames, frames.Select(FrameBitmap.Create).ToArray(),
+            cursorPosition: () => cursor, preferences: new() { StartWithLoupe = true })
+        {
+            CopyColor = value =>
+            {
+                attempts.Add(value);
+                if (busy) throw new ExternalException();
+            }
+        };
+        var result = session.Interact(Stopwatch.GetTimestamp());
+        PumpDispatcher();
+        var overlays = PresentationSource.CurrentSources.Cast<PresentationSource>()
+            .Where(s => s.Dispatcher == Dispatcher.CurrentDispatcher)
+            .Select(s => s.RootVisual).OfType<OverlayWindow>().ToArray();
+        var overlay = overlays.Single(w => w.Display == frames[0].Bounds);
+        void Press(Key key) => overlay.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(overlay)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        int VisibleLoupes() => overlays.SelectMany(w => ((Grid)w.Content).Children.OfType<Canvas>())
+            .SelectMany(c => c.Children.OfType<PixelLoupe>()).Count(l => l.IsVisible);
+
+        Assert.Empty(attempts);
+        Press(Key.F2);
+        Assert.Equal("#0000FF", Assert.Single(attempts));
+        Assert.Equal(1, VisibleLoupes());
+        busy = false;
+        foreach (var point in new PixelPoint[] { cursor, new(-41, 40), new(199, 40), new(200, 40) })
+        {
+            cursor = point;
+            if (cursor != session.ProbePoint) { Press(Key.M); Press(Key.M); }
+            var crop = FrameCrop.Compose(frames, new(point.X, point.Y, 1, 1));
+            attempts.Clear();
+            Press(Key.F2);
+            Assert.Equal(PixelColor.Read(crop, point)!.Value.Format(SampleFormat.Hex), Assert.Single(attempts));
+            Assert.Equal(1, VisibleLoupes());
+        }
+        cursor = new(180, 4);
+        Press(Key.M);
+        Press(Key.M);
+        attempts.Clear();
+        Press(Key.F2);
+        Assert.Empty(attempts);
+        Assert.Equal(0, VisibleLoupes());
+        Assert.False(result.IsCompleted);
+    });
+
+    [Fact]
     public Task ExactRegionKeepsLastValidBoxUntilConfirmed() => StaThread.Run(() =>
     {
         var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;

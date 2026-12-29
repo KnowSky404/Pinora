@@ -55,6 +55,7 @@ internal sealed partial class SelectionSession : IDisposable
     private LoupePreferences loupeSettings;
     private SampleFormat format;
     internal PixelPoint? ProbePoint { get; private set; }
+    internal Action<string> CopyColor { get; init; } = System.Windows.Clipboard.SetText;
     private PixelPoint? lastPointer;
     private bool moved;
     private PixelRect preview;
@@ -396,7 +397,7 @@ internal sealed partial class SelectionSession : IDisposable
     {
         ProbePoint = point;
         for (int i = 0; i < windows.Length; i++)
-            windows[i].Probe(frames[i], point, format, copy);
+            windows[i].Probe(frames[i], point, format, copy ? CopyColor : null);
     }
 
     internal void Press(OverlayWindow window, bool doubleClick)

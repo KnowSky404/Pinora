@@ -294,7 +294,7 @@ internal sealed partial class PinWindow : Window
         else if (key == Key.M)
             ToggleLoupe();
         else if (key == Key.F2 && probing)
-            probe.Copy();
+            probe.Copy(manager.CopyText);
         else if (key == Key.F3 && probing)
         {
             format = (SampleFormat)(((int)format + 1) % Enum.GetValues<SampleFormat>().Length);
