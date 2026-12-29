@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Pinora.App;
 using Pinora.App.Presentation;
@@ -15,6 +16,7 @@ public sealed class OcrRetryTests
     [Theory]
     [InlineData(false, "cancel", "new")]
     [InlineData(false, "language", "")]
+    [InlineData(true, "escape", "new")]
     [InlineData(true, "error", "")]
     [InlineData(true, "timeout", "new")]
     public Task RetryPreservesSelectionUntilSuccess(bool scan, string failure, string replacement) => StaThread.Run(() =>
@@ -59,7 +61,17 @@ public sealed class OcrRetryTests
             translate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Null(sent);
 
-            if (failure == "cancel") window.StopRequest.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (failure == "escape")
+            {
+                // Loaded sees the pending scan and never starts another decoder.
+                window.Show();
+                var escape = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, 0, Key.Escape)
+                    { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+                window.RaiseEvent(escape);
+                Assert.True(escape.Handled);
+                Assert.True(window.IsVisible);
+            }
+            else if (failure == "cancel") window.StopRequest.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             else read.SetException(failure switch
             {
                 "language" => new MissingOcrLanguageException(),

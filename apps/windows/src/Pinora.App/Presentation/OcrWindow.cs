@@ -133,9 +133,14 @@ internal sealed class OcrWindow : Window
         PreviewKeyDown += (_, e) =>
         {
             if (LayoutMode.IsDropDownOpen || languages.IsDropDownOpen) return;
-            if (e.Key == Key.Escape && (request != null || Preview.Selection != null || Preview.IsMouseCaptured))
+            if (e.Key == Key.Escape && request != null && result != null)
             {
-                if (request == null) Preview.Select(null);
+                request.Cancel();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape && (Preview.Selection != null || Preview.IsMouseCaptured))
+            {
+                Preview.Select(null);
                 e.Handled = true;
             }
             else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
