@@ -67,6 +67,7 @@ public sealed class ServiceProfileDraftTests
         {
             window.Show();
             window.ServicesPage.IsSelected = true;
+            SettingsCenterTests.WaitForServices(window);
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
             Assert.True(window.ProfilesTab.IsSelected);
             Assert.False(window.OcrProfile.IsEnabled);
@@ -211,6 +212,7 @@ public sealed class ServiceProfileDraftTests
         {
             window.Show();
             window.ServicesPage.IsSelected = true;
+            SettingsCenterTests.WaitForServices(window);
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
             var panel = Assert.IsType<ProxySettings>(window.ProxyPanel.Children[0]);
             Assert.Same(window.OcrProfileTitle, AutomationProperties.GetLabeledBy(window.OcrSlot));
@@ -259,6 +261,7 @@ public sealed class ServiceProfileDraftTests
         {
             window.Show();
             window.ServicesPage.IsSelected = true;
+            SettingsCenterTests.WaitForServices(window);
             window.TranslationSlot.SelectedIndex = 1;
             InDialog(window, window.TranslationProfile, editor =>
             {
@@ -327,6 +330,7 @@ public sealed class ServiceProfileDraftTests
         {
             window.Show();
             window.ServicesPage.IsSelected = true;
+            SettingsCenterTests.WaitForServices(window);
             window.OcrSlot.SelectedIndex = 2;
             Assert.False(window.OcrProfile.IsEnabled);
             Click(window.OcrProfile);
@@ -360,6 +364,7 @@ public sealed class ServiceProfileDraftTests
         {
             window.Show();
             window.ServicesPage.IsSelected = true;
+            SettingsCenterTests.WaitForServices(window);
             Assert.False(window.OcrProfile.IsEnabled);
             Assert.Contains(Ui.Chinese ? "凭据管理器" : "Credential Manager", window.OcrProfileHint.Text);
             Assert.DoesNotContain(Ui.Chinese ? "删除" : "delete", window.OcrProfileHint.Text);
