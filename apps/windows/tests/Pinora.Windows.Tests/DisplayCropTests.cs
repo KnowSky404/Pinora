@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.IO.MemoryMappedFiles;
+using System.Windows.Interop;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -32,6 +34,13 @@ public class DisplayCropTests(ITestOutputHelper log)
             Assert.Equal((area.Width, area.Height), (crop.PixelWidth, crop.PixelHeight));
             var actual = new byte[expected.Pixels.Length];
             crop.CopyPixels(actual, expected.Stride, 0);
+            Assert.True(expected.Pixels.Span.SequenceEqual(actual));
+
+            var mapped = Mapped(frames, area);
+            Assert.True(mapped.IsFrozen);
+            Assert.Equal((96d, 96d), (mapped.DpiX, mapped.DpiY));
+            Assert.Equal(PixelFormats.Bgr32, mapped.Format);
+            mapped.CopyPixels(actual, expected.Stride, 0);
             Assert.True(expected.Pixels.Span.SequenceEqual(actual));
 
             // A new bitmap might already be black. Seed every byte to expose any holes left unwritten.
@@ -100,31 +109,90 @@ public class DisplayCropTests(ITestOutputHelper log)
             direct.CopyPixels(strip, actual, stride, 0);
             Assert.True(expected.AsSpan().SequenceEqual(actual), $"Pixels differ at strip y={y}");
         }
-        if (Environment.GetEnvironmentVariable("PINORA_CROP_BENCHMARK") == "1")
-            CompareLatency(frames, area);
+        CompareLatency(frames, area);
     });
+
+    // Temporary comparison for the same frames and process before choosing the bitmap storage.
+    private static BitmapSource Mapped(CapturedFrame[] frames, PixelRect area)
+    {
+        int stride = area.Width * 4;
+        int length = CapturedFrame.ByteCount(area);
+        using var section = MemoryMappedFile.CreateNew(null, length);
+        using (var target = section.CreateViewStream(0, length, MemoryMappedFileAccess.Write))
+        {
+            foreach (var frame in frames)
+            {
+                var part = frame.Bounds.Intersect(area);
+                for (int y = part.Y; y < part.Bottom; y++)
+                {
+                    int source = (y - frame.Bounds.Y) * frame.Stride + (part.X - frame.Bounds.X) * 4;
+                    target.Position = (y - area.Y) * stride + (part.X - area.X) * 4;
+                    target.Write(frame.Pixels.Span.Slice(source, part.Width * 4));
+                }
+            }
+        }
+        var image = Imaging.CreateBitmapSourceFromMemorySection(section.SafeMemoryMappedFileHandle.DangerousGetHandle(),
+            area.Width, area.Height, PixelFormats.Bgr32, stride, 0);
+        image.Freeze();
+        return image;
+    }
+
+    private static BitmapSource Locked(CapturedFrame[] frames, PixelRect area)
+    {
+        var target = new WriteableBitmap(area.Width, area.Height, 96, 96, PixelFormats.Bgr32, null);
+        target.Lock();
+        try { FrameBitmap.WriteDisplays(target, frames, area, default); }
+        finally { target.Unlock(); }
+        target.Freeze();
+        return target;
+    }
 
     private void CompareLatency(CapturedFrame[] frames, PixelRect area)
     {
-        var original = new double[40];
-        var current = new double[40];
-        // Alternate the first path in each pair. Collect outside the timed section only.
-        for (int i = -5; i < current.Length; i++)
-        for (int pass = 0; pass < 2; pass++)
+        string[] names = ["compose", "tiled", "locked", "section"];
+        double[][] times = [new double[40], new double[40], new double[40], new double[40]];
+        var bytes = new long[names.Length];
+        var scan = new byte[area.Width * 4 * 16];
+        var expected = new byte[scan.Length];
+        var reference = FrameCrop.Compose(frames, area);
+        for (int i = -5; i < 40; i++)
+        for (int pass = 0; pass < names.Length; pass++)
         {
             GC.Collect();
             GC.WaitForPendingFinalizers();
-            bool tiled = ((i + pass) & 1) == 0;
+            int index = (i + pass + 8) % names.Length;
+            long before = GC.GetAllocatedBytesForCurrentThread();
             long start = Stopwatch.GetTimestamp();
-            var bitmap = tiled ? FrameBitmap.Crop(frames, area) : FrameBitmap.Create(FrameCrop.Compose(frames, area));
+            var bitmap = index switch
+            {
+                0 => FrameBitmap.Create(FrameCrop.Compose(frames, area)),
+                1 => FrameBitmap.Crop(frames, area),
+                2 => Locked(frames, area),
+                _ => Mapped(frames, area)
+            };
             double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            if (i >= 0)
+            {
+                times[index][i] = elapsed;
+                bytes[index] = GC.GetAllocatedBytesForCurrentThread() - before;
+            }
+            if (i == -5)
+            {
+                for (int y = 0; y < area.Height; y += 16)
+                {
+                    var strip = new Int32Rect(0, y, area.Width, 16);
+                    reference.Pixels.Span.Slice(y * reference.Stride, scan.Length).CopyTo(expected);
+                    bitmap.CopyPixels(strip, scan, reference.Stride, 0);
+                    Assert.True(expected.AsSpan().SequenceEqual(scan), $"Mismatch at {y}, {names[index]}");
+                }
+            }
             GC.KeepAlive(bitmap);
-            if (i >= 0) (tiled ? current : original)[i] = elapsed;
         }
-        foreach (var (name, times) in new[] { ("compose", original), ("tiled", current) })
+        for (int i = 0; i < times.Length; i++)
         {
-            Array.Sort(times);
-            log.WriteLine($"Dual 4K WPF {name} n={times.Length} median={(times[19] + times[20]) / 2:F3} ms p95={times[37]:F3} ms");
+            var samples = times[i];
+            Array.Sort(samples);
+            log.WriteLine($"Dual 4K WPF {names[i]} n={samples.Length} median={(samples[19] + samples[20]) / 2:F3} ms p95={samples[37]:F3} ms bytes={bytes[i]}");
         }
     }
 }
