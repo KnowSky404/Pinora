@@ -39,23 +39,26 @@ public partial class PreferencesWindow
         CommandIcon.DescribeAction(ToolbarCompact, (string)ToolbarCompact.Content, Ui.Chinese
             ? $"空间不足时，可移动的操作会收进「{Ui.CaptureMoreActions}」菜单。此选项只切换预览，不会改变实际布局。"
             : $"When space is limited, movable commands go into “{Ui.CaptureMoreActions}”. This only changes the preview.");
-        ToolbarHint.Text = Ui.Chinese ? "全局布局 · 点击预览可定位操作，不会执行命令。"
-            : "Global layout · Select an icon to find it without running the command.";
         ToolbarPinHint.Text = Ui.Chinese ? "编辑贴图时，可按 Enter 应用修改。"
             : "Press Enter to apply changes when editing a pin.";
         ToolbarOrderLabel.Content = Ui.Chinese ? "一级操作栏" : "Primary toolbar";
-        ToolbarOrderHint.Text = Ui.Chinese ? "拖动排序或移入菜单 · Ctrl + ← / → 排序 · 空格显示或隐藏"
-            : "Drag to reorder or group · Ctrl + ← / → to reorder · Space to show or hide";
+        ToolbarOrderHint.Text = Ui.Chinese
+            ? "删除线表示隐藏，按空格切换显示。悬停在禁用按钮上可查看原因。拖动或按 Ctrl + ← / → 排序。"
+            : "Strikethrough means hidden. Press Space to show or hide. Hover over a disabled button to learn why. Drag or press Ctrl + ← / → to reorder.";
         ToolbarUp.Content = Ui.Chinese ? "← 前移" : "← Earlier";
         ToolbarDown.Content = Ui.Chinese ? "后移 →" : "Later →";
-        ToolbarUp.ToolTip = "Ctrl + ←";
-        ToolbarDown.ToolTip = "Ctrl + →";
         ToolbarDestination.Content = Ui.Chinese ? "移入菜单 ▾" : "Move to menu ▾";
         ToolbarLevel.Content = Ui.Chinese ? "移至一级" : "Move to primary";
-        ToolbarLevel.ToolTip = "Enter";
         ToolbarReset.Content = Ui.Chinese ? "重置操作栏" : "Reset toolbar";
         StartTool.SelectionChanged += (_, _) => PreviewToolbar();
         Closed += (_, _) => PreviewMenu.IsOpen = ToolbarDestinations.IsOpen = false;
+        PreviewMenu.Opened += (_, _) =>
+        {
+            if (ToolbarCompact.IsChecked != true) return;
+            var match = PreviewMenu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, selected));
+            match?.Focus();
+            match?.BringIntoView();
+        };
         PreviewMenu.PreviewKeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape) return;
@@ -251,6 +254,15 @@ public partial class PreferencesWindow
         ToolbarDown.IsEnabled = index >= 0 && index + 1 < peers.Length;
         ToolbarDestination.IsEnabled = !locked && !menu;
         ToolbarLevel.IsEnabled = child;
+        string fixedReason = Ui.Chinese ? "此项的位置固定。" : "This item has a fixed position.";
+        CommandIcon.DescribeAction(ToolbarUp, (string)ToolbarUp.Content, locked ? fixedReason :
+            ToolbarUp.IsEnabled ? "Ctrl + ←" : Ui.Chinese ? "已是首个可移动项。" : "Already the first movable item.");
+        CommandIcon.DescribeAction(ToolbarDown, (string)ToolbarDown.Content, locked ? fixedReason :
+            ToolbarDown.IsEnabled ? "Ctrl + →" : Ui.Chinese ? "已是最后一个可移动项。" : "Already the last movable item.");
+        CommandIcon.DescribeAction(ToolbarDestination, (string)ToolbarDestination.Content, locked ? fixedReason :
+            menu ? (Ui.Chinese ? "菜单不能移入其他菜单。" : "Menus cannot be nested.") : child ? "Shift + Enter" : "Enter");
+        CommandIcon.DescribeAction(ToolbarLevel, (string)ToolbarLevel.Content,
+            child ? "Enter" : Ui.Chinese ? "此项已在一级操作栏。" : "Already on the primary toolbar.");
         ToolbarVisibility.IsEnabled = ToolbarRegistry.CanHide(id);
         ToolbarVisibility.Content = toolbarLayout.IsHidden(id) ? (Ui.Chinese ? "显示" : "Show") : (Ui.Chinese ? "隐藏" : "Hide");
         string help = !ToolbarVisibility.IsEnabled ? (Ui.Chinese ? "此项始终显示" : "Always visible")
@@ -282,6 +294,8 @@ public partial class PreferencesWindow
             if (destination == null || destination.Children.Count == 0) label += Ui.Chinese ? " · 空菜单" : " · Empty";
             var item = new MenuItem { Header = label, IsEnabled = !currentGroup, IsChecked = currentGroup,
                 Icon = CommandIcon.Symbol(ToolbarLabels.Glyph(group)), MinHeight = 32 };
+            if (currentGroup)
+                CommandIcon.DescribeAction(item, label, Ui.Chinese ? "此项已在该菜单中。" : "Already in this menu.");
             if (toolbarLayout.IsHidden(group))
             {
                 item.SetResourceReference(Control.ForegroundProperty, "Muted");
