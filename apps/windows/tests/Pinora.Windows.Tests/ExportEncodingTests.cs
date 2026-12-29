@@ -16,6 +16,58 @@ namespace Pinora.Windows.Tests;
 public sealed class ExportEncodingTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task OpenEditorKeepsEncodingButUsesTheLatestSaveLocation(bool quick) => StaThread.Run(() =>
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        var before = folder.CreateSubdirectory("before");
+        var after = folder.CreateSubdirectory("after");
+        int filter = 0;
+        var controller = new CaptureController(new PinWindows(), (_, error) => throw error)
+        {
+            Preferences = new(Format: "jpeg", JpegQuality: 37, SaveDirectory: before.FullName),
+            ShowSaveDialog = dialog =>
+            {
+                filter = dialog.FilterIndex;
+                dialog.FileName = Path.Combine(after.FullName, "current.jpg");
+                return true;
+            }
+        };
+        var pixels = new byte[64 * 48 * 3];
+        new Random(11).NextBytes(pixels);
+        var source = BitmapSource.Create(64, 48, 96, 96, PixelFormats.Bgr24, null, pixels, 64 * 3);
+        source.Freeze();
+        var editor = controller.RecoveryEditor(new(new(0, 0, 64, 48), default, CaptureAction.QuickSave), source);
+        try
+        {
+            editor.Show();
+            controller.Preferences = new(Format: "webp", JpegQuality: 99, SaveDirectory: after.FullName,
+                OutputNameTemplate: "current");
+            Assert.Contains("JPEG", editor.ExportSummary.Text);
+            Assert.Contains("37", editor.ExportSummary.Text);
+            var button = quick ? editor.QuickSaveCommand : editor.SaveCommand;
+            editor.Dispatcher.InvokeAsync(() => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (editor.IsVisible && DateTime.UtcNow < deadline)
+                editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.True(editor.Accepted);
+            Assert.Equal(quick ? 0 : 2, filter);
+            Assert.Empty(before.GetFiles());
+            var output = Assert.Single(after.GetFiles());
+            Assert.Equal("current.jpg", output.Name);
+            string expected = Path.Combine(folder.FullName, "expected.jpg");
+            CaptureOutput.Save(source, expected, 37);
+            Assert.Equal(File.ReadAllBytes(expected), File.ReadAllBytes(output.FullName));
+        }
+        finally
+        {
+            if (editor.IsVisible) editor.Close();
+            folder.Delete(true);
+        }
+    });
+
+    [Theory]
     [InlineData("png", "")]
     [InlineData("png", "#123456")]
     [InlineData("jpeg", "")]
