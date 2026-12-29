@@ -15,7 +15,7 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class PinFrameColorTests
 {
-    internal static void PlaceUnderCursor(PinWindow pin)
+    private static void PlaceUnderCursor(PinWindow pin)
     {
         var handle = new WindowInteropHelper(pin).Handle;
         var bounds = PinDesktop.Bounds(handle)!.Value;
@@ -27,7 +27,7 @@ public sealed class PinFrameColorTests
         Assert.True(pin.IsKeyboardFocusWithin);
     }
 
-    internal static bool Press(PinWindow pin, Key key)
+    private static bool Press(PinWindow pin, Key key)
     {
         var input = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(pin)!, 0, key)
             { RoutedEvent = Keyboard.PreviewKeyDownEvent };
@@ -60,6 +60,27 @@ public sealed class PinFrameColorTests
             Assert.False(Press(pin, Key.F2));
             Assert.Equal(4, writes.Count);
             Assert.Same(animation, pin.Snapshot().Animation);
+        }
+        finally { pins.CloseAll(); }
+    });
+
+    [Fact]
+    public Task StationaryPointerAfterInversionUsesTheDisplayedPixels() => StaThread.Run(() =>
+    {
+        var writes = new List<string>();
+        var pins = new PinWindows { CopyText = writes.Add };
+        try
+        {
+            var source = new Whiteboard(128, 96, false).Create();
+            var pin = pins.Add(source, NativeDesktop.CursorPosition());
+            PlaceUnderCursor(pin);
+            Assert.True(Press(pin, Key.M));
+            Assert.True(Press(pin, Key.F2));
+            Assert.True(Press(pin, Key.D6));
+            StaThread.Until(() => pin.Title != Pinora.App.Ui.PinoraWorkingDialog);
+            Assert.True(Press(pin, Key.F2));
+            Assert.Equal(["#FFFFFF", "#000000"], writes);
+            Assert.Same(source, pin.Snapshot().Image);
         }
         finally { pins.CloseAll(); }
     });
