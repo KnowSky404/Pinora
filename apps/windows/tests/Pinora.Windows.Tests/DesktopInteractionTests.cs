@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using Pinora.App;
 using Pinora.App.Presentation;
 using Pinora.App.Workflows;
 using Pinora.Core;
@@ -106,6 +107,44 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         {
             settings.Close();
         }
+    });
+
+    [Fact]
+    public Task RegisteredCapturePreservesTheVisibleSettingsDraftAndScrollPosition() => StaThread.Run(() =>
+    {
+        var shortcut = CaptureShortcut.Parse("Ctrl+Alt+F23");
+        var window = new PreferencesWindow(new CapturePreferences().WithShortcut(shortcut), _ => Assert.Fail("Unexpected save"))
+            { Width = 540, Height = 360 };
+        int starts = 0;
+        void Start() => starts++;
+        using var hotkey = new HotkeyWindow(() => PinoraApplication.RouteCapture(window, shortcut, false, Start),
+            () => { }, shortcut);
+        try
+        {
+            Assert.Equal(0, hotkey.RegistrationError);
+            window.Show();
+            window.CapturePage.IsSelected = true;
+            window.AdvancedLoupe.IsExpanded = true;
+            window.Delay.Text = "7";
+            PumpDispatcher();
+            window.PageScroll.ScrollToEnd();
+            PumpDispatcher();
+            double offset = window.PageScroll.VerticalOffset;
+            Assert.True(offset > 0);
+            SendMessage(hotkey.Handle, NativeDesktop.HotkeyMessage, 1, 0);
+            PumpDispatcher();
+            Assert.Equal(1, starts);
+            Assert.True(window.IsVisible && window.CapturePage.IsSelected && window.Unsaved.IsVisible);
+            Assert.Equal("7", window.Delay.Text);
+            Assert.Equal(offset, window.PageScroll.VerticalOffset);
+            PinoraApplication.RouteCapture(window, shortcut, true, Start, fromTray: true);
+            Assert.True(window.IsVisible);
+            Assert.Equal(1, starts);
+            PinoraApplication.RouteCapture(window, shortcut, false, Start, fromTray: true);
+            Assert.False(window.IsVisible);
+            Assert.Equal(2, starts);
+        }
+        finally { window.Close(); }
     });
 
     [Fact]
