@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -9,14 +10,16 @@ using Pinora.App.Workflows;
 using Pinora.Core;
 using Pinora.Platform.Windows;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Pinora.Windows.Tests;
 
 [Collection("Interactive desktop")]
-public sealed class PinFrameColorTests
+public sealed class PinFrameColorTests(ITestOutputHelper log)
 {
-    private static void PlaceUnderCursor(PinWindow pin)
+    private void PlaceUnderCursor(PinWindow pin)
     {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         var handle = new WindowInteropHelper(pin).Handle;
         var bounds = PinDesktop.Bounds(handle)!.Value;
         var point = NativeDesktop.CursorPosition();
@@ -24,6 +27,13 @@ public sealed class PinFrameColorTests
         Assert.True(pin.Activate());
         pin.Focus();
         pin.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        Mouse.PrimaryDevice.Synchronize();
+        var body = ((Grid)pin.Content).Children.OfType<Grid>().Single();
+        var viewport = body.Children.OfType<ScrollViewer>().Single();
+        var image = Assert.IsType<Image>(viewport.Content);
+        var physical = image.PointFromScreen(new Point(point.X, point.Y));
+        var mouse = Mouse.GetPosition(image);
+        log.WriteLine($"Image {image.RenderSize}, WPF {mouse}, transformed {physical}, hit {viewport.InputHitTest(Mouse.GetPosition(viewport))?.GetType().Name}.");
         Assert.True(pin.IsKeyboardFocusWithin);
     }
 
