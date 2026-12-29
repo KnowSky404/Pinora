@@ -11,7 +11,7 @@ from pathlib import Path
 
 import distribution as dist
 from distribution import require
-from release_preflight import branch_tag, candidate_attempt
+from release_preflight import RUN_ID, SHA256, branch_tag, candidate_attempt
 from release_version import precedence
 
 
@@ -20,9 +20,11 @@ CHANNELS = ("main", "develop")
 
 
 def parse(value):
-    require(isinstance(value, str) and re.fullmatch(r"[1-9][0-9]*:[0-9a-f]{64}", value),
+    require(isinstance(value, str), "Missing channel input")
+    run_id, _, digest = value.partition(":")
+    require(RUN_ID.fullmatch(run_id) and SHA256.fullmatch(digest),
             "Expected a run ID and the independent SHA256SUMS digest")
-    return tuple(value.split(":"))
+    return run_id, digest
 
 
 def candidate(run, run_id, repo, branch, head, workflow_id, previous=False):
@@ -80,16 +82,31 @@ class Repository:
                            check=True, stdout=stream)
 
 
-def prepare(root, repo, commit, inputs):
-    def heads():
-        return {branch: repo.get(f"git/ref/heads/{branch}")["object"]["sha"] for branch in CHANNELS}
-
-    refs = heads()
-    require(refs["main"] == commit, "Dispatch the current main revision")
+def selections(inputs):
     previous = ["previous_" + branch for branch in CHANNELS]
     require(bool(inputs.get(previous[0])) == bool(inputs.get(previous[1])), "Provide both older builds or neither")
     keys = list(CHANNELS) + (previous if inputs.get(previous[0]) else [])
-    pairs = {key: parse(inputs[key]) for key in keys}
+    return {key: parse(inputs.get(key)) for key in keys}
+
+
+def heads(repo):
+    return {branch: repo.get(f"git/ref/heads/{branch}")["object"]["sha"] for branch in CHANNELS}
+
+
+def recheck(repo, refs, workflow_id, selected):
+    require(refs == heads(repo), "A branch changed during preparation")
+    for key, item in selected.items():
+        branch = key.removeprefix("previous_")
+        run = repo.get(f"actions/runs/{item['run']}")
+        attempt = candidate(run, str(item["run"]), repo.name, branch, refs[branch], workflow_id, key != branch)
+        require(attempt == item["attempt"] and run["head_sha"] == item["commit"],
+                "Candidate rerun during preparation")
+
+
+def prepare(root, repo, commit, inputs):
+    pairs = selections(inputs)
+    refs = heads(repo)
+    require(refs["main"] == commit, "Dispatch the current main revision")
     workflow_id = repo.get("actions/workflows/ci.yml")["id"]
     ci = "contents/.github/workflows/ci.yml?ref="
     expected_ci = repo.get(ci + commit)["sha"]
@@ -136,13 +153,7 @@ def prepare(root, repo, commit, inputs):
                              lite=dist.sha256(directory / lite))
         print(key, json.dumps(selected[key]))
 
-    require(refs == heads(), "A branch changed during preparation")
-    for key, (run_id, _) in pairs.items():
-        branch = key.removeprefix("previous_")
-        run = repo.get(f"actions/runs/{run_id}")
-        attempt = candidate(run, run_id, repo.name, branch, refs[branch], workflow_id, key != branch)
-        require(attempt == selected[key]["attempt"] and run["head_sha"] == selected[key]["commit"],
-                "Candidate rerun during preparation")
+    recheck(repo, refs, workflow_id, selected)
     (root / "selected.json").write_text(json.dumps(selected), encoding="utf-8")
 
 

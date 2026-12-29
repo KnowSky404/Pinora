@@ -6,6 +6,7 @@ import unittest
 import warnings
 import zipfile
 from pathlib import Path
+from unittest.mock import Mock
 
 import channel_artifacts as channels
 import distribution as dist
@@ -30,6 +31,34 @@ class ChannelInputs(unittest.TestCase):
                       "https://example.invalid/" + valid, valid + ":extra"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 channels.parse(value)
+
+    def test_upgrade_inputs_require_two_complete_channels(self):
+        current = {"main": "42:" + self.digest, "develop": "43:" + self.digest}
+        self.assertEqual(set(channels.selections(current)), {"main", "develop"})
+        older = {"previous_main": "22:" + self.digest, "previous_develop": "23:" + self.digest}
+        self.assertEqual(set(channels.selections(current | older)), set(current | older))
+        for key in current | older:
+            incomplete = current | older
+            del incomplete[key]
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                channels.selections(incomplete)
+
+    def test_changed_head_and_rerun_stop_before_the_install_step(self):
+        refs = {"main": self.head, "develop": "b" * 40}
+        responses = {"git/ref/heads/" + b: {"object": {"sha": sha}} for b, sha in refs.items()}
+        responses["actions/runs/42"] = self.ci_run
+        repo = Mock()
+        repo.name = self.repo
+        repo.get.side_effect = responses.__getitem__
+        selected = {"main": {"run": 42, "attempt": 3, "commit": self.head}}
+        channels.recheck(repo, refs, 77, selected)
+        responses["actions/runs/42"] = self.ci_run | {"run_attempt": 4}
+        with self.assertRaisesRegex(ValueError, "rerun"):
+            channels.recheck(repo, refs, 77, selected)
+        responses["actions/runs/42"] = self.ci_run
+        responses["git/ref/heads/develop"]["object"]["sha"] = "c" * 40
+        with self.assertRaisesRegex(ValueError, "branch changed"):
+            channels.recheck(repo, refs, 77, selected)
 
     def check_run(self, previous=False, branch="main", **changes):
         return channels.candidate(self.ci_run | changes, "42", self.repo, branch, self.head, 77, previous=previous)
