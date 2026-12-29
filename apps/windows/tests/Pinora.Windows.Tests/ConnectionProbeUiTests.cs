@@ -38,6 +38,37 @@ public sealed class ConnectionProbeUiTests
     }
 
     [Fact]
+    public Task NamedProbeShowsTheDraftAndRejectsAConcurrentChangeAfterConsent() => StaThread.Run(() =>
+    {
+        var slots = new RemoteSettingsDraftTests.MemorySlots();
+        var draft = new RemoteSettingsDraft(slots);
+        var named = ProfileSlot.For(ServiceKind.RemoteOcr).Last();
+        var entry = new ProfileEntry("Spare", new(named.Kind, "https://spare.invalid/v1", "vision"));
+        draft.Stage(named, entry);
+        draft.Select(named);
+        var panel = new ProxySettings(draft, () => { });
+        Assert.Contains("2 · Spare", panel.ProbeLabel.Text);
+        Assert.DoesNotContain("spare.invalid", panel.ProbeLabel.Text);
+        int attempts = 0;
+        string? review = null;
+        var task = Start(panel, message =>
+        {
+            review = message;
+            slots.Values[named.Key] = named.Encode(entry with { Name = "Concurrent" })!;
+            return true;
+        }, (_, _, _) => { attempts++; return Task.FromResult(HttpStatusCode.OK); });
+        Wait(panel.Dispatcher, task);
+        Assert.Contains("2 · Spare", review);
+        Assert.Contains("https://spare.invalid/v1", review);
+        Assert.DoesNotContain("Concurrent", review);
+        Assert.Equal(0, attempts);
+        draft.Select(ProfileSlot.For(named.Kind).First());
+        panel.InvalidateProbe();
+        Assert.DoesNotContain("Spare", panel.ProbeLabel.Text);
+        Assert.False(panel.ProbeButton.IsEnabled);
+    });
+
+    [Fact]
     public Task DecliningReviewMakesNoRequestAndDoesNotStoreTheDraft() => StaThread.Run(() =>
     {
         var slots = new RemoteSettingsDraftTests.MemorySlots();

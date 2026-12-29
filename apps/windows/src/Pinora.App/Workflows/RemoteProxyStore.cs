@@ -191,11 +191,11 @@ internal sealed class RemoteSettingsDraft
     }
 
     // A probe may preview unsaved changes, but never bypass recovery or use a stale saved profile.
-    internal void VerifyProbe(ServiceKind kind) => VerifyProbe(Selected(kind));
+    internal bool CanPreview(ProfileSlot slot) => !NeedsReview && initial.ContainsKey(slot);
 
     internal void VerifyProbe(ProfileSlot selectedSlot)
     {
-        if (NeedsReview || !initial.ContainsKey(selectedSlot)) throw new RouteUnavailableException();
+        if (!CanPreview(selectedSlot)) throw new RouteUnavailableException();
         lock (RemoteProxyStore.Gate)
         {
             try

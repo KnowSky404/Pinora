@@ -16,7 +16,6 @@ public partial class ProxySettings
 
     private void InitializeProbe()
     {
-        ProbeLabel.Text = Ui.Chinese ? "测试服务连接" : "Test service connection";
         ProbeService.ItemsSource = new[] { Ui.RemoteOCR, Ui.RemoteTranslation, "MicroBin" };
         ProbeService.SelectedIndex = Math.Max(0, Array.FindIndex(Online, kind => draft.Profile(kind) != null));
         ProbeService.SelectionChanged += (_, _) => InvalidateProbe();
@@ -38,14 +37,22 @@ public partial class ProxySettings
 
     private string TestLabel => Ui.Chinese ? "测试连接" : "Test connection";
 
+    private static string ProfileSuffix(ProfileSlot? slot, ProfileEntry? entry) =>
+        slot == null || entry == null || slot.Kind == ServiceKind.MicroBin
+            ? "" : " · " + ProfileLabels.Title(slot, entry.Name);
+
     internal void InvalidateProbe()
     {
         var previous = probing;
         probing = null;
         previous?.Cancel();
         ProbeButton.Content = TestLabel;
-        ProbeButton.IsEnabled = ProbeService.SelectedIndex >= 0 && !draft.NeedsReview && draft.Profile(SelectedKind) != null;
-        ProbeStatus.Text = draft.NeedsReview
+        var slot = ProbeService.SelectedIndex >= 0 ? draft.Selected(SelectedKind) : null;
+        var entry = slot == null ? null : draft.Entry(slot);
+        ProbeLabel.Text = (Ui.Chinese ? "测试服务连接" : "Test service connection") + ProfileSuffix(slot, entry);
+        bool blocked = slot != null && !draft.CanPreview(slot);
+        ProbeButton.IsEnabled = !blocked && entry != null;
+        ProbeStatus.Text = blocked
             ? Ui.Chinese ? "请先核对并保存配置，再重新打开设置。" : "Review and save, then reopen Settings."
             : ProbeButton.IsEnabled
                 ? Ui.Chinese ? "按当前草稿测试，不发送业务数据或服务凭据。" : "Tests the draft without content or service credentials."
@@ -55,7 +62,10 @@ public partial class ProxySettings
     internal async Task RunProbe(Func<string, bool> confirm,
         Func<ServiceProfile, RemoteRoute, CancellationToken, Task<HttpStatusCode>> check)
     {
-        if (probing != null || !ProbeButton.IsEnabled || draft.Profile(SelectedKind) is not { } profile) return;
+        if (probing != null || !ProbeButton.IsEnabled) return;
+        var slot = draft.Selected(SelectedKind);
+        if (draft.Entry(slot) is not { } entry) return;
+        var profile = entry.Profile;
         var proxy = Value;
         RemoteRoute route;
         Uri target;
@@ -76,7 +86,8 @@ public partial class ProxySettings
         probing = source;
         try
         {
-            if (!confirm($"{ProbeService.SelectedItem}\n{target.AbsoluteUri}\n{TransferSummary.Route(route)}\n{prompt}") ||
+            string service = ProbeService.SelectedItem + ProfileSuffix(slot, entry);
+            if (!confirm($"{service}\n{target.AbsoluteUri}\n{TransferSummary.Route(route)}\n{prompt}") ||
                 source.IsCancellationRequested)
             {
                 if (probing == source) ProbeStatus.Text = Ui.Chinese ? "已取消，未发送请求。" : "Cancelled. No request sent.";
@@ -88,7 +99,7 @@ public partial class ProxySettings
             RemoteDiagnostic result;
             try
             {
-                await Task.Run(() => draft.VerifyProbe(profile.Kind), source.Token);
+                await Task.Run(() => draft.VerifyProbe(slot), source.Token);
                 source.Token.ThrowIfCancellationRequested();
                 var code = await check(profile, route, source.Token);
                 source.Token.ThrowIfCancellationRequested();
