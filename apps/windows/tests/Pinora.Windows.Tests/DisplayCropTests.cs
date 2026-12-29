@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.MemoryMappedFiles;
+using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using System.Windows;
 using System.Windows.Media;
@@ -123,11 +124,13 @@ public class DisplayCropTests(ITestOutputHelper log)
             foreach (var frame in frames)
             {
                 var part = frame.Bounds.Intersect(area);
+                if (!MemoryMarshal.TryGetArray(frame.Pixels, out var buffer))
+                    throw new InvalidOperationException();
                 for (int y = part.Y; y < part.Bottom; y++)
                 {
                     int source = (y - frame.Bounds.Y) * frame.Stride + (part.X - frame.Bounds.X) * 4;
                     target.Position = (y - area.Y) * stride + (part.X - area.X) * 4;
-                    target.Write(frame.Pixels.Span.Slice(source, part.Width * 4));
+                    target.Write(buffer.Array!, buffer.Offset + source, part.Width * 4);
                 }
             }
         }
