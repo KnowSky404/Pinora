@@ -89,6 +89,8 @@ internal sealed partial class PinWindow
         {
             editor.AttachToPin(viewport);
             editor.Show();
+            // Only starting an edit should activate the toolbar. Later shows follow the pin.
+            editor.ShowActivated = false;
         }
         catch
         {
