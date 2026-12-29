@@ -61,6 +61,25 @@ public sealed class PinTransformTileTests(ITestOutputHelper log)
             Assert.True(row.AsSpan(x * 4, 4).SequenceEqual(pixels.AsSpan(((height - x) * width - 1) * 4, 4)));
     });
 
+    [Fact]
+    public Task PremultipliedEdgesMatchWholeImageConversion() => StaThread.Run(() =>
+    {
+        const int width = 481, height = 247, stride = width * 4;
+        var pixels = new byte[stride * height];
+        new Random(35).NextBytes(pixels);
+        for (int i = 0; i < pixels.Length; i += 4)
+            for (int c = 0; c < 3; c++)
+                pixels[i + c] = (byte)(pixels[i + c] * pixels[i + 3] / 255);
+        var source = BitmapSource.Create(width, height, 96, 96, PixelFormats.Pbgra32, null, pixels, stride);
+        source.Freeze();
+        new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0).CopyPixels(pixels, stride, 0);
+        var appearance = new PinAppearance(3, true, true, true);
+        var expected = appearance.TransformBgra(pixels, width, height, default);
+        var result = PinWindow.Transform(source, appearance, default);
+        result.CopyPixels(pixels, height * 4, 0);
+        Assert.True(pixels.AsSpan().SequenceEqual(expected));
+    });
+
     [Theory]
     [InlineData(240, 240, 1, false, false, false)]
     [InlineData(241, 481, 3, true, true, false)]
