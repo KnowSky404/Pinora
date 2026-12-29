@@ -65,11 +65,8 @@ public sealed class OcrRetryTests
             {
                 // Loaded sees the pending scan and never starts another decoder.
                 window.Show();
-                var escape = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, 0, Key.Escape)
-                    { RoutedEvent = Keyboard.PreviewKeyDownEvent };
-                window.RaiseEvent(escape);
-                Assert.True(escape.Handled);
-                Assert.True(window.IsVisible);
+                StaThread.Until(() => window.IsLoaded);
+                Escape(repeat: false);
             }
             else if (failure == "cancel") window.StopRequest.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             else read.SetException(failure switch
@@ -79,6 +76,7 @@ public sealed class OcrRetryTests
                 _ => new InvalidOperationException()
             });
             Wait(retry);
+            if (failure == "escape") Escape(repeat: true);
             Assert.Equal(original, Selection());
             Assert.Contains(Ui.Chinese ? "上次结果" : "previous result", status.Text);
             if (!scan) Assert.Contains("en-US", status.Text);
@@ -97,6 +95,16 @@ public sealed class OcrRetryTests
             Assert.Equal(Visibility.Collapsed, window.LanguageSettings.Visibility);
             Assert.Equal(replacement.Length > 0, copy.IsEnabled);
             Assert.Equal(replacement.Length > 0, translate.IsEnabled);
+
+            void Escape(bool repeat)
+            {
+                var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, 0, Key.Escape)
+                    { RoutedEvent = Keyboard.PreviewKeyDownEvent, Source = window };
+                InputManager.Current.ProcessInput(key);
+                Assert.Equal(repeat, key.IsRepeat);
+                Assert.True(key.Handled);
+                Assert.True(window.IsVisible);
+            }
         }
         finally { window.Close(); }
     });

@@ -14,4 +14,4 @@
 - O3 成功替换时清除旧选择和失效操作。空结果替换旧内容并禁用复制、翻译，正常返回恢复按钮。同样适用于离线扫码。
 - O4 保留 15 秒超时、关闭取消、迟到结果隔离和同步扫码并发限制。只用可控的合成识别回调做时序测试，不接触剪贴板或真实服务。
 
-High Priestess 只读识别问题。Magician 在 pinora-transport / task/ocr-retry-window 独占 OcrWindow.cs。Chariot 在 pinora-settings / task/ocr-retry-tests 只新增 OcrRetryTests.cs。测试入口为 internal Task Recognize(Func<CancellationToken, Task<Recognition>>? read = null)，空值沿用现有解码。可在 STA 通过 Dispatcher 启动任务，不显示窗口以免触发 Loaded。Emperor 在 pinora-retry / feature/ocr-retry-selection 负责迟到回调、集成、文档与验收。各自提交，无法并行时由 Emperor 依序处理。Justice 只读复核最终本地与远端差异。
+High Priestess 只读识别问题。Magician 在 pinora-transport / task/ocr-retry-window 独占 OcrWindow.cs。Chariot 在 pinora-settings / task/ocr-retry-tests 只新增 OcrRetryTests.cs。测试入口为 internal Task Recognize(Func<CancellationToken, Task<Recognition>>? read = null)，空值沿用现有解码。常规用例在 STA 调度器上运行，不显示窗口。扫码 Esc 回归在模拟请求挂起时显示窗口，等待 Loaded 后在 WPF 输入队列内连续按下两次，核对第二次为自动重复，不发送系统按键。Emperor 在 pinora-retry / feature/ocr-retry-selection 负责迟到回调、集成、文档与验收。各自提交，无法并行时由 Emperor 依序处理。Justice 只读复核最终本地与远端差异。
