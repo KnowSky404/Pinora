@@ -418,7 +418,7 @@ internal sealed partial class PinWindow : Window
         }
     }
 
-    internal static BitmapSource Transform(BitmapSource source, PinAppearance appearance, CancellationToken token, int side = 256)
+    internal static BitmapSource Transform(BitmapSource source, PinAppearance appearance, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         int width = source.PixelWidth, height = source.PixelHeight;
@@ -428,7 +428,8 @@ internal sealed partial class PinWindow : Window
         BitmapSource bgra = source.Format == PixelFormats.Bgra32
             ? source : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
 
-        // Two private BGRA buffers, at most 1 MiB each, even for a very wide image.
+        // Two private 225 KiB buffers at most. See the tile comparison in docs/performance.md.
+        const int side = 240;
         int columns = Math.Min(width, side), rows = Math.Min(height, side);
         var input = new byte[columns * rows * 4];
         var output = new byte[input.Length];

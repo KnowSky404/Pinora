@@ -61,7 +61,6 @@ jobs:
       - run: dotnet build apps/windows/Pinora.sln -c Release --no-restore
       - run: dotnet test apps/windows/Pinora.sln -c Release --no-build --logger "console;verbosity=detailed"
         env:
-          PINORA_TRANSFORM_PROBE: "1"
           PINORA_TOOLBAR_SAMPLES: ${{ runner.temp }}/pinora-toolbar
       - name: Save synthetic toolbar renderings
         if: success() || failure()
