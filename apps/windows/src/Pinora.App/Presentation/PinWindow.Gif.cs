@@ -45,7 +45,7 @@ internal sealed partial class PinWindow
         string label = Ui.Chinese ? "新建静态贴图" : "New still pin";
         var create = Command("GifNewPin", label, _ => PinCurrentFrame());
         Command("GifCopyOriginal", Ui.CopyOriginalGIFIncludesMetadata,
-            player => Run(token => CaptureOutput.CopyGif(original, player.Source.Original, token)));
+            player => Run(token => manager.CopyGif(original, player.Source.Original, token)));
         gif.Items.Add(new Separator());
         var toggle = Command("GifToggle", Ui.PlayPauseSpace, TogglePlayback);
         Command("GifPrevious", Ui.Chinese ? "上一帧 (1)" : "Previous frame (1)", p => StepFrame(p, -1));

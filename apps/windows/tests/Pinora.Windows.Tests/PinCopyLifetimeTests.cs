@@ -24,10 +24,13 @@ public sealed class PinCopyLifetimeTests
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int writes = 0, saves = 0;
+        byte[]? gif = null;
+        string? text = null;
         var pins = new PinWindows
         {
             CopyImage = (_, _) => ++writes == 1 ? pending.Task : Task.CompletedTask,
-            CopyText = _ => writes++,
+            CopyGif = (_, bytes, _) => { gif = bytes; return Task.CompletedTask; },
+            CopyText = value => text = value,
             Output = (_, _) => saves++
         };
         try
@@ -53,9 +56,14 @@ public sealed class PinCopyLifetimeTests
             pending.SetResult();
             StaThread.Until(() => pin.Title != Ui.PinoraWorkingDialog);
             Assert.Equal((1, 0), (writes, saves));
-            Activate(copy);
+            Assert.Null(gif);
+            Assert.Null(text);
+            Activate(second);
             pin.Send(CaptureAction.Save);
-            Assert.Equal((2, 1), (writes, saves));
+            Assert.Equal(command == null ? 2 : 1, writes);
+            Assert.Same(animation?.Original, gif);
+            Assert.Equal(command == "PinCopySourceText" ? "test" : null, text);
+            Assert.Equal(1, saves);
             pin.Close();
             pin.Send(CaptureAction.Save);
             Assert.Equal(1, saves);
