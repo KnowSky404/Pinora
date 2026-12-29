@@ -36,6 +36,11 @@ public sealed class OcrRetryTests
             if (scan) window.ShowResult(new("AB 1\n\nCD", null, []));
             else
             {
+                // Build the ScrollViewer template before checking the preview's inherited state.
+                var size = new Size(window.Width, window.Height);
+                root.Measure(size);
+                root.Arrange(new Rect(size));
+                Assert.True(window.Preview.IsMeasureValid);
                 window.ShowResult(new("AB CD", "en-US", [
                     new("AB", new(0, 0, 20, 10)), new("CD", new(50, 0, 20, 10))]));
                 window.LayoutMode.SelectedIndex = (int)RecognitionLayout.Columns;
@@ -82,6 +87,7 @@ public sealed class OcrRetryTests
             if (!scan) Assert.Contains("en-US", status.Text);
             Assert.Equal(failure == "language" ? Visibility.Visible : Visibility.Collapsed, window.LanguageSettings.Visibility);
             Assert.True(text.IsEnabled);
+            if (!scan) Assert.True(window.Preview.IsEnabled);
             Assert.Equal(!scan, window.LayoutMode.IsEnabled);
             Assert.Equal(!blank, copy.IsEnabled);
             Assert.Equal(!blank, translate.IsEnabled);
