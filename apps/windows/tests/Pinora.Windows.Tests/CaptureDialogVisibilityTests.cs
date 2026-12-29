@@ -78,6 +78,7 @@ public sealed class CaptureDialogVisibilityTests(ITestOutputHelper log)
 
     [Theory]
     [InlineData("edit")]
+    [InlineData("pin")]
     [InlineData("cancel")]
     [InlineData("error")]
     public Task DeliveryKeepsEditorAccessibleAndRestoresOnlySurvivingPins(string path) => StaThread.Run(() =>
@@ -118,6 +119,7 @@ public sealed class CaptureDialogVisibilityTests(ITestOutputHelper log)
             var dispatcher = pin.Dispatcher;
             var visit = dispatcher.InvokeAsync(() =>
             {
+                bool finishing = false;
                 try
                 {
                     var editor = PresentationSource.CurrentSources.OfType<HwndSource>()
@@ -126,6 +128,11 @@ public sealed class CaptureDialogVisibilityTests(ITestOutputHelper log)
                     CheckEditor(editor, handle);
                     pin.Activated += (_, _) => activated = true;
                     removed.Close();
+                    if (path == "pin")
+                    {
+                        editor.PinCommand.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                        finishing = true;
+                    }
                     if (path == "edit")
                     {
                         var child = new Window { Owner = editor, Width = 160, Height = 90 };
@@ -134,16 +141,16 @@ public sealed class CaptureDialogVisibilityTests(ITestOutputHelper log)
                         CheckEditor(editor, handle);
                     }
                 }
-                finally { controller.Cancel(); }
+                finally { if (!finishing) controller.Cancel(); }
             }, DispatcherPriority.ApplicationIdle);
 
             watchdog.Start();
-            var action = path == "edit" ? CaptureAction.Edit : CaptureAction.Save;
+            var action = path is "edit" or "pin" ? CaptureAction.Edit : CaptureAction.Save;
             var delivery = controller.Deliver(new Selection(new(0, 0, 96, 64), point, action), image, default);
             Assert.False(timedOut);
             Assert.True(visit.Task.IsCompletedSuccessfully, visit.Task.Exception?.Message);
             Assert.True(delivery.IsCompletedSuccessfully, delivery.Exception?.Message);
-            Assert.Equal(path == "edit" ? 0 : 1, saves);
+            Assert.Equal(action == CaptureAction.Edit ? 0 : 1, saves);
             Assert.False(hidden.IsVisible);
             Assert.DoesNotContain(pins.Entries(), item => item.Id == removed.Id);
             Assert.True(pin.IsVisible && sibling.IsVisible && pin.Topmost && IsWindowEnabled(handle));
@@ -153,6 +160,15 @@ public sealed class CaptureDialogVisibilityTests(ITestOutputHelper log)
             Assert.Equal(bounds, PinDesktop.Bounds(handle));
             var restored = PinDesktop.Stack();
             Assert.Equal(stack[handle] < stack[peer], restored[handle] < restored[peer]);
+            if (path == "pin")
+            {
+                var added = PresentationSource.CurrentSources.OfType<HwndSource>()
+                    .Where(s => s.Dispatcher == dispatcher).Select(s => s.RootVisual)
+                    .OfType<PinWindow>().Single(p => p.IsVisible && p != pin && p != sibling);
+                int front = restored[new WindowInteropHelper(added).Handle];
+                log.WriteLine($"New pin z={front}, maximized z={restored[handle]}, sibling z={restored[peer]}.");
+                Assert.True(front < restored[handle] && front < restored[peer]);
+            }
         }
         finally
         {
