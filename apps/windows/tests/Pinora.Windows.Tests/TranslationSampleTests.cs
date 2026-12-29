@@ -51,7 +51,7 @@ public sealed class TranslationSampleTests
     {
         var notice = window.Notice.Text;
         var request = window.Dispatcher.InvokeAsync<Task>(() => window.SimulateTest(transport,
-            read ?? (() => new RemoteProxy(ProxyMode.Manual, "127.0.0.1", 8080)), confirm)).Task.Unwrap();
+            read ?? (() => new RemoteProxy(ProxyMode.Http, "127.0.0.1", 8080)), confirm)).Task.Unwrap();
         var until = DateTime.UtcNow.AddSeconds(5);
         while (!request.IsCompleted && DateTime.UtcNow < until)
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);

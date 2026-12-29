@@ -119,3 +119,21 @@ X 为直接影响，0 为无直接影响。先实现 R1–R3，再接入 R4–R5
 | Justice | 本地与远端只读 | 根据原始规格独立审查 U1–U5，按实际提交记录结论与处置 |
 
 审查、CI 和未测项随 PR 记录。真实 Windows 11 系统代理、DNS、安装和升级按设备清单验收。
+
+## 9. Alpha.5 · 无认证 SOCKS5 v1
+
+基线 develop 023c8f0，C2 / R3。以本机 SOCKS5 转发器为首个场景。保留单个默认代理和按用途覆盖，不引入代理池或新的系统设置。先限定无认证连接，服务凭据仅供最终的 HTTPS 请求使用。代理可见目标主机、端口和连接时间。目标是域名时交由 SOCKS5 服务端解析，代理主机本身仍可能在本机解析。DNS 行为用本地按字节校验握手，实体设备的系统网络行为另行验证。
+
+| 验收项 | 协议和存储 | 路由 | 运行时传输 | 界面 |
+|---|---|---|---|---|
+| S1 旧 HTTP 配置保持原义，SOCKS5 可保存、取消和回退 | X | 0 | 0 | X |
+| S2 有效路径展示一致，切换协议后重新确认 | X | X | 0 | X |
+| S3 域名传给代理，拒绝与超时不改直连，TLS 仍校验 | 0 | X | X | 0 |
+| S4 更新、连接测试、远程服务按各自策略走，回环始终直连 | 0 | X | X | X |
+
+固定 ProxyMode 原始数值 0–2，2 明确命名 Http，3 表示 Socks5。手动主机、端口与校验共用。只有 v3 可使用 SOCKS5，旧数据中的未知模式仍拒绝。先锁定协议与字段，再分开实现传输和控件。使用 .NET 原生处理器，以避免维护另一套代理协议栈。
+
+- Emperor 在 pinora-develop 的 feature/socks5-alpha5 独占 Core、存储、发送摘要、关于页、版本、文档及集成测试。
+- Magician 在 pinora-transport 的 task/alpha5-socks 依赖协议契约，独占 RemoteRoute 和新 SOCKS5 协议测试，覆盖 S2–S4。
+- Chariot 在 pinora-settings 的 task/alpha5-controls 依赖同一契约，独占 ProxySettings 控件、PreferencesWindow.Network 和对应控件测试，覆盖 S1、S2。
+- Justice 只读核对本地和 GitHub 实际 HEAD。测试和审查随 PR 记录。

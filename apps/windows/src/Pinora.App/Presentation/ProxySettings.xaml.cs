@@ -65,7 +65,7 @@ public partial class ProxySettings : UserControl
         ManualFields.Visibility = IsManual ? Visibility.Visible : Visibility.Collapsed;
         Explanation.Text = (ProxyMode)Mode.SelectedIndex switch
         {
-            ProxyMode.Manual => Ui.Chinese
+            ProxyMode.Http => Ui.Chinese
                 ? "只填主机和端口，例如 127.0.0.1 和 7890。暂不支持代理认证。代理可见目标主机，连接失败不会自动直连。"
                 : "Enter a host and port, e.g. 127.0.0.1 and 7890. No proxy authentication. The proxy sees the destination host. No fallback to direct.",
             ProxyMode.System => Ui.Chinese ? "使用 .NET 默认代理，可能受环境变量或系统绕过规则影响而直连。"
@@ -84,7 +84,7 @@ public partial class ProxySettings : UserControl
               "Save or discard network changes before checking for updates in About. Local translation is always direct. Browser settings are unaffected.";
     }
 
-    private bool IsManual => Mode.SelectedIndex == (int)ProxyMode.Manual;
+    private bool IsManual => Mode.SelectedIndex == (int)ProxyMode.Http;
     internal bool Confirmed => Reviewed.IsChecked == true;
     internal RemoteProxy Value => new((ProxyMode)Mode.SelectedIndex, IsManual ? Host.Text.Trim() : "",
         IsManual && int.TryParse(Port.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var port) ? port : 0,
@@ -105,7 +105,7 @@ public partial class ProxySettings : UserControl
                 ServiceKind.RemoteTranslation => value.Translation,
                 ServiceKind.MicroBin => value.Upload,
                 _ => throw new ArgumentException()
-            }) switch { ProxyMode.System => SystemMode, ProxyMode.Manual => Manual, _ => Direct };
+            }) switch { ProxyMode.System => SystemMode, ProxyMode.Http => Manual, _ => Direct };
         }
         catch (ArgumentException) { return Ui.Chinese ? "请检查代理" : "Check proxy"; }
     }

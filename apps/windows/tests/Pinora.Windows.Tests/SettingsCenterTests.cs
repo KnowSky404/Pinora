@@ -296,7 +296,7 @@ public sealed class SettingsCenterTests
         {
             FailRead = slot => slot is not (RemoteSlot.Pending or RemoteSlot.Proxy) && Interlocked.Increment(ref serviceReads) > 0
         };
-        var proxy = new RemoteProxy(ProxyMode.Manual, "private.invalid", 1234, Updates: ProxyOverride.Inherit);
+        var proxy = new RemoteProxy(ProxyMode.Http, "private.invalid", 1234, Updates: ProxyOverride.Inherit);
         slots.Values[RemoteSlot.Proxy] = RemoteProxyStore.Encode(proxy);
         RemoteProxy? actual = null;
         var window = new PreferencesWindow(new(), _ => Assert.Fail(), remoteSlots: slots,

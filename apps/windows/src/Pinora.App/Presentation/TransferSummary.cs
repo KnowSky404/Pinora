@@ -61,7 +61,7 @@ internal static class TransferSummary
                 : "Proxy tunnel failed. Check the port and authentication requirements (407).",
             RemoteOutcome.Certificate => Ui.Chinese ? "TLS 连接失败，请检查证书信任和系统时间。" : "TLS failed. Check certificate trust and system time.",
             RemoteOutcome.Dns => Ui.Chinese ? "无法解析主机名，请检查地址和 DNS。" : "Name resolution failed. Check the host and DNS.",
-            RemoteOutcome.Connection when route?.Mode == ProxyMode.Manual =>
+            RemoteOutcome.Connection when route?.Mode == ProxyMode.Http =>
                 Ui.Chinese ? "连接失败，请检查代理进程、主机、端口和服务。未改用直连。"
                     : "Connection failed. Check the proxy process, host, port and service. No direct fallback.",
             RemoteOutcome.Connection => Ui.Chinese ? "连接失败，请检查网络及服务地址。" : "Connection failed. Check your network and service URL.",

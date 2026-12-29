@@ -3,18 +3,21 @@ using System.Net.Sockets;
 
 namespace Pinora.Core;
 
-public enum ProxyMode { Direct, System, Manual }
+// Stored as numbers. Keep the original HTTP value when adding protocols.
+public enum ProxyMode { Direct = 0, System = 1, Http = 2, Socks5 = 3 }
 public enum ProxyOverride { Inherit, Direct, System }
 
 public sealed record RemoteProxy(ProxyMode Mode = ProxyMode.Direct, string Host = "", int Port = 0,
     ProxyOverride Ocr = ProxyOverride.Inherit, ProxyOverride Translation = ProxyOverride.Inherit,
     ProxyOverride Upload = ProxyOverride.Inherit, ProxyOverride Updates = ProxyOverride.System)
 {
+    public static bool IsManual(ProxyMode mode) => mode is ProxyMode.Http or ProxyMode.Socks5;
+
     public void Validate()
     {
         if (!Enum.IsDefined(Mode) || !Enum.IsDefined(Ocr) || !Enum.IsDefined(Translation) ||
             !Enum.IsDefined(Upload) || !Enum.IsDefined(Updates) ||
-            (Mode == ProxyMode.Manual ? !ValidHost(Host) || Port is < 1 or > 65535 : Host != "" || Port != 0))
+            (IsManual(Mode) ? !ValidHost(Host) || Port is < 1 or > 65535 : Host != "" || Port != 0))
             throw new ArgumentException("Invalid remote proxy settings.");
     }
 

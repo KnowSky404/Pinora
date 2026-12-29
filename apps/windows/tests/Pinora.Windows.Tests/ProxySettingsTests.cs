@@ -36,7 +36,7 @@ public sealed class ProxySettingsTests
             Assert.True(window.Unsaved.IsVisible);
             Assert.Equal(new RemoteProxy(Updates: ProxyOverride.Inherit), panel.Value);
             Assert.Contains((string)panel.Mode.SelectedItem, panel.Scope.Text);
-            panel.Mode.SelectedIndex = (int)ProxyMode.Manual;
+            panel.Mode.SelectedIndex = (int)ProxyMode.Http;
             panel.Host.Text = "private.invalid";
             panel.Port.Text = "7890";
             Assert.Contains((string)panel.Mode.SelectedItem, panel.Scope.Text);
@@ -61,7 +61,7 @@ public sealed class ProxySettingsTests
     public Task OnlyTheSavedUpdateOverrideIsRestored(ProxyOverride choice) => StaThread.Run(() =>
     {
         var slots = new RemoteSettingsDraftTests.MemorySlots();
-        var proxy = new RemoteProxy(ProxyMode.Manual, "localhost", 1080, Upload: ProxyOverride.Direct);
+        var proxy = new RemoteProxy(ProxyMode.Http, "localhost", 1080, Upload: ProxyOverride.Direct);
         slots.Values[RemoteSlot.Proxy] = RemoteProxyStore.Encode(proxy);
         var window = new PreferencesWindow(new(), _ => { }, remoteSlots: slots);
         try
@@ -115,7 +115,7 @@ public sealed class ProxySettingsTests
             Assert.NotEqual(panel.Route(ServiceKind.RemoteOcr), panel.Route(ServiceKind.MicroBin));
             Click(window.SaveButton);
             Assert.Equal(1, count);
-            Assert.Equal(new RemoteProxy(ProxyMode.Manual, "127.0.0.1", 7890, Translation: ProxyOverride.System,
+            Assert.Equal(new RemoteProxy(ProxyMode.Http, "127.0.0.1", 7890, Translation: ProxyOverride.System,
                 Upload: ProxyOverride.Direct), RemoteProxyStore.Read(slots));
         }
         finally { if (window.IsVisible) window.Close(); }
@@ -125,7 +125,7 @@ public sealed class ProxySettingsTests
     public Task CancelOrRevertingTheModePreservesSavedProxy() => StaThread.Run(() =>
     {
         var slots = new RemoteSettingsDraftTests.MemorySlots();
-        var proxy = new RemoteProxy(ProxyMode.Manual, "localhost", 1080);
+        var proxy = new RemoteProxy(ProxyMode.Http, "localhost", 1080);
         slots.Values[RemoteSlot.Proxy] = RemoteProxyStore.Encode(proxy);
         var window = new PreferencesWindow(new(), _ => Assert.Fail(), remoteSlots: slots);
         try

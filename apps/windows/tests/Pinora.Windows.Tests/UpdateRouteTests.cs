@@ -14,7 +14,7 @@ public sealed class UpdateRouteTests
     [Fact]
     public void UpdatesDefaultToSystemAndCanOverrideManualServices()
     {
-        var settings = new RemoteProxy(ProxyMode.Manual, "127.0.0.1", 8080, Ocr: ProxyOverride.Direct);
+        var settings = new RemoteProxy(ProxyMode.Http, "127.0.0.1", 8080, Ocr: ProxyOverride.Direct);
         using var system = RemoteRoute.UpdateHandler(settings);
         using var direct = RemoteRoute.UpdateHandler(settings with { Updates = ProxyOverride.Direct });
         using var manual = RemoteRoute.UpdateHandler(settings with { Updates = ProxyOverride.Inherit });
@@ -39,7 +39,7 @@ public sealed class UpdateRouteTests
     [Fact]
     public async Task InvalidProxyBlocksEvenAnExplicitDirectOverride()
     {
-        var invalid = new RemoteProxy(ProxyMode.Manual, "127.0.0.1", 0, Updates: ProxyOverride.Direct);
+        var invalid = new RemoteProxy(ProxyMode.Http, "127.0.0.1", 0, Updates: ProxyOverride.Direct);
         await Assert.ThrowsAsync<RouteUnavailableException>(() =>
             ReleaseCheck.Check("0.10.0", UpdateChannel.Stable, invalid, new CancellationToken(true)));
     }
@@ -52,7 +52,7 @@ public sealed class UpdateRouteTests
         using var proxy = new TcpListener(IPAddress.Loopback, 0);
         proxy.Start();
         var endpoint = (IPEndPoint)proxy.LocalEndpoint;
-        var settings = new RemoteProxy(ProxyMode.Manual, "127.0.0.1", endpoint.Port, Updates: ProxyOverride.Inherit);
+        var settings = new RemoteProxy(ProxyMode.Http, "127.0.0.1", endpoint.Port, Updates: ProxyOverride.Inherit);
         using var handler = RemoteRoute.UpdateHandler(settings);
         var attempts = new List<DnsEndPoint>();
         // Count every dial and ensure the test cannot leave loopback, even on regression.

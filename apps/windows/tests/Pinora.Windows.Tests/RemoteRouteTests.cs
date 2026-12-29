@@ -12,7 +12,7 @@ namespace Pinora.Windows.Tests;
 
 public sealed class RemoteRouteTests
 {
-    private static RemoteProxy Manual(int port) => new(ProxyMode.Manual, "127.0.0.1", port);
+    private static RemoteProxy Manual(int port) => new(ProxyMode.Http, "127.0.0.1", port);
     private static int Port(TcpListener listener) => ((IPEndPoint)listener.LocalEndpoint).Port;
 
     [Fact]
