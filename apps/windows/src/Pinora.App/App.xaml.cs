@@ -90,8 +90,8 @@ public partial class PinoraApplication : Application
             appearance.Apply(preferences.Theme);
             pins.Preferences = preferences;
             capture.StylesChanged = RememberStyles;
-            if (pinKey.RegistrationError != 0)
-                tray.ShowMessage(Ui.PinShortcutUnavailableUseTheTray, Forms.ToolTipIcon.Warning);
+            if (!smokeTest && Ui.ShortcutWarning(messages.UnavailableShortcut, pinKey.UnavailableShortcut) is { } warning)
+                tray.ShowMessage(warning, Forms.ToolTipIcon.Warning);
             if (groupError)
                 tray.ShowMessage(Ui.Chinese ? "无法读取已保存分组。使用默认分组，原文件未更改。" :
                     "Cannot load pin groups. Using defaults without changing the file.", Forms.ToolTipIcon.Warning);
@@ -113,11 +113,6 @@ public partial class PinoraApplication : Application
         {
             _ = Dispatcher.InvokeAsync(() => Shutdown(messages.RegistrationError == 0 ? 0 : 3),
                 DispatcherPriority.ApplicationIdle);
-        }
-        else if (messages.RegistrationError != 0)
-        {
-            tray.ShowMessage((Ui.Chinese ? $"{preferences.Shortcut} 不可用，仍可从托盘截图。" : $"{preferences.Shortcut} is unavailable. You can still capture from the tray."),
-                Forms.ToolTipIcon.Warning);
         }
 
         CaptureMetrics.Log.AppReady(CaptureMetrics.Elapsed(started));
