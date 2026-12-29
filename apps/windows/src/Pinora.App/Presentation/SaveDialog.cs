@@ -13,6 +13,7 @@ internal static class SaveDialog
     {
         // The native result alone doesn't say whether the user approved a replacement.
         dialog.OverwritePrompt = false;
+        dialog.AddToRecent = false;
         return SaveTarget.Choose(() => show(dialog) == true ? dialog.FileName : null, Confirm, token);
     }
 

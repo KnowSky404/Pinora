@@ -28,6 +28,7 @@ public sealed class SaveCollisionTests
                 ShowSaveDialog = dialog =>
                 {
                     Assert.False(dialog.OverwritePrompt);
+                    Assert.False(dialog.AddToRecent);
                     dialog.FileName = path;
                     return true;
                 }
