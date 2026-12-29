@@ -1,4 +1,6 @@
-﻿[Setup]
+﻿#define OtherModelId "com.knowsky404.pinora.preview"
+
+[Setup]
 AppId={{C904CA8C-9F4D-4EF4-81BE-33BF7BA557F2}
 AppName=Pinora
 AppVersion={#AppVersion}
@@ -44,6 +46,7 @@ Filename: "{app}\Pinora.exe"; Parameters: "--open-settings"; WorkingDir: "{app}"
 [Code]
 const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{C904CA8C-9F4D-4EF4-81BE-33BF7BA557F2}_is1';
+  OtherUninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{BAA57EBF-3B89-4B2A-9670-111C0DCF70CF}_is1';
   InstanceMutex = 'Local\KnowSky404.Pinora.Native';
   BusyMessage = 'Pinora is running. Exit it from the tray, then retry.';
 #ifdef LiteInstaller
@@ -244,13 +247,18 @@ begin
   if MemoTasksInfo <> '' then Result := Result + NewLine + NewLine + MemoTasksInfo;
 end;
 
+#include "ChannelFolders.iss"
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   PreviousPath: String;
 begin
   Result := '';
   PreviousPath := PreviousDirectory;
-  if (PreviousPath <> '') and not PathSame(RemoveBackslashUnlessRoot(PreviousPath),
+  if not SeparateInstallFolders(ExpandConstant('{app}')) then
+    Result := LocalText('Check the Pinora and Preview installation paths. Choose separate folders without links.',
+      '请检查 Pinora 和预览版的安装路径，使用独立且不含链接的目录。')
+  else if (PreviousPath <> '') and not PathSame(RemoveBackslashUnlessRoot(PreviousPath),
       RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) then
     Result := LocalText('Upgrade in the existing folder or uninstall Pinora first.',
       '请使用原安装目录升级，或先卸载 Pinora。')

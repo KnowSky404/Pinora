@@ -53,3 +53,15 @@
 - Magician 在 pin-channel 的 task/channel-routing 负责 G3，按 G2 标签约定交付更新检查、设置和测试。
 - Chariot 在 pin-identity 的 task/preview-identity 负责 G4，按身份约定交付运行时、Inno、打包和冒烟测试。
 - Justice 只读审查本地差异和 GitHub PR 实际 HEAD，不写文件。不可用时顺序推进无依赖工作，保留独立审查门禁。
+
+## 0.9.0 RC2 安装兼容性 · v1
+
+基线 main a0a9318，C2 / R3。Preview 已检查两个安装位置，RC1 只检查目标目录中的程序。在 Preview 先安装时，RC 仍能写入它的父目录、子目录或缺少程序的目录，导致 Preview 的升级与卸载保护阻止后续维护。RC2 只修复安装前检查，保留既有身份、启动行为与卸载恢复路径。
+
+| 验收项 | 安装位置规范化 | Preview 登记校验 | 写入前拦截 | 隔离烟测 |
+|---|---|---|---|---|
+| I1 相同目录或任一侧为父目录均拒绝 | X | X | X | X |
+| I2 链接绕行和无法核对的登记均拒绝 | X | X | X | X |
+| I3 两种安装包在独立位置安装、重装、卸载，保留异线与非应用文件 | 0 | X | X | X |
+
+先用模拟 Preview 登记、临时目录和两种安装包验证 I1–I3，再复验修复。Chariot 在 pinora-isolation-tests 的 task/rc2-isolation-tests 独占 scripts/test-windows-candidate.ps1。Emperor 在 pinora-main 的 fix/windows-preview-install-isolation 负责 Inno、版本、文档和集成。Justice 只读核对本地与远端 HEAD。已存在的嵌套安装先退出并备份，保留旧版 RC 自身卸载路径。真机测试另行记录。
