@@ -83,6 +83,8 @@ internal partial class RemoteWindow : Window
         Secret.PasswordChanged += (_, _) => InvalidateResult();
         Model.TextChanged += (_, _) => InvalidateResult();
         Target.SelectionChanged += (_, _) => InvalidateResult();
+        Result.SelectionChanged += (_, _) => Copy.Content =
+            Result.SelectionLength > 0 ? Ui.CopySelection : Ui.CopyAllResults;
         Input.TextChanged += (_, _) =>
         {
             if (image == null) Notice.Text = TransferSummary.Translation(Input.Text);
@@ -268,7 +270,8 @@ internal partial class RemoteWindow : Window
 
     private void CopyClick(object sender, RoutedEventArgs e)
     {
-        try { CopyText(Result.Text); Status.Text = Ui.Copied; }
+        if (closed || !Copy.IsEnabled) return;
+        try { CopyText(TextCopy.Value(Result)); Status.Text = Ui.Copied; }
         catch (Exception) { Status.Text = Ui.ClipboardUnavailable; }
     }
 }

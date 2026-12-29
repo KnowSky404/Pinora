@@ -110,6 +110,10 @@ public sealed class RemoteResultCopyTests
                 field.Text = field == window.Address ? "https://example.invalid/v1" : "changed";
                 CheckUnavailable();
             }
+            SupplyResult(window, "closed result");
+            window.Close();
+            Click(window);
+            Assert.Empty(writes);
         }
         finally { window.Close(); }
     });
