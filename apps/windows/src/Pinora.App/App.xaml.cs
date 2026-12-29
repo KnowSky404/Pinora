@@ -207,7 +207,7 @@ public partial class PinoraApplication : Application
     private void StartCapture() => StartCapture(fromTray: false);
 
     private void StartCapture(bool fromTray) => RouteCapture(settings, preferences.Shortcut,
-        importer?.IsBusy == true || capture!.IsBusy, capture!.Start, fromTray, capture.PauseScroll);
+        importer?.IsBusy == true || capture!.IsBusy, capture!.Start, fromTray, capture!.PauseScroll);
 
     internal static void RouteCapture(PreferencesWindow? settings, CaptureShortcut? shortcut,
         bool busy, Action start, bool fromTray = false, Action? pauseScroll = null)
