@@ -52,21 +52,26 @@ internal static class RemoteProxyStore
         AllowDuplicateProperties = false, RespectRequiredConstructorParameters = true };
 
     private sealed record Stored(int Version, ProxyMode Mode, string Host, int Port,
-        ProxyOverride Ocr, ProxyOverride Translation, ProxyOverride Upload);
+        ProxyOverride Ocr, ProxyOverride Translation, ProxyOverride Upload,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProxyOverride? Updates = null);
 
     internal static string Encode(RemoteProxy proxy)
     {
         proxy.Validate();
-        return JsonSerializer.Serialize(new Stored(1, proxy.Mode, proxy.Host, proxy.Port, proxy.Ocr,
-            proxy.Translation, proxy.Upload), Strict);
+        // The system default still fits v1. Older clients reject a custom policy instead of rewriting it.
+        ProxyOverride? updates = proxy.Updates == ProxyOverride.System ? null : proxy.Updates;
+        return JsonSerializer.Serialize(new Stored(updates == null ? 1 : 2, proxy.Mode, proxy.Host, proxy.Port,
+            proxy.Ocr, proxy.Translation, proxy.Upload, updates), Strict);
     }
 
     internal static RemoteProxy Decode(string? value)
     {
         if (value == null) return new();
         var stored = JsonSerializer.Deserialize<Stored>(value, Strict);
-        if (stored is not { Version: 1 }) throw new InvalidDataException();
-        var proxy = new RemoteProxy(stored.Mode, stored.Host, stored.Port, stored.Ocr, stored.Translation, stored.Upload);
+        if (stored is not ({ Version: 1, Updates: null } or { Version: 2, Updates: not null }))
+            throw new InvalidDataException();
+        var proxy = new RemoteProxy(stored.Mode, stored.Host, stored.Port, stored.Ocr, stored.Translation,
+            stored.Upload, stored.Updates ?? ProxyOverride.System);
         proxy.Validate();
         return proxy;
     }

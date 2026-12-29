@@ -37,6 +37,44 @@ public sealed class RemoteSettingsDraftTests
         Assert.Null(new RemoteSettingsDraft(slots).Profile(Translation.Kind));
     }
 
+    [Theory]
+    [InlineData(ProxyOverride.Inherit)]
+    [InlineData(ProxyOverride.Direct)]
+    public void OnlyCustomUpdateRoutesNeedTheNewFormat(ProxyOverride choice)
+    {
+        const string legacy = """{"Version":1,"Mode":2,"Host":"127.0.0.1","Port":7890,"Ocr":0,"Translation":0,"Upload":1}""";
+        var slots = new MemorySlots();
+        slots.Values[RemoteSlot.Proxy] = legacy;
+        var draft = new RemoteSettingsDraft(slots);
+        Assert.Equal(Manual, draft.Proxy);
+        Assert.Equal(ProxyMode.System, draft.Proxy.Resolve(draft.Proxy.Updates));
+        var changed = Manual with { Updates = choice };
+        Assert.Throws<IOException>(() => draft.Commit(changed, false, () => throw new IOException()));
+        Assert.Equal(legacy, slots.Values[RemoteSlot.Proxy]);
+        draft.Commit(changed, false, () => { });
+        Assert.Equal(changed, RemoteProxyStore.Read(slots));
+        var reopened = new RemoteSettingsDraft(slots);
+        Assert.Equal(changed, reopened.Proxy);
+        reopened.Commit(Manual, false, () => { });
+        Assert.Equal(legacy, Assert.Single(slots.Values).Value);
+    }
+
+    [Theory]
+    [InlineData(1, ",\"Updates\":1")]
+    [InlineData(2, "")]
+    [InlineData(2, ",\"Updates\":null")]
+    [InlineData(2, ",\"Updates\":99")]
+    [InlineData(2, ",\"Updates\":1,\"Updates\":0")]
+    [InlineData(3, ",\"Updates\":1")]
+    public void InconsistentUpdatePolicyPausesRequests(int version, string extra)
+    {
+        var slots = new MemorySlots();
+        slots.Values[RemoteSlot.Proxy] =
+            $$"""{"Version":{{version}},"Mode":0,"Host":"","Port":0,"Ocr":0,"Translation":0,"Upload":0{{extra}}}""";
+        Assert.Throws<InvalidOperationException>(() => RemoteProxyStore.Read(slots));
+        Assert.True(new RemoteSettingsDraft(slots).NeedsReview);
+    }
+
     [Fact]
     public void RoundTripAndDeleteOneProfileWithoutLosingTheProxy()
     {
