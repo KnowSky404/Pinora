@@ -22,19 +22,22 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
         // With no segments left, preserve a join for export. Otherwise undo can restore capacity.
         int undo = remaining > 0 ? stitcher.UndoCount : Math.Min(stitcher.UndoCount, Math.Max(0, stitcher.Count - 2));
         bool setup = remaining == MaxSegments;
-        return new(preview, stitcher.Count, setup ? message : message + "\n" + Guide(stitcher),
-            remaining > 0 && stitcher.CanAppend, setup, stitcher.Direction, undo, speed);
+        bool allowed = remaining > 0 && stitcher.CanAppend;
+        return new(preview, stitcher.Count, setup ? message : message + "\n" + Guide(stitcher, allowed),
+            allowed, setup, stitcher.Direction, undo, speed);
     }
 
-    internal static string Guide(ScrollStitcher capture)
+    private static string Guide(ScrollStitcher capture, bool allowed)
     {
         string bars = Ui.Chinese
             ? $"固定栏 上 {capture.FixedTop} / 下 {capture.FixedBottom} px · {(capture.Tolerant ? "允许小幅变化" : "精确匹配")}"
             : $"Fixed top {capture.FixedTop} / bottom {capture.FixedBottom} px · {(capture.Tolerant ? "Small changes allowed" : "Exact match")}";
         if (capture.LastJoinRow is not int row) return bars;
-        return bars + (Ui.Chinese
-            ? $"\n最近接缝在第 {row} 行后。对齐预览{(capture.Direction > 0 ? "底部" : "顶部")}内容，再小幅向{(capture.Direction > 0 ? "下" : "上")}滚动。"
-            : $"\nLast join after row {row}. Match the {(capture.Direction > 0 ? "bottom" : "top")} of the preview, then scroll {(capture.Direction > 0 ? "down" : "up")} a little.");
+        string join = bars + (Ui.Chinese ? $"\n最近接缝在第 {row} 行后。" : $"\nLast join after row {row}.");
+        if (!allowed) return join;
+        return join + (Ui.Chinese
+            ? $"对齐预览{(capture.Direction > 0 ? "底部" : "顶部")}内容，再小幅向{(capture.Direction > 0 ? "下" : "上")}滚动。"
+            : $" Match the {(capture.Direction > 0 ? "bottom" : "top")} of the preview, then scroll {(capture.Direction > 0 ? "down" : "up")} a little.");
     }
 
     public async Task<BitmapSource?> Run(CapturedFrame first, ScrollTarget target, CancellationToken token)

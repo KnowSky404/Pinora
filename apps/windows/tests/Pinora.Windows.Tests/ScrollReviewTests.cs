@@ -105,6 +105,10 @@ public class ScrollReviewTests
         var review = ScrollCapture.Review(stitcher, bitmap, "", remaining, 1);
         var actions = Actions(review);
         Assert.False(actions[0].IsEnabled);
+        string guidance = string.Join(" ", ((DockPanel)review.Content).Children.OfType<TextBlock>().Select(t => t.Text));
+        Assert.DoesNotContain(Ui.UseTheCaptureShortcutToPause, guidance);
+        Assert.DoesNotContain(Ui.Chinese ? "再小幅" : "then scroll", guidance);
+        Assert.Contains("16383", guidance);
         Assert.Equal(remaining > 0 ? Visibility.Visible : Visibility.Collapsed, actions[1].Visibility);
         Assert.True(actions[2].IsEnabled);
         review.Loaded += (_, _) => review.Dispatcher.InvokeAsync(() =>

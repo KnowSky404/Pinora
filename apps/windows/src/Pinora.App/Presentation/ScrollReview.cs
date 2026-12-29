@@ -59,8 +59,9 @@ internal sealed class ScrollReview : Window
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8),
             Text = (Ui.Chinese ? $"{preview.PixelWidth} × {preview.PixelHeight} px · {frames} 帧\n{message}" : $"{preview.PixelWidth} × {preview.PixelHeight} px · {frames} frame(s)\n{message}") };
         var help = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10),
-            Text = Ui.CaptureHidesThisWindowForUp +
-                Ui.UseTheCaptureShortcutToPause };
+            Text = allowed ? Ui.CaptureHidesThisWindowForUp + Ui.UseTheCaptureShortcutToPause :
+                frames > 1 ? (Ui.Chinese ? "可裁剪或编辑已有长图。" : "Trim or edit the current capture.") :
+                (Ui.Chinese ? "未能拼接第二帧，请重新截图。" : "No second frame was joined. Start a new capture.") };
         var picture = new Image { Source = preview, Stretch = Stretch.Uniform };
         var controls = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
         var trim = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 4) };
