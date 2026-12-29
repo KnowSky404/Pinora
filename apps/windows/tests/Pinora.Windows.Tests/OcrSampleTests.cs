@@ -27,6 +27,27 @@ public sealed class OcrSampleTests
         }
     }
 
+    [Fact]
+    public Task SimulatedTestCannotUseASavedKey() => StaThread.Run(() =>
+    {
+        var window = new RemoteWindow(new Whiteboard(32, 32, false).Create(), "", slots: new LoadSlots());
+        using var request = new Pending();
+        try
+        {
+            window.Show();
+            window.Address.Text = "https://example.invalid/v1";
+            window.Model.Text = "vision";
+            window.Saved.IsChecked = true;
+            int prompts = 0, routes = 0;
+            var run = window.SimulateTest(request, () => { routes++; return new RemoteProxy(); },
+                _ => { prompts++; return false; });
+            Assert.True(run.IsCompletedSuccessfully);
+            Assert.Equal((0, 0), (prompts, routes));
+            Assert.False(request.Body.Task.IsCompleted);
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData("match")]
     [InlineData("mismatch")]
@@ -34,6 +55,7 @@ public sealed class OcrSampleTests
     [InlineData("cancel")]
     [InlineData("changed")]
     [InlineData("decline")]
+    [InlineData("close")]
     public Task TestingTheModelPreservesOnlyTheCurrentRecognition(string outcome) => StaThread.Run(() =>
     {
         var source = new Whiteboard(64, 40, false).Create();
@@ -72,6 +94,7 @@ public sealed class OcrSampleTests
                 if (outcome == "cancel")
                     window.Cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 if (outcome == "changed") window.Model.Text = "other";
+                if (outcome == "close") window.Close();
                 string answer = outcome == "mismatch" ? "other" : code;
                 if (outcome == "offline") request.Reply.SetException(new HttpRequestException());
                 else request.Reply.SetResult(JsonSerializer.Serialize(new
@@ -83,6 +106,14 @@ public sealed class OcrSampleTests
             StaThread.Until(() => run.IsCompleted);
             Assert.True(run.IsCompletedSuccessfully);
             Assert.Equal("result", selectionDuringTest);
+            if (outcome == "close")
+            {
+                Assert.False(window.IsVisible);
+                Assert.Empty(window.Secret.Password);
+                Assert.Empty(window.Result.Text);
+                Assert.False(window.Copy.IsEnabled);
+                return;
+            }
             Assert.Same(source, window.Picture.Source);
             Assert.Equal(notice, window.Notice.Text);
             Assert.True(window.Send.IsEnabled && window.SampleButton.IsEnabled);
@@ -105,6 +136,6 @@ public sealed class OcrSampleTests
                 _ => Ui.Cancelled
             }, window.Status.Text);
         }
-        finally { window.Close(); }
+        finally { if (window.IsVisible) window.Close(); }
     });
 }
