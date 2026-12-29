@@ -19,3 +19,19 @@
 ## 分工
 
 Emperor 在 feat/pinora-preferences 主工作树负责 FR1/3、关于页、测试、规范与串行集成。Chariot 在 feat/toolbar-scroll 独立工作树负责 FR2/6 的 PreferencesWindow 操作栏、导航和对应测试。Magician 在 feat/annotation-font 独立工作树负责 FR4/5 的编辑器、绘制与测试。三组从基线独立开发，沿用已有 CaptureMetrics、布局投影和标注契约。Justice 在主树只读，从原始输入独立推导验收条件并审查集成实现。验证结果见[设备验收](../../docs/verification.md)。
+
+## v2 体验反馈
+
+基线 `4bcb44e`，C2/R3，涉及安装器互斥与启动顺序。沿用同一 AppId、目录、权限和版本策略。独立验证各项，安装结束后的交互启动依赖安装保护已释放。
+
+| 验收项 | 导航模板 | 智能选窗快照 | 安装摘要 | 安装保护 | 启动参数 |
+| --- | --- | --- | --- | --- | --- |
+| FR7 选中态无双框，键盘焦点可辨 | X | 0 | 0 | 0 | 0 |
+| FR8 设置窗可自动框选，其他自身窗口和滚动输入仍受限 | 0 | X | 0 | 0 | 0 |
+| FR9 写入前说明新装、覆盖及版本 | 0 | 0 | X | 0 | 0 |
+| FR10 成功后用户可勾选打开应用，静默安装不启动 | 0 | 0 | 0 | X | X |
+
+- Chariot 在 task/sidebar-focus 独立工作树负责 FR7 设置导航 XAML 与 SettingsCenterTests。短窗保持末项可达。
+- Magician 在 task/auto-select-settings 独立工作树负责 FR8 捕获控制器、窗口快照、启动时设置窗引用及回归。仅允许可见、非最小化设置窗按原层序参与。禁用智能选窗和滚动截图边界不变。
+- Emperor 在 feat/pinora-preferences 负责 FR9/10 的安装器、启动参数、烟测、文档和集成。App.xaml.cs 两项改动分属不同工作树和函数位置，串行集成。沿用安装目录与进程校验，两种安装器均测试新装、同版覆盖、静默不启动、升级受阻和卸载。
+- Justice 只读主树，独立复核验收条件、安装锁释放、写入及启动路径和实际集成提交。Windows 11 的鼠标、键盘、安装确认与完成页交互仍需设备验收。
