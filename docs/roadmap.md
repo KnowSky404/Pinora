@@ -19,6 +19,7 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 在[直接贴图失败时保留原图 F1–F4](../specs/features/windows-pin-output-recovery.md)，满额后仍可改用其他输出。
 - Alpha.10 同步 [RC9 的同名文件保护](../specs/features/windows-save-target.md)，确认覆盖时保留编辑器打开时的格式和 JPEG 质量。
 
 - Alpha.10 同步 [RC8 导出输入修复](../specs/features/windows-export-field-focus.md)，复核跨屏标注和工具栏导航。

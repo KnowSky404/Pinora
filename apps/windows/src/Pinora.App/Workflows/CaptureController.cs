@@ -415,22 +415,32 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     // Direct output has no editor to return to on failure. Keep the original crop for retry.
     internal async Task Deliver(Selection selection, BitmapSource bitmap, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        if (stopping) return;
+        bool completed;
         try
         {
-            token.ThrowIfCancellationRequested();
-            bool completed = await Output(selection, bitmap, token);
-            if (!completed && selection.Action == CaptureAction.Save && !stopping && !token.IsCancellationRequested)
-                await Output(selection with { Action = CaptureAction.Edit }, bitmap, token);
+            completed = await Output(selection, bitmap, token);
         }
-        catch (Exception error) when (selection.Action is (CaptureAction.Copy or CaptureAction.Save or CaptureAction.QuickSave)
+        catch (Exception error) when (selection.Action is (CaptureAction.Copy or CaptureAction.Save or CaptureAction.QuickSave or CaptureAction.Pin)
             && error is (ExternalException or IOException or InvalidDataException or InvalidOperationException
                 or ArgumentException or UnauthorizedAccessException or NotSupportedException or Win32Exception))
         {
             token.ThrowIfCancellationRequested();
             if (stopping) return;
             CaptureMetrics.Log.OperationFailed(error.HResult);
-            ShowDialog(RecoveryEditor(selection, bitmap));
+            await ShowEditor(RecoveryEditor(selection, bitmap));
+            return;
         }
+        if (!completed && selection.Action == CaptureAction.Save && !stopping && !token.IsCancellationRequested)
+            await ShowEditor(CreateEditor(selection, bitmap));
+    }
+
+    private async Task ShowEditor(EditorWindow editor)
+    {
+        ShowDialog(editor);
+        if (!stopping && Preferences.RememberStyles && StylesChanged != null)
+            await StylesChanged(editor.StyleSnapshot());
     }
 
     private EditorWindow CreateEditor(Selection selection, BitmapSource bitmap, SelectionSession? overlays = null)
@@ -448,11 +458,15 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     internal EditorWindow RecoveryEditor(Selection selection, BitmapSource bitmap)
     {
         var editor = CreateEditor(selection, bitmap);
-        editor.Status.Text = selection.Action == CaptureAction.Copy
-            ? (Ui.Chinese ? "复制失败。截图已保留，请检查输出样式和剪贴板后重试。" :
-                "Copy failed. Check export options and clipboard availability, then retry.")
-            : (Ui.Chinese ? "保存失败。截图已保留，请检查输出样式或换一个位置保存。" :
-                "Save failed. Check export options or choose a different location.");
+        editor.Status.Text = selection.Action switch
+        {
+            CaptureAction.Pin => Ui.Chinese ? "贴图失败。截图已保留，请检查贴图数量和图像大小，或改用复制或保存。" :
+                "Pin failed. Check the pin count and image size, or copy or save the capture instead.",
+            CaptureAction.Copy => Ui.Chinese ? "复制失败。截图已保留，请检查输出样式和剪贴板后重试。" :
+                "Copy failed. Check export options and clipboard availability, then retry.",
+            _ => Ui.Chinese ? "保存失败。截图已保留，请检查输出样式或换一个位置保存。" :
+                "Save failed. Check export options or choose a different location."
+        };
         return editor;
     }
 
@@ -465,10 +479,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         switch (selection.Action)
         {
             case CaptureAction.Edit:
-                var editor = CreateEditor(selection, bitmap);
-                ShowDialog(editor);
-                if (!stopping && Preferences.RememberStyles && StylesChanged != null)
-                    await StylesChanged(editor.StyleSnapshot());
+                await ShowEditor(CreateEditor(selection, bitmap));
                 return true;
             case CaptureAction.Upload:
                 ShowDialog(new UploadWindow(bitmap));
