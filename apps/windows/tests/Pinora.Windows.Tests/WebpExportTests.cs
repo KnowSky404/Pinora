@@ -35,6 +35,26 @@ public class WebpExportTests(ITestOutputHelper log)
     }
 
     [Fact]
+    public Task CancellationReadingTheNextStripKeepsThePreviousFile() => StaThread.Run(() =>
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = Path.Combine(folder.FullName, "old.webp");
+            File.WriteAllText(path, "previous");
+            using var lifetime = new CancellationTokenSource();
+            var source = new CancellingBitmap(lifetime);
+            Assert.Throws<OperationCanceledException>(() =>
+                CaptureOutput.Save(source, new(path, Overwrite: true), token: lifetime.Token));
+            Assert.Equal(2, source.Reads);
+            Assert.True(source.LargestBuffer <= 1024 * 1024);
+            Assert.Equal("previous", File.ReadAllText(path));
+            Assert.Single(folder.GetFiles());
+        }
+        finally { folder.Delete(true); }
+    });
+
+    [Fact]
     public Task SavingStraightPremultipliedAndOpaqueImagesMatchesFullConversion() => StaThread.Run(() =>
     {
         var folder = Directory.CreateTempSubdirectory();

@@ -11,21 +11,6 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class PinTransformTileTests(ITestOutputHelper log)
 {
-    private sealed class CancellingBitmap(CancellationTokenSource lifetime) : BitmapSource
-    {
-        public override int PixelWidth => 641;
-        public override int PixelHeight => 481;
-        public override PixelFormat Format => PixelFormats.Bgra32;
-        protected override Freezable CreateInstanceCore() => new CancellingBitmap(lifetime);
-        public int Reads { get; private set; }
-
-        public override void CopyPixels(Int32Rect sourceRect, Array pixels, int stride, int offset)
-        {
-            Assert.True(pixels.Length <= 240 * 240 * 4);
-            if (++Reads == 2) lifetime.Cancel();
-        }
-    }
-
     [Fact]
     public Task CancellationAfterTheFirstTileNeverReturnsAPartialImage() => StaThread.Run(() =>
     {
@@ -34,6 +19,7 @@ public sealed class PinTransformTileTests(ITestOutputHelper log)
         var view = new PinAppearance(1, true, false, false);
         Assert.Throws<OperationCanceledException>(() => PinWindow.Transform(source, view, lifetime.Token));
         Assert.Equal(2, source.Reads);
+        Assert.True(source.LargestBuffer <= 240 * 240 * 4);
     });
 
     [Fact]
