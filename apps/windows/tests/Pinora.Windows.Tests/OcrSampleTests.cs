@@ -17,11 +17,13 @@ public sealed class OcrSampleTests
 {
     private sealed class Pending : HttpMessageHandler
     {
+        internal int Calls;
         internal readonly TaskCompletionSource<string> Body = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource<string> Reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            Interlocked.Increment(ref Calls);
             Body.SetResult(await request.Content!.ReadAsStringAsync(token));
             return new HttpResponseMessage { Content = new StringContent(await Reply.Task.WaitAsync(token)) };
         }
@@ -78,7 +80,7 @@ public sealed class OcrSampleTests
             })).Task.Unwrap();
 
             StaThread.Until(() => request.Body.Task.IsCompleted || run.IsCompleted);
-            string selectionDuringTest = window.Result.SelectedText;
+            var during = (window.Result.Text, window.Result.SelectedText);
             Assert.NotEmpty(code);
             if (outcome == "decline") Assert.False(request.Body.Task.IsCompleted);
             else
@@ -86,6 +88,7 @@ public sealed class OcrSampleTests
                 Assert.False(run.IsCompleted);
                 var sample = Assert.IsAssignableFrom<BitmapSource>(window.Picture.Source);
                 Assert.NotSame(source, sample);
+                Assert.Equal(Ui.Chinese ? "仅发送测试样图" : "Sending the generated sample only", window.Notice.Text);
                 using var body = JsonDocument.Parse(request.Body.Task.GetAwaiter().GetResult());
                 var png = body.RootElement.GetProperty("messages")[1].GetProperty("content")[1]
                     .GetProperty("image_url").GetProperty("url").GetString()!;
@@ -105,7 +108,8 @@ public sealed class OcrSampleTests
 
             StaThread.Until(() => run.IsCompleted);
             Assert.True(run.IsCompletedSuccessfully);
-            Assert.Equal("result", selectionDuringTest);
+            Assert.Equal(outcome == "decline" ? 0 : 1, request.Calls);
+            Assert.Equal(("previous result", "result"), during);
             if (outcome == "close")
             {
                 Assert.False(window.IsVisible);
@@ -135,6 +139,11 @@ public sealed class OcrSampleTests
                 "offline" => Ui.Chinese ? "连接失败" : "Connection failed",
                 _ => Ui.Cancelled
             }, window.Status.Text);
+
+            if (outcome == "match") window.Address.Text = "https://other.invalid/v1";
+            else window.Secret.Password = "changed-key";
+            Assert.Empty(window.Result.Text);
+            Assert.False(window.Copy.IsEnabled);
         }
         finally { if (window.IsVisible) window.Close(); }
     });

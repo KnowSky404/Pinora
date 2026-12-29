@@ -142,7 +142,7 @@ internal partial class RemoteWindow : Window
         {
             var endpoint = new RemoteEndpoint(Address.Text.Trim());
             bool saved = Saved.IsChecked == true;
-            if (saved && transport != null) throw new InvalidOperationException();
+            if (transport != null && (!testing || saved)) throw new InvalidOperationException();
             string key = Secret.Password;
             string model = Model.Text.Trim(), target = (string)Target.SelectedItem;
             string text = sending && image == null ? Input.Text : "";
