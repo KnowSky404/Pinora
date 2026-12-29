@@ -434,7 +434,7 @@ public static class Ui
     public static string HeightPx => Chinese ? "高度 (_H，px)" : "_Height (px)";
     public static string PinoraCouldNotCompleteThisCapture => Chinese ? "本次截图失败，请从托盘重试。" : "Pinora could not complete this capture. Try again from the tray.";
     public static string SelectOrMoreRowsUpTo => Chinese ? "请选择至少 32 行，总计不超过 1600 万像素且单边不超过 16384 像素。" : "Select 32 or more rows, up to 16 MP and 16384 pixels per side.";
-    public static string QuickSaveComplete => Chinese ? "快速保存完成。" : "Quick save complete.";
+    public static string QuickSaveComplete => Chinese ? "快存完成。可从托盘定位上次快存文件。" : "Quick save complete. Find the file from the tray menu.";
     public static string SavePinoraCapture => Chinese ? "保存截图" : "Save Pinora capture";
     public static string OutputCompleteImageExceedsTheRecent => Chinese ? "已输出。图片超出最近图片的容量限制。" : "Output complete. Image exceeds the recent images budget.";
     public static string UseAPngJpgJpegOr => Chinese ? "请使用 .png、.jpg、.jpeg 或 .webp 扩展名。" : "Use a .png, .jpg, .jpeg or .webp extension.";

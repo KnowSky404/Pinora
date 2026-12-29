@@ -24,7 +24,8 @@ public class QuickSaveTests
             var output = root.CreateSubdirectory("Pinora");
             string first = Path.Combine(output.FullName, "Doc_001.png");
             File.WriteAllText(first, "preserve");
-            Save(settings);
+            Assert.Equal(Path.Combine(output.FullName, "Doc_002.png"),
+                CaptureOutput.QuickSave(image, root.FullName, settings, DateTime.Today, default));
             Save(settings);
             Assert.Equal("preserve", File.ReadAllText(first));
             Assert.True(File.Exists(Path.Combine(output.FullName, "Doc_002.png")));

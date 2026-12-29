@@ -86,7 +86,39 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     public void Translate() => StartSession(translate: true);
     public void ShowRecent() => StartSession(recent: true);
 
-    internal void PinOutput(CaptureAction action, BitmapSource source) => StartSession(pin: source, operation: action);
+    internal Func<SaveFileDialog, bool?> ShowSaveDialog { get; init; } = dialog => dialog.ShowDialog();
+    internal string? LastQuickSave { get; private set; }
+
+    internal void RevealQuickSave()
+    {
+        try
+        {
+            if (LastQuickSave is { } path && File.Exists(path))
+            {
+                using var process = Process.Start(new ProcessStartInfo(
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
+                    $"/select,\"{path}\"") { UseShellExecute = false });
+                if (process != null) return;
+            }
+        }
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException or IOException)
+        {
+            CaptureMetrics.Log.OperationFailed(error.HResult);
+        }
+        notice?.Invoke(Ui.Chinese ? "无法定位上次快存的文件，请检查保存目录。" :
+            "Cannot locate the last quick save. Check the save folder.");
+    }
+
+    internal void PinOutput(CaptureAction action, BitmapSource source)
+    {
+        if (IsBusy || stopping)
+        {
+            notice?.Invoke(Ui.Chinese ? "当前操作尚未完成，贴图已保留。请稍后重试。" :
+                "Another operation is in progress. Your pin is unchanged. Try again shortly.");
+            return;
+        }
+        StartSession(pin: source, operation: action);
+    }
 
     private async void StartSession(bool whiteboard = false, bool recent = false, bool translate = false, bool graphics = false,
         BitmapSource? pin = null, CaptureAction operation = CaptureAction.Copy)
@@ -124,8 +156,10 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             }
             if (pin != null)
             {
-                await Output(new Selection(new(0, 0, pin.PixelWidth, pin.PixelHeight), NativeDesktop.CursorPosition(), operation),
+                bool completed = await Output(new Selection(new(0, 0, pin.PixelWidth, pin.PixelHeight), NativeDesktop.CursorPosition(), operation),
                     pin, cancellation.Token);
+                if (completed && operation == CaptureAction.Save && !stopping)
+                    notice?.Invoke(Ui.Chinese ? "贴图已保存。" : "Pin saved.");
                 return;
             }
             if (translate)
@@ -374,7 +408,9 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
         try
         {
             token.ThrowIfCancellationRequested();
-            await Output(selection, bitmap, token);
+            bool completed = await Output(selection, bitmap, token);
+            if (!completed && selection.Action == CaptureAction.Save && !stopping && !token.IsCancellationRequested)
+                await Output(selection with { Action = CaptureAction.Edit }, bitmap, token);
         }
         catch (Exception error) when (selection.Action is (CaptureAction.Copy or CaptureAction.Save or CaptureAction.QuickSave)
             && error is (ExternalException or IOException or InvalidDataException or InvalidOperationException
@@ -430,7 +466,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 started = Stopwatch.GetTimestamp();
                 var settings = Preferences;
                 var timestamp = DateTime.Now;
-                await Task.Run(() => CaptureOutput.QuickSave(bitmap, settings.SaveDirectory == null ? QuickSaveFolder.Downloads() : "", settings, timestamp, token), token);
+                LastQuickSave = await Task.Run(() => CaptureOutput.QuickSave(bitmap, settings.SaveDirectory == null ? QuickSaveFolder.Downloads() : "", settings, timestamp, token), token);
                 CaptureMetrics.Log.SaveCompleted(CaptureMetrics.Elapsed(started));
                 if (!stopping)
                     notice?.Invoke(Ui.QuickSaveComplete);
@@ -446,7 +482,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                     OverwritePrompt = true,
                     FileName = $"Pinora-{DateTime.Now:yyyyMMdd-HHmmss}"
                 };
-                if (dialog.ShowDialog() != true || token.IsCancellationRequested)
+                if (ShowSaveDialog(dialog) != true || token.IsCancellationRequested)
                     return false;
 
                 started = Stopwatch.GetTimestamp();

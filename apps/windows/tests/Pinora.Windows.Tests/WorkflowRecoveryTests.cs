@@ -12,6 +12,54 @@ public sealed class WorkflowRecoveryTests
     private static ExternalException Busy() => new("busy", unchecked((int)0x800401D0));
 
     [Fact]
+    public Task SaveDialogRejectsConcurrentPinAndCancelReturnsToOriginalEditor() => StaThread.Run(() =>
+    {
+        var source = new Whiteboard(12, 16, false).Create();
+        var messages = new List<string>();
+        CaptureController controller = null!;
+        bool recovered = false;
+        var cache = new AutoHistory(new Pinora.Platform.Windows.WindowsSecret("unconfigured test",
+            new Uri($"https://example.invalid/{Guid.NewGuid():N}")));
+        Assert.Null(cache.Open(default));
+        controller = new CaptureController(new PinWindows(), (_, error) => throw error, messages.Add, cache: cache)
+        {
+            ShowSaveDialog = _ =>
+            {
+                controller.PinOutput(CaptureAction.QuickSave, source);
+                return false;
+            }
+        };
+        // A pin already owns its source, so cancellation must leave it alone.
+        controller.PinOutput(CaptureAction.Save, source);
+        var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        Assert.False(controller.IsBusy);
+        Assert.Single(messages);
+        Assert.Null(controller.LastQuickSave);
+
+        CaptureController direct = null!;
+        direct = new CaptureController(new PinWindows(), (_, error) => throw error)
+        {
+            ShowSaveDialog = _ =>
+            {
+                dispatcher.InvokeAsync(() =>
+                {
+                    var editor = System.Windows.PresentationSource.CurrentSources
+                        .OfType<System.Windows.Interop.HwndSource>().Select(s => s.RootVisual)
+                        .OfType<EditorWindow>().FirstOrDefault();
+                    recovered = editor != null;
+                    direct.Cancel();
+                }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                return false;
+            }
+        };
+        direct.Recent.Configure(true, 5);
+        var task = direct.Deliver(new Selection(new(0, 0, 12, 16), default, CaptureAction.Save), source, default);
+        Assert.True(task.IsCompletedSuccessfully);
+        Assert.True(recovered);
+        Assert.Empty(direct.Recent.Entries);
+    });
+
+    [Fact]
     public async Task BusyClipboardRetriesOnlyTransientErrorsAndStopsAtFive()
     {
         int calls = 0;
