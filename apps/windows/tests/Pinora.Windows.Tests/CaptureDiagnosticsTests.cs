@@ -1,3 +1,4 @@
+using System.IO;
 using Pinora.App;
 using Xunit;
 
