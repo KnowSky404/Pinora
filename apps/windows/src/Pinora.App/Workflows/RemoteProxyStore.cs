@@ -93,9 +93,10 @@ internal static class RemoteProxyStore
         Win32Exception or UnauthorizedAccessException or ArgumentException or JsonException;
 }
 
-internal sealed class RemoteSaveException(bool recoveryRequired = false) : Exception
+internal sealed class RemoteSaveException(bool recoveryRequired = false, bool saved = false) : Exception
 {
     public bool RecoveryRequired { get; } = recoveryRequired;
+    public bool Saved { get; } = saved;
 }
 
 // A snapshot lives only for this settings window. Compare the original serialized values before writing.
@@ -203,13 +204,13 @@ internal sealed class RemoteSettingsDraft
                 if (!preferencesStarted && RemoteProxyStore.IsStorageError(error)) throw new RemoteSaveException();
                 throw;
             }
-            Finish(null);
+            Finish(null, saved: true);
         }
     }
 
-    private void Finish(string? marker)
+    private void Finish(string? marker, bool saved = false)
     {
         try { slots.Write(RemoteSlot.Pending, marker); }
-        catch (Exception e) when (RemoteProxyStore.IsStorageError(e)) { throw new RemoteSaveException(true); }
+        catch (Exception e) when (RemoteProxyStore.IsStorageError(e)) { throw new RemoteSaveException(true, saved); }
     }
 }

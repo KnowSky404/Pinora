@@ -118,6 +118,23 @@ public sealed class RemoteSettingsDraftTests
     }
 
     [Fact]
+    public void MarkerCleanupFailureReportsSavedStateAndKeepsSendingBlocked()
+    {
+        var slots = new MemorySlots { FailWrite = (slot, value) => slot == RemoteSlot.Pending && value == null };
+        var draft = new RemoteSettingsDraft(slots);
+        bool saved = false;
+        var error = Assert.Throws<RemoteSaveException>(() => draft.Commit(Manual, false, () => saved = true));
+        Assert.True(saved && error.Saved && error.RecoveryRequired);
+        Assert.Throws<InvalidOperationException>(() => RemoteProxyStore.Read(slots));
+        slots.FailWrite = (_, _) => false;
+        var reopened = new RemoteSettingsDraft(slots);
+        Assert.Equal(Manual, reopened.Proxy);
+        Assert.True(reopened.NeedsReview);
+        reopened.Commit(Manual, true, () => { });
+        Assert.Equal(Manual, RemoteProxyStore.Read(slots));
+    }
+
+    [Fact]
     public void RollbackFailurePersistsAnInterlockUntilReviewed()
     {
         var slots = new MemorySlots { FailWrite = (slot, value) => slot == RemoteSlot.Translation && value == null };

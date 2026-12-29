@@ -67,6 +67,12 @@ public partial class PreferencesWindow
                 : "Enter only a host name or IP address, without a scheme, port or credentials.");
             return false;
         }
+        if (remoteDraft.NetworkUnavailable)
+        {
+            Invalid(ServiceTabs, Ui.Chinese ? "请检查 Windows 凭据管理器后重新打开设置。"
+                : "Check Windows Credential Manager and reopen Settings.");
+            return false;
+        }
         if (remoteDraft.NeedsReview && !network.Confirmed)
         {
             Invalid(network.Reviewed, Ui.Chinese ? "请先核对并确认网络设置。" : "Review and confirm network settings first.");
@@ -80,6 +86,14 @@ public partial class PreferencesWindow
         catch (RemoteSaveException error)
         {
             ServicesPage.IsSelected = true;
+            if (error.Saved)
+            {
+                SaveButton.IsEnabled = false;
+                ShowNotice(Ui.Chinese ? "设置已保存，远程发送仍暂停。请关闭并重新打开设置，核对服务与代理。"
+                    : "Settings saved. Sending is still paused. Close and reopen Settings to review services and proxy.",
+                    persistent: true);
+                return false;
+            }
             ShowNotice(error.RecoveryRequired
                 ? Ui.Chinese ? "保存未完成，远程发送已暂停。请重新打开设置并核对服务与代理。"
                     : "Save incomplete. Sending paused. Reopen Settings and review services and proxy."

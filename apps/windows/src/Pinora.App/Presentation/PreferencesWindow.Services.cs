@@ -48,7 +48,7 @@ public partial class PreferencesWindow
             button.Content = action;
             button.IsEnabled = !unavailable;
             string summary = unavailable
-                ? (Ui.Chinese ? "无法读取配置，请重新打开设置重试。" : "Cannot read profile. Reopen Settings to retry.")
+                ? (Ui.Chinese ? "无法读取。请在对应工作窗口另存或删除配置后重新打开设置。" : "Cannot load profile. Save or delete it in the service window, then reopen Settings.")
                 : ProfileSummary(profile);
             hint.Text = $"{summary} · {DraftRoute(kind)}";
             AutomationProperties.SetName(button, $"{title.Text} · {action}");
