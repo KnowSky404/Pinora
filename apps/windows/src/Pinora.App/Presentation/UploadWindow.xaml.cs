@@ -14,7 +14,7 @@ internal partial class UploadWindow : Window
     private CancellationTokenSource? current;
     private bool closed;
 
-    public UploadWindow(BitmapSource image)
+    public UploadWindow(BitmapSource image, IRemoteSlots? slots = null)
     {
         InitializeComponent();
         DialogLayout.Track(this, HeaderScroll);
@@ -33,7 +33,7 @@ internal partial class UploadWindow : Window
                 Address.Text = profile.Address;
                 User.Text = profile.User;
                 AutoCopy.IsChecked = profile.AutoCopy;
-            });
+            }, slots);
         Address.TextChanged += (_, _) =>
         {
             Destination.Text = TransferSummary.Destination(Address.Text);
