@@ -456,7 +456,9 @@ public static class Ui
     public static string WidthPx => Chinese ? "宽度 (_W，px)" : "_Width (px)";
     public static string HeightPx => Chinese ? "高度 (_H，px)" : "_Height (px)";
     public static string PinoraCouldNotCompleteThisCapture => Chinese ? "本次截图失败，请从托盘重试。" : "Pinora could not complete this capture. Try again from the tray.";
-    public static string SelectOrMoreRowsUpTo => Chinese ? "请选择至少 32 行，总计不超过 1600 万像素且单边不超过 16384 像素。" : "Select 32 or more rows, up to 16 MP and 16384 pixels per side.";
+    public static string ScrollSelectionSize => Chinese
+        ? "请至少选择 32 行，并为拼接多留一行。长图最多 1600 万像素，单边最多 16384 像素。"
+        : "Select at least 32 rows and leave room for one more. The result is limited to 16 MP and 16384 pixels per side.";
     public static string ScrollNeedsSameWindow => Chinese
         ? "无法确认原窗口。请移开浮窗，在同一屏幕的无遮挡窗口内重新截图。透明、分层或特殊合成窗口请用普通截图。"
         : "Could not verify the original window. Remove overlays and recapture inside one unobstructed window on a single display. Use a regular capture for layered, transparent or specially composed windows.";
@@ -485,7 +487,16 @@ public static class Ui
     public static string PausedInspectTheJoinBeforeContinuing => Chinese ? "已暂停，请检查拼接处后继续。" : "Paused. Inspect the join before continuing.";
     public static string TargetUnavailableOrCoveredSamplingStopped => Chinese ? "目标不可用或被遮挡。请恢复原窗口及位置后重试，或检查已有画面。" : "Target unavailable or covered. Restore the original window and retry, or review accepted frames.";
     public static string NoUniqueOverlapReturnToThe => Chinese ? "未找到唯一重叠区域，请回到上次匹配的位置并减小滚动幅度。" : "No unique overlap. Return to the last matching area and scroll less.";
+    public static string NoMatchingScrollDirection => Chinese
+        ? "所选方向上未找到唯一重叠区域。请回到上次匹配的位置，再按所选方向小幅滚动。"
+        : "No unique overlap in the selected direction. Return to the last match and scroll a little in that direction.";
+    public static string ScrollStepTooLarge => Chinese
+        ? "这次移动超出长图剩余空间。请回到预览位置并减小滚动幅度。"
+        : "This step exceeds the remaining space. Return to the preview position and scroll less.";
     public static string CaptureLimitReachedCheckTheAccepted => Chinese ? "截图已达上限，请检查已采集的画面。" : "Capture limit reached. Check the accepted frames.";
+    public static string ScrollUndo(bool canContinue) => canContinue
+        ? (Chinese ? "已撤销。请将页面滚回预览中的位置后继续。" : "Join undone. Scroll back to the previewed position before continuing.")
+        : (Chinese ? "已撤销。采集段数已用完。" : "Join undone. No capture segments remain.");
     public static string To => Chinese ? "译为" : "To";
     public static string KeyStored => Chinese ? "密钥已保存。" : "Key stored.";
     public static string ThumbnailLabel => Chinese ? " · 缩略图" : " · Thumbnail";

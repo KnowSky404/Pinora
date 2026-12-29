@@ -333,8 +333,8 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
             }
             if (selection.Action == CaptureAction.Scroll)
             {
-                if (!ScrollStitcher.Fits(selection.Bounds))
-                    throw new InvalidOperationException(Ui.SelectOrMoreRowsUpTo);
+                if (!ScrollStitcher.CanStart(selection.Bounds))
+                    throw new InvalidOperationException(Ui.ScrollSelectionSize);
                 if (scrollTarget is not { } target)
                     throw new InvalidOperationException(Ui.ScrollNeedsSameWindow);
                 var first = await Task.Run(() => FrameCrop.Compose(frames, selection.Bounds), cancellation);

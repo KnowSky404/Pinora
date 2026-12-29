@@ -12,19 +12,32 @@ namespace Pinora.App.Workflows;
 
 internal sealed class ScrollCapture(Action<Window> showDialog)
 {
+    private const int MaxSegments = 15;
     private volatile bool pause;
 
     public void Pause() => pause = true;
 
-    internal static string Guide(ScrollStitcher capture)
+    internal static ScrollReview Review(ScrollStitcher stitcher, BitmapSource preview, string message, int remaining, int speed)
+    {
+        // With no segments left, preserve a join for export. Otherwise undo can restore capacity.
+        int undo = remaining > 0 ? stitcher.UndoCount : Math.Min(stitcher.UndoCount, Math.Max(0, stitcher.Count - 2));
+        bool setup = remaining == MaxSegments;
+        bool allowed = remaining > 0 && stitcher.CanAppend;
+        return new(preview, stitcher.Count, setup ? message : message + "\n" + Guide(stitcher, allowed),
+            allowed, setup, stitcher.Direction, undo, speed);
+    }
+
+    private static string Guide(ScrollStitcher capture, bool allowed)
     {
         string bars = Ui.Chinese
             ? $"固定栏 上 {capture.FixedTop} / 下 {capture.FixedBottom} px · {(capture.Tolerant ? "允许小幅变化" : "精确匹配")}"
             : $"Fixed top {capture.FixedTop} / bottom {capture.FixedBottom} px · {(capture.Tolerant ? "Small changes allowed" : "Exact match")}";
         if (capture.LastJoinRow is not int row) return bars;
-        return bars + (Ui.Chinese
-            ? $"\n最近接缝在第 {row} 行后。对齐预览{(capture.Direction > 0 ? "底部" : "顶部")}内容，再小幅向{(capture.Direction > 0 ? "下" : "上")}滚动。"
-            : $"\nLast join after row {row}. Match the {(capture.Direction > 0 ? "bottom" : "top")} of the preview, then scroll {(capture.Direction > 0 ? "down" : "up")} a little.");
+        string join = bars + (Ui.Chinese ? $"\n最近接缝在第 {row} 行后。" : $"\nLast join after row {row}.");
+        if (!allowed) return join;
+        return join + (Ui.Chinese
+            ? $"对齐预览{(capture.Direction > 0 ? "底部" : "顶部")}内容，再小幅向{(capture.Direction > 0 ? "下" : "上")}滚动。"
+            : $" Match the {(capture.Direction > 0 ? "bottom" : "top")} of the preview, then scroll {(capture.Direction > 0 ? "down" : "up")} a little.");
     }
 
     public async Task<BitmapSource?> Run(CapturedFrame first, ScrollTarget target, CancellationToken token)
@@ -43,23 +56,19 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
         }, token);
 
         string message = Ui.SetFixedBarsInPixelsExclude;
-        int remaining = 15, speed = 1;
+        int remaining = MaxSegments, speed = 1;
         PixelPoint center = new(area.X + area.Width / 2, area.Y + area.Height / 2);
         while (true)
         {
             var preview = await Task.Run(() => FrameBitmap.Create(stitcher.Count == 1 ? first : stitcher.Compose(token)), token);
             token.ThrowIfCancellationRequested();
-            // Without a remaining capture segment, preserve at least one join for export.
-            int undoCount = remaining > 0 ? stitcher.UndoCount : Math.Min(stitcher.UndoCount, Math.Max(0, stitcher.Count - 2));
-            var review = new ScrollReview(preview, stitcher.Count, remaining == 15 ? message : message + "\n" + Guide(stitcher), remaining > 0, remaining == 15,
-                stitcher.Direction, undoCount, speed);
+            var review = Review(stitcher, preview, message, remaining, speed);
             showDialog(review);
             speed = review.Speed.SelectedIndex;
             token.ThrowIfCancellationRequested();
             if (review.Undo && stitcher.Undo())
             {
-                message = Ui.Chinese ? "已撤销。请将页面滚回预览中的位置后继续。" :
-                    "Join undone. Scroll back to the previewed position before continuing.";
+                message = Ui.ScrollUndo(remaining > 0);
                 continue;
             }
             if (!review.Resume)
@@ -78,10 +87,10 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
 
             // Retain shortcuts received while the stitcher is being prepared.
             pause = false;
-            if (remaining == 15 && (review.FixedTop != 0 || review.FixedBottom != 0 || review.Tolerant))
+            if (remaining == MaxSegments && (review.FixedTop != 0 || review.FixedBottom != 0 || review.Tolerant))
                 stitcher = await Task.Run(() => new ScrollStitcher(first, token, review.FixedTop,
                     review.FixedBottom, review.Tolerant), token);
-            if (remaining == 15)
+            if (remaining == MaxSegments)
                 center = center with { Y = area.Y + review.FixedTop +
                     (area.Height - review.FixedTop - review.FixedBottom) / 2 };
             remaining--;
@@ -109,8 +118,13 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
                     step = await Task.Run(() =>
                     {
                         var frame = DesktopCapture.Sample(target, area, token);
-                        return stitcher.Append(frame, token);
+                        return stitcher.Append(frame, token, auto);
                     }, token);
+                    if (!stitcher.CanAppend || step == ScrollStep.Limit)
+                    {
+                        message = stitcher.CanAppend ? Ui.ScrollStepTooLarge : Ui.CaptureLimitReachedCheckTheAccepted;
+                        break;
+                    }
                     if (step == ScrollStep.Added)
                         await Refresh();
                     if (auto != 0 && !pause && step is ScrollStep.Added or ScrollStep.Unchanged)
@@ -148,14 +162,9 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
                     message = Ui.TargetUnavailableOrCoveredSamplingStopped;
                     break;
                 }
-                if (step == ScrollStep.Limit)
-                {
-                    remaining = 0;
-                    break;
-                }
                 if (step == ScrollStep.Unmatched)
                 {
-                    message = Ui.NoUniqueOverlapReturnToThe;
+                    message = auto == 0 ? Ui.NoUniqueOverlapReturnToThe : Ui.NoMatchingScrollDirection;
                     break;
                 }
                 await Task.Delay(160, token);

@@ -98,6 +98,38 @@ public class ScrollTests
     }
 
     [Fact]
+    public void StartingRequiresSpaceForAnotherCompleteRow()
+    {
+        Assert.False(ScrollStitcher.CanStart(new(0, 0, 1, 31)));
+        Assert.True(ScrollStitcher.CanStart(new(0, 0, 16384, 32)));
+        Assert.False(ScrollStitcher.CanStart(new(0, 0, 16385, 32)));
+        Assert.True(ScrollStitcher.CanStart(new(0, 0, 1, 16383)));
+        Assert.False(ScrollStitcher.CanStart(new(0, 0, 1, 16384)));
+        Assert.True(ScrollStitcher.CanStart(new(0, 0, 4000, 3999)));
+        Assert.False(ScrollStitcher.CanStart(new(0, 0, 4000, 4000)));
+        Assert.True(ScrollStitcher.Fits(new(0, 0, 4096, 3906)));
+        Assert.False(ScrollStitcher.CanStart(new(0, 0, 4096, 3906)));
+    }
+
+    [Fact]
+    public void LastRowsIncludeFixedBarsAndUndoReopensCapacity()
+    {
+        const int height = 16380;
+        var join = new ScrollStitcher(View(10, height), default, 8, 4);
+        Assert.Equal(ScrollStep.Limit, join.Append(View(15, height), default));
+        Assert.True(join.CanAppend);
+        var last = View(14, height);
+        Assert.Equal(ScrollStep.Added, join.Append(last, default, 1));
+        Assert.Equal(16384, join.Height);
+        Assert.False(join.CanAppend);
+        Assert.Equal(ScrollStep.Limit, join.Append(last, default));
+        Assert.True(join.Undo());
+        Assert.True(join.CanAppend);
+        Assert.Equal(ScrollStep.Added, join.Append(View(6, height), default, -1));
+        Assert.False(join.CanAppend);
+    }
+
+    [Fact]
     public void BudgetsCancellationAndGeometryAreCheckedBeforeMutation()
     {
         Assert.False(ScrollStitcher.Fits(new(0, 0, 1, 31)));
@@ -105,12 +137,20 @@ public class ScrollTests
         var stitcher = new ScrollStitcher(View(0), default);
         Assert.Throws<ArgumentException>(() => stitcher.Append(View(1, 63), default));
         Assert.Throws<OperationCanceledException>(() => stitcher.Append(View(1), new(true)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => stitcher.Append(View(1), default, 2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => stitcher.Append(View(1), default, -2));
         for (int i = 1; i < 128; i++)
             Assert.Equal(ScrollStep.Added, stitcher.Append(View(i), default));
+        Assert.False(stitcher.CanAppend);
+        Assert.Equal(ScrollStep.Limit, stitcher.Append(View(127), default));
         Assert.Equal(ScrollStep.Limit, stitcher.Append(View(128), default));
         Assert.Equal(128, stitcher.Count);
         Assert.Equal(191, stitcher.Height);
+        Assert.True(stitcher.Undo());
+        Assert.True(stitcher.CanAppend);
+        Assert.Equal(ScrollStep.Added, stitcher.Append(View(127), default));
         var tall = new ScrollStitcher(View(0, 16384), default);
+        Assert.False(tall.CanAppend);
         Assert.Equal(ScrollStep.Limit, tall.Append(View(1, 16384), default));
         Assert.Equal(16384, tall.Height);
     }

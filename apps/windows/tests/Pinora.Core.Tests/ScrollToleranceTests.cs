@@ -19,6 +19,25 @@ public sealed class ScrollToleranceTests
     }
 
     [Theory]
+    [InlineData(1, 0)]
+    [InlineData(-1, 0)]
+    [InlineData(1, 1)]
+    [InlineData(-1, 1)]
+    public void OppositeFirstMoveLeavesTheAnchorIntact(int sign, int noise)
+    {
+        var first = Rows(100);
+        var capture = new ScrollStitcher(first, default, 8, 4, noise != 0);
+        var moved = Rows(100 + sign * 12, noise: noise);
+        Assert.Equal(ScrollStep.Unmatched, capture.Append(moved, default, -sign));
+        Assert.Equal((1, 76, 0, 0), (capture.Count, capture.Height, capture.Direction, capture.UndoCount));
+        Assert.Null(capture.LastJoinRow);
+        Assert.True(first.Pixels.Span.SequenceEqual(capture.Compose(default).Pixels.Span));
+        Assert.Equal(ScrollStep.Added, capture.Append(moved, default, sign));
+        Assert.Equal(ScrollStep.Unmatched, capture.Append(first, default, -sign));
+        Assert.Equal(sign, capture.Direction);
+    }
+
+    [Theory]
     [InlineData(-1)]
     [InlineData(1)]
     public void UndoRestoresExactAnchorAndSingleFixedBars(int sign)
