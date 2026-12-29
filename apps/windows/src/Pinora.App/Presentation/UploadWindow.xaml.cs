@@ -42,7 +42,15 @@ internal partial class UploadWindow : Window
         User.TextChanged += (_, _) => ResetSecret();
         Saved.Checked += (_, _) => { Secret.Clear(); Secret.IsEnabled = false; };
         Saved.Unchecked += (_, _) => Secret.IsEnabled = true;
-        Closed += (_, _) => { closed = true; current?.Cancel(); Secret.Clear(); };
+        Closed += (_, _) =>
+        {
+            closed = true;
+            attempt = null;
+            Copy.IsEnabled = Markdown.IsEnabled = false;
+            Link.Clear();
+            Secret.Clear();
+            current?.Cancel();
+        };
     }
 
     private void ResetSecret()
@@ -151,6 +159,7 @@ internal partial class UploadWindow : Window
 
     private void CopyText(string value)
     {
+        if (closed || Link.Text.Length == 0) return;
         try { Clipboard.SetText(value); Status.Text = Ui.CopiedKeepThisLinkPrivate; }
         catch (Exception) { Status.Text = Ui.ClipboardUnavailableCopyAgainWhenReady; }
     }
