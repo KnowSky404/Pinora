@@ -398,11 +398,11 @@ public sealed class CaptureToolbarTests
         var presets = Assert.Single(Descendants<ComboBox>(fields));
         presets.Text = "Sample";
         Click(Descendants<Button>(fields).Single(button => Equals(button.Content, Ui.Store)));
-        Assert.Equal(1, presets.Items.Count);
+        Assert.Single(presets.Items);
         width.Text = "127";
         var name = Assert.IsType<TextBox>(presets.Template.FindName("PART_EditableTextBox", presets));
         Assert.True(name.Focus());
-        Press(name, Key.Enter);
+        if (dropdownKey == Key.Enter) Press(name, Key.Enter);
         Assert.True(overlay.EditingSize);
         presets.IsDropDownOpen = true;
         PumpLayout(overlay);
