@@ -113,10 +113,8 @@ internal sealed partial class PinWindow : Window
             ToggleLock(false);
         viewport.PreviewMouseDoubleClick += (_, e) =>
         {
-            if (editing != null || Keyboard.Modifiers != ModifierKeys.None ||
-                e.ChangedButton != MouseButton.Left || e.OriginalSource != image) return;
-            e.Handled = true;
-            Close();
+            if (e.OriginalSource == image && e.ChangedButton == MouseButton.Left)
+                e.Handled = ImageDoubleClick(Keyboard.Modifiers);
         };
         image.MouseLeftButtonDown += (_, e) =>
         {
@@ -170,7 +168,7 @@ internal sealed partial class PinWindow : Window
             var item = new MenuItem { Header = name };
             item.Click += (_, _) => action();
             if (thumbnailName != null)
-                ThumbnailChanged += thumbnail => item.Header = thumbnail ? thumbnailName : name;
+                ThumbnailChanged += thumbnail => item.Header = thumbnail && !WholeThumbnail ? thumbnailName : name;
             items.Add(item);
             return item;
         }
@@ -225,12 +223,18 @@ internal sealed partial class PinWindow : Window
             foreach (var format in Enum.GetValues<SampleFormat>())
                 Item(Ui.CopyLabel + format, () => CopyText(color!.Value.Format(format)));
         }
+        var whole = Item(Ui.Chinese ? "整图缩略 · Shift+双击" : "Whole pin thumbnail · Shift+double-click", ToggleWholeThumbnail);
+        menu.Opened += (_, _) => whole.IsEnabled = CanToggleWholeThumbnail;
         Item(Ui.CropThumbnailOrExactSizeDialog, () => Region(manager));
         var restore = Item(Ui.RestoreFullPin, RestoreFull);
         var saveFull = Item(Ui.Chinese ? "另存完整贴图…" : "Save full pin as…", SaveFullPin);
         restore.Visibility = saveFull.Visibility = Visibility.Collapsed;
-        ThumbnailChanged += thumbnail => restore.Visibility = saveFull.Visibility =
-            thumbnail ? Visibility.Visible : Visibility.Collapsed;
+        ThumbnailChanged += thumbnail =>
+        {
+            whole.Visibility = thumbnail ? Visibility.Collapsed : Visibility.Visible;
+            restore.Visibility = thumbnail ? Visibility.Visible : Visibility.Collapsed;
+            saveFull.Visibility = thumbnail && !WholeThumbnail ? Visibility.Visible : Visibility.Collapsed;
+        };
         Item(Ui.MagnifierM, ToggleLoupe);
         Section(Ui.Chinese ? "窗口与贴靠" : "Window and snapping");
         Item(Ui.SnapToEdgesOnOff, () => { snap = !snap; UpdateTitle(); });
@@ -336,8 +340,10 @@ internal sealed partial class PinWindow : Window
         e.Handled = true;
     }
 
+    private static string ZoomLabel(double scale) => scale < .01 ? $"{scale:P2}" : $"{scale:P0}";
+
     private void UpdateTitle() => Title = $"#{Number} · " + (PositionLocked ? Ui.Locked + " · " : "") +
-        $"Pinora · {Group} · " + (zoom == 0 ? Ui.Fit : $"{zoom:P0}") +
+        $"Pinora · {Group} · " + (zoom == 0 ? Ui.Fit : ZoomLabel(zoom)) +
         (playback == null ? "" : $" · {playback.Rate:0.##}×") + (snap ? Ui.Snap : "") + (full != null ? Ui.ThumbnailLabel : "") + (appearance.Gray ? Ui.Gray : "") + (appearance.Inverted ? Ui.InvertLabel : "");
 
     private double CurrentScale()
@@ -346,8 +352,8 @@ internal sealed partial class PinWindow : Window
             return zoom;
         var source = (BitmapSource)image.Source;
         var dpi = VisualTreeHelper.GetDpi(this);
-        return Math.Min(viewport.ActualWidth * dpi.DpiScaleX / source.PixelWidth,
-            viewport.ActualHeight * dpi.DpiScaleY / source.PixelHeight);
+        return Math.Min(image.ActualWidth * dpi.DpiScaleX / source.PixelWidth,
+            image.ActualHeight * dpi.DpiScaleY / source.PixelHeight);
     }
 
     private void SetZoom(double scale)

@@ -17,6 +17,9 @@ internal sealed partial class PinWindow
     public Func<ImportedImage> Snapshot { get; }
     private bool snap, probing;
     private (BitmapSource Image, PixelRect Size, double Zoom, bool Maximized)? full;
+    private bool WholeThumbnail => full is { } prior && ReferenceEquals(prior.Image, DisplayedPixels);
+    private bool CanToggleWholeThumbnail => !busy && editing == null && !probing && playback == null &&
+        !lifetime.IsCancellationRequested && (full == null || WholeThumbnail);
     private event Action<bool>? ThumbnailChanged;
     private readonly PixelLoupe probe;
     private SampleFormat format;
@@ -74,7 +77,7 @@ internal sealed partial class PinWindow
     {
         if (busy || lifetime.IsCancellationRequested)
             return;
-        var source = (BitmapSource)image.Source;
+        var source = DisplayedPixels;
         var dialog = new PinRegion(source) { Owner = this };
         if (dialog.ShowDialog() != true || lifetime.IsCancellationRequested)
             return;
@@ -85,6 +88,11 @@ internal sealed partial class PinWindow
         if (dialog.Thumbnail && playback != null)
         {
             Hint(Ui.PinoraCropAFrameToA);
+            return;
+        }
+        if (dialog.Thumbnail && crop == new PixelRect(0, 0, source.PixelWidth, source.PixelHeight))
+        {
+            ShowThumbnail(source);
             return;
         }
         Run(async token =>
@@ -98,6 +106,13 @@ internal sealed partial class PinWindow
         });
     }
 
+    internal void ToggleWholeThumbnail()
+    {
+        if (!CanToggleWholeThumbnail) return;
+        if (full == null) ShowThumbnail(DisplayedPixels);
+        else RestoreFull();
+    }
+
     internal void ShowThumbnail(BitmapSource crop)
     {
         full ??= (DisplayedPixels, NormalSize(), zoom, WindowState == WindowState.Maximized);
@@ -106,6 +121,11 @@ internal sealed partial class PinWindow
         {
             if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
             var size = ThumbnailBounds(crop.PixelWidth, crop.PixelHeight, thumbnailSize, borderWidth);
+            if (WholeThumbnail)
+            {
+                size.Width = Math.Min(size.Width, Width);
+                size.Height = Math.Min(size.Height, Height);
+            }
             Width = Math.Max(MinWidth, size.Width);
             Height = Math.Max(MinHeight, size.Height);
         }

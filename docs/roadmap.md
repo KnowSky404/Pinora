@@ -3,6 +3,7 @@
 ## Windows 0.10 · 多屏与交互
 
 - Alpha.9 的[缩略图恢复 P1–P4](../specs/features/windows-thumbnail-placement.md)保留移动后的位置与原尺寸。覆盖多次缩略、位置锁定、最大化和缩略内容的输出范围。
+- Alpha.9 [整图缩略 T1–T4](../specs/features/windows-whole-thumbnail.md)复用完整显示图。局部仍只输出选区，保留显式恢复。
 - Alpha.9 同步 [RC3 滚动截图窗口校验](../specs/features/windows-frozen-scroll-target.md)。用普通窗口和分层贴图核对两条渠道的相互遮挡。
 - Alpha.9 限制[跨屏裁剪 D1–D3](../specs/features/windows-display-crop.md)的临时内存。逐字节核对重叠与空洞，测量双 4K 合成画面的分配和首次读回时延。混合缩放与热插拔留作设备验收。
 - Alpha.9 同步 [RC4 本地加密文件清理](../specs/features/windows-archive-cleanup.md)。同目录、同标识下也只处理本渠道暂存。

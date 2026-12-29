@@ -90,6 +90,15 @@ internal sealed partial class PinWindow
         NativeDesktop.PlaceWindow(Handle, DialogLayout.Fit(new(x, y, width, height), work));
     }
 
+    internal bool ImageDoubleClick(ModifierKeys modifiers)
+    {
+        if (editing != null) return false;
+        if (modifiers == ModifierKeys.None) Close();
+        else if (modifiers == ModifierKeys.Shift && CanToggleWholeThumbnail) ToggleWholeThumbnail();
+        else return false;
+        return true;
+    }
+
     internal void Wheel(int delta, ModifierKeys modifiers, Point pointer)
     {
         if (delta == 0 || (modifiers & (ModifierKeys.Windows | ModifierKeys.Alt)) != 0)
@@ -110,11 +119,15 @@ internal sealed partial class PinWindow
             return;
         }
 
+        // Fit can start outside the manual zoom range. Step back toward it without reversing.
+        double current = CurrentScale();
+        if (delta > 0 ? current >= 16 : current <= .01) return;
+        double scale = delta > 0 ? Math.Min(16, current * 1.2) : Math.Max(.01, current / 1.2);
+
         // Preserve the image coordinate under the pointer when scrollbars appear.
         var before = pointer;
         var relative = viewport.TranslatePoint(before, image);
         double w = image.ActualWidth, h = image.ActualHeight;
-        double scale = Math.Clamp(CurrentScale() * (delta > 0 ? 1.2 : 1 / 1.2), .01, 16);
         if (IsVisible && w > 0 && h > 0)
         {
             var screen = viewport.PointToScreen(pointer);
@@ -131,7 +144,7 @@ internal sealed partial class PinWindow
             viewport.ScrollToHorizontalOffset(viewport.HorizontalOffset + after.X - before.X);
             viewport.ScrollToVerticalOffset(viewport.VerticalOffset + after.Y - before.Y);
         }
-        Hint($"{scale:P0}");
+        Hint(ZoomLabel(scale));
     }
 
     internal string RecoveryLabel(PixelRect[] screens)
