@@ -45,6 +45,50 @@ public class PinAppearanceTests
     }
 
     [Fact]
+    public void EveryRegionMatchesItsTransformedPixels()
+    {
+        const int width = 5, height = 3;
+        var input = new byte[width * height * 4];
+        for (int i = 0; i < width * height; i++) input[i * 4 + 3] = (byte)i;
+        for (int turns = 0; turns < 4; turns++)
+        foreach (bool mirror in new[] { false, true })
+        {
+            var view = new PinAppearance(turns, mirror, true, true);
+            var output = view.TransformBgra(input, width, height, default);
+            int stride = view.Size(width, height).Width;
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            for (int h = 1; h <= height - y; h++)
+            for (int w = 1; w <= width - x; w++)
+            {
+                var source = new PixelRect(x, y, w, h);
+                var target = view.TransformBounds(source, width, height);
+                Assert.Equal(source.Area, target.Area);
+                for (int i = 0; i < width * height; i++)
+                {
+                    int original = output[i * 4 + 3];
+                    Assert.Equal(source.Contains(new(original % width, original / width)),
+                        target.Contains(new(i % stride, i / stride)));
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void BoundsRejectInvalidImagesRegionsAndTurns()
+    {
+        var view = new PinAppearance();
+        PixelRect pixel = new(0, 0, 1, 1);
+        Assert.Throws<ArgumentOutOfRangeException>(() => view.TransformBounds(pixel, 0, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => view.TransformBounds(pixel, 8000, 6001));
+        PixelRect[] invalid = [default, new(-1, 0, 1, 1), new(0, -1, 1, 1), new(4, 1, 2, 1),
+            new(0, 2, 1, 2), new(int.MaxValue, 0, 1, 1), new(1, 1, 1, int.MaxValue)];
+        foreach (var region in invalid)
+            Assert.Throws<ArgumentOutOfRangeException>(() => view.TransformBounds(region, 5, 3));
+        Assert.Throws<InvalidOperationException>(() => (view with { Turns = 4 }).TransformBounds(pixel, 1, 1));
+    }
+
+    [Fact]
     public void InvalidRowBandsCannotOverwriteTheInput()
     {
         var view = new PinAppearance();

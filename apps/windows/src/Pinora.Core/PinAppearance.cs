@@ -19,6 +19,22 @@ public readonly record struct PinAppearance(int Turns, bool Mirror, bool Gray, b
 
     public (int Width, int Height) Size(int width, int height) => Turns % 2 == 0 ? (width, height) : (height, width);
 
+    public PixelRect TransformBounds(PixelRect region, int width, int height)
+    {
+        _ = CapturedFrame.ByteCount(new(0, 0, width, height));
+        if (region.IsEmpty || region.X < 0 || region.Y < 0 || region.X > width - region.Width || region.Y > height - region.Height)
+            throw new ArgumentOutOfRangeException(nameof(region));
+        if (Mirror) region = region with { X = width - region.Right };
+        return Turns switch
+        {
+            0 => region,
+            1 => new(height - region.Bottom, region.X, region.Height, region.Width),
+            2 => new(width - region.Right, height - region.Bottom, region.Width, region.Height),
+            3 => new(region.Y, width - region.Right, region.Height, region.Width),
+            _ => throw new InvalidOperationException("Invalid rotation.")
+        };
+    }
+
     public byte[] TransformBgra(ReadOnlySpan<byte> source, int width, int height, CancellationToken token)
     {
         if (source.Length != CapturedFrame.ByteCount(new(0, 0, width, height)))
