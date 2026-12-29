@@ -33,7 +33,7 @@
 
 ## Windows 0.10 · 远程服务与代理
 
-- Alpha.10 在测试 OCR 模型时保留有效识别结果，不将截图和已有文字放入样例请求。
+- Alpha.10 同步 [RC13 的样图测试 S1–S3](../specs/features/windows-retain-ocr-result.md)，在测试 OCR 模型时保留有效识别结果，不将截图和已有文字放入样例请求。
 - Alpha.10 在 [MicroBin 复查 Q1–Q4](../specs/features/windows-receipt-controls.md) 中保留取消后的回执，并在复查前允许修改自动复制选择。
 - Alpha.9 同步 [RC7 的附件起点校验](../specs/features/windows-microbin-prefix.md)，通过 SOCKS5 与 HTTPS 代理分别复查错误范围，保持一次图片提交。
 按[方案和验收矩阵](windows-remote-services.md)分批交付。仅 develop 引入新功能，main 保持 0.9 RC 冻结。
