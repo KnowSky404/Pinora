@@ -28,6 +28,35 @@ public sealed class PinLifecycleTests
     }
 
     [Fact]
+    public void FullPinKeepsMovedOriginAndOriginalPixelsWhileCaptionIsReachable()
+    {
+        MonitorInfo left = new(1, new(-1280, -200, 1280, 800), new(-1280, -200, 1280, 760));
+        MonitorInfo right = new(2, new(0, 0, 1920, 1080), new(0, 0, 1920, 1040));
+        PixelRect original = new(100, 200, 620, 320);
+        PixelRect Restore(int x, int y) => PinWindows.FullPinBounds(new(x, y, 160, 120), original, [left, right]);
+
+        Assert.Equal(new(-900, -120, 620, 320), Restore(-900, -120));
+        Assert.Equal(new(1856, 1024, 620, 320), Restore(1856, 1024)); // Exactly 64 × 16 reachable.
+        Assert.Equal(new(1300, 720, 620, 320), Restore(1857, 1024));
+    }
+
+    [Fact]
+    public void FullPinFitsWorkAreaOfLargestThumbnailOverlapOrFirstRemainingDisplay()
+    {
+        MonitorInfo right = new(1, new(0, 0, 1920, 1080), new(0, 0, 1920, 1040));
+        MonitorInfo left = new(2, new(-1280, 0, 1280, 800), new(-1280, 48, 1280, 752));
+        PixelRect thumbnail = new(-100, -32, 160, 120);
+        PixelRect original = new(400, 120, 620, 320);
+
+        // The thumbnail mostly covers the left display, but the full pin would mostly cover the right.
+        Assert.Equal(new(-620, 48, 620, 320), PinWindows.FullPinBounds(thumbnail, original, [right, left]));
+
+        PixelRect large = new(-2300, 0, 2200, 1200);
+        Assert.Equal(new(-2100, 50, 2200, 1200), PinWindows.FullPinBounds(new(-2100, 50, 160, 120), large, [right, left]));
+        Assert.Equal(right.WorkArea, PinWindows.FullPinBounds(new(-2100, -300, 160, 120), large, [right, left]));
+    }
+
+    [Fact]
     public Task TrayHidePreservesStackAcrossCaptureAndIndividualRecovery() => StaThread.Run(() =>
     {
         var pins = new PinWindows();
