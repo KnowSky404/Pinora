@@ -1,9 +1,12 @@
 using System;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using Pinora.App.Workflows;
+using Pinora.Core;
 
 namespace Pinora.App.Presentation;
 
@@ -13,6 +16,7 @@ internal partial class UploadWindow : Window
     private MicroBin? attempt;
     private CancellationTokenSource? current;
     private bool closed;
+    internal Action<string> WriteClipboard { get; init; } = Clipboard.SetText;
 
     public UploadWindow(BitmapSource image, IRemoteSlots? slots = null)
     {
@@ -42,6 +46,14 @@ internal partial class UploadWindow : Window
         User.TextChanged += (_, _) => ResetSecret();
         Saved.Checked += (_, _) => { Secret.Clear(); Secret.IsEnabled = false; };
         Saved.Unchecked += (_, _) => Secret.IsEnabled = true;
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && (Cancel.IsEnabled || e.IsRepeat))
+            {
+                e.Handled = true;
+                if (!e.IsRepeat) current?.Cancel();
+            }
+        };
         Closed += (_, _) =>
         {
             closed = true;
@@ -64,9 +76,15 @@ internal partial class UploadWindow : Window
     private async void SendClick(object sender, RoutedEventArgs e) => await Execute("Send");
     private void CancelClick(object sender, RoutedEventArgs e) => current?.Cancel();
 
-    private async Task Execute(string action)
+    // Synthetic confirmation is available only with an in-memory transport and proxy settings.
+    internal Task SimulateSend(HttpMessageHandler transport, Func<RemoteProxy> readProxy, Func<string, bool> confirm) =>
+        Execute("Send", transport ?? throw new ArgumentNullException(nameof(transport)),
+            readProxy ?? throw new ArgumentNullException(nameof(readProxy)), confirm);
+
+    private async Task Execute(string action, HttpMessageHandler? transport = null,
+        Func<RemoteProxy>? readProxy = null, Func<string, bool>? confirm = null)
     {
-        if (closed || current != null) return;
+        if (closed || current != null || !IsEnabled) return;
         // A lost receipt must not silently turn a second click into a new upload.
         if (attempt != null && (action != "Send" || attempt.Receipt == null || Link.Text.Length != 0)) return;
         using var cts = new CancellationTokenSource();
@@ -80,6 +98,7 @@ internal partial class UploadWindow : Window
             var service = attempt ?? new MicroBin(Address.Text.Trim(), User.Text);
             bool checking = service.Receipt != null;
             bool saved = Saved.IsChecked == true;
+            if (saved && transport != null) throw new InvalidOperationException();
             bool autoCopy = AutoCopy.IsChecked == true;
             string password = Secret.Password;
             string auth = service.User.Length != 0 ? Ui.AdminLogin
@@ -91,11 +110,13 @@ internal partial class UploadWindow : Window
                 _ when checking => Ui.CheckTheAttachmentAgainWithoutRe,
                 _ => Ui.UploadTheDisplayedPNGAsAn
             };
+            Options.IsEnabled = AutoCopy.IsEnabled = Send.IsEnabled = false;
             if (action == "Send")
             {
                 if (autoCopy) prompt += Ui.NTheVerifiedURLWillBeCopied;
-                Options.IsEnabled = Send.IsEnabled = false;
-                route = await Task.Run(() => RemoteRoute.Read(ServiceKind.MicroBin), token);
+                Cancel.Visibility = Visibility.Visible;
+                Cancel.IsEnabled = true;
+                route = await Task.Run(() => RemoteRoute.Read(ServiceKind.MicroBin, readProxy), token);
                 token.ThrowIfCancellationRequested();
             }
             // Never display an unverified private attachment URL in the review prompt.
@@ -103,15 +124,16 @@ internal partial class UploadWindow : Window
             var scope = action != "Send" ? "" : checking
                 ? Ui.Chinese ? "仅检查附件的 PNG 签名\n" : "Check the attachment’s PNG signature only\n"
                 : Notice.Text + "\n";
-            if (MessageBox.Show(this, $"MicroBin · {auth}\n{destination}\n\n{TransferSummary.Route(route)}{scope}{prompt}", Title, MessageBoxButton.YesNo,
-                MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes || closed)
+            string review = $"MicroBin · {auth}\n{destination}\n\n{TransferSummary.Route(route)}{scope}{prompt}";
+            bool approved = confirm?.Invoke(review) ?? MessageBox.Show(this, review, Title, MessageBoxButton.YesNo,
+                MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+            if (!approved || closed)
             {
                 if (!closed && action == "Send") Status.Text = checking
                     ? Ui.Cancelled + Ui.CheckTheAttachmentAgainWithoutUploading
                     : Ui.Chinese ? "已取消，图片未提交。" : "Cancelled. Image not submitted.";
                 return;
             }
-            Options.IsEnabled = Send.IsEnabled = false;
             Status.Text = Ui.WorkingDialog;
             if (action != "Send")
             {
@@ -128,15 +150,13 @@ internal partial class UploadWindow : Window
             }
             started = System.Diagnostics.Stopwatch.GetTimestamp();
             attempt = service;
-            Cancel.Visibility = Visibility.Visible;
-            Cancel.IsEnabled = true;
             Uri receipt = await RequestDeadline.Run(async lifetime =>
             {
-                route!.VerifyConsent();
+                route!.VerifyConsent(readProxy);
                 var png = checking ? null : RemoteEndpoint.Png(image, lifetime);
                 lifetime.ThrowIfCancellationRequested();
                 var credential = checking && service.User.Length == 0 ? "" : saved ? service.Credential.Read() : password;
-                return await service.Send(credential, png, lifetime, route: route);
+                return await service.Send(credential, png, lifetime, transport, route);
             }, token, RequestDeadline.Upload, waitForSubmission: true);
             token.ThrowIfCancellationRequested();
             CaptureDiagnostics.Session.Record(stage, new(RemoteOutcome.Completed), System.Diagnostics.Stopwatch.GetElapsedTime(started));
@@ -164,7 +184,7 @@ internal partial class UploadWindow : Window
             current = null;
             if (attempt?.Submitted != true) attempt = null;
             Options.IsEnabled = attempt == null;
-            Send.IsEnabled = attempt == null || (attempt.Receipt != null && Link.Text.Length == 0);
+            AutoCopy.IsEnabled = Send.IsEnabled = attempt == null || (attempt.Receipt != null && Link.Text.Length == 0);
             if (attempt?.Receipt != null) Send.Content = Ui.CheckAttachmentDialog;
             if (attempt != null) Notice.Text = TransferSummary.UploadNotice(attempt, Link.Text.Length != 0);
             Cancel.Visibility = Visibility.Collapsed;
@@ -178,7 +198,7 @@ internal partial class UploadWindow : Window
     private void CopyText(string value)
     {
         if (closed || Link.Text.Length == 0) return;
-        try { Clipboard.SetText(value); Status.Text = Ui.CopiedKeepThisLinkPrivate; }
+        try { WriteClipboard(value); Status.Text = Ui.CopiedKeepThisLinkPrivate; }
         catch (Exception) { Status.Text = Ui.ClipboardUnavailableCopyAgainWhenReady; }
     }
 }

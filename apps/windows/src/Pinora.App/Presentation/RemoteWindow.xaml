@@ -47,7 +47,7 @@
         </ScrollViewer>
         <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Right">
             <Button Content="{x:Static ui:Ui.Close}" IsCancel="True"/>
-            <Button Content="{x:Static ui:Ui.CopyResult}" x:Name="Copy" IsEnabled="False" Click="CopyClick"/>
+            <Button Content="{x:Static ui:Ui.CopyAllResults}" x:Name="Copy" IsEnabled="False" Click="CopyClick"/>
             <Button Content="{x:Static ui:Ui.CancelRequest}" x:Name="Cancel" IsEnabled="False" Click="CancelClick"/>
             <Button Content="{x:Static ui:Ui.ReviewAndSendDialog}" x:Name="Send" Click="SendClick"/>
         </WrapPanel>
@@ -64,7 +64,7 @@
             <Image x:Name="Picture" Stretch="Uniform" Margin="0,6"/>
             <Label Grid.Row="1" Content="{x:Static ui:Ui.Result}" Target="{Binding ElementName=Result}"/>
             <TextBox Grid.Row="2" x:Name="Result" IsReadOnly="True" TextWrapping="Wrap" Padding="6"
-                     VerticalScrollBarVisibility="Auto"/>
+                     VerticalScrollBarVisibility="Auto" IsInactiveSelectionHighlightEnabled="True"/>
         </Grid>
     </DockPanel>
 </Window>
