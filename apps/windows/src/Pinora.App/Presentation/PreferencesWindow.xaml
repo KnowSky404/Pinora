@@ -454,6 +454,18 @@
                                 <Hyperlink Click="OpenMatchedRelease"><Run Text="{x:Static ui:Ui.OpenMatchedRelease}"/></Hyperlink>
                             </TextBlock>
                             <TextBlock Margin="0,4"><Hyperlink Click="OpenReleases"><Run Text="{x:Static ui:Ui.GitHubReleases}"/></Hyperlink></TextBlock>
+                            <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Outline}" Margin="0,16,0,0" Padding="0,14,0,0">
+                                <StackPanel>
+                                    <TextBlock x:Name="LogTitle" FontSize="16" FontWeight="SemiBold"/>
+                                    <CheckBox x:Name="RecordLog" Margin="0,10,0,6" AutomationProperties.AutomationId="DiagnosticsRecording"/>
+                                    <TextBlock x:Name="LogHint" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+                                    <WrapPanel Margin="0,10,0,0">
+                                        <Button x:Name="ExportLog" Click="ExportDiagnostics" AutomationProperties.AutomationId="DiagnosticsExport"/>
+                                        <Button x:Name="ClearLog" Click="ClearDiagnostics" AutomationProperties.AutomationId="DiagnosticsClear"/>
+                                    </WrapPanel>
+                                    <TextBlock x:Name="LogStatus" Margin="0,6,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Grid>
                 </Border>
