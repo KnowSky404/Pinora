@@ -92,3 +92,30 @@ Get-Content -LiteralPath .\timings.csv | python scripts/beta_latency.py
 ```
 
 退出码 0 表示各组满足最低样本数，1 表示样本不足，2 表示格式异常。单组至少 20 次才显示最近秩 P95。另用 process_report.py 对照空闲与 12 窗关闭后的资源曲线。脚本不判断用户操作耗时、设备一致性或是否允许发布。
+
+## 动图、整图缩略和关闭恢复缓存
+
+[Windows Server 合成对照](https://github.com/KnowSky404/Pinora/actions/runs/52580537357/job/162696024586)在 c967f08 上独立运行一个 Release 测试宿主。预热 1 轮后连续 30 轮。每轮打开 6 张 320×180 的整图缩略与 6 张同尺寸双帧动图，隐藏、恢复并关闭。按逆序重开最近 10 张，比对原图与动图引用，重复隐藏、显示和关闭，核对旧句柄和快照失效。输入为合成帧，未执行 GIF 解码。
+
+| 轮次 | 私有字节 MiB | 进程句柄 | GDI | USER |
+| ---: | ---: | ---: | ---: | ---: |
+| 预热 | 67.8 | 562 | 45 | 10 |
+| 5 | 81.0 | 573 | 45 | 15 |
+| 10 | 86.5 | 573 | 45 | 15 |
+| 15 | 90.8 | 599 | 45 | 15 |
+| 20 | 92.8 | 601 | 45 | 15 |
+| 25 | 87.8 | 583 | 45 | 15 |
+| 30 | 90.5 | 583 | 45 | 15 |
+
+最后一轮结束后，测试排空调度队列并做诊断回收，682 个已关闭的窗口均不可达，372 个源首帧只剩最近 10 个。关闭缓存后再次回收，剩余 0 个。两次回收后进程句柄均为 561，GDI 45，USER 15。私有字节有明显预热波动，测量未覆盖真实用户桌面、长时运行或解码峰值。应用不执行强制回收。
+
+常规测试只跑一轮，不采集弱引用存活数。在 Windows 的 PowerShell 中单独复测可用以下命令。
+
+```powershell
+$env:PINORA_PIN_STRESS = '1'
+try {
+    dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --filter "FullyQualifiedName~ClosedPinCacheRetainsMixedSources" --logger "console;verbosity=detailed"
+} finally {
+    Remove-Item Env:PINORA_PIN_STRESS
+}
+```
