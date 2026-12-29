@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
 using Pinora.App.Presentation;
@@ -86,5 +87,30 @@ public class DisplayCropTests(ITestOutputHelper log)
             direct.CopyPixels(strip, actual, stride, 0);
             Assert.True(expected.AsSpan().SequenceEqual(actual), $"Pixels differ at strip y={y}");
         }
+        CompareLatency(frames, area);
     });
+
+    private void CompareLatency(CapturedFrame[] frames, PixelRect area)
+    {
+        var original = new double[40];
+        var current = new double[40];
+        // Alternate the first path in each pair. Collect outside the timed section only.
+        for (int i = -5; i < current.Length; i++)
+        for (int pass = 0; pass < 2; pass++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            bool tiled = ((i + pass) & 1) == 0;
+            long start = Stopwatch.GetTimestamp();
+            var bitmap = tiled ? FrameBitmap.Crop(frames, area) : FrameBitmap.Create(FrameCrop.Compose(frames, area));
+            double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            GC.KeepAlive(bitmap);
+            if (i >= 0) (tiled ? current : original)[i] = elapsed;
+        }
+        foreach (var (name, times) in new[] { ("compose", original), ("tiled", current) })
+        {
+            Array.Sort(times);
+            log.WriteLine($"Dual 4K WPF {name} n={times.Length} median={(times[19] + times[20]) / 2:F3} ms p95={times[37]:F3} ms");
+        }
+    }
 }
