@@ -13,9 +13,11 @@
 
 原生安装器使用固定版本 Inno Setup 7.1.1 x64。应用许可与所分发组件的许可通知随包附带。默认不启用单文件、AOT 或裁剪。整个链路不包含其他平台包或外部分发门禁。
 
-ZIP 解压后运行 `Pinora.exe`。用户保存的截图偏好位于 `%LOCALAPPDATA%\Pinora Native\capture.json`。安装版和 ZIP 共用该文件，卸载后保留。应用显示名为 Pinora，NuGet PackageId、应用清单、运行进程和开始菜单快捷方式的应用标识为 `com.knowsky404.pinora`。新装默认使用 `%LOCALAPPDATA%\Programs\com.knowsky404.pinora`。两种安装器共用既有 Inno AppId，沿用原安装路径和同一卸载记录。不要改写旧数据目录、凭据目标、加密用途或自启动所有权。与旧 Tauri 安装互相隔离。
+ZIP 解压后运行 `Pinora.exe`。以下为 RC/正式版约定。用户保存的截图偏好位于 `%LOCALAPPDATA%\Pinora Native\capture.json`。安装版和 ZIP 共用该文件，卸载后保留。应用显示名为 Pinora，NuGet PackageId、应用清单、运行进程和开始菜单快捷方式的应用标识为 `com.knowsky404.pinora`。新装默认使用 `%LOCALAPPDATA%\Programs\com.knowsky404.pinora`。两种安装器共用既有 Inno AppId，沿用原安装路径和同一卸载记录。不要改写旧数据目录、凭据目标、加密用途或自启动所有权。与旧 Tauri 安装互相隔离。
 
-两种安装器在确认页读取当前用户的同一 AppId 卸载记录。无记录时显示新装，同版时说明覆盖，其他版本显示原版本和目标版本，缺少原版本时提示未知。安装写入完成后释放启动保护，完成页可选以原用户身份运行 `Pinora.exe --open-settings`，默认不勾选。静默安装、失败或取消不执行此操作。普通启动仍只进入托盘。
+从 0.10 开始，Alpha/Beta 的应用清单、运行进程与快捷方式采用 `com.knowsky404.pinora.preview`，默认安装到 `%LOCALAPPDATA%\Programs\com.knowsky404.pinora.preview`。两种 Preview 安装器使用 `{BAA57EBF-3B89-4B2A-9670-111C0DCF70CF}`，安装版与便携版共用 Preview 数据。NuGet PackageId 是构建引用，保持不变。禁止两版共用安装目录、相互嵌套或用联接指向同一位置。不要将旧安装包指向 Preview 目录。
+
+同线两种安装器在确认页读取当前用户的同一 AppId 卸载记录。无记录时显示新装，同版时说明覆盖，其他版本显示原版本和目标版本，缺少原版本时提示未知。安装写入完成后释放启动保护，完成页可选以原用户身份运行 `Pinora.exe --open-settings`，默认不勾选。静默安装、失败或取消不执行此操作。普通启动仍只进入托盘。
 
 交互升级检测到本会话中的旧应用时，根据通知窗口定位进程，打开句柄后核对已登记安装目录的可执行文件路径。默认拒绝强制结束。确认后通过该句柄结束并等待退出，再检查实例锁。静默安装、无法核验的进程、不同目录升级和运行中卸载均不会强制关闭应用。新版在安装写入期间阻止重新启动。升级成功后仅移除指向本次安装的旧开始菜单链接。从自包含版换到轻量版时，先卸载自包含版以清理已捆绑的运行时。卸载删除已登记的安装文件与快捷方式。用户显式保存的截图和旧 Tauri 目录不在卸载范围。
 
@@ -23,7 +25,7 @@ ZIP 解压后运行 `Pinora.exe`。用户保存的截图偏好位于 `%LOCALAPPD
 
 ## 安装升级回归
 
-在干净的 Windows 测试环境完成候选构建后，使用 `./scripts/test-windows-candidate.ps1 -Native9Directory <旧安装包目录>`。目录放置来自 [native.9](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.8.0-native.9) 的两种原名 EXE。另可单独运行 `-Native7Directory` 或 `-Native8Directory` 验证更早版本。三个参数互斥，省略时检查全新安装。
+以下旧版本升级基线仅用于 RC/正式。Preview 使用无参冒烟测试。在干净的 Windows 测试环境完成候选构建后，使用 `./scripts/test-windows-candidate.ps1 -Native9Directory <旧安装包目录>`。目录放置来自 [native.9](https://github.com/KnowSky404/Pinora/releases/tag/windows-v0.8.0-native.9) 的两种原名 EXE。另可单独运行 `-Native7Directory` 或 `-Native8Directory` 验证更早版本。三个参数互斥，省略时检查全新安装。
 
 脚本按版本和类型比对固定 SHA-256 后启动旧安装器。覆盖安装前创建无关测试文件，覆盖后检查内容并临时移出安装目录，严格比对发布文件后再放回，卸载后再次核对内容。整个过程只在本次测试的临时目录内创建和移动该文件。已有安装注册项时拒绝执行。启动烟测不读取用户偏好，仍需在隔离设备验证用户设置和历史数据。
 
