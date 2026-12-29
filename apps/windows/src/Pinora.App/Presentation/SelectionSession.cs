@@ -558,6 +558,16 @@ internal sealed partial class SelectionSession : IDisposable
             return;
         }
         if (!confirmedRegion || completion.Task.IsCompleted) return;
+        if (action == CaptureAction.Scroll && !ScrollStitcher.CanStart(selection))
+        {
+            ActionWindow().WarnSelection(Ui.ScrollSelectionSize);
+            return;
+        }
+        if (selection.Area > CapturedFrame.MaxPixels)
+        {
+            ActionWindow().WarnSelection(Ui.SelectionTooLarge);
+            return;
+        }
         var choice = new Selection(selection, endpoint, action) { FromDesktop = true };
         if (action == CaptureAction.Edit && CreateEditor is { } create)
             _ = BeginAnnotation(choice, (selected, source) =>
