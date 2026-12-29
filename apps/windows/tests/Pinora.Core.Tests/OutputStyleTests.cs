@@ -44,6 +44,26 @@ public class OutputStyleTests
     }
 
     [Fact]
+    public void WebpReusesTheFirstStripWhenAllChannelsAlreadyVary()
+    {
+        const int width = 1024, height = 257;
+        var pixels = new byte[width * height * 4];
+        pixels.AsSpan(4, 4).Fill(255);
+        using var expected = new MemoryStream();
+        using var actual = new MemoryStream();
+        WebpLossless.Write(expected, width, height, pixels, default);
+        int next = 0;
+        WebpLossless.WriteRows(actual, width, height, default, (y, count, buffer) =>
+        {
+            Assert.Equal(next, y);
+            pixels.AsSpan(y * width * 4, count * width * 4).CopyTo(buffer);
+            next += count;
+        });
+        Assert.Equal(height, next);
+        Assert.True(expected.ToArray().AsSpan().SequenceEqual(actual.ToArray()));
+    }
+
+    [Fact]
     public void WebpSideLimitIsIndependentOfMeasurement()
     {
         using var stream = new MemoryStream();
