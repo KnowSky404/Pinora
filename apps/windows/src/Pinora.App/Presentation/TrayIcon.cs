@@ -76,7 +76,7 @@ internal sealed class TrayIcon : IDisposable
         Menu.ShowImageMargin = false;
         Menu.ShowItemToolTips = false;
         Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
-        var resource = new Uri("pack://application:,,,/Pinora;component/pinora.ico");
+        var resource = new Uri("/Pinora;component/pinora.ico", UriKind.Relative);
         using var stream = Application.GetResourceStream(resource).Stream;
         using Icon embedded = new(stream);
         icon = (Icon)embedded.Clone();

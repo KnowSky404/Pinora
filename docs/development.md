@@ -20,6 +20,8 @@ dotnet run --project apps/windows/src/Pinora.App -c Release
 
 NuGet 依赖变化使用同一 SDK 重新生成并审查锁文件。编译器告警视为错误。应用默认启动到系统托盘。[模块依赖](architecture.md)与[截图契约](../specs/features/region-capture.md)是后续迭代依据。
 
+修改托盘资源时，单独运行 `dotnet test apps/windows/tests/Pinora.Windows.Tests -c Release --no-build --filter FullyQualifiedName~TrayGuidanceTests`。新测试进程中没有其他窗口预先初始化 WPF，可发现图标加载对测试顺序的依赖。
+
 ## Windows 桌面 PoC
 
 在交互式 Windows 会话中运行上述 Windows 命令。先从托盘退出其他 Pinora 实例，让测试进程能够注册 `Ctrl+Shift+9`。仅复跑桌面和投影测试可在 Release 构建后使用以下入口。
