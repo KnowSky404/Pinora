@@ -37,7 +37,8 @@ public partial class PreferencesWindow : Window
 
     internal PreferencesWindow(CapturePreferences current, Action<CapturePreferences> save,
         Func<bool?, LoginStartupState>? changeLoginStartup = null,
-        Func<string, UpdateChannel, CancellationToken, Task<ReleaseCheck.Match?>>? checkRelease = null, Action? startCapture = null)
+        Func<string, UpdateChannel, CancellationToken, Task<ReleaseCheck.Match?>>? checkRelease = null, Action? startCapture = null,
+        IRemoteSlots? remoteSlots = null)
     {
         this.current = current;
         toolbarLayout = current.EffectiveToolbar;
@@ -48,6 +49,7 @@ public partial class PreferencesWindow : Window
         DialogLayout.Track(this);
         InitializeSystemAndAbout();
         InitializeServices();
+        InitializeNetwork(remoteSlots ?? RemoteProxyStore.Slots);
         CaptureNow.Content = Ui.Chinese ? "开始截图" : "Start capture";
         CaptureNow.Visibility = CaptureScope.Visibility = startCapture == null ? Visibility.Collapsed : Visibility.Visible;
         // The capture controller uses saved preferences, even when this draft changes the delay.
@@ -454,7 +456,7 @@ public partial class PreferencesWindow : Window
             {
                 Color = palette[DefaultColor.SelectedIndex] - '0', Width = (int)DefaultWidth.Value, Pattern = DefaultPattern.SelectedIndex
             };
-            save(new CapturePreferences(null,
+            if (!SaveWithServices(new CapturePreferences(null,
                 Format.SelectedIndex == 2 ? "webp" : Format.SelectedIndex == 0 ? "png" : "jpeg", quality, delay, OutputNameTemplate: pattern,
                 PinBinding: (PinKey.SelectedItem as CaptureShortcut)?.Serialize(), SaveDirectory: directory)
                 {
@@ -491,7 +493,7 @@ public partial class PreferencesWindow : Window
                     SelectionBorderColor = SelectionColorBox.Text,
                     Export = current.Export,
                     DoubleClickCopy = DoubleCopy.IsChecked == true
-                }.WithShortcut(Shortcut.SelectedItem as CaptureShortcut));
+                }.WithShortcut(Shortcut.SelectedItem as CaptureShortcut))) return;
             Close();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)

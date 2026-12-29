@@ -120,7 +120,7 @@ public sealed class SettingsCenterTests
     {
         System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(language);
         int saves = 0;
-        var window = new PreferencesWindow(new(), _ => saves++) { Width = 540, Height = 400 };
+        var window = new PreferencesWindow(new(), _ => saves++, remoteSlots: new RemoteSettingsDraftTests.MemorySlots()) { Width = 540, Height = 400 };
         try
         {
             window.Show();
@@ -132,7 +132,7 @@ public sealed class SettingsCenterTests
             Assert.True(window.ServiceScope.IsVisible);
             Assert.Contains(Ui.Chinese ? "立即生效" : "immediately", window.ServiceScope.Text);
             foreach (var (button, kind) in new[] { (window.OcrProfile, ServiceKind.RemoteOcr),
-                         (window.UploadProfile, ServiceKind.MicroBin) })
+                         (window.TranslationProfile, ServiceKind.RemoteTranslation), (window.UploadProfile, ServiceKind.MicroBin) })
             {
                 Assert.True(button.IsVisible);
                 Assert.True(button.ActualWidth <= window.PageScroll.ViewportWidth);
@@ -141,9 +141,7 @@ public sealed class SettingsCenterTests
                     var editor = window.OwnedWindows.OfType<RemoteProfileSettingsWindow>().Single();
                     try
                     {
-                        var tabs = Assert.Single(Descendants<TabControl>(editor));
-                        var tab = Assert.IsType<TabItem>(tabs.SelectedItem);
-                        Assert.Equal("Profile-" + kind, AutomationProperties.GetAutomationId(tab));
+                        Assert.Equal("Profile-" + kind, AutomationProperties.GetAutomationId(editor));
                         Assert.Contains(Descendants<Button>(editor), b => b.IsCancel && Equals(b.Content, Ui.Close));
                         var fields = Descendants<TextBox>(editor).Where(box => box.IsVisible).ToArray();
                         Assert.Equal(2, fields.Length);
