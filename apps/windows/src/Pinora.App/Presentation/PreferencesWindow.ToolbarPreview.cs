@@ -72,15 +72,6 @@ public partial class PreferencesWindow
                 continue;
             }
             button.SetResourceReference(Control.BorderBrushProperty, "Emphasis");
-            // Reveal only the corresponding preview row, leaving the settings page in place.
-            if (ToolbarPreviewScroll.IsVisible) Dispatcher.InvokeAsync(() =>
-            {
-                if (!button.IsVisible || button.BorderThickness.Left == 0) return;
-                double top = button.TranslatePoint(new Point(), ToolbarPreviewScroll).Y;
-                double bottom = top + button.ActualHeight - ToolbarPreviewScroll.ViewportHeight;
-                if (top < 0 || bottom > 0)
-                    ToolbarPreviewScroll.ScrollToVerticalOffset(ToolbarPreviewScroll.VerticalOffset + (top < 0 ? top : bottom));
-            }, System.Windows.Threading.DispatcherPriority.Loaded);
         }
     }
 

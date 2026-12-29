@@ -7,25 +7,33 @@
         WindowStartupLocation="CenterScreen" PreviewKeyDown="NavigateSettings">
     <DockPanel Background="{DynamicResource CanvasBrush}">
         <Border DockPanel.Dock="Left" Background="{DynamicResource Sidebar}" BorderBrush="{DynamicResource Outline}" BorderThickness="0,0,1,0" Width="174">
-            <DockPanel Margin="12,24,12,16">
-                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,0,24">
+            <Grid Margin="12,8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="1.6*" MaxHeight="74"/>
+                    <RowDefinition Height="10*" MaxHeight="460"/>
+                </Grid.RowDefinitions>
+                <StackPanel Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center">
                     <Border Background="{DynamicResource Accent}" Width="34" Height="34" CornerRadius="10">
                         <TextBlock Text="P" Foreground="{DynamicResource OnAccent}" FontWeight="Bold" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <TextBlock Text="Pinora" FontWeight="SemiBold" FontSize="21" VerticalAlignment="Center" Margin="10,0"/>
                 </StackPanel>
-                <ListBox x:Name="Navigation" Background="Transparent" BorderThickness="0" SelectedIndex="0"
-                         AutomationProperties.Name="{x:Static ui:Ui.Settings}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox Grid.Row="1" x:Name="Navigation" Background="Transparent" BorderThickness="0" SelectedIndex="0"
+                         AutomationProperties.Name="{x:Static ui:Ui.Settings}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         ScrollViewer.VerticalScrollBarVisibility="Hidden" ScrollViewer.CanContentScroll="False">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate><UniformGrid Columns="1"/></ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
-                                        <Border Name="Row" BorderThickness="1" BorderBrush="Transparent" Padding="13,9" Margin="0,2" CornerRadius="8" Background="Transparent">
+                                        <Border Name="Row" BorderThickness="1" BorderBrush="Transparent" Padding="13,0" Margin="0,1" CornerRadius="8" Background="Transparent">
                                             <Grid>
                                                 <Border Name="Indicator" Background="{DynamicResource Accent}" Width="3" CornerRadius="2"
                                                         HorizontalAlignment="Left" Margin="-9,0,0,0" Visibility="Hidden"/>
-                                                <ContentPresenter/>
+                                                <ContentPresenter VerticalAlignment="Center"/>
                                             </Grid>
                                         </Border>
                                         <ControlTemplate.Triggers>
@@ -59,7 +67,7 @@
                     <ListBoxItem x:Name="SystemPage" Content="{x:Static ui:Ui.System}"/>
                     <ListBoxItem x:Name="AboutPage" Content="{x:Static ui:Ui.About}"/>
                 </ListBox>
-            </DockPanel>
+            </Grid>
         </Border>
         <DockPanel Margin="24,20">
             <TextBlock DockPanel.Dock="Top" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,16"
@@ -206,9 +214,12 @@
                                 <Style TargetType="ListBox">
                                     <Setter Property="Background" Value="Transparent"/>
                                     <Setter Property="BorderThickness" Value="0"/>
-                                    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
-                                    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled"/>
-                                    <Setter Property="ScrollViewer.CanContentScroll" Value="False"/>
+                                    <!-- Let wheel events and focus requests reach the page scroll viewer. -->
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBox"><ItemsPresenter/></ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
                                     <Setter Property="ItemsPanel">
                                         <Setter.Value>
                                             <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
@@ -258,12 +269,10 @@
                                     <TextBlock x:Name="ToolbarHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="13"/>
                                     <TextBlock x:Name="ToolbarPinHint" Foreground="{DynamicResource Emphasis}" TextWrapping="Wrap" FontSize="13"
                                                Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" Margin="0,4,0,0"/>
-                                    <ScrollViewer x:Name="ToolbarPreviewScroll" MaxHeight="164" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False">
-                                        <Border CornerRadius="14" Padding="5" Margin="0,6,0,2" HorizontalAlignment="Center"
-                                                Background="{DynamicResource ToolbarSurface}" BorderThickness="1" BorderBrush="{DynamicResource ToolbarRule}">
-                                            <view:ToolbarStrip x:Name="ToolbarPreview" AutomationProperties.AutomationId="ToolbarPreview" Orientation="Horizontal"/>
-                                        </Border>
-                                    </ScrollViewer>
+                                    <Border CornerRadius="14" Padding="5" Margin="0,6,0,2" HorizontalAlignment="Center"
+                                            Background="{DynamicResource ToolbarSurface}" BorderThickness="1" BorderBrush="{DynamicResource ToolbarRule}">
+                                        <view:ToolbarStrip x:Name="ToolbarPreview" AutomationProperties.AutomationId="ToolbarPreview" Orientation="Horizontal"/>
+                                    </Border>
                                 </StackPanel>
                             </Border>
                             <Border Margin="0,8,0,0" BorderBrush="{DynamicResource Outline}" BorderThickness="0,0,0,1" Padding="0,0,0,6">
@@ -282,11 +291,11 @@
                                 <Label x:Name="ToolbarOrderLabel" Target="{Binding ElementName=ToolbarOrder}" Padding="0,0,12,0" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="ToolbarOrderHint" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
                             </WrapPanel>
-                            <ListBox x:Name="ToolbarOrder" MaxHeight="148" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            <ListBox x:Name="ToolbarOrder"
                                      AutomationProperties.LabeledBy="{Binding ElementName=ToolbarOrderLabel}" AutomationProperties.AutomationId="ToolbarOrder"/>
                             <Label x:Name="ToolbarGroupLabel" Target="{Binding ElementName=ToolbarChildren}"/>
                             <TextBlock x:Name="ToolbarEmpty" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
-                            <ListBox x:Name="ToolbarChildren" MaxHeight="148" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            <ListBox x:Name="ToolbarChildren"
                                      AutomationProperties.LabeledBy="{Binding ElementName=ToolbarGroupLabel}" AutomationProperties.AutomationId="ToolbarChildren"/>
                             <Button x:Name="ToolbarReset" AutomationProperties.AutomationId="ToolbarReset" HorizontalAlignment="Left" Margin="0,12,0,0"/>
                         </StackPanel>
