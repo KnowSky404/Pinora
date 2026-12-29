@@ -103,7 +103,9 @@ public sealed class RemoteDiagnosticTests
         {
             var entries = log.Snapshot();
             Assert.Equal(2, entries.Length);
-            CaptureDiagnostics.Export(file, "test", entries);
+            Assert.Throws<IOException>(() => CaptureDiagnostics.Export(new(file), "test", entries));
+            Assert.Empty(File.ReadAllBytes(file));
+            CaptureDiagnostics.Export(new(file, Overwrite: true), "test", entries);
             var export = File.ReadAllText(file);
             Assert.Contains("stage=TranslationSample outcome=Certificate duration=1-5s", export);
             Assert.Contains("stage=Upload outcome=HttpError duration=ge15s http=429", export);
