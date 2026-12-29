@@ -8,6 +8,7 @@ using System.Linq;
 using System.Windows.Shell;
 using System.Windows.Threading;
 using Pinora.Platform.Windows;
+using Pinora.Core;
 
 namespace Pinora.App.Presentation;
 
@@ -133,14 +134,19 @@ internal sealed partial class PinWindow
         Hint($"{scale:P0}");
     }
 
-    internal string RecoveryLabel()
+    internal string RecoveryLabel(PixelRect[] screens)
     {
-        var source = (BitmapSource)image.Source;
-        string label = Ui.Chinese ? $"取回贴图 {Number} · 分组 {Group}" : $"Recover pin {Number} · Group {Group}";
-        label += $" · {source.PixelWidth}×{source.PixelHeight} · {Opacity:P0}";
-        if (!IsVisible) label += Ui.Chinese ? " · 已隐藏" : " · Hidden";
-        if (PositionLocked) label += " · " + Ui.Locked;
+        string label = Ui.Chinese ? $"取回贴图 {Number}" : $"Recover pin {Number}";
         if (PinDesktop.Through(Handle)) label += Ui.Chinese ? " · 鼠标穿透" : " · Click-through";
-        return label;
+        if (!IsVisible) label += Ui.Chinese ? " · 已隐藏" : " · Hidden";
+        if (WindowState == WindowState.Minimized) label += Ui.Chinese ? " · 已最小化" : " · Minimized";
+        else if (screens.Length > 0 && PinDesktop.Bounds(Handle) is { IsEmpty: false } bounds &&
+                 !PinWindows.Reachable(bounds, screens))
+            label += Ui.Chinese ? " · 屏幕外" : " · Off-screen";
+        if (PositionLocked) label += " · " + Ui.Locked;
+        var group = manager.Groups.FirstOrDefault(folder => folder.Id == Group)?.Name
+            ?? (Ui.Chinese ? $"分组 {Group}" : $"Group {Group}");
+        var source = DisplayedPixels;
+        return $"{label} · {group} · {source.PixelWidth}×{source.PixelHeight} · {Opacity:P0}";
     }
 }

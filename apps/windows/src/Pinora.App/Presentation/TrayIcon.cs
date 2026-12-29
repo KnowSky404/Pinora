@@ -162,6 +162,9 @@ internal sealed class TrayIcon : IDisposable
                             var item = Command(entry.Label,
                                 () => Later(() => recoverPin(entry.Id)));
                             item.Font = Menu.Font;
+                            item.AccessibleDescription = Ui.Chinese
+                                ? "仅显示这张贴图并恢复鼠标操作。屏幕外的贴图会移回当前屏幕，保留原有锁定和透明度。"
+                                : "Show this pin and restore mouse interaction. Bring it back if off-screen. Keep its lock and opacity.";
                             pins.DropDownItems.Add(item);
                         }
                     };
