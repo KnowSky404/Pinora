@@ -44,7 +44,7 @@ public sealed class CanvasInputTests
         Raise(TextCompositionManager.PreviewTextInputStartEvent);
         Raise(TextCompositionManager.PreviewTextInputUpdateEvent);
         Assert.Contains(Ui.Chinese ? "输入法" : "input method", editor.CompletionHint.Text);
-        foreach (var key in new[] { Key.ImeProcessed, Key.Enter, Key.Escape })
+        foreach (var key in new[] { Key.ImeProcessed, Key.Space, Key.Enter, Key.Escape })
             Assert.False(Press(field, key).Handled);
         Assert.Same(field, Keyboard.FocusedElement);
         Raise(TextCompositionManager.PreviewTextInputEvent);
@@ -95,6 +95,71 @@ public sealed class CanvasInputTests
             Assert.Null(view.Selected);
             Assert.Same(original, editor.Layer.Hit(point));
             Assert.True(editor.IsVisible);
+            Assert.Equal(0, outputs);
+            editor.Undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(editor.Layer.CanUndo);
+        }
+        finally { editor.Close(); }
+    });
+
+    private static TextBox StartWithSpace(AnnotationSurface view)
+    {
+        Assert.Same(view, Keyboard.FocusedElement);
+        Assert.True(Press(view, Key.Space).Handled);
+        var field = Assert.Single(view.Children.OfType<TextBox>());
+        Assert.Same(field, Keyboard.FocusedElement);
+        Assert.False(Press(field, Key.Space).Handled);
+        Assert.Same(field, Assert.Single(view.Children.OfType<TextBox>()));
+        return field;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SpacePlacesOneLabelAtTheScrolledViewportCenter(bool step) => StaThread.Run(() =>
+    {
+        int outputs = 0;
+        var editor = new EditorWindow(new Whiteboard(1200, 800, false).Create(),
+            (_, _, _) => { outputs++; return Task.FromResult(false); });
+        try
+        {
+            editor.Show();
+            var view = Assert.IsType<AnnotationSurface>(editor.Stage.Child);
+            editor.ToolButton(step ? MarkTool.Number : MarkTool.Text).IsChecked = true;
+            editor.Zoom.SelectedIndex = 3;
+            editor.UpdateLayout();
+            Assert.True(editor.Zoom.Focus());
+            Press(editor.Zoom, Key.Space);
+            Assert.Empty(view.Children);
+            Assert.False(editor.Layer.CanUndo);
+
+            editor.FocusDrawing();
+            editor.UpdateZoom(new DpiScale(1, 1));
+            editor.UpdateLayout();
+            var viewport = editor.Viewport;
+            viewport.ScrollToHorizontalOffset(172);
+            viewport.ScrollToVerticalOffset(94);
+            Pump();
+            Assert.True(viewport.HorizontalOffset > 0 && viewport.VerticalOffset > 0);
+            Point center = new((viewport.HorizontalOffset + viewport.ViewportWidth / 2) / 2,
+                (viewport.VerticalOffset + viewport.ViewportHeight / 2) / 2);
+
+            var field = StartWithSpace(view);
+            field.Text = "discard";
+            Assert.True(Press(field, Key.Escape).Handled);
+            Assert.False(editor.Layer.CanUndo);
+            Assert.Equal(1, editor.Layer.NextNumber);
+
+            field = StartWithSpace(view);
+            if (!step) field.Text = "label";
+            Assert.True(Press(field, Key.Enter).Handled);
+            Assert.Empty(view.Children);
+            var hit = step ? center : center + new Vector(10, 12);
+            var mark = Assert.IsType<AnnotationLayer.Mark>(editor.Layer.Hit(hit));
+            Assert.InRange((Assert.Single(mark.Points) - center).Length, 0, 1);
+            if (step) Assert.Equal(1, mark.Number);
+            else Assert.Equal("label", mark.Appearance!.Text);
+            Assert.True(editor.IsVisible && editor.IsEnabled);
             Assert.Equal(0, outputs);
             editor.Undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.False(editor.Layer.CanUndo);
@@ -255,6 +320,13 @@ public sealed class CanvasInputTests
             Pump();
             var a = View(owner);
             var b = View(other);
+            Assert.True(b.Focus());
+            var keyboard = StartWithSpace(b);
+            Assert.Same(other, Window.GetWindow(keyboard));
+            Assert.Empty(a.Children);
+            Assert.InRange((Assert.Single(b.Preview!.Points) - new Point(570, 150)).Length, 0, 1);
+            Assert.True(Press(keyboard, Key.Escape).Handled);
+            Assert.False(editor.Layer.CanUndo);
             var field = Start(editor, b, new(755, 80));
             Assert.Same(other, Window.GetWindow(field));
             Compose(editor, field);
