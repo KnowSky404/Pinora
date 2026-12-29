@@ -26,6 +26,7 @@
 
 - Alpha.10 同步 [RC8 导出输入修复](../specs/features/windows-export-field-focus.md)，复核跨屏标注和工具栏导航。
 - Alpha.8 从[体验候选 B26](windows-beta.md)中选取导出尺寸与格式提示。按[验收项 E1–E3](../specs/features/windows-export-summary.md)核对透明白板、带边距的截图、三种编码格式与超限提示。保留直接复制的原有操作。
+- Alpha.10 同步 [RC12 贴图取色 C1–C3](../specs/features/windows-current-pin-color.md)，复核整图缩略、按键逐帧与视口外复制。
 - Alpha.8 的[GIF 静态副本 G1–G4](../specs/features/windows-gif-frame-copy.md)对应 B25。逐帧选择后可直接新建静态贴图，保留播放窗口。原窗口转换要明确确认。
 - Alpha.8 在字体控件和标注设置里明确[字体记忆范围 B24](windows-beta.md)。保留现有按工具记忆的字号和本次编辑的字体。
 - Alpha.8 的[首次使用 B23](windows-beta.md)通过托盘悬停提示实际截图入口，启动时合并报告冲突。重试恢复后更新菜单和提示。首次独立完成复制的成功率待试用。
@@ -52,10 +53,11 @@
 
 按[双线流程](windows-branches.md)建立 develop。首轮只处理 Preview 共存、更新渠道和发布预检。完成标准为两条线均可独立构建、错误渠道被拒绝、真机共存与卸载验收通过。后续功能逐项开 PR。进展见[分线记录](windows-changes.md)。
 
-## Windows 0.9.0-rc.11 · 候选阶段
+## Windows 0.9.0-rc.12 · 候选阶段
 
 以 [Beta 集成提交 91430ca](https://github.com/KnowSky404/Pinora/commit/91430cab04feeea7ea0eac36b01c312126fd7956) 为功能基线。[Beta 工作清单](windows-beta.md)保留为历史记录。RC 阶段冻结功能，仅处理阻断发布的问题及必要的兼容性修复。
 
+- RC12 修复[贴图 F2 复制旧颜色](../specs/features/windows-current-pin-color.md)。GIF 换帧、反色和指针离开后不得继续复制上次取样。
 - RC11 修复[置顶贴图遮挡截图交付窗口](../specs/features/windows-visible-capture-dialogs.md)。长图编辑、另存和失败恢复期间必须能看到并操作窗口。
 - RC10 修复[最大化贴图隐藏后无法还原](../specs/features/windows-maximized-pins.md)。恢复贴图不得中断选区交付或抢走输入焦点。
 - RC9 修复[另存或导出静默覆盖同名文件](../specs/features/windows-save-target.md)。选择新路径后若有其他写入，保留其内容，未经明确确认不替换。
