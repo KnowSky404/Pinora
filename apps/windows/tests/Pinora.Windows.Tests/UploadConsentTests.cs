@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http;
+using System.Windows;
+using System.Windows.Input;
 using Pinora.App;
 using Pinora.App.Presentation;
 using Pinora.Core;
@@ -34,12 +36,14 @@ public sealed class UploadConsentTests
 
     [Theory]
     [InlineData("decline")]
+    [InlineData("escape-before-review")]
     [InlineData("route-changed")]
     [InlineData("saved")]
     [InlineData("close")]
     public Task RequiresApprovalForTheCurrentRouteAndIgnoresLateSuccess(string outcome) => StaThread.Run(() =>
     {
         var copies = new List<string>();
+        using var resume = new ManualResetEventSlim();
         using var handler = new Attachment();
         var window = new UploadWindow(new Whiteboard(32, 24, false).Create(), new LoadSlots())
         {
@@ -53,16 +57,38 @@ public sealed class UploadConsentTests
             window.Saved.IsChecked = outcome == "saved";
             int reads = 0, before = -1;
             string review = "";
-            RemoteProxy Read() => Interlocked.Increment(ref reads) == 2 && outcome == "route-changed"
-                ? new(ProxyMode.System) : new();
+            RemoteProxy Read()
+            {
+                int step = Interlocked.Increment(ref reads);
+                if (outcome == "escape-before-review" && !resume.Wait(TimeSpan.FromSeconds(5)))
+                    throw new TimeoutException();
+                return step == 2 && outcome == "route-changed" ? new(ProxyMode.System) : new();
+            }
             var run = window.Dispatcher.InvokeAsync<Task>(() => window.SimulateSend(handler, Read, message =>
             {
                 review = message;
                 before = Volatile.Read(ref handler.Requests);
                 return outcome != "decline";
             })).Task.Unwrap();
+            if (outcome == "escape-before-review")
+            {
+                StaThread.Until(() => Volatile.Read(ref reads) > 0);
+                Assert.True(window.Cancel.IsEnabled);
+                Assert.False(window.AutoCopy.IsEnabled);
+                Assert.False(window.Send.IsEnabled);
+                var escape = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, 0, Key.Escape)
+                    { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+                window.RaiseEvent(escape);
+                Assert.True(escape.Handled);
+                resume.Set();
+            }
             StaThread.Until(() => handler.Started.Task.IsCompleted || run.IsCompleted);
-            if (outcome != "saved")
+            if (outcome is "saved" or "escape-before-review")
+            {
+                Assert.Empty(review);
+                Assert.True(window.Options.IsEnabled && window.Send.IsEnabled && window.AutoCopy.IsEnabled);
+            }
+            else
             {
                 Assert.Equal(0, before);
                 Assert.Contains("https://example.invalid/upload", review);
@@ -78,7 +104,7 @@ public sealed class UploadConsentTests
             StaThread.Until(() => run.IsCompleted);
             Assert.True(run.IsCompletedSuccessfully);
             Assert.Equal(outcome == "close" ? 2 : 0, handler.Requests);
-            Assert.Equal(outcome switch { "saved" => 0, "decline" => 1, _ => 2 }, reads);
+            Assert.Equal(outcome switch { "saved" => 0, "decline" or "escape-before-review" => 1, _ => 2 }, reads);
             Assert.Empty(copies);
             Assert.Empty(window.Link.Text);
             Assert.False(window.Copy.IsEnabled);
@@ -88,6 +114,7 @@ public sealed class UploadConsentTests
         }
         finally
         {
+            resume.Set();
             handler.Release.TrySetResult();
             if (window.IsVisible) window.Close();
         }
