@@ -50,6 +50,7 @@ public partial class ProxySettings : UserControl
             Reviewed.Checked += (_, _) => changed();
             Reviewed.Unchecked += (_, _) => changed();
         }
+        InitializeProbe();
         RefreshHint();
         Mode.SelectionChanged += (_, _) => { RefreshHint(); changed(); };
         Host.TextChanged += (_, _) => changed();

@@ -155,6 +155,23 @@ internal sealed class RemoteSettingsDraft
         edited[kind] = profile;
     }
 
+    // A probe may preview unsaved changes, but never bypass recovery or use a stale saved profile.
+    internal void VerifyProbe(ServiceKind kind)
+    {
+        if (NeedsReview || Unavailable(kind)) throw new RouteUnavailableException();
+        lock (RemoteProxyStore.Gate)
+        {
+            try
+            {
+                var slot = Profiles[kind];
+                if (slots.Read(RemoteSlot.Pending) != null ||
+                    slots.Read(RemoteSlot.Proxy) != original[RemoteSlot.Proxy] || slots.Read(slot) != original[slot])
+                    throw new RouteUnavailableException(true);
+            }
+            catch (Exception e) when (RemoteProxyStore.IsStorageError(e)) { throw new RouteUnavailableException(); }
+        }
+    }
+
     internal bool Changed => edited.Any(pair => pair.Value != initial[pair.Key]);
 
     internal void Commit(RemoteProxy proxy, bool reviewed, Action savePreferences)
