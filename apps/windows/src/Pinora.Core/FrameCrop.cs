@@ -93,5 +93,5 @@ public static class FrameCrop
     }
 
     private static int Offset(PixelRect bounds, int x, int y) =>
-        ((y - bounds.Y) * bounds.Width + x - bounds.X) * CapturedFrame.BytesPerPixel;
+        ((y - bounds.Y) * bounds.Width + (x - bounds.X)) * CapturedFrame.BytesPerPixel;
 }

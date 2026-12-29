@@ -543,7 +543,7 @@ internal sealed partial class SelectionSession : IDisposable
         if (!confirmedRegion || completion.Task.IsCompleted) return;
         var choice = new Selection(selection, endpoint, action) { FromDesktop = true };
         if (action == CaptureAction.Edit && CreateEditor is { } create)
-            BeginAnnotation(choice, (selected, source) =>
+            _ = BeginAnnotation(choice, (selected, source) =>
             {
                 var editor = create(selected, source);
                 if (requestedTool is { } tool) editor.ToolButton(tool).IsChecked = true;

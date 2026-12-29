@@ -73,8 +73,8 @@ public static class FrameBitmap
         else
             WriteDisplays(bitmap, frames, area, token);
 
-        token.ThrowIfCancellationRequested();
         bitmap.Freeze();
+        token.ThrowIfCancellationRequested();
         return bitmap;
     }
 

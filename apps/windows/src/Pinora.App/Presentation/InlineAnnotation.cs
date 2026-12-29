@@ -21,13 +21,13 @@ internal sealed partial class SelectionSession
     private EditorWindow? inlineEditor;
     private CancellationTokenSource? pendingCrop;
 
-    private async void BeginAnnotation(Selection choice, Func<Selection, BitmapSource, EditorWindow> create)
+    internal async Task BeginAnnotation(Selection choice, Func<Selection, BitmapSource, EditorWindow> create)
     {
         loading = true;
         revision++;
-        var host = ActionWindow();
         try
         {
+            var host = ActionWindow();
             var source = WholeDisplay(choice.Bounds) ?? await CropForAnnotation(choice.Bounds);
             if (disposed || completion.Task.IsCompleted) return;
             var editor = inlineEditor = create(choice, source);
