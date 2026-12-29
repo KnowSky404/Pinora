@@ -156,6 +156,28 @@ public sealed class AnnotationSelectionTests
     }
 
     [Fact]
+    public Task SliderEnterLeavesPolylineVerticesInProgress() => StaThread.Run(() =>
+    {
+        var editor = new EditorWindow(Sheet(), (_, _, _) => Task.FromResult(false));
+        try
+        {
+            editor.Show();
+            editor.ToolButton(MarkTool.Polyline).IsChecked = true;
+            editor.Vertex(new(10, 40), false);
+            editor.Vertex(new(90, 40), false);
+            editor.UpdateLayout();
+            Assert.True(editor.Stroke.Focus());
+            Press(editor.Stroke, Key.Enter);
+            Assert.False(editor.Layer.CanUndo);
+            var view = Assert.IsType<AnnotationSurface>(editor.Stage.Child);
+            Assert.True(view.Focus());
+            Assert.True(Press(view, Key.Enter).Handled);
+            Assert.NotNull(editor.Layer.Hit(new(50, 40)));
+        }
+        finally { editor.Close(); }
+    });
+
+    [Fact]
     public Task EnterOnWidthSliderKeepsTheSelectedLineAsADraft() => StaThread.Run(() =>
     {
         var editor = new EditorWindow(Sheet(), (_, _, _) => Task.FromResult(false));
