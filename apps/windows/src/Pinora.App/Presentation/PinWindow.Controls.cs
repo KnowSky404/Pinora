@@ -149,7 +149,8 @@ internal sealed partial class PinWindow
     private void Probe()
     {
         var source = (BitmapSource)image.Source;
-        var p = Mouse.GetPosition(image);
+        var cursor = NativeDesktop.CursorPosition();
+        var p = image.PointFromScreen(new Point(cursor.X, cursor.Y));
         double scale = Math.Min(image.ActualWidth / source.PixelWidth, image.ActualHeight / source.PixelHeight);
         if (!(scale > 0))
             return;
