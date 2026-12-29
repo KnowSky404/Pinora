@@ -7,6 +7,7 @@
 - Alpha.9 限制[跨屏裁剪 D1–D3](../specs/features/windows-display-crop.md)的临时内存。逐字节核对重叠与空洞，测量双 4K 合成画面的分配和首次读回时延。混合缩放与热插拔留作设备验收。
 - Alpha.9 同步 [RC4 本地加密文件清理](../specs/features/windows-archive-cleanup.md)。同目录、同标识下也只处理本渠道暂存。
 - Alpha.9 约束[滚动方向与容量 R1–R4](../specs/features/windows-scroll-limits.md)，自动首步拒绝反向移动，达到上限后保留已确认的长图。
+- Alpha.9 [暂停长图恢复 K1–K4](../specs/features/windows-scroll-recovery.md)在显示布局改变后保留已拼接的预览，停止后续采样。
 
 ## Windows 0.10 · 截图入口、编辑与输出
 

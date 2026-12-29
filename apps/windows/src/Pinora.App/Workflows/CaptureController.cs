@@ -246,10 +246,14 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
     public void LayoutChanged()
     {
         memory.Clear();
+        dialogs.TryPeek(out var top);
+        if (scrolling?.PreserveReview(top as ScrollReview) == true) return;
         // Once cropped, an image can still be edited after moving or unplugging a display.
-        if (dialogs.Count == 0 || scrolling != null)
+        if (top == null || scrolling != null)
             Cancel();
     }
+
+    internal ScrollCapture BeginScrolling() => scrolling = new ScrollCapture(ShowDialog);
 
     public void Cancel()
     {
@@ -341,11 +345,13 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 // The sequence retains only the selected region.
                 frames = [];
                 cancellation.ThrowIfCancellationRequested();
-                scrolling = new ScrollCapture(ShowDialog);
-                var stitched = await scrolling.Run(first, target, cancellation);
+                var captureSession = BeginScrolling();
+                var stitched = await captureSession.Run(first, target, cancellation);
                 if (stitched == null)
                     return null;
-                history.Remember(selection.Bounds);
+                if (captureSession.LayoutInvalidated)
+                    selection = selection with { FromDesktop = false, Endpoint = default };
+                else history.Remember(selection.Bounds);
                 return (selection with { Action = CaptureAction.Edit }, stitched);
             }
             BitmapSource cropped = await Task.Run(() => FrameBitmap.Crop(frames, selection.Bounds, cancellation),

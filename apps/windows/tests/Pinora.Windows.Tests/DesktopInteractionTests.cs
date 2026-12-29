@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Automation;
 using System.Windows.Interop;
@@ -409,6 +410,72 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         Assert.Equal(Visibility.Visible, loupe.Visibility);
         loupe.Sample(frame, new(bounds.Right, work.Y), SampleFormat.Hex, new DpiScale(2, 2), overlay.RenderSize);
         Assert.Equal(Visibility.Collapsed, loupe.Visibility);
+    });
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public Task DisplayMessagesKeepOnlyJoinedScrollResults(int frames) => StaThread.Run(() =>
+    {
+        static CapturedFrame View(int start, int height = 64)
+        {
+            var pixels = new byte[height * 4];
+            for (int y = 0; y < height; y++) pixels[y * 4] = (byte)(start + y);
+            return new(new(0, 0, 1, height), pixels);
+        }
+
+        var controller = new CaptureController(new PinWindows(), (_, error) => throw error);
+        var capture = controller.BeginScrolling();
+        using var messages = new HotkeyWindow(() => { }, controller.LayoutChanged, null);
+        var stitcher = new ScrollStitcher(View(0), default);
+        for (int i = 1; i < frames; i++)
+            Assert.Equal(ScrollStep.Added, stitcher.Append(View(i * 8), default));
+        var review = capture.Review(stitcher, FrameBitmap.Create(stitcher.Compose(default)), "", 12, 1);
+        var change = review.Dispatcher.InvokeAsync(() =>
+        {
+            try
+            {
+                var monitors = NativeDesktop.EnumerateMonitors();
+                var handle = new WindowInteropHelper(review).Handle;
+                if (frames > 1)
+                {
+                    var normal = PinDesktop.Bounds(handle)!.Value;
+                    NativeDesktop.PlaceWindow(handle, normal with { X = monitors.Max(m => m.Bounds.Right) + 32 });
+                    var outside = PinDesktop.Bounds(handle)!.Value;
+                    Assert.All(monitors, m => Assert.True(m.Bounds.Intersect(outside).IsEmpty));
+                }
+                SendMessage(messages.Handle, NativeDesktop.DisplayChangeMessage, 0, 0);
+                SendMessage(messages.Handle, NativeDesktop.SettingChangeMessage, 0x2f, 0);
+                PumpDispatcher();
+                Assert.Equal(frames > 1, review.IsVisible);
+                Assert.Equal(frames > 1, capture.LayoutInvalidated);
+                if (frames == 1) return;
+                var restored = PinDesktop.Bounds(handle)!.Value;
+                Assert.Contains(monitors, m => m.WorkArea.Intersect(restored) == restored);
+                var controls = ((DockPanel)review.Content).Children.OfType<WrapPanel>().First();
+                var undo = controls.Children.OfType<Button>().ElementAt(1);
+                undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            finally { if (review.IsVisible) review.Close(); }
+        }, DispatcherPriority.ApplicationIdle);
+        controller.ShowDialog(review);
+        Assert.True(change.Task.IsCompletedSuccessfully, change.Task.Exception?.ToString());
+        Assert.False(review.Resume);
+        if (frames == 1) return;
+
+        Assert.True(review.Undo && stitcher.Undo());
+        controller.LayoutChanged();
+        var result = stitcher.Compose(default);
+        Assert.Equal(View(0, 72).Pixels.ToArray(), result.Pixels.ToArray());
+        var kept = capture.Review(stitcher, FrameBitmap.Create(result), "", 12, 1);
+        var actions = ((DockPanel)kept.Content).Children.OfType<WrapPanel>().First().Children.OfType<Button>().ToArray();
+        Assert.False(actions[0].IsEnabled);
+        Assert.False(actions[1].IsEnabled);
+        Assert.True(actions[2].IsEnabled);
+        kept.Dispatcher.InvokeAsync(controller.Cancel, DispatcherPriority.ApplicationIdle);
+        controller.ShowDialog(kept);
+        Assert.False(kept.IsVisible);
+        Assert.Null(kept.Crop);
     });
 
     private void LogResources(Process process)

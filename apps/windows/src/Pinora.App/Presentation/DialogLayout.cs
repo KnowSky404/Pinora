@@ -20,7 +20,7 @@ internal static class DialogLayout
             Math.Clamp(bounds.Y, work.Y, work.Bottom - height), width, height);
     }
 
-    internal static void Track(Window window, FrameworkElement? header = null)
+    internal static Action Track(Window window, FrameworkElement? header = null)
     {
         if (header != null)
         {
@@ -57,5 +57,6 @@ internal static class DialogLayout
             if (ReferenceEquals(e.OriginalSource, window))
                 window.Dispatcher.InvokeAsync(EnsureVisible, DispatcherPriority.Loaded);
         };
+        return EnsureVisible;
     }
 }
