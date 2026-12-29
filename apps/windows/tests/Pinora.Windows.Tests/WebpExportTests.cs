@@ -32,7 +32,7 @@ public class WebpExportTests(ITestOutputHelper log)
         var bgra = PixelFormats.Bgra32;
         var source = bitmap.Format == bgra ? bitmap : new FormatConvertedBitmap(bitmap, bgra, null, 0);
         source.CopyPixels(pixels, width * 4, 0);
-        WebpLossless.Write(target, width, height, pixels, default);
+        PreviousWebp.Write(target, width, height, pixels, default);
     }
 
     [Fact]
