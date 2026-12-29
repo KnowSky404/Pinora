@@ -103,7 +103,10 @@ public partial class EditorWindow
         AutomationProperties.SetName(width, label.Text);
         if (font)
         {
-            CommandIcon.DescribeAction(family, Ui.Chinese ? "字体" : "Font");
+            string fontHelp = editing
+                ? Ui.Chinese ? "只更改所选标注的字体。" : "Changes the font of the selected annotation only."
+                : Ui.Chinese ? "本次编辑中，文字和编号分别记住字体。" : "Text and numbers remember separate fonts for this editing session.";
+            CommandIcon.DescribeAction(family, Ui.Chinese ? "字体" : "Font", fontHelp);
             CommandIcon.DescribeAction(picker, label.Text);
             ToolTipService.SetShowsToolTipOnKeyboardFocus(family, false);
             ToolTipService.SetShowsToolTipOnKeyboardFocus(picker, false);

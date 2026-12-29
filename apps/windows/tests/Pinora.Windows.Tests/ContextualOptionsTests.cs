@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -56,7 +58,9 @@ public sealed class ContextualOptionsTests
             Assert.True(editor.FontFace.IsVisible);
             Assert.False(editor.WidthLabel.IsVisible);
             Assert.Equal("Microsoft YaHei", editor.FontFace.SelectedValue);
-            Assert.Equal(Ui.Chinese ? "字体" : "Font", editor.FontFace.ToolTip);
+            Assert.Equal(Ui.Chinese ? "字体" : "Font", AutomationProperties.GetName(editor.FontFace));
+            Assert.Contains(Ui.Chinese ? "本次编辑" : "editing session", Assert.IsType<string>(editor.FontFace.ToolTip));
+            Assert.Equal(AutomationProperties.GetHelpText(editor.FontFace), editor.FontFace.ToolTip);
             Assert.Equal(Ui.Chinese ? "字号" : "Font size", editor.FontPixels.ToolTip);
             foreach (var key in new[] { Key.Enter, Key.Escape })
             {
@@ -212,10 +216,12 @@ public sealed class ContextualOptionsTests
             foreach (var picker in new[] { editor.EditFontFace, editor.EditFontPixels })
             {
                 Assert.True(picker.IsVisible);
-                Assert.Equal(AutomationProperties.GetName(picker), picker.ToolTip);
                 Assert.Equal(AutomationProperties.GetHelpText(picker), picker.ToolTip);
                 Assert.False(ToolTipService.GetShowsToolTipOnKeyboardFocus(picker));
             }
+            Assert.Equal(Ui.Chinese ? "字体" : "Font", AutomationProperties.GetName(editor.EditFontFace));
+            Assert.Contains(Ui.Chinese ? "所选标注" : "selected annotation", Assert.IsType<string>(editor.EditFontFace.ToolTip));
+            Assert.Equal(AutomationProperties.GetName(editor.EditFontPixels), editor.EditFontPixels.ToolTip);
             Assert.Equal("Arial", editor.EditFontFace.SelectedValue);
             editor.EditFontFace.SelectedValue = "Segoe UI";
             Assert.Equal("Segoe UI", editor.EditText.FontFamily.Source);
@@ -226,6 +232,46 @@ public sealed class ContextualOptionsTests
             Assert.Same(mark, editor.Layer.Hit(probe));
         }
         finally { editor.Close(); }
+    });
+
+    [Theory]
+    [InlineData("zh-CN")]
+    [InlineData("en-US")]
+    public Task SavedStylesRestoreSizeButEachEditorStartsWithTheDefaultFont(string culture) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+        var preferences = new CapturePreferences { StartTool = "Text", RememberStyles = true };
+        string path = Path.GetTempFileName();
+        var editor = Create(preferences);
+        try
+        {
+            editor.Show();
+            editor.FontFace.SelectedValue = "Arial";
+            editor.FontPixels.SelectedItem = "32 px";
+            Assert.Equal("Arial", editor.FontFace.SelectedValue);
+            Assert.Contains(Ui.Chinese ? "本次编辑" : "editing session", AutomationProperties.GetHelpText(editor.FontFace));
+            Assert.Contains(Ui.Chinese ? "字体" : "Font choices", Ui.StyleHint);
+            preferences.Save(path);
+            preferences.SaveStyles(path, editor.StyleSnapshot());
+            Assert.DoesNotContain("Arial", File.ReadAllText(path));
+            preferences = CapturePreferences.Read(path);
+        }
+        finally
+        {
+            File.Delete(path);
+            editor.Close();
+        }
+
+        var next = Create(preferences);
+        try
+        {
+            next.Show();
+            Assert.Equal(AnnotationLayer.DefaultFont, next.FontFace.SelectedValue);
+            Assert.Equal("32 px", next.FontPixels.SelectedItem);
+            next.ToolButton(MarkTool.Number).IsChecked = true;
+            Assert.Equal(AnnotationLayer.DefaultFont, next.FontFace.SelectedValue);
+        }
+        finally { next.Close(); }
     });
 
     private static void CheckGlyphs(AnnotationLayer.Mark mark, string family, bool step)
