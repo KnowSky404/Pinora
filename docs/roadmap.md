@@ -1,5 +1,7 @@
 # Pinora 路线图
 
+Windows 当前迭代见 [Beta 工作清单与验收目标](windows-beta.md)。
+
 | 阶段 | 交付重点及完成依据 |
 | --- | --- |
 | 0 · Windows Native 底座 | Tauri 审计、基线、ADR、Windows 11 x64 项目、托盘至区域截图与三项输出、自动测试、候选和性能设施。记录真机待测 |
