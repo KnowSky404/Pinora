@@ -110,4 +110,43 @@ public sealed class ServiceLoadingTests
         }
         finally { window.Close(); }
     });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task AboutLinkFocusesTheUpdateRouteOnlyIfTheUserStayed(bool stay) => StaThread.Run(() =>
+    {
+        using var release = new ManualResetEventSlim();
+        var slots = new RemoteSettingsDraftTests.MemorySlots
+        {
+            FailRead = slot => slot == RemoteSlot.Ocr && !release.Wait(TimeSpan.FromSeconds(5))
+        };
+        var window = new PreferencesWindow(new(), _ => Assert.Fail(), remoteSlots: slots);
+        try
+        {
+            window.Show();
+            window.ShowAbout();
+            StaThread.Until(() => window.CheckUpdate.IsEnabled);
+            window.EditUpdateNetwork.RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent));
+            Assert.True(window.ProxyTab.IsSelected);
+            Assert.True(window.ServicesPage.IsKeyboardFocusWithin);
+            if (!stay)
+            {
+                window.CapturePage.IsSelected = true;
+                window.UpdateLayout();
+                Assert.True(window.Delay.Focus());
+            }
+            release.Set();
+            SettingsCenterTests.WaitForServices(window);
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            var panel = Assert.IsType<ProxySettings>(window.ProxyPanel.Children[0]);
+            Assert.True(stay ? panel.Updates.IsKeyboardFocusWithin : window.Delay.IsKeyboardFocused);
+            Assert.Equal(stay, window.ServicesPage.IsSelected);
+        }
+        finally
+        {
+            release.Set();
+            window.Close();
+        }
+    });
 }
