@@ -154,8 +154,9 @@ public sealed class ProxyServiceTests
         var bin = new MicroBin("https://service.invalid/", "admin");
         byte[] png = [137, 80, 78, 71, 13, 10, 26, 10];
 
-        foreach (bool retry in new[] { false, true })
+        for (int attempt = 0; attempt < 3; attempt++)
         {
+            bool retry = attempt != 0;
             using var handler = proxy.Handler(route, certificate);
             var send = bin.Send("synthetic", retry ? null : png, token, handler, route);
             using var tls = await proxy.Tunnel("service.invalid", token);
@@ -178,11 +179,20 @@ public sealed class ProxyServiceTests
                 Assert.NotNull(bin.Receipt);
                 continue;
             }
-            await tls.WriteAsync("HTTP/1.1 206 Partial Content\r\nContent-Length: 8\r\n\r\n"u8.ToArray(), token);
+            // An attachment can contain these bytes somewhere other than at its start.
+            string range = attempt == 1 ? "8-15" : "0-7";
+            var headers = $"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {range}/42\r\nContent-Length: 8\r\n\r\n";
+            await tls.WriteAsync(Encoding.ASCII.GetBytes(headers), token);
             await tls.WriteAsync(png, token);
+            if (attempt == 1)
+            {
+                await Assert.ThrowsAsync<InvalidDataException>(() => send);
+                Assert.NotNull(bin.Receipt);
+                continue;
+            }
             Assert.Equal(new Uri("https://service.invalid/file/sample"), await send);
         }
-        Assert.Equal(2, proxy.Dials);
+        Assert.Equal(3, proxy.Dials);
     }
 
     private static async Task ExpectRequest(StreamReader reader, string request, CancellationToken token)
