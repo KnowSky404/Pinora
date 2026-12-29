@@ -58,7 +58,7 @@
 | P1 | alpha.5 | 免认证 SOCKS5、域名握手与隧道内证书校验 |
 | P1 | alpha.6 | HTTPS 代理、可选 Basic 认证和凭据隔离，系统代理与 DNS 行为另行实测 |
 | P2 | alpha.7 | OCR 和翻译命名配置，保留默认记录，显式选择、冲突保护及回退 |
-| P2 | Beta 前评估 | 复用提供商地址与选择模型，避免自动联网和跨用途共享密钥 |
+| P2 | alpha.7 | 复用配置中的地址与模型，避免自动联网和跨用途共享密钥 |
 
 第一轮目标为无需翻阅文档完成远程翻译配置与代理设置。建议 5 人任务测试，至少 4 人在 2 分钟内完成并说出哪些数据会离开设备。安全门槛为测试矩阵内未确认内容外发、手动代理失败后直连、本机翻译进入代理、敏感日志均为 0。此为目标，尚无实测数据。
 
@@ -176,3 +176,21 @@ Emperor 在 pinora-develop 的 task/alpha6-contract 负责 Core、存储、Manua
 - 密钥沿用现有的安装身份、用途和完整 HTTPS 接口地址。相同用途、同一接口的模型可以共享一份已保存的密钥。替换或删除前提示影响，载入后须主动勾选。仅切换或删除配置不读取、不删除密钥。地址、账户与密钥不写日志。
 
 Emperor 在 pinora-library 的 task/alpha7-profiles 负责存储契约、草稿、事务、损坏恢复与相关测试，转至 pinora-develop 的 feature/named-remote-profiles 负责连接测试、版本、文档和集成。Chariot 在 pinora-settings 的 task/alpha7-controls 独占设置主 XAML、Services 与 Network、配置编辑器和相关界面测试。Magician 在 pinora-transport 的 task/alpha7-load 独占 ProfileCommands、RemoteWindow、工作窗加载逻辑及其测试。两者均依赖 ProfileSlot 与 ProfileEntry 契约。High Priestess 只读比较兼容与存储方案。Justice 独立核对验收和本地与远端 HEAD。
+
+## 12. Alpha.7 · 新建配置时复用地址与模型 v1
+
+分工基线 7310be9，集成前跟进 #252 的实际合并 SHA。C2，R2。在 v0.7.1-pre.2 的 RemoteOcrSettings.tsx 中，OCR 服务可供翻译使用。原生版将两个用途的凭据分开。为减少重复输入，新建配置时允许从本次设置草稿填入已有地址，模型列表限本地同用途、同地址的模型。没有新增用户研究数据。此改动不做模型发现、不加持久化字段、不创建共享提供商实体，不改变已有配置、代理、证书或密钥行为。
+
+| 验收项 | 草稿筛选 | 端点核对 | 显式填入 | 保存流程 |
+|---|---|---|---|---|
+| F1 只显示可用来源 | X | 0 | 0 | 0 |
+| F2 模型匹配用途和地址 | X | X | 0 | 0 |
+| F3 保留已有输入 | 0 | X | X | 0 |
+| F4 取消无写入、无外发 | X | 0 | X | X |
+
+- F1 只在创建远程 OCR 或翻译配置时提供入口。按同用途优先、默认优先列出可用配置。包括已经应用到本次草稿的配置，排除删除、损坏、读取失败、当前目标、MicroBin 和本机翻译。不处理待恢复的草稿。没有来源或编辑已存配置时保持原界面。
+- F2 地址为空时可从两种用途填入地址。若模型也为空，可同时带入同用途的模型。已有地址时，仅当 RemoteEndpoint 规范化后的完整端点匹配且用途一致，才允许填入空白模型。路径区分大小写。地址无效时无匹配项。每一项标明来源用途、编号与名称、将填入的字段及可用模型。菜单中不展示地址、账户或密钥。
+- F3 选择后只填空白地址或模型。保留配置名、目标语言和手工输入，绝不带入凭据。跨用途不带模型。选择本身不改草稿，不跟踪源配置后续变化。保持键盘、双语与窄屏可用。
+- F4 应用后才进入草稿，统一保存仍需显式确认。取消、无效输入、不完整输入不写入。只依赖当前内存草稿，不另读凭据、不联网。回退后仍是独立普通配置。
+
+Emperor 在 pinora-library 的 task/profile-fill-contract 独占 ProfileFill 纯筛选、上述契约，转至 pinora-develop 的 feature/profile-fill 负责集成、文档和回归。Chariot 在 pinora-settings 的 task/profile-fill-ui 负责 RemoteProfileSettingsWindow 与独立界面测试。Magician 在 pinora-transport 的 task/profile-fill-tests 独占 ProfileFillTests 合成数据测试。二者依赖 ProfileFill.Choices 与既有草稿，按本地提交交接。Justice 只读检查实际验收与最终本地和 GitHub 差异。日常开发沿用 alpha.7。
