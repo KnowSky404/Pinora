@@ -11,16 +11,25 @@ public readonly record struct ScrollTarget(nint Window, uint Process, PixelRect 
             NativeDesktop.EnumerateMonitors().Count(m => m.Bounds.Intersect(area) == area) != 1)
             throw new InvalidOperationException("Select at least 32 rows on one display, up to 16 MP and 16384 px per side.");
 
-        foreach (var target in Visible())
+        return FirstCover(area, Visible()) ??
+            throw new InvalidOperationException("Select a region fully inside one unobstructed application window.");
+    }
+
+    public static ScrollTarget? FromFreeze(PixelRect area, ScrollTarget[] before, ScrollTarget[] after) =>
+        FirstCover(area, before) is { } target && target == FirstCover(area, after) ? target : null;
+
+    private static ScrollTarget? FirstCover(PixelRect area, IEnumerable<ScrollTarget> stack)
+    {
+        foreach (var target in stack)
         {
             var overlap = area.Intersect(target.Bounds);
             if (overlap.IsEmpty)
                 continue;
-            if (overlap != area || target.Process == 0 || target.Process == Environment.ProcessId)
-                break;
-            return target;
+            // Never look through a partial obstruction, our own window or an unknown owner.
+            return overlap == area && target.Window != 0 && target.Process != 0 &&
+                target.Process != Environment.ProcessId ? target : null;
         }
-        throw new InvalidOperationException("Select a region fully inside one unobstructed application window.");
+        return null;
     }
 
     public bool Unchanged()
@@ -29,10 +38,17 @@ public readonly record struct ScrollTarget(nint Window, uint Process, PixelRect 
         return Visible().FirstOrDefault(t => t.Window == hwnd) == this;
     }
 
+    public static ScrollTarget[] CaptureStack()
+    {
+        // Window enumeration is optional for an ordinary capture.
+        try { return Visible().ToArray(); }
+        catch (Exception) { return []; }
+    }
+
     // Keep settings in its native Z position for selection only.
-    // Find/Verify still reject every window from this process.
-    public static ScrollTarget[] Snapshot(nint settingsWindow = 0) =>
-        Visible().Where(t => t.Process != 0 && (t.Process != Environment.ProcessId || t.Window == settingsWindow)).ToArray();
+    public static ScrollTarget[] ForSelection(ScrollTarget[] stack, nint settingsWindow = 0) =>
+        stack.Where(t => t.Window != 0 && t.Process != 0 &&
+            (t.Process != Environment.ProcessId || t.Window == settingsWindow)).ToArray();
 
     private static IEnumerable<ScrollTarget> Visible()
     {
