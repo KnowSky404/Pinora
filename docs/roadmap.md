@@ -19,6 +19,9 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 [无损 WebP 分段编码 W1–W3](../specs/features/windows-webp-strips.md)限制临时像素分配，对比旧编码字节和独立解码结果。
+- Alpha.10 按[贴图变换 T1–T3](../specs/features/windows-pin-transform-tiles.md)限制旋转、镜像与过滤的中间分配。
+- Alpha.10 在[直接贴图失败时保留原图 F1–F4](../specs/features/windows-pin-output-recovery.md)，满额后仍可改用其他输出。
 - Alpha.10 同步 [RC9 的同名文件保护](../specs/features/windows-save-target.md)，确认覆盖时保留编辑器打开时的格式和 JPEG 质量。
 
 - Alpha.10 同步 [RC8 导出输入修复](../specs/features/windows-export-field-focus.md)，复核跨屏标注和工具栏导航。
@@ -29,6 +32,7 @@
 
 ## Windows 0.10 · 远程服务与代理
 
+- Alpha.10 在 [MicroBin 复查 Q1–Q4](../specs/features/windows-receipt-controls.md) 中保留取消后的回执，并在复查前允许修改自动复制选择。
 - Alpha.9 同步 [RC7 的附件起点校验](../specs/features/windows-microbin-prefix.md)，通过 SOCKS5 与 HTTPS 代理分别复查错误范围，保持一次图片提交。
 按[方案和验收矩阵](windows-remote-services.md)分批交付。仅 develop 引入新功能，main 保持 0.9 RC 冻结。
 
@@ -48,10 +52,11 @@
 
 按[双线流程](windows-branches.md)建立 develop。首轮只处理 Preview 共存、更新渠道和发布预检。完成标准为两条线均可独立构建、错误渠道被拒绝、真机共存与卸载验收通过。后续功能逐项开 PR。进展见[分线记录](windows-changes.md)。
 
-## Windows 0.9.0-rc.10 · 候选阶段
+## Windows 0.9.0-rc.11 · 候选阶段
 
 以 [Beta 集成提交 91430ca](https://github.com/KnowSky404/Pinora/commit/91430cab04feeea7ea0eac36b01c312126fd7956) 为功能基线。[Beta 工作清单](windows-beta.md)保留为历史记录。RC 阶段冻结功能，仅处理阻断发布的问题及必要的兼容性修复。
 
+- RC11 修复[置顶贴图遮挡截图交付窗口](../specs/features/windows-visible-capture-dialogs.md)。长图编辑、另存和失败恢复期间必须能看到并操作窗口。
 - RC10 修复[最大化贴图隐藏后无法还原](../specs/features/windows-maximized-pins.md)。恢复贴图不得中断选区交付或抢走输入焦点。
 - RC9 修复[另存或导出静默覆盖同名文件](../specs/features/windows-save-target.md)。选择新路径后若有其他写入，保留其内容，未经明确确认不替换。
 - RC8 修复[导出输入误删折线顶点](../specs/features/windows-export-field-focus.md)。编辑导出参数时退格不得误删草稿，回车不得提前提交折线。
