@@ -57,7 +57,10 @@ foreach ($path in @($installKey, $other.Key, $shortcut, $otherShortcut, (Join-Pa
 }
 $scratch = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "Pinora smoke $([guid]::NewGuid())")
 $uninstaller = $null
-$otherDirectory = Join-Path $scratch.FullName 'other channel'
+$otherParent = Join-Path $scratch.FullName 'registered'
+$otherDirectory = Join-Path $otherParent 'other channel'
+$directLink = Join-Path $scratch.FullName 'linked destination'
+$parentLink = Join-Path $scratch.FullName 'linked parent'
 $otherMarker = Join-Path $otherDirectory 'keep.txt'
 $otherReceiptCreated = $false
 $otherMutex = $otherGuard = $null
@@ -115,6 +118,8 @@ try {
     # Simulate a damaged sibling installation. Its executable is missing but its registration still owns the folder.
     New-Item -ItemType Directory -Path $otherDirectory | Out-Null
     Set-Content -LiteralPath $otherMarker -Value 'other channel'
+    New-Item -ItemType Junction -Path $directLink -Target $otherDirectory | Out-Null
+    New-Item -ItemType Junction -Path $parentLink -Target $otherParent | Out-Null
     # A fresh user profile may not have an Uninstall parent key yet.
     [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Microsoft\Windows\CurrentVersion\Uninstall').Dispose()
     New-Item -Path $other.Key | Out-Null
@@ -145,9 +150,17 @@ try {
         $setup = (Resolve-Path -LiteralPath (Join-Path $candidate "Pinora-$version-windows-x64-$($edition.Suffix).exe")).Path
         $unowned = Join-Path $installed 'keep-for-uninstall-test.txt'
         $marker = 'Preserve this file across upgrade and uninstall.'
-        Invoke-InnoOperation $setup "$name-cross-channel.log" @('/SP-', ('/DIR="{0}"' -f $otherDirectory)) -ExpectedExitCode 7
-        if (Test-Path -LiteralPath $installKey) { throw 'Cross-channel attempt registered a new installation.' }
-        Assert-OtherChannelUnchanged
+        $blocked = @{
+            'cross-channel' = $otherDirectory
+            'junction' = $directLink
+            'parent-junction' = Join-Path $parentLink 'other channel'
+            'new-child-under-junction' = Join-Path $directLink 'new child'
+        }
+        foreach ($attempt in $blocked.GetEnumerator()) {
+            Invoke-InnoOperation $setup "$name-$($attempt.Key).log" @('/SP-', ('/DIR="{0}"' -f $attempt.Value)) -ExpectedExitCode 7
+            if (Test-Path -LiteralPath $installKey) { throw 'Cross-channel attempt registered a new installation.' }
+            Assert-OtherChannelUnchanged
+        }
         if ($baseline) {
             $previous = Join-Path $baseline.Directory "Pinora-$($baseline.Version)-windows-x64-$($edition.Suffix).exe"
             if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne $baseline[$edition.Suffix]) {
@@ -236,6 +249,10 @@ try {
             Invoke-InnoOperation $uninstaller 'cleanup.log'
         }
 
+        # Remove only the links before cleaning the scratch tree. Never recurse through a junction.
+        foreach ($link in @($directLink, $parentLink)) {
+            if (Test-Path -LiteralPath $link) { [IO.Directory]::Delete($link) }
+        }
         Remove-Item -LiteralPath $scratch.FullName -Recurse -Force
     } catch {
         Write-Warning "Smoke test cleanup failed: $($_.Exception.Message)"

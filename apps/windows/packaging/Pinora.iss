@@ -139,6 +139,8 @@ var
 
 function CreateSetupGuard(Attributes: THandle; InitialOwner: Boolean; Name: String): THandle;
   external 'CreateMutexW@kernel32.dll stdcall';
+function InstallPathAttributes(Name: String): LongInt;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
 function WindowProcess(Wnd: HWND; var PID: Cardinal): Cardinal;
   external 'GetWindowThreadProcessId@user32.dll stdcall';
 function OpenProcess(Access: Cardinal; Inherit: Boolean; PID: Cardinal): THandle;
@@ -280,6 +282,31 @@ begin
   Result := AddBackslash(ExpandFileName(PathConvertSuperToNormal(PathNormalizeSlashes(Dir))));
 end;
 
+function OrdinaryInstallPath(const Dir: String): Boolean;
+var
+  Current, Parent: String;
+  Attributes, ErrorCode: LongInt;
+begin
+  { A junction in any component can redirect writes past the registered-folder check.
+    A new installation may still need to create the final directory and its parents. }
+  Result := False;
+  Current := RemoveBackslashUnlessRoot(ComparableDir(Dir));
+  while Current <> '' do
+  begin
+    Attributes := InstallPathAttributes(PathConvertNormalToSuper(Current));
+    if Attributes = -1 then
+    begin
+      ErrorCode := DLLGetLastError;
+      if (ErrorCode <> 2) and (ErrorCode <> 3) then Exit;
+    end
+    else if (Attributes and $400) <> 0 then Exit;  { FILE_ATTRIBUTE_REPARSE_POINT }
+    Parent := ExtractFileDir(Current);
+    if PathSame(Parent, Current) then Break;
+    Current := Parent;
+  end;
+  Result := True;
+end;
+
 function Overlaps(const First, Second: String): Boolean;
 begin
   Result := PathStartsWith(First, Second, True) or PathStartsWith(Second, First, True);
@@ -306,7 +333,10 @@ var
 begin
   Result := '';
   PreviousPath := PreviousDirectory;
-  if OtherChannelFolder(ExpandConstant('{app}')) then
+  if not OrdinaryInstallPath(ExpandConstant('{app}')) then
+    Result := LocalText('Choose a folder without links or inaccessible parent folders.',
+      '请选择普通目录，安装目录及上级目录不能是链接或无法访问的目录。')
+  else if OtherChannelFolder(ExpandConstant('{app}')) then
     Result := LocalText('Choose a separate folder. This location is reserved for the other Pinora channel.',
       '此目录属于另一条 Pinora 发布线，请选择独立目录。')
   else if (PreviousPath <> '') and not PathSame(RemoveBackslashUnlessRoot(PreviousPath),
