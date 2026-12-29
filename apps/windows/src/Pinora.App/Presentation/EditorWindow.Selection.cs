@@ -45,14 +45,13 @@ public partial class EditorWindow
         ApplyEdit.Click += (_, _) => ApplySelected();
     }
 
+    private Mark? UnappliedEffect => surface.Selected is { EffectPixels: > 0 } patch &&
+        (patch.Size != (int)EditEffectSize.Value || patch.Ellipse != (EditEllipse.IsChecked == true)) ? patch : null;
+
     private void ApplySelected()
     {
-        if (surface.Selected is { EffectPixels: > 0 } patch)
-        {
-            if (patch.Size != (int)EditEffectSize.Value || patch.Ellipse != (EditEllipse.IsChecked == true))
-                ApplyEffect(patch.Bounds, patch);
-            else ClearSelection();
-        }
+        if (UnappliedEffect is { } patch)
+            _ = ApplyEffectAsync(patch.Bounds, patch);
         else if (CommitSelection()) ClearSelection();
     }
 
@@ -205,6 +204,13 @@ public partial class EditorWindow
     private bool CommitSelection()
     {
         if (surface.Selected == null) return true;
+        // Switching tools or selecting another mark must not discard unrendered changes.
+        if (UnappliedEffect != null)
+        {
+            ShowDetails(true);
+            Status.Text = Ui.Chinese ? "请先应用或取消当前效果的修改。" : "Apply or cancel the current effect changes first.";
+            return false;
+        }
         if (!ApplyEdit.IsEnabled) return false;
         return surface.Draft == null || ReplaceSelection(surface.Draft);
     }
@@ -235,7 +241,7 @@ public partial class EditorWindow
         if (surface.Selected is { Tool: MarkTool.Magnify } lens && delta != default)
         {
             surface.Offset = default;
-            ApplyEffect(lens.Bounds, lens, delta);
+            _ = ApplyEffectAsync(lens.Bounds, lens, delta);
             return;
         }
         if (delta == default || !CommitSelection() || surface.Selected is not { Appearance: not null } mark) return;
@@ -280,7 +286,7 @@ public partial class EditorWindow
     {
         if (!CommitCanvasInput()) return;
         if (HasPolylineDraft) { if (!forward) RemoveVertex(); return; }
-        bool discard = surface.Draft != null || !ApplyEdit.IsEnabled;
+        bool discard = surface.Draft != null || UnappliedEffect != null || !ApplyEdit.IsEnabled;
         ClearSelection();
         if (discard) return;
         if (forward) Layer.Redo();
