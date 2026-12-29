@@ -15,17 +15,30 @@ public readonly record struct OutputStyle(int Radius, int Border, int Shadow, Pi
         Action<int, int, byte[]> readRows) =>
         Render(width, height, token, null, readRows ?? throw new ArgumentNullException(nameof(readRows)));
 
-    private (byte[] Pixels, int Width, int Height) Render(int width, int height, CancellationToken token,
-        byte[]? full, Action<int, int, byte[]>? readRows)
+    private int Padding => Border + Shadow;
+
+    public (int Width, int Height) Measure(int width, int height) =>
+        Measure(width, height, default, out _);
+
+    private (int Width, int Height) Measure(int width, int height, CancellationToken token, out int byteCount)
     {
         if (Radius is < 0 or > 16384 || Border is < 0 or > 1024 || Shadow is < 0 or > 1024 ||
             Opacity is < 0 or > 100)
             throw new InvalidDataException("Invalid style.");
         _ = CapturedFrame.ByteCount(new(0, 0, width, height));
-        int pad = Border + Shadow;
+        int pad = Padding;
         int w = width + 2 * pad, h = height + 2 * pad;
         token.ThrowIfCancellationRequested();
-        var result = new byte[CapturedFrame.ByteCount(new(0, 0, w, h))];
+        byteCount = CapturedFrame.ByteCount(new(0, 0, w, h));
+        return (w, h);
+    }
+
+    private (byte[] Pixels, int Width, int Height) Render(int width, int height, CancellationToken token,
+        byte[]? full, Action<int, int, byte[]>? readRows)
+    {
+        var (w, h) = Measure(width, height, token, out int byteCount);
+        int pad = Padding;
+        var result = new byte[byteCount];
         int rows = full != null ? height : Math.Min(height, Math.Max(1, 262144 / width));
         var source = full ?? new byte[width * rows * 4];
         double r = Math.Min(Radius, Math.Min(width, height) / 2.0);

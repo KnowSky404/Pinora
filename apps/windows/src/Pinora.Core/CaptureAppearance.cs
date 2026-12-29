@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Pinora.Core;
 
 public sealed record LoupePreferences(bool Disabled = false, int GridSize = 9, int Scale = 12,
@@ -13,7 +15,8 @@ public sealed record ExportPreset(int Radius = 0, int Border = 0, string EdgeCol
     public static bool IsHex(string? value) =>
         value is { Length: 7 } && value[0] == '#' && value.Skip(1).All(char.IsAsciiHexDigit);
 
-    internal bool Valid => Radius is >= 0 and <= 16384 && Border is >= 0 and <= 1024 &&
+    [JsonIgnore]
+    public bool Valid => Radius is >= 0 and <= 16384 && Border is >= 0 and <= 1024 &&
         Shadow is >= 0 and <= 1024 && Opacity is >= 0 and <= 100 && IsHex(EdgeColor) &&
         IsHex(ShadowColor) && (Background == null || IsHex(Background));
 

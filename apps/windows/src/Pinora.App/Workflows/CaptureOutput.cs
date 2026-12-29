@@ -116,8 +116,8 @@ public static class CaptureOutput
                 if (encoder == null)
                 {
                     int w = bitmap.PixelWidth, h = bitmap.PixelHeight;
-                    if (w > 16384 || h > 16384)
-                        throw new InvalidOperationException("WebP dimensions cannot exceed 16384.");
+                    if (w > WebpLossless.MaxDimension || h > WebpLossless.MaxDimension)
+                        throw new InvalidOperationException($"WebP dimensions cannot exceed {WebpLossless.MaxDimension}.");
                     var pixels = new byte[CapturedFrame.ByteCount(new(0, 0, w, h))];
                     BitmapSource source = bitmap.Format == System.Windows.Media.PixelFormats.Bgra32
                         ? bitmap : new FormatConvertedBitmap(bitmap, System.Windows.Media.PixelFormats.Bgra32, null, 0);

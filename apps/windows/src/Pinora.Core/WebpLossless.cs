@@ -5,6 +5,8 @@ namespace Pinora.Core;
 /// <summary>VP8L literal stream (RFC 9649 section 3). Fixed byte codes bound output size even for noise.</summary>
 public static class WebpLossless
 {
+    public const int MaxDimension = 16384;
+
     private static readonly byte[] Reverse = Enumerable.Range(0, 256).Select(value =>
     {
         int reversed = 0;
@@ -15,7 +17,7 @@ public static class WebpLossless
 
     public static void Write(Stream target, int width, int height, ReadOnlySpan<byte> bgra, CancellationToken token)
     {
-        if (width is < 1 or > 16384 || height is < 1 or > 16384 ||
+        if (width is < 1 or > MaxDimension || height is < 1 or > MaxDimension ||
             bgra.Length != CapturedFrame.ByteCount(new(0, 0, width, height)) || !target.CanSeek)
             throw new InvalidDataException("Invalid WebP dimensions or target.");
         token.ThrowIfCancellationRequested();
