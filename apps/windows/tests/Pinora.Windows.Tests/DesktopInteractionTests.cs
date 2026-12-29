@@ -84,7 +84,7 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             PresentationSource.FromVisual(view)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
         static TextBlock Message(OverlayWindow view) => ((Grid)view.Content).Children.OfType<TextBlock>().Single();
 
-        origin.Note("session");
+        target.Note("session");
         session.Press(origin, false);
         cursor = new(start.X + 8000, start.Y + 6000);
         origin.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 1, MouseButton.Left)
@@ -93,15 +93,15 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         {
             Press(target, key);
             Assert.False(result.IsCompleted);
-            Assert.Equal(Ui.SelectionTooLarge, Message(origin).Text);
+            Assert.False(Message(origin).IsVisible);
             Assert.Equal(Ui.SelectionTooLarge, Message(target).Text);
         }
 
         var limit = new PixelRect(start.X, start.Y, 8000, 6000);
         Assert.Equal(CapturedFrame.MaxPixels, limit.Area);
         Assert.True(session.Resize(limit));
-        Assert.Equal("session", Message(origin).Text);
-        Assert.False(Message(target).IsVisible);
+        Assert.Equal("session", Message(target).Text);
+        Assert.False(Message(origin).IsVisible);
         Press(origin, Key.C);
         Assert.True(result.IsCompletedSuccessfully);
         Assert.Equal(limit, result.GetAwaiter().GetResult()?.Bounds);

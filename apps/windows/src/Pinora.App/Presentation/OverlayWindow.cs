@@ -31,7 +31,11 @@ internal sealed partial class OverlayWindow : Window
         Foreground = SystemColors.WindowTextBrush, Padding = new Thickness(6), TextWrapping = TextWrapping.Wrap,
         VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center,
         IsHitTestVisible = false, Visibility = Visibility.Collapsed };
-    public void Note(string text) => ShowNote(sessionNote = text);
+    public void Note(string text)
+    {
+        sessionNote = text;
+        ShowNote(text);
+    }
 
     internal void WarnSelection(string text) => ShowNote(text);
 
