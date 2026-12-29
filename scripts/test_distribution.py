@@ -171,7 +171,7 @@ class CandidateContract(unittest.TestCase):
         self.prepare()
         manifest = self.assets / dist.CHECKSUMS
         recorded = dist.sha256(manifest)
-        tag = f"windows-v{self.version}"
+        tag = f"windows-preview-v{self.version}"
         history = [[{"tag_name": "windows-v3.5.1-alpha.1"}]]
 
         def preflight(source, acceptance_digest):

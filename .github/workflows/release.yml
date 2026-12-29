@@ -3,8 +3,18 @@ name: Prepare Windows Native release draft
 on:
   workflow_dispatch:
     inputs:
+      candidate_branch:
+        description: Integrated candidate branch (always dispatch from main)
+        type: choice
+        options: [main, develop]
+        default: main
+        required: true
       candidate_run:
-        description: Successful Windows Native CI run on main
+        description: Successful Windows Native CI run on the selected branch
+        type: string
+        required: true
+      candidate_attempt:
+        description: Run attempt recorded at Windows device acceptance
         type: string
         required: true
       acceptance_url:
@@ -29,13 +39,16 @@ concurrency:
 
 jobs:
   prepare:
-    if: github.ref == 'refs/heads/main' && inputs.device_accepted
+    if: github.ref == 'refs/heads/main' && inputs.device_accepted && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: windows-native-release
     permissions:
       actions: read
       contents: write
+    env:
+      BRANCH: ${{ inputs.candidate_branch }}
+      ACCEPTED_ATTEMPT: ${{ inputs.candidate_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,10 +61,25 @@ jobs:
         run: |
           [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]*$ ]]
           [[ "$ACCEPTANCE_URL" =~ ^https://[^[:space:]]+$ ]]
+          [[ "$BRANCH" == main || "$BRANCH" == develop ]]
+          source=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)
+          [[ "$source" =~ ^[a-f0-9]{40}$ ]]
+          if [[ "$BRANCH" == develop ]]; then
+            # Read metadata only. Never run develop code with draft permissions.
+            files="repos/$GITHUB_REPOSITORY/contents"
+            workflow=$(gh api "$files/.github/workflows/ci.yml?ref=$source" --jq .sha)
+            [[ "$workflow" == "$(git hash-object .github/workflows/ci.yml)" ]]
+            gh api "$files/apps/windows/Directory.Build.props?ref=$source" --jq .content |
+              base64 -d > "$RUNNER_TEMP/preview.props"
+          else
+            [[ "$source" == "$GITHUB_SHA" ]]
+          fi
+          echo "CANDIDATE_SHA=$source" >> "$GITHUB_ENV"
           run="$RUNNER_TEMP/pinora-candidate-run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" > "$run"
           attempt=$(python3 scripts/release_preflight.py candidate-attempt "$run" \
-            --commit "$GITHUB_SHA" --run-id "$CANDIDATE_RUN")
+            --commit "$source" --branch "$BRANCH" --run-id "$CANDIDATE_RUN")
+          [[ "$attempt" == "$ACCEPTED_ATTEMPT" ]]
           gh run download "$CANDIDATE_RUN" -R "$GITHUB_REPOSITORY" \
             -n "pinora-windows-x64-$attempt" -D artifacts/windows-x64
       - name: Validate release inputs and prepare an unpublished draft
@@ -61,29 +89,41 @@ jobs:
           ACCEPTANCE_URL: ${{ inputs.acceptance_url }}
           ACCEPTED_CHECKSUMS_SHA256: ${{ inputs.accepted_checksums_sha256 }}
         run: |
-          version=$(python3 scripts/distribution.py version)
-          tag="windows-v$version"
+          args=()
+          if [[ "$BRANCH" == develop ]]; then args+=(--props "$RUNNER_TEMP/preview.props"); fi
+          tag=$(python3 scripts/release_preflight.py branch-tag "$BRANCH" "${args[@]}")
+          version=${tag#windows-preview-v}
+          version=${version#windows-v}
           tags="$RUNNER_TEMP/pinora-tags.json"
           releases="$RUNNER_TEMP/pinora-releases.json"
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/tags?per_page=100" > "$tags"
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$releases"
           python3 scripts/release_preflight.py verify artifacts/windows-x64 \
-            --commit "$GITHUB_SHA" --tag "$tag" --tags "$tags" --releases "$releases" \
+            --branch "$BRANCH" "${args[@]}" --commit "$CANDIDATE_SHA" --tag "$tag" --tags "$tags" --releases "$releases" \
             --checksums-sha256 "$ACCEPTED_CHECKSUMS_SHA256"
+          run="$RUNNER_TEMP/pinora-candidate-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" > "$run"
+          attempt=$(python3 scripts/release_preflight.py candidate-attempt "$run" \
+            --commit "$CANDIDATE_SHA" --branch "$BRANCH" --run-id "$CANDIDATE_RUN")
+          [[ "$attempt" == "$ACCEPTED_ATTEMPT" ]]
           main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
-          if [[ "$main" != "$GITHUB_SHA" ]]; then
-            echo 'Main changed after dispatch. Reconcile candidate acceptance before retrying.' >&2
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)
+          if [[ "$main" != "$GITHUB_SHA" || "$current" != "$CANDIDATE_SHA" ]]; then
+            echo 'Main or candidate branch changed after dispatch. Reconcile candidate acceptance before retrying.' >&2
             exit 1
           fi
           notes="$RUNNER_TEMP/pinora-release-notes.md"
           printf '%s\n\n' 'Windows 11 x64 (24H2 / build 26100 or newer). Unsigned.' \
             'Choose setup.exe for the bundled .NET runtime, or setup-lite.exe if the x64 .NET 10 Desktop Runtime is installed. The portable ZIP is self-contained.' \
-            "Source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA" \
-            "Candidate: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" \
+            "Source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$CANDIDATE_SHA" \
+            "Candidate: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN/attempts/$ACCEPTED_ATTEMPT" \
             "SHA-256 of the accepted SHA256SUMS file: $ACCEPTED_CHECKSUMS_SHA256" \
             "Windows desktop acceptance: $ACCEPTANCE_URL" > "$notes"
+          if [[ "$BRANCH" == develop ]]; then
+            echo 'Pinora Preview installs separately. Settings and credentials are not migrated.' >> "$notes"
+          fi
           options=()
           if [[ "$version" == *-* ]]; then options+=(--prerelease); fi
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$CANDIDATE_SHA" --draft \
             --title "Pinora $version" --notes-file "$notes" "${options[@]}" \
             artifacts/windows-x64/*

@@ -48,9 +48,9 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def settings():
+def settings(path=None):
     try:
-        props = ElementTree.parse(PROPS)
+        props = ElementTree.parse(path or PROPS)
     except ElementTree.ParseError as error:
         raise ValueError(f"Invalid Windows version source: {error}") from error
     values = []
