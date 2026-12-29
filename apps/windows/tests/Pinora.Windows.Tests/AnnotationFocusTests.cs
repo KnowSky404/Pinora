@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Pinora.App.Presentation;
+using Pinora.Core;
+using Pinora.Platform.Windows;
 using Xunit;
 
 namespace Pinora.Windows.Tests;
@@ -13,80 +15,100 @@ namespace Pinora.Windows.Tests;
 public sealed class AnnotationFocusTests
 {
     [Theory]
-    [InlineData("zh-CN", false, false)]
-    [InlineData("zh-CN", true, true)]
-    [InlineData("en-US", false, true)]
-    [InlineData("en-US", true, false)]
-    public Task EnterCompletesOnlyAfterFocusReturnsToDrawing(string locale, bool pin, bool effect) =>
-        StaThread.Run(() =>
+    [InlineData("zh-CN", false)]
+    [InlineData("en-US", true)]
+    public Task SliderEnterCannotCopyAnUnfinishedCapture(string locale, bool effect) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(locale);
+        var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+        var display = new PixelRect(work.X, work.Y, 760, 420);
+        var source = new Whiteboard(display.Width, display.Height, false).Create();
+        var overlay = new OverlayWindow(display, source);
+        var outputs = new List<CaptureAction>();
+        var editor = new EditorWindow(source, (action, _, _) =>
         {
-            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(locale);
-            var outputs = new List<CaptureAction>();
-            var editor = new EditorWindow(new Whiteboard(120, 80, false).Create(), (action, _, _) =>
-            {
-                outputs.Add(action);
-                return Task.FromResult(true);
-            });
-            bool closed = false;
-            editor.Closed += (_, _) => closed = true;
-            var drawing = editor.AttachDrawing(new DpiScale(1, 1), true);
-            var host = new Window
-            {
-                Width = 900, Height = 420,
-                Content = new StackPanel { Children = { editor.InlineTools(pin), drawing } }
-            };
-            object? routedFrom = null;
-            host.PreviewKeyDown += (_, e) =>
-            {
-                routedFrom = e.OriginalSource;
-                editor.InlineKey(e);
-            };
-
-            void Enter(UIElement target)
-            {
-                routedFrom = null;
-                host.Dispatcher.Invoke(() =>
-                {
-                    Assert.Same(target, Keyboard.FocusedElement);
-                    Assert.Equal(ModifierKeys.None, Keyboard.Modifiers);
-                    var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target)!, 0, Key.Enter)
-                    { RoutedEvent = Keyboard.PreviewKeyDownEvent };
-                    target.RaiseEvent(key);
-                    if (key.Handled) return;
-                    key.RoutedEvent = Keyboard.KeyDownEvent;
-                    target.RaiseEvent(key);
-                }, DispatcherPriority.Normal);
-                Assert.Same(target, routedFrom);
-                // Finish disables the editor before awaiting rendering. Drain that work before checking outputs.
-                var elapsed = Stopwatch.StartNew();
-                do
-                {
-                    host.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
-                    Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(5));
-                } while (!editor.IsEnabled);
-            }
-
-            try
-            {
-                host.Show();
-                editor.ToolButton(effect ? MarkTool.Mosaic : MarkTool.Rectangle).IsChecked = true;
-                host.UpdateLayout();
-                var slider = effect ? editor.EffectSize : editor.Stroke;
-                Assert.True(slider.Focus());
-                Enter(slider);
-                Assert.Empty(outputs);
-                Assert.False(closed);
-                Assert.Same(slider, Keyboard.FocusedElement);
-
-                editor.FocusDrawing();
-                Enter(drawing);
-                Assert.Equal(pin ? CaptureAction.Pin : CaptureAction.Copy, Assert.Single(outputs));
-                Assert.True(editor.Accepted && closed);
-            }
-            finally
-            {
-                if (!closed) editor.Close();
-                host.Close();
-            }
+            outputs.Add(action);
+            return Task.FromResult(true);
         });
+        try
+        {
+            overlay.ShowOnDisplay();
+            overlay.ShowActions(display);
+            overlay.BeginAnnotation(editor, display, true);
+            Assert.True(overlay.Activate());
+            CheckSlider(editor, effect);
+            Assert.Empty(outputs);
+            editor.FocusDrawing();
+            Enter(editor, Assert.IsType<AnnotationSurface>(Keyboard.FocusedElement));
+            Assert.Equal(CaptureAction.Copy, Assert.Single(outputs));
+            Assert.True(editor.Accepted);
+        }
+        finally
+        {
+            if (!editor.Accepted) editor.Close();
+            overlay.EndAnnotation();
+            overlay.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData("en-US", false)]
+    [InlineData("zh-CN", true)]
+    public Task SliderEnterCannotApplyAnUnfinishedPin(string locale, bool effect) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(locale);
+        var source = new Whiteboard(320, 180, false).Create();
+        var pins = new PinWindows();
+        try
+        {
+            var pin = pins.Add(source, NativeDesktop.CursorPosition());
+            pin.EditPin();
+            var editor = Assert.Single(pin.OwnedWindows.OfType<EditorWindow>());
+            Assert.True(editor.Activate());
+            editor.Layer.Add(MarkTool.Redact, editor.Layer.Create(MarkTool.Redact,
+                [new(10, 10), new(60, 60)], Brushes.Black, 2, ""));
+            CheckSlider(editor, effect);
+            Assert.Same(source, pin.Snapshot().Image);
+            Assert.True(pin.Activate());
+            editor.FocusDrawing();
+            Enter(editor, Assert.IsType<AnnotationSurface>(Keyboard.FocusedElement));
+            Assert.True(editor.Accepted && !editor.IsVisible);
+            Assert.NotSame(source, pin.Snapshot().Image);
+        }
+        finally { pins.CloseAll(); }
+    });
+
+    private static void CheckSlider(EditorWindow editor, bool effect)
+    {
+        editor.ToolButton(effect ? MarkTool.Mosaic : MarkTool.Rectangle).IsChecked = true;
+        editor.Commands.UpdateLayout();
+        var slider = effect ? editor.EffectSize : editor.Stroke;
+        Assert.True(slider.Focus());
+        Enter(editor, slider);
+        Assert.False(editor.Accepted);
+        Assert.Same(slider, Keyboard.FocusedElement);
+    }
+
+    private static void Enter(EditorWindow editor, UIElement target)
+    {
+        target.Dispatcher.Invoke(() =>
+        {
+            Assert.Same(target, Keyboard.FocusedElement);
+            Assert.Equal(ModifierKeys.None, Keyboard.Modifiers);
+            var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target)!, 0, Key.Enter)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            target.RaiseEvent(key);
+            if (key.Handled) return;
+            key.RoutedEvent = Keyboard.KeyDownEvent;
+            target.RaiseEvent(key);
+        }, DispatcherPriority.Normal);
+
+        // Finish disables the editor before awaiting rendering. Drain that work before checking outputs.
+        var elapsed = Stopwatch.StartNew();
+        do
+        {
+            target.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(5));
+        } while (!editor.IsEnabled);
+    }
 }
