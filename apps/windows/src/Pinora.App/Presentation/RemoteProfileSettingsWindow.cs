@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using Pinora.App.Workflows;
 
 namespace Pinora.App.Presentation;
@@ -19,6 +21,8 @@ internal sealed class RemoteProfileSettingsWindow : Window
     internal TextBox ModelOrUser { get; }
     internal ComboBox Target { get; } = new() { Padding = new Thickness(6) };
     internal CheckBox AutoCopy { get; } = new() { Content = Ui.CopyVerifiedURLOnSuccess };
+    internal Button FillProfile { get; } = new();
+    internal ContextMenu FillMenu { get; } = new() { Placement = PlacementMode.Bottom };
     internal Button ApplyDraft { get; } = new() { IsDefault = true };
     internal Button DeleteProfile { get; } = new();
     internal TextBlock Status { get; } = new() { TextWrapping = TextWrapping.Wrap };
@@ -93,6 +97,7 @@ internal sealed class RemoteProfileSettingsWindow : Window
         if (!slot.IsDefault)
             ProfileName = AddField(panel, Ui.Chinese ? "配置名称（1–32 个字符）" : "Profile name (1–32 characters)",
                 entry?.Name, "ProfileName");
+        int fillPosition = panel.Children.Count;
         Address = AddField(panel, Ui.HTTPSBaseURL, initial?.Address, "ProfileAddress");
         bool upload = kind == ServiceKind.MicroBin;
         string modelLabel = kind == ServiceKind.RemoteOcr
@@ -111,6 +116,18 @@ internal sealed class RemoteProfileSettingsWindow : Window
             AutoCopy.IsChecked = initial?.AutoCopy ?? false;
             panel.Children.Add(AutoCopy);
         }
+        if (Choices().Count > 0)
+        {
+            FillProfile.Content = Ui.Chinese ? "从已有配置填入…" : "Fill from another profile…";
+            FillProfile.HorizontalAlignment = HorizontalAlignment.Left;
+            FillProfile.Margin = new Thickness(0, 10, 0, 0);
+            AutomationProperties.SetAutomationId(FillProfile, "FillFromProfile");
+            panel.Children.Insert(fillPosition, FillProfile);
+            FillProfile.Click += (_, _) => ShowChoices();
+            Address.TextChanged += (_, _) => FillProfile.IsEnabled = Choices().Count > 0;
+            ModelOrUser.TextChanged += (_, _) => FillProfile.IsEnabled = Choices().Count > 0;
+            Closed += (_, _) => FillMenu.IsOpen = false;
+        }
         var help = new TextBlock
         {
             Text = Ui.Chinese
@@ -121,6 +138,36 @@ internal sealed class RemoteProfileSettingsWindow : Window
         help.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         panel.Children.Add(help);
         Loaded += (_, _) => (ProfileName ?? Address).Focus();
+    }
+
+    private IReadOnlyList<ProfileFill> Choices() => ProfileFill.Choices(settings, slot, Address.Text, ModelOrUser.Text);
+
+    private void ShowChoices()
+    {
+        FillMenu.Items.Clear();
+        foreach (var choice in Choices())
+        {
+            string service = choice.Source.Kind == ServiceKind.RemoteOcr ? Ui.RemoteOCR : Ui.RemoteTranslation;
+            string fields = choice.Model == null ? (Ui.Chinese ? "地址" : "Address")
+                : choice.Address == null ? (Ui.Chinese ? "模型" : "Model")
+                : (Ui.Chinese ? "地址和模型" : "Address and model");
+            string label = $"{service} · {ProfileLabels.Title(choice.Source, choice.Name)}\n{fields}" +
+                (choice.Model == null ? "" : $" · {choice.Model}");
+            var item = new MenuItem
+            {
+                Header = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 }
+            };
+            AutomationProperties.SetName(item, label);
+            item.Click += (_, _) =>
+            {
+                if (!Choices().Contains(choice)) return;
+                if (choice.Address != null) Address.Text = choice.Address;
+                if (choice.Model != null) ModelOrUser.Text = choice.Model;
+            };
+            FillMenu.Items.Add(item);
+        }
+        FillMenu.PlacementTarget = FillProfile;
+        FillMenu.IsOpen = FillMenu.HasItems;
     }
 
     private void Apply()
