@@ -140,15 +140,16 @@ public sealed class ScrollRecoveryProbe(ITestOutputHelper log)
                     var boxes = panes.SelectMany(p => p.Children.OfType<TextBox>()).ToArray();
                     boxes[0].Text = "3";
                     boxes[1].Text = "2";
+                    timer.Stop();
                     SendMessage(messages.Handle, NativeDesktop.DisplayChangeMessage, 0, 0);
                     SendMessage(messages.Handle, NativeDesktop.SettingChangeMessage, 0x2f, 0);
+                    review.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
                     Assert.True(review.IsVisible && capture.LayoutInvalidated);
                     Assert.False(buttons[0].IsEnabled);
                     Assert.False(buttons[1].IsEnabled);
                     Assert.True(buttons[2].IsEnabled);
                     buttons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Assert.True(review.IsVisible && !review.Resume);
-                    timer.Stop();
                     buttons[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }
                 catch (Exception e)
