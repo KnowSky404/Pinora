@@ -94,8 +94,10 @@ public static class Ui
     public static string Fit => Chinese ? "适应" : "Fit";
     public static string Magnification => Chinese ? "放大倍数 2–8×" : "Magnification 2–8×";
     public static string SizeInPixels => Chinese ? "尺寸（像素）" : "Size in pixels";
-    public static string PlaceText => Chinese ? "单击图片输入文字，Enter 确认，Esc 取消。" : "Click the image to type. Enter to apply, Esc to cancel.";
-    public static string PlaceStep => Chinese ? "单击放置编号，可输入说明。再点下一处继续编号，Esc 取消当前编号。" : "Click to place a step and optionally type a description. Click again for the next step, Esc to cancel.";
+    public static string PlaceText => Chinese ? "单击输入文字，或在画布按空格从可见区中心输入。Enter 确认，Esc 取消。"
+        : "Click to type or press Space on the canvas to type at the center of the view. Enter to apply, Esc to cancel.";
+    public static string PlaceStep => Chinese ? "单击放置编号，或在画布按空格放在可见区中心。可输入说明，再点下一处继续编号，Esc 取消。"
+        : "Click to place a step, or press Space on the canvas to place it at the center of the view. Add a caption or click again for the next step. Esc cancels.";
     public static string StepDescription => Chinese ? "步骤说明（可选）" : "Step description (optional)";
     public static string ClickAMarkToRemoveIt => Chinese ? "单击标注即可擦除。" : "Click a mark to remove it.";
     public static string DragToMagnifyTheCenterOf => Chinese ? "拖动选区，放大区域中心。" : "Drag to magnify the center of the selected area.";

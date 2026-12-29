@@ -10,7 +10,7 @@ namespace Pinora.App.Presentation;
 
 public partial class EditorWindow
 {
-    // The editor may own several views on different monitors. Only the clicked view
+    // The editor may own several views on different monitors. Only the active view
     // hosts a native input control. Keep its anchor and style in source pixels.
     private sealed record CanvasInput(TextBox Field, Mark Anchor);
 
@@ -19,20 +19,21 @@ public partial class EditorWindow
     private bool HasCanvasMark => canvasInput is { } draft &&
         (draft.Anchor.Tool == MarkTool.Number || !string.IsNullOrWhiteSpace(draft.Field.Text));
 
-    private void StartCanvasInput(Point point)
+    private void StartCanvasInput(Point? point = null)
     {
         if (!Layer.CanAdd)
         {
             Status.Text = Ui.AnnotationLimitReachedRemoveAMark;
             return;
         }
-        var anchor = Layer.FitLabel(CreatePreview([point]));
+        var area = VisibleImage(surface);
+        if (area.IsEmpty || area.Width <= 0 || area.Height <= 0) return;
+        var position = point ?? new Point(area.X + area.Width / 2, area.Y + area.Height / 2);
+        var anchor = Layer.FitLabel(CreatePreview([position]));
         bool step = anchor.Tool == MarkTool.Number;
         var style = anchor.Appearance!;
         double scale = surface.Scale;
         double size = step ? AnnotationLayer.CaptionSize(style.Width) : AnnotationLayer.TextSize(style.Width);
-        var area = VisibleImage(surface);
-        if (area.IsEmpty || area.Width <= 0 || area.Height <= 0) return;
         var ink = step ? Brushes.Black : (SolidColorBrush)style.Color;
         var color = ink.Color;
         var field = new TextBox
@@ -58,7 +59,7 @@ public partial class EditorWindow
         }
         AutomationProperties.SetAutomationId(field, "AnnotationCanvasInput");
         AutomationProperties.SetName(field, step ? Ui.StepDescription : Ui.TextToPlace);
-        AutomationProperties.SetHelpText(field, ToolHint(anchor.Tool));
+        AutomationProperties.SetHelpText(field, InputHint(anchor.Tool));
         var draft = canvasInput = new CanvasInput(field, anchor);
         if (step) surface.Preview = anchor;
         field.SizeChanged += (_, e) => PositionInput(field, e.NewSize, anchor, area);
@@ -171,6 +172,10 @@ public partial class EditorWindow
         field.LostKeyboardFocus += (_, _) => End();
     }
 
+    private static string InputHint(MarkTool tool) => tool == MarkTool.Number
+        ? Ui.Chinese ? "Enter 确认编号和说明 · Esc 取消本步" : "Enter confirms step and caption · Esc cancels this step"
+        : Ui.Chinese ? "Enter 确认文字 · Esc 取消本条" : "Enter confirms text · Esc cancels this label";
+
     private void UpdateCompletionHint()
     {
         bool canvas = Keyboard.FocusedElement is AnnotationSurface view && drawing.Views.Contains(view);
@@ -178,15 +183,17 @@ public partial class EditorWindow
         if (composingField != null)
             hint = Ui.Chinese ? "正在输入，Enter 和 Esc 由输入法处理" : "The input method controls Enter and Esc";
         else if (canvasInput is { } draft)
-            hint = draft.Anchor.Tool == MarkTool.Number
-                ? Ui.Chinese ? "Enter 确认编号和说明 · Esc 取消本步" : "Enter confirms step and caption · Esc cancels this step"
-                : Ui.Chinese ? "Enter 确认文字 · Esc 取消本条" : "Enter confirms text · Esc cancels this label";
+            hint = InputHint(draft.Anchor.Tool);
         else if (surface.Selected != null && (canvas || EditText.IsKeyboardFocused))
             hint = Ui.Chinese ? "Enter 应用当前标注 · Esc 取消修改" : "Enter applies this annotation · Esc cancels changes";
         else if (inline && canvas && Tool is MarkTool.Text or MarkTool.Number or MarkTool.Select)
+        {
             hint = applyToPin
                 ? Ui.Chinese ? "Enter 应用到当前贴图" : "Enter applies changes to this pin"
                 : Ui.Chinese ? "Enter 完成并复制" : "Enter finishes and copies";
+            if (Tool != MarkTool.Select)
+                hint = (Ui.Chinese ? "空格在中心放置 · " : "Space to place at center · ") + hint;
+        }
         CompletionHint.Text = hint;
         CompletionHint.Visibility = ShowWhen(hint.Length != 0);
     }

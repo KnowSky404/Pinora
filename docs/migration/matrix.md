@@ -2,7 +2,7 @@
 
 路径均基于 [Tauri 基线](legacy.md)。`core` 表示 `crates/pinora-core/src`，`desktop` 表示 `src-tauri/src`。表中 P0–P6 沿用原路线图阶段。当前迁移的 P0/P1/P2 和 M1 进入条件见[基线](baseline.md#优先级与-m1-进入条件)。验收以行为为准。第一批的验证证据、缺陷和待验项见[本地工作流](windows-local.md)。
 
-[Windows 操作栏与画布输入](../../specs/features/windows-global-toolbar.md)已实现按命令调整一级、二级归属与排序，选区可直达具体工具，文字和编号在点击位置输入。截图标注、贴图、独立编辑器使用同一全局布局，固定位置按能力启用，属性随选中的工具切换。[UX-R3](../../specs/features/windows-toolbar-polish.md) 支持命令和整组隐藏、恢复，拖动文字时属性与提示互斥。旧设置回退见[本地迁移](windows-local.md)。静态贴图缩放同步边框，双击图片关闭。选区和贴图默认边框均为一个物理像素。混合 DPI 与真实鼠标操作待设备验收。
+[Windows 操作栏与画布输入](../../specs/features/windows-global-toolbar.md)已实现按命令调整一级、二级归属与排序，选区可直达具体工具，文字和编号支持单击定位，或在聚焦的画布上按空格放在可见区中心。截图标注、贴图、独立编辑器使用同一全局布局，固定位置按能力启用，属性随选中的工具切换。[UX-R3](../../specs/features/windows-toolbar-polish.md) 支持命令和整组隐藏、恢复，拖动文字时属性与提示互斥。旧设置回退见[本地迁移](windows-local.md)。静态贴图缩放同步边框，双击图片关闭。选区和贴图默认边框均为一个物理像素。混合 DPI 与真实鼠标操作待设备验收。
 
 截至第八阶段稳定性复核，Windows 应用各行已有实现入口。状态列标明范围及差异，验收列是测试目标。按批次以代码审查和 CI 决定合并，Windows 11 真机、真实服务和正式分发单独记录。详见[操作指南](../usage.md)、[设备与回归记录](../verification.md)和[旧版回退](legacy.md)。
 

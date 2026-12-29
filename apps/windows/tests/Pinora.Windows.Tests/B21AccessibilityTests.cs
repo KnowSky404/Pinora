@@ -5,6 +5,8 @@ using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Pinora.App;
 using Pinora.App.Presentation;
@@ -27,6 +29,59 @@ public sealed class B21AccessibilityTests
         target.RaiseEvent(args);
         Assert.True(args.Handled);
     }
+
+    [Theory]
+    [InlineData("zh-CN")]
+    [InlineData("en-US")]
+    public Task KeyboardTextOnAPinCommitsTheLabelBeforeApplyingTheImage(string language) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        var pins = new PinWindows();
+        var source = new Whiteboard(320, 180, false).Create();
+        try
+        {
+            var pin = pins.Add(source, NativeDesktop.CursorPosition());
+            Assert.True(pin.Activate());
+            Press(pin, Key.E);
+            var editor = Assert.Single(pin.OwnedWindows.OfType<EditorWindow>());
+            var text = editor.ToolButton(MarkTool.Text);
+            Assert.True(text.Focus());
+            var select = Assert.IsAssignableFrom<ISelectionItemProvider>(Peer(text).GetPattern(PatternInterface.SelectionItem));
+            select.Select();
+            string space = Ui.Chinese ? "空格" : "Space";
+            Assert.Contains(space, Peer(text).GetHelpText());
+            Press(text, Key.E);
+            var view = Assert.IsType<AnnotationSurface>(Keyboard.FocusedElement);
+            Assert.Same(pin, Window.GetWindow(view));
+            Assert.Contains(space, editor.CompletionHint.Text);
+            Press(view, Key.Space);
+            var field = Assert.IsType<TextBox>(Keyboard.FocusedElement);
+            Assert.Equal(Ui.TextToPlace, Peer(field).GetName());
+            Assert.DoesNotContain(space, Peer(field).GetHelpText());
+            field.Text = "Pinora";
+            Press(field, Key.Enter);
+            Assert.True(editor.IsVisible && editor.Layer.CanUndo);
+            Assert.Same(source, pin.Snapshot().Image);
+            Assert.Same(view, Keyboard.FocusedElement);
+
+            view.Dispatcher.Invoke(() => Press(view, Key.Enter), DispatcherPriority.Normal);
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            while (editor.IsVisible && elapsed.Elapsed < TimeSpan.FromSeconds(5))
+                view.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.True(editor.Accepted && !editor.IsVisible);
+            var result = pin.Snapshot().Image;
+            Assert.Equal((320, 180), (result.PixelWidth, result.PixelHeight));
+            Assert.False(Pixels(source).SequenceEqual(Pixels(result)));
+        }
+        finally { pins.CloseAll(); }
+
+        static byte[] Pixels(BitmapSource image)
+        {
+            var bytes = new byte[image.PixelWidth * image.PixelHeight * 4];
+            new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0).CopyPixels(bytes, image.PixelWidth * 4, 0);
+            return bytes;
+        }
+    });
 
     [Theory]
     [InlineData("zh-CN")]
