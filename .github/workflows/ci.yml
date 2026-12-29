@@ -2,14 +2,16 @@ name: Windows Native CI
 
 on:
   push:
-    branches: [main, 'next/**']
+    branches: [main, develop, 'release/**', 'next/**']
+  pull_request:
+    branches: [main, develop, 'release/**']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-ci-${{ github.ref }}
+  group: native-ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
