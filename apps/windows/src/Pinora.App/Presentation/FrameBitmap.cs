@@ -2,6 +2,7 @@ using System;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -77,11 +78,37 @@ public static class FrameBitmap
     {
         // A new unnamed page-file mapping starts zeroed, including gaps between displays.
         int length = CapturedFrame.ByteCount(area);
+        int stride = area.Width * CapturedFrame.BytesPerPixel;
         using var section = MemoryMappedFile.CreateNew(null, length);
-        using (var target = section.CreateViewStream(0, length, MemoryMappedFileAccess.Write))
+        // Populate independent row bands concurrently on large selections, in display order within each band.
+        int bands = length < 16 * 1024 * 1024 ? 1 : Math.Min(3, Math.Min(Environment.ProcessorCount, area.Height));
+        if (bands == 1) Write(0);
+        else
         {
+            try { Parallel.For(0, bands, new ParallelOptions { CancellationToken = token }, Write); }
+            catch (AggregateException error)
+            {
+                token.ThrowIfCancellationRequested();
+                throw new InvalidOperationException(Ui.PinoraCouldNotCompleteThisCapture, error);
+            }
+        }
+
+        // All writers are closed. WIC retains its own read-only view after the section handle closes.
+        token.ThrowIfCancellationRequested();
+        var bitmap = Imaging.CreateBitmapSourceFromMemorySection(section.SafeMemoryMappedFileHandle.DangerousGetHandle(),
+            area.Width, area.Height, PixelFormats.Bgr32, stride, 0);
+        bitmap.Freeze();
+        token.ThrowIfCancellationRequested();
+        return bitmap;
+
+        void Write(int index)
+        {
+            int y = area.Height * index / bands;
+            int rows = area.Height * (index + 1) / bands - y;
+            var part = area with { Y = area.Y + y, Height = rows };
+            using var target = section.CreateViewStream(y * stride, rows * stride, MemoryMappedFileAccess.Write);
             const int block = 512 * 1024;
-            foreach (var (position, pixels) in FrameCrop.Segments(frames, area))
+            foreach (var (position, pixels) in FrameCrop.Segments(frames, part))
             {
                 var source = Segment(pixels);
                 target.Position = position;
@@ -93,14 +120,6 @@ public static class FrameBitmap
                 }
             }
         }
-
-        // The writer is closed. WIC retains its own read-only view after the section handle closes.
-        token.ThrowIfCancellationRequested();
-        var bitmap = Imaging.CreateBitmapSourceFromMemorySection(section.SafeMemoryMappedFileHandle.DangerousGetHandle(),
-            area.Width, area.Height, PixelFormats.Bgr32, area.Width * CapturedFrame.BytesPerPixel, 0);
-        bitmap.Freeze();
-        token.ThrowIfCancellationRequested();
-        return bitmap;
     }
 
     public static BitmapSource Create(CapturedFrame frame)

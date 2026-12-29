@@ -1,7 +1,4 @@
 using System.Diagnostics;
-using System.IO.MemoryMappedFiles;
-using System.Runtime.InteropServices;
-using System.Windows.Interop;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -53,6 +50,11 @@ public class DisplayCropTests(ITestOutputHelper log)
         Compare(new(-15, 2, 26, 14),
             Display(new(-18, 0, 7, 20), 7), Display(new(-10, 0, 30, 7), 8),
             Display(new(-7, 12, 22, 8), 9));
+
+        // Odd, unaligned bands with an overlap crossing the splits and a gap on the right.
+        Compare(new(-1025, -1025, 2049, 2051),
+            Display(new(-1080, -1090, 1111, 2100), 10), Display(new(-30, -900, 900, 2100), 11),
+            Display(new(975, -500, 60, 1100), 12));
     });
 
     [Fact]
@@ -126,84 +128,36 @@ public class DisplayCropTests(ITestOutputHelper log)
 
     private void CompareLatency(CapturedFrame[] frames, PixelRect area)
     {
-        var data = new Dictionary<string, List<double>>();
-        int stride = area.Width * 4, length = area.Height * stride;
-        // Compare identical frames in alternating order. GC is outside the timed regions.
-        for (int i = -5; i < 40; i++)
-        for (int pass = 0; pass < 4; pass++)
+        var original = new double[40];
+        var current = new double[40];
+        var originalRead = new double[40];
+        var currentRead = new double[40];
+        var output = new byte[CapturedFrame.ByteCount(area)];
+        long allocated = 0;
+        // Alternate the first path in each pair. Collect outside the timed section only.
+        for (int i = -5; i < current.Length; i++)
+        for (int pass = 0; pass < 2; pass++)
         {
-            int count = (i + pass + 8) % 4;
             GC.Collect();
             GC.WaitForPendingFinalizers();
+            bool mapped = ((i + pass) & 1) == 0;
+            long before = GC.GetTotalAllocatedBytes(true);
             long start = Stopwatch.GetTimestamp();
-            string name = count == 0 ? "compose" : $"bands{count}";
-            BitmapSource bitmap;
-            if (count == 0)
-            {
-                var frame = FrameCrop.Compose(frames, area);
-                long written = Stopwatch.GetTimestamp();
-                bitmap = FrameBitmap.Create(frame);
-                Record(name + " copy", start, written);
-            }
-            else
-            {
-                using var section = MemoryMappedFile.CreateNew(null, length);
-                long opened = Stopwatch.GetTimestamp();
-                long written = 0;
-                void Draw(int b)
-                {
-                    int row = area.Height * b / count;
-                    int rows = area.Height * (b + 1) / count - row;
-                    var part = area with { Y = area.Y + row, Height = rows };
-                    using var view = section.CreateViewStream(row * stride, rows * stride, MemoryMappedFileAccess.Write);
-                    foreach (var (offset, pixels) in FrameCrop.Segments(frames, part))
-                    {
-                        if (!MemoryMarshal.TryGetArray(pixels, out var buffer)) throw new InvalidOperationException();
-                        view.Position = offset;
-                        for (int k = 0; k < buffer.Count; k += 524288)
-                            view.Write(buffer.Array!, buffer.Offset + k, Math.Min(524288, buffer.Count - k));
-                    }
-                    if (count == 1) written = Stopwatch.GetTimestamp();
-                }
-                if (count == 1) Draw(0);
-                else Parallel.For(0, count, Draw);
-                long closed = Stopwatch.GetTimestamp();
-                bitmap = Imaging.CreateBitmapSourceFromMemorySection(section.SafeMemoryMappedFileHandle.DangerousGetHandle(),
-                    area.Width, area.Height, PixelFormats.Bgr32, stride, 0);
-                bitmap.Freeze();
-                if (count == 1)
-                {
-                    Record(name + " create", start, opened);
-                    Record(name + " write", opened, written);
-                    Record(name + " close", written, closed);
-                }
-                Record(name + " WIC", closed, Stopwatch.GetTimestamp());
-            }
-            long finish = Stopwatch.GetTimestamp();
-            Record(name, start, finish);
-            var bytes = new byte[area.Width * 4 * 16];
-            long read = Stopwatch.GetTimestamp();
-            for (int y = 0; y < area.Height; y += 16)
-                bitmap.CopyPixels(new Int32Rect(0, y, area.Width, 16), bytes, stride, 0);
-            Record(name + " read", read, Stopwatch.GetTimestamp());
-            if (i == -5)
-            {
-                var all = new byte[length];
-                bitmap.CopyPixels(all, stride, 0);
-                Assert.True(FrameCrop.Compose(frames, area).Pixels.Span.SequenceEqual(all));
-            }
-            void Record(string key, long a, long b)
-            {
-                if (i < 0) return;
-                if (!data.TryGetValue(key, out var list)) data.Add(key, list = new());
-                list.Add(Stopwatch.GetElapsedTime(a, b).TotalMilliseconds);
-            }
+            var bitmap = mapped ? FrameBitmap.Crop(frames, area) : FrameBitmap.Create(FrameCrop.Compose(frames, area));
+            double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            bitmap.CopyPixels(output, area.Width * CapturedFrame.BytesPerPixel, 0);
+            double total = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            if (i < 0) continue;
+            (mapped ? current : original)[i] = elapsed;
+            (mapped ? currentRead : originalRead)[i] = total;
+            if (mapped) allocated += GC.GetTotalAllocatedBytes(true) - before;
         }
-        log.WriteLine($"CPU count {Environment.ProcessorCount}");
-        foreach (var (name, samples) in data)
+        log.WriteLine($"CPU count {Environment.ProcessorCount}, mapped + read process managed bytes/op {allocated / current.Length}");
+        foreach (var (name, times) in new[] { ("compose", original), ("mapped", current),
+            ("compose + read", originalRead), ("mapped + read", currentRead) })
         {
-            samples.Sort();
-            log.WriteLine($"Dual 4K WPF {name} n={samples.Count} median={(samples[19] + samples[20]) / 2:F3} ms p95={samples[37]:F3} ms");
+            Array.Sort(times);
+            log.WriteLine($"Dual 4K WPF {name} n={times.Length} median={(times[19] + times[20]) / 2:F3} ms p95={times[37]:F3} ms");
         }
     }
 }
