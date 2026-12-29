@@ -348,7 +348,8 @@ public static class Ui
     public static string UseSavedKey => Chinese ? "使用已保存的密钥" : "Use saved key";
     public static string StoreDialog => Chinese ? "存储…" : "Store…";
     public static string ForgetDialog => Chinese ? "忘记…" : "Forget…";
-    public static string CopyResult => Chinese ? "复制结果" : "Copy result";
+    public static string CopyAllResults => Chinese ? "复制全部结果" : "Copy all results";
+    public static string CopySelection => Chinese ? "复制选中内容" : "Copy selection";
     public static string CancelRequest => Chinese ? "取消请求" : "Cancel request";
     public static string ReviewAndSendDialog => Chinese ? "确认并发送…" : "Review and send…";
     public static string OnlyStoreWritesToWindowsCredential => Chinese ? "服务配置和密钥分开保存。密钥仅用于此服务和操作。" : "Profiles and keys are saved separately. Keys are scoped to this service and operation.";

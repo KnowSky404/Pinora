@@ -41,7 +41,7 @@ internal sealed class OcrWindow : Window
     internal readonly ComboBox LayoutMode = new() { MinWidth = 106, IsEnabled = false };
     private readonly Button reset = new() { Content = Ui.Chinese ? "恢复全文" : "Show all", IsEnabled = false };
     private Recognition? result;
-    internal string Output => Preview.IsMouseCaptured ? "" : text.SelectionLength == 0 ? text.Text : text.SelectedText;
+    internal string Output => Preview.IsMouseCaptured ? "" : TextCopy.Value(text);
     private CancellationTokenSource? request;
     private bool closed;
     // A synchronous decoder can outlive WaitAsync. Do not stack additional images behind it.
