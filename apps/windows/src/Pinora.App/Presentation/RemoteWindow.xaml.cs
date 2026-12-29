@@ -115,6 +115,15 @@ internal partial class RemoteWindow : Window
         current = cts;
         var token = cts.Token;
         string notice = Notice.Text;
+        long started = 0;
+        var stage = image == null
+            ? action == "Test" ? RemoteStage.TranslationSample : RemoteStage.Translation
+            : action == "Test" ? RemoteStage.OcrSample : RemoteStage.Ocr;
+        void Record(RemoteDiagnostic result)
+        {
+            if (started != 0)
+                CaptureDiagnostics.Session.Record(stage, result, System.Diagnostics.Stopwatch.GetElapsedTime(started));
+        }
         bool translationTest = action == "Test" && image == null;
         int reviewedRevision = revision;
         RemoteRoute? route = null;
@@ -184,6 +193,7 @@ internal partial class RemoteWindow : Window
                 Picture.Source = sample.Image;
                 Notice.Text = Ui.Chinese ? "仅发送测试样图" : "Sending the generated sample only";
             }
+            started = System.Diagnostics.Stopwatch.GetTimestamp();
             var result = await RequestDeadline.Run(async lifetime =>
             {
                 route!.VerifyConsent(readProxy);
@@ -201,6 +211,7 @@ internal partial class RemoteWindow : Window
                     target, png, lifetime, submission: submission, route: route);
             }, token, RequestDeadline.Model);
             token.ThrowIfCancellationRequested();
+            Record(new(sample != null && !sample.Matches(result) ? RemoteOutcome.InvalidResponse : RemoteOutcome.Completed));
             if (translationTest)
             {
                 Status.Text = Ui.Chinese ? "翻译测试通过。模型返回了非空文本，未评估翻译质量。"
@@ -220,15 +231,18 @@ internal partial class RemoteWindow : Window
         }
         catch (Exception error) when (error is OperationCanceledException or TimeoutException)
         {
+            Record(RemoteDiagnostic.Failure(error, token.IsCancellationRequested));
             if (!closed) Status.Text = TransferSummary.ModelFailure(token.IsCancellationRequested ? Ui.Cancelled : Ui.RequestTimedOut,
                 submission);
         }
         catch (ArgumentException)
         {
+            Record(new(RemoteOutcome.Configuration));
             if (!closed) Status.Text = TransferSummary.ModelFailure(Ui.CheckHTTPSBaseURLKeyModel, submission);
         }
         catch (Exception error)
         {
+            Record(RemoteDiagnostic.Failure(error, token.IsCancellationRequested));
             if (!closed) Status.Text = TransferSummary.ModelFailure(
                 TransferSummary.RouteFailure(error, route) ?? Ui.OperationFailedCheckTheServiceCredential, submission);
         }
