@@ -424,3 +424,16 @@ git diff 0a5fea8..c852380 --check
 | B10 | DesktopInteractionTests | 即时、延迟、热键重绑、托盘隐藏与草稿恢复 |
 | B11 | ToolbarSettingsTests | 短窗口键盘恢复隐藏命令，记录五人中独立找到命令的人数 |
 | B12 | CanvasInputTests、ContextualOptionsTests | 中文候选、重编辑、编号说明、下拉与撤销逐步验证 |
+
+## Beta.4 找回与信任
+
+[计划 v1](windows-beta.md) 基于 Beta.3，C2 / R3，涉及源文字、外发范围和历史淘汰。Emperor 负责 pin-history 的 B14、pin-scroll 的 B18 及 next/beta-recovery 集成。Chariot 在 B14 提交后于 pin-history 负责 B13、B15 贴图和托盘。Magician 在 pin-ocr 负责 B16–17 识别与传输。每人维护对应测试。Justice 独立只读审查。工作分支从 2ba5fba 拆出，依赖 B02、B03、B06，集成基线 7c29b4c。以下为真机待验项。
+
+| 编号 | 自动化或检查入口 | 真机场景 |
+|---|---|---|
+| B13 | PinRecoveryMenuTests | 混合状态下拔副屏，按组找回单张 |
+| B14 | RecentGalleryTests | 十张筛选后缩至一张，核对星标、取消、确认和重启 |
+| B15 | PinSourceTextTests | 遮盖虚构号码后复制图像与原文，关窗恢复 |
+| B16 | OcrSelectionTests | 词框空选、部分文本、扫码多结果和缺失语言包 |
+| B17 | 远程 OCR、翻译和上传确认 | 受控服务验证确认前无传输、取消与回执丢失，复查不重复提交 |
+| B18 | ScrollToleranceTests | 上下滚动、固定栏、动态干扰和撤销续接 |
