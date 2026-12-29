@@ -65,7 +65,11 @@ public sealed class PinOutputRecoveryTests
             var point = NativeDesktop.CursorPosition();
             var previous = Enumerable.Range(0, 12)
                 .Select(_ => pins.Add(new Whiteboard(32, 24, false).Create(), point)).ToArray();
-            pins.HideAll();
+            previous[0].Hide();
+            previous[^1].WindowState = WindowState.Maximized;
+            Assert.True(previous[^1].Topmost);
+            var stack = PinDesktop.Stack();
+            var visible = previous.Skip(1).OrderByDescending(p => stack[new WindowInteropHelper(p).Handle]).ToArray();
             Assert.Equal(0, pins.Available);
             var pixels = new byte[64 * 48 * 4];
             new Random(32).NextBytes(pixels);
@@ -77,6 +81,7 @@ public sealed class PinOutputRecoveryTests
             {
                 ShowSaveDialog = dialog =>
                 {
+                    Assert.All(previous, p => Assert.False(p.IsVisible));
                     saves++;
                     dialog.FileName = Path.Combine(folder.FullName, "crop.png");
                     return true;
@@ -86,6 +91,7 @@ public sealed class PinOutputRecoveryTests
             var selection = new Selection(new(0, 0, 64, 48), point, CaptureAction.Pin) { FromDesktop = true };
             Recover(controller, selection, source, editor =>
             {
+                Assert.All(previous, p => Assert.False(p.IsVisible));
                 Assert.Same(source, editor.Layer.FlattenAsync(default).GetAwaiter().GetResult());
                 Assert.Contains(Ui.Chinese ? "贴图失败" : "Pin failed", editor.Status.Text);
                 Assert.Contains(Ui.Chinese ? "复制或保存" : "copy or save", editor.Status.Text);
@@ -94,8 +100,8 @@ public sealed class PinOutputRecoveryTests
                 else editor.Close();
             });
             Assert.Equal(save ? 1 : 0, saves);
-            pins.ShowAll();
-            Assert.All(previous, pin => Assert.True(pin.IsVisible));
+            Assert.Equal(WindowState.Maximized, previous[^1].WindowState);
+            Assert.Equal<Window>(visible, pins.HideForCapture());
             Assert.Equal(0, pins.Available);
             if (!save)
             {
