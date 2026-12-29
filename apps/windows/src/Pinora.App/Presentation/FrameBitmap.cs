@@ -1,7 +1,9 @@
 using System;
+using System.IO.MemoryMappedFiles;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Pinora.Core;
@@ -45,66 +47,60 @@ public static class FrameBitmap
         return pixels;
     }
 
-    private static byte[] Buffer(CapturedFrame frame)
-    {
-        if (!MemoryMarshal.TryGetArray(frame.Pixels, out ArraySegment<byte> pixels) ||
-            pixels.Array == null || pixels.Offset != 0)
-        {
-            throw new InvalidOperationException("Capture frame is not backed by a complete pixel array.");
-        }
+    private static ArraySegment<byte> Segment(ReadOnlyMemory<byte> pixels) =>
+        MemoryMarshal.TryGetArray(pixels, out var segment) ? segment :
+            throw new InvalidOperationException("Capture pixels are not backed by a byte array.");
 
-        return pixels.Array;
-    }
+    private static byte[] Buffer(CapturedFrame frame) =>
+        Segment(frame.Pixels) is { Offset: 0, Array: { } buffer } ? buffer :
+            throw new InvalidOperationException("Capture frame is not backed by a complete pixel array.");
 
     internal static BitmapSource Crop(CapturedFrame[] frames, PixelRect area, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
         var frame = frames[FrameCrop.LastVisibleIndex(frames, area)];
         var bounds = frame.Bounds;
-        _ = CapturedFrame.ByteCount(area);
+        if (bounds.Intersect(area) != area)
+            return ComposeDisplays(frames, area, token);
 
         // Copy just the selected rows into WPF storage. Do not retain a larger source via CroppedBitmap.
         var bitmap = new WriteableBitmap(area.Width, area.Height, 96, 96, PixelFormats.Bgr32, null);
-        if (bounds.Intersect(area) == area)
-        {
-            token.ThrowIfCancellationRequested();
-            var source = new Int32Rect(area.X - bounds.X, area.Y - bounds.Y, area.Width, area.Height);
-            bitmap.WritePixels(source, Buffer(frame), frame.Stride, 0, 0);
-        }
-        else
-            WriteDisplays(bitmap, frames, area, token);
-
         token.ThrowIfCancellationRequested();
+        var source = new Int32Rect(area.X - bounds.X, area.Y - bounds.Y, area.Width, area.Height);
+        bitmap.WritePixels(source, Buffer(frame), frame.Stride, 0, 0);
         bitmap.Freeze();
         token.ThrowIfCancellationRequested();
         return bitmap;
     }
 
-    internal static void WriteDisplays(WriteableBitmap bitmap, CapturedFrame[] frames, PixelRect area, CancellationToken token)
+    private static BitmapSource ComposeDisplays(CapturedFrame[] frames, PixelRect area, CancellationToken token)
     {
-        // Only gaps need a buffer. Draw the displays in order so the last visible pixel wins.
-        Write(FrameCrop.PossibleGaps(frames, area), null);
-        foreach (var frame in frames)
-            Write(frame.Bounds.Intersect(area), frame);
-
-        void Write(PixelRect part, CapturedFrame? frame)
+        // A new unnamed page-file mapping starts zeroed, including gaps between displays.
+        int length = CapturedFrame.ByteCount(area);
+        using var section = MemoryMappedFile.CreateNew(null, length);
+        using (var target = section.CreateViewStream(0, length, MemoryMappedFileAccess.Write))
         {
-            if (part.IsEmpty) return;
-            const int capacity = 512 * 1024 / CapturedFrame.BytesPerPixel;
-            int width = Math.Min(part.Width, capacity);
-            int height = Math.Min(part.Height, capacity / width);
-            int stride = frame?.Stride ?? width * CapturedFrame.BytesPerPixel;
-            var pixels = frame == null ? new byte[stride * height] : Buffer(frame);
-            for (int y = 0; y < part.Height; y += height)
-            for (int x = 0; x < part.Width; x += width)
+            const int block = 512 * 1024;
+            foreach (var (position, pixels) in FrameCrop.Segments(frames, area))
             {
-                token.ThrowIfCancellationRequested();
-                int left = part.X + x, top = part.Y + y;
-                var source = new Int32Rect(frame == null ? 0 : left - frame.Bounds.X,
-                    frame == null ? 0 : top - frame.Bounds.Y, Math.Min(width, part.Width - x), Math.Min(height, part.Height - y));
-                bitmap.WritePixels(source, pixels, stride, left - area.X, top - area.Y);
+                var source = Segment(pixels);
+                target.Position = position;
+                for (int i = 0; i < source.Count; i += block)
+                {
+                    token.ThrowIfCancellationRequested();
+                    // The array overload avoids Stream.Write(span)'s shared temporary array.
+                    target.Write(source.Array!, source.Offset + i, Math.Min(block, source.Count - i));
+                }
             }
         }
+
+        // The writer is closed. WIC retains its own read-only view after the section handle closes.
+        token.ThrowIfCancellationRequested();
+        var bitmap = Imaging.CreateBitmapSourceFromMemorySection(section.SafeMemoryMappedFileHandle.DangerousGetHandle(),
+            area.Width, area.Height, PixelFormats.Bgr32, area.Width * CapturedFrame.BytesPerPixel, 0);
+        bitmap.Freeze();
+        token.ThrowIfCancellationRequested();
+        return bitmap;
     }
 
     public static BitmapSource Create(CapturedFrame frame)
