@@ -113,16 +113,7 @@ public static class CaptureOutput
             {
                 created = true;
                 if (encoder == null)
-                {
-                    int w = bitmap.PixelWidth, h = bitmap.PixelHeight;
-                    if (w > WebpLossless.MaxDimension || h > WebpLossless.MaxDimension)
-                        throw new InvalidOperationException($"WebP dimensions cannot exceed {WebpLossless.MaxDimension}.");
-                    var pixels = new byte[CapturedFrame.ByteCount(new(0, 0, w, h))];
-                    BitmapSource source = bitmap.Format == System.Windows.Media.PixelFormats.Bgra32
-                        ? bitmap : new FormatConvertedBitmap(bitmap, System.Windows.Media.PixelFormats.Bgra32, null, 0);
-                    source.CopyPixels(pixels, w * 4, 0);
-                    WebpLossless.Write(stream, w, h, pixels, token);
-                }
+                    WriteWebp(stream, bitmap, token);
                 else
                 {
                     encoder.Frames.Add(BitmapFrame.Create(encoder is JpegBitmapEncoder ? FrameBitmap.OnWhite(bitmap, token) : bitmap));
@@ -141,6 +132,17 @@ public static class CaptureOutput
             if (created)
                 File.Delete(temp);
         }
+    }
+
+    internal static void WriteWebp(Stream target, BitmapSource bitmap, CancellationToken token)
+    {
+        int width = bitmap.PixelWidth, height = bitmap.PixelHeight;
+        if (width > WebpLossless.MaxDimension || height > WebpLossless.MaxDimension)
+            throw new InvalidOperationException($"WebP dimensions cannot exceed {WebpLossless.MaxDimension}.");
+        var bgra = System.Windows.Media.PixelFormats.Bgra32;
+        var source = bitmap.Format == bgra ? bitmap : new FormatConvertedBitmap(bitmap, bgra, null, 0);
+        WebpLossless.WriteRows(target, width, height, token, (row, count, buffer) =>
+            source.CopyPixels(new Int32Rect(0, row, width, count), buffer, width * 4, 0));
     }
 
     internal static MemoryStream EncodeClipboardPng(BitmapSource bitmap, CancellationToken token = default)
