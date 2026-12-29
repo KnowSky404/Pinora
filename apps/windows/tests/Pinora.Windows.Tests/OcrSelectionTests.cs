@@ -91,6 +91,7 @@ public sealed class OcrSelectionTests
             Assert.Equal("😀", sent);
             Assert.Contains("1", window.CopyScope.Text);
             text.Select(3, 1);
+            Assert.Equal(" ", window.Output);
             Assert.False(translate.IsEnabled);
             translate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal("😀", sent);
@@ -107,10 +108,11 @@ public sealed class OcrSelectionTests
         {
             Assert.Contains("6 /", window.Bytes.Text);
             window.Input.Select(0, 1);
-            Assert.Equal("中", TranslationWindow.CopyValue(window.Input));
-            window.Result.Text = "English";
-            window.Result.Select(1, 3);
-            Assert.Equal("ngl", TranslationWindow.CopyValue(window.Result));
+            Assert.Equal("中", TextCopy.Value(window.Input));
+            window.Result.Text = "A 😀\r\nB";
+            Assert.Equal("A 😀\r\nB", TextCopy.Value(window.Result));
+            window.Result.Select(1, 5);
+            Assert.Equal(" 😀\r\n", TextCopy.Value(window.Result));
             window.Input.Text = new string('中', 11000);
             Assert.False(window.Send.IsEnabled);
             Assert.Empty(window.Result.Text);
