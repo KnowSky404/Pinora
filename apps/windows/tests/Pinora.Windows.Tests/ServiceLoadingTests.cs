@@ -16,6 +16,7 @@ public sealed class ServiceLoadingTests
     [Theory]
     [InlineData("ready")]
     [InlineData("cancel")]
+    [InlineData("about")]
     [InlineData("save")]
     public Task SlowMetadataReadDoesNotBlockOtherSettings(string finish) => StaThread.Run(() =>
     {
@@ -65,6 +66,11 @@ public sealed class ServiceLoadingTests
             }
             else
             {
+                if (finish == "about")
+                {
+                    window.ShowAbout();
+                    Assert.False(window.CheckUpdate.IsEnabled);
+                }
                 var button = finish == "save" ? window.SaveButton : window.CancelButton;
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.False(window.IsVisible);

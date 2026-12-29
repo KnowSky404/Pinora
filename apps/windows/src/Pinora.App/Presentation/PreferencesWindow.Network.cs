@@ -11,6 +11,7 @@ namespace Pinora.App.Presentation;
 public partial class PreferencesWindow
 {
     private readonly IRemoteSlots remoteSlots;
+    private readonly CancellationTokenSource serviceReads = new();
     private RemoteSettingsDraft? remoteDraft;
     private ProxySettings? network;
     private bool RemoteChanged => remoteDraft?.Changed == true || network?.Changed == true;
@@ -26,15 +27,7 @@ public partial class PreferencesWindow
         ServicesPage.Selected -= LoadServices;
         if (closed) return;
         ServiceStatus.Text = Ui.Chinese ? "正在读取服务配置和网络设置…" : "Loading profiles and network settings…";
-        var request = new CancellationTokenSource();
-        var token = request.Token;
-        Closed += (_, _) =>
-        {
-            request.Cancel();
-            request.Dispose();
-            network?.InvalidateProbe();
-        };
-
+        var token = serviceReads.Token;
         RemoteSettingsDraft draft;
         try
         {

@@ -101,13 +101,15 @@ internal static class RemoteProxyStore
 
     internal static RemoteProxy Read() => Read(Slots);
 
-    internal static RemoteProxy Read(IRemoteSlots slots)
+    internal static RemoteProxy Read(IRemoteSlots slots, CancellationToken token = default)
     {
         lock (Gate)
         {
             try
             {
+                token.ThrowIfCancellationRequested();
                 if (slots.Read(RemoteSlot.Pending) != null) throw new InvalidDataException();
+                token.ThrowIfCancellationRequested();
                 return Decode(slots.Read(RemoteSlot.Proxy));
             }
             catch (Exception e) when (IsStorageError(e))

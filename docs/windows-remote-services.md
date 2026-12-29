@@ -208,7 +208,7 @@ Emperor 在 pinora-library 的 task/profile-fill-contract 独占 ProfileFill 纯
 
 - L1 首次选中「远程服务」才加载完整草稿，重复切换不重新读取。关于页检查更新沿用单独的代理读取。
 - L2 加载期间只在服务页显示中英文状态，不能误改空白值。其他页面可编辑、保存或取消。关于页的代理链接仍能定位到网络选项，切走后不抢焦点。
-- L3 单次系统调用不能强制打断。关闭后不启动下一项读取，不创建新控件或覆盖其他设置。保留原有的互斥与逐项故障处理。
+- L3 单次系统调用不能强制打断。服务草稿和关于页的代理读取在获得锁后逐项检查取消。关闭后不启动下一项读取，不创建新控件或覆盖其他设置。保留原有的互斥与逐项故障处理。
 - L4 仅访问原有元数据，不读取密钥或代理密码，不发送请求。普通读取失败、损坏配置和中断标记仍可区分。意外失败仅提示关闭设置后重试，不显示异常细节。
 
 Magician 在 pinora-transport 的 task/remote-read-cancel 独占 RemoteProxyStore 与草稿测试。Chariot 在 pinora-settings 的 task/remote-view-tests 负责既有设置界面测试和 StaThread。Emperor 在 pinora-services 的 feature/responsive-services 负责加载、焦点、状态、受控阻塞测试和集成。以远程草稿的可选取消令牌和 ProxyPanel 的就绪状态为交接点，失败时按顺序接续。Justice 独立复核本地与 GitHub 实际提交。

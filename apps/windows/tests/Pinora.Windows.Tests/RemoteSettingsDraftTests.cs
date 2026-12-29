@@ -71,6 +71,20 @@ public sealed class RemoteSettingsDraftTests
     }
 
     [Fact]
+    public void CancelledUpdateConnectionSkipsRemainingMetadataReads()
+    {
+        using var source = new CancellationTokenSource();
+        var reads = new List<RemoteSlot>();
+        var slots = new MemorySlots
+        {
+            FailRead = slot => { reads.Add(slot); source.Cancel(); return false; }
+        };
+        Assert.Throws<OperationCanceledException>(() => RemoteProxyStore.Read(slots, source.Token));
+        Assert.Throws<OperationCanceledException>(() => RemoteProxyStore.Read(slots, source.Token));
+        Assert.Equal([RemoteSlot.Pending], reads);
+    }
+
+    [Fact]
     public void LegacyIsDirectAndCancelDiscardsDraft()
     {
         var slots = new MemorySlots();
