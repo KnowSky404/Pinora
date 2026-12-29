@@ -30,10 +30,32 @@ $baseline = if ($Native9Directory) {
     }
 }
 $installKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{C904CA8C-9F4D-4EF4-81BE-33BF7BA557F2}_is1'
-if (Test-Path -LiteralPath $installKey) { throw 'Use a clean runner or VM for installer smoke testing.' }
+$previewKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{BAA57EBF-3B89-4B2A-9670-111C0DCF70CF}_is1'
+$programs = [Environment]::GetFolderPath('Programs')
+$shortcut = Join-Path $programs 'Pinora.lnk'
+$previewShortcut = Join-Path $programs 'Pinora Preview.lnk'
+foreach ($path in @($installKey, $previewKey, $shortcut, $previewShortcut, (Join-Path $programs 'Pinora Native.lnk'))) {
+    if (Test-Path -LiteralPath $path) { throw 'Use a clean runner or VM for installer smoke testing.' }
+}
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $scratch = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "Pinora smoke $([guid]::NewGuid())")
 $uninstaller = $null
+$previewParent = Join-Path $scratch.FullName 'registered'
+$previewDirectory = Join-Path $previewParent 'Preview'
+$previewMarker = Join-Path $previewDirectory 'keep.txt'
+$directLink = Join-Path $scratch.FullName 'linked destination'
+$parentLink = Join-Path $scratch.FullName 'linked parent'
+$previewCreated = $false
+
+function Assert-PreviewUnchanged {
+    if ((Get-ItemPropertyValue -LiteralPath $previewKey -Name InstallLocation) -cne "$previewDirectory\" -or
+        (Get-ItemPropertyValue -LiteralPath $previewKey -Name DisplayName) -cne 'Pinora Preview' -or
+        (Get-Content -LiteralPath $previewMarker -Raw).TrimEnd() -cne 'Preview' -or
+        @(Get-ChildItem -LiteralPath $previewDirectory -Force).Count -ne 1 -or
+        (Test-Path -LiteralPath $previewShortcut)) {
+        throw 'Setup changed the Preview installation.'
+    }
+}
 
 function Invoke-SmokeProcess([string]$Executable, [string[]]$Arguments) {
     $process = Start-Process -FilePath $Executable -ArgumentList $Arguments -PassThru
@@ -81,6 +103,17 @@ try {
     Invoke-SmokeProcess (Join-Path $portable 'Pinora.exe') @('--startup-smoke-test')
     Write-Host 'Portable process startup and shutdown passed.'
 
+    # Simulate a damaged Preview installation with a registration but no executable.
+    New-Item -ItemType Directory -Path $previewDirectory | Out-Null
+    Set-Content -LiteralPath $previewMarker -Value 'Preview'
+    New-Item -ItemType Junction -Path $directLink -Target $previewDirectory | Out-Null
+    New-Item -ItemType Junction -Path $parentLink -Target $previewParent | Out-Null
+    [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Microsoft\Windows\CurrentVersion\Uninstall').Dispose()
+    New-Item -Path $previewKey | Out-Null
+    $previewCreated = $true
+    New-ItemProperty -LiteralPath $previewKey -Name InstallLocation -Value "$previewDirectory\" | Out-Null
+    New-ItemProperty -LiteralPath $previewKey -Name DisplayName -Value 'Pinora Preview' | Out-Null
+
     $liteSetup = (Resolve-Path -LiteralPath (Join-Path $candidate "Pinora-$version-windows-x64-setup-lite.exe")).Path
     $editions = @(
         @{ Name = 'self-contained'; Suffix = 'setup'; Payload = $publish },
@@ -88,10 +121,45 @@ try {
     )
     foreach ($edition in $editions) {
         $name = $edition.Name
-        $installed = Join-Path $scratch.FullName $name
-        $uninstaller = Join-Path $installed 'unins000.exe'
+        # A shared name prefix alone does not make a sibling a child.
+        $installed = "$previewDirectory-$name"
         $installArguments = @('/SP-', ('/DIR="{0}"' -f $installed))
         $setup = (Resolve-Path -LiteralPath (Join-Path $candidate "Pinora-$version-windows-x64-$($edition.Suffix).exe")).Path
+        $blocked = [ordered]@{
+            child = Join-Path $previewDirectory 'new child'
+            parent = $previewParent
+            same = $previewDirectory
+            junction = $directLink
+            'parent-junction' = Join-Path $parentLink 'Preview'
+            'new-child-under-junction' = Join-Path $directLink 'new child'
+        }
+        foreach ($attempt in $blocked.GetEnumerator()) {
+            Write-Host "$name must reject Preview overlap: $($attempt.Key)"
+            # If setup unexpectedly succeeds, clean up that installation in finally.
+            $uninstaller = Join-Path $attempt.Value 'unins000.exe'
+            Invoke-InnoOperation $setup "$name-$($attempt.Key).log" @('/SP-', ('/DIR="{0}"' -f $attempt.Value)) -ExpectedExitCode 7
+            if ((Test-Path -LiteralPath $installKey) -or (Test-Path -LiteralPath $shortcut) -or
+                (Test-Path -LiteralPath (Join-Path $attempt.Value 'Pinora.exe'))) {
+                throw 'Rejected setup left installation artifacts.'
+            }
+            Assert-PreviewUnchanged
+        }
+        $uninstaller = Join-Path $installed 'unins000.exe'
+        # Invalid registrations must block even an otherwise independent destination.
+        $invalid = @{ linked = "$directLink\"; relative = 'relative' }
+        foreach ($registration in $invalid.GetEnumerator()) {
+            Set-ItemProperty -LiteralPath $previewKey -Name InstallLocation -Value $registration.Value
+            try {
+                Invoke-InnoOperation $setup "$name-$($registration.Key)-registration.log" $installArguments -ExpectedExitCode 7
+            } finally {
+                Set-ItemProperty -LiteralPath $previewKey -Name InstallLocation -Value "$previewDirectory\"
+            }
+            if ((Test-Path -LiteralPath $installKey) -or (Test-Path -LiteralPath $shortcut) -or
+                (Test-Path -LiteralPath $installed)) {
+                throw 'Setup wrote files or registration with an invalid Preview location.'
+            }
+            Assert-PreviewUnchanged
+        }
         $unowned = Join-Path $installed 'keep-for-uninstall-test.txt'
         $marker = 'Preserve this file across upgrade and uninstall.'
         if ($baseline) {
@@ -117,8 +185,8 @@ try {
             (Get-Item -LiteralPath (Join-Path $installed 'Pinora.exe')).VersionInfo.ProductName -cne 'Pinora') {
             throw 'Unexpected Pinora display name or installation location.'
         }
-        $programs = [Environment]::GetFolderPath('Programs')
-        if (!(Test-Path -LiteralPath (Join-Path $programs 'Pinora.lnk')) -or
+        Assert-PreviewUnchanged
+        if (!(Test-Path -LiteralPath $shortcut) -or
             ($baseline -and (Test-Path -LiteralPath (Join-Path $programs 'Pinora Native.lnk')))) {
             throw 'Start menu shortcut migration failed.'
         }
@@ -160,6 +228,7 @@ try {
         Assert-InstallSummary "$name-reinstall.log" 'Reinstall the same version|同版本覆盖安装' $version
         python scripts/distribution.py verify-installed $edition.Payload $installed
         Invoke-SmokeProcess (Join-Path $installed 'Pinora.exe') @('--startup-smoke-test')
+        Assert-PreviewUnchanged
         Write-Host "$name installation summary and same-version reinstall passed."
 
         if ($baseline) {
@@ -168,7 +237,9 @@ try {
             Set-Content -LiteralPath $unowned -Value $marker
         }
         Invoke-InnoOperation $uninstaller "$name-uninstall.log"
-        if ((Test-Path -LiteralPath (Join-Path $installed 'Pinora.exe')) -or
+        Assert-PreviewUnchanged
+        if ((Test-Path -LiteralPath $installKey) -or (Test-Path -LiteralPath $shortcut) -or
+            (Test-Path -LiteralPath (Join-Path $installed 'Pinora.exe')) -or
             (Test-Path -LiteralPath $uninstaller) -or (Get-Content -LiteralPath $unowned -Raw).TrimEnd() -cne $marker) {
             throw "$name uninstall did not remove the app and preserve the unrelated file."
         }
@@ -180,10 +251,23 @@ try {
             Invoke-InnoOperation $uninstaller 'cleanup.log'
         }
 
+        # Remove the junctions themselves before recursing into the scratch tree.
+        foreach ($link in @($directLink, $parentLink)) {
+            if (Test-Path -LiteralPath $link) { [IO.Directory]::Delete($link) }
+        }
         Remove-Item -LiteralPath $scratch.FullName -Recurse -Force
     } catch {
         Write-Warning "Smoke test cleanup failed: $($_.Exception.Message)"
     } finally {
         Pop-Location
+        if ($previewCreated -and (Test-Path -LiteralPath $previewKey)) {
+            $receipt = Get-Item -LiteralPath $previewKey
+            if ($receipt.SubKeyCount -eq 0 -and ($receipt.ValueCount -eq 0 -or
+                ($receipt.ValueCount -le 2 -and $receipt.GetValue('InstallLocation') -ceq "$previewDirectory\"))) {
+                Remove-Item -LiteralPath $previewKey
+            } else {
+                throw 'Unexpected Preview registration. Refusing to remove it.'
+            }
+        }
     }
 }
