@@ -84,7 +84,7 @@ internal partial class UploadWindow : Window
     private async Task Execute(string action, HttpMessageHandler? transport = null,
         Func<RemoteProxy>? readProxy = null, Func<string, bool>? confirm = null)
     {
-        if (closed || current != null) return;
+        if (closed || current != null || !IsEnabled) return;
         // A lost receipt must not silently turn a second click into a new upload.
         if (attempt != null && (action != "Send" || attempt.Receipt == null || Link.Text.Length != 0)) return;
         using var cts = new CancellationTokenSource();

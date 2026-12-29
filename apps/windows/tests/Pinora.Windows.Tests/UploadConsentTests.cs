@@ -39,6 +39,7 @@ public sealed class UploadConsentTests
     [InlineData("escape-before-review")]
     [InlineData("route-changed")]
     [InlineData("saved")]
+    [InlineData("loading-profile")]
     [InlineData("close")]
     public Task RequiresApprovalForTheCurrentRouteAndIgnoresLateSuccess(string outcome) => StaThread.Run(() =>
     {
@@ -55,6 +56,7 @@ public sealed class UploadConsentTests
             window.Address.Text = "https://example.invalid/";
             window.AutoCopy.IsChecked = true;
             window.Saved.IsChecked = outcome == "saved";
+            window.IsEnabled = outcome != "loading-profile";
             int reads = 0, before = -1;
             string review = "";
             RemoteProxy Read()
@@ -83,7 +85,12 @@ public sealed class UploadConsentTests
                 resume.Set();
             }
             StaThread.Until(() => handler.Started.Task.IsCompleted || run.IsCompleted);
-            if (outcome is "saved" or "escape-before-review")
+            if (outcome == "loading-profile")
+            {
+                Assert.Empty(review);
+                Assert.False(window.IsEnabled);
+            }
+            else if (outcome is "saved" or "escape-before-review")
             {
                 Assert.Empty(review);
                 Assert.True(window.Options.IsEnabled && window.Send.IsEnabled && window.AutoCopy.IsEnabled);
@@ -104,7 +111,12 @@ public sealed class UploadConsentTests
             StaThread.Until(() => run.IsCompleted);
             Assert.True(run.IsCompletedSuccessfully);
             Assert.Equal(outcome == "close" ? 2 : 0, handler.Requests);
-            Assert.Equal(outcome switch { "saved" => 0, "decline" or "escape-before-review" => 1, _ => 2 }, reads);
+            Assert.Equal(outcome switch
+            {
+                "saved" or "loading-profile" => 0,
+                "decline" or "escape-before-review" => 1,
+                _ => 2
+            }, reads);
             Assert.Empty(copies);
             Assert.Empty(window.Link.Text);
             Assert.False(window.Copy.IsEnabled);
