@@ -17,6 +17,7 @@ internal sealed partial class PinWindows
 {
     internal Action<CaptureAction, BitmapSource>? Output { get; set; }
     internal Func<BitmapSource, CancellationToken, Task> CopyImage { get; init; } = CaptureOutput.Copy;
+    internal Action<string> CopyText { get; init; } = Clipboard.SetText;
 }
 
 internal sealed partial class PinWindow

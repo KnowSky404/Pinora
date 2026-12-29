@@ -176,7 +176,7 @@ internal sealed partial class PinWindow : Window
         }
         void CopyText(string value)
         {
-            try { Clipboard.SetText(value); }
+            try { manager.CopyText(value); }
             catch (ExternalException) { Hint(Ui.PinoraClipboardUnavailable); }
         }
         Item(Ui.Chinese ? "原位标注 (E)" : "Annotate in place (E)", EditPin,
@@ -195,7 +195,16 @@ internal sealed partial class PinWindow : Window
         Section(Ui.Chinese ? "图像与缩放" : "Image and zoom");
         var imageItems = items;
         if (text != null)
-            Item(Ui.CopySourceText, () => CopyText(text));
+        {
+            // The source remains available after closing and reopening a flattened pin.
+            // Keep this warning independent of the current editor's annotation layer.
+            string label = Ui.CopySourceText + (Ui.Chinese ? "（含被遮盖的文字）" : " (includes covered text)");
+            var copySource = Item(label, () => CopyText(text));
+            CommandIcon.DescribeAction(copySource, label, Ui.Chinese
+                ? "会复制全部原文，包括图片中被遮盖的文字和缩略区域外的文字。按 Ctrl+C 只复制当前图像。"
+                : "Copies all source text, including text under redactions or outside the thumbnail. Ctrl+C copies only the displayed image.");
+            System.Windows.Automation.AutomationProperties.SetAutomationId(copySource, "PinCopySourceText");
+        }
         if (color.HasValue)
         {
             Item(Ui.EditColorDialog, () =>
