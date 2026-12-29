@@ -375,6 +375,8 @@ public partial class EditorWindow
         if (HexColorField.HandlePickerInput(e)) return;
         if (!IsEnabled) { e.Handled = true; return; }
         if (canvasInput != null) { HandleCanvasInputKey(e); return; }
+        // Enter belongs to the popup item, even while WPF is transferring focus.
+        if (Keyboard.FocusedElement is ComboBoxItem || e.OriginalSource is ComboBoxItem) return;
         OnKey(this, e);
         if (e.Handled || e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None ||
             Keyboard.FocusedElement is TextBox or System.Windows.Controls.Primitives.ButtonBase or ComboBox || surface.IsMouseCaptured) return;
