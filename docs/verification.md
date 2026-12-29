@@ -409,6 +409,6 @@ git diff 0a5fea8..c852380 --check
 |---|---|---|---|
 | B02 | PinThumbnailOutputTests | 缩略后重裁、复制、保存、识别及显式完整图 | 待测 |
 | B03 | B03EffectOutputTests | 三种宿主内修改效果，核对输出、取消及计算失败 | 待测 |
-| B04 | ScrollReviewTests | 重绑热键、无浮钮、手动及自动暂停，托盘放弃 | 待测 |
+| B04 | ScrollReviewTests | 固定栏初始化时立即暂停、重绑热键、无浮钮、手动及自动暂停，托盘放弃 | 待测 |
 | B05 | ScrollReviewTests | 第 55 秒改裁边，第 61 秒仍在，另测全程闲置 | 待测 |
 | B06 | HistoryEffectTests | 拔盘或磁盘满，清空后无编辑重试、取消退出、重启及迁移 | 待测 |
