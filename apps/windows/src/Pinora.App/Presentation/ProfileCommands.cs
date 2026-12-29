@@ -15,6 +15,7 @@ internal static class ProfileCommands
     internal static void Add(Window window, Panel panel, TextBlock status, ServiceKind kind,
         Func<ServiceProfile> read, Action<ServiceProfile> apply, IRemoteSlots? slots = null)
     {
+        bool remote = kind != ServiceKind.LocalTranslation;
         bool presets = kind is ServiceKind.RemoteOcr or ServiceKind.RemoteTranslation;
         var bar = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
         bar.Children.Add(new TextBlock { Text = Ui.Chinese ? "服务配置" : "Profile",
@@ -44,7 +45,7 @@ internal static class ProfileCommands
                 string? json = operation == Operation.Save ? read().Encode(kind) : null;
                 var store = slots ?? RemoteProxyStore.Slots;
                 window.IsEnabled = false;
-                ProfileChoice? current = presets && operation != Operation.Load
+                ProfileChoice? current = remote && operation != Operation.Load
                     ? await Task.Run(() => ProfileChoice.ReadDefault(kind, store)) : null;
                 if (!window.IsVisible) return;
                 if (operation != Operation.Load)
@@ -55,7 +56,7 @@ internal static class ProfileCommands
                 }
                 ServiceProfile? profile = null;
                 if (current != null) await Task.Run(() => current.WriteDefault(json, store));
-                else if (presets)
+                else if (remote)
                 {
                     profile = await Load(window, status, kind, store);
                     if (profile == null) return;
@@ -82,14 +83,14 @@ internal static class ProfileCommands
                     _ => Ui.Chinese ? "已删除配置，未删除密钥或密码。" : "Profile deleted. Credentials unchanged."
                 };
             }
-            catch (Win32Exception error) when (!presets && error.NativeErrorCode == 1168)
+            catch (Win32Exception error) when (!remote && error.NativeErrorCode == 1168)
             {
                 if (window.IsVisible) status.Text = Ui.Chinese ? "尚未保存配置。" : "No saved profile.";
             }
             catch (Exception)
             {
                 if (!window.IsVisible) return;
-                status.Text = presets
+                status.Text = remote
                     ? (Ui.Chinese ? "配置已变更或不可用。请检查「设置 → 远程服务」和 Windows 凭据管理器后重试。"
                         : "Profile changed or unavailable. Review Settings → Remote services and Windows Credential Manager, then retry.")
                     : (Ui.Chinese ? "配置操作失败，请检查字段或 Windows 凭据管理器。"
@@ -112,6 +113,7 @@ internal static class ProfileCommands
         var selected = choices[0];
         if (choices.Count != 1 || !selected.Slot.IsDefault || !selected.Available)
         {
+            if (kind == ServiceKind.MicroBin) throw new InvalidOperationException();
             var picker = new ProfilePicker(window, choices);
             if (picker.ShowDialog() != true || !window.IsVisible || picker.Selected == null) return null;
             selected = picker.Selected;
