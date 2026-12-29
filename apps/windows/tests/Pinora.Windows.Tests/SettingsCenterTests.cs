@@ -363,6 +363,63 @@ public sealed class SettingsCenterTests
     });
 
     [Fact]
+    public Task RememberingStylesCannotUnlockAPartiallySavedServiceDraft() => StaThread.Run(() =>
+    {
+        var slots = new RemoteSettingsDraftTests.MemorySlots
+        {
+            FailWrite = (key, value) => key == RemoteSlot.Pending && value == null
+        };
+        int saves = 0;
+        PreferencesWindow Open()
+        {
+            var window = new PreferencesWindow(new(), _ => saves++, remoteSlots: slots);
+            window.Show();
+            window.ServicesPage.IsSelected = true;
+            WaitForServices(window);
+            return window;
+        }
+
+        var window = Open();
+        try
+        {
+            window.SetStyleSavePending(true);
+            Assert.False(window.SaveButton.IsEnabled);
+            window.SetStyleSavePending(false);
+            Assert.True(window.SaveButton.IsEnabled);
+
+            var panel = Assert.IsType<ProxySettings>(window.ProxyPanel.Children[0]);
+            panel.Updates.SelectedIndex = (int)ProxyOverride.Direct;
+            Click(window.SaveButton);
+            Assert.Equal(1, saves);
+            Assert.False(window.SaveButton.IsEnabled);
+            foreach (bool refreshed in new[] { false, true })
+            {
+                window.SetStyleSavePending(true);
+                if (refreshed) window.RefreshRememberedStyles(new() { ToolStyles = new() { ["Arrow"] = new(1, 4) } });
+                window.SetStyleSavePending(false);
+                Assert.False(window.SaveButton.IsEnabled);
+                Assert.Throws<InvalidOperationException>(() => RemoteProxyStore.Read(slots));
+            }
+        }
+        finally { window.Close(); }
+
+        slots.FailWrite = (_, _) => false;
+        var reopened = Open();
+        try
+        {
+            var panel = Assert.IsType<ProxySettings>(reopened.ProxyPanel.Children[0]);
+            Assert.False(panel.Confirmed);
+            Assert.True(reopened.SaveButton.IsEnabled);
+            Assert.Throws<InvalidOperationException>(() => RemoteProxyStore.Read(slots));
+            panel.Reviewed.IsChecked = true;
+            Click(reopened.SaveButton);
+            Assert.Equal(2, saves);
+            Assert.Equal(ProxyOverride.Direct, RemoteProxyStore.Read(slots).Updates);
+        }
+        finally { if (reopened.IsVisible) reopened.Close(); }
+    });
+
+    [Fact]
     public Task EditingTheNetworkCancelsTheCheckAndRequiresAnExplicitSaveOrDiscard() => StaThread.Run(() =>
     {
         var slots = new RemoteSettingsDraftTests.MemorySlots();
