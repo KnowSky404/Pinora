@@ -197,7 +197,7 @@ public partial class EditorWindow : Window
 
     private static string ToolHint(MarkTool tool) => tool switch
     {
-        MarkTool.Select => "",
+        MarkTool.Select => Ui.PickMark,
         MarkTool.Text => Ui.PlaceText,
         MarkTool.Eraser => Ui.ClickAMarkToRemoveIt,
         MarkTool.Magnify => Ui.DragToMagnifyTheCenterOf,
@@ -511,6 +511,9 @@ public partial class EditorWindow : Window
         if (!HandleLocalInput(e)) HandleEditorKey(e);
     }
 
+    private AnnotationSurface? FocusedCanvas =>
+        Keyboard.FocusedElement is AnnotationSurface { IsVisible: true } view && drawing.Views.Contains(view) ? view : null;
+
     private void HandleEditorKey(KeyEventArgs e)
     {
         if (ShortcutKeys.EventKey(e) == Key.E && Keyboard.Modifiers == ModifierKeys.None &&
@@ -563,11 +566,13 @@ public partial class EditorWindow : Window
         if (Keyboard.FocusedElement is TextBox || surface.IsMouseCaptured || !Workspace.IsEnabled)
             return;
         if (e.Key == Key.Space && modifiers == ModifierKeys.None && !e.IsRepeat && Mouse.Captured == null &&
-            Tool is MarkTool.Text or MarkTool.Number && e.OriginalSource is AnnotationSurface
-                { IsKeyboardFocused: true, IsVisible: true } view && drawing.Views.Contains(view))
+            Tool is MarkTool.Text or MarkTool.Number or MarkTool.Select &&
+            FocusedCanvas is { } view && e.OriginalSource == view)
         {
             e.Handled = true;
-            if (PrepareDrawing(view)) StartCanvasInput();
+            if (!PrepareDrawing(view)) return;
+            if (Tool == MarkTool.Select) SelectNextLabel();
+            else StartCanvasInput();
             return;
         }
         if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift))

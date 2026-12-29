@@ -77,6 +77,18 @@ public partial class EditorWindow
             ClearSelection();
             return;
         }
+        InspectMark(mark);
+    }
+
+    private void SelectNextLabel()
+    {
+        var next = Layer.NextLabel(surface.Selected, VisibleImage(surface));
+        if (next != null && !ReferenceEquals(next, surface.Selected) && CommitSelection())
+            InspectMark(next);
+    }
+
+    private void InspectMark(Mark mark)
+    {
         SetSelection(mark);
         ReopenToolOptions();
         surface.Cursor = Cursors.SizeAll;
@@ -311,6 +323,7 @@ public partial class EditorWindow
             Keyboard.FocusedElement == EditFontFace) return false;
         if (e.Key == Key.V && modifiers == ModifierKeys.None)
         {
+            surface = FocusedCanvas ?? surface;
             SelectButton.IsChecked = true;
             surface.Focus();
             return true;
