@@ -26,6 +26,51 @@ public sealed class RemoteSettingsDraftTests
         "https://example.invalid/v1", "example", Target: 1);
 
     [Fact]
+    public void OpeningReadsOnlyTheNineMetadataSlotsOnceUnderTheGate()
+    {
+        var reads = new List<RemoteSlot>();
+        var slots = new MemorySlots
+        {
+            FailRead = slot =>
+            {
+                Assert.True(Monitor.IsEntered(RemoteProxyStore.Gate));
+                reads.Add(slot);
+                return false;
+            },
+            FailWrite = (_, _) => throw new InvalidOperationException()
+        };
+        _ = new RemoteSettingsDraft(slots);
+        Assert.Equal([RemoteSlot.Pending, RemoteSlot.Proxy, RemoteSlot.Ocr, RemoteSlot.OcrOne, RemoteSlot.OcrTwo,
+            RemoteSlot.Translation, RemoteSlot.TranslationOne, RemoteSlot.TranslationTwo, RemoteSlot.Upload], reads);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(9)]
+    public void CancelledOpeningStopsAfterTheCurrentReadAndNeverReturnsADraft(int cancelAt)
+    {
+        using var cancel = new CancellationTokenSource();
+        if (cancelAt == 0) cancel.Cancel();
+        int reads = 0;
+        var slots = new MemorySlots
+        {
+            FailRead = _ =>
+            {
+                if (++reads == cancelAt) cancel.Cancel();
+                return false;
+            },
+            FailWrite = (_, _) => throw new InvalidOperationException()
+        };
+
+        var error = Assert.Throws<OperationCanceledException>(() => new RemoteSettingsDraft(slots, cancel.Token));
+        Assert.Equal(cancel.Token, error.CancellationToken);
+        Assert.Equal(cancelAt, reads);
+    }
+
+    [Fact]
     public void LegacyIsDirectAndCancelDiscardsDraft()
     {
         var slots = new MemorySlots();
