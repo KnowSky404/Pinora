@@ -58,6 +58,8 @@
 
 ## develop · 0.10.0-alpha.10 · 设置与输出，未发布
 
+- 同步 [RC11 的交付窗口保护](https://github.com/KnowSky404/Pinora/pull/297)。置顶贴图暂时让出模态窗口，编辑器新建的贴图保留在前。旧版请先隐藏置顶贴图再另存。
+
 - 同步 [RC10 的贴图窗口恢复](https://github.com/KnowSky404/Pinora/pull/291)。最大化贴图可在截图后恢复，标注工具栏随贴图显示时不会抢走其他应用的输入焦点。
 
 - 同步 [RC9 的同名文件保护](https://github.com/KnowSky404/Pinora/pull/289)。另存和诊断导出只在明确允许时替换文件，快存自动避开重名。编辑器沿用预览时的格式和 JPEG 质量。
