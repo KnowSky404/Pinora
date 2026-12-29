@@ -18,6 +18,7 @@ namespace Pinora.App.Presentation;
 
 internal sealed class OcrWindow : Window
 {
+    private readonly Grid grid = new();
     private readonly TextBox text = new()
     {
         IsReadOnly = true, IsInactiveSelectionHighlightEnabled = true, TextWrapping = TextWrapping.Wrap,
@@ -41,7 +42,7 @@ internal sealed class OcrWindow : Window
     internal readonly ComboBox LayoutMode = new() { MinWidth = 106, IsEnabled = false };
     private readonly Button reset = new() { Content = Ui.Chinese ? "恢复全文" : "Show all", IsEnabled = false };
     private Recognition? result;
-    internal string Output => Preview.IsMouseCaptured ? "" : TextCopy.Value(text);
+    internal string Output => request != null || Preview.IsMouseCaptured ? "" : TextCopy.Value(text);
     private CancellationTokenSource? request;
     private bool closed;
     // A synchronous decoder can outlive WaitAsync. Do not stack additional images behind it.
@@ -96,7 +97,6 @@ internal sealed class OcrWindow : Window
         Preview.GotMouseCapture += (_, _) => UpdateActions();
         Preview.LostMouseCapture += (_, _) => UpdateActions();
         var view = new Viewbox { Child = Preview, Stretch = Stretch.Uniform };
-        var grid = new Grid();
         if (!scan)
         {
             var scroll = new ScrollViewer { Content = view, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -120,7 +120,7 @@ internal sealed class OcrWindow : Window
             AutomationProperties.SetName(LayoutMode, Ui.Chinese ? "文字排版" : "Text layout");
             LayoutMode.SelectionChanged += (_, _) => RenderText();
             Preview.SelectionChanged += RenderText;
-            reset.Click += (_, _) => Preview.Select(null);
+            reset.Click += (_, _) => { if (reset.IsEnabled) Preview.Select(null); };
             var modes = new WrapPanel { Margin = new Thickness(0, 6, 0, 6), Children = { LayoutMode, zoom, reset } };
             grid.RowDefinitions.Add(new RowDefinition());
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -133,7 +133,12 @@ internal sealed class OcrWindow : Window
         PreviewKeyDown += (_, e) =>
         {
             if (LayoutMode.IsDropDownOpen || languages.IsDropDownOpen) return;
-            if (e.Key == Key.Escape && (Preview.Selection != null || Preview.IsMouseCaptured))
+            if (e.Key == Key.Escape && (e.IsRepeat || request != null && result != null))
+            {
+                if (!e.IsRepeat) request?.Cancel();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape && (Preview.Selection != null || Preview.IsMouseCaptured))
             {
                 Preview.Select(null);
                 e.Handled = true;
@@ -175,7 +180,7 @@ internal sealed class OcrWindow : Window
             : Preview.Selection.HasValue ? (Ui.Chinese ? "选中词框" : "Selected word boxes")
             : Ui.Chinese ? "全文" : "Full text";
         int count = available ? new StringInfo(output).LengthInTextElements : 0;
-        CopyScope.Text = Preview.IsMouseCaptured
+        CopyScope.Text = request != null ? "" : Preview.IsMouseCaptured
             ? Ui.Chinese ? "松开鼠标确定复制范围" : "Release to select text for copying"
             : Ui.Chinese ? $"复制与翻译 · {scope} · {count} 个字符"
             : $"Copy and translate · {scope} · {count} {(count == 1 ? "character" : "characters")}";
@@ -223,11 +228,11 @@ internal sealed class OcrWindow : Window
             text.Text = recognition.Text;
             text.Select(0, 0);
             UpdateActions();
-            status.Text = copy.IsEnabled ? Ui.ScannedLocallyCheckTheTextBefore : Ui.NoCodeFound;
+            status.Text = string.IsNullOrWhiteSpace(recognition.Text) ? Ui.NoCodeFound : Ui.ScannedLocallyCheckTheTextBefore;
             return;
         }
         LayoutMode.IsEnabled = recognition.Words.Count > 0;
-        if (!LayoutMode.IsEnabled)
+        if (recognition.Words.Count == 0)
             LayoutMode.SelectedIndex = 0;
         Preview.SetWords(recognition.Words);
     }
@@ -268,7 +273,7 @@ internal sealed class OcrWindow : Window
         }
     }
 
-    private async Task Recognize()
+    internal async Task Recognize(Func<CancellationToken, Task<Recognition>>? read = null)
     {
         if (closed || request != null)
             return;
@@ -280,25 +285,22 @@ internal sealed class OcrWindow : Window
         if (LanguageSettings.Visibility == Visibility.Visible)
         {
             LanguageSettings.Visibility = Visibility.Collapsed;
-            LoadLanguages();
+            if (read == null) LoadLanguages();
         }
         using var lifetime = new CancellationTokenSource();
         request = lifetime;
         StopRequest.Visibility = Visibility.Visible;
-        retry.IsEnabled = languages.IsEnabled = copy.IsEnabled = false;
-        text.Clear();
-        result = null;
-        reset.IsEnabled = LayoutMode.IsEnabled = false;
-        Preview.SetWords([]);
+        retry.IsEnabled = languages.IsEnabled = grid.IsEnabled = false;
         UpdateActions();
         status.Text = scan ? Ui.ScanningLocallyDialog : Ui.RecognizingLocallyDialog;
         string? tag = languages.SelectedIndex > 0 ? (string)languages.SelectedItem : null;
         try
         {
-            var result = await RunWithTimeout(token => Decode(source, scan, tag, token), lifetime.Token,
+            var next = await RunWithTimeout(read ?? (token => Decode(source, scan, tag, token)), lifetime.Token,
                 TimeSpan.FromSeconds(15));
             lifetime.Token.ThrowIfCancellationRequested();
-            if (!closed) ShowResult(result);
+            if (!closed) ShowResult(next);
+            return;
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
         {
@@ -329,8 +331,14 @@ internal sealed class OcrWindow : Window
             request = null;
             StopRequest.Visibility = Visibility.Collapsed;
             if (!closed)
-                retry.IsEnabled = languages.IsEnabled = true;
+            {
+                retry.IsEnabled = languages.IsEnabled = grid.IsEnabled = true;
+                UpdateActions();
+            }
         }
+        if (closed || result == null) return;
+        status.Text += Ui.Chinese ? " 仍显示上次结果" : " Showing the previous result";
+        if (!string.IsNullOrWhiteSpace(result.Language)) status.Text += $" · {result.Language}";
     }
 
     internal static async Task<Recognition> Decode(BitmapSource bitmap, bool scan, string? language, CancellationToken token)

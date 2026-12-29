@@ -48,6 +48,7 @@
 - Alpha.10 首次进入服务页时在后台读取配置。加载中可以修改其他设置，离开后不抢焦点，关闭后停止后续读取。
 - Alpha.10 将 B16 的[选段复制](../specs/features/windows-remote-result-copy.md)延伸到远程识别和翻译。复制范围只取决于结果框，发送前确认保持独立。
 - Alpha.10 的[分享配置 U1–U4](../specs/features/windows-sharing-profile.md)沿用远程识别和翻译的冲突保护。
+- Alpha.10 在[本机重试](../specs/features/windows-ocr-retry.md)期间保留已有工作。核对取消、超时、空结果与迟到识别。
 - Beta 前继续验证系统代理、凭据、DNS 和设备升级。
 
 ## Windows 0.10.0-alpha.1 · 建线基线

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Pinora.App;
 using Pinora.App.Presentation;
 using Pinora.Core;
@@ -10,6 +11,51 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class OcrSelectionTests
 {
+    [Fact]
+    public Task LateRecognitionCannotReplaceANewerSelection() => StaThread.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var window = new OcrWindow(new Whiteboard(160, 100, false).Create(), false, _ => Assert.Fail());
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var late = new TaskCompletionSource<Recognition>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            window.ShowResult(new("first", "en-US", []));
+            var pending = window.Recognize(async _ =>
+            {
+                started.SetResult();
+                var result = await late.Task;
+                finished.SetResult();
+                return result;
+            });
+            StaThread.Until(() => started.Task.IsCompleted);
+            Assert.True(window.Recognize(_ => late.Task).IsCompletedSuccessfully);
+            window.StopRequest.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            StaThread.Until(() => pending.IsCompleted);
+            Assert.True(pending.IsCompletedSuccessfully);
+            Assert.Equal("first", window.Output);
+
+            var retry = window.Recognize(_ => Task.FromResult(new Recognition("A B", "en-US", [
+                new("A", new(0, 0, 10, 10)), new("B", new(20, 0, 10, 10))])));
+            StaThread.Until(() => retry.IsCompleted);
+            Assert.True(retry.IsCompletedSuccessfully);
+            var area = new PixelRect(20, 0, 10, 10);
+            window.Preview.Select(area);
+            Assert.Equal("B", window.Output);
+            late.SetResult(new("stale", "en-US", []));
+            StaThread.Until(() => finished.Task.IsCompleted);
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.Equal(area, window.Preview.Selection);
+            Assert.Equal("B", window.Output);
+        }
+        finally
+        {
+            late.TrySetCanceled();
+            window.Close();
+        }
+    });
+
     [Fact]
     public Task SelectionControlsTranslationAndResetsOnRetry() => StaThread.Run(() =>
     {
