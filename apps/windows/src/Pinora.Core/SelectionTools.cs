@@ -26,8 +26,10 @@ public static class SelectionTools
         }
     }
 
-    public static bool Fits(PixelRect region, PixelRect desktop, IEnumerable<PixelRect> displays) =>
-        region.Area is > 0 and <= CapturedFrame.MaxPixels &&
+    // A drag across gaps can exceed the pixel limit. Permit only smaller intermediate steps.
+    public static bool Fits(PixelRect region, PixelRect desktop, IEnumerable<PixelRect> displays,
+        long previousArea = 0) =>
+        !region.IsEmpty && (region.Area <= CapturedFrame.MaxPixels || region.Area < previousArea) &&
         region.X >= desktop.X && region.Y >= desktop.Y &&
         (long)region.X + region.Width <= desktop.Right && (long)region.Y + region.Height <= desktop.Bottom &&
         displays.Any(display => !display.Intersect(region).IsEmpty);

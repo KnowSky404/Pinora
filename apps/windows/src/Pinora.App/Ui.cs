@@ -458,6 +458,9 @@ public static class Ui
     public static string WidthPx => Chinese ? "宽度 (_W，px)" : "_Width (px)";
     public static string HeightPx => Chinese ? "高度 (_H，px)" : "_Height (px)";
     public static string PinoraCouldNotCompleteThisCapture => Chinese ? "本次截图失败，请从托盘重试。" : "Pinora could not complete this capture. Try again from the tray.";
+    public static string SelectionTooLarge => Chinese
+        ? "请将选区缩小到 4800 万像素以内。"
+        : "Reduce the selection to 48 million pixels or fewer.";
     public static string ScrollSelectionSize => Chinese
         ? "请至少选择 32 行，并为拼接多留一行。长图最多 1600 万像素，单边最多 16384 像素。"
         : "Select at least 32 rows and leave room for one more. The result is limited to 16 MP and 16384 pixels per side.";

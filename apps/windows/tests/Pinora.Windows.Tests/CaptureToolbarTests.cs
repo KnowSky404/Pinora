@@ -323,6 +323,52 @@ public sealed class CaptureToolbarTests
     });
 
     [Theory]
+    [InlineData("zh-CN", true)]
+    [InlineData("en-US", false)]
+    public Task ShortScrollSelectionCanBeExtendedOrCopiedWithoutRecapture(string language, bool extend) =>
+        StaThread.Run(() =>
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+            using var session = NewSession();
+            var result = session.Interact(Stopwatch.GetTimestamp());
+            var overlay = ActiveOverlay();
+            var box = new PixelRect(overlay.Display.X + 8, overlay.Display.Y, 230, 31);
+            Assert.True(session.Resize(box));
+            PumpLayout(overlay);
+            var more = FindButton(overlay, "CaptureMore");
+            Assert.True(more.Focus());
+            if (extend) Press(more, Key.L);
+            else
+            {
+                Press(more, Key.Enter);
+                PumpLayout(overlay);
+                var scroll = overlay.MoreMenu.Items.OfType<MenuItem>().Single(item =>
+                    AutomationProperties.GetAutomationId(item) == "CaptureScrollMenuItem");
+                Assert.True(scroll.Focus());
+                Press(scroll, Key.Enter);
+            }
+            PumpLayout(overlay);
+            Assert.False(result.IsCompleted);
+            Assert.Same(more, Keyboard.FocusedElement);
+            var warning = Assert.Single(Descendants<TextBlock>(overlay), t => t.IsVisible && t.Text == Ui.ScrollSelectionSize);
+            Assert.Equal(TextWrapping.Wrap, warning.TextWrapping);
+
+            if (!extend)
+            {
+                Press(more, Key.C);
+                AssertSelection(result, box, CaptureAction.Copy);
+                return;
+            }
+
+            session.Adjust(Key.Down, ModifierKeys.Control);
+            PumpLayout(overlay);
+            Assert.False(result.IsCompleted);
+            Assert.DoesNotContain(Descendants<TextBlock>(overlay), t => t.IsVisible && t.Text == Ui.ScrollSelectionSize);
+            Press(FindButton(overlay, "CaptureCopy"), Key.L);
+            AssertSelection(result, box with { Height = 32 }, CaptureAction.Scroll);
+        });
+
+    [Theory]
     [InlineData(Key.C, nameof(CaptureAction.Copy))]
     [InlineData(Key.E, nameof(CaptureAction.Edit))]
     [InlineData(Key.P, nameof(CaptureAction.Pin))]

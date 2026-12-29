@@ -26,12 +26,23 @@ internal sealed partial class OverlayWindow : Window
     private PixelRect region;
     private readonly ToolbarStrip buttons = new() { Cursor = Cursors.Arrow };
     private readonly RegionFields fields;
+    private string sessionNote = "";
     private readonly TextBlock note = new() { Background = SystemColors.WindowBrush,
-        Foreground = SystemColors.WindowTextBrush, Padding = new Thickness(6),
+        Foreground = SystemColors.WindowTextBrush, Padding = new Thickness(6), TextWrapping = TextWrapping.Wrap,
         VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center,
         IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     public void Note(string text)
     {
+        sessionNote = text;
+        ShowNote(text);
+    }
+
+    internal void WarnSelection(string text) => ShowNote(text);
+
+    private void ShowNote(string text)
+    {
+        note.VerticalAlignment = actions.IsVisible && toolbarBounds.Y < ActualHeight / 2
+            ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         note.Text = text;
         note.Visibility = text == "" ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -56,6 +67,7 @@ internal sealed partial class OverlayWindow : Window
         KeyboardNavigation.SetTabNavigation(buttons, KeyboardNavigationMode.Cycle);
         note.SetResourceReference(TextBlock.BackgroundProperty, "Surface");
         note.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
+        AutomationProperties.SetLiveSetting(note, AutomationLiveSetting.Polite);
         fields = new RegionFields(memory ?? new(), display);
         Title = Ui.PinoraCapture;
         WindowStyle = WindowStyle.None;
@@ -190,6 +202,7 @@ internal sealed partial class OverlayWindow : Window
     {
         buttons.Visibility = Visibility.Visible;
         actions.Visibility = fields.Visibility = Visibility.Collapsed;
+        if (note.Text != sessionNote) ShowNote(sessionNote);
         CloseCaptureMenus();
         surface.ReserveToolbar(default);
     }
