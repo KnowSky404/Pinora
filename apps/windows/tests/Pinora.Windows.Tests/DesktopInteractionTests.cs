@@ -380,7 +380,8 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         var overlays = PresentationSource.CurrentSources.Cast<PresentationSource>()
             .Where(s => s.Dispatcher == Dispatcher.CurrentDispatcher)
             .Select(s => s.RootVisual).OfType<OverlayWindow>().ToArray();
-        var overlay = overlays.Single(w => w.Display == frames[0].Bounds);
+        var overlay = overlays.Single(w => w.IsActive);
+        Assert.Equal(frames[1].Bounds, overlay.Display);
         void Press(Key key) => overlay.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
             PresentationSource.FromVisual(overlay)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
         int VisibleLoupes() => overlays.SelectMany(w => ((Grid)w.Content).Children.OfType<Canvas>())
@@ -401,6 +402,12 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             Assert.Equal(PixelColor.Read(crop, point)!.Value.Format(SampleFormat.Hex), Assert.Single(attempts));
             Assert.Equal(1, VisibleLoupes());
         }
+        attempts.Clear();
+        Press(Key.F3);
+        Assert.Empty(attempts);
+        Press(Key.F2);
+        Assert.Equal("#00ff00", Assert.Single(attempts));
+
         cursor = new(180, 4);
         Press(Key.M);
         Press(Key.M);

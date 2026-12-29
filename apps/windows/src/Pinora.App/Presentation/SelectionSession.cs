@@ -129,7 +129,7 @@ internal sealed partial class SelectionSession : IDisposable
         }
 
         memory.CheckLayout(windows.Select(w => (w.Display, VisualTreeHelper.GetDpi(w).DpiScaleX)).ToArray());
-        (windows.FirstOrDefault(window => window.Display.Contains(cursor)) ?? windows[0]).Activate();
+        (windows.LastOrDefault(window => window.Display.Contains(cursor)) ?? windows[0]).Activate();
         if (preferences.StartWithLoupe)
             Tool(Key.M);
         return completion.Task;
