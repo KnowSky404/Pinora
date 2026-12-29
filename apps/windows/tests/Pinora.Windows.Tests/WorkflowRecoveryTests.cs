@@ -94,7 +94,7 @@ public sealed class WorkflowRecoveryTests
             var path = Path.Combine(folder.FullName, "existing.png");
             File.WriteAllText(path, "existing");
             var image = new Whiteboard(16, 16, true).Create();
-            Assert.Throws<OperationCanceledException>(() => CaptureOutput.Save(image, path, token: new(true)));
+            Assert.Throws<OperationCanceledException>(() => CaptureOutput.Save(image, new(path, Overwrite: true), token: new(true)));
             Assert.Equal("existing", File.ReadAllText(path));
             Assert.Single(folder.GetFiles());
             Assert.Throws<OperationCanceledException>(() => RemoteEndpoint.Png(image, new(true)));

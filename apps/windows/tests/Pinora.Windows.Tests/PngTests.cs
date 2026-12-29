@@ -23,7 +23,7 @@ public sealed class PngTests
                 CapturedFrame frame = new(new(-2, 10, 2, 1), [53, 90, 224, 0, 4, 84, 3, 255]);
                 BitmapSource bitmap = FrameBitmap.Create(frame);
                 Assert.True(bitmap.IsFrozen);
-                CaptureOutput.Save(bitmap, path);
+                CaptureOutput.Save(bitmap, new(path, Overwrite: true));
 
                 using FileStream stream = File.OpenRead(path);
                 PngBitmapDecoder decoder = new(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
@@ -52,7 +52,7 @@ public sealed class PngTests
             await StaThread.Run(() =>
             {
                 BitmapSource bitmap = FrameBitmap.Create(new(new(0, 0, 1, 1), [0, 0, 0, 0]));
-                Assert.Throws<UnauthorizedAccessException>(() => CaptureOutput.Save(bitmap, path));
+                Assert.Throws<UnauthorizedAccessException>(() => CaptureOutput.Save(bitmap, new(path, Overwrite: true)));
             });
             Assert.Empty(Directory.GetFiles(folder));
             Assert.True(Directory.Exists(path));

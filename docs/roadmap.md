@@ -42,10 +42,11 @@
 
 按[双线流程](windows-branches.md)建立 develop。首轮只处理 Preview 共存、更新渠道和发布预检。完成标准为两条线均可独立构建、错误渠道被拒绝、真机共存与卸载验收通过。后续功能逐项开 PR。进展见[分线记录](windows-changes.md)。
 
-## Windows 0.9.0-rc.8 · 候选阶段
+## Windows 0.9.0-rc.9 · 候选阶段
 
 以 [Beta 集成提交 91430ca](https://github.com/KnowSky404/Pinora/commit/91430cab04feeea7ea0eac36b01c312126fd7956) 为功能基线。[Beta 工作清单](windows-beta.md)保留为历史记录。RC 阶段冻结功能，仅处理阻断发布的问题及必要的兼容性修复。
 
+- RC9 修复[另存或导出静默覆盖同名文件](../specs/features/windows-save-target.md)。选择新路径后若有其他写入，保留其内容，未经明确确认不替换。
 - RC8 修复[导出输入误删折线顶点](../specs/features/windows-export-field-focus.md)。编辑导出参数时退格不得误删草稿，回车不得提前提交折线。
 - RC7 修复 [MicroBin 附件起点误判](../specs/features/windows-microbin-prefix.md)。不得把文件中间的 PNG 字节标识当成文件头并复制链接。
 - RC6 修复[贴图编辑复制意外留存](../specs/features/windows-pin-copy-retention.md)。在贴图中复制标注结果，不得新增近期图片、挤掉星标图或写入自动暂存。

@@ -50,17 +50,16 @@ public static class CaptureOutput
         }
     }
 
-    public static void Save(BitmapSource bitmap, string path, int quality = 90, CancellationToken token = default)
+    internal static void Save(BitmapSource bitmap, SaveTarget target, int quality = 90, CancellationToken token = default)
     {
-        string destination = Path.GetFullPath(path);
-        BitmapEncoder? encoder = Path.GetExtension(destination).ToLowerInvariant() switch
+        BitmapEncoder? encoder = Path.GetExtension(target.FileName).ToLowerInvariant() switch
         {
             ".jpg" or ".jpeg" => new JpegBitmapEncoder { QualityLevel = quality },
             ".png" => new PngBitmapEncoder(),
             ".webp" => null,
             _ => throw new InvalidOperationException(Ui.UseAPngJpgJpegOr)
         };
-        Encode(bitmap, encoder, Path.GetDirectoryName(destination)!, temp => File.Move(temp, destination, overwrite: true), token);
+        Encode(bitmap, encoder, Path.GetDirectoryName(target.FileName)!, target.Commit, token);
     }
 
     internal static string QuickSave(BitmapSource bitmap, string downloads, CapturePreferences preferences,

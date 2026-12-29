@@ -113,7 +113,7 @@ public sealed class PinThumbnailOutputTests
             Assert.All(sent, output => Assert.Same(crop, output.Image));
 
             using (var png = CaptureOutput.EncodeClipboardPng(sent[0].Image)) CheckCrop(png);
-            CaptureOutput.Save(sent[1].Image, Path.Combine(folder.FullName, "save.png"));
+            CaptureOutput.Save(sent[1].Image, new(Path.Combine(folder.FullName, "save.png")));
             CaptureOutput.QuickSave(sent[2].Image, "", new CapturePreferences(OutputNameTemplate: "quick",
                 SaveDirectory: folder.FullName), DateTime.Today, default);
             foreach (string name in new[] { "save.png", "quick.png" })

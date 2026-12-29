@@ -57,7 +57,7 @@ public sealed class ExportEncodingTests
             var output = Assert.Single(after.GetFiles());
             Assert.Equal("current.jpg", output.Name);
             string expected = Path.Combine(folder.FullName, "expected.jpg");
-            CaptureOutput.Save(source, expected, 37);
+            CaptureOutput.Save(source, new(expected), 37);
             Assert.Equal(File.ReadAllBytes(expected), File.ReadAllBytes(output.FullName));
         }
         finally
