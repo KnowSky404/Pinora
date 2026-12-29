@@ -252,7 +252,7 @@ public static class Ui
     public static string ResetPage => Chinese ? "恢复默认值" : "Restore defaults";
     public static string StyleHint => Chinese
         ? "可记住字号，字体仅在本次编辑中保留。样式不包含文字或图像。更改默认值或关闭记忆后，保存时会清除各工具的样式。"
-        : "Saved styles include size. Font choices last for one editing session. Text and images are excluded. Changing defaults or disabling memory clears saved styles when you save.";
+        : "Saved styles include font size. Font choices last for one editing session. Text and images are excluded. Changing defaults or disabling memory clears saved styles when you save.";
     public static string AppTheme => Chinese ? "主题" : "Theme";
     public static string ThemeHint => Chinese ? "保存后生效。跟随系统时，界面随 Windows 应用模式自动切换。" : "Save to apply. System mode follows the Windows app color setting.";
     public static string ResetCapture => Chinese ? "恢复截图默认值" : "Reset capture options";

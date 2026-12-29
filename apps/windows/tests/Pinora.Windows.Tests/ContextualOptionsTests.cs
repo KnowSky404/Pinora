@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -240,6 +241,7 @@ public sealed class ContextualOptionsTests
     {
         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
         var preferences = new CapturePreferences { StartTool = "Text", RememberStyles = true };
+        string path = Path.GetTempFileName();
         var editor = Create(preferences);
         try
         {
@@ -249,9 +251,16 @@ public sealed class ContextualOptionsTests
             Assert.Equal("Arial", editor.FontFace.SelectedValue);
             Assert.Contains(Ui.Chinese ? "本次编辑" : "editing session", AutomationProperties.GetHelpText(editor.FontFace));
             Assert.Contains(Ui.Chinese ? "字体" : "Font choices", Ui.StyleHint);
-            preferences = preferences with { ToolStyles = editor.StyleSnapshot() };
+            preferences.Save(path);
+            preferences.SaveStyles(path, editor.StyleSnapshot());
+            Assert.DoesNotContain("Arial", File.ReadAllText(path));
+            preferences = CapturePreferences.Read(path);
         }
-        finally { editor.Close(); }
+        finally
+        {
+            File.Delete(path);
+            editor.Close();
+        }
 
         var next = Create(preferences);
         try
