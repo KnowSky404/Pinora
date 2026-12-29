@@ -6,6 +6,8 @@ AppPublisher=Pinora
 DefaultDirName={localappdata}\Programs\com.knowsky404.pinora
 DefaultGroupName=Pinora
 DisableProgramGroupPage=yes
+DisableReadyPage=no
+DisableFinishedPage=no
 PrivilegesRequired=lowest
 MinVersion=10.0.26100
 SetupArchitecture=x64
@@ -35,6 +37,9 @@ Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{autoprograms}\Pinora"; Filename: "{app}\Pinora.exe"; WorkingDir: "{app}"; AppUserModelID: "com.knowsky404.pinora"
+
+[Run]
+Filename: "{app}\Pinora.exe"; Parameters: "--open-settings"; WorkingDir: "{app}"; Description: "{code:LaunchLabel}"; Flags: postinstall nowait unchecked skipifsilent runasoriginaluser
 
 [Code]
 const
@@ -103,6 +108,11 @@ end;
 
 #endif
 
+var
+  SetupGuard: THandle;
+
+function CreateSetupGuard(Attributes: THandle; InitialOwner: Boolean; Name: String): THandle;
+  external 'CreateMutexW@kernel32.dll stdcall';
 function WindowProcess(Wnd: HWND; var PID: Cardinal): Cardinal;
   external 'GetWindowThreadProcessId@user32.dll stdcall';
 function OpenProcess(Access: Cardinal; Inherit: Boolean; PID: Cardinal): THandle;
@@ -119,6 +129,25 @@ function CloseHandle(Handle: THandle): Boolean;
 function LocalText(English, Chinese: String): String;
 begin
   if (GetUILanguage and $3FF) = 4 then Result := Chinese else Result := English;
+end;
+
+function LaunchLabel(Param: String): String;
+begin
+  Result := LocalText('Open Pinora', '打开 Pinora');
+end;
+
+procedure ReleaseSetupGuard;
+begin
+  if SetupGuard <> 0 then
+  begin
+    CloseHandle(SetupGuard);
+    SetupGuard := 0;
+  end;
+end;
+
+procedure DeinitializeSetup;
+begin
+  ReleaseSetupGuard;
 end;
 
 function InstalledProcess(const Dir: String): THandle;
@@ -173,6 +202,48 @@ begin
   if not RegQueryStringValue(HKCU, UninstallKey, 'InstallLocation', Result) then Result := '';
 end;
 
+function PreviousVersion: String;
+var
+  Value: String;
+  I: Integer;
+begin
+  Result := '';
+  if not RegQueryStringValue(HKCU, UninstallKey, 'DisplayVersion', Value) then Exit;
+  if (Value = '') or (Length(Value) > 64) then Exit;
+  if Pos(Value[1], '0123456789') = 0 then Exit;
+  for I := 1 to Length(Value) do
+    if Pos(Value[I], '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.+-') = 0 then Exit;
+  Result := Value;
+end;
+
+function InstallSummary: String;
+var
+  Previous: String;
+begin
+  if not RegKeyExists(HKCU, UninstallKey) then
+    Result := LocalText('New installation', '全新安装') + '  ·  Pinora {#AppVersion}'
+  else
+  begin
+    Previous := PreviousVersion;
+    if Previous = '{#AppVersion}' then
+      Result := LocalText('Reinstall the same version', '同版本覆盖安装') + '  ·  Pinora {#AppVersion}'
+    else
+    begin
+      if Previous = '' then Previous := LocalText('Unknown version', '版本未知');
+      Result := LocalText('Replace existing installation', '覆盖安装') +
+        '  ·  Pinora ' + Previous + '  →  {#AppVersion}';
+    end;
+  end;
+end;
+
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,
+  MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+begin
+  Result := InstallSummary + NewLine + NewLine + MemoDirInfo;
+  if MemoGroupInfo <> '' then Result := Result + NewLine + NewLine + MemoGroupInfo;
+  if MemoTasksInfo <> '' then Result := Result + NewLine + NewLine + MemoTasksInfo;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   PreviousPath: String;
@@ -203,8 +274,18 @@ begin
   end;
   if Result = '' then
   begin
-    CreateMutex('Local\com.knowsky404.pinora.setup');
-    if CheckForMutexes(InstanceMutex) then Result := BusyMessage;
+    { Keep the write guard only until setup has finished replacing the payload.
+      The postinstall app checks this same named mutex before starting. }
+    if SetupGuard = 0 then
+      SetupGuard := CreateSetupGuard(0, False, 'Local\com.knowsky404.pinora.setup');
+    if SetupGuard = 0 then
+      Result := LocalText('Cannot secure the installation. Retry setup.', '无法锁定安装，请重试。')
+    else if CheckForMutexes(InstanceMutex) then
+    begin
+      ReleaseSetupGuard;
+      Result := BusyMessage;
+    end;
+    if Result = '' then Log('Pinora setup: ' + InstallSummary);
   end;
   if Result <> '' then Log(Result);
 end;
@@ -222,6 +303,7 @@ var
   Shell, Shortcut: Variant;
 begin
   if CurStep <> ssPostInstall then Exit;
+  ReleaseSetupGuard;
   Link := ExpandConstant('{autoprograms}\Pinora Native.lnk');
   if not FileExists(Link) then Exit;
   try

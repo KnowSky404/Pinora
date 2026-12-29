@@ -60,6 +60,13 @@ function Invoke-InnoOperation(
     }
 }
 
+function Assert-InstallSummary([string]$LogName, [string]$Mode, [string]$Target) {
+    $summary = Select-String -LiteralPath (Join-Path $scratch.FullName $LogName) -SimpleMatch 'Pinora setup: '
+    if (!$summary -or $summary.Line -notmatch $Mode -or !$summary.Line.EndsWith($Target)) {
+        throw "Expected installation mode $Mode and target $Target in $LogName."
+    }
+}
+
 Push-Location $root
 try {
     $version = python scripts/distribution.py version
@@ -101,13 +108,18 @@ try {
         }
         if ($baseline) {
             Invoke-InnoOperation $setup "$name-install.log" @('/SP-')
+            Assert-InstallSummary "$name-install.log" ([regex]::Escape($baseline.Version)) $version
         } else {
             Invoke-InnoOperation $setup "$name-install.log" $installArguments
+            Assert-InstallSummary "$name-install.log" 'New installation|全新安装' $version
         }
         if ((Get-ItemPropertyValue -LiteralPath $installKey -Name DisplayName) -cne 'Pinora' -or
             (Get-Item -LiteralPath (Join-Path $installed 'Pinora.exe')).VersionInfo.ProductName -cne 'Pinora') {
             throw 'Unexpected Pinora display name or installation location.'
         }
+        Invoke-InnoOperation $setup "$name-reinstall.log" @('/SP-')
+        Assert-InstallSummary "$name-reinstall.log" 'Reinstall the same version|同版本覆盖安装' $version
+        Write-Host "$name installation summary and same-version reinstall passed."
         $programs = [Environment]::GetFolderPath('Programs')
         if (!(Test-Path -LiteralPath (Join-Path $programs 'Pinora.lnk')) -or
             ($baseline -and (Test-Path -LiteralPath (Join-Path $programs 'Pinora Native.lnk')))) {

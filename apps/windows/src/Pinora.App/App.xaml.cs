@@ -97,6 +97,8 @@ public partial class PinoraApplication : Application
                     "Cannot load pin groups. Using defaults without changing the file.", Forms.ToolTipIcon.Warning);
             if (invalid)
                 tray.ShowMessage(Ui.CaptureSettingsUnavailableUsingDefaultsFor, Forms.ToolTipIcon.Warning);
+            if (!smokeTest && Array.Exists(e.Args, argument => argument == "--open-settings"))
+                OpenSettings();
         }
         catch (Exception exception)
         {
