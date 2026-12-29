@@ -7,8 +7,8 @@ public enum LoginStartupState { RequiresInstallation, OwnedByAnotherInstallation
 public static class LoginStartup
 {
     private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string Receipt = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\{C904CA8C-9F4D-4EF4-81BE-33BF7BA557F2}_is1";
-    private const string Name = "Pinora.Native";
+    private const string Receipt = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + ShellIdentity.InstallerId + "_is1";
+    private const string Name = ShellIdentity.StartupName;
 
     public static string? Command(string? path, string? location)
     {

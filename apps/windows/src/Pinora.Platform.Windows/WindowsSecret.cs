@@ -15,7 +15,7 @@ public sealed class WindowsSecret
         if (!destination.IsAbsoluteUri || destination.Scheme != Uri.UriSchemeHttps)
             throw new ArgumentException();
         string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scope + "\n" + destination.AbsoluteUri)));
-        target = "Pinora.Native.v1." + hash;
+        target = ShellIdentity.CredentialPrefix + hash;
     }
 
     public void Store(string secret)
@@ -27,7 +27,7 @@ public sealed class WindowsSecret
         {
             var entry = new Credential
             {
-                Type = 1, TargetName = target, Persist = 2, UserName = "Pinora",
+                Type = 1, TargetName = target, Persist = 2, UserName = ShellIdentity.Product,
                 Blob = handle.AddrOfPinnedObject(), Size = (uint)bytes.Length
             };
             if (!CredWriteW(ref entry, 0)) throw new Win32Exception(Marshal.GetLastWin32Error());

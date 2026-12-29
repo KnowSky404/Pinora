@@ -1,9 +1,10 @@
 using System.Diagnostics;
 using System.Diagnostics.Tracing;
+using Pinora.Platform.Windows;
 
 namespace Pinora.App;
 
-[EventSource(Name = "Pinora-Native")]
+[EventSource(Name = ShellIdentity.EventSourceName)]
 internal sealed class CaptureMetrics : EventSource
 {
     public static readonly CaptureMetrics Log = new();

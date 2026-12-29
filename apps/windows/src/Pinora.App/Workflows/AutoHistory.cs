@@ -14,8 +14,7 @@ internal sealed class AutoHistory
 {
     internal sealed record Location(string Folder, Guid Id, int Limit);
     private readonly WindowsSecret settings;
-    internal static string DefaultFolder => Path.Combine(Environment.GetFolderPath(
-        Environment.SpecialFolder.LocalApplicationData), "Pinora Native", "History");
+    internal static string DefaultFolder => Path.Combine(ShellIdentity.DataDirectory, "History");
     internal Location? Current { get; private set; }
     internal bool PendingSave { get; private set; }
     internal bool Failed { get; private set; }

@@ -7,13 +7,16 @@ using System.Threading;
 using System.Collections.Generic;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Pinora.Platform.Windows;
 
 namespace Pinora.App.Workflows;
 
 // A single authenticated snapshot. No filenames, clipboard text or source paths are serialized.
 internal sealed class RecentArchive(string root, Guid? cacheId = null)
 {
-    private string FileName => Path.Combine(root, cacheId.HasValue ? $"Pinora-auto-{cacheId:N}.dpapi" : "recent-v1.dpapi");
+    // Both channels may be configured to store their automatic cache in the same custom directory.
+    private const string CachePrefix = ShellIdentity.Preview ? "Pinora-Preview-auto-" : "Pinora-auto-";
+    private string FileName => Path.Combine(root, cacheId.HasValue ? $"{CachePrefix}{cacheId:N}.dpapi" : "recent-v1.dpapi");
     private string Pending => FileName + ".pending";
     private static readonly System.Text.UTF8Encoding Utf8 = new(false, true);
     private const int MaximumBytes = (int)RecentImages.Capacity * 4 + 65536;

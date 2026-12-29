@@ -2,6 +2,7 @@ using System.IO;
 using Pinora.App.Presentation;
 using Pinora.App.Workflows;
 using Pinora.Core;
+using Pinora.Platform.Windows;
 using Xunit;
 
 namespace Pinora.Windows.Tests;
@@ -21,7 +22,7 @@ public class QuickSaveTests
             Assert.Throws<InvalidDataException>(() => Save(settings with { OutputNameTemplate = "../outside" }));
             Assert.Throws<OperationCanceledException>(() => Save(settings, new(true)));
             Assert.Empty(root.GetFileSystemInfos());
-            var output = root.CreateSubdirectory("Pinora");
+            var output = root.CreateSubdirectory(ShellIdentity.Product);
             string first = Path.Combine(output.FullName, "Doc_001.png");
             File.WriteAllText(first, "preserve");
             Assert.Equal(Path.Combine(output.FullName, "Doc_002.png"),

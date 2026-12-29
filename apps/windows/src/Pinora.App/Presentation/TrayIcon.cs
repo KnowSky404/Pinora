@@ -177,7 +177,7 @@ internal sealed class TrayIcon : IDisposable
             Add(Ui.ExitPinora, exit);
             notification.Icon = icon;
             notification.ContextMenuStrip = Menu;
-            notification.Text = "Pinora";
+            notification.Text = Ui.ProductName;
             SetTheme(false);
             notification.MouseDoubleClick += (_, e) => DoubleClick(e.Button);
             notification.Visible = true;
@@ -253,7 +253,7 @@ internal sealed class TrayIcon : IDisposable
     }
 
     public void ShowMessage(string message, Forms.ToolTipIcon kind) =>
-        notification.ShowBalloonTip(5000, "Pinora", message, kind);
+        notification.ShowBalloonTip(5000, Ui.ProductName, message, kind);
 
     public void Dispose()
     {

@@ -17,8 +17,7 @@ namespace Pinora.App;
 public partial class PinoraApplication : Application
 {
     private readonly long started = System.Diagnostics.Stopwatch.GetTimestamp();
-    private static readonly string SettingsPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pinora Native", "capture.json");
+    internal static readonly string SettingsPath = Path.Combine(ShellIdentity.DataDirectory, "capture.json");
     private CapturePreferences preferences = new();
     private PreferencesWindow? settings;
     private Mutex? instance;
@@ -32,14 +31,14 @@ public partial class PinoraApplication : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        if (Mutex.TryOpenExisting(@"Local\com.knowsky404.pinora.setup", out var setup))
+        if (Mutex.TryOpenExisting(ShellIdentity.SetupGuard, out var setup))
         {
             setup.Dispose();
             Shutdown(4);
             return;
         }
         bool smokeTest = Array.Exists(e.Args, argument => argument == "--startup-smoke-test");
-        instance = new Mutex(false, @"Local\KnowSky404.Pinora.Native", out bool first);
+        instance = new Mutex(false, ShellIdentity.InstanceMutex, out bool first);
         if (!first)
         {
             Shutdown(smokeTest ? 2 : 0);
@@ -129,7 +128,7 @@ public partial class PinoraApplication : Application
         if (capture == null || await capture.PrepareExit(() =>
             MessageBox.Show(Ui.Chinese ? "暂存重试失败，已删除的图片可能在重启后出现。仍要退出吗？" :
                 "Cache retry failed. Deleted images may return on restart. Exit anyway?",
-                "Pinora", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes))
+                Ui.ProductName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes))
             Shutdown();
     }
 
@@ -342,6 +341,6 @@ public partial class PinoraApplication : Application
         if (tray != null)
             tray.ShowMessage(message, Forms.ToolTipIcon.Error);
         else
-            MessageBox.Show(message, "Pinora", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(message, Ui.ProductName, MessageBoxButton.OK, MessageBoxImage.Error);
     }
 }

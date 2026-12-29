@@ -49,7 +49,7 @@ public static class QuickSaveFolder
     {
         using var root = Lock(downloads);
         var resolved = Resolve(root);
-        string folder = Path.Combine(resolved, "Pinora");
+        string folder = Path.Combine(resolved, ShellIdentity.Product);
         Directory.CreateDirectory(folder);
         using var target = Lock(folder);
         save(Resolve(target));
