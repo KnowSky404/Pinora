@@ -30,6 +30,7 @@ public sealed class OcrSampleTests
     [Theory]
     [InlineData("match")]
     [InlineData("mismatch")]
+    [InlineData("offline")]
     [InlineData("cancel")]
     [InlineData("changed")]
     [InlineData("decline")]
@@ -72,7 +73,8 @@ public sealed class OcrSampleTests
                     window.Cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 if (outcome == "changed") window.Model.Text = "other";
                 string answer = outcome == "mismatch" ? "other" : code;
-                request.Reply.SetResult(JsonSerializer.Serialize(new
+                if (outcome == "offline") request.Reply.SetException(new HttpRequestException());
+                else request.Reply.SetResult(JsonSerializer.Serialize(new
                 {
                     choices = new[] { new { finish_reason = "stop", message = new { content = answer } } }
                 }));
@@ -98,6 +100,7 @@ public sealed class OcrSampleTests
             {
                 "match" => Ui.Chinese ? "测试通过" : "Test passed",
                 "mismatch" => Ui.Chinese ? "不匹配" : "mismatch",
+                "offline" => Ui.Chinese ? "连接失败" : "Connection failed",
                 _ => Ui.Cancelled
             }, window.Status.Text);
         }
