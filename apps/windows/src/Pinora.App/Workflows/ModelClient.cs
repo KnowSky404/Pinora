@@ -12,6 +12,22 @@ using Pinora.Core;
 
 namespace Pinora.App.Workflows;
 
+// RequestDeadline may stop waiting while the worker is still encoding. Once the UI
+// reports that nothing was submitted, a late worker must not dispatch the request.
+internal sealed class ModelSubmission
+{
+    private const int Preparing = 0, Dispatching = 1, Abandoned = 2;
+    private int state;
+
+    internal void Begin()
+    {
+        if (Interlocked.CompareExchange(ref state, Dispatching, Preparing) != Preparing)
+            throw new OperationCanceledException();
+    }
+
+    internal bool Stop() => Interlocked.CompareExchange(ref state, Abandoned, Preparing) == Dispatching;
+}
+
 internal static class ModelClient
 {
     internal static readonly string[] Targets =
@@ -52,7 +68,8 @@ internal static class ModelClient
     }
 
     internal static Task<string> Remote(RemoteEndpoint endpoint, string key, string model, string source,
-        string target, byte[]? png, CancellationToken token, HttpMessageHandler? transport = null)
+        string target, byte[]? png, CancellationToken token, HttpMessageHandler? transport = null,
+        ModelSubmission? submission = null)
     {
         token.ThrowIfCancellationRequested();
         ValidateKey(key);
@@ -62,7 +79,7 @@ internal static class ModelClient
         {
             if (!Targets.Contains(target, StringComparer.Ordinal) || string.IsNullOrWhiteSpace(source) ||
                 Encoding.UTF8.GetByteCount(source) > 32 * 1024) throw new ArgumentException();
-            return Send(endpoint.Chat, key, Translation(model, source, target), false, token, transport);
+            return Send(endpoint.Chat, key, Translation(model, source, target), false, token, transport, submission);
         }
         if (png.Length > 16 * 1024 * 1024 || png is not [137, 80, 78, 71, 13, 10, 26, 10, ..])
             throw new ArgumentException();
@@ -79,11 +96,11 @@ internal static class ModelClient
                 } }
             }
         });
-        return Send(endpoint.Chat, key, body, true, token, transport);
+        return Send(endpoint.Chat, key, body, true, token, transport, submission);
     }
 
     private static async Task<string> Send(Uri uri, string? key, byte[] body, bool allowEmpty,
-        CancellationToken token, HttpMessageHandler? transport)
+        CancellationToken token, HttpMessageHandler? transport, ModelSubmission? submission = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(50));
@@ -93,6 +110,7 @@ internal static class ModelClient
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         if (key != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         lifetime.ThrowIfCancellationRequested();
+        submission?.Begin();
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, lifetime)
             .ConfigureAwait(false);
         if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > ResponseLimit)

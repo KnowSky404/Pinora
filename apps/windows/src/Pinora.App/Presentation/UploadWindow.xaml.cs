@@ -59,6 +59,8 @@ internal partial class UploadWindow : Window
     private async Task Execute(string action)
     {
         if (closed || current != null) return;
+        // A lost receipt must not silently turn a second click into a new upload.
+        if (attempt != null && (action != "Send" || attempt.Receipt == null || Link.Text.Length != 0)) return;
         using var cts = new CancellationTokenSource();
         var token = cts.Token;
         current = cts;
@@ -67,8 +69,10 @@ internal partial class UploadWindow : Window
             var service = attempt ?? new MicroBin(Address.Text.Trim(), User.Text);
             bool checking = service.Receipt != null;
             bool saved = Saved.IsChecked == true;
+            bool autoCopy = AutoCopy.IsChecked == true;
             string password = Secret.Password;
-            string auth = service.User.Length != 0 ? Ui.AdminLogin : saved || password.Length > 0 ? Ui.UploaderPassword : Ui.Anonymous;
+            string auth = service.User.Length != 0 ? Ui.AdminLogin
+                : !checking && (saved || password.Length > 0) ? Ui.UploaderPassword : Ui.Anonymous;
             string prompt = action switch
             {
                 "Store" => Ui.StoreOrReplaceThePasswordFor,
@@ -76,9 +80,20 @@ internal partial class UploadWindow : Window
                 _ when checking => Ui.CheckTheAttachmentAgainWithoutRe,
                 _ => Ui.UploadTheDisplayedPNGAsAn
             };
-            if (action == "Send" && AutoCopy.IsChecked == true) prompt += Ui.NTheVerifiedURLWillBeCopied;
-            if (MessageBox.Show(this, $"{prompt}\n\n{auth}\n{service.UploadUri.AbsoluteUri}", Title, MessageBoxButton.YesNo,
-                MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes || closed) return;
+            if (action == "Send" && autoCopy) prompt += Ui.NTheVerifiedURLWillBeCopied;
+            // Never display an unverified private attachment URL in the review prompt.
+            var destination = checking ? service.Base.GetLeftPart(UriPartial.Authority) : service.UploadUri.AbsoluteUri;
+            var scope = action != "Send" ? "" : checking
+                ? Ui.Chinese ? "仅检查附件的 PNG 签名\n" : "Check the attachment’s PNG signature only\n"
+                : Notice.Text + "\n";
+            if (MessageBox.Show(this, $"MicroBin · {auth}\n{destination}\n\n{scope}{prompt}", Title, MessageBoxButton.YesNo,
+                MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes || closed)
+            {
+                if (!closed && action == "Send") Status.Text = checking
+                    ? Ui.Cancelled + Ui.CheckTheAttachmentAgainWithoutUploading
+                    : Ui.Chinese ? "已取消，图片未提交。" : "Cancelled. Image not submitted.";
+                return;
+            }
             Options.IsEnabled = Send.IsEnabled = false;
             Status.Text = Ui.WorkingDialog;
             if (action != "Send")
@@ -101,23 +116,22 @@ internal partial class UploadWindow : Window
             {
                 var png = checking ? null : RemoteEndpoint.Png(image, lifetime);
                 lifetime.ThrowIfCancellationRequested();
-                return await service.Send(saved ? service.Credential.Read() : password, png, lifetime);
+                var credential = checking && service.User.Length == 0 ? "" : saved ? service.Credential.Read() : password;
+                return await service.Send(credential, png, lifetime);
             }, token, RequestDeadline.Upload, waitForSubmission: true);
             token.ThrowIfCancellationRequested();
             Link.Text = receipt.AbsoluteUri;
             Link.Visibility = Copy.Visibility = Markdown.Visibility = Visibility.Visible;
             Copy.IsEnabled = Markdown.IsEnabled = true;
             Status.Text = Ui.PNGSignatureVerifiedKeepThisLink;
-            if (AutoCopy.IsChecked == true) CopyText(Link.Text);
+            if (autoCopy) CopyText(Link.Text);
         }
         catch (Exception error)
         {
             if (closed) return;
             string reason = error is OperationCanceledException or TimeoutException
                 ? (token.IsCancellationRequested ? Ui.Cancelled : Ui.TimedOut) : Ui.OperationFailed;
-            Status.Text = reason + (attempt?.Receipt != null ? Ui.CheckTheAttachmentAgainWithoutUploading
-                : attempt?.Submitted == true ? Ui.UploadStatusUnknownCheckTheServer
-                : Ui.CheckHTTPSURLCredentialsAndPNG);
+            Status.Text = reason + (action == "Send" ? TransferSummary.UploadFailure(attempt) : Ui.CheckHTTPSURLCredentialsAndPNG);
         }
         finally
         {
@@ -125,9 +139,8 @@ internal partial class UploadWindow : Window
             if (attempt?.Submitted != true) attempt = null;
             Options.IsEnabled = attempt == null;
             Send.IsEnabled = attempt == null || (attempt.Receipt != null && Link.Text.Length == 0);
-            if (attempt != null) Send.Content = Ui.CheckAttachmentDialog;
-            if (attempt?.Receipt != null)
-                Notice.Text = Ui.Chinese ? "附件已提交 · 复核链接不会再次上传" : "Attachment submitted · Link checks do not upload again";
+            if (attempt?.Receipt != null) Send.Content = Ui.CheckAttachmentDialog;
+            if (attempt != null) Notice.Text = TransferSummary.UploadNotice(attempt, Link.Text.Length != 0);
             Cancel.Visibility = Visibility.Collapsed;
             Cancel.IsEnabled = false;
         }
