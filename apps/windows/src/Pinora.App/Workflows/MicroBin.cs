@@ -55,7 +55,8 @@ internal sealed class MicroBin
         return new Uri(Base, "file/" + id);
     }
 
-    public async Task<Uri> Send(string password, byte[]? png, CancellationToken token, HttpMessageHandler? transport = null)
+    public async Task<Uri> Send(string password, byte[]? png, CancellationToken token,
+        HttpMessageHandler? transport = null, RemoteRoute? route = null)
     {
         token.ThrowIfCancellationRequested();
         Validate(password);
@@ -65,7 +66,7 @@ internal sealed class MicroBin
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(45));
         var lifetime = deadline.Token;
-        using var client = RemoteEndpoint.Client(transport);
+        using var client = RemoteEndpoint.Client(ServiceKind.MicroBin, route, transport);
         if (User.Length > 0)
         {
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",

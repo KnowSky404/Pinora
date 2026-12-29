@@ -100,6 +100,7 @@ internal partial class RemoteWindow : Window
         current = cts;
         var token = cts.Token;
         string notice = Notice.Text;
+        RemoteRoute? route = null;
         var submission = action is "Send" or "Test" ? new ModelSubmission() : null;
         try
         {
@@ -107,18 +108,27 @@ internal partial class RemoteWindow : Window
             bool saved = Saved.IsChecked == true;
             string key = Secret.Password;
             string model = Model.Text.Trim(), text = Input.Text, target = (string)Target.SelectedItem;
+            if (submission != null)
+            {
+                Options.IsEnabled = Send.IsEnabled = false;
+                Input.IsReadOnly = true;
+                route = await Task.Run(() => RemoteRoute.Read(image == null
+                    ? ServiceKind.RemoteTranslation : ServiceKind.RemoteOcr), token);
+                token.ThrowIfCancellationRequested();
+            }
             var sample = action == "Test" ? OcrSample.Create() : null;
             string prompt = action switch
             {
                 "Test" => Ui.Chinese
-                    ? $"仅发送本机生成的样图「{sample!.Code}」和{(saved ? "已保存" : "输入")}的密钥以测试模型 {model}？不会发送当前截图。"
-                    : $"Test {model} using the generated sample “{sample!.Code}” and the {(saved ? "saved" : "entered")} key? Your screenshot will stay local.",
+                    ? $"仅发送本机生成的样图「{sample!.Code}」和{(saved ? "已保存" : "输入")}的密钥以测试模型 {model}？不会发送当前截图，服务可能计费。"
+                    : $"Test {model} using the generated sample “{sample!.Code}” and the {(saved ? "saved" : "entered")} key? Your screenshot stays local. Charges may apply.",
                 "Store" => Ui.StoreOrReplaceTheKeyFor,
                 "Forget" => Ui.DeleteTheSavedKeyForThis,
                 _ when Ui.Chinese => $"将{(image == null ? "当前文字" : "整张 PNG 图片")}和{(saved ? "已保存" : "本次输入")}的密钥发送到此服务吗？取消无法撤回已发送的数据。",
                 _ => $"Send the {(image == null ? "displayed text" : "entire PNG image")} and {(saved ? "saved" : "entered")} key to this service? Cancelling cannot recall sent data."
             };
-            string scope = action == "Send" ? notice + "\n\n" : "";
+            string scope = TransferSummary.Route(route);
+            if (action == "Send") scope += $"{Ui.Model} {model}\n{notice}\n\n";
             if (MessageBox.Show(this, $"{displayPurpose}\n{endpoint.Chat.AbsoluteUri}\n\n{scope}{prompt}", Title,
                 MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes || closed)
             {
@@ -152,12 +162,13 @@ internal partial class RemoteWindow : Window
             }
             var result = await RequestDeadline.Run(async lifetime =>
             {
+                route!.VerifyConsent();
                 if (sample != null)
-                    return await sample.Test(endpoint, saved ? vault.Read() : key, model, lifetime, submission: submission);
+                    return await sample.Test(endpoint, saved ? vault.Read() : key, model, lifetime, submission: submission, route: route);
                 var png = image == null ? null : RemoteEndpoint.Png(image, lifetime);
                 lifetime.ThrowIfCancellationRequested();
                 return await ModelClient.Remote(endpoint, saved ? vault.Read() : key, model, image == null ? text : "",
-                    target, png, lifetime, submission: submission);
+                    target, png, lifetime, submission: submission, route: route);
             }, token, RequestDeadline.Model);
             token.ThrowIfCancellationRequested();
             if (sample != null)
@@ -180,9 +191,10 @@ internal partial class RemoteWindow : Window
         {
             if (!closed) Status.Text = TransferSummary.ModelFailure(Ui.CheckHTTPSBaseURLKeyModel, submission);
         }
-        catch (Exception)
+        catch (Exception error)
         {
-            if (!closed) Status.Text = TransferSummary.ModelFailure(Ui.OperationFailedCheckTheServiceCredential, submission);
+            if (!closed) Status.Text = TransferSummary.ModelFailure(
+                TransferSummary.RouteFailure(error, route) ?? Ui.OperationFailedCheckTheServiceCredential, submission);
         }
         finally
         {

@@ -18,8 +18,8 @@ internal sealed record OcrSample(string Code, BitmapSource Image)
     }
 
     internal Task<string> Test(RemoteEndpoint endpoint, string key, string model, CancellationToken token,
-        HttpMessageHandler? transport = null, ModelSubmission? submission = null) =>
-        ModelClient.Remote(endpoint, key, model, "", "", RemoteEndpoint.Png(Image, token), token, transport, submission);
+        HttpMessageHandler? transport = null, ModelSubmission? submission = null, RemoteRoute? route = null) =>
+        ModelClient.Remote(endpoint, key, model, "", "", RemoteEndpoint.Png(Image, token), token, transport, submission, route);
 
     internal bool Matches(string result) =>
         string.Equals(Code.Replace(" ", ""), result.Trim().Replace(" ", ""), StringComparison.OrdinalIgnoreCase);

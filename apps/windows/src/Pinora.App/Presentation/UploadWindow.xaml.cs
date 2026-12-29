@@ -64,6 +64,7 @@ internal partial class UploadWindow : Window
         using var cts = new CancellationTokenSource();
         var token = cts.Token;
         current = cts;
+        RemoteRoute? route = null;
         try
         {
             var service = attempt ?? new MicroBin(Address.Text.Trim(), User.Text);
@@ -80,13 +81,19 @@ internal partial class UploadWindow : Window
                 _ when checking => Ui.CheckTheAttachmentAgainWithoutRe,
                 _ => Ui.UploadTheDisplayedPNGAsAn
             };
-            if (action == "Send" && autoCopy) prompt += Ui.NTheVerifiedURLWillBeCopied;
+            if (action == "Send")
+            {
+                if (autoCopy) prompt += Ui.NTheVerifiedURLWillBeCopied;
+                Options.IsEnabled = Send.IsEnabled = false;
+                route = await Task.Run(() => RemoteRoute.Read(ServiceKind.MicroBin), token);
+                token.ThrowIfCancellationRequested();
+            }
             // Never display an unverified private attachment URL in the review prompt.
             var destination = checking ? service.Base.GetLeftPart(UriPartial.Authority) : service.UploadUri.AbsoluteUri;
             var scope = action != "Send" ? "" : checking
                 ? Ui.Chinese ? "仅检查附件的 PNG 签名\n" : "Check the attachment’s PNG signature only\n"
                 : Notice.Text + "\n";
-            if (MessageBox.Show(this, $"MicroBin · {auth}\n{destination}\n\n{scope}{prompt}", Title, MessageBoxButton.YesNo,
+            if (MessageBox.Show(this, $"MicroBin · {auth}\n{destination}\n\n{TransferSummary.Route(route)}{scope}{prompt}", Title, MessageBoxButton.YesNo,
                 MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes || closed)
             {
                 if (!closed && action == "Send") Status.Text = checking
@@ -114,10 +121,11 @@ internal partial class UploadWindow : Window
             Cancel.IsEnabled = true;
             Uri receipt = await RequestDeadline.Run(async lifetime =>
             {
+                route!.VerifyConsent();
                 var png = checking ? null : RemoteEndpoint.Png(image, lifetime);
                 lifetime.ThrowIfCancellationRequested();
                 var credential = checking && service.User.Length == 0 ? "" : saved ? service.Credential.Read() : password;
-                return await service.Send(credential, png, lifetime);
+                return await service.Send(credential, png, lifetime, route: route);
             }, token, RequestDeadline.Upload, waitForSubmission: true);
             token.ThrowIfCancellationRequested();
             Link.Text = receipt.AbsoluteUri;
@@ -131,7 +139,10 @@ internal partial class UploadWindow : Window
             if (closed) return;
             string reason = error is OperationCanceledException or TimeoutException
                 ? (token.IsCancellationRequested ? Ui.Cancelled : Ui.TimedOut) : Ui.OperationFailed;
-            Status.Text = reason + (action == "Send" ? TransferSummary.UploadFailure(attempt) : Ui.CheckHTTPSURLCredentialsAndPNG);
+            var network = TransferSummary.RouteFailure(error, route);
+            Status.Text = network != null && attempt?.Submitted != true
+                ? network + (Ui.Chinese ? " 图片未提交。" : " Image not submitted.")
+                : (network ?? reason) + (action == "Send" ? TransferSummary.UploadFailure(attempt) : Ui.CheckHTTPSURLCredentialsAndPNG);
         }
         finally
         {

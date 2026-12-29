@@ -24,13 +24,14 @@ internal sealed class RemoteEndpoint
         Base = new Uri(uri.AbsoluteUri.TrimEnd('/') + "/");
     }
 
-    public static HttpClient Client(HttpMessageHandler? transport) =>
-        new(transport ?? new SocketsHttpHandler
-        {
-            UseProxy = false, AllowAutoRedirect = false, UseCookies = false,
-            ConnectTimeout = TimeSpan.FromSeconds(8), MaxResponseHeadersLength = 32,
-            ActivityHeadersPropagator = null
-        }) { Timeout = Timeout.InfiniteTimeSpan };
+    internal static HttpClient Client(ServiceKind kind, RemoteRoute? route, HttpMessageHandler? transport)
+    {
+        if (kind == ServiceKind.LocalTranslation) route = RemoteRoute.Read(kind);
+        if (route != null && route.Kind != kind) throw new RouteUnavailableException();
+        // Only an injected test transport may run without an explicitly reviewed route.
+        var handler = transport ?? route?.Handler() ?? throw new RouteUnavailableException();
+        return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+    }
 
     public static byte[] Png(BitmapSource source, CancellationToken token = default)
     {
