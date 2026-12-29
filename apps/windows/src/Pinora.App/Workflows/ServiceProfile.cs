@@ -14,7 +14,9 @@ internal enum ServiceKind { LocalTranslation, RemoteTranslation, RemoteOcr, Micr
 internal sealed record ServiceProfile(ServiceKind Kind, string Address = "", string Model = "",
     int Port = 0, int Target = 0, string User = "", bool AutoCopy = false)
 {
-    private void Validate(ServiceKind expected)
+    public override string ToString() => $"ServiceProfile ({Kind})";
+
+    internal void Validate(ServiceKind expected)
     {
         if (Kind != expected || Address == null || Model == null || User == null ||
             Target < 0 || Target >= ModelClient.Targets.Length || !Enum.IsDefined(Kind))

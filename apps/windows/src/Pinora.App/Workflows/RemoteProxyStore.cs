@@ -11,7 +11,7 @@ using Pinora.Platform.Windows;
 namespace Pinora.App.Workflows;
 
 // These slots hold metadata only. Never enumerate or read the separate API key/password slots.
-internal enum RemoteSlot { Proxy, Pending, Ocr, Translation, Upload }
+internal enum RemoteSlot { Proxy, Pending, Ocr, Translation, Upload, OcrOne, OcrTwo, TranslationOne, TranslationTwo }
 
 internal interface IRemoteSlots
 {
@@ -26,6 +26,8 @@ internal sealed class CredentialSlots : IRemoteSlots
         RemoteSlot.Ocr => ServiceProfile.Slot(ServiceKind.RemoteOcr),
         RemoteSlot.Translation => ServiceProfile.Slot(ServiceKind.RemoteTranslation),
         RemoteSlot.Upload => ServiceProfile.Slot(ServiceKind.MicroBin),
+        RemoteSlot.OcrOne or RemoteSlot.OcrTwo or RemoteSlot.TranslationOne or RemoteSlot.TranslationTwo =>
+            new("NamedProfile/v1/" + slot, new Uri("https://profiles.invalid/")),
         RemoteSlot.Proxy or RemoteSlot.Pending => new("Network/v1/" + slot, new Uri("https://profiles.invalid/")),
         _ => throw new ArgumentException()
     };
@@ -48,7 +50,7 @@ internal static class RemoteProxyStore
     // ProfileCommands and settings commits share this lock with outgoing route snapshots.
     internal static readonly object Gate = new();
     internal static readonly IRemoteSlots Slots = new CredentialSlots();
-    private static readonly JsonSerializerOptions Strict = new() { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    internal static readonly JsonSerializerOptions Strict = new() { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         AllowDuplicateProperties = false, RespectRequiredConstructorParameters = true };
 
     private sealed record Stored(int Version, ProxyMode Mode, string Host, int Port,
@@ -126,16 +128,12 @@ internal sealed class RemoteSaveException(bool recoveryRequired = false, bool sa
 // A snapshot lives only for this settings window. Compare the original serialized values before writing.
 internal sealed class RemoteSettingsDraft
 {
-    private static readonly Dictionary<ServiceKind, RemoteSlot> Profiles = new()
-    {
-        [ServiceKind.RemoteOcr] = RemoteSlot.Ocr,
-        [ServiceKind.RemoteTranslation] = RemoteSlot.Translation,
-        [ServiceKind.MicroBin] = RemoteSlot.Upload
-    };
     private readonly IRemoteSlots slots;
     private readonly Dictionary<RemoteSlot, string?> original = new();
-    private readonly Dictionary<ServiceKind, ServiceProfile?> initial = new();
-    private readonly Dictionary<ServiceKind, ServiceProfile?> edited = new();
+    private readonly Dictionary<ProfileSlot, ProfileEntry?> initial = new();
+    private readonly Dictionary<ProfileSlot, ProfileEntry?> edited = new();
+    private readonly Dictionary<ServiceKind, ProfileSlot> selected =
+        ProfileSlot.All.Where(s => s.IsDefault).ToDictionary(s => s.Kind);
 
     internal RemoteProxy Proxy { get; } = new();
     internal bool NeedsReview { get; }
@@ -158,36 +156,51 @@ internal sealed class RemoteSettingsDraft
                 NetworkUnavailable = !original.ContainsKey(RemoteSlot.Proxy);
                 NeedsReview = true;
             }
-            foreach (var (kind, slot) in Profiles)
+            foreach (var slot in ProfileSlot.All)
             {
                 try
                 {
-                    var json = original[slot] = slots.Read(slot);
-                    edited[kind] = initial[kind] = json == null ? null : ServiceProfile.Decode(kind, json);
+                    var json = original[slot.Key] = slots.Read(slot.Key);
+                    edited[slot] = initial[slot] = slot.Decode(json);
                 }
                 catch (Exception e) when (RemoteProxyStore.IsStorageError(e)) { /* Leave this row unavailable. */ }
             }
         }
     }
 
-    internal bool Unavailable(ServiceKind kind) => !initial.ContainsKey(kind);
-    internal ServiceProfile? Profile(ServiceKind kind) => edited.GetValueOrDefault(kind);
-    internal void Stage(ServiceKind kind, ServiceProfile? profile)
+    internal ProfileSlot Selected(ServiceKind kind) => selected[kind];
+    internal void Select(ProfileSlot slot) => selected[slot.Kind] = slot;
+    internal ProfileEntry? Entry(ProfileSlot slot) => edited.GetValueOrDefault(slot);
+    internal bool Unavailable(ProfileSlot slot) => !edited.ContainsKey(slot);
+    internal bool CanReset(ProfileSlot slot) => !slot.IsDefault && Unavailable(slot) && original.ContainsKey(slot.Key);
+
+    internal bool Unavailable(ServiceKind kind) => Unavailable(Selected(kind));
+    internal ServiceProfile? Profile(ServiceKind kind) => Entry(Selected(kind))?.Profile;
+    internal void Stage(ServiceKind kind, ServiceProfile? profile) =>
+        Stage(Selected(kind), profile == null ? null : new("", profile));
+
+    internal bool NameTaken(ProfileSlot slot, string name) => edited.Any(pair =>
+        pair.Key.Kind == slot.Kind && pair.Key != slot && string.Equals(pair.Value?.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    internal void Stage(ProfileSlot slot, ProfileEntry? entry)
     {
-        if (Unavailable(kind)) throw new RemoteSaveException();
-        profile?.Encode(kind);
-        edited[kind] = profile;
+        if (Unavailable(slot) && (entry != null || !CanReset(slot))) throw new RemoteSaveException();
+        if (entry != null && !slot.IsDefault && NameTaken(slot, entry.Name)) throw new ArgumentException();
+        slot.Encode(entry);
+        edited[slot] = entry;
     }
 
     // A probe may preview unsaved changes, but never bypass recovery or use a stale saved profile.
-    internal void VerifyProbe(ServiceKind kind)
+    internal void VerifyProbe(ServiceKind kind) => VerifyProbe(Selected(kind));
+
+    internal void VerifyProbe(ProfileSlot selectedSlot)
     {
-        if (NeedsReview || Unavailable(kind)) throw new RouteUnavailableException();
+        if (NeedsReview || !initial.ContainsKey(selectedSlot)) throw new RouteUnavailableException();
         lock (RemoteProxyStore.Gate)
         {
             try
             {
-                var slot = Profiles[kind];
+                var slot = selectedSlot.Key;
                 if (slots.Read(RemoteSlot.Pending) != null ||
                     slots.Read(RemoteSlot.Proxy) != original[RemoteSlot.Proxy] || slots.Read(slot) != original[slot])
                     throw new RouteUnavailableException(true);
@@ -196,17 +209,18 @@ internal sealed class RemoteSettingsDraft
         }
     }
 
-    internal bool Changed => edited.Any(pair => pair.Value != initial[pair.Key]);
+    private bool Modified(ProfileSlot slot) => !initial.TryGetValue(slot, out var value) || value != edited[slot];
+    internal bool Changed => edited.Keys.Any(Modified);
 
     internal void Commit(RemoteProxy proxy, bool reviewed, Action savePreferences)
     {
         if (!Changed && proxy == Proxy && !reviewed) { savePreferences(); return; }
-        if (NetworkUnavailable || (NeedsReview && (!reviewed || initial.Count != Profiles.Count)))
+        if (NetworkUnavailable || (NeedsReview && (!reviewed || edited.Count != ProfileSlot.All.Count)))
             throw new RemoteSaveException(true);
 
         var changes = new Dictionary<RemoteSlot, string?>();
-        foreach (var (kind, profile) in edited)
-            if (initial[kind] != profile) changes[Profiles[kind]] = profile?.Encode(kind);
+        foreach (var (slot, entry) in edited)
+            if (Modified(slot)) changes[slot.Key] = slot.Encode(entry);
         if (proxy != Proxy || NeedsReview) changes[RemoteSlot.Proxy] = RemoteProxyStore.Encode(proxy);
 
         lock (RemoteProxyStore.Gate)
