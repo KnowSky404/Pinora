@@ -8,6 +8,40 @@ namespace Pinora.Windows.Tests;
 public sealed class DisplayProjectionTests
 {
     [Theory]
+    [InlineData(1.0, 1.5)]
+    [InlineData(1.5, 2.0)]
+    [InlineData(2.0, 1.0)]
+    public void ReverseSelectionPreservesSeamPixelsAndSourceColors(double leftScale, double rightScale)
+    {
+        static CapturedFrame Grid(int x)
+        {
+            var bytes = new byte[8 * 6 * 4];
+            for (int row = 0; row < 6; row++)
+            for (int column = 0; column < 8; column++)
+            {
+                int offset = (row * 8 + column) * 4;
+                bytes[offset] = 42;
+                bytes[offset + 1] = (byte)row;
+                bytes[offset + 2] = (byte)(x + column + 8);
+            }
+            return new CapturedFrame(new(x, -3, 8, 6), bytes);
+        }
+
+        var left = Grid(-8);
+        var right = Grid(0);
+        var area = PixelRect.FromPointerDrag(new(3, 1), new(-3, -2));
+        var crop = FrameCrop.Compose([left, right], area);
+        var a = DisplayProjection.ToLocalDips(left.Bounds, area, new(leftScale, leftScale));
+        var b = DisplayProjection.ToLocalDips(right.Bounds, area, new(rightScale, rightScale));
+        Assert.Equal(7, a.Width * leftScale + b.Width * rightScale, 6);
+        Assert.Equal(new PixelRect(-3, -2, 7, 4), crop.Bounds);
+        for (int y = -2; y <= 1; y++)
+        for (int x = -3; x <= 3; x++)
+            Assert.Equal(new PixelColor((byte)(x + 8), (byte)(y + 3), 42), PixelColor.Read(crop, new(x, y)));
+        Assert.Null(PixelColor.Read(crop, new(4, 1)));
+    }
+
+    [Theory]
     [InlineData(1.0, 6)]
     [InlineData(1.5, 4)]
     [InlineData(2.0, 3)]

@@ -22,6 +22,7 @@
                 <WrapPanel VerticalAlignment="Center" Margin="0,0,0,6">
                     <Label Content="{x:Static ui:Ui.GallerySearch}" Target="{Binding ElementName=Query}" VerticalAlignment="Center"/>
                     <TextBox x:Name="Query" Width="184" MaxLength="100" Padding="6" VerticalAlignment="Center"
+                             AutomationProperties.Name="{x:Static ui:Ui.GallerySearch}" AutomationProperties.AcceleratorKey="Ctrl+F"
                              ToolTip="{x:Static ui:Ui.GallerySearch}" IsUndoEnabled="False"/>
                     <ComboBox x:Name="Shape" MinWidth="108" VerticalAlignment="Center" Margin="8,0,0,0"
                               AutomationProperties.Name="{x:Static ui:Ui.GalleryShape}"/>
@@ -101,7 +102,7 @@
                     </Grid.ColumnDefinitions>
                     <Label Target="{Binding ElementName=EntryName}" Content="{x:Static ui:Ui.SessionName}"/>
                     <TextBox Grid.Column="1" x:Name="EntryName" MaxLength="60" IsUndoEnabled="False" Padding="5"
-                             KeyDown="NameKey"/>
+                             AutomationProperties.AcceleratorKey="F2" KeyDown="NameKey"/>
                     <Button Grid.Column="2" x:Name="Rename" Click="RenameClick"/>
                 </Grid>
                 <Button Grid.Column="3" x:Name="Remove" Click="RemoveClick" Margin="12,3,3,3" Foreground="{DynamicResource Warning}"/>
@@ -112,9 +113,14 @@
                 <ListBox x:Name="List" SelectionMode="Extended" SelectionChanged="SelectionChanged"
                          AutomationProperties.Name="{x:Static ui:Ui.RecentImages}"
                          BorderBrush="{DynamicResource Outline}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Grid Margin="3,5" ToolTip="{Binding Label}" AutomationProperties.Name="{Binding Label}">
+                            <Grid Margin="3,5" ToolTip="{Binding Label}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="78"/>
                                     <ColumnDefinition Width="*"/>

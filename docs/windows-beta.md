@@ -10,6 +10,17 @@
 - C2 跨组件，R3 涉及输出隐私和持久化。共享工作树 Pinora，分支 fix/beta-reliability。Chariot 负责贴图取图和测试 B02，Magician 负责编辑器和测试 B03，Emperor 负责捕获路由、计时、历史缓存和集成 B04–B06。前两项并行，B04 与 B05 联测，B06 复用现有本机加密格式。Justice 只读审查集成提交并回报风险，审查后再交付。
 - 不改变版本、发布渠道、凭据结构、手动快照和旧版导入规则。仅对已启用且成功打开的自动暂存重试，不自动外发。缩略输出变更须同步使用说明。
 
+## 批次追踪
+
+| 批次 | 关联项 | 检查入口 |
+|---|---|---|
+| Beta.2 | B02–B06 | [PR 238](https://github.com/KnowSky404/Pinora/pull/238) |
+| Beta.3 | B07–B12 | [PR 239](https://github.com/KnowSky404/Pinora/pull/239) |
+| Beta.4 | B13–B18 | [恢复与分享](verification.md#beta4-找回与信任) |
+| Beta.5 | B19–B22 | [设备验收记录](windows-beta-acceptance.md) |
+
+以上为开发批次。每批独立 PR 验证，依次合并后再对最终 main 候选完成验收。B01 及 B19–22 的设备证据、用户手测与自动化分开记录。B23–B26 保留在候选池。
+
 ## 01　证据边界
 
 - 对照 [main 提交 c86d7a7](https://github.com/KnowSky404/Pinora/commit/c86d7a7e3568f410fe98454b9501e3662278a818)、[使用指南](https://github.com/KnowSky404/Pinora/blob/c86d7a7e3568f410fe98454b9501e3662278a818/docs/usage.md)、实现、仓库验收记录和此前 Windows 反馈。[Windows CI](https://github.com/KnowSky404/Pinora/actions/runs/52474009125) 通过了 178 项 Core 和 276 项 Windows 测试及打包检查。之前用户体验通过的包与本次 Beta 候选需分别留证。

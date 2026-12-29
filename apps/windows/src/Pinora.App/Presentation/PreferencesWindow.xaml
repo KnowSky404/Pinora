@@ -93,7 +93,7 @@
                         <TextBlock x:Name="NoticeText" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                     </DockPanel>
                 </Border>
-                <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,8" Foreground="{DynamicResource Warning}"/>
+                <TextBlock x:Name="Status" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Margin="0,8" Foreground="{DynamicResource Warning}"/>
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                         <Button x:Name="CancelButton" IsCancel="True" Click="CancelSettings" Content="{x:Static ui:Ui.Cancel}" MinWidth="84"/>
@@ -167,7 +167,7 @@
                             </StackPanel.Style>
                             <Label Target="{Binding ElementName=Delay}" Content="{x:Static ui:Ui.DelayBeforeCaptureSeconds}"/>
                             <WrapPanel>
-                                <TextBox x:Name="Delay" MaxLength="2" Width="64" Padding="6" Margin="0,3,8,3"/>
+                                <TextBox x:Name="Delay" AutomationProperties.Name="{x:Static ui:Ui.DelayBeforeCaptureSeconds}" MaxLength="2" Width="64" Padding="6" Margin="0,3,8,3"/>
                                 <Button Content="{x:Static ui:Ui.NoDelay}" Tag="0" Click="SetDelay"/>
                                 <Button Content="3 s" Tag="3" Click="SetDelay"/>
                                 <Button Content="5 s" Tag="5" Click="SetDelay"/>

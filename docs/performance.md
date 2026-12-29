@@ -62,3 +62,13 @@ Windows 贴图变换使用一份完整输出数组和分行输入缓冲。以 19
 首轮诊断回收后仍有 12 个窗口对象可访问。将创建窗口和保存临时窗口数组的代码放入独立的非内联方法，待方法返回后再检查弱引用。[复测](https://github.com/KnowSky404/Pinora/actions/runs/49454865720) 在相同应用树上执行 1 轮预热和 60 轮操作，末轮私有字节 150.5 MiB。测试宿主排空调度队列并执行三次诊断回收后，存活贴图对象 0/732，私有字节 130.4 MiB，GDI 38、USER 14。应用本身没有强制回收。这个结果覆盖短时窗口生命周期，仍需在用户设备上观察长时间运行、历史缓存及 GIF 同时启用时的表现。
 
 [贴图旋转回归](https://github.com/KnowSky404/Pinora/actions/runs/49454442705) 的单次当前线程托管分配为 9,339,464 B。统计不含预先构造的输入图及 WPF 原生内存。
+
+## Beta 采样汇总
+
+每个版本单独准备一份脱敏 CSV，首行为 `layout,stage,milliseconds`。布局用 `1080p`、`4k`、`mixed`。每行记录同一台设备一次测量，毫秒用十进制小数点。启动耗时由外部计时记录为 ColdStart、WarmStart，分别至少 10 次。ETW 提取 OverlayReady 每组至少 30 次，并覆盖 CopyCompleted、SaveCompleted、PinCreated。建议各动作也重复 30 次。原始跟踪文件不上传。
+
+```powershell
+Get-Content -LiteralPath .\timings.csv | python scripts/beta_latency.py
+```
+
+退出码 0 表示各组满足最低样本数，1 表示样本不足，2 表示格式异常。单组至少 20 次才显示最近秩 P95。另用 process_report.py 对照空闲与 12 窗关闭后的资源曲线。脚本不判断用户操作耗时、设备一致性或是否允许发布。
