@@ -56,19 +56,44 @@ public static class FrameBitmap
         return pixels.Array;
     }
 
-    internal static BitmapSource Crop(CapturedFrame[] frames, PixelRect area)
+    internal static BitmapSource Crop(CapturedFrame[] frames, PixelRect area, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         var frame = frames[FrameCrop.LastVisibleIndex(frames, area)];
         var bounds = frame.Bounds;
-        if (bounds.Intersect(area) != area)
-            return Create(FrameCrop.Compose(frames, area));
+        _ = CapturedFrame.ByteCount(area);
 
         // Copy just the selected rows into WPF storage. Do not retain a larger source via CroppedBitmap.
         var bitmap = new WriteableBitmap(area.Width, area.Height, 96, 96, PixelFormats.Bgr32, null);
-        var source = new Int32Rect(area.X - bounds.X, area.Y - bounds.Y, area.Width, area.Height);
-        bitmap.WritePixels(source, Buffer(frame), frame.Stride, 0, 0);
+        if (bounds.Intersect(area) == area)
+        {
+            var source = new Int32Rect(area.X - bounds.X, area.Y - bounds.Y, area.Width, area.Height);
+            bitmap.WritePixels(source, Buffer(frame), frame.Stride, 0, 0);
+        }
+        else
+            WriteDisplays(bitmap, frames, area, token);
+
+        token.ThrowIfCancellationRequested();
         bitmap.Freeze();
         return bitmap;
+    }
+
+    private static void WriteDisplays(WriteableBitmap bitmap, CapturedFrame[] frames, PixelRect area, CancellationToken token)
+    {
+        // Use full rows when possible. Even a single extremely wide row stays within the byte budget.
+        const int capacity = 512 * 1024 / CapturedFrame.BytesPerPixel;
+        int width = Math.Min(area.Width, capacity);
+        int height = Math.Min(area.Height, capacity / width);
+        var buffer = new byte[width * height * CapturedFrame.BytesPerPixel];
+        for (int y = 0; y < area.Height; y += height)
+        for (int x = 0; x < area.Width; x += width)
+        {
+            token.ThrowIfCancellationRequested();
+            var region = new PixelRect(area.X + x, area.Y + y, Math.Min(width, area.Width - x), Math.Min(height, area.Height - y));
+            int stride = region.Width * CapturedFrame.BytesPerPixel;
+            FrameCrop.CopyRegion(frames, region, buffer.AsSpan(0, stride * region.Height));
+            bitmap.WritePixels(new Int32Rect(0, 0, region.Width, region.Height), buffer, stride, x, y);
+        }
     }
 
     public static BitmapSource Create(CapturedFrame frame)

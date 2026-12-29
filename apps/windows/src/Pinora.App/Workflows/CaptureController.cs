@@ -343,7 +343,7 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                 history.Remember(selection.Bounds);
                 return (selection with { Action = CaptureAction.Edit }, stitched);
             }
-            BitmapSource cropped = await Task.Run(() => FrameBitmap.Crop(frames, selection.Bounds),
+            BitmapSource cropped = await Task.Run(() => FrameBitmap.Crop(frames, selection.Bounds, cancellation),
                 cancellation);
             history.Remember(selection.Bounds);
             return (selection, cropped);

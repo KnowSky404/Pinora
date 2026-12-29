@@ -137,6 +137,7 @@ internal sealed partial class SelectionSession : IDisposable
     public void Cancel()
     {
         completion.TrySetResult(null);
+        pendingCrop?.Cancel();
         if (viewer?.IsVisible == true) viewer.Close();
     }
 
