@@ -116,7 +116,7 @@ public sealed class CanvasInputTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task SpacePlacesOneLabelAtTheScrolledViewportCenter(bool step) => StaThread.Run(() =>
+    public Task SpacePlacesAndCyclesLabelsAtTheScrolledViewportCenter(bool step) => StaThread.Run(() =>
     {
         int outputs = 0;
         var editor = new EditorWindow(new Whiteboard(1200, 800, false).Create(),
@@ -159,6 +159,17 @@ public sealed class CanvasInputTests
             Assert.InRange((Assert.Single(mark.Points) - center).Length, 0, 1);
             if (step) Assert.Equal(1, mark.Number);
             else Assert.Equal("label", mark.Appearance!.Text);
+
+            var next = StartWithSpace(view);
+            next.Text = "second";
+            Assert.True(Press(next, Key.Enter).Handled);
+            Assert.True(Press(view, Key.V).Handled);
+            Assert.True(Press(view, Key.Space).Handled);
+            Assert.Equal("second", editor.EditText.Text);
+            Assert.True(Press(view, Key.Space).Handled);
+            Assert.Same(mark, view.Selected);
+            editor.Undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Same(mark, editor.Layer.Hit(hit));
             Assert.True(editor.IsVisible && editor.IsEnabled);
             Assert.Equal(0, outputs);
             editor.Undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
