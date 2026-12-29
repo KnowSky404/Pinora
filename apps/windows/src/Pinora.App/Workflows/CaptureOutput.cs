@@ -82,7 +82,11 @@ public static class CaptureOutput
                 try
                 {
                     File.Move(temp, target, overwrite: false);
-                    saved = target;
+                    // Keep the resolved extended path for publishing, but use shell syntax for Explorer.
+                    saved = target.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
+                        ? @"\\" + target[8..]
+                        : target.StartsWith(@"\\?\", StringComparison.Ordinal) && target.Length > 6 && target[5] == ':'
+                            ? target[4..] : target;
                     return;
                 }
                 catch (IOException error) when ((error.HResult & 0xffff) is 80 or 183 || File.Exists(target) || Directory.Exists(target))
