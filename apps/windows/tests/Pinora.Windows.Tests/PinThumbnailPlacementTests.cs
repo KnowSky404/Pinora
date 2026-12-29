@@ -49,6 +49,36 @@ public sealed class PinThumbnailPlacementTests
     });
 
     [Theory]
+    [InlineData(16000, 500, -120)]
+    [InlineData(1, 1, 120)]
+    public Task WheelDoesNotReverseWhenFitIsOutsideTheZoomRange(int width, int height, int outward) => StaThread.Run(() =>
+    {
+        var source = BitmapSource.Create(width, height, 96, 96, System.Windows.Media.PixelFormats.Gray8,
+            null, new byte[width * height], width);
+        source.Freeze();
+        var pins = new PinWindows { Preferences = new() { PinLocked = true, PinThumbnailSize = 32 } };
+        var pin = new PinWindow(source, pins, null, width * height);
+        try
+        {
+            pin.Show();
+            pin.ToggleWholeThumbnail();
+            var original = Bounds(pin);
+            var body = (Grid)((Grid)pin.Content).Children[0];
+            var image = (Image)((ScrollViewer)body.Children[0]).Content;
+            double start = image.ActualWidth;
+            Assert.InRange(start, 31, 33);
+            pin.Wheel(outward, ModifierKeys.None, default);
+            Assert.Equal(original, Bounds(pin));
+            Assert.Equal(start, image.ActualWidth);
+            pin.Wheel(-outward, ModifierKeys.None, default);
+            double expected = outward > 0 ? start / 1.2 : start * 1.2;
+            Assert.Equal(original, Bounds(pin));
+            Assert.InRange(image.ActualWidth, expected - 1, expected + 1);
+        }
+        finally { pin.Close(); }
+    });
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
