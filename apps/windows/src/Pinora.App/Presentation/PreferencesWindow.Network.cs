@@ -34,16 +34,6 @@ public partial class PreferencesWindow
         UpdateDraft();
     }
 
-    private bool ProfileUnavailable(ServiceKind kind) => remoteDraft?.Unavailable(kind) != false;
-    private ServiceProfile? DraftProfile(ServiceKind kind) => remoteDraft?.Profile(kind);
-    private string DraftRoute(ServiceKind kind) => network?.Route(kind) ?? "";
-
-    private void StageProfile(ServiceKind kind, ServiceProfile? profile)
-    {
-        remoteDraft!.Stage(kind, profile);
-        RefreshRemote();
-    }
-
     private bool SaveWithServices(CapturePreferences preferences)
     {
         if (!RemoteChanged || remoteDraft == null || network == null)

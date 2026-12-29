@@ -10,8 +10,11 @@ namespace Pinora.App.Presentation;
 internal sealed class RemoteProfileSettingsWindow : Window
 {
     private readonly ServiceKind kind;
-    internal ServiceProfile? Draft { get; private set; }
-    internal Func<string, bool>? ConfirmDelete { get; init; }
+    private readonly ProfileSlot slot;
+    private readonly RemoteSettingsDraft settings;
+    internal ProfileEntry? Draft { get; private set; }
+    internal Func<string, bool>? ConfirmDelete { get; set; }
+    internal TextBox? ProfileName { get; }
     internal TextBox Address { get; }
     internal TextBox ModelOrUser { get; }
     internal ComboBox Target { get; } = new() { Padding = new Thickness(6) };
@@ -20,9 +23,13 @@ internal sealed class RemoteProfileSettingsWindow : Window
     internal Button DeleteProfile { get; } = new();
     internal TextBlock Status { get; } = new() { TextWrapping = TextWrapping.Wrap };
 
-    internal RemoteProfileSettingsWindow(ServiceKind kind, ServiceProfile? initial)
+    internal RemoteProfileSettingsWindow(ProfileSlot slot, RemoteSettingsDraft settings)
     {
-        this.kind = kind;
+        this.slot = slot;
+        this.settings = settings;
+        kind = slot.Kind;
+        var entry = settings.Entry(slot);
+        var initial = entry?.Profile;
         Title = kind switch
         {
             ServiceKind.RemoteOcr => Ui.RemoteOCR,
@@ -30,6 +37,7 @@ internal sealed class RemoteProfileSettingsWindow : Window
             ServiceKind.MicroBin => Ui.Chinese ? "MicroBin 图片分享" : "MicroBin sharing",
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
+        if (!slot.IsDefault) Title += $" · {slot.Number}";
         AutomationProperties.SetAutomationId(this, "Profile-" + kind);
         SetResourceReference(StyleProperty, "Dialog");
         SetResourceReference(BackgroundProperty, "Surface");
@@ -38,6 +46,7 @@ internal sealed class RemoteProfileSettingsWindow : Window
         ShowInTaskbar = false;
         Width = 510;
         Height = kind == ServiceKind.RemoteTranslation ? 470 : 420;
+        if (!slot.IsDefault) Height += 70;
         MinWidth = 340;
         MinHeight = 260;
 
@@ -81,6 +90,9 @@ internal sealed class RemoteProfileSettingsWindow : Window
             _ => Ui.ReviewTheEntireImageBeforeSharing
         };
         panel.Children.Add(new TextBlock { Text = scope, TextWrapping = TextWrapping.Wrap });
+        if (!slot.IsDefault)
+            ProfileName = AddField(panel, Ui.Chinese ? "配置名称（1–32 个字符）" : "Profile name (1–32 characters)",
+                entry?.Name, "ProfileName");
         Address = AddField(panel, Ui.HTTPSBaseURL, initial?.Address, "ProfileAddress");
         bool upload = kind == ServiceKind.MicroBin;
         string modelLabel = kind == ServiceKind.RemoteOcr
@@ -108,18 +120,33 @@ internal sealed class RemoteProfileSettingsWindow : Window
         };
         help.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         panel.Children.Add(help);
-        Loaded += (_, _) => Address.Focus();
+        Loaded += (_, _) => (ProfileName ?? Address).Focus();
     }
 
     private void Apply()
     {
+        string name = ProfileName?.Text.Trim() ?? "";
+        if (ProfileName != null)
+        {
+            if (!ProfileSlot.ValidName(name))
+            {
+                Invalid(ProfileName, Ui.Chinese ? "名称须为 1–32 个可见字符，不能使用“默认”、“默认配置”或 Default。"
+                    : "Use 1–32 visible characters. Default, 默认 and 默认配置 are reserved.");
+                return;
+            }
+            if (settings.NameTaken(slot, name))
+            {
+                Invalid(ProfileName, Ui.Chinese ? "此服务已有同名配置。" : "This service already has a profile with that name.");
+                return;
+            }
+        }
         var profile = kind == ServiceKind.MicroBin
             ? new ServiceProfile(kind, Address.Text.Trim(), User: ModelOrUser.Text, AutoCopy: AutoCopy.IsChecked == true)
             : new ServiceProfile(kind, Address.Text.Trim(), ModelOrUser.Text.Trim(),
                 Target: kind == ServiceKind.RemoteTranslation ? Target.SelectedIndex : 0);
         try
         {
-            _ = profile.Encode(kind);
+            profile.Validate(kind);
         }
         catch (ArgumentException)
         {
@@ -135,7 +162,14 @@ internal sealed class RemoteProfileSettingsWindow : Window
                 : (Ui.Chinese ? "请输入模型名称，最多 192 字节，不能含控制字符。" : "Enter a model name of up to 192 bytes without control characters."));
             return;
         }
-        Draft = profile;
+        var entry = new ProfileEntry(name, profile);
+        try { slot.Encode(entry); }
+        catch (ArgumentException)
+        {
+            Invalid(Address, Ui.Chinese ? "配置过长，请缩短地址或其他字段。" : "Profile too long. Shorten the address or other fields.");
+            return;
+        }
+        Draft = entry;
         DialogResult = true;
     }
 

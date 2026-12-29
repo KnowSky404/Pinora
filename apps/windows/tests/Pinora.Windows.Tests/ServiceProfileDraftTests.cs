@@ -128,7 +128,9 @@ public sealed class ServiceProfileDraftTests
         var initial = new ServiceProfile(ServiceKind.MicroBin, Endpoint, User: "private-account", AutoCopy: true);
         bool accept = false;
         var prompts = new List<string>();
-        var editor = new RemoteProfileSettingsWindow(initial.Kind, initial)
+        var draft = new RemoteSettingsDraft(new RemoteSettingsDraftTests.MemorySlots());
+        draft.Stage(initial.Kind, initial);
+        var editor = new RemoteProfileSettingsWindow(draft.Selected(initial.Kind), draft)
         {
             ConfirmDelete = message => { prompts.Add(message); return accept; }
         };
@@ -163,7 +165,8 @@ public sealed class ServiceProfileDraftTests
     public Task ApplyKeepsOnlyTheFieldsForTheSelectedService(bool upload) => StaThread.Run(() =>
     {
         var kind = upload ? ServiceKind.MicroBin : ServiceKind.RemoteOcr;
-        var editor = new RemoteProfileSettingsWindow(kind, null) { Height = 280 };
+        var draft = new RemoteSettingsDraft(new RemoteSettingsDraftTests.MemorySlots());
+        var editor = new RemoteProfileSettingsWindow(draft.Selected(kind), draft) { Height = 280 };
         var check = editor.Dispatcher.InvokeAsync(() =>
         {
             try
@@ -187,6 +190,161 @@ public sealed class ServiceProfileDraftTests
         Assert.True(applied);
         var expected = upload ? new ServiceProfile(kind, Endpoint, User: "account", AutoCopy: true)
             : new ServiceProfile(kind, Endpoint, "vision");
-        Assert.Equal(expected, editor.Draft);
+        Assert.Equal(new ProfileEntry("", expected), editor.Draft);
+    });
+
+    private static string Label(ComboBox picker) =>
+        Assert.IsType<string>(Assert.IsType<ComboBoxItem>(picker.SelectedItem).Content);
+
+    [Theory]
+    [InlineData("zh-CN")]
+    [InlineData("en-US")]
+    public Task SelectingAnAlternateOnlyChangesTheEditorAndProbe(string locale) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(locale);
+        var slots = new RemoteSettingsDraftTests.MemorySlots();
+        var slot = ProfileSlot.For(ServiceKind.RemoteOcr).Single(s => s.Number == 1);
+        var entry = new ProfileEntry("Daily", new ServiceProfile(slot.Kind, Endpoint, "vision"));
+        slots.Values[slot.Key] = slot.Encode(entry)!;
+        var window = new PreferencesWindow(new(), _ => Assert.Fail(), remoteSlots: slots) { Width = 540, Height = 360 };
+        try
+        {
+            window.Show();
+            window.ServicesPage.IsSelected = true;
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            var panel = Assert.IsType<ProxySettings>(window.ProxyPanel.Children[0]);
+            Assert.Same(window.OcrProfileTitle, AutomationProperties.GetLabeledBy(window.OcrSlot));
+            Assert.Same(window.TranslationProfileTitle, AutomationProperties.GetLabeledBy(window.TranslationSlot));
+            Assert.Equal(3, window.OcrSlot.Items.Count);
+            Assert.Equal(3, window.TranslationSlot.Items.Count);
+            Assert.Contains(Ui.Chinese ? "默认" : "Default", Label(window.OcrSlot));
+            panel.ProbeService.SelectedIndex = 0;
+            panel.ProbeStatus.Text = "old result";
+            window.OcrSlot.SelectedIndex = 1;
+            Assert.NotEqual("old result", panel.ProbeStatus.Text);
+            Assert.True(panel.ProbeButton.IsEnabled);
+            Assert.Contains(entry.Name, Label(window.OcrSlot));
+            Assert.Contains(entry.Name, AutomationProperties.GetName(window.OcrProfile));
+            Assert.Contains("vision", window.OcrProfileHint.Text);
+            Assert.DoesNotContain("example.invalid", window.OcrProfileHint.Text);
+            Assert.Equal(0, window.TranslationSlot.SelectedIndex);
+            InDialog(window, window.OcrProfile, editor =>
+            {
+                Assert.Equal(entry.Name, editor.ProfileName!.Text);
+                Assert.Equal(Endpoint, editor.Address.Text);
+                editor.ProfileName.Text = "discard";
+            });
+            Assert.Contains(entry.Name, Label(window.OcrSlot));
+            window.OcrSlot.SelectedIndex = 2;
+            Assert.Contains(Ui.Chinese ? "空" : "Empty", Label(window.OcrSlot));
+            Assert.False(panel.ProbeButton.IsEnabled);
+            Assert.False(window.Unsaved.IsVisible);
+            Click(window.CancelButton);
+            Assert.Equal(slot.Encode(entry), Assert.Single(slots.Values).Value);
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    });
+
+    [Fact]
+    public Task NamedProfilesValidateAndSaveOnlyTheEditedSlots() => StaThread.Run(() =>
+    {
+        var slots = new RemoteSettingsDraftTests.MemorySlots();
+        var kind = ServiceKind.RemoteTranslation;
+        var first = ProfileSlot.For(kind).Single(s => s.Number == 1);
+        var second = ProfileSlot.For(kind).Single(s => s.Number == 2);
+        slots.Values[RemoteSlot.Translation] = new ServiceProfile(kind, Endpoint, "default-model").Encode(kind);
+        var original = slots.Values[RemoteSlot.Translation];
+        var window = new PreferencesWindow(new(), _ => { }, remoteSlots: slots);
+        try
+        {
+            window.Show();
+            window.ServicesPage.IsSelected = true;
+            window.TranslationSlot.SelectedIndex = 1;
+            InDialog(window, window.TranslationProfile, editor =>
+            {
+                Assert.Equal("ProfileName", AutomationProperties.GetAutomationId(editor.ProfileName!));
+                editor.Address.Text = Endpoint;
+                editor.ModelOrUser.Text = "text-model";
+                foreach (var invalid in new[] { " ", " DEFAULT ", "默认", new string('x', 33) })
+                {
+                    editor.ProfileName!.Text = invalid;
+                    Click(editor.ApplyDraft);
+                    Assert.True(editor.ProfileName.IsKeyboardFocused);
+                    Assert.NotEmpty(editor.Status.Text);
+                }
+                editor.ProfileName!.Text = " Daily ";
+                Click(editor.ApplyDraft);
+            });
+            Assert.True(window.Unsaved.IsVisible);
+            Assert.Contains("Daily", Label(window.TranslationSlot));
+            window.TranslationSlot.SelectedIndex = 2;
+            InDialog(window, window.TranslationProfile, editor =>
+            {
+                editor.ProfileName!.Text = "daily";
+                editor.Address.Text = Endpoint;
+                editor.ModelOrUser.Text = "backup";
+                Click(editor.ApplyDraft);
+                Assert.True(editor.ProfileName.IsKeyboardFocused);
+                editor.ProfileName.Text = "Spare";
+                Click(editor.ApplyDraft);
+            });
+            InDialog(window, window.TranslationProfile, editor =>
+            {
+                editor.ProfileName!.Text = "Backup";
+                Click(editor.ApplyDraft);
+            });
+            window.TranslationSlot.SelectedIndex = 1;
+            InDialog(window, window.TranslationProfile, editor =>
+            {
+                editor.ConfirmDelete = _ => true;
+                Click(editor.DeleteProfile);
+            });
+            Assert.Single(slots.Values);
+            Click(window.SaveButton);
+            Assert.Equal(original, slots.Values[RemoteSlot.Translation]);
+            Assert.False(slots.Values.ContainsKey(first.Key));
+            Assert.Equal(new ProfileEntry("Backup", new ServiceProfile(kind, Endpoint, "backup")),
+                second.Decode(slots.Values[second.Key]));
+            Assert.Equal(0, new RemoteSettingsDraft(slots).Selected(kind).Number);
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task DamagedSlotsRequireConfirmationAndUnreadableSlotsCannotBeReset(bool save) => StaThread.Run(() =>
+    {
+        var slots = new RemoteSettingsDraftTests.MemorySlots { FailRead = slot => slot == RemoteSlot.OcrTwo };
+        slots.Values[RemoteSlot.OcrOne] = "private-damaged";
+        slots.Values[RemoteSlot.OcrTwo] = "protected";
+        var prompts = new List<string>();
+        var window = new PreferencesWindow(new(), _ => { }, remoteSlots: slots)
+        {
+            ConfirmProfileReset = text => { prompts.Add(text); return prompts.Count == 2; }
+        };
+        try
+        {
+            window.Show();
+            window.ServicesPage.IsSelected = true;
+            window.OcrSlot.SelectedIndex = 2;
+            Assert.False(window.OcrProfile.IsEnabled);
+            Click(window.OcrProfile);
+            Assert.Empty(prompts);
+            window.OcrSlot.SelectedIndex = 1;
+            Assert.True(window.OcrProfile.IsEnabled);
+            Assert.Contains(Ui.Chinese ? "已损坏" : "Damaged", Label(window.OcrSlot));
+            Click(window.OcrProfile);
+            Assert.DoesNotContain("private-damaged", Assert.Single(prompts));
+            Assert.False(window.Unsaved.IsVisible);
+            Click(window.OcrProfile);
+            Assert.True(window.Unsaved.IsVisible);
+            Assert.Contains(Ui.Chinese ? "空" : "Empty", Label(window.OcrSlot));
+            Assert.Equal("private-damaged", slots.Values[RemoteSlot.OcrOne]);
+            Click(save ? window.SaveButton : window.CancelButton);
+            Assert.Equal(!save, slots.Values.ContainsKey(RemoteSlot.OcrOne));
+            Assert.Equal("protected", slots.Values[RemoteSlot.OcrTwo]);
+        }
+        finally { if (window.IsVisible) window.Close(); }
     });
 }
