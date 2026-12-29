@@ -29,6 +29,8 @@ public sealed class ExportEncodingTests
             Preferences = new(Format: "jpeg", JpegQuality: 37, SaveDirectory: before.FullName),
             ShowSaveDialog = dialog =>
             {
+                Assert.False(dialog.OverwritePrompt);
+                Assert.False(dialog.AddToRecent);
                 filter = dialog.FilterIndex;
                 dialog.FileName = Path.Combine(after.FullName, "current.jpg");
                 return true;
@@ -57,7 +59,7 @@ public sealed class ExportEncodingTests
             var output = Assert.Single(after.GetFiles());
             Assert.Equal("current.jpg", output.Name);
             string expected = Path.Combine(folder.FullName, "expected.jpg");
-            CaptureOutput.Save(source, expected, 37);
+            CaptureOutput.Save(source, new(expected), 37);
             Assert.Equal(File.ReadAllBytes(expected), File.ReadAllBytes(output.FullName));
         }
         finally

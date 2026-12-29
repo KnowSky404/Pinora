@@ -14,6 +14,7 @@ public partial class PreferencesWindow
     private readonly CancellationTokenSource serviceReads = new();
     private RemoteSettingsDraft? remoteDraft;
     private ProxySettings? network;
+    private bool requiresReopen;
     private bool RemoteChanged => remoteDraft?.Changed == true || network?.Changed == true;
 
     private void InitializeNetwork()
@@ -115,6 +116,7 @@ public partial class PreferencesWindow
             ServicesPage.IsSelected = true;
             if (error.Saved)
             {
+                requiresReopen = true;
                 SaveButton.IsEnabled = false;
                 ShowNotice(Ui.Chinese ? "设置已保存，远程发送仍暂停。请关闭并重新打开设置，核对服务与代理。"
                     : "Settings saved. Sending is still paused. Close and reopen Settings to review services and proxy.",

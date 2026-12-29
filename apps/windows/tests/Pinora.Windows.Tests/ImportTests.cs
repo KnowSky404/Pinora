@@ -58,7 +58,7 @@ public class ImportTests
             foreach (var extension in new[] { ".jpg", ".png" })
             {
                 string path = Path.Combine(folder.FullName, "sample" + extension);
-                CaptureOutput.Save(new Whiteboard(20, 30, false).Create(), path);
+                CaptureOutput.Save(new Whiteboard(20, 30, false).Create(), new(path));
                 var bytes = ImageImport.ReadFile(path);
                 var pin = ImageImport.Decode(bytes, 600, default);
                 File.Delete(path);

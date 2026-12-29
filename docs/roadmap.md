@@ -2,6 +2,8 @@
 
 ## Windows 0.10 · 多屏与交互
 
+- Alpha.10 同步 [RC10 的最大化贴图恢复](../specs/features/windows-maximized-pins.md)，检查工具栏主动聚焦和被动显示。
+
 - Alpha.9 [键盘放置文字和编号 A1–A4](../specs/features/windows-keyboard-labels.md)补齐 B21 的无鼠标输入，按当前屏的可见图像定位。
 - Alpha.9 [键盘轮选 V1–V4](../specs/features/windows-keyboard-label-selection.md)支持选回重叠的文字和编号，并保护遮盖下的内容。
 - Alpha.9 支持用 [Tab 往返画布与工具栏 J1–J4](../specs/features/windows-annotation-tab.md)，覆盖贴图和跨屏截图。
@@ -18,6 +20,8 @@
 ## Windows 0.10 · 截图入口、编辑与输出
 
 - Alpha.10 在[直接贴图失败时保留原图 F1–F4](../specs/features/windows-pin-output-recovery.md)，满额后仍可改用其他输出。
+- Alpha.10 同步 [RC9 的同名文件保护](../specs/features/windows-save-target.md)，确认覆盖时保留编辑器打开时的格式和 JPEG 质量。
+
 - Alpha.10 同步 [RC8 导出输入修复](../specs/features/windows-export-field-focus.md)，复核跨屏标注和工具栏导航。
 - Alpha.8 从[体验候选 B26](windows-beta.md)中选取导出尺寸与格式提示。按[验收项 E1–E3](../specs/features/windows-export-summary.md)核对透明白板、带边距的截图、三种编码格式与超限提示。保留直接复制的原有操作。
 - Alpha.8 的[GIF 静态副本 G1–G4](../specs/features/windows-gif-frame-copy.md)对应 B25。逐帧选择后可直接新建静态贴图，保留播放窗口。原窗口转换要明确确认。
@@ -43,10 +47,12 @@
 
 按[双线流程](windows-branches.md)建立 develop。首轮只处理 Preview 共存、更新渠道和发布预检。完成标准为两条线均可独立构建、错误渠道被拒绝、真机共存与卸载验收通过。后续功能逐项开 PR。进展见[分线记录](windows-changes.md)。
 
-## Windows 0.9.0-rc.8 · 候选阶段
+## Windows 0.9.0-rc.10 · 候选阶段
 
 以 [Beta 集成提交 91430ca](https://github.com/KnowSky404/Pinora/commit/91430cab04feeea7ea0eac36b01c312126fd7956) 为功能基线。[Beta 工作清单](windows-beta.md)保留为历史记录。RC 阶段冻结功能，仅处理阻断发布的问题及必要的兼容性修复。
 
+- RC10 修复[最大化贴图隐藏后无法还原](../specs/features/windows-maximized-pins.md)。恢复贴图不得中断选区交付或抢走输入焦点。
+- RC9 修复[另存或导出静默覆盖同名文件](../specs/features/windows-save-target.md)。选择新路径后若有其他写入，保留其内容，未经明确确认不替换。
 - RC8 修复[导出输入误删折线顶点](../specs/features/windows-export-field-focus.md)。编辑导出参数时退格不得误删草稿，回车不得提前提交折线。
 - RC7 修复 [MicroBin 附件起点误判](../specs/features/windows-microbin-prefix.md)。不得把文件中间的 PNG 字节标识当成文件头并复制链接。
 - RC6 修复[贴图编辑复制意外留存](../specs/features/windows-pin-copy-retention.md)。在贴图中复制标注结果，不得新增近期图片、挤掉星标图或写入自动暂存。

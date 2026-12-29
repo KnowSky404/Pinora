@@ -514,15 +514,14 @@ internal sealed class CaptureController(PinWindows pins, Action<string, Exceptio
                     FilterIndex = settings.Format == "webp" ? 3 : settings.Format == "jpeg" ? 2 : 1,
                     DefaultExt = string.Empty,
                     AddExtension = true,
-                    OverwritePrompt = true,
                     FileName = $"Pinora-{DateTime.Now:yyyyMMdd-HHmmss}"
                 };
-                if (ShowSaveDialog(dialog) != true || token.IsCancellationRequested)
+                var target = await SaveDialog.Choose(dialog, ShowSaveDialog, token);
+                if (target == null || stopping || token.IsCancellationRequested)
                     return false;
 
                 started = Stopwatch.GetTimestamp();
-                string fileName = dialog.FileName;
-                await Task.Run(() => CaptureOutput.Save(bitmap, fileName, settings.JpegQuality, token), token);
+                await Task.Run(() => CaptureOutput.Save(bitmap, target, settings.JpegQuality, token), token);
                 CaptureMetrics.Log.SaveCompleted(CaptureMetrics.Elapsed(started));
                 break;
             case CaptureAction.Pin:

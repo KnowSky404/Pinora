@@ -18,7 +18,7 @@
 | 选区与比例预设 | src/SelectionGeometryDialog、selectionGeometryPresets、selectionAspect | 旧配置跟随偏好 | 重复与精确裁图 | P1 可编辑与命名区域 | 比例、单位、边界限制回归 | 支持五种内框比例、像素、相对当前屏幕的 DIP 和按布局隔离的八项会话命名预设。名称框和展开列表独立处理按键，保留数值草稿 |
 | 冻结画面刷新与重放 | src/SelectionHistoryReplay、desktop/selection、recent | 显示变化使历史失效 | 复用排版 | P1 有界会话历史 | 多个地域循环，失效有反馈 | 支持在选区内连续回放最近图片、局部提取和返回原选区，另支持重新冻结、最近 12 个区域及主动保留和重放一份整屏画面，显示布局变化清空 |
 | 放大镜与取色 | src/SelectionMagnifier、selectionMeasurement、desktop/selection | 缩放和光标边界 | 像素级精度 | P1 读取冻结像素 | RGB/HSL/HSV/HSI、HEX、格线与拷贝回归 | 重叠处按裁剪顺序取单一像素，支持 5/9/15 格、六种颜色格式、复制、三种中心标志及 4–18 倍调节，可保存开关模式、倍率、范围、标记、格线、坐标和提示 |
-| 系统剪贴板与 PNG | desktop/output、core/output、src/output | 锁占用与 DIB 格式、磁盘中断 | 快速交付 | P0 Windows Clipboard + PNG、原子保存 | 同源像素和尺寸，失败可重试 | 剪贴板占用有限重试，直接复制、贴图、另存和快存失败时可在编辑器恢复 |
+| 系统剪贴板与 PNG | desktop/output、core/output、src/output | 锁占用与 DIB 格式、磁盘中断 | 快速交付 | P0 Windows Clipboard + PNG、原子保存 | 同源像素和尺寸，失败可重试，仅明确同意时允许替换所选文件 | 剪贴板占用有限重试，直接复制、贴图、另存和快存失败时可在编辑器恢复 |
 | 快存与输出命名 | core/output/{name,quick_save}、desktop/output | 模板与路径需约束 | 批量输出 | P4 本地输出规则 | 非法模板无写入，默认命名稳定 | 支持系统下载目录、自定义已有本地绝对目录、三种环境变量语法、日期序号和重名保护 |
 | 置顶与关闭 | desktop/image_window、src/ImageWindow、platform/pin_stacking | 焦点、隐藏栈序、回收 | 对照工作 | P0 置顶拖动与关闭，P2 管理 | 多图、关闭、捕获时排除 | P0 基础实现 |
 | 剪贴板贴图和文件导入 | desktop/image_import、core/image_import。GIF/ICO/TGA/TIFF、图片/路径/文字 | 峰值内存、GIF 格式、首帧或首版 | 汇集素材 | P2 WIC/受限专用解码 | 类型边界、垃圾输入、路径/文字行为 | 支持 PNG/JPEG/BMP/GIF/ICO/TGA/TIFF、本机单文件拖入、剪贴板 PNG/GIF/DIB、文件与文字，特殊编码及跨应用交互待验 |
@@ -26,7 +26,7 @@
 | 贴图窗口变换 | desktop/image_window、core/image_transform、src/zoom | 亚像素、透明边缘 | 观察细节 | P2 WPF 渲染层持有缩放/旋转/翻转 | 保持像素、窗口位置和焦点 | 已支持适配、实际像素、指针位置滚轮缩放、GIF 滚轮调速、精确宽高缩放、旋转及双轴翻转 |
 | 贴图外观与过滤 | src/ImageWindow、core/image_transform | 原图与显示态区分 | 透明度、背景、反色灰度 | P2 视图状态和可选输出效果 | 模式切换、保持原始内容 | 已支持透明度、明暗背景、灰度、反色及复制原图或变换像素 |
 | 贴图吸附与鼠标穿透 | desktop/{image_window,platform/window_motion} | 穿透后拾回入口 | 不干扰工作 | P2 Win32 hit test 与操作面板 | 穿透可撤销、双屏换位 | 已接入相邻窗口和工作区吸附、Shift 暂停、位置锁定、穿透与托盘按编号单张取回，跨屏交互待验 |
-| 分组、隔离与恢复 | desktop/pin_groups、pin_stacking、image_window | 隐藏过程中关闭、恢复栈序、越界窗口 | 管理多图 | P2 pin state 与 HWND 生命周期分离 | 分组切换、关闭恢复、屏幕外取回 | 创建、改名、排序、删除空组、显式加密保存分组布局、贴图多选、临时隔离与恢复、隐藏、显示、取回、按堆叠顺序恢复和可选的最近 1–10 张贴图源内容依次重开。按编号取回屏幕外贴图，重复隐藏保留原顺序。混合 DPI 热插拔待验 |
+| 分组、隔离与恢复 | desktop/pin_groups、pin_stacking、image_window | 隐藏过程中关闭、恢复栈序、越界窗口 | 管理多图 | P2 pin state 与 HWND 生命周期分离 | 分组切换、关闭恢复、屏幕外取回、最大化还原与输入焦点 | 创建、改名、排序、删除空组、显式加密保存分组布局、贴图多选、临时隔离与恢复、隐藏、显示、取回、按堆叠顺序恢复和可选的最近 1–10 张贴图源内容依次重开。按编号取回屏幕外贴图，重复隐藏保留原顺序。混合 DPI 热插拔待验 |
 | 贴图裁剪、缩略图与放大 | src/ImageWindow、PinColorMagnifier | 剪裁透明边缘、小尺寸 | 二次取样与整理 | P2 复用物理 ROI 规则 | 裁剪新图/缩略图、恢复、颜色一致 | 支持区域裁剪到新贴图、Shift 双击整图缩略、局部缩略（32–1024 DIP）、放大与六种颜色格式复制。移动后沿用缩略图当前位置并恢复原物理尺寸，锁定时保持窗口不动 |
 | GIF 动画 | core/image_import/gif、desktop/output、windows_gif/macos_gif | 长动画预算、掉帧与剪贴板互通 | 动态资料参考 | P2 帧时间线与有界解码 | 暂停、调速、复制动画及当前帧 | 已支持有限／无限循环、局部帧还原、暂停、隐藏和最小化时停止计时、按帧号浏览、九档键盘调速、新建静态副本、确认后固定当前帧、保存及快存当前帧、复制当前帧和原始动图。跨应用粘贴待验 |
 | 编辑工具与历史 | src/AnnotationEditor、annotation。core/annotation、desktop/annotations | Web Canvas 与导出耦合 | 快速表达与打码 | P3 命令栈和领域模型 | 矩形、椭圆、线、箭头、画笔、文本、擦除、撤销/重做 | 支持贴图原位标注、滑块 Enter 与画布完成操作分离、直接保存、OCR 和扫码、独立编辑窗、基础形状、文字、笔迹、对象选择、跨窗工具栏导航、键盘轮选文字或编号、移动、样式与文字重编辑、旋转后端点调整、标注副本与编号续排、整对象删除及撤销重做。马赛克、模糊和局部放大可调整强度与遮罩，放大区域可移动并重算。编辑输出参数时保留折线草稿，支持折线与顶点重编辑、步骤说明和连接线 |
@@ -39,7 +39,7 @@
 | 图床与回执 | desktop/image_host、src/ImageHostSettings、UploadResultWindow | 凭据、保密链接、请求恢复 | 手工分享 | P4 独立上传用例 | 显式上传、超时恢复和日志脱敏 | 支持 MicroBin 配置管理、显式上传、三种认证、限定回执路径、附件分段起点与 PNG 文件头复查、URL 与 Markdown 复制。仅模拟传输，真实服务待验 |
 | 近期图片与存储 | desktop/recent、core/recent、src/RecentImages | 索引恢复、清理、迁移与云同步目录 | 误关闭可恢复 | P4 带配额、原子索引与数据政策 | 中断恢复、缩容、回收和手动导出 | 贴图复制含原位标注均不进历史。支持缩略图与实际像素预览、随加密图片保存名称与星标、名称和日期及尺寸和操作搜索、方向筛选、排序、批量贴图和移除、会话限额、可选的自动加密暂存与迁移、明确保存／恢复的 DPAPI 快照、独立删除及只读旧索引导入。无法核实旧文件已清理时提示可能残留。真实旧库与跨账户隔离待验 |
 | 图像转换与样式 | core/output、image_transform、src/output。PNG/JPEG/WebP、阴影、圆角、边框、背景 | JPEG 透明度、备份与存储 | 可交付图像 | P4 WIC 与纯像素规则 | 编码质量、透明度、样式和限额 | 支持 PNG、JPEG、无损 WebP。新截图与编辑器从无装饰状态开始，按图设置样式并预告最终像素尺寸与透明度规则。WebP 以固定码输出，压缩率未优化 |
-| 设置、日志、开机启动 | desktop/settings、diagnostics、login_startup、core/config、src/App | 并发、历史 ID 和启动项所有权 | 定制与排障 | P0 指标事件。P1–4 版本化本地设置 | 退出回收，后续测试原子保存与失败恢复 | v1 分类设置、截图操作栏左右对齐、贴图边框和默认行为、浅色与深色及跟随系统、调色板排序、完成动作与初始工具、剪贴板文件贴为路径、标注默认样式与可选的分工具记忆、快捷键互换与冲突提示、智能选窗与放大镜和双击偏好、只读兼容导入、指标事件、关于页按需启停及手动导出本次诊断（无旧日志迁移）、按安装归属管理当前用户登录启动，真实登录和系统策略待验 |
+| 设置、日志、开机启动 | desktop/settings、diagnostics、login_startup、core/config、src/App | 并发、历史 ID 和启动项所有权 | 定制与排障 | P0 指标事件。P1–4 版本化本地设置 | 退出回收，后续测试原子保存与失败恢复 | v1 分类设置、截图操作栏左右对齐、贴图边框和默认行为、浅色与深色及跟随系统、调色板排序、完成动作与初始工具、剪贴板文件贴为路径、标注默认样式与可选的分工具记忆、快捷键互换与冲突提示、智能选窗与放大镜和双击偏好、只读兼容导入、指标事件、关于页按需启停及手动导出本次诊断（覆盖需确认，无旧日志迁移）、按安装归属管理当前用户登录启动，真实登录和系统策略待验 |
 | 安装、更新、卸载 | src-tauri/windows、scripts/distribution.py | WebView2、旧数据与双版本碰撞 | 无运行时安装前置 | P0 自包含 Setup／ZIP 与轻量 Setup，P5 正式升级 | Windows 11 x64 干净机启动、共享运行时门禁、卸载和旧版并存 | RC2 与 Preview 共用安装位置检查，Preview 也拦截重叠目录卸载。Preview 手动检查更新可指定渠道及连接方式，支持继承 HTTP、SOCKS5 或 HTTPS 代理。仅 HTTPS 代理可按账户单独保存密码。真机系统代理、并存、卸载和升级待验，正式升级未发布 |
 | 发布、Scoop 与 Homebrew | .github/workflows/release.yml、scripts/github-release.sh、docs/distribution.md | 特定版本白名单及 DMG 耦合 | 可验证分发 | P0 Windows 资产契约，P5 Scoop。P6 macOS 自立 | 缺少必要 Windows 资产拒绝，旧标签(含历史包)仍可取 | 仅 Windows 候选契约及负例回归。发布和渠道变更未授权，保留原状 |
 | Tauri/WebView/CSP/IPC 与 Rust 应用运行时 | src-tauri/capabilities、WebView UI、Bun/Vite/Cargo | 双平台运行和跨窗状态耦合 | 原有运行基础 | 新架构移除，基线保留算法与测试 | Native 可独立构建和运行 | 新分支废弃 |

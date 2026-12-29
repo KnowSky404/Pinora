@@ -32,7 +32,7 @@ public class CaptureDiagnosticsTests
                 source, default));
             Assert.True(File.Exists(controller.LastQuickSave));
             string file = Path.Combine(folder.FullName, "events.log");
-            CaptureDiagnostics.Export(file, "test", log.Snapshot());
+            CaptureDiagnostics.Export(new(file), "test", log.Snapshot());
             string report = File.ReadAllText(file);
             Assert.Contains("SaveCompleted", report);
             foreach (string text in new[] { report, Assert.Single(notices) })
@@ -84,12 +84,12 @@ public class CaptureDiagnosticsTests
         {
             string file = Path.Combine(folder.FullName, "report.txt");
             File.WriteAllText(file, "old data");
-            CaptureDiagnostics.Export(file, "1.2.3", ["event"]);
+            CaptureDiagnostics.Export(new(file, Overwrite: true), "1.2.3", ["event"]);
             Assert.Collection(File.ReadAllLines(file),
                 line => Assert.StartsWith("Pinora 1.2.3 | Windows ", line),
                 line => Assert.Equal("event", line));
             var blocked = folder.CreateSubdirectory("blocked");
-            var failure = Record.Exception(() => CaptureDiagnostics.Export(blocked.FullName, "1.2.3", ["event"]));
+            var failure = Record.Exception(() => CaptureDiagnostics.Export(new(blocked.FullName, Overwrite: true), "1.2.3", ["event"]));
             Assert.True(failure is IOException or UnauthorizedAccessException);
             Assert.Equal(file, Assert.Single(Directory.GetFiles(folder.FullName)));
         }
