@@ -102,7 +102,8 @@ public class ScrollReviewTests
         var stitcher = new ScrollStitcher(View(0, 16383), default);
         Assert.Equal(ScrollStep.Added, stitcher.Append(View(1, 16383), default, 1));
         var bitmap = FrameBitmap.Create(stitcher.Compose(default));
-        var review = ScrollCapture.Review(stitcher, bitmap, "", remaining, 1);
+        var capture = new ScrollCapture(_ => { });
+        var review = capture.Review(stitcher, bitmap, "", remaining, 1);
         var actions = Actions(review);
         Assert.False(actions[0].IsEnabled);
         string guidance = string.Join(" ", ((DockPanel)review.Content).Children.OfType<TextBlock>().Select(t => t.Text));
@@ -124,7 +125,7 @@ public class ScrollReviewTests
             return;
         }
         Assert.True(review.Undo && stitcher.Undo());
-        var retry = ScrollCapture.Review(stitcher, FrameBitmap.Create(stitcher.Compose(default)), "", remaining, 1);
+        var retry = capture.Review(stitcher, FrameBitmap.Create(stitcher.Compose(default)), "", remaining, 1);
         Assert.True(Actions(retry)[0].IsEnabled);
         Assert.False(Actions(retry)[2].IsEnabled);
         Actions(retry)[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

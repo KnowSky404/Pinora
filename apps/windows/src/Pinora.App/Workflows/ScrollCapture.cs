@@ -17,14 +17,27 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
 
     public void Pause() => pause = true;
 
-    internal static ScrollReview Review(ScrollStitcher stitcher, BitmapSource preview, string message, int remaining, int speed)
+    internal bool LayoutInvalidated { get; private set; }
+
+    internal bool PreserveReview(ScrollReview? review)
     {
+        if (review is { IsVisible: true } && review.FinishOnly())
+            LayoutInvalidated = true;
+        // A second notification can arrive while an undo or crop is running.
+        return LayoutInvalidated;
+    }
+
+    internal ScrollReview Review(ScrollStitcher stitcher, BitmapSource preview, string message, int remaining, int speed)
+    {
+        if (LayoutInvalidated) remaining = 0;
         // With no segments left, preserve a join for export. Otherwise undo can restore capacity.
         int undo = remaining > 0 ? stitcher.UndoCount : Math.Min(stitcher.UndoCount, Math.Max(0, stitcher.Count - 2));
         bool setup = remaining == MaxSegments;
         bool allowed = remaining > 0 && stitcher.CanAppend;
-        return new(preview, stitcher.Count, setup ? message : message + "\n" + Guide(stitcher, allowed),
+        var review = new ScrollReview(preview, stitcher.Count, setup ? message : message + "\n" + Guide(stitcher, allowed),
             allowed, setup, stitcher.Direction, undo, speed);
+        if (LayoutInvalidated) review.FinishOnly();
+        return review;
     }
 
     private static string Guide(ScrollStitcher capture, bool allowed)
@@ -66,6 +79,9 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
             showDialog(review);
             speed = review.Speed.SelectedIndex;
             token.ThrowIfCancellationRequested();
+            // A layout notification may race a click while the modal window is closing.
+            if (LayoutInvalidated && (review.Resume || review.Undo && stitcher.Count <= 2))
+                continue;
             if (review.Undo && stitcher.Undo())
             {
                 message = Ui.ScrollUndo(remaining > 0);
