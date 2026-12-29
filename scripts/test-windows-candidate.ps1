@@ -150,6 +150,14 @@ try {
         $setup = (Resolve-Path -LiteralPath (Join-Path $candidate "Pinora-$version-windows-x64-$($edition.Suffix).exe")).Path
         $unowned = Join-Path $installed 'keep-for-uninstall-test.txt'
         $marker = 'Preserve this file across upgrade and uninstall.'
+        # Reverse direction: an older installation registered a junction, and setup targets the real folder.
+        Set-ItemProperty -LiteralPath $other.Key -Name InstallLocation -Value "$directLink\"
+        try {
+            Invoke-InnoOperation $setup "$name-linked-registration.log" @('/SP-', ('/DIR="{0}"' -f $otherDirectory)) -ExpectedExitCode 7
+        } finally {
+            Set-ItemProperty -LiteralPath $other.Key -Name InstallLocation -Value "$otherDirectory\"
+        }
+        Assert-OtherChannelUnchanged
         $blocked = @{
             'cross-channel' = $otherDirectory
             'junction' = $directLink

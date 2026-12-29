@@ -323,6 +323,7 @@ begin
   Result := True;
   if not RegQueryStringValue(HKCU, OtherUninstallKey, 'InstallLocation', Other) then Exit;
   if not PathIsRooted(Other) then Exit;
+  if not OrdinaryInstallPath(Other) then Exit;
   Other := ComparableDir(Other);
   Result := Overlaps(Target, Other) or Overlaps(GetShortName(Target), GetShortName(Other));
 end;
@@ -337,8 +338,8 @@ begin
     Result := LocalText('Choose a folder without links or inaccessible parent folders.',
       '请选择普通目录，安装目录及上级目录不能是链接或无法访问的目录。')
   else if OtherChannelFolder(ExpandConstant('{app}')) then
-    Result := LocalText('Choose a separate folder. This location is reserved for the other Pinora channel.',
-      '此目录属于另一条 Pinora 发布线，请选择独立目录。')
+    Result := LocalText('Check both installation folders. Use separate locations without links.',
+      '请检查两个版本的安装目录，使用独立且不含链接的目录。')
   else if (PreviousPath <> '') and not PathSame(RemoveBackslashUnlessRoot(PreviousPath),
       RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) then
     Result := LocalText('Upgrade in the existing folder or uninstall {#Product} first.',
@@ -381,12 +382,13 @@ end;
 
 function InitializeUninstall: Boolean;
 begin
-  if OtherChannelFolder(ExpandConstant('{app}')) then
+  if not OrdinaryInstallPath(ExpandConstant('{app}')) or
+    OtherChannelFolder(ExpandConstant('{app}')) then
   begin
     Result := False;
     if not UninstallSilent then
-      MsgBox(LocalText('This folder overlaps the other Pinora installation. Uninstall cancelled.',
-        '此目录与另一版本的 Pinora 重叠，已取消卸载。'), mbError, MB_OK);
+      MsgBox(LocalText('Cannot confirm separate, unlinked installation folders. Uninstall cancelled.',
+        '无法确认两个版本使用独立且不含链接的目录，已取消卸载。'), mbError, MB_OK);
     Exit;
   end;
   Result := not CheckForMutexes(InstanceMutex);

@@ -15,7 +15,7 @@
 
 ZIP 解压后运行 `Pinora.exe`。以下为 RC/正式版约定。用户保存的截图偏好位于 `%LOCALAPPDATA%\Pinora Native\capture.json`。安装版和 ZIP 共用该文件，卸载后保留。应用显示名为 Pinora，NuGet PackageId、应用清单、运行进程和开始菜单快捷方式的应用标识为 `com.knowsky404.pinora`。新装默认使用 `%LOCALAPPDATA%\Programs\com.knowsky404.pinora`。两种安装器共用既有 Inno AppId，沿用原安装路径和同一卸载记录。不要改写旧数据目录、凭据目标、加密用途或自启动所有权。与旧 Tauri 安装互相隔离。
 
-从 0.10 开始，Alpha/Beta 的应用清单、运行进程与快捷方式采用 `com.knowsky404.pinora.preview`，默认安装到 `%LOCALAPPDATA%\Programs\com.knowsky404.pinora.preview`。两种 Preview 安装器使用 `{BAA57EBF-3B89-4B2A-9670-111C0DCF70CF}`，安装版与便携版共用 Preview 数据。NuGet PackageId 是构建引用，保持不变。禁止两版共用安装目录、相互嵌套或用联接指向同一位置。不要将旧安装包指向 Preview 目录。
+从 0.10 开始，Alpha/Beta 的应用清单、运行进程与快捷方式采用 `com.knowsky404.pinora.preview`，默认安装到 `%LOCALAPPDATA%\Programs\com.knowsky404.pinora.preview`。两种 Preview 安装器使用 `{BAA57EBF-3B89-4B2A-9670-111C0DCF70CF}`，安装版与便携版共用 Preview 数据。NuGet PackageId 是构建引用，保持不变。禁止两版共用安装目录、相互嵌套或用联接指向同一位置。若任一版登记的安装目录或父目录经过联接、符号链接等重解析点，Preview 会停止安装或卸载。先备份数据并恢复原有普通目录，再重试。不要将旧安装包指向 Preview 目录。
 
 同线两种安装器在确认页读取当前用户的同一 AppId 卸载记录。无记录时显示新装，同版时说明覆盖，其他版本显示原版本和目标版本，缺少原版本时提示未知。安装写入完成后释放启动保护，完成页可选以原用户身份运行 `Pinora.exe --open-settings`，默认不勾选。静默安装、失败或取消不执行此操作。普通启动仍只进入托盘。
 
