@@ -19,6 +19,7 @@
 
 ## Windows 0.10 · 截图入口、编辑与输出
 
+- Alpha.10 [无损 WebP 分段编码 W1–W3](../specs/features/windows-webp-strips.md)限制临时像素分配，对比旧编码字节和独立解码结果。
 - Alpha.10 同步 [RC9 的同名文件保护](../specs/features/windows-save-target.md)，确认覆盖时保留编辑器打开时的格式和 JPEG 质量。
 
 - Alpha.10 同步 [RC8 导出输入修复](../specs/features/windows-export-field-focus.md)，复核跨屏标注和工具栏导航。
