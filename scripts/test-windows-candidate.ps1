@@ -41,7 +41,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $scratch = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "Pinora smoke $([guid]::NewGuid())")
 $uninstaller = $null
 $previewParent = Join-Path $scratch.FullName 'registered'
-$previewDirectory = Join-Path $previewParent 'Preview'
+$previewDirectory = Join-Path $previewParent 'Preview data'
 $previewMarker = Join-Path $previewDirectory 'keep.txt'
 $directLink = Join-Path $scratch.FullName 'linked destination'
 $parentLink = Join-Path $scratch.FullName 'linked parent'
@@ -130,8 +130,12 @@ try {
             parent = $previewParent
             same = $previewDirectory
             junction = $directLink
-            'parent-junction' = Join-Path $parentLink 'Preview'
+            'parent-junction' = Join-Path $parentLink 'Preview data'
             'new-child-under-junction' = Join-Path $directLink 'new child'
+        }
+        $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($previewDirectory).ShortPath
+        if ($short -and $short -ne $previewDirectory) {
+            $blocked['short-child'] = Join-Path $short 'new child'
         }
         foreach ($attempt in $blocked.GetEnumerator()) {
             Write-Host "$name must reject Preview overlap: $($attempt.Key)"
@@ -146,7 +150,7 @@ try {
         }
         $uninstaller = Join-Path $installed 'unins000.exe'
         # Invalid registrations must block even an otherwise independent destination.
-        $invalid = @{ linked = "$directLink\"; relative = 'relative' }
+        $invalid = @{ linked = "$directLink\"; relative = 'relative'; empty = '' }
         foreach ($registration in $invalid.GetEnumerator()) {
             Set-ItemProperty -LiteralPath $previewKey -Name InstallLocation -Value $registration.Value
             try {
