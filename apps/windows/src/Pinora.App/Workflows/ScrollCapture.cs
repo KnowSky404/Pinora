@@ -68,8 +68,7 @@ internal sealed class ScrollCapture(Action<Window> showDialog)
             token.ThrowIfCancellationRequested();
             if (review.Undo && stitcher.Undo())
             {
-                message = Ui.Chinese ? "已撤销。请将页面滚回预览中的位置后继续。" :
-                    "Join undone. Scroll back to the previewed position before continuing.";
+                message = Ui.ScrollUndo(remaining > 0);
                 continue;
             }
             if (!review.Resume)

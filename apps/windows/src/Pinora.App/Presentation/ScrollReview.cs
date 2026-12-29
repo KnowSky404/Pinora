@@ -97,7 +97,12 @@ internal sealed class ScrollReview : Window
         pace.Children.Add(Speed);
         var undo = new Button { Content = Ui.Chinese ? $"撤销拼接（剩余 {undoCount}）" : $"Undo join ({undoCount} left)",
             Visibility = undoCount > 0 ? Visibility.Visible : Visibility.Collapsed };
-        undo.Click += (_, _) => { Undo = true; DialogResult = true; };
+        undo.Click += (_, _) =>
+        {
+            if (undoCount <= 0) return;
+            Undo = true;
+            DialogResult = true;
+        };
         var record = new Button { Content = Ui.CaptureS, IsEnabled = allowed };
         var edit = new Button { Content = Ui.ReviewInEditor, IsEnabled = frames > 1 };
         var cancel = new Button { Content = Ui.Cancel, IsCancel = true };
@@ -129,6 +134,7 @@ internal sealed class ScrollReview : Window
         };
         edit.Click += (_, _) =>
         {
+            if (frames < 2) return;
             if (TryTrim(preview, top.Text, bottom.Text) is not { } area)
             {
                 status.Text = Ui.TrimMustLeaveAtLeastOne;

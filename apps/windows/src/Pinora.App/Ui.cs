@@ -494,6 +494,9 @@ public static class Ui
         ? "这次移动超出长图剩余空间。请回到预览位置并减小滚动幅度。"
         : "This step exceeds the remaining space. Return to the preview position and scroll less.";
     public static string CaptureLimitReachedCheckTheAccepted => Chinese ? "截图已达上限，请检查已采集的画面。" : "Capture limit reached. Check the accepted frames.";
+    public static string ScrollUndo(bool canContinue) => canContinue
+        ? (Chinese ? "已撤销。请将页面滚回预览中的位置后继续。" : "Join undone. Scroll back to the previewed position before continuing.")
+        : (Chinese ? "已撤销。采集段数已用完。" : "Join undone. No capture segments remain.");
     public static string To => Chinese ? "译为" : "To";
     public static string KeyStored => Chinese ? "密钥已保存。" : "Key stored.";
     public static string ThumbnailLabel => Chinese ? " · 缩略图" : " · Thumbnail";

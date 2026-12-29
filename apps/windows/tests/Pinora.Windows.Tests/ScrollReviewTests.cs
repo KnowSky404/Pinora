@@ -82,25 +82,25 @@ public class ScrollReviewTests
         Assert.True(area.Intersect(box).IsEmpty);
     }
 
+    private static CapturedFrame View(int start, int height = 64)
+    {
+        PixelRect area = new(0, 0, 1, height);
+        var pixels = new byte[CapturedFrame.ByteCount(area)];
+        for (int y = 0; y < area.Height; y++)
+            BitConverter.TryWriteBytes(pixels.AsSpan(y * 4), start + y);
+        return new(area, pixels);
+    }
+
+    private static Button[] Actions(ScrollReview review) =>
+        ((DockPanel)review.Content).Children.OfType<WrapPanel>().First().Children.OfType<Button>().ToArray();
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
     public Task AFullImageCanStillBeEditedOrUndoneWithASegmentLeft(int remaining) => StaThread.Run(() =>
     {
-        static CapturedFrame View(int start)
-        {
-            PixelRect area = new(0, 0, 1, 16383);
-            var pixels = new byte[CapturedFrame.ByteCount(area)];
-            for (int y = 0; y < area.Height; y++)
-                BitConverter.TryWriteBytes(pixels.AsSpan(y * 4), start + y);
-            return new(area, pixels);
-        }
-
-        static Button[] Actions(ScrollReview review) =>
-            ((DockPanel)review.Content).Children.OfType<WrapPanel>().First().Children.OfType<Button>().ToArray();
-
-        var stitcher = new ScrollStitcher(View(0), default);
-        Assert.Equal(ScrollStep.Added, stitcher.Append(View(1), default, 1));
+        var stitcher = new ScrollStitcher(View(0, 16383), default);
+        Assert.Equal(ScrollStep.Added, stitcher.Append(View(1, 16383), default, 1));
         var bitmap = FrameBitmap.Create(stitcher.Compose(default));
         var review = ScrollCapture.Review(stitcher, bitmap, "", remaining, 1);
         var actions = Actions(review);
@@ -127,7 +127,38 @@ public class ScrollReviewTests
         var retry = ScrollCapture.Review(stitcher, FrameBitmap.Create(stitcher.Compose(default)), "", remaining, 1);
         Assert.True(Actions(retry)[0].IsEnabled);
         Assert.False(Actions(retry)[2].IsEnabled);
+        Actions(retry)[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Null(retry.Crop);
         retry.Close();
+    });
+
+    [Fact]
+    public Task LastSegmentUndoKeepsTwoFramesWithoutOfferingResume() => StaThread.Run(() =>
+    {
+        var stitcher = new ScrollStitcher(View(0), default);
+        Assert.Equal(ScrollStep.Added, stitcher.Append(View(8), default));
+        Assert.Equal(ScrollStep.Added, stitcher.Append(View(16), default));
+        foreach (int count in new[] { 3, 2 })
+        {
+            var preview = FrameBitmap.Create(stitcher.Compose(default));
+            string message = count == 3 ? Ui.CaptureLimitReachedCheckTheAccepted : Ui.ScrollUndo(false);
+            var review = ScrollCapture.Review(stitcher, preview, message, 0, 1);
+            var panel = (DockPanel)review.Content;
+            var buttons = Actions(review);
+            string text = string.Join(" ", panel.Children.OfType<TextBlock>().Select(t => t.Text));
+            Assert.DoesNotContain(Ui.Chinese ? "继续" : "continuing", text);
+            Assert.False(buttons[0].IsEnabled);
+            Assert.Equal(count > 2, buttons[1].Visibility == Visibility.Visible);
+            review.Loaded += (_, _) => review.Dispatcher.InvokeAsync(() =>
+            {
+                buttons[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (review.IsVisible) buttons[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            });
+            review.ShowDialog();
+            Assert.Equal(count > 2, review.Undo);
+            if (review.Undo) Assert.True(stitcher.Undo());
+            else Assert.Equal(new Int32Rect(0, 0, 1, 72), review.Crop);
+        }
     });
 
     [Fact]
