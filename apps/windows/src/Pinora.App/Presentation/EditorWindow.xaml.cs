@@ -188,6 +188,7 @@ public partial class EditorWindow : Window
         ConfigureDrawingOptions();
         ShowDetails(expanded && (HasStyle(tool) || tool == MarkTool.Select));
         Status.Text = inline ? "" : ToolHint(tool);
+        UpdateCompletionHint();
         UpdateGroupSelection();
     }
 
@@ -498,9 +499,11 @@ public partial class EditorWindow : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
-        if (HandleCanvasInputKey(e) || HexColorField.HandlePickerInput(e)) return;
-        // The popup may move focus from the selector to a list item.
-        if (Keyboard.FocusedElement is ComboBox { IsDropDownOpen: true } or ComboBoxItem) return;
+        if (!HandleLocalInput(e)) HandleEditorKey(e);
+    }
+
+    private void HandleEditorKey(KeyEventArgs e)
+    {
         if (ShortcutKeys.EventKey(e) == Key.E && Keyboard.Modifiers == ModifierKeys.None &&
             Keyboard.FocusedElement is not (TextBox or ComboBox) &&
             pendingEffect == null && !surface.IsMouseCaptured && Workspace.IsEnabled)

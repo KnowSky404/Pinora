@@ -39,6 +39,9 @@ public partial class EditorWindow
             PreviewStyle();
         };
         EditWidth.ValueChanged += (_, _) => PreviewStyle();
+        TrackComposition(EditText);
+        EditText.GotKeyboardFocus += (_, _) => UpdateCompletionHint();
+        EditText.LostKeyboardFocus += (_, _) => UpdateCompletionHint();
         EditText.TextChanged += (_, _) => PreviewStyle();
         DeleteMark.Click += (_, _) => DeleteSelection();
         CancelEdit.Click += (_, _) => ClearSelection();
@@ -62,6 +65,7 @@ public partial class EditorWindow
         surface.Selected = mark;
         SelectionHint.Visibility = ShowWhen(mark == null);
         SelectionBar.Visibility = ShowWhen(mark != null);
+        UpdateCompletionHint();
     }
 
     internal void SelectAt(Point point)
@@ -298,9 +302,9 @@ public partial class EditorWindow
         if (surface.IsMouseCaptured || !Workspace.IsEnabled) return false;
         var modifiers = Keyboard.Modifiers;
         if (surface.Selected != null && e.Key == Key.Enter && modifiers == ModifierKeys.None &&
-            (Keyboard.FocusedElement == EditText || Keyboard.FocusedElement == surface))
+            Keyboard.FocusedElement is not (TextBox or ComboBox or System.Windows.Controls.Primitives.ButtonBase))
         {
-            ApplySelected();
+            if (!e.IsRepeat) ApplySelected();
             return true;
         }
         if (Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement == FontFace ||

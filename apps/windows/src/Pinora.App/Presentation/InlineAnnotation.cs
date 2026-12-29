@@ -168,6 +168,8 @@ public partial class EditorWindow
             Width = width, Height = height, Focusable = true, Cursor = Cursors.Cross, ClipToBounds = true
         };
         drawing.Views.Add(view);
+        view.GotKeyboardFocus += (_, _) => UpdateCompletionHint();
+        view.LostKeyboardFocus += (_, _) => UpdateCompletionHint();
         view.MouseLeftButtonDown += (sender, e) =>
         {
             if (e.OriginalSource != view) return;
@@ -372,12 +374,9 @@ public partial class EditorWindow
 
     internal void InlineKey(KeyEventArgs e)
     {
-        if (HexColorField.HandlePickerInput(e)) return;
         if (!IsEnabled) { e.Handled = true; return; }
-        if (canvasInput != null) { HandleCanvasInputKey(e); return; }
-        // Enter belongs to the popup item, even while WPF is transferring focus.
-        if (Keyboard.FocusedElement is ComboBoxItem || e.OriginalSource is ComboBoxItem) return;
-        OnKey(this, e);
+        if (HandleLocalInput(e)) return;
+        HandleEditorKey(e);
         if (e.Handled || e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None ||
             Keyboard.FocusedElement is TextBox or System.Windows.Controls.Primitives.ButtonBase or ComboBox || surface.IsMouseCaptured) return;
         e.Handled = true;

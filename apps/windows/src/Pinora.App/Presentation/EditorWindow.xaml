@@ -156,6 +156,8 @@
                 <Button x:Name="CopyCommand" Click="CopyClick"/>
             </view:ToolbarStrip>
         </Border>
+        <TextBlock x:Name="CompletionHint" DockPanel.Dock="Bottom" Margin="8,2" TextWrapping="Wrap"
+                   Visibility="Collapsed" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
         <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="12,6" TextWrapping="Wrap"/>
         <ScrollViewer x:Name="Viewport" Background="{DynamicResource EditorCanvas}" HorizontalScrollBarVisibility="Auto"
                       VerticalScrollBarVisibility="Auto" SizeChanged="ViewportChanged">

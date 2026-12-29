@@ -58,15 +58,17 @@ public sealed class ContextualOptionsTests
             Assert.Equal("Microsoft YaHei", editor.FontFace.SelectedValue);
             Assert.Equal(Ui.Chinese ? "字体" : "Font", editor.FontFace.ToolTip);
             Assert.Equal(Ui.Chinese ? "字号" : "Font size", editor.FontPixels.ToolTip);
-            if (inline)
+            foreach (var key in new[] { Key.Enter, Key.Escape })
             {
-                var enter = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(host)!, 0, Key.Enter)
+                var popupKey = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(host)!, 0, key)
                 {
                     RoutedEvent = Keyboard.PreviewKeyDownEvent,
                     Source = new ComboBoxItem { Content = "Arial" }
                 };
-                editor.InlineKey(enter);
-                Assert.False(enter.Handled);
+                if (inline) editor.InlineKey(popupKey);
+                else editor.RaiseEvent(popupKey);
+                Assert.False(popupKey.Handled);
+                Assert.True(host.IsVisible && editor.IsEnabled);
             }
             var icon = Assert.IsType<Grid>(VisualTreeHelper.GetChild(editor.UseCustomColor, 0));
             Assert.Equal(2, icon.Children.Count);

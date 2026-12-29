@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Pinora.App;
 using Pinora.App.Presentation;
 using Pinora.Core;
 using Pinora.Platform.Windows;
@@ -34,6 +35,72 @@ public sealed class CanvasInputTests
         Assert.Same(input, Keyboard.FocusedElement);
         return input;
     }
+
+    private static void Compose(EditorWindow editor, TextBox field)
+    {
+        var composition = new TextComposition(InputManager.Current, field, "拼", TextCompositionAutoComplete.Off);
+        void Raise(RoutedEvent phase) => field.RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice, composition)
+            { RoutedEvent = phase });
+        Raise(TextCompositionManager.PreviewTextInputStartEvent);
+        Raise(TextCompositionManager.PreviewTextInputUpdateEvent);
+        Assert.Contains(Ui.Chinese ? "输入法" : "input method", editor.CompletionHint.Text);
+        foreach (var key in new[] { Key.ImeProcessed, Key.Enter, Key.Escape })
+            Assert.False(Press(field, key).Handled);
+        Assert.Same(field, Keyboard.FocusedElement);
+        Raise(TextCompositionManager.PreviewTextInputEvent);
+        Assert.DoesNotContain(Ui.Chinese ? "输入法" : "input method", editor.CompletionHint.Text);
+    }
+
+    [Theory]
+    [InlineData("zh-CN", true)]
+    [InlineData("en-US", false)]
+    public Task CompositionAndEditingKeepEnterAndEscapeLocal(string language, bool step) => StaThread.Run(() =>
+    {
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(language);
+        int outputs = 0;
+        var editor = new EditorWindow(new Whiteboard(320, 180, false).Create(),
+            (_, _, _) => { outputs++; return Task.FromResult(false); });
+        try
+        {
+            editor.Show();
+            var view = Assert.IsType<AnnotationSurface>(editor.Stage.Child);
+            editor.ToolButton(step ? MarkTool.Number : MarkTool.Text).IsChecked = true;
+            Point anchor = new(60, 50);
+            var field = Start(editor, view, anchor);
+            Assert.True(editor.CompletionHint.IsVisible);
+            Compose(editor, field);
+            Assert.False(editor.Layer.CanUndo);
+            field.Text = "第一版";
+            Assert.True(Press(field, Key.Enter).Handled);
+            var point = step ? anchor : new Point(72, 65);
+            var original = editor.Layer.Hit(point)!;
+            Assert.Equal("第一版", original.Appearance!.Text);
+
+            editor.ToolButton(MarkTool.Select).IsChecked = true;
+            editor.SelectAt(point);
+            editor.UpdateLayout();
+            Assert.True(editor.EditText.Focus());
+            Compose(editor, editor.EditText);
+            Assert.Contains(Ui.Chinese ? "应用当前标注" : "applies this annotation", editor.CompletionHint.Text);
+            editor.EditText.Text = "第二版";
+            Assert.True(Press(editor.EditText, Key.Enter).Handled);
+            Assert.Equal("第二版", editor.Layer.Hit(point)!.Appearance!.Text);
+            editor.Undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Same(original, editor.Layer.Hit(point));
+            editor.SelectAt(point);
+            editor.UpdateLayout();
+            Assert.True(editor.EditText.Focus());
+            editor.EditText.Text = "取消";
+            Assert.True(Press(editor.EditText, Key.Escape).Handled);
+            Assert.Null(view.Selected);
+            Assert.Same(original, editor.Layer.Hit(point));
+            Assert.True(editor.IsVisible);
+            Assert.Equal(0, outputs);
+            editor.Undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(editor.Layer.CanUndo);
+        }
+        finally { editor.Close(); }
+    });
 
     [Fact]
     public Task TextIsAnchoredInImagePixelsAndEditingKeepsItsOwnShortcuts() => StaThread.Run(() =>
@@ -190,6 +257,8 @@ public sealed class CanvasInputTests
             var b = View(other);
             var field = Start(editor, b, new(755, 80));
             Assert.Same(other, Window.GetWindow(field));
+            Compose(editor, field);
+            Assert.Contains(Ui.Chinese ? "编号和说明" : "step and caption", editor.CompletionHint.Text);
             Assert.Empty(a.Children);
             Assert.Same(a.Preview, b.Preview);
             Assert.True(b.Preview!.Bounds.Right <= 760.01);
@@ -198,6 +267,7 @@ public sealed class CanvasInputTests
             Assert.Equal(Visibility.Visible, editor.HeaderScroll.Visibility);
             Assert.True(Press(field, Key.Enter).Handled);
             Assert.Equal(0, outputs);
+            Assert.Contains(Ui.Chinese ? "完成并复制" : "finishes and copies", editor.CompletionHint.Text);
             Assert.True(editor.IsEnabled);
             owner.Activate();
             Pump();
@@ -235,6 +305,12 @@ public sealed class CanvasInputTests
             Pump();
             var field = Start(editor, view, new(50, 50));
             Assert.Same(pin, Window.GetWindow(field));
+            Compose(editor, field);
+            Assert.True(Press(field, Key.Escape).Handled);
+            Assert.Contains(Ui.Chinese ? "应用到当前贴图" : "applies changes to this pin", editor.CompletionHint.Text);
+            Assert.True(editor.IsVisible);
+            Assert.False(editor.Layer.CanUndo);
+            field = Start(editor, view, new(50, 50));
             Assert.False(Press(field, Key.E).Handled);
             var step = view.Preview!;
             editor.Dispatcher.InvokeAsync(() => editor.CopyCommand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));

@@ -300,12 +300,13 @@ internal sealed partial class OverlayWindow : Window
     private void HandleKey(object sender, KeyEventArgs e)
     {
         if (CaptureMenuOpen) return;
-        var key = ShortcutKeys.EventKey(e);
         if (inlineEditor != null)
         {
             inlineEditor.InlineKey(e);
             return;
         }
+        if (EditingSize && e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;
+        var key = ShortcutKeys.EventKey(e);
         var modifiers = Keyboard.Modifiers;
         if ((e.IsRepeat || modifiers != ModifierKeys.None) && key is Key.Enter or Key.Space ||
             e.IsRepeat && (key == Key.G || EditingSize && key == Key.Escape))
@@ -313,7 +314,6 @@ internal sealed partial class OverlayWindow : Window
             e.Handled = true;
             return;
         }
-        if (EditingSize && e.Key == Key.ImeProcessed) return;
         if (!AcceptShortcut(key, modifiers)) return;
         if (EditingSize)
         {
