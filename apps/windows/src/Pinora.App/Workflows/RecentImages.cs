@@ -58,12 +58,13 @@ internal sealed class RecentImages
     public RecentImage[] Filter(string query, RecentShape shape, RecentSort sort, bool starredOnly = false)
     {
         var matches = entries.Where(item => (!starredOnly || item.Starred) && item.Matches(query, shape));
+        // Entries are newest first even when the clock repeats or moves backwards.
         return (sort switch
         {
-            RecentSort.Oldest => matches.OrderBy(item => item.Created),
+            RecentSort.Oldest => matches.Reverse(),
             RecentSort.Largest => matches.OrderByDescending(item => item.Pixels),
             RecentSort.Smallest => matches.OrderBy(item => item.Pixels),
-            _ => matches.OrderByDescending(item => item.Created)
+            _ => matches
         }).ToArray();
     }
 
