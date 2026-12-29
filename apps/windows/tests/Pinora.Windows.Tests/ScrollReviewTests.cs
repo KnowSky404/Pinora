@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using Pinora.App;
 using Pinora.App.Presentation;
@@ -80,6 +81,50 @@ public class ScrollReviewTests
         Assert.Equal(box, work.Intersect(box));
         Assert.True(area.Intersect(box).IsEmpty);
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public Task AFullImageCanStillBeEditedOrUndoneWithASegmentLeft(int remaining) => StaThread.Run(() =>
+    {
+        static CapturedFrame View(int start)
+        {
+            PixelRect area = new(0, 0, 1, 16383);
+            var pixels = new byte[CapturedFrame.ByteCount(area)];
+            for (int y = 0; y < area.Height; y++)
+                BitConverter.TryWriteBytes(pixels.AsSpan(y * 4), start + y);
+            return new(area, pixels);
+        }
+
+        static Button[] Actions(ScrollReview review) =>
+            ((DockPanel)review.Content).Children.OfType<WrapPanel>().First().Children.OfType<Button>().ToArray();
+
+        var stitcher = new ScrollStitcher(View(0), default);
+        Assert.Equal(ScrollStep.Added, stitcher.Append(View(1), default, 1));
+        var bitmap = FrameBitmap.Create(stitcher.Compose(default));
+        var review = ScrollCapture.Review(stitcher, bitmap, "", remaining, 1);
+        var actions = Actions(review);
+        Assert.False(actions[0].IsEnabled);
+        Assert.Equal(remaining > 0 ? Visibility.Visible : Visibility.Collapsed, actions[1].Visibility);
+        Assert.True(actions[2].IsEnabled);
+        review.Loaded += (_, _) => review.Dispatcher.InvokeAsync(() =>
+        {
+            actions[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            actions[remaining > 0 ? 1 : 2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        });
+        review.ShowDialog();
+        Assert.False(review.Resume);
+        if (remaining == 0)
+        {
+            Assert.Equal(new Int32Rect(0, 0, 1, 16384), review.Crop);
+            return;
+        }
+        Assert.True(review.Undo && stitcher.Undo());
+        var retry = ScrollCapture.Review(stitcher, FrameBitmap.Create(stitcher.Compose(default)), "", remaining, 1);
+        Assert.True(Actions(retry)[0].IsEnabled);
+        Assert.False(Actions(retry)[2].IsEnabled);
+        retry.Close();
+    });
 
     [Fact]
     public Task ProgressWindowAndAutomaticModeRespectBoundsAndDirection() => StaThread.Run(() =>

@@ -109,6 +109,7 @@ internal sealed class ScrollReview : Window
 
         record.Click += (_, _) =>
         {
+            if (!allowed) return;
             if (setup)
             {
                 if (TryTrim(preview, header.Text, footer.Text) is not { Height: >= 32 } middle)
