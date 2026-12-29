@@ -56,6 +56,26 @@ public class MicroBinTests
         finally { window.Close(); }
     });
 
+    [Fact]
+    public Task ClosingUploadDiscardsTheDisplayedReceiptAndDisablesCopy() => StaThread.Run(() =>
+    {
+        var window = new UploadWindow(new Whiteboard(64, 48, false).Create());
+        try
+        {
+            window.Show();
+            window.Secret.Password = "synthetic";
+            window.Link.Text = Site + "file/synthetic";
+            window.Copy.IsEnabled = window.Markdown.IsEnabled = true;
+        }
+        finally { window.Close(); }
+
+        Assert.Empty(window.Secret.Password);
+        Assert.Empty(window.Link.Text);
+        Assert.False(window.Link.CanUndo);
+        Assert.False(window.Copy.IsEnabled);
+        Assert.False(window.Markdown.IsEnabled);
+    });
+
     [Theory]
     [InlineData("", "")]
     [InlineData("", "test-password")]
