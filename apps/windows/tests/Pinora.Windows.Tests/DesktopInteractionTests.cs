@@ -128,7 +128,10 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         }
         Assert.Equal("session", Message(target).Text);
         Assert.False(Message(origin).IsVisible);
-        Press(origin, Key.C);
+        var host = switchDisplay ? origin : target;
+        PumpDispatcher();
+        Assert.True(host.IsKeyboardFocusWithin);
+        Press(host, Key.C);
         Assert.True(result.IsCompletedSuccessfully);
         Assert.Equal(limit, result.GetAwaiter().GetResult()?.Bounds);
     });
