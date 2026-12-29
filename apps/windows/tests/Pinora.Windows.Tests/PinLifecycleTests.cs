@@ -86,6 +86,34 @@ public sealed class PinLifecycleTests
     });
 
     [Fact]
+    public Task SystemMaximizedPinCanBeFoundByNumberAndGroup() => StaThread.Run(() =>
+    {
+        var pins = new PinWindows();
+        try
+        {
+            var pin = pins.Add(Source(), NativeDesktop.CursorPosition());
+            SystemCommands.MaximizeWindow(pin);
+            var timeout = System.Diagnostics.Stopwatch.StartNew();
+            while (pin.WindowState != WindowState.Maximized && timeout.Elapsed.TotalSeconds < 4)
+                pin.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.Equal(WindowState.Maximized, pin.WindowState);
+
+            pins.Isolate(2);
+            Assert.False(pin.IsVisible);
+            pins.Isolate(1);
+            Assert.True(pin.IsVisible);
+            Assert.Equal(WindowState.Maximized, pin.WindowState);
+
+            pins.HideAll();
+            pins.Recover(pin.Id);
+            Assert.True(pin.IsVisible);
+            Assert.Equal(WindowState.Maximized, pin.WindowState);
+            Assert.False(pin.ShowActivated);
+        }
+        finally { pins.CloseAll(); }
+    });
+
+    [Fact]
     public Task TrayHidePreservesStackAcrossCaptureAndIndividualRecovery() => StaThread.Run(() =>
     {
         var pins = new PinWindows();
