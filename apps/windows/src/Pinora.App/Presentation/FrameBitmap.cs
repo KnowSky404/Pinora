@@ -73,26 +73,36 @@ public static class FrameBitmap
         else
             WriteDisplays(bitmap, frames, area, token);
 
+        token.ThrowIfCancellationRequested();
         bitmap.Freeze();
         token.ThrowIfCancellationRequested();
         return bitmap;
     }
 
-    private static void WriteDisplays(WriteableBitmap bitmap, CapturedFrame[] frames, PixelRect area, CancellationToken token)
+    internal static void WriteDisplays(WriteableBitmap bitmap, CapturedFrame[] frames, PixelRect area, CancellationToken token)
     {
-        // Use full rows when possible. Even a single extremely wide row stays within the byte budget.
-        const int capacity = 512 * 1024 / CapturedFrame.BytesPerPixel;
-        int width = Math.Min(area.Width, capacity);
-        int height = Math.Min(area.Height, capacity / width);
-        var buffer = new byte[width * height * CapturedFrame.BytesPerPixel];
-        for (int y = 0; y < area.Height; y += height)
-        for (int x = 0; x < area.Width; x += width)
+        // Only gaps need a buffer. Draw the displays in order so the last visible pixel wins.
+        Write(FrameCrop.PossibleGaps(frames, area), null);
+        foreach (var frame in frames)
+            Write(frame.Bounds.Intersect(area), frame);
+
+        void Write(PixelRect part, CapturedFrame? frame)
         {
-            token.ThrowIfCancellationRequested();
-            var region = new PixelRect(area.X + x, area.Y + y, Math.Min(width, area.Width - x), Math.Min(height, area.Height - y));
-            int stride = region.Width * CapturedFrame.BytesPerPixel;
-            FrameCrop.CopyRegion(frames, region, buffer.AsSpan(0, stride * region.Height));
-            bitmap.WritePixels(new Int32Rect(0, 0, region.Width, region.Height), buffer, stride, x, y);
+            if (part.IsEmpty) return;
+            const int capacity = 512 * 1024 / CapturedFrame.BytesPerPixel;
+            int width = Math.Min(part.Width, capacity);
+            int height = Math.Min(part.Height, capacity / width);
+            int stride = frame?.Stride ?? width * CapturedFrame.BytesPerPixel;
+            var pixels = frame == null ? new byte[stride * height] : Buffer(frame);
+            for (int y = 0; y < part.Height; y += height)
+            for (int x = 0; x < part.Width; x += width)
+            {
+                token.ThrowIfCancellationRequested();
+                int left = part.X + x, top = part.Y + y;
+                var source = new Int32Rect(frame == null ? 0 : left - frame.Bounds.X,
+                    frame == null ? 0 : top - frame.Bounds.Y, Math.Min(width, part.Width - x), Math.Min(height, part.Height - y));
+                bitmap.WritePixels(source, pixels, stride, left - area.X, top - area.Y);
+            }
         }
     }
 

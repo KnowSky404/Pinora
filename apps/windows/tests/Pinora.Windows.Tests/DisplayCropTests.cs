@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Pinora.App.Presentation;
 using Pinora.Core;
 using Xunit;
@@ -32,6 +33,14 @@ public class DisplayCropTests(ITestOutputHelper log)
             var actual = new byte[expected.Pixels.Length];
             crop.CopyPixels(actual, expected.Stride, 0);
             Assert.True(expected.Pixels.Span.SequenceEqual(actual));
+
+            // A new bitmap might already be black. Seed every byte to expose any holes left unwritten.
+            Array.Fill(actual, (byte)0xCA);
+            var seeded = new WriteableBitmap(area.Width, area.Height, 96, 96, PixelFormats.Bgr32, null);
+            seeded.WritePixels(new Int32Rect(0, 0, area.Width, area.Height), actual, expected.Stride, 0);
+            FrameBitmap.WriteDisplays(seeded, frames, area, default);
+            seeded.CopyPixels(actual, expected.Stride, 0);
+            Assert.True(expected.Pixels.Span.SequenceEqual(actual));
         }
 
         // At 1024 pixels per row, the second 512 KiB block is entirely empty.
@@ -44,6 +53,10 @@ public class DisplayCropTests(ITestOutputHelper log)
         Compare(new(-1, -1, 131079, 3),
             Display(new(-2, -2, 131079, 4), 4),
             Display(new(131070, 0, 9, 2), 5));
+        Compare(new(-1, -1, 131079, 3), Display(new(2, 0, 3, 1), 6));
+        Compare(new(-15, 2, 26, 14),
+            Display(new(-18, 0, 7, 20), 7), Display(new(-10, 0, 30, 7), 8),
+            Display(new(-7, 12, 22, 8), 9));
     });
 
     [Fact]

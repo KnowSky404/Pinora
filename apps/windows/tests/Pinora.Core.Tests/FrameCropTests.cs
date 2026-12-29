@@ -42,93 +42,53 @@ public sealed class FrameCropTests
             cropped.Pixels.ToArray());
     }
 
+    private static CapturedFrame Display(PixelRect bounds) => new(bounds, new byte[CapturedFrame.ByteCount(bounds)]);
+
+    [Theory]
+    [InlineData(-2, -2)]
+    [InlineData(int.MinValue, int.MaxValue - 4)]
+    [InlineData(int.MaxValue - 6, int.MinValue)]
+    public void PossibleGapsTrimsCoveredEdgesWithoutDiscardingHoles(int x, int y)
+    {
+        PixelRect area = new(x, y, 6, 4);
+        var left = Display(new(x, y, 3, 4));
+        var right = Display(new(x + 4, y, 2, 4));
+        var middle = Display(new(x + 2, y, 2, 4));
+        var top = Display(new(x, y, 6, 1));
+        var bottom = Display(new(x, y + 2, 6, 2));
+
+        Assert.Equal(default, FrameCrop.PossibleGaps([left], default));
+        Assert.Equal(area, FrameCrop.PossibleGaps([], area));
+        Assert.Equal(area, FrameCrop.PossibleGaps([middle], area));
+        Assert.Equal(left.Bounds, FrameCrop.PossibleGaps([right], left.Bounds));
+        Assert.Equal(new(x + 3, y, 1, 4), FrameCrop.PossibleGaps([left, right], area));
+        Assert.Equal(new(x + 3, y + 1, 1, 1), FrameCrop.PossibleGaps([left, right, bottom, top], area));
+        Assert.Equal(default, FrameCrop.PossibleGaps([left, Display(new(x + 3, y, 3, 4))], area));
+        Assert.True(FrameCrop.PossibleGaps([left, middle, right], area).IsEmpty);
+        Assert.True(FrameCrop.PossibleGaps([middle, Display(area)], area).IsEmpty);
+    }
+
     [Fact]
-    public void ReusedTilesMatchLastVisiblePixelAcrossRandomLayouts()
+    public void PossibleGapsContainsEveryUncoveredPixelAcrossRandomLayouts()
     {
         var random = new Random(2457);
+        PixelRect Rectangle() => new(random.Next(-12, 6), random.Next(-12, 6),
+            random.Next(1, 22), random.Next(1, 22));
+
         for (int sample = 0; sample < 300; sample++)
         {
-            PixelRect Rectangle() => new(random.Next(-12, 6), random.Next(-12, 6),
-                random.Next(1, 22), random.Next(1, 22));
-
-            var region = Rectangle();
-            var frames = new CapturedFrame[random.Next(1, 7)];
-            for (int i = 0; i < frames.Length; i++)
+            var area = Rectangle();
+            var frames = Enumerable.Range(0, random.Next(1, 7)).Select(_ => Display(Rectangle())).ToArray();
+            var gaps = FrameCrop.PossibleGaps(frames, area);
+            Assert.Equal(gaps, gaps.Intersect(area));
+            for (int y = area.Y; y < area.Bottom; y++)
+            for (int x = area.X; x < area.Right; x++)
             {
-                var bounds = Rectangle();
-                var pixels = new byte[CapturedFrame.ByteCount(bounds)];
-                random.NextBytes(pixels);
-                frames[i] = new(bounds, pixels);
+                PixelPoint point = new(x, y);
+                if (!frames.Any(frame => frame.Bounds.Contains(point)))
+                    Assert.True(gaps.Contains(point));
             }
-
-            var expected = new byte[CapturedFrame.ByteCount(region)];
-            for (int y = 0; y < region.Height; y++)
-            for (int x = 0; x < region.Width; x++)
-            {
-                PixelPoint point = new(region.X + x, region.Y + y);
-                for (int i = frames.Length - 1; i >= 0; i--)
-                {
-                    var frame = frames[i];
-                    if (!frame.Bounds.Contains(point)) continue;
-                    int offset = (point.Y - frame.Bounds.Y) * frame.Stride + (point.X - frame.Bounds.X) * 4;
-                    frame.Pixels.Span.Slice(offset, 4).CopyTo(expected.AsSpan((y * region.Width + x) * 4));
-                    break;
-                }
-            }
-
-            var buffer = new byte[expected.Length];
-            buffer.AsSpan().Fill(0xff);
-            FrameCrop.CopyRegion(frames, region, buffer);
-            Assert.Equal(expected, buffer);
         }
-    }
-
-    [Fact]
-    public void FourOverlappingEdgesLeaveOnlyTheCenterBlank()
-    {
-        static CapturedFrame Edge(PixelRect bounds, byte value) =>
-            new(bounds, Enumerable.Repeat(value, CapturedFrame.ByteCount(bounds)).ToArray());
-
-        var buffer = new byte[36];
-        buffer.AsSpan().Fill(0xff);
-        FrameCrop.CopyRegion([
-            Edge(new(-1, -1, 1, 3), 1), Edge(new(1, -1, 1, 3), 2),
-            Edge(new(-1, 1, 3, 1), 3), Edge(new(-1, -1, 3, 1), 4)
-        ], new(-1, -1, 3, 3), buffer);
-
-        byte[] expected = [4, 4, 4, 1, 0, 2, 3, 3, 3];
-        Assert.Equal(expected.SelectMany(value => Enumerable.Repeat(value, 4)), buffer);
-    }
-
-    [Fact]
-    public void ExtraWideRowCanBeCopiedInTilesAndReusedInAGap()
-    {
-        const int width = 131_072;
-        var pixels = new byte[(width + 3) * 4];
-        new Random(7).NextBytes(pixels);
-        var frame = new CapturedFrame(new(-width, -1, width + 3, 1), pixels);
-        var buffer = new byte[width * 4];
-        FrameCrop.CopyRegion([frame], new(-width, -1, width, 1), buffer);
-        Assert.True(pixels.AsSpan(0, buffer.Length).SequenceEqual(buffer));
-        FrameCrop.CopyRegion([frame], new(0, -1, 3, 1), buffer.AsSpan(0, 12));
-        Assert.True(pixels.AsSpan(buffer.Length, 12).SequenceEqual(buffer.AsSpan(0, 12)));
-        Assert.True(pixels.AsSpan(12, buffer.Length - 12).SequenceEqual(buffer.AsSpan(12)));
-
-        FrameCrop.CopyRegion([frame], new(-width, 0, width, 1), buffer);
-        Assert.False(buffer.AsSpan().ContainsAnyExcept((byte)0));
-    }
-
-    [Fact]
-    public void InvalidTilesAreRejectedBeforeWriting()
-    {
-        var frame = new CapturedFrame(new(0, 0, 1, 1), new byte[4]);
-        byte[] buffer = [1, 2, 3, 4, 5];
-        Assert.Throws<ArgumentException>(() => FrameCrop.CopyRegion([frame], frame.Bounds, buffer.AsSpan(0, 3)));
-        Assert.Throws<ArgumentException>(() => FrameCrop.CopyRegion([frame], frame.Bounds, buffer));
-        Assert.Throws<ArgumentOutOfRangeException>(() => FrameCrop.CopyRegion([frame], default, buffer));
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            FrameCrop.CopyRegion([frame], new(0, 0, 48_000_001, 1), buffer));
-        Assert.Equal([1, 2, 3, 4, 5], buffer);
     }
 
     [Fact]
