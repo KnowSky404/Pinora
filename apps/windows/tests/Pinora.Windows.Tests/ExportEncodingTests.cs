@@ -29,6 +29,8 @@ public sealed class ExportEncodingTests
             Preferences = new(Format: "jpeg", JpegQuality: 37, SaveDirectory: before.FullName),
             ShowSaveDialog = dialog =>
             {
+                Assert.False(dialog.OverwritePrompt);
+                Assert.False(dialog.AddToRecent);
                 filter = dialog.FilterIndex;
                 dialog.FileName = Path.Combine(after.FullName, "current.jpg");
                 return true;
