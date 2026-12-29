@@ -91,8 +91,9 @@ public sealed class SaveCollisionTests
         public override PixelFormat Format => PixelFormats.Bgra32;
         protected override Freezable CreateInstanceCore() => new ConcurrentWriter(path);
 
-        public override void CopyPixels(Array pixels, int stride, int offset)
+        public override void CopyPixels(Int32Rect sourceRect, Array pixels, int stride, int offset)
         {
+            Assert.Equal(new Int32Rect(0, 0, PixelWidth, PixelHeight), sourceRect);
             Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, ".pinora-*.tmp"));
             using var writer = new StreamWriter(File.Open(path, FileMode.CreateNew));
             writer.Write("other writer");

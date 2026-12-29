@@ -36,9 +36,9 @@
                         </WrapPanel>
                     </StackPanel>
                 </Expander>
-                <CheckBox x:Name="AutoCopy" Margin="10,0" VerticalAlignment="Center" Content="{x:Static ui:Ui.CopyVerifiedURLOnSuccess}"/>
             </StackPanel>
         </ScrollViewer>
+        <CheckBox x:Name="AutoCopy" DockPanel.Dock="Top" Margin="10,0" Content="{x:Static ui:Ui.CopyVerifiedURLOnSuccess}"/>
         <StackPanel DockPanel.Dock="Bottom">
             <TextBlock TextWrapping="Wrap" Margin="0,6" x:Name="Status"/>
             <TextBox x:Name="Link" Visibility="Collapsed" Padding="5" IsReadOnly="True" IsUndoEnabled="False"

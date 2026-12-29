@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Pinora.Core;
@@ -15,10 +16,22 @@ public static class WebpLossless
         return (byte)reversed;
     }).ToArray();
 
-    public static void Write(Stream target, int width, int height, ReadOnlySpan<byte> bgra, CancellationToken token)
+    public static void Write(Stream target, int width, int height, ReadOnlySpan<byte> bgra, CancellationToken token) =>
+        Encode(target, width, height, bgra, token, null);
+
+    /// <summary>Read tightly packed BGRA rows from a stable source, at most twice per row.</summary>
+    public static void WriteRows(Stream target, int width, int height, CancellationToken token,
+        Action<int, int, byte[]> readRows) =>
+        Encode(target, width, height, default, token, readRows ?? throw new ArgumentNullException(nameof(readRows)));
+
+    private static void Encode(Stream target, int width, int height, ReadOnlySpan<byte> bgra, CancellationToken token,
+        Action<int, int, byte[]>? readRows)
     {
-        if (width is < 1 or > MaxDimension || height is < 1 or > MaxDimension ||
-            bgra.Length != CapturedFrame.ByteCount(new(0, 0, width, height)) || !target.CanSeek)
+        ArgumentNullException.ThrowIfNull(target);
+        if (width is < 1 or > MaxDimension || height is < 1 or > MaxDimension)
+            throw new InvalidDataException("Invalid WebP dimensions or target.");
+        int length = CapturedFrame.ByteCount(new(0, 0, width, height));
+        if (!target.CanSeek || (readRows == null && bgra.Length != length))
             throw new InvalidDataException("Invalid WebP dimensions or target.");
         token.ThrowIfCancellationRequested();
         using var writer = new BinaryWriter(target, Encoding.ASCII, leaveOpen: true);
@@ -30,23 +43,57 @@ public static class WebpLossless
         writer.Write((byte)0x2f);
         writer.Write((uint)((width - 1) | ((height - 1) << 14) | (1 << 28)));
 
+        const int stripBytes = 1024 * 1024;
+        int stride = width * 4;
+        int rows = readRows == null ? height : Math.Min(height, stripBytes / stride);
+        byte[] buffer = readRows == null ? [] : new byte[rows * stride];
+        int loaded = -1;
+        ReadOnlySpan<byte> Read(int y, ReadOnlySpan<byte> full)
+        {
+            token.ThrowIfCancellationRequested();
+            if (readRows == null) return full;
+            int count = Math.Min(rows, height - y);
+            if (loaded != y)
+            {
+                readRows(y, count, buffer);
+                token.ThrowIfCancellationRequested();
+                loaded = y;
+            }
+            return buffer.AsSpan(0, count * stride);
+        }
+
+        // A varying channel needs a literal tree. Once known, skip it in later strips.
+        Span<int> constants = stackalloc int[4];
+        for (int y = 0; y < height; y += rows)
+        {
+            var pixels = Read(y, bgra);
+            // Compare a uniform strip with the previous strips just once.
+            var colors = MemoryMarshal.Cast<byte, uint>(pixels);
+            if (readRows != null && !colors.ContainsAnyExcept(colors[0])) pixels = pixels[..4];
+            for (int channel = 0; channel < 4; channel++)
+            {
+                int first = y == 0 ? pixels[channel] : constants[channel];
+                if (first < 0) continue;
+                int p = channel;
+                while (p < pixels.Length && pixels[p] == first)
+                {
+                    if ((p & 65535) < 4) token.ThrowIfCancellationRequested();
+                    p += 4;
+                }
+                constants[channel] = p < pixels.Length ? -1 : first;
+            }
+            if (!constants.ContainsAnyExcept(-1)) break;
+        }
+
         var bits = new Bits(target);
         bits.Put(0, 3); // No transforms, cache, or spatially varying entropy codes.
         int[] order = [1, 2, 0, 3];
         var literals = new List<int>();
         foreach (int channel in order)
         {
-            byte first = bgra[channel];
-            int p = channel + 4;
-            while (p < bgra.Length && bgra[p] == first)
+            if (constants[channel] >= 0)
             {
-                if ((p & 65535) < 4)
-                    token.ThrowIfCancellationRequested();
-                p += 4;
-            }
-            if (p >= bgra.Length)
-            {
-                bits.Constant(first);
+                bits.Constant((byte)constants[channel]);
                 continue;
             }
             literals.Add(channel);
@@ -62,15 +109,17 @@ public static class WebpLossless
         }
         bits.Constant(0); // Distance tree.
         var channels = literals.ToArray();
-        if (channels.Length > 0)
-            for (int y = 0; y < height; y++)
+        for (int y = 0; channels.Length > 0 && y < height; y += rows)
+        {
+            var pixels = Read(y, bgra);
+            for (int row = 0; row < pixels.Length; row += stride)
             {
                 token.ThrowIfCancellationRequested();
-                for (int x = 0; x < width; x++)
-                    foreach (int channel in channels)
-                        bits.Put(Reverse[bgra[(y * width + x) * 4 + channel]], 8);
+                bits.WriteRow(pixels.Slice(row, stride), channels);
             }
+        }
         bits.Finish();
+        token.ThrowIfCancellationRequested();
         int size = checked((int)(target.Position - start - 20));
         if ((size & 1) != 0)
             writer.Write((byte)0);
@@ -80,6 +129,7 @@ public static class WebpLossless
         target.Position = start + 16;
         writer.Write(size);
         target.Position = end;
+        token.ThrowIfCancellationRequested();
     }
 
     private sealed class Bits(Stream stream)
@@ -94,20 +144,41 @@ public static class WebpLossless
             Put(value, 8);
         }
 
+        public void WriteRow(ReadOnlySpan<byte> row, int[] channels)
+        {
+            // Each literal emits one byte, preserving the header's bit offset.
+            uint carry = word;
+            int shift = count, next = used;
+            for (int p = 0; p < row.Length; p += 4)
+            foreach (int channel in channels)
+            {
+                carry |= (uint)Reverse[row[p + channel]] << shift;
+                Emit(ref next, (byte)carry);
+                carry >>= 8;
+            }
+            word = carry;
+            used = next;
+        }
+
         public void Put(int value, int length)
         {
             word |= (uint)value << count;
             count += length;
             while (count >= 8)
             {
-                buffer[used++] = (byte)word;
+                Emit(ref used, (byte)word);
                 word >>= 8;
                 count -= 8;
-                if (used == buffer.Length)
-                {
-                    stream.Write(buffer);
-                    used = 0;
-                }
+            }
+        }
+
+        private void Emit(ref int index, byte value)
+        {
+            buffer[index++] = value;
+            if (index == buffer.Length)
+            {
+                stream.Write(buffer);
+                index = 0;
             }
         }
 

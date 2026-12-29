@@ -294,7 +294,7 @@ internal sealed partial class PinWindow : Window
         else if (key == Key.M)
             ToggleLoupe();
         else if (key == Key.F2 && probing)
-            probe.Copy(manager.CopyText);
+            Probe(manager.CopyText);
         else if (key == Key.F3 && probing)
         {
             format = (SampleFormat)(((int)format + 1) % Enum.GetValues<SampleFormat>().Length);
@@ -422,23 +422,31 @@ internal sealed partial class PinWindow : Window
     {
         token.ThrowIfCancellationRequested();
         int width = source.PixelWidth, height = source.PixelHeight;
-        var pixels = new byte[CapturedFrame.ByteCount(new(0, 0, width, height))];
-        int stride = width * 4;
-        int rows = Math.Min(height, Math.Max(1, 1024 * 1024 / stride));
-        var band = new byte[rows * stride];
+        _ = CapturedFrame.ByteCount(new(0, 0, width, height));
+        var (w, h) = appearance.Size(width, height);
+        var result = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
         BitmapSource bgra = source.Format == PixelFormats.Bgra32
             ? source : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+
+        // Two private 225 KiB buffers at most. See the tile comparison in docs/performance.md.
+        const int side = 240;
+        int columns = Math.Min(width, side), rows = Math.Min(height, side);
+        var input = new byte[columns * rows * 4];
+        var output = new byte[input.Length];
         for (int y = 0; y < height; y += rows)
+        for (int x = 0; x < width; x += columns)
         {
             token.ThrowIfCancellationRequested();
-            int count = Math.Min(rows, height - y);
-            bgra.CopyPixels(new Int32Rect(0, y, width, count), band, stride, 0);
-            appearance.TransformRows(band.AsSpan(0, count * stride), width, height, y, pixels, token);
+            int tw = Math.Min(columns, width - x), th = Math.Min(rows, height - y);
+            int bytes = tw * th * 4;
+            bgra.CopyPixels(new Int32Rect(x, y, tw, th), input, tw * 4, 0);
+            appearance.TransformRows(input.AsSpan(0, bytes), tw, th, 0, output.AsSpan(0, bytes), token);
+            var dest = appearance.TransformBounds(new(x, y, tw, th), width, height);
+            result.WritePixels(new(0, 0, dest.Width, dest.Height), output, dest.Width * 4, dest.X, dest.Y);
         }
         token.ThrowIfCancellationRequested();
-        var (w, h) = appearance.Size(width, height);
-        var result = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, pixels, w * 4);
         result.Freeze();
+        token.ThrowIfCancellationRequested();
         return result;
     }
 }
