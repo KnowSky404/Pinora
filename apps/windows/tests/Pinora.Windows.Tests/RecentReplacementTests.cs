@@ -1,9 +1,7 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Threading;
 using Pinora.App;
 using Pinora.App.Presentation;
 using Pinora.App.Workflows;
@@ -29,10 +27,7 @@ public sealed class RecentReplacementTests
     private static void Replace(RecentWindow gallery, bool importing, Func<CancellationToken, RecentImage[]> read)
     {
         var task = gallery.Dispatcher.InvokeAsync<Task>(() => gallery.Replace(importing, read)).Task.Unwrap();
-        var elapsed = Stopwatch.StartNew();
-        while (!task.IsCompleted && elapsed.Elapsed < TimeSpan.FromSeconds(5))
-            gallery.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
-        Assert.True(task.IsCompleted);
+        StaThread.Until(() => task.IsCompleted);
         task.GetAwaiter().GetResult();
     }
 
