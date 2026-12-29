@@ -47,14 +47,14 @@ public class WebpExportTests(ITestOutputHelper log)
                 var bitmap = Source(format, 1024, 513);
                 using var expected = new MemoryStream();
                 WriteFull(expected, bitmap);
-                CaptureOutput.Save(bitmap, path);
+                CaptureOutput.Save(bitmap, new(path, Overwrite: true));
                 Assert.True(File.ReadAllBytes(path).AsSpan().SequenceEqual(expected.ToArray()), format.ToString());
             }
 
             byte[] saved = File.ReadAllBytes(path);
             var wide = Source(PixelFormats.Bgr32, WebpLossless.MaxDimension + 1, 1);
-            Assert.Throws<InvalidOperationException>(() => CaptureOutput.Save(wide, path));
-            Assert.Throws<OperationCanceledException>(() => CaptureOutput.Save(wide, path, token: new(true)));
+            Assert.Throws<InvalidOperationException>(() => CaptureOutput.Save(wide, new(path, Overwrite: true)));
+            Assert.Throws<OperationCanceledException>(() => CaptureOutput.Save(wide, new(path, Overwrite: true), token: new(true)));
             Assert.True(File.ReadAllBytes(path).AsSpan().SequenceEqual(saved));
             Assert.Single(folder.GetFiles());
         }
