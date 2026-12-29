@@ -177,6 +177,45 @@ public sealed class AnnotationSelectionTests
         finally { editor.Close(); }
     });
 
+    [Theory]
+    [InlineData(Key.Back, false)]
+    [InlineData(Key.Enter, false)]
+    [InlineData(Key.Enter, true)]
+    public Task ExportFieldsLeaveAllPolylineVerticesForCanvasEnter(Key key, bool colors) => StaThread.Run(() =>
+    {
+        int outputs = 0;
+        var editor = new EditorWindow(Sheet(), (_, _, _) => { outputs++; return Task.FromResult(false); });
+        try
+        {
+            editor.Show();
+            editor.ToolButton(MarkTool.Polyline).IsChecked = true;
+            Point[] vertices = [new(10, 40), new(90, 40), new(90, 120)];
+            foreach (var point in vertices) editor.Vertex(point, false);
+            editor.ExportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            editor.UpdateLayout();
+            var view = Assert.IsType<AnnotationSurface>(editor.Stage.Child);
+            Control[] fields = colors ? [editor.EdgeColor, editor.ShadowColor, editor.Matte]
+                : [editor.Radius, editor.Edge, editor.Shadow, editor.Strength];
+            foreach (var field in fields)
+            {
+                if (field is HexColorField color) color.FocusInput();
+                else Assert.True(field.Focus());
+                Assert.True(field.IsKeyboardFocusWithin);
+                var input = Assert.IsType<TextBox>(Keyboard.FocusedElement);
+                Press(input, key);
+                Assert.Equal(vertices, view.Preview?.Points);
+                Assert.False(editor.Layer.CanUndo);
+            }
+
+            Assert.True(view.Focus());
+            Assert.True(Press(view, Key.Enter).Handled);
+            Assert.Null(view.Preview);
+            Assert.Equal(vertices, editor.Layer.Hit(new(90, 80))?.Points);
+            Assert.Equal(0, outputs);
+        }
+        finally { editor.Close(); }
+    });
+
     [Fact]
     public Task EnterOnWidthSliderKeepsTheSelectedLineAsADraft() => StaThread.Run(() =>
     {
