@@ -437,3 +437,7 @@ git diff 0a5fea8..c852380 --check
 | B16 | OcrSelectionTests | 词框空选、部分文本、扫码多结果和缺失语言包 |
 | B17 | 远程 OCR、翻译和上传确认 | 受控服务验证确认前无传输、取消与回执丢失，复查不重复提交 |
 | B18 | ScrollToleranceTests | 上下滚动、固定栏、动态干扰和撤销续接 |
+
+## Beta.5 · RC 前回归
+
+B19–B22 按[设备验收模板](windows-beta-acceptance.md)逐项填写。C2 / R3，集成依赖 Beta.4。Emperor 在 pin-rc 负责 DisplayProjectionTests、延迟汇总与诊断回归，Chariot 在 pin-history 负责 B21 的设置、最近图片及辅助功能测试，Justice 只读复核最终变更。B19 使用合成像素，B20 脚本验证样本格式与统计，B21 验证 UI 自动化，B22 由现有安装冒烟与新增快存日志测试覆盖部分场景。全套 Windows 11 设备结果仍待采集。
