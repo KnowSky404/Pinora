@@ -2,6 +2,8 @@
 
 ## Windows 0.10 · 多屏与交互
 
+- Alpha.10 同步 [RC10 的最大化贴图恢复](../specs/features/windows-maximized-pins.md)，检查工具栏主动聚焦和被动显示。
+
 - Alpha.9 [键盘放置文字和编号 A1–A4](../specs/features/windows-keyboard-labels.md)补齐 B21 的无鼠标输入，按当前屏的可见图像定位。
 - Alpha.9 [键盘轮选 V1–V4](../specs/features/windows-keyboard-label-selection.md)支持选回重叠的文字和编号，并保护遮盖下的内容。
 - Alpha.9 支持用 [Tab 往返画布与工具栏 J1–J4](../specs/features/windows-annotation-tab.md)，覆盖贴图和跨屏截图。

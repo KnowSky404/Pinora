@@ -88,6 +88,12 @@ public sealed class PinLifecycleTests
             Assert.Equal(normal, pin.RestoreBounds);
             Assert.False(activated);
             Assert.True(other.IsActive && field.IsKeyboardFocused);
+            if (toolbar != null)
+            {
+                Assert.True(toolbar.Activate());
+                Assert.True(toolbar.CopyCommand.Focus());
+                Assert.True(toolbarActivated && toolbar.CopyCommand.IsKeyboardFocused);
+            }
         }
         finally
         {
