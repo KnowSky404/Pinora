@@ -48,11 +48,14 @@ internal static class ProfileCommands
                 window.IsEnabled = false;
                 var profile = await Task.Run(() =>
                 {
-                    var slot = ServiceProfile.Slot(kind);
-                    if (operation == Operation.Load) return ServiceProfile.Decode(kind, slot.Read());
-                    if (operation == Operation.Save) slot.Store(json!);
-                    else slot.Forget();
-                    return null;
+                    lock (RemoteProxyStore.Gate)
+                    {
+                        var slot = ServiceProfile.Slot(kind);
+                        if (operation == Operation.Load) return ServiceProfile.Decode(kind, slot.Read());
+                        if (operation == Operation.Save) slot.Store(json!);
+                        else slot.Forget();
+                        return null;
+                    }
                 });
                 if (!window.IsVisible) return;
                 if (profile != null) apply(profile);

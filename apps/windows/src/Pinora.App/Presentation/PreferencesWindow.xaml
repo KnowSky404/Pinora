@@ -352,13 +352,44 @@
                                     </Style.Triggers>
                                 </Style>
                             </StackPanel.Style>
-                            <TextBlock x:Name="ServiceScope" TextWrapping="Wrap" Foreground="{DynamicResource Emphasis}" Margin="0,8,0,0"/>
-                            <Button x:Name="OcrProfile" AutomationProperties.AutomationId="SettingsRemoteOcr"
-                                    HorizontalAlignment="Left" Margin="0,18,0,0"/>
-                            <TextBlock x:Name="OcrProfileHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
-                            <Button x:Name="UploadProfile" AutomationProperties.AutomationId="SettingsMicroBin"
-                                    HorizontalAlignment="Left" Margin="0,18,0,0"/>
-                            <TextBlock x:Name="UploadProfileHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                            <TabControl x:Name="ServiceTabs" SelectedIndex="0" Margin="0,8,0,0"
+                                        Foreground="{DynamicResource Ink}" Background="{DynamicResource Surface}"
+                                        BorderBrush="{DynamicResource Outline}" Padding="10">
+                                <TabItem x:Name="ProfilesTab" AutomationProperties.AutomationId="SettingsProfiles">
+                                    <StackPanel>
+                                        <TextBlock x:Name="ServiceScope" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+                                        <DockPanel Margin="0,16,0,12">
+                                            <Button x:Name="OcrProfile" AutomationProperties.AutomationId="SettingsRemoteOcr"
+                                                    DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                            <StackPanel>
+                                                <TextBlock x:Name="OcrProfileTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock x:Name="OcrProfileHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <Border Height="1" Background="{DynamicResource Outline}"/>
+                                        <DockPanel Margin="0,12">
+                                            <Button x:Name="TranslationProfile" AutomationProperties.AutomationId="SettingsRemoteTranslation"
+                                                    DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                            <StackPanel>
+                                                <TextBlock x:Name="TranslationProfileTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock x:Name="TranslationProfileHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <Border Height="1" Background="{DynamicResource Outline}"/>
+                                        <DockPanel Margin="0,12,0,0">
+                                            <Button x:Name="UploadProfile" AutomationProperties.AutomationId="SettingsMicroBin"
+                                                    DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                            <StackPanel>
+                                                <TextBlock x:Name="UploadProfileTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock x:Name="UploadProfileHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </StackPanel>
+                                </TabItem>
+                                <TabItem x:Name="ProxyTab" AutomationProperties.AutomationId="SettingsProxy">
+                                    <StackPanel x:Name="ProxyPanel"/>
+                                </TabItem>
+                            </TabControl>
                         </StackPanel>
                         <StackPanel>
                             <StackPanel.Style>

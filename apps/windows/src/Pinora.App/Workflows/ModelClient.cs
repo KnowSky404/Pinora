@@ -48,7 +48,8 @@ internal static class ModelClient
             throw new ArgumentException("Invalid local translation input.");
 
         var uri = new UriBuilder(Uri.UriSchemeHttp, IPAddress.Loopback.ToString(), port, "/v1/chat/completions").Uri;
-        return await Send(uri, null, Translation(model, source, target), false, token, transport).ConfigureAwait(false);
+        return await Send(uri, null, Translation(model, source, target), ServiceKind.LocalTranslation,
+            token, transport).ConfigureAwait(false);
     }
 
     private static byte[] Translation(string model, string source, string target) =>
@@ -69,7 +70,7 @@ internal static class ModelClient
 
     internal static Task<string> Remote(RemoteEndpoint endpoint, string key, string model, string source,
         string target, byte[]? png, CancellationToken token, HttpMessageHandler? transport = null,
-        ModelSubmission? submission = null)
+        ModelSubmission? submission = null, RemoteRoute? route = null)
     {
         token.ThrowIfCancellationRequested();
         ValidateKey(key);
@@ -79,7 +80,8 @@ internal static class ModelClient
         {
             if (!Targets.Contains(target, StringComparer.Ordinal) || string.IsNullOrWhiteSpace(source) ||
                 Encoding.UTF8.GetByteCount(source) > 32 * 1024) throw new ArgumentException();
-            return Send(endpoint.Chat, key, Translation(model, source, target), false, token, transport, submission);
+            return Send(endpoint.Chat, key, Translation(model, source, target), ServiceKind.RemoteTranslation,
+                token, transport, submission, route);
         }
         if (png.Length > 16 * 1024 * 1024 || png is not [137, 80, 78, 71, 13, 10, 26, 10, ..])
             throw new ArgumentException();
@@ -96,16 +98,16 @@ internal static class ModelClient
                 } }
             }
         });
-        return Send(endpoint.Chat, key, body, true, token, transport, submission);
+        return Send(endpoint.Chat, key, body, ServiceKind.RemoteOcr, token, transport, submission, route);
     }
 
-    private static async Task<string> Send(Uri uri, string? key, byte[] body, bool allowEmpty,
-        CancellationToken token, HttpMessageHandler? transport, ModelSubmission? submission = null)
+    private static async Task<string> Send(Uri uri, string? key, byte[] body, ServiceKind kind,
+        CancellationToken token, HttpMessageHandler? transport, ModelSubmission? submission = null, RemoteRoute? route = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(50));
         var lifetime = deadline.Token;
-        using var client = RemoteEndpoint.Client(transport);
+        using var client = RemoteEndpoint.Client(kind, route, transport);
         using var request = new HttpRequestMessage(HttpMethod.Post, uri) { Content = new ByteArrayContent(body) };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         if (key != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
@@ -138,7 +140,7 @@ internal static class ModelClient
             reason.ValueKind != JsonValueKind.String || reason.GetString() != "stop" ||
             !choices[0].TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object ||
             !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String ||
-            content.GetString() is not { } result || (!allowEmpty && string.IsNullOrWhiteSpace(result)) ||
+            content.GetString() is not { } result || (kind != ServiceKind.RemoteOcr && string.IsNullOrWhiteSpace(result)) ||
             Encoding.UTF8.GetByteCount(result) > Recognition.MaxBytes)
             throw new InvalidDataException("Incomplete model response.");
 

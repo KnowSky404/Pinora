@@ -1,0 +1,216 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Pinora.Core;
+using Pinora.Platform.Windows;
+
+namespace Pinora.App.Workflows;
+
+// These slots hold metadata only. Never enumerate or read the separate API key/password slots.
+internal enum RemoteSlot { Proxy, Pending, Ocr, Translation, Upload }
+
+internal interface IRemoteSlots
+{
+    string? Read(RemoteSlot slot);
+    void Write(RemoteSlot slot, string? value);
+}
+
+internal sealed class CredentialSlots : IRemoteSlots
+{
+    private static WindowsSecret Get(RemoteSlot slot) => slot switch
+    {
+        RemoteSlot.Ocr => ServiceProfile.Slot(ServiceKind.RemoteOcr),
+        RemoteSlot.Translation => ServiceProfile.Slot(ServiceKind.RemoteTranslation),
+        RemoteSlot.Upload => ServiceProfile.Slot(ServiceKind.MicroBin),
+        RemoteSlot.Proxy or RemoteSlot.Pending => new("Network/v1/" + slot, new Uri("https://profiles.invalid/")),
+        _ => throw new ArgumentException()
+    };
+
+    public string? Read(RemoteSlot slot)
+    {
+        try { return Get(slot).Read(); }
+        catch (Win32Exception e) when (e.NativeErrorCode == 1168) { return null; }
+    }
+
+    public void Write(RemoteSlot slot, string? value)
+    {
+        if (value == null) Get(slot).Forget();
+        else Get(slot).Store(value);
+    }
+}
+
+internal static class RemoteProxyStore
+{
+    // ProfileCommands and settings commits share this lock with outgoing route snapshots.
+    internal static readonly object Gate = new();
+    internal static readonly IRemoteSlots Slots = new CredentialSlots();
+    private static readonly JsonSerializerOptions Strict = new() { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        AllowDuplicateProperties = false, RespectRequiredConstructorParameters = true };
+
+    private sealed record Stored(int Version, ProxyMode Mode, string Host, int Port,
+        ProxyOverride Ocr, ProxyOverride Translation, ProxyOverride Upload);
+
+    internal static string Encode(RemoteProxy proxy)
+    {
+        proxy.Validate();
+        return JsonSerializer.Serialize(new Stored(1, proxy.Mode, proxy.Host, proxy.Port, proxy.Ocr,
+            proxy.Translation, proxy.Upload), Strict);
+    }
+
+    internal static RemoteProxy Decode(string? value)
+    {
+        if (value == null) return new();
+        var stored = JsonSerializer.Deserialize<Stored>(value, Strict);
+        if (stored is not { Version: 1 }) throw new InvalidDataException();
+        var proxy = new RemoteProxy(stored.Mode, stored.Host, stored.Port, stored.Ocr, stored.Translation, stored.Upload);
+        proxy.Validate();
+        return proxy;
+    }
+
+    internal static RemoteProxy Read() => Read(Slots);
+
+    internal static RemoteProxy Read(IRemoteSlots slots)
+    {
+        lock (Gate)
+        {
+            try
+            {
+                if (slots.Read(RemoteSlot.Pending) != null) throw new InvalidDataException();
+                return Decode(slots.Read(RemoteSlot.Proxy));
+            }
+            catch (Exception e) when (IsStorageError(e))
+            {
+                throw new InvalidOperationException("Review remote service settings before sending.");
+            }
+        }
+    }
+
+    internal static bool IsStorageError(Exception e) => e is IOException or InvalidDataException or
+        Win32Exception or UnauthorizedAccessException or ArgumentException or JsonException;
+}
+
+internal sealed class RemoteSaveException(bool recoveryRequired = false, bool saved = false) : Exception
+{
+    public bool RecoveryRequired { get; } = recoveryRequired;
+    public bool Saved { get; } = saved;
+}
+
+// A snapshot lives only for this settings window. Compare the original serialized values before writing.
+internal sealed class RemoteSettingsDraft
+{
+    private static readonly Dictionary<ServiceKind, RemoteSlot> Profiles = new()
+    {
+        [ServiceKind.RemoteOcr] = RemoteSlot.Ocr,
+        [ServiceKind.RemoteTranslation] = RemoteSlot.Translation,
+        [ServiceKind.MicroBin] = RemoteSlot.Upload
+    };
+    private readonly IRemoteSlots slots;
+    private readonly Dictionary<RemoteSlot, string?> original = new();
+    private readonly Dictionary<ServiceKind, ServiceProfile?> initial = new();
+    private readonly Dictionary<ServiceKind, ServiceProfile?> edited = new();
+
+    internal RemoteProxy Proxy { get; } = new();
+    internal bool NeedsReview { get; }
+    internal bool NetworkUnavailable { get; }
+
+    internal RemoteSettingsDraft(IRemoteSlots slots)
+    {
+        this.slots = slots;
+        lock (RemoteProxyStore.Gate)
+        {
+            try
+            {
+                original[RemoteSlot.Pending] = slots.Read(RemoteSlot.Pending);
+                original[RemoteSlot.Proxy] = slots.Read(RemoteSlot.Proxy);
+                NeedsReview = original[RemoteSlot.Pending] != null;
+                Proxy = RemoteProxyStore.Decode(original[RemoteSlot.Proxy]);
+            }
+            catch (Exception e) when (RemoteProxyStore.IsStorageError(e))
+            {
+                NetworkUnavailable = !original.ContainsKey(RemoteSlot.Proxy);
+                NeedsReview = true;
+            }
+            foreach (var (kind, slot) in Profiles)
+            {
+                try
+                {
+                    var json = original[slot] = slots.Read(slot);
+                    edited[kind] = initial[kind] = json == null ? null : ServiceProfile.Decode(kind, json);
+                }
+                catch (Exception e) when (RemoteProxyStore.IsStorageError(e)) { /* Leave this row unavailable. */ }
+            }
+        }
+    }
+
+    internal bool Unavailable(ServiceKind kind) => !initial.ContainsKey(kind);
+    internal ServiceProfile? Profile(ServiceKind kind) => edited.GetValueOrDefault(kind);
+    internal void Stage(ServiceKind kind, ServiceProfile? profile)
+    {
+        if (Unavailable(kind)) throw new RemoteSaveException();
+        profile?.Encode(kind);
+        edited[kind] = profile;
+    }
+
+    internal bool Changed => edited.Any(pair => pair.Value != initial[pair.Key]);
+
+    internal void Commit(RemoteProxy proxy, bool reviewed, Action savePreferences)
+    {
+        if (!Changed && proxy == Proxy && !reviewed) { savePreferences(); return; }
+        if (NetworkUnavailable || (NeedsReview && (!reviewed || initial.Count != Profiles.Count)))
+            throw new RemoteSaveException(true);
+
+        var changes = new Dictionary<RemoteSlot, string?>();
+        foreach (var (kind, profile) in edited)
+            if (initial[kind] != profile) changes[Profiles[kind]] = profile?.Encode(kind);
+        if (proxy != Proxy || NeedsReview) changes[RemoteSlot.Proxy] = RemoteProxyStore.Encode(proxy);
+
+        lock (RemoteProxyStore.Gate)
+        {
+            try
+            {
+                foreach (var (slot, old) in original)
+                    if (old != slots.Read(slot)) throw new RemoteSaveException();
+                // Persist a fail-closed marker before the first write. It also survives process termination.
+                slots.Write(RemoteSlot.Pending, "review");
+            }
+            catch (Exception e) when (RemoteProxyStore.IsStorageError(e)) { throw new RemoteSaveException(); }
+
+            var written = new Stack<RemoteSlot>();
+            bool preferencesStarted = false;
+            try
+            {
+                foreach (var (slot, value) in changes)
+                {
+                    slots.Write(slot, value);
+                    written.Push(slot);
+                }
+                preferencesStarted = true;
+                savePreferences();
+            }
+            catch (Exception error)
+            {
+                bool restored = true;
+                foreach (var slot in written)
+                {
+                    try { slots.Write(slot, original[slot]); }
+                    catch (Exception e) when (RemoteProxyStore.IsStorageError(e)) { restored = false; }
+                }
+                if (!restored) throw new RemoteSaveException(true);
+                Finish(original[RemoteSlot.Pending]);
+                if (!preferencesStarted && RemoteProxyStore.IsStorageError(error)) throw new RemoteSaveException();
+                throw;
+            }
+            Finish(null, saved: true);
+        }
+    }
+
+    private void Finish(string? marker, bool saved = false)
+    {
+        try { slots.Write(RemoteSlot.Pending, marker); }
+        catch (Exception e) when (RemoteProxyStore.IsStorageError(e)) { throw new RemoteSaveException(true, saved); }
+    }
+}

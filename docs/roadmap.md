@@ -1,6 +1,14 @@
 # Pinora 路线图
 
-## Windows 0.10.0-alpha.1 · 下一开发线
+## Windows 0.10 · 远程服务与代理
+
+按[方案和验收矩阵](windows-remote-services.md)分批交付。仅 develop 引入新功能，main 保持 0.9 RC 冻结。
+
+- Alpha.2 统一远程识别、翻译和分享配置，支持默认连接与分服务覆盖，验证代理故障和本机翻译隔离。
+- Alpha.3 增加连接测试、翻译样例与脱敏错误诊断。
+- Alpha.4 评估 SOCKS5、代理认证和更新检查单独配置。Beta 前按反馈排期多服务配置。
+
+## Windows 0.10.0-alpha.1 · 建线基线
 
 按[双线流程](windows-branches.md)建立 develop。首轮只处理 Preview 共存、更新渠道和发布预检。完成标准为两条线均可独立构建、错误渠道被拒绝、真机共存与卸载验收通过。后续功能逐项开 PR。进展见[分线记录](windows-changes.md)。
 

@@ -9,7 +9,7 @@ public partial class PreferencesWindow
 {
     private object?[]? initialDraft;
 
-    // Only values committed by Save. Exclude navigation, preview controls, service profiles
+    // Only values committed by Save. Exclude navigation, preview controls
     // and the independent login-startup operation, including its async status refresh.
     private object?[] DraftValues() =>
     [
@@ -42,6 +42,6 @@ public partial class PreferencesWindow
     private void UpdateDraft()
     {
         if (initialDraft == null) return;
-        Unsaved.Visibility = initialDraft.SequenceEqual(DraftValues()) ? Visibility.Collapsed : Visibility.Visible;
+        Unsaved.Visibility = !RemoteChanged && initialDraft.SequenceEqual(DraftValues()) ? Visibility.Collapsed : Visibility.Visible;
     }
 }
