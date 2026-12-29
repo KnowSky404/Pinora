@@ -2,6 +2,7 @@
 
 ## Windows 0.10 · 多屏与交互
 
+- Alpha.9 [键盘放置文字和编号 A1–A4](../specs/features/windows-keyboard-labels.md)补齐 B21 的无鼠标输入，按当前屏的可见图像定位。
 - Alpha.9 的[缩略图恢复 P1–P4](../specs/features/windows-thumbnail-placement.md)保留移动后的位置与原尺寸。覆盖多次缩略、位置锁定、最大化和缩略内容的输出范围。
 - Alpha.9 [整图缩略 T1–T4](../specs/features/windows-whole-thumbnail.md)复用完整显示图。局部仍只输出选区，保留显式恢复。
 - Alpha.9 同步 [RC3 滚动截图窗口校验](../specs/features/windows-frozen-scroll-target.md)。用普通窗口和分层贴图核对两条渠道的相互遮挡。
