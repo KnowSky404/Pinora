@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Pinora.App.Presentation;
 using Pinora.App.Workflows;
@@ -99,6 +100,8 @@ public sealed class CaptureDialogVisibilityTests(ITestOutputHelper log)
             var removed = pins.Add(image, point);
             var sibling = pins.Add(image, point);
             var pin = pins.Add(image, point);
+            pin.Background = Brushes.Black; // The same opaque background as the pin menu.
+            Assert.Equal(1.0, pin.Opacity);
             pin.WindowState = WindowState.Maximized;
             var handle = new WindowInteropHelper(pin).Handle;
             var peer = new WindowInteropHelper(sibling).Handle;
