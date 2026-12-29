@@ -166,7 +166,9 @@ internal sealed partial class SelectionSession : IDisposable
         finally { viewer = null; }
     }
 
-    internal bool Resize(PixelRect box)
+    internal bool Resize(PixelRect box) => Resize(box, default);
+
+    private bool Resize(PixelRect box, PixelRect preferredDisplay)
     {
         if (loading || pointerOwner != null || completion.Task.IsCompleted ||
             !SelectionTools.Fits(box, desktop, frames.Select(frame => frame.Bounds)))
@@ -175,7 +177,9 @@ internal sealed partial class SelectionSession : IDisposable
         revision++;
         preview = default;
         selection = box;
-        var visible = windows.Select(w => w.Display.Intersect(box)).First(r => !r.IsEmpty);
+        var visible = preferredDisplay.Intersect(box);
+        if (visible.IsEmpty)
+            visible = windows.Select(w => w.Display.Intersect(box)).First(r => !r.IsEmpty);
         endpoint = new(visible.Right - 1, visible.Bottom - 1);
         foreach (var overlay in windows)
         {
@@ -296,7 +300,7 @@ internal sealed partial class SelectionSession : IDisposable
         var box = SelectionTools.Adjust(selection, desktop, dx, dy,
             modifiers.HasFlag(ModifierKeys.Control), modifiers.HasFlag(ModifierKeys.Shift));
         if (box != selection)
-            Resize(box);
+            Resize(box, ActionWindow().Display);
     }
 
     private void Tool(Key key)
