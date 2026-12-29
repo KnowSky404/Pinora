@@ -115,8 +115,14 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         var shortcut = CaptureShortcut.Parse("Ctrl+Alt+F23");
         var window = new PreferencesWindow(new CapturePreferences().WithShortcut(shortcut), _ => Assert.Fail("Unexpected save"))
             { Width = 540, Height = 360 };
+        var capture = new CaptureController(new PinWindows(), (_, error) => throw error, settingsWindow: () => window);
         int starts = 0;
-        void Start() => starts++;
+        nint settings = 0;
+        void Start()
+        {
+            starts++;
+            settings = capture.BeginDesktopCapture(default).GetAwaiter().GetResult().Settings;
+        }
         using var hotkey = new HotkeyWindow(() => PinoraApplication.RouteCapture(window, shortcut, false, Start),
             () => { }, shortcut);
         try
@@ -134,6 +140,8 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             SendMessage(hotkey.Handle, NativeDesktop.HotkeyMessage, 1, 0);
             PumpDispatcher();
             Assert.Equal(1, starts);
+            Assert.Equal(new WindowInteropHelper(window).Handle, settings);
+            Assert.Contains(ScrollTarget.Snapshot(settings), t => t.Window == settings);
             Assert.True(window.IsVisible && window.CapturePage.IsSelected && window.Unsaved.IsVisible);
             Assert.Equal("7", window.Delay.Text);
             Assert.Equal(offset, window.PageScroll.VerticalOffset);
@@ -143,8 +151,85 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             PinoraApplication.RouteCapture(window, shortcut, false, Start, fromTray: true);
             Assert.False(window.IsVisible);
             Assert.Equal(2, starts);
+            Assert.Equal(nint.Zero, settings);
         }
         finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task SettingsCaptureResolvesVisibilityAfterDelayAndOnRefresh() => StaThread.Run(() =>
+    {
+        CaptureController? capture = null;
+        Task<(long RequestedAt, nint Settings)>? request = null;
+        var window = new PreferencesWindow(new(DelaySeconds: 1), _ => Assert.Fail("Unexpected save"),
+            startCapture: () => request = capture!.BeginDesktopCapture(default));
+        capture = new CaptureController(new PinWindows(), (_, error) => throw error, settingsWindow: () => window)
+            { Preferences = new(DelaySeconds: 1) };
+        try
+        {
+            window.Show();
+            var handle = new WindowInteropHelper(window).Handle;
+            window.Dispatcher.InvokeAsync(() =>
+            {
+                window.CaptureNow.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                window.Hide();
+            });
+            var timer = Stopwatch.StartNew();
+            while (request?.IsCompleted != true && timer.Elapsed < TimeSpan.FromSeconds(5)) PumpDispatcher();
+            Assert.NotNull(request);
+            Assert.True(request.IsCompletedSuccessfully);
+            Assert.Equal(nint.Zero, request.GetAwaiter().GetResult().Settings);
+            Assert.DoesNotContain(ScrollTarget.Snapshot(handle), t => t.Window == handle);
+            window.Show();
+            var refresh = capture.BeginDesktopCapture(default, refresh: true);
+            Assert.True(refresh.IsCompletedSuccessfully);
+            Assert.Equal(handle, refresh.GetAwaiter().GetResult().Settings);
+            capture.Preferences = new();
+            window.CaptureNow.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert.True(request.IsCompletedSuccessfully);
+            Assert.Equal(handle, request.GetAwaiter().GetResult().Settings);
+            window.WindowState = WindowState.Minimized;
+            PumpDispatcher();
+            Assert.Equal(nint.Zero, capture.BeginDesktopCapture(default, refresh: true).GetAwaiter().GetResult().Settings);
+            Assert.DoesNotContain(ScrollTarget.Snapshot(handle), t => t.Window == handle);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task OnlyVisibleSettingsCanSnapAndNeverReceiveScrollInput() => StaThread.Run(() =>
+    {
+        var other = new Window { Width = 180, Height = 140 };
+        var window = new PreferencesWindow(new(), _ => Assert.Fail("Unexpected save"))
+            { Width = 540, Height = 360, Topmost = true };
+        try
+        {
+            other.Show();
+            window.Show();
+            PumpDispatcher();
+            NativeDesktop.WaitForComposition();
+            var handle = new WindowInteropHelper(window).Handle;
+            Assert.DoesNotContain(ScrollTarget.Snapshot(), t => t.Process == Environment.ProcessId);
+            var targets = ScrollTarget.Snapshot(handle);
+            var settings = Assert.Single(targets, t => t.Process == Environment.ProcessId);
+            Assert.Equal(handle, settings.Window);
+            var box = settings.Bounds;
+            var point = new PixelPoint(box.X + box.Width / 2, box.Y + box.Height / 2);
+            Assert.Equal(settings, WindowSnap.At(targets, point));
+            var desktop = PixelRect.Enclose(NativeDesktop.EnumerateMonitors().Select(m => m.Bounds));
+            Assert.Equal(box.Intersect(desktop), WindowSnap.Preview(targets, point, desktop));
+            var area = new PixelRect(point.X - 32, point.Y - 24, 64, 48);
+            var front = new ScrollTarget(1, 1, area);
+            Assert.Equal(area, WindowSnap.Preview([front, settings], point, desktop));
+            Assert.Equal(box, WindowSnap.Resolve(settings, point, (_, _) => area).GetAwaiter().GetResult());
+            Assert.Throws<InvalidOperationException>(() => ScrollTarget.Find(area));
+            Assert.Throws<InvalidOperationException>(() => settings.Verify(area));
+        }
+        finally
+        {
+            window.Close();
+            other.Close();
+        }
     });
 
     [Fact]

@@ -60,7 +60,8 @@ public partial class PinoraApplication : Application
                 catch (Exception) { groupError = true; }
             }
             importer = new ImportController(pins, ShowError, message => tray?.ShowMessage(message, Forms.ToolTipIcon.Info));
-            capture = new CaptureController(pins, ShowError, message => tray?.ShowMessage(message, Forms.ToolTipIcon.Info));
+            capture = new CaptureController(pins, ShowError, message => tray?.ShowMessage(message, Forms.ToolTipIcon.Info),
+                settingsWindow: () => settings);
             pins.Output = capture.PinOutput;
             pins.Dropped = path =>
             {

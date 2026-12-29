@@ -29,8 +29,10 @@ public readonly record struct ScrollTarget(nint Window, uint Process, PixelRect 
         return Visible().FirstOrDefault(t => t.Window == hwnd) == this;
     }
 
-    public static ScrollTarget[] Snapshot() =>
-        Visible().Where(t => t.Process != 0 && t.Process != Environment.ProcessId).ToArray();
+    // Keep settings in its native Z position for selection only.
+    // Find/Verify still reject every window from this process.
+    public static ScrollTarget[] Snapshot(nint settingsWindow = 0) =>
+        Visible().Where(t => t.Process != 0 && (t.Process != Environment.ProcessId || t.Window == settingsWindow)).ToArray();
 
     private static IEnumerable<ScrollTarget> Visible()
     {
