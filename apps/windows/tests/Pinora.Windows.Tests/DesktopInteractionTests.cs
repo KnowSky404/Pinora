@@ -86,13 +86,15 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
             PresentationSource.FromVisual(view)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
         static TextBlock Message(OverlayWindow view) => ((Grid)view.Content).Children.OfType<TextBlock>().Single();
 
-        target.Note("session");
         session.Press(origin, false);
         cursor = new(start.X + 8000, start.Y + 6000);
         origin.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 1, MouseButton.Left)
             { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
-        foreach (var key in new[] { Key.C, Key.E, Key.P, Key.Enter })
+        PumpDispatcher();
+        foreach (var key in new[] { Key.C, Key.E, Key.P, Key.S, Key.Q, Key.O, Key.B, Key.Enter })
         {
+            // Each shortcut must issue its own warning, even if the selection did not change.
+            target.Note("session");
             Press(target, key);
             Assert.False(result.IsCompleted);
             Assert.False(Message(origin).IsVisible);
