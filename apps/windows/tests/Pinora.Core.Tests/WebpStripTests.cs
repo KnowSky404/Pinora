@@ -27,6 +27,23 @@ public class WebpStripTests
     }
 
     [Fact]
+    public void SolidStripsStillContributeChangesBetweenStrips()
+    {
+        const int width = 1024, height = 513, stride = width * 4;
+        var pixels = new byte[height * stride];
+        foreach (int row in new[] { 0, 256, 512 })
+        {
+            pixels.AsSpan(row * stride).Fill((byte)(row / 256 + 37));
+            using var whole = new MemoryStream();
+            using var strips = new MemoryStream();
+            WebpLossless.Write(whole, width, height, pixels, default);
+            WebpLossless.WriteRows(strips, width, height, default, (y, count, block) =>
+                Array.Copy(pixels, y * stride, block, 0, count * stride));
+            Assert.True(whole.ToArray().AsSpan().SequenceEqual(strips.ToArray()));
+        }
+    }
+
+    [Fact]
     public void LateChannelChangesSurviveBoundedReadsAndAPartialLastStrip()
     {
         const int width = 1025, height = 513, stride = width * 4;
