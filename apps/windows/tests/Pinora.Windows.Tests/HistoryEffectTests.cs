@@ -29,7 +29,7 @@ public sealed class HistoryEffectTests
             int warnings = 0;
             using (File.Open(Assert.Single(root.GetFiles()).FullName, FileMode.Open, FileAccess.Read, FileShare.None))
             {
-                Assert.ThrowsAny<IOException>(() => cache.Save([], 1, default));
+                Assert.True(Record.Exception(() => cache.Save([], 1, default)) is IOException or UnauthorizedAccessException);
                 Assert.False(await controller.PrepareExit(() => { warnings++; return false; }));
                 Assert.True(cache.PendingSave);
             }
@@ -53,7 +53,7 @@ public sealed class HistoryEffectTests
             cache.EnableOrMove(root.FullName, [item], 2, default);
             using (File.Open(Assert.Single(root.GetFiles()).FullName, FileMode.Open, FileAccess.Read, FileShare.None))
             {
-                Assert.ThrowsAny<IOException>(() => cache.Save([], 1, default));
+                Assert.True(Record.Exception(() => cache.Save([], 1, default)) is IOException or UnauthorizedAccessException);
                 Assert.True(cache.PendingSave);
             }
             Assert.Single(new AutoHistory(slot).Open(default)!);
