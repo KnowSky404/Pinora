@@ -23,6 +23,7 @@ public sealed class ProxySettingsTests
         {
             window.Show();
             window.ServicesPage.IsSelected = true;
+            SettingsCenterTests.WaitForServices(window);
             window.ProxyTab.IsSelected = true;
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
             var panel = Assert.IsType<ProxySettings>(window.ProxyPanel.Children[0]);
@@ -68,6 +69,7 @@ public sealed class ProxySettingsTests
         {
             window.Show();
             window.ServicesPage.IsSelected = true;
+            SettingsCenterTests.WaitForServices(window);
             var panel = Assert.IsType<ProxySettings>(window.ProxyPanel.Children[0]);
             panel.Updates.SelectedIndex = (int)choice;
             Assert.Equal(proxy, RemoteProxyStore.Read(slots));
@@ -93,6 +95,7 @@ public sealed class ProxySettingsTests
         {
             window.Show();
             window.ServicesPage.IsSelected = true;
+            SettingsCenterTests.WaitForServices(window);
             window.ProxyTab.IsSelected = true;
             window.UpdateLayout();
             var panel = Assert.IsType<ProxySettings>(window.ProxyPanel.Children[0]);
@@ -144,6 +147,7 @@ public sealed class ProxySettingsTests
         {
             window.Show();
             window.ServicesPage.IsSelected = true;
+            SettingsCenterTests.WaitForServices(window);
             window.ProxyTab.IsSelected = true;
             window.UpdateLayout();
             var panel = Assert.IsType<ProxySettings>(window.ProxyPanel.Children[0]);
@@ -183,6 +187,7 @@ public sealed class ProxySettingsTests
         {
             window.Show();
             window.ServicesPage.IsSelected = true;
+            SettingsCenterTests.WaitForServices(window);
             window.ProxyTab.IsSelected = true;
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
             var panel = Assert.IsType<ProxySettings>(window.ProxyPanel.Children[0]);

@@ -17,6 +17,9 @@ namespace Pinora.Windows.Tests;
 [Collection("Interactive desktop")]
 public sealed class SettingsCenterTests
 {
+    internal static void WaitForServices(PreferencesWindow window) =>
+        StaThread.Until(() => window.ProxyPanel.Children.Count == 1);
+
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     [Theory]
@@ -73,8 +76,8 @@ public sealed class SettingsCenterTests
     public Task ShortSettingsUseOnlyThePageScrollbar(string language) => StaThread.Run(() =>
     {
         System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(language);
-        var window = new PreferencesWindow(new(), _ => throw new InvalidOperationException(), _ => LoginStartupState.Off)
-            { Width = 540, Height = 360 };
+        var window = new PreferencesWindow(new(), _ => throw new InvalidOperationException(), _ => LoginStartupState.Off,
+            remoteSlots: new RemoteSettingsDraftTests.MemorySlots()) { Width = 540, Height = 360 };
         try
         {
             window.Show();
@@ -82,6 +85,7 @@ public sealed class SettingsCenterTests
             foreach (ListBoxItem page in window.Navigation.Items)
             {
                 page.IsSelected = true;
+                if (page == window.ServicesPage) WaitForServices(window);
                 window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
                 window.UpdateLayout();
                 Assert.True(page.IsVisible);
@@ -127,8 +131,9 @@ public sealed class SettingsCenterTests
             Assert.False(window.Unsaved.IsVisible);
             window.OutputPage.IsSelected = true;
             window.CyclePage(false);
-            window.UpdateLayout();
             Assert.True(window.ServicesPage.IsSelected);
+            WaitForServices(window);
+            window.UpdateLayout();
             Assert.True(window.ServiceScope.IsVisible);
             Assert.Contains(Ui.Chinese ? "立即生效" : "immediately", window.ServiceScope.Text);
             foreach (var (button, kind) in new[] { (window.OcrProfile, ServiceKind.RemoteOcr),
@@ -279,14 +284,8 @@ public sealed class SettingsCenterTests
         finally { window.Close(); }
     });
 
-    private static void WaitForCheck(PreferencesWindow window, Func<bool>? ready = null)
-    {
-        ready ??= () => window.CheckUpdate.IsEnabled;
-        var elapsed = Stopwatch.StartNew();
-        while (!ready() && elapsed.Elapsed < TimeSpan.FromSeconds(5))
-            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
-        Assert.True(ready());
-    }
+    private static void WaitForCheck(PreferencesWindow window, Func<bool>? ready = null) =>
+        StaThread.Until(ready ?? (() => window.CheckUpdate.IsEnabled));
 
     [Theory]
     [InlineData(ProxyMode.Http, "HTTP", "")]
@@ -381,6 +380,7 @@ public sealed class SettingsCenterTests
             WaitForCheck(window, () => started.Task.IsCompleted);
             window.EditUpdateNetwork.RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent));
             Assert.True(window.ServicesPage.IsSelected);
+            WaitForServices(window);
             Assert.True(window.ProxyTab.IsSelected);
             var panel = Assert.IsType<ProxySettings>(window.ProxyPanel.Children[0]);
             panel.Updates.SelectedIndex = (int)ProxyOverride.Direct;

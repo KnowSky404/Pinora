@@ -352,7 +352,9 @@
                                     </Style.Triggers>
                                 </Style>
                             </StackPanel.Style>
-                            <TabControl x:Name="ServiceTabs" SelectedIndex="0" Margin="0,8,0,0"
+                            <TextBlock x:Name="ServiceStatus" Margin="0,8,0,0" TextWrapping="Wrap"
+                                       AutomationProperties.AutomationId="SettingsServiceStatus" AutomationProperties.LiveSetting="Polite"/>
+                            <TabControl x:Name="ServiceTabs" SelectedIndex="0" Margin="0,8,0,0" Visibility="Collapsed"
                                         Foreground="{DynamicResource Ink}" Background="{DynamicResource Surface}"
                                         BorderBrush="{DynamicResource Outline}" Padding="10">
                                 <TabItem x:Name="ProfilesTab" AutomationProperties.AutomationId="SettingsProfiles">

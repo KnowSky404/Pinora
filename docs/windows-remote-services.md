@@ -194,3 +194,21 @@ Emperor 在 pinora-library 的 task/alpha7-profiles 负责存储契约、草稿�
 - F4 应用后才进入草稿，统一保存仍需显式确认。取消、无效输入、不完整输入不写入。只依赖当前内存草稿，不另读凭据、不联网。回退后仍是独立普通配置。
 
 Emperor 在 pinora-library 的 task/profile-fill-contract 独占 ProfileFill 纯筛选、上述契约，转至 pinora-develop 的 feature/profile-fill 负责集成、文档和回归。Chariot 在 pinora-settings 的 task/profile-fill-ui 负责 RemoteProfileSettingsWindow 与独立界面测试。Magician 在 pinora-transport 的 task/profile-fill-tests 独占 ProfileFillTests 合成数据测试。二者依赖 ProfileFill.Choices 与既有草稿，按本地提交交接。Justice 只读检查实际验收与最终本地和 GitHub 差异。日常开发沿用 alpha.7。
+
+## 13. Alpha.10 · 远程设置的后台加载 v1
+
+分工基线 3f3475f，复杂度 C2，风险 R3。服务页首次加载需要读取恢复标记、网络策略和七个配置条目。只把这一步移出 UI 线程，保存事务、草稿冲突检查、凭据格式和网络策略不变。
+
+| 验收项 | 后台读取 | 页面状态 | 关闭取消 |
+| --- | --- | --- | --- |
+| L1 按需加载一次 | X | X | 0 |
+| L2 其他设置可操作 | X | X | 0 |
+| L3 不回写迟到结果 | X | 0 | X |
+| L4 不读密钥，故障安全 | X | X | 0 |
+
+- L1 首次选中「远程服务」才加载完整草稿，重复切换不重新读取。关于页检查更新沿用单独的代理读取。
+- L2 加载期间只在服务页显示中英文状态，不能误改空白值。其他页面可编辑、保存或取消。关于页的代理链接仍能定位到网络选项，切走后不抢焦点。
+- L3 单次系统调用不能强制打断。服务草稿和关于页的代理读取在获得锁后逐项检查取消。关闭后不启动下一项读取，不创建新控件或覆盖其他设置。保留原有的互斥与逐项故障处理。
+- L4 仅访问原有元数据，不读取密钥或代理密码，不发送请求。普通读取失败、损坏配置和中断标记仍可区分。意外失败仅提示关闭设置后重试，不显示异常细节。
+
+Magician 在 pinora-transport 的 task/remote-read-cancel 独占 RemoteProxyStore 与草稿测试。Chariot 在 pinora-settings 的 task/remote-view-tests 负责既有设置界面测试和 StaThread。Emperor 在 pinora-services 的 feature/responsive-services 负责加载、焦点、状态、受控阻塞测试和集成。以远程草稿的可选取消令牌和 ProxyPanel 的就绪状态为交接点，失败时按顺序接续。Justice 独立复核本地与 GitHub 实际提交。

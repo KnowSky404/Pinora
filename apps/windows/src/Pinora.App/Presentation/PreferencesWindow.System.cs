@@ -44,6 +44,9 @@ public partial class PreferencesWindow
         {
             closed = true;
             noticeTimer.Stop();
+            serviceReads.Cancel();
+            serviceReads.Dispose();
+            network?.InvalidateProbe();
             updateRequest?.Cancel();
             updateRequest = null;
         };
@@ -85,8 +88,20 @@ public partial class PreferencesWindow
         {
             ServicesPage.IsSelected = true;
             ShowProxyPage();
-            network?.Updates.Focus();
+            ServicesPage.Focus();
+            FocusUpdateRoute();
         };
+    }
+
+    private void FocusUpdateRoute()
+    {
+        if (network == null || !ProxyTab.IsSelected) return;
+        // The newly selected tab may not have attached its controls yet.
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!closed && ServicesPage.IsSelected && ProxyTab.IsSelected && ServicesPage.IsKeyboardFocusWithin)
+                network.Updates.Focus();
+        }, DispatcherPriority.Loaded);
     }
 
     private UpdateChannel SelectedChannel => ChannelChoice.SelectedValue is UpdateChannel channel
@@ -182,9 +197,9 @@ public partial class PreferencesWindow
         UpdateStatus.Text = "";
     }
 
-    private RemoteProxy? ReadUpdateProxy()
+    private RemoteProxy? ReadUpdateProxy(CancellationToken token)
     {
-        try { return RemoteProxyStore.Read(remoteSlots); }
+        try { return RemoteProxyStore.Read(remoteSlots, token); }
         catch (InvalidOperationException) { return null; }
     }
 
@@ -192,10 +207,13 @@ public partial class PreferencesWindow
 
     private async Task RefreshUpdateConnection()
     {
-        if (updateRequest != null) return;
+        if (closed || updateRequest != null) return;
         int revision = ++connectionRead;
         CheckUpdate.IsEnabled = false;
-        var saved = await Task.Run(ReadUpdateProxy).ConfigureAwait(false);
+        var token = serviceReads.Token;
+        RemoteProxy? saved;
+        try { saved = await Task.Run(() => ReadUpdateProxy(token), token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
         await OnWindowDispatcher(() =>
         {
             if (revision != connectionRead || !AboutPage.IsSelected) return;
@@ -235,10 +253,10 @@ public partial class PreferencesWindow
         {
             update = await RequestDeadline.Run(async token =>
             {
-                if (ReadUpdateProxy() != proxy) throw new RouteUnavailableException(true);
+                if (ReadUpdateProxy(token) != proxy) throw new RouteUnavailableException(true);
                 token.ThrowIfCancellationRequested();
                 var result = await checkRelease(RunningVersion, channel, proxy, token).ConfigureAwait(false);
-                if (ReadUpdateProxy() != proxy) throw new RouteUnavailableException(true);
+                if (ReadUpdateProxy(token) != proxy) throw new RouteUnavailableException(true);
                 return result;
             }, request.Token, TimeSpan.FromSeconds(15)).ConfigureAwait(false);
         }

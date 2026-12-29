@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using Pinora.Core;
 using Pinora.Platform.Windows;
 
@@ -100,13 +101,15 @@ internal static class RemoteProxyStore
 
     internal static RemoteProxy Read() => Read(Slots);
 
-    internal static RemoteProxy Read(IRemoteSlots slots)
+    internal static RemoteProxy Read(IRemoteSlots slots, CancellationToken token = default)
     {
         lock (Gate)
         {
             try
             {
+                token.ThrowIfCancellationRequested();
                 if (slots.Read(RemoteSlot.Pending) != null) throw new InvalidDataException();
+                token.ThrowIfCancellationRequested();
                 return Decode(slots.Read(RemoteSlot.Proxy));
             }
             catch (Exception e) when (IsStorageError(e))
@@ -140,17 +143,22 @@ internal sealed class RemoteSettingsDraft
     internal bool NeedsReview { get; }
     internal bool NetworkUnavailable { get; }
 
-    internal RemoteSettingsDraft(IRemoteSlots slots)
+    internal RemoteSettingsDraft(IRemoteSlots slots, CancellationToken token = default)
     {
+        string? Read(RemoteSlot slot)
+        {
+            token.ThrowIfCancellationRequested();
+            return original[slot] = slots.Read(slot);
+        }
+
+        token.ThrowIfCancellationRequested();
         this.slots = slots;
         lock (RemoteProxyStore.Gate)
         {
             try
             {
-                original[RemoteSlot.Pending] = slots.Read(RemoteSlot.Pending);
-                original[RemoteSlot.Proxy] = slots.Read(RemoteSlot.Proxy);
-                NeedsReview = original[RemoteSlot.Pending] != null;
-                Proxy = RemoteProxyStore.Decode(original[RemoteSlot.Proxy]);
+                NeedsReview = Read(RemoteSlot.Pending) != null;
+                Proxy = RemoteProxyStore.Decode(Read(RemoteSlot.Proxy));
             }
             catch (Exception e) when (RemoteProxyStore.IsStorageError(e))
             {
@@ -161,12 +169,12 @@ internal sealed class RemoteSettingsDraft
             {
                 try
                 {
-                    var json = original[slot.Key] = slots.Read(slot.Key);
-                    edited[slot] = initial[slot] = slot.Decode(json);
+                    edited[slot] = initial[slot] = slot.Decode(Read(slot.Key));
                 }
                 catch (Exception e) when (RemoteProxyStore.IsStorageError(e)) { /* Leave this row unavailable. */ }
             }
         }
+        token.ThrowIfCancellationRequested();
     }
 
     internal ProfileSlot Selected(ServiceKind kind) => selected[kind];

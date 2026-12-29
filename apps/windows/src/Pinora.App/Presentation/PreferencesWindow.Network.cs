@@ -1,4 +1,7 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Controls;
 using Pinora.App.Workflows;
 using Pinora.Core;
@@ -8,22 +11,46 @@ namespace Pinora.App.Presentation;
 public partial class PreferencesWindow
 {
     private readonly IRemoteSlots remoteSlots;
+    private readonly CancellationTokenSource serviceReads = new();
     private RemoteSettingsDraft? remoteDraft;
     private ProxySettings? network;
     private bool RemoteChanged => remoteDraft?.Changed == true || network?.Changed == true;
 
     private void InitializeNetwork()
     {
-        // Opening an unrelated settings page should never touch the service credential slots.
-        ServicesPage.Selected += (_, _) =>
+        ServicesPage.Selected += LoadServices;
+    }
+
+    private async void LoadServices(object sender, RoutedEventArgs e)
+    {
+        // Read once per settings window, only when this page is opened.
+        ServicesPage.Selected -= LoadServices;
+        if (closed) return;
+        ServiceStatus.Text = Ui.Chinese ? "正在读取服务配置和网络设置…" : "Loading profiles and network settings…";
+        var token = serviceReads.Token;
+        RemoteSettingsDraft draft;
+        try
         {
-            if (remoteDraft != null) return;
-            remoteDraft = new RemoteSettingsDraft(remoteSlots);
-            network = new ProxySettings(remoteDraft, RefreshRemote, InvalidateUpdate);
+            draft = await Task.Run(() => new RemoteSettingsDraft(remoteSlots, token), token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (Exception)
+        {
+            await OnWindowDispatcher(() => ServiceStatus.Text = Ui.Chinese
+                ? "无法读取服务配置，请关闭设置后重试。"
+                : "Could not load profiles. Close Settings and try again.").ConfigureAwait(false);
+            return;
+        }
+        await OnWindowDispatcher(() =>
+        {
+            remoteDraft = draft;
+            network = new ProxySettings(draft, RefreshRemote, InvalidateUpdate);
             ProxyPanel.Children.Add(network);
-            Closed += (_, _) => network.InvalidateProbe();
             RefreshRemote();
-        };
+            ServiceStatus.Visibility = Visibility.Collapsed;
+            ServiceTabs.Visibility = Visibility.Visible;
+            FocusUpdateRoute();
+        }).ConfigureAwait(false);
     }
 
     private void RefreshRemote()
