@@ -27,6 +27,103 @@ public sealed class PinLifecycleTests
         Assert.Equal(new(-320, 620, 320, 180), PinWindows.RecoveryBounds(new(500, 900, 320, 180), [left], left));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task MaximizedTopmostPinRestoresWithoutTakingFocus(bool tray, bool annotate) => StaThread.Run(() =>
+    {
+        var pins = new PinWindows();
+        var field = new TextBox();
+        var other = new Window { Width = 180, Height = 100, Content = field };
+        try
+        {
+            var work = NativeDesktop.EnumerateMonitors()[0].WorkArea;
+            var point = new PixelPoint(work.X + 80, work.Y + 80);
+            var pin = pins.Add(Source(), point);
+            var handle = new WindowInteropHelper(pin).Handle;
+            pin.WindowState = WindowState.Maximized;
+            if (annotate) pin.EditPin();
+            var toolbar = pin.OwnedWindows.OfType<EditorWindow>().SingleOrDefault();
+            Assert.Equal(annotate, toolbar != null);
+            var sibling = pins.Add(Source(), point);
+            var siblingHandle = new WindowInteropHelper(sibling).Handle;
+            other.Show();
+            Assert.True(other.Activate());
+            Assert.True(field.Focus());
+
+            bool InFront()
+            {
+                pin.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                var stack = PinDesktop.Stack();
+                return stack[handle] < stack[siblingHandle];
+            }
+
+            bool above = InFront();
+            var maximized = PinDesktop.Bounds(handle)!.Value;
+            var normal = pin.RestoreBounds;
+            bool activated = false;
+            pin.Activated += (_, _) => activated = true;
+            bool toolbarActivated = false;
+            if (toolbar != null) toolbar.Activated += (_, _) => toolbarActivated = true;
+            Window[] snapshot = [];
+            if (tray) pins.HideAll();
+            else snapshot = pins.HideForCapture();
+            Assert.False(pin.IsVisible);
+            Assert.False(sibling.IsVisible);
+            if (toolbar != null) Assert.False(toolbar.IsVisible);
+            if (tray) pins.ShowAll();
+            else pins.RestoreAfterCapture(snapshot);
+
+            bool restoredAbove = InFront();
+            if (toolbar != null) Assert.True(toolbar.IsVisible);
+            Assert.False(toolbarActivated);
+            Assert.Equal(above, restoredAbove);
+            Assert.True(pin.IsVisible && sibling.IsVisible);
+            Assert.True(pin.Topmost);
+            Assert.False(pin.ShowActivated);
+            Assert.Equal(WindowState.Maximized, pin.WindowState);
+            Assert.Equal(maximized, PinDesktop.Bounds(handle));
+            Assert.Equal(normal, pin.RestoreBounds);
+            Assert.False(activated);
+            Assert.True(other.IsActive && field.IsKeyboardFocused);
+        }
+        finally
+        {
+            pins.CloseAll();
+            other.Close();
+        }
+    });
+
+    [Fact]
+    public Task SystemMaximizedPinCanBeFoundByNumberAndGroup() => StaThread.Run(() =>
+    {
+        var pins = new PinWindows();
+        try
+        {
+            var pin = pins.Add(Source(), NativeDesktop.CursorPosition());
+            SystemCommands.MaximizeWindow(pin);
+            var timeout = System.Diagnostics.Stopwatch.StartNew();
+            while (pin.WindowState != WindowState.Maximized && timeout.Elapsed.TotalSeconds < 4)
+                pin.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.Equal(WindowState.Maximized, pin.WindowState);
+
+            pins.Isolate(2);
+            Assert.False(pin.IsVisible);
+            pins.Isolate(1);
+            Assert.True(pin.IsVisible);
+            Assert.Equal(WindowState.Maximized, pin.WindowState);
+
+            pins.HideAll();
+            pins.Recover(pin.Id);
+            Assert.True(pin.IsVisible);
+            Assert.Equal(WindowState.Maximized, pin.WindowState);
+            Assert.False(pin.ShowActivated);
+        }
+        finally { pins.CloseAll(); }
+    });
+
     [Fact]
     public void FullPinKeepsMovedOriginAndOriginalPixelsWhileCaptionIsReachable()
     {
