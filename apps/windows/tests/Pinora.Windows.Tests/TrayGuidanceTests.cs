@@ -13,6 +13,36 @@ public class TrayGuidanceTests
     [Theory]
     [InlineData("zh-CN")]
     [InlineData("en-US")]
+    public Task OnlyUnavailableShortcutsAreListedTogether(string language) => StaThread.Run(() =>
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        var captureKey = CaptureShortcut.Parse("Ctrl+Alt+F20");
+        var pinKey = CaptureShortcut.Parse("Ctrl+Alt+F22");
+        using var owner = new HotkeyWindow(() => { }, () => { }, captureKey);
+        using var other = new HotkeyWindow(() => { }, () => { }, pinKey);
+        Assert.Null(Ui.ShortcutWarning(owner.UnavailableShortcut, other.UnavailableShortcut));
+        using var capture = new HotkeyWindow(() => { }, () => { }, captureKey);
+        using var pin = new HotkeyWindow(() => { }, () => { }, pinKey);
+
+        string Warning(HotkeyWindow a, HotkeyWindow b) =>
+            Assert.IsType<string>(Ui.ShortcutWarning(a.UnavailableShortcut, b.UnavailableShortcut));
+        string both = Warning(capture, pin);
+        Assert.Contains(captureKey.ToString(), both);
+        Assert.Contains(pinKey.ToString(), both);
+        Assert.Contains(Ui.Chinese ? "右键" : "Right-click", both);
+        Assert.Contains(Ui.Chinese ? "双击" : "double-click", both);
+        Assert.DoesNotContain(pinKey.ToString(), Warning(capture, other));
+        Assert.DoesNotContain(captureKey.ToString(), Warning(owner, pin));
+        owner.Dispose();
+        other.Dispose();
+        Assert.True(capture.TryRegister());
+        Assert.True(pin.TryRegister());
+        Assert.Null(Ui.ShortcutWarning(capture.UnavailableShortcut, pin.UnavailableShortcut));
+    });
+
+    [Theory]
+    [InlineData("zh-CN")]
+    [InlineData("en-US")]
     public Task HoverShowsAvailableCaptureOptionsAndTracksRecovery(string language) => StaThread.Run(() =>
     {
         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
