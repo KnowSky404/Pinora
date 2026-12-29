@@ -65,6 +65,8 @@ internal partial class UploadWindow : Window
         var token = cts.Token;
         current = cts;
         RemoteRoute? route = null;
+        var stage = attempt?.Receipt == null ? RemoteStage.Upload : RemoteStage.Attachment;
+        long started = 0;
         try
         {
             var service = attempt ?? new MicroBin(Address.Text.Trim(), User.Text);
@@ -116,6 +118,7 @@ internal partial class UploadWindow : Window
                 Status.Text = action == "Store" ? Ui.PasswordStored : Ui.SavedPasswordRemoved;
                 return;
             }
+            started = System.Diagnostics.Stopwatch.GetTimestamp();
             attempt = service;
             Cancel.Visibility = Visibility.Visible;
             Cancel.IsEnabled = true;
@@ -128,6 +131,7 @@ internal partial class UploadWindow : Window
                 return await service.Send(credential, png, lifetime, route: route);
             }, token, RequestDeadline.Upload, waitForSubmission: true);
             token.ThrowIfCancellationRequested();
+            CaptureDiagnostics.Session.Record(stage, new(RemoteOutcome.Completed), System.Diagnostics.Stopwatch.GetElapsedTime(started));
             Link.Text = receipt.AbsoluteUri;
             Link.Visibility = Copy.Visibility = Markdown.Visibility = Visibility.Visible;
             Copy.IsEnabled = Markdown.IsEnabled = true;
@@ -136,10 +140,13 @@ internal partial class UploadWindow : Window
         }
         catch (Exception error)
         {
+            if (started != 0)
+                CaptureDiagnostics.Session.Record(attempt?.Receipt != null ? RemoteStage.Attachment : stage,
+                    RemoteDiagnostic.Failure(error, token.IsCancellationRequested), System.Diagnostics.Stopwatch.GetElapsedTime(started));
             if (closed) return;
             string reason = error is OperationCanceledException or TimeoutException
                 ? (token.IsCancellationRequested ? Ui.Cancelled : Ui.TimedOut) : Ui.OperationFailed;
-            var network = TransferSummary.RouteFailure(error, route);
+            var network = action == "Send" && !token.IsCancellationRequested ? TransferSummary.RouteFailure(error, route) : null;
             Status.Text = network != null && attempt?.Submitted != true
                 ? network + (Ui.Chinese ? " 图片未提交。" : " Image not submitted.")
                 : (network ?? reason) + (action == "Send" ? TransferSummary.UploadFailure(attempt) : Ui.CheckHTTPSURLCredentialsAndPNG);

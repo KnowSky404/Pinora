@@ -52,6 +52,7 @@
             <Button Content="{x:Static ui:Ui.ReviewAndSendDialog}" x:Name="Send" Click="SendClick"/>
         </WrapPanel>
         <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="0,6" TextWrapping="Wrap"
+                   AutomationProperties.LiveSetting="Polite"
                    Text="{x:Static ui:Ui.OnlyStoreWritesToWindowsCredential}"/>
         <Grid>
             <Grid.RowDefinitions>

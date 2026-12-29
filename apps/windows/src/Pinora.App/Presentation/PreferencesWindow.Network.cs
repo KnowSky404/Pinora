@@ -20,12 +20,14 @@ public partial class PreferencesWindow
             remoteDraft = new RemoteSettingsDraft(slots);
             network = new ProxySettings(remoteDraft, RefreshRemote);
             ProxyPanel.Children.Add(network);
+            Closed += (_, _) => network.InvalidateProbe();
             RefreshRemote();
         };
     }
 
     private void RefreshRemote()
     {
+        network?.InvalidateProbe();
         RefreshServiceRows();
         UpdateDraft();
     }

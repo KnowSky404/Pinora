@@ -1,10 +1,13 @@
 using System;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
 using Pinora.App.Workflows;
+using Pinora.Core;
 using Pinora.Platform.Windows;
 
 namespace Pinora.App.Presentation;
@@ -15,6 +18,8 @@ internal partial class RemoteWindow : Window
     private readonly string purpose, displayPurpose;
     private CancellationTokenSource? current;
     private bool closed;
+    private int revision;
+    internal Button SampleButton { get; } = new();
 
     public RemoteWindow(BitmapSource? image, string text, int target = 0)
     {
@@ -55,12 +60,16 @@ internal partial class RemoteWindow : Window
                 Target.SelectedIndex = profile.Target;
                 InvalidateResult();
             });
-        if (image != null)
-        {
-            var test = new Button { Content = Ui.Chinese ? "测试模型（仅样图）" : "Test model with sample" };
-            test.Click += async (_, _) => await Execute("Test");
-            commands.Children.Add(test);
-        }
+        SampleButton.Content = image == null
+            ? (Ui.Chinese ? "测试翻译（仅样例）…" : "Test translation with sample…")
+            : (Ui.Chinese ? "测试模型（仅样图）" : "Test model with sample");
+        AutomationProperties.SetAutomationId(SampleButton, image == null ? "TestTranslationSample" : "TestOcrSample");
+        if (image == null)
+            CommandIcon.DescribeAction(SampleButton, (string)SampleButton.Content, Ui.Chinese
+                ? "确认后只发送固定样例和翻译指令，不发送输入框原文。服务可能计费。"
+                : "Only the fixed sample and translation instructions are sent after confirmation. Charges may apply.");
+        SampleButton.Click += async (_, _) => await Execute("Test");
+        commands.Children.Add(SampleButton);
         Address.TextChanged += (_, _) =>
         {
             Destination.Text = TransferSummary.Destination(Address.Text);
@@ -83,6 +92,7 @@ internal partial class RemoteWindow : Window
 
     private void InvalidateResult()
     {
+        revision++;
         Result.Clear();
         Copy.IsEnabled = false;
         Status.Text = Ui.CheckTheServiceAndContentBefore;
@@ -93,32 +103,51 @@ internal partial class RemoteWindow : Window
     private async void SendClick(object sender, RoutedEventArgs e) => await Execute("Send");
     private void CancelClick(object sender, RoutedEventArgs e) => current?.Cancel();
 
-    private async Task Execute(string action)
+    // Simulated confirmation must always be paired with a fake transport.
+    internal Task SimulateTest(HttpMessageHandler transport, Func<RemoteProxy> readProxy, Func<string, bool> confirm) =>
+        Execute("Test", transport ?? throw new ArgumentNullException(nameof(transport)), readProxy, confirm);
+
+    private async Task Execute(string action, HttpMessageHandler? transport = null,
+        Func<RemoteProxy>? readProxy = null, Func<string, bool>? confirm = null)
     {
         if (closed || current != null) return;
         using var cts = new CancellationTokenSource();
         current = cts;
         var token = cts.Token;
         string notice = Notice.Text;
+        long started = 0;
+        var stage = image == null
+            ? action == "Test" ? RemoteStage.TranslationSample : RemoteStage.Translation
+            : action == "Test" ? RemoteStage.OcrSample : RemoteStage.Ocr;
+        void Record(RemoteDiagnostic result)
+        {
+            if (started != 0)
+                CaptureDiagnostics.Session.Record(stage, result, System.Diagnostics.Stopwatch.GetElapsedTime(started));
+        }
+        bool translationTest = action == "Test" && image == null;
+        int reviewedRevision = revision;
         RemoteRoute? route = null;
         var submission = action is "Send" or "Test" ? new ModelSubmission() : null;
         try
         {
             var endpoint = new RemoteEndpoint(Address.Text.Trim());
             bool saved = Saved.IsChecked == true;
+            if (saved && transport != null) throw new InvalidOperationException();
             string key = Secret.Password;
-            string model = Model.Text.Trim(), text = Input.Text, target = (string)Target.SelectedItem;
+            string model = Model.Text.Trim(), target = (string)Target.SelectedItem;
+            string text = action == "Send" && image == null ? Input.Text : "";
             if (submission != null)
             {
                 Options.IsEnabled = Send.IsEnabled = false;
                 Input.IsReadOnly = true;
                 route = await Task.Run(() => RemoteRoute.Read(image == null
-                    ? ServiceKind.RemoteTranslation : ServiceKind.RemoteOcr), token);
+                    ? ServiceKind.RemoteTranslation : ServiceKind.RemoteOcr, readProxy), token);
                 token.ThrowIfCancellationRequested();
             }
-            var sample = action == "Test" ? OcrSample.Create() : null;
+            var sample = action == "Test" && image != null ? OcrSample.Create() : null;
             string prompt = action switch
             {
+                "Test" when translationTest => TranslationSample.Prompt(model, target, saved),
                 "Test" => Ui.Chinese
                     ? $"仅发送本机生成的样图「{sample!.Code}」和{(saved ? "已保存" : "输入")}的密钥以测试模型 {model}？不会发送当前截图，服务可能计费。"
                     : $"Test {model} using the generated sample “{sample!.Code}” and the {(saved ? "saved" : "entered")} key? Your screenshot stays local. Charges may apply.",
@@ -129,8 +158,10 @@ internal partial class RemoteWindow : Window
             };
             string scope = TransferSummary.Route(route);
             if (action == "Send") scope += $"{Ui.Model} {model}\n{notice}\n\n";
-            if (MessageBox.Show(this, $"{displayPurpose}\n{endpoint.Chat.AbsoluteUri}\n\n{scope}{prompt}", Title,
-                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes || closed)
+            string review = $"{displayPurpose}\n{endpoint.Chat.AbsoluteUri}\n\n{scope}{prompt}";
+            bool approved = confirm?.Invoke(review) ?? MessageBox.Show(this, review, Title, MessageBoxButton.YesNo,
+                MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+            if (!approved || closed || revision != reviewedRevision)
             {
                 if (!closed && submission != null) Status.Text = TransferSummary.ModelFailure(Ui.Cancelled, submission);
                 return;
@@ -138,7 +169,7 @@ internal partial class RemoteWindow : Window
 
             Options.IsEnabled = Send.IsEnabled = false;
             Input.IsReadOnly = true;
-            InvalidateResult();
+            if (!translationTest) InvalidateResult();
             Status.Text = Ui.WorkingDialog;
             var vault = new WindowsSecret(purpose, endpoint.Chat);
             if (action is "Store" or "Forget")
@@ -155,22 +186,38 @@ internal partial class RemoteWindow : Window
                 return;
             }
             Cancel.IsEnabled = true;
-            if (sample != null)
+            if (translationTest)
+                Notice.Text = Ui.Chinese ? "仅发送固定翻译样例" : "Sending the fixed translation sample only";
+            else if (sample != null)
             {
                 Picture.Source = sample.Image;
                 Notice.Text = Ui.Chinese ? "仅发送测试样图" : "Sending the generated sample only";
             }
+            started = System.Diagnostics.Stopwatch.GetTimestamp();
             var result = await RequestDeadline.Run(async lifetime =>
             {
-                route!.VerifyConsent();
+                route!.VerifyConsent(readProxy);
+                if (translationTest)
+                {
+                    await TranslationSample.Test(endpoint, saved ? vault.Read() : key, model, target,
+                        lifetime, transport, submission, route);
+                    return "";
+                }
                 if (sample != null)
-                    return await sample.Test(endpoint, saved ? vault.Read() : key, model, lifetime, submission: submission, route: route);
+                    return await sample.Test(endpoint, saved ? vault.Read() : key, model, lifetime, transport, submission, route);
                 var png = image == null ? null : RemoteEndpoint.Png(image, lifetime);
                 lifetime.ThrowIfCancellationRequested();
-                return await ModelClient.Remote(endpoint, saved ? vault.Read() : key, model, image == null ? text : "",
+                return await ModelClient.Remote(endpoint, saved ? vault.Read() : key, model, text,
                     target, png, lifetime, submission: submission, route: route);
             }, token, RequestDeadline.Model);
             token.ThrowIfCancellationRequested();
+            Record(new(sample != null && !sample.Matches(result) ? RemoteOutcome.InvalidResponse : RemoteOutcome.Completed));
+            if (translationTest)
+            {
+                Status.Text = Ui.Chinese ? "翻译测试通过。模型返回了非空文本，未评估翻译质量。"
+                    : "Translation test passed. The model returned text. Translation quality was not checked.";
+                return;
+            }
             if (sample != null)
             {
                 Status.Text = sample.Matches(result)
@@ -184,15 +231,18 @@ internal partial class RemoteWindow : Window
         }
         catch (Exception error) when (error is OperationCanceledException or TimeoutException)
         {
+            Record(RemoteDiagnostic.Failure(error, token.IsCancellationRequested));
             if (!closed) Status.Text = TransferSummary.ModelFailure(token.IsCancellationRequested ? Ui.Cancelled : Ui.RequestTimedOut,
                 submission);
         }
         catch (ArgumentException)
         {
+            Record(new(RemoteOutcome.Configuration));
             if (!closed) Status.Text = TransferSummary.ModelFailure(Ui.CheckHTTPSBaseURLKeyModel, submission);
         }
         catch (Exception error)
         {
+            Record(RemoteDiagnostic.Failure(error, token.IsCancellationRequested));
             if (!closed) Status.Text = TransferSummary.ModelFailure(
                 TransferSummary.RouteFailure(error, route) ?? Ui.OperationFailedCheckTheServiceCredential, submission);
         }
@@ -200,7 +250,12 @@ internal partial class RemoteWindow : Window
         {
             submission?.Stop();
             Picture.Source = image;
-            Notice.Text = notice;
+            if (translationTest && reviewedRevision != revision)
+            {
+                Notice.Text = TransferSummary.Translation(Input.Text);
+                Status.Text = Ui.CheckTheServiceAndContentBefore;
+            }
+            else Notice.Text = notice;
             current = null;
             Options.IsEnabled = Send.IsEnabled = true;
             Input.IsReadOnly = Cancel.IsEnabled = false;
