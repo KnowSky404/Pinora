@@ -13,6 +13,10 @@ on:
         description: Successful Windows Native CI run on the selected branch
         type: string
         required: true
+      candidate_attempt:
+        description: Run attempt recorded at Windows device acceptance
+        type: string
+        required: true
       acceptance_url:
         description: Windows 11 x64 acceptance record for the candidate checksums
         type: string
@@ -44,6 +48,7 @@ jobs:
       contents: write
     env:
       BRANCH: ${{ inputs.candidate_branch }}
+      ACCEPTED_ATTEMPT: ${{ inputs.candidate_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,6 +79,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" > "$run"
           attempt=$(python3 scripts/release_preflight.py candidate-attempt "$run" \
             --commit "$source" --branch "$BRANCH" --run-id "$CANDIDATE_RUN")
+          [[ "$attempt" == "$ACCEPTED_ATTEMPT" ]]
           gh run download "$CANDIDATE_RUN" -R "$GITHUB_REPOSITORY" \
             -n "pinora-windows-x64-$attempt" -D artifacts/windows-x64
       - name: Validate release inputs and prepare an unpublished draft
@@ -95,6 +101,11 @@ jobs:
           python3 scripts/release_preflight.py verify artifacts/windows-x64 \
             --branch "$BRANCH" "${args[@]}" --commit "$CANDIDATE_SHA" --tag "$tag" --tags "$tags" --releases "$releases" \
             --checksums-sha256 "$ACCEPTED_CHECKSUMS_SHA256"
+          run="$RUNNER_TEMP/pinora-candidate-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" > "$run"
+          attempt=$(python3 scripts/release_preflight.py candidate-attempt "$run" \
+            --commit "$CANDIDATE_SHA" --branch "$BRANCH" --run-id "$CANDIDATE_RUN")
+          [[ "$attempt" == "$ACCEPTED_ATTEMPT" ]]
           main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
           current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)
           if [[ "$main" != "$GITHUB_SHA" || "$current" != "$CANDIDATE_SHA" ]]; then
@@ -105,7 +116,7 @@ jobs:
           printf '%s\n\n' 'Windows 11 x64 (24H2 / build 26100 or newer). Unsigned.' \
             'Choose setup.exe for the bundled .NET runtime, or setup-lite.exe if the x64 .NET 10 Desktop Runtime is installed. The portable ZIP is self-contained.' \
             "Source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$CANDIDATE_SHA" \
-            "Candidate: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" \
+            "Candidate: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN/attempts/$ACCEPTED_ATTEMPT" \
             "SHA-256 of the accepted SHA256SUMS file: $ACCEPTED_CHECKSUMS_SHA256" \
             "Windows desktop acceptance: $ACCEPTANCE_URL" > "$notes"
           if [[ "$BRANCH" == develop ]]; then
