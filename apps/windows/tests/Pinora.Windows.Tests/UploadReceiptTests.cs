@@ -65,6 +65,7 @@ public sealed class UploadReceiptTests
         {
             window.Address.Text = Site;
             window.AutoCopy.IsChecked = true;
+            window.Credentials.IsExpanded = failure == "failed-check";
             window.Show();
             var first = Send();
             if (failure == "escape")
@@ -100,7 +101,17 @@ public sealed class UploadReceiptTests
             Assert.Equal(Ui.CheckAttachmentDialog, window.Send.Content);
             Assert.False(window.Options.IsEnabled);
             Assert.False(window.Address.IsEnabled);
+            Assert.False(window.Credentials.IsEnabled);
+            if (!window.Credentials.IsExpanded)
+            {
+                // A collapsed Expander may not yet have attached the controls to its visual tree.
+                Assert.False(window.User.IsVisible);
+                window.Credentials.IsExpanded = true;
+                window.UpdateLayout();
+            }
+            Assert.True(window.User.IsVisible);
             Assert.False(window.User.IsEnabled);
+            Assert.False(window.Secret.IsEnabled);
             Assert.False(window.Saved.IsEnabled);
             Assert.True(window.AutoCopy.IsEnabled);
             Assert.True(window.AutoCopy.IsChecked);
