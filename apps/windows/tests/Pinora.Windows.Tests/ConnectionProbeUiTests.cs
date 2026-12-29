@@ -1,3 +1,4 @@
+using System;
 using System.Net;
 using System.Windows;
 using System.Windows.Controls;
@@ -21,6 +22,11 @@ public sealed class ConnectionProbeUiTests
         Assert.True(task.IsCompletedSuccessfully, task.Exception?.Message);
     }
 
+    // Enter WPF's synchronization context before the first await, as the click handler does.
+    private static Task Start(ProxySettings panel, Func<string, bool> confirm,
+        Func<ServiceProfile, RemoteRoute, CancellationToken, Task<HttpStatusCode>> transport) =>
+        panel.Dispatcher.InvokeAsync<Task>(() => panel.RunProbe(confirm, transport)).Task.Unwrap();
+
     private static ProxySettings Panel(RemoteSettingsDraftTests.MemorySlots slots)
     {
         var draft = new RemoteSettingsDraft(slots);
@@ -41,7 +47,7 @@ public sealed class ConnectionProbeUiTests
         panel.Port.Text = "7890";
         int calls = 0;
         string? review = null;
-        var task = panel.RunProbe(message => { review = message; return false; }, (_, _, _) =>
+        var task = Start(panel, message => { review = message; return false; }, (_, _, _) =>
         {
             calls++;
             return Task.FromResult(HttpStatusCode.OK);
@@ -58,7 +64,7 @@ public sealed class ConnectionProbeUiTests
     public Task ReportsReachabilityOnlyAndClearsResultOnRouteChange() => StaThread.Run(() =>
     {
         var panel = Panel(new());
-        var task = panel.RunProbe(_ => true, (_, _, _) => Task.FromResult(HttpStatusCode.MethodNotAllowed));
+        var task = Start(panel, _ => true, (_, _, _) => Task.FromResult(HttpStatusCode.MethodNotAllowed));
         Wait(panel.Dispatcher, task);
         Assert.Contains("405", panel.ProbeStatus.Text);
         panel.Mode.SelectedIndex = 1;
@@ -75,7 +81,7 @@ public sealed class ConnectionProbeUiTests
         var entered = new TaskCompletionSource();
         var response = new TaskCompletionSource<HttpStatusCode>();
         CancellationToken operation = default;
-        var task = panel.RunProbe(_ => true, (_, _, token) =>
+        var task = Start(panel, _ => true, (_, _, token) =>
         {
             operation = token;
             entered.SetResult();
@@ -88,7 +94,7 @@ public sealed class ConnectionProbeUiTests
         Wait(panel.Dispatcher, task);
         Assert.DoesNotContain("200", panel.ProbeStatus.Text);
         int calls = 0;
-        var blocked = panel.RunProbe(_ =>
+        var blocked = Start(panel, _ =>
         {
             slots.Values[RemoteSlot.Pending] = "review";
             return true;
@@ -103,7 +109,7 @@ public sealed class ConnectionProbeUiTests
     {
         var panel = Panel(new());
         var started = new TaskCompletionSource();
-        var check = panel.RunProbe(_ => true, async (_, _, token) =>
+        var check = Start(panel, _ => true, async (_, _, token) =>
         {
             started.SetResult();
             await Task.Delay(Timeout.Infinite, token);
