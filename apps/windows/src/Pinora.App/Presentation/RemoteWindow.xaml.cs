@@ -1,4 +1,5 @@
 using System;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -93,7 +94,14 @@ internal partial class RemoteWindow : Window
     private async void SendClick(object sender, RoutedEventArgs e) => await Execute("Send");
     private void CancelClick(object sender, RoutedEventArgs e) => current?.Cancel();
 
-    private async Task Execute(string action)
+    internal Task SimulateTest(HttpMessageHandler transport, Func<string, bool> confirm)
+    {
+        ArgumentNullException.ThrowIfNull(transport);
+        ArgumentNullException.ThrowIfNull(confirm);
+        return Execute("Test", (transport, confirm));
+    }
+
+    private async Task Execute(string action, (HttpMessageHandler Transport, Func<string, bool> Confirm)? simulation = null)
     {
         if (closed || current != null) return;
         using var cts = new CancellationTokenSource();
@@ -105,6 +113,7 @@ internal partial class RemoteWindow : Window
         {
             var endpoint = new RemoteEndpoint(Address.Text.Trim());
             bool saved = Saved.IsChecked == true;
+            if (simulation != null && (action != "Test" || image == null || saved)) throw new InvalidOperationException();
             string key = Secret.Password;
             string model = Model.Text.Trim(), text = Input.Text, target = (string)Target.SelectedItem;
             var sample = action == "Test" ? OcrSample.Create() : null;
@@ -119,8 +128,10 @@ internal partial class RemoteWindow : Window
                 _ => $"Send the {(image == null ? "displayed text" : "entire PNG image")} and {(saved ? "saved" : "entered")} key to this service? Cancelling cannot recall sent data."
             };
             string scope = action == "Send" ? notice + "\n\n" : "";
-            if (MessageBox.Show(this, $"{displayPurpose}\n{endpoint.Chat.AbsoluteUri}\n\n{scope}{prompt}", Title,
-                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes || closed)
+            string review = $"{displayPurpose}\n{endpoint.Chat.AbsoluteUri}\n\n{scope}{prompt}";
+            bool approved = simulation?.Confirm(review) ?? MessageBox.Show(this, review, Title,
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+            if (!approved || closed)
             {
                 if (!closed && submission != null) Status.Text = TransferSummary.ModelFailure(Ui.Cancelled, submission);
                 return;
@@ -128,7 +139,7 @@ internal partial class RemoteWindow : Window
 
             Options.IsEnabled = Send.IsEnabled = false;
             Input.IsReadOnly = true;
-            InvalidateResult();
+            if (sample == null) InvalidateResult();
             Status.Text = Ui.WorkingDialog;
             var vault = new WindowsSecret(purpose, endpoint.Chat);
             if (action is "Store" or "Forget")
@@ -153,7 +164,7 @@ internal partial class RemoteWindow : Window
             var result = await RequestDeadline.Run(async lifetime =>
             {
                 if (sample != null)
-                    return await sample.Test(endpoint, saved ? vault.Read() : key, model, lifetime, submission: submission);
+                    return await sample.Test(endpoint, saved ? vault.Read() : key, model, lifetime, simulation?.Transport, submission);
                 var png = image == null ? null : RemoteEndpoint.Png(image, lifetime);
                 lifetime.ThrowIfCancellationRequested();
                 return await ModelClient.Remote(endpoint, saved ? vault.Read() : key, model, image == null ? text : "",
