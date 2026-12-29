@@ -545,7 +545,9 @@ public sealed class DesktopInteractionTests(Xunit.Abstractions.ITestOutputHelper
         PumpDispatcher();
         var snapshot = pins.HideForCapture();
         Assert.Equal(12, snapshot.Length);
+        Assert.All(batch, pin => Assert.False(pin.IsVisible));
         pins.RestoreAfterCapture(snapshot);
+        Assert.All(batch, pin => Assert.True(pin.IsVisible));
         foreach (var pin in batch) pin.Close();
         for (int i = 11; i >= 2; i--)
         {
