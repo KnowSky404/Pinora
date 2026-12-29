@@ -8,11 +8,12 @@ public enum ProxyOverride { Inherit, Direct, System }
 
 public sealed record RemoteProxy(ProxyMode Mode = ProxyMode.Direct, string Host = "", int Port = 0,
     ProxyOverride Ocr = ProxyOverride.Inherit, ProxyOverride Translation = ProxyOverride.Inherit,
-    ProxyOverride Upload = ProxyOverride.Inherit)
+    ProxyOverride Upload = ProxyOverride.Inherit, ProxyOverride Updates = ProxyOverride.System)
 {
     public void Validate()
     {
-        if (!Enum.IsDefined(Mode) || !Enum.IsDefined(Ocr) || !Enum.IsDefined(Translation) || !Enum.IsDefined(Upload) ||
+        if (!Enum.IsDefined(Mode) || !Enum.IsDefined(Ocr) || !Enum.IsDefined(Translation) ||
+            !Enum.IsDefined(Upload) || !Enum.IsDefined(Updates) ||
             (Mode == ProxyMode.Manual ? !ValidHost(Host) || Port is < 1 or > 65535 : Host != "" || Port != 0))
             throw new ArgumentException("Invalid remote proxy settings.");
     }
