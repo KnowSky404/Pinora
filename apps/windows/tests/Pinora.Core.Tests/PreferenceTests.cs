@@ -100,5 +100,44 @@ public sealed class PreferenceTests : IDisposable
         Assert.Equal(previous, CapturePreferences.Read(FileName));
     }
 
+    [Theory]
+    [InlineData(UpdateChannel.Stable)]
+    [InlineData(UpdateChannel.Rc)]
+    [InlineData(UpdateChannel.Beta)]
+    [InlineData(UpdateChannel.Alpha)]
+    public void ChannelIsOptionalAndSurvivesBackgroundStyleWrites(UpdateChannel channel)
+    {
+        var original = new CapturePreferences(3, DelaySeconds: 7) { RememberStyles = true };
+        original.Save(FileName);
+        Assert.DoesNotContain("updateChannel", File.ReadAllText(FileName));
+        Assert.Equal(UpdateChannel.Installed, CapturePreferences.Read(FileName).UpdateChannel);
+        var next = original with { UpdateChannel = channel };
+        next.Save(FileName);
+        Assert.Equal(next, CapturePreferences.Read(FileName));
+        Assert.Throws<InvalidDataException>(() => original.SaveStyles(FileName, new() { ["Arrow"] = new(2) }));
+        next.SaveStyles(FileName, new() { ["Arrow"] = new(2) });
+        var read = CapturePreferences.Read(FileName);
+        Assert.Equal(channel, read.UpdateChannel);
+        Assert.Equal(7, read.DelaySeconds);
+        Assert.Equal(3, read.ShortcutDigit);
+    }
+
+    [Theory]
+    [InlineData("\"future\"")]
+    [InlineData("null")]
+    [InlineData("1")]
+    [InlineData("{}")]
+    [InlineData("[\"alpha\"]")]
+    public void UnknownChannelsKeepOtherPreferencesAndFailClosed(string value)
+    {
+        string json = $$"""{"version":1,"updateChannel":{{value}},"theme":"dark","delaySeconds":9}""";
+        File.WriteAllText(FileName, json);
+        var settings = CapturePreferences.Read(FileName);
+        Assert.Equal(UpdateChannel.Stable, settings.UpdateChannel);
+        Assert.Equal("dark", settings.Theme);
+        Assert.Equal(9, settings.DelaySeconds);
+        Assert.Equal(json, File.ReadAllText(FileName));
+    }
+
     public void Dispose() => folder.Delete(true);
 }

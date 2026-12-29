@@ -29,20 +29,60 @@ $baseline = if ($Native9Directory) {
         'setup-lite' = '58775430a17a65843fae2ecf6ed2ba627c44e303a4865eaf81c307024c7264dd'
     }
 }
-$installKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{C904CA8C-9F4D-4EF4-81BE-33BF7BA557F2}_is1'
-if (Test-Path -LiteralPath $installKey) { throw 'Use a clean runner or VM for installer smoke testing.' }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$version = python (Join-Path $root 'scripts/distribution.py') version
+if ($LASTEXITCODE -ne 0) { throw 'Invalid app version.' }
+$preview = $version -cmatch '-(alpha|beta)\.[0-9]+$'
+if ($preview -and $baseline) { throw 'Legacy Native upgrade baselines are for RC or stable candidates only.' }
+$main = @{
+    Name = 'Pinora'
+    Key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{C904CA8C-9F4D-4EF4-81BE-33BF7BA557F2}_is1'
+    Mutex = 'Local\KnowSky404.Pinora.Native'
+    Guard = 'Local\com.knowsky404.pinora.setup'
+}
+$early = @{
+    Name = 'Pinora Preview'
+    Key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{BAA57EBF-3B89-4B2A-9670-111C0DCF70CF}_is1'
+    Mutex = 'Local\KnowSky404.Pinora.Native.Preview'
+    Guard = 'Local\com.knowsky404.pinora.preview.setup'
+}
+$channel = if ($preview) { $early } else { $main }
+$other = if ($preview) { $main } else { $early }
+$installKey = $channel.Key
+$programs = [Environment]::GetFolderPath('Programs')
+$shortcut = Join-Path $programs "$($channel.Name).lnk"
+$otherShortcut = Join-Path $programs "$($other.Name).lnk"
+foreach ($path in @($installKey, $other.Key, $shortcut, $otherShortcut, (Join-Path $programs 'Pinora Native.lnk'))) {
+    if (Test-Path -LiteralPath $path) { throw 'Use a clean runner or VM for installer smoke testing.' }
+}
 $scratch = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "Pinora smoke $([guid]::NewGuid())")
 $uninstaller = $null
+$otherParent = Join-Path $scratch.FullName 'registered'
+$otherDirectory = Join-Path $otherParent 'other channel'
+$directLink = Join-Path $scratch.FullName 'linked destination'
+$parentLink = Join-Path $scratch.FullName 'linked parent'
+$otherMarker = Join-Path $otherDirectory 'keep.txt'
+$otherReceiptCreated = $false
+$otherMutex = $otherGuard = $null
 
-function Invoke-SmokeProcess([string]$Executable, [string[]]$Arguments) {
+function Assert-OtherChannelUnchanged {
+    if ((Get-ItemPropertyValue -LiteralPath $other.Key -Name InstallLocation) -cne "$otherDirectory\" -or
+        (Get-ItemPropertyValue -LiteralPath $other.Key -Name DisplayName) -cne $other.Name -or
+        (Get-Content -LiteralPath $otherMarker -Raw).TrimEnd() -cne 'other channel' -or
+        @(Get-ChildItem -LiteralPath $otherDirectory -Force).Count -ne 1 -or
+        (Test-Path -LiteralPath $otherShortcut)) {
+        throw 'Setup changed the other channel.'
+    }
+}
+
+function Invoke-SmokeProcess([string]$Executable, [string[]]$Arguments, [int]$ExpectedExitCode = 0) {
     $process = Start-Process -FilePath $Executable -ArgumentList $Arguments -PassThru
     if (!$process.WaitForExit(120000)) {
         Stop-Process -Id $process.Id -Force
         throw "Smoke process timed out: $Executable"
     }
 
-    if ($process.ExitCode -ne 0) { throw "Smoke process exited $($process.ExitCode): $Executable" }
+    if ($process.ExitCode -ne $ExpectedExitCode) { throw "Smoke process exited $($process.ExitCode): $Executable" }
 }
 
 function Invoke-InnoOperation(
@@ -69,15 +109,31 @@ function Assert-InstallSummary([string]$LogName, [string]$Mode, [string]$Target)
 
 Push-Location $root
 try {
-    $version = python scripts/distribution.py version
     $source = git rev-parse HEAD
     $candidate = 'artifacts/windows-x64'
     $publish = 'artifacts/publish'
     $litePublish = 'artifacts/publish-lite'
     python scripts/distribution.py verify $candidate --publish $publish --commit $source
     python scripts/distribution.py verify-lite $litePublish --commit $source
+    # Simulate a damaged sibling installation. Its executable is missing but its registration still owns the folder.
+    New-Item -ItemType Directory -Path $otherDirectory | Out-Null
+    Set-Content -LiteralPath $otherMarker -Value 'other channel'
+    New-Item -ItemType Junction -Path $directLink -Target $otherDirectory | Out-Null
+    New-Item -ItemType Junction -Path $parentLink -Target $otherParent | Out-Null
+    # A fresh user profile may not have an Uninstall parent key yet.
+    [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Microsoft\Windows\CurrentVersion\Uninstall').Dispose()
+    New-Item -Path $other.Key | Out-Null
+    $otherReceiptCreated = $true
+    New-ItemProperty -LiteralPath $other.Key -Name InstallLocation -Value "$otherDirectory\" | Out-Null
+    New-ItemProperty -LiteralPath $other.Key -Name DisplayName -Value $other.Name | Out-Null
+    $otherMutex = [Threading.Mutex]::new($false, $other.Mutex)
+    $otherGuard = [Threading.Mutex]::new($false, $other.Guard)
     $portable = Join-Path $scratch.FullName 'portable'
     Expand-Archive -LiteralPath (Join-Path $candidate "Pinora-$version-windows-x64-portable.zip") -DestinationPath $portable
+    $guard = [Threading.Mutex]::new($false, $channel.Guard)
+    try {
+        Invoke-SmokeProcess (Join-Path $portable 'Pinora.exe') @('--startup-smoke-test') -ExpectedExitCode 4
+    } finally { $guard.Dispose() }
     Invoke-SmokeProcess (Join-Path $portable 'Pinora.exe') @('--startup-smoke-test')
     Write-Host 'Portable process startup and shutdown passed.'
 
@@ -94,6 +150,25 @@ try {
         $setup = (Resolve-Path -LiteralPath (Join-Path $candidate "Pinora-$version-windows-x64-$($edition.Suffix).exe")).Path
         $unowned = Join-Path $installed 'keep-for-uninstall-test.txt'
         $marker = 'Preserve this file across upgrade and uninstall.'
+        # Reverse direction: an older installation registered a junction, and setup targets the real folder.
+        Set-ItemProperty -LiteralPath $other.Key -Name InstallLocation -Value "$directLink\"
+        try {
+            Invoke-InnoOperation $setup "$name-linked-registration.log" @('/SP-', ('/DIR="{0}"' -f $otherDirectory)) -ExpectedExitCode 7
+        } finally {
+            Set-ItemProperty -LiteralPath $other.Key -Name InstallLocation -Value "$otherDirectory\"
+        }
+        Assert-OtherChannelUnchanged
+        $blocked = @{
+            'cross-channel' = $otherDirectory
+            'junction' = $directLink
+            'parent-junction' = Join-Path $parentLink 'other channel'
+            'new-child-under-junction' = Join-Path $directLink 'new child'
+        }
+        foreach ($attempt in $blocked.GetEnumerator()) {
+            Invoke-InnoOperation $setup "$name-$($attempt.Key).log" @('/SP-', ('/DIR="{0}"' -f $attempt.Value)) -ExpectedExitCode 7
+            if (Test-Path -LiteralPath $installKey) { throw 'Cross-channel attempt registered a new installation.' }
+            Assert-OtherChannelUnchanged
+        }
         if ($baseline) {
             $previous = Join-Path $baseline.Directory "Pinora-$($baseline.Version)-windows-x64-$($edition.Suffix).exe"
             if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne $baseline[$edition.Suffix]) {
@@ -113,17 +188,16 @@ try {
             Invoke-InnoOperation $setup "$name-install.log" $installArguments
             Assert-InstallSummary "$name-install.log" 'New installation|全新安装' $version
         }
-        if ((Get-ItemPropertyValue -LiteralPath $installKey -Name DisplayName) -cne 'Pinora' -or
-            (Get-Item -LiteralPath (Join-Path $installed 'Pinora.exe')).VersionInfo.ProductName -cne 'Pinora') {
+        if ((Get-ItemPropertyValue -LiteralPath $installKey -Name DisplayName) -cne $channel.Name -or
+            (Get-Item -LiteralPath (Join-Path $installed 'Pinora.exe')).VersionInfo.ProductName -cne $channel.Name) {
             throw 'Unexpected Pinora display name or installation location.'
         }
-        $programs = [Environment]::GetFolderPath('Programs')
-        if (!(Test-Path -LiteralPath (Join-Path $programs 'Pinora.lnk')) -or
+        if (!(Test-Path -LiteralPath $shortcut) -or
             ($baseline -and (Test-Path -LiteralPath (Join-Path $programs 'Pinora Native.lnk')))) {
             throw 'Start menu shortcut migration failed.'
         }
         Invoke-InnoOperation $setup "$name-redirect.log" @('/SP-', ('/DIR="{0}-other"' -f $installed)) -ExpectedExitCode 7
-        $mutex = [Threading.Mutex]::new($false, 'Local\KnowSky404.Pinora.Native')
+        $mutex = [Threading.Mutex]::new($false, $channel.Mutex)
         try {
             Invoke-InnoOperation $setup "$name-busy.log" $installArguments -ExpectedExitCode 7
         } finally { $mutex.Dispose() }
@@ -144,7 +218,7 @@ try {
         if ($name -eq 'self-contained') {
             # PrepareToInstall returns exit code 7 when it rejects a flavor switch.
             Invoke-InnoOperation $liteSetup 'switch.log' $installArguments -ExpectedExitCode 7
-            $reason = 'Uninstall the self-contained edition of Pinora before installing the lightweight edition.'
+            $reason = "Uninstall the self-contained edition of $($channel.Name) before installing the lightweight edition."
             if (!(Select-String -LiteralPath (Join-Path $scratch.FullName 'switch.log') -SimpleMatch $reason)) {
                 throw 'Expected the lightweight installer to report a blocked flavor switch.'
             }
@@ -161,6 +235,7 @@ try {
         python scripts/distribution.py verify-installed $edition.Payload $installed
         Invoke-SmokeProcess (Join-Path $installed 'Pinora.exe') @('--startup-smoke-test')
         Write-Host "$name installation summary and same-version reinstall passed."
+        Assert-OtherChannelUnchanged
 
         if ($baseline) {
             Move-Item -LiteralPath $savedMarker -Destination $unowned
@@ -168,11 +243,13 @@ try {
             Set-Content -LiteralPath $unowned -Value $marker
         }
         Invoke-InnoOperation $uninstaller "$name-uninstall.log"
-        if ((Test-Path -LiteralPath (Join-Path $installed 'Pinora.exe')) -or
+        if ((Test-Path -LiteralPath $installKey) -or (Test-Path -LiteralPath $shortcut) -or
+            (Test-Path -LiteralPath (Join-Path $installed 'Pinora.exe')) -or
             (Test-Path -LiteralPath $uninstaller) -or (Get-Content -LiteralPath $unowned -Raw).TrimEnd() -cne $marker) {
             throw "$name uninstall did not remove the app and preserve the unrelated file."
         }
-        Write-Host "$name uninstall removed its payload and preserved the unowned file."
+        Assert-OtherChannelUnchanged
+        Write-Host "$name uninstall removed its payload and preserved the unowned file and other channel."
     }
 } finally {
     try {
@@ -180,10 +257,25 @@ try {
             Invoke-InnoOperation $uninstaller 'cleanup.log'
         }
 
+        # Remove only the links before cleaning the scratch tree. Never recurse through a junction.
+        foreach ($link in @($directLink, $parentLink)) {
+            if (Test-Path -LiteralPath $link) { [IO.Directory]::Delete($link) }
+        }
         Remove-Item -LiteralPath $scratch.FullName -Recurse -Force
     } catch {
         Write-Warning "Smoke test cleanup failed: $($_.Exception.Message)"
     } finally {
         Pop-Location
+        if ($otherMutex) { $otherMutex.Dispose() }
+        if ($otherGuard) { $otherGuard.Dispose() }
+        if ($otherReceiptCreated -and (Test-Path -LiteralPath $other.Key)) {
+            $receipt = Get-Item -LiteralPath $other.Key
+            if ($receipt.SubKeyCount -eq 0 -and ($receipt.ValueCount -eq 0 -or
+                ($receipt.ValueCount -le 2 -and $receipt.GetValue('InstallLocation') -ceq "$otherDirectory\"))) {
+                Remove-Item -LiteralPath $other.Key
+            } else {
+                throw 'Unexpected other-channel registration. Refusing to remove it.'
+            }
+        }
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Pinora.Platform.Windows;
 
 namespace Pinora.App;
 
@@ -96,7 +97,10 @@ public static class Ui
     public static string CouldNotApplyEffectTryA => Chinese ? "无法应用效果，请缩小区域。" : "Could not apply effect. Try a smaller region.";
     public static string CheckOutputStyleUseRRGGBBRadius => Chinese ? "请检查导出样式。颜色使用 #RRGGBB，圆角 0–16384，边框和阴影 0–1024，不透明度 0–100。" : "Check output style. Use #RRGGBB, radius 0–16384, border and shadow 0–1024, opacity 0–100.";
     public static string OutputFailedCheckTheFileExtension => Chinese ? "输出失败，请检查扩展名、文件夹权限或剪贴板后重试。" : "Output failed. Check the file extension, folder permissions or clipboard and try again.";
-    public static string PinoraNotifications => Chinese ? "Pinora 通知" : "Pinora notifications";
+    internal static string ProductName => Chinese && ShellIdentity.Preview ? "Pinora 预览版" : ShellIdentity.Product;
+    public static string PinoraNotifications => Chinese
+        ? (ShellIdentity.Preview ? "Pinora 预览版通知" : "Pinora 通知")
+        : ShellIdentity.Product + " notifications";
     public static string CopyText => Chinese ? "复制文字" : "Copy text";
     public static string RecognizingLocallyDialog => Chinese ? "正在本地识别…" : "Recognizing locally…";
     public static string PinoraOfflineBarcodeScan => Chinese ? "Pinora · 离线扫码" : "Pinora · Offline barcode scan";
@@ -204,7 +208,7 @@ public static class Ui
     public static string FCopyFFormatFStyle => Chinese ? "F2 复制 · F3 格式 · 滚轮缩放" : "F2 Copy · F3 Format · Wheel zoom";
     public static string CopiedLabel => Chinese ? "已复制" : "Copied";
     public static string ClipboardBusyFToRetry => Chinese ? "剪贴板忙 · 按 F2 重试" : "Clipboard busy · F2 to retry";
-    public static string PinoraCaptureSettings => Chinese ? "Pinora · 截图设置" : "Pinora · Capture settings";
+    public static string PinoraCaptureSettings => ProductName + (Chinese ? " · 截图设置" : " · Capture settings");
     public static string Shortcuts => Chinese ? "快捷键" : "Shortcuts";
     public static string SwapShortcuts => Chinese ? "互换快捷键" : "Swap shortcuts";
     public static string DefaultShortcuts => Chinese ? "恢复默认快捷键" : "Reset shortcuts";
@@ -259,7 +263,9 @@ public static class Ui
     public static string JPEGQuality => Chinese ? "JPEG 质量（1–100）" : "JPEG quality (1–100)";
     public static string QuickSaveName => Chinese ? "快速保存文件名" : "Quick save name";
     public static string UseYyyyMMDdHHmmssSeq => Chinese ? "可用 $yyyy-MM-dd$、$HHmmss$、$seq$。用 $$ 表示 $，留空使用默认值。" : "Use $yyyy-MM-dd$, $HHmmss$, $seq$ or $$ for a literal $. Leave blank for default.";
-    public static string ExistingFolderBlankForDownloadsPinora => Chinese ? "保存目录（留空使用 Downloads\\Pinora）" : "Existing folder (blank for Downloads\\Pinora)";
+    public static string ExistingFolderBlankForDownloadsPinora => Chinese
+        ? $"保存目录（留空使用 Downloads\\{ShellIdentity.Product}）"
+        : $"Existing folder (blank for Downloads\\{ShellIdentity.Product})";
     public static string BrowseDialog => Chinese ? "浏览…" : "Browse…";
     public static string LocalAbsolutePathOrEnvironmentTemplate => Chinese ? "支持本地绝对路径或环境变量。保存前请确认云同步设置。" : "Local absolute path or environment template. Check cloud sync before saving.";
     public static string Disabled => Chinese ? "已禁用" : "Disabled";
@@ -287,7 +293,7 @@ public static class Ui
     public static string SelectVisible => Chinese ? "全选结果" : "Select results";
     public static string GalleryOcr => Chinese ? "识别文字" : "OCR";
     public static string GalleryActual => Chinese ? "实际像素" : "Actual pixels";
-    public static string PinoraRecentImages => Chinese ? "Pinora · 最近图片" : "Pinora · Recent images";
+    public static string PinoraRecentImages => ProductName + (Chinese ? " · 最近图片" : " · Recent images");
     public static string RememberOutputsUntilExit => Chinese ? "退出前记住输出图片" : "Remember outputs until exit";
     public static string MaximumImages => Chinese ? "最多保留" : "Maximum images";
     public static string KeepsTheImageSentToCopy => Chinese ? "复制、保存或贴图时将图片保留在内存中。关闭会清空列表，调低上限会移除较早的图片。文件、窗口和剪贴板不受影响。" : "Keeps the image sent to Copy, Save or Pin in memory. Turning off clears this list. Lower limits discard older images. Files, windows and clipboard are unaffected.";
@@ -395,7 +401,7 @@ public static class Ui
     public static string KeepLastClosedPinUntilExit => Chinese ? "本次运行保留已关闭的贴图（取消即清空）" : "Keep closed pins until exit (uncheck to clear)";
     public static string ReopenLastClosedSource => Chinese ? "恢复最近关闭的贴图（可连续操作）" : "Reopen last closed pin (repeat for older pins)";
     public static string SettingsDialog => Chinese ? "设置…" : "Settings…";
-    public static string ExitPinora => Chinese ? "退出 Pinora" : "Exit Pinora";
+    public static string ExitPinora => (Chinese ? "退出 " : "Exit ") + ProductName;
     public static string ReviewTheEntireImageBeforeSharing => Chinese ? "分享前请检查整张图片。获得链接的人可能看到图片。访问、保留与删除由服务端控制。" : "Review the entire image before sharing. Anyone with the link may see it. The service controls access, retention and deletion.";
     public static string MicroBinHTTPSBaseURL => Chinese ? "MicroBin HTTPS 地址" : "MicroBin HTTPS base URL";
     public static string AdminUsernameOptional => Chinese ? "管理员用户名（可选）" : "Admin username (optional)";

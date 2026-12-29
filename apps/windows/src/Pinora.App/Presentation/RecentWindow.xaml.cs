@@ -18,7 +18,7 @@ internal partial class RecentWindow : Window
     private readonly AutoHistory? automatic;
     private bool changingStorage;
     private readonly CancellationTokenSource lifetime = new();
-    private readonly RecentArchive archive = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pinora Native", "History"));
+    private readonly RecentArchive archive = new(AutoHistory.DefaultFolder);
     public (RecentImage Item, CaptureAction Action)? Choice { get; private set; }
 
     private readonly Func<RecentImage[], bool> canPin;

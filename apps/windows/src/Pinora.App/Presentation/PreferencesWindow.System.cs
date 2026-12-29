@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Net.Http;
 using System.Reflection;
 using System.Security;
@@ -11,6 +12,7 @@ using System.Windows.Automation;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Pinora.App.Workflows;
+using Pinora.Core;
 using Pinora.Platform.Windows;
 
 namespace Pinora.App.Presentation;
@@ -20,7 +22,7 @@ public partial class PreferencesWindow
     private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     private CancellationTokenSource? updateRequest;
     private readonly Func<bool?, LoginStartupState> changeLoginStartup;
-    private readonly Func<string, CancellationToken, Task<ReleaseCheck.Match?>> checkRelease;
+    private readonly Func<string, UpdateChannel, CancellationToken, Task<ReleaseCheck.Match?>> checkRelease;
     private ReleaseCheck.Match? matchedRelease;
     private bool readingStartup;
     private bool closed;
@@ -50,6 +52,7 @@ public partial class PreferencesWindow
             : "Startup changes take effect immediately. Cancel won’t undo them.";
         AutomationProperties.SetHelpText(StartupToggle, StartupScope.Text);
         ProductVersion.Text = $"{Ui.VersionLabel} {RunningVersion}";
+        InitializeChannels();
         InitializeDiagnostics();
         noticeTimer.Tick += (_, _) => HideNotice();
         Closed += (_, _) =>
@@ -65,6 +68,45 @@ public partial class PreferencesWindow
             if (SystemPage.IsSelected) await RefreshStartup();
         };
     }
+
+    private sealed record ChannelOption(UpdateChannel Value, string Label);
+    private UpdateChannel initialChannel;
+
+    private void InitializeChannels()
+    {
+        var installed = WindowsReleaseVersion.Parse(RunningVersion) is { } version
+            ? ReleaseChannels.Stage(version) : UpdateChannel.Stable;
+        initialChannel = ReleaseChannels.Effective(installed, current.UpdateChannel);
+        ChannelCaption.Content = Ui.Chinese ? "更新渠道" : "Update channel";
+        ChannelChoice.ItemsSource = ReleaseChannels.Choices(installed).Select(value => new ChannelOption(value, value switch
+        {
+            UpdateChannel.Alpha => Ui.Chinese ? "正式版、RC、Beta 和 Alpha" : "Stable, RC, Beta and Alpha",
+            UpdateChannel.Beta => Ui.Chinese ? "正式版、RC 和 Beta" : "Stable, RC and Beta",
+            UpdateChannel.Rc => Ui.Chinese ? "正式版和 RC" : "Stable and RC",
+            UpdateChannel.Legacy => Ui.Chinese ? "正式版和旧预览版" : "Stable and legacy previews",
+            _ => Ui.Chinese ? "仅正式版" : "Stable only"
+        })).ToArray();
+        ChannelChoice.SelectedValue = initialChannel;
+        ChannelChoice.IsEnabled = ChannelChoice.Items.Count > 1;
+        ChannelHint.Text = ChannelChoice.IsEnabled
+            ? Ui.Chinese ? "按所选渠道手动检查，保存后记住选择。不会自动安装或降级。"
+                : "Check the selected channels manually. Save to remember your choice. No automatic installs or downgrades."
+            : Ui.Chinese ? "仅手动检查正式版更新，不会自动安装。"
+                : "Manual checks only show stable releases. Nothing installs automatically.";
+        AutomationProperties.SetHelpText(ChannelChoice, ChannelHint.Text);
+        ChannelChoice.SelectionChanged += (_, _) =>
+        {
+            matchedRelease = null;
+            MatchedReleaseLink.Visibility = Visibility.Collapsed;
+            UpdateStatus.Text = "";
+        };
+    }
+
+    private UpdateChannel SelectedChannel => ChannelChoice.SelectedValue is UpdateChannel channel
+        ? channel : UpdateChannel.Stable;
+
+    private UpdateChannel ChannelToSave() => SelectedChannel == initialChannel ? current.UpdateChannel :
+        SelectedChannel == UpdateChannel.Legacy ? UpdateChannel.Installed : SelectedChannel;
 
     internal void ShowAbout()
     {
@@ -144,7 +186,8 @@ public partial class PreferencesWindow
         if (closed || updateRequest != null) return;
         using var request = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         updateRequest = request;
-        CheckUpdate.IsEnabled = false;
+        var channel = SelectedChannel;
+        ChannelChoice.IsEnabled = CheckUpdate.IsEnabled = false;
         if (Notice.Visibility == Visibility.Visible && NoticeText.Text == Ui.UpdateCheckFailed)
             HideNotice();
         matchedRelease = null;
@@ -155,7 +198,7 @@ public partial class PreferencesWindow
         bool failed = false;
         try
         {
-            update = await checkRelease(RunningVersion, request.Token).ConfigureAwait(false);
+            update = await checkRelease(RunningVersion, channel, request.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException
             or InvalidOperationException or System.Collections.Generic.KeyNotFoundException)
@@ -166,7 +209,9 @@ public partial class PreferencesWindow
         await OnWindowDispatcher(() =>
         {
             updateRequest = null;
+            ChannelChoice.IsEnabled = ChannelChoice.Items.Count > 1;
             CheckUpdate.IsEnabled = true;
+            if (channel != SelectedChannel) return;
             if (failed)
             {
                 UpdateStatus.Text = "";
@@ -176,7 +221,12 @@ public partial class PreferencesWindow
             {
                 matchedRelease = update;
                 MatchedReleaseLink.Visibility = update == null ? Visibility.Collapsed : Visibility.Visible;
-                UpdateStatus.Text = update == null ? Ui.NoUpdate : $"{Ui.UpdateAvailable} {update.Version}";
+                UpdateStatus.Text = update == null
+                    ? Ui.Chinese ? "所选渠道暂无更新。" : "No newer release in the selected channels."
+                    : $"{Ui.UpdateAvailable} {update.Version}";
+                if (update?.SeparateInstall == true)
+                    UpdateStatus.Text += Ui.Chinese ? "\n需单独安装。设置和数据不会自动迁移。"
+                        : "\nSeparate installation required. Settings and data won’t migrate automatically.";
             }
         }).ConfigureAwait(false);
     }

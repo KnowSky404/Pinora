@@ -27,7 +27,7 @@ public class LocalizationTests
         try
         {
             window.Show();
-            Assert.Equal("Pinora · 截图设置", window.Title);
+            Assert.Equal(Pinora.Platform.Windows.ShellIdentity.Preview ? "Pinora 预览版 · 截图设置" : "Pinora · 截图设置", window.Title);
             Assert.Equal("录制…", window.Record.Content);
             Assert.True(window.Shortcut.IsVisible);
             Assert.False(window.Format.IsVisible);

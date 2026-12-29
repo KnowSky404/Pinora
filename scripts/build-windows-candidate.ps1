@@ -12,8 +12,9 @@ function Publish-Pinora([string]$Destination, [string]$SelfContained, [string[]]
         "-p:SourceRevisionId=$source" @Options
 
     $executable = Get-Item -LiteralPath (Join-Path $Destination 'Pinora.exe')
-    if ($executable.VersionInfo.ProductVersion -ne "$version+$source") {
-        throw 'Published app ProductVersion does not match the source identity.'
+    if ($executable.VersionInfo.ProductVersion -cne "$version+$source" -or
+        $executable.VersionInfo.ProductName -cne $product) {
+        throw 'Published app does not match the source version and installation channel.'
     }
 
     Copy-Item -LiteralPath LICENSE, COPYRIGHT -Destination $Destination
@@ -21,12 +22,16 @@ function Publish-Pinora([string]$Destination, [string]$SelfContained, [string[]]
 }
 
 function Build-Installer([string]$Payload, [string]$Suffix, [string[]]$Defines = @()) {
+    if ($preview) { $Defines += '/DPinoraPreview=1' }
     & $compilerPath /Q "/DAppVersion=$version" "/DNumericVersion=$numericVersion" "/DPayloadDir=$Payload" `
         "/DOutputDir=$candidate" @Defines 'apps/windows/packaging/Pinora.iss'
     $setup = Get-Item -LiteralPath (Join-Path $candidate "Pinora-$version-windows-x64-$Suffix.exe")
 
     # Inno fills fixed-length version resource strings and leaves trailing spaces.
     $setupVersion = $setup.VersionInfo
+    if (($setupVersion.ProductName ?? '').TrimEnd() -cne $product) {
+        throw 'Setup product name does not match the installation channel.'
+    }
     $setupProductVersion = ($setupVersion.ProductVersion ?? '').TrimEnd()
     $setupNumericVersion = '{0}.{1}.{2}.{3}' -f $setupVersion.ProductMajorPart, $setupVersion.ProductMinorPart,
         $setupVersion.ProductBuildPart, $setupVersion.ProductPrivatePart
@@ -43,6 +48,8 @@ try {
     [xml]$props = Get-Content -LiteralPath 'apps/windows/Directory.Build.props'
     $version = python scripts/distribution.py version
     if ($LASTEXITCODE -ne 0) { throw 'Invalid app version.' }
+    $preview = $version -cmatch '-(alpha|beta)\.[0-9]+$'
+    $product = if ($preview) { 'Pinora Preview' } else { 'Pinora' }
     $runtime = $props.Project.PropertyGroup.PinoraRuntimeVersion
     $numericVersion = ($version -split '-', 2)[0] + '.0'
 

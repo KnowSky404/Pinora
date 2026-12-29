@@ -37,7 +37,7 @@ public partial class PreferencesWindow : Window
 
     internal PreferencesWindow(CapturePreferences current, Action<CapturePreferences> save,
         Func<bool?, LoginStartupState>? changeLoginStartup = null,
-        Func<string, CancellationToken, Task<ReleaseCheck.Match?>>? checkRelease = null, Action? startCapture = null)
+        Func<string, UpdateChannel, CancellationToken, Task<ReleaseCheck.Match?>>? checkRelease = null, Action? startCapture = null)
     {
         this.current = current;
         toolbarLayout = current.EffectiveToolbar;
@@ -458,6 +458,7 @@ public partial class PreferencesWindow : Window
                 Format.SelectedIndex == 2 ? "webp" : Format.SelectedIndex == 0 ? "png" : "jpeg", quality, delay, OutputNameTemplate: pattern,
                 PinBinding: (PinKey.SelectedItem as CaptureShortcut)?.Serialize(), SaveDirectory: directory)
                 {
+                    UpdateChannel = ChannelToSave(),
                     Theme = ThemeChoice.SelectedIndex switch { 1 => "dark", 2 => "system", _ => "light" },
                     Toolbar = current.Toolbar,
                     ToolbarOverrides = current.ToolbarOverrides,

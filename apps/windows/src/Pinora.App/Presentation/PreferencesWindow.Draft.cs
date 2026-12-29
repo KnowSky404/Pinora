@@ -21,7 +21,7 @@ public partial class PreferencesWindow
         Alpha.Value, FrameWidthBox.Text, DashFrame.IsChecked, FrameColor.Text, ThumbSize.Text, HistoryCount.Text,
         new string(palette), DefaultColor.SelectedIndex, DefaultWidth.Value, DefaultPattern.SelectedIndex,
         StartTool.SelectedIndex, ShowOptions.IsChecked, KeepStyles.IsChecked, clearStyles && current.ToolStyles?.Count > 0,
-        ThemeChoice.SelectedIndex
+        ThemeChoice.SelectedIndex, ChannelChoice.SelectedIndex
     ];
 
     private void WatchDraft()

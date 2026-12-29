@@ -4,6 +4,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Pinora.App.Workflows;
+using Pinora.Platform.Windows;
 
 namespace Pinora.App.Presentation;
 
@@ -36,7 +37,7 @@ internal sealed partial class PinWindows
     internal sealed class GroupStore(string root)
     {
         private string FileName => Path.Combine(root, "pin-groups-v1.dpapi");
-        private static readonly byte[] Purpose = "Pinora Native/PinGroups/v1"u8.ToArray();
+        private static readonly byte[] Purpose = System.Text.Encoding.UTF8.GetBytes(ShellIdentity.DataFolder + "/PinGroups/v1");
 
         internal GroupLayout? Read()
         {
@@ -73,6 +74,5 @@ internal sealed partial class PinWindows
         }
     }
 
-    internal static GroupStore SavedGroups { get; } = new(Path.Combine(Environment.GetFolderPath(
-        Environment.SpecialFolder.LocalApplicationData), "Pinora Native"));
+    internal static GroupStore SavedGroups { get; } = new(ShellIdentity.DataDirectory);
 }

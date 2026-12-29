@@ -473,6 +473,10 @@
                                 </Style>
                             </StackPanel.Style>
                             <TextBlock x:Name="ProductVersion" Margin="0,12"/>
+                            <Label x:Name="ChannelCaption" Target="{Binding ElementName=ChannelChoice}" Padding="0,0,0,4"/>
+                            <ComboBox x:Name="ChannelChoice" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                      AutomationProperties.AutomationId="UpdateChannel" AutomationProperties.LabeledBy="{Binding ElementName=ChannelCaption}"/>
+                            <TextBlock x:Name="ChannelHint" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,12"/>
                             <Button x:Name="CheckUpdate" Content="{x:Static ui:Ui.CheckForUpdates}" Click="CheckForUpdates"/>
                             <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" Margin="0,8" AutomationProperties.LiveSetting="Polite"/>
                             <TextBlock x:Name="MatchedReleaseLink" Margin="0,4" Visibility="Collapsed">
