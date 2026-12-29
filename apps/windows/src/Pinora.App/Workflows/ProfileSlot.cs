@@ -55,7 +55,7 @@ internal sealed class ProfileSlot
         }
         if (!ValidName(entry.Name)) throw new ArgumentException();
         entry.Profile.Validate(Kind);
-        string json = JsonSerializer.Serialize(new Stored(1, entry.Name, entry.Profile), RemoteProxyStore.Strict);
+        string json = JsonSerializer.Serialize(new Stored(1, entry.Name, entry.Profile), JsonSerializerOptions.Strict);
         if (Encoding.UTF8.GetByteCount(json) > 2560) throw new ArgumentException();
         return json;
     }
@@ -65,7 +65,7 @@ internal sealed class ProfileSlot
         if (json == null) return null;
         if (IsDefault) return new("", ServiceProfile.Decode(Kind, json));
         if (Encoding.UTF8.GetByteCount(json) > 2560) throw new InvalidDataException();
-        var stored = JsonSerializer.Deserialize<Stored>(json, RemoteProxyStore.Strict);
+        var stored = JsonSerializer.Deserialize<Stored>(json, JsonSerializerOptions.Strict);
         if (stored is not { Version: 1, Profile: not null } || !ValidName(stored.Name)) throw new InvalidDataException();
         stored.Profile.Validate(Kind);
         return new(stored.Name, stored.Profile);
