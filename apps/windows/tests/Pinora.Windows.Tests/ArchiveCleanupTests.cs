@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using Pinora.App.Presentation;
 using Pinora.App.Workflows;
@@ -48,6 +49,55 @@ public sealed class ArchiveCleanupTests : IDisposable
         new RecentArchive(root, Guid.NewGuid()).Delete();
         new PinWindows.GroupStore(root).Forget();
         Assert.Empty(folder.GetFileSystemInfos());
+    }
+
+    [Fact]
+    public void NeitherStorageNorCleanupFollowsAnAncestorJunction()
+    {
+        var data = folder.CreateSubdirectory("data");
+        var real = data.CreateSubdirectory("history");
+        var archive = new RecentArchive(real.FullName, Guid.NewGuid());
+        archive.Save([], default);
+        File.WriteAllBytes(Path.Combine(real.FullName, "recent-v1.dpapi"), []);
+        File.WriteAllBytes(Path.Combine(real.FullName, "pin-groups-v1.dpapi"), []);
+        using var create = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+            "/d /c mklink /J link data")
+        {
+            WorkingDirectory = folder.FullName,
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true
+        })!;
+        Assert.True(create.WaitForExit(10000));
+        Assert.Equal(0, create.ExitCode);
+        string link = Path.Combine(folder.FullName, "link");
+        try
+        {
+            var root = Path.Combine(link, "history");
+            var groups = new PinWindows.GroupStore(root);
+            MustFail(() => groups.Read());
+            MustFail(groups.Forget);
+            MustFail(new RecentArchive(root).Delete);
+            MustFail(() => new RecentArchive(root, Guid.NewGuid()).Save([], default));
+            Assert.Equal(3, real.GetFiles().Length);
+            Assert.Empty(archive.Load(default));
+        }
+        finally { Directory.Delete(link); }
+    }
+
+    [Theory]
+    [InlineData("recent-v1.dpapi")]
+    [InlineData("recent-v1.dpapi.pending")]
+    [InlineData("pin-groups-v1.dpapi")]
+    public void ADirectoryAtTheFileLocationIsNotAnArchive(string file)
+    {
+        var occupied = folder.CreateSubdirectory(file);
+        if (file.StartsWith("pin-", StringComparison.Ordinal))
+        {
+            var groups = new PinWindows.GroupStore(folder.FullName);
+            MustFail(() => groups.Read());
+            MustFail(groups.Forget);
+        }
+        else MustFail(new RecentArchive(folder.FullName).Delete);
+        Assert.True(Directory.Exists(occupied.FullName));
     }
 
     [Theory]
