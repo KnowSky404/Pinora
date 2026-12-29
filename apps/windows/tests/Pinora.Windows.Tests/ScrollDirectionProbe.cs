@@ -22,38 +22,33 @@ public sealed class ScrollDirectionProbe(ITestOutputHelper log)
         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,
             "WindowsPowerShell", "v1.0", "powershell.exe"))
         {
-            CreateNoWindow = true, UseShellExecute = false
+            CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true
         };
         foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-Sta", "-Command" })
             start.ArgumentList.Add(arg);
         start.ArgumentList.Add("""
             $ErrorActionPreference = 'Stop'
-            Add-Type -AssemblyName PresentationFramework
-            $w = New-Object System.Windows.Window
-            $w.Title = 'Starting'
-            $w.WindowStyle = 'None'
-            $w.Topmost = $true
-            $w.Width = 400
-            $w.Height = 240
-            $w.WindowStartupLocation = 'CenterScreen'
-            $b = New-Object System.Windows.Media.LinearGradientBrush
-            $b.StartPoint = '0,0'
-            $b.EndPoint = '0,1'
-            $b.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Colors]::Blue, 0))
-            $b.GradientStops.Add([Windows.Media.GradientStop]::new([Windows.Media.Colors]::Yellow, 1))
-            $w.Background = $b
-            $hook = [Windows.Interop.HwndSourceHook] {
-                param($hwnd, $message, $wp, $lp, $handled)
-                if ($message -eq 0x20A) { $w.Title = 'Wheel' }
-                return [IntPtr]::Zero
-            }
-            $w.Add_SourceInitialized({ [Windows.Interop.HwndSource]::FromVisual($w).AddHook($hook) })
-            $w.Add_ContentRendered({ $w.Title = 'Ready' })
-            $timer = New-Object System.Windows.Threading.DispatcherTimer
-            $timer.Interval = [TimeSpan]::FromSeconds(30)
-            $timer.Add_Tick({ $timer.Stop(); $w.Close() })
+            Add-Type -AssemblyName System.Windows.Forms
+            Add-Type -AssemblyName System.Drawing
+            $form = New-Object System.Windows.Forms.Form
+            $form.FormBorderStyle = 'None'
+            $form.TopMost = $true
+            $form.ClientSize = [Drawing.Size]::new(400, 240)
+            $form.StartPosition = 'CenterScreen'
+            $form.Add_Paint({
+                param($sender, $eventArgs)
+                $r = $sender.ClientRectangle
+                $b = [Drawing.Drawing2D.LinearGradientBrush]::new($r, [Drawing.Color]::Blue, [Drawing.Color]::Yellow, [Drawing.Drawing2D.LinearGradientMode]::Vertical)
+                $eventArgs.Graphics.FillRectangle($b, $r)
+                $b.Dispose()
+                [Console]::Out.WriteLine('paint')
+            })
+            $form.Add_MouseWheel({ [Console]::Out.WriteLine('wheel') })
+            $timer = New-Object System.Windows.Forms.Timer
+            $timer.Interval = 30000
+            $timer.Add_Tick({ $timer.Stop(); $form.Close() })
             $timer.Start()
-            $null = $w.ShowDialog()
+            [Windows.Forms.Application]::Run($form)
             """);
         return Process.Start(start)!;
     }
@@ -65,7 +60,6 @@ public sealed class ScrollDirectionProbe(ITestOutputHelper log)
         {
             process.Refresh();
             if (process.HasExited) throw new InvalidOperationException("Synthetic window exited.");
-            if (process.MainWindowTitle != "Ready") return false;
             found = ScrollTarget.CaptureStack().FirstOrDefault(t => t.Process == process.Id &&
                 t.Bounds.Width >= 240 && t.Bounds.Height >= 180);
             return found.Window != 0;
@@ -90,9 +84,20 @@ public sealed class ScrollDirectionProbe(ITestOutputHelper log)
     {
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true") return;
         using var process = Start();
+        int painted = 0, wheels = 0;
+        process.OutputDataReceived += (_, e) =>
+        {
+            if (e.Data == "paint") Interlocked.Increment(ref painted);
+            if (e.Data == "wheel") Interlocked.Increment(ref wheels);
+        };
+        process.BeginOutputReadLine();
         try
         {
             var target = WaitForWindow(process);
+            log.WriteLine("Dedicated target is visible.");
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref painted) > 0, TimeSpan.FromSeconds(5)));
+            NativeDesktop.WaitForComposition();
+            log.WriteLine("Dedicated target painted its gradient.");
             PixelRect area = new(target.Bounds.X + 75, target.Bounds.Y + 75, 96, 64);
             foreach (int auto in new[] { 1, -1 })
             {
@@ -130,17 +135,12 @@ public sealed class ScrollDirectionProbe(ITestOutputHelper log)
                 });
                 Assert.Null(Run(capture, first, target));
                 Assert.Equal(2, reviews);
-                process.Refresh();
-                Assert.Equal("Ready", process.MainWindowTitle);
+                Assert.Equal(0, Volatile.Read(ref wheels));
                 log.WriteLine($"Auto {auto}, opposite valid join {control.Direction}: no join accepted, no wheel before review.");
             }
             NativeDesktop.WaitForComposition();
             Assert.True(target.Wheel(area, new(area.X + 40, area.Y + 20), 1, default));
-            Assert.True(SpinWait.SpinUntil(() =>
-            {
-                process.Refresh();
-                return process.MainWindowTitle == "Wheel";
-            }, TimeSpan.FromSeconds(3)));
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref wheels) == 1, TimeSpan.FromSeconds(3)));
             log.WriteLine("Positive control: test target received a verified wheel message.");
         }
         finally { if (!process.HasExited) process.CloseMainWindow(); }
