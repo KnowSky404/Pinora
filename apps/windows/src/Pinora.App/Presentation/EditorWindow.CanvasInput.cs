@@ -10,7 +10,7 @@ namespace Pinora.App.Presentation;
 
 public partial class EditorWindow
 {
-    // The editor may own several views on different monitors. Only the clicked view
+    // The editor may own several views on different monitors. Only the active view
     // hosts a native input control. Keep its anchor and style in source pixels.
     private sealed record CanvasInput(TextBox Field, Mark Anchor);
 
@@ -19,20 +19,20 @@ public partial class EditorWindow
     private bool HasCanvasMark => canvasInput is { } draft &&
         (draft.Anchor.Tool == MarkTool.Number || !string.IsNullOrWhiteSpace(draft.Field.Text));
 
-    private void StartCanvasInput(Point point)
+    private void StartCanvasInput(Point? point = null)
     {
         if (!Layer.CanAdd)
         {
             Status.Text = Ui.AnnotationLimitReachedRemoveAMark;
             return;
         }
-        var anchor = Layer.FitLabel(CreatePreview([point]));
+        var area = VisibleImage(surface);
+        if (area.IsEmpty || area.Width <= 0 || area.Height <= 0) return;
+        var anchor = Layer.FitLabel(CreatePreview([point ?? new Point(area.X + area.Width / 2, area.Y + area.Height / 2)]));
         bool step = anchor.Tool == MarkTool.Number;
         var style = anchor.Appearance!;
         double scale = surface.Scale;
         double size = step ? AnnotationLayer.CaptionSize(style.Width) : AnnotationLayer.TextSize(style.Width);
-        var area = VisibleImage(surface);
-        if (area.IsEmpty || area.Width <= 0 || area.Height <= 0) return;
         var ink = step ? Brushes.Black : (SolidColorBrush)style.Color;
         var color = ink.Color;
         var field = new TextBox

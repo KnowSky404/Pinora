@@ -235,17 +235,23 @@ public partial class EditorWindow : Window
         return new Point(Math.Clamp(point.X, 0, surface.Width), Math.Clamp(point.Y, 0, surface.Height));
     }
 
-    internal void BeginAt(AnnotationSurface view, Point point, Point windowPoint, int clicks)
+    private bool PrepareDrawing(AnnotationSurface view)
     {
-        if (!CommitCanvasInput()) return;
+        if (!CommitCanvasInput()) return false;
         surface = view;
         surface.Focus();
         if (UseCustomColor.IsEnabled && UseCustomColor.IsChecked == true && !CustomColor.IsValid &&
             Tool is not (MarkTool.Select or MarkTool.Eraser or MarkTool.Redact))
         {
             CustomColor.FocusInput();
-            return;
+            return false;
         }
+        return true;
+    }
+
+    internal void BeginAt(AnnotationSurface view, Point point, Point windowPoint, int clicks)
+    {
+        if (!PrepareDrawing(view)) return;
         if (Tool == MarkTool.Polyline)
         {
             Vertex(point, clicks > 1);
@@ -556,6 +562,14 @@ public partial class EditorWindow : Window
         var modifiers = Keyboard.Modifiers;
         if (Keyboard.FocusedElement is TextBox || surface.IsMouseCaptured || !Workspace.IsEnabled)
             return;
+        if (e.Key == Key.Space && modifiers == ModifierKeys.None && !e.IsRepeat && Mouse.Captured == null &&
+            Tool is MarkTool.Text or MarkTool.Number && e.OriginalSource is AnnotationSurface
+                { IsKeyboardFocused: true, IsVisible: true } view && drawing.Views.Contains(view))
+        {
+            e.Handled = true;
+            if (PrepareDrawing(view)) StartCanvasInput();
+            return;
+        }
         if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
             if (e.Key == Key.Z)
