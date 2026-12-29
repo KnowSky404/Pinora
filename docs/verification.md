@@ -385,3 +385,18 @@ git diff 0a5fea8..c852380 --check
 - [第一轮 CI](https://github.com/KnowSky404/Pinora/actions/runs/52276189965) 通过 176 项核心、260 项 Windows、27 项分发脚本及包烟测。检查样例后调整展开状态、选中工具图标、色板和应用按钮。[第二轮](https://github.com/KnowSky404/Pinora/actions/runs/52276946753) 有 1 项旧断言依赖主按钮描边。改为验证贴图应用可见且独占主样式。最终精确提交、Actions 结论和制品链接见 PR。
 - Magician 的 `0d8d613` 集成为 `37a250c`，Chariot-1 的 `a25b890` 集成为 `435ada1`。Justice 于 `2587cad`、`88a594d` 复核可见性、键盘、隐私、CI 隔离及持久化。修复贴图收纳后主操作、异常 hidden 类型、手输色值与 RGB 同步、弹层 E 键及主样式断言，复核 `72b731c` 通过。限制自定义颜色按钮的最小宽度并补测后，Justice 再次复核 `ec4746b..21d7713a7655cb217b6bb87376ffbad08a9b5ffd` 应用及测试，未发现阻断。
 - 本地按上节命令执行锁定还原、Release 交叉编译、Core 178 项与 Python 27 项。渲染比例和模拟缩放不能替代真机。仍需 Windows 11 混合 DPI、实际鼠标、中文输入法、高对比度、旧版覆盖安装与备份还原验收。未签名、未授权发布。
+
+## Windows 设置与标注 v1
+
+[验收矩阵](../specs/features/windows-settings-diagnostics.md) 对应基线 `4a76d8c` 至代码 HEAD `897b61c63c0616ac00e8d4e96d3bed7f577677e3`。Linux、SDK 10.0.405。Emperor 集成 Magician 的 `e32cd18` 和 Chariot 的 `f9bd714` 后执行以下检查。
+
+- `dotnet restore apps/windows/Pinora.sln -p:EnableWindowsTargeting=true --locked-mode` 通过，`dotnet build apps/windows/Pinora.sln -p:EnableWindowsTargeting=true -c Release --no-restore` 通过，0 警告、0 错误。
+- `dotnet test apps/windows/tests/Pinora.Core.Tests -c Release --no-build` 通过 178 项，`python3 -m unittest discover -s scripts -p 'test_*.py'` 通过 27 项。另以临时 net10.0 测试工程链接未改动的 CaptureMetrics.cs、CaptureDiagnostics.cs 和 CaptureDiagnosticsTests.cs，`dotnet test /tmp/pin-diag/check.csproj --no-restore` 通过 3 项。该工程沿用 Core.Tests 的测试依赖，不加载 WPF。
+- Justice 独立审查上述代码 HEAD，FR1–6、诊断字段白名单、内存上限、手动导出与失败清理静态通过。审查提出的聚焦提示和下拉项 Enter 路由已在 `6981cad`、`897b61c` 修复并复审。未执行远端审查、Windows 自动化、安装包或用户验收。
+
+| 验收项 | 自动化证据 | Windows 11 待验 |
+| --- | --- | --- |
+| FR1 | DesktopInteractionTests 已编译 | 热键初始、重绑、交换后截取与取消，核对截图内容、原页、草稿、滚动位置及托盘行为 |
+| FR2、FR6 | SettingsCenterTests、ToolbarSettingsTests 已编译 | 短窗和高 DPI 的侧栏末项、滚轮、拖动边缘、隐藏恢复与窄屏预览 |
+| FR3 | 日志逻辑 3 项通过，DiagnosticsSettingsTests 已编译 | 停止后导出、取消、占用文件下保全原文件、清空和重启 |
+| FR4、FR5 | ContextualOptionsTests、SelectionLayoutTests 已编译 | 选区、贴图及独立编辑器的文字和编号、字形输出、悬停、下拉按键、颜色和撤销 |
