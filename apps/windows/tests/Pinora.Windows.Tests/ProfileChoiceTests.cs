@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using Pinora.App.Workflows;
 using Xunit;
 
@@ -62,7 +63,7 @@ public sealed class ProfileChoiceTests
         const string local = """{"Kind":0,"Model":"text","Port":11434}""";
         var profile = new ServiceProfile(ServiceKind.LocalTranslation, Model: "text", Port: 11434);
         Assert.Equal(profile, ServiceProfile.Decode(profile.Kind, local));
-        Assert.Throws<System.Text.Json.JsonException>(() =>
+        Assert.Throws<JsonException>(() =>
             ServiceProfile.Decode(profile.Kind, """{"Model":"text","Port":11434}"""));
         var slots = new LoadSlots();
         slots.Data[RemoteSlot.Upload] = """{"Kind":3,"Address":"https://example.invalid"}""";
@@ -70,6 +71,23 @@ public sealed class ProfileChoiceTests
         Assert.False(share.AutoCopy);
         Assert.Equal("", share.User);
         Assert.Empty(slots.Writes);
+    }
+
+    [Fact]
+    public void StrictProfilesKeepTheExistingDefaultSlotEncoding()
+    {
+        ServiceProfile[] profiles = [
+            new(ServiceKind.LocalTranslation, Model: "text", Port: 11434),
+            new(ServiceKind.RemoteTranslation, "https://example.invalid/v1", "text", Target: 1),
+            new(ServiceKind.RemoteOcr, "https://example.invalid/v1", "视觉"),
+            new(ServiceKind.MicroBin, "https://example.invalid", User: "user", AutoCopy: true)
+        ];
+        foreach (var profile in profiles)
+        {
+            string previous = JsonSerializer.Serialize(profile);
+            Assert.Equal(previous, profile.Encode(profile.Kind));
+            Assert.Equal(profile, ServiceProfile.Decode(profile.Kind, previous));
+        }
     }
 
     [Fact]

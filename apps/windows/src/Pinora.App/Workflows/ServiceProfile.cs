@@ -39,7 +39,7 @@ internal sealed record ServiceProfile(ServiceKind Kind, string Address = "", str
     internal string Encode(ServiceKind expected)
     {
         Validate(expected);
-        var json = JsonSerializer.Serialize(this);
+        var json = JsonSerializer.Serialize(this, JsonSerializerOptions.Strict);
         if (Encoding.UTF8.GetByteCount(json) > 2560) throw new ArgumentException();
         return json;
     }
