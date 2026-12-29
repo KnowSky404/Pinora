@@ -93,7 +93,7 @@ public partial class PreferencesWindow
             button.Content = action;
             button.IsEnabled = !unavailable || reset;
             string summary = reset ? (Ui.Chinese ? "配置损坏，可清除后重新配置。" : "Damaged profile. Clear it to configure it again.")
-                : unavailable && !slot.IsDefault
+                : unavailable && !remoteDraft.Damaged(slot)
                     ? (Ui.Chinese ? "读取失败，请检查 Windows 凭据管理器后重新打开设置。" : "Cannot read profile. Check Windows Credential Manager and reopen Settings.")
                 : unavailable
                     ? (Ui.Chinese ? "无法读取。请在对应工作窗口另存或删除配置后重新打开设置。" : "Cannot load profile. Save or delete it in the service window, then reopen Settings.")
@@ -105,7 +105,7 @@ public partial class PreferencesWindow
         }
 
         string SlotLabel(ProfileSlot slot) => remoteDraft.Unavailable(slot)
-            ? ProfileLabels.Unavailable(slot, remoteDraft.CanReset(slot))
+            ? ProfileLabels.Unavailable(slot, remoteDraft.Damaged(slot))
             : ProfileLabels.Title(slot, remoteDraft.Entry(slot)?.Name);
     }
 

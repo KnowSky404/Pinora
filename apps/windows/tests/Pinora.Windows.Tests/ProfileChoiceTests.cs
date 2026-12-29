@@ -90,6 +90,29 @@ public sealed class ProfileChoiceTests
     }
 
     [Fact]
+    public void CannotDeleteUnreadableDefault()
+    {
+        var slots = new LoadSlots { Denied = RemoteSlot.Ocr };
+        slots.Set(Ocr, 0, "", "saved");
+        Assert.Throws<UnauthorizedAccessException>(() => ProfileChoice.ReadDefault(Ocr, slots));
+        Assert.Empty(slots.Writes);
+    }
+
+    [Fact]
+    public void DefaultChangeOrPermissionLossDuringConsentCancelsWriting()
+    {
+        var slots = new LoadSlots();
+        slots.Set(Ocr, 0, "", "saved");
+        var pending = ProfileChoice.ReadDefault(Ocr, slots);
+        slots.Denied = RemoteSlot.Ocr;
+        Assert.Throws<UnauthorizedAccessException>(() => pending.WriteDefault(null, slots));
+        slots.Denied = null;
+        slots.Set(Ocr, 0, "", "changed");
+        Assert.Throws<InvalidDataException>(() => pending.WriteDefault(null, slots));
+        Assert.Empty(slots.Writes);
+    }
+
+    [Fact]
     public void ExplicitDefaultRepairPreservesNamedProfilesAndThePendingMarker()
     {
         var slots = new LoadSlots();
@@ -99,9 +122,9 @@ public sealed class ProfileChoiceTests
         string? original = slots.Data[RemoteSlot.TranslationOne];
         string json = new ServiceProfile(ServiceKind.RemoteTranslation, "https://example.invalid/", "model")
             .Encode(ServiceKind.RemoteTranslation);
-        ProfileChoice.WriteDefault(ServiceKind.RemoteTranslation, json, slots);
+        ProfileChoice.ReadDefault(ServiceKind.RemoteTranslation, slots).WriteDefault(json, slots);
         Assert.Equal(json, slots.Data[RemoteSlot.Translation]);
-        ProfileChoice.WriteDefault(ServiceKind.RemoteTranslation, null, slots);
+        ProfileChoice.ReadDefault(ServiceKind.RemoteTranslation, slots).WriteDefault(null, slots);
         Assert.Null(slots.Data[RemoteSlot.Translation]);
         Assert.Equal([RemoteSlot.Translation, RemoteSlot.Translation], slots.Writes);
         Assert.Equal(original, slots.Data[RemoteSlot.TranslationOne]);

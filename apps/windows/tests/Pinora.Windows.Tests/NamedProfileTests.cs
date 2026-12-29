@@ -131,6 +131,28 @@ public sealed class NamedProfileTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnreadablePeerPreventsUncheckedNamesWithoutBlockingOtherEdits(bool existing)
+    {
+        var slots = new MemorySlots();
+        slots.Values[Ocr[1].Key] = Ocr[1].Encode(Backup with { Name = "Daily" })!;
+        if (existing) slots.Values[Ocr[2].Key] = Ocr[2].Encode(Backup)!;
+        slots.FailRead = key => key == Ocr[1].Key;
+        var draft = new RemoteSettingsDraft(slots);
+        slots.FailRead = _ => false;
+        Assert.Throws<ArgumentException>(() => draft.Stage(Ocr[2], Backup with { Name = "daily" }));
+        Assert.False(draft.Changed);
+        if (existing) draft.Stage(Ocr[2], Backup with { Profile = Model });
+        draft.Stage(Translation, new("Daily", Model with { Kind = Translation.Kind }));
+        draft.Commit(new(), false, () => { });
+        var recovered = new RemoteSettingsDraft(slots);
+        Assert.Equal("Daily", recovered.Entry(Ocr[1])?.Name);
+        Assert.Equal("Daily", recovered.Entry(Translation)?.Name);
+        Assert.Equal(existing ? Model : null, recovered.Entry(Ocr[2])?.Profile);
+    }
+
     [Fact]
     public void UnreadableSlotsCannotBeErasedAndBlockRecovery()
     {

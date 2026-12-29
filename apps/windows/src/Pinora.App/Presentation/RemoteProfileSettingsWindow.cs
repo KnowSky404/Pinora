@@ -134,10 +134,15 @@ internal sealed class RemoteProfileSettingsWindow : Window
                     : "Use 1–32 visible characters. Default, 默认 and 默认配置 are reserved.");
                 return;
             }
-            if (settings.NameTaken(slot, name))
+            switch (settings.CheckName(slot, name))
             {
-                Invalid(ProfileName, Ui.Chinese ? "此服务已有同名配置。" : "This service already has a profile with that name.");
-                return;
+                case ProfileNameConflict.Duplicate:
+                    Invalid(ProfileName, Ui.Chinese ? "此服务已有同名配置。" : "This service already has a profile with that name.");
+                    return;
+                case ProfileNameConflict.Unreadable:
+                    Invalid(ProfileName, Ui.Chinese ? "无法核对其他配置名称。请检查 Windows 凭据管理器后重新打开设置。"
+                        : "Cannot check the other profile names. Check Windows Credential Manager and reopen Settings.");
+                    return;
             }
         }
         var profile = kind == ServiceKind.MicroBin

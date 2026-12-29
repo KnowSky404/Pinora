@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace Pinora.App.Workflows;
 
-// A short-lived snapshot for one Load command. Invalid slots stay visible but cannot be applied.
+// A short-lived snapshot for a single command. Invalid slots stay visible but cannot be applied.
 internal sealed class ProfileChoice
 {
     private readonly string? original;
@@ -53,10 +53,19 @@ internal sealed class ProfileChoice
         }
     }
 
-    internal static void WriteDefault(ServiceKind kind, string? json, IRemoteSlots slots)
+    // Compare the raw value across the confirmation. A readable but malformed default can be repaired.
+    internal static ProfileChoice ReadDefault(ServiceKind kind, IRemoteSlots slots)
     {
-        // Explicit replacement or deletion can repair a broken default. Never clear Pending here.
+        var slot = ProfileSlot.For(kind).Single(s => s.IsDefault);
+        lock (RemoteProxyStore.Gate) return new(slot, slots.Read(slot.Key));
+    }
+
+    internal void WriteDefault(string? json, IRemoteSlots slots)
+    {
         lock (RemoteProxyStore.Gate)
-            slots.Write(ProfileSlot.For(kind).Single(slot => slot.IsDefault).Key, json);
+        {
+            if (!Slot.IsDefault || slots.Read(Slot.Key) != original) throw new InvalidDataException();
+            slots.Write(Slot.Key, json);
+        }
     }
 }

@@ -347,4 +347,35 @@ public sealed class ServiceProfileDraftTests
         }
         finally { if (window.IsVisible) window.Close(); }
     });
+
+    [Fact]
+    public Task PermissionErrorsNeverOfferDefaultDeletionOrUncheckedNames() => StaThread.Run(() =>
+    {
+        var slots = new RemoteSettingsDraftTests.MemorySlots
+        {
+            FailRead = key => key is RemoteSlot.Ocr or RemoteSlot.OcrOne
+        };
+        var window = new PreferencesWindow(new(), _ => Assert.Fail(), remoteSlots: slots);
+        try
+        {
+            window.Show();
+            window.ServicesPage.IsSelected = true;
+            Assert.False(window.OcrProfile.IsEnabled);
+            Assert.Contains(Ui.Chinese ? "凭据管理器" : "Credential Manager", window.OcrProfileHint.Text);
+            Assert.DoesNotContain(Ui.Chinese ? "删除" : "delete", window.OcrProfileHint.Text);
+            window.OcrSlot.SelectedIndex = 2;
+            InDialog(window, window.OcrProfile, editor =>
+            {
+                editor.ProfileName!.Text = "Daily";
+                editor.Address.Text = Endpoint;
+                editor.ModelOrUser.Text = "model";
+                Click(editor.ApplyDraft);
+                Assert.True(editor.ProfileName.IsKeyboardFocused);
+                Assert.Contains(Ui.Chinese ? "凭据管理器" : "Credential Manager", editor.Status.Text);
+            });
+            Assert.False(window.Unsaved.IsVisible);
+            Assert.Empty(slots.Values);
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    });
 }

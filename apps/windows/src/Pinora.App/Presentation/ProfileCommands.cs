@@ -42,23 +42,23 @@ internal static class ProfileCommands
             try
             {
                 string? json = operation == Operation.Save ? read().Encode(kind) : null;
+                var store = slots ?? RemoteProxyStore.Slots;
+                window.IsEnabled = false;
+                ProfileChoice? current = presets && operation != Operation.Load
+                    ? await Task.Run(() => ProfileChoice.ReadDefault(kind, store)) : null;
+                if (!window.IsVisible) return;
                 if (operation != Operation.Load)
                 {
                     string prompt = Prompt(operation, presets);
                     if (MessageBox.Show(window, prompt, window.Title, MessageBoxButton.YesNo, MessageBoxImage.Question,
                         MessageBoxResult.No) != MessageBoxResult.Yes || !window.IsVisible) return;
                 }
-                window.IsEnabled = false;
                 ServiceProfile? profile = null;
-                if (presets)
+                if (current != null) await Task.Run(() => current.WriteDefault(json, store));
+                else if (presets)
                 {
-                    var store = slots ?? RemoteProxyStore.Slots;
-                    if (operation == Operation.Load)
-                    {
-                        profile = await Load(window, status, kind, store);
-                        if (profile == null) return;
-                    }
-                    else await Task.Run(() => ProfileChoice.WriteDefault(kind, json, store));
+                    profile = await Load(window, status, kind, store);
+                    if (profile == null) return;
                 }
                 else profile = await Task.Run(() =>
                 {
@@ -89,9 +89,9 @@ internal static class ProfileCommands
             catch (Exception)
             {
                 if (!window.IsVisible) return;
-                status.Text = presets && operation == Operation.Load
-                    ? (Ui.Chinese ? "无法载入配置。请在「设置 → 远程服务」中检查配置后重新载入。"
-                        : "Could not load the profile. Review Settings → Remote services and load again.")
+                status.Text = presets
+                    ? (Ui.Chinese ? "配置已变更或不可用。请检查「设置 → 远程服务」和 Windows 凭据管理器后重试。"
+                        : "Profile changed or unavailable. Review Settings → Remote services and Windows Credential Manager, then retry.")
                     : (Ui.Chinese ? "配置操作失败，请检查字段或 Windows 凭据管理器。"
                         : "Profile operation failed. Check the fields and Windows Credential Manager.");
             }

@@ -12,6 +12,7 @@ namespace Pinora.App.Workflows;
 
 // These slots hold metadata only. Never enumerate or read the separate API key/password slots.
 internal enum RemoteSlot { Proxy, Pending, Ocr, Translation, Upload, OcrOne, OcrTwo, TranslationOne, TranslationTwo }
+internal enum ProfileNameConflict { None, Duplicate, Unreadable }
 
 internal interface IRemoteSlots
 {
@@ -172,17 +173,28 @@ internal sealed class RemoteSettingsDraft
     internal void Select(ProfileSlot slot) => selected[slot.Kind] = slot;
     internal ProfileEntry? Entry(ProfileSlot slot) => edited.GetValueOrDefault(slot);
     internal bool Unavailable(ProfileSlot slot) => !edited.ContainsKey(slot);
-    internal bool CanReset(ProfileSlot slot) => !slot.IsDefault && Unavailable(slot) && original.ContainsKey(slot.Key);
+    internal bool Damaged(ProfileSlot slot) => Unavailable(slot) && original.ContainsKey(slot.Key);
+    internal bool CanReset(ProfileSlot slot) => !slot.IsDefault && Damaged(slot);
 
     internal ServiceProfile? Profile(ServiceKind kind) => Entry(Selected(kind))?.Profile;
 
-    internal bool NameTaken(ProfileSlot slot, string name) => edited.Any(pair =>
-        pair.Key.Kind == slot.Kind && pair.Key != slot && string.Equals(pair.Value?.Name, name, StringComparison.OrdinalIgnoreCase));
+    internal ProfileNameConflict CheckName(ProfileSlot slot, string name)
+    {
+        if (edited.Any(pair => pair.Key.Kind == slot.Kind && pair.Key != slot &&
+            string.Equals(pair.Value?.Name, name, StringComparison.OrdinalIgnoreCase)))
+            return ProfileNameConflict.Duplicate;
+        // An unreadable sibling can hide a duplicate. Keep existing names editable in place.
+        if (!string.Equals(initial.GetValueOrDefault(slot)?.Name, name, StringComparison.OrdinalIgnoreCase) &&
+            ProfileSlot.For(slot.Kind).Any(other => !other.IsDefault && !original.ContainsKey(other.Key)))
+            return ProfileNameConflict.Unreadable;
+        return ProfileNameConflict.None;
+    }
 
     internal void Stage(ProfileSlot slot, ProfileEntry? entry)
     {
         if (Unavailable(slot) && (entry != null || !CanReset(slot))) throw new RemoteSaveException();
-        if (entry != null && !slot.IsDefault && NameTaken(slot, entry.Name)) throw new ArgumentException();
+        if (entry != null && !slot.IsDefault && CheckName(slot, entry.Name) != ProfileNameConflict.None)
+            throw new ArgumentException();
         slot.Encode(entry);
         edited[slot] = entry;
     }
